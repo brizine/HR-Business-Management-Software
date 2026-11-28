@@ -20,9 +20,11 @@ import { PropertyPackageRows } from "./packages";
 import { RepeatRuleFields, draftToRule, followStart, ruleDraft, rulePreview, type RuleDraft } from "./repeat-rule";
 import { ErrorBox } from "./ui";
 
-export interface VisitLine { id?: string; serviceTypeId: string | null; description: string; quantity: number; budgetedHours: number | null; unitPriceCents: number | null; amountCents: number | null; taxRate?: number; lawnArea?: string | null; lawnAreaSqFt?: number | null }
+export interface VisitLine { id?: string; serviceTypeId: string | null; description: string; quantity: number; budgetedHours: number | null; unitPriceCents: number | null; amountCents: number | null; taxRate?: number; lawnArea?: string | null; lawnAreaSqFt?: number | null; covered?: boolean }
 export interface Visit {
   id: string; number: number; title: string; color: string; location: string | null; billing: VisitBilling;
+  /** On level billing: the agreement, and what the work order invoices itself (the lines it doesn't cover). */
+  levelAgreementId?: string | null; levelAgreement?: { id: string; number: number; label: string; name: string; status: string } | null; billableCents?: number | null;
   date: string | null; endDate: string | null; startTime: string | null; endTime: string | null; budgetedHours: number | null; totalCents: number | null;
   status: "open" | "on_site" | "completed" | "skipped"; statusLabel: string; startedAt: string | null; completedAt: string | null; skippedAt: string | null;
   skipReason: string | null; notes: string | null; completionNotes: string | null; seriesId: string | null; repeatLabel: string | null;
@@ -130,6 +132,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
   const [color, setColor] = useState(visit?.color ?? DEFAULT_TODO_COLOR);
   const [location, setLocation] = useState(visit?.location ?? "");
   const [billing, setBilling] = useState<VisitBilling>(visit?.billing ?? "invoice");
+  const [levelId, setLevelId] = useState(visit?.levelAgreementId ?? "");
   const [lines, setLines] = useState<LineDraft[]>(visit?.lines.length ? visit.lines.map(draftLine) : preset?.lines?.length ? preset.lines.map((l) => draftLine(l as VisitLine)) : [draftLine()]);
   const [picked, setScheduling] = useState<VisitScheduling>(visit && !visit.date ? "waitlist" : "single");
   const scheduling = type ?? picked;
@@ -160,6 +163,14 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
   const save = useAction();
   const services = useApi<any[]>("/service-types");
   const detail = useApi<any>(customer ? `/customers/${customer.id}` : null);
+  // The customer's level billing agreements a work order can go on (running ones, for this property or any).
+  const levelList = useApi<{ agreements: { id: string; label: string; name: string; propertyId: string | null; status: string; serviceTypeIds: string[] }[] }>(customer ? `/level-billing?customerId=${customer.id}&live=1` : null);
+  const levels = (levelList.data?.agreements ?? []).filter((a) => !a.propertyId || !propertyId || a.propertyId === propertyId || a.id === visit?.levelAgreementId);
+  const level = billing === "level" ? levels.find((a) => a.id === levelId) ?? null : null;
+  useEffect(() => { if (billing === "level" && !levelId && levels.length === 1) setLevelId(levels[0].id); }, [billing, levels.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Another customer (or property): an agreement that isn't theirs goes.
+  useEffect(() => { if (levelList.data && levelId && !levels.some((a) => a.id === levelId)) setLevelId(""); }, [levelList.data, propertyId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const covered = (l: { serviceTypeId: string | null }) => !!level && !!l.serviceTypeId && level.serviceTypeIds.includes(l.serviceTypeId);
   const staff = useApi<any[]>("/employees");
   const crews = useApi<{ id: string; name: string; color: string; memberIds: string[]; active: boolean }[]>("/crews?all=1");
   const properties: any[] = (detail.data?.properties ?? []).filter((p: any) => !p.endDate);
@@ -233,7 +244,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
     save.run(async () => {
       if (parsed.some((l) => !Number.isFinite(l.unitPriceCents))) throw new Error("Check the line item prices");
       const body = {
-        title, customerId: customer?.id, propertyId, color, location, billing, lines: parsed, notes,
+        title, customerId: customer?.id, propertyId, color, location, billing, levelAgreementId: billing === "level" ? levelId || null : null, lines: parsed, notes,
         date: scheduling === "waitlist" ? null : date, endDate: multi && scheduling === "single" ? endDate : null,
         startTime: timed && scheduling !== "waitlist" ? startTime : null, endTime: timed && scheduling !== "waitlist" ? endTime || null : null,
         budgetedHours: hours.trim() === "" ? null : Number(hours), assigneeIds: crew, crewId: crewId || null, tagIds, custom,
@@ -279,11 +290,23 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
       </div>
 
       <h3 className="todo-section">Billing and Line Items</h3>
-      <label style={{ maxWidth: 320 }}>Billing
-        <select value={billing} onChange={(e) => setBilling(e.target.value as VisitBilling)}>
-          {VISIT_BILLING.map((b) => <option key={b} value={b}>{VISIT_BILLING_LABELS[b]}</option>)}
-        </select>
-      </label>
+      <div className="formgrid">
+        <label>Billing
+          <select value={billing} onChange={(e) => setBilling(e.target.value as VisitBilling)}>
+            {VISIT_BILLING.filter((b) => b !== "level" || levels.length > 0 || billing === "level").map((b) => <option key={b} value={b}>{VISIT_BILLING_LABELS[b]}</option>)}
+          </select>
+          {billing !== "level" && levels.length > 0 && <span className="muted field-hint">This customer has a level billing agreement: pick Level billing agreement to bill its services by it.</span>}
+        </label>
+        {billing === "level" && (
+          <label>Level billing agreement
+            <select required value={levelId} onChange={(e) => setLevelId(e.target.value)}>
+              {levels.length !== 1 && <option value="">Pick the agreement</option>}
+              {levels.map((a) => <option key={a.id} value={a.id}>{a.label} {a.name}{a.status === "paused" ? " (paused)" : ""}</option>)}
+            </select>
+            <span className="muted field-hint">Its services aren&apos;t invoiced from this work order (its monthly invoices bill them). Anything else on it is invoiced as usual.</span>
+          </label>
+        )}
+      </div>
       <div className="tablewrap">
         <table className="invoice-lines visit-lines">
           <thead><tr><th style={{ width: "34%" }}>Item / service</th><th style={{ width: 80 }}>Qty</th><th style={{ width: 100 }}>Budgeted hours</th><th style={{ width: 110 }}>Rate</th>{showTax && <th style={{ width: 90 }}>Tax %</th>}<th style={{ width: 100, textAlign: "right" }}>Total</th><th style={{ width: 40 }} /></tr></thead>
@@ -302,12 +325,13 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
                   {usesLawnArea(s) && <LineAreaPicker label={`Line ${i + 1} lawn area`} value={l.area} onChange={(a) => setArea(i, a)} property={property} sizes={sizes} />}
                   {s && <div className="muted" style={{ fontSize: 12 }}>{describePricing(s)}{unpriced ? " · add the lawn size to price it" : ""}</div>}
                   {l.trip && <div className="muted" style={{ fontSize: 12 }}>Map Code {property?.mapCode}&apos;s trip charge (Settings → Map Codes). Remove the line to leave it off.</div>}
+                  {covered(l) && <div style={{ fontSize: 12 }}><span className="badge lb">{level!.label}</span> Included in level billing: not invoiced from this work order</div>}
                 </td>
                 <td><input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} /></td>
                 <td><input aria-label={`Line ${i + 1} budgeted hours`} inputMode="decimal" placeholder="0" value={l.hours} onChange={(e) => setLine(i, { hours: e.target.value })} /></td>
                 <td><input aria-label={`Line ${i + 1} rate`} inputMode="decimal" placeholder="0.00" value={l.price} onChange={(e) => setLine(i, { price: e.target.value })} /></td>
                 {showTax && <td><input aria-label={`Line ${i + 1} tax rate`} inputMode="decimal" placeholder="0" value={l.tax} onChange={(e) => setLine(i, { tax: e.target.value })} /></td>}
-                <td style={{ textAlign: "right" }}>{Number.isFinite(amount.unitPriceCents) ? formatMoney(lineAmount(amount)) : "—"}</td>
+                <td style={{ textAlign: "right" }} className={covered(l) ? "line-covered" : undefined}>{Number.isFinite(amount.unitPriceCents) ? formatMoney(lineAmount(amount)) : "—"}</td>
                 <td><button type="button" className="btn" aria-label={`Remove line ${i + 1}`} onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((_, j) => j !== i) : [draftLine()]))}>✕</button></td>
               </tr>
             );
@@ -322,6 +346,12 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
             <td style={{ textAlign: "right" }}><strong>{formatMoney(total + tax)}</strong></td><td /></tr></tfoot>
         </table>
       </div>
+
+      {level && (
+        <p className="muted" style={{ margin: 0 }}>
+          Invoiced from this work order: <strong>{formatMoney(parsed.filter((l) => !covered(l) && Number.isFinite(l.unitPriceCents)).reduce((sum, l) => sum + lineAmount(l), 0))}</strong>. The rest is billed by <Link href={`/level-billing/${level.id}`}>{level.label}</Link>.
+        </p>
+      )}
 
       <h3 className="todo-section">Scheduling</h3>
       <div className="formgrid">

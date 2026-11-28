@@ -11,6 +11,7 @@ import { billingSettings, PAY_LINK_DAYS, payLinkFor, portalUrl, refreshInvoice }
 import { notify, staffWithRole } from "./notify";
 import { stripeConfig } from "./stripe";
 import { localParts } from "./tz";
+import { hasBillableSql } from "./levelBilling";
 import { HttpError } from "./errors";
 import { randomToken } from "./crypto";
 
@@ -168,7 +169,7 @@ async function sendFor(companyId: string, due: (typeof customers.$inferSelect)[]
   if (invoiceWorkOrders) {
     // Finished work orders with line items that aren't on a live invoice yet.
     const done = await db.select({ id: visits.id, customerId: visits.customerId }).from(visits)
-      .where(and(inArray(visits.customerId, ids), eq(visits.status, "completed"), eq(visits.billing, "invoice"),
+      .where(and(inArray(visits.customerId, ids), eq(visits.status, "completed"), hasBillableSql,
         or(isNull(visits.invoiceId), sql`exists (select 1 from invoices i where i.id = ${visits.invoiceId} and i.status = 'void')`),
         sql`exists (select 1 from visit_lines l where l.visit_id = ${visits.id})`));
     for (const cid of new Set(done.map((v) => v.customerId))) {

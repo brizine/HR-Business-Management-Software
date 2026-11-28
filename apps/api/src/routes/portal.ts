@@ -12,6 +12,7 @@ import { HttpError, parse } from "../lib/errors";
 import { WEB_URL, sendSystemEmail } from "../lib/channels";
 import { randomToken, sha256 } from "../lib/crypto";
 import { companyToday } from "../lib/payRates";
+import { portalAgreements } from "../lib/levelBilling";
 import { invoicePdf } from "../lib/invoicePdf";
 import { queueBillingSync, syncCustomer } from "../lib/billingSync";
 import { MAX_INVOICES_PER_PAYMENT, recordPaymentIntent, startAccountPayment, startInvoicePayment, startPrepaymentPayment, stripeConfig } from "../lib/stripe";
@@ -286,6 +287,8 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
       }),
       invoices: list,
       estimates: ests.map((e) => ({ id: e.id, number: e.number, title: e.title, status: e.status, issueDate: e.issueDate, totalCents: e.totalCents, customerId: e.customerId, link: e.token ? `/estimate/${e.token}` : null })),
+      // Level billing agreements: the plan and what's been done, never the running balance.
+      levelBilling: await portalAgreements(v.customerIds),
       prepayments: await Promise.all(pps.filter((x) => x.status !== "requested" || (x.payTokenExpiresAt && x.payTokenExpiresAt > new Date())).map((x) => prepaymentView(x))),
       paymentHistory: pays.map(({ p, number }) => ({ id: p.id, invoiceId: p.invoiceId, invoiceNumber: number, amountCents: p.amountCents, refundedCents: p.refundedCents, method: p.method, methodDetail: p.methodDetail, receivedOn: p.receivedOn, status: p.status })),
     };

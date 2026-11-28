@@ -17,6 +17,8 @@ export type DEvent = {
   budgetedHours: number | null; estMinutes: number | null; estSource: string;
   totalCents: number | null;
   invoiceable: boolean; invoice: { id: string; number: number | null; status: string } | null;
+  /** On a level billing agreement ("LB-4"). */
+  levelBilling?: string | null;
   trackedSeconds: number; runningSince: string | null; onSite: boolean;
   finishedAt: string | null; skipReason: string | null;
   frequency: string | null; seriesId: string | null;

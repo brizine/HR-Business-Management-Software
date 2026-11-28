@@ -14,6 +14,7 @@ import { geocode } from "./geocode";
 import { driveMatrix, measureLegs, type Step } from "./routing";
 import { nobodyTold, visitTeller, type VisitNotice } from "./visitNotices";
 import { billingSettings } from "./invoices";
+import { agreementsById, isCovered } from "./levelBilling";
 import { companyToday } from "./payRates";
 import { estimateMinutes, waitingList, type WaitRow } from "./waitlist";
 
@@ -96,6 +97,8 @@ export type DispatchEvent = {
   /** Null for people who can't see prices. */
   totalCents: number | null;
   invoiceable: boolean; invoice: { id: string; number: number | null; status: string } | null;
+  /** On a level billing agreement ("LB-4"): its covered services are billed by the agreement. */
+  levelBilling: string | null;
   trackedSeconds: number; runningSince: string | null; onSite: boolean;
   finishedAt: string | null; skipReason: string | null;
   /** "Every 6 weeks…" for a repeating one; null for a single visit. */
@@ -169,6 +172,7 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
     const invIds = [...new Set(visitRows.map((v) => v.invoiceId).filter((x): x is string => !!x))];
     const invs = new Map((invIds.length ? await db.select({ id: invoices.id, number: invoices.number, status: invoices.status }).from(invoices).where(inArray(invoices.id, invIds)) : []).map((i) => [i.id, i]));
     const est = await estimateMinutes(visitRows.map((v) => ({ id: v.id, propertyId: v.propertyId, budgetedHours: v.budgetedHours })));
+    const levels = await agreementsById(visitRows.map((v) => (v.billing === "level" ? v.levelAgreementId : null)));
     const last = new Map((propIds.length ? await db.select({ propertyId: visits.propertyId, on: sql<string>`max(coalesce(${visits.date}, (${visits.completedAt} at time zone 'UTC')::date))::text` })
       .from(visits).where(and(inArray(visits.propertyId, propIds), eq(visits.status, "completed"))).groupBy(visits.propertyId) : []).map((r) => [r.propertyId, r.on]));
     const notes = await db.select({ n: visitDispatchNotes, firstName: employees.firstName, lastName: employees.lastName }).from(visitDispatchNotes).leftJoin(employees, eq(employees.id, visitDispatchNotes.authorId))
@@ -191,7 +195,8 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         sqFt: p?.lawnSqFt ?? null, lastServiceOn: (p && last.get(p.id)) || null, pets: p?.pets ?? null, notifyBefore: (p?.notifyBefore ?? c?.notifyBefore) || "none",
         budgetedHours: v.budgetedHours, estMinutes: e?.minutes ?? null, estSource: e?.source ?? "none",
         totalCents: o.showPrices ? v.totalCents : null,
-        invoiceable: v.billing === "invoice", invoice: inv && inv.status !== "void" ? inv : null,
+        invoiceable: v.billing === "invoice" || (v.billing === "level" && lines.some((l) => l.visitId === v.id && !isCovered(v, l, levels))), invoice: inv && inv.status !== "void" ? inv : null,
+        levelBilling: v.billing === "level" && v.levelAgreementId && levels.has(v.levelAgreementId) ? `LB-${levels.get(v.levelAgreementId)!.number}` : null,
         trackedSeconds: tracked, runningSince: v.status === "on_site" && v.startedAt ? v.startedAt.toISOString() : null, onSite: v.status === "on_site",
         finishedAt: (v.completedAt ?? v.skippedAt)?.toISOString() ?? null, skipReason: v.skipReason,
         frequency: v.seriesId ? v.repeatLabel ?? "Repeats" : null, seriesId: v.seriesId,
@@ -224,7 +229,7 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         location: p ? { address: formatAddress(p), lat: p.lat, lng: p.lng, mapCode: p.mapCode } : t.location ? { address: t.location, lat: null, lng: null, mapCode: null } : null,
         sqFt: p?.lawnSqFt ?? null, lastServiceOn: null, pets: p?.pets ?? null, notifyBefore: "none",
         budgetedHours: t.budgetedHours, estMinutes: t.budgetedHours != null ? Math.round(t.budgetedHours * 60) : null, estSource: t.budgetedHours != null ? "set" : "none",
-        totalCents: o.showPrices ? 0 : null, invoiceable: false, invoice: null,
+        totalCents: o.showPrices ? 0 : null, invoiceable: false, invoice: null, levelBilling: null,
         trackedSeconds: t.trackedSeconds + (t.startedAt ? Math.max(0, Math.round((now - t.startedAt.getTime()) / 1000)) : 0),
         runningSince: t.startedAt?.toISOString() ?? null, onSite: !!t.startedAt && !t.doneAt,
         finishedAt: t.doneAt?.toISOString() ?? null, skipReason: null,

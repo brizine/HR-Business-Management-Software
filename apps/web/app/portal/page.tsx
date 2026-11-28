@@ -15,6 +15,8 @@ type Me = {
   paymentHistory: PortalPayment[];
   estimates: { id: string; number: number; title: string | null; status: string; issueDate: string; totalCents: number; customerId: string; link: string | null }[];
   prepayments: { id: string; number: number; description: string; amountCents: number; discountCents: number; status: string; receivedOn: string | null; methodDetail: string | null; cashLeftCents: number; customer: { id: string } }[];
+  /** Level billing agreements: the plan and the work done (never a running balance). */
+  levelBilling?: { id: string; customerId: string; label: string; name: string; status: "active" | "paused" | "ended"; monthlyCents: number; invoiceCount: number; invoicesSent: number; nextBillDate: string | null; property: string | null; services: { description: string; visits: number }[]; workDone: { on: string | null; title: string }[] }[];
 };
 
 /** The customer portal: sign in with an emailed code, then see invoices, balance and payments. */
@@ -121,6 +123,7 @@ function Home({ me, reload }: { me: Me; reload: () => void }) {
                 </ul>
               </>
             )}
+            <LevelBilling me={me} customerId={cust.id} />
             <Prepayments me={me} customerId={cust.id} staff={staff} onPaid={reload} />
             {me.payments.enabled && <PortalPaymentMethods customerId={cust.id} methods={cust.paymentMethods} autopay={cust.autopay} staff={staff} testMode={me.payments.testMode} onChange={reload} />}
             <Details cust={cust} staff={staff} onSaved={reload} />
@@ -189,6 +192,39 @@ function OpenInvoices({ open, payments, canPay, onPaid }: { open: Me["invoices"]
           confirm={(paymentIntentId) => api("/portal/pay/confirm", { body: { paymentIntentId } })}
           onConfirmed={() => onPaid()} />
       )}
+    </>
+  );
+}
+
+/** Level billing: the customer's plan, the monthly amount, invoices so far, the next one, and the services done. */
+function LevelBilling({ me, customerId }: { me: Me; customerId: string }) {
+  const mine = (me.levelBilling ?? []).filter((a) => a.customerId === customerId);
+  if (!mine.length) return null;
+  return (
+    <>
+      <h2 className="pt-h2">Level Billing</h2>
+      <ul className="pt-list">
+        {mine.map((a) => (
+          <li key={a.id}>
+            <div className="pt-row static">
+              <span>
+                <strong>{a.name}</strong> <span className="pt-muted">· {a.label}</span>{a.status !== "active" && <> <span className="pt-pill gray">{a.status === "paused" ? "Paused" : "Ended"}</span></>}
+                <span className="pt-muted block">
+                  {a.services.map((s) => `${s.description} (${s.visits} visit${s.visits === 1 ? "" : "s"})`).join(", ")}{a.property ? ` · ${a.property}` : ""}
+                </span>
+                <span className="pt-muted block">{a.invoicesSent} of {a.invoiceCount} monthly invoices{a.nextBillDate ? ` · next on ${longDate(a.nextBillDate)}` : ""}</span>
+                {a.workDone.length > 0 && (
+                  <details style={{ marginTop: 4 }}>
+                    <summary className="pt-muted">Services done ({a.workDone.length})</summary>
+                    <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{a.workDone.map((w, i) => <li key={i}>{w.on ? longDate(w.on) : ""}: {w.title}</li>)}</ul>
+                  </details>
+                )}
+              </span>
+              <span className="pt-right"><strong>{formatMoney(a.monthlyCents)}</strong><span className="pt-muted block">a month</span></span>
+            </div>
+          </li>
+        ))}
+      </ul>
     </>
   );
 }

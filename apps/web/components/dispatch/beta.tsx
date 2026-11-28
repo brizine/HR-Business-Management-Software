@@ -393,7 +393,7 @@ export function BetaDispatch() {
           {on("phone") && e.customer?.phone && <div className="dx-card-line"><Ico name="phone" size={12} />{e.customer.phone}</div>}
           {on("lastService") && e.lastServiceOn && <div className="dx-card-line"><Ico name="undo" size={12} />Last serviced {monthDay(e.lastServiceOn)}</div>}
           {on("revenue") && e.totalCents != null && e.kind === "visit" && <div className="dx-card-line"><strong>{dollars(e.totalCents)}</strong></div>}
-          {on("invoiceable") && e.kind === "visit" && <div className="dx-card-line">{e.invoice ? `Invoice ${e.invoice.number ?? "(draft)"}` : e.invoiceable ? "Not invoiced" : "Not invoiceable"}</div>}
+          {on("invoiceable") && e.kind === "visit" && <div className="dx-card-line">{e.levelBilling ? `${e.levelBilling} · ` : ""}{e.invoice ? `Invoice ${e.invoice.number ?? "(draft)"}` : e.invoiceable ? "Not invoiced" : "Not invoiceable"}</div>}
           {on("media") && e.fileCount > 0 && <div className="dx-card-line"><Ico name="image" size={12} />{e.fileCount}</div>}
           {on("notesInline") && e.dispatchNotes.slice(-1).map((n) => <div key={n.id} className="dx-card-note">{n.body}</div>)}
           {e.status !== "open" && <div className="dx-card-line"><StatusPill e={e} /></div>}

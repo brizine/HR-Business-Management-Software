@@ -283,7 +283,7 @@ export function WorkView({ e, board, today, tags, onClose, onStep, onStatus, onA
 
         <h3>Items &amp; Services</h3>
         {e.services.length ? <ul className="dx-work-lines">{e.services.map((s, i) => <li key={i}><span>{s.name}</span><span className="dx-muted">× {trim1(s.quantity)}</span></li>)}</ul> : <p className="dx-muted">No line items</p>}
-        {e.totalCents != null && e.kind === "visit" && <p className="dx-work-total">Total <strong>{dollars(e.totalCents)}</strong>{e.invoice ? <> · <Link className="dx-link" href={`/invoices/${e.invoice.id}`}>Invoice {e.invoice.number ?? "(draft)"}</Link></> : e.invoiceable ? " · Not invoiced" : " · Not invoiceable"}</p>}
+        {e.totalCents != null && e.kind === "visit" && <p className="dx-work-total">{e.levelBilling && <><span className="badge lb" title="Its covered services are billed by this level billing agreement">{e.levelBilling}</span> </>}Total <strong>{dollars(e.totalCents)}</strong>{e.invoice ? <> · <Link className="dx-link" href={`/invoices/${e.invoice.id}`}>Invoice {e.invoice.number ?? "(draft)"}</Link></> : e.invoiceable ? " · Not invoiced" : " · Not invoiceable"}</p>}
 
         <h3>Time Tracking</h3>
         <div className="dx-work-time"><Ico name="clock" size={18} /> <strong>{clockText(e.trackedSeconds)}</strong>{e.onSite && <span className="dx-onsite">On site now</span>}</div>

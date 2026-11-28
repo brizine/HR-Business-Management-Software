@@ -10,6 +10,7 @@ import {
 import { authenticate, requireRole } from "../lib/auth";
 import { fileView, sendStored, storeUpload } from "../lib/attachments";
 import { customerInCompany } from "../lib/crm";
+import { billableValueSql } from "../lib/levelBilling";
 import { HttpError, parse } from "../lib/errors";
 import { notify } from "../lib/notify";
 import { companyToday } from "../lib/payRates";
@@ -148,12 +149,14 @@ const routes: FastifyPluginAsync = async (app) => {
     const value = sql`(select coalesce(sum(l.amount_cents), 0) from visit_lines l where l.visit_id = ${visits.id})`;
     const [done] = await db.select({ n: sql<number>`count(*)::int`, cents: sql<number>`coalesce(sum(${value}), 0)::int`, last: sql<string | null>`max(${visits.date})::text` })
       .from(visits).where(and(eq(visits.customerId, c.id), eq(visits.status, "completed")));
-    const open = and(eq(visits.customerId, c.id), inArray(visits.status, ["open", "on_site"]), eq(visits.billing, "invoice"));
+    // What's still to be invoiced from work orders (a level billing agreement's covered services are billed by its own invoices).
+    const open = and(eq(visits.customerId, c.id), inArray(visits.status, ["open", "on_site"]), inArray(visits.billing, ["invoice", "level"]));
+    const bill = billableValueSql;
     const [proj] = await db.select({
-      today: sql<number>`coalesce(sum(${value}) filter (where ${visits.date} = ${today}::date), 0)::int`,
-      week: sql<number>`coalesce(sum(${value}) filter (where ${visits.date} between ${today}::date and ${weekEnd}::date), 0)::int`,
-      month: sql<number>`coalesce(sum(${value}) filter (where ${visits.date} between ${today}::date and ${monthEnd}::date), 0)::int`,
-      year: sql<number>`coalesce(sum(${value}) filter (where ${visits.date} between ${today}::date and ${yearEnd}::date), 0)::int`,
+      today: sql<number>`coalesce(sum(${bill}) filter (where ${visits.date} = ${today}::date), 0)::int`,
+      week: sql<number>`coalesce(sum(${bill}) filter (where ${visits.date} between ${today}::date and ${weekEnd}::date), 0)::int`,
+      month: sql<number>`coalesce(sum(${bill}) filter (where ${visits.date} between ${today}::date and ${monthEnd}::date), 0)::int`,
+      year: sql<number>`coalesce(sum(${bill}) filter (where ${visits.date} between ${today}::date and ${yearEnd}::date), 0)::int`,
       next: sql<string | null>`min(${visits.date}) filter (where ${visits.date} >= ${today}::date)`,
     }).from(visits).where(open);
     return {

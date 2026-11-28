@@ -842,6 +842,55 @@ Auto-send is **off** until an admin turns it on in **Settings → Customers & bi
 - **Per customer.** On the customer's page, choose the company default, **Don't send automatically**, or their own
   schedule. An invoice that went out this way shows **Sent automatically** under Delivery.
 
+### Level Billing
+
+A level billing agreement bills a customer the same amount every month, however many visits happen. It's like a
+Homeworks Level Billing Agreement. A 7-round fert program for $420 over 12 months is $35 a month, for example. Find
+them in **Billing → Level Billing**.
+
+- **New agreement.** Pick the customer and, if it's for one property, the property. Give it a name for the invoices
+  (such as "2027 Lawn Program") and, if you like, your own reference code. Crewdesk numbers agreements LB-1, LB-2 and
+  so on. Add the services it covers from Products & Services, with the visits planned and the **price for the whole
+  term** (7 rounds for $420, not $60 a round). Add any discount off the whole term, the first invoice's date and the
+  number of monthly invoices. **Each Invoice** and **Total of All Invoices** update as you type. The customer's usual
+  discount isn't added.
+- **From a package or recurring work order.** **Bill with Level Billing** on a package (on the property page) or on
+  a recurring work order's series box starts an agreement with the services and price filled in. Saving it links
+  them. Their open work orders go on the agreement, and so do the ones made later (a package's renewal rounds, a
+  series' new work orders).
+- **Work orders.** A work order's **Billing** can be **Invoice services**, **Level billing agreement** or **Don't
+  invoice**. On level billing, the services the agreement covers aren't invoiced from the work order. They show
+  "included in level billing". Anything else on it, such as an added grub treatment or a trip charge, is invoiced as
+  usual. Crewdesk matches by the service itself, not its name, so a reworded line is still covered. These work orders
+  show an **LB** badge on the calendar, the dispatch board and the work order list.
+- **The monthly invoices.** On each date, Crewdesk makes the invoice as a draft. It has one line per service for its
+  share and the discount's share. The last invoice picks up any leftover pennies. The notes say "invoice 3 of 12" and
+  list the services done since the last invoice. Drafts go out on the customer's auto-send schedule, or wait on
+  Invoices. Autopay, due dates and late fees work as on any invoice. **Make Next Invoice** makes the next one early.
+  Turn off **Make each invoice automatically** to make them only by hand.
+- **Billed against done.** Each agreement shows what's been billed and the value of the covered work done so far, at
+  the agreement's prices, for example "Customer is $60 ahead" or "$5 behind". It swings during the year by design:
+  ahead in winter, behind after the spring rounds. Only the office sees it, not the customer portal. Visits beyond
+  the number planned are included in the price.
+- **Edit or Extend.** Change the services, price, discount or number of invoices. More invoices extends the
+  agreement, fewer shortens it. Once its first invoice is made, its first date stays. The total can't drop below
+  what's been billed, and the invoices still to come take up the change.
+- **Pause and Resume.** No invoices are made while it's paused. When it's resumed, invoices carry on from the next
+  billing day, and the paused months are added at the end rather than caught up.
+- **Renew.** Makes the next term: the same services, price and number of invoices, starting the month after the last
+  invoice. A year in its name moves on too. The package, recurring work orders and open work orders dated from then
+  on move to the new agreement.
+- **Cancel.** No more invoices. Unsent drafts are deleted, and sent invoices stay. Its open work orders, package and
+  recurring work orders are invoiced as usual from then on.
+- **Settle Up.** Once its last invoice is made, or it's cancelled, the agreement shows **Needs settle-up**. Crewdesk
+  suggests a credit when more was billed than the work done was worth, or a final invoice when more work was done
+  than billed. Bill the difference, give the credit, or let it go. You can change the amount. A final invoice is
+  made as a draft to check and send. A credit goes on the customer's account.
+- **Delete.** Only while none of its invoices has been sent. All its work orders go back to being invoiced as usual.
+  After that, cancel it instead, so its history stays.
+- **The customer portal.** Customers see their plan, the monthly amount, how many invoices so far, the next
+  invoice's date and the services done, but never the running balance.
+
 ### Sales Tax
 
 Sales tax is **off** until you turn it on, so nothing is taxed today. It's built in so you're ready to sell
@@ -1391,7 +1440,8 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   offer Package. The form for Waiting List, One Time and Recurring is laid out like Homeworks' visit form:
   - **Title or description**, the **customer** and their **property** (required), an optional **location** and a
     **color**.
-  - **Billing:** **Invoice services** or **Don't invoice** (a free call-back, an estimate visit).
+  - **Billing:** **Invoice services**, **Level billing agreement** (the agreement's monthly invoices bill its services;
+    see Level Billing), or **Don't invoice** (a free call-back, an estimate visit).
   - **Line items:** pick a service from the price list (it's priced for the property's lawn size, like invoices; the box under the description prices it from the front or back lawn only, or a size you type)
     or type a custom item; set the quantity, **budgeted hours** and rate. The total is what it bills.
   - **Scheduling** follows the type: a **One Time Work Order** has a date (also **More than one day** and **Set a

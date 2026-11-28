@@ -39,7 +39,8 @@ async function visitEvents(req: Req, rows: ShownVisit[]): Promise<CalendarEvent[
       status: done ? "done" : "open", statusLabel: `WO-${v.number} · ${v.statusLabel}`, recurring: !!v.seriesId,
       customer: { id: v.customer.id, name: v.customer.name }, property: v.property ? { id: v.property.id, address: v.property.address } : null, location: v.location,
       people: v.assignees.map((a) => ({ id: a.id, name: `${a.firstName} ${a.lastName}` })), hours: v.budgetedHours, notes: v.notes, tagIds: [...new Set([...(v.customer.tagIds ?? []), ...(v.tagIds ?? [])])],
-      href: `/visits/${v.id}`, amountCents: v.billing === "invoice" ? v.totalCents : null, invoiced: v.invoiced, onSite: v.status === "on_site",
+      href: `/visits/${v.id}`, amountCents: v.billing === "invoice" ? v.totalCents : v.billing === "level" && v.billableCents ? v.billableCents : null, invoiced: v.invoiced, onSite: v.status === "on_site",
+      levelBilling: v.levelAgreement?.label ?? null,
       trackedMinutes: v.trackedMinutes, serviceIds: v.lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x), crew: v.crew, mediaCount: v.fileCount,
       canMove: manage && !done, canComplete: !done && (manage || crew),
     });

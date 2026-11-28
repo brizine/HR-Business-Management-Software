@@ -1,4 +1,5 @@
 import { applyLateFees, runAutoSend } from "./billingJobs";
+import { runLevelBilling } from "./levelBilling";
 import { pollInboundTexts, refreshContacts, releaseScheduledTexts, resumeTextQueue } from "./texting";
 import { runAutomations } from "./automations";
 import { pruneEmailLog } from "./emailHealth";
@@ -47,6 +48,8 @@ export async function runScheduledChecks(now = new Date()) {
   await drainCustomerMessages().catch((err) => console.error("customer emails failed", err));
   // Late fees that have come due, and invoices to send on today's auto-send schedules.
   await applyLateFees(now).catch((err) => console.error("late fees failed", err));
+  // Level billing agreements' monthly invoices that came due (before auto-send, so they can go out today).
+  await runLevelBilling(now).catch((err) => console.error("level billing failed", err));
   await runAutoSend(now).catch((err) => console.error("auto-send failed", err));
   await pollInboundTexts().catch((err) => console.error("checking texts failed", err));
   // Texts lined up in a send to many that a restart left waiting (not waited for: they go out a few a minute).

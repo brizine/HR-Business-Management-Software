@@ -12,6 +12,7 @@ import { Icon } from "@/components/icons";
 import { CustomerBilling } from "@/components/invoices";
 import { CustomerCredits } from "@/components/credits";
 import { CustomerPrepayments } from "@/components/prepayments";
+import { CustomerLevelBilling } from "@/components/level-billing";
 import { CancelForm, CustomerFields, PropertyFields, TagChips, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { CustomFieldsCard } from "@/components/custom-fields";
 import { CopyPhones, CustomerEmails, EmailComposer } from "@/components/customer-messages";
@@ -231,6 +232,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
                 </ul>
               ) : <p className="muted" style={{ margin: 0 }}>None. Add a spouse, property manager or accounts payable contact with Edit.</p>}
             </div>
+            <CustomerLevelBilling customerId={id} />
             <CustomerPrepayments customerId={id} onChange={() => setCreditVersion((v) => v + 1)}
               properties={propOptions.map((p: any) => ({ id: p.id, address: [p.street, p.city].filter(Boolean).join(", "), lawnSqFt: p.lawnSqFt, frontSqFt: p.frontSqFt, backSqFt: p.backSqFt, otherSqFt: p.otherSqFt, custom: p.custom }))} />
             <CustomerCredits customerId={id} onChange={() => setCreditVersion((v) => v + 1)}

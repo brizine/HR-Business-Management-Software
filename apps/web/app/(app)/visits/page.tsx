@@ -101,7 +101,7 @@ function WorkOrders() {
       <ErrorBox error={list.error || invoice.error} />
       {view === "invoice" && items.length > 0 && (
         <div className="card row" style={{ justifyContent: "space-between" }}>
-          <span>{picked.length ? `${picked.length} picked · ${formatMoney(items.filter((v) => picked.includes(v.id)).reduce((s, v) => s + (v.totalCents ?? 0), 0))}` : "Pick the work orders to invoice (one draft invoice per customer and property)."}</span>
+          <span>{picked.length ? `${picked.length} picked · ${formatMoney(items.filter((v) => picked.includes(v.id)).reduce((s, v) => s + (v.billableCents ?? v.totalCents ?? 0), 0))}` : "Pick the work orders to invoice (one draft invoice per customer and property)."}</span>
           <span className="row">
             <button type="button" className="btn" onClick={() => setPicked(picked.length === items.length ? [] : items.map((v) => v.id))}>{picked.length === items.length ? "Pick none" : "Pick all"}</button>
             <button type="button" className="btn primary" disabled={!picked.length || invoice.busy} onClick={() => invoice.run(async () => {
@@ -125,7 +125,7 @@ function WorkOrders() {
                   <td>{v.customer.name}<div className="muted" style={{ fontSize: 13 }}>{v.property?.address ?? v.location ?? ""}</div></td>
                   <td><Link href={`/visits/${v.id}`}>{v.title}</Link>{v.seriesId && <span className="todo-repeat" title={v.repeatLabel ?? "Repeats"}> ↻</span>}{v.fileCount > 0 && <span className="muted" title={`${v.fileCount} photos and documents`}> · 📎 {v.fileCount}</span>}<div><VisitTags v={v} /></div></td>
                   <td>{v.crew && <span className="visit-dot" style={{ background: v.crew.color }} />}{crewNames(v) || <span className="muted">No crew</span>}</td>
-                  {manager && <td style={{ textAlign: "right" }}>{v.billing === "invoice" ? formatMoney(v.totalCents) : <span className="muted">No charge</span>}</td>}
+                  {manager && <td style={{ textAlign: "right" }}>{v.billing === "invoice" ? formatMoney(v.totalCents) : v.billing === "level" ? <><span className="badge lb" title={`Billed by level billing agreement ${v.levelAgreement?.label ?? ""}`}>{v.levelAgreement?.label ?? "LB"}</span>{v.billableCents ? <div>{formatMoney(v.billableCents)}</div> : null}</> : <span className="muted">No charge</span>}</td>}
                   <td><VisitStatus v={v} />{v.invoiced && <div><Link className="muted" style={{ fontSize: 12 }} href={`/invoices/${v.invoice!.id}`}>{v.invoice!.number ? `Invoice ${v.invoice!.number}` : "Draft invoice"}</Link></div>}</td>
                 </tr>
               ))}</tbody>

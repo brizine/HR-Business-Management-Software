@@ -33,7 +33,8 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
   const update = (next: Visit) => data.setData({ ...v, ...next });
   const mapUrl = v.property ? (v.property.lat != null ? `https://www.google.com/maps/search/?api=1&query=${v.property.lat},${v.property.lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v.property.address)}`) : null;
   const remove = (scope: "one" | "following") => act.run(async () => { await api(`/visits/${v.id}?scope=${scope}`, { method: "DELETE" }); router.push("/visits"); });
-  const canInvoice = v.canManage && v.billing === "invoice" && !v.invoiced && v.status !== "skipped" && v.lines.length > 0;
+  // On level billing, only the lines its agreement doesn't cover are invoiced from the work order.
+  const canInvoice = v.canManage && (v.billing === "invoice" || (v.billing === "level" && v.lines.some((l) => !l.covered))) && !v.invoiced && v.status !== "skipped" && v.lines.length > 0;
 
   return (
     <>
@@ -93,8 +94,8 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
             <h2 style={{ margin: 0 }}>Work and Billing</h2>
             <table className="pt-lines">
               <tbody>{v.lines.map((l) => (
-                <tr key={l.id}><td>{l.description}{areaSummary(l, v.property, sizes.names) ? <span className="muted"> · {areaSummary(l, v.property, sizes.names)}</span> : null}{l.quantity !== 1 ? ` × ${l.quantity}` : ""}{l.budgetedHours ? <span className="muted"> · {l.budgetedHours} h</span> : null}{v.canManage && l.taxRate ? <span className="muted"> · taxed {formatTaxRate(l.taxRate)}</span> : null}</td>
-                  {v.canManage && <td className="num">{formatMoney(l.amountCents)}</td>}</tr>
+                <tr key={l.id}><td>{l.description}{areaSummary(l, v.property, sizes.names) ? <span className="muted"> · {areaSummary(l, v.property, sizes.names)}</span> : null}{l.quantity !== 1 ? ` × ${l.quantity}` : ""}{l.budgetedHours ? <span className="muted"> · {l.budgetedHours} h</span> : null}{v.canManage && l.taxRate ? <span className="muted"> · taxed {formatTaxRate(l.taxRate)}</span> : null}{l.covered && <span className="muted"> · included in level billing</span>}</td>
+                  {v.canManage && <td className={`num${l.covered ? " line-covered" : ""}`}>{formatMoney(l.amountCents)}</td>}</tr>
               ))}</tbody>
               {v.canManage && (() => {
                 const tax = taxFor(v.lines.map((l) => ({ quantity: l.quantity, unitPriceCents: l.unitPriceCents ?? 0, taxRate: l.taxRate ?? 0 })));
@@ -108,7 +109,9 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
             </table>
             {!v.lines.length && <p className="muted" style={{ margin: 0 }}>No line items.</p>}
             <dl className="facts">
-              <dt>Billing</dt><dd>{VISIT_BILLING_LABELS[v.billing]}</dd>
+              <dt>Billing</dt><dd>{v.levelAgreement
+                ? <><span className="badge lb">{v.levelAgreement.label}</span> {v.canManage ? <Link href={`/level-billing/${v.levelAgreement.id}`}>{v.levelAgreement.name}</Link> : v.levelAgreement.name}{v.canManage && v.billableCents != null && <span className="muted"> · {v.billableCents ? `${formatMoney(v.billableCents)} invoiced from this work order` : "nothing else to invoice"}</span>}</>
+                : VISIT_BILLING_LABELS[v.billing]}</dd>
               {v.invoice && <><dt>Invoice</dt><dd><Link href={`/invoices/${v.invoice.id}`}>{v.invoice.number ? `Invoice ${v.invoice.number}` : "Draft invoice"}</Link> · {v.invoice.status}</dd></>}
               {v.startedAt && <><dt>Arrived</dt><dd>{fmtDateTime(v.startedAt)}</dd></>}
               {v.completedAt && <><dt>Completed</dt><dd>{fmtDateTime(v.completedAt)}{v.finishedBy ? ` by ${v.finishedBy}` : ""}{v.trackedMinutes != null ? ` · ${trackedLabel(v.trackedMinutes)} on site` : ""}</dd></>}

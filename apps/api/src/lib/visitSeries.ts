@@ -9,6 +9,7 @@ import { customers, visitAssignees, visitFormEntries, visitForms, visitLines, vi
 import type { Tx } from "./crm";
 import { HttpError } from "./errors";
 import { tripChargeCents } from "./mapCodes";
+import { liveAgreement } from "./levelBilling";
 import { companyToday } from "./payRates";
 import { syncVisitForms } from "./visitForms";
 
@@ -42,6 +43,7 @@ export async function templateFromVisit(tx: Tx, visitId: string): Promise<VisitT
   return {
     fields: {
       title: v.title, customerId: v.customerId, propertyId: v.propertyId, color: v.color, location: v.location, billing: v.billing as VisitTemplate["fields"]["billing"], crewId: v.crewId,
+      levelAgreementId: v.billing === "level" ? v.levelAgreementId : null,
       tagIds: v.tagIds, startTime: v.startTime, endTime: v.endTime, notes: v.notes, budgetedHours: v.budgetedHours, priority: v.priority, windowStart: v.windowStart, windowEnd: v.windowEnd,
       custom: v.custom as Record<string, unknown>,
     },
@@ -64,12 +66,15 @@ export async function makeFromTemplate(tx: Tx, o: { companyId: string; seriesId:
     ...t.lines.filter((l) => !(l.serviceTypeId == null && l.description === TRIP_CHARGE_LABEL)),
     ...(trip > 0 ? [{ serviceTypeId: null, description: TRIP_CHARGE_LABEL, quantity: 1, budgetedHours: null, unitPriceCents: trip, taxRate: 0, lawnArea: "whole", lawnAreaSqFt: null }] : []),
   ];
+  // On a level billing agreement only while it's running (one that ended or was cancelled bills them as usual).
+  const level = t.fields.billing === "level" ? await liveAgreement(tx, t.fields.levelAgreementId) : null;
+  const billing = { billing: t.fields.billing === "level" && !level ? "invoice" : t.fields.billing, levelAgreementId: level };
   const [{ n }] = await tx.select({ n: max(visits.number) }).from(visits).where(eq(visits.companyId, o.companyId));
   let number = (n ?? 1000) + 1;
   const rows: Visit[] = [];
   for (const date of o.dates) {
     const [v] = await tx.insert(visits).values({
-      ...t.fields, custom: t.fields.custom as Visit["custom"], companyId: o.companyId, number: number++, date, endDate: null, seriesId: o.seriesId, repeatLabel: o.label,
+      ...t.fields, ...billing, custom: t.fields.custom as Visit["custom"], companyId: o.companyId, number: number++, date, endDate: null, seriesId: o.seriesId, repeatLabel: o.label,
       budgetedHours: t.fields.budgetedHours ?? (visitLineHours(lines) || null), totalCents: visitTotal(lines), createdById: o.me,
     }).returning();
     rows.push(v);
@@ -301,7 +306,9 @@ export async function seriesStopped(companyId: string, seriesId: string) {
 
 export interface SeriesInfo {
   id: string; label: string; rule: VisitRule; offMonths: number[]; startDate: string; end: string;
-  customer: { id: string; name: string } | null; title: string;
+  customer: { id: string; name: string } | null; title: string; propertyId: string | null;
+  lines: { serviceTypeId: string | null; description: string; quantity: number; unitPriceCents: number }[];
+  levelAgreementId: string | null;
   paused: { at: string; from: string | null } | null; stopped: boolean;
   /** Its open work orders from today on. */
   left: number; next: { id: string; number: number; date: string } | null; lastDate: string | null;
@@ -324,7 +331,10 @@ export async function seriesInfo(companyId: string, seriesId: string, today?: st
   const ended = !s.pausedAt && !upcoming.length && !moreToCome;
   return {
     id: s.id, label: s.label, rule: r, offMonths: s.offMonths, startDate: s.startDate, end: describeVisitEnd(r),
-    customer: c ? { id: c.id, name: customerName(c) } : null, title: s.template.fields.title,
+    customer: c ? { id: c.id, name: customerName(c) } : null, title: s.template.fields.title, propertyId: s.template.fields.propertyId,
+    /** What each one does (for "Bill With Level Billing"), and the agreement it's billed by. */
+    lines: s.template.lines.map((l) => ({ serviceTypeId: l.serviceTypeId, description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents })),
+    levelAgreementId: s.template.fields.billing === "level" ? s.template.fields.levelAgreementId ?? null : null,
     paused: s.pausedAt ? { at: s.pausedAt.toISOString(), from: s.pausedFrom } : null, stopped: !!s.stoppedAt,
     left: upcoming.length, next: upcoming[0]?.date ? { id: upcoming[0].id, number: upcoming[0].number, date: upcoming[0].date } : null, lastDate: last,
     endingSoon: !s.pausedAt && !moreToCome && !!last && daysBetween(day, last) <= VISIT_SERIES_ENDING_DAYS, ended,

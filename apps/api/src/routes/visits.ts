@@ -28,6 +28,7 @@ import { chemicalOptions, snapshotFromTech } from "../lib/techChemicals";
 import { except, notify } from "../lib/notify";
 import { weatherAfterComplete } from "../lib/weather";
 import { changeSeries, createSeriesRow, customerSeries, pauseSeries, resumeSeries, seriesEdited, seriesInfo, seriesStopped } from "../lib/visitSeries";
+import { agreementsById, checkLevelLink, hasBillableSql, isCovered } from "../lib/levelBilling";
 
 type Visit = typeof visits.$inferSelect;
 /** Customers & billing managers schedule, see and invoice every work order; the crew sees theirs. */
@@ -76,15 +77,23 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
   const crewIds = [...new Set(rows.map((v) => v.crewId).filter((x): x is string => !!x))];
   const cr = crewIds.length ? await db.select({ id: crews.id, name: crews.name, color: crews.color }).from(crews).where(inArray(crews.id, crewIds)) : [];
   const forms = await formsByVisit(ids);
+  const levels = await agreementsById(rows.map((v) => (v.billing === "level" ? v.levelAgreementId : null)));
   const name = (id: string | null) => { const e = es.find((x) => x.id === id); return e ? `${e.firstName} ${e.lastName}` : null; };
   return rows.map((v) => {
     const c = cs.find((x) => x.id === v.customerId)!;
     const p = ps.find((x) => x.id === v.propertyId);
     const i = inv.find((x) => x.id === v.invoiceId);
+    const mine = lines.filter((l) => l.visitId === v.id).map((l) => ({ ...l, covered: isCovered(v, l, levels) }));
+    const level = v.billing === "level" && v.levelAgreementId ? levels.get(v.levelAgreementId) : undefined;
+    // What the work order invoices itself: everything, or (on level billing) the lines its agreement doesn't cover.
+    const billable = v.billing === "none" ? 0 : mine.filter((l) => !l.covered).reduce((sum, l) => sum + l.amountCents, 0);
+    const invoicesItself = v.billing === "invoice" || (v.billing === "level" && mine.some((l) => !l.covered));
     return {
       ...v,
       totalCents: showPrices ? v.totalCents : null,
-      lines: lines.filter((l) => l.visitId === v.id).map((l) => ({ ...l, unitPriceCents: showPrices ? l.unitPriceCents : null, amountCents: showPrices ? l.amountCents : null })),
+      billableCents: showPrices ? billable : null,
+      levelAgreement: level ? { id: level.id, number: level.number, label: `LB-${level.number}`, name: level.name, status: level.status } : null,
+      lines: mine.map((l) => ({ ...l, unitPriceCents: showPrices ? l.unitPriceCents : null, amountCents: showPrices ? l.amountCents : null })),
       assignees: crew.filter((x) => x.visitId === v.id).map(({ id, firstName, lastName }) => ({ id, firstName, lastName })),
       customer: { id: c.id, name: customerName(c), phone: c.phone, tagIds: c.tagIds },
       property: p ? { id: p.id, name: p.name, address: formatAddress(p), gateCode: p.gateCode, pets: p.pets, accessNotes: p.accessNotes, lawnSqFt: p.lawnSqFt, frontSqFt: p.frontSqFt, backSqFt: p.backSqFt, otherSqFt: p.otherSqFt, lat: p.lat, lng: p.lng, custom: p.custom, contacts: contacts.filter((k) => k.propertyId === p.id).map(({ propertyId: _p, ...k }) => k) } : null,
@@ -94,7 +103,7 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
       /** Its visit forms, and whether each has been submitted. */
       forms: forms.get(v.id) ?? [],
       tags: (v.tagIds ?? []).map((id) => tagRows.find((t) => t.id === id)).filter((t): t is { id: string; name: string; color: string } => !!t),
-      invoiced: v.billing === "invoice" ? !!i && i.status !== "void" : null,
+      invoiced: invoicesItself ? !!i && i.status !== "void" : null,
       trackedMinutes: minutesBetween(v.startedAt, v.completedAt),
       finishedBy: name(v.finishedById),
       createdBy: name(v.createdById),
@@ -120,8 +129,9 @@ function requireManager(req: FastifyRequest) {
   if (!canManageVisits(req)) throw new HttpError(403, "Scheduling work orders needs Customers & billing access");
 }
 
-/** Checks the customer, property, services and crew before saving. */
-async function checkInput(companyId: string, body: VisitUpdate) {
+/** Checks the customer, property, services, crew and level billing agreement before saving. */
+async function checkInput(companyId: string, body: VisitUpdate, current?: string | null) {
+  if (body.billing === "level") await checkLevelLink(companyId, { customerId: body.customerId, propertyId: body.propertyId, agreementId: body.levelAgreementId!, current });
   const [c] = await db.select({ id: customers.id }).from(customers).where(and(eq(customers.id, body.customerId), eq(customers.companyId, companyId)));
   if (!c) throw new HttpError(404, "Customer not found");
   const [p] = await db.select({ id: properties.id }).from(properties).innerJoin(propertyAssignments, eq(propertyAssignments.propertyId, properties.id))
@@ -151,6 +161,7 @@ async function checkInput(companyId: string, body: VisitUpdate) {
 
 const fields = (b: VisitUpdate) => ({
   title: b.title, customerId: b.customerId, propertyId: b.propertyId, color: b.color, location: b.location ?? null, billing: b.billing, crewId: b.crewId ?? null,
+  levelAgreementId: b.billing === "level" ? b.levelAgreementId ?? null : null,
   tagIds: [...new Set(b.tagIds)],
   startTime: b.startTime ?? null, endTime: b.startTime ? b.endTime ?? null : null, notes: b.notes ?? null,
   budgetedHours: b.budgetedHours ?? (b.lines.length ? visitLineHours(b.lines) || null : null),
@@ -186,12 +197,19 @@ export async function invoiceVisitsFor(companyId: string, sub: string | null, id
   const live = invIds.length ? await db.select({ id: invoices.id }).from(invoices).where(and(inArray(invoices.id, invIds), sql`${invoices.status} <> 'void'`)) : [];
   for (const v of rows) {
     if (v.status === "skipped") throw new HttpError(400, `${visitNumber(v.number)} was skipped, so there's nothing to invoice`);
-    if (v.billing !== "invoice") throw new HttpError(400, `${visitNumber(v.number)} is set to "Don't invoice"`);
+    if (v.billing === "none") throw new HttpError(400, `${visitNumber(v.number)} is set to "Don't invoice"`);
     if (v.invoiceId && live.some((x) => x.id === v.invoiceId)) throw new HttpError(400, `${visitNumber(v.number)} is already on an invoice`);
   }
-  const lines = await db.select({ l: visitLines, account: serviceTypes.incomeAccountCode, name: serviceTypes.name, invoiceText: serviceTypes.invoiceDescription }).from(visitLines).leftJoin(serviceTypes, eq(serviceTypes.id, visitLines.serviceTypeId))
-    .where(inArray(visitLines.visitId, ids)).orderBy(asc(visitLines.sortOrder));
-  for (const v of rows) if (!lines.some((x) => x.l.visitId === v.id)) throw new HttpError(400, `${visitNumber(v.number)} has no line items to invoice`);
+  // On level billing, the lines its agreement covers are billed by the agreement's monthly invoices, not here.
+  const levels = await agreementsById(rows.map((v) => (v.billing === "level" ? v.levelAgreementId : null)));
+  const lines = (await db.select({ l: visitLines, account: serviceTypes.incomeAccountCode, name: serviceTypes.name, invoiceText: serviceTypes.invoiceDescription }).from(visitLines).leftJoin(serviceTypes, eq(serviceTypes.id, visitLines.serviceTypeId))
+    .where(inArray(visitLines.visitId, ids)).orderBy(asc(visitLines.sortOrder)))
+    .filter((x) => !isCovered(rows.find((v) => v.id === x.l.visitId)!, x.l, levels));
+  for (const v of rows) {
+    if (!lines.some((x) => x.l.visitId === v.id)) {
+      throw new HttpError(400, v.billing === "level" ? `${visitNumber(v.number)}'s services are all billed by its level billing agreement` : `${visitNumber(v.number)} has no line items to invoice`);
+    }
+  }
   // The names of the company's own size fields, for a line's "(side yard only)" note.
   const sizeNames = lines.some((x) => x.l.lawnArea.startsWith("cf:")) ? areaNames(await fieldsFor(companyId, "property")) : null;
   const today = await companyToday(companyId);
@@ -254,7 +272,7 @@ const routes: FastifyPluginAsync = async (app) => {
     else if (who) where.push(exists(db.select({ x: sql`1` }).from(visitAssignees).where(and(eq(visitAssignees.visitId, visits.id), eq(visitAssignees.employeeId, who)))));
     // Ready to invoice: completed, billed, not on a live invoice.
     if (q.invoiceable === "true") {
-      where.push(eq(visits.status, "completed"), eq(visits.billing, "invoice"));
+      where.push(eq(visits.status, "completed"), hasBillableSql);
       where.push(or(isNull(visits.invoiceId), sql`exists (select 1 from invoices i where i.id = ${visits.invoiceId} and i.status = 'void')`));
     }
     if (q.q?.trim()) {
@@ -342,6 +360,7 @@ const routes: FastifyPluginAsync = async (app) => {
         const template: VisitTemplate = {
           fields: {
             title: body.title, customerId: body.customerId, propertyId: body.propertyId, color: body.color, location: body.location ?? null, billing: body.billing, crewId: body.crewId ?? null,
+            levelAgreementId: body.billing === "level" ? body.levelAgreementId ?? null : null,
             tagIds: [...new Set(body.tagIds)], startTime: body.startTime ?? null, endTime: body.startTime ? body.endTime ?? null : null, notes: body.notes ?? null,
             budgetedHours: body.budgetedHours ?? null, priority: body.priority ?? "normal", windowStart: body.windowStart ?? null, windowEnd: body.windowStart ? body.windowEnd ?? null : null,
             custom: custom as Record<string, unknown>,
@@ -379,7 +398,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const v = await findVisit(req, req.params.id);
     const body = parse(visitUpdateSchema, req.body);
     const { companyId, sub: me } = req.user;
-    const crew = await checkInput(companyId, body);
+    const crew = await checkInput(companyId, body, v.levelAgreementId);
     const forms = body.formIds ? await formsFor(companyId, body.formIds) : null;
     const before = new Set((await db.select({ id: visitAssignees.employeeId }).from(visitAssignees).where(eq(visitAssignees.visitId, v.id))).map((r) => r.id));
     const shift = v.date && body.date ? Math.round((Date.parse(body.date) - Date.parse(v.date)) / 86_400_000) : 0;

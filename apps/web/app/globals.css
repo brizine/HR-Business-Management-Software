@@ -2816,3 +2816,13 @@ button.hp-card:hover { border-color: var(--primary); }
 .prop-coords label { font-size: 13px; color: var(--muted); }
 .prop-item .prop-coords input:not([type="checkbox"]) { flex: 1 1 220px; width: auto; min-width: 0; max-width: 340px; }
 .prop-coords-value { color: var(--text); font-variant-numeric: tabular-nums; user-select: all; }
+
+/* Level billing agreements */
+.lb-services { width: 100%; }
+.lb-services td { vertical-align: top; }
+.lb-services input, .lb-services select { width: 100%; }
+.lb-totals { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; padding: 10px 12px; border-radius: 10px; background: var(--info-bg); }
+.lb-totals > div { display: flex; flex-direction: column; }
+.lb-totals strong { font-size: 18px; }
+.badge.lb { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); font-weight: 600; }
+.line-covered { color: var(--muted); }

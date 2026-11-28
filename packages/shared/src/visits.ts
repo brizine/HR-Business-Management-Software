@@ -18,9 +18,10 @@ export const VISIT_STATUSES = ["open", "on_site", "completed", "skipped"] as con
 export type VisitStatus = (typeof VISIT_STATUSES)[number];
 export const VISIT_STATUS_LABELS: Record<VisitStatus, string> = { open: "Open", on_site: "On site", completed: "Completed", skipped: "Skipped" };
 
-export const VISIT_BILLING = ["invoice", "none"] as const;
+/** "level": the services a level billing plan covers are billed by the plan's monthly invoices; anything else is invoiced. */
+export const VISIT_BILLING = ["invoice", "level", "none"] as const;
 export type VisitBilling = (typeof VISIT_BILLING)[number];
-export const VISIT_BILLING_LABELS: Record<VisitBilling, string> = { invoice: "Invoice services", none: "Don't invoice" };
+export const VISIT_BILLING_LABELS: Record<VisitBilling, string> = { invoice: "Invoice services", level: "Level billing agreement", none: "Don't invoice" };
 
 export const VISIT_SCHEDULING = ["single", "repeat", "waitlist"] as const;
 export type VisitScheduling = (typeof VISIT_SCHEDULING)[number];
@@ -89,6 +90,8 @@ const visitFields = z.object({
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Pick a color").default(DEFAULT_TODO_COLOR),
   location: z.preprocess(blankToNull, z.string().trim().max(300).nullable()).optional(),
   billing: z.enum(VISIT_BILLING).default("invoice"),
+  /** The level billing plan, when billing is "level". */
+  levelAgreementId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
   lines: z.array(visitLineSchema).max(50).default([]),
   scheduling: z.enum(VISIT_SCHEDULING).default("single"),
   date: z.preprocess(blankToNull, isoDate.nullable()).optional(),
@@ -128,6 +131,7 @@ type VisitFields = z.infer<typeof visitFields>;
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
 function checkVisit(v: Partial<VisitFields>, ctx: z.RefinementCtx) {
+  if (v.billing === "level" && !v.levelAgreementId) ctx.addIssue({ code: "custom", path: ["levelAgreementId"], message: "Pick the level billing agreement" });
   checkWaitWindow(v, (path, message) => ctx.addIssue({ code: "custom", path: [path], message }));
   const waitlist = v.scheduling === "waitlist";
   if (!waitlist && !v.date) ctx.addIssue({ code: "custom", path: ["date"], message: "Pick the date (or add it to the waitlist)" });
@@ -318,6 +322,8 @@ export const visitSeriesDateSchema = z.object({ from: isoDate });
 export interface VisitTemplate {
   fields: {
     title: string; customerId: string; propertyId: string | null; color: string; location: string | null; billing: VisitBilling; crewId: string | null;
+    /** Older templates have none. */
+    levelAgreementId?: string | null;
     tagIds: string[]; startTime: string | null; endTime: string | null; notes: string | null; budgetedHours: number | null;
     priority: string; windowStart: string | null; windowEnd: string | null; custom: Record<string, unknown>;
   };

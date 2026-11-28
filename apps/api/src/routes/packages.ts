@@ -6,6 +6,7 @@ import {
   type PackageInput, type PropertyPackageStatus,
 } from "@crewdesk/shared";
 import { tripChargeCents } from "../lib/mapCodes";
+import { liveAgreement } from "../lib/levelBilling";
 import { db } from "../db";
 import { crewMembers, crews, customers, packageLines, packages, properties, propertyAssignments, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitLines, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
@@ -85,7 +86,7 @@ async function enrollmentViews(companyId: string, by: { propertyId?: string; cus
     const mine = rounds.filter((x) => x.r.propertyPackageId === e.id).map(({ r, l, service }) => {
       const v = made.find((x) => x.propertyPackageId === e.id && x.packageRoundId === l.id);
       return {
-        roundId: l.id, name: l.description, service, startDate: l.startDate, endDate: l.endDate, minDays: l.minDays, included: r.included, quantity: r.quantity,
+        roundId: l.id, name: l.description, service, serviceTypeId: l.serviceTypeId, startDate: l.startDate, endDate: l.endDate, minDays: l.minDays, included: r.included, quantity: r.quantity,
         unitPriceCents: r.unitPriceCents, budgetedHours: r.budgetedHours,
         // A round that was missed (its window ended with no work order) isn't part of this season's total.
         amountCents: r.included && r.unitPriceCents != null && (v || !roundMissed(l, today)) ? lineAmount({ quantity: r.quantity, unitPriceCents: r.unitPriceCents }) : 0,
@@ -94,7 +95,7 @@ async function enrollmentViews(companyId: string, by: { propertyId?: string; cus
     });
     return {
       id: e.id, propertyId: e.propertyId, packageId: e.packageId, packageName: e.packageName, renewal: e.renewal, status: e.status as PropertyPackageStatus, notes: e.notes, startedOn: e.startedOn,
-      pausedAt: e.pausedAt, cancelledAt: e.cancelledAt, crew: e.crewId ? { id: e.crewId, name: crewName ?? "", color: crewColor ?? "#2563eb" } : null,
+      pausedAt: e.pausedAt, cancelledAt: e.cancelledAt, levelAgreementId: e.levelAgreementId, crew: e.crewId ? { id: e.crewId, name: crewName ?? "", color: crewColor ?? "#2563eb" } : null,
       property: { id: p.id, address: formatAddress(p), mapCode: p.mapCode }, customer: { id: c.id, name: customerName(c) },
       rounds: mine, totalCents: mine.reduce((s, r) => s + r.amountCents, 0),
     };
@@ -126,6 +127,8 @@ async function makeRoundVisits(tx: Tx, o: {
   ])] : [];
   // A property in a map code with a trip charge: every round's work order carries it, as one made by hand does.
   const trip = await tripChargeCents(companyId, property?.mapCode, tx);
+  // A package billed by a level billing agreement (while it's running): its rounds' work orders go on it.
+  const level = await liveAgreement(tx, e.levelAgreementId);
   let number = await nextVisitNumber(tx, companyId);
   for (const item of o.items) {
     const s = services.find((x) => x.id === item.round.serviceTypeId);
@@ -133,7 +136,7 @@ async function makeRoundVisits(tx: Tx, o: {
     const [line] = packageToLines([{ serviceTypeId: s?.id ?? null, description: s?.name ?? item.round.description, quantity: item.quantity, budgetedHours: item.budgetedHours, unitPriceCents: item.unitPriceCents }], services as never, property);
     const amountCents = lineAmount({ quantity: item.quantity, unitPriceCents: item.unitPriceCents });
     const [v] = await tx.insert(visits).values({
-      companyId, number: number++, title: item.round.description, customerId: e.customerId, propertyId: e.propertyId, billing: "invoice", crewId: e.crewId,
+      companyId, number: number++, title: item.round.description, customerId: e.customerId, propertyId: e.propertyId, billing: level ? "level" : "invoice", levelAgreementId: level, crewId: e.crewId,
       date: null, waitingSince: new Date(), notes: item.round.notes, budgetedHours: item.budgetedHours || null, totalCents: amountCents + trip,
       releaseOn: item.missed ? null : item.round.startDate, dueBy: item.missed ? null : item.round.endDate, minDaysAfterLast: item.round.minDays || null,
       propertyPackageId: e.id, packageRoundId: item.round.id, custom, createdById: o.me,

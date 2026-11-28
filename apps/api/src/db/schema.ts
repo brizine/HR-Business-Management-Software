@@ -1985,6 +1985,9 @@ export const invoices = pgTable(
     voidedAt: timestamp("voided_at", { withTimezone: true }),
     voidReason: text("void_reason"),
     bigcapitalInvoiceId: text("bigcapital_invoice_id"),
+    /** A level billing agreement's invoice: which one, and which of its monthly invoices (none on its settle-up invoice). */
+    levelAgreementId: uuid("level_agreement_id").references((): AnyPgColumn => levelBillingAgreements.id, { onDelete: "set null" }),
+    levelIndex: integer("level_index"),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     /** Custom field values (custom_fields), by field id. */
@@ -1993,6 +1996,7 @@ export const invoices = pgTable(
   },
   (t) => [
     uniqueIndex("invoices_company_number_idx").on(t.companyId, t.number),
+    index("invoices_level_idx").on(t.levelAgreementId),
     index("invoices_company_status_idx").on(t.companyId, t.status),
     index("invoices_customer_idx").on(t.customerId),
     uniqueIndex("invoices_pay_token_idx").on(t.payToken),
@@ -2367,6 +2371,57 @@ export const visitSeries = pgTable(
   (t) => [index("visit_series_company_idx").on(t.companyId), index("visit_series_customer_idx").on(t.customerId)],
 );
 
+/**
+ * Level billing agreements: the same amount billed every month, however many visits happen. It covers some
+ * services, each priced for the whole term, spread over a number of monthly invoices. Work orders linked to it
+ * (billing "level") don't invoice those services. Settled up when it ends or is cancelled.
+ */
+export const levelBillingAgreements = pgTable(
+  "level_billing_agreements",
+  {
+    id: id(),
+    companyId: companyId(),
+    /** LB-1, LB-2… per company. */
+    number: integer("number").notNull(),
+    customerId: uuid("customer_id").notNull().references(() => customers.id, { onDelete: "restrict" }),
+    propertyId: uuid("property_id").references(() => properties.id, { onDelete: "set null" }),
+    /** The office's own reference code. */
+    reference: text("reference"),
+    /** On each invoice ("2027 Lawn Program"). */
+    name: text("name").notNull(),
+    /** The services it covers: planned visits, and the price for the whole term. */
+    services: jsonb("services").$type<import("@crewdesk/shared").LevelService[]>().notNull(),
+    discountCents: integer("discount_cents").notNull().default(0),
+    firstBillDate: date("first_bill_date").notNull(),
+    /** The day of the month invoices go out (from the first date; 31 = the month's last day). */
+    billingDay: integer("billing_day").notNull(),
+    invoiceCount: integer("invoice_count").notNull(),
+    /** How many of its monthly invoices have been made (a voided one still counts; the rest even out). */
+    billedCount: integer("billed_count").notNull().default(0),
+    /** When the next one is due (after the last, when one more would be: extending carries on from it). */
+    nextBillDate: date("next_bill_date").notNull(),
+    autoCreate: boolean("auto_create").notNull().default(true),
+    /** "active", "paused", "ended" (settled after its last invoice) or "cancelled". */
+    status: text("status").notNull().default("active"),
+    pausedAt: timestamp("paused_at", { withTimezone: true }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    /** Settled up: how (a final invoice, a credit, or let go), for how much. */
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    settlement: jsonb("settlement").$type<{ kind: "invoice" | "credit" | "none"; amountCents: number; diffCents: number; invoiceId?: string; creditId?: string; note?: string | null; by: string | null }>(),
+    /** Renewed from this one (the next term). */
+    renewedFromId: uuid("renewed_from_id").references((): AnyPgColumn => levelBillingAgreements.id, { onDelete: "set null" }),
+    notes: text("notes"),
+    createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("level_agreements_company_number_idx").on(t.companyId, t.number),
+    index("level_agreements_customer_idx").on(t.customerId),
+    index("level_agreements_due_idx").on(t.status, t.nextBillDate),
+  ],
+);
+
 export const todos = pgTable(
   "todos",
   {
@@ -2516,6 +2571,8 @@ export const visits = pgTable(
     packageRoundId: uuid("package_round_id").references((): AnyPgColumn => packageLines.id, { onDelete: "set null" }),
     /** "Every 6 weeks (not Dec, Jan, Feb)" for a series. */
     repeatLabel: text("repeat_label"),
+    /** Billing "level": the level billing agreement whose services it does (those aren't invoiced from the work order). */
+    levelAgreementId: uuid("level_agreement_id").references((): AnyPgColumn => levelBillingAgreements.id, { onDelete: "set null" }),
     invoiceId: uuid("invoice_id").references(() => invoices.id, { onDelete: "set null" }),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -2655,6 +2712,8 @@ export const propertyPackages = pgTable(
     /** "active", "paused" or "cancelled". */
     status: text("status").notNull().default("active"),
     notes: text("notes"),
+    /** Billed by this level billing agreement: its rounds' work orders are linked to it. */
+    levelAgreementId: uuid("level_agreement_id").references((): AnyPgColumn => levelBillingAgreements.id, { onDelete: "set null" }),
     startedOn: date("started_on").notNull(),
     pausedAt: timestamp("paused_at", { withTimezone: true }),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),

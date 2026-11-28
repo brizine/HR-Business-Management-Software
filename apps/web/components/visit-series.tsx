@@ -16,6 +16,7 @@ import { ErrorBox } from "./ui";
 export type SeriesInfo = {
   id: string; label: string; rule: VisitRule; offMonths: number[]; startDate: string; end: string;
   customer: { id: string; name: string } | null; title: string;
+  levelAgreementId?: string | null;
   paused: { at: string; from: string | null } | null; stopped: boolean;
   left: number; next: { id: string; number: number; date: string } | null; lastDate: string | null;
   endingSoon: boolean; ended: boolean;
@@ -82,6 +83,7 @@ export function SeriesBox({ series: s, visitId, visitDate, today, canManage, onC
           {s.left ? <>{n(s.left, "work order")}{s.next && <> · next <Link href={`/visits/${s.next.id}`}>{visitNumber(s.next.number)}</Link> on {day(s.next.date)}</>}{s.lastDate && s.left > 1 ? ` · last on ${day(s.lastDate)}` : ""}</> : "None"}
         </dd>
       </dl>
+      {s.levelAgreementId && <p style={{ margin: 0 }}><span className="badge lb">LB</span> Billed by a <Link href={`/level-billing/${s.levelAgreementId}`}>level billing agreement</Link>: its new work orders go on it too.</p>}
       {s.endingSoon && <p className="warn-text" style={{ margin: 0 }}>This series ends on {day(s.lastDate)} and makes no more. Extend it below (a later end, or no end date) to keep the work coming.</p>}
       {canManage && !s.stopped && (
         <div className="row">
@@ -89,6 +91,7 @@ export function SeriesBox({ series: s, visitId, visitDate, today, canManage, onC
           {s.paused
             ? <button type="button" className="btn primary" onClick={() => setOpen("resume")}>Resume…</button>
             : <button type="button" className="btn" onClick={() => setOpen("pause")} title="Take its work orders off from a date, until you resume it">Pause…</button>}
+          {!s.levelAgreementId && <Link className="btn" href={`/level-billing/new?seriesId=${s.id}`} title="Bill this recurring work order the same amount every month instead of visit by visit">Bill with Level Billing</Link>}
         </div>
       )}
       {s.stopped && <p className="muted" style={{ margin: 0 }}>Its later work orders were deleted, so it makes no more.</p>}

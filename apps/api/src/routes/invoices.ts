@@ -7,7 +7,7 @@ import {
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { newRecordCustom, updatedCustom } from "../lib/customFields";
-import { companies, creditApplications, customerContacts, customerCredits, customers, invoiceLateFees, invoiceLines, invoicePayments, invoices, paymentRefunds, prepayments, properties, serviceTypes } from "../db/schema";
+import { companies, creditApplications, customerContacts, customerCredits, customers, invoiceLateFees, invoiceLines, invoicePayments, invoices, paymentRefunds, prepayments, properties, serviceTypes, levelBillingAgreements } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
@@ -385,8 +385,11 @@ const routes: FastifyPluginAsync = async (app) => {
       .where(and(eq(creditApplications.invoiceId, inv.id), isNull(creditApplications.removedAt))).orderBy(asc(creditApplications.createdAt));
     const openCredits = (await creditsFor(companyId, cust.id)).credits.filter((c) => c.leftCents > 0 && !c.prepaymentId);
     const lateFees = await db.select().from(invoiceLateFees).where(eq(invoiceLateFees.invoiceId, inv.id)).orderBy(asc(invoiceLateFees.days));
+    const [level] = inv.levelAgreementId ? await db.select({ id: levelBillingAgreements.id, number: levelBillingAgreements.number, name: levelBillingAgreements.name, invoiceCount: levelBillingAgreements.invoiceCount })
+      .from(levelBillingAgreements).where(eq(levelBillingAgreements.id, inv.levelAgreementId)) : [];
     return {
-      ...inv, payToken: undefined, lateFees, balanceCents: invoiceBalance(inv), overdue: isOverdue(inv, today), lines, payments, sync, credits: appliedCredits,
+      ...inv, payToken: undefined, lateFees,
+      levelBilling: level ? { id: level.id, label: `LB-${level.number}`, name: level.name, what: inv.levelIndex ? `${inv.levelIndex} of ${level.invoiceCount}` : "Settle-up" } : null, balanceCents: invoiceBalance(inv), overdue: isOverdue(inv, today), lines, payments, sync, credits: appliedCredits,
       availableCreditCents: inv.status === "sent" || inv.status === "partial" ? openCredits.filter((c) => !c.propertyId || c.propertyId === inv.propertyId).reduce((sum, c) => sum + c.leftCents, 0) : 0,
       openCredits: inv.status === "sent" || inv.status === "partial" ? openCredits.filter((c) => !c.propertyId || c.propertyId === inv.propertyId).map((c) => ({ id: c.id, number: c.number, description: c.description, leftCents: c.leftCents })) : [],
       payLink: payLinkFor(inv), onlinePayments: !!(await stripeConfig(companyId)),

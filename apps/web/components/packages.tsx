@@ -239,7 +239,7 @@ function PropertiesOnPackage({ packageId }: { packageId: string }) {
 
 type PropertyOption = { id: string; address: string; mapCode?: string | null; lawnSqFt?: number | null; frontSqFt?: number | null; backSqFt?: number | null; otherSqFt?: number | null; custom?: Record<string, unknown> | null };
 type RoundOnProperty = { roundId: string; name: string; service: string | null; startDate: string | null; endDate: string | null; minDays: number | null; included: boolean; quantity: number; unitPriceCents: number | null; budgetedHours: number | null; amountCents: number; visit: { id: string; number: number; status: string; date: string | null } | null };
-type Enrollment = { id: string; propertyId: string; packageId: string | null; packageName: string; renewal: PackageRenewal; status: PropertyPackageStatus; notes: string | null; startedOn: string; crew: { id: string; name: string } | null; property: { id: string; address: string }; rounds: RoundOnProperty[]; totalCents: number };
+type Enrollment = { id: string; propertyId: string; packageId: string | null; packageName: string; renewal: PackageRenewal; status: PropertyPackageStatus; notes: string | null; startedOn: string; crew: { id: string; name: string } | null; property: { id: string; address: string }; rounds: RoundOnProperty[]; totalCents: number; levelAgreementId?: string | null };
 type Crew = { id: string; name: string; active: boolean };
 
 /** Where a round stands for this property, in a few words. */
@@ -393,10 +393,12 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
             {[showProperty ? e.property.address : null, PACKAGE_RENEWAL_LABELS[e.renewal] ?? e.renewal, e.crew ? e.crew.name : "No crew", `${formatMoney(e.totalCents)} this season`, `since ${fmtDate(e.startedOn)}`].filter(Boolean).join(" · ")}
           </div>
           {e.notes && <div style={{ fontSize: 13 }}>{e.notes}</div>}
+          {e.levelAgreementId && <div style={{ fontSize: 13 }}><span className="badge lb">LB</span> Billed by a <Link href={`/level-billing/${e.levelAgreementId}`}>level billing agreement</Link>: its rounds aren&apos;t invoiced one by one.</div>}
         </div>
         {e.status !== "cancelled" && (
           <span className="row">
             <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>
+            {!e.levelAgreementId && e.totalCents > 0 && <Link className="btn" href={`/level-billing/new?propertyPackageId=${e.id}&propertyId=${e.propertyId}`} title="Bill this package the same amount every month instead of round by round">Bill with Level Billing</Link>}
             {e.status === "active"
               ? <button className="btn" disabled={action.busy} title="Takes its rounds off the waiting list until you resume it" onClick={() => confirm(`Pause ${e.packageName}? Its rounds come off the waiting list until you resume it.`) && stop("pause")}>Pause</button>
               : <button className="btn primary" disabled={action.busy} onClick={() => action.run(async () => { const r = await api<{ created: number }>(`/packages/enrollments/${e.id}/resume`, { method: "POST" }); onChanged(`${e.packageName} resumed: ${r.created} round${r.created === 1 ? "" : "s"} back on the waiting list.`); })}>Resume</button>}

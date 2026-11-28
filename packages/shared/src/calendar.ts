@@ -50,6 +50,8 @@ export interface CalendarEvent {
   amountCents: number | null;
   /** Work orders: whether it's on an invoice (null when it isn't billed). */
   invoiced: boolean | null;
+  /** Work orders on a level billing agreement: its number ("LB-4"). */
+  levelBilling?: string | null;
   /** Work orders: the crew is there now. */
   onSite: boolean;
   /** Work orders: minutes from arriving to finishing (null when not tracked). */

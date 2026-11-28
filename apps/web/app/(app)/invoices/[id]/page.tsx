@@ -73,6 +73,7 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
                 <dt>Service address</dt><dd>{inv.property ? <Link href={`/properties/${inv.property.id}`}>{inv.property.address}</Link> : "—"}</dd>
                 <dt>Invoice date</dt><dd>{fmtDate(inv.issueDate)}</dd>
                 {inv.poNumber && <><dt>PO number</dt><dd>{inv.poNumber}</dd></>}
+                {inv.levelBilling && <><dt>Level billing</dt><dd><Link href={`/level-billing/${inv.levelBilling.id}`}>{inv.levelBilling.label} {inv.levelBilling.name}</Link> · {inv.levelBilling.what}</dd></>}
                 {inv.voidReason && <><dt>Voided</dt><dd>{fmtDateTime(inv.voidedAt)}: {inv.voidReason}</dd></>}
               </dl>
             </div>

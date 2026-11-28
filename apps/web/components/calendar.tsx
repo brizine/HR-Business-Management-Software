@@ -157,7 +157,7 @@ export function EventCard({ e, s, onOpen, compact }: { e: CalendarEvent; s: CalS
     s.details.customer && e.customer?.name,
     s.details.location && (e.property?.address ?? e.location),
     s.details.people && [e.crew?.name, e.people.map((p) => p.name).join(", ")].filter(Boolean).join(" · "),
-    s.details.amount && e.amountCents != null ? formatMoney(e.amountCents) : null,
+    s.details.amount && (e.amountCents != null || e.levelBilling) ? [e.levelBilling, e.amountCents != null ? formatMoney(e.amountCents) : null].filter(Boolean).join(" + ") : null,
     s.details.hours && e.hours ? `${e.hours} h` : null,
     s.details.media && e.mediaCount ? `📎 ${e.mediaCount} photo${e.mediaCount === 1 ? "" : "s"}` : null,
     s.details.type && CALENDAR_TYPE_INFO[e.type].label,
@@ -206,6 +206,7 @@ export function EventPopover({ e, s, onClose, onChanged, anchor, onComplete }: {
         {e.crew && <><dt>Crew</dt><dd>{e.crew.name}</dd></>}
         {e.people.length > 0 && <><dt>{e.type === "repair" ? "Assigned" : e.crew ? "People" : "For"}</dt><dd>{e.people.map((p) => p.name).join(", ")}</dd></>}
         {e.hours != null && <><dt>Hours</dt><dd>{e.hours}</dd></>}
+        {e.levelBilling && <><dt>Billing</dt><dd><span className="badge lb">{e.levelBilling}</span> Level billing{e.amountCents != null ? ", plus extras" : ""}</dd></>}
         {e.amountCents != null && <><dt>Price</dt><dd>{formatMoney(e.amountCents)}{e.invoiced ? " · invoiced" : ""}</dd></>}
         {e.notes && <><dt>Notes</dt><dd className="cal-pop-notes">{e.notes}</dd></>}
       </dl>
