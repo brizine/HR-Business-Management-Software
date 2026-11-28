@@ -2,9 +2,9 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
-  DEFAULT_TODO_COLOR, MONTH_SHORT, PRIORITIES, PRIORITY_LABELS, REPEAT_UNITS, TODO_COLORS, VISIT_BILLING, VISIT_BILLING_LABELS, VISIT_SCHEDULING, VISIT_SCHEDULING_LABELS, WORK_ORDER_TYPE_LABELS, TRIP_CHARGE_LABEL, tripChargeFor,
-  describePricing, formatMoney, formatTodoTime, isInactive, lineAmount, lineTaxRate, priceFor, rewordForArea, taxFor as taxForLines, taxRateFor, visitDates, visitLineHours, visitNumber, withAreaNote,
-  type CustomValues, type Priority, type RepeatUnit, type VisitBilling, type VisitScheduling,
+  DEFAULT_TODO_COLOR, PRIORITIES, PRIORITY_LABELS, TODO_COLORS, VISIT_BILLING, VISIT_BILLING_LABELS, VISIT_SCHEDULING, VISIT_SCHEDULING_LABELS, WORK_ORDER_TYPE_LABELS, TRIP_CHARGE_LABEL, tripChargeFor,
+  describePricing, formatMoney, formatTodoTime, isInactive, lineAmount, lineTaxRate, priceFor, rewordForArea, taxFor as taxForLines, taxRateFor, visitLineHours, visitNumber, withAreaNote,
+  type CustomValues, type Priority, type VisitBilling, type VisitScheduling,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -17,6 +17,7 @@ import { useBillingSettings } from "./invoices";
 import { CustomFieldInputs } from "./custom-fields";
 import { ChemicalsStep, loadChemicalOptions, type ChemicalOptions } from "@/components/chemicals-step";
 import { PropertyPackageRows } from "./packages";
+import { RepeatRuleFields, draftToRule, followStart, ruleDraft, rulePreview, type RuleDraft } from "./repeat-rule";
 import { ErrorBox } from "./ui";
 
 export interface VisitLine { id?: string; serviceTypeId: string | null; description: string; quantity: number; budgetedHours: number | null; unitPriceCents: number | null; amountCents: number | null; taxRate?: number; lawnArea?: string | null; lawnAreaSqFt?: number | null }
@@ -139,10 +140,8 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
   const [startTime, setStartTime] = useState(visit?.startTime ?? "08:00");
   const [endTime, setEndTime] = useState(visit?.endTime ?? "");
   const [hours, setHours] = useState(visit?.budgetedHours != null && visit.budgetedHours !== visitLineHours(visit.lines) ? String(visit.budgetedHours) : "");
-  const [every, setEvery] = useState("6");
-  const [unit, setUnit] = useState<RepeatUnit>("week");
-  const [until, setUntil] = useState(plusDays(date, 180));
-  const [offMonths, setOffMonths] = useState<number[]>([]);
+  // How a recurring series repeats: weekdays, the Nth weekday, an end date, after N, or no end date.
+  const [repeat, setRepeat] = useState<RuleDraft>(() => ruleDraft(visit?.date ?? preset?.date ?? localToday()));
   const [crew, setCrew] = useState<string[]>(visit?.assignees.map((a) => a.id) ?? []);
   const [crewId, setCrewId] = useState(visit?.crewId ?? "");
   const [tagIds, setTagIds] = useState<string[]>(visit?.tagIds ?? []);
@@ -225,7 +224,8 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
   const total = parsed.reduce((s, l) => s + (Number.isFinite(l.unitPriceCents) ? lineAmount(l) : 0), 0);
   const tax = taxForLines(parsed.filter((l) => Number.isFinite(l.unitPriceCents)));
   const lineHours = visitLineHours(parsed);
-  const count = scheduling === "repeat" && date && until ? visitDates(date, unit, Number(every) || 1, until, offMonths).length : 1;
+  const repeatPreview = scheduling === "repeat" ? rulePreview(date, repeat) : null;
+  const count = scheduling === "repeat" ? repeatPreview?.count ?? 0 : 1;
   const team = (staff.data ?? []).filter((e) => !isInactive(e.status) || crew.includes(e.id));
 
   const submit = (e: React.FormEvent) => {
@@ -239,7 +239,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
         budgetedHours: hours.trim() === "" ? null : Number(hours), assigneeIds: crew, crewId: crewId || null, tagIds, custom,
         ...(formIds ? { formIds } : {}),
         releaseOn: releaseOn || null, dueBy: dueBy || null, minDaysAfterLast: minDays ? Number(minDays) : null, priority, windowStart: windowStart || null, windowEnd: windowStart ? windowEnd || null : null,
-        ...(visit ? {} : { scheduling, repeatEvery: Number(every) || 1, repeatUnit: unit, repeatUntil: scheduling === "repeat" ? until : null, offMonths, estimateId: preset?.estimateId }),
+        ...(visit ? {} : { scheduling, ...(scheduling === "repeat" ? draftToRule(repeat) : {}), estimateId: preset?.estimateId }),
       };
       const r = visit
         ? await api<Visit & { changed: number }>(`/visits/${visit.id}${visit.seriesId && applyTo === "following" ? "?applyTo=following" : ""}`, { method: "PUT", body })
@@ -338,7 +338,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
             </select>
           </label>
         )}
-        {scheduling !== "waitlist" && <label>{scheduling === "repeat" ? "First date" : multi ? "First day" : "Date"}<input type="date" required value={date} onChange={(e) => { setDate(e.target.value); if (endDate <= e.target.value) setEndDate(plusDays(e.target.value, 1)); }} /></label>}
+        {scheduling !== "waitlist" && <label>{scheduling === "repeat" ? "First date" : multi ? "First day" : "Date"}<input type="date" required value={date} onChange={(e) => { setDate(e.target.value); setRepeat((r) => followStart(r, e.target.value)); if (endDate <= e.target.value) setEndDate(plusDays(e.target.value, 1)); }} /></label>}
         {multi && scheduling === "single" && <label>Last day<input type="date" required min={date} value={endDate} onChange={(e) => setEndDate(e.target.value)} /></label>}
         <label>Budgeted hours<input inputMode="decimal" value={hours} onChange={(e) => setHours(e.target.value)} placeholder={lineHours ? `${lineHours} (from the line items)` : "0"} /></label>
       </div>
@@ -368,26 +368,8 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
       </details>
       {scheduling === "repeat" && (
         <div className="visit-repeat stack">
-          <div className="formgrid">
-            <label>Repeat every
-              <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
-                <input inputMode="numeric" value={every} onChange={(e) => setEvery(e.target.value.replace(/\D/g, "").slice(0, 2))} style={{ width: 70 }} aria-label="How many" />
-                <select value={unit} onChange={(e) => setUnit(e.target.value as RepeatUnit)} aria-label="Days, weeks, months or years">
-                  {REPEAT_UNITS.map((u) => <option key={u} value={u}>{u}{Number(every) === 1 ? "" : "s"}</option>)}
-                </select>
-              </div>
-            </label>
-            <label>Until<input type="date" required min={plusDays(date, 1)} value={until} onChange={(e) => setUntil(e.target.value)} /></label>
-          </div>
-          <div className="stack" style={{ gap: 4 }}>
-            <span className="todo-label">Off-season (no work these months)</span>
-            <div className="month-chips" role="group" aria-label="Off-season months">
-              {MONTH_SHORT.map((m, i) => (
-                <button key={m} type="button" aria-pressed={offMonths.includes(i + 1)} onClick={() => setOffMonths((o) => (o.includes(i + 1) ? o.filter((x) => x !== i + 1) : [...o, i + 1]))}>{m}</button>
-              ))}
-            </div>
-          </div>
-          <p className="muted" style={{ margin: 0 }}>{count} work order{count === 1 ? "" : "s"}{total ? `, ${formatMoney(total * count)} in all` : ""}.</p>
+          <RepeatRuleFields value={repeat} onChange={setRepeat} start={date} />
+          {repeatPreview?.ok && <p className="muted" style={{ margin: 0 }}>{count} work order{count === 1 ? "" : "s"} made now{total ? `, ${formatMoney(total * count)} in all` : ""}{repeat.end === "never" ? "; more are added as time passes" : ""}.</p>}
         </div>
       )}
 
@@ -423,7 +405,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
       )}
       <ErrorBox error={save.error} />
       <div className="row">
-        <button className="btn primary" disabled={save.busy}>{save.busy ? "Saving…" : visit ? "Save" : count > 1 ? `Create ${count} work orders` : "Create work order"}</button>
+        <button className="btn primary" disabled={save.busy || (scheduling === "repeat" && !visit && !repeatPreview?.ok)}>{save.busy ? "Saving…" : visit ? "Save" : count > 1 ? `Create ${count} work orders` : "Create work order"}</button>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
       </div>
     </form>

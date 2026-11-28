@@ -2336,6 +2336,37 @@ export const todoSeries = pgTable(
  * location, with a category, budgeted hours, a crew and people (todo_assignees), and tracked work
  * time. A repeat makes one row per date, sharing a seriesId (todo_series).
  */
+/**
+ * A recurring work order series: how it repeats (the same rules as recurring to-dos, plus off-season months),
+ * the details each new work order copies, and how far its work orders have been made. Its id is the work
+ * orders' series_id. One with no end date is topped up a year ahead by the scheduler; a paused one makes no more
+ * until it's resumed. Older series (made before this table) get a row the first time they're looked at.
+ */
+export const visitSeries = pgTable(
+  "visit_series",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    customerId: uuid("customer_id").references(() => customers.id, { onDelete: "cascade" }),
+    rule: jsonb("rule").$type<TodoRule>().notNull(),
+    offMonths: jsonb("off_months").$type<number[]>().notNull().default([]),
+    startDate: date("start_date").notNull(),
+    /** "This and later" moved the series by this many days: added to the rule's dates. */
+    shiftDays: integer("shift_days").notNull().default(0),
+    /** The rule's dates are made through this day (before the shift). */
+    generatedThrough: date("generated_through").notNull(),
+    template: jsonb("template").$type<import("@crewdesk/shared").VisitTemplate>().notNull(),
+    /** "Every 2 weeks on Mon, Thu": what the work orders show. */
+    label: text("label").notNull(),
+    pausedAt: timestamp("paused_at", { withTimezone: true }),
+    pausedFrom: date("paused_from"),
+    /** Deleted from a work order on ("this and later"), or all made and ended: nothing more is made. */
+    stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("visit_series_company_idx").on(t.companyId), index("visit_series_customer_idx").on(t.customerId)],
+);
+
 export const todos = pgTable(
   "todos",
   {

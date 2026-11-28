@@ -53,6 +53,8 @@ type Data = {
   invoices: { id: string; number: number | null; status: keyof typeof INVOICE_STATUS_LABELS; totalCents: number; balanceCents: number; dueDate: string; overdue: boolean; customer: Who }[];
   estimates: { id: string; number: number; title: string | null; status: keyof typeof ESTIMATE_STATUS_LABELS; totalCents: number; expired: boolean; customer: Who }[];
   unreadTexts: number;
+  /** Recurring work order series ending within 30 days that make no more (managers only). */
+  seriesEnding?: { id: string; label: string; title: string; end: string; lastDate: string | null; left: number; next: { id: string; number: number; date: string } | null; customer: Who }[];
   waiting: {
     count: number; totalCents: number; notSeen: number; expiringSoon: number;
     rows: { id: string; number: number; title: string | null; status: string; totalCents: number; validUntil: string | null; sentAt: string | null; seen: boolean; daysLeft: number | null; customer: Who }[];
@@ -144,6 +146,16 @@ export default function MyDay() {
                   </li>
                 ))}
               </Box>
+              {!!d.seriesEnding?.length && (
+                <Box title="Recurring work orders ending soon" more={["/visits", "See work orders"]} count={d.seriesEnding.length}>
+                  {d.seriesEnding.map((x) => (
+                    <li key={x.id}>
+                      <span>{x.next ? <Link href={`/visits/${x.next.id}`} title="Open it to extend the series"><strong>{x.title}</strong></Link> : <strong>{x.title}</strong>}{x.customer && <> · <Link href={`/customers/${x.customer.id}`}>{x.customer.name}</Link></>}</span>
+                      <span className="muted">{x.label} · <span className="warn-text">last on {fmtDate(x.lastDate)}</span> · {x.left} to go</span>
+                    </li>
+                  ))}
+                </Box>
+              )}
               <Box title="Estimates waiting on an answer" more={["/estimates?status=open", "See all waiting"]} count={d.waiting.count}
                 note={d.waiting.count ? <span className="muted">{formatMoney(d.waiting.totalCents)}{d.waiting.expiringSoon ? <> · <span className="warn-text">{d.waiting.expiringSoon} run out this week</span></> : ""}{d.waiting.notSeen ? ` · ${d.waiting.notSeen} not opened yet` : ""}</span> : null}>
                 {d.waiting.rows.map((e) => (

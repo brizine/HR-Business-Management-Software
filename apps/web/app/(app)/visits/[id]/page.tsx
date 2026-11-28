@@ -14,8 +14,9 @@ import { areaSummary, useSizes } from "@/components/line-area";
 import { WorkOrderForms } from "@/components/visit-forms";
 import { useAuth } from "@/lib/auth";
 import { CustomFacts, CustomFieldsCard } from "@/components/custom-fields";
+import { SeriesBox, type SeriesInfo } from "@/components/visit-series";
 
-type Detail = Visit & { seriesLeft: number; today: string; canManage: boolean; isCrew: boolean };
+type Detail = Visit & { seriesLeft: number; series: SeriesInfo | null; today: string; canManage: boolean; isCrew: boolean };
 
 export default function WorkOrder({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -128,6 +129,7 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
           </div>
         </div>
       )}
+      {!editing && v.series && <div style={{ marginTop: 16 }}><SeriesBox series={v.series} visitId={v.id} visitDate={v.date} today={v.today} canManage={v.canManage} onChanged={data.reload} /></div>}
       {!editing && !!v.forms?.length && <div style={{ marginTop: 16 }}><WorkOrderForms visitId={v.id} forms={v.forms} onChanged={data.reload} /></div>}
       {!editing && me?.access?.chemicalTracking && v.status === "completed" && <div style={{ marginTop: 16 }}><WorkOrderWeather visitId={v.id} /></div>}
       {!editing && v.status === "completed" && <VisitProducts visitId={v.id} completedAt={v.completedAt} />}

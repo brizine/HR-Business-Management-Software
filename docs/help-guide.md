@@ -1395,9 +1395,8 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   - **Line items:** pick a service from the price list (it's priced for the property's lawn size, like invoices; the box under the description prices it from the front or back lawn only, or a size you type)
     or type a custom item; set the quantity, **budgeted hours** and rate. The total is what it bills.
   - **Scheduling** follows the type: a **One Time Work Order** has a date (also **More than one day** and **Set a
-    time**); a **Recurring Work Order** repeats every N days, weeks, months or years until a date, up to three
-    years, and can skip an **off-season** (tap the months with no work, such as Dec, Jan, Feb), and the form
-    shows how many work orders it will make and their total; a **Waiting List Work Order** has no date, and its
+    time**); a **Recurring Work Order** repeats (see **Recurring work orders** below), and the form shows what
+    it makes before you save; a **Waiting List Work Order** has no date, and its
     **window** (eligible from, due by) is under *Window, priority and appointment time*. **Budgeted hours** left
     blank is the line items' hours. (Adding a work order from a day on the Calendar asks the type in the form
     itself, starting on One Time.)
@@ -1429,8 +1428,31 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   dated. Review and send them from Invoices as usual. Deleting a draft (or voiding an invoice) puts the work
   orders back in Ready to invoice.
 - **Changing one:** **Edit** on the work order (a recurring one asks: just this one, or this and the later ones
-  that aren't done; moving the date moves them all by as many days). Put it **On the waitlist** to take its date
-  off. **Delete** (one, or this and later); work orders on an invoice stay.
+  that aren't done; moving the date moves them all by as many days, and work orders the series makes later copy
+  the change too). Put it **On the waitlist** to take its date off. **Delete** (one, or this and later; deleting
+  "this and later" ends the series); work orders on an invoice stay.
+- **Recurring work orders:**
+  - **How it repeats:** **Daily** (every N days, or every weekday), **Weekly** (every N weeks on the days you
+    tick, such as Mon and Thu), **Monthly** (on a day of the month, or on the Nth weekday such as the second
+    Tuesday; shorter months use their last day) or **Yearly**. Tap the **off-season** months to leave them out
+    (such as Dec, Jan, Feb).
+  - **How it ends:** **On** a date (up to three years; all made at once), **After** N work orders (up to 200), or
+    **No end date**: the first year is made now, and Crewdesk keeps adding more so there's always a year ahead.
+  - **The Recurring series box** on each of its work orders says how it repeats, how it ends, how many are to go
+    and the next and last dates, with a badge (Running, Paused, Ending soon, Ended).
+  - **Change how often or the end…:** the same choices as making one. Crewdesk works out what the change does
+    before you save it. Only the end changed: a later end (or no end date) makes more after the last one, an
+    earlier end takes off the open ones after it, and the rest stay as they are with the same numbers. How often
+    changed: pick when it starts, and the open work orders from then on are replaced by new ones on the new days,
+    copying the work order you're on. Work orders before then, and ones already started, done, skipped or
+    invoiced, are never touched.
+  - **Pause…** from a date takes its open work orders from then off and makes no more. **Resume…** makes them
+    again from the date you pick, the way it repeats (a series of N makes the ones it still owes).
+  - **Ending soon:** a series whose last work order is within 30 days and that makes no more shows **Ending
+    soon** on its work orders and is listed on **My Day** (*Recurring work orders ending soon*), so it can be
+    extended in time.
+  - The customer's **Work orders** box lists their series on the **Recurring** tab, paused ones included, with
+    the next date, how many to go and how each ends.
 - **On the calendar** they show first, with their price (managers), the day's **$ total** and the range's total.
   The **Invoice**, **On site**, **Tracked time**, **Crew** and **Product/Service** filters and the **Revenue** sorts work on them.
   The waitlist (hourglass) lists work orders with no date: drag one onto a day. **+** on a day asks **Work order**

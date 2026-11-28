@@ -10,6 +10,7 @@ import { checkPendingStripePayments, checkRecentRefunds, updateWebhookEvents } f
 import { and, eq, gt, sql, gte, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or } from "drizzle-orm";
 import { LOCATION_KEEP_DAYS, DEFAULT_RENEWAL_REMIND_DAYS, DEFAULT_RENEWAL_REPEAT_DAYS, INACTIVE_STATUSES, carryoverForfeit, renewalStatus, computeDue, resolveLead, workOrderDue, type FleetSettings, effectivePto, lastEndedPeriod, lastGrantDate, lastResetDate, yearsOfService, type PayFrequency, formatTodoTime } from "@crewdesk/shared";
 import { db } from "../db";
+import { topUpVisitSeries } from "./visitSeries";
 import { fleetSettingsFor } from "./fleet";
 import { syncCurrentPay } from "./payRates";
 import { assets, attendanceOverrides, locationPings, companies, courseEnrollments, courses, employees, maintenanceSchedules, notificationLog, payRates, workOrders, onboardingTasks, payPeriodApprovers, payPeriods, ptoLedger, ptoPolicies, ptoRequests, shifts, timeEntries, todos, todoAssignees, properties, visits, visitAssignees } from "../db/schema";
@@ -129,6 +130,8 @@ export async function runScheduledChecks(now = new Date()) {
   // Repeating to-dos are made a year ahead; this tops them up.
   // (On the real clock: it tops up to a year from today, whatever date the checks run for.)
   await extendTodoSeries().catch((e) => console.error("to-do series top-up failed", e));
+  // Recurring work orders with no end date are made a year ahead; this tops them up too.
+  await topUpVisitSeries().catch((e) => console.error("work order series top-up failed", e));
 
   // Forgotten clock-outs: remind the employee and let their manager know.
   const stale = await db

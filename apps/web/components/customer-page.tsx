@@ -8,6 +8,7 @@ import { Empty, ErrorBox } from "@/components/ui";
 import { customerBody, customerFormValue } from "@/components/customers";
 import { visitWhen, type Visit } from "@/components/visits";
 import { PackageRows, usePackagesOn } from "@/components/packages";
+import { CustomerSeriesList, type SeriesInfo } from "@/components/visit-series";
 import { CustomerBillingRules, describeCustomerRules } from "@/components/billing-rules";
 
 /**
@@ -190,11 +191,12 @@ export function Timeline({ customerId, version, kinds, title = "Timeline", filte
 export function WorkOrdersBox({ customerId }: { customerId: string }) {
   const [tab, setTab] = useState<"upcoming" | "repeating" | "packages" | "history">("upcoming");
   const packages = usePackagesOn({ customerId });
+  // Their recurring series (running, paused or ending), each with what's next.
+  const seriesList = useApi<{ series: SeriesInfo[] }>(`/visits/series?customerId=${customerId}`);
+  const recurring = seriesList.data?.series ?? [];
   const open = useApi<{ items: Visit[] }>(`/visits?customerId=${customerId}&status=active`);
   const past = useApi<{ items: Visit[] }>(`/visits?customerId=${customerId}&order=recent&limit=40`);
   const upcoming = (open.data?.items ?? []).filter((v) => !v.seriesId);
-  const series = new Map<string, Visit[]>();
-  for (const v of open.data?.items ?? []) if (v.seriesId) series.set(v.seriesId, [...(series.get(v.seriesId) ?? []), v]);
   const history = (past.data?.items ?? []).filter((v) => v.status === "completed" || v.status === "skipped");
   const row = (v: Visit, extra?: string) => (
     <tr key={v.id}>
@@ -205,7 +207,7 @@ export function WorkOrdersBox({ customerId }: { customerId: string }) {
     </tr>
   );
   const tabs = [
-    ["upcoming", "One time", upcoming.length], ["repeating", "Recurring", series.size],
+    ["upcoming", "One time", upcoming.length], ["repeating", "Recurring", recurring.length],
     // Only for those who can see packages (Customers & billing managers).
     ...(packages.manager ? [["packages", "Packages", packages.current.length] as const] : []),
     ["history", "History", history.length],
@@ -224,14 +226,12 @@ export function WorkOrdersBox({ customerId }: { customerId: string }) {
       {tab === "packages" ? (
         packages.current.length + packages.past.length > 0 || !packages.loaded ? (
           // Pausing or cancelling a package takes work orders off the waiting list: the other tabs follow.
-          <PackageRows on={packages} showProperty onChanged={() => { open.reload(); past.reload(); }} />
+          <PackageRows on={packages} showProperty onChanged={() => { open.reload(); past.reload(); seriesList.reload(); }} />
         ) : <Empty>No packages. To put one on a property, click Add work order, then Package Work Order.</Empty>
       ) : (
         <div className="tablewrap">
           {tab === "upcoming" && (upcoming.length ? <table><tbody>{upcoming.map((v) => row(v))}</tbody></table> : <Empty>No one time work orders coming up.</Empty>)}
-          {tab === "repeating" && (series.size ? (
-            <table><tbody>{[...series.values()].map((vs) => row(vs[0], `${vs[0].repeatLabel ?? "Repeats"} · next ${vs[0].date ? fmtDate(vs[0].date) : "—"} · ${vs.length} to go`))}</tbody></table>
-          ) : <Empty>No recurring work orders.</Empty>)}
+          {tab === "repeating" && (recurring.length ? <CustomerSeriesList series={recurring} /> : <Empty>No recurring work orders.</Empty>)}
           {tab === "history" && (history.length ? <table><tbody>{history.map((v) => row(v, v.status === "skipped" ? "Skipped" : "Done"))}</tbody></table> : <Empty>Nothing done yet.</Empty>)}
         </div>
       )}

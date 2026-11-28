@@ -2,11 +2,12 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { AUTOMATION_ACTIONS, customerName, invoiceBalance, isOverdue } from "@crewdesk/shared";
+import { seriesEndingSoon } from "../lib/visitSeries";
 import { db } from "../db";
 import {
   automationSteps, automations, crews, customerCredits, customerTexts, customers, employees, estimates, invoicePayments, invoices, prepayments, todoAssignees, todos, visits,
 } from "../db/schema";
-import { authenticate, requireRole } from "../lib/auth";
+import { authenticate, requireRole, isManager } from "../lib/auth";
 import { parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { emailHealth } from "../lib/emailHealth";
@@ -87,12 +88,15 @@ const routes: FastifyPluginAsync = async (app) => {
     const [{ unreadTexts }] = await db.select({ unreadTexts: sql<number>`count(*)::int` }).from(customerTexts)
       .where(and(eq(customerTexts.companyId, companyId), eq(customerTexts.direction, "in"), isNull(customerTexts.readAt)));
 
+    const endingSeries = isManager(req, "customers") ? await seriesEndingSoon(companyId).catch(() => []) : [];
     return {
       today, from, to,
       standing: { pastDueCents: owed.pastDue, outstandingCents: owed.outstanding, creditCents: credit.n, paidCents: paidInv.n + paidPre.n },
       jobs: { total: jobRows.reduce((s, r) => s + (r.status === "skipped" ? 0 : r.n), 0), notStarted: jobs("open"), inProgress: jobs("on_site"), completed: jobs("completed"), skipped: jobs("skipped") },
       review: { total: reviewTotal, rows: review.map((r) => ({ id: r.id, at: r.at, automation: r.name, step: AUTOMATION_ACTIONS[r.action.action]?.label ?? "", customer: r.c?.id ? { id: r.c.id, name: name(r.c) } : null })) },
       todos: { overdue: overdueTodos, rows: todoRows.map((t) => ({ id: t.id, title: t.title, date: t.date, startTime: t.startTime, color: t.color, customer: t.c?.id ? { id: t.c.id, name: name(t.c) } : null, people: who.filter((w) => w.todoId === t.id).map((w) => `${w.first} ${w.last}`) })) },
+      // Recurring work orders whose series ends within 30 days and makes no more (only for those who schedule work orders).
+      seriesEnding: endingSeries.map((x) => ({ id: x.id, label: x.label, title: x.title, end: x.end, lastDate: x.lastDate, left: x.left, next: x.next, customer: x.customer })),
       visits: { total: visitsToday, rows: visitRows.map((v) => ({ id: v.id, title: v.title, status: v.status, startTime: v.startTime, crew: v.crew, customer: { id: v.c.id, name: name(v.c) } })) },
       payments: payRows.map((p) => ({ id: p.id, amountCents: p.amountCents, method: p.method, methodDetail: p.methodDetail, receivedOn: p.receivedOn, status: p.status, invoiceId: p.invoiceId, invoiceNumber: p.number, customer: p.c?.id ? { id: p.c.id, name: name(p.c) } : null })),
       invoices: invRows.map(({ inv, c }) => ({ id: inv.id, number: inv.number, status: inv.status, totalCents: inv.totalCents, balanceCents: invoiceBalance(inv), dueDate: inv.dueDate, overdue: isOverdue(inv, today), customer: c?.id ? { id: c.id, name: name(c) } : null })),

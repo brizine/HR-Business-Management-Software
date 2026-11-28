@@ -131,7 +131,9 @@ describe("work orders", () => {
   it("repeating with an off-season; change or delete this and later ones", async () => {
     const r = await call("POST", "/visits", "office", order({ title: "Monthly bed check", date: plus(today, 2), scheduling: "repeat", repeatUnit: "week", repeatEvery: 2, repeatUntil: plus(today, 2 + 14 * 4) }));
     expect(r.body.created).toBe(5);
-    expect(r.body.repeatLabel).toBe("Every 2 weeks");
+    // The label names the day it falls on.
+    const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(`${plus(today, 2)}T00:00:00Z`).getUTCDay()];
+    expect(r.body.repeatLabel).toBe(`Every 2 weeks on ${weekday}`);
     const series = (await call("GET", "/visits?q=monthly%20bed", "office")).body.items;
     expect(series.map((v: any) => v.date)).toEqual([0, 14, 28, 42, 56].map((n) => plus(today, 2 + n)));
     expect(series.map((v: any) => v.number)).toEqual([1003, 1004, 1005, 1006, 1007]);

@@ -6,9 +6,10 @@ import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, lte, max, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
-  INACTIVE_STATUSES, VISIT_FILES_MAX, VISIT_STATUS_LABELS, customerName, describeRepeat, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
+  INACTIVE_STATUSES, VISIT_FILES_MAX, VISIT_STATUS_LABELS, customerName, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
   cleanFormAnswers, cleanFormSignatures, formAnswersSchema, formChanges, formFields, isImageType, isSigned, missingRequired,
-  visitCompleteSchema, visitDates, visitLineHours, visitNumber, visitSchema, visitSkipSchema, visitTotal, visitUpdateSchema,
+  visitCompleteSchema, visitLineHours, visitNumber, visitSchema, visitSkipSchema, visitTotal, visitUpdateSchema,
+  describeVisitRule, legacyVisitRule, normalizeRule, seriesDates, visitSeriesChangeSchema, visitSeriesDateSchema, type VisitTemplate,
   areaNames, lineAreaValues, withAreaNote,
   type VisitStatus, type VisitUpdate,
 } from "@crewdesk/shared";
@@ -26,6 +27,7 @@ import { createApplicationRecord, voidApplicationRecords } from "../lib/chemical
 import { chemicalOptions, snapshotFromTech } from "../lib/techChemicals";
 import { except, notify } from "../lib/notify";
 import { weatherAfterComplete } from "../lib/weather";
+import { changeSeries, createSeriesRow, customerSeries, pauseSeries, resumeSeries, seriesEdited, seriesInfo, seriesStopped } from "../lib/visitSeries";
 
 type Visit = typeof visits.$inferSelect;
 /** Customers & billing managers schedule, see and invoice every work order; the crew sees theirs. */
@@ -108,6 +110,12 @@ async function findVisit(req: FastifyRequest, id: string) {
 }
 const isCrew = async (visitId: string, employeeId: string) =>
   (await db.select({ x: visitAssignees.visitId }).from(visitAssignees).where(and(eq(visitAssignees.visitId, visitId), eq(visitAssignees.employeeId, employeeId)))).length > 0;
+/** A series id from the address (a malformed one is "not found", not a database error). */
+function seriesUuid(id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(404, "That series isn't there any more");
+  return id;
+}
+
 function requireManager(req: FastifyRequest) {
   if (!canManageVisits(req)) throw new HttpError(403, "Scheduling work orders needs Customers & billing access");
 }
@@ -265,7 +273,39 @@ const routes: FastifyPluginAsync = async (app) => {
     const [shown] = await presentVisits(req, [v]);
     const seriesLeft = v.seriesId && v.date
       ? (await db.select({ n: sql<number>`count(*)::int` }).from(visits).where(and(eq(visits.seriesId, v.seriesId), gte(visits.date, v.date), inArray(visits.status, ["open", "on_site"]))))[0].n : 0;
-    return { ...shown, seriesLeft, today: await companyToday(req.user.companyId), canManage: canManageVisits(req), isCrew: await isCrew(v.id, req.user.sub) };
+    const series = v.seriesId && canManageVisits(req) ? await seriesInfo(req.user.companyId, v.seriesId).catch(() => null) : null;
+    return { ...shown, seriesLeft, series, today: await companyToday(req.user.companyId), canManage: canManageVisits(req), isCrew: await isCrew(v.id, req.user.sub) };
+  });
+
+  /* ───────────── Series ───────────── */
+
+  /** A customer's recurring series (running, paused or ending soon). */
+  app.get<{ Querystring: { customerId?: string } }>("/series", async (req) => {
+    requireManager(req);
+    const id = req.query.customerId ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(400, "Pick the customer");
+    return { series: await customerSeries(req.user.companyId, id) };
+  });
+  app.get<{ Params: { seriesId: string } }>("/series/:seriesId", async (req) => {
+    requireManager(req);
+    return seriesInfo(req.user.companyId, seriesUuid(req.params.seriesId));
+  });
+  /** What changing how often, or how it ends, would do: how many work orders are taken off and made. Changes nothing. */
+  app.post<{ Params: { seriesId: string } }>("/series/:seriesId/check", async (req) => {
+    requireManager(req);
+    return changeSeries(req.user.companyId, seriesUuid(req.params.seriesId), parse(visitSeriesChangeSchema, req.body), { apply: false, me: req.user.sub });
+  });
+  app.put<{ Params: { seriesId: string } }>("/series/:seriesId", async (req) => {
+    requireManager(req);
+    return changeSeries(req.user.companyId, seriesUuid(req.params.seriesId), parse(visitSeriesChangeSchema, req.body), { apply: true, me: req.user.sub });
+  });
+  app.post<{ Params: { seriesId: string } }>("/series/:seriesId/pause", async (req) => {
+    requireManager(req);
+    return pauseSeries(req.user.companyId, seriesUuid(req.params.seriesId), parse(visitSeriesDateSchema, req.body).from);
+  });
+  app.post<{ Params: { seriesId: string } }>("/series/:seriesId/resume", async (req) => {
+    requireManager(req);
+    return resumeSeries(req.user.companyId, seriesUuid(req.params.seriesId), parse(visitSeriesDateSchema, req.body).from, req.user.sub);
   });
 
   app.post("/", async (req) => {
@@ -276,10 +316,13 @@ const routes: FastifyPluginAsync = async (app) => {
     // The forms picked for it; when the form isn't asked (not from the work order form), the ones set to attach to every new work order.
     // (Automatic ones: set for every work order, or tied to one of its services.)
     const forms = await formsFor(companyId, body.formIds ?? await autoFormIds(companyId, body.lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x)));
-    const dates: (string | null)[] = body.scheduling === "waitlist" ? [null]
-      : body.scheduling === "repeat" ? visitDates(body.date!, body.repeatUnit, body.repeatEvery, body.repeatUntil, body.offMonths) : [body.date!];
+    // A series: its rule (or the older every-N-units repeat as one), and its dates.
+    const rule = body.scheduling === "repeat" ? normalizeRule(body.date!, body.rule ?? legacyVisitRule(body.date!, body.repeatUnit, body.repeatEvery, body.repeatUntil)) : null;
+    const dates: (string | null)[] = body.scheduling === "waitlist" ? [null] : rule ? seriesDates(body.date!, rule, body.offMonths) : [body.date!];
     if (!dates.length) throw new HttpError(400, "Every date in that series falls in the off-season");
-    const series = dates.length > 1;
+    // A rule that makes one work order now (no end date, the next one a year off) is still a series.
+    const series = !!rule && (dates.length > 1 || rule.end === "never");
+    const label = rule ? describeVisitRule(body.date!, rule, body.offMonths) : null;
     const custom = await newRecordCustom(companyId, "workorder", (req.body as { custom?: unknown })?.custom, await jobSources(companyId, body.propertyId, body.customerId));
     const created = await db.transaction(async (tx) => {
       let number = await nextVisitNumber(tx, companyId);
@@ -287,7 +330,7 @@ const routes: FastifyPluginAsync = async (app) => {
       for (const date of dates) {
         const [v] = await tx.insert(visits).values({
           ...fields(body), custom, companyId, number: number++, date, endDate: !series && body.endDate && body.endDate !== body.date ? body.endDate : null, waitingSince: date ? null : new Date(),
-          repeatLabel: series ? describeRepeat(body.repeatUnit, body.repeatEvery, body.offMonths) : null, createdById: me,
+          repeatLabel: series ? label : null, createdById: me,
         }).returning();
         rows.push(v);
       }
@@ -295,6 +338,18 @@ const routes: FastifyPluginAsync = async (app) => {
         const seriesId = randomUUID();
         await tx.update(visits).set({ seriesId }).where(inArray(visits.id, rows.map((v) => v.id)));
         for (const v of rows) v.seriesId = seriesId;
+        // What the next ones copy when more are made (no end date), and how it repeats.
+        const template: VisitTemplate = {
+          fields: {
+            title: body.title, customerId: body.customerId, propertyId: body.propertyId, color: body.color, location: body.location ?? null, billing: body.billing, crewId: body.crewId ?? null,
+            tagIds: [...new Set(body.tagIds)], startTime: body.startTime ?? null, endTime: body.startTime ? body.endTime ?? null : null, notes: body.notes ?? null,
+            budgetedHours: body.budgetedHours ?? null, priority: body.priority ?? "normal", windowStart: body.windowStart ?? null, windowEnd: body.windowStart ? body.windowEnd ?? null : null,
+            custom: custom as Record<string, unknown>,
+          },
+          lines: body.lines.map((l) => ({ serviceTypeId: l.serviceTypeId ?? null, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours ?? null, unitPriceCents: l.unitPriceCents, taxRate: l.taxRate ?? 0, ...lineAreaValues(l) })),
+          assigneeIds: crew, formIds: forms.map((f) => f.id),
+        };
+        await createSeriesRow(tx, { companyId, seriesId, customerId: body.customerId, start: body.date!, rule: rule!, offMonths: body.offMonths, dates: dates as string[], template, label: label! });
       }
       const ls = rows.flatMap((v) => lineRows(v.id, body));
       if (ls.length) await tx.insert(visitLines).values(ls);
@@ -347,6 +402,8 @@ const routes: FastifyPluginAsync = async (app) => {
       }
       // Forms taken off go, unless they've been submitted; new ones are added.
       if (forms) await syncVisitForms(tx, companyId, targets.map((t) => t.id), forms);
+      // "This and later": the work orders the series makes from now on copy this change (and a moved date).
+      if (req.query.applyTo === "following" && v.seriesId && v.date && body.date) await seriesEdited(tx, companyId, v.seriesId, v.id, shift);
     });
     const [after] = await db.select().from(visits).where(eq(visits.id, v.id));
     notify(companyId, except(crew.filter((id) => !before.has(id)), me), {
@@ -589,6 +646,8 @@ const routes: FastifyPluginAsync = async (app) => {
       ? await db.delete(visits).where(and(eq(visits.seriesId, v.seriesId), eq(visits.companyId, req.user.companyId), gte(visits.date, v.date),
         or(and(inArray(visits.status, ["open", "on_site"]), sql`not ${live}`), eq(visits.id, v.id)))).returning({ id: visits.id })
       : await db.delete(visits).where(eq(visits.id, v.id)).returning({ id: visits.id });
+    // "This and later": the series makes no more.
+    if (req.query.scope === "following" && v.seriesId) await seriesStopped(req.user.companyId, v.seriesId);
     return { deleted: rows.length };
   });
 };

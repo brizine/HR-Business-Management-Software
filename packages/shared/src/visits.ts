@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { taxRateSchema } from "./tax";
 import { lineAmount } from "./billing";
-import { DEFAULT_TODO_COLOR } from "./todos";
+import { DEFAULT_TODO_COLOR, describeTodoRule, formatDay, normalizeRule, ruleDates, todoRuleSchema, type TodoRule } from "./todos";
 import { checkWaitWindow, waitWindowFields } from "./waitlist";
 import { chemicalCompletionSchema } from "./chemicalRecords";
 import { VISIT_FORMS_MAX } from "./visitForms";
@@ -52,9 +52,15 @@ export const isWorkOrderType = (v: unknown): v is WorkOrderType => (WORK_ORDER_T
 
 export const REPEAT_UNITS = ["day", "week", "month", "year"] as const;
 export type RepeatUnit = (typeof REPEAT_UNITS)[number];
-/** Made up front; a series can run up to three years and 200 work orders. */
+/**
+ * A series ending on a date runs up to three years and is made up front (up to 200 at a time); one with no end
+ * date is made a year ahead and topped up as time passes; one of N work orders is made all at once (up to 200).
+ */
 export const VISIT_REPEAT_MAX_DAYS = 3 * 366;
 export const VISIT_REPEAT_MAX = 200;
+export const VISIT_SERIES_HORIZON_DAYS = 366;
+/** A series whose last work order is this close (in days) is "ending soon". */
+export const VISIT_SERIES_ENDING_DAYS = 30;
 export const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 export const visitNumber = (n: number | null | undefined) => (n ? `WO-${n}` : "WO");
@@ -108,6 +114,12 @@ const visitFields = z.object({
   repeatUntil: z.preprocess(blankToNull, isoDate.nullable()).optional(),
   /** Months with no work (the off-season): repeats that land in them are left out. */
   offMonths: z.array(z.number().int().min(1).max(12)).max(11).default([]),
+  /**
+   * How a series repeats (the same rules as recurring to-dos): every N days, weeks on chosen weekdays, months on
+   * a day or the Nth weekday, or years; ending on a date, after N work orders, or never. Without it, the older
+   * repeatEvery / repeatUnit / repeatUntil above.
+   */
+  rule: todoRuleSchema.nullable().optional(),
   // The waiting list window: eligible from, due by, minimum days since the last service, priority, appointment window.
   ...waitWindowFields,
 });
@@ -124,7 +136,10 @@ function checkVisit(v: Partial<VisitFields>, ctx: z.RefinementCtx) {
   if (v.startTime && v.endTime && (!v.endDate || v.endDate === v.date) && v.endTime <= v.startTime) {
     ctx.addIssue({ code: "custom", path: ["endTime"], message: "The end time must be after the start time" });
   }
-  if (v.scheduling === "repeat") {
+  if (v.scheduling === "repeat" && v.rule) {
+    if (v.endDate && v.endDate !== v.date) ctx.addIssue({ code: "custom", path: ["endDate"], message: "Recurring work orders are one day each" });
+    if (v.date) for (const m of seriesRuleProblems(v.date, v.rule, v.offMonths ?? [])) ctx.addIssue({ code: "custom", path: m.path, message: m.message });
+  } else if (v.scheduling === "repeat") {
     if (v.endDate && v.endDate !== v.date) ctx.addIssue({ code: "custom", path: ["endDate"], message: "Recurring work orders are one day each" });
     if (!v.repeatUntil) ctx.addIssue({ code: "custom", path: ["repeatUntil"], message: "Pick the last date it repeats" });
     else if (v.date && v.repeatUntil <= v.date) ctx.addIssue({ code: "custom", path: ["repeatUntil"], message: "Pick a date after the first one" });
@@ -138,7 +153,7 @@ function checkVisit(v: Partial<VisitFields>, ctx: z.RefinementCtx) {
 export const visitSchema = visitFields.superRefine(checkVisit);
 export type VisitInput = z.infer<typeof visitSchema>;
 /** Editing one work order (or this and later ones): no new series; no date puts it on the waitlist. */
-export const visitUpdateSchema = visitFields.omit({ scheduling: true, repeatEvery: true, repeatUnit: true, repeatUntil: true, offMonths: true })
+export const visitUpdateSchema = visitFields.omit({ scheduling: true, repeatEvery: true, repeatUnit: true, repeatUntil: true, offMonths: true, rule: true })
   .superRefine((v, ctx) => checkVisit({ ...v, scheduling: v.date ? "single" : "waitlist" }, ctx));
 export type VisitUpdate = z.infer<typeof visitUpdateSchema>;
 
@@ -202,3 +217,111 @@ export const VISIT_FILES_MAX = 40;
 export const isImageType = (t: string | null | undefined) => !!t && t.startsWith("image/");
 export const isVideoType = (t: string | null | undefined) => !!t && t.startsWith("video/");
 
+
+
+/* ───────────── Series: recurring work orders with a rule ───────────── */
+
+export type VisitRule = TodoRule;
+type RuleIn = z.input<typeof todoRuleSchema>;
+const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/** Leaves out dates in the off-season months. */
+export const offMonthsSkip = (offMonths: readonly number[]) => { const off = new Set(offMonths); return (d: string) => off.has(Number(d.slice(5, 7))); };
+
+/**
+ * The dates of a series from `start` (before any shift). A series ending on a date is made through that date; one
+ * with no end date through a year from its start (or `through`); one of N, all N. `after` leaves out dates
+ * already made. Never more than `max` (200).
+ */
+export function seriesDates(start: string, rule: RuleIn, offMonths: readonly number[] = [], opts: { through?: string; after?: string; max?: number } = {}) {
+  const r = normalizeRule(start, rule);
+  const through = opts.through ?? (r.end === "date" && r.until ? r.until : plusDays(start, VISIT_SERIES_HORIZON_DAYS));
+  return ruleDates(start, r, { skip: offMonthsSkip(offMonths), through, after: opts.after, max: opts.max ?? VISIT_REPEAT_MAX });
+}
+
+/** "Every 2 weeks on Mon, Thu (not Dec, Jan, Feb)", "The second Tuesday of every month". */
+export function describeVisitRule(start: string, rule: RuleIn, offMonths: readonly number[] = []) {
+  const base = describeTodoRule(start, rule);
+  return offMonths.length ? `${base} (not ${[...offMonths].sort((a, b) => a - b).map((n) => MONTH_SHORT[n - 1]).join(", ")})` : base;
+}
+/** How the series ends, in words: "until Jun 3, 2027", "12 work orders", "no end date". */
+export function describeVisitEnd(rule: RuleIn) {
+  const r = todoRuleSchema.parse(rule);
+  return r.end === "date" && r.until ? `until ${formatDay(r.until)}` : r.end === "count" ? `${r.count ?? 1} work order${(r.count ?? 1) === 1 ? "" : "s"}` : "no end date";
+}
+
+/** What's wrong with a series' settings, if anything (checked on the form and by the API). */
+export function seriesRuleProblems(start: string, rule: RuleIn, offMonths: readonly number[] = []): { path: string[]; message: string }[] {
+  const parsed = todoRuleSchema.safeParse(rule);
+  if (!parsed.success) return [];
+  const r = parsed.data;
+  if (r.end === "date") {
+    if (!r.until) return [{ path: ["rule", "until"], message: "Pick the last date it repeats" }];
+    if (r.until <= start) return [{ path: ["rule", "until"], message: "Pick a last date after the first one" }];
+    if (daysBetween(start, r.until) > VISIT_REPEAT_MAX_DAYS) return [{ path: ["rule", "until"], message: "A series with an end date can run up to three years. Pick no end date for longer" }];
+  }
+  if (r.end === "count") {
+    if (!r.count) return [{ path: ["rule", "count"], message: "How many work orders?" }];
+    if (r.count > VISIT_REPEAT_MAX) return [{ path: ["rule", "count"], message: `Up to ${VISIT_REPEAT_MAX} work orders` }];
+  }
+  const dates = seriesDates(start, r, offMonths, { max: VISIT_REPEAT_MAX + 1 });
+  if (!dates.length) return [{ path: ["rule"], message: "These settings don't make any work orders. Check the dates and the off-season" }];
+  if (r.end === "date" && dates.length > VISIT_REPEAT_MAX) return [{ path: ["rule", "until"], message: `That's more than ${VISIT_REPEAT_MAX} work orders; pick an earlier last date, or no end date` }];
+  return [];
+}
+
+/** What the form says a series will make: the first date, the last (or that they carry on), how many now. */
+export function previewVisitSeries(start: string, rule: RuleIn, offMonths: readonly number[] = []) {
+  const problems = seriesRuleProblems(start, rule, offMonths);
+  if (problems.length) return { count: 0, dates: [] as string[], text: problems[0].message, ok: false };
+  const r = normalizeRule(start, rule);
+  const dates = seriesDates(start, r, offMonths);
+  const first = formatDay(dates[0]);
+  if (r.end === "never") {
+    return { count: dates.length, dates, ok: true, text: `The first work order will be on ${first}, and they carry on with no end date. The first year's ${dates.length} are made now; more are added as time passes.` };
+  }
+  return { count: dates.length, dates, ok: true, text: `The first work order will be on ${first} and the last on ${formatDay(dates[dates.length - 1])} (${dates.length} work order${dates.length === 1 ? "" : "s"}).` };
+}
+
+/** The older every-N-units repeat as a rule. */
+export function legacyVisitRule(start: string, unit: RepeatUnit, every: number, until: string | null | undefined): VisitRule {
+  const freq = unit === "day" ? "daily" : unit === "week" ? "weekly" : unit === "month" ? "monthly" : "yearly";
+  return normalizeRule(start, { freq, every, end: until ? "date" : "never", until: until ?? null });
+}
+
+/** Reads back a label the older repeats wrote ("Every 6 weeks (not Dec, Jan, Feb)"): how often and the off-season months. */
+export function parseRepeatLabel(label: string | null | undefined): { unit: RepeatUnit; every: number; offMonths: number[] } | null {
+  const m = /^Every (?:(\d+) )?(day|week|month|year)s?(?: \(not ([A-Za-z, ]+)\))?$/.exec((label ?? "").trim());
+  if (!m) return null;
+  const offMonths = (m[3] ?? "").split(",").map((x) => MONTH_SHORT.indexOf(x.trim() as (typeof MONTH_SHORT)[number]) + 1).filter((n) => n > 0);
+  return { unit: m[2] as RepeatUnit, every: m[1] ? Number(m[1]) : 1, offMonths };
+}
+
+/** Whether two rules repeat the same way (only how they end differs). */
+export function sameCadence(start: string, a: RuleIn, b: RuleIn) {
+  const x = normalizeRule(start, a), y = normalizeRule(start, b);
+  const key = (r: VisitRule) => JSON.stringify([r.freq, r.every, r.weekdaysOnly, r.freq === "weekly" ? r.weekdays : [], r.freq === "monthly" || r.freq === "yearly" ? [r.by, r.by === "day" ? r.day : [r.nth, r.weekday]] : [], r.freq === "yearly" ? r.month : null]);
+  return key(x) === key(y);
+}
+
+export const visitSeriesChangeSchema = z.object({
+  rule: todoRuleSchema,
+  offMonths: z.array(z.number().int().min(1).max(12)).max(11).default([]),
+  /** When the new way of repeating starts (only used when how often changes). */
+  from: isoDate,
+  /** The work order whose details the new ones copy (else the series' own). */
+  templateVisitId: z.string().uuid().optional(),
+});
+export type VisitSeriesChange = z.infer<typeof visitSeriesChangeSchema>;
+export const visitSeriesDateSchema = z.object({ from: isoDate });
+
+/** What each new work order in a series copies: its details, line items, people and visit forms. */
+export interface VisitTemplate {
+  fields: {
+    title: string; customerId: string; propertyId: string | null; color: string; location: string | null; billing: VisitBilling; crewId: string | null;
+    tagIds: string[]; startTime: string | null; endTime: string | null; notes: string | null; budgetedHours: number | null;
+    priority: string; windowStart: string | null; windowEnd: string | null; custom: Record<string, unknown>;
+  };
+  lines: { serviceTypeId: string | null; description: string; quantity: number; budgetedHours: number | null; unitPriceCents: number; taxRate: number; lawnArea: string; lawnAreaSqFt: number | null }[];
+  assigneeIds: string[];
+  formIds: string[];
+}

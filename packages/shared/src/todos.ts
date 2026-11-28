@@ -172,7 +172,7 @@ export function inOffSeason(date: string, s: OffSeason) {
  * `through` (default: a year after `start`), and later ones are topped up; `after` skips the dates
  * already made. A series of N to-dos is made all at once. Never more than TODO_SERIES_MAX.
  */
-export function ruleDates(start: string, rule: RuleIn, opts: { offSeason?: OffSeason | null; through?: string; after?: string; max?: number } = {}): string[] {
+export function ruleDates(start: string, rule: RuleIn, opts: { offSeason?: OffSeason | null; skip?: (d: string) => boolean; through?: string; after?: string; max?: number } = {}): string[] {
   const r = normalizeRule(start, rule);
   const max = opts.max ?? TODO_SERIES_MAX;
   const horizon = r.end === "count" ? null : opts.through ?? addDays(start, TODO_HORIZON_DAYS);
@@ -183,6 +183,7 @@ export function ruleDates(start: string, rule: RuleIn, opts: { offSeason?: OffSe
   for (const d of candidates(start, r)) {
     if (d > stop || (last && d > last)) break;
     if (opts.offSeason && inOffSeason(d, opts.offSeason)) continue;
+    if (opts.skip?.(d)) continue;
     made++;
     if (opts.after && d <= opts.after) continue;
     out.push(d);
