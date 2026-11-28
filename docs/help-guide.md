@@ -553,6 +553,10 @@ billing; admins change prices).
   an income account (4000 Lawn Treatment Programs, 4100 Pest Control, 4200 One-Time Lawn Services, 4950 Other
   Income). Drag a service by its handle (the six dots at the left) to set the order; **Inactive** services stay on past invoices but aren't offered for new ones.
   The list's **Priced** column says which way a service uses; hover over it for the prices themselves.
+- **Names:** two services can't have the same name, whatever the capitals or spacing. If the name is taken by an
+  inactive service, turn that one back on instead. Two that already shared a name show a **same name** badge: rename
+  one, or remove the extra. **Delete** (in the service's form) only shows for a service nothing uses yet; one on work
+  orders, estimates, invoices or packages is marked **Inactive** instead.
 - **Which way to price:** under the **Priced** box the form says in a sentence what the chosen way does.
   - **Flat price:** one price for every lawn, whatever its size.
   - **Per 1,000 sq ft with volume discount:** a minimum, then rates that change at the sizes you set (below).

@@ -26,6 +26,9 @@ export default function PriceList() {
   const list = services.list;
   const drag = useDragOrder(list.map((s) => s.id), (ids) => action.run(async () => { await api("/service-types/order", { method: "PUT", body: { ids } }); await services.reload(); }), { disabled: !admin, busy: action.busy });
   const account = (code: string) => INCOME_ACCOUNTS.find((a) => a.code === code);
+  // Two services with the same name (from before names had to differ): flagged, to rename or delete one.
+  const key = (n: string) => n.trim().replace(/\s+/g, " ").toLowerCase();
+  const twice = new Set(list.map((s) => key(s.name)).filter((k, i, all) => all.indexOf(k) !== i));
   return (
     <>
       <PageHead title="Products & Services"
@@ -41,7 +44,7 @@ export default function PriceList() {
             <tbody ref={drag.box}>{drag.sorted(list, (s) => s.id).map((s) => (
               <tr key={s.id} {...drag.row(s.id)} style={{ opacity: s.active ? 1 : 0.6 }}>
                 {admin && <td className="drag-col"><Grip drag={drag} id={s.id} name={s.name} /></td>}
-                <td><strong>{s.name}</strong>{s.chemical && <span className="badge" style={{ marginLeft: 6 }} title="Keeps chemical application records">chemical</span>}{s.description && <div className="muted">{s.description}</div>}</td>
+                <td><strong>{s.name}</strong>{twice.has(key(s.name)) && <span className="badge warn" style={{ marginLeft: 6 }} title="Another service has this name. Rename one, or delete the extra (if it isn't used) or mark it inactive">same name</span>}{s.chemical && <span className="badge" style={{ marginLeft: 6 }} title="Keeps chemical application records">chemical</span>}{s.description && <div className="muted">{s.description}</div>}</td>
                 <td title={describePricing(s)}>{PRICING_LABELS[s.pricing as PricingKind] ?? s.pricing}</td>
                 <td>{s.incomeAccountCode} {account(s.incomeAccountCode)?.name ?? ""}</td>
                 <td>{s.taxable ? "Yes" : <span className="muted">No</span>}</td>
@@ -277,7 +280,14 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
       <label className="check"><input type="checkbox" checked={taxable} onChange={(e) => setTaxable(e.target.checked)} /> This is taxable <span className="muted">(gets the sales tax rate on work orders and invoices once sales tax is on)</span></label>
       {service && <label className="check"><input type="checkbox" checked={!active} onChange={(e) => setActive(!e.target.checked)} /> Inactive (kept on past invoices, not offered for new ones)</label>}
       <ErrorBox error={error} />
-      <div className="row"><button className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button><button type="button" className="btn" onClick={onDone}>Cancel</button></div>
+      <div className="row">
+        <button className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button><button type="button" className="btn" onClick={onDone}>Cancel</button>
+        {service && service.inUse === false && (
+          <button type="button" className="btn danger" disabled={busy} style={{ marginLeft: "auto" }} title="Only a service nothing uses can be deleted"
+            onClick={() => confirm(`Delete ${service.name}? Nothing uses it yet, so nothing else changes.`) && run(async () => { await api(`/service-types/${service.id}`, { method: "DELETE" }); onDone(); })}>Delete</button>
+        )}
+        {service?.inUse && <span className="muted" style={{ marginLeft: "auto", fontSize: 13 }}>In use, so it can&apos;t be deleted. Mark it inactive instead.</span>}
+      </div>
     </form>
   );
 }

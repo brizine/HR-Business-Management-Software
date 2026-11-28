@@ -78,6 +78,30 @@ describe("price list", () => {
     expect(exact.body.bandSizeSqFt).toBeNull();
     expect(exact.body.tiers).toEqual(tiers);
   });
+
+  it("two services can't share a name (any case or spacing); an unused one can be deleted, a used one can't", async () => {
+    const dup = await call("POST", "/service-types", "owner", { name: "  core   AERATION ", pricing: "flat", priceCents: 100 });
+    expect(dup.status).toBe(400);
+    expect(dup.body.error).toMatch(/already a service called "Core aeration"/);
+    // An inactive one says to turn it back on.
+    expect((await call("POST", "/service-types", "owner", { name: "early spring (TIERED)", pricing: "flat", priceCents: 100 })).body.error).toMatch(/\(inactive\)\. Turn that one back on/);
+    // Two quick saves of the same new name: only one gets through.
+    const both = await Promise.all([1, 2].map(() => call("POST", "/service-types", "owner", { name: "Overseeding", pricing: "flat", priceCents: 9000 })));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 400]);
+    const seed = both.find((r) => r.status === 200)!.body;
+    // Renaming to another's name is refused; keeping its own name (in any case) is fine.
+    expect((await call("PUT", `/service-types/${seed.id}`, "owner", { name: "Core aeration", pricing: "flat", priceCents: 9000 })).status).toBe(400);
+    expect((await call("PUT", `/service-types/${seed.id}`, "owner", { name: "OVERSEEDING", pricing: "flat", priceCents: 9500 })).status).toBe(200);
+    // Unused: deleted. Used (on an estimate): kept.
+    const all = (await call("GET", "/service-types?all=1", "office")).body;
+    expect(all.find((x: any) => x.id === seed.id).inUse).toBe(false);
+    expect((await call("DELETE", `/service-types/${seed.id}`, "office")).status).toBe(403);
+    expect((await call("DELETE", `/service-types/${seed.id}`, "owner")).status).toBe(200);
+    const used = await call("POST", "/estimates", "office", { customerId: ID.jane, lines: [{ serviceTypeId: ID.aer, description: "Core aeration", quantity: 1, unitPriceCents: 9500 }] });
+    expect(used.status).toBe(200);
+    expect((await call("GET", "/service-types?all=1", "office")).body.find((x: any) => x.id === ID.aer).inUse).toBe(true);
+    expect((await call("DELETE", `/service-types/${ID.aer}`, "owner")).body.error).toMatch(/Mark it inactive instead/);
+  });
 });
 
 describe("invoices", () => {

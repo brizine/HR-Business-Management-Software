@@ -11,6 +11,8 @@ import { CustomerPicker } from "@/components/customers";
 import { LineAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, wholeLawn, type AreaDraft } from "@/components/line-area";
 
 export interface ServiceType { id: string; name: string; description: string | null; invoiceDescription?: string | null; pricing: string; priceCents: number; minimumCents: number; brackets: { upToSqFt: number | null; priceCents: number }[]; incomeAccountCode: string; active: boolean; taxable?: boolean; setupMinutes?: number | null; minutesPer1000?: number | null; tiers?: { fromSqFt: number; ratePer1000Cents: number }[]; bandSizeSqFt?: number | null; bandPricePoint?: number; roundToCents?: number; maxAutoSqFt?: number | null; targetCentsPerHour?: number | null; chemical?: boolean; applicationSite?: string | null;
+  /** In the full list (?all=1): used anywhere (work orders, estimates, invoices, packages…), so it can't be deleted. */
+  inUse?: boolean;
   /** The property size its lines are priced from: "whole" (Total ft), "front", "back", "other" or "cf:<field id>". */
   defaultLawnArea?: string | null;
   /** Products it applies, and their cost per 1,000 sq ft today (null: no products). */
