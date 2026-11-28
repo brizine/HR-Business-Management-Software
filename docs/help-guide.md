@@ -998,7 +998,7 @@ Deposits are **off** until an admin sets them in **Settings → Customers & bill
 - **Per estimate:** on the estimate form, **Deposit to accept** is the company default, **No deposit**, or **Its own
   deposit** ($ or %). The form shows what it comes to at the current total.
 - **Paying it:** on the estimate link, the customer sees the deposit with the total; it follows the options they
-  tick. **Accept and pay deposit** asks for their name, then the card or bank form. The estimate is accepted once the
+  tick. **Accept** asks for their name, then the card or bank form for the deposit. The estimate is accepted once the
   deposit goes through (a bank payment that's still clearing counts). You get a notification that it was accepted
   with the deposit.
 - **Where the money goes:** the deposit becomes a **prepayment** on the customer's account (PP-…), booked as income

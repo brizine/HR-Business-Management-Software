@@ -124,7 +124,7 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
         <div className="pt-card pt-pay">
           {mode === null && (
             <div className="pt-actions" style={{ flexWrap: "wrap" }}>
-              <button className="pt-btn primary big" onClick={() => setMode("accept")}>{payDeposit ? `Accept and pay ${formatMoney(depNow)} deposit` : `Accept ${formatMoney(t.totalCents)}`}</button>
+              <button className="pt-btn primary big" onClick={() => setMode("accept")}>Accept</button>
               <button className="pt-btn" onClick={() => setMode("changes")}>Ask for changes</button>
               <button className="pt-btn" onClick={() => setMode("decline")}>Decline</button>
             </div>
