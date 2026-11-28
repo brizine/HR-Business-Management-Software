@@ -1,5 +1,6 @@
 import { applyLateFees, runAutoSend } from "./billingJobs";
 import { runLevelBilling } from "./levelBilling";
+import { runEstimateReminders } from "./estimateReminders";
 import { pollInboundTexts, refreshContacts, releaseScheduledTexts, resumeTextQueue } from "./texting";
 import { runAutomations } from "./automations";
 import { pruneEmailLog } from "./emailHealth";
@@ -51,6 +52,8 @@ export async function runScheduledChecks(now = new Date()) {
   // Level billing agreements' monthly invoices that came due (before auto-send, so they can go out today).
   await runLevelBilling(now).catch((err) => console.error("level billing failed", err));
   await runAutoSend(now).catch((err) => console.error("auto-send failed", err));
+  // Estimates nobody has answered: reminders, where the company turned them on.
+  await runEstimateReminders(now).catch((err) => console.error("estimate reminders failed", err));
   await pollInboundTexts().catch((err) => console.error("checking texts failed", err));
   // Texts lined up in a send to many that a restart left waiting (not waited for: they go out a few a minute).
   await releaseScheduledTexts(now).catch((err) => console.error("scheduled texts failed", err));

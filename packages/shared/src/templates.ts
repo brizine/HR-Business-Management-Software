@@ -53,6 +53,7 @@ export const TEMPLATE_TAGS: TemplateTag[] = [
   { tag: "ESTIMATE_NUMBER", label: "Estimate #", group: "Estimate", needs: "estimate", example: "1007" },
   { tag: "ESTIMATE_TITLE", label: "Estimate title", group: "Estimate", needs: "estimate", example: "Core aeration and overseeding" },
   { tag: "ESTIMATE_TOTAL", label: "Estimate total", group: "Estimate", needs: "estimate", example: "$240.00" },
+  { tag: "ESTIMATE_PRICES", label: "Price per application", group: "Estimate", needs: "estimate", example: "Fertilizer & weed control $65.00 per application (7 applications); Grub control $85.00 (optional)" },
   { tag: "ESTIMATE_VALID_UNTIL", label: "Good until", group: "Estimate", needs: "estimate", example: "December 31, 2026" },
   { tag: "ESTIMATE_LINK", label: "View and accept link", group: "Estimate", needs: "estimate", link: "View and accept your estimate", example: "View and accept your estimate" },
   { tag: "ESTIMATE_CHANGES", label: "Changes the customer asked for", group: "Estimate", needs: "estimate", example: "Can you skip the back yard?" },
@@ -204,15 +205,16 @@ export const templatePreviewSchema = z.object({
 });
 
 /** The messages Crewdesk sends that use a chosen template (like Homeworks' default invoice, estimate and receipt templates). */
-export const MESSAGE_KINDS = ["invoice", "estimate", "receipt"] as const;
+export const MESSAGE_KINDS = ["invoice", "estimate", "estimate_reminder", "receipt"] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
-export const MESSAGE_KIND_LABELS: Record<MessageKind, string> = { invoice: "Invoices", estimate: "Estimates", receipt: "Payment receipts" };
-export const MESSAGE_KIND_NEEDS: Record<MessageKind, TagNeeds[]> = { invoice: ["invoice"], estimate: ["estimate"], receipt: ["invoice", "payment"] };
+export const MESSAGE_KIND_LABELS: Record<MessageKind, string> = { invoice: "Invoices", estimate: "Estimates", estimate_reminder: "Estimate reminders", receipt: "Payment receipts" };
+export const MESSAGE_KIND_NEEDS: Record<MessageKind, TagNeeds[]> = { invoice: ["invoice"], estimate: ["estimate"], estimate_reminder: ["estimate"], receipt: ["invoice", "payment"] };
 
 const uuidOrNull = z.preprocess(blankToNull, z.string().uuid().nullable());
 const kindDefaults = z.object({ email: uuidOrNull, text: uuidOrNull, attachPdf: z.boolean().default(true) });
 export const templateDefaultsSchema = z.object({
   invoice: kindDefaults, estimate: kindDefaults, receipt: kindDefaults,
+  estimate_reminder: kindDefaults.default({ email: null, text: null, attachPdf: false }),
   /** For {{REVIEW_PAGE}}: your Google (or other) review page. */
   reviewUrl: z.preprocess(blankToNull, z.string().trim().url("Enter the whole address, starting with https://").max(500).nullable()).optional(),
 });
@@ -264,7 +266,17 @@ export const SYSTEM_TEMPLATES: SystemTemplate[] = [
 <p>See it, choose any options, and accept it online. The PDF is attached too. Questions? Just reply to this email or call {{COMPANY_PHONE}}.</p>
 <p>Thank you,<br>{{COMPANY_NAME}}</p>`,
   },
-  { key: "estimate_text", kind: "estimate", channel: "text", name: "Estimate text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, here's your estimate from {{COMPANY_NAME}} for {{ESTIMATE_TOTAL}}. See it and accept it here: {{ESTIMATE_LINK}}" },
+  { key: "estimate_text", kind: "estimate", channel: "text", name: "Estimate text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, here's your estimate from {{COMPANY_NAME}}: {{ESTIMATE_PRICES}}. See it and accept it here: {{ESTIMATE_LINK}}" },
+  {
+    key: "estimate_reminder_email", kind: "estimate_reminder", channel: "email", name: "Estimate reminder (Crewdesk)",
+    subject: "Reminder: your estimate from {{COMPANY_NAME}}",
+    body: `<p>Hi {{CUSTOMER_FIRST_NAME}},</p>
+<p>Just a reminder that your estimate {{ESTIMATE_NUMBER}} from {{COMPANY_NAME}} is ready whenever you are: {{ESTIMATE_PRICES}}.</p>
+<p>{{ESTIMATE_LINK}}</p>
+<p>Questions? Reply to this email or give us a call.</p>
+<p>{{COMPANY_NAME}}</p>`,
+  },
+  { key: "estimate_reminder_text", kind: "estimate_reminder", channel: "text", name: "Estimate reminder text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, a reminder from {{COMPANY_NAME}}: your estimate is ready ({{ESTIMATE_PRICES}}). See it and accept it here: {{ESTIMATE_LINK}}" },
   {
     key: "receipt_email", kind: "receipt", channel: "email", name: "Payment receipt (Crewdesk)",
     subject: "Payment received: invoice {{INVOICE_NUMBER}} from {{COMPANY_NAME}}",
@@ -289,6 +301,7 @@ export const systemTemplate = (key: string) => SYSTEM_TEMPLATES.find((t) => t.ke
 export const EMPTY_TEMPLATE_DEFAULTS: TemplateDefaults = {
   invoice: { email: null, text: null, attachPdf: true },
   estimate: { email: null, text: null, attachPdf: true },
+  estimate_reminder: { email: null, text: null, attachPdf: false },
   receipt: { email: null, text: null, attachPdf: false },
   reviewUrl: null,
 };

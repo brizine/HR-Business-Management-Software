@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  TRIP_CHARGE_LABEL, areaNames, customerName, formatAddress, lineAmount, lineTaxRate, packageSchema, packageToLines, propertyPackageSchema, propertyPackageUpdateSchema, roundMissed, taxRateFor, withAreaNote,
+  TRIP_CHARGE_LABEL, areaNames, customerName, formatAddress, lineAmount, lineTaxRate, packageSchema, packageToLines, propertyPackageSchema, propertyPackageUpdateSchema, roundMissed, taxRateFor, withAreaNote, type PropertyPackageInput,
   type PackageInput, type PropertyPackageStatus,
 } from "@crewdesk/shared";
 import { tripChargeCents } from "../lib/mapCodes";
@@ -108,7 +108,7 @@ async function enrollmentViews(companyId: string, by: { propertyId?: string; cus
  * being caught up after its window (`missed`) has no window, so it can go out right away.
  */
 async function makeRoundVisits(tx: Tx, o: {
-  companyId: string; me: string; enrollment: Enrollment;
+  companyId: string; me: string | null; enrollment: Enrollment;
   items: { round: Round; quantity: number; unitPriceCents: number; budgetedHours: number | null; missed: boolean }[];
 }) {
   if (!o.items.length) return 0;
@@ -155,6 +155,43 @@ async function makeRoundVisits(tx: Tx, o: {
 
 /** The rounds' work orders that haven't been given a date yet (and aren't invoiced): the ones a pause or a cancel takes back. */
 const waitingOnly = (enrollmentId: string) => and(eq(visits.propertyPackageId, enrollmentId), eq(visits.status, "open"), isNull(visits.date), isNull(visits.invoiceId));
+
+/**
+ * Puts a package on a property (its bill-to customer's) and makes a waiting-list work order for each round it gets,
+ * each in its window. A round whose window has passed is left out unless `scheduleMissed` asks for it. Used by the
+ * property page and by an accepted estimate.
+ */
+export async function enrollPackage(companyId: string, me: string | null, body: PropertyPackageInput, o: { tx?: Tx } = {}) {
+  const run = async (tx: Tx) => {
+    const property = await propertyInCompany(tx, companyId, body.propertyId);
+    if (property.status === "cancelled") throw new HttpError(400, "That property is inactive");
+    const [billTo] = await tx.select({ customerId: propertyAssignments.customerId }).from(propertyAssignments)
+      .where(and(eq(propertyAssignments.propertyId, property.id), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate)));
+    if (!billTo) throw new HttpError(400, "This property has no bill-to customer yet. Add one first, so the rounds can be invoiced.");
+    const [pkg] = await tx.select().from(packages).where(and(eq(packages.id, body.packageId), eq(packages.companyId, companyId)));
+    if (!pkg) notFound("Package");
+    if (!pkg.active) throw new HttpError(400, "That package is inactive");
+    const [dup] = await tx.select({ id: propertyPackages.id }).from(propertyPackages).where(and(eq(propertyPackages.propertyId, property.id), eq(propertyPackages.packageId, pkg.id), ne(propertyPackages.status, "cancelled")));
+    if (dup) throw new HttpError(400, `This property is already on ${pkg.name}`);
+    await checkCrew(companyId, body.crewId);
+    const rounds = await tx.select().from(packageLines).where(eq(packageLines.packageId, pkg.id)).orderBy(asc(packageLines.sortOrder));
+    if (body.rounds.some((r) => !rounds.some((x) => x.id === r.roundId))) throw new HttpError(400, "The package's rounds have changed. Reload and try again.");
+    const today = await companyToday(companyId);
+    const picks = rounds.map((round) => ({ round, pick: body.rounds.find((r) => r.roundId === round.id) }));
+    const [e] = await tx.insert(propertyPackages).values({
+      companyId, propertyId: property.id, customerId: billTo.customerId, packageId: pkg.id, packageName: pkg.name, renewal: body.renewal, crewId: body.crewId ?? null,
+      notes: body.notes ?? null, startedOn: today, createdById: me,
+    }).returning();
+    await tx.insert(propertyPackageRounds).values(picks.map(({ round, pick }) => ({
+      propertyPackageId: e.id, roundId: round.id, included: !!pick?.include, quantity: pick?.quantity ?? 1, unitPriceCents: pick?.unitPriceCents ?? null, budgetedHours: pick?.budgetedHours ?? round.budgetedHours ?? null,
+    })));
+    const wanted = picks.filter(({ pick }) => pick?.include);
+    const items = wanted.filter(({ round, pick }) => !roundMissed(round, today) || pick!.scheduleMissed)
+      .map(({ round, pick }) => ({ round, quantity: pick!.quantity, unitPriceCents: pick!.unitPriceCents!, budgetedHours: pick!.budgetedHours ?? round.budgetedHours ?? null, missed: roundMissed(round, today) }));
+    return { id: e.id, name: pkg.name, propertyId: property.id, created: await makeRoundVisits(tx, { companyId, me, enrollment: e, items }), missed: wanted.length - items.length };
+  };
+  return o.tx ? run(o.tx) : db.transaction(run);
+}
 
 /**
  * Packages: season programs. Customers & billing managers put them on properties; admins (who keep
@@ -264,33 +301,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post("/enrollments", async (req) => {
     const body = parse(propertyPackageSchema, req.body);
     const { companyId, sub: me } = req.user;
-    const property = await propertyInCompany(db, companyId, body.propertyId);
-    if (property.status === "cancelled") throw new HttpError(400, "That property is inactive");
-    const [billTo] = await db.select({ customerId: propertyAssignments.customerId }).from(propertyAssignments)
-      .where(and(eq(propertyAssignments.propertyId, property.id), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate)));
-    if (!billTo) throw new HttpError(400, "This property has no bill-to customer yet. Add one first, so the rounds can be invoiced.");
-    const [pkg] = await db.select().from(packages).where(and(eq(packages.id, body.packageId), eq(packages.companyId, companyId)));
-    if (!pkg) notFound("Package");
-    if (!pkg.active) throw new HttpError(400, "That package is inactive");
-    const [dup] = await db.select({ id: propertyPackages.id }).from(propertyPackages).where(and(eq(propertyPackages.propertyId, property.id), eq(propertyPackages.packageId, pkg.id), ne(propertyPackages.status, "cancelled")));
-    if (dup) throw new HttpError(400, `This property is already on ${pkg.name}`);
-    await checkCrew(companyId, body.crewId);
-    const rounds = await db.select().from(packageLines).where(eq(packageLines.packageId, pkg.id)).orderBy(asc(packageLines.sortOrder));
-    if (body.rounds.some((r) => !rounds.some((x) => x.id === r.roundId))) throw new HttpError(400, "The package's rounds have changed. Reload and try again.");
-    const today = await companyToday(companyId);
-    const picks = rounds.map((round) => ({ round, pick: body.rounds.find((r) => r.roundId === round.id) }));
-    const result = await db.transaction(async (tx) => {
-      const [e] = await tx.insert(propertyPackages).values({
-        companyId, propertyId: property.id, customerId: billTo.customerId, packageId: pkg.id, packageName: pkg.name, renewal: body.renewal, crewId: body.crewId ?? null,
-        notes: body.notes ?? null, startedOn: today, createdById: me,
-      }).returning();
-      await tx.insert(propertyPackageRounds).values(picks.map(({ round, pick }) => ({
-        propertyPackageId: e.id, roundId: round.id, included: !!pick?.include, quantity: pick?.quantity ?? 1, unitPriceCents: pick?.unitPriceCents ?? null, budgetedHours: pick?.budgetedHours ?? round.budgetedHours ?? null,
-      })));
-      const items = picks.filter(({ round, pick }) => pick?.include && (!roundMissed(round, today) || pick.scheduleMissed))
-        .map(({ round, pick }) => ({ round, quantity: pick!.quantity, unitPriceCents: pick!.unitPriceCents!, budgetedHours: pick!.budgetedHours ?? round.budgetedHours ?? null, missed: roundMissed(round, today) }));
-      return { id: e.id, created: await makeRoundVisits(tx, { companyId, me, enrollment: e, items }) };
-    });
+    const result = await enrollPackage(companyId, me, body);
     return { ...(await enrollmentViews(companyId, { id: result.id }))[0], created: result.created };
   });
 

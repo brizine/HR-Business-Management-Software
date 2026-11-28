@@ -79,6 +79,17 @@ export async function recordResponse(e: Estimate, r: EstimateResponse, by: { cus
     respondedBy: "customer" in by ? "customer" : "office", respondedById: "employeeId" in by ? by.employeeId : null, pendingResponse: null, updatedAt: new Date(),
   }).where(eq(estimates.id, e.id)).returning();
   await updateTotals(db, u.id, lines, u.discountPercent, chosen ? new Set(chosen) : null);
+  // A package on it, and the company starts packages as soon as they're accepted: the property goes on the package
+  // and the add-ons become work orders now. If that can't be done, the office hears why and starts it by hand.
+  let started: string | null = null, startError: string | null = null;
+  if (status === "accepted" && lines.some((l) => l.packageRoundId) && (await billingSettings(e.companyId)).startPackagesOnAccept) {
+    const { startFromEstimate, startedText } = await import("./estimateStart");
+    try { started = startedText(await startFromEstimate(e.companyId, e.id, "employeeId" in by ? by.employeeId : e.createdById)); }
+    catch (err) { startError = (err as Error).message; }
+  }
+  if (!("customer" in by) && startError) {
+    notify(e.companyId, await staffWithRole(e.companyId, "manager", AREA), { category: "estimates", title: `Estimate ${e.number}'s package couldn't start`, body: `${startError}. Start it from the estimate.`, link: { screen: "estimate", id: e.id } });
+  }
   if ("customer" in by) {
     const [cust] = await db.select().from(customers).where(eq(customers.id, e.customerId));
     const [fresh] = await db.select().from(estimates).where(eq(estimates.id, e.id));
@@ -89,7 +100,11 @@ export async function recordResponse(e: Estimate, r: EstimateResponse, by: { cus
     const body = [
       r.comment ? `"${r.comment.slice(0, 200)}"` : null,
       o.depositDue ? `A ${formatMoney(o.depositDue)} deposit is due. Online payments aren't set up, so collect it (add a prepayment on their page).` : null,
-      !r.comment && !o.depositDue ? (status === "accepted" ? "Make it a work order or an invoice from the estimate." : "Open the estimate to follow up.") : null,
+      started ? `Started: ${started}.` : null,
+      startError ? `Its package couldn't start (${startError}). Start it from the estimate.` : null,
+      !r.comment && !o.depositDue && !started && !startError
+        ? (status === "accepted" ? (lines.some((l) => l.packageRoundId) ? "Start the package from the estimate." : "Make it a work order or an invoice from the estimate.") : "Open the estimate to follow up.")
+        : null,
     ].filter(Boolean).join(" ");
     notify(e.companyId, [...managers, e.createdById], {
       category: "estimates", title: `${who} ${words} estimate ${e.number}${deposit}`, body, link: { screen: "estimate", id: e.id },

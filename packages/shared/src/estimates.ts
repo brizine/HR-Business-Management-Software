@@ -6,9 +6,9 @@ import { lawnAreaFields } from "./lawnArea";
 
 /**
  * Estimates, like Homeworks': a numbered quote with lines (quantity × rate × visits, tax), optional
- * lines the customer can tick, a discount, terms and notes. Sent by email with a link where the
- * customer accepts (typing their name), declines or asks for changes; then it becomes a work order
- * or an invoice.
+ * lines the customer can tick, a discount, terms and notes. Sent by email and/or text with a link where the
+ * customer accepts (typing their name), declines or asks for changes; then it becomes a work order, an invoice,
+ * or (with a package on it) the package on the property plus a work order for each add-on.
  */
 
 export const ESTIMATE_STATUSES = ["draft", "sent", "accepted", "declined", "changes"] as const;
@@ -50,6 +50,9 @@ export const estimateLineSchema = z.object({
   selected: z.boolean().default(true),
   /** Marked "Recommended" for the customer. */
   recommended: z.boolean().default(false),
+  /** A package's round (from "Add package" or a template): always included; the customer can't untick it. */
+  packageId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  packageRoundId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
 });
 export type EstimateLineInput = z.infer<typeof estimateLineSchema>;
 
@@ -80,10 +83,94 @@ export const estimateSchema = z.object({
 });
 export type EstimateInput = z.infer<typeof estimateSchema>;
 
+export const ESTIMATE_SEND_VIA = ["email", "text"] as const;
+export type EstimateSendVia = (typeof ESTIMATE_SEND_VIA)[number];
 export const sendEstimateSchema = z.object({
+  /** By email (the PDF and the link), by text (the link and each service's price), or both. */
+  via: z.array(z.enum(ESTIMATE_SEND_VIA)).min(1, "Choose email, text or both").max(2).default(["email"]),
   emailTo: z.string().trim().toLowerCase().email("Enter a valid email").max(254).optional().or(z.literal("").transform(() => undefined)),
+  /** Text this number instead of the customer's mobile. */
+  textTo: z.preprocess(blankToNull, z.string().trim().max(30).nullable()).optional(),
+  /** Added to the email (texts keep to the template). */
   message: optText(2000),
 });
+export type SendEstimateInput = z.infer<typeof sendEstimateSchema>;
+
+/**
+ * Each service's price per application, for a text: "Fertilizer & weed control $65.00 per application (7
+ * applications); Grub control $85.00 (optional)". Lines of one service at one price are put together (a package's
+ * rounds); an optional line says so. Prices are before any discount, which is named at the end.
+ */
+export function estimatePrices(lines: { serviceTypeId?: string | null; description: string; serviceName?: string | null; quantity: number; unitPriceCents: number; visits?: number | null; optional?: boolean }[], discountPercent = 0) {
+  const groups: { key: string; name: string; cents: number; count: number; optional: boolean }[] = [];
+  for (const l of lines) {
+    const cents = Math.round(l.quantity * l.unitPriceCents);
+    const name = (l.serviceName || l.description).trim();
+    const key = `${l.serviceTypeId ?? name.toLowerCase()}|${cents}|${l.optional ? 1 : 0}`;
+    const had = groups.find((g) => g.key === key);
+    if (had) had.count += l.visits ?? 1;
+    else groups.push({ key, name, cents, count: l.visits ?? 1, optional: !!l.optional });
+  }
+  const parts = groups.map((g) => `${g.name} ${formatMoney(g.cents)}${g.count > 1 ? ` per application (${g.count} applications)` : ""}${g.optional ? " (optional)" : ""}`);
+  return parts.join("; ") + (discountPercent > 0 ? `; ${Number(discountPercent.toFixed(2))}% off` : "");
+}
+
+/**
+ * Reminders for estimates nobody has answered (Settings → Customers & billing): off until turned on. The first goes
+ * this many days after it was sent, then one every so many days, up to a number; each goes the way(s) the estimate
+ * was sent. They stop once it's answered or past its "good until" date.
+ */
+export const estimateReminderSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  firstAfterDays: z.coerce.number().int().min(1, "At least 1 day").max(60).default(3),
+  everyDays: z.coerce.number().int().min(1, "At least 1 day").max(60).default(7),
+  max: z.coerce.number().int().min(1, "At least 1 reminder").max(10).default(2),
+});
+export type EstimateReminderSettings = z.infer<typeof estimateReminderSettingsSchema>;
+export const DEFAULT_ESTIMATE_REMINDERS: EstimateReminderSettings = { enabled: false, firstAfterDays: 3, everyDays: 7, max: 2 };
+/** Whether a reminder is due: sent `sentOn`, `sent` reminders so far, the last on `lastOn`. */
+export function estimateReminderDue(s: EstimateReminderSettings, o: { sentOn: string; sent: number; lastOn: string | null; today: string }) {
+  if (!s.enabled || o.sent >= s.max) return false;
+  const days = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+  return o.sent === 0 ? days(o.sentOn, o.today) >= s.firstAfterDays : !!o.lastOn && days(o.lastOn, o.today) >= s.everyDays;
+}
+
+/**
+ * Estimate templates (Resources → Estimate Templates): a package and add-on services ready to quote, priced from the
+ * property's lawn size when used (or at a set price). Package rounds are always included; add-ons are optional (the
+ * customer ticks them) and can be marked Recommended.
+ */
+export const estimateTemplateLineSchema = z.object({
+  serviceTypeId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  description: z.string().trim().min(1, "Describe the line").max(500),
+  quantity: z.coerce.number().positive().max(100_000).multipleOf(0.01).default(1),
+  /** Blank: priced from the property's lawn size when the template is used. */
+  unitPriceCents: z.preprocess(blankToNull, z.coerce.number().int().min(0).max(100_000_000).nullable()).optional(),
+  visits: z.coerce.number().int().min(1).max(365).default(1),
+  optional: z.boolean().default(true),
+  selected: z.boolean().default(false),
+  recommended: z.boolean().default(false),
+});
+export const estimateTemplateSchema = z.object({
+  name: z.string().trim().min(1, "Name the template").max(120),
+  /** The estimate's title (what the customer sees). */
+  title: optText(300),
+  /** Its rounds go on the estimate, always included. */
+  packageId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  lines: z.array(estimateTemplateLineSchema).max(40).default([]),
+  customerNotes: optText(5000),
+  terms: optText(5000),
+  /** Days the estimate is good for (blank: no end). */
+  validDays: z.preprocess(blankToNull, z.coerce.number().int().min(1).max(365).nullable()).optional(),
+  depositMode: z.enum(ESTIMATE_DEPOSIT_MODES).default("default"),
+  depositKind: z.enum(["amount", "percent"]).nullable().optional(),
+  depositValue: z.coerce.number().min(0).max(100_000_000).nullable().optional(),
+  active: z.boolean().default(true),
+}).superRefine((v, ctx) => {
+  if (!v.packageId && !v.lines.length) ctx.addIssue({ code: "custom", path: ["lines"], message: "Add a package or at least one service" });
+  checkEstimateDeposit(v, (path, message) => ctx.addIssue({ code: "custom", path: [path], message }));
+});
+export type EstimateTemplateInput = z.infer<typeof estimateTemplateSchema>;
 
 /** The customer's answer (online), or the office recording one taken by phone. */
 export const estimateResponseSchema = z.object({

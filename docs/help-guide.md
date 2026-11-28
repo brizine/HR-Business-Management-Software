@@ -939,23 +939,55 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   accept it online), P.O. number, discount %, and when they asked for it. Then the lines, from the price list (priced
   for the lawn) or typed in, with **Qty**, **Rate**, **Visits** (a line's total is quantity × rate × visits, e.g. 6
   fertilizer rounds) and **Tax %**. **More** on a line:
-  - **Optional (the customer chooses)**, and whether it **Starts ticked**; **Recommended** shows a badge.
+  - **Optional add-on (the customer chooses)**, and whether it **Starts ticked**; **Recommended** shows a badge.
   - A different service address for that line, **Our cost** (each) and **Hours per visit**: these stay in the office.
-  - **Add package** adds a line for each of a package's rounds, priced for the lawn.
+  - **Add package** adds a line for each of a package's rounds, priced for the lawn. A package's rounds are always
+    included: the customer can't untick them, and they show grouped under the package's name.
+  - **Start from template** (a new estimate) fills it in from an estimate template, priced for the property's lawn.
   - The totals show the subtotal, discount, tax and total, and (for the office only) the amount per visit, budgeted
     hours, our cost and the estimated profit and margin. Add **Terms**, **Notes for the customer** and **Internal
     notes**.
-- **Send:** emails it with the PDF and a link. The customer sees it (no sign-in), ticks the options they want (the
-  total updates), and **Accepts** by typing their name, **Asks for changes** (saying what), or **Declines**. You get a
-  notification (Settings → Notifications → **Estimates**), and the estimate shows when it was seen. Signed-in
-  customers also see their estimates in the portal.
+- **Send:** tick **Email**, **Text** or both. They start ticked the way the customer gets things (their delivery
+  choices), and you can type another email address or mobile number. The email has the PDF and a link. The text has
+  the link and each service's **price per application** (for example "Fertilizer & weed control $65.00 per
+  application (7 applications); Grub control $85.00 (optional)"), not the package total. A customer with no email can
+  be sent it by text alone. Texting needs Talkroute connected (Settings → Integrations); a customer who replied STOP
+  can't be texted. The wording comes from the Estimates templates in Resources → Templates ({{ESTIMATE_PRICES}} is the
+  price list). **Copy Link** copies the customer's link to paste into a message of your own; a draft counts as sent.
+  The estimate shows where it was emailed and texted.
+- **The customer's link:** they see it (no sign-in). A package shows as one block with its rounds and season total;
+  the add-ons are listed under it to tick (the total updates). They **Accept** by typing their name, **Ask for
+  changes** (saying what), or **Decline**. You get a notification (Settings → Notifications → **Estimates**), and the
+  estimate shows when it was seen. Signed-in customers also see their estimates in the portal.
+- **A card on file:** when Settings → Customers & billing requires a card or bank account before scheduling, online
+  payments are set up, and the customer and property aren't exempt, the page asks them to add one right after
+  accepting. Until one is on file, their work waits on the waiting list as **Needs card**. Exempt a customer or a
+  property on their page.
 - **Record their answer** if they tell you by phone; **Undo answer** puts a mistake back to pending.
 - **After it's accepted:** **Make a work order** opens a new work order filled in with its title, address and the
   lines they chose (set the dates, crew and any repeat there); **Make an invoice** makes a draft invoice of those
   lines (multi-visit lines with the visits as the quantity). Both are linked from the estimate. To change an accepted
   or declined estimate, **Copy** it to a new draft.
+- **With a package:** **Start the Package** puts the property on the package at the quoted prices, so each round goes
+  on the waiting list in its window (a round whose window has already passed is left out). Each add-on they chose
+  becomes a one-time work order on the waiting list (one per visit). The estimate links to them, and to **Bill it
+  with level billing**. To start packages as soon as the customer accepts, tick **Start a package as soon as the
+  customer accepts its estimate** in Settings → Customers & billing → **Estimates**.
+- **Save as Template** keeps an estimate's package, add-ons, notes, terms and deposit as an estimate template.
+- **Reminders:** off until an admin turns them on in Settings → Customers & billing → **Estimates**. Set when the
+  first goes (days after sending), how often after that, and how many. Each goes the way the estimate was sent
+  (email, text or both) with the **Estimate reminders** templates. They stop when the customer answers or the
+  estimate passes its good-until date, and the office hears what went.
 - On the Customers list, the **Estimates** filter (pending, accepted, declined, changes requested, or none) and the
   **Open estimates** column (what pending ones come to).
+
+#### Estimate templates
+
+Resources → **Estimate Templates** keeps ready-made estimates: a **package** (its rounds always included) and
+**add-ons** (each **Optional**, **Starts ticked** and **Recommended** as you choose), a title, notes, terms, how many
+days it's good for and the deposit. Leave an add-on's price blank to price it from each property's lawn size. On a new
+estimate, pick the customer and service address, then **Start from template**. **Save as Template** on any estimate
+makes one from it.
 
 #### Deposits on estimates
 

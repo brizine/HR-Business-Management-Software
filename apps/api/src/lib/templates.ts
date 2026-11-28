@@ -1,12 +1,12 @@
 import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import sanitizeHtml from "sanitize-html";
 import {
-  DESIGN_CSS, EMPTY_TEMPLATE_DEFAULTS, MESSAGE_KINDS, PAYMENT_METHOD_LABELS, SYSTEM_TEMPLATES, beeToDesign, customerName, designHasContent, fillTags, formatAddress, formatMoney, formatPhone,
+  DESIGN_CSS, EMPTY_TEMPLATE_DEFAULTS, estimatePrices, MESSAGE_KINDS, PAYMENT_METHOD_LABELS, SYSTEM_TEMPLATES, beeToDesign, customerName, designHasContent, fillTags, formatAddress, formatMoney, formatPhone,
   htmlToDesign, htmlToText, isDesignedBody, renderDesign, withSavedRows,
   type EmailDesign, type MessageKind, type PaymentMethod, type Row, type SavedRow, type TemplateDefaults, type TemplateVars,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { assets, companies, customerNotes, customers, emailSavedRows, employees, estimates, invoicePayments, invoices, properties, propertyAssignments, templates, todos, visitAssignees, visits, workOrders } from "../db/schema";
+import { assets, companies, customerNotes, customers, emailSavedRows, employees, estimateLines, estimates, invoicePayments, serviceTypes, invoices, properties, propertyAssignments, templates, todos, visitAssignees, visits, workOrders } from "../db/schema";
 import { PUBLIC_API_URL, WEB_URL, emailTransport, type EmailMessage } from "./channels";
 import { customerUnsubscribeToken } from "./customerMessages";
 import { payLinkFor, portalUrl } from "./invoices";
@@ -245,7 +245,13 @@ export async function templateVars(companyId: string, ctx: TemplateContext): Pro
     });
   }
   if (est) {
+    // Each service's price per application (a package's rounds put together; optional ones say so).
+    const estLines = await db.select({ l: estimateLines, serviceName: serviceTypes.name }).from(estimateLines).leftJoin(serviceTypes, eq(serviceTypes.id, estimateLines.serviceTypeId))
+      .where(eq(estimateLines.estimateId, est.id)).orderBy(asc(estimateLines.sortOrder));
+    const chosen = est.chosenLineIds ? new Set(est.chosenLineIds) : null;
+    const shown = estLines.filter(({ l }) => !chosen || !l.optional || chosen.has(l.id));
     Object.assign(v, {
+      ESTIMATE_PRICES: estimatePrices(shown.map(({ l, serviceName }) => ({ ...l, serviceName, optional: l.optional && !chosen })), est.discountPercent),
       ESTIMATE_NUMBER: String(est.number ?? ""), ESTIMATE_TITLE: est.title ?? "", ESTIMATE_TOTAL: formatMoney(est.totalCents), ESTIMATE_VALID_UNTIL: longDate(est.validUntil),
       ESTIMATE_LINK: est.token ? `${WEB_URL}/estimate/${est.token}` : "", ESTIMATE_EDIT_LINK: `${WEB_URL}/estimates/${est.id}`,
       ESTIMATE_CHANGES: est.status === "changes" ? est.responseComment ?? "" : "",
@@ -371,11 +377,11 @@ export async function sendTemplateEmail(o: {
 }
 
 /** Sends a template by text, when texting is connected and the customer can get texts. */
-export async function sendTemplateText(o: { companyId: string; template: Pick<TemplateRow, "body">; ctx: TemplateContext; by: string | null; source?: "office" | "automation" }) {
+export async function sendTemplateText(o: { companyId: string; template: Pick<TemplateRow, "body">; ctx: TemplateContext; by: string | null; source?: "office" | "automation"; to?: string | null }) {
   const customerId = await customerFor(o.companyId, o.ctx);
   if (!customerId) return { sent: false, skipped: "No customer" };
   const body = fillTemplateText(o.template.body, await templateVars(o.companyId, o.ctx));
-  const r = await sendCustomerText(o.companyId, customerId, body, { by: o.by, source: o.source ?? "office" });
+  const r = await sendCustomerText(o.companyId, customerId, body, { by: o.by, source: o.source ?? "office", to: o.to });
   return { sent: !!r.text && r.text.status !== "failed", skipped: r.skipped, phone: r.text?.phone ?? null, error: r.text?.status === "failed" ? r.text.error ?? "Not sent" : null };
 }
 

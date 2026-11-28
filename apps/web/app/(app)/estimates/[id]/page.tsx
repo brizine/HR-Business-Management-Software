@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { use, useState } from "react";
-import { formatMoney, formatTaxRate, visitsText } from "@crewdesk/shared";
+import { Fragment, use, useState } from "react";
+import { formatMoney, formatPhone, formatTaxRate, visitsText } from "@crewdesk/shared";
 import { API_URL, api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead } from "@/components/ui";
@@ -20,7 +20,8 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
   if (est.error) return <><PageHead title="Estimate" /><ErrorBox error={est.error} /></>;
   if (!e) return <PageHead title="Estimate" sub="Loading…" />;
   const editable = e.status !== "accepted" && e.status !== "declined";
-  const converted = !!(e.visitId || e.invoiceId);
+  const converted = !!(e.visitId || e.invoiceId || e.startedAt);
+  const hasPackage = (e.packages ?? []).length > 0;
   const taxed = e.lines.some((l: any) => l.taxRate > 0);
   const done = (msg?: string) => { setPanel(null); est.reload(); if (msg) setNotice(msg); };
 
@@ -31,11 +32,25 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
         {editable && <button className="btn primary" onClick={() => setPanel(panel === "send" ? null : "send")}>{e.sentAt ? "Send again" : "Send"}</button>}
         {editable && <button className="btn" onClick={() => setPanel(panel === "edit" ? null : "edit")}>Edit</button>}
         {editable && <button className="btn" onClick={() => setPanel(panel === "answer" ? null : "answer")}>Record their answer</button>}
-        {e.status === "accepted" && !e.visitId && <Link className="btn primary" href={`/visits/new?estimateId=${e.id}`}>Make a work order</Link>}
+        {e.status === "accepted" && hasPackage && !e.startedAt && (
+          <button className="btn primary" disabled={action.busy} title="Put the property on the package at these prices (each round on the waiting list in its window), and make a one-time work order for each add-on"
+            onClick={() => action.run(async () => { const r = await api<{ startedText: string }>(`/estimates/${e.id}/start`, { method: "POST" }); done(`Started: ${r.startedText}.`); })}>Start the Package</button>
+        )}
+        {e.status === "accepted" && !hasPackage && !e.visitId && <Link className="btn primary" href={`/visits/new?estimateId=${e.id}`}>Make a work order</Link>}
         {e.status === "accepted" && !e.invoiceId && (
           <button className="btn" disabled={action.busy} onClick={() => confirm("Make a draft invoice from the accepted lines?") && action.run(async () => { const r = await api<{ invoiceId: string }>(`/estimates/${e.id}/invoice`, { method: "POST" }); router.push(`/invoices/${r.invoiceId}`); })}>Make an invoice</button>
         )}
+        {editable && (
+          <button className="btn" disabled={action.busy} title="Copy the customer's link to paste into a message of your own"
+            onClick={() => (e.status !== "draft" || confirm("Copying the link marks this estimate as sent. Copy it?")) && action.run(async () => {
+              const r = await api<{ link: string; markedSent: boolean }>(`/estimates/${e.id}/link`, { method: "POST" });
+              await navigator.clipboard.writeText(r.link).catch(() => undefined);
+              done(`Link copied${r.markedSent ? " and the estimate marked as sent" : ""}: ${r.link}`);
+            })}>Copy Link</button>
+        )}
         <a className="btn" href={`${API_URL}/estimates/${id}/pdf`} target="_blank" rel="noopener noreferrer">PDF</a>
+        <button className="btn" disabled={action.busy} title="Keep its package, add-ons, notes and terms as a template for new estimates (Resources → Estimate Templates)"
+          onClick={() => { const name = prompt("Name the template", e.title || `Estimate ${e.number}`); if (name?.trim()) action.run(async () => { await api("/estimate-templates/from-estimate/" + e.id, { body: { name: name.trim() } }); done(`Saved as the template "${name.trim()}" (Resources → Estimate Templates).`); }); }}>Save as Template</button>
         <button className="btn" disabled={action.busy} onClick={() => action.run(async () => { const r = await api<{ id: string; number: number }>(`/estimates/${e.id}/copy`, { method: "POST" }); router.push(`/estimates/${r.id}`); })}>Copy</button>
         {(e.status === "accepted" || e.status === "declined") && !converted && (
           <button className="btn" disabled={action.busy} onClick={() => confirm("Undo the answer and put it back to pending?") && action.run(async () => { await api(`/estimates/${e.id}/reopen`, { method: "POST" }); done("Put back to pending."); })}>Undo answer</button>
@@ -44,7 +59,7 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
       </PageHead>
       <ErrorBox error={action.error} />
       {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}
-      {panel === "send" && <SendEstimate e={e} onDone={() => done(`Emailed to ${e.customer.email ?? "the customer"}.`)} onClose={() => setPanel(null)} />}
+      {panel === "send" && <SendEstimate e={e} onDone={(msg) => done(msg ?? "Sent.")} onClose={() => setPanel(null)} />}
       {panel === "answer" && <RecordAnswer e={e} onDone={() => done()} onClose={() => setPanel(null)} />}
       {panel === "edit" ? <EstimateForm estimate={e} onCancel={() => setPanel(null)} onSaved={() => done("Saved.")} /> : (
         <>
@@ -53,7 +68,16 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
               <strong>{e.status === "accepted" ? `Accepted${e.responseName ? ` by ${e.responseName}` : ""}` : e.status === "declined" ? "Declined" : "Changes requested"}</strong>
               <span className="muted"> · {new Date(e.respondedAt).toLocaleString()}{e.respondedBy === "office" ? ` · recorded by ${e.respondedByName ?? "the office"}` : " · online"}</span>
               {e.responseComment && <p style={{ margin: "6px 0 0", whiteSpace: "pre-wrap" }}>&ldquo;{e.responseComment}&rdquo;</p>}
-              {converted && <p style={{ margin: "6px 0 0" }}>{e.visitId && <Link href={`/visits/${e.visitId}`}>Work order</Link>}{e.visitId && e.invoiceId && " · "}{e.invoiceId && <Link href={`/invoices/${e.invoiceId}`}>Invoice</Link>}</p>}
+              {converted && !e.startedAt && <p style={{ margin: "6px 0 0" }}>{e.visitId && <Link href={`/visits/${e.visitId}`}>Work order</Link>}{e.visitId && e.invoiceId && " · "}{e.invoiceId && <Link href={`/invoices/${e.invoiceId}`}>Invoice</Link>}</p>}
+              {e.startedAt && (
+                <div style={{ margin: "6px 0 0" }}>
+                  <strong>Started {new Date(e.startedAt).toLocaleDateString()}:</strong>{" "}
+                  {e.propertyPackageId && e.propertyId && <><Link href={`/properties/${e.propertyId}`}>{(e.packages ?? []).map((x: any) => x.name).join(", ")} on the property</Link> (each round on the waiting list)</>}
+                  {(e.madeWorkOrders ?? []).length > 0 && <> · add-ons: {e.madeWorkOrders.map((w: any, k: number) => <span key={w.id}>{k > 0 && ", "}<Link href={`/visits/${w.id}`}>WO-{w.number}</Link> {w.title}</span>)}</>}
+                  {e.invoiceId && <> · <Link href={`/invoices/${e.invoiceId}`}>Invoice</Link></>}
+                  {e.propertyPackageId && e.propertyId && <div><Link href={`/level-billing/new?propertyPackageId=${e.propertyPackageId}&propertyId=${e.propertyId}`}>Bill it with level billing</Link> <span className="muted">(the same amount each month)</span></div>}
+                </div>
+              )}
             </div>
           )}
           <div className="card">
@@ -67,9 +91,12 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
             <div className="tablewrap" style={{ marginTop: 10 }}>
               <table className="invoice-lines">
                 <thead><tr><th>Description</th><th className="num">Qty</th><th className="num">Rate</th><th className="num">Visits</th>{taxed && <th className="num">Tax</th>}<th className="num">Total</th></tr></thead>
-                <tbody>{e.lines.map((l: any) => (
-                  <tr key={l.id} className={l.included ? undefined : "muted"}>
-                    <td>
+                <tbody>{e.lines.map((l: any, k: number) => (<Fragment key={l.id}>
+                  {l.packageId && (k === 0 || e.lines[k - 1].packageId !== l.packageId) && (
+                    <tr><td colSpan={taxed ? 6 : 5}><span className="badge lb">Package</span> <strong>{l.packageName}</strong> <span className="muted">· always included</span></td></tr>
+                  )}
+                  <tr className={l.included ? undefined : "muted"}>
+                    <td style={l.packageId ? { paddingLeft: 18 } : undefined}>
                       {l.description}
                       {(l.optional || l.recommended || l.address) && (
                         <div style={{ fontSize: 12 }}>
@@ -85,7 +112,7 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
                     {taxed && <td className="num">{l.taxRate ? formatTaxRate(l.taxRate) : "—"}</td>}
                     <td className="num">{l.included ? formatMoney(l.amountCents) : `(${formatMoney(l.amountCents)})`}{visitsText(l) && <div className="muted" style={{ fontSize: 12 }}>{visitsText(l)}</div>}</td>
                   </tr>
-                ))}</tbody>
+                </Fragment>))}</tbody>
               </table>
             </div>
             <div className="est-totals">
@@ -115,6 +142,9 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
               {e.requestedAt && <><dt>Asked for</dt><dd>{new Date(e.requestedAt).toLocaleString()}</dd></>}
               {e.poNumber && <><dt>P.O. number</dt><dd>{e.poNumber}</dd></>}
               {e.emailedTo && <><dt>Emailed to</dt><dd>{e.emailedTo}</dd></>}
+              {e.textedTo && <><dt>Texted to</dt><dd>{formatPhone(e.textedTo)}{e.textedAt ? ` · ${new Date(e.textedAt).toLocaleString()}` : ""}</dd></>}
+              {(e.sentVia ?? []).includes("link") && <><dt>Link</dt><dd>Copied to send yourself</dd></>}
+              {e.remindersSent > 0 && <><dt>Reminders</dt><dd>{e.remindersSent} sent{e.lastRemindedOn ? `, last ${fmtDate(e.lastRemindedOn)}` : ""}</dd></>}
               {e.link && <><dt>Customer&apos;s link</dt><dd><a href={e.link} target="_blank" rel="noopener noreferrer">{e.link.replace(/^https?:\/\//, "").slice(0, 60)}…</a> <button type="button" className="linkbtn" onClick={() => navigator.clipboard.writeText(e.link).then(() => setNotice("Link copied."))}>Copy</button></dd></>}
             </dl>
           </div>
@@ -158,20 +188,47 @@ function DepositBox({ e, onChange }: { e: any; onChange: (msg: string) => void }
   );
 }
 
-function SendEstimate({ e, onDone, onClose }: { e: any; onDone: () => void; onClose: () => void }) {
+function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) => void; onClose: () => void }) {
+  const st = e.sendTo ?? { email: e.customer.email, mobile: null, delivery: ["email"], textOptOut: false, texting: false };
+  const canText = st.texting && !st.textOptOut;
+  // Ticked the way the customer likes to get things (email when they have an address; text when they want texts and have a mobile).
+  const [byEmail, setByEmail] = useState<boolean>(!!st.email || !(canText && st.mobile));
+  const [byText, setByText] = useState<boolean>(canText && !!st.mobile && (st.delivery.includes("text") || !st.email));
   const [to, setTo] = useState("");
+  const [phone, setPhone] = useState("");
   const [message, setMessage] = useState("");
   const { busy, error, run } = useAction();
+  const via = [...(byEmail ? ["email"] : []), ...(byText ? ["text"] : [])];
   return (
-    <form className="card stack" onSubmit={(ev) => { ev.preventDefault(); run(async () => { await api(`/estimates/${e.id}/send`, { body: { emailTo: to || undefined, message: message || undefined } }); onDone(); }); }}>
+    <form className="card stack" onSubmit={(ev) => {
+      ev.preventDefault();
+      run(async () => {
+        const r = await api<{ textError: string | null }>(`/estimates/${e.id}/send`, { body: { via, emailTo: byEmail ? to || undefined : undefined, textTo: byText ? phone || undefined : undefined, message: message || undefined } });
+        onDone(r.textError ? `Sent by email, but the text didn't go: ${r.textError}` : undefined);
+      });
+    }}>
       <h2 style={{ fontSize: 16, margin: 0 }}>{e.sentAt ? "Send Again" : "Send"} Estimate {e.number}</h2>
-      <p className="muted" style={{ margin: 0 }}>It&apos;s emailed with the PDF and a link where they can see it, choose any options and accept, decline or ask for changes. You&apos;ll get a notification when they answer.</p>
+      <p className="muted" style={{ margin: 0 }}>The email has the PDF and a link; the text has the link and each service&apos;s price per application. On the link they can see it, choose any add-ons and accept, decline or ask for changes. You&apos;ll get a notification when they answer.</p>
       <div className="formgrid">
-        <label>To<input type="email" placeholder={e.customer.email ?? "Their email address"} value={to} onChange={(ev) => setTo(ev.target.value)} required={!e.customer.email} /><span className="muted" style={{ fontSize: 12 }}>{e.customer.email ? `Blank: ${e.customer.email}` : "This customer has no email on file"}</span></label>
+        <div className="stack" style={{ gap: 6 }}>
+          <label className="check"><input type="checkbox" checked={byEmail} onChange={(ev) => setByEmail(ev.target.checked)} /> Email</label>
+          {byEmail && <label>To<input type="email" placeholder={st.email ?? "Their email address"} value={to} onChange={(ev) => setTo(ev.target.value)} required={!st.email} /><span className="muted" style={{ fontSize: 12 }}>{st.email ? `Blank: ${st.email}` : "This customer has no email on file"}</span></label>}
+        </div>
+        <div className="stack" style={{ gap: 6 }}>
+          <label className="check" title={!st.texting ? "Connect texting in Settings → Integrations" : st.textOptOut ? "They replied STOP to texts" : undefined}>
+            <input type="checkbox" checked={byText} disabled={!canText} onChange={(ev) => setByText(ev.target.checked)} /> Text
+          </label>
+          {!st.texting && <span className="muted" style={{ fontSize: 12 }}>Texting isn&apos;t connected (Settings → Integrations).</span>}
+          {st.texting && st.textOptOut && <span className="muted" style={{ fontSize: 12 }}>They replied STOP to texts.</span>}
+          {byText && <label>Mobile<input type="tel" placeholder={st.mobile ? formatPhone(st.mobile) : "Their mobile number"} value={phone} onChange={(ev) => setPhone(ev.target.value)} required={!st.mobile} /><span className="muted" style={{ fontSize: 12 }}>{st.mobile ? `Blank: ${formatPhone(st.mobile)}` : "This customer has no mobile number on file"}</span></label>}
+        </div>
       </div>
-      <label>Message (optional)<textarea rows={3} value={message} onChange={(ev) => setMessage(ev.target.value)} placeholder="Thanks for having us out today. Here's the estimate we talked about." /></label>
+      {byEmail && <label>Message in the email (optional)<textarea rows={3} value={message} onChange={(ev) => setMessage(ev.target.value)} placeholder="Thanks for having us out today. Here's the estimate we talked about." /></label>}
       <ErrorBox error={error} />
-      <div className="row"><button className="btn primary" disabled={busy}>{busy ? "Sending…" : "Send"}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
+      <div className="row">
+        <button className="btn primary" disabled={busy || !via.length}>{busy ? "Sending…" : via.length === 2 ? "Send by Email and Text" : via[0] === "text" ? "Send by Text" : "Send by Email"}</button>
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+      </div>
     </form>
   );
 }

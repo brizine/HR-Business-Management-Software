@@ -1755,6 +1755,14 @@ export const estimates = pgTable(
     token: text("token"),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     emailedTo: text("emailed_to"),
+    /** Texted to this number (the last time it was texted), and when. */
+    textedTo: text("texted_to"),
+    textedAt: timestamp("texted_at", { withTimezone: true }),
+    /** How it went the last time it was sent ("email", "text", "link"); reminders go the same way. */
+    sentVia: text("sent_via").array(),
+    /** Reminders sent while nobody answered, and the last one's day. */
+    remindersSent: integer("reminders_sent").notNull().default(0),
+    lastRemindedOn: date("last_reminded_on"),
     viewedAt: timestamp("viewed_at", { withTimezone: true }),
     respondedAt: timestamp("responded_at", { withTimezone: true }),
     /** The name typed to accept, and any comment (why declined, what to change). */
@@ -1767,6 +1775,9 @@ export const estimates = pgTable(
     chosenLineIds: uuid("chosen_line_ids").array(),
     visitId: uuid("visit_id").references(() => visits.id, { onDelete: "set null" }),
     invoiceId: uuid("invoice_id").references(() => invoices.id, { onDelete: "set null" }),
+    /** Its package started on the property (and its add-ons made into work orders), and when. */
+    propertyPackageId: uuid("property_package_id").references((): AnyPgColumn => propertyPackages.id, { onDelete: "set null" }),
+    startedAt: timestamp("started_at", { withTimezone: true }),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     custom: jsonb("custom").$type<CustomValues>().notNull().default({}),
     /** Deposit to accept: "default" (the company's rule), "none", or "custom" (depositKind/depositValue: cents or %). */
@@ -1809,10 +1820,38 @@ export const estimateLines = pgTable(
     optional: boolean("optional").notNull().default(false),
     selected: boolean("selected").notNull().default(true),
     recommended: boolean("recommended").notNull().default(false),
+    /** A package's round: always included (the customer can't untick it); accepted, it starts the package. */
+    packageId: uuid("package_id").references((): AnyPgColumn => packages.id, { onDelete: "set null" }),
+    packageRoundId: uuid("package_round_id").references((): AnyPgColumn => packageLines.id, { onDelete: "set null" }),
     amountCents: integer("amount_cents").notNull().default(0),
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [index("estimate_lines_estimate_idx").on(t.estimateId)],
+);
+
+/** Estimate templates (Resources → Estimate Templates): a package and add-ons, ready to quote. */
+export const estimateTemplates = pgTable(
+  "estimate_templates",
+  {
+    id: id(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    title: text("title"),
+    packageId: uuid("package_id").references((): AnyPgColumn => packages.id, { onDelete: "set null" }),
+    lines: jsonb("lines").$type<import("@crewdesk/shared").EstimateTemplateInput["lines"]>().notNull().default([]),
+    customerNotes: text("customer_notes"),
+    terms: text("terms"),
+    validDays: integer("valid_days"),
+    depositMode: text("deposit_mode").notNull().default("default"),
+    depositKind: text("deposit_kind"),
+    depositValue: doublePrecision("deposit_value"),
+    active: boolean("active").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("estimate_templates_company_idx").on(t.companyId)],
 );
 
 /** An email sent to many customers at once (the Customers list's Send menu). */
@@ -2573,6 +2612,8 @@ export const visits = pgTable(
     packageRoundId: uuid("package_round_id").references((): AnyPgColumn => packageLines.id, { onDelete: "set null" }),
     /** "Every 6 weeks (not Dec, Jan, Feb)" for a series. */
     repeatLabel: text("repeat_label"),
+    /** Made from an accepted estimate (an add-on of a package estimate). */
+    estimateId: uuid("estimate_id").references((): AnyPgColumn => estimates.id, { onDelete: "set null" }),
     /** Billing "level": the level billing agreement whose services it does (those aren't invoiced from the work order). */
     levelAgreementId: uuid("level_agreement_id").references((): AnyPgColumn => levelBillingAgreements.id, { onDelete: "set null" }),
     invoiceId: uuid("invoice_id").references(() => invoices.id, { onDelete: "set null" }),

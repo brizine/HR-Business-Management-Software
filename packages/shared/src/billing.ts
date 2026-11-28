@@ -4,6 +4,7 @@ import { DEFAULT_SEND_SCHEDULE, autoSendSettingsSchema, lateFeeSettingsSchema } 
 import { formatMoney } from "./money";
 import { lawnAreaFields, serviceLawnArea } from "./lawnArea";
 import { DEFAULT_ESTIMATE_DEPOSIT, estimateDepositSettingsSchema } from "./deposits";
+import { DEFAULT_ESTIMATE_REMINDERS, estimateReminderSettingsSchema } from "./estimates";
 
 export { formatMoney };
 
@@ -333,6 +334,10 @@ export const billingSettingsSchema = z.object({
   estimateDeposit: estimateDepositSettingsSchema.optional(),
   /** Card on file required before scheduling (properties without one wait on the waiting list as "Needs card"). */
   requireCardOnFile: z.boolean().optional(),
+  /** An accepted estimate with a package: start the package (and the add-ons' work orders) right away, or wait for the office. */
+  startPackagesOnAccept: z.boolean().optional(),
+  /** Reminders for estimates nobody has answered. */
+  estimateReminders: estimateReminderSettingsSchema.optional(),
 });
 export type BillingSettings = z.infer<typeof billingSettingsSchema>;
 export const DEFAULT_BILLING_SETTINGS: BillingSettings = {
@@ -341,6 +346,8 @@ export const DEFAULT_BILLING_SETTINGS: BillingSettings = {
   autoSend: { enabled: false, schedule: DEFAULT_SEND_SCHEDULE, hour: 8, invoiceWorkOrders: true },
   estimateDeposit: DEFAULT_ESTIMATE_DEPOSIT,
   requireCardOnFile: false,
+  startPackagesOnAccept: false,
+  estimateReminders: DEFAULT_ESTIMATE_REMINDERS,
 };
 
 export function termsLabel(days: number) {

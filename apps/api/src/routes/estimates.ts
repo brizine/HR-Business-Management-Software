@@ -4,13 +4,16 @@ import { z } from "zod";
 import {
   ESTIMATE_STATUSES, ESTIMATE_STATUS_LABELS, customerName, estimateLineAmount, estimateResponseSchema, estimateSchema, estimateTotals, formatAddress,
   formatMoney, lineAreaValues, lineIncluded, sendEstimateSchema, type EstimateInput, type EstimateResponse,
-  systemTemplate,
+  systemTemplate, toE164,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { companies, customers, employees, estimateLines, estimates, invoiceLines, invoices, properties } from "../db/schema";
+import { companies, customers, employees, estimateLines, estimates, invoiceLines, invoices, packageLines, packages, properties, visits } from "../db/schema";
+import { startFromEstimate, startedText } from "../lib/estimateStart";
+import { finishSetup, methodsFor, startSetup } from "../lib/paymentMethods";
 import { authenticate, requireRole } from "../lib/auth";
 import { WEB_URL, emailTransport } from "../lib/channels";
 import { messageTemplates, sendTemplateEmail, sendTemplateText } from "../lib/templates";
+import { textNumberFor, textingConfig } from "../lib/texting";
 import { customerInCompany, type Tx } from "../lib/crm";
 import { randomToken } from "../lib/crypto";
 import { HttpError, parse } from "../lib/errors";
@@ -44,7 +47,23 @@ async function checkProperties(companyId: string, body: EstimateInput) {
   if (found.length !== ids.length) throw new HttpError(400, "Pick a service address from the list");
 }
 
-/** Saves the lines (keeping their ids, so a customer's choices stay with the right line) and the totals. */
+/** Package rounds on the estimate must be this company's, and each round its package's. */
+async function checkPackages(companyId: string, body: EstimateInput) {
+  const roundIds = [...new Set(body.lines.map((l) => l.packageRoundId).filter((x): x is string => !!x))];
+  if (!roundIds.length) return;
+  const rounds = await db.select({ id: packageLines.id, packageId: packageLines.packageId }).from(packageLines).innerJoin(packages, eq(packages.id, packageLines.packageId))
+    .where(and(eq(packages.companyId, companyId), inArray(packageLines.id, roundIds)));
+  for (const l of body.lines) {
+    if (!l.packageRoundId) continue;
+    const r = rounds.find((x) => x.id === l.packageRoundId);
+    if (!r || (l.packageId && r.packageId !== l.packageId)) throw new HttpError(400, "A package on this estimate has changed. Take it off and add it again");
+  }
+}
+
+/**
+ * Saves the lines (keeping their ids, so a customer's choices stay with the right line) and the totals. A package's
+ * rounds are always included: the customer can't untick them.
+ */
 async function saveLines(tx: Tx, e: Estimate, body: EstimateInput) {
   const old = await tx.select({ id: estimateLines.id }).from(estimateLines).where(eq(estimateLines.estimateId, e.id));
   const keep = new Set(old.map((l) => l.id));
@@ -52,7 +71,9 @@ async function saveLines(tx: Tx, e: Estimate, body: EstimateInput) {
   const rows = body.lines.map((l, i) => ({
     ...(l.id && keep.has(l.id) ? { id: l.id } : {}), estimateId: e.id, serviceTypeId: l.serviceTypeId ?? null, propertyId: l.propertyId ?? null, description: l.description,
     quantity: l.quantity, unitPriceCents: l.unitPriceCents, visits: l.visits, taxRate: l.taxRate, incomeAccountCode: l.incomeAccountCode, ...lineAreaValues(l),
-    costCents: l.costCents ?? null, costAuto: !!l.costAuto && !!l.serviceTypeId, budgetedHours: l.budgetedHours ?? null, optional: l.optional, selected: l.optional ? l.selected : true, recommended: l.recommended,
+    costCents: l.costCents ?? null, costAuto: !!l.costAuto && !!l.serviceTypeId, budgetedHours: l.budgetedHours ?? null,
+    optional: l.packageRoundId ? false : l.optional, selected: l.packageRoundId ? true : l.optional ? l.selected : true, recommended: l.recommended,
+    packageId: l.packageRoundId ? l.packageId ?? null : null, packageRoundId: l.packageRoundId ?? null,
     amountCents: estimateLineAmount(l), sortOrder: i,
   }));
   const saved = rows.length ? await tx.insert(estimateLines).values(rows).returning() : [];
@@ -67,6 +88,8 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
   const propIds = [...new Set([e.propertyId, ...lines.map((l) => l.propertyId)].filter((x): x is string => !!x))];
   const props = propIds.length ? await db.select().from(properties).where(inArray(properties.id, propIds)) : [];
   const addr = new Map(props.map((p) => [p.id, formatAddress(p)]));
+  const pkgIds = [...new Set(lines.map((l) => l.packageId).filter((x): x is string => !!x))];
+  const pkgs = pkgIds.length ? await db.select({ id: packages.id, name: packages.name }).from(packages).where(inArray(packages.id, pkgIds)) : [];
   const chosen = chosenSet(e);
   const totals = estimateTotals(lines, e.discountPercent, chosen);
   const today = await companyToday(e.companyId);
@@ -80,10 +103,13 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
     respondedBy: e.respondedBy, chosenLineIds: e.chosenLineIds ?? null,
     subtotalCents: totals.subtotalCents, discountCents: totals.discountCents, taxCents: totals.taxCents, totalCents: totals.totalCents,
     deposit: await depositView(e, totals.totalCents),
+    /** The package(s) on it: their rounds are always included. */
+    packages: pkgs.map((p) => ({ ...p, rounds: lines.filter((l) => l.packageId === p.id).length, totalCents: lines.filter((l) => l.packageId === p.id).reduce((sum, l) => sum + l.amountCents, 0) })),
     lines: lines.map((l) => ({
       id: l.id, serviceTypeId: l.serviceTypeId, propertyId: l.propertyId, address: l.propertyId ? addr.get(l.propertyId) ?? null : null, description: l.description,
       quantity: l.quantity, unitPriceCents: l.unitPriceCents, visits: l.visits, taxRate: l.taxRate, amountCents: l.amountCents,
       optional: l.optional, selected: l.selected, recommended: l.recommended, included: lineIncluded(l, chosen),
+      packageId: l.packageId, packageRoundId: l.packageRoundId, packageName: pkgs.find((p) => p.id === l.packageId)?.name ?? null,
       ...(opts.office ? { incomeAccountCode: l.incomeAccountCode, costCents: l.costCents, costAuto: l.costAuto, budgetedHours: l.budgetedHours, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt } : {}),
     })),
   };
@@ -91,7 +117,12 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
   const [by] = e.respondedById ? await db.select({ n: sql<string>`${employees.firstName} || ' ' || ${employees.lastName}` }).from(employees).where(eq(employees.id, e.respondedById)) : [];
   return {
     ...base, requestedAt: e.requestedAt, internalNotes: e.internalNotes, emailedTo: e.emailedTo, viewedAt: e.viewedAt, respondedByName: by?.n ?? null,
-    visitId: e.visitId, invoiceId: e.invoiceId, custom: e.custom, depositMode: e.depositMode, depositKind: e.depositKind, depositValue: e.depositValue, link: e.token ? `${WEB_URL}/estimate/${e.token}` : null,
+    textedTo: e.textedTo, textedAt: e.textedAt, sentVia: e.sentVia ?? [], remindersSent: e.remindersSent, lastRemindedOn: e.lastRemindedOn,
+    // What the Send screen offers: the customer's mobile and how they like to get things, and whether texting is connected.
+    sendTo: { email: cust.email, mobile: textNumberFor(cust), delivery: cust.delivery ?? [], textOptOut: !!cust.textOptOutAt, texting: !!(await textingConfig(e.companyId)) },
+    visitId: e.visitId, invoiceId: e.invoiceId, custom: e.custom,
+    startedAt: e.startedAt, propertyPackageId: e.propertyPackageId,
+    madeWorkOrders: (await db.select({ id: visits.id, number: visits.number, title: visits.title, status: visits.status, date: visits.date }).from(visits).where(eq(visits.estimateId, e.id)).orderBy(asc(visits.number))), depositMode: e.depositMode, depositKind: e.depositKind, depositValue: e.depositValue, link: e.token ? `${WEB_URL}/estimate/${e.token}` : null,
     internal: { costCents: totals.costCents, profitCents: totals.profitCents, marginPercent: totals.marginPercent, hours: totals.hours, visitsRevenueCents: totals.visitsRevenueCents },
   };
 }
@@ -169,6 +200,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { companyId, sub } = req.user;
     await customerInCompany(db, companyId, body.customerId);
     await checkProperties(companyId, body);
+    await checkPackages(companyId, body);
     const today = await companyToday(companyId);
     const e = await db.transaction(async (tx) => {
       const number = await nextEstimateNumber(tx, companyId);
@@ -206,6 +238,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (e.status === "accepted" || e.status === "declined") throw new HttpError(400, `It's ${e.status}; make a copy to change it`);
     await customerInCompany(db, companyId, body.customerId);
     await checkProperties(companyId, body);
+    await checkPackages(companyId, body);
     await db.transaction(async (tx) => {
       const [u] = await tx.update(estimates).set({
         customerId: body.customerId, propertyId: body.propertyId ?? null, title: body.title ?? null, issueDate: body.issueDate ?? e.issueDate, validUntil: body.validUntil ?? null,
@@ -252,30 +285,71 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /** Emails it (with the PDF and a link to accept online). Sending again resends the same link. */
+  /**
+   * Sends it by email (the PDF and the link), by text (the link and each service's price per application), or
+   * both. Everything is checked before anything goes, so a half-sent estimate is rare; a text the texting service
+   * refuses is reported back.
+   */
   app.post<{ Params: { id: string } }>("/:id/send", async (req) => {
     const body = parse(sendEstimateSchema, req.body ?? {});
-    const { companyId } = req.user;
+    const { companyId, sub } = req.user;
     const e = await find(companyId, req.params.id);
     if (e.status === "accepted" || e.status === "declined") throw new HttpError(400, `It's already ${e.status}`);
     const [cust] = await db.select().from(customers).where(eq(customers.id, e.customerId));
-    const to = body.emailTo ?? cust.email;
-    if (!to) throw new HttpError(400, "This customer has no email address. Add one, or enter where to send it");
-    const transport = emailTransport();
-    if (!transport) throw new HttpError(400, "Email isn't set up on this server yet");
-    const [u] = await db.update(estimates).set({ status: "sent", token: e.token ?? randomToken(24), sentAt: new Date(), emailedTo: to, updatedAt: new Date() })
-      .where(eq(estimates.id, e.id)).returning();
-    const pdf = await pdfFor(u);
-    // The estimate template chosen in Resources → Templates (Crewdesk's own unless another was picked).
-    const chosen = await messageTemplates(companyId, "estimate");
-    const tpl = chosen.email ?? { id: null, subject: systemTemplate("estimate_email")!.subject!, body: systemTemplate("estimate_email")!.body };
-    await sendTemplateEmail({
-      companyId, template: tpl, to, ctx: { estimateId: u.id, message: body.message }, transactional: true,
-      attachments: chosen.attachPdf || !chosen.email ? [{ filename: `Estimate-${u.number}.pdf`, content: Buffer.from(pdf), contentType: "application/pdf" }] : [],
-    });
-    if ((cust.delivery ?? []).includes("text") && chosen.text) {
-      await sendTemplateText({ companyId, template: chosen.text, ctx: { estimateId: u.id }, by: req.user.sub }).catch((e) => console.error("estimate text failed", (e as Error).message));
+    const byEmail = body.via.includes("email"), byText = body.via.includes("text");
+    const to = byEmail ? body.emailTo ?? cust.email : null;
+    if (byEmail && !to) throw new HttpError(400, "This customer has no email address. Add one, enter where to send it, or send it by text");
+    const transport = byEmail ? emailTransport() : null;
+    if (byEmail && !transport) throw new HttpError(400, "Email isn't set up on this server yet");
+    const phone = byText ? (body.textTo ? toE164(body.textTo) : textNumberFor(cust)) : null;
+    if (byText) {
+      if (!(await textingConfig(companyId))) throw new HttpError(400, "Texting isn't connected (Settings → Integrations)");
+      if (cust.textOptOutAt) throw new HttpError(400, `${customerName(cust)} replied STOP to texts, so they can't be texted until they reply START. Send it by email`);
+      if (!phone) throw new HttpError(400, body.textTo ? `${body.textTo} isn't a phone number that can get texts` : "This customer has no mobile number. Add one, enter where to text it, or send it by email");
     }
-    return estimateView(u, { office: true });
+    const [u] = await db.update(estimates).set({
+      status: "sent", token: e.token ?? randomToken(24), sentAt: new Date(), sentVia: body.via,
+      ...(byEmail ? { emailedTo: to } : {}), ...(byText ? { textedTo: phone, textedAt: new Date() } : {}), updatedAt: new Date(),
+    }).where(eq(estimates.id, e.id)).returning();
+    // The estimate templates chosen in Resources → Templates (Crewdesk's own unless others were picked).
+    const chosen = await messageTemplates(companyId, "estimate");
+    if (byEmail) {
+      const pdf = await pdfFor(u);
+      const tpl = chosen.email ?? { id: null, subject: systemTemplate("estimate_email")!.subject!, body: systemTemplate("estimate_email")!.body };
+      await sendTemplateEmail({
+        companyId, template: tpl, to: to!, ctx: { estimateId: u.id, message: body.message }, transactional: true,
+        attachments: chosen.attachPdf || !chosen.email ? [{ filename: `Estimate-${u.number}.pdf`, content: Buffer.from(pdf), contentType: "application/pdf" }] : [],
+      });
+    }
+    let textError: string | null = null;
+    if (byText) {
+      const tpl = chosen.text ?? { body: systemTemplate("estimate_text")!.body };
+      const r = await sendTemplateText({ companyId, template: tpl, ctx: { estimateId: u.id }, by: sub, to: phone }).catch((err) => ({ sent: false, error: (err as Error).message, skipped: undefined }));
+      if (!r.sent) textError = ("error" in r && r.error) || r.skipped || "The text didn't go";
+    }
+    return { ...(await estimateView(u, { office: true })), textError };
+  });
+
+  /**
+   * The customer's link, to paste into a message of your own (Homeworks' "Copy Link"). A draft counts as sent once
+   * its link is copied.
+   */
+  app.post<{ Params: { id: string } }>("/:id/link", async (req) => {
+    const e = await find(req.user.companyId, req.params.id);
+    const [u] = await db.update(estimates).set({
+      token: e.token ?? randomToken(24), ...(e.status === "draft" ? { status: "sent", sentAt: new Date(), sentVia: ["link"] } : {}), updatedAt: new Date(),
+    }).where(eq(estimates.id, e.id)).returning();
+    return { link: `${WEB_URL}/estimate/${u.token}`, markedSent: e.status === "draft" };
+  });
+
+  /**
+   * Starts an accepted estimate with a package: the property goes on the package at the quoted prices, and each
+   * add-on the customer took becomes a one-time work order on the waiting list.
+   */
+  app.post<{ Params: { id: string } }>("/:id/start", async (req) => {
+    const e = await find(req.user.companyId, req.params.id);
+    const r = await startFromEstimate(req.user.companyId, e.id, req.user.sub);
+    return { ...(await estimateView(await find(req.user.companyId, e.id), { office: true })), started: r, startedText: startedText(r) };
   });
 
   /** The office records the customer's answer (taken by phone or in person). */
@@ -361,6 +435,19 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     const [c] = await db.select().from(companies).where(eq(companies.id, companyId));
     return { id: c.id, name: c.name, phone: c.phone, email: c.email, website: c.website, hasLogo: !!c.logoKey, isTest: !!c.testOfCompanyId };
   };
+  /**
+   * Whether the customer should put a card on file before service starts: the company asks for one (Settings →
+   * Customers & billing), neither the customer nor the property is exempt, online payments are set up, and they
+   * have none yet.
+   */
+  const cardStep = async (e: Estimate, requireCard: boolean, payments: boolean) => {
+    if (!requireCard || !payments) return { needed: false, onFile: false };
+    const [cust] = await db.select({ exempt: customers.cardExemptAt }).from(customers).where(eq(customers.id, e.customerId));
+    const [prop] = e.propertyId ? await db.select({ exempt: properties.cardExemptAt }).from(properties).where(eq(properties.id, e.propertyId)) : [];
+    if (cust?.exempt || prop?.exempt) return { needed: false, onFile: false };
+    const onFile = (await methodsFor(e.customerId)).length > 0;
+    return { needed: !onFile, onFile };
+  };
   const out = async (e: Estimate) => {
     const view = await estimateView(e, { office: false });
     const settings = await billingSettings(e.companyId);
@@ -368,8 +455,22 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     return {
       company: await company(e.companyId), taxName: settings.taxName, estimate: view, canRespond: (e.status === "sent" || e.status === "changes") && !view.expired,
       payments: s ? { enabled: true, publishableKey: s.publishableKey, testMode: s.mode === "test" } : { enabled: false as const },
+      card: await cardStep(e, !!settings.requireCardOnFile, !!s),
     };
   };
+
+  /** Puts a card (or bank account) on file from the estimate's page, after accepting: service can start once one's there. */
+  app.post<{ Params: { token: string } }>("/:token/card/setup", limited, async (req) => {
+    const e = await byToken(req.params.token);
+    if (e.status !== "accepted" && e.status !== "sent" && e.status !== "changes") throw new HttpError(400, "This estimate isn't open any more");
+    return startSetup(e.companyId, e.customerId, "customer");
+  });
+  app.post<{ Params: { token: string } }>("/:token/card/finish", limited, async (req) => {
+    const e = await byToken(req.params.token);
+    const { setupIntentId } = parse(z.object({ setupIntentId: z.string().regex(/^seti_[A-Za-z0-9]+$/) }), req.body);
+    await finishSetup(e.companyId, setupIntentId, e.customerId);
+    return out(e);
+  });
 
   app.get<{ Params: { token: string } }>("/:token", limited, async (req) => {
     const e = await byToken(req.params.token);

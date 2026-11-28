@@ -56,6 +56,7 @@ export const NAV: Record<Side, NavGroup[]> = {
         { href: "/map-codes", label: "Map Codes", min: "manager", area: "customers" },
         // What Crewdesk says to customers, and when. These were the Marketing group (as in Homeworks).
         { href: "/templates", label: "Templates", min: "manager", area: "customers" },
+        { href: "/estimate-templates", label: "Estimate Templates", min: "manager", area: "customers" },
         { href: "/automations", label: "Automations", min: "manager", area: "customers" },
         { href: "/docs", label: "Documents", min: "manager", area: "customers" },
         { href: "/visit-forms", label: "Visit Forms", min: "manager", area: "customers" },

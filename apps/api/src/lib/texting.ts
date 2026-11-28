@@ -301,13 +301,15 @@ const NOT_CONNECTED = "Texting isn't connected (Settings → Integrations)";
  * Texts a customer. Skips (with a reason) when texting isn't connected, they have no number, or
  * they replied STOP. The text is saved either way it goes, so it shows on their page.
  */
-export async function sendCustomerText(companyId: string, customerId: string, body: string, o: { by: string | null; source: "office" | "automation" }): Promise<{ text: Row | null; skipped?: string }> {
+export async function sendCustomerText(companyId: string, customerId: string, body: string, o: { by: string | null; source: "office" | "automation"; to?: string | null }): Promise<{ text: Row | null; skipped?: string }> {
   const cfg = await textingConfig(companyId);
   if (!cfg) return { text: null, skipped: NOT_CONNECTED };
   const [cust] = await db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
   if (!cust) throw new HttpError(404, "Customer not found");
   if (cust.textOptOutAt) return { text: null, skipped: `${customerName(cust)} replied STOP, so they can't be texted until they reply START` };
-  const to = textNumberFor(cust);
+  // Another number typed in by the office, else the customer's mobile.
+  const to = o.to ? toE164(o.to) : textNumberFor(cust);
+  if (o.to && !to) return { text: null, skipped: `${o.to} isn't a phone number that can get texts` };
   if (!to) return { text: null, skipped: `${customerName(cust)} has no mobile number on file` };
   const thread = await threadFor(companyId, to, { customerId });
   const row = await addText(thread, { customerId, direction: "out", body, status: "sending", source: o.source, sentById: o.by });

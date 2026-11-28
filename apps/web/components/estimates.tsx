@@ -25,6 +25,8 @@ type Line = {
   costAuto: boolean;
   /** The part of the lawn the line is for (its price and cost come from that size). */
   area: AreaDraft;
+  /** A package's round: always included (the customer can't untick it). */
+  packageId?: string | null; packageRoundId?: string | null; packageName?: string | null;
 };
 const blankLine = (): Line => ({ serviceTypeId: null, propertyId: "", description: "", quantity: "1", price: "", visits: "1", tax: "", incomeAccountCode: "4000", cost: "", hours: "", optional: false, selected: true, recommended: false, more: false, costAuto: false, area: wholeLawn() });
 const taxText = (r: number | null | undefined) => (r ? String(Number(r.toFixed(3))) : "");
@@ -32,6 +34,7 @@ const fromLine = (l: any): Line => ({
   id: l.id, serviceTypeId: l.serviceTypeId, propertyId: l.propertyId ?? "", description: l.description, quantity: String(l.quantity), price: dollars(l.unitPriceCents), visits: String(l.visits ?? 1),
   tax: taxText(l.taxRate), incomeAccountCode: l.incomeAccountCode ?? "4000", cost: l.costCents != null ? dollars(l.costCents) : "", hours: l.budgetedHours != null ? String(l.budgetedHours) : "",
   area: areaDraft(l), costAuto: !!l.costAuto, optional: l.optional, selected: l.selected, recommended: l.recommended, more: l.costCents != null || l.budgetedHours != null || l.optional || l.recommended || !!l.propertyId,
+  packageId: l.packageId ?? null, packageRoundId: l.packageRoundId ?? null, packageName: l.packageName ?? null,
 });
 
 /** New or changed estimate, laid out like Homeworks': details, lines (with visits, optional and recommended lines, cost and hours), totals with profit, terms and notes. */
@@ -117,9 +120,10 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
       ...(l.costAuto || !l.cost.trim() ? { cost: material != null ? dollars(material) : "", costAuto: material != null } : {}),
     });
   };
-  const addPackage = (id: string) => {
+  /** A package's rounds as lines: always included, each priced from the part of the lawn its service covers. */
+  const packageLinesFor = (id: string): Line[] => {
     const p = pkgs.data?.find((x) => x.id === id);
-    if (!p) return;
+    if (!p) return [];
     // A line for each of the package's rounds, named for the round.
     const added = p.rounds.map((l: any) => {
       const s = services.data?.find((x) => x.id === l.serviceTypeId);
@@ -127,9 +131,42 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
       const area = serviceArea(s);
       const price = l.unitPriceCents ?? (s ? priceFor(s, draftSqFt(area, property)) : null);
       const material = s ? lineMaterialCents(s, draftSqFt(area, property)) : null;
-      return { ...blankLine(), area, serviceTypeId: l.serviceTypeId ?? null, description: withAreaNote(l.description ?? s?.name ?? "", areaValue(area), sizes.names), quantity: String(l.quantity ?? 1), price: price != null ? dollars(price) : "", incomeAccountCode: s?.incomeAccountCode ?? "4000", tax: taxText(lineTaxRate(s?.taxable, rate)), hours: l.budgetedHours != null ? String(l.budgetedHours) : "", cost: material != null ? dollars(material) : "", costAuto: material != null };
+      return {
+        ...blankLine(), area, serviceTypeId: l.serviceTypeId ?? null, description: withAreaNote(l.description ?? s?.name ?? "", areaValue(area), sizes.names), quantity: String(l.quantity ?? 1), price: price != null ? dollars(price) : "", incomeAccountCode: s?.incomeAccountCode ?? "4000", tax: taxText(lineTaxRate(s?.taxable, rate)), hours: l.budgetedHours != null ? String(l.budgetedHours) : "", cost: material != null ? dollars(material) : "", costAuto: material != null,
+        // Part of the package: always included, and accepted it starts the package on the property.
+        packageId: p.id, packageRoundId: l.id, packageName: p.name,
+      };
     });
+    return added;
+  };
+  const addPackage = (id: string) => {
+    const added = packageLinesFor(id);
     setLines((ls) => [...ls.filter((l) => l.description.trim() || l.price), ...added]);
+  };
+  // Estimate templates (Resources → Estimate Templates): a package and add-ons, priced from this property's lawn.
+  const templates = useApi<any[]>(estimate ? null : "/estimate-templates?active=1");
+  const [templateNote, setTemplateNote] = useState<string | null>(null);
+  const applyTemplate = (id: string) => {
+    const t = templates.data?.find((x) => x.id === id);
+    if (!t) return;
+    const extra: Line[] = t.lines.map((tl: any) => {
+      const s = services.data?.find((x) => x.id === tl.serviceTypeId);
+      const area = s ? serviceArea(s) : wholeLawn();
+      const price = tl.unitPriceCents ?? (s ? priceFor(s, draftSqFt(area, property)) : null);
+      const material = s ? lineMaterialCents(s, draftSqFt(area, property)) : null;
+      return {
+        ...blankLine(), area, serviceTypeId: tl.serviceTypeId ?? null, description: tl.description, quantity: String(tl.quantity ?? 1), visits: String(tl.visits ?? 1),
+        price: price != null ? dollars(price) : "", incomeAccountCode: s?.incomeAccountCode ?? "4000", tax: taxText(lineTaxRate(s?.taxable, rate)),
+        cost: material != null ? dollars(material) : "", costAuto: material != null, optional: !!tl.optional, selected: !!tl.selected, recommended: !!tl.recommended, more: !!(tl.optional || tl.recommended),
+      };
+    });
+    setLines((ls) => [...ls.filter((l) => l.description.trim() || l.price), ...(t.packageId ? packageLinesFor(t.packageId) : []), ...extra]);
+    if (t.title && !title) setTitle(t.title);
+    if (t.customerNotes && !customerNotes) setCustomerNotes(t.customerNotes);
+    if (t.terms && !terms) setTerms(t.terms);
+    if (t.validDays) { const d = new Date(`${issueDate}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + t.validDays); setValidUntil(d.toISOString().slice(0, 10)); }
+    if (t.depositMode !== "default") { setDepositMode(t.depositMode); if (t.depositMode === "custom") { setDepositKind(t.depositKind ?? "percent"); setDepositValue(t.depositValue != null ? (t.depositKind === "amount" ? (t.depositValue / 100).toFixed(2) : String(t.depositValue)) : ""); } }
+    setTemplateNote(`${t.name} added${property ? ", priced for this property's lawn" : ". Pick the service address to price it from the lawn size"}.`);
   };
   const parsed = lines.map((l) => ({
     id: l.id, quantity: Number(l.quantity) || 0, unitPriceCents: toCents(l.price) || 0, visits: Math.max(1, Math.round(Number(l.visits) || 1)), taxRate: Number(l.tax) || 0,
@@ -148,7 +185,10 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
         if (!l.description.trim()) throw new Error(`Line ${i + 1} needs a description`);
         if (!(p.quantity > 0)) throw new Error(`Line ${i + 1}: enter a quantity`);
         if (!Number.isFinite(toCents(l.price || "0"))) throw new Error(`Line ${i + 1}: check the price`);
-        out.push({ ...p, quantity: Math.round(p.quantity * 100) / 100, serviceTypeId: l.serviceTypeId, propertyId: l.propertyId || null, description: l.description.trim(), incomeAccountCode: l.incomeAccountCode, recommended: l.recommended, costAuto: l.costAuto && !!l.serviceTypeId, ...areaValue(l.area) });
+        out.push({
+          ...p, quantity: Math.round(p.quantity * 100) / 100, serviceTypeId: l.serviceTypeId, propertyId: l.propertyId || null, description: l.description.trim(), incomeAccountCode: l.incomeAccountCode, recommended: l.recommended, costAuto: l.costAuto && !!l.serviceTypeId, ...areaValue(l.area),
+          packageId: l.packageId ?? null, packageRoundId: l.packageRoundId ?? null, ...(l.packageRoundId ? { optional: false, selected: true } : {}),
+        });
       }
       if (!out.length) throw new Error("Add at least one line");
       const body = {
@@ -164,6 +204,17 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
   return (
     <form className="card stack est-form" onSubmit={submit}>
       <h2 style={{ margin: 0, fontSize: 18 }}>{estimate ? `Edit Estimate ${estimate.number}` : "New Estimate"}</h2>
+      {!estimate && (templates.data ?? []).length > 0 && (
+        <div className="row" style={{ alignItems: "flex-end" }}>
+          <label>Start from template
+            <select value="" onChange={(e) => applyTemplate(e.target.value)} disabled={!customer || (properties.length > 0 && !propertyId)} style={{ width: "auto" }}>
+              <option value="">{!customer ? "Pick the customer first" : properties.length > 0 && !propertyId ? "Pick the service address first" : "Pick a template…"}</option>
+              {(templates.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </label>
+          {templateNote && <span className="muted" style={{ fontSize: 13 }}>{templateNote}</span>}
+        </div>
+      )}
       <label>Estimate title or description (optional)<input maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="2027 lawn care program" /></label>
       <div className="formgrid">
         {customer ? (
@@ -191,7 +242,10 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
         {lines.map((l, i) => {
           const s = services.data?.find((x) => x.id === l.serviceTypeId);
           return (
-            <div key={i} className={`est-line${l.optional ? " optional" : ""}`}>
+            <div key={i} className={`est-line${l.optional && !l.packageRoundId ? " optional" : ""}${l.packageRoundId ? " est-pkg" : ""}`}>
+              {l.packageRoundId && (i === 0 || lines[i - 1].packageId !== l.packageId) && (
+                <div className="est-pkg-head"><span className="badge lb">Package</span> <strong>{l.packageName ?? "Package"}</strong> <span className="muted">· its rounds are always included; the customer can&apos;t untick them</span></div>
+              )}
               <div className="est-line-main">
                 <div className="stack" style={{ gap: 4 }}>
                   <select aria-label={`Line ${i + 1} service`} value={l.serviceTypeId ?? ""} onChange={(e) => pickService(i, e.target.value)}>
@@ -214,8 +268,10 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
               </div>
               {l.more && (
                 <div className="est-line-more">
-                  <label className="check"><input type="checkbox" checked={l.optional} onChange={(e) => setLine(i, { optional: e.target.checked })} /> Optional (the customer chooses)</label>
-                  {l.optional && <label className="check"><input type="checkbox" checked={l.selected} onChange={(e) => setLine(i, { selected: e.target.checked })} /> Starts ticked</label>}
+                  {l.packageRoundId
+                    ? <span className="muted" style={{ fontSize: 13 }}>Part of {l.packageName ?? "the package"}: always included.</span>
+                    : <label className="check"><input type="checkbox" checked={l.optional} onChange={(e) => setLine(i, { optional: e.target.checked })} /> Optional add-on (the customer chooses)</label>}
+                  {l.optional && !l.packageRoundId && <label className="check"><input type="checkbox" checked={l.selected} onChange={(e) => setLine(i, { selected: e.target.checked })} /> Starts ticked</label>}
                   <label className="check"><input type="checkbox" checked={l.recommended} onChange={(e) => setLine(i, { recommended: e.target.checked })} /> Recommended</label>
                   {properties.length > 1 && (
                     <label>Address

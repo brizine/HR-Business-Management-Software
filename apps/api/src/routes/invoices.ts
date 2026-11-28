@@ -2,7 +2,7 @@ import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
-  DEFAULT_BILLING_SETTINGS, autoSendSettingsSchema, billingSettingsSchema, customerName, effectiveLateFeeRules, lateFeeSettingsSchema, estimateDepositSettingsSchema, formatAddress, formatMoney, invoiceSchema, invoiceTotals, isOverdue, lineAmount, paymentSchema, taxBreakdown,
+  DEFAULT_BILLING_SETTINGS, autoSendSettingsSchema, billingSettingsSchema, customerName, effectiveLateFeeRules, lateFeeSettingsSchema, estimateDepositSettingsSchema, estimateReminderSettingsSchema, formatAddress, formatMoney, invoiceSchema, invoiceTotals, isOverdue, lineAmount, paymentSchema, taxBreakdown,
   invoiceBalance, sendInvoiceSchema, systemTemplate, termsLabel, voidSchema, type InvoiceInput, type InvoiceLayout,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -240,7 +240,10 @@ const routes: FastifyPluginAsync = async (app) => {
     if (max != null && body.nextInvoiceNumber <= max) throw new HttpError(400, `Invoice ${max} has already been used; the next number must be higher`);
     // Late fees, auto-sending, deposits and the card rule are saved from their own cards; keep them.
     const current = await billingSettings(req.user.companyId);
-    const next = { ...body, lateFees: body.lateFees ?? current.lateFees, autoSend: body.autoSend ?? current.autoSend, estimateDeposit: body.estimateDeposit ?? current.estimateDeposit, requireCardOnFile: body.requireCardOnFile ?? current.requireCardOnFile };
+    const next = {
+      ...body, lateFees: body.lateFees ?? current.lateFees, autoSend: body.autoSend ?? current.autoSend, estimateDeposit: body.estimateDeposit ?? current.estimateDeposit, requireCardOnFile: body.requireCardOnFile ?? current.requireCardOnFile,
+      startPackagesOnAccept: body.startPackagesOnAccept ?? current.startPackagesOnAccept, estimateReminders: body.estimateReminders ?? current.estimateReminders,
+    };
     await db.update(companies).set({ billing: next }).where(eq(companies.id, req.user.companyId));
     return next;
   });
@@ -260,6 +263,15 @@ const routes: FastifyPluginAsync = async (app) => {
     const current = await billingSettings(req.user.companyId);
     await db.update(companies).set({ billing: { ...current, autoSend } }).where(eq(companies.id, req.user.companyId));
     return autoSend;
+  });
+
+  /** Estimates: start an accepted package right away (or wait for the office), and reminders for unanswered ones. */
+  app.put("/settings/estimates", { preHandler: requireRole("admin", AREA) }, async (req) => {
+    const b = parse(z.object({ startPackagesOnAccept: z.boolean().optional(), estimateReminders: estimateReminderSettingsSchema.optional() }), req.body);
+    const current = await billingSettings(req.user.companyId);
+    const next = { ...current, ...(b.startPackagesOnAccept != null ? { startPackagesOnAccept: b.startPackagesOnAccept } : {}), ...(b.estimateReminders ? { estimateReminders: b.estimateReminders } : {}) };
+    await db.update(companies).set({ billing: next }).where(eq(companies.id, req.user.companyId));
+    return { startPackagesOnAccept: !!next.startPackagesOnAccept, estimateReminders: next.estimateReminders };
   });
 
   /** Who needs a deposit to accept an estimate, from what total, and how much. */

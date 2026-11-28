@@ -2826,3 +2826,9 @@ button.hp-card:hover { border-color: var(--primary); }
 .lb-totals strong { font-size: 18px; }
 .badge.lb { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); font-weight: 600; }
 .line-covered { color: var(--muted); }
+
+/* Estimates: a package's rounds, grouped */
+.est-line.est-pkg { border-left: 3px solid var(--primary); }
+.est-pkg-head { padding: 6px 0 2px; font-size: 14px; }
+.est-pt-group { background: var(--bg, #f6f7f9); }
+.est-pt-line.in-pkg { padding-left: 26px; }

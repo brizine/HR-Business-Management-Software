@@ -1,17 +1,21 @@
 "use client";
-import { use, useEffect, useState } from "react";
+import { Fragment, use, useEffect, useState } from "react";
 import { depositCents, estimateTotals, formatMoney, formatTaxRate, visitsText, type DepositRule } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
 import { PortalFrame, StripePay, longDate, type PortalCompany, type PortalPayments } from "@/components/portal";
+import { useStripeSetup } from "@/components/payment-methods";
 
 type Deposit = { rule: DepositRule | null; words: string | null; cents: number; status: "paid" | "clearing" | "requested" | "due" | "none"; online: boolean };
 type Data = {
+  /** A card on file is needed before service starts (and they have none yet). */
+  card?: { needed: boolean; onFile: boolean };
   company: PortalCompany; taxName: string; canRespond: boolean; payments: PortalPayments; accepted?: boolean; status?: string;
   estimate: {
     number: number; title: string | null; status: string; statusLabel: string; issueDate: string; validUntil: string | null; expired: boolean; discountPercent: number;
     customer: { name: string }; serviceAddress: string | null; terms: string | null; customerNotes: string | null; respondedAt: string | null; responseName: string | null; responseComment: string | null;
     subtotalCents: number; discountCents: number; taxCents: number; totalCents: number; deposit: Deposit | null;
-    lines: { id: string; description: string; quantity: number; unitPriceCents: number; visits: number; taxRate: number; amountCents: number; optional: boolean; selected: boolean; recommended: boolean; included: boolean; address: string | null }[];
+    lines: { id: string; description: string; quantity: number; unitPriceCents: number; visits: number; taxRate: number; amountCents: number; optional: boolean; selected: boolean; recommended: boolean; included: boolean; address: string | null; packageId?: string | null; packageName?: string | null }[];
+    packages?: { id: string; name: string; rounds: number; totalCents: number }[];
   };
 };
 
@@ -73,10 +77,21 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
         {e.expired && <p className="pt-note warn">This estimate has expired. Call or email us for an updated one.</p>}
 
         <ul className="pt-list" style={{ marginTop: 12 }}>
-          {e.lines.map((l) => {
+          {e.lines.map((l, k) => {
             const inNow = live ? !l.optional || chosen.has(l.id) : l.included;
-            return (
-              <li key={l.id} className={`pt-row static est-pt-line${inNow ? "" : " out"}`}>
+            const prev = e.lines[k - 1];
+            // A package's rounds sit under its name (always included); the add-ons to choose from under their own heading.
+            const pkg = l.packageId && (!prev || prev.packageId !== l.packageId) ? (e.packages ?? []).find((x) => x.id === l.packageId) : null;
+            const addOnsStart = l.optional && !l.packageId && (!prev || !prev.optional || !!prev.packageId);
+            return (<Fragment key={l.id}>
+              {pkg && (
+                <li className="pt-row static est-pt-group">
+                  <span><strong>{pkg.name}</strong><span className="pt-muted block">{pkg.rounds} application{pkg.rounds === 1 ? "" : "s"}, priced per application below</span></span>
+                  <span className="pt-right"><strong>{formatMoney(pkg.totalCents)}</strong><span className="pt-muted block">for the season</span></span>
+                </li>
+              )}
+              {addOnsStart && live && <li className="pt-row static est-pt-group"><span><strong>Add-ons</strong><span className="pt-muted block">Tick any you&apos;d like added.</span></span></li>}
+              <li className={`pt-row static est-pt-line${inNow ? "" : " out"}${l.packageId ? " in-pkg" : ""}`}>
                 <span>
                   {live && l.optional ? (
                     <label className="pt-check" style={{ marginTop: 0 }}>
@@ -84,11 +99,11 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
                       <span><strong>{l.description}</strong>{l.recommended && <span className="pt-pill ok" style={{ marginLeft: 6 }}>Recommended</span>} <span className="pt-muted">(optional)</span></span>
                     </label>
                   ) : <><strong>{l.description}</strong>{l.recommended && <span className="pt-pill ok" style={{ marginLeft: 6 }}>Recommended</span>}{l.optional && <span className="pt-muted"> (optional{inNow ? "" : ", not included"})</span>}</>}
-                  <span className="pt-muted block">{l.visits > 1 ? `${l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)} each visit · ` : ""}${visitsText(l)}` : l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)}` : formatMoney(l.unitPriceCents)}{l.taxRate ? ` · tax ${formatTaxRate(l.taxRate)}` : ""}{l.address ? ` · ${l.address}` : ""}</span>
+                  {!(l.packageId && l.quantity === 1 && l.visits <= 1 && !l.taxRate && !l.address) && <span className="pt-muted block">{l.visits > 1 ? `${l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)} each visit · ` : ""}${visitsText(l)}` : l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)}` : formatMoney(l.unitPriceCents)}{l.taxRate ? ` · tax ${formatTaxRate(l.taxRate)}` : ""}{l.address ? ` · ${l.address}` : ""}</span>}
                 </span>
-                <span className="pt-right"><strong>{formatMoney(l.amountCents)}</strong></span>
+                <span className="pt-right"><strong>{formatMoney(l.amountCents)}</strong>{l.packageId && <span className="pt-muted block">per application</span>}</span>
               </li>
-            );
+            </Fragment>);
           })}
         </ul>
         <dl className="pt-facts est-pt-totals">
@@ -102,6 +117,8 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
         {e.customerNotes && <><h2 className="pt-h2">Notes</h2><p style={{ whiteSpace: "pre-wrap" }}>{e.customerNotes}</p></>}
         {e.terms && <><h2 className="pt-h2">Terms</h2><p className="pt-muted" style={{ whiteSpace: "pre-wrap" }}>{e.terms}</p></>}
       </div>
+
+      {e.status === "accepted" && data.card?.needed && data.payments.enabled && <CardStep token={token} onSaved={load} />}
 
       {live && (
         <div className="pt-card pt-pay">
@@ -153,5 +170,37 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
           onConfirmed={(r) => { if (r?.estimate) { load(r); setMode(null); setPaidNote(r.estimate.status === "accepted" ? null : "Thank you! We're processing your deposit; the estimate is accepted once it goes through."); } }} />
       )}
     </PortalFrame>
+  );
+}
+
+/**
+ * After accepting: a card (or bank account) on file is needed before service starts. Saved with Stripe; only used
+ * for their invoices.
+ */
+function CardStep({ token, onSaved }: { token: string; onSaved: (d: Data) => void }) {
+  const [done, setDone] = useState(false);
+  const setup = useStripeSetup({
+    start: () => api(`/public/estimates/${token}/card/setup`, { method: "POST" }),
+    finish: async (setupIntentId) => { onSaved(await api<Data>(`/public/estimates/${token}/card/finish`, { body: { setupIntentId } })); setDone(true); },
+    onSaved: () => setDone(true),
+  });
+  if (done) return <div className="pt-card"><p className="pt-note ok" role="status">Your card is on file. Thank you! We&apos;ll be in touch to schedule.</p></div>;
+  return (
+    <div className="pt-card pt-pay">
+      <h2 className="pt-h2" style={{ marginTop: 0 }}>One More Step: A Card on File</h2>
+      <p style={{ margin: 0 }}>We need a card or bank account on file before your service starts. It&apos;s saved securely with Stripe and only used for your invoices.</p>
+      {setup.phase === "idle" || setup.phase === "loading"
+        ? <div className="pt-actions"><button className="pt-btn primary big" disabled={setup.phase === "loading"} onClick={setup.begin}>{setup.phase === "loading" ? "Opening…" : "Add a card or bank account"}</button></div>
+        : (
+          <>
+            <div ref={setup.box} style={{ margin: "12px 0" }} />
+            <div className="pt-actions">
+              <button className="pt-btn primary" disabled={setup.phase === "saving"} onClick={setup.submit}>{setup.phase === "saving" ? "Saving…" : "Save"}</button>
+              <button className="pt-btn" onClick={setup.cancel}>Cancel</button>
+            </div>
+          </>
+        )}
+      {setup.error && <p className="pt-note bad">{setup.error}</p>}
+    </div>
   );
 }

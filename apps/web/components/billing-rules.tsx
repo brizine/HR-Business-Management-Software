@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import {
-  DEFAULT_ESTIMATE_DEPOSIT, DEPOSIT_FOR, DEPOSIT_FOR_LABELS, describeDepositRule, type EstimateDepositSettings,
+  DEFAULT_ESTIMATE_DEPOSIT, DEFAULT_ESTIMATE_REMINDERS, DEPOSIT_FOR, type EstimateReminderSettings, DEPOSIT_FOR_LABELS, describeDepositRule, type EstimateDepositSettings,
   DEFAULT_SEND_SCHEDULE, SEND_WEEKDAYS, describeLateFeeRule, describeSchedule, effectiveLateFeeRules, effectiveSchedule,
   type AutoSendSettings, type LateFeeRule, type LateFeeSettings, type SendSchedule,
 } from "@crewdesk/shared";
@@ -234,6 +234,49 @@ export function EstimateDepositCard() {
       <p className="muted" style={{ margin: 0, fontSize: 13 }}>Without online payments (Settings → Integrations → Stripe), customers still accept, and you&apos;re told to collect the deposit.</p>
       <ErrorBox error={error} />
       <div className="row"><button className="btn primary" disabled={busy}>Save deposits</button>{done && <span className="ok-text">Saved</span>}</div>
+    </form>
+  );
+}
+
+/**
+ * Settings → Customers & billing: estimates with a package (start it as soon as the customer accepts, or wait for the
+ * office), and reminders for estimates nobody has answered (off until turned on).
+ */
+export function EstimateSettingsCard() {
+  const saved = useApi<Billing & { startPackagesOnAccept?: boolean; estimateReminders?: EstimateReminderSettings }>("/invoices/settings");
+  const [form, setForm] = useState<{ start: boolean; enabled: boolean; first: string; every: string; max: string } | null>(null);
+  const { busy, error, run } = useAction();
+  const [done, setDone] = useState(false);
+  if (!saved.data) return null;
+  const r = { ...DEFAULT_ESTIMATE_REMINDERS, ...(saved.data.estimateReminders ?? {}) };
+  const f = form ?? { start: !!saved.data.startPackagesOnAccept, enabled: r.enabled, first: String(r.firstAfterDays), every: String(r.everyDays), max: String(r.max) };
+  const set = (patch: Partial<typeof f>) => { setForm({ ...f, ...patch }); setDone(false); };
+  const n = (x: string) => Math.max(1, Math.round(Number(x) || 1));
+  const plan = `The first ${n(f.first)} day${n(f.first) === 1 ? "" : "s"} after it's sent${n(f.max) > 1 ? `, then every ${n(f.every)} day${n(f.every) === 1 ? "" : "s"}, up to ${n(f.max)} in all` : ""}.`;
+  return (
+    <form className="card stack" onSubmit={(e) => {
+      e.preventDefault();
+      run(async () => {
+        await api("/invoices/settings/estimates", { method: "PUT", body: { startPackagesOnAccept: f.start, estimateReminders: { enabled: f.enabled, firstAfterDays: n(f.first), everyDays: n(f.every), max: n(f.max) } } });
+        saved.reload(); setForm(null); setDone(true);
+      });
+    }}>
+      <h2 style={{ fontSize: 16, margin: 0 }}>Estimates</h2>
+      <label className="check"><input type="checkbox" checked={f.start} onChange={(e) => set({ start: e.target.checked })} /> Start a package as soon as the customer accepts its estimate</label>
+      <span className="muted field-hint" style={{ marginTop: -6 }}>The property goes on the package at the quoted prices (each round on the waiting list in its window), and each add-on they chose becomes a one-time work order on the waiting list. Left off, the office clicks Start the Package on the estimate.</span>
+      <label className="check"><input type="checkbox" checked={f.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> Remind customers about estimates they haven&apos;t answered</label>
+      {f.enabled && (
+        <>
+          <div className="row" style={{ alignItems: "flex-end" }}>
+            <label>First reminder after (days)<input inputMode="numeric" value={f.first} onChange={(e) => set({ first: e.target.value })} style={{ width: 90 }} /></label>
+            <label>Then every (days)<input inputMode="numeric" value={f.every} onChange={(e) => set({ every: e.target.value })} style={{ width: 90 }} /></label>
+            <label>Up to (reminders)<input inputMode="numeric" value={f.max} onChange={(e) => set({ max: e.target.value })} style={{ width: 90 }} /></label>
+          </div>
+          <span className="muted" style={{ fontSize: 13 }}>{plan} Each goes the way the estimate was sent (email, text or both), using the Estimate reminders templates in Resources → Templates. They stop when the customer answers or the estimate passes its good-until date.</span>
+        </>
+      )}
+      <ErrorBox error={error} />
+      <div className="row"><button className="btn primary" disabled={busy}>Save</button>{done && <span className="ok-text">Saved</span>}</div>
     </form>
   );
 }
