@@ -178,8 +178,14 @@ export function InvoiceLayoutEditor() {
   const blockName = (b: LayoutTextBlock) => `Text: ${b.text.trim().split("\n")[0].slice(0, 36) || "(empty)"}`;
   // Words are kept as typed while they're being typed (tidying then would eat the space after a word); they're tidied on leaving the box.
   const setBlock = (id: string, patch: Partial<LayoutTextBlock>) => setLayoutState({ ...l, blocks: l.blocks.map((b) => (b.id === id ? { ...b, ...patch } : b)) });
-  const numbers = l.table.columns.filter((c) => c.key !== "description");
+  const numbers = l.table.columns.filter((c) => c.key !== "description" && c.key !== "date");
   const description = l.table.columns.find((c) => c.key === "description")!;
+  // Each line's Service Date: always the first column when it shows.
+  const dateCol = l.table.columns.find((c) => c.key === "date")!;
+  const setDateCol = (patch: Partial<typeof dateCol>, save: boolean) => {
+    const next = { ...l, table: { ...l.table, columns: l.table.columns.map((c) => (c.key === "date" ? { ...c, ...patch } : c)) } };
+    if (save) set(next); else setLayoutState(next);
+  };
 
   return (
     // One box to the page-layout editor: the settings and the preview stay side by side.
@@ -286,11 +292,14 @@ export function InvoiceLayoutEditor() {
             <input value={l.serviceAddress.label} maxLength={40} disabled={!l.serviceAddress.show} aria-label="Label for the service address" onChange={(e) => setLayoutState({ ...l, serviceAddress: { ...l.serviceAddress, label: e.target.value } })} onBlur={() => set(l)} />
           </div>
           <fieldset className="cf-box">
-            <legend>Columns <span className="muted">(the description always comes first)</span></legend>
+            <legend>Columns <span className="muted">(the service date and the description come first)</span></legend>
+            <div className="inv-row inv-fixed"><span className="inv-pad" /><input type="checkbox" checked={dateCol.show} onChange={(e) => setDateCol({ show: e.target.checked }, true)} aria-label={`Show ${dateCol.label}`} title="Each line's day: when its work order was done" />
+              <input value={dateCol.label} maxLength={24} disabled={!dateCol.show} aria-label="Heading for the service date" onChange={(e) => setDateCol({ label: e.target.value }, false)} onBlur={() => set(l)} />
+            </div>
             <div className="inv-row inv-fixed"><span className="inv-pad" /><input type="checkbox" checked disabled aria-label="The description always shows" />
               <input value={description.label} maxLength={24} aria-label="Heading for the description" onChange={(e) => setLayoutState({ ...l, table: { ...l.table, columns: l.table.columns.map((c) => (c.key === "description" ? { ...c, label: e.target.value } : c)) } })} onBlur={() => set(l)} />
             </div>
-            <DragList items={numbers} keyOf={(c) => c.key} nameOf={(c) => c.label} onOrder={(keys) => set({ ...l, table: { ...l.table, columns: [description, ...keys.map((k) => numbers.find((c) => c.key === k)!)] } })}>
+            <DragList items={numbers} keyOf={(c) => c.key} nameOf={(c) => c.label} onOrder={(keys) => set({ ...l, table: { ...l.table, columns: [dateCol, description, ...keys.map((k) => numbers.find((c) => c.key === k)!)] } })}>
               {(c) => {
                 const change = (patch: Partial<typeof c>) => setLayoutState({ ...l, table: { ...l.table, columns: l.table.columns.map((x) => (x.key === c.key ? { ...x, ...patch } : x)) } });
                 const locked = COLUMN_LOCKED.includes(c.key);

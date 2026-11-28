@@ -158,7 +158,7 @@ export async function layoutExtras(companyId: string, layout: InvoiceLayout, r: 
 
 /* ───────────── The editor's sample invoice ───────────── */
 
-const line = (description: string, quantity: number, unitPriceCents: number, taxRate = 0) => ({ description, quantity, unitPriceCents, amountCents: Math.round(quantity * unitPriceCents), taxRate });
+const line = (description: string, quantity: number, unitPriceCents: number, taxRate = 0, serviceDate = "2026-11-18") => ({ description, quantity, unitPriceCents, amountCents: Math.round(quantity * unitPriceCents), taxRate, serviceDate });
 
 /**
  * A made-up invoice that uses every part of the page (a discount, a credit, a payment, notes, a PO
@@ -170,7 +170,7 @@ export async function sampleInvoice(companyId: string, layout: InvoiceLayout): P
   const lines = [
     line("Fertilizer & weed control, round 5", 1, 6500, rate),
     line("Flea & tick yard spray, back lawn only, including the dog run and along the fence where the pets spend their time", 1, 4500, rate),
-    line("Core aeration", 1, 9500),
+    line("Core aeration", 1, 9500, 0, "2026-11-19"),
   ];
   const subtotalCents = lines.reduce((s, l) => s + l.amountCents, 0), discountCents = 1000;
   const taxCents = Math.round(lines.filter((l) => l.taxRate).reduce((s, l) => s + l.amountCents, 0) * rate / 100);

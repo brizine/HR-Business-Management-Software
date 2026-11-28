@@ -60,7 +60,7 @@ export async function pdfInvoice(companyId: string, invoiceId: string, opts: { c
     creditedCents: inv.creditedCents, credits: credits.map((c) => ({ number: c.number, amountCents: c.amountCents })),
     customerName: customerName(cust), customerNumber: cust.number, billTo: billToLines(cust, prop),
     serviceAddress: prop ? formatAddress(prop) : null,
-    lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents, amountCents: l.amountCents, taxRate: l.taxRate })),
+    lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents, amountCents: l.amountCents, taxRate: l.taxRate, serviceDate: l.serviceDate })),
     copy: opts.copy,
     payOnline: (await stripeConfig(companyId)) ? portalUrl(companyId).replace(/^https?:\/\//, "").replace(/\?.*$/, "") : null,
     zip: cust.billingStreet ? cust.billingZip ?? "" : prop?.zip ?? "",
@@ -285,7 +285,7 @@ const routes: FastifyPluginAsync = async (app) => {
         custom, companyId, customerId: body.customerId, propertyId: body.propertyId ?? null, issueDate, dueDate: body.dueDate ?? addDays(issueDate, payer?.termsDays ?? settings.termsDays),
         poNumber: body.poNumber ?? null, notes: body.notes ?? payer?.invoiceNotes ?? null, discountKind: body.discountKind, discountValue: body.discountValue, ...totals, createdById: sub,
       }).returning();
-      await tx.insert(invoiceLines).values(body.lines.map((l, i) => ({ ...l, serviceTypeId: l.serviceTypeId ?? null, invoiceId: inv.id, amountCents: lineAmount(l), sortOrder: i })));
+      await tx.insert(invoiceLines).values(body.lines.map((l, i) => ({ ...l, serviceTypeId: l.serviceTypeId ?? null, serviceDate: l.serviceDate ?? null, invoiceId: inv.id, amountCents: lineAmount(l), sortOrder: i })));
       return inv;
     });
   });
@@ -421,7 +421,7 @@ const routes: FastifyPluginAsync = async (app) => {
         poNumber: body.poNumber ?? null, notes: body.notes ?? null, discountKind: body.discountKind, discountValue: body.discountValue, ...totals, updatedAt: new Date(),
       }).where(eq(invoices.id, inv.id)).returning();
       await tx.delete(invoiceLines).where(and(eq(invoiceLines.invoiceId, inv.id), eq(invoiceLines.isLateFee, false)));
-      await tx.insert(invoiceLines).values(lines.map((l, i) => ({ ...l, serviceTypeId: l.serviceTypeId ?? null, invoiceId: inv.id, amountCents: lineAmount(l), sortOrder: i })));
+      await tx.insert(invoiceLines).values(lines.map((l, i) => ({ ...l, serviceTypeId: l.serviceTypeId ?? null, serviceDate: l.serviceDate ?? null, invoiceId: inv.id, amountCents: lineAmount(l), sortOrder: i })));
       for (const [j, l] of lateLines.entries()) await tx.update(invoiceLines).set({ sortOrder: lines.length + j }).where(eq(invoiceLines.id, l.id));
       return refreshInvoice(tx, u.id);
     });

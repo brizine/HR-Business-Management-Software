@@ -85,10 +85,13 @@ describe("invoices", () => {
     await call("PUT", "/invoices/settings", "owner", { nextInvoiceNumber: 5001, termsDays: 15, footer: "Thank you! All applications are guaranteed.", payableTo: "" });
     const draft = await call("POST", "/invoices", "office", {
       customerId: ID.jane, propertyId: ID.janeProp, issueDate: "2026-03-02",
-      lines: [{ serviceTypeId: ID.round, description: "Round 1: pre-emergent", quantity: 1, unitPriceCents: 4675, incomeAccountCode: "4000" }, { description: "Gate fix", quantity: 2, unitPriceCents: 1250, incomeAccountCode: "4950" }],
+      lines: [{ serviceTypeId: ID.round, description: "Round 1: pre-emergent", quantity: 1, unitPriceCents: 4675, incomeAccountCode: "4000", serviceDate: "2026-02-27" }, { description: "Gate fix", quantity: 2, unitPriceCents: 1250, incomeAccountCode: "4950", serviceDate: "" }],
       discountKind: "percent", discountValue: 10, notes: "Thanks for being a customer",
     });
     expect(draft.status).toBe(200);
+    // Each line's Service Date (blank: none).
+    expect((await call("GET", `/invoices/${draft.body.id}`, "office")).body.lines.map((l: any) => l.serviceDate)).toEqual(["2026-02-27", null]);
+    expect((await call("POST", "/invoices", "office", { customerId: ID.jane, lines: [{ description: "x", quantity: 1, unitPriceCents: 1, serviceDate: "Feb 27" }] })).status).toBe(400);
     expect(draft.body).toMatchObject({ number: null, status: "draft", dueDate: "2026-03-17", subtotalCents: 7175, discountCents: 718, totalCents: 6457 });
     ID.draft = draft.body.id;
     const list = await call("GET", "/invoices?status=draft", "office");

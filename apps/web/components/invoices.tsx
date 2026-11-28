@@ -32,8 +32,9 @@ export const toCents = (s: string) => {
 export const dollars = (c: number) => (c / 100).toFixed(2);
 
 /** `area`: the part of the lawn the line was priced from. */
-type Line = { serviceTypeId: string | null; description: string; quantity: string; price: string; incomeAccountCode: string; tax: string; area: AreaDraft };
-const blankLine = (): Line => ({ serviceTypeId: null, description: "", quantity: "1", price: "", incomeAccountCode: "4000", tax: "", area: wholeLawn() });
+/** `date`: the Service Date (when the work was done); a new line starts on the invoice's date. */
+type Line = { serviceTypeId: string | null; description: string; quantity: string; price: string; incomeAccountCode: string; tax: string; area: AreaDraft; date: string };
+const blankLine = (date = ""): Line => ({ serviceTypeId: null, description: "", quantity: "1", price: "", incomeAccountCode: "4000", tax: "", area: wholeLawn(), date });
 const taxText = (r: number | null | undefined) => (r ? String(Number(r.toFixed(3))) : "");
 
 /** The company's billing settings (sales tax on or off, its name and default rate). */
@@ -49,13 +50,13 @@ export interface InvoiceFormValue {
 }
 
 export function invoiceFormValue(inv?: any, customer?: { id: string; name: string } | null): InvoiceFormValue {
-  if (!inv) return { customer: customer ?? null, propertyId: "", issueDate: today(), dueDate: "", poNumber: "", notes: "", discountKind: "none", discount: "", lines: [blankLine()] };
+  if (!inv) return { customer: customer ?? null, propertyId: "", issueDate: today(), dueDate: "", poNumber: "", notes: "", discountKind: "none", discount: "", lines: [blankLine(today())] };
   return {
     customer: { id: inv.customer.id, name: inv.customer.name }, propertyId: inv.propertyId ?? "", issueDate: inv.issueDate, dueDate: inv.dueDate,
     poNumber: inv.poNumber ?? "", notes: inv.notes ?? "", discountKind: inv.discountKind,
     discount: inv.discountKind === "amount" ? dollars(inv.discountValue) : inv.discountKind === "percent" ? String(inv.discountValue) : "",
     lateFees: inv.lines.filter((l: any) => l.isLateFee).map((l: any) => ({ description: l.description, cents: l.amountCents })),
-    lines: inv.lines.filter((l: any) => !l.isLateFee).map((l: any) => ({ serviceTypeId: l.serviceTypeId, description: l.description, quantity: String(l.quantity), price: dollars(l.unitPriceCents), incomeAccountCode: l.incomeAccountCode, tax: taxText(l.taxRate), area: areaDraft(l) })),
+    lines: inv.lines.filter((l: any) => !l.isLateFee).map((l: any) => ({ serviceTypeId: l.serviceTypeId, description: l.description, quantity: String(l.quantity), price: dollars(l.unitPriceCents), incomeAccountCode: l.incomeAccountCode, tax: taxText(l.taxRate), area: areaDraft(l), date: l.serviceDate ?? "" })),
   };
 }
 
@@ -71,7 +72,8 @@ export function invoiceBody(v: InvoiceFormValue): { body?: Record<string, unknow
     if (!Number.isFinite(unitPriceCents)) return { error: `Line ${i + 1}: enter a price` };
     const taxRate = l.tax.trim() ? Number(l.tax) : 0;
     if (!(taxRate >= 0 && taxRate <= 30)) return { error: `Line ${i + 1}: the tax rate must be 0 to 30%` };
-    lines.push({ serviceTypeId: l.serviceTypeId, description: l.description.trim(), quantity: Math.round(quantity * 100) / 100, unitPriceCents, incomeAccountCode: l.incomeAccountCode, taxRate, ...areaValue(l.area) });
+    if (l.date && !/^\d{4}-\d{2}-\d{2}$/.test(l.date)) return { error: `Line ${i + 1}: check the service date` };
+    lines.push({ serviceTypeId: l.serviceTypeId, description: l.description.trim(), quantity: Math.round(quantity * 100) / 100, unitPriceCents, incomeAccountCode: l.incomeAccountCode, taxRate, serviceDate: l.date || null, ...areaValue(l.area) });
   }
   if (!lines.length) return { error: "Add at least one line" };
   const discountValue = v.discountKind === "amount" ? toCents(v.discount || "0") : v.discountKind === "percent" ? Number(v.discount || 0) : 0;
@@ -164,12 +166,13 @@ export function InvoiceFields({ value, onChange, lockCustomer, fresh }: { value:
 
       <div className="tablewrap">
         <table className="invoice-lines">
-          <thead><tr><th style={{ width: "26%" }}>Service</th><th>Description</th><th style={{ width: 80 }}>Qty</th><th style={{ width: 110 }}>Price</th>{showTax && <th style={{ width: 90 }}>Tax %</th>}<th style={{ width: 110, textAlign: "right" }}>Amount</th><th style={{ width: 40 }} /></tr></thead>
+          <thead><tr><th style={{ width: 150 }}>Service Date</th><th style={{ width: "24%" }}>Service</th><th>Description</th><th style={{ width: 80 }}>Qty</th><th style={{ width: 110 }}>Price</th>{showTax && <th style={{ width: 90 }}>Tax %</th>}<th style={{ width: 110, textAlign: "right" }}>Amount</th><th style={{ width: 40 }} /></tr></thead>
           <tbody>{value.lines.map((l, i) => {
             const s = services.data?.find((x) => x.id === l.serviceTypeId);
             const unpriced = s && priceFor(s, draftSqFt(l.area, property)) == null;
             return (
               <tr key={i}>
+                <td><input type="date" aria-label={`Line ${i + 1} service date`} value={l.date} onChange={(e) => setLine(i, { date: e.target.value })} /></td>
                 <td>
                   <select aria-label={`Line ${i + 1} service`} value={l.serviceTypeId ?? ""} onChange={(e) => pickService(i, e.target.value)}>
                     <option value="">Custom line</option>
@@ -194,13 +197,13 @@ export function InvoiceFields({ value, onChange, lockCustomer, fresh }: { value:
           })}
           {lateFees.map((f, i) => (
             <tr key={`fee-${i}`} className="muted">
-              <td>Late fee</td><td colSpan={showTax ? 4 : 3}>{f.description} <span style={{ fontSize: 12 }}>(not discounted; waive it on the invoice page)</span></td>
+              <td /><td>Late fee</td><td colSpan={showTax ? 4 : 3}>{f.description} <span style={{ fontSize: 12 }}>(not discounted; waive it on the invoice page)</span></td>
               <td style={{ textAlign: "right" }}>{formatMoney(f.cents)}</td><td />
             </tr>
           ))}</tbody>
         </table>
       </div>
-      <div><button type="button" className="btn" onClick={() => set({ lines: [...value.lines, blankLine()] })}>Add a line</button></div>
+      <div><button type="button" className="btn" onClick={() => set({ lines: [...value.lines, blankLine(value.lines[value.lines.length - 1]?.date || value.issueDate)] })}>Add a line</button></div>
 
       <div className="invoice-foot">
         <label>Notes on the invoice<textarea rows={3} value={value.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="Thank you! Round 2 is coming in April." /></label>

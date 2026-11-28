@@ -98,6 +98,8 @@ describe("work orders", () => {
     const inv = (await call("GET", `/invoices/${r.body.invoiceId}`, "office")).body;
     expect(inv).toMatchObject({ status: "draft", totalCents: 9500, customerId: ID.jane, propertyId: ID.janeProp, notes: "Work order WO-1001" });
     expect(inv.lines.map((l: any) => [l.description, l.quantity, l.unitPriceCents])).toEqual([["Fertilizer & weed control", 1, 6500], ["Edge beds", 2, 1500]]);
+    const day = (await call("GET", `/visits/${ID.wo}`, "office")).body.date;
+    expect(inv.lines.map((l: any) => l.serviceDate)).toEqual([day, day]);
     expect((await call("GET", `/visits/${ID.wo}`, "office")).body).toMatchObject({ invoiced: true, invoice: { id: r.body.invoiceId, status: "draft" } });
     expect((await call("POST", `/visits/${ID.wo}/invoice`, "office")).body.error).toMatch(/already on an invoice/);
     expect((await call("POST", `/visits/${ID.wo}/reopen`, "office")).body.error).toMatch(/void the invoice first/);
@@ -118,14 +120,16 @@ describe("work orders", () => {
     // A save that doesn't mention it leaves it alone; an emptied box clears it, and invoices use the name again.
     expect((await call("PUT", `/service-types/${ID.fert}`, "owner", fert)).body.invoiceDescription).toBe("Granular fertilizer with broadleaf weed control");
     expect((await call("PUT", `/service-types/${ID.fert}`, "owner", { ...fert, invoiceDescription: "" })).body.invoiceDescription).toBeNull();
-    // Two finished work orders at the same property: one invoice, lines dated.
+    // Two finished work orders at the same property: one invoice, each line with its work order's Service Date.
     await call("POST", `/visits/${ID.second}/complete`, "office", {});
     const many = await call("POST", "/visits/invoice", "office", { ids: [ID.wo, ID.second] });
     expect(many.body).toMatchObject({ summary: "1 draft invoice for $190.00", totalCents: 19000 });
     const both = (await call("GET", `/invoices/${many.body.invoices[0].id}`, "office")).body;
     expect(both.notes).toBe("Work orders WO-1001, WO-1002");
     expect(both.lines).toHaveLength(4);
-    expect(both.lines[0].description).toMatch(/^\w{3}, \w{3} \d+: Fertilizer & weed control$/);
+    expect(both.lines[0].description).toBe("Fertilizer & weed control");
+    const dates = await Promise.all([ID.wo, ID.second].map(async (id) => (await call("GET", `/visits/${id}`, "office")).body.date));
+    expect(both.lines.map((l: any) => l.serviceDate)).toEqual([dates[0], dates[0], dates[1], dates[1]]);
   });
 
   it("repeating with an off-season; change or delete this and later ones", async () => {

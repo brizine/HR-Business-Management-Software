@@ -127,6 +127,23 @@ describe("the invoice PDF and its layout", () => {
     expect(words(await draw("full", cols({ tax: { show: false } })))).not.toContain("Tax");
   });
 
+  it("each line's Service Date prints first, when a line has one; the description moves over for it", async () => {
+    const s = SAMPLES.plain;
+    const dated = { lines: (s.inv.lines as PdfInvoice["lines"]).map((l, i) => ({ ...l, serviceDate: i === 0 ? "2026-11-18" : "2026-11-19" })) };
+    const ops = await draw("plain", undefined, dated);
+    expect(words(ops)).toEqual(expect.arrayContaining(["Service Date", "11/18/2026", "11/19/2026"]));
+    const x = (o: string | undefined) => num(o, "x");
+    expect(x(op(ops, "Service Date"))).toBe(x(op(before.plain, "Description")));
+    expect(x(op(ops, "Description"))).toBeGreaterThan(x(op(ops, "Service Date")));
+    expect(op(ops, "Amount")).toBe(op(before.plain, "Amount"));
+    // Renamed, or hidden in the layout.
+    const cols = (change: object) => ({ table: { columns: base.table.columns.map((c) => (c.key === "date" ? { ...c, ...change } : c)) } });
+    expect(words(await draw("plain", cols({ label: "Date" }), dated))).toContain("Date");
+    const hidden = await draw("plain", cols({ show: false }), dated);
+    expect(words(hidden)).not.toContain("11/18/2026");
+    expect(op(hidden, "Description")).toBe(op(before.plain, "Description"));
+  });
+
   it("the look: accent colour, heading bar, stripes, typeface and text size", async () => {
     const colored = await draw("full", { page: { accent: "#0a7a3b" }, table: { head: "bar", stripes: true } });
     expect(op(colored, "INVOICE (COPY)")).toMatch(/color=0\.039,0\.478,0\.231$/);

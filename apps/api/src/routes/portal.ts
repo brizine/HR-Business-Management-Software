@@ -145,7 +145,7 @@ async function invoiceDetail(companyId: string, inv: typeof invoices.$inferSelec
     credits: credits.map((c) => ({ id: c.id, number: c.number, description: c.description, amountCents: c.amountCents })),
     customer: { id: cust.id, number: cust.number, name: customerName(cust) },
     serviceAddress: prop ? formatAddress(prop) : null,
-    lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents, amountCents: l.amountCents, taxRate: l.taxRate })),
+    lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents, amountCents: l.amountCents, taxRate: l.taxRate, serviceDate: l.serviceDate })),
     payments: pays.map((p) => ({ id: p.id, amountCents: p.amountCents, refundedCents: p.refundedCents, method: p.method, methodDetail: p.methodDetail, receivedOn: p.receivedOn, status: p.status })),
     refunds: refunds.map((r) => ({ id: r.id, paymentId: r.paymentId, amountCents: r.amountCents, refundedOn: r.refundedOn, status: r.status })),
   };

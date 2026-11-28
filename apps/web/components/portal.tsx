@@ -15,7 +15,7 @@ export type PortalInvoice = {
   id: string; number: number; status: string; issueDate: string; dueDate: string; poNumber: string | null; notes: string | null;
   subtotalCents: number; discountCents: number; taxCents?: number; taxName?: string; totalCents: number; paidCents: number; balanceCents: number; pendingCents: number; overdue: boolean;
   customer: { id: string; number: number; name: string }; serviceAddress: string | null;
-  lines: { description: string; quantity: number; unitPriceCents: number; amountCents: number }[];
+  lines: { description: string; quantity: number; unitPriceCents: number; amountCents: number; serviceDate?: string | null }[];
   payments: PortalPayment[];
   refunds?: { id: string; paymentId: string; amountCents: number; refundedOn: string; status: string }[];
   creditedCents?: number;
@@ -86,7 +86,7 @@ export function InvoiceView({ inv, pdfHref, pay }: { inv: PortalInvoice; pdfHref
           <thead><tr><th>Service</th><th className="num">Amount</th></tr></thead>
           <tbody>
             {inv.lines.map((l, i) => (
-              <tr key={i}><td>{l.description}{l.quantity !== 1 && <div className="pt-muted">{l.quantity} × {formatMoney(l.unitPriceCents)}</div>}</td><td className="num">{formatMoney(l.amountCents)}</td></tr>
+              <tr key={i}><td>{l.serviceDate && <div className="pt-muted">Service date: {longDate(l.serviceDate)}</div>}{l.description}{l.quantity !== 1 && <div className="pt-muted">{l.quantity} × {formatMoney(l.unitPriceCents)}</div>}</td><td className="num">{formatMoney(l.amountCents)}</td></tr>
             ))}
           </tbody>
           <tfoot>

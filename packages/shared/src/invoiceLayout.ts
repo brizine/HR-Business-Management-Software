@@ -40,14 +40,17 @@ export const DETAIL_HELP: Record<DetailKey, string> = {
   terms: "Due on receipt, Net 30 and so on, on its own line.",
   customerNumber: "The customer's number.",
   po: "The customer's PO number. Left off invoices that have none.",
-  serviceDate: "When the work was done: the dates of the work orders on the invoice. Left off invoices made by hand.",
+  serviceDate: "When the work was done: the dates of the work orders on the invoice. Left off invoices made by hand. (Each line has its own Service Date column too.)",
 };
 export const isFieldKey = (key: string) => /^cf:[0-9a-f-]{36}$/i.test(key);
 
-export const COLUMN_KEYS = ["description", "qty", "price", "tax", "amount"] as const;
+export const COLUMN_KEYS = ["date", "description", "qty", "price", "tax", "amount"] as const;
 export type ColumnKey = (typeof COLUMN_KEYS)[number];
-export const COLUMN_LABELS: Record<ColumnKey, string> = { description: "Description", qty: "Qty", price: "Price", tax: "Tax", amount: "Amount" };
-/** Description always leads and Amount is always there; the rest can be hidden. */
+export const COLUMN_LABELS: Record<ColumnKey, string> = { date: "Service Date", description: "Description", qty: "Qty", price: "Price", tax: "Tax", amount: "Amount" };
+/**
+ * The Service Date (each line's day) comes first when shown, then the Description; Amount is always there; the rest
+ * can be hidden and put in any order.
+ */
 export const COLUMN_LOCKED: readonly ColumnKey[] = ["description", "amount"];
 
 export const TOTAL_KEYS = ["subtotal", "discount", "tax", "total", "credit", "paid", "due"] as const;
@@ -194,7 +197,7 @@ function tidy(l: InvoiceLayout): InvoiceLayout {
   const cols = once(l.table.columns, () => true);
   for (const k of COLUMN_KEYS) if (!cols.some((c) => c.key === k)) cols.push({ key: k, label: COLUMN_LABELS[k], show: true });
   for (const c of cols) { if (!c.label) c.label = COLUMN_LABELS[c.key]; if (COLUMN_LOCKED.includes(c.key)) c.show = true; }
-  const columns = [...cols.filter((c) => c.key === "description"), ...cols.filter((c) => c.key !== "description")];
+  const columns = [...cols.filter((c) => c.key === "date"), ...cols.filter((c) => c.key === "description"), ...cols.filter((c) => c.key !== "description" && c.key !== "date")];
 
   // Totals keep their own order: a total before its subtotal would be wrong on any invoice.
   const rows = TOTAL_KEYS.map((k) => {

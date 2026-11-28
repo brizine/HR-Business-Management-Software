@@ -183,7 +183,7 @@ async function whenWhere(v: Visit) {
 
 /**
  * Makes draft invoices for work orders: one per customer and property, with each work order's line
- * items (dated when there are several). Skipped, "don't invoice" and already-invoiced ones are refused.
+ * items, each with its work order's date (the Service Date column). Skipped, "don't invoice" and already-invoiced ones are refused.
  */
 async function invoiceVisits(req: FastifyRequest, ids: string[]) {
   return invoiceVisitsFor(req.user.companyId, req.user.sub, ids);
@@ -227,8 +227,9 @@ export async function invoiceVisitsFor(companyId: string, sub: string | null, id
       // description with the same note; one that was reworded keeps its words.
       const worded = (l: typeof visitLines.$inferSelect, name: string | null, invoiceText: string | null) =>
         (invoiceText?.trim() && name && [name.trim(), withAreaNote(name.trim(), l, sizeNames)].includes(l.description.trim()) ? withAreaNote(invoiceText.trim(), l, sizeNames) : l.description);
+      // Each line carries its work order's date (the invoice's Service Date column).
       const items = group.flatMap((v) => lines.filter((x) => x.l.visitId === v.id).map(({ l, account, name, invoiceText }) => ({
-        serviceTypeId: l.serviceTypeId, description: several && v.date ? `${fmtDay(v.date)}: ${worded(l, name, invoiceText)}` : worded(l, name, invoiceText),
+        serviceTypeId: l.serviceTypeId, description: worded(l, name, invoiceText), serviceDate: v.date ?? (v.completedAt ? v.completedAt.toISOString().slice(0, 10) : null),
         quantity: l.quantity, unitPriceCents: l.unitPriceCents, incomeAccountCode: account ?? "4000", taxRate: l.taxRate, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt,
       })));
       const [payer] = await tx.select({ custom: customers.custom, discountPercent: customers.discountPercent, invoiceNotes: customers.invoiceNotes, termsDays: customers.termsDays })

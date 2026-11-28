@@ -16,7 +16,7 @@ describe("invoice layout", () => {
     expect(l.header.details.map((d) => [d.key, d.label, d.show])).toEqual([
       ["number", "Invoice #", true], ["date", "Date", true], ["due", "Due", true], ["terms", "Terms", false], ["customerNumber", "Customer #", true], ["po", "PO #", true], ["serviceDate", "Service date", false],
     ]);
-    expect(l.table.columns.map((c) => [c.key, c.label, c.show])).toEqual([["description", "Description", true], ["qty", "Qty", true], ["price", "Price", true], ["tax", "Tax", true], ["amount", "Amount", true]]);
+    expect(l.table.columns.map((c) => [c.key, c.label, c.show])).toEqual([["date", "Service Date", true], ["description", "Description", true], ["qty", "Qty", true], ["price", "Price", true], ["tax", "Tax", true], ["amount", "Amount", true]]);
     expect(l.totals.rows.map((r) => r.key)).toEqual([...TOTAL_KEYS]);
     expect(l.order).toEqual(["lines", "totals", "footer"]);
     // The tear-off line is 3½ inches up, where the paper is perforated.
@@ -71,7 +71,7 @@ describe("invoice layout", () => {
     expect(l.header.details[2].label).toBe("Invoice #");
     expect(layoutFieldIds(l)).toEqual([FIELD.slice(3)]);
     // Description always leads; it and Amount can't be hidden.
-    expect(l.table.columns.map((c) => [c.key, c.label, c.show])).toEqual([["description", "Service", true], ["amount", "Total", true], ["qty", "Hours", false], ["price", "Price", true], ["tax", "Tax", true]]);
+    expect(l.table.columns.map((c) => [c.key, c.label, c.show])).toEqual([["date", "Service Date", true], ["description", "Service", true], ["amount", "Total", true], ["qty", "Hours", false], ["price", "Price", true], ["tax", "Tax", true]]);
     expect(COLUMN_KEYS.every((k) => l.table.columns.some((c) => c.key === k))).toBe(true);
     // Totals stay in their own order; only the subtotal, credit and paid rows can be left off.
     expect(l.totals.rows.map((r) => [r.key, r.label, r.show])).toEqual([

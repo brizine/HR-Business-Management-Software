@@ -652,8 +652,9 @@ billing; admins change prices).
     window, or delete them.
 - **New invoice** (Billing → Invoices, the top bar's **+ New**, or **New invoice** on a customer's page): choose the
   customer and service address, then add lines. Picking a service fills in its price from the property's lawn size;
-  you can change any description, quantity or price, or add a custom line. Add a discount (amount or percent) and
-  notes printed on the invoice. A PO number is required for customers marked as needing one. Leave the due date
+  you can change any description, quantity or price, or add a custom line. Each line has a **Service Date** (when
+  the work was done). A new line starts on the invoice's date, or the line above's, and the date can be changed or
+  left blank. Add a discount (amount or percent) and notes printed on the invoice. A PO number is required for customers marked as needing one. Leave the due date
   blank to use your usual terms.
 - **Drafts and numbers:** an invoice is a draft until it's sent; it gets its number the first time it's sent, so
   drafts never use up numbers. Drafts can be deleted.
@@ -768,8 +769,9 @@ the real invoice is on the right, redrawn a moment after each change.
   orders on the invoice; invoices made by hand have none). **Add one of your custom fields** puts any custom field
   from invoices, customers or properties there too, such as a Map Code or a job number. A detail with nothing to
   show is left off that invoice. The **amount due** under them can be renamed or hidden.
-- **The lines:** rename the columns, hide **Qty**, **Price** or **Tax**, and drag them into another order
-  (Description always comes first and Amount always shows). The Tax column only appears on invoices with a taxed
+- **The lines:** rename the columns, hide **Service Date**, **Qty**, **Price** or **Tax**, and drag the number
+  columns into another order. The Service Date and Description always come first, and Amount always shows. The
+  Service Date column only appears on invoices with a dated line, and the Tax column only on invoices with a taxed
   line. Headings can be a line or a **colored bar**, and every other line can be **shaded**. The **service
   address** above the table can be renamed or hidden.
 - **Totals:** rename any row. The subtotal, credit and paid rows can be left off; the discount and tax rows show
@@ -1475,7 +1477,7 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   📎 shows how many photos and documents one has, and its tags show under the title.
 - **Invoicing:** on a work order, **Create invoice** makes a draft invoice with its line items. Or choose
   **Show → Ready to invoice**, pick several and **Create invoices**: one draft per customer and property, each line
-  dated. Review and send them from Invoices as usual. Deleting a draft (or voiding an invoice) puts the work
+  with its work order's date in the **Service Date** column. Review and send them from Invoices as usual. Deleting a draft (or voiding an invoice) puts the work
   orders back in Ready to invoice.
 - **Changing one:** **Edit** on the work order (a recurring one asks: just this one, or this and the later ones
   that aren't done; moving the date moves them all by as many days, and work orders the series makes later copy

@@ -139,7 +139,7 @@ export async function makeLevelInvoice(tx: Tx, a: Agreement, issueDate: string, 
     const s = a.services.find((x) => x.serviceTypeId === l.serviceTypeId)!;
     const t = svc.find((x) => x.id === l.serviceTypeId);
     return {
-      serviceTypeId: l.serviceTypeId, description: `${s.description}: ${a.name} (${next.index} of ${a.invoiceCount})`, quantity: 1, unitPriceCents: l.cents,
+      serviceTypeId: l.serviceTypeId, description: `${s.description}: ${a.name} (${next.index} of ${a.invoiceCount})`, quantity: 1, unitPriceCents: l.cents, serviceDate: issueDate,
       incomeAccountCode: t?.incomeAccountCode ?? "4000", taxRate: lineTaxRate(t?.taxable, rate),
     };
   });
@@ -449,7 +449,7 @@ export async function settleAgreement(companyId: string, id: string, body: Level
       const [property] = a.propertyId ? await tx.select().from(properties).where(eq(properties.id, a.propertyId)) : [];
       const settings = await billingSettings(companyId, tx);
       const line = {
-        serviceTypeId: s.serviceTypeId, description: `Settle-up for ${a.name} (${levelNumber(a.number)}): work done beyond what was billed`, quantity: 1, unitPriceCents: body.amountCents,
+        serviceTypeId: s.serviceTypeId, description: `Settle-up for ${a.name} (${levelNumber(a.number)}): work done beyond what was billed`, quantity: 1, unitPriceCents: body.amountCents, serviceDate: today,
         incomeAccountCode: t?.incomeAccountCode ?? "4000", taxRate: lineTaxRate(t?.taxable, taxRateFor({ settings, customer, property })),
       };
       const totals = invoiceTotals([line], "none", 0);

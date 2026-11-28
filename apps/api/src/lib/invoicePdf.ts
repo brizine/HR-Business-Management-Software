@@ -25,7 +25,8 @@ export interface PdfInvoice {
   /** Sales tax, and what the company calls it. */
   taxCents?: number; taxName?: string;
   customerName: string; billTo: string[]; serviceAddress: string | null; customerNumber: number;
-  lines: { description: string; quantity: number; unitPriceCents: number; amountCents: number; taxRate?: number }[];
+  /** `serviceDate`: when the work was done (the Service Date column). */
+  lines: { description: string; quantity: number; unitPriceCents: number; amountCents: number; taxRate?: number; serviceDate?: string | null }[];
   copy?: boolean;
   /** Customer credit used on this invoice. */
   creditedCents?: number; credits?: { number: number; amountCents: number }[];
@@ -205,14 +206,18 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
 
   // The numbers sit in columns from the right edge in; a Tax column only when a line is taxed.
   const taxed = inv.lines.some((l) => (l.taxRate ?? 0) > 0);
-  const shown = lay.table.columns.filter((col) => col.show && col.key !== "description" && (col.key !== "tax" || taxed));
+  // The Service Date sits at the left, before the description, when the layout shows it and a line has one.
+  const dateCol = inv.lines.some((l) => l.serviceDate) ? lay.table.columns.find((col) => col.key === "date" && col.show) ?? null : null;
+  const dateW = dateCol ? 62 : 0;
+  const D = L + dateW;
+  const shown = lay.table.columns.filter((col) => col.show && col.key !== "description" && col.key !== "date" && (col.key !== "tax" || taxed));
   const hasTax = shown.some((col) => col.key === "tax");
   const widths: Record<string, number> = hasTax ? { qty: 40, price: 80, tax: 57, amount: 78 } : { qty: 40, price: 85, tax: 57, amount: 85 };
   const cols: { key: string; label: string; right: number }[] = [];
   let edge = R;
   for (const col of [...shown].reverse()) { cols.unshift({ key: col.key, label: col.label, right: edge }); edge -= widths[col.key]; }
   const first = cols[0];
-  const descWidth = (first ? first.right - widths[first.key] : R) - L - (first?.key === "qty" ? 0 : 12);
+  const descWidth = (first ? first.right - widths[first.key] : R) - D - (first?.key === "qty" ? 0 : 12);
   const descLabel = lay.table.columns.find((col) => col.key === "description")?.label ?? "Description";
   /** Where the totals' labels end, and the room the notes get beside them. */
   const priceEdge = R - (hasTax ? 135 : 85);
@@ -221,7 +226,8 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
     const hs = z(8.5);
     if (bar) page.drawRectangle({ x: L - 4, y: H - (ty + hs + 3.5), width: R - L + 8, height: hs + 6.5, color: accent });
     const color = bar ? WHITE : MUTED;
-    pen.text(descLabel, L, ty, { size: hs, bold: true, color });
+    if (dateCol) pen.text(dateCol.label, L, ty, { size: hs, bold: true, color });
+    pen.text(descLabel, D, ty, { size: hs, bold: true, color });
     for (const col of cols) pen.text(col.label, col.right, ty, { size: hs, bold: true, color, right: true });
     ty += z(13);
     if (!bar) pen.line(L, ty - 2, R);
@@ -245,7 +251,8 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
           pen.text(`${sentence(lay.header.title)} ${inv.number ?? "(draft)"} continued`, L, ty, { size: z(9), color: MUTED }); ty += z(18); header();
         }
         if (lay.table.stripes && i % 2 === 1) page.drawRectangle({ x: L - 4, y: H - (ty + rows.length * step + 1), width: R - L + 8, height: rows.length * step + 4, color: STRIPE });
-        rows.forEach((r, j) => pen.text(r, L, ty + j * step, { size: z(9.5) }));
+        if (dateCol && l.serviceDate) pen.text(usDate(l.serviceDate), L, ty, { size: z(9.5) });
+        rows.forEach((r, j) => pen.text(r, D, ty + j * step, { size: z(9.5) }));
         for (const col of cols) pen.text(cell(col.key, l), col.right, ty, { size: z(9.5), right: true });
         ty += rows.length * step + 4;
       });

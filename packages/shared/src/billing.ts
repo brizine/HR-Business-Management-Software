@@ -244,6 +244,8 @@ export const invoiceLineSchema = z.object({
   taxRate: taxRateSchema.default(0),
   /** A late fee Crewdesk added (not discounted or taxed). */
   isLateFee: z.boolean().default(false),
+  /** When the work was done (the work order's date); blank for a line that isn't a service on a day. */
+  serviceDate: z.preprocess((v) => (v === "" ? null : v), isoDate.nullable()).optional(),
   /** The part of the lawn the line was priced from. */
   ...lawnAreaFields,
 });

@@ -2018,6 +2018,8 @@ export const invoiceLines = pgTable(
     taxRate: doublePrecision("tax_rate").notNull().default(0),
     /** A late fee Crewdesk added (not discounted or taxed). */
     isLateFee: boolean("is_late_fee").notNull().default(false),
+    /** When the work was done (its work order's date); none on a line that isn't a service on a day. */
+    serviceDate: date("service_date"),
     /** The part of the lawn the line is for ("whole", "front", "back" or "custom" with its typed size). */
     lawnArea: text("lawn_area").$type<LawnArea>().notNull().default("whole"),
     lawnAreaSqFt: doublePrecision("lawn_area_sq_ft"),

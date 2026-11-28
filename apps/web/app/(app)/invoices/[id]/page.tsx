@@ -97,15 +97,15 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
           </div>
           <div className="card tablewrap">
             <table>
-              <thead><tr><th>Description</th><th style={{ textAlign: "right" }}>Qty</th><th style={{ textAlign: "right" }}>Price</th><th style={{ textAlign: "right" }}>Amount</th></tr></thead>
+              <thead><tr><th style={{ width: 120 }}>Service Date</th><th>Description</th><th style={{ textAlign: "right" }}>Qty</th><th style={{ textAlign: "right" }}>Price</th><th style={{ textAlign: "right" }}>Amount</th></tr></thead>
               <tbody>
                 {inv.lines.map((l: any) => (
-                  <tr key={l.id}><td>{l.description}<div className="muted" style={{ fontSize: 12 }}>Income {l.incomeAccountCode}{l.taxRate > 0 ? ` · taxed ${formatTaxRate(l.taxRate)}` : ""}</div></td><td style={{ textAlign: "right" }}>{l.quantity}</td><td style={{ textAlign: "right" }}>{formatMoney(l.unitPriceCents)}</td><td style={{ textAlign: "right" }}>{formatMoney(l.amountCents)}</td></tr>
+                  <tr key={l.id}><td>{l.serviceDate ? fmtDate(l.serviceDate) : <span className="muted">—</span>}</td><td>{l.description}<div className="muted" style={{ fontSize: 12 }}>Income {l.incomeAccountCode}{l.taxRate > 0 ? ` · taxed ${formatTaxRate(l.taxRate)}` : ""}</div></td><td style={{ textAlign: "right" }}>{l.quantity}</td><td style={{ textAlign: "right" }}>{formatMoney(l.unitPriceCents)}</td><td style={{ textAlign: "right" }}>{formatMoney(l.amountCents)}</td></tr>
                 ))}
-                <tr><td colSpan={3} style={{ textAlign: "right" }}>Subtotal</td><td style={{ textAlign: "right" }}>{formatMoney(inv.subtotalCents)}</td></tr>
-                {inv.discountCents > 0 && <tr><td colSpan={3} style={{ textAlign: "right" }}>Discount</td><td style={{ textAlign: "right" }}>-{formatMoney(inv.discountCents)}</td></tr>}
-                {inv.taxCents > 0 && <tr><td colSpan={3} style={{ textAlign: "right" }}>{taxSettings.data?.taxName || "Sales tax"}</td><td style={{ textAlign: "right" }}>{formatMoney(inv.taxCents)}</td></tr>}
-                <tr><td colSpan={3} style={{ textAlign: "right" }}><strong>Total</strong></td><td style={{ textAlign: "right" }}><strong>{formatMoney(inv.totalCents)}</strong></td></tr>
+                <tr><td colSpan={4} style={{ textAlign: "right" }}>Subtotal</td><td style={{ textAlign: "right" }}>{formatMoney(inv.subtotalCents)}</td></tr>
+                {inv.discountCents > 0 && <tr><td colSpan={4} style={{ textAlign: "right" }}>Discount</td><td style={{ textAlign: "right" }}>-{formatMoney(inv.discountCents)}</td></tr>}
+                {inv.taxCents > 0 && <tr><td colSpan={4} style={{ textAlign: "right" }}>{taxSettings.data?.taxName || "Sales tax"}</td><td style={{ textAlign: "right" }}>{formatMoney(inv.taxCents)}</td></tr>}
+                <tr><td colSpan={4} style={{ textAlign: "right" }}><strong>Total</strong></td><td style={{ textAlign: "right" }}><strong>{formatMoney(inv.totalCents)}</strong></td></tr>
               </tbody>
             </table>
             {inv.notes && <p style={{ whiteSpace: "pre-wrap" }}>{inv.notes}</p>}
