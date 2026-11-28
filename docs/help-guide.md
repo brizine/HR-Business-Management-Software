@@ -507,8 +507,12 @@ only **admins and owners** draw, turn automatic map codes on, or run the pin cat
   dot** between two corners drags out a new corner; **double-click** a corner to remove it. **Draw another
   piece** adds a separate area under the same code. **Cut a hole** takes a pocket you don't serve out of the
   outline (draw it inside). Each piece and hole has **Remove**. **Delete** removes the map code.
-- **Trip charge per work order:** an amount (leave it blank for none) that's added to every work order for a
-  property in that map code, as its own **Trip charge** line. On a new work order the line is put in as soon as
+- **Trip charges** (on or off for the whole company; they start **off**): the **Trip charges** box on the Map
+  Codes page says which, and admins and owners **Turn on** or **Turn off**. Off, no trip charge goes on any new
+  work order or package round, and each map code keeps its amount (shown as "trip (off)" in the list) for when
+  they're turned back on. Work orders already made keep whatever lines they have, either way.
+- **Trip charge per work order:** an amount (leave it blank for none) that, while trip charges are on, is added to
+  every work order for a property in that map code, as its own **Trip charge** line. On a new work order the line is put in as soon as
   the property is picked, with a note saying which map code it's from; change its amount or remove the line like
   any other. Each round of a package put on a property there gets it too (the package form shows what the trip
   charges come to). The line goes onto the invoice with the rest. The list of map codes shows each one's charge.

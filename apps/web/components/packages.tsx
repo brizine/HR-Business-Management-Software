@@ -469,8 +469,8 @@ function AddPackage({ properties, taken, today, onClose, onDone }: { properties:
   const count = pkg ? pkg.rounds.filter(making).length : 0;
   const noSize = !!property && !property.lawnSqFt;
   // The property's map code may carry a trip charge: each round's work order gets it as its own line.
-  const charges = useApi<{ codes: { code: string; tripChargeCents: number }[] }>("/map-codes/summary");
-  const trip = tripChargeFor(charges.data?.codes ?? [], property?.mapCode);
+  const charges = useApi<{ tripCharges: boolean; codes: { code: string; tripChargeCents: number }[] }>("/map-codes/summary");
+  const trip = charges.data?.tripCharges ? tripChargeFor(charges.data.codes, property?.mapCode) : 0;
   return (
     <form className="stack todo-form" style={{ marginTop: 12 }} onSubmit={(e) => {
       e.preventDefault();

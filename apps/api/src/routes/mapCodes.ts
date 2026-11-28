@@ -6,7 +6,7 @@ import { db } from "../db";
 import { mapCodes, properties } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { parse } from "../lib/errors";
-import { autoPreview, checkMapCode, deleteMapCode, findPins, listMapCodes, mapCodesAuto, saveMapCode, setMapCodesAuto } from "../lib/mapCodes";
+import { autoPreview, checkMapCode, deleteMapCode, findPins, listMapCodes, mapCodesAuto, saveMapCode, setMapCodesAuto, setTripCharges, tripChargesOn } from "../lib/mapCodes";
 
 const AREA = "customers" as const;
 const admin = { preHandler: requireRole("admin", AREA) };
@@ -21,7 +21,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.get("/", async (req) => {
     const { companyId } = req.user;
-    return { auto: await mapCodesAuto(companyId), codes: await listMapCodes(companyId) };
+    return { auto: await mapCodesAuto(companyId), tripCharges: await tripChargesOn(companyId), codes: await listMapCodes(companyId) };
   });
 
   /** The codes without their outlines: for pick-lists in filters, and trip charges on the work order form. */
@@ -29,8 +29,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const { companyId } = req.user;
     const rows = await db.select({ id: mapCodes.id, code: mapCodes.code, name: mapCodes.name, color: mapCodes.color, tripChargeCents: mapCodes.tripChargeCents })
       .from(mapCodes).where(eq(mapCodes.companyId, companyId)).orderBy(asc(mapCodes.code));
-    return { auto: await mapCodesAuto(companyId), codes: rows };
+    return { auto: await mapCodesAuto(companyId), tripCharges: await tripChargesOn(companyId), codes: rows };
   });
+
+  /** Trip charges on or off for the whole company. Off: no new work order gets one; each code's amount is kept. */
+  app.post("/trip-charges", admin, async (req) => setTripCharges(req.user.companyId, parse(z.object({ on: z.boolean() }), req.body).on));
 
   /**
    * The company's properties for the map: the ones with a pin (as dots, with the code on each), and the ones

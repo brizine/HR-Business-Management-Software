@@ -187,9 +187,19 @@ export async function assignMapCode(companyId: string, propertyId: string, tx: D
   return to;
 }
 
-/** The trip charge (in cents) for a property with this Map Code: the charge on the map code of that code, else 0. */
+/** Whether trip charges are switched on for the company (they start off). */
+export async function tripChargesOn(companyId: string, tx: Db = db) {
+  const [c] = await tx.select({ on: companies.tripChargesOn }).from(companies).where(eq(companies.id, companyId));
+  return !!c?.on;
+}
+export async function setTripCharges(companyId: string, on: boolean) {
+  await db.update(companies).set({ tripChargesOn: on }).where(eq(companies.id, companyId));
+  return { tripCharges: on };
+}
+
+/** The trip charge (in cents) for a property with this Map Code, while trip charges are on: the charge on the map code of that code, else 0. */
 export async function tripChargeCents(companyId: string, mapCode: string | null | undefined, tx: Db = db) {
-  if (!mapCode?.trim()) return 0;
+  if (!mapCode?.trim() || !(await tripChargesOn(companyId, tx))) return 0;
   const [c] = await tx.select({ cents: mapCodes.tripChargeCents }).from(mapCodes).where(and(eq(mapCodes.companyId, companyId), sql`upper(${mapCodes.code}) = ${mapCode.trim().toUpperCase()}`));
   return c?.cents ?? 0;
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "companies" ADD COLUMN "trip_charges_on" boolean DEFAULT false NOT NULL;

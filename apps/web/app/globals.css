@@ -1436,6 +1436,7 @@ label.check.switch input:focus-visible { outline: 2px solid var(--primary); outl
 .mc-row:focus-visible { outline: 2px solid var(--primary); }
 .mc-row .muted { font-size: 13px; margin-left: auto; }
 .mc-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.badge.mc-trip-off { opacity: .6; }
 .mc-typed { display: flex; flex-wrap: wrap; gap: 6px; }
 .mc-typed .btn { display: inline-flex; align-items: center; gap: 6px; }
 .mc-parts { display: grid; gap: 4px; font-size: 14px; }

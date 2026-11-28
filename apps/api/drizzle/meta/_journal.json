@@ -813,6 +813,13 @@
       "when": 1795882758939,
       "tag": "0115_map_code_trip_charge",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1795886115272,
+      "tag": "0116_trip_charges_switch",
+      "breakpoints": true
     }
   ]
 }

@@ -67,7 +67,7 @@ describe("map codes", () => {
     // An address that can't be found: saved all the same, with no pin.
     expect(await property(ID.lost)).toMatchObject({ lat: null, lng: null, mapCode: "OLD-B" });
     expect(await property(ID.n1)).toMatchObject({ lat: 35.25, lng: -97.49, mapCode: null, mapCodeManual: false });
-    expect((await call("GET", "/map-codes", "office")).body).toEqual({ auto: false, codes: [] });
+    expect((await call("GET", "/map-codes", "office")).body).toEqual({ auto: false, tripCharges: false, codes: [] });
   });
 
   it("only admins draw; outlines are checked; a second code can't reuse a code", async () => {
@@ -267,6 +267,9 @@ describe("map codes", () => {
     // The summary: every code without its outline, for pick-lists and the work order form.
     const summary = (await call("GET", "/map-codes/summary", "office")).body;
     expect(summary.auto).toBe(true);
+    // Trip charges start switched off for the whole company.
+    expect(summary.tripCharges).toBe(false);
+    expect((await call("GET", "/map-codes", "office")).body.tripCharges).toBe(false);
     expect(summary.codes.map((c: any) => c.code)).toEqual(["801", "802E", "803"]);
     expect(summary.codes.find((c: any) => c.code === "802E")).toEqual({ id: east.id, code: "802E", name: "East Norman", color: east.color, tripChargeCents: 1000 });
     expect(summary.codes.every((c: any) => c.outline === undefined)).toBe(true);
@@ -289,7 +292,21 @@ describe("map codes", () => {
       const e = (await call("GET", `/packages/enrollments?propertyId=${propertyId}`, "office")).body.items.find((x: any) => x.packageId === pkg.id);
       return Promise.all(e.rounds.map(async (r: any) => (await call("GET", `/visits/${r.visit.id}`, "office")).body));
     };
-    const there = await workOrders(ID.e1);
+    // Switched off: no trip charge, though 802E has an amount.
+    const off = await workOrders(ID.e1);
+    expect(off).toHaveLength(2);
+    for (const v of off) {
+      expect(v.lines.map((l: any) => l.description)).toEqual(["Fertilizer"]);
+      expect(v.totalCents).toBe(5000);
+    }
+    // Only admins switch it.
+    expect((await call("POST", "/map-codes/trip-charges", "office", { on: true })).status).toBe(403);
+    expect((await call("POST", "/map-codes/trip-charges", "boss", { on: "yes" })).status).toBe(400);
+    expect((await call("POST", "/map-codes/trip-charges", "boss", { on: true })).body).toEqual({ tripCharges: true });
+    expect((await call("GET", "/map-codes/summary", "office")).body.tripCharges).toBe(true);
+    // Another company's switch is its own.
+    expect((await call("GET", "/map-codes/summary", "other")).body.tripCharges).toBe(false);
+    const there = await workOrders(ID.e2);
     expect(there).toHaveLength(2);
     for (const v of there) {
       expect(v.lines.map((l: any) => [l.description, l.unitPriceCents])).toEqual([["Fertilizer", 5000], ["Trip charge", 1000]]);
@@ -300,5 +317,9 @@ describe("map codes", () => {
       expect(v.lines.map((l: any) => l.description)).toEqual(["Fertilizer"]);
       expect(v.totalCents).toBe(5000);
     }
+    // Off again: the amount stays on the code, and work orders already made keep their line.
+    expect((await call("POST", "/map-codes/trip-charges", "boss", { on: false })).body).toEqual({ tripCharges: false });
+    expect((await call("GET", "/map-codes/summary", "office")).body.codes.find((c: any) => c.code === "802E").tripChargeCents).toBe(1000);
+    expect((await call("GET", `/visits/${there[0].id}`, "office")).body.lines.map((l: any) => l.description)).toEqual(["Fertilizer", "Trip charge"]);
   });
 });

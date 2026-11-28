@@ -92,6 +92,8 @@ export const companies = pgTable("companies", {
    * (while the outlines are still being drawn), properties keep the codes typed on them.
    */
   mapCodesAuto: boolean("map_codes_auto").notNull().default(false),
+  /** Trip charges (map_codes.trip_charge_cents) go on new work orders only while this is on. Off keeps the amounts, unused. */
+  tripChargesOn: boolean("trip_charges_on").notNull().default(false),
   /** Grace periods, alerts and points for attendance (see attendance.ts in @crewdesk/shared). */
   attendanceRules: jsonb("attendance_rules").$type<AttendanceRules>(),
   /** The company's own edited copy of the user manual (Markdown); null = the standard docs/help-guide.md. */

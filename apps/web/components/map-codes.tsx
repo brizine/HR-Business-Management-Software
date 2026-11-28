@@ -17,7 +17,7 @@ import { ErrorBox } from "./ui";
  * Admins and owners draw; Customers & billing managers can look.
  */
 
-type State = { auto: boolean; codes: MapCodeShape[] };
+type State = { auto: boolean; tripCharges: boolean; codes: MapCodeShape[] };
 type NoPin = { id: string; address: string; mapCode: string | null; tried: boolean };
 type Props = { pins: MapPin[]; noPin: NoPin[] };
 type Change = "same" | "set" | "moved" | "cleared" | "by_hand" | "no_pin";
@@ -123,6 +123,15 @@ export function MapCodesEditor() {
 
   const codes = state.data?.codes ?? [];
   const auto = !!state.data?.auto;
+  const tripsOn = !!state.data?.tripCharges;
+  const tripAmounts = codes.filter((c) => c.tripChargeCents).length;
+  const setTrips = (on: boolean) => act.run(async () => {
+    await api("/map-codes/trip-charges", { body: { on } });
+    state.reload();
+    setNote(on
+      ? `Trip charges are on. New work orders (and package rounds) for properties in a map code with a trip charge get it as a line.${tripAmounts ? "" : " No map code has an amount yet: open one to set it."}`
+      : "Trip charges are off. New work orders won't get one; each map code keeps its amount for when they're turned back on.");
+  });
   const pins = props.data?.pins ?? [];
   const noPin = props.data?.noPin ?? [];
   const imagery: ImageryLayer = useMemo(() => {
@@ -297,6 +306,7 @@ export function MapCodesEditor() {
               <label>Name (optional)<input maxLength={80} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Central Norman" /></label>
               <label title="Added as its own line to every work order for a property in this map code (a package's rounds too). Leave it blank for none.">Trip charge per work order ($)
                 <input inputMode="decimal" value={draft.trip} onChange={(e) => setDraft({ ...draft, trip: e.target.value })} placeholder="None" />
+                {!tripsOn && <span className="muted field-hint">Trip charges are switched off, so this is kept but not charged.</span>}
               </label>
             </div>
             <div className="stack" style={{ gap: 4 }}>
@@ -360,7 +370,9 @@ export function MapCodesEditor() {
                         <span className="mc-swatch" style={{ background: c.color }} />
                         <strong>{c.code}</strong>
                         {c.name && <span>{c.name}</span>}
-                        {!!c.tripChargeCents && <span className="badge" title="Trip charge added to each work order here">+{formatMoney(c.tripChargeCents)} trip</span>}
+                        {!!c.tripChargeCents && (tripsOn
+                          ? <span className="badge" title="Trip charge added to each new work order here">+{formatMoney(c.tripChargeCents)} trip</span>
+                          : <span className="badge mc-trip-off" title="Trip charges are switched off: this amount is kept but not charged">{formatMoney(c.tripChargeCents)} trip (off)</span>)}
                         <span className="muted">{properties(placed.inside.get(c.id) ?? 0)} · {formatOutlineSize(outlineSqM(c.outline))}</span>
                       </button>
                     </li>
@@ -389,6 +401,22 @@ export function MapCodesEditor() {
                   {auto
                     ? <button type="button" className="btn" disabled={act.busy} onClick={() => { ask.setError(null); setAsking({ kind: "off" }); }}>Turn off</button>
                     : <button type="button" className="btn primary" disabled={act.busy || !codes.length} title={codes.length ? "Shows what changes on properties before anything is changed" : "Draw at least one map code first"} onClick={turnOn}>Turn on…</button>}
+                </div>
+              )}
+            </div>
+
+            <div className="card stack" style={{ margin: 0 }}>
+              <h2 style={{ margin: 0 }}>Trip charges <span className={`badge ${tripsOn ? "ok" : ""}`}>{tripsOn ? "On" : "Off"}</span></h2>
+              {tripsOn ? (
+                <p style={{ margin: 0 }}>A new work order for a property in a map code with a trip charge gets it as its own line, and so does each round of a package put on a property there. {tripAmounts ? `${tripAmounts} map code${tripAmounts === 1 ? " has" : "s have"} one.` : "No map code has an amount yet: open one to set it."}</p>
+              ) : (
+                <p style={{ margin: 0 }}>No trip charges are added to work orders. Each map code&apos;s amount{tripAmounts ? ` (${tripAmounts} set)` : ""} is kept for when they&apos;re turned on. Work orders already made aren&apos;t changed either way.</p>
+              )}
+              {admin && (
+                <div className="row">
+                  {tripsOn
+                    ? <button type="button" className="btn" disabled={act.busy} onClick={() => setTrips(false)} title="Stop adding trip charges to new work orders. The amounts are kept.">Turn off</button>
+                    : <button type="button" className="btn primary" disabled={act.busy} onClick={() => setTrips(true)} title="Start adding each map code's trip charge to new work orders">Turn on</button>}
                 </div>
               )}
             </div>
