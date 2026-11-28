@@ -141,7 +141,7 @@ function NotifyPicker({ settings, onSaved }: { settings: Settings; onSaved: () =
   return (
     <div className="stack" style={{ gap: 8, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
       <div>
-        <h3 style={{ margin: 0, fontSize: 15 }}>Who&apos;s told when a text comes in</h3>
+        <h3 style={{ margin: 0, fontSize: 15 }}>Who&apos;s Told When a Text Comes In</h3>
         <p className="muted" style={{ margin: "2px 0 0", fontSize: 13 }}>
           Each person ticked gets a notification on their phone (and in their Crewdesk inbox) for every incoming text, and can read and answer texts on Resources → Text and in the phone app, even if they aren&apos;t a Customers &amp; billing manager.
           {!settings.notify.picked && " Nobody is ticked yet, so the Customers & billing managers are told."}
@@ -432,7 +432,7 @@ export function CustomerCalls({ customerId }: { customerId: string }) {
   if (!rows.length) return null;
   return (
     <div className="card">
-      <h2 className="cp-h">Calls &amp; voicemails</h2>
+      <h2 className="cp-h">Calls &amp; Voicemails</h2>
       <ErrorBox error={error} />
       <ul className="txt-calls">
         {rows.map((c) => (
@@ -738,7 +738,7 @@ function NewConversation({ onClose, onOpen }: { onClose: () => void; onOpen: (id
   const { busy, error, run } = useAction();
   const open = (payload: Record<string, string>) => run(async () => onOpen((await api<{ id: string }>("/texting/threads/open", { body: payload })).id));
   return (
-    <Dialog title="New message" onClose={onClose}>
+    <Dialog title="New Message" onClose={onClose}>
       <div className="stack" style={{ gap: 10 }}>
         <div className="txt-seg" role="tablist" aria-label="Who to">
           {([["customers", "Customers"], ["employees", "Employees"], ["number", "A number"]] as const).map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={kind === k} className={kind === k ? "on" : ""} onClick={() => { setKind(k); setQ(""); }}>{label}</button>)}
@@ -905,7 +905,7 @@ function GroupMembers({ group, onClose }: { group: Recipient; onClose: () => voi
   const add = (r: Recipient) => run(async () => { await api(`/texting/groups/${group.id}/members`, { body: kind === "customers" ? { customerId: r.id } : { employeeId: r.id } }); await data.reload(); });
   const names = new Set((data.data?.members ?? []).map((m) => m.name));
   return (
-    <Dialog title={`Group members: ${group.name}`} onClose={onClose} wide>
+    <Dialog title={`Group Members: ${group.name}`} onClose={onClose} wide>
       <div className="txt-members">
         <div className="stack" style={{ gap: 8 }}>
           <div className="txt-seg" role="tablist" aria-label="Add">

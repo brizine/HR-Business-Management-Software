@@ -3,7 +3,7 @@
 This guide is what the Help assistant answers from. Keep it in plain language and up to date when
 features change. Menu names are written as they appear in the top bar and the left menu.
 
-## Getting help
+## Getting Help
 
 The blue **Help** button at the bottom of the left menu opens the **Help window**. It pops up in the corner over
 whatever page you're on and **stays there as you move from page to page**, so you can follow its steps while you
@@ -27,7 +27,7 @@ work. Press **Help** again (or the **✕**) to put it away; pressing Help always
 - The full-page version is still there: **Help** in the menu under your initials (top right) opens the Help page,
   with **Ask the Assistant** and **User Manual** tabs.
 
-## Finding your way: Operations and Team
+## Finding Your Way: Operations and Team
 
 Every page has a **top bar**, and a **left menu** for the side you're on.
 
@@ -141,7 +141,7 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   dots**. Drag the row by it with the mouse or a finger and let go where it belongs; the order is saved when you
   let go. With a keyboard, tab to the handle and press the up or down arrow.
 
-## Roles and access
+## Roles and Access
 
 - **Roles:** Owner, Admin, Manager, Employee. Owners can do everything. Admins manage people, pay
   and settings. Managers run schedules, approve time and time off, and manage the fleet. Employees
@@ -152,7 +152,7 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
 - Some menu items only appear for the roles that can use them (for example Payroll for
   admins, Hiring, Dashboard and Reports for managers).
 
-## Signing in and security
+## Signing In and Security
 
 - Sign in with your email and password. **Forgot your password?** on the sign-in page emails a
   reset link that works for an hour.
@@ -227,7 +227,7 @@ Homeworks' My Day.
   what they come to, how many run out this week and how many haven't been opened. The list shows the ones that run
   out soonest first, with days left.
 
-### Email deliverability
+### Email Deliverability
 
 The **Email deliverability** box on My Day shows whether your email is set up to land in inboxes rather than spam,
 and which customers can't get it.
@@ -543,7 +543,7 @@ only **admins and owners** draw, turn automatic map codes on, or run the pin cat
     pauses it). One that can't be found says **address not found**: open the property and set its pin under
     **Property Pin Location**.
 
-### Billing: price list and invoices
+### Billing: Price List and Invoices
 
 Operations → **Billing** has **Invoices**, and **Resources → Products & services** is the price list (managers in Customers &
 billing; admins change prices).
@@ -737,7 +737,7 @@ billing; admins change prices).
   **used automatically** on their invoices when they're sent (on by default). The **footer**, who checks are
   **payable to** and everything else about how the invoice looks are in **Invoice layout** (below).
 
-### Invoice layout
+### Invoice Layout
 
 **Billing → Invoice layout** (also a tab in Settings; admins in Customers & billing) is where you decide what your
 invoices show, what each part is called, the order of the page and how it looks. The settings are on the left and
@@ -805,7 +805,7 @@ the real invoice is on the right, redrawn a moment after each change.
   wording too: the line above it, "Make checks payable to" and the name, "Mail to", the pay-online line (shown when
   online payments are connected) and the line to write the amount on.
 
-### Late fees
+### Late Fees
 
 Late fees are **off** until an admin turns them on in **Settings → Customers & billing → Late fees**.
 
@@ -825,7 +825,7 @@ Late fees are **off** until an admin turns them on in **Settings → Customers &
   **Waive** takes a fee off; it won't be added again. If the customer has already paid the fee, refund or add a
   credit instead. Editing an invoice leaves its late fee lines as they are.
 
-### Auto-sending invoices
+### Auto-Sending Invoices
 
 Auto-send is **off** until an admin turns it on in **Settings → Customers & billing → Auto-send invoices**.
 
@@ -842,7 +842,7 @@ Auto-send is **off** until an admin turns it on in **Settings → Customers & bi
 - **Per customer.** On the customer's page, choose the company default, **Don't send automatically**, or their own
   schedule. An invoice that went out this way shows **Sent automatically** under Delivery.
 
-### Sales tax
+### Sales Tax
 
 Sales tax is **off** until you turn it on, so nothing is taxed today. It's built in so you're ready to sell
 products or taxable services later.
@@ -1008,7 +1008,7 @@ template builder. **Text Templates** and **Defaults** follow.
   online; whether the PDF is attached; and your **review link** for `{{REVIEW_PAGE}}`. The text goes to customers
   whose invoices are set to go **by text**, once texting is connected (admins).
 
-### Texting customers
+### Texting Customers
 
 Texts go from your **Talkroute number**, so customers keep texting the number they know. **Resources → Text** (and
 the chat bubble at the top right, which shows how many conversations have something unread) is laid out like
@@ -1153,7 +1153,7 @@ Customers & billing set them up; managers can see them and work Review Sequence.
   again changes nothing already here.
 - Automations check every few minutes, so "Instantly" means within about five minutes.
 
-### Documents (letters, contracts, proposals)
+### Documents (Letters, Contracts, Proposals)
 
 **Resources → Documents** (Customers & billing managers) is where you write a letter, contract or proposal once
 and email or print it for the customers you pick, each one filled in with that customer's own details. It's laid
@@ -1201,7 +1201,7 @@ out like Homeworks' Documents: the form on the left, the list on the right, and 
 
 Homeworks' **Send By Regular Mail** (its paid stamps service) isn't in Crewdesk: print the letters and mail them.
 
-### Visit forms
+### Visit Forms
 
 **Resources → Visit Forms** (Customers & billing managers) is laid out like Homeworks'. A visit form is something
 the crew fills in on a work order: a service checklist, a quality check, notes on the lawn or the weather, a
@@ -1277,7 +1277,7 @@ sign-off.
 - **Deleting a form** takes it off the work orders where it hasn't been submitted; submitted copies stay on
   their work orders.
 
-### Online payments and the customer portal
+### Online Payments and the Customer Portal
 
 Customers pay invoices by **card or US bank account** through Stripe. Card and bank details are typed into Stripe's own
 form and go straight to Stripe; Crewdesk never sees or keeps them.
@@ -1351,7 +1351,7 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
 - **Fees:** Stripe charges about 2.9% + 30¢ per card payment and 0.8% (up to $5) per bank payment; the fee shows on
   each payment. Customers pay the invoice amount; there's no surcharge.
 
-### Test company
+### Test Company
 
 A separate company, named after yours with "(Test)", for trying things out without touching real customers or books.
 
@@ -1371,7 +1371,7 @@ A separate company, named after yours with "(Test)", for trying things out witho
 - **Starting over:** the owner can **Delete test company** (Settings → Company Info); everything in it goes, and
   the real company isn't affected. Creating it again starts fresh.
 
-## Work orders
+## Work Orders
 
 A **work order** is scheduled work at a customer's property, like Homeworks' visits: "Round 3: fertilizer & weed
 control", "Core aeration". (Work on your own trucks and equipment is a **repair order**, under Fleet.) Work orders
@@ -1458,7 +1458,7 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   The waitlist (hourglass) lists work orders with no date: drag one onto a day. **+** on a day asks **Work order**
   or **To-do**.
 
-## Waiting list
+## Waiting List
 
 **Schedule → Waiting list** (Customers & billing managers) holds every work order that needs doing but has no
 date yet: one-time services, callbacks, accepted estimates and anything put **On the waitlist**. It's one page:
@@ -1548,7 +1548,7 @@ the list, then **Edit work orders** to schedule them.
 - **Inactive** crews aren't offered on new work orders. Deleting a crew leaves its work orders and their people as
   they are. Each crew card has **Work orders** to see that crew's.
 
-## Dispatch boards
+## Dispatch Boards
 
 There are two dispatch boards for now, both under **Schedule** (Customers & billing managers): **Dispatch**, built
 from the Crewdesk plan (laid out like the waiting list), and **New Dispatch** with a **Beta** tag, a copy of
@@ -1569,7 +1569,7 @@ estimates for that route so one can always be built. The free public OpenStreetM
 enter another server's address; it is meant for light use, so a busy company may want its own. The same window
 sets where routes start and end (your company address unless you type another) and each person's daily hours.
 
-### Dispatch board (from the Crewdesk plan)
+### Dispatch Board (From the Crewdesk Plan)
 
 **Schedule → Dispatch** is the waiting list's page for the work that has a day. It's laid out the same way: the view
 picker and filters on top, then the map, the week's workload, and the list. Select work orders on the map or the
@@ -1709,7 +1709,7 @@ calendar: **Work orders**, **To-dos**, **Repair orders** (by due date), **Time o
   schedule managers everyone's), the published shifts (schedule managers drafts too) and the holidays.
 - Your choices (view, sort, types, colors, card details) are kept for you in that browser.
 
-## Custom fields
+## Custom Fields
 
 Your own fields, like Homeworks' Custom Fields: "Gallons used" on work orders, "Grass type" on properties,
 "Referred by" on customers, "Tag number" on equipment. Open **Resources → Custom fields** in the Operations menu
@@ -2222,7 +2222,7 @@ new tab (until Bigcapital is connected, the link opens Settings → Integrations
 Pre-trip / pre-use checklists, mostly done in the phone app. Any failed item opens a repair order
 automatically.
 
-## Phone app
+## Phone App
 
 Location is required to use the app (it's recorded at clock in/out and every 5 minutes while
 clocked in with the app open). Clock in and out, schedule and open shifts, time off, assigned vehicles, meter readings, fuel (with receipt photos),

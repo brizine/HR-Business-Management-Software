@@ -92,7 +92,7 @@ export default function MyDay() {
       <ErrorBox error={day.error} />
       {d && (
         <>
-          <h2 className="myday-h">Account standing</h2>
+          <h2 className="myday-h">Account Standing</h2>
           <div className="myday-tiles">
             <Tile href="/invoices?status=overdue" label="Past due" value={formatMoney(d.standing.pastDueCents)} tone="bad" hint="Past their due date" tip="Open the invoices that are past their due date" />
             <Tile href="/invoices?status=open" label="Outstanding" value={formatMoney(d.standing.outstandingCents)} tone="info" hint="Owed, not yet due" tip="Open the invoices that are owed but not yet due" />
@@ -101,7 +101,7 @@ export default function MyDay() {
           </div>
 
           <div className="row myday-hrow">
-            <h2 className="myday-h">Work order stats</h2>
+            <h2 className="myday-h">Work Order Stats</h2>
             <div className="row" style={{ gap: 6 }}>
               <select value={preset} onChange={(e) => pick(e.target.value as Preset)} aria-label="Date range" style={{ width: "auto" }}>
                 {PRESETS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -125,12 +125,12 @@ export default function MyDay() {
 
           <div className="myday-cols">
             <div className="myday-col">
-              <Box title="Automations in review" more={["/automations?tab=review", "See all automations"]} count={d.review.total}>
+              <Box title="Automations in Review" more={["/automations?tab=review", "See all automations"]} count={d.review.total}>
                 {d.review.rows.map((r) => (
                   <li key={r.id}><span><strong>{r.automation}</strong> · {r.step}</span><span className="muted">{r.customer ? <Link href={`/customers/${r.customer.id}`}>{r.customer.name}</Link> : ""}</span></li>
                 ))}
               </Box>
-              <Box title="Upcoming to-dos" more={["/todos", "See all to-dos"]} note={d.todos.overdue ? <Link href="/todos" className="bad-text">{d.todos.overdue} overdue</Link> : null}>
+              <Box title="Upcoming To-dos" more={["/todos", "See all to-dos"]} note={d.todos.overdue ? <Link href="/todos" className="bad-text">{d.todos.overdue} overdue</Link> : null}>
                 {d.todos.rows.map((t) => (
                   <li key={t.id}>
                     <span><span className="myday-dot" style={{ background: t.color }} /> <Link href={`/todos/${t.id}`}><strong>{t.title}</strong></Link>{t.customer && <> · <Link href={`/customers/${t.customer.id}`}>{t.customer.name}</Link></>}</span>
@@ -138,7 +138,7 @@ export default function MyDay() {
                   </li>
                 ))}
               </Box>
-              <Box title="Today's work orders" more={[`/calendar?v=day&d=${d.today}`, "See the calendar"]} count={d.visits.total}>
+              <Box title="Today's Work Orders" more={[`/calendar?v=day&d=${d.today}`, "See the calendar"]} count={d.visits.total}>
                 {d.visits.rows.map((v) => (
                   <li key={v.id}>
                     <span><Link href={`/visits/${v.id}`}><strong>{v.title}</strong></Link>{v.customer && <> · {v.customer.name}</>}</span>
@@ -147,7 +147,7 @@ export default function MyDay() {
                 ))}
               </Box>
               {!!d.seriesEnding?.length && (
-                <Box title="Recurring work orders ending soon" more={["/visits", "See work orders"]} count={d.seriesEnding.length}>
+                <Box title="Recurring Work Orders Ending Soon" more={["/visits", "See work orders"]} count={d.seriesEnding.length}>
                   {d.seriesEnding.map((x) => (
                     <li key={x.id}>
                       <span>{x.next ? <Link href={`/visits/${x.next.id}`} title="Open it to extend the series"><strong>{x.title}</strong></Link> : <strong>{x.title}</strong>}{x.customer && <> · <Link href={`/customers/${x.customer.id}`}>{x.customer.name}</Link></>}</span>
@@ -156,7 +156,7 @@ export default function MyDay() {
                   ))}
                 </Box>
               )}
-              <Box title="Estimates waiting on an answer" more={["/estimates?status=open", "See all waiting"]} count={d.waiting.count}
+              <Box title="Estimates Waiting on an Answer" more={["/estimates?status=open", "See all waiting"]} count={d.waiting.count}
                 note={d.waiting.count ? <span className="muted">{formatMoney(d.waiting.totalCents)}{d.waiting.expiringSoon ? <> · <span className="warn-text">{d.waiting.expiringSoon} run out this week</span></> : ""}{d.waiting.notSeen ? ` · ${d.waiting.notSeen} not opened yet` : ""}</span> : null}>
                 {d.waiting.rows.map((e) => (
                   <li key={e.id}>
@@ -172,7 +172,7 @@ export default function MyDay() {
             </div>
             <div className="myday-col">
               {d.unreadTexts > 0 && <Link href="/texts" className="card myday-alert">💬 {d.unreadTexts} unread text{d.unreadTexts === 1 ? "" : "s"} from customers</Link>}
-              <Box title="Recent payments" more={["/invoices?status=paid", "See paid invoices"]}>
+              <Box title="Recent Payments" more={["/invoices?status=paid", "See paid invoices"]}>
                 {d.payments.map((p) => (
                   <li key={p.id}>
                     <span><strong>{formatMoney(p.amountCents)}</strong> {PAYMENT_METHOD_LABELS[p.method] ?? p.method}{p.methodDetail ? ` (${p.methodDetail})` : ""}{p.status === "pending" && <> <span className="badge warn">clearing</span></>}{p.customer && <> · {p.customer.name}</>}</span>
@@ -288,7 +288,7 @@ function EmailHealthBox() {
   return (
     <section className="myday-box">
       <div className="row myday-boxhead">
-        <h2>Email deliverability{d && <span className={`badge ${HEALTH[d.status][1]}`} style={{ marginLeft: 6 }}>{HEALTH[d.status][0]}</span>}</h2>
+        <h2>Email Deliverability{d && <span className={`badge ${HEALTH[d.status][1]}`} style={{ marginLeft: 6 }}>{HEALTH[d.status][0]}</span>}</h2>
         <Link href="/help#email-deliverability">How to improve it</Link>
       </div>
       <div className="card myday-health">

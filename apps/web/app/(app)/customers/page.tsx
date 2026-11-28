@@ -369,7 +369,7 @@ function AddCustomer({ tags, lead, onCancel, onSaved }: { tags: any[]; lead?: bo
       const body = { ...customerBody(value), ...(withProperty ? { property: propertyBody(prop) } : {}) };
       run(async () => { const c = await api<{ id: string }>("/customers", { body }); onSaved(c.id); });
     }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>{lead ? "New lead" : "New customer"}</h2>
+      <h2 style={{ fontSize: 16, margin: 0 }}>{lead ? "New Lead" : "New Customer"}</h2>
       <CustomerFields value={value} onChange={setValue} tags={tags} showStatus />
       <label className="check"><input type="checkbox" checked={withProperty} onChange={(e) => setWithProperty(e.target.checked)} /> Add their service address now (they&apos;ll be its bill-to)</label>
       {withProperty && (

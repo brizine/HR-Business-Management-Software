@@ -250,7 +250,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
 
   return (
     <form className="card stack todo-form visit-form" onSubmit={submit}>
-      <h2>{visit ? `Edit ${visitNumber(visit.number)}` : type ? `New ${WORK_ORDER_TYPE_LABELS[type]}` : "New work order"}</h2>
+      <h2>{visit ? `Edit ${visitNumber(visit.number)}` : type ? `New ${WORK_ORDER_TYPE_LABELS[type]}` : "New Work Order"}</h2>
       <label>Work order title or description *<input required autoFocus={!visit} maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Round 3: fertilizer & weed control" /></label>
 
       <h3 className="todo-section">Customer</h3>
@@ -278,7 +278,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
         </div>
       </div>
 
-      <h3 className="todo-section">Billing and line items</h3>
+      <h3 className="todo-section">Billing and Line Items</h3>
       <label style={{ maxWidth: 320 }}>Billing
         <select value={billing} onChange={(e) => setBilling(e.target.value as VisitBilling)}>
           {VISIT_BILLING.map((b) => <option key={b} value={b}>{VISIT_BILLING_LABELS[b]}</option>)}
@@ -436,7 +436,7 @@ export function LinkedVisits({ customerId, propertyId }: { customerId?: string; 
   return (
     <div className="card">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ margin: 0 }}>Work orders{upcoming.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {upcoming.length} open</span> : null}</h2>
+        <h2 style={{ margin: 0 }}>Work Orders{upcoming.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {upcoming.length} open</span> : null}</h2>
         <Link className="btn" href={`/visits/new?${customerId ? `customerId=${customerId}` : ""}${propertyId ? `&propertyId=${propertyId}` : ""}`} title="Asks what type to add: Waiting List, Package, One Time or Recurring"><Icon name="plus" size={14} /> Add work order</Link>
       </div>
       {propertyId && <PropertyPackageRows propertyId={propertyId} onChanged={() => { coming.reload(); recent.reload(); }} />}

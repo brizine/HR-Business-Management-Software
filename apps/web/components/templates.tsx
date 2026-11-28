@@ -195,7 +195,7 @@ export function TemplateEditor({ template, channel, onSaved, onDeleted, onDirty 
     <div className="tpl-edit">
       <form className="card stack tpl-form" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <div className="row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-          <h2 style={{ margin: 0 }}>{template ? template.name : `New ${channel} template`}</h2>
+          <h2 style={{ margin: 0 }}>{template ? template.name : `New ${channel} Template`}</h2>
           <span className="row" style={{ gap: 6 }}>
             {template?.system && <span className="badge" title="Crewdesk's own: change the wording, or reset it">Crewdesk</span>}
             {template?.imported && <span className="badge">From {template.imported === "homeworks" ? "Homeworks" : template.imported}</span>}

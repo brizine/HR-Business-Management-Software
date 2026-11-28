@@ -210,7 +210,7 @@ function PropertiesOnPackage({ packageId }: { packageId: string }) {
   if (!detail.data) return null;
   return (
     <div style={{ borderTop: "1px solid var(--border)", paddingTop: 12 }}>
-      <h3 style={{ margin: 0, fontSize: 15 }}>Properties on this package</h3>
+      <h3 style={{ margin: 0, fontSize: 15 }}>Properties on This Package</h3>
       <div className="tabs" role="tablist" aria-label="Properties on this package" style={{ margin: "6px 0" }}>
         {(["active", "paused", "cancelled"] as const).map((s) => <button key={s} type="button" role="tab" aria-selected={show === s} onClick={() => setShow(s)}>{PROPERTY_PACKAGE_STATUS_LABELS[s]} ({count(s)})</button>)}
       </div>

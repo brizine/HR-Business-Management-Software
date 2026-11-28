@@ -104,7 +104,7 @@ function DayEntry({ today, days, manual, onSaved }: { today: string; days: Weath
   return (
     <div className="card stack">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ margin: 0 }}>The day&apos;s weather</h2>
+        <h2 style={{ margin: 0 }}>The Day&apos;s Weather</h2>
         <label className="row" style={{ gap: 6 }}>Day<input type="date" value={date} max={today} onChange={(e) => { if (e.target.value) { setDate(e.target.value); setMsg(null); } }} /></label>
       </div>
       <p className="muted" style={{ margin: 0, fontSize: 13 }}>

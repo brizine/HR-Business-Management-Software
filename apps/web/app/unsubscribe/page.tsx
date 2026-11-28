@@ -23,7 +23,7 @@ function StaffUnsubscribe({ token }: { token: string | null }) {
       <div className="card authcard">
         {done ? (
           <>
-            <h1>You&apos;re unsubscribed</h1>
+            <h1>You&apos;re Unsubscribed</h1>
             <p>{done.email} won&apos;t get <strong>{done.label}</strong> emails anymore. You&apos;ll still see them in the app.</p>
             <p className="muted">Changed your mind? <Link href="/settings/notifications">Notification settings</Link></p>
           </>
@@ -52,7 +52,7 @@ function CustomerUnsubscribe({ token }: { token: string }) {
       <div className="card authcard">
         {done ? (
           <>
-            <h1>You&apos;re unsubscribed</h1>
+            <h1>You&apos;re Unsubscribed</h1>
             <p>{done.email ?? "You"} won&apos;t get emails like this from <strong>{done.company}</strong> anymore. You&apos;ll still get your invoices and receipts.</p>
             <p className="muted">Changed your mind? Reply to any of their emails or give them a call.</p>
           </>

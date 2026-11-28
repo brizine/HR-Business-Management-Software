@@ -51,7 +51,7 @@ function SignIn({ company, onIn }: { company: PortalCompany; onIn: () => void })
 
   return (
     <div className="pt-card pt-signin">
-      <h1 className="pt-h1">See and pay your bills</h1>
+      <h1 className="pt-h1">See and Pay Your Bills</h1>
       {step === "email" ? (
         <form onSubmit={(e) => { e.preventDefault(); go(async () => { await api("/portal/start", { body: { email, companyId: company.id } }); setStep("code"); }); }}>
           <p className="pt-muted">Enter the email address {company.name} sends your invoices to. We&apos;ll email you a code; there&apos;s no password to remember.</p>
@@ -91,7 +91,7 @@ function Home({ me, reload }: { me: Me; reload: () => void }) {
                 {cust.prepaidCents > 0 && <div className="pt-sub pt-credit">{formatMoney(cust.prepaidCents)} prepaid, used on your next invoices</div>}
               </div>
             </div>
-            <h2 className="pt-h2">{open.length ? "Invoices to pay" : "No open invoices"}</h2>
+            <h2 className="pt-h2">{open.length ? "Invoices to Pay" : "No Open Invoices"}</h2>
             <OpenInvoices open={open} payments={me.payments as PortalPayments} canPay={me.payments.enabled && !staff} onPaid={reload} />
             {paid.length > 0 && (
               <>
@@ -270,7 +270,7 @@ function Details({ cust, staff, onSaved }: { cust: Me["customers"][number]; staf
   return (
     <div className="pt-card">
       <div className="pt-row static" style={{ padding: 0 }}>
-        <h2 className="pt-h2" style={{ margin: 0 }}>Your details</h2>
+        <h2 className="pt-h2" style={{ margin: 0 }}>Your Details</h2>
         {!staff && !editing && <button className="pt-link" onClick={() => setEditing(true)}>Edit</button>}
       </div>
       {editing ? (

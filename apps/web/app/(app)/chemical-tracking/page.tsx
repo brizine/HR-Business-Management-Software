@@ -49,7 +49,7 @@ export default function ChemicalRecords() {
   const withIssues = rows.filter((r) => r.issues.length && !r.voidedAt).length;
   return (
     <>
-      <PageHead title="Application records"
+      <PageHead title="Application Records"
         sub={`Application records for the Oklahoma Department of Agriculture (${ODAFF_RULE}). Made when a work order that applies tracked products is completed; never deleted.`}>
         <button className="btn" disabled={act.busy} onClick={() => act.run(() => download(`${base}.pdf?${qs}`))}>Export PDF</button>
         <button className="btn" disabled={act.busy} onClick={() => act.run(() => download(`${base}.csv?${qs}`))}>Export CSV</button>

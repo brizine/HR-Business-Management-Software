@@ -68,7 +68,7 @@ export function EventMenu({ e, at, onClose, onAction, withView, canText }: { e: 
 /* ───────────── Assign ───────────── */
 
 /** Pick one crew, or one or more employees (never both). */
-export function AssignDialog({ board, events, title = "Assign crew or employee", onClose, onAssign }: { board: Board; events: DEvent[]; title?: string; onClose: () => void; onAssign: (to: { crewId: string | null; employeeIds: string[] }) => Promise<unknown> }) {
+export function AssignDialog({ board, events, title = "Assign Crew or Employee", onClose, onAssign }: { board: Board; events: DEvent[]; title?: string; onClose: () => void; onAssign: (to: { crewId: string | null; employeeIds: string[] }) => Promise<unknown> }) {
   const same = events.every((e) => e.crewId === events[0].crewId && [...e.assigneeIds].sort().join() === [...events[0].assigneeIds].sort().join());
   const had = events.some((e) => e.crewId || e.assigneeIds.length);
   const [crewId, setCrewId] = useState<string | null>(same ? events[0]?.crewId ?? null : null);
@@ -119,7 +119,7 @@ export function RescheduleDialog({ events, today, onClose, onDone }: { events: D
   const skipped = events.filter((e) => e.status === "skipped").length;
   const recurring = events.filter((e) => e.seriesId).length;
   return (
-    <Dialog title={`Reschedule ${events.length} event${events.length === 1 ? "" : "s"}`} onClose={onClose} width={360} footer={<>
+    <Dialog title={`Reschedule ${events.length} Event${events.length === 1 ? "" : "s"}`} onClose={onClose} width={360} footer={<>
       <button type="button" className="dx-btn" onClick={onClose}>Cancel</button>
       <button type="button" className="dx-btn dark" disabled={busy || !date} onClick={() => run(() => onDone(date!))}>{busy ? "Moving…" : "Reschedule"}</button>
     </>}>
@@ -139,7 +139,7 @@ export function WaitlistDialog({ events, onClose, onDone }: { events: DEvent[]; 
   const { busy, error, run } = useAction();
   const todos = events.filter((e) => e.kind === "todo").length;
   return (
-    <Dialog title="Move to waitlist" onClose={onClose} footer={<>
+    <Dialog title="Move to Waitlist" onClose={onClose} footer={<>
       <button type="button" className="dx-btn" onClick={onClose}>Cancel</button>
       <button type="button" className="dx-btn dark" disabled={busy || !!todos || (mode === "set" && !date)} onClick={() => run(() => onDone(mode === "set" ? date : null))}>{busy ? "Moving…" : "Move to waitlist"}</button>
     </>}>
@@ -174,7 +174,7 @@ export function SkipDialog({ count, onClose, onDone }: { count: number; onClose:
   const [reason, setReason] = useState("");
   const { busy, error, run } = useAction();
   return (
-    <Dialog title={count === 1 ? "Skip event" : `Skip ${count} events`} onClose={onClose} footer={<>
+    <Dialog title={count === 1 ? "Skip Event" : `Skip ${count} Events`} onClose={onClose} footer={<>
       <button type="button" className="dx-btn" onClick={onClose}>Cancel</button>
       <button type="button" className="dx-btn dark" disabled={busy || !reason.trim()} onClick={() => run(() => onDone(reason.trim()))}>{busy ? "Skipping…" : "Skip"}</button>
     </>}>
@@ -281,11 +281,11 @@ export function WorkView({ e, board, today, tags, onClose, onStep, onStatus, onA
           {tab === "property" && (e.propertyNotes ? <p className="dx-work-text">{e.propertyNotes}</p> : <p className="dx-muted">No property notes.</p>)}
         </div>
 
-        <h3>Items &amp; services</h3>
+        <h3>Items &amp; Services</h3>
         {e.services.length ? <ul className="dx-work-lines">{e.services.map((s, i) => <li key={i}><span>{s.name}</span><span className="dx-muted">× {trim1(s.quantity)}</span></li>)}</ul> : <p className="dx-muted">No line items</p>}
         {e.totalCents != null && e.kind === "visit" && <p className="dx-work-total">Total <strong>{dollars(e.totalCents)}</strong>{e.invoice ? <> · <Link className="dx-link" href={`/invoices/${e.invoice.id}`}>Invoice {e.invoice.number ?? "(draft)"}</Link></> : e.invoiceable ? " · Not invoiced" : " · Not invoiceable"}</p>}
 
-        <h3>Time tracking</h3>
+        <h3>Time Tracking</h3>
         <div className="dx-work-time"><Ico name="clock" size={18} /> <strong>{clockText(e.trackedSeconds)}</strong>{e.onSite && <span className="dx-onsite">On site now</span>}</div>
         <div className="dx-bar-track"><span style={{ width: `${share * 100}%` }} /></div>
         <div className="dx-work-time-foot"><span>{hoursBoth(e.trackedSeconds).split(" ")[0]} tracked</span><span>BH: {Math.floor(hours)}h {Math.round((hours % 1) * 60)}m</span></div>

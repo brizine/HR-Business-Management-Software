@@ -28,7 +28,7 @@ export default function PriceList() {
   const account = (code: string) => INCOME_ACCOUNTS.find((a) => a.code === code);
   return (
     <>
-      <PageHead title="Products & services"
+      <PageHead title="Products & Services"
         sub="Your price list: the services you sell and how each is priced. Invoices, work orders and estimates fill in the price from the property's lawn size.">
         {admin && <button className="btn primary" onClick={() => setEditing("new")}>Add service</button>}
       </PageHead>
@@ -172,7 +172,7 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
         onDone();
       });
     }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>{service ? "Edit service" : copyFrom ? `New service, copied from ${copyFrom.name}` : "New service"}</h2>
+      <h2 style={{ fontSize: 16, margin: 0 }}>{service ? "Edit Service" : copyFrom ? `New Service, Copied from ${copyFrom.name}` : "New Service"}</h2>
       {copyFrom && <p className="muted" style={{ margin: 0 }}>Everything is copied: the pricing, the time estimate{chemAccess ? ", the invoice description and its products and mixes" : " and the invoice description"}. Change what differs, give it its own name, and save. {copyFrom.name} stays as it is.</p>}
       <div className="formgrid">
         <label>Name<input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Fertilizer & weed control round" /></label>

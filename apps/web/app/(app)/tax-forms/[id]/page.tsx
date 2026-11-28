@@ -57,7 +57,7 @@ function Section2({ formId, startDate, onDone }: { formId: string; startDate?: s
       e.preventDefault();
       run(async () => { await api(`/tax-forms/${formId}/i9-section-2`, { body: section2Body(e.currentTarget, mode) }); onDone(); });
     }}>
-      <Section title="Section 2: Employer review and verification"
+      <Section title="Section 2: Employer Review and Verification"
         hint="Examine the employee's original documents in person (photocopies aren't accepted) within 3 business days of their first day. Record either one List A document, or one List B and one List C document.">
         <div className="formgrid">
           <label>Employee&apos;s first day of employment<input name="firstDayOfEmployment" type="date" defaultValue={startDate ?? ""} required /></label>

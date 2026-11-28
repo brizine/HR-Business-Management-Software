@@ -84,7 +84,7 @@ function MixForm({ mix, methods, onDone }: { mix: Mix | null; methods: Method[];
   const remove = () => run(async () => { if (mix && confirm(`Remove the ${mix.name} mix? Records already made keep their products.`)) { await api(`/chemical-tracking/mixes/${mix.id}`, { method: "DELETE" }); onDone(); } });
   return (
     <form className="card stack" style={{ marginBottom: 16 }} onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <h3 style={{ margin: 0 }}>{mix ? `Edit ${mix.name}` : "New mix"}</h3>
+      <h3 style={{ margin: 0 }}>{mix ? `Edit ${mix.name}` : "New Mix"}</h3>
       <div className="formgrid">
         <label>Name<input value={name} onChange={(e) => setName(e.target.value)} required placeholder="e.g. Early Spring pre-em + broadleaf" /></label>
         <label>Applied with

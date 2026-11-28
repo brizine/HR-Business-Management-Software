@@ -30,7 +30,7 @@ export default function LoadSheet() {
   const groups = data.data?.groups ?? [];
   return (
     <>
-      <PageHead title="Load sheet" sub="What to load for the day's chemical work orders, planned from each service's products and the lawn sizes. Actual amounts go on the records.">
+      <PageHead title="Load Sheet" sub="What to load for the day's chemical work orders, planned from each service's products and the lawn sizes. Actual amounts go on the records.">
         <button className="btn noprint" onClick={() => window.print()} disabled={!groups.length}>Print</button>
       </PageHead>
       <div className="row noprint" style={{ marginBottom: 12, alignItems: "flex-end" }}>

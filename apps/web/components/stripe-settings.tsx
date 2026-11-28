@@ -28,7 +28,7 @@ export function StripeCard() {
     <div className="card stack">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div>
-          <h2 style={{ margin: 0 }}>Online payments (Stripe)</h2>
+          <h2 style={{ margin: 0 }}>Online Payments (Stripe)</h2>
           <p className="muted" style={{ margin: "4px 0 0" }}>Customers pay invoices by card or bank account from the pay link in their invoice email, or from the customer portal. Card and bank details go straight to Stripe and never touch Crewdesk.</p>
         </div>
         {s?.connected && <a className="btn" href={s.mode === "test" ? "https://dashboard.stripe.com/test/payments" : "https://dashboard.stripe.com/payments"} target="_blank" rel="noopener noreferrer">Open Stripe ↗</a>}

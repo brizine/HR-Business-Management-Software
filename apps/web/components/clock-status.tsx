@@ -10,7 +10,7 @@ export function ClockStatusBox({ employeeId, firstName }: { employeeId: string; 
   const entry = working.data?.find((w) => w.employeeId === employeeId);
   return (
     <div className="card">
-      <h2>Clock in</h2>
+      <h2>Clock In</h2>
       {working.loading && !working.data ? <p className="muted">Loading…</p> : entry ? (
         <p>{firstName} has been on the clock since <strong>{fmtDateTime(entry.clockIn)}</strong> ({entryHours({ clockIn: entry.clockIn, clockOut: null }).toFixed(2)}h){entry.site ? ` at ${entry.site}` : ""}.</p>
       ) : <p className="muted">{firstName} is clocked out.</p>}

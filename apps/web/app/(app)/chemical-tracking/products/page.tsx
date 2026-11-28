@@ -143,7 +143,7 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
 
   return (
     <form className="card stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <h3 style={{ margin: 0 }}>{p ? `Edit ${p.name}` : "New product"}</h3>
+      <h3 style={{ margin: 0 }}>{p ? `Edit ${p.name}` : "New Product"}</h3>
       <div className="formgrid">
         <label>Name<input value={f.name} onChange={(e) => set("name", e.target.value)} required placeholder="e.g. Resolute 4FL" /></label>
         <label>Manufacturer<input value={f.manufacturer} onChange={(e) => set("manufacturer", e.target.value)} /></label>

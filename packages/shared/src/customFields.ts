@@ -12,7 +12,7 @@ export type CustomFieldTarget = (typeof CUSTOM_FIELD_TARGETS)[number];
 export const CUSTOM_FIELD_TARGET_LABELS: Record<CustomFieldTarget, string> = {
   customer: "Customers",
   property: "Properties",
-  workorder: "Work orders",
+  workorder: "Work Orders",
   todo: "To-dos",
   invoice: "Invoices",
   asset: "Equipment",

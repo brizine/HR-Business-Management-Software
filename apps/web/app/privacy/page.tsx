@@ -25,7 +25,7 @@ export default function Privacy() {
         the choices you have. Crewdesk is for our employees and job applicants; accounts are created by us, not by the public.
       </p>
 
-      <h2>Information we collect</h2>
+      <h2>Information We Collect</h2>
       <ul>
         <li><strong>Account and contact details:</strong> your name, work email, phone number, job title, department, role,
           employment type, start date, home address, emergency contact and, if you add one, a profile photo.</li>
@@ -50,7 +50,7 @@ export default function Privacy() {
           document.</li>
       </ul>
 
-      <h2>How we use it</h2>
+      <h2>How We Use It</h2>
       <ul>
         <li>To run your employment: schedules, time records, time off, payroll, benefits, training and compliance records.</li>
         <li>To verify attendance at job sites and keep crews and equipment safe.</li>
@@ -61,7 +61,7 @@ export default function Privacy() {
       </ul>
       <p>We do <strong>not</strong> sell your information, use it for advertising, or share it with data brokers.</p>
 
-      <h2>Who can see it</h2>
+      <h2>Who Can See It</h2>
       <p>
         Inside {COMPANY}, access depends on role: you see your own information; managers and administrators see what they
         need to manage their teams (for example schedules, time records and location while clocked in); payroll
@@ -76,7 +76,7 @@ export default function Privacy() {
         <li>Government agencies, courts or others when the law requires it.</li>
       </ul>
 
-      <h2>How long we keep it</h2>
+      <h2>How Long We Keep It</h2>
       <p>
         We keep employment, payroll and tax records for as long as you work with us and afterwards for the periods the law
         requires. Location points recorded while you are clocked in are deleted automatically after 180 days. Other
@@ -91,7 +91,7 @@ export default function Privacy() {
         account has been misused.
       </p>
 
-      <h2>Your choices and rights</h2>
+      <h2>Your Choices and Rights</h2>
       <ul>
         <li><strong>See and correct your information:</strong> in the app under Me → My Info, or on the website. Ask your
           manager or our office to correct anything you can&apos;t change yourself.</li>
@@ -111,7 +111,7 @@ export default function Privacy() {
       <p>If we change this policy, we will update the date above and, for significant changes, let users know in the app or
         by email.</p>
 
-      <h2>Contact us</h2>
+      <h2>Contact Us</h2>
       <p>
         Questions or requests about your privacy: {CONTACT_EMAIL
           ? <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>

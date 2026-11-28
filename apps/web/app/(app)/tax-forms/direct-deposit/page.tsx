@@ -21,7 +21,7 @@ export default function DirectDepositForm() {
       run(async () => { await api("/tax-forms/direct-deposit", { body: readForm(e.currentTarget) }); router.push("/tax-forms?saved=dd"); });
     }}>
       <PageHead title="Direct Deposit" sub="Your routing and account numbers are on your checks or in your bank's app. Changes apply from the next payroll HR runs after they enter them." />
-      <Section title="Bank account">
+      <Section title="Bank Account">
         <div className="formgrid">
           <label>Bank name<input name="bankName" defaultValue={d.bankName} required /></label>
           <label>Account type

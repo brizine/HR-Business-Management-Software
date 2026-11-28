@@ -14,7 +14,7 @@ export default function Signup() {
   return (
     <div className="authwrap">
       <div className="card authcard">
-        <h1>Create your company</h1>
+        <h1>Create Your Company</h1>
         <form
           className="stack"
           onSubmit={(e) => {

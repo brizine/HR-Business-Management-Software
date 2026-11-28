@@ -86,7 +86,7 @@ function CrewForm({ crew, onSaved, onCancel, onDeleted }: { crew: Crew | null; o
         onSaved(r, r.workOrdersUpdated ?? 0);
       });
     }}>
-      <h2>{crew ? `Edit ${crew.name}` : "New crew"}</h2>
+      <h2>{crew ? `Edit ${crew.name}` : "New Crew"}</h2>
       <div className="formgrid">
         <label>Name *<input required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Spray crew" /></label>
         <label>Crew lead

@@ -13,7 +13,7 @@ function ResetPassword() {
   return (
     <div className="authwrap">
       <div className="card authcard">
-        <h1>Choose a new password</h1>
+        <h1>Choose a New Password</h1>
         {done ? (
           <>
             <p>Your password has been changed and you&apos;ve been signed out everywhere else.</p>

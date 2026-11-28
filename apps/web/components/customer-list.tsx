@@ -428,7 +428,7 @@ export function CrmTabs({ at }: { at: "customers" | "properties" | "messages" })
     <nav className="cal-seg crm-tabs" aria-label="Customers, properties or bulk emails">
       {tab("customers", "/customers", "Customers")}
       {tab("properties", "/properties", "Properties")}
-      {tab("messages", "/customers/messages", "Bulk emails")}
+      {tab("messages", "/customers/messages", "Bulk Emails")}
     </nav>
   );
 }

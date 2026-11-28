@@ -56,7 +56,7 @@ export default function Methods() {
 
   return (
     <>
-      <PageHead title="Application methods"
+      <PageHead title="Application Methods"
         sub="How products are applied and how much spray each puts down. Techs choose one for each product when they complete a chemical work order, and it goes on the record.">
         <button className="btn primary" onClick={() => start(null)}>Add method</button>
       </PageHead>

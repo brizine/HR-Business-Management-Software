@@ -106,7 +106,7 @@ export function LateFeesCard() {
   const set = (patch: Partial<typeof f>) => { setForm({ ...f, ...patch }); setDone(false); };
   return (
     <form className="card stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await api("/invoices/settings/late-fees", { method: "PUT", body: { enabled: f.enabled, emailCustomer: f.emailCustomer, rules: f.enabled ? f.rules.map(fromDraft) : f.rules.filter((r) => r.value).map(fromDraft) } }); saved.reload(); setForm(null); setDone(true); }); }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>Late fees</h2>
+      <h2 style={{ fontSize: 16, margin: 0 }}>Late Fees</h2>
       <p className="muted" style={{ margin: 0 }}>Added to unpaid invoices as they get older, like Homeworks. Customers use these unless their page says otherwise. Changing them only affects invoices sent from now on.</p>
       <label className="check"><input type="checkbox" checked={f.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> Add late fees</label>
       {f.enabled && (
@@ -132,7 +132,7 @@ export function AutoSendCard() {
   const set = (patch: Partial<AutoSendSettings>) => { setForm({ ...f, ...patch }); setDone(false); };
   return (
     <form className="card stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await api("/invoices/settings/auto-send", { method: "PUT", body: f }); saved.reload(); setForm(null); setDone(true); }); }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>Auto-send invoices</h2>
+      <h2 style={{ fontSize: 16, margin: 0 }}>Auto-Send Invoices</h2>
       <p className="muted" style={{ margin: 0 }}>On send days, each customer&apos;s draft invoices go out the way they get invoices (email and/or the print queue). Customers use this unless their page says otherwise.</p>
       <label className="check"><input type="checkbox" checked={f.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> Send invoices automatically</label>
       {f.enabled && (
@@ -212,7 +212,7 @@ export function EstimateDepositCard() {
   const body = { requireFor: f.requireFor, minTotalCents: cents(f.min), kind: f.kind, value: f.kind === "amount" ? cents(f.value) : Number(f.value) || 0 };
   return (
     <form className="card stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await api("/invoices/settings/estimate-deposit", { method: "PUT", body }); saved.reload(); setForm(null); setDone(true); }); }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>Deposits on estimates</h2>
+      <h2 style={{ fontSize: 16, margin: 0 }}>Deposits on Estimates</h2>
       <p className="muted" style={{ margin: 0 }}>The customer pays it online as they accept (card or bank account). It goes on their account as a prepayment and is used on their invoices. An estimate can need none or have its own instead.</p>
       <label>Require a deposit to accept from
         <select value={f.requireFor} onChange={(e) => set({ requireFor: e.target.value as typeof f.requireFor })} style={{ width: "auto" }}>

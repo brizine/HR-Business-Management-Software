@@ -29,7 +29,7 @@ export function ErrorScreen({ error, reset }: { error: Error & { digest?: string
 
   return (
     <div style={{ maxWidth: 520, margin: "12vh auto", padding: 16, fontFamily: "system-ui, sans-serif" }}>
-      <h1 style={{ fontSize: 22, marginBottom: 8 }}>{stale ? "Crewdesk was updated" : "Something went wrong"}</h1>
+      <h1 style={{ fontSize: 22, marginBottom: 8 }}>{stale ? "Crewdesk Was Updated" : "Something Went Wrong"}</h1>
       <p style={{ color: "#667085", marginTop: 0 }}>
         {stale ? "This page was opened before the update. Reload to get the new version." : "This page hit a problem. Reloading usually fixes it. If it keeps happening, let your admin know what you were doing."}
       </p>

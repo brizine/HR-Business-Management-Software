@@ -25,7 +25,7 @@ export default function Applicators() {
   const removeCert = (id: string) => act.run(async () => { await api(`/chemical-records/applicators/${id}`, { method: "DELETE" }); people.reload(); });
   return (
     <>
-    <PageHead title="Applicators & license" sub="Every record carries the company license number and the applicator's certification." />
+    <PageHead title="Applicators & License" sub="Every record carries the company license number and the applicator's certification." />
     <div className="card stack">
       <div className="row" style={{ alignItems: "flex-end" }}>
         <label style={{ width: 260 }}>Company pesticide license #

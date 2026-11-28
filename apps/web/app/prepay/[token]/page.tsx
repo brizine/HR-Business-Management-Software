@@ -23,7 +23,7 @@ export default function PrepayLinkPage({ params }: { params: Promise<{ token: st
   if (error) return (
     <PortalFrame company={null}>
       <div className="pt-card pt-signin">
-        <h1 className="pt-h1">{error.expired ? "This link has expired" : "Link not found"}</h1>
+        <h1 className="pt-h1">{error.expired ? "This Link Has Expired" : "Link Not Found"}</h1>
         <p className="pt-note bad">{error.message}</p>
         <Link className="pt-btn primary big" href="/portal">Sign in to see your account</Link>
       </div>

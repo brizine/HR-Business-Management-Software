@@ -16,7 +16,7 @@ export default function Integrations() {
       <h2 style={{ fontSize: 16, margin: "4px 0 8px" }}>Accounting (Bigcapital)</h2>
       <p className="muted" style={{ marginTop: 0 }}>Your books are kept in Bigcapital. Crewdesk sends it customers, invoices and payments as they happen, plus approved payroll and repair order costs.</p>
       {can("admin", "payroll") ? <AccountingCard /> : <p className="muted">Only payroll admins can see accounting.</p>}
-      <h2 style={{ fontSize: 16, margin: "20px 0 8px" }}>Online payments (Stripe)</h2>
+      <h2 style={{ fontSize: 16, margin: "20px 0 8px" }}>Online Payments (Stripe)</h2>
       {can("admin", "customers") ? <StripeCard /> : <p className="muted">Only Customers &amp; billing admins can see payment settings.</p>}
       <h2 style={{ fontSize: 16, margin: "20px 0 8px" }}>Texting (Talkroute)</h2>
       {can("manager", "customers") || me?.access?.texting ? <TextingCard /> : <p className="muted">Only Customers &amp; billing managers can see texting.</p>}

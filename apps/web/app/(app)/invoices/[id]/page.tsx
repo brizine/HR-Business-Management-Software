@@ -194,7 +194,7 @@ function RefundForm({ invoiceId, payment, onDone, onClose }: { invoiceId: string
       if (!confirm(`Refund ${formatMoney(cents)} to ${payment.methodDetail ?? "the customer"}? This sends the money back and can't be undone.`)) return;
       run(async () => { await api(`/invoices/${invoiceId}/payments/${payment.id}/refund`, { body: { amountCents: cents, reason, note: note || null, writeOff } }); onDone(); });
     }}>
-      <h3 style={{ margin: 0, fontSize: 15 }}>Refund {payment.methodDetail ? `to ${payment.methodDetail}` : "this payment"}</h3>
+      <h3 style={{ margin: 0, fontSize: 15 }}>Refund {payment.methodDetail ? `to ${payment.methodDetail}` : "This Payment"}</h3>
       <p className="muted" style={{ margin: 0 }}>
         The money goes back through Stripe ({payment.method === "ach" ? "bank refunds take up to 5 business days" : "cards show it in 5–10 business days"}) and the customer gets an email.
         Stripe keeps its original fee.
@@ -220,7 +220,7 @@ function VoidForm({ id, onDone, onClose }: { id: string; onDone: () => void; onC
   const { busy, error, run } = useAction();
   return (
     <form className="card stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await api(`/invoices/${id}/void`, { body: { reason } }); onDone(); }); }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>Void this invoice</h2>
+      <h2 style={{ fontSize: 16, margin: 0 }}>Void This Invoice</h2>
       <p className="muted" style={{ margin: 0 }}>It stays on record, marked void, and no longer counts as owed.</p>
       <label>Reason<input required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Duplicate, wrong customer…" /></label>
       <ErrorBox error={error} />
@@ -238,7 +238,7 @@ function LateFeesBox({ inv, onChange }: { inv: any; onChange: () => void }) {
   const sent = inv.sentOn ?? inv.issueDate;
   return (
     <div className="card">
-      <h2 style={{ fontSize: 16, marginTop: 0 }}>Late fees</h2>
+      <h2 style={{ fontSize: 16, marginTop: 0 }}>Late Fees</h2>
       {rules.length > 0 && inv.status !== "void" && (
         <p className="muted" style={{ marginTop: 0 }}>If it isn&apos;t paid: {rules.map((r) => `${describeLateFeeRule(r)} (${fmtDate(addDays(sent, r.days))})`).join("; ")}. These were set when it was sent.</p>
       )}

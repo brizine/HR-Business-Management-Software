@@ -15,7 +15,7 @@ function LinkSignIn() {
   return (
     <PortalFrame company={null}>
       <div className="pt-card pt-signin">
-        <h1 className="pt-h1">Sign in to your account</h1>
+        <h1 className="pt-h1">Sign In to Your Account</h1>
         <button className="pt-btn primary big" disabled={!link || busy} onClick={async () => {
           setBusy(true); setError(null);
           try { await api("/portal/link", { body: { link } }); window.location.href = "/portal"; } catch (e) { setError((e as Error).message); setBusy(false); }

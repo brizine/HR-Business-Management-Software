@@ -81,7 +81,7 @@ export function PaymentMethodsCard({ customerId }: { customerId: string }) {
   return (
     <div className="card">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ fontSize: 16, margin: 0 }}>Cards &amp; bank accounts on file</h2>
+        <h2 style={{ fontSize: 16, margin: 0 }}>Cards &amp; Bank Accounts on File</h2>
         {setup.phase === "idle" && <button className="btn" onClick={setup.begin}>Add a card</button>}
       </div>
       {d.stripe.mode === "test" && <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Stripe test mode: use card 4242 4242 4242 4242, any future date and CVC.</p>}
@@ -171,7 +171,7 @@ export function PortalPaymentMethods({ customerId, methods, autopay, staff, test
   return (
     <div className="pt-card">
       <div className="pt-row static" style={{ padding: 0 }}>
-        <h2 className="pt-h2" style={{ margin: 0 }}>Payment methods</h2>
+        <h2 className="pt-h2" style={{ margin: 0 }}>Payment Methods</h2>
         {!staff && setup.phase === "idle" && <button className="pt-link" onClick={setup.begin}>Add a card or bank account</button>}
       </div>
       {methods.length ? (

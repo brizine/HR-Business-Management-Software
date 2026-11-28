@@ -99,7 +99,7 @@ const DEFAULT_COLUMNS = ["property", "service", "mc", "eta", "window", "est", "s
 const colByKey = new Map(BOARD_COLUMNS.map((c) => [c.key, c]));
 const BY_ROUTE = { key: "route", dir: "asc" as const };
 const BUILT_IN: WaitView[] = [
-  { name: "Dispatch board", filters: [], columns: DEFAULT_COLUMNS, sort: BY_ROUTE },
+  { name: "Dispatch Board", filters: [], columns: DEFAULT_COLUMNS, sort: BY_ROUTE },
   { name: "Not done yet", filters: [{ key: "status", value: "open" }, { key: "status", value: "on_site" }], columns: DEFAULT_COLUMNS, sort: BY_ROUTE },
   { name: "No crew yet", filters: [{ key: "assigned", value: "none" }], columns: ["property", "service", "mc", "window", "est", "sqft", "price", "badges"], sort: BY_ROUTE },
   { name: "Done or skipped", filters: [{ key: "status", value: "completed" }, { key: "status", value: "skipped" }], columns: ["property", "service", "assigned", "status", "est", "sqft", "price"], sort: BY_ROUTE },
@@ -477,7 +477,7 @@ export function DispatchBoard() {
   const title = d ? (span === "week" ? `${dayLabel(d.from)} to ${dayLabel(d.to)}` : dayLabel(d.from, { weekday: "long", month: "long", day: "numeric" })) : "";
   return (
     <>
-      <PageHead title="Dispatch board" sub={d ? <>{title} · {shown.length} work order{shown.length === 1 ? "" : "s"}{finished ? `, ${finished} done` : ""}{span === "day" && d.holidays[d.from] ? ` · ${d.holidays[d.from]}` : ""}</> : "Loading…"}>
+      <PageHead title="Dispatch Board" sub={d ? <>{title} · {shown.length} work order{shown.length === 1 ? "" : "s"}{finished ? `, ${finished} done` : ""}{span === "day" && d.holidays[d.from] ? ` · ${d.holidays[d.from]}` : ""}</> : "Loading…"}>
         <Popover open={legendOpen} setOpen={setLegendOpen} label="Badges" align="right" className="cl-pop-wide">
           <div className="wl-legend-list">{badgeLegend()}</div>
         </Popover>
@@ -656,7 +656,7 @@ function RainDay({ rows, crews, date, who: first, onClose, onDone }: { rows: Boa
           onDone(`${r.moved} work order${r.moved === 1 ? "" : "s"} moved ${r.to ? `to ${dayLabel(r.to)}` : "back to the waiting list"}.${notify ? ` ${toldParts(r).join(" ") || "Nobody asked to be told."}` : ""}`);
         });
       }}>
-        <div className="row" style={{ justifyContent: "space-between" }}><h2 style={{ margin: 0 }}>Rain or wind day</h2><button type="button" className="btn sm" onClick={onClose} aria-label="Close"><Icon name="close" size={14} /></button></div>
+        <div className="row" style={{ justifyContent: "space-between" }}><h2 style={{ margin: 0 }}>Rain or Wind Day</h2><button type="button" className="btn sm" onClick={onClose} aria-label="Close"><Icon name="close" size={14} /></button></div>
         <p className="muted" style={{ margin: 0 }}>Moves the open work orders on {dayLabel(date, { weekday: "long", month: "long", day: "numeric" })} in one step. Ones already started, done or skipped stay where they are.</p>
         <div className="formgrid">
           <label>Whose work

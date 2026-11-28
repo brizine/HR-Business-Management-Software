@@ -62,7 +62,7 @@ export function FieldInput({ f, value, onChange, placeholder }: { f: CustomField
  * then Reset to defaults, Clear, and (owners and admins) Add custom field. On a new record the
  * defaults are filled in; transferable fields left blank are filled from the record it's made for.
  */
-export function CustomFieldInputs({ target, values, onChange, fresh, title = "Custom fields", tools = true }: {
+export function CustomFieldInputs({ target, values, onChange, fresh, title = "Custom Fields", tools = true }: {
   target: CustomFieldTarget; values: CustomValues; onChange: (v: CustomValues) => void; fresh?: boolean; title?: string;
   /** Reset to defaults and Clear (left out where the box holds a record's main details). */
   tools?: boolean;
@@ -144,7 +144,7 @@ export function CustomFieldsCard({ target, id, canEdit, values: given, onSaved }
   return (
     <div className="card stack">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ margin: 0 }}>Custom fields</h2>
+        <h2 style={{ margin: 0 }}>Custom Fields</h2>
         <div className="row">
           {canEdit && fields.length > 0 && !editing && <button type="button" className="btn" onClick={() => setEditing({ ...values })}>Edit</button>}
           {admin && !editing && <button type="button" className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add custom field</button>}
@@ -198,7 +198,7 @@ export function NewFieldModal({ appliesTo, onClose, onSaved }: { appliesTo?: Cus
         });
       }}>
         <div className="row" style={{ justifyContent: "space-between" }}>
-          <h2 style={{ margin: 0 }}>Add new field</h2>
+          <h2 style={{ margin: 0 }}>Add New Field</h2>
           <button type="button" className="btn" aria-label="Close" onClick={onClose}><Icon name="close" size={14} /></button>
         </div>
         <label>Applies to

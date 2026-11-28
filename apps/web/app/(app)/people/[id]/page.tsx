@@ -128,7 +128,7 @@ export default function Person({ params }: { params: Promise<{ id: string }> }) 
       )}
       <div className="grid cols-2">
         {/* Your own page: clock in or out. Someone else's (time clock managers): whether they're on the clock. */}
-        {!isInactive(e.status) && (e.id === me?.user.id ? <ClockCard title="Clock in" /> : can("manager", "time") && <ClockStatusBox employeeId={e.id} firstName={e.firstName} />)}
+        {!isInactive(e.status) && (e.id === me?.user.id ? <ClockCard title="Clock In" /> : can("manager", "time") && <ClockStatusBox employeeId={e.id} firstName={e.firstName} />)}
         {balances.data && (
           <div className="card">
             <h2>Accrued Time Off</h2>

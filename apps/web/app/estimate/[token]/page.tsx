@@ -40,7 +40,7 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
     }
     api<Data>(`/public/estimates/${token}`).then(load, (e) => setError((e as Error).message));
   }, [token]);
-  if (error) return <PortalFrame company={null}><div className="pt-card"><h1 className="pt-h1">Estimate not found</h1><p className="pt-note bad">{error}</p></div></PortalFrame>;
+  if (error) return <PortalFrame company={null}><div className="pt-card"><h1 className="pt-h1">Estimate Not Found</h1><p className="pt-note bad">{error}</p></div></PortalFrame>;
   if (!data) return <PortalFrame company={null}><p className="pt-muted">Loading…</p></PortalFrame>;
   const e = data.estimate;
   const live = data.canRespond;
@@ -114,7 +114,7 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
           )}
           {mode === "accept" && payDeposit && (
             <div>
-              <h2 className="pt-h2">Accept the estimate</h2>
+              <h2 className="pt-h2">Accept the Estimate</h2>
               <p className="pt-muted">Type your name to accept {e.title ? `"${e.title}"` : `estimate ${e.number}`} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}, then pay the {formatMoney(depNow)} deposit. It&apos;s accepted once the deposit goes through.</p>
               <label className="pt-field">Your name<input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus /></label>
               <label className="pt-field">Anything we should know? (optional)<textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>
@@ -124,7 +124,7 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
           )}
           {mode === "accept" && !payDeposit && (
             <form onSubmit={(ev) => { ev.preventDefault(); respond("accept"); }}>
-              <h2 className="pt-h2">Accept the estimate</h2>
+              <h2 className="pt-h2">Accept the Estimate</h2>
               <p className="pt-muted">Type your name to accept {e.title ? `"${e.title}"` : `estimate ${e.number}`} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}.</p>
               <label className="pt-field">Your name<input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus /></label>
               <label className="pt-field">Anything we should know? (optional)<textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>
@@ -133,7 +133,7 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
           )}
           {(mode === "decline" || mode === "changes") && (
             <form onSubmit={(ev) => { ev.preventDefault(); respond(mode); }}>
-              <h2 className="pt-h2">{mode === "changes" ? "Ask for changes" : "Decline the estimate"}</h2>
+              <h2 className="pt-h2">{mode === "changes" ? "Ask for Changes" : "Decline the Estimate"}</h2>
               <label className="pt-field">{mode === "changes" ? "What would you like changed?" : "Mind telling us why? (optional)"}<textarea rows={3} required={mode === "changes"} value={comment} onChange={(ev) => setComment(ev.target.value)} autoFocus /></label>
               <div className="pt-actions"><button className="pt-btn primary" disabled={busy}>{busy ? "Sending…" : mode === "changes" ? "Send" : "Decline"}</button><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
             </form>

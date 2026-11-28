@@ -11,7 +11,7 @@ export default function InvoiceLayoutPage() {
   return (
     <>
       <SettingsTabs />
-      <PageHead title="Invoice layout" sub="What your invoices show, what each part is called, the order of the page and how it looks. The same layout is used for emailed invoices, the ones you print to mail, and the copies customers download.">
+      <PageHead title="Invoice Layout" sub="What your invoices show, what each part is called, the order of the page and how it looks. The same layout is used for emailed invoices, the ones you print to mail, and the copies customers download.">
         <Link className="btn" href="/invoices" title="Back to the invoices">Invoices</Link>
       </PageHead>
       {can("admin", "customers") ? <InvoiceLayoutEditor /> : <p className="muted">Only admins in Customers &amp; billing can change the invoice layout.</p>}

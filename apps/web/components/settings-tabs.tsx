@@ -17,10 +17,10 @@ export function SettingsTabs() {
       {tab("/settings/company-info", "Company Info")}
       {can("owner", "company") && tab("/settings/company", "Layout Editor")}
       {(me?.user.role === "owner" || me?.access?.managesPermissions) && tab("/settings/permissions", "Permissions")}
-      {can("admin", "customers") && tab("/settings/customers", "Customers & billing")}
-      {can("admin", "customers") && tab("/invoice-layout", "Invoice layout")}
+      {can("admin", "customers") && tab("/settings/customers", "Customers & Billing")}
+      {can("admin", "customers") && tab("/invoice-layout", "Invoice Layout")}
       {can("manager", "customers") && tab("/map-codes", "Map Codes")}
-      {can("admin") && tab("/custom-fields", "Custom fields")}
+      {can("admin") && tab("/custom-fields", "Custom Fields")}
       {can("admin", "payroll") && tab("/settings/integrations", "Integrations")}
     </div>
   );

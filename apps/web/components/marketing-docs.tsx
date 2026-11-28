@@ -617,7 +617,7 @@ export function DocumentSender({ selection, audience, onClose, onSent }: { selec
   return (
     <section className="card stack cm-compose" aria-label="Send a document">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ fontSize: 16, margin: 0 }}>Send a document</h2>
+        <h2 style={{ fontSize: 16, margin: 0 }}>Send a Document</h2>
         <button type="button" className="btn" onClick={onClose} aria-label="Close">✕</button>
       </div>
       <p className="muted" style={{ margin: 0 }}>

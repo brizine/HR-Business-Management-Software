@@ -189,7 +189,7 @@ function TodoLists({ categories }: { categories: ReturnType<typeof useApi<Catego
       <summary><strong>Categories and off-seasons</strong> <span className="muted">· add new ones from the to-do form</span></summary>
       <div className="grid cols-2" style={{ marginTop: 12 }}>
         <div className="stack">
-          <h3 style={{ margin: 0 }}>To-do categories</h3>
+          <h3 style={{ margin: 0 }}>To-do Categories</h3>
           {categories.data?.length ? (
             <ul className="plain-list">
               {categories.data.map((c) => (
@@ -202,7 +202,7 @@ function TodoLists({ categories }: { categories: ReturnType<typeof useApi<Catego
           ) : <p className="muted" style={{ margin: 0 }}>None yet.</p>}
         </div>
         <div className="stack">
-          <h3 style={{ margin: 0 }}>Off-seasons</h3>
+          <h3 style={{ margin: 0 }}>Off-Seasons</h3>
           {seasons.data?.length ? (
             <ul className="plain-list">
               {seasons.data.map((s) => (

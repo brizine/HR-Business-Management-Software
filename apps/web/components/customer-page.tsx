@@ -62,7 +62,7 @@ export function StatsBox({ customerId }: { customerId: string }) {
   if (!s) return null;
   return (
     <div className="card">
-      <h2 className="cp-h">Customer stats</h2>
+      <h2 className="cp-h">Customer Stats</h2>
       <dl className="facts cp-facts">
         <dt>Total collected</dt><dd>{formatMoney(s.collectedCents)}</dd>
         <dt>Balance owed</dt><dd>{formatMoney(s.balanceCents)}</dd>
@@ -83,7 +83,7 @@ export function CustomerNotesBox({ customer, onSaved }: { customer: any; onSaved
   const changed = text !== (customer.notes ?? "");
   return (
     <div className="card stack">
-      <div><h2 className="cp-h">Customer notes</h2><span className="muted" style={{ fontSize: 12 }}>For the office. The customer never sees these.</span></div>
+      <div><h2 className="cp-h">Customer Notes</h2><span className="muted" style={{ fontSize: 12 }}>For the office. The customer never sees these.</span></div>
       <textarea rows={4} value={text} maxLength={5000} onChange={(e) => setText(e.target.value)} aria-label="Customer notes" />
       <ErrorBox error={error} />
       <div className="row" style={{ justifyContent: "flex-end" }}>
@@ -108,7 +108,7 @@ export function CallNotes({ customerId, customerName, onSaved }: { customerId: s
   return (
     <div className="card stack">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <div><h2 className="cp-h">Call notes</h2><span className="muted" style={{ fontSize: 12 }}>For the office. The customer never sees these.</span></div>
+        <div><h2 className="cp-h">Call Notes</h2><span className="muted" style={{ fontSize: 12 }}>For the office. The customer never sees these.</span></div>
         <div className="cal-seg" role="radiogroup" aria-label="Kind">
           {([["call", "Call"], ["note", "Note"]] as const).map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={kind === k} aria-pressed={kind === k} style={{ width: "auto", padding: "0 10px" }} onClick={() => setKind(k)}>{l}</button>)}
         </div>
@@ -215,7 +215,7 @@ export function WorkOrdersBox({ customerId }: { customerId: string }) {
   return (
     <div className="card">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 className="cp-h">Work orders</h2>
+        <h2 className="cp-h">Work Orders</h2>
         <Link className="btn" href={`/visits/new?customerId=${customerId}`} title="Asks what type to add: Waiting List, Package, One Time or Recurring">Add work order</Link>
       </div>
       <div className="cl-stats" role="tablist" aria-label="Work orders" style={{ marginTop: 8 }}>
@@ -292,7 +292,7 @@ export function DeliveryBox({ customer, onSaved }: { customer: any; onSaved: () 
   });
   return (
     <div className="card">
-      <h2 className="cp-h">Invoice delivery preference</h2>
+      <h2 className="cp-h">Invoice Delivery Preference</h2>
       <div className="row">
         {DELIVERY_METHODS.map((m) => (
           <label key={m} className="check"><input type="checkbox" disabled={busy} checked={customer.delivery.includes(m)} onChange={(e) => toggle(m, e.target.checked)} /> {DELIVERY_LABELS[m]}</label>
@@ -311,7 +311,7 @@ export function InvoiceDefaultsBox({ customer, onEdit, onSaved }: { customer: an
   return (
     <div className="card">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 className="cp-h">Invoice settings</h2>
+        <h2 className="cp-h">Invoice Settings</h2>
         <button type="button" className="linkbtn" onClick={onEdit}>Change</button>
       </div>
       <dl className="facts cp-facts">
@@ -338,7 +338,7 @@ export function PortalBox({ customer, onViewAs, busy }: { customer: any; onViewA
   return (
     <div className="card">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 className="cp-h">Customer portal</h2>
+        <h2 className="cp-h">Customer Portal</h2>
         <button type="button" className="btn" disabled={busy} onClick={onViewAs}>View as customer</button>
       </div>
       <p className="muted" style={{ margin: "6px 0" }}>They sign in with a code emailed to {emails.length > 1 ? "any of these" : "this address"}; there&apos;s no password.</p>
@@ -353,7 +353,7 @@ export function PayPicker({ customerId, onClose }: { customerId: string; onClose
   const open = (list.data?.rows ?? []).filter((r) => (r.status === "sent" || r.status === "partial") && r.balanceCents > 0);
   return (
     <div className="card stack">
-      <div className="row" style={{ justifyContent: "space-between" }}><h2 className="cp-h">Record a payment</h2><button type="button" className="btn" onClick={onClose} aria-label="Close">✕</button></div>
+      <div className="row" style={{ justifyContent: "space-between" }}><h2 className="cp-h">Record a Payment</h2><button type="button" className="btn" onClick={onClose} aria-label="Close">✕</button></div>
       {open.length ? (
         <ul className="plain-list">
           {open.map((r) => <li key={r.id}><Link href={`/invoices/${r.id}?pay=1`}>Invoice {r.number}</Link> <span className="muted">· {formatMoney(r.balanceCents)} owed · due {fmtDate(r.dueDate)}</span></li>)}

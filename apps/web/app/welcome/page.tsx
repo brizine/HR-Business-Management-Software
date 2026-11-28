@@ -30,7 +30,7 @@ function Welcome() {
       <div className="card authcard" style={setupToken ? { maxWidth: 520 } : undefined}>
         {setupToken ? (
           <>
-            <h1>One more step: two-factor sign-in</h1>
+            <h1>One More Step: Two-Factor Sign-In</h1>
             <p className="muted">{info?.company} requires a code from your phone when you sign in. This takes about a minute.</p>
             <TwoFactorSetup token={setupToken} onDone={() => finish()} />
           </>

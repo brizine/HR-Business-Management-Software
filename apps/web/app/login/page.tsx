@@ -50,7 +50,7 @@ function Login() {
       <div className="card authcard" style={step.kind === "setup" ? { maxWidth: 520 } : undefined}>
         {step.kind === "password" && (
           <>
-            <h1>{companyName ? `Sign in to ${companyName}` : "Sign in"}</h1>
+            <h1>{companyName ? `Sign In to ${companyName}` : "Sign In"}</h1>
             <p className="muted">HR, time, and fleet maintenance in one place.</p>
             <form className="stack" onSubmit={(e) => {
               e.preventDefault();
@@ -75,7 +75,7 @@ function Login() {
 
         {step.kind === "code" && (
           <>
-            <h1>{step.method === "email" && !useBackup ? "Check your email" : "Two-factor sign-in"}</h1>
+            <h1>{step.method === "email" && !useBackup ? "Check Your Email" : "Two-Factor Sign-In"}</h1>
             <p className="muted">
               {useBackup ? "Enter one of your backup codes."
                 : step.method === "email" ? `We emailed a 6-digit code to ${step.emailHint}. It works for 10 minutes.`
@@ -121,7 +121,7 @@ function Login() {
 
         {step.kind === "setup" && (
           <>
-            <h1>Set up two-factor sign-in</h1>
+            <h1>Set Up Two-Factor Sign-In</h1>
             <p className="muted">Your company requires a code from your phone, in addition to your password, for your role. This takes about a minute.</p>
             <TwoFactorSetup token={step.setupToken} onDone={() => finish()} />
           </>

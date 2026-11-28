@@ -38,7 +38,7 @@ export function CreditForm({ customerId, properties, propertyId, invoiceId, onDo
         onDone();
       });
     }}>
-      <h3 style={{ margin: 0, fontSize: 15 }}>Add a credit</h3>
+      <h3 style={{ margin: 0, fontSize: 15 }}>Add a Credit</h3>
       <p className="muted" style={{ margin: 0 }}>Lowers what the customer owes. Use it on an invoice now, or keep it on their account for the next invoice.</p>
       <div className="formgrid">
         <label>Amount ($)<input inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="20.00" autoFocus /></label>

@@ -30,12 +30,12 @@ export default function ChemicalRecord({ params }: { params: Promise<{ id: strin
   const data = useApi<Rec>(`/chemical-records/${id}`);
   const [fixing, setFixing] = useState(false);
   const r = data.data;
-  if (data.error) return <><PageHead title="Chemical record" /><ErrorBox error={data.error} /></>;
-  if (!r) return <PageHead title="Chemical record" sub="Loading…" />;
+  if (data.error) return <><PageHead title="Chemical Record" /><ErrorBox error={data.error} /></>;
+  if (!r) return <PageHead title="Chemical Record" sub="Loading…" />;
   const item = (num: string, label: string, value: React.ReactNode) => <><dt><span className="muted">{num}</span> {label}</dt><dd>{value || <span className="badge warn">missing</span>}</dd></>;
   return (
     <>
-      <PageHead title={`Chemical application record · ${fmtDate(r.appliedOn)}`} sub={`${ODAFF_RULE} (Oklahoma Department of Agriculture). Item numbers follow the rule.`}>
+      <PageHead title={`Chemical Application Record · ${fmtDate(r.appliedOn)}`} sub={`${ODAFF_RULE} (Oklahoma Department of Agriculture). Item numbers follow the rule.`}>
         <button className="btn noprint" onClick={() => window.print()}>Print</button>
         {!r.voidedAt && <button className="btn noprint" onClick={() => setFixing(!fixing)}>Correct</button>}
       </PageHead>
@@ -107,7 +107,7 @@ function RecordNotices({ recordId }: { recordId: string }) {
   return (
     <div className="card stack noprint" style={{ marginTop: 16 }}>
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h3 style={{ margin: 0 }}>Customer notice</h3>
+        <h3 style={{ margin: 0 }}>Customer Notice</h3>
         <div className="row">
           <button className="btn" disabled={act.busy} onClick={() => send("email")}>Email it</button>
           <button className="btn" disabled={act.busy} onClick={() => send("text")}>Text it</button>
@@ -146,7 +146,7 @@ function CorrectionForm({ r, onDone }: { r: Rec; onDone: () => void }) {
   });
   return (
     <div className="card stack noprint" style={{ marginBottom: 12 }}>
-      <h3 style={{ margin: 0 }}>Correct this record</h3>
+      <h3 style={{ margin: 0 }}>Correct This Record</h3>
       <p className="muted" style={{ margin: 0 }}>Every change is kept with who made it, when and why.</p>
       <div className="formgrid">
         <label>Start<input type="datetime-local" value={f.startedAt} onChange={(e) => setF({ ...f, startedAt: e.target.value })} /></label>

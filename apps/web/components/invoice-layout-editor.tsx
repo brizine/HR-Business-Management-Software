@@ -226,7 +226,7 @@ export function InvoiceLayoutEditor() {
           </div>
         </Section>
 
-        <Section title="Top of the page" hint="your logo, your address and the title">
+        <Section title="Top of the Page" hint="your logo, your address and the title">
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>Your address and the customer&apos;s stay where a #10 double-window envelope shows them, so they can&apos;t be moved.</p>
           <Check label="Show your logo" checked={l.header.logo.show} onChange={(show) => set({ ...l, header: { ...l.header, logo: { ...l.header.logo, show } } })} />
           {l.header.logo.show && (
@@ -280,7 +280,7 @@ export function InvoiceLayoutEditor() {
           </div>
         </Section>
 
-        <Section title="The lines" hint="what was done, and its columns">
+        <Section title="The Lines" hint="what was done, and its columns">
           <div className="row inv-line">
             <Check label="Show the service address, called" checked={l.serviceAddress.show} onChange={(show) => set({ ...l, serviceAddress: { ...l.serviceAddress, show } })} />
             <input value={l.serviceAddress.label} maxLength={40} disabled={!l.serviceAddress.show} aria-label="Label for the service address" onChange={(e) => setLayoutState({ ...l, serviceAddress: { ...l.serviceAddress, label: e.target.value } })} onBlur={() => set(l)} />
@@ -351,7 +351,7 @@ export function InvoiceLayoutEditor() {
           </fieldset>
         </Section>
 
-        <Section title="Notes and footer">
+        <Section title="Notes and Footer">
           <Check label="Show the notes typed on the invoice" checked={l.notes.show} onChange={(show) => set({ ...l, notes: { ...l.notes, show } })} />
           {l.notes.show && (
             <div className="formgrid">
@@ -368,7 +368,7 @@ export function InvoiceLayoutEditor() {
           )}
         </Section>
 
-        <Section title="Your own text" hint={`blocks of wording, up to ${MAX_TEXT_BLOCKS}`}>
+        <Section title="Your Own Text" hint={`blocks of wording, up to ${MAX_TEXT_BLOCKS}`}>
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>A guarantee, a seasonal offer, how to reach you. Place each one under Order of the page.</p>
           {l.blocks.map((b, i) => (
             <fieldset key={b.id} className="cf-box">
@@ -388,7 +388,7 @@ export function InvoiceLayoutEditor() {
           {l.blocks.length < MAX_TEXT_BLOCKS && <div><button type="button" className="btn" onClick={() => set({ ...l, blocks: [...l.blocks, newTextBlock()] })}><Icon name="plus" size={14} /> Add a text block</button></div>}
         </Section>
 
-        <Section title="Order of the page" hint="the middle sections, top to bottom">
+        <Section title="Order of the Page" hint="the middle sections, top to bottom">
           <DragList items={l.order} keyOf={(x) => x} nameOf={(x) => x} onOrder={(order) => set({ ...l, order })}>
             {(x) => {
               const block = x.startsWith("text:") ? l.blocks.find((b) => b.id === x.slice(5)) : null;
@@ -398,7 +398,7 @@ export function InvoiceLayoutEditor() {
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>These sit between the addresses and the payment stub, and run onto more pages when they need to.</p>
         </Section>
 
-        <Section title="Payment stub" hint="the tear-off part at the bottom">
+        <Section title="Payment Stub" hint="the tear-off part at the bottom">
           <Check label="Print the tear-off stub at the bottom of the first page" checked={l.stub.show} onChange={(show) => set({ ...l, stub: { ...l.stub, show } })} />
           {l.stub.show ? (
             <>

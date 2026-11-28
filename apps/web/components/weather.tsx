@@ -141,7 +141,7 @@ export function WeatherSettingsCard({ settings, canEdit, onSaved }: { settings: 
   }
   return (
     <form className="card stack" onSubmit={(e) => { e.preventDefault(); act.run(async () => { const s = await api<WeatherSettings>("/weather/settings", { method: "PUT", body: { mode } }); onSaved(s); setEditing(false); }); }}>
-      <h2 style={{ margin: 0 }}>Weather settings</h2>
+      <h2 style={{ margin: 0 }}>Weather Settings</h2>
       <div className="stack" style={{ gap: 4 }}>
         {WEATHER_MODES.map((m) => <label key={m} className="check"><input type="radio" name="wx-mode" checked={mode === m} onChange={() => setMode(m)} /> {WEATHER_MODE_LABELS[m]}</label>)}
       </div>

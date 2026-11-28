@@ -60,11 +60,11 @@ export default function NewWorkOrder() {
       }, () => done());
     } else done();
   }, []);
-  if (!can("manager", "customers")) return <><PageHead title="New work order" /><p className="muted">Scheduling work orders needs Customers &amp; billing access.</p></>;
+  if (!can("manager", "customers")) return <><PageHead title="New Work Order" /><p className="muted">Scheduling work orders needs Customers &amp; billing access.</p></>;
   const types = WORK_ORDER_TYPES.filter((t) => !(fromEstimate && t === "package"));
   return (
     <>
-      <PageHead title="New work order" before={<Link className="btn" href="/visits" aria-label="Back to work orders">←</Link>} />
+      <PageHead title="New Work Order" before={<Link className="btn" href="/visits" aria-label="Back to work orders">←</Link>} />
       {added ? (
         <div className="card stack">
           <p className="notice" role="status" style={{ margin: 0 }}>
@@ -79,7 +79,7 @@ export default function NewWorkOrder() {
       ) : preset && (
         <>
           <div className="card stack" style={{ gap: 8 }}>
-            {type ? <span className="todo-label" id="wo-type-label">Type of work order</span> : <h2 id="wo-type-label" style={{ margin: 0 }}>What type of work order?</h2>}
+            {type ? <span className="todo-label" id="wo-type-label">Type of work order</span> : <h2 id="wo-type-label" style={{ margin: 0 }}>What Type of Work Order?</h2>}
             <div className={`wo-types${type ? " chosen" : ""}`} role="radiogroup" aria-labelledby="wo-type-label">
               {types.map((t) => (
                 <button key={t} type="button" className="wo-type" role="radio" aria-checked={type === t} title={WORK_ORDER_TYPE_HINTS[t]} onClick={() => setType(t)}>

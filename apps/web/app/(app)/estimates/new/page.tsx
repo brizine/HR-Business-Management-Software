@@ -21,7 +21,7 @@ export default function NewEstimate() {
   }, []);
   return (
     <>
-      <PageHead title="New estimate" before={<Link className="btn" href="/estimates" aria-label="Back to estimates">←</Link>} />
+      <PageHead title="New Estimate" before={<Link className="btn" href="/estimates" aria-label="Back to estimates">←</Link>} />
       {preset && <EstimateForm preset={preset} onCancel={() => router.back()} onSaved={(e) => router.push(`/estimates/${e.id}`)} />}
     </>
   );

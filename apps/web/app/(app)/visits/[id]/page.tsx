@@ -28,8 +28,8 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
   const act = useAction();
   const { me } = useAuth();
   const v = data.data;
-  if (data.error) return <><PageHead title="Work order" /><ErrorBox error={data.error} /></>;
-  if (!v) return <PageHead title="Work order" sub="Loading…" />;
+  if (data.error) return <><PageHead title="Work Order" /><ErrorBox error={data.error} /></>;
+  if (!v) return <PageHead title="Work Order" sub="Loading…" />;
   const update = (next: Visit) => data.setData({ ...v, ...next });
   const mapUrl = v.property ? (v.property.lat != null ? `https://www.google.com/maps/search/?api=1&query=${v.property.lat},${v.property.lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v.property.address)}`) : null;
   const remove = (scope: "one" | "following") => act.run(async () => { await api(`/visits/${v.id}?scope=${scope}`, { method: "DELETE" }); router.push("/visits"); });
@@ -51,7 +51,7 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
       ) : (
         <div className="grid cols-2">
           <div className="card stack">
-            <h2 style={{ margin: 0 }}>Where and who</h2>
+            <h2 style={{ margin: 0 }}>Where and Who</h2>
             <dl className="facts">
               <dt>Customer</dt><dd>{v.canManage ? <Link href={`/customers/${v.customer.id}`}>{v.customer.name}</Link> : v.customer.name}{v.customer.phone ? ` · ${v.customer.phone}` : ""}</dd>
               {v.property && <><dt>Property</dt><dd>{v.canManage ? <Link href={`/properties/${v.property.id}`}>{v.property.address}</Link> : v.property.address}{v.property.name ? ` (${v.property.name})` : ""}</dd></>}
@@ -90,7 +90,7 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
             {v.canManage && !v.date && v.status === "open" && <p className="muted" style={{ margin: 0 }}>No date yet: it&apos;s on the <Link href="/waitlist">waiting list</Link>.</p>}
           </div>
           <div className="card stack">
-            <h2 style={{ margin: 0 }}>Work and billing</h2>
+            <h2 style={{ margin: 0 }}>Work and Billing</h2>
             <table className="pt-lines">
               <tbody>{v.lines.map((l) => (
                 <tr key={l.id}><td>{l.description}{areaSummary(l, v.property, sizes.names) ? <span className="muted"> · {areaSummary(l, v.property, sizes.names)}</span> : null}{l.quantity !== 1 ? ` × ${l.quantity}` : ""}{l.budgetedHours ? <span className="muted"> · {l.budgetedHours} h</span> : null}{v.canManage && l.taxRate ? <span className="muted"> · taxed {formatTaxRate(l.taxRate)}</span> : null}</td>
@@ -151,7 +151,7 @@ function VisitProducts({ visitId, completedAt }: { visitId: string; completedAt:
   const total = list.reduce((s, r) => s + (r.costCents ?? 0), 0);
   return (
     <div className="card tablewrap" style={{ marginTop: 16 }}>
-      <h3 style={{ marginTop: 0 }}>Products applied</h3>
+      <h3 style={{ marginTop: 0 }}>Products Applied</h3>
       <table>
         <thead><tr><th>Product</th><th>Rate</th><th>Area</th><th>Amount</th>{showCost && <th>Cost</th>}</tr></thead>
         <tbody>{list.map((r) => (

@@ -52,7 +52,7 @@ export default function CustomFields() {
 
   return (
     <>
-      <PageHead title="Custom fields" sub={list.data ? `${all.length} field${all.length === 1 ? "" : "s"} · your own fields on customers, properties, work orders, to-dos, invoices and equipment` : undefined}>
+      <PageHead title="Custom Fields" sub={list.data ? `${all.length} field${all.length === 1 ? "" : "s"} · your own fields on customers, properties, work orders, to-dos, invoices and equipment` : undefined}>
         {admin && <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> New field</button>}
       </PageHead>
       {!admin && <div className="notice">Only owners and admins can add or change custom fields.</div>}

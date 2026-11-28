@@ -68,7 +68,7 @@ export function AreasPanel({ areas, shown, onShown, drawing, setDrawing, onChang
         <MenuItem icon="trash" danger onClick={() => { if (open) setGone(open); setMenu(null); }}>Delete</MenuItem>
       </Pop>
       {naming && (
-        <Dialog title={naming.id ? "Change name or color" : "Name this area"} onClose={() => setNaming(null)} width={380} footer={<>
+        <Dialog title={naming.id ? "Change Name or Color" : "Name This Area"} onClose={() => setNaming(null)} width={380} footer={<>
           <button type="button" className="dx-btn" onClick={() => setNaming(null)}>Cancel</button>
           <button type="button" className="dx-btn dark" disabled={busy || !naming.name.trim()} onClick={() => run(async () => {
             if (naming.id) await api(`/dispatch/areas/${naming.id}`, { method: "PUT", body: { name: naming.name.trim(), color: naming.color } });
@@ -84,7 +84,7 @@ export function AreasPanel({ areas, shown, onShown, drawing, setDrawing, onChang
         </Dialog>
       )}
       {gone && (
-        <Dialog title="Delete area" onClose={() => setGone(null)} width={380} footer={<>
+        <Dialog title="Delete Area" onClose={() => setGone(null)} width={380} footer={<>
           <button type="button" className="dx-btn" onClick={() => setGone(null)}>Cancel</button>
           <button type="button" className="dx-btn danger" disabled={busy} onClick={() => run(async () => { await api(`/dispatch/areas/${gone.id}`, { method: "DELETE" }); onShown(shown.filter((x) => x !== gone.id)); setGone(null); onChanged(); })}>Delete area</button>
         </>}><p>Delete “{gone.name}”? It goes away for everyone.</p></Dialog>
@@ -145,7 +145,7 @@ export function WaitlistPanel({ date, today, oneDay, onClose, onAdded, toast }: 
         <button type="button" className="dx-btn dark" disabled={busy || !picked.size} onClick={() => add([...picked])}>{busy ? "Adding…" : picked.size ? `Add ${picked.size} to ${dateLabel(day, { month: "short", day: "numeric" })}` : `Add to ${dateLabel(day, { month: "short", day: "numeric" })}`}</button>
       </div>
       {early && (
-        <Dialog title="Before its earliest date" onClose={() => setEarly(null)} width={420} footer={<>
+        <Dialog title="Before Its Earliest Date" onClose={() => setEarly(null)} width={420} footer={<>
           <button type="button" className="dx-btn" onClick={() => setEarly(null)}>Cancel</button>
           <button type="button" className="dx-btn dark" disabled={busy || !early.reason.trim()} onClick={() => add(early.ids, early.reason.trim())}>Schedule anyway</button>
         </>}>
@@ -169,7 +169,7 @@ export function SettingsDialog({ board, isAdmin, onClose, onSaved }: { board: Bo
   const { busy, error, run } = useAction();
   const set = (id: string, patch: Partial<(typeof people)[number]>) => setPeople(people.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   return (
-    <Dialog title="Routing and capacity" onClose={onClose} wide footer={<>
+    <Dialog title="Routing and Capacity" onClose={onClose} wide footer={<>
       <button type="button" className="dx-btn" onClick={onClose}>{isAdmin ? "Cancel" : "Close"}</button>
       {isAdmin && <button type="button" className="dx-btn dark" disabled={busy} onClick={() => run(async () => {
         await api("/dispatch/settings", { method: "PUT", body: { routing, roadUrl: roadUrl.trim() || null, curbside, startAddress: start.trim(), endAddress: end.trim() } });
@@ -264,7 +264,7 @@ export function PrintDialog({ what, board, events, onClose }: { what: PrintKind;
     <div className="dx-sheet">
       {chosen.map((r) => (
         <section key={r.id} className={split ? "page" : ""}>
-          <h2>Route stops</h2>
+          <h2>Route Stops</h2>
           <p className="dx-sheet-sub">{day} · {names.get(r.id)}</p>
           <table>
             <thead><tr><th>#</th><th>Event name</th>{info.has("customer") && <th>Customer</th>}{info.has("customer") && info.has("phone") && <th>Phone</th>}{info.has("address") && <th>Address</th>}{info.has("assignee") && !oneCrew && <th>Assignee</th>}{info.has("items") && <th>Items &amp; services</th>}{info.has("notes") && <th>Visit notes</th>}{info.has("drive") && <th>Drive</th>}</tr></thead>
@@ -301,14 +301,14 @@ export function PrintDialog({ what, board, events, onClose }: { what: PrintKind;
     </div>
   ) : (
     <div className="dx-sheet map">
-      {header && <><h2>Route map</h2><p className="dx-sheet-sub">{day}</p></>}
+      {header && <><h2>Route Map</h2><p className="dx-sheet-sub">{day}</p></>}
       <div className="dx-sheet-mapnote">The map prints as it is on your screen now: pan and zoom it first if you need to.</div>
       {chosen.map((r) => <p key={r.id} className="dx-sheet-legend"><strong>{names.get(r.id)}</strong> · {totalsLine(r)}</p>)}
     </div>
   );
   return (
     <>
-      <Dialog title={what === "map" ? "Print map" : what === "directions" ? "Print directions" : "Print stops list"} onClose={onClose} wide footer={<>
+      <Dialog title={what === "map" ? "Print Map" : what === "directions" ? "Print Directions" : "Print Stops List"} onClose={onClose} wide footer={<>
         <button type="button" className="dx-btn" onClick={onClose}>Cancel</button>
         <button type="button" className="dx-btn dark" disabled={loading || (what !== "map" && !chosen.length)} onClick={print}><Ico name="print" />Print</button>
       </>}>

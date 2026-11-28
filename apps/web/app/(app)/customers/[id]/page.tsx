@@ -144,7 +144,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             <CallNotes customerId={id} customerName={c.name} onSaved={() => setVersion((v) => v + 1)} />
             <CustomerEmails customerId={id} />
           </div>
-          <div className="cp-col"><Timeline customerId={id} version={version} title="Calls, messages, emails and notes" filter /></div>
+          <div className="cp-col"><Timeline customerId={id} version={version} title="Calls, Messages, Emails and Notes" filter /></div>
         </div>
       )}
       {tab === "files" && (
@@ -154,7 +154,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
         <div className="cp-grid">
           <div className="cp-col">
             <div className="card">
-              <h2 className="cp-h">Main info</h2>
+              <h2 className="cp-h">Main Info</h2>
               <dl className="facts cp-facts">
                 {c.kind !== "residential" && person && <><dt>Contact</dt><dd>{person}</dd></>}
                 {c.kind === "residential" && c.title && <><dt>Name</dt><dd>{person}</dd></>}
@@ -219,7 +219,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             <InvoiceDefaultsBox customer={c} onEdit={() => setEditing(true)} onSaved={reload} />
             <PortalBox customer={c} busy={action.busy} onViewAs={viewAs} />
             <div className="card">
-              <h2 className="cp-h">Other contacts</h2>
+              <h2 className="cp-h">Other Contacts</h2>
               {c.contacts.length ? (
                 <ul className="plain-list">
                   {c.contacts.map((k: any) => (
@@ -237,7 +237,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
               properties={propOptions.map((p: any) => ({ id: p.id, address: [p.street, p.city].filter(Boolean).join(", ") }))} />
             {c.cancellations.length > 0 && (
               <div className="card">
-                <h2 className="cp-h">Made inactive</h2>
+                <h2 className="cp-h">Made Inactive</h2>
                 <ul className="plain-list">
                   {c.cancellations.map((x: any) => (
                     <li key={x.id}>

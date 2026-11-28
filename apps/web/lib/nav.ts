@@ -30,8 +30,8 @@ export const NAV: Record<Side, NavGroup[]> = {
         // Two dispatch boards for now: the one from the Crewdesk plan and a copy of Homeworks' beta board. One will be kept.
         { href: "/dispatch", label: "Dispatch", min: "manager", area: "customers" },
         { href: "/dispatch-beta", label: "New Dispatch", badge: "Beta", min: "manager", area: "customers" },
-        { href: "/visits", label: "Work orders" },
-        { href: "/waitlist", label: "Waiting list", min: "manager", area: "customers" },
+        { href: "/visits", label: "Work Orders" },
+        { href: "/waitlist", label: "Waiting List", min: "manager", area: "customers" },
         { href: "/todos", label: "To-dos" },
       ],
     },
@@ -40,17 +40,17 @@ export const NAV: Record<Side, NavGroup[]> = {
       items: [
         { href: "/invoices", label: "Invoices", min: "manager", area: "customers" },
         { href: "/estimates", label: "Estimates", min: "manager", area: "customers" },
-        { href: "/sales-tax", label: "Sales tax report", min: "manager", area: "customers" },
-        { href: "/invoice-layout", label: "Invoice layout", min: "admin", area: "customers" },
+        { href: "/sales-tax", label: "Sales Tax Report", min: "manager", area: "customers" },
+        { href: "/invoice-layout", label: "Invoice Layout", min: "admin", area: "customers" },
       ],
     },
     {
       // Like Homeworks' Resources: the lists the rest of the app draws on.
       key: "resources", label: "Resources", icon: "layers",
       items: [
-        { href: "/price-list", label: "Products & services", min: "manager", area: "customers" },
+        { href: "/price-list", label: "Products & Services", min: "manager", area: "customers" },
         { href: "/chemical-tracking", label: "Chemical Tracking", gate: "chemical" },
-        { href: "/custom-fields", label: "Custom fields", min: "admin" },
+        { href: "/custom-fields", label: "Custom Fields", min: "admin" },
         { href: "/settings/customers", label: "Tags", min: "admin", area: "customers" },
         { href: "/map-codes", label: "Map Codes", min: "manager", area: "customers" },
         // What Crewdesk says to customers, and when. These were the Marketing group (as in Homeworks).
@@ -77,7 +77,7 @@ export const NAV: Record<Side, NavGroup[]> = {
         { href: "/inspections", label: "Inspections" },
       ],
     },
-    { key: "reports", label: "Reports", icon: "reports", items: [{ href: "/reports/operations", label: "Operations reports", min: "manager", area: "fleet" }] },
+    { key: "reports", label: "Reports", icon: "reports", items: [{ href: "/reports/operations", label: "Operations Reports", min: "manager", area: "fleet" }] },
     // Kept for what's coming (the website and the like): one page for now, saying where its old pages went.
     { key: "marketing", label: "Marketing", icon: "megaphone", items: [{ href: "/marketing", label: "Marketing", min: "manager", area: "customers" }] },
   ],
@@ -108,7 +108,7 @@ export const NAV: Record<Side, NavGroup[]> = {
         { href: "/tax-forms", label: "Pay & Tax Forms" },
       ],
     },
-    { key: "reports", label: "Reports", icon: "reports", items: [{ href: "/reports/team", label: "Team reports", min: "manager" }] },
+    { key: "reports", label: "Reports", icon: "reports", items: [{ href: "/reports/team", label: "Team Reports", min: "manager" }] },
   ],
 };
 
@@ -132,8 +132,8 @@ export const NEW_MENU: { group: string; items: NewItem[] }[] = [
     group: "Team & Resources",
     items: [
       { label: "Employee", href: "/people?new=1", icon: "user", min: "admin", area: "people" },
-      { label: "Time off request", href: "/time-off?new=1", icon: "calendar" },
-      { label: "Product & service", href: "/price-list?new=1", icon: "billing", min: "admin", area: "customers" },
+      { label: "Time Off Request", href: "/time-off?new=1", icon: "calendar" },
+      { label: "Product & Service", href: "/price-list?new=1", icon: "billing", min: "admin", area: "customers" },
       { label: "Equipment", href: "/fleet?new=1", icon: "truck", min: "manager", area: "fleet" },
     ],
   },
@@ -147,9 +147,9 @@ export const NEW_MENU: { group: string; items: NewItem[] }[] = [
   {
     group: "Events",
     items: [
-      { label: "Work order", href: "/visits/new", icon: "clipboard", min: "manager", area: "customers" },
+      { label: "Work Order", href: "/visits/new", icon: "clipboard", min: "manager", area: "customers" },
       { label: "To-do", href: "/todos?new=1", icon: "todo" },
-      { label: "Repair order", href: "/work-orders?new=1", icon: "settings" },
+      { label: "Repair Order", href: "/work-orders?new=1", icon: "settings" },
     ],
   },
   {

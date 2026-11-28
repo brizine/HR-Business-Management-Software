@@ -93,7 +93,7 @@ export function RecordForm({ kind, record, employeeId, defaultType, onSaved, onC
         : { kind, employeeId: record?.employeeId ?? s("employeeId"), type: s("type"), date: s("date"), reason: s("reason"), incidentDate: s("incidentDate") || null, summary: s("summary"), expectations: s("expectations"), followUpDate: s("followUpDate") || null };
       run(async () => onSaved(await api<EmployeeRecord>(record ? `/reviews/${record.id}` : "/reviews", { method: record ? "PUT" : "POST", body })));
     }}>
-      <h2 style={{ margin: 0 }}>{record ? "Edit" : "New"} {kind === "review" ? "performance review" : "disciplinary action"}</h2>
+      <h2 style={{ margin: 0 }}>{record ? "Edit" : "New"} {kind === "review" ? "Performance Review" : "Disciplinary Action"}</h2>
       <div className="formgrid">
         <label>Employee
           {record ? <input value={name(record)} disabled /> : (

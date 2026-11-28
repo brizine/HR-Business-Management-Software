@@ -119,7 +119,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
       </div>
       {p.cancellations.length > 0 && (
         <div className="card" style={{ marginTop: 16 }}>
-          <h2 style={{ fontSize: 16, marginTop: 0 }}>Made inactive</h2>
+          <h2 style={{ fontSize: 16, marginTop: 0 }}>Made Inactive</h2>
           <ul className="plain-list">
             {p.cancellations.map((x: any) => (
               <li key={x.id}>

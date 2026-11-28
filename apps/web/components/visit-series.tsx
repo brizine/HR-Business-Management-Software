@@ -69,7 +69,7 @@ export function SeriesBox({ series: s, visitId, visitDate, today, canManage, onC
   return (
     <div className="card stack series-box">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ margin: 0 }}>Recurring series</h2>
+        <h2 style={{ margin: 0 }}>Recurring Series</h2>
         <SeriesBadge s={s} />
       </div>
       {note && <p className="notice" role="status" style={{ margin: 0 }}>{note}</p>}
@@ -124,7 +124,7 @@ function ChangeSeries({ s, visitId, visitDate, today, onClose, onDone }: { s: Se
       ? `Only the end changes: ${[c.made ? `${n(c.made, "more work order")} made` : "", c.removed ? `${n(c.removed, "work order")} past the new end taken off` : ""].filter(Boolean).join(", ")}. The rest stay as they are.`
       : `From ${day(from)}, ${n(c.removed, "open work order")} ${c.removed === 1 ? "is" : "are"} replaced by ${n(c.made, "new one")} (${inSentence(c.label)}). Work orders before then, and ones already started, done, skipped or invoiced, stay.`;
   return (
-    <Dialog title="Change the series" onClose={onClose}>
+    <Dialog title="Change the Series" onClose={onClose}>
       <RepeatRuleFields value={draft} onChange={setDraft} start={from} showPreview={false}
         endHint="An earlier end takes off the open work orders after it. A later end, or no end date, makes more after the last one." />
       <label style={{ maxWidth: 320 }}>When a change to how often starts
@@ -149,7 +149,7 @@ function PauseOrResume({ kind, s, today, onClose, onDone }: { kind: "pause" | "r
   const [from, setFrom] = useState(kind === "pause" ? s.next?.date ?? today : s.paused?.from && s.paused.from > today ? s.paused.from : today);
   const act = useAction();
   return (
-    <Dialog title={kind === "pause" ? "Pause the series" : "Resume the series"} onClose={onClose}>
+    <Dialog title={kind === "pause" ? "Pause the Series" : "Resume the Series"} onClose={onClose}>
       <p style={{ margin: 0 }}>
         {kind === "pause"
           ? "Its open work orders from this date on are taken off, and no more are made until you resume it. Ones already started, done or invoiced stay."

@@ -29,7 +29,7 @@ export default function W4Form() {
     }}>
       <PageHead title="Form W-4: Employee's Withholding Certificate"
         sub={<>Tells us how much federal income tax to withhold from your pay. Not sure? The IRS <a href="https://www.irs.gov/individuals/tax-withholding-estimator" target="_blank" rel="noreferrer">Tax Withholding Estimator</a> and the <a href="https://www.irs.gov/forms-pubs/about-form-w-4" target="_blank" rel="noreferrer">W-4 instructions</a> can help.</>} />
-      <Section title="Step 1: Your information">
+      <Section title="Step 1: Your Information">
         <div className="formgrid">
           <label>First name<input name="firstName" defaultValue={d.firstName} required /></label>
           <label>Middle initial<input name="middleInitial" defaultValue={d.middleInitial} maxLength={1} /></label>
@@ -44,10 +44,10 @@ export default function W4Form() {
           <label className="check"><input type="radio" name="filingStatus" value="head_of_household" defaultChecked={d.filingStatus === "head_of_household"} /> Head of household</label>
         </div>
       </Section>
-      <Section title="Step 2: Multiple jobs or spouse works" hint="Only if you hold more than one job at a time, or you're married filing jointly and your spouse also works. Check the box if there are only two jobs total; otherwise see the W-4 instructions.">
+      <Section title="Step 2: Multiple Jobs or Spouse Works" hint="Only if you hold more than one job at a time, or you're married filing jointly and your spouse also works. Check the box if there are only two jobs total; otherwise see the W-4 instructions.">
         <label className="check"><input type="checkbox" name="multipleJobs" defaultChecked={d.multipleJobs} /> There are only two jobs total (Step 2(c))</label>
       </Section>
-      <Section title="Step 3: Dependents and other credits" hint={`If your total income will be $200,000 or less ($400,000 if married filing jointly). Amounts per the ${amt.year} Form W-4: $${amt.perChildUnder17.toLocaleString()} per child under 17, $${amt.perOtherDependent} per other dependent.`}>
+      <Section title="Step 3: Dependents and Other Credits" hint={`If your total income will be $200,000 or less ($400,000 if married filing jointly). Amounts per the ${amt.year} Form W-4: $${amt.perChildUnder17.toLocaleString()} per child under 17, $${amt.perOtherDependent} per other dependent.`}>
         <div className="formgrid">
           <label>Children under 17 (count)<input type="number" min={0} value={kids} onChange={(e) => setKids(Number(e.target.value))} /></label>
           <label>Other dependents (count)<input type="number" min={0} value={others} onChange={(e) => setOthers(Number(e.target.value))} /></label>
@@ -64,7 +64,7 @@ export default function W4Form() {
           <label>Other dependents amount ($)<input name="otherDependentsAmount" type="number" min={0} step="1" defaultValue={d.otherDependentsAmount ?? 0} /></label>
         </div>
       </Section>
-      <Section title="Step 4 (optional): Other adjustments">
+      <Section title="Step 4 (Optional): Other Adjustments">
         <div className="formgrid">
           <label>4(a) Other income, yearly ($)<input name="otherIncome" type="number" min={0} defaultValue={d.otherIncome ?? 0} /></label>
           <label>4(b) Deductions, yearly ($)<input name="deductions" type="number" min={0} defaultValue={d.deductions ?? 0} /></label>

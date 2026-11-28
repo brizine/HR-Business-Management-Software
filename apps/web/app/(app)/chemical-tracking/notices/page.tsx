@@ -30,7 +30,7 @@ export default function Notices() {
   const toPrint = rows.filter((n) => n.status === "to_print");
   return (
     <>
-      <PageHead title="Customer notices" sub="After a chemical work order is completed, the customer gets what was applied and how long to stay off the lawn: by email, text or a printed notice, as each property is set.">
+      <PageHead title="Customer Notices" sub="After a chemical work order is completed, the customer gets what was applied and how long to stay off the lawn: by email, text or a printed notice, as each property is set.">
         {toPrint.length > 0 && <Link className="btn primary" href={`/chemical-tracking/notices/print?ids=${toPrint.map((n) => n.id).join(",")}`}>Print {toPrint.length} waiting</Link>}
       </PageHead>
       <NoticeSettings />

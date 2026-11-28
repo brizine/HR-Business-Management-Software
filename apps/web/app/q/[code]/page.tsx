@@ -49,7 +49,7 @@ export default function Scan({ params }: { params: Promise<{ code: string }> }) 
   if (error) {
     return (
       <div className="scan">
-        <h1>Label not recognized</h1>
+        <h1>Label Not Recognized</h1>
         <p>{error}. The label may be from another company, or it was replaced with a new one.</p>
         <Link className="btn" href="/fleet">Browse equipment</Link>
       </div>

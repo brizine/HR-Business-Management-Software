@@ -71,7 +71,7 @@ export function VisitFiles({ visitId, base, canAdd, canManage, meId, onCount }: 
   return (
     <div className="card stack">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ margin: 0 }}>Photos &amp; documents{files.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {files.length}</span> : null}</h2>
+        <h2 style={{ margin: 0 }}>Photos &amp; Documents{files.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {files.length}</span> : null}</h2>
         {canAdd && <button type="button" className="btn" disabled={!!busy} onClick={() => input.current?.click()}><Icon name="plus" size={14} /> Add</button>}
       </div>
       {canAdd && (

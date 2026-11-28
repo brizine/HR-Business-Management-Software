@@ -244,7 +244,7 @@ export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: 
       try { await api(`/invoices/${invoice.id}/send`, { body: { via, emailTo: to || undefined, message: message || undefined } }); onDone(); }
       catch (err) { setError((err as Error).message); } finally { setBusy(false); }
     }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>{resend ? "Send again" : "Send invoice"}</h2>
+      <h2 style={{ fontSize: 16, margin: 0 }}>{resend ? "Send Again" : "Send Invoice"}</h2>
       {!resend && <p className="muted" style={{ margin: 0 }}>Sending gives the invoice its number.</p>}
       <label className="check"><input type="checkbox" checked={email} onChange={(e) => setEmail(e.target.checked)} /> Email the PDF to {invoice.customer.email ?? <em>no email on file</em>}{invoice.customer.copies?.length ? `, copying ${invoice.customer.copies.map((c: any) => c.email).join(", ")}` : ""}</label>
       {email && (
@@ -279,7 +279,7 @@ export function PaymentForm({ invoice, onDone, onClose }: { invoice: any; onDone
       try { await api(`/invoices/${invoice.id}/payments`, { body: { amountCents, method, receivedOn, reference: reference || undefined, note: note || undefined } }); onDone(); }
       catch (err) { setError((err as Error).message); } finally { setBusy(false); }
     }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>Record a payment</h2>
+      <h2 style={{ fontSize: 16, margin: 0 }}>Record a Payment</h2>
       <div className="formgrid">
         <label>Amount ($)<input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required /></label>
         <label>Method

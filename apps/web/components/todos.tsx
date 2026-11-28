@@ -424,7 +424,7 @@ export function TodoForm({ todo, preset, today, onSaved, onCancel }: {
 
   return (
     <form className="card stack todo-form" onSubmit={submit}>
-      <h2>{todo ? "Edit to-do" : "New to-do"}</h2>
+      <h2>{todo ? "Edit To-do" : "New To-do"}</h2>
       <label>To-do title or description *<input required autoFocus maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Call the HOA about the gate code" /></label>
 
       <h3 className="todo-section">Customer</h3>
@@ -554,7 +554,7 @@ export function TodoForm({ todo, preset, today, onSaved, onCancel }: {
 
       {!todo && (
         <>
-          <h3 className="todo-section">Photos / documents</h3>
+          <h3 className="todo-section">Photos / Documents</h3>
           <div className="file-drop" role="button" tabIndex={0} onClick={() => fileInput.current?.click()}
             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.current?.click(); } }}
             onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); setPending((p) => [...p, ...e.dataTransfer.files]); }}>
@@ -607,7 +607,7 @@ export function WorkTracking({ t, onChange, canWork }: { t: Todo; onChange: (t: 
   const clock = `${Math.floor(secs / 3600)}:${pad(Math.floor((secs % 3600) / 60))}:${pad(secs % 60)}`;
   return (
     <div className="card stack work-tracking">
-      <h2 style={{ margin: 0 }}>Work tracking</h2>
+      <h2 style={{ margin: 0 }}>Work Tracking</h2>
       <div className="work-clock" aria-live="off" aria-label={`Tracked ${formatMinutes(trackedMinutes({ trackedSeconds: t.trackedSeconds, startedAt: t.doneAt ? null : t.startedAt }, now))}`}>{clock}</div>
       {t.budgetedHours ? <p className="muted" style={{ margin: 0 }}>Budgeted {t.budgetedHours} h</p> : null}
       {t.doneAt ? (
@@ -647,7 +647,7 @@ export function DispatcherNotes({ todoId, canAdd, canManage, meId, onCount }: { 
   return (
     <div className="card stack">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ margin: 0 }}>Notes for the dispatcher{notes.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {notes.length}</span> : null}</h2>
+        <h2 style={{ margin: 0 }}>Notes for the Dispatcher{notes.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {notes.length}</span> : null}</h2>
         {canAdd && !adding && <button type="button" className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add new note</button>}
       </div>
       {notes.length ? (

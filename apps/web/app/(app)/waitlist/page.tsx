@@ -100,7 +100,7 @@ export default function WaitingListPage() {
 
   return (
     <>
-      <PageHead title="Waiting list" sub={d ? `${all.length} waiting${d.requireCard ? " · card on file required" : ""}` : "Loading…"}>
+      <PageHead title="Waiting List" sub={d ? `${all.length} waiting${d.requireCard ? " · card on file required" : ""}` : "Loading…"}>
         <Popover open={legendOpen} setOpen={setLegendOpen} label="Badges" align="right" className="cl-pop-wide">
           <div className="wl-legend-list">{badgeLegend()}</div>
         </Popover>

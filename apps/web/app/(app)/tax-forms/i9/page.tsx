@@ -25,7 +25,7 @@ export default function I9Form() {
     }}>
       <PageHead title="Form I-9, Section 1: Employment Eligibility Verification"
         sub={<>Every new employee fills this out by their first day. Then, within 3 business days, bring HR original documents from the <a href="https://www.uscis.gov/i-9-central/form-i-9-acceptable-documents" target="_blank" rel="noreferrer">Lists of Acceptable Documents</a> (for example a U.S. passport, or a driver&apos;s license plus a Social Security card). You choose which documents to show.</>} />
-      <Section title="Your information">
+      <Section title="Your Information">
         <div className="formgrid">
           <label>Last name (family name)<input name="lastName" defaultValue={d.lastName} required /></label>
           <label>First name (given name)<input name="firstName" defaultValue={d.firstName} required /></label>

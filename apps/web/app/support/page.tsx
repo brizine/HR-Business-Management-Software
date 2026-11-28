@@ -18,13 +18,13 @@ export default function Support() {
         ProSpray Management is the employee app for {COMPANY}. Accounts are set up by the company for our employees.
       </p>
 
-      <h2>Contact us</h2>
+      <h2>Contact Us</h2>
       <ul>
         <li>Email: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></li>
         <li>Employees can also ask their manager or the {COMPANY} office.</li>
       </ul>
 
-      <h2>Common questions</h2>
+      <h2>Common Questions</h2>
       <ul>
         <li><strong>I forgot my password:</strong> use <Link href="/forgot-password">Forgot password</Link> on the sign-in
           page, or ask an administrator to send a new invitation.</li>

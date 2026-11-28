@@ -839,7 +839,7 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
     <div className="cal-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <form className="cal-modal card stack wl-edit" role="dialog" aria-label="Edit work orders" onSubmit={submit}>
         <div className="row" style={{ justifyContent: "space-between" }}>
-          <h2 style={{ margin: 0 }}>Edit {rows.length} work order{rows.length === 1 ? "" : "s"}</h2>
+          <h2 style={{ margin: 0 }}>Edit {rows.length} Work Order{rows.length === 1 ? "" : "s"}</h2>
           <button type="button" className="btn sm" onClick={onClose} aria-label="Close"><Icon name="close" size={14} /></button>
         </div>
         <p className="muted" style={{ margin: 0 }}>{totalsText(t)}</p>
@@ -1013,7 +1013,7 @@ export function CardOnFileCard({ value, onSaved }: { value: boolean; onSaved: (v
   const act = useAction();
   return (
     <div className="card stack">
-      <h2 style={{ margin: 0 }}>Card on file required</h2>
+      <h2 style={{ margin: 0 }}>Card on File Required</h2>
       <p className="muted" style={{ margin: 0 }}>Work orders for customers with no card or bank account on file show &quot;Needs card&quot; on the waiting list and can&apos;t be scheduled until one is added. You can turn it off for one customer or property (with why) on their page.</p>
       <label className="check"><input type="checkbox" checked={value} disabled={act.busy} onChange={(e) => act.run(async () => { await api("/waitlist/settings", { method: "PUT", body: { requireCardOnFile: e.target.checked } }); onSaved(e.target.checked); })} /> Require a card or bank account on file before scheduling</label>
       <ErrorBox error={act.error} />
@@ -1103,7 +1103,7 @@ export function exportCsv(rows: WaitRow[], columns: string[], crews: Crew[]) {
 
 /** Ready-made views. */
 export const BUILT_IN_WAIT_VIEWS: WaitView[] = [
-  { name: "Waiting list", filters: [], columns: DEFAULT_WL_COLUMNS, sort: { key: "due", dir: "asc" } },
+  { name: "Waiting List", filters: [], columns: DEFAULT_WL_COLUMNS, sort: { key: "due", dir: "asc" } },
   { name: "Closing or missed", filters: [{ key: "badge", value: "closing" }, { key: "badge", value: "missed" }], columns: DEFAULT_WL_COLUMNS, sort: { key: "due", dir: "asc" } },
   { name: "High priority", filters: [{ key: "priority", value: "high" }], columns: DEFAULT_WL_COLUMNS, sort: { key: "due", dir: "asc" } },
   { name: "Needs a card", filters: [{ key: "badge", value: "needs_card" }], columns: [...DEFAULT_WL_COLUMNS.filter((k) => k !== "badges"), "customer", "badges"], sort: { key: "customer", dir: "asc" } },
@@ -1148,7 +1148,7 @@ export function BoardPicker({ here, view, builtIn, saved, defaults, isAdmin, onP
   isAdmin: boolean; onPick: (v: WaitView) => void; onDelete: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const boards = [{ key: "waitlist", href: "/waitlist", label: "Waiting list" }, { key: "dispatch", href: "/dispatch", label: "Dispatch board" }] as const;
+  const boards = [{ key: "waitlist", href: "/waitlist", label: "Waiting List" }, { key: "dispatch", href: "/dispatch", label: "Dispatch Board" }] as const;
   return (
     <Popover open={open} setOpen={setOpen} label={<><Icon name="layers" size={14} /> {view.name} ▾</>}>
       <div className="cl-menu">

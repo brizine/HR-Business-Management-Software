@@ -20,7 +20,7 @@ export default function Access() {
         sub="Chemical Tracking holds the product rates, costs and state records, so only admins and the people added here can open it. Everyone else, managers included, can't." />
       <ErrorBox error={data.error ?? act.error} />
       <div className="card tablewrap">
-        <h3 style={{ margin: "0 0 8px" }}>Can open Chemical Tracking</h3>
+        <h3 style={{ margin: "0 0 8px" }}>Can Open Chemical Tracking</h3>
         {withAccess.length ? (
           <table>
             <tbody>{withAccess.map((p) => (
@@ -35,7 +35,7 @@ export default function Access() {
       </div>
       {manage ? (
         <div className="card tablewrap" style={{ marginTop: 16 }}>
-          <h3 style={{ margin: "0 0 8px" }}>Add someone</h3>
+          <h3 style={{ margin: "0 0 8px" }}>Add Someone</h3>
           {others.length ? (
             <table>
               <tbody>{others.map((p) => (

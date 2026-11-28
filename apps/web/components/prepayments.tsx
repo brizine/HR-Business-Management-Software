@@ -65,7 +65,7 @@ export function PrepaymentForm({ customerId, properties, onDone, onClose }: { cu
         onDone(r);
       });
     }}>
-      <h3 style={{ margin: 0, fontSize: 15 }}>Take a prepayment</h3>
+      <h3 style={{ margin: 0, fontSize: 15 }}>Take a Prepayment</h3>
       <p className="muted" style={{ margin: 0 }}>Money paid ahead. It pays this customer&apos;s invoices as they&apos;re sent, each with its share of any prepay discount.</p>
       <div className="formgrid">
         <label>What it covers (the customer sees this)<input required maxLength={200} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="2027 season: rounds 1-7" /></label>

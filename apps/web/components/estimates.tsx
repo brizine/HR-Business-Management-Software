@@ -163,7 +163,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
 
   return (
     <form className="card stack est-form" onSubmit={submit}>
-      <h2 style={{ margin: 0, fontSize: 18 }}>{estimate ? `Edit estimate ${estimate.number}` : "New estimate"}</h2>
+      <h2 style={{ margin: 0, fontSize: 18 }}>{estimate ? `Edit Estimate ${estimate.number}` : "New Estimate"}</h2>
       <label>Estimate title or description (optional)<input maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="2027 lawn care program" /></label>
       <div className="formgrid">
         {customer ? (

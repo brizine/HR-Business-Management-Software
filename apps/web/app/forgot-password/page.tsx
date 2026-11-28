@@ -11,7 +11,7 @@ export default function ForgotPassword() {
   return (
     <div className="authwrap">
       <div className="card authcard">
-        <h1>Reset your password</h1>
+        <h1>Reset Your Password</h1>
         {sent ? (
           <>
             <p>If <strong>{sent}</strong> has a Crewdesk account, we&apos;ve emailed it a link to choose a new password. The link works for an hour.</p>

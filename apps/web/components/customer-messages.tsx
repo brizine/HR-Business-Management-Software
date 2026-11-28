@@ -54,7 +54,7 @@ export function EmailComposer({ selection, audience, onClose, onSent }: { select
   return (
     <section className="card stack cm-compose" aria-label="Email customers">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ fontSize: 16, margin: 0 }}>Email customers</h2>
+        <h2 style={{ fontSize: 16, margin: 0 }}>Email Customers</h2>
         <button type="button" className="btn" onClick={onClose} aria-label="Close">✕</button>
       </div>
       <p className="muted" style={{ margin: 0 }}>
@@ -142,7 +142,7 @@ export function CopyPhones({ selection, onClose }: { selection: Selection; onClo
   return (
     <section className="card stack" aria-label="Phone numbers for texting">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ fontSize: 16, margin: 0 }}>Phone numbers for texting</h2>
+        <h2 style={{ fontSize: 16, margin: 0 }}>Phone Numbers for Texting</h2>
         <button type="button" className="btn" onClick={onClose} aria-label="Close">✕</button>
       </div>
       <ErrorBox error={error} />
@@ -179,7 +179,7 @@ export function CustomerEmails({ customerId }: { customerId: string }) {
   if (!d || (!d.messages.length && !d.emailOptOutAt)) return null;
   return (
     <div className="card">
-      <h2 style={{ fontSize: 16, marginTop: 0 }}>Emails to customers</h2>
+      <h2 style={{ fontSize: 16, marginTop: 0 }}>Emails to Customers</h2>
       {d.emailOptOutAt && (
         <p className="row" style={{ gap: 8 }}>
           <span className="badge">Unsubscribed {fmtDate(d.emailOptOutAt)}</span>

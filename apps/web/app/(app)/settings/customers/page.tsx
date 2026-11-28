@@ -18,7 +18,7 @@ export default function CustomerSettings() {
   return (
     <>
       <SettingsTabs />
-      <PageHead title="Customers & billing" sub="Invoice numbering and terms, late fees, auto-sending, estimate deposits, card on file, tags and reasons for going inactive." />
+      <PageHead title="Customers & Billing" sub="Invoice numbering and terms, late fees, auto-sending, estimate deposits, card on file, tags and reasons for going inactive." />
       {can("admin", "customers") ? <><BillingCard /><LateFeesCard /><AutoSendCard /><EstimateDepositCard /><CardRule /><TagsCard /><ReasonsCard /></> : <p className="muted">Only admins in Customers &amp; billing can change these.</p>}
     </>
   );
@@ -114,7 +114,7 @@ function ReasonsCard() {
   return (
     <div className="card">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ fontSize: 16, margin: 0 }}>Reasons for going inactive</h2>
+        <h2 style={{ fontSize: 16, margin: 0 }}>Reasons for Going Inactive</h2>
         <button className="btn primary" onClick={() => setEditing("new")}>Add reason</button>
       </div>
       <p className="muted">The drop-down shown when a customer or property is made inactive. A reason you no longer use can be made inactive itself; it stays on past records.</p>

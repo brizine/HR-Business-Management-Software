@@ -113,7 +113,7 @@ export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, on
     return (
       <div className="cal-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         <div className="cal-modal card stack" role="dialog" aria-modal="true" aria-label="Route stops">
-          <div className="row" style={{ justifyContent: "space-between" }}><h2 style={{ margin: 0 }}>Route stops</h2><button type="button" className="btn sm" onClick={onClose} aria-label="Close"><Icon name="close" size={14} /></button></div>
+          <div className="row" style={{ justifyContent: "space-between" }}><h2 style={{ margin: 0 }}>Route Stops</h2><button type="button" className="btn sm" onClick={onClose} aria-label="Close"><Icon name="close" size={14} /></button></div>
           <p className="muted" style={{ margin: 0 }}>No crew has work on this day yet. Give work orders a crew first (drag them into a crew&apos;s rows, or use Edit work orders), then route them.</p>
         </div>
       </div>
@@ -123,7 +123,7 @@ export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, on
     <div className="cal-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="cal-modal card stack rs" role="dialog" aria-modal="true" aria-label="Route stops">
         <div className="row" style={{ justifyContent: "space-between" }}>
-          <h2 style={{ margin: 0 }}>Route stops</h2>
+          <h2 style={{ margin: 0 }}>Route Stops</h2>
           <button type="button" className="btn sm" onClick={close} aria-label="Close"><Icon name="close" size={14} /></button>
         </div>
         <div className="row rs-head">

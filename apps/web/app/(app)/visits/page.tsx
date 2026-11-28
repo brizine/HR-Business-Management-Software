@@ -61,7 +61,7 @@ function WorkOrders() {
 
   return (
     <>
-      <PageHead title="Work orders" sub={list.data ? `${items.length}${list.data.more ? "+" : ""} shown${manager && total ? ` · ${formatMoney(total)}` : ""}` : undefined}>
+      <PageHead title="Work Orders" sub={list.data ? `${items.length}${list.data.more ? "+" : ""} shown${manager && total ? ` · ${formatMoney(total)}` : ""}` : undefined}>
         <Link className="btn" href="/calendar">Calendar</Link>
         {manager && <Link className="btn primary" href="/visits/new">New work order</Link>}
       </PageHead>

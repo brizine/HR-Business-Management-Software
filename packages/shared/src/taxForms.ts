@@ -13,9 +13,9 @@ export const TAX_FORM_TYPES = ["w4", "i9", "direct_deposit"] as const;
 export type TaxFormType = (typeof TAX_FORM_TYPES)[number];
 
 export const TAX_FORM_LABELS: Record<TaxFormType, string> = {
-  w4: "Form W-4 (federal tax withholding)",
-  i9: "Form I-9 (employment eligibility)",
-  direct_deposit: "Direct deposit authorization",
+  w4: "Form W-4 (Federal Tax Withholding)",
+  i9: "Form I-9 (Employment Eligibility)",
+  direct_deposit: "Direct Deposit Authorization",
 };
 
 /** Onboarding tasks can require one of these; "i9_section2" is the employer's part, done by an admin. */
@@ -27,8 +27,8 @@ export const W4_AMOUNTS = { year: 2026, perChildUnder17: 2200, perOtherDependent
 
 /** Statements the person signs, word for word from the forms. */
 export const ATTESTATIONS = {
-  w4: "Under penalties of perjury, I declare that this certificate, to the best of my knowledge and belief, is true, correct, and complete.",
-  i9: "I am aware that federal law provides for imprisonment and/or fines for false statements, or the use of false documents, in connection with the completion of this form. I attest, under penalty of perjury, that this information, including my selection of the box attesting to my citizenship or immigration status, is true and correct.",
+  w4: "Under Penalties of Perjury, I Declare That This Certificate, to the Best of My Knowledge and Belief, Is True, Correct, and Complete.",
+  i9: "I Am Aware That Federal Law Provides for Imprisonment and/or Fines for False Statements, or the Use of False Documents, in Connection with the Completion of This Form. I Attest, Under Penalty of Perjury, That This Information, Including My Selection of the Box Attesting to My Citizenship or Immigration Status, Is True and Correct.",
   i9Employer:
     "I attest, under penalty of perjury, that (1) I have examined the documentation presented by the above-named employee, (2) the above-listed documentation appears to be genuine and to relate to the employee named, and (3) to the best of my knowledge, the employee is authorized to work in the United States.",
   directDeposit:

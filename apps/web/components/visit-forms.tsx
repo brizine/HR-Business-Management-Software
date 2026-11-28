@@ -479,7 +479,7 @@ function FormPreview({ name, def, onClose }: { name: string; def: FormDef; onClo
   return (
     <Dialog title="Visit Form Preview" onClose={onClose} foot={<><button type="button" className="btn hw-soft" onClick={printForm}><Icon name="print" size={14} /> Print</button><button type="button" className="btn hw-and" onClick={onClose}>Close</button></>}>
       <div className="hwf-print">
-        <h2 className="hwf-print-title">{name || "Visit form"}</h2>
+        <h2 className="hwf-print-title">{name || "Visit Form"}</h2>
         <FormView def={def} answers={answers} signature={signature} signatures={signatures} onAnswers={setAnswers} onSignature={setSignature} onSignatures={setSignatures} />
       </div>
     </Dialog>
@@ -568,7 +568,7 @@ export function WorkOrderForms({ visitId, forms, onChanged }: { visitId: string;
   if (!forms.length) return null;
   return (
     <div className="card hwf-wo">
-      <h3>Visit forms</h3>
+      <h3>Visit Forms</h3>
       <ol className="hwf-wo-list">
         {forms.map((f) => (
           <li key={f.id}>
@@ -742,7 +742,7 @@ export function CustomerForms({ customerId }: { customerId: string }) {
   return (
     <div className="card hwf-wo">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 className="cp-h">Visit forms<span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {list.data!.total} submitted</span></h2>
+        <h2 className="cp-h">Visit Forms<span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {list.data!.total} submitted</span></h2>
         {list.data!.total > rows.length && <Link href={`/visit-forms?tab=submitted&customerId=${customerId}`}>See all</Link>}
       </div>
       <ol className="hwf-wo-list">

@@ -207,7 +207,7 @@ export default function AssetDetail({ params }: { params: Promise<{ id: string }
           </div>
         </div>
       </div>
-      <DocumentList assetId={id} title="Asset documents (registration, insurance, manuals)" />
+      <DocumentList assetId={id} title="Asset Documents (Registration, Insurance, Manuals)" />
     </>
   );
 }

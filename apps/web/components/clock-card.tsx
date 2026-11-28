@@ -48,7 +48,7 @@ export function useClockPunch() {
 }
 
 /** Clock in or out as the signed-in person (Time clock page and their own employee page). */
-export function ClockCard({ title = "My time clock" }: { title?: string }) {
+export function ClockCard({ title = "My Time Clock" }: { title?: string }) {
   const { status, open, rule, busy, error, result, punch } = useClockPunch();
 
   return (

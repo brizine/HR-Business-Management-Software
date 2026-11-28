@@ -38,7 +38,7 @@ function PrintNoticesInner() {
   return (
     <>
       <div className="noprint">
-        <PageHead title={`Print ${pages?.length ?? ""} notice${pages?.length === 1 ? "" : "s"}`} sub="One to a page. Leave at the door or mail.">
+        <PageHead title={`Print ${pages?.length ?? ""} Notice${pages?.length === 1 ? "" : "s"}`} sub="One to a page. Leave at the door or mail.">
           <button className="btn primary" onClick={() => window.print()} disabled={!pages?.length}>Print</button>
           {waiting.length > 0 && !done && <button className="btn" disabled={act.busy} onClick={markPrinted}>Mark {waiting.length} printed</button>}
           {done && <span className="badge ok">Marked printed</span>}

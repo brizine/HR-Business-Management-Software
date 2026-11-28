@@ -300,7 +300,7 @@ export function MapCodesEditor() {
 
         {draft ? (
           <div className="card stack" style={{ margin: 0 }}>
-            <h2 style={{ margin: 0 }}>{draft.id ? `Map code ${codes.find((c) => c.id === draft.id)?.code ?? ""}` : "New map code"}</h2>
+            <h2 style={{ margin: 0 }}>{draft.id ? `Map Code ${codes.find((c) => c.id === draft.id)?.code ?? ""}` : "New Map Code"}</h2>
             <div className="formgrid">
               <label>Code *<input required maxLength={20} value={draft.code} autoFocus={!draft.id && !draft.code} onChange={(e) => setDraft({ ...draft, code: e.target.value })} placeholder="801" /></label>
               <label>Name (optional)<input maxLength={80} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Central Norman" /></label>
@@ -359,7 +359,7 @@ export function MapCodesEditor() {
           <>
             <div className="card stack" style={{ margin: 0 }}>
               <div className="row" style={{ justifyContent: "space-between" }}>
-                <h2 style={{ margin: 0 }}>Map codes{codes.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {codes.length}</span> : null}</h2>
+                <h2 style={{ margin: 0 }}>Map Codes{codes.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {codes.length}</span> : null}</h2>
                 {admin && <button type="button" className="btn primary" onClick={() => startNew()}><Icon name="plus" size={14} /> New map code</button>}
               </div>
               {codes.length ? (
@@ -390,7 +390,7 @@ export function MapCodesEditor() {
             </div>
 
             <div className="card stack" style={{ margin: 0 }}>
-              <h2 style={{ margin: 0 }}>Automatic map codes <span className={`badge ${auto ? "ok" : ""}`}>{auto ? "On" : "Off"}</span></h2>
+              <h2 style={{ margin: 0 }}>Automatic Map Codes <span className={`badge ${auto ? "ok" : ""}`}>{auto ? "On" : "Off"}</span></h2>
               {auto ? (
                 <p style={{ margin: 0 }}>A property&apos;s Map Code is the code of the outline its pin is in. A new property gets it as it&apos;s added; redrawing an outline moves the properties it changes (you see the list first). A code typed by hand is left alone.</p>
               ) : (
@@ -406,7 +406,7 @@ export function MapCodesEditor() {
             </div>
 
             <div className="card stack" style={{ margin: 0 }}>
-              <h2 style={{ margin: 0 }}>Trip charges <span className={`badge ${tripsOn ? "ok" : ""}`}>{tripsOn ? "On" : "Off"}</span></h2>
+              <h2 style={{ margin: 0 }}>Trip Charges <span className={`badge ${tripsOn ? "ok" : ""}`}>{tripsOn ? "On" : "Off"}</span></h2>
               {tripsOn ? (
                 <p style={{ margin: 0 }}>A new work order for a property in a map code with a trip charge gets it as its own line, and so does each round of a package put on a property there. {tripAmounts ? `${tripAmounts} map code${tripAmounts === 1 ? " has" : "s have"} one.` : "No map code has an amount yet: open one to set it."}</p>
               ) : (
@@ -422,7 +422,7 @@ export function MapCodesEditor() {
             </div>
 
             <div className="card stack" style={{ margin: 0 }}>
-              <h2 style={{ margin: 0 }}>Needs attention</h2>
+              <h2 style={{ margin: 0 }}>Needs Attention</h2>
               <details>
                 <summary>{properties(placed.outside.length)} outside every outline</summary>
                 <p className="muted" style={{ margin: "6px 0", fontSize: 13 }}>{auto ? "They have no Map Code unless one is typed by hand." : "With automatic map codes on they'd have no Map Code."} Draw or stretch an outline over them, or leave them out on purpose.</p>
@@ -459,21 +459,21 @@ export function MapCodesEditor() {
         </Dialog>
       )}
       {asking?.kind === "delete" && (
-        <Dialog title={`Delete map code ${asking.code.code}?`} action="Delete" danger busy={ask.busy} error={ask.error} onNo={() => setAsking(null)}
+        <Dialog title={`Delete Map Code ${asking.code.code}?`} action="Delete" danger busy={ask.busy} error={ask.error} onNo={() => setAsking(null)}
           onYes={() => ask.run(async () => { const r = await api<{ changed: number }>(`/map-codes/${asking.code.id}`, { method: "DELETE" }); close(); setAsking(null); reload(); setNote(`Deleted ${asking.code.code}.${r.changed ? ` ${properties(r.changed)} changed Map Code.` : ""}`); })}>
           <p style={{ margin: 0 }}>Its outline comes off the map. This can&apos;t be undone (it can be drawn again).</p>
           {asking.plan ? <PlanSummary plan={asking.plan} /> : <p className="muted" style={{ margin: 0 }}>Automatic map codes are off, so the codes on properties stay as they are.</p>}
         </Dialog>
       )}
       {asking?.kind === "on" && (
-        <Dialog title="Turn on automatic map codes?" action="Turn on and apply" busy={ask.busy} error={ask.error} onNo={() => setAsking(null)}
+        <Dialog title="Turn On Automatic Map Codes?" action="Turn on and apply" busy={ask.busy} error={ask.error} onNo={() => setAsking(null)}
           onYes={() => ask.run(async () => { const r = await api<{ changed: number }>("/map-codes/auto", { body: { on: true } }); setAsking(null); reload(); setNote(`Automatic map codes are on. ${properties(r.changed)} changed Map Code.`); })}>
           <p style={{ margin: 0 }}>Every property with a pin takes the code of the outline it&apos;s in. Codes typed on properties are replaced.</p>
           <PlanSummary plan={asking.plan} turningOn />
         </Dialog>
       )}
       {asking?.kind === "off" && (
-        <Dialog title="Turn off automatic map codes?" action="Turn off" busy={ask.busy} error={ask.error} onNo={() => setAsking(null)}
+        <Dialog title="Turn Off Automatic Map Codes?" action="Turn off" busy={ask.busy} error={ask.error} onNo={() => setAsking(null)}
           onYes={() => ask.run(async () => { await api("/map-codes/auto", { body: { on: false } }); setAsking(null); reload(); setNote("Automatic map codes are off. The codes on properties stay as they are."); })}>
           <p style={{ margin: 0 }}>The codes on properties stay as they are, and new properties stop getting one from the outlines. Outlines can be redrawn without moving any property.</p>
         </Dialog>

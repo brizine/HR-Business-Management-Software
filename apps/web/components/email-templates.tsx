@@ -229,7 +229,7 @@ function SavedRowEditor({ saved, onClose, onSaved }: { saved: Saved; onClose: ()
   return (
     <div className="hwe-preview" role="dialog" aria-modal="true" aria-label="Edit saved row">
       <div className="hwe-preview-head">
-        <h2>Edit saved row</h2>
+        <h2>Edit Saved Row</h2>
         <span style={{ fontSize: 13 }}>{saved.usedIn ? <>In {many(saved.usedIn, "template")}. Saving changes {saved.usedIn === 1 ? "it" : "them all"}.</> : "Not used in a template yet."}</span>
         <button type="button" className="btn hw-soft" onClick={onClose}>Cancel</button>
         <button type="button" className="btn" disabled={act.busy} onClick={save}>{act.busy ? "Saving…" : "✓ Save row"}</button>
@@ -343,7 +343,7 @@ function HeaderDialog({ info, borrowed, admin, onClose, onDone }: { info: RowsIn
     await onDone({ id: made.id, name: made.name, row: made.row }, done);
   });
   return (
-    <Dialog title="My header" className="hwe-header" onClose={onClose}
+    <Dialog title="My Header" className="hwe-header" onClose={onClose}
       foot={<><button type="button" className="btn hw-soft" onClick={onClose}>Close</button><button type="button" className="btn primary" disabled={act.busy} onClick={save}>{act.busy ? "Saving…" : swap ? "Save and replace the pictures" : "Save header"}</button></>}>
       <p style={{ margin: 0 }}>{info.logoUrl ? "Your logo over a line of your color." : <>Your company name over a line of your color. Add a logo in <Link href="/settings/company-info">Company info</Link> and it&apos;s used instead.</>} It&apos;s kept as the saved row <strong>Header</strong>: put it in any template, and change it once to change it everywhere.{have && " Anything you've added to your header stays; only its colors change here."}</p>
       <ColorPick label="Background" value={color} onChange={setColor}>
@@ -378,7 +378,7 @@ function PreviewMode({ subject, design, onClose }: { subject: string; design: Em
   return (
     <div className="hwe-preview" role="dialog" aria-modal="true" aria-label="Preview mode">
       <div className="hwe-preview-head">
-        <h2>Preview mode</h2>
+        <h2>Preview Mode</h2>
         <span className="eb-seg" role="radiogroup" aria-label="Device">
           {([["d", "Desktop"], ["t", "Tablet"], ["m", "Mobile"]] as const).map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={device === k} className={device === k ? "on" : ""} onClick={() => setDevice(k)}>{label}</button>)}
         </span>
@@ -410,7 +410,7 @@ function SendTest({ subject, design, mine, onClose, onSent }: { subject: string;
     void act.run(async () => { const r = await api<{ to: string }>("/templates/test", { body: { channel: "email", subject: subject || "Test Subject", design, to: email } }); onSent(r.to); });
   };
   return (
-    <Dialog title="Send test email" className="hwe-small" onClose={onClose} foot={<><button type="button" className="btn hw-soft" onClick={onClose}>Close</button><button type="button" className="btn primary" disabled={act.busy} onClick={send}>{act.busy ? "Sending…" : "Send"}</button></>}>
+    <Dialog title="Send Test Email" className="hwe-small" onClose={onClose} foot={<><button type="button" className="btn hw-soft" onClick={onClose}>Close</button><button type="button" className="btn primary" disabled={act.busy} onClick={send}>{act.busy ? "Sending…" : "Send"}</button></>}>
       <label className="hw-field">
         <span>Enter an email address to send a test email</span>
         <small style={{ fontSize: "85%" }}><b>Please note:</b> Merge tags are filled in with example values in test emails</small>

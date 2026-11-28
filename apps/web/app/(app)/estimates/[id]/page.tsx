@@ -105,11 +105,11 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
           </div>
           <div className="grid cols-2">
             <div className="card"><h2 style={{ fontSize: 16, marginTop: 0 }}>Terms</h2><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{e.terms || <span className="muted">None</span>}</p></div>
-            <div className="card"><h2 style={{ fontSize: 16, marginTop: 0 }}>Notes for the customer</h2><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{e.customerNotes || <span className="muted">None</span>}</p></div>
+            <div className="card"><h2 style={{ fontSize: 16, marginTop: 0 }}>Notes for the Customer</h2><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{e.customerNotes || <span className="muted">None</span>}</p></div>
           </div>
           {e.deposit && <DepositBox e={e} onChange={(msg) => done(msg)} />}
           <div className="card">
-            <h2 style={{ fontSize: 16, marginTop: 0 }}>For the office</h2>
+            <h2 style={{ fontSize: 16, marginTop: 0 }}>For the Office</h2>
             <dl className="facts">
               <dt>Internal notes</dt><dd style={{ whiteSpace: "pre-wrap" }}>{e.internalNotes || "—"}</dd>
               {e.requestedAt && <><dt>Asked for</dt><dd>{new Date(e.requestedAt).toLocaleString()}</dd></>}
@@ -164,7 +164,7 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: () => void; onCl
   const { busy, error, run } = useAction();
   return (
     <form className="card stack" onSubmit={(ev) => { ev.preventDefault(); run(async () => { await api(`/estimates/${e.id}/send`, { body: { emailTo: to || undefined, message: message || undefined } }); onDone(); }); }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>{e.sentAt ? "Send again" : "Send"} estimate {e.number}</h2>
+      <h2 style={{ fontSize: 16, margin: 0 }}>{e.sentAt ? "Send Again" : "Send"} Estimate {e.number}</h2>
       <p className="muted" style={{ margin: 0 }}>It&apos;s emailed with the PDF and a link where they can see it, choose any options and accept, decline or ask for changes. You&apos;ll get a notification when they answer.</p>
       <div className="formgrid">
         <label>To<input type="email" placeholder={e.customer.email ?? "Their email address"} value={to} onChange={(ev) => setTo(ev.target.value)} required={!e.customer.email} /><span className="muted" style={{ fontSize: 12 }}>{e.customer.email ? `Blank: ${e.customer.email}` : "This customer has no email on file"}</span></label>
@@ -185,7 +185,7 @@ function RecordAnswer({ e, onDone, onClose }: { e: any; onDone: () => void; onCl
   const optional = e.lines.filter((l: any) => l.optional);
   return (
     <form className="card stack" onSubmit={(ev) => { ev.preventDefault(); run(async () => { await api(`/estimates/${e.id}/respond`, { body: { action, selectedLineIds: picked, comment: comment || undefined } }); onDone(); }); }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>Record their answer</h2>
+      <h2 style={{ fontSize: 16, margin: 0 }}>Record Their Answer</h2>
       <div className="row">
         {([["accept", "Accepted"], ["decline", "Declined"], ["changes", "Wants changes"]] as const).map(([k, l]) => (
           <label key={k} className="check"><input type="radio" name="answer" checked={action === k} onChange={() => setAction(k)} /> {l}</label>

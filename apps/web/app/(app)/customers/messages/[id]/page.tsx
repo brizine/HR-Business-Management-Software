@@ -27,8 +27,8 @@ export default function MessageDetail({ params }: { params: Promise<{ id: string
     const t = setInterval(() => msg.reload(), 3000);
     return () => clearInterval(t);
   }, [m?.status]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (msg.error) return <><PageHead title="Bulk email" /><ErrorBox error={msg.error} /></>;
-  if (!m) return <PageHead title="Bulk email" sub="Loading…" />;
+  if (msg.error) return <><PageHead title="Bulk Email" /><ErrorBox error={msg.error} /></>;
+  if (!m) return <PageHead title="Bulk Email" sub="Loading…" />;
   const c = m.counts ?? {};
   const left = (c.queued ?? 0) + (c.sending ?? 0);
   const rows = show === "all" ? m.recipients : m.recipients.filter((r) => r.status === show);
@@ -43,7 +43,7 @@ export default function MessageDetail({ params }: { params: Promise<{ id: string
       <ErrorBox error={stop.error} />
       <div className="grid cols-2">
         <div className="card">
-          <h2 style={{ fontSize: 16, marginTop: 0 }}>How it went</h2>
+          <h2 style={{ fontSize: 16, marginTop: 0 }}>How It Went</h2>
           <dl className="facts">
             <dt>Sent</dt><dd><strong>{(c.sent ?? 0).toLocaleString()}</strong>{m.status === "sending" ? ` · ${left.toLocaleString()} to go` : ""}</dd>
             <dt>Didn&apos;t go</dt><dd>{c.failed ? <span className="bad-text">{c.failed.toLocaleString()}</span> : "None"}</dd>

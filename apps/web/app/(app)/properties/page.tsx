@@ -91,7 +91,7 @@ function AddProperty({ tags, onCancel, onSaved }: { tags: any[]; onCancel: () =>
       e.preventDefault();
       run(async () => { const p = await api<{ id: string }>("/properties", { body: { ...propertyBody(value), ...(billTo ? { billToCustomerId: billTo.id } : {}) } }); onSaved(p.id); });
     }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>New property</h2>
+      <h2 style={{ fontSize: 16, margin: 0 }}>New Property</h2>
       <PropertyFields value={value} onChange={setValue} tags={tags} />
       {billTo ? (
         <div className="row">Bill-to: <strong>{billTo.name}</strong><button type="button" className="btn" onClick={() => setBillTo(null)}>Change</button></div>

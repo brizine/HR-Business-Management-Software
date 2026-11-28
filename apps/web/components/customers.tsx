@@ -407,7 +407,7 @@ export function CancelForm({ what, note, onSubmit, onClose }: { what: string; no
       try { await onSubmit({ reasonId, ...(date ? { effectiveDate: date } : {}), ...(comment.trim() ? { comment } : {}) }); onClose(); }
       catch (err) { setError((err as Error).message); } finally { setBusy(false); }
     }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>Make {what} inactive</h2>
+      <h2 style={{ fontSize: 16, margin: 0 }}>Make {what} Inactive</h2>
       {note && <p className="muted" style={{ margin: 0 }}>{note}</p>}
       <div className="formgrid">
         <label>Reason

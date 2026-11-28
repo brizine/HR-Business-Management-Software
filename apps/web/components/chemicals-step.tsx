@@ -128,7 +128,7 @@ export function ChemicalsStep({ options, busy, error, onSave, onCancel }: {
   return (
     <div className="stack chem-step">
       <div>
-        <h3 style={{ margin: 0 }}>Chemicals applied</h3>
+        <h3 style={{ margin: 0 }}>Chemicals Applied</h3>
         <p className="muted" style={{ margin: "2px 0 0" }}>Check what went down. This goes on the state record.</p>
       </div>
       {items.length === 0 && <p className="muted" style={{ margin: 0 }}>No products on this service. Add what was applied below.</p>}

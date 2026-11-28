@@ -320,7 +320,7 @@ export function FutureDialog({ r, board, events, today, onClose }: { r: RouteDra
   const repeating = stops.filter((e) => e.seriesId).length;
   const lane = stops[0] ? assignmentText(stops[0], board) : "";
   return (
-    <Dialog title="Save and apply to future weeks" onClose={onClose} width={420} footer={<>
+    <Dialog title="Save and Apply to Future Weeks" onClose={onClose} width={420} footer={<>
       <button type="button" className="dx-btn" onClick={onClose}>Cancel</button>
       <button type="button" className="dx-btn dark" disabled={!valid || r.working} onClick={async () => { if (await r.save({ future: { everyWeeks: n, assignments: withPeople ? mode : "none" } })) onClose(); }}>{r.working ? "Saving…" : "Save and apply"}</button>
     </>}>

@@ -42,7 +42,7 @@ const SUGGESTIONS = [
   "How do I fix someone's time punches?",
 ];
 /** The manual sections offered on the Home screen, in this order, when the manual has them. */
-const POPULAR = ["Finding your way: Operations and Team", "Customers & Properties", "Work orders", "Dispatch boards", "Time Clock", "Phone app"];
+const POPULAR = ["Finding Your Way: Operations and Team", "Customers & Properties", "Work Orders", "Dispatch Boards", "Time Clock", "Phone App"];
 
 /* ───────────── The manual ───────────── */
 
@@ -238,7 +238,7 @@ function Home({ me, chats, sections, onClose, onAsk, onOpenChat, onSearch, onArt
           {me.company.hasLogo ? <span className="hp-logo"><img src={`${API_URL}/company/logo?size=small${version}`} alt={me.company.name} /></span> : <span className="hp-company">{me.company.name}</span>}
           <button type="button" className="hp-icon light" aria-label="Close Help" onClick={onClose}><Icon name="close" size={18} /></button>
         </div>
-        <h2><span>Hi {me.user.firstName} 👋</span>How can we help?</h2>
+        <h2><span>Hi {me.user.firstName} 👋</span>How Can We Help?</h2>
       </div>
       <div className="hp-cards">
         {recent && last && (
