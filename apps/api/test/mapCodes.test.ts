@@ -256,4 +256,49 @@ describe("map codes", () => {
     const linked = await call("POST", `/properties/${ID.gone}/measurement`, "office", { measurementId: m.body.id });
     expect(linked.body).toMatchObject({ lat: 35.2101, lng: -97.4701, mapCode: "802E" });
   });
+
+  it("a map code's trip charge is kept, listed, and put on every package round's work order there", async () => {
+    const east = (await call("GET", "/map-codes", "boss")).body.codes.find((c: any) => c.code === "802E");
+    expect(east.tripChargeCents).toBe(0);
+    const keep = { code: "802E", name: east.name, color: east.color, outline: east.outline };
+    for (const bad of [-500, 12.5, "ten"]) expect((await call("PUT", `/map-codes/${east.id}`, "boss", { ...keep, tripChargeCents: bad })).status).toBe(400);
+    const saved = await call("PUT", `/map-codes/${east.id}`, "boss", { ...keep, tripChargeCents: 1000 });
+    expect(saved.body).toMatchObject({ code: "802E", tripChargeCents: 1000, changed: 0 });
+    // The summary: every code without its outline, for pick-lists and the work order form.
+    const summary = (await call("GET", "/map-codes/summary", "office")).body;
+    expect(summary.auto).toBe(true);
+    expect(summary.codes.map((c: any) => c.code)).toEqual(["801", "802E", "803"]);
+    expect(summary.codes.find((c: any) => c.code === "802E")).toEqual({ id: east.id, code: "802E", name: "East Norman", color: east.color, tripChargeCents: 1000 });
+    expect(summary.codes.every((c: any) => c.outline === undefined)).toBe(true);
+    expect((await call("GET", "/map-codes/summary", "tech")).status).toBe(403);
+    expect((await call("GET", "/map-codes/summary", "other")).body.codes).toEqual([]);
+
+    // A package on a property in 802E, and on one in 801 (no trip charge).
+    const svc = (await call("POST", "/service-types", "boss", { name: "Fertilizer", pricing: "flat", priceCents: 5000 })).body;
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const made = await call("POST", "/packages", "boss", { name: "Trip Test Program", rounds: [
+      { name: "Early Spring", serviceTypeId: svc.id, startDate: day(5), endDate: day(35), unitPriceCents: 5000 },
+      { name: "Late Spring", serviceTypeId: svc.id, startDate: day(45), endDate: day(75), unitPriceCents: 5000 },
+    ] });
+    expect(made.status).toBe(200);
+    const pkg = (await call("GET", "/packages", "office")).body.find((p: any) => p.name === "Trip Test Program");
+    const rounds = pkg.rounds.map((r: any) => ({ roundId: r.id, include: true, quantity: 1, unitPriceCents: 5000 }));
+    const workOrders = async (propertyId: string) => {
+      const add = await call("POST", "/packages/enrollments", "office", { propertyId, packageId: pkg.id, rounds });
+      expect(add.status).toBe(200);
+      const e = (await call("GET", `/packages/enrollments?propertyId=${propertyId}`, "office")).body.items.find((x: any) => x.packageId === pkg.id);
+      return Promise.all(e.rounds.map(async (r: any) => (await call("GET", `/visits/${r.visit.id}`, "office")).body));
+    };
+    const there = await workOrders(ID.e1);
+    expect(there).toHaveLength(2);
+    for (const v of there) {
+      expect(v.lines.map((l: any) => [l.description, l.unitPriceCents])).toEqual([["Fertilizer", 5000], ["Trip charge", 1000]]);
+      expect(v.totalCents).toBe(6000);
+    }
+    const plain = await workOrders(ID.w2);
+    for (const v of plain) {
+      expect(v.lines.map((l: any) => l.description)).toEqual(["Fertilizer"]);
+      expect(v.totalCents).toBe(5000);
+    }
+  });
 });

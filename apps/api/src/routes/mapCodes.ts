@@ -3,7 +3,7 @@ import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { formatAddress, mapCodeSchema } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
-import { properties } from "../db/schema";
+import { mapCodes, properties } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { parse } from "../lib/errors";
 import { autoPreview, checkMapCode, deleteMapCode, findPins, listMapCodes, mapCodesAuto, saveMapCode, setMapCodesAuto } from "../lib/mapCodes";
@@ -22,6 +22,14 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get("/", async (req) => {
     const { companyId } = req.user;
     return { auto: await mapCodesAuto(companyId), codes: await listMapCodes(companyId) };
+  });
+
+  /** The codes without their outlines: for pick-lists in filters, and trip charges on the work order form. */
+  app.get("/summary", async (req) => {
+    const { companyId } = req.user;
+    const rows = await db.select({ id: mapCodes.id, code: mapCodes.code, name: mapCodes.name, color: mapCodes.color, tripChargeCents: mapCodes.tripChargeCents })
+      .from(mapCodes).where(eq(mapCodes.companyId, companyId)).orderBy(asc(mapCodes.code));
+    return { auto: await mapCodesAuto(companyId), codes: rows };
   });
 
   /**

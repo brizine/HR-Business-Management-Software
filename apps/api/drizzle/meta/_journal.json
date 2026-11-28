@@ -806,6 +806,13 @@
       "when": 1795879305532,
       "tag": "0114_map_code_outlines",
       "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1795882758939,
+      "tag": "0115_map_code_trip_charge",
+      "breakpoints": true
     }
   ]
 }

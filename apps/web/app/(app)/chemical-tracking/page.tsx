@@ -35,6 +35,10 @@ export default function ChemicalRecords() {
   const products = useApi<{ id: string; name: string }[]>("/products?all=1");
   const applicators = useApi<{ id: string; name: string; certNo: string | null }[]>("/chemical-records/applicators");
   const mapCodes = useApi<string[]>("/chemical-records/map-codes");
+  // The drawn map codes too (Settings → Map Codes), for codes with no records yet. Some people can't see them: then just the records' codes.
+  const drawn = useApi<{ codes: { code: string }[] }>("/map-codes/summary");
+  const codeChoices = [...new Map([...(mapCodes.data ?? []), ...(drawn.data?.codes ?? []).map((c) => c.code)].map((c) => [c.trim().toUpperCase(), c.trim()])).values()]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const qs = new URLSearchParams(Object.entries({ from, to, status, q, mapCode: mapCode.trim(), productId, applicatorId }).filter(([, v]) => v)).toString();
   const list = useApi<Row[]>(view === "records" ? `/chemical-records?${qs}` : null);
   const monthly = useApi<Monthly[]>(view === "monthly" ? `/chemical-records/monthly?${qs}` : null);
@@ -59,7 +63,7 @@ export default function ChemicalRecords() {
         <label style={{ width: 160 }}>To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <label style={{ width: 220 }}>Property<input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Customer or address" /></label>
         <label style={{ width: 120 }}>Map Code<input value={mapCode} list="record-map-codes" onChange={(e) => setMapCode(e.target.value)} placeholder="Any" /></label>
-        <datalist id="record-map-codes">{(mapCodes.data ?? []).map((c) => <option key={c} value={c} />)}</datalist>
+        <datalist id="record-map-codes">{codeChoices.map((c) => <option key={c} value={c} />)}</datalist>
         <label style={{ width: 200 }}>Product
           <select value={productId} onChange={(e) => setProductId(e.target.value)}>
             <option value="">Any product</option>

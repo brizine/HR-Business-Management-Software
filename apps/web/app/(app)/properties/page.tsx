@@ -16,6 +16,8 @@ export default function Properties() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("active");
   const [mapCode, setMapCode] = useState("");
+  // The company's map codes, offered as you type (a code, or "none").
+  const mapCodeList = useApi<{ codes: { code: string; name: string | null }[] }>("/map-codes/summary");
   const [tagFilter, setTagFilter] = useState<TagFilterState>({ all: [], not: [] });
   const [customerTags, setCustomerTags] = useState<TagFilterState>({ all: [], not: [] });
   const [adding, setAdding] = useState(false);
@@ -40,7 +42,11 @@ export default function Properties() {
           <input type="search" placeholder="Address, ZIP, label or customer" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         <label>Map Code starts with
-          <input value={mapCode} placeholder="e.g. 80, or none" onChange={(e) => setMapCode(e.target.value)} />
+          <input value={mapCode} list="property-map-codes" placeholder="e.g. 80, or none" onChange={(e) => setMapCode(e.target.value)} />
+          <datalist id="property-map-codes">
+            {(mapCodeList.data?.codes ?? []).map((c) => <option key={c.code} value={c.code}>{c.name ?? ""}</option>)}
+            <option value="none">No Map Code</option>
+          </datalist>
         </label>
         <label>Status
           <select value={status} onChange={(e) => setStatus(e.target.value)}>

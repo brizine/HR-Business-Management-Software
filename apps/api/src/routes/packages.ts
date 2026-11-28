@@ -2,9 +2,10 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  areaNames, customerName, formatAddress, lineAmount, lineTaxRate, packageSchema, packageToLines, propertyPackageSchema, propertyPackageUpdateSchema, roundMissed, taxRateFor, withAreaNote,
+  TRIP_CHARGE_LABEL, areaNames, customerName, formatAddress, lineAmount, lineTaxRate, packageSchema, packageToLines, propertyPackageSchema, propertyPackageUpdateSchema, roundMissed, taxRateFor, withAreaNote,
   type PackageInput, type PropertyPackageStatus,
 } from "@crewdesk/shared";
+import { tripChargeCents } from "../lib/mapCodes";
 import { db } from "../db";
 import { crewMembers, crews, customers, packageLines, packages, properties, propertyAssignments, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitLines, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
@@ -123,6 +124,8 @@ async function makeRoundVisits(tx: Tx, o: {
     ...(await tx.select({ id: crews.leadId }).from(crews).where(eq(crews.id, e.crewId))).map((r) => r.id).filter((x): x is string => !!x),
     ...(await tx.select({ id: crewMembers.employeeId }).from(crewMembers).where(eq(crewMembers.crewId, e.crewId))).map((r) => r.id),
   ])] : [];
+  // A property in a map code with a trip charge: every round's work order carries it, as one made by hand does.
+  const trip = await tripChargeCents(companyId, property?.mapCode, tx);
   let number = await nextVisitNumber(tx, companyId);
   for (const item of o.items) {
     const s = services.find((x) => x.id === item.round.serviceTypeId);
@@ -131,7 +134,7 @@ async function makeRoundVisits(tx: Tx, o: {
     const amountCents = lineAmount({ quantity: item.quantity, unitPriceCents: item.unitPriceCents });
     const [v] = await tx.insert(visits).values({
       companyId, number: number++, title: item.round.description, customerId: e.customerId, propertyId: e.propertyId, billing: "invoice", crewId: e.crewId,
-      date: null, waitingSince: new Date(), notes: item.round.notes, budgetedHours: item.budgetedHours || null, totalCents: amountCents,
+      date: null, waitingSince: new Date(), notes: item.round.notes, budgetedHours: item.budgetedHours || null, totalCents: amountCents + trip,
       releaseOn: item.missed ? null : item.round.startDate, dueBy: item.missed ? null : item.round.endDate, minDaysAfterLast: item.round.minDays || null,
       propertyPackageId: e.id, packageRoundId: item.round.id, custom, createdById: o.me,
     }).returning({ id: visits.id });
@@ -139,6 +142,7 @@ async function makeRoundVisits(tx: Tx, o: {
       visitId: v.id, serviceTypeId: s?.id ?? null, description: withAreaNote(line.description, line, names), quantity: item.quantity, budgetedHours: item.budgetedHours,
       unitPriceCents: item.unitPriceCents, amountCents, taxRate: lineTaxRate(s?.taxable, rate), lawnArea: line.lawnArea, lawnAreaSqFt: null, sortOrder: 0,
     });
+    if (trip > 0) await tx.insert(visitLines).values({ visitId: v.id, serviceTypeId: null, description: TRIP_CHARGE_LABEL, quantity: 1, budgetedHours: null, unitPriceCents: trip, amountCents: trip, taxRate: 0, sortOrder: 1 });
     if (people.length) await tx.insert(visitAssignees).values(people.map((employeeId) => ({ visitId: v.id, employeeId })));
     const forms = await formsFor(companyId, await autoFormIds(companyId, s ? [s.id] : []));
     if (forms.length) await syncVisitForms(tx, companyId, [v.id], forms);

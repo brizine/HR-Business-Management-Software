@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
-  DEFAULT_TODO_COLOR, MONTH_SHORT, PRIORITIES, PRIORITY_LABELS, REPEAT_UNITS, TODO_COLORS, VISIT_BILLING, VISIT_BILLING_LABELS, VISIT_SCHEDULING, VISIT_SCHEDULING_LABELS, WORK_ORDER_TYPE_LABELS,
+  DEFAULT_TODO_COLOR, MONTH_SHORT, PRIORITIES, PRIORITY_LABELS, REPEAT_UNITS, TODO_COLORS, VISIT_BILLING, VISIT_BILLING_LABELS, VISIT_SCHEDULING, VISIT_SCHEDULING_LABELS, WORK_ORDER_TYPE_LABELS, TRIP_CHARGE_LABEL, tripChargeFor,
   describePricing, formatMoney, formatTodoTime, isInactive, lineAmount, lineTaxRate, priceFor, rewordForArea, taxFor as taxForLines, taxRateFor, visitDates, visitLineHours, visitNumber, withAreaNote,
   type CustomValues, type Priority, type RepeatUnit, type VisitBilling, type VisitScheduling,
 } from "@crewdesk/shared";
@@ -105,8 +105,8 @@ export function CrewButtons({ v, onChange, compact }: { v: Visit; onChange: (v: 
   );
 }
 
-/** `area`: the part of the lawn the line is for (its price comes from that size). */
-type LineDraft = { serviceTypeId: string | null; description: string; quantity: string; hours: string; price: string; tax: string; area: AreaDraft };
+/** `area`: the part of the lawn the line is for (its price comes from that size). `trip`: the map code's trip charge, added on its own. */
+type LineDraft = { serviceTypeId: string | null; description: string; quantity: string; hours: string; price: string; tax: string; area: AreaDraft; trip?: boolean };
 const taxText = (r: number | null | undefined) => (r ? String(Number(r.toFixed(3))) : "");
 const draftLine = (l?: VisitLine): LineDraft => ({ serviceTypeId: l?.serviceTypeId ?? null, description: l?.description ?? "", quantity: l ? String(l.quantity) : "1", hours: l?.budgetedHours != null ? String(l.budgetedHours) : "", price: dollars(l?.unitPriceCents), tax: taxText(l?.taxRate), area: areaDraft(l) });
 
@@ -199,6 +199,18 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
     if (lastRate.current !== null && lastRate.current !== rate) setLines((ls) => ls.map((l) => (services.data!.find((x) => x.id === l.serviceTypeId)?.taxable ? { ...l, tax: taxText(rate) } : l)));
     lastRate.current = rate;
   }, [rate, billingSet.data, services.data, detail.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A new work order for a property in a map code with a trip charge gets a Trip charge line (it can be changed or
+  // removed like any line); a different property swaps it for that one's.
+  const mapCodeCharges = useApi<{ codes: { code: string; tripChargeCents: number }[] }>(visit ? null : "/map-codes/summary");
+  const trip = tripChargeFor(mapCodeCharges.data?.codes ?? [], property?.mapCode);
+  useEffect(() => {
+    if (visit || !mapCodeCharges.data || (customer && !detail.data)) return;
+    setLines((ls) => {
+      const rest = ls.filter((l) => !l.trip);
+      if (!trip) return rest.length ? rest : [draftLine()];
+      return [...rest, { ...draftLine(), description: TRIP_CHARGE_LABEL, price: dollars(trip), trip: true }];
+    });
+  }, [propertyId, trip, mapCodeCharges.data, detail.data]); // eslint-disable-line react-hooks/exhaustive-deps
   // Changing the property re-prices the lawn-size services.
   useEffect(() => {
     if (!property || !services.data) return;
@@ -288,6 +300,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
                   <input aria-label={`Line ${i + 1} description`} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} placeholder="Description" style={{ marginTop: 4 }} />
                   {usesLawnArea(s) && <LineAreaPicker label={`Line ${i + 1} lawn area`} value={l.area} onChange={(a) => setArea(i, a)} property={property} sizes={sizes} />}
                   {s && <div className="muted" style={{ fontSize: 12 }}>{describePricing(s)}{unpriced ? " · add the lawn size to price it" : ""}</div>}
+                  {l.trip && <div className="muted" style={{ fontSize: 12 }}>Map Code {property?.mapCode}&apos;s trip charge (Settings → Map Codes). Remove the line to leave it off.</div>}
                 </td>
                 <td><input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} /></td>
                 <td><input aria-label={`Line ${i + 1} budgeted hours`} inputMode="decimal" placeholder="0" value={l.hours} onChange={(e) => setLine(i, { hours: e.target.value })} /></td>

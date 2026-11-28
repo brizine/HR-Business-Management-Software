@@ -36,6 +36,8 @@ type Prefs = {
   layout: "list" | "split" | "map"; list: "table" | "board"; mode: Mode; date: string | null; customTo: string | null;
   filters: Filters; order: string[]; hidden: string[]; inlineNotes: boolean; card: string[];
   color: ColorMode; showOrder: boolean; showTrucks: boolean; satellite: boolean; areas: string[];
+  /** Shade the map code areas (Settings → Map Codes) on the map. */
+  mapCodes: boolean;
   eta: EtaWindow; route: { start: PointChoice; end: PointChoice; startTime: string }; skipUnrouteAsk: boolean;
 };
 const COLUMNS: { key: string; label: string; head?: string; width: number; sort?: boolean; num?: boolean }[] = [
@@ -66,7 +68,7 @@ const CARD_DETAILS: { group: string; items: [string, string][] }[] = [
 ];
 const DEFAULT_PREFS: Prefs = {
   layout: "split", list: "table", mode: "day", date: null, customTo: null, filters: {}, order: COLUMNS.map((c) => c.key), hidden: ["finished"], inlineNotes: true, card: ["location", "onSite"],
-  color: "routing", showOrder: true, showTrucks: false, satellite: false, areas: [], eta: 0, route: { start: { kind: "company" }, end: { kind: "company" }, startTime: "08:00" }, skipUnrouteAsk: false,
+  color: "routing", showOrder: true, showTrucks: false, satellite: false, areas: [], mapCodes: true, eta: 0, route: { start: { kind: "company" }, end: { kind: "company" }, startTime: "08:00" }, skipUnrouteAsk: false,
 };
 
 const sortValue = (e: DEvent, key: string, board: Board): string | number => {
@@ -170,6 +172,11 @@ export function BetaDispatch() {
   const oneRoute = picked.length > 0 && pickedRoutes.length === 1 && pickedRoutes[0] ? routeOf(pickedRoutes[0]) : undefined;
   const mixed = pickedRoutes.length > 1 && pickedRoutes.some((r) => r) && pickedRoutes.some((r) => !r);
   const shownAreas = (areas.data?.areas ?? []).filter((a) => prefs.areas.includes(a.id));
+  // The map code areas, shaded unless switched off (the button shows only when there are some).
+  const codeSummary = useApi<{ codes: { id: string }[] }>("/map-codes/summary");
+  const hasCodes = !!codeSummary.data?.codes.length;
+  const codeOutlines = useApi<{ codes: { code: string; color: string; outline: [number, number][][][] }[] }>(hasCodes && prefs.mapCodes ? "/map-codes" : null);
+  const shownCodes = useMemo(() => (hasCodes && prefs.mapCodes ? codeOutlines.data?.codes ?? [] : []), [hasCodes, prefs.mapCodes, codeOutlines.data]);
 
   const reload = () => board.reload(true);
   const act = async (fn: () => Promise<unknown>, ok?: string) => {
@@ -522,7 +529,7 @@ export function BetaDispatch() {
         )}
         {prefs.layout !== "list" && (
           <div className="dx-mapwrap">
-            <DispatchMap ref={mapRef} pins={pins} lines={lines} flags={flags} areas={shownAreas} trucks={trucks} addressPin={address} showNumbers={prefs.showOrder} satellite={prefs.satellite}
+            <DispatchMap ref={mapRef} pins={pins} lines={lines} flags={flags} areas={shownAreas} codes={shownCodes} trucks={trucks} addressPin={address} showNumbers={prefs.showOrder} satellite={prefs.satellite}
               fitKey={`${range.from}|${range.to}|${JSON.stringify(prefs.filters)}|${b ? 1 : 0}|${routing ? `${route.draft!.id ?? "new"}${route.preview ? 1 : 0}` : ""}`}
               lasso={lasso && !routing} onLasso={(keys) => { setSelected(new Set([...selected, ...keys])); setLasso(false); if (keys.length) toast(`${keys.length} added to the selection`); }}
               onPin={(keys, o) => { if (routing) { for (const k of keys) route.toggle(k); } else if (keys.length === 1 && !o.additive) pick(keys[0]); else { const n = new Set(selected); const allOn = keys.every((k) => n.has(k)); for (const k of keys) if (allOn) n.delete(k); else n.add(k); setSelected(n); } }}
@@ -540,6 +547,7 @@ export function BetaDispatch() {
                 )}
               </div>
               <div className="dx-map-tools tr">
+                {hasCodes && <button type="button" className={`dx-map-btn${prefs.mapCodes ? " on" : ""}`} aria-label="Map Codes" aria-pressed={prefs.mapCodes} title={prefs.mapCodes ? "Map Codes: shown. Click to hide the map code areas" : "Map Codes: hidden. Click to shade the map code areas"} onClick={() => setPrefs({ mapCodes: !prefs.mapCodes })}><Ico name="map" /></button>}
                 <button type="button" className={`dx-map-btn${areasOpen ? " on" : ""}`} aria-label="Custom areas" title="Custom areas" onClick={() => setAreasOpen(!areasOpen)}><Ico name="shapes" /></button>
                 <button type="button" className={`dx-map-btn${lasso ? " on" : ""}`} aria-label="Lasso select" title={routing ? "The lasso isn't available while you build a route" : "Lasso select: drag a loop around pins"} disabled={routing} onClick={() => setLasso(!lasso)}><Ico name="lasso" /></button>
               </div>

@@ -35,6 +35,8 @@ const inside = (pt: [number, number], poly: [number, number][]) => {
 
 export const DispatchMap = forwardRef<MapHandle, {
   pins: MapPin[]; lines: MapLine[]; flags: MapFlag[]; areas: Area[]; trucks: Truck[];
+  /** The map code areas to shade under everything (empty: switched off). */
+  codes: { code: string; color: string; outline: [number, number][][][] }[];
   addressPin: { lat: number; lng: number; label: string } | null;
   showNumbers: boolean; satellite: boolean;
   /** Refit to the pins when this changes (the day, the filters). */
@@ -51,7 +53,7 @@ export const DispatchMap = forwardRef<MapHandle, {
   const el = useRef<HTMLDivElement>(null);
   const L = useRef<typeof Leaflet | null>(null);
   const map = useRef<Leaflet.Map | null>(null);
-  const layers = useRef<{ tiles?: Leaflet.TileLayer; areas?: Leaflet.LayerGroup; lines?: Leaflet.LayerGroup; pins?: Leaflet.LayerGroup; extra?: Leaflet.LayerGroup; draw?: Leaflet.LayerGroup }>({});
+  const layers = useRef<{ tiles?: Leaflet.TileLayer; codes?: Leaflet.LayerGroup; areas?: Leaflet.LayerGroup; lines?: Leaflet.LayerGroup; pins?: Leaflet.LayerGroup; extra?: Leaflet.LayerGroup; draw?: Leaflet.LayerGroup }>({});
   const [ready, setReady] = useState(false);
   const latest = useRef(p);
   latest.current = p;
@@ -82,7 +84,9 @@ export const DispatchMap = forwardRef<MapHandle, {
       L.current = Lf;
       const m = Lf.map(el.current, { zoomControl: false, boxZoom: false, attributionControl: true });
       m.setView([35.2226, -97.4395], 11);
-      layers.current = { areas: Lf.layerGroup().addTo(m), lines: Lf.layerGroup().addTo(m), pins: Lf.layerGroup().addTo(m), extra: Lf.layerGroup().addTo(m), draw: Lf.layerGroup().addTo(m) };
+      // The map code areas sit in a pane of their own under the routes and pins, so they never catch a click.
+      m.createPane("mapCodes").style.zIndex = "350";
+      layers.current = { codes: Lf.layerGroup().addTo(m), areas: Lf.layerGroup().addTo(m), lines: Lf.layerGroup().addTo(m), pins: Lf.layerGroup().addTo(m), extra: Lf.layerGroup().addTo(m), draw: Lf.layerGroup().addTo(m) };
       m.on("click", (e) => {
         const now = latest.current;
         if (now.drawing) now.onDrawPoint([e.latlng.lat, e.latlng.lng]);
@@ -117,6 +121,19 @@ export const DispatchMap = forwardRef<MapHandle, {
     g.clearLayers();
     for (const a of p.areas) Lf.polygon(a.points, { color: a.color, weight: 2, fillColor: a.color, fillOpacity: 0.12, interactive: false }).bindTooltip(a.name, { permanent: true, direction: "center", className: "dx-area-name" }).addTo(g);
   }, [ready, p.areas]);
+
+  // Map code areas: each outline in its colour, dashed, with its code in the middle.
+  useEffect(() => {
+    const Lf = L.current, g = layers.current.codes;
+    if (!ready || !Lf || !g) return;
+    g.clearLayers();
+    for (const c of p.codes) {
+      if (!c.outline.length) continue;
+      Lf.polygon(c.outline, { pane: "mapCodes", color: c.color, weight: 2, dashArray: "6 4", fillColor: c.color, fillOpacity: 0.09, interactive: false })
+        .bindTooltip(escapeHtml(c.code), { permanent: true, direction: "center", className: "mc-map-label", pane: "mapCodes" })
+        .addTo(g);
+    }
+  }, [ready, p.codes]);
 
   // Route lines.
   useEffect(() => {

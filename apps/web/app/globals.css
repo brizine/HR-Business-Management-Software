@@ -1425,6 +1425,10 @@ label.check.switch input:focus-visible { outline: 2px solid var(--primary); outl
 .mc-map { height: calc(100vh - 250px); min-height: 460px; }
 .mc-map.drawing, .mc-map.drawing .leaflet-interactive { cursor: crosshair; }
 .leaflet-tooltip.mc-label { font-size: 13px; padding: 2px 8px; }
+/* Map code areas shaded on the waiting list and dispatch maps: a quiet label under the pins. */
+.leaflet-tooltip.mc-map-label { background: rgba(255,255,255,.78); color: #1c2330; border: 0; box-shadow: none; font-weight: 700; font-size: 12px; padding: 1px 6px; }
+.leaflet-tooltip.mc-map-label::before { display: none; }
+.wl-map-bar .btn.on { background: color-mix(in srgb, var(--primary) 14%, var(--surface)); border-color: var(--primary); }
 .mc-side { gap: 12px; min-width: 0; }
 .mc-list { display: grid; gap: 2px; }
 .mc-row { all: unset; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; padding: 6px 8px; border-radius: 8px; cursor: pointer; }

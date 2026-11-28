@@ -47,9 +47,19 @@ export const mapCodeSchema = z.object({
   code: z.string().trim().min(1, "Give the map code a code, such as 801").max(20),
   name: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().trim().max(80).nullable()).optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Pick a colour").default(MAP_CODE_COLORS[0]),
+  /** Added to every work order made for a property in this map code (0: none). */
+  tripChargeCents: z.number({ invalid_type_error: "Type the trip charge as an amount" }).int().min(0, "A trip charge can't be negative").max(100_000_00, "That trip charge is too large").default(0),
   outline: mapOutlineSchema,
 });
 export type MapCodeInput = z.infer<typeof mapCodeSchema>;
+
+/** What the trip charge's line says on a work order (and so on its invoice). */
+export const TRIP_CHARGE_LABEL = "Trip charge";
+/** The trip charge for a property's Map Code: the charge on the map code with that code, if there is one. */
+export function tripChargeFor(codes: readonly { code: string; tripChargeCents?: number | null }[], mapCode: string | null | undefined) {
+  if (!mapCode?.trim()) return 0;
+  return codes.find((c) => sameMapCode(c.code, mapCode))?.tripChargeCents ?? 0;
+}
 
 /** Two codes are the same code whatever their capitals or outer spaces. */
 export const sameMapCode = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").trim().toUpperCase() === (b ?? "").trim().toUpperCase();

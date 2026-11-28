@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MAP_CODE_COLORS, formatOutlineSize, mapCodeColor, mapCodeFinder, outlineHas, outlineSqM, sameMapCode, type LatLng, type MapOutline } from "@crewdesk/shared";
+import { MAP_CODE_COLORS, formatMoney, formatOutlineSize, mapCodeColor, mapCodeFinder, outlineHas, outlineSqM, sameMapCode, type LatLng, type MapOutline } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { OK_LEAF_OFF, STREET_MAP, sourceLayer, type ImageryLayer } from "@/lib/imagery";
 import { Icon } from "./icons";
+import { dollars, toCents } from "./invoices";
 import { MapCodesMap, type MapCodeShape, type MapPin } from "./map-codes-map";
 import { ErrorBox } from "./ui";
 
@@ -22,7 +23,8 @@ type Props = { pins: MapPin[]; noPin: NoPin[] };
 type Change = "same" | "set" | "moved" | "cleared" | "by_hand" | "no_pin";
 type Plan = { rows: { id: string; address: string; from: string | null; to: string | null; change: Change }[]; counts: Record<Change, number>; moves: { from: string | null; to: string | null; count: number }[] };
 type Check = { outline: MapOutline | null; trimmedBy: string[]; plan: Plan | null };
-type Draft = { id?: string; code: string; name: string; color: string; outline: MapOutline };
+/** `trip`: the trip charge as typed, in dollars (blank: none). */
+type Draft = { id?: string; code: string; name: string; color: string; trip: string; outline: MapOutline };
 type ImageryList = { sources: Parameters<typeof sourceLayer>[0][] };
 
 const GREY = "#8b949e";
@@ -171,7 +173,7 @@ export function MapCodesEditor() {
   const close = () => { setDraft(null); stopDrawing(); act.setError(null); };
   const startNew = (code = "", around?: MapPin[]) => {
     const used = new Set(codes.map((c) => c.color.toLowerCase()));
-    setDraft({ code, name: "", color: code ? mapCodeColor(code) : MAP_CODE_COLORS.find((c) => !used.has(c)) ?? MAP_CODE_COLORS[codes.length % MAP_CODE_COLORS.length], outline: [] });
+    setDraft({ code, name: "", trip: "", color: code ? mapCodeColor(code) : MAP_CODE_COLORS.find((c) => !used.has(c)) ?? MAP_CODE_COLORS[codes.length % MAP_CODE_COLORS.length], outline: [] });
     setDrawing("piece"); setPoints([]); setNote(null); act.setError(null);
     // Straight to the properties that carry this code, to draw around them.
     if (around?.length) setFocus((f) => ({ key: f.key + 1, outline: [[around.map((q) => [q.lat, q.lng] as LatLng)]] }));
@@ -181,7 +183,7 @@ export function MapCodesEditor() {
     if (drawing || draft) return;
     const c = codes.find((x) => x.id === id);
     if (!c) return;
-    if (admin) { setDraft({ id: c.id, code: c.code, name: c.name ?? "", color: c.color, outline: c.outline }); setNote(null); act.setError(null); }
+    if (admin) { setDraft({ id: c.id, code: c.code, name: c.name ?? "", trip: c.tripChargeCents ? dollars(c.tripChargeCents) : "", color: c.color, outline: c.outline }); setNote(null); act.setError(null); }
     setFocus((f) => ({ key: f.key + 1, outline: c.outline }));
   };
   /** The corners clicked become a piece of the outline, or a hole in the piece they're inside. */
@@ -209,7 +211,13 @@ export function MapCodesEditor() {
     return () => window.removeEventListener("keydown", key);
   });
 
-  const body = (d: Draft) => ({ code: d.code.trim(), name: d.name.trim() || null, color: d.color, outline: d.outline });
+  const tripCents = (d: Draft) => {
+    if (!d.trip.trim()) return 0;
+    const c = toCents(d.trip);
+    if (!Number.isFinite(c) || c < 0) throw new Error("Type the trip charge as an amount, such as 10.00, or leave it blank.");
+    return c;
+  };
+  const body = (d: Draft) => ({ code: d.code.trim(), name: d.name.trim() || null, color: d.color, tripChargeCents: tripCents(d), outline: d.outline });
   const reload = () => { state.reload(); props.reload(); };
   const doSave = async (d: Draft) => {
     const r = await api<MapCodeShape & { trimmedBy: string[]; changed: number }>(d.id ? `/map-codes/${d.id}` : "/map-codes", { method: d.id ? "PUT" : "POST", body: body(d) });
@@ -287,6 +295,9 @@ export function MapCodesEditor() {
             <div className="formgrid">
               <label>Code *<input required maxLength={20} value={draft.code} autoFocus={!draft.id && !draft.code} onChange={(e) => setDraft({ ...draft, code: e.target.value })} placeholder="801" /></label>
               <label>Name (optional)<input maxLength={80} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Central Norman" /></label>
+              <label title="Added as its own line to every work order for a property in this map code (a package's rounds too). Leave it blank for none.">Trip charge per work order ($)
+                <input inputMode="decimal" value={draft.trip} onChange={(e) => setDraft({ ...draft, trip: e.target.value })} placeholder="None" />
+              </label>
             </div>
             <div className="stack" style={{ gap: 4 }}>
               <span className="todo-label">Colour</span>
@@ -349,6 +360,7 @@ export function MapCodesEditor() {
                         <span className="mc-swatch" style={{ background: c.color }} />
                         <strong>{c.code}</strong>
                         {c.name && <span>{c.name}</span>}
+                        {!!c.tripChargeCents && <span className="badge" title="Trip charge added to each work order here">+{formatMoney(c.tripChargeCents)} trip</span>}
                         <span className="muted">{properties(placed.inside.get(c.id) ?? 0)} · {formatOutlineSize(outlineSqM(c.outline))}</span>
                       </button>
                     </li>

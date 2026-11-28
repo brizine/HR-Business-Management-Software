@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import {
-  PACKAGE_RENEWALS, PACKAGE_RENEWAL_LABELS, PROPERTY_PACKAGE_STATUS_LABELS, describePricing, formatAddress, formatMoney, lineAmount, packageToLines, roundMissed, visitNumber,
+  PACKAGE_RENEWALS, PACKAGE_RENEWAL_LABELS, PROPERTY_PACKAGE_STATUS_LABELS, describePricing, formatAddress, formatMoney, lineAmount, packageToLines, roundMissed, tripChargeFor, visitNumber,
   type PackageRenewal, type PropertyPackageStatus,
 } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
@@ -237,7 +237,7 @@ function PropertiesOnPackage({ packageId }: { packageId: string }) {
 
 // ---- A property's packages ----
 
-type PropertyOption = { id: string; address: string; lawnSqFt?: number | null; frontSqFt?: number | null; backSqFt?: number | null; otherSqFt?: number | null; custom?: Record<string, unknown> | null };
+type PropertyOption = { id: string; address: string; mapCode?: string | null; lawnSqFt?: number | null; frontSqFt?: number | null; backSqFt?: number | null; otherSqFt?: number | null; custom?: Record<string, unknown> | null };
 type RoundOnProperty = { roundId: string; name: string; service: string | null; startDate: string | null; endDate: string | null; minDays: number | null; included: boolean; quantity: number; unitPriceCents: number | null; budgetedHours: number | null; amountCents: number; visit: { id: string; number: number; status: string; date: string | null } | null };
 type Enrollment = { id: string; propertyId: string; packageId: string | null; packageName: string; renewal: PackageRenewal; status: PropertyPackageStatus; notes: string | null; startedOn: string; crew: { id: string; name: string } | null; property: { id: string; address: string }; rounds: RoundOnProperty[]; totalCents: number };
 type Crew = { id: string; name: string; active: boolean };
@@ -327,7 +327,7 @@ export function PackageWorkOrder({ customer: given, propertyId, onCancel, onDone
   const one = useApi<any>(propertyId ? `/properties/${propertyId}` : null);
   const detail = useApi<any>(!propertyId && customer ? `/customers/${customer.id}` : null);
   const on = useApi<{ today: string; items: Enrollment[] }>(propertyId ? `/packages/enrollments?propertyId=${propertyId}` : customer ? `/packages/enrollments?customerId=${customer.id}` : null);
-  const sizes = (p: any) => ({ lawnSqFt: p.lawnSqFt, frontSqFt: p.frontSqFt, backSqFt: p.backSqFt, otherSqFt: p.otherSqFt, custom: p.custom });
+  const sizes = (p: any) => ({ mapCode: p.mapCode ?? null, lawnSqFt: p.lawnSqFt, frontSqFt: p.frontSqFt, backSqFt: p.backSqFt, otherSqFt: p.otherSqFt, custom: p.custom });
   const properties: PropertyOption[] = propertyId
     ? (one.data ? [{ id: one.data.id, address: formatAddress(one.data), ...sizes(one.data) }] : [])
     // A package's work orders are for the bill-to, so only the properties this customer pays for.
@@ -468,6 +468,9 @@ function AddPackage({ properties, taken, today, onClose, onDone }: { properties:
   const total = pkg ? pkg.rounds.reduce((s, r) => { const p = picks[r.id!]; const cents = p ? toCents(p.price || "0") : 0; return s + (making(r) && Number.isFinite(cents) ? lineAmount({ quantity: Number(p.quantity) || 0, unitPriceCents: cents }) : 0); }, 0) : 0;
   const count = pkg ? pkg.rounds.filter(making).length : 0;
   const noSize = !!property && !property.lawnSqFt;
+  // The property's map code may carry a trip charge: each round's work order gets it as its own line.
+  const charges = useApi<{ codes: { code: string; tripChargeCents: number }[] }>("/map-codes/summary");
+  const trip = tripChargeFor(charges.data?.codes ?? [], property?.mapCode);
   return (
     <form className="stack todo-form" style={{ marginTop: 12 }} onSubmit={(e) => {
       e.preventDefault();
@@ -545,7 +548,10 @@ function AddPackage({ properties, taken, today, onClose, onDone }: { properties:
                 </tr>
               );
             })}</tbody>
-            <tfoot><tr><td colSpan={6} className="muted">{count} round{count === 1 ? "" : "s"} will go on the waiting list, each eligible from its start date and due by its end.</td><td style={{ textAlign: "right" }}><strong>Season</strong></td><td style={{ textAlign: "right" }}><strong>{formatMoney(total)}</strong></td></tr></tfoot>
+            <tfoot>
+              <tr><td colSpan={6} className="muted">{count} round{count === 1 ? "" : "s"} will go on the waiting list, each eligible from its start date and due by its end.</td><td style={{ textAlign: "right" }}><strong>Season</strong></td><td style={{ textAlign: "right" }}><strong>{formatMoney(total)}</strong></td></tr>
+              {trip > 0 && count > 0 && <tr><td colSpan={6} className="muted">Each round&apos;s work order also gets Map Code {property?.mapCode}&apos;s {formatMoney(trip)} trip charge.</td><td style={{ textAlign: "right" }}>Trip charges</td><td style={{ textAlign: "right" }}>{formatMoney(trip * count)}</td></tr>}
+            </tfoot>
           </table>
         </div>
       )}

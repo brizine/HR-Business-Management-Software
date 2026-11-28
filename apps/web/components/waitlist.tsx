@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { MapCodeShape } from "./map-codes-map";
 import "leaflet/dist/leaflet.css";
 import {
   BACK_REASONS, BACK_REASON_LABELS, BADGE_HINTS, BADGE_LABELS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, PRIORITIES, PRIORITY_LABELS, ROUTE_ORDERS, ROUTE_ORDER_LABELS,
@@ -84,15 +85,16 @@ export const FILTER_KINDS: { key: string; label: string }[] = [
   { key: "due", label: "Due by on or before" }, { key: "eligible", label: "Eligible by" },
 ];
 
-/** Map Codes typed with commas between them ("801, 802, 805"). */
+/** Map Codes with commas between them ("801, 802, 805"); "none" stands for properties with no Map Code. */
 export const mapCodeList = (v: string) => v.split(",").map((x) => x.trim()).filter(Boolean);
+const NO_MC = "none";
 
 export function describeFilter(f: Filter, ctx: { services: Map<string, string>; crews: Crew[]; tags?: Map<string, string> }) {
   switch (f.key) {
     case "q": return `Search: ${f.value}`;
     case "service": return `Service: ${ctx.services.get(f.value) ?? "a removed service"}`;
     case "mc": return `MC starts with ${mapCodeList(f.value).join(" or ")}`;
-    case "mcIs": return `MC ${mapCodeList(f.value).join(", ")}`;
+    case "mcIs": return `MC ${mapCodeList(f.value).map((c) => (c.toLowerCase() === NO_MC ? "none" : c)).join(", ")}`;
     case "tag": return `Tag: ${ctx.tags?.get(f.value) ?? "a removed tag"}`;
     case "city": return `City: ${f.value}`;
     case "zip": return `ZIP: ${f.value}`;
@@ -114,8 +116,12 @@ function matches(r: WaitRow, f: Filter): boolean {
   switch (f.key) {
     case "q": return `${r.customer.name} ${r.property.address} ${r.title} ${r.service.name} ${visitNumber(r.number)}`.toLowerCase().includes(v);
     case "service": return r.serviceTypeIds.includes(f.value) || serviceKey(r) === f.value;
-    case "mc": { const mc = (r.property.mapCode ?? "").toLowerCase(); return !!mc && mapCodeList(v).some((c) => mc.startsWith(c)); }
-    case "mcIs": { const mc = (r.property.mapCode ?? "").toLowerCase(); return !!mc && mapCodeList(v).includes(mc); }
+    case "mc": { const mc = (r.property.mapCode ?? "").trim().toLowerCase(); return !!mc && mapCodeList(v).some((c) => mc.startsWith(c.toLowerCase())); }
+    case "mcIs": {
+      const mc = (r.property.mapCode ?? "").trim().toLowerCase();
+      const want = mapCodeList(v).map((c) => c.toLowerCase());
+      return mc ? want.includes(mc) : want.includes(NO_MC);
+    }
     case "tag": return r.tagIds.includes(f.value) || r.customer.tagIds.includes(f.value) || r.property.tagIds.includes(f.value);
     case "city": return (r.property.city ?? "").toLowerCase() === v;
     case "zip": return (r.property.zip ?? "").startsWith(v);
@@ -147,6 +153,9 @@ export function AddFilter({ rows, crews, tags, onAdd, kinds = FILTER_KINDS }: { 
   const [value, setValue] = useState("");
   const [mi, setMi] = useState("2");
   const [mcOp, setMcOp] = useState<"is" | "starts">("is");
+  const [mcPicks, setMcPicks] = useState<string[]>([]);
+  // The company's map codes (Settings → Map Codes), to pick from along with any code on the list.
+  const drawnCodes = useApi<{ codes: { code: string; color: string; name: string | null }[] }>("/map-codes/summary");
   const [tagQ, setTagQ] = useState("");
   const [tagPicks, setTagPicks] = useState<string[]>([]);
   const opts = useMemo(() => {
@@ -156,9 +165,22 @@ export function AddFilter({ rows, crews, tags, onAdd, kinds = FILTER_KINDS }: { 
       city: uniq(rows.map((r) => r.property.city)),
       // How many on the list carry each tag (on the work order, customer or property).
       tagCounts: rows.reduce((m, r) => { for (const id of new Set([...r.tagIds, ...r.customer.tagIds, ...r.property.tagIds])) m.set(id, (m.get(id) ?? 0) + 1); return m; }, new Map<string, number>()),
+      // Every code: the drawn ones and any typed on a property on the list, with how many on the list carry each.
+      mc: (() => {
+        const m = new Map<string, { code: string; name: string | null; color: string | null; n: number }>();
+        for (const c of drawnCodes.data?.codes ?? []) m.set(c.code.trim().toUpperCase(), { code: c.code, name: c.name, color: c.color, n: 0 });
+        let none = 0;
+        for (const r of rows) {
+          const code = r.property.mapCode?.trim();
+          if (!code) { none++; continue; }
+          const k = code.toUpperCase();
+          m.set(k, { ...(m.get(k) ?? { code, name: null, color: null, n: 0 }), n: (m.get(k)?.n ?? 0) + 1 });
+        }
+        return { list: [...m.values()].sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })), none };
+      })(),
       near: rows.filter((r) => r.property.lat != null).map((r) => [r.property.id, r.property.street, r.property.lat, r.property.lng] as const).filter((x, i, a) => a.findIndex((y) => y[0] === x[0]) === i).sort((a, b) => a[1].localeCompare(b[1])),
     };
-  }, [rows]);
+  }, [rows, drawnCodes.data]);
   const add = () => {
     if (key === "tag") {
       if (!tagPicks.length) return;
@@ -169,7 +191,13 @@ export function AddFilter({ rows, crews, tags, onAdd, kinds = FILTER_KINDS }: { 
     let v = value.trim();
     let k = key;
     if (key === "near") { const p = opts.near.find((x) => x[0] === value); if (!p || !(Number(mi) > 0)) return; v = `${p[2]},${p[3]},${Number(mi)},${p[1]}`; }
-    if (key === "mc") { v = mapCodeList(v).join(", "); k = mcOp === "is" ? "mcIs" : "mc"; }
+    if (key === "mc" && mcOp === "is") {
+      if (!mcPicks.length) return;
+      onAdd([{ key: "mcIs", value: mcPicks.join(", ") }]);
+      setMcPicks([]); setOpen(false);
+      return;
+    }
+    if (key === "mc") v = mapCodeList(v).join(", ");
     if (!v) return;
     onAdd([{ key: k, value: v }]);
     setValue(""); setOpen(false);
@@ -198,9 +226,23 @@ export function AddFilter({ rows, crews, tags, onAdd, kinds = FILTER_KINDS }: { 
           <select aria-label="Map Code comparison" value={mcOp} onChange={(e) => setMcOp(e.target.value as "is" | "starts")}>
             <option value="is">is</option><option value="starts">starts with</option>
           </select>
-          <input aria-label="Map Codes" autoFocus value={value} onChange={(e) => setValue(e.target.value)} placeholder={mcOp === "is" ? "801, 802, 805" : "80, 81"} />
+          {mcOp === "starts" && <input aria-label="Map Codes" autoFocus value={value} onChange={(e) => setValue(e.target.value)} placeholder="80, 81" />}
         </div>
-        <span className="muted" style={{ fontSize: 12 }}>Separate several with commas. {mcOp === "is" ? "Matches those exact Map Codes." : "80 matches 801, 802 and so on."}</span>
+        {mcOp === "is" ? (
+          <div className="wl-tag-list" role="group" aria-label="Map Codes">
+            {opts.mc.list.map((c) => (
+              <label key={c.code} className="check">
+                <input type="checkbox" checked={mcPicks.includes(c.code)} onChange={(e) => setMcPicks(e.target.checked ? [...mcPicks, c.code] : mcPicks.filter((x) => x !== c.code))} />
+                {c.color && <span className="mc-swatch" style={{ background: c.color }} />}<strong>{c.code}</strong>{c.name && <span className="muted">{c.name}</span>} <span className="muted">{c.n}</span>
+              </label>
+            ))}
+            <label className="check">
+              <input type="checkbox" checked={mcPicks.includes(NO_MC)} onChange={(e) => setMcPicks(e.target.checked ? [...mcPicks, NO_MC] : mcPicks.filter((x) => x !== NO_MC))} />
+              <span>No Map Code</span> <span className="muted">{opts.mc.none}</span>
+            </label>
+            {!opts.mc.list.length && <p className="muted" style={{ margin: 0 }}>No Map Codes yet (Settings → Map Codes).</p>}
+          </div>
+        ) : <span className="muted" style={{ fontSize: 12 }}>Separate several with commas. 80 matches 801, 802 and so on.</span>}
       </div>
     ); break;
     case "tag": input = (
@@ -227,7 +269,7 @@ export function AddFilter({ rows, crews, tags, onAdd, kinds = FILTER_KINDS }: { 
           {kinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
         </select>
         {input}
-        <div className="row"><button className="btn primary" disabled={key === "tag" && !tagPicks.length}>Apply filter{key === "tag" && tagPicks.length > 1 ? ` (${tagPicks.length} tags)` : ""}</button><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button></div>
+        <div className="row"><button className="btn primary" disabled={(key === "tag" && !tagPicks.length) || (key === "mc" && mcOp === "is" && !mcPicks.length)}>Apply filter{key === "tag" && tagPicks.length > 1 ? ` (${tagPicks.length} tags)` : key === "mc" && mcOp === "is" && mcPicks.length > 1 ? ` (${mcPicks.length} codes)` : ""}</button><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button></div>
       </form>
     </Popover>
   );
@@ -309,7 +351,8 @@ export function Columns({ shown, onChange, all = WL_COLUMNS, defaults = DEFAULT_
 
 /* ───────────── Map ───────────── */
 
-type MapPrefs = { height: number; collapsed: boolean };
+/** `codes`: the map code areas shaded under the pins (on unless switched off). */
+type MapPrefs = { height: number; collapsed: boolean; codes?: boolean };
 /** A numbered pin: a stop on a crew's route, in the crew's color. */
 export type NumberedPin = { label: string; color: string; dim?: boolean };
 export type MapLine = { color: string; points: [number, number][]; dashed?: boolean };
@@ -338,8 +381,14 @@ export function WaitMap({ rows, colors, selected, onToggle, onSelect, onSelectio
   const L = useRef<typeof import("leaflet") | null>(null);
   const map = useRef<import("leaflet").Map | null>(null);
   const layer = useRef<import("leaflet").LayerGroup | null>(null);
+  const codeLayer = useRef<import("leaflet").LayerGroup | null>(null);
   const [ready, setReady] = useState(false);
   const save = (p: MapPrefs) => { setPrefs(p); writeLocal(prefsKey, p); };
+  // The map code areas (Settings → Map Codes), shaded under the pins; a button switches them off and on.
+  const codeList = useApi<{ codes: { id: string }[] }>("/map-codes/summary");
+  const hasCodes = !!codeList.data?.codes.length;
+  const showCodes = hasCodes && prefs.codes !== false && !prefs.collapsed;
+  const outlines = useApi<{ codes: MapCodeShape[] }>(showCodes ? "/map-codes" : null);
   const height = prefs.height || (typeof window !== "undefined" ? Math.max(280, Math.round(window.innerHeight * 0.45)) : 400);
   const mapped = rows.filter((r) => r.property.lat != null && r.property.lng != null);
   const ghostRows = (ghosts ?? []).filter((r) => r.property.lat != null && r.property.lng != null);
@@ -355,14 +404,31 @@ export function WaitMap({ rows, colors, selected, onToggle, onSelect, onSelectio
       const m = Lf.map(el.current, { boxZoom: false, zoomControl: true });
       Lf.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(m);
       m.setView([35.22, -97.44], 11);
+      // A pane of their own under the pins, so the areas never cover a pin or catch its click.
+      m.createPane("mapCodes").style.zIndex = "350";
+      codeLayer.current = Lf.layerGroup().addTo(m);
       layer.current = Lf.layerGroup().addTo(m);
       m.on("zoomend", () => setZoom(m.getZoom()));
       map.current = m;
       setReady(true);
       setZoom(m.getZoom());
     });
-    return () => { cancelled = true; map.current?.remove(); map.current = null; layer.current = null; setReady(false); };
+    return () => { cancelled = true; map.current?.remove(); map.current = null; layer.current = null; codeLayer.current = null; setReady(false); };
   }, [prefs.collapsed]);
+
+  // The map code areas: each outline in its colour, dashed, with its code in the middle.
+  useEffect(() => {
+    const Lf = L.current, g = codeLayer.current;
+    if (!ready || !Lf || !g) return;
+    g.clearLayers();
+    if (!showCodes) return;
+    for (const c of outlines.data?.codes ?? []) {
+      if (!c.outline.length) continue;
+      Lf.polygon(c.outline, { pane: "mapCodes", color: c.color, weight: 2, dashArray: "6 4", fillColor: c.color, fillOpacity: 0.09, interactive: false })
+        .bindTooltip(c.code.replace(/[&<>"]/g, ""), { permanent: true, direction: "center", className: "mc-map-label", pane: "mapCodes" })
+        .addTo(g);
+    }
+  }, [ready, showCodes, outlines.data]);
 
   // Zoom to what's on the list when the filters change (gray waiting-list pins don't pull the view away).
   useEffect(() => {
@@ -594,6 +660,10 @@ export function WaitMap({ rows, colors, selected, onToggle, onSelect, onSelectio
               title={boxMode && boxed ? "Take the box off the map. What it ticked stays ticked." : "Drag a box on the map to tick every pin inside it. The box stays so you can drag its corners or edges to resize it, or the box itself to move it."}>
               {!boxMode ? "Group Selection" : boxed ? "Done" : "Drag on the map…"}
             </button>
+          )}
+          {hasCodes && !prefs.collapsed && (
+            <button type="button" className={`btn sm${showCodes ? " on" : ""}`} aria-pressed={showCodes} onClick={() => save({ ...prefs, codes: !showCodes })}
+              title={showCodes ? "Hide the map code areas" : "Shade the map code areas under the pins"}>Map Codes</button>
           )}
           {!prefs.collapsed && <button type="button" className="btn sm" onClick={() => setFull(!full)} aria-pressed={full}>{full ? "Exit full screen" : "Full screen"}</button>}
           {!full && <button type="button" className="btn sm" onClick={() => { setBoxMode(false); save({ ...prefs, collapsed: !prefs.collapsed }); }} aria-expanded={!prefs.collapsed}>{prefs.collapsed ? "Show map" : "Hide map"}</button>}

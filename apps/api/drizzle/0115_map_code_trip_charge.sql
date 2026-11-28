@@ -1,0 +1,1 @@
+ALTER TABLE "map_codes" ADD COLUMN "trip_charge_cents" integer DEFAULT 0 NOT NULL;

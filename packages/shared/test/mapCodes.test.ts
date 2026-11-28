@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAP_CODE_COLORS, cleanOutline, formatOutlineSize, mapCodeChange, mapCodeColor, mapCodeFinder, mapCodeSchema, outlineBox, outlineHas, outlineSqM, overlapSqM, sameMapCode, trimOutline,
+  MAP_CODE_COLORS, TRIP_CHARGE_LABEL, cleanOutline, formatOutlineSize, mapCodeChange, mapCodeColor, mapCodeFinder, mapCodeSchema, outlineBox, outlineHas, outlineSqM, overlapSqM, sameMapCode, trimOutline, tripChargeFor,
   type MapOutline,
 } from "../src/mapCodes";
 import type { LatLng } from "../src/measure";
@@ -119,5 +119,17 @@ describe("map code outlines", () => {
     expect(mapCodeChange({ ...at, mapCode: "801", mapCodeManual: true }, "801", true)).toBe("same");
     // No pin: it can't be placed.
     expect(mapCodeChange({ lat: null, lng: null, mapCode: "805", mapCodeManual: false }, null)).toBe("no_pin");
+  });
+
+  it("finds the trip charge for a property's code, whatever its capitals", () => {
+    const codes = [{ code: "801", tripChargeCents: 0 }, { code: "nw9", tripChargeCents: 1500 }];
+    expect(tripChargeFor(codes, "NW9 ")).toBe(1500);
+    expect(tripChargeFor(codes, "801")).toBe(0);
+    expect(tripChargeFor(codes, "999")).toBe(0);
+    expect(tripChargeFor(codes, null)).toBe(0);
+    expect(tripChargeFor(codes, "  ")).toBe(0);
+    expect(TRIP_CHARGE_LABEL).toBe("Trip charge");
+    expect(mapCodeSchema.parse({ code: "801", outline: box(35.2, -97.5) }).tripChargeCents).toBe(0);
+    expect(mapCodeSchema.safeParse({ code: "801", outline: box(35.2, -97.5), tripChargeCents: -1 }).success).toBe(false);
   });
 });

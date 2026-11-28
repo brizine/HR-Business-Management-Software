@@ -1501,6 +1501,8 @@ export const mapCodes = pgTable(
     code: text("code").notNull(),
     name: text("name"),
     color: text("color").notNull(),
+    /** Added as a line to every work order made for a property with this code (0: none). */
+    tripChargeCents: integer("trip_charge_cents").notNull().default(0),
     /** Pieces → rings (the edge, then holes) → [lat, lng] corners. */
     outline: jsonb("outline").$type<import("@crewdesk/shared").MapOutline>().notNull(),
     createdById: uuid("created_by_id").references((): AnyPgColumn => employees.id, { onDelete: "set null" }),

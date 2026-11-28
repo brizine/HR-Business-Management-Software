@@ -507,6 +507,12 @@ only **admins and owners** draw, turn automatic map codes on, or run the pin cat
   dot** between two corners drags out a new corner; **double-click** a corner to remove it. **Draw another
   piece** adds a separate area under the same code. **Cut a hole** takes a pocket you don't serve out of the
   outline (draw it inside). Each piece and hole has **Remove**. **Delete** removes the map code.
+- **Trip charge per work order:** an amount (leave it blank for none) that's added to every work order for a
+  property in that map code, as its own **Trip charge** line. On a new work order the line is put in as soon as
+  the property is picked, with a note saying which map code it's from; change its amount or remove the line like
+  any other. Each round of a package put on a property there gets it too (the package form shows what the trip
+  charges come to). The line goes onto the invoice with the rest. The list of map codes shows each one's charge.
+  Work orders that already exist aren't changed.
 - **Automatic map codes** is **off** to start, so nothing on your properties changes while you draw: they keep
   the codes typed on them. When the outlines are ready, **Turn on…** shows exactly what will change (how many
   properties move from which code to which, which would have **no code** because they're outside every outline,
@@ -520,6 +526,10 @@ only **admins and owners** draw, turn automatic map codes on, or run the pin cat
   - **A code typed by hand** is left alone and marked **(set by hand)**. **Back to automatic**, next to it on
     the property, hands it back to the outlines; so does emptying the field.
   - **Turn off** stops all of that; the codes on properties stay as they are.
+- **The areas on other maps:** the waiting list's map, the dispatch board's and New Dispatch's can shade the map
+  code areas under their pins, each with a **Map Codes** switch (see those sections).
+- **Picking a code:** the Map Code filter on the waiting list and dispatch board lists the codes to tick (and **No
+  Map Code**); on the Properties list and Chemical Tracking the codes are offered as you type.
 - **Needs attention** lists what the outlines can't place:
   - **Outside every outline:** properties whose pin is in no outline. With automatic map codes on they show
     **No MC** on their page and on the customer's list of properties, and adding one says so straight away.
@@ -1442,8 +1452,9 @@ the list, then **Edit work orders** to schedule them.
   match any of them (Round 3 or Round 4). They apply to the map and the list.
   - **Tag:** search the list and tick one or more tags (the number is how many on the list have it). It matches
     tags on the work order, the customer or the property.
-  - **Map Code:** **is** for exact codes, or **starts with** (80 matches 801 and 802). Type several with commas
-    between them, e.g. **801, 802, 805**.
+  - **Map Code:** **is** lists every code (the ones drawn under Map Codes and any typed on a property on the
+    list, with how many each has) plus **No Map Code**: tick one or several. **starts with** takes what you type
+    (80 matches 801 and 802; several with commas between them).
 - **Views:** ready-made ones (Closing or missed, High priority, Needs a card, Back from the schedule, Coming up)
   and your own: **Save view** keeps the filters, columns and sort, just for you or **shared with everyone**.
 - **The map:** a pin per work order, colored by service, with a **red ring** when it's closing or missed. Nearby pins
@@ -1453,6 +1464,8 @@ the list, then **Edit work orders** to schedule them.
   hand outside it are left alone). Around the box the map drags as usual. **Done** (or Esc) takes the box away and
   leaves the ticks. The map zooms to whatever the filters show. Drag its bottom edge to resize it, use **Full screen**
   (Esc leaves) or **Hide map**; it remembers your choice. Properties without a map location are counted above it.
+  **Map Codes** (once some are drawn) shades each map code's area under the pins, dashed in its colour with its
+  code in the middle; click it to switch the areas off or on. Your browser remembers the choice.
 - **Workload:** each crew's booked hours for each day of the week (time on site plus the drive on its route)
   against its **hours per day** (set on the crew), with holidays marked. With work orders selected, click a day
   (or a crew's day) to schedule them into it.
@@ -1631,6 +1644,9 @@ map. It shows work orders and to-dos.
 - **Moving a stop** to another day, another crew or the waitlist takes it off its route, and the rest renumber.
   Stops with no route show **00**.
 - **Custom areas:** draw areas on the map, name and color them, and hide or show them; everyone sees the same ones.
+- **Map Codes** (the map button left of Custom areas, once some are drawn): shades each map code's area under the
+  pins and routes, dashed in its colour with its code in the middle. Click it to switch them off or on; your browser
+  remembers the choice. The first dispatch board's map has the same **Map Codes** switch in its bar.
 - **Waitlist panel:** the waiting list beside the day; add one to the day you're looking at.
 - **Print:** the route map, turn-by-turn directions (with real roads on), or the list of stops.
 - Not in this copy yet: opening the map in its own window, traffic, and custom-field columns.

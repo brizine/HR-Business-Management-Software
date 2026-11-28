@@ -12,7 +12,7 @@ import type { ImageryLayer } from "@/lib/imagery";
  * small round dot between corners to drag out a new one, and a corner goes away on a double-click.
  */
 
-export interface MapCodeShape { id: string; code: string; name: string | null; color: string; outline: MapOutline }
+export interface MapCodeShape { id: string; code: string; name: string | null; color: string; outline: MapOutline; tripChargeCents?: number }
 export interface MapPin { id: string; address: string; lat: number; lng: number; mapCode: string | null; manual: boolean }
 
 interface Props {

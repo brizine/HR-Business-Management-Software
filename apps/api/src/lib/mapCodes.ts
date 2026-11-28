@@ -130,7 +130,7 @@ export async function saveMapCode(companyId: string, byId: string, input: MapCod
     const before = id ? (await listMapCodes(companyId, tx)).find((c) => c.id === id) : undefined;
     if (id && !before) throw new HttpError(404, "Map code not found");
     const fit = await fitOutline(companyId, input, id, tx);
-    const values = { code: input.code, name: input.name ?? null, color: input.color, outline: fit.outline, updatedAt: new Date() };
+    const values = { code: input.code, name: input.name ?? null, color: input.color, tripChargeCents: input.tripChargeCents, outline: fit.outline, updatedAt: new Date() };
     const [row] = id
       ? await tx.update(mapCodes).set(values).where(and(eq(mapCodes.id, id), eq(mapCodes.companyId, companyId))).returning()
       : await tx.insert(mapCodes).values({ ...values, companyId, createdById: byId }).returning();
@@ -185,6 +185,13 @@ export async function assignMapCode(companyId: string, propertyId: string, tx: D
   if (change !== "set" && change !== "moved" && change !== "cleared") return p.mapCode;
   await tx.update(properties).set({ mapCode: to, updatedAt: new Date() }).where(eq(properties.id, propertyId));
   return to;
+}
+
+/** The trip charge (in cents) for a property with this Map Code: the charge on the map code of that code, else 0. */
+export async function tripChargeCents(companyId: string, mapCode: string | null | undefined, tx: Db = db) {
+  if (!mapCode?.trim()) return 0;
+  const [c] = await tx.select({ cents: mapCodes.tripChargeCents }).from(mapCodes).where(and(eq(mapCodes.companyId, companyId), sql`upper(${mapCodes.code}) = ${mapCode.trim().toUpperCase()}`));
+  return c?.cents ?? 0;
 }
 
 /* ───────────── Pins: finding a property's address on the map ───────────── */
