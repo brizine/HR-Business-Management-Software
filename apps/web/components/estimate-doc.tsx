@@ -166,7 +166,7 @@ export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
       return <>{head(p.heading)}<p style={{ whiteSpace: "pre-wrap", color: colr(p.color, "#1d2230"), margin: 0 }}>{text}</p></>;
     }
     case "est_accept":
-      return <Accept c={c} />;
+      return <Accept c={c} p={p} />;
     default:
       return null;
   }
@@ -240,10 +240,18 @@ function LineList({ lines, c, opts }: { lines: EstimateLine[]; c: Ctx; opts: { r
   );
 }
 
-/** The answer buttons (Accept / Pay As We Go, or Accept / Ask for changes / Decline) and their forms. */
-function Accept({ c }: { c: Ctx }) {
+/**
+ * The answer buttons (Accept / Pay As We Go, or Accept / Ask for changes / Decline) and their forms, in the block's
+ * words and colors (blank: the standard words, and the design's accent).
+ */
+function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
   const { e, live, offer, data, mode, setMode, name, setName, comment, setComment, busy, formError, respond, t, co } = c;
   if (!live) return null;
+  const word = (k: string, d: string) => s(p[k]).trim() || d;
+  const radius = n(p.radius, 8);
+  const bg = colr(p.bg, ""), fg = colr(p.color, "");
+  const primary: CSSProperties = { borderRadius: radius, ...(bg && bg !== "transparent" ? { background: bg, borderColor: bg, color: fg || (/^#[0-9a-f]{6}$/i.test(bg) ? inkOn(bg) : undefined) } : fg ? { color: fg } : {}) };
+  const other: CSSProperties = { borderRadius: radius, background: colr(p.otherBg, "#ffffff"), color: colr(p.otherColor, "#1d2230") };
   const nameField = <label className="pt-field">Your name<input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus={!c.preview} /></label>;
   const noteField = <label className="pt-field">Anything we should know? (optional)<textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>;
   const what = e.title ? `"${e.title}"` : `estimate ${e.number}`;
@@ -251,13 +259,15 @@ function Accept({ c }: { c: Ctx }) {
     <div className="est-accept pt-pay">
       {mode === null && (
         <>
-          <ul className="pt-list prepay-choices">
-            {data.payments.enabled && <li className="pt-row static"><span><strong>Accept</strong><span className="pt-muted block">Prepay now and save {formatMoney(c.prepayOff)}.</span></span><span className="pt-right"><strong>{formatMoney(c.prepayCents)}</strong></span></li>}
-            <li className="pt-row static"><span><strong>Pay As We Go</strong><span className="pt-muted block">Billed as each service is done.</span></span><span className="pt-right"><strong>{formatMoney(t.totalCents)}</strong></span></li>
-          </ul>
+          {on(p.choices) && (
+            <ul className="pt-list prepay-choices">
+              {data.payments.enabled && <li className="pt-row static"><span><strong>{word("acceptText", "Accept")}</strong><span className="pt-muted block">{word("acceptSub", `Prepay now and save ${formatMoney(c.prepayOff)}.`)}</span></span><span className="pt-right"><strong>{formatMoney(c.prepayCents)}</strong></span></li>}
+              <li className="pt-row static"><span><strong>{word("paygText", "Pay As We Go")}</strong><span className="pt-muted block">{word("paygSub", "Billed as each service is done.")}</span></span><span className="pt-right"><strong>{formatMoney(t.totalCents)}</strong></span></li>
+            </ul>
+          )}
           <div className="pt-actions" style={{ flexWrap: "wrap" }}>
-            {data.payments.enabled && <button className="pt-btn primary big" onClick={() => setMode("accept")}>Accept</button>}
-            <button className={`pt-btn big${data.payments.enabled ? "" : " primary"}`} onClick={() => setMode("payg")}>Pay As We Go</button>
+            {data.payments.enabled && <button className="pt-btn primary big" style={primary} onClick={() => setMode("accept")}>{word("acceptText", "Accept")}</button>}
+            <button className={`pt-btn big${data.payments.enabled ? "" : " primary"}`} style={data.payments.enabled ? other : primary} onClick={() => setMode("payg")}>{word("paygText", "Pay As We Go")}</button>
           </div>
           {!data.payments.enabled && <p className="pt-muted small">To prepay and save {offer.savings}, call or email us.</p>}
         </>
@@ -269,7 +279,7 @@ function Accept({ c }: { c: Ctx }) {
           {nameField}{noteField}
           {!name.trim() && <p className="pt-muted small">Type your name to continue to the payment.</p>}
           {c.preview && name.trim() && <p className="pt-muted small">(A preview: the card or bank form would show here.)</p>}
-          <div className="pt-actions"><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
+          <div className="pt-actions"><button type="button" className="pt-btn" style={other} onClick={() => setMode(null)}>Back</button></div>
         </div>
       )}
       {mode === "payg" && (
@@ -277,11 +287,11 @@ function Accept({ c }: { c: Ctx }) {
           <h2 className="pt-h2">Pay As We Go</h2>
           <p className="pt-muted">Type your name to accept {what} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}, billed as each service is done.</p>
           {nameField}{noteField}
-          <div className="pt-actions"><button className="pt-btn primary" disabled={busy || !name.trim()}>{busy ? "Saving…" : "Accept"}</button><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
+          <div className="pt-actions"><button className="pt-btn primary" style={primary} disabled={busy || !name.trim()}>{busy ? "Saving…" : "Accept"}</button><button type="button" className="pt-btn" style={other} onClick={() => setMode(null)}>Back</button></div>
         </form>
       )}
       {formError && <p className="pt-note bad" role="alert">{formError}</p>}
-      <p className="pt-muted small" style={{ marginBottom: 0 }}>Your service renews automatically each year. To make changes or cancel, please {co.phone ? <>call us at <a className="pt-link" href={`tel:${co.phone}`}>{co.phone}</a></> : "call"}{co.email ? <> or email <a className="pt-link" href={`mailto:${co.email}`}>{co.email}</a></> : " or email us"}.</p>
+      {s(p.note).trim() ? <p className="pt-muted small" style={{ marginBottom: 0, whiteSpace: "pre-wrap" }}>{s(p.note).trim()}</p> : <p className="pt-muted small" style={{ marginBottom: 0 }}>Your service renews automatically each year. To make changes or cancel, please {co.phone ? <>call us at <a className="pt-link" href={`tel:${co.phone}`}>{co.phone}</a></> : "call"}{co.email ? <> or email <a className="pt-link" href={`mailto:${co.email}`}>{co.email}</a></> : " or email us"}.</p>}
       {!c.preview && c.canPrepay && mode === "accept" && name.trim() && (
         <StripePay payable dueCents={c.prepayCents} payments={data.payments}
           start={() => api<any>(`/public/estimates/${c.token}/prepay${c.q}`, { body: { name, comment: comment || undefined, selectedLineIds: [...c.chosen] } })}
@@ -294,9 +304,9 @@ function Accept({ c }: { c: Ctx }) {
     <div className="est-accept pt-pay">
       {mode === null && (
         <div className="pt-actions" style={{ flexWrap: "wrap" }}>
-          <button className="pt-btn primary big" onClick={() => setMode("accept")}>Accept</button>
-          <button className="pt-btn" onClick={() => setMode("changes")}>Ask for changes</button>
-          <button className="pt-btn" onClick={() => setMode("decline")}>Decline</button>
+          <button className="pt-btn primary big" style={primary} onClick={() => setMode("accept")}>{word("acceptText", "Accept")}</button>
+          <button className="pt-btn" style={other} onClick={() => setMode("changes")}>{word("changesText", "Ask for changes")}</button>
+          <button className="pt-btn" style={other} onClick={() => setMode("decline")}>{word("declineText", "Decline")}</button>
         </div>
       )}
       {mode === "accept" && c.payDeposit && (
@@ -305,7 +315,7 @@ function Accept({ c }: { c: Ctx }) {
           <p className="pt-muted">Type your name to accept {what} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}, then pay the {formatMoney(c.depNow)} deposit. It&apos;s accepted once the deposit goes through.</p>
           {nameField}{noteField}
           {!name.trim() && <p className="pt-muted small">Type your name to continue to the payment.</p>}
-          <div className="pt-actions"><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
+          <div className="pt-actions"><button type="button" className="pt-btn" style={other} onClick={() => setMode(null)}>Back</button></div>
         </div>
       )}
       {mode === "accept" && !c.payDeposit && (
@@ -313,14 +323,14 @@ function Accept({ c }: { c: Ctx }) {
           <h2 className="pt-h2">Accept the Estimate</h2>
           <p className="pt-muted">Type your name to accept {what} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}.</p>
           {nameField}{noteField}
-          <div className="pt-actions"><button className="pt-btn primary" disabled={busy || !name.trim()}>{busy ? "Saving…" : "Accept"}</button><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
+          <div className="pt-actions"><button className="pt-btn primary" style={primary} disabled={busy || !name.trim()}>{busy ? "Saving…" : word("acceptText", "Accept")}</button><button type="button" className="pt-btn" style={other} onClick={() => setMode(null)}>Back</button></div>
         </form>
       )}
       {(mode === "decline" || mode === "changes") && (
         <form onSubmit={(ev) => { ev.preventDefault(); respond(mode); }}>
           <h2 className="pt-h2">{mode === "changes" ? "Ask for Changes" : "Decline the Estimate"}</h2>
           <label className="pt-field">{mode === "changes" ? "What would you like changed?" : "Mind telling us why? (optional)"}<textarea rows={3} required={mode === "changes"} value={comment} onChange={(ev) => setComment(ev.target.value)} autoFocus /></label>
-          <div className="pt-actions"><button className="pt-btn primary" disabled={busy}>{busy ? "Sending…" : mode === "changes" ? "Send" : "Decline"}</button><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
+          <div className="pt-actions"><button className="pt-btn primary" style={primary} disabled={busy}>{busy ? "Sending…" : mode === "changes" ? "Send" : word("declineText", "Decline")}</button><button type="button" className="pt-btn" style={other} onClick={() => setMode(null)}>Back</button></div>
         </form>
       )}
       {formError && <p className="pt-note bad" role="alert">{formError}</p>}

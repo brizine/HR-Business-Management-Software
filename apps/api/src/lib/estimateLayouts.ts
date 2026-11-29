@@ -57,7 +57,7 @@ export async function designFor(e: Picks, via: "email" | "text"): Promise<EmailD
 export const estimateVars = (e: { companyId: string; id: string; customerId: string }) => templateVars(e.companyId, { estimateId: e.id, customerId: e.customerId });
 
 /** The words in an estimate block's settings that can hold fill-ins. */
-const DOC_TEXT = ["heading", "sub"] as const;
+const DOC_TEXT = ["heading", "sub", "acceptText", "paygText", "changesText", "declineText", "acceptSub", "paygSub", "note"] as const;
 /**
  * A design filled in for one estimate, as the customer's page draws it: the email builder's blocks as their HTML
  * (made, then filled in safely), the estimate's own blocks with their headings filled in.

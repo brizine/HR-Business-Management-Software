@@ -1017,6 +1017,10 @@ one, estimates use Crewdesk's standard look.
   Buttons**. Under **Content** are the usual ones: title, paragraph, list, image, button, table, divider, spacer,
   social, video, icons, menu and text. Drag any of them onto the page, into columns from the **Rows** tab, and
   click one to change it (colors, sizes, padding, headings, which prices show, hide on desktop or mobile).
+- **Accept Buttons:** click the block to change each button's words (Accept, Pay As We Go, Ask for changes,
+  Decline), the Accept button's color and its words' color (blank uses the Accent color), the other buttons'
+  colors, the rounded corners, and on a prepay offer whether both choices show with their prices, the line under
+  each, and the line under the buttons (fill-ins such as {{COMPANY_PHONE}} work).
 - **Words** are typed right on the page, with bold, colors, links and **Merge tags** such as
   {{CUSTOMER_FIRST_NAME}} and {{PREPAY_SAVINGS}}, filled in for each customer. **Images** upload from your
   computer; your logo is in Settings → **Company Info**.

@@ -35,6 +35,13 @@ describe("estimate designs", () => {
     bad.rows[0].columns[0].blocks.push({ ...newBlock("html"), p: { html: "<b>x</b>" } });
     expect(estimateDesignSchema.safeParse(bad).success).toBe(false);
   });
+  it("blocks saved before a setting existed get it at its default", () => {
+    const d = standardEstimateDesign();
+    const accept = d.rows[0].columns[0].blocks.find((b) => b.type === "est_accept")!;
+    accept.p = { padTop: 4 };
+    const opened = cleanEstimateDesign(d, null).rows[0].columns[0].blocks.find((b) => b.type === "est_accept")!;
+    expect(opened.p).toMatchObject({ padTop: 4, acceptText: "Accept", paygText: "Pay As We Go", otherBg: "#ffffff", choices: true, radius: 8 });
+  });
   it("an email made from a design leaves the estimate's blocks out", () => {
     const html = renderDesign(standardEstimateDesign());
     expect(html).not.toContain("est_");

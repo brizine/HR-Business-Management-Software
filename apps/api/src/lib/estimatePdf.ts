@@ -176,9 +176,10 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate): Promise<Uint8A
       }
       case "est_accept": {
         if (e.accepted) return [];
+        const link = color(p.bg) ?? accent;
         return [{ h: (e.acceptUrl ? 22 : 0) + 34, draw: (page, x, y) => {
           let ay = y;
-          if (e.acceptUrl) { put(page, "Accept online:", x, ay, { size: 9, color: GREY }); put(page, e.acceptUrl, x + 68, ay, { size: 9, bold: true, color: accent }); ay += 22; }
+          if (e.acceptUrl) { put(page, "Accept online:", x, ay, { size: 9, color: GREY }); put(page, e.acceptUrl, x + 68, ay, { size: 9, bold: true, color: link }); ay += 22; }
           put(page, "Accepted by", x, ay + 14, { size: 9, color: GREY });
           page.drawLine({ start: { x: x + 60, y: PAGE_H - ay - 24 }, end: { x: x + Math.min(300, width * 0.55), y: PAGE_H - ay - 24 }, thickness: 0.7, color: RULE });
           put(page, "Date", x + Math.min(320, width * 0.6), ay + 14, { size: 9, color: GREY });

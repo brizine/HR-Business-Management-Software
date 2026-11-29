@@ -43,7 +43,16 @@ export const ESTIMATE_BLOCK_DEFAULTS: Record<DocBlockType, Props> = {
   est_totals: { subtotal: true, ...pad(10), hideOn: "" },
   est_notes: { ...heading("Notes"), color: ESTIMATE_TEXT_COLOR, ...pad(10), hideOn: "" },
   est_terms: { ...heading("Terms"), color: ESTIMATE_MUTED, ...pad(10), hideOn: "" },
-  est_accept: { ...pad(10), hideOn: "" },
+  /**
+   * The answer buttons: their words, colors (blank: the design's accent, words in a color readable on it) and
+   * corners; on a prepay offer, the two choices with their prices above them and the line underneath (blank: the
+   * standard words, with the live saving).
+   */
+  est_accept: {
+    acceptText: "Accept", paygText: "Pay As We Go", changesText: "Ask for changes", declineText: "Decline",
+    bg: "", color: "", otherBg: "#ffffff", otherColor: "#1d2230", radius: 8,
+    choices: true, acceptSub: "", paygSub: "", note: "", ...pad(10), hideOn: "",
+  },
 };
 export const newEstimateBlock = (type: DocBlockType, p: Props = {}): Block => ({ id: designId(), type, p: { ...ESTIMATE_BLOCK_DEFAULTS[type], ...p } });
 
@@ -171,10 +180,15 @@ export function layoutToDesign(l: EstimateLayout, logoUrl: string | null): Email
 export function cleanEstimateDesign(raw: unknown, logoUrl: string | null): EmailDesign {
   if (raw && typeof raw === "object" && Array.isArray((raw as { rows?: unknown }).rows)) {
     const parsed = estimateDesignSchema.safeParse(raw);
-    if (parsed.success) return parsed.data;
+    if (parsed.success) return withBlockDefaults(parsed.data);
   }
   if (raw && typeof raw === "object" && Array.isArray((raw as { sections?: unknown }).sections)) return layoutToDesign(cleanEstimateLayout(raw), logoUrl);
   return standardEstimateDesign();
+}
+
+/** The estimate's blocks with any setting added since they were saved (a new button color…) at its default. */
+function withBlockDefaults(d: EmailDesign): EmailDesign {
+  return { ...d, rows: d.rows.map((r) => ({ ...r, columns: r.columns.map((c) => ({ ...c, blocks: c.blocks.map((b) => (isDocBlock(b.type) ? { ...b, p: { ...ESTIMATE_BLOCK_DEFAULTS[b.type], ...b.p } } : b)) })) })) };
 }
 
 /** The design's accent (buttons, checkboxes, the offer box). */

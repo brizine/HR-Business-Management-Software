@@ -42,7 +42,17 @@ const FIELDS: Record<DocBlockType, Field[]> = {
   est_totals: [{ t: "toggle", k: "subtotal", label: "Subtotal" }, ...PAD],
   est_notes: [...HEAD, { t: "color", k: "color", label: "Text color" }, ...PAD],
   est_terms: [...HEAD, { t: "color", k: "color", label: "Text color" }, ...PAD],
-  est_accept: PAD,
+  est_accept: [
+    { t: "section", label: "BUTTON WORDS" }, { t: "text", k: "acceptText", label: "Accept" }, { t: "text", k: "paygText", label: "Pay As We Go", hint: "On prepay offers." },
+    { t: "text", k: "changesText", label: "Ask for changes" }, { t: "text", k: "declineText", label: "Decline", hint: "Ask for changes and Decline show on regular estimates only." },
+    { t: "section", label: "BUTTON COLORS" }, { t: "color", k: "bg", label: "Accept button", hint: "Blank: the accent color (Settings)." }, { t: "color", k: "color", label: "Accept button words" },
+    { t: "color", k: "otherBg", label: "Other buttons" }, { t: "color", k: "otherColor", label: "Other buttons' words" }, { t: "num", k: "radius", label: "Rounded corners", min: 0, max: 30 },
+    { t: "section", label: "ON A PREPAY OFFER" }, { t: "toggle", k: "choices", label: "Both choices with their prices, above the buttons" },
+    { t: "text", k: "acceptSub", label: "Under Accept", hint: "Blank: \"Prepay now and save\" and the dollar saving for what they've ticked." },
+    { t: "text", k: "paygSub", label: "Under Pay As We Go", hint: "Blank: \"Billed as each service is done.\"" },
+    { t: "text", k: "note", label: "Line under the buttons", hint: "Blank: \"Your service renews automatically each year. To make changes or cancel, please call or email us\" with your phone and email. Fill-ins such as {{COMPANY_PHONE}} and {{COMPANY_EMAIL}} work." },
+    ...PAD,
+  ],
 };
 const ICONS: Record<DocBlockType, string> = {
   est_header: "M4 4h16v6H4zM4 14h10M4 18h7",

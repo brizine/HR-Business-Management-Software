@@ -93,7 +93,7 @@ describe("estimate layouts", () => {
     ID.email = email.body.id;
     const phone = await call("POST", "/estimate-layouts", "office", { name: "Phone look", design: design({
       para: '<p>Hi {{CUSTOMER_FIRST_NAME}}! Call {{COMPANY_PHONE}} with questions.<img src=x onerror="alert(1)"><script>alert(2)</script></p>',
-      blocks: [newEstimateBlock("est_header", { dates: false, amount: "none" }), newEstimateBlock("est_program", { heading: "Your Program" }), newEstimateBlock("est_addons", { heading: "Add More", sub: "Tick what you'd like." }), newEstimateBlock("est_notes", { hideOn: "desktop" }), newEstimateBlock("est_accept")],
+      blocks: [newEstimateBlock("est_header", { dates: false, amount: "none" }), newEstimateBlock("est_program", { heading: "Your Program" }), newEstimateBlock("est_addons", { heading: "Add More", sub: "Tick what you'd like." }), newEstimateBlock("est_notes", { hideOn: "desktop" }), newEstimateBlock("est_accept", { acceptText: "Renew Now", bg: "#aa2200", note: "Questions? Call {{COMPANY_PHONE}}." })],
     }) });
     expect(phone.status, JSON.stringify(phone.body)).toBe(200);
     ID.phone = phone.body.id;
@@ -143,6 +143,8 @@ describe("estimate layouts", () => {
     expect(blocks[0].html).not.toMatch(/script|onerror/);
     expect(blocks.find((b: any) => b.type === "est_header").p).toMatchObject({ dates: false, amount: "none" });
     expect(blocks.find((b: any) => b.type === "est_addons").p).toMatchObject({ heading: "Add More", sub: "Tick what you'd like." });
+    // The Accept buttons' own words and color, filled in; settings left alone keep their defaults.
+    expect(blocks.find((b: any) => b.type === "est_accept").p).toMatchObject({ acceptText: "Renew Now", bg: "#aa2200", note: "Questions? Call (405) 555-0100.", paygText: "Pay As We Go", declineText: "Decline" });
     // The estimate's own picks win; another company's layout can't be picked.
     const cur = (await call("GET", `/estimates/${ID.est}`, "office")).body;
     const body = (more: object) => ({ customerId: ID.amy, propertyId: ID.amyProp, title: cur.title, customerNotes: cur.customerNotes, lines: cur.lines, ...more });
