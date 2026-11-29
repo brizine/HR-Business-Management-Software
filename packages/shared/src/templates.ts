@@ -241,7 +241,9 @@ export const templateImportSchema = z.object({
  * Crewdesk's own templates for what it sends (one per kind and channel). Every company gets a
  * copy it can change; "Reset" puts this wording back.
  */
-export type SystemTemplate = { key: string; kind: MessageKind | "visitform"; channel: TemplateChannel; name: string; subject?: string; body: string };
+export type SystemTemplate = { key: string; kind: MessageKind | "visitform" | "prepay_offer"; channel: TemplateChannel; name: string; subject?: string; body: string };
+/** Crewdesk's own email and text for a prepay offer (Billing → Prepay Offers picks these unless others are chosen). */
+export const PREPAY_OFFER_TEMPLATE_KEYS = { email: "prepay_offer_email", text: "prepay_offer_text" } as const;
 /** The email that sends a customer a copy of a submitted visit form (when the form is set to). */
 export const VISIT_FORM_TEMPLATE_KEY = "visitform_email";
 export const SYSTEM_TEMPLATES: SystemTemplate[] = [
@@ -287,6 +289,17 @@ export const SYSTEM_TEMPLATES: SystemTemplate[] = [
 <p>{{COMPANY_NAME}}</p>`,
   },
   { key: "receipt_text", kind: "receipt", channel: "text", name: "Payment receipt text (Crewdesk)", body: "Thank you, {{CUSTOMER_FIRST_NAME}}! We received your payment of {{PAYMENT_AMOUNT}} for invoice {{INVOICE_NUMBER}}. - {{COMPANY_NAME}}" },
+  {
+    key: "prepay_offer_email", kind: "prepay_offer", channel: "email", name: "Prepay offer (Crewdesk)",
+    subject: "Renew with {{COMPANY_NAME}} and save {{PREPAY_SAVINGS}}",
+    body: `<p>Hi {{CUSTOMER_FIRST_NAME}},</p>
+<p>It's time to renew your lawn program. Prepay by {{ESTIMATE_VALID_UNTIL}} and save {{PREPAY_SAVINGS}}, or choose to pay as we go.</p>
+<p>Your program: {{ESTIMATE_PRICES}}</p>
+<p>You can also add services on the same page.</p>
+<p>{{ESTIMATE_LINK}}</p>
+<p>Thank you,<br>{{COMPANY_NAME}}</p>`,
+  },
+  { key: "prepay_offer_text", kind: "prepay_offer", channel: "text", name: "Prepay offer text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, it's time to renew with {{COMPANY_NAME}}: {{ESTIMATE_PRICES}}. Prepay by {{ESTIMATE_VALID_UNTIL}} and save {{PREPAY_SAVINGS}}: {{ESTIMATE_LINK}}" },
   {
     key: VISIT_FORM_TEMPLATE_KEY, kind: "visitform", channel: "email", name: "Visit form copy (Crewdesk)",
     subject: "{{VISIT_FORM_NAME}} from {{COMPANY_NAME}}",

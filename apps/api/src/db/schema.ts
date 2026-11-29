@@ -1856,6 +1856,9 @@ export const prepayOffers = pgTable(
     emailSubject: text("email_subject").notNull(),
     emailBody: text("email_body").notNull(),
     textBody: text("text_body").notNull(),
+    /** The email and text it's sent with (Resources → Templates); blank: Crewdesk's prepay offer ones (offers before templates: the words above). */
+    emailTemplateId: uuid("email_template_id").references((): AnyPgColumn => templates.id, { onDelete: "set null" }),
+    textTemplateId: uuid("text_template_id").references((): AnyPgColumn => templates.id, { onDelete: "set null" }),
     /** How it looks (Resources → Estimate Layouts): opened from an email (and the PDF), and from a text. Blank: the company default. */
     layoutId: uuid("layout_id").references((): AnyPgColumn => estimateLayouts.id, { onDelete: "set null" }),
     textLayoutId: uuid("text_layout_id").references((): AnyPgColumn => estimateLayouts.id, { onDelete: "set null" }),
@@ -1906,7 +1909,8 @@ export const estimateLayouts = pgTable(
     id: id(),
     companyId: companyId(),
     name: text("name").notNull(),
-    layout: jsonb("layout").$type<import("@crewdesk/shared").EstimateLayout>().notNull(),
+    /** Its design (the email builder's rows and blocks, with the estimate's); older ones hold settings, opened as a design. */
+    layout: jsonb("layout").$type<unknown>().notNull(),
     /** The company's default for estimates opened from an email (and PDFs), and for ones opened from a text. */
     isDefault: boolean("is_default").notNull().default(false),
     isTextDefault: boolean("is_text_default").notNull().default(false),

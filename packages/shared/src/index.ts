@@ -42,6 +42,7 @@ export * from "./customerMessages";
 export * from "./paymentMethods";
 export * from "./estimates";
 export * from "./estimateLayout";
+export * from "./estimateDesign";
 export * from "./billingRules";
 export * from "./deposits";
 export * from "./texting";

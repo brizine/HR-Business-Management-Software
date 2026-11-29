@@ -1,17 +1,20 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { cleanEstimateLayout, estimateLayoutSaveSchema, estimateLayoutSchema, fillLayoutText, type EstimateLayout } from "@crewdesk/shared";
+import { SAMPLE_TEMPLATE_VARS, estimateDesignSchema, estimateLayoutDesignSaveSchema, type EmailDesign } from "@crewdesk/shared";
 import { db } from "../db";
 import { estimateLayouts } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
+import { cleanEstimateDesignForSave, designOf, imageLoader, pdfDesign } from "../lib/estimateLayouts";
 import { estimatePdf, type PdfEstimate } from "../lib/estimatePdf";
+import { templateVars } from "../lib/templates";
 import { companyForPdf, sendPdf } from "./invoices";
 
 /**
- * Resources → Estimate Layouts (see packages/shared/src/estimateLayout.ts): how estimates look, picked for email and
- * text on templates, estimates and prepay offers; one is the default for each. Customers & billing managers.
+ * Resources → Estimate Layouts (see packages/shared/src/estimateDesign.ts): designs made in the email template
+ * builder with the estimate's own blocks, picked for email and text on templates, estimates and prepay offers; one is
+ * the default for each. Customers & billing managers.
  */
 type Row = typeof estimateLayouts.$inferSelect;
 const uses = sql<number>`(
@@ -19,14 +22,13 @@ const uses = sql<number>`(
   + (select count(*) from prepay_offers o where o.layout_id = estimate_layouts.id or o.text_layout_id = estimate_layouts.id)
   + (select count(*) from estimates e where (e.layout_id = estimate_layouts.id or e.text_layout_id = estimate_layouts.id) and e.status in ('draft','sent','changes'))
 )::int`;
-const view = (r: Row, n?: number) => ({ id: r.id, name: r.name, layout: cleanEstimateLayout(r.layout), isDefault: r.isDefault, isTextDefault: r.isTextDefault, updatedAt: r.updatedAt, uses: n ?? 0 });
+const view = async (r: Row, n?: number) => ({ id: r.id, name: r.name, design: await designOf(r), isDefault: r.isDefault, isTextDefault: r.isTextDefault, updatedAt: r.updatedAt, uses: n ?? 0 });
 
-/** A made-up estimate to preview a layout with: a season program, an add-on package and an add-on service. */
-function sample(layout: EstimateLayout, offer: boolean, companyName: string): PdfEstimate {
+/** A made-up estimate to preview a design with: a season program, an add-on package and an add-on service. */
+function sample(design: EmailDesign, offer: boolean): PdfEstimate {
   const round = (d: string) => ({ description: d, quantity: 1, unitPriceCents: 5200, visits: 1, taxRate: 0, amountCents: 5200, optional: false, included: true, recommended: false, packageId: "p1", packageName: "Eco Lawn Program" });
   const shrub = (d: string) => ({ description: d, quantity: 1, unitPriceCents: 6500, visits: 1, taxRate: 0, amountCents: 6500, optional: true, included: false, recommended: true, packageId: "p2", packageName: "Tree & Shrub Program" });
   const year = new Date().getFullYear() + 1;
-  const values = { CUSTOMER_FIRST_NAME: "Pat", CUSTOMER_NAME: "Pat Sample", COMPANY_NAME: companyName, COMPANY_PHONE: "(405) 555-0100", ESTIMATE_VALID_UNTIL: `January 31, ${year}`, PREPAY_SAVINGS: "5%" };
   return {
     number: 1001, status: "sent", issueDate: `${year - 1}-11-30`, validUntil: `${year}-01-31`, poNumber: null, title: `Your ${year} Lawn Program`,
     customerName: "Pat Sample", customerNumber: 1042, billTo: ["12 Elm St", "Norman, OK 73069"], serviceAddress: "12 Elm St, Norman, OK 73069",
@@ -39,7 +41,7 @@ function sample(layout: EstimateLayout, offer: boolean, companyName: string): Pd
     customerNotes: "Thank you for choosing us! Every application is guaranteed.", terms: "Service renews automatically each year. To make changes or cancel, call or email us.",
     acceptUrl: "https://example.com/estimate/sample", accepted: null,
     prepay: offer ? { savings: "5%", discountCents: 1040, prepaidCents: null } : null,
-    layout: { ...layout, sections: layout.sections.map((s) => ({ ...s, heading: fillLayoutText(s.heading, values), body: fillLayoutText(s.body, values) })) },
+    design,
   };
 }
 
@@ -55,19 +57,19 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.get("/", async (req) => {
     const rows = await db.select({ r: estimateLayouts, n: uses }).from(estimateLayouts).where(eq(estimateLayouts.companyId, req.user.companyId)).orderBy(asc(sql`lower(${estimateLayouts.name})`));
-    return rows.map(({ r, n }) => view(r, Number(n)));
+    return Promise.all(rows.map(({ r, n }) => view(r, Number(n))));
   });
   app.get<{ Params: { id: string } }>("/:id", async (req) => view(await find(req.user.companyId, req.params.id)));
 
   app.post("/", async (req) => {
-    const b = parse(estimateLayoutSaveSchema, req.body);
-    const [r] = await db.insert(estimateLayouts).values({ companyId: req.user.companyId, name: b.name, layout: cleanEstimateLayout(b.layout), createdById: req.user.sub }).returning();
+    const b = parse(estimateLayoutDesignSaveSchema, req.body);
+    const [r] = await db.insert(estimateLayouts).values({ companyId: req.user.companyId, name: b.name, layout: cleanEstimateDesignForSave(b.design), createdById: req.user.sub }).returning();
     return view(r);
   });
   app.put<{ Params: { id: string } }>("/:id", async (req) => {
-    const b = parse(estimateLayoutSaveSchema, req.body);
+    const b = parse(estimateLayoutDesignSaveSchema, req.body);
     const r = await find(req.user.companyId, req.params.id);
-    const [u] = await db.update(estimateLayouts).set({ name: b.name, layout: cleanEstimateLayout(b.layout), updatedAt: new Date() }).where(eq(estimateLayouts.id, r.id)).returning();
+    const [u] = await db.update(estimateLayouts).set({ name: b.name, layout: cleanEstimateDesignForSave(b.design), updatedAt: new Date() }).where(eq(estimateLayouts.id, r.id)).returning();
     return view(u);
   });
   app.post<{ Params: { id: string } }>("/:id/copy", async (req) => {
@@ -93,12 +95,15 @@ const routes: FastifyPluginAsync = async (app) => {
     return view(await find(req.user.companyId, r.id));
   });
 
-  /** A sample estimate's PDF in a layout (saved or not), for the editor's preview. */
+  /** The sample estimate's PDF in a design (saved or not), for the builder's PDF view. */
   app.post("/preview-pdf", async (req, reply) => {
-    const b = parse(z.object({ layout: estimateLayoutSchema, offer: z.boolean().default(true) }), req.body);
+    const b = parse(z.object({ design: estimateDesignSchema, offer: z.boolean().default(true) }), req.body);
     const c = await companyForPdf(req.user.companyId);
     if (!c) throw new HttpError(404, "Company not found");
-    return sendPdf(reply, await estimatePdf(c, sample(cleanEstimateLayout(b.layout), b.offer, c.name)), "Estimate-sample.pdf");
+    // The company's own details, and made-up ones for the customer and the estimate.
+    const vars = { ...SAMPLE_TEMPLATE_VARS, ...(await templateVars(req.user.companyId, {})), CUSTOMER_FIRST_NAME: "Pat", CUSTOMER_NAME: "Pat Sample", ESTIMATE_VALID_UNTIL: `January 31, ${new Date().getFullYear() + 1}`, PREPAY_SAVINGS: "5%" };
+    const design = pdfDesign(cleanEstimateDesignForSave(b.design), vars);
+    return sendPdf(reply, await estimatePdf(c, { ...sample(design, b.offer), loadImage: imageLoader(req.user.companyId) }), "Estimate-sample.pdf");
   });
 };
 

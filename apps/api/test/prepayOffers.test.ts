@@ -393,6 +393,29 @@ describe("prepay offers", () => {
     expect([...intents.values()].at(-1)!.amount).toBe(Math.round((9200 + 8500) * 0.95));
   });
 
+  it("goes out with the email and text templates it picked (Crewdesk's prepay offer ones to start with)", async () => {
+    const list = (await call("GET", "/templates", "office")).body;
+    const sysEmail = list.find((t: any) => t.systemKey === "prepay_offer_email"), sysText = list.find((t: any) => t.systemKey === "prepay_offer_text");
+    expect(sysEmail).toMatchObject({ channel: "email", name: "Prepay offer (Crewdesk)" });
+    expect(sysText).toMatchObject({ channel: "text", name: "Prepay offer text (Crewdesk)" });
+    const mine = await call("POST", "/templates", "office", { channel: "email", name: "Our 2027 renewal", subject: "{{CUSTOMER_FIRST_NAME}}, your {{COMPANY_NAME}} renewal (save {{PREPAY_SAVINGS}})", body: "<p>Prices: {{ESTIMATE_PRICES}}</p><p>{{ESTIMATE_LINK}}</p>" });
+    expect(mine.status, JSON.stringify(mine.body)).toBe(200);
+    // A text template can't be the email.
+    expect((await call("POST", "/prepay-offers", "office", offerBody({ name: "Wrong", emailTemplateId: sysText.id }))).body.error).toBe("Pick one of your email templates");
+    const c = await call("POST", "/customers", "office", { firstName: "Tia", lastName: "Template", email: email("tia"), phone: "(405) 555-0177", delivery: ["email", "text"], property: { street: "7 Tpl Way", city: "Norman", zip: "73069", lawnSqFt: 10000 } });
+    const prop = (await call("GET", `/customers/${c.body.id}`, "office")).body.properties[0].id;
+    const o = (await call("POST", "/prepay-offers", "office", offerBody({ name: "Templated", via: ["email", "text"], emailTemplateId: mine.body.id, textTemplateId: sysText.id }))).body;
+    expect(o).toMatchObject({ emailTemplateId: mine.body.id, textTemplateId: sysText.id });
+    mails.length = 0; texts.length = 0;
+    expect((await call("POST", `/prepay-offers/${o.id}/send`, "office", { recipients: [{ customerId: c.body.id, propertyId: prop }] })).body.made).toBe(1);
+    await sent(o.id);
+    for (let i = 0; i < 50 && !texts.length; i++) await new Promise((r) => setTimeout(r, 30));
+    const m = mails.find((x) => x.to === email("tia"))!;
+    expect(m.subject).toBe("Tia, your Prepay Co renewal (save 5%)");
+    expect(m.html).toContain("per application");
+    expect(texts[0].body).toMatch(/^Hi Tia, it's time to renew with Prepay Co: .+ Prepay by .+ and save 5%: .+\/estimate\/[\w-]+\?v=t$/);
+  });
+
   it("an unsent offer can be deleted", async () => {
     const o = await call("POST", "/prepay-offers", "office", offerBody({ name: "Spare" }));
     expect((await call("DELETE", `/prepay-offers/${o.body.id}`, "office")).body).toEqual({ ok: true });

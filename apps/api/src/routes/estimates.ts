@@ -19,7 +19,7 @@ import { customerInCompany, type Tx } from "../lib/crm";
 import { randomToken } from "../lib/crypto";
 import { HttpError, parse } from "../lib/errors";
 import { estimatePdf } from "../lib/estimatePdf";
-import { checkLayouts, filledLayout, layoutFor } from "../lib/estimateLayouts";
+import { checkLayouts, designFor, estimateVars, imageLoader, pdfDesign, shownDesign } from "../lib/estimateLayouts";
 import { billToLines } from "../lib/invoicePdf";
 import { addDays, billingSettings } from "../lib/invoices";
 import { notify, staffWithRole } from "../lib/notify";
@@ -148,7 +148,7 @@ async function pdfFor(e: Estimate) {
   const settings = await billingSettings(e.companyId);
   const paid = view.deposit && (view.deposit.status === "paid" || view.deposit.status === "clearing") ? view.deposit.cents : null;
   return estimatePdf(await companyForPdf(e.companyId), {
-    layout: await filledLayout(await layoutFor(e, "email"), e),
+    design: pdfDesign(await designFor(e, "email"), await estimateVars(e)), loadImage: imageLoader(e.companyId),
     prepay: view.prepay ? { savings: view.prepay.savings, discountCents: view.prepay.discountCents, prepaidCents: e.status === "accepted" ? paid : null } : null,
     number: e.number, status: e.status, issueDate: e.issueDate, validUntil: e.validUntil, poNumber: e.poNumber, title: e.title,
     customerName: view.customer.name, customerNumber: cust.number, billTo: billToLines(cust, prop ?? null), serviceAddress: view.serviceAddress,
@@ -178,7 +178,7 @@ const listQuery = z.object({
  * both. Everything is checked before anything goes, so a half-sent estimate is rare; a text the texting service
  * refuses is reported back. A prepay offer sends its own wording (`wording`).
  */
-export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: string | null, wording?: { emailSubject: string; emailBody: string; textBody: string }) {
+export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: string | null, wording?: { email: { id: string | null; subject: string; body: string }; text: { body: string } }) {
   const companyId = e.companyId;
   if (e.status === "accepted" || e.status === "declined") throw new HttpError(400, `It's already ${e.status}`);
   const [cust] = await db.select().from(customers).where(eq(customers.id, e.customerId));
@@ -201,7 +201,7 @@ export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: s
   const chosen = await messageTemplates(companyId, "estimate");
   if (byEmail) {
     const pdf = await pdfFor(u);
-    const tpl = wording ? { id: null, subject: wording.emailSubject, body: plainToHtml(wording.emailBody) }
+    const tpl = wording ? wording.email
       : chosen.email ?? { id: null, subject: systemTemplate("estimate_email")!.subject!, body: systemTemplate("estimate_email")!.body };
     await sendTemplateEmail({
       companyId, template: tpl, to: to!, ctx: { estimateId: u.id, message: body.message }, transactional: true,
@@ -210,7 +210,7 @@ export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: s
   }
   let textError: string | null = null;
   if (byText) {
-    const tpl = wording ? { body: wording.textBody } : chosen.text ?? { body: systemTemplate("estimate_text")!.body };
+    const tpl = wording ? wording.text : chosen.text ?? { body: systemTemplate("estimate_text")!.body };
     const r = await sendTemplateText({ companyId, template: tpl, ctx: { estimateId: u.id }, by, to: phone }).catch((err) => ({ sent: false, error: (err as Error).message, skipped: undefined }));
     if (!r.sent) textError = ("error" in r && r.error) || r.skipped || "The text didn't go";
   }
@@ -218,7 +218,6 @@ export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: s
 }
 
 /** Plain words with blank lines between paragraphs, as an email body. */
-const plainToHtml = (t: string) => t.split(/\n{2,}/).map((p) => `<p>${p.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!).replace(/\n/g, "<br>")}</p>`).join("\n");
 
 const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
@@ -485,7 +484,7 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     const settings = await billingSettings(e.companyId);
     const s = await stripeConfig(e.companyId);
     return {
-      layout: await filledLayout(await layoutFor(e, via), e),
+      design: shownDesign(await designFor(e, via), await estimateVars(e)),
       company: await company(e.companyId), taxName: settings.taxName, estimate: view, canRespond: (e.status === "sent" || e.status === "changes") && !view.expired,
       payments: s ? { enabled: true, publishableKey: s.publishableKey, testMode: s.mode === "test" } : { enabled: false as const },
       card: await cardStep(e, !!settings.requireCardOnFile, !!s),

@@ -1,0 +1,4 @@
+ALTER TABLE "prepay_offers" ADD COLUMN "email_template_id" uuid;--> statement-breakpoint
+ALTER TABLE "prepay_offers" ADD COLUMN "text_template_id" uuid;--> statement-breakpoint
+ALTER TABLE "prepay_offers" ADD CONSTRAINT "prepay_offers_email_template_id_templates_id_fk" FOREIGN KEY ("email_template_id") REFERENCES "public"."templates"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "prepay_offers" ADD CONSTRAINT "prepay_offers_text_template_id_templates_id_fk" FOREIGN KEY ("text_template_id") REFERENCES "public"."templates"("id") ON DELETE set null ON UPDATE no action;

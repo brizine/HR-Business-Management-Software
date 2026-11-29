@@ -1,10 +1,10 @@
 "use client";
-import { Fragment, useEffect, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  ADDONS_SUB, DEFAULT_ESTIMATE_LAYOUT, ESTIMATE_LOGO_BOX, depositCents, estimateTotals, formatMoney, formatTaxRate, prepayDiscountCents, sectionHeading, visitsText,
-  type DepositRule, type EstimateLayout,
+  EMAIL_FONTS, depositCents, designAccent, estimateTotals, formatMoney, formatTaxRate, isDocBlock, prepayDiscountCents, standardEstimateDesign, visitsText,
+  type Block, type DepositRule, type EmailDesign, type Props,
 } from "@crewdesk/shared";
-import { API_URL, api } from "@/lib/api";
+import { api } from "@/lib/api";
 import { StripePay, longDate, type PortalCompany, type PortalPayments } from "@/components/portal";
 import { useStripeSetup } from "@/components/payment-methods";
 
@@ -13,12 +13,15 @@ export type EstimateLine = {
   id: string; description: string; quantity: number; unitPriceCents: number; visits: number; taxRate: number; amountCents: number; optional: boolean; selected: boolean; recommended: boolean;
   included: boolean; address: string | null; packageId?: string | null; packageName?: string | null;
 };
+/** A block as the server sends it: the email builder's come with their HTML already made and filled in. */
+export type ShownBlock = Block & { html?: string };
+export type ShownDesign = Omit<EmailDesign, "rows"> & { rows: (Omit<EmailDesign["rows"][number], "columns"> & { columns: (Omit<EmailDesign["rows"][number]["columns"][number], "blocks"> & { blocks: ShownBlock[] })[] })[] };
 export type EstimateData = {
   /** A card on file is needed before service starts (and they have none yet). */
   card?: { needed: boolean; onFile: boolean };
   company: PortalCompany; taxName: string; canRespond: boolean; payments: PortalPayments; accepted?: boolean; status?: string;
-  /** How it looks (its layout for how it was opened), words filled in. */
-  layout?: EstimateLayout;
+  /** How it looks: its layout's design for how it was opened, filled in. */
+  design?: ShownDesign;
   estimate: {
     number: number; title: string | null; status: string; statusLabel: string; issueDate: string; validUntil: string | null; expired: boolean; discountPercent: number;
     customer: { name: string }; serviceAddress: string | null; terms: string | null; customerNotes: string | null; respondedAt: string | null; responseName: string | null; responseComment: string | null;
@@ -30,6 +33,12 @@ export type EstimateData = {
   };
 };
 
+const n = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : d);
+const s = (v: unknown, d = "") => (typeof v === "string" ? v : d);
+const on = (v: unknown, d = true) => (typeof v === "boolean" ? v : d);
+const colr = (v: unknown, d: string) => (typeof v === "string" && /^(#[0-9a-f]{3,8}|transparent)$/i.test(v) ? v : d);
+const padOf = (p: Props) => `${n(p.padTop, 0)}px ${n(p.padRight, 0)}px ${n(p.padBottom, 0)}px ${n(p.padLeft, 0)}px`;
+const fontOf = (name: unknown) => EMAIL_FONTS.find(([x]) => x === name)?.[1] ?? EMAIL_FONTS[0][1];
 /** Readable words on the accent (dark on a light color, white on a dark one). */
 function inkOn(hex: string) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -40,16 +49,21 @@ export function localDay(iso: string) {
   const d = new Date(iso);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-/** Whether the layout puts the logo on the estimate itself (then the page's top bar leaves it off). */
-export const docShowsLogo = (d: EstimateData) => !!d.company.hasLogo && (d.layout ?? DEFAULT_ESTIMATE_LAYOUT).logo.show;
+/** Whether the design starts with a picture (its logo): then the page's top bar leaves its own logo off. */
+export const docShowsLogo = (d: EstimateData) => !!d.design?.rows[0]?.columns.some((c) => c.blocks.some((b) => b.type === "image"));
 
-/**
- * The estimate the customer sees, in its layout: the logo and header, then the sections in the layout's order (the
- * prepay offer box, the program, the add-ons, totals, notes, terms, the company's own text), then the answer
- * buttons. `preview` (the layout editor) shows it all but doesn't answer anything.
- */
-export function EstimateDoc({ token, data, onData, via, preview }: { token: string; data: EstimateData; onData: (d: EstimateData) => void; via: "email" | "text"; preview?: boolean }) {
-  const [chosen, setChosen] = useState<Set<string>>(new Set());
+/** The colors and font a design gives the estimate's own blocks. */
+export function designStyle(d: { p: Props }): CSSProperties {
+  const accent = designAccent(d as EmailDesign);
+  return { fontFamily: fontOf(d.p.font), ["--pt-accent" as never]: accent, ["--pt-accent-ink" as never]: inkOn(accent) };
+}
+
+/* ───────────── Everything the estimate's blocks share ───────────── */
+
+type Ctx = ReturnType<typeof useEstimate>;
+/** The customer's choices and answers, and what they come to. `preview`: the layout editor's sample (nothing is sent). */
+export function useEstimate(data: EstimateData, o: { token: string; via: "email" | "text"; preview?: boolean; onData: (d: EstimateData) => void }) {
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set(data.estimate.lines.filter((l) => l.optional && l.included).map((l) => l.id)));
   useEffect(() => { setChosen(new Set(data.estimate.lines.filter((l) => l.optional && l.included).map((l) => l.id))); }, [data]);
   const [mode, setMode] = useState<null | "accept" | "decline" | "changes" | "payg">(null);
   const [name, setName] = useState("");
@@ -57,226 +71,130 @@ export function EstimateDoc({ token, data, onData, via, preview }: { token: stri
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [paidNote, setPaidNote] = useState<string | null>(null);
-  const q = via === "text" ? "?v=t" : "";
-  const L = data.layout ?? DEFAULT_ESTIMATE_LAYOUT;
+  const q = o.via === "text" ? "?v=t" : "";
   const e = data.estimate;
   const live = data.canRespond;
   const t = live ? estimateTotals(e.lines.map((l) => ({ ...l, selected: chosen.has(l.id) })), e.discountPercent) : e;
-  const taxed = e.lines.some((l) => l.taxRate > 0);
-  // The deposit for what they've ticked (it follows their choices), or what was paid.
   const dep = e.deposit;
   const depNow = !dep ? 0 : live && (dep.status === "due" || dep.status === "requested" || dep.status === "none") ? depositCents(dep.rule, t.totalCents) : dep.cents;
-  const payDeposit = live && depNow > 0 && dep!.online && data.payments.enabled;
-  // A prepay offer: the discount follows what they've ticked (add-ons too).
   const offer = e.prepay ?? null;
   const prepayOff = offer ? prepayDiscountCents(offer.kind, offer.value, t.subtotalCents - t.discountCents) : 0;
-  const prepayCents = t.totalCents - prepayOff;
-  const prepaid = offer && dep && (dep.status === "paid" || dep.status === "clearing") ? dep : null;
-  const canPrepay = live && !!offer && data.payments.enabled;
-  const co = data.company;
   const respond = async (action: "accept" | "decline" | "changes") => {
-    if (preview) { setFormError("This is a preview: nothing is sent."); return; }
+    if (o.preview) { setFormError("This is a preview: nothing is sent."); return; }
     setBusy(true); setFormError(null);
-    try { onData(await api<EstimateData>(`/public/estimates/${token}/respond${q}`, { body: { action, selectedLineIds: [...chosen], name: name || undefined, comment: comment || undefined } })); setMode(null); }
+    try { o.onData(await api<EstimateData>(`/public/estimates/${o.token}/respond${q}`, { body: { action, selectedLineIds: [...chosen], name: name || undefined, comment: comment || undefined } })); setMode(null); }
     catch (err) { setFormError((err as Error).message); } finally { setBusy(false); }
   };
-  const toggle = (ids: string[], on: boolean) => { const n = new Set(chosen); for (const id of ids) { if (on) n.add(id); else n.delete(id); } setChosen(n); };
-  const custom = L.accent.toLowerCase() !== DEFAULT_ESTIMATE_LAYOUT.accent;
-  const style = (custom ? { "--pt-accent": L.accent, "--pt-accent-ink": inkOn(L.accent) } : {}) as CSSProperties;
-  const box = ESTIMATE_LOGO_BOX[L.logo.size];
-  const facts = [L.header.dates ? `${longDate(e.issueDate)}${e.validUntil ? ` · good until ${longDate(e.validUntil)}` : ""}` : "", L.header.address ? e.serviceAddress ?? "" : ""].filter(Boolean).join(" · ");
-  const showAmount = L.header.amount === "total" && !(offer && live);
-
-  const section = (s: EstimateLayout["sections"][number], i: number) => {
-    if (!s.show) return null;
-    const head = sectionHeading(s);
-    const h2 = head ? <h2 className="pt-h2 est-doc-h">{head}</h2> : null;
-    switch (s.key) {
-      case "offer":
-        if (!offer || !live) return null;
-        return (
-          <div key={i} className="pt-note ok est-pt-offer">
-            <div>{s.heading.trim() || `Prepay by ${offer.deadline ? longDate(offer.deadline) : "the deadline"} and save ${offer.savings}${offer.kind === "percent" ? ", add-ons included" : ""}.`}</div>
-            {data.payments.enabled && <div className="est-pt-offer-row"><span>Prepay now</span><strong>{formatMoney(prepayCents)}</strong></div>}
-            <div className="est-pt-offer-row"><span>Pay as we go</span><strong>{formatMoney(t.totalCents)}</strong></div>
-          </div>
-        );
-      case "program": {
-        const lines = e.lines.filter((l) => !l.optional);
-        if (!lines.length) return null;
-        return <Fragment key={i}>{h2}<LineList lines={lines} all={e.lines} e={e} L={L} live={live} chosen={chosen} toggle={toggle} /></Fragment>;
-      }
-      case "addons": {
-        const lines = e.lines.filter((l) => l.optional);
-        if (!lines.length) return null;
-        return (
-          <Fragment key={i}>
-            {h2}
-            {live && <p className="pt-muted" style={{ margin: "-4px 0 8px" }}>{s.body.trim() || ADDONS_SUB}</p>}
-            <LineList lines={lines} all={e.lines} e={e} L={L} live={live} chosen={chosen} toggle={toggle} />
-          </Fragment>
-        );
-      }
-      case "totals":
-        return (
-          <Fragment key={i}>
-            {h2}
-            <dl className="pt-facts est-pt-totals">
-              {L.totals.subtotal && <><dt>Subtotal</dt><dd>{formatMoney(t.subtotalCents)}</dd></>}
-              {t.discountCents > 0 && <><dt>Discount ({e.discountPercent}%)</dt><dd>-{formatMoney(t.discountCents)}</dd></>}
-              {(taxed || t.taxCents > 0) && <><dt>{data.taxName || "Sales tax"}</dt><dd>{formatMoney(t.taxCents)}</dd></>}
-              <dt><strong>Total</strong></dt><dd><strong>{formatMoney(t.totalCents)}</strong></dd>
-              {offer && !prepaid && live && <><dt>Prepay discount ({offer.savings})</dt><dd>-{formatMoney(prepayOff)}</dd><dt><strong>If you prepay</strong></dt><dd><strong>{formatMoney(prepayCents)}</strong></dd></>}
-              {prepaid && <><dt>Prepay discount ({offer!.savings})</dt><dd>-{formatMoney(t.totalCents - prepaid.cents)}</dd><dt><strong>{prepaid.status === "clearing" ? "Prepaid (clearing)" : "Prepaid"}</strong></dt><dd><strong>{formatMoney(prepaid.cents)}</strong></dd></>}
-              {!offer && depNow > 0 && <><dt>{dep!.status === "paid" ? "Deposit paid" : dep!.status === "clearing" ? "Deposit (clearing)" : "Deposit to accept"}</dt><dd>{formatMoney(depNow)}</dd></>}
-            </dl>
-            {!offer && live && depNow > 0 && <p className="pt-muted small">{payDeposit ? `A ${formatMoney(depNow)} deposit is paid when you accept. It goes toward your invoices for this work.` : `A ${formatMoney(depNow)} deposit is due before we start. We'll contact you about it after you accept.`}</p>}
-          </Fragment>
-        );
-      case "notes":
-        return e.customerNotes ? <Fragment key={i}>{h2}<p style={{ whiteSpace: "pre-wrap" }}>{e.customerNotes}</p></Fragment> : null;
-      case "terms":
-        return e.terms ? <Fragment key={i}>{h2}<p className="pt-muted" style={{ whiteSpace: "pre-wrap" }}>{e.terms}</p></Fragment> : null;
-      case "text":
-        return s.heading.trim() || s.body.trim() ? <Fragment key={i}>{h2}{s.body.trim() && <p style={{ whiteSpace: "pre-wrap" }}>{s.body}</p>}</Fragment> : null;
-    }
+  const toggle = (ids: string[], add: boolean) => { const next = new Set(chosen); for (const id of ids) { if (add) next.add(id); else next.delete(id); } setChosen(next); };
+  return {
+    data, e, live, t, dep, depNow, offer, prepayOff, chosen, toggle, q, token: o.token, preview: !!o.preview, onData: o.onData,
+    taxed: e.lines.some((l) => l.taxRate > 0), payDeposit: live && depNow > 0 && !!dep?.online && data.payments.enabled,
+    prepayCents: t.totalCents - prepayOff, prepaid: offer && dep && (dep.status === "paid" || dep.status === "clearing") ? dep : null,
+    canPrepay: live && !!offer && data.payments.enabled, co: data.company,
+    mode, setMode, name, setName, comment, setComment, busy, formError, respond, paidNote, setPaidNote,
   };
+}
 
+/* ───────────── The estimate's blocks ───────────── */
+
+/** One of the estimate's own blocks, live. */
+export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
+  const p = b.p;
+  const head = (text: unknown) => (s(text).trim() ? <h2 className="est-doc-h" style={{ color: colr(p.headingColor, "#1d2230"), fontSize: n(p.headingSize, 18) }}>{s(text).trim()}</h2> : null);
+  const { e, live, t, offer } = c;
+  switch (b.type) {
+    case "est_header": {
+      const facts = [on(p.dates) ? `${longDate(e.issueDate)}${e.validUntil ? ` · good until ${longDate(e.validUntil)}` : ""}` : "", on(p.address) ? e.serviceAddress ?? "" : ""].filter(Boolean).join(" · ");
+      const showAmount = s(p.amount, "total") === "total" && !(offer && live);
+      const align = s(p.align, "left") as CSSProperties["textAlign"];
+      return (
+        <div className="est-hdr">
+          <div className="est-hdr-row" style={{ textAlign: align, flexDirection: align === "center" ? "column" : "row", alignItems: align === "center" ? "center" : "flex-start" }}>
+            <div>
+              {on(p.number) && <div className="est-hdr-label" style={{ color: colr(p.color, "#667085") }}>Estimate {e.number} for {e.customer.name}</div>}
+              <h1 className="est-hdr-title" style={{ color: colr(p.titleColor, "#1d2230"), fontSize: n(p.titleSize, 26) }}>{e.title || `Estimate ${e.number}`}</h1>
+              {facts && <div style={{ color: colr(p.color, "#667085") }}>{facts}</div>}
+            </div>
+            {showAmount && <div className="pt-amount est-hdr-amount">{formatMoney(c.prepaid ? c.prepaid.cents : t.totalCents)}</div>}
+          </div>
+          <Notes c={c} />
+        </div>
+      );
+    }
+    case "est_offer": {
+      if (!offer || !live) return c.preview ? <p className="est-doc-placeholder">The prepay offer box shows here on a prepay offer.</p> : null;
+      const fg = colr(p.color, "") || "var(--pt-accent)";
+      const bg = colr(p.bg, "") || "color-mix(in srgb, var(--pt-accent) 12%, transparent)";
+      return (
+        <div className="est-pt-offer" style={{ background: bg, color: fg, borderRadius: n(p.radius, 10) }}>
+          <div><strong>{s(p.heading).trim() || `Prepay by ${offer.deadline ? longDate(offer.deadline) : "the deadline"} and save ${offer.savings}${offer.kind === "percent" ? ", add-ons included" : ""}.`}</strong></div>
+          {c.data.payments.enabled && <div className="est-pt-offer-row"><span>Prepay now</span><strong>{formatMoney(c.prepayCents)}</strong></div>}
+          <div className="est-pt-offer-row"><span>Pay as we go</span><strong>{formatMoney(t.totalCents)}</strong></div>
+        </div>
+      );
+    }
+    case "est_program": case "est_addons": {
+      const add = b.type === "est_addons";
+      const lines = e.lines.filter((l) => (add ? l.optional : !l.optional));
+      if (!lines.length) return c.preview ? <p className="est-doc-placeholder">{add ? "Nothing to add on this estimate." : "Nothing always included on this estimate."}</p> : null;
+      return (
+        <>
+          {head(p.heading)}
+          {add && live && s(p.sub).trim() && <p className="pt-muted" style={{ margin: "-4px 0 8px" }}>{s(p.sub)}</p>}
+          <LineList lines={lines} c={c} opts={{ roundPrices: on(p.roundPrices), seasonTotal: on(p.seasonTotal), lineDetails: on(p.lineDetails) }} />
+        </>
+      );
+    }
+    case "est_totals":
+      return (
+        <>
+          <dl className="pt-facts est-pt-totals">
+            {on(p.subtotal) && <><dt>Subtotal</dt><dd>{formatMoney(t.subtotalCents)}</dd></>}
+            {t.discountCents > 0 && <><dt>Discount ({e.discountPercent}%)</dt><dd>-{formatMoney(t.discountCents)}</dd></>}
+            {(c.taxed || t.taxCents > 0) && <><dt>{c.data.taxName || "Sales tax"}</dt><dd>{formatMoney(t.taxCents)}</dd></>}
+            <dt><strong>Total</strong></dt><dd><strong>{formatMoney(t.totalCents)}</strong></dd>
+            {offer && !c.prepaid && live && <><dt>Prepay discount ({offer.savings})</dt><dd>-{formatMoney(c.prepayOff)}</dd><dt><strong>If you prepay</strong></dt><dd><strong>{formatMoney(c.prepayCents)}</strong></dd></>}
+            {c.prepaid && <><dt>Prepay discount ({offer!.savings})</dt><dd>-{formatMoney(t.totalCents - c.prepaid.cents)}</dd><dt><strong>{c.prepaid.status === "clearing" ? "Prepaid (clearing)" : "Prepaid"}</strong></dt><dd><strong>{formatMoney(c.prepaid.cents)}</strong></dd></>}
+            {!offer && c.depNow > 0 && <><dt>{c.dep!.status === "paid" ? "Deposit paid" : c.dep!.status === "clearing" ? "Deposit (clearing)" : "Deposit to accept"}</dt><dd>{formatMoney(c.depNow)}</dd></>}
+          </dl>
+          {!offer && live && c.depNow > 0 && <p className="pt-muted small">{c.payDeposit ? `A ${formatMoney(c.depNow)} deposit is paid when you accept. It goes toward your invoices for this work.` : `A ${formatMoney(c.depNow)} deposit is due before we start. We'll contact you about it after you accept.`}</p>}
+        </>
+      );
+    case "est_notes": case "est_terms": {
+      const text = b.type === "est_notes" ? e.customerNotes : e.terms;
+      if (!text) return c.preview ? <p className="est-doc-placeholder">{b.type === "est_notes" ? "The estimate's notes show here." : "The estimate's terms show here."}</p> : null;
+      return <>{head(p.heading)}<p style={{ whiteSpace: "pre-wrap", color: colr(p.color, "#1d2230"), margin: 0 }}>{text}</p></>;
+    }
+    case "est_accept":
+      return <Accept c={c} />;
+    default:
+      return null;
+  }
+}
+
+/** How it was answered (accepted, prepaid, declined, ended), under the header. */
+function Notes({ c }: { c: Ctx }) {
+  const { e, offer, prepaid, dep } = c;
   return (
-    <div className={`est-doc${L.font === "serif" ? " serif" : ""}`} style={style}>
-      <div className="pt-card">
-        {docShowsLogo(data) && (
-          <div className="est-doc-logo" style={{ textAlign: L.logo.place }}>
-            <img src={`${API_URL}/public/company/${co.id}/logo`} alt={co.name} style={{ maxWidth: `min(100%, ${box.w}px)`, maxHeight: box.h }} />
-          </div>
-        )}
-        <div className="pt-row static" style={{ padding: 0, alignItems: "flex-start" }}>
-          <div>
-            {L.header.number && <div className="pt-label">Estimate {e.number} for {e.customer.name}</div>}
-            <h1 className="pt-h1" style={{ margin: "4px 0" }}>{e.title || `Estimate ${e.number}`}</h1>
-            {facts && <div className="pt-muted">{facts}</div>}
-          </div>
-          {showAmount && <div className="pt-right"><div className="pt-amount">{formatMoney(prepaid ? prepaid.cents : t.totalCents)}</div></div>}
-        </div>
-        {e.status === "accepted" && offer && <p className="pt-note ok" role="status">{prepaid
-          ? `Prepaid ${formatMoney(prepaid.cents)}${prepaid.status === "clearing" ? " from your bank (clearing)" : ""} on ${longDate(localDay(e.respondedAt!))}${e.responseName ? ` by ${e.responseName}` : ""}. Thank you!`
-          : `Accepted${e.responseName ? ` by ${e.responseName}` : ""} on ${longDate(localDay(e.respondedAt!))}: pay as we go, billed as each service is done. Thank you!`}</p>}
-        {e.status === "accepted" && !offer && <p className="pt-note ok" role="status">Accepted{e.responseName ? ` by ${e.responseName}` : ""} on {longDate(localDay(e.respondedAt!))}{dep?.status === "paid" ? `, with a ${formatMoney(dep.cents)} deposit` : dep?.status === "clearing" ? `, with a ${formatMoney(dep.cents)} deposit from your bank (clearing)` : ""}. Thank you! We&apos;ll be in touch to schedule.</p>}
-        {paidNote && <p className="pt-note ok" role="status">{paidNote}</p>}
-        {e.status === "declined" && <p className="pt-note warn" role="status">You declined this estimate. Changed your mind? Call or email us.</p>}
-        {e.status === "changes" && <p className="pt-note warn" role="status">You asked for changes{e.responseComment ? `: "${e.responseComment}"` : ""}. We&apos;ll send an updated estimate. You can still accept this one as it is.</p>}
-        {e.expired && <p className="pt-note warn">{offer ? `This offer ended on ${longDate(offer.deadline ?? e.validUntil!)}. Call or email us.` : "This estimate has expired. Call or email us for an updated one."}</p>}
-        <div className="est-doc-sections">{L.sections.map(section)}</div>
-      </div>
-
-      {!preview && e.status === "accepted" && data.card?.needed && data.payments.enabled && <CardStep token={token} q={q} onSaved={onData} />}
-
-      {live && offer && (
-        <div className="pt-card pt-pay">
-          {mode === null && (
-            <>
-              <ul className="pt-list prepay-choices">
-                {data.payments.enabled && <li className="pt-row static"><span><strong>Accept</strong><span className="pt-muted block">Prepay now and save {formatMoney(prepayOff)}.</span></span><span className="pt-right"><strong>{formatMoney(prepayCents)}</strong></span></li>}
-                <li className="pt-row static"><span><strong>Pay As We Go</strong><span className="pt-muted block">Billed as each service is done.</span></span><span className="pt-right"><strong>{formatMoney(t.totalCents)}</strong></span></li>
-              </ul>
-              <div className="pt-actions" style={{ flexWrap: "wrap" }}>
-                {data.payments.enabled && <button className="pt-btn primary big" onClick={() => setMode("accept")}>Accept</button>}
-                <button className={`pt-btn big${data.payments.enabled ? "" : " primary"}`} onClick={() => setMode("payg")}>Pay As We Go</button>
-              </div>
-              {!data.payments.enabled && <p className="pt-muted small">To prepay and save {offer.savings}, call or email us.</p>}
-            </>
-          )}
-          {mode === "accept" && (
-            <div>
-              <h2 className="pt-h2">Accept and Prepay</h2>
-              <p className="pt-muted">Type your name to accept {e.title ? `"${e.title}"` : `estimate ${e.number}`}{e.terms ? " and its terms" : ""}, then pay {formatMoney(prepayCents)} (you save {formatMoney(prepayOff)}). It goes toward your invoices as each service is done, and it&apos;s accepted once the payment goes through.</p>
-              <label className="pt-field">Your name<input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus /></label>
-              <label className="pt-field">Anything we should know? (optional)<textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>
-              {!name.trim() && <p className="pt-muted small">Type your name to continue to the payment.</p>}
-              {preview && name.trim() && <p className="pt-muted small">(A preview: the card or bank form would show here.)</p>}
-              <div className="pt-actions"><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
-            </div>
-          )}
-          {mode === "payg" && (
-            <form onSubmit={(ev) => { ev.preventDefault(); respond("accept"); }}>
-              <h2 className="pt-h2">Pay As We Go</h2>
-              <p className="pt-muted">Type your name to accept {e.title ? `"${e.title}"` : `estimate ${e.number}`} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}, billed as each service is done.</p>
-              <label className="pt-field">Your name<input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus /></label>
-              <label className="pt-field">Anything we should know? (optional)<textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>
-              <div className="pt-actions"><button className="pt-btn primary" disabled={busy || !name.trim()}>{busy ? "Saving…" : "Accept"}</button><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
-            </form>
-          )}
-          {formError && <p className="pt-note bad" role="alert">{formError}</p>}
-          <p className="pt-muted small" style={{ marginBottom: 0 }}>Your service renews automatically each year. To make changes or cancel, please {co.phone ? <>call us at <a className="pt-link" href={`tel:${co.phone}`}>{co.phone}</a></> : "call"}{co.email ? <> or email <a className="pt-link" href={`mailto:${co.email}`}>{co.email}</a></> : " or email us"}.</p>
-        </div>
-      )}
-      {!preview && canPrepay && mode === "accept" && name.trim() && (
-        <StripePay payable dueCents={prepayCents} payments={data.payments}
-          start={() => api<any>(`/public/estimates/${token}/prepay${q}`, { body: { name, comment: comment || undefined, selectedLineIds: [...chosen] } })}
-          confirm={(paymentIntentId) => api<EstimateData>(`/public/estimates/${token}/deposit/confirm${q}`, { body: { paymentIntentId } })}
-          onConfirmed={(r) => { if (r?.estimate) { onData(r); setMode(null); setPaidNote(r.estimate.status === "accepted" ? null : "Thank you! We're processing your payment; the offer is accepted once it goes through."); } }} />
-      )}
-
-      {live && !offer && (
-        <div className="pt-card pt-pay">
-          {mode === null && (
-            <div className="pt-actions" style={{ flexWrap: "wrap" }}>
-              <button className="pt-btn primary big" onClick={() => setMode("accept")}>Accept</button>
-              <button className="pt-btn" onClick={() => setMode("changes")}>Ask for changes</button>
-              <button className="pt-btn" onClick={() => setMode("decline")}>Decline</button>
-            </div>
-          )}
-          {mode === "accept" && payDeposit && (
-            <div>
-              <h2 className="pt-h2">Accept the Estimate</h2>
-              <p className="pt-muted">Type your name to accept {e.title ? `"${e.title}"` : `estimate ${e.number}`} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}, then pay the {formatMoney(depNow)} deposit. It&apos;s accepted once the deposit goes through.</p>
-              <label className="pt-field">Your name<input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus /></label>
-              <label className="pt-field">Anything we should know? (optional)<textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>
-              {!name.trim() && <p className="pt-muted small">Type your name to continue to the payment.</p>}
-              <div className="pt-actions"><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
-            </div>
-          )}
-          {mode === "accept" && !payDeposit && (
-            <form onSubmit={(ev) => { ev.preventDefault(); respond("accept"); }}>
-              <h2 className="pt-h2">Accept the Estimate</h2>
-              <p className="pt-muted">Type your name to accept {e.title ? `"${e.title}"` : `estimate ${e.number}`} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}.</p>
-              <label className="pt-field">Your name<input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus /></label>
-              <label className="pt-field">Anything we should know? (optional)<textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>
-              <div className="pt-actions"><button className="pt-btn primary" disabled={busy || !name.trim()}>{busy ? "Saving…" : "Accept"}</button><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
-            </form>
-          )}
-          {(mode === "decline" || mode === "changes") && (
-            <form onSubmit={(ev) => { ev.preventDefault(); respond(mode); }}>
-              <h2 className="pt-h2">{mode === "changes" ? "Ask for Changes" : "Decline the Estimate"}</h2>
-              <label className="pt-field">{mode === "changes" ? "What would you like changed?" : "Mind telling us why? (optional)"}<textarea rows={3} required={mode === "changes"} value={comment} onChange={(ev) => setComment(ev.target.value)} autoFocus /></label>
-              <div className="pt-actions"><button className="pt-btn primary" disabled={busy}>{busy ? "Sending…" : mode === "changes" ? "Send" : "Decline"}</button><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
-            </form>
-          )}
-          {formError && <p className="pt-note bad" role="alert">{formError}</p>}
-        </div>
-      )}
-      {/* The card or bank form, under the accept box once they've typed their name. */}
-      {!preview && live && !offer && mode === "accept" && payDeposit && name.trim() && (
-        <StripePay payable dueCents={depNow} payments={data.payments}
-          start={async () => {
-            const r = await api<any>(`/public/estimates/${token}/deposit${q}`, { body: { name, comment: comment || undefined, selectedLineIds: [...chosen] } });
-            if (r.accepted) { onData(r); setMode(null); throw new Error("Your deposit was already paid, so the estimate is accepted. Thank you!"); }
-            return r;
-          }}
-          confirm={(paymentIntentId) => api<EstimateData>(`/public/estimates/${token}/deposit/confirm${q}`, { body: { paymentIntentId } })}
-          onConfirmed={(r) => { if (r?.estimate) { onData(r); setMode(null); setPaidNote(r.estimate.status === "accepted" ? null : "Thank you! We're processing your deposit; the estimate is accepted once it goes through."); } }} />
-      )}
-    </div>
+    <>
+      {e.status === "accepted" && offer && <p className="pt-note ok" role="status">{prepaid
+        ? `Prepaid ${formatMoney(prepaid.cents)}${prepaid.status === "clearing" ? " from your bank (clearing)" : ""} on ${longDate(localDay(e.respondedAt!))}${e.responseName ? ` by ${e.responseName}` : ""}. Thank you!`
+        : `Accepted${e.responseName ? ` by ${e.responseName}` : ""} on ${longDate(localDay(e.respondedAt!))}: pay as we go, billed as each service is done. Thank you!`}</p>}
+      {e.status === "accepted" && !offer && <p className="pt-note ok" role="status">Accepted{e.responseName ? ` by ${e.responseName}` : ""} on {longDate(localDay(e.respondedAt!))}{dep?.status === "paid" ? `, with a ${formatMoney(dep.cents)} deposit` : dep?.status === "clearing" ? `, with a ${formatMoney(dep.cents)} deposit from your bank (clearing)` : ""}. Thank you! We&apos;ll be in touch to schedule.</p>}
+      {c.paidNote && <p className="pt-note ok" role="status">{c.paidNote}</p>}
+      {e.status === "declined" && <p className="pt-note warn" role="status">You declined this estimate. Changed your mind? Call or email us.</p>}
+      {e.status === "changes" && <p className="pt-note warn" role="status">You asked for changes{e.responseComment ? `: "${e.responseComment}"` : ""}. We&apos;ll send an updated estimate. You can still accept this one as it is.</p>}
+      {e.expired && <p className="pt-note warn">{offer ? `This offer ended on ${longDate(offer.deadline ?? e.validUntil!)}. Call or email us.` : "This estimate has expired. Call or email us for an updated one."}</p>}
+    </>
   );
 }
 
 /**
  * Lines (the program, or the add-ons): each package under its name, ticked whole when it's an add-on; services one
- * by one. The layout says whether each round's price, the season total and the small detail line show.
+ * by one. The block says whether each round's price, the season total and the small detail line show.
  */
-function LineList({ lines, all, e, L, live, chosen, toggle }: {
-  lines: EstimateLine[]; all: EstimateLine[]; e: EstimateData["estimate"]; L: EstimateLayout; live: boolean; chosen: Set<string>; toggle: (ids: string[], on: boolean) => void;
-}) {
+function LineList({ lines, c, opts }: { lines: EstimateLine[]; c: Ctx; opts: { roundPrices: boolean; seasonTotal: boolean; lineDetails: boolean } }) {
+  const { e, live, chosen, toggle } = c;
   const rec = <span className="pt-pill ok" style={{ marginLeft: 6 }}>Recommended</span>;
   return (
     <ul className="pt-list" style={{ marginTop: 4 }}>
@@ -285,7 +203,7 @@ function LineList({ lines, all, e, L, live, chosen, toggle }: {
         const prev = lines[k - 1];
         const pkgStart = !!l.packageId && (!prev || prev.packageId !== l.packageId);
         const pkg = pkgStart ? (e.packages ?? []).find((x) => x.id === l.packageId) : null;
-        const pkgIds = pkg ? all.filter((x) => x.packageId === pkg.id).map((x) => x.id) : [];
+        const pkgIds = pkg ? e.lines.filter((x) => x.packageId === pkg.id).map((x) => x.id) : [];
         const pkgIn = live ? pkgIds.every((id) => chosen.has(id)) : l.included;
         return (
           <Fragment key={l.id}>
@@ -298,9 +216,9 @@ function LineList({ lines, all, e, L, live, chosen, toggle }: {
                       <span><strong>{pkg.name}</strong>{l.recommended && rec} <span className="pt-muted">(optional)</span></span>
                     </label>
                   ) : <><strong>{pkg.name}</strong>{l.recommended && rec}{l.optional && <span className="pt-muted"> (optional{pkgIn ? "" : ", not included"})</span>}</>}
-                  <span className="pt-muted block">{pkg.rounds} application{pkg.rounds === 1 ? "" : "s"}{L.program.roundPrices ? ", priced per application below" : ""}</span>
+                  <span className="pt-muted block">{pkg.rounds} application{pkg.rounds === 1 ? "" : "s"}{opts.roundPrices ? ", priced per application below" : ""}</span>
                 </span>
-                {(L.program.seasonTotal || !L.program.roundPrices) && <span className="pt-right"><strong>{formatMoney(pkg.totalCents)}</strong><span className="pt-muted block">for the season</span></span>}
+                {(opts.seasonTotal || !opts.roundPrices) && <span className="pt-right"><strong>{formatMoney(pkg.totalCents)}</strong><span className="pt-muted block">for the season</span></span>}
               </li>
             )}
             <li className={`pt-row static est-pt-line${inNow ? "" : " out"}${l.packageId ? " in-pkg" : ""}`}>
@@ -311,15 +229,225 @@ function LineList({ lines, all, e, L, live, chosen, toggle }: {
                     <span><strong>{l.description}</strong>{l.recommended && rec} <span className="pt-muted">(optional)</span></span>
                   </label>
                 ) : <><strong>{l.description}</strong>{!l.packageId && l.recommended && rec}{l.optional && !l.packageId && <span className="pt-muted"> (optional{inNow ? "" : ", not included"})</span>}</>}
-                {L.program.lineDetails && !(l.packageId && l.quantity === 1 && l.visits <= 1 && !l.taxRate && !l.address) && <span className="pt-muted block">{l.visits > 1 ? `${l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)} each visit · ` : ""}${visitsText(l)}` : l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)}` : formatMoney(l.unitPriceCents)}{l.taxRate ? ` · tax ${formatTaxRate(l.taxRate)}` : ""}{l.address ? ` · ${l.address}` : ""}</span>}
+                {opts.lineDetails && !(l.packageId && l.quantity === 1 && l.visits <= 1 && !l.taxRate && !l.address) && <span className="pt-muted block">{l.visits > 1 ? `${l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)} each visit · ` : ""}${visitsText(l)}` : l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)}` : formatMoney(l.unitPriceCents)}{l.taxRate ? ` · tax ${formatTaxRate(l.taxRate)}` : ""}{l.address ? ` · ${l.address}` : ""}</span>}
               </span>
-              {(!l.packageId || L.program.roundPrices) && <span className="pt-right"><strong>{formatMoney(l.amountCents)}</strong>{l.packageId && <span className="pt-muted block">per application</span>}</span>}
+              {(!l.packageId || opts.roundPrices) && <span className="pt-right"><strong>{formatMoney(l.amountCents)}</strong>{l.packageId && <span className="pt-muted block">per application</span>}</span>}
             </li>
           </Fragment>
         );
       })}
     </ul>
   );
+}
+
+/** The answer buttons (Accept / Pay As We Go, or Accept / Ask for changes / Decline) and their forms. */
+function Accept({ c }: { c: Ctx }) {
+  const { e, live, offer, data, mode, setMode, name, setName, comment, setComment, busy, formError, respond, t, co } = c;
+  if (!live) return null;
+  const nameField = <label className="pt-field">Your name<input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus={!c.preview} /></label>;
+  const noteField = <label className="pt-field">Anything we should know? (optional)<textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>;
+  const what = e.title ? `"${e.title}"` : `estimate ${e.number}`;
+  if (offer) return (
+    <div className="est-accept pt-pay">
+      {mode === null && (
+        <>
+          <ul className="pt-list prepay-choices">
+            {data.payments.enabled && <li className="pt-row static"><span><strong>Accept</strong><span className="pt-muted block">Prepay now and save {formatMoney(c.prepayOff)}.</span></span><span className="pt-right"><strong>{formatMoney(c.prepayCents)}</strong></span></li>}
+            <li className="pt-row static"><span><strong>Pay As We Go</strong><span className="pt-muted block">Billed as each service is done.</span></span><span className="pt-right"><strong>{formatMoney(t.totalCents)}</strong></span></li>
+          </ul>
+          <div className="pt-actions" style={{ flexWrap: "wrap" }}>
+            {data.payments.enabled && <button className="pt-btn primary big" onClick={() => setMode("accept")}>Accept</button>}
+            <button className={`pt-btn big${data.payments.enabled ? "" : " primary"}`} onClick={() => setMode("payg")}>Pay As We Go</button>
+          </div>
+          {!data.payments.enabled && <p className="pt-muted small">To prepay and save {offer.savings}, call or email us.</p>}
+        </>
+      )}
+      {mode === "accept" && (
+        <div>
+          <h2 className="pt-h2">Accept and Prepay</h2>
+          <p className="pt-muted">Type your name to accept {what}{e.terms ? " and its terms" : ""}, then pay {formatMoney(c.prepayCents)} (you save {formatMoney(c.prepayOff)}). It goes toward your invoices as each service is done, and it&apos;s accepted once the payment goes through.</p>
+          {nameField}{noteField}
+          {!name.trim() && <p className="pt-muted small">Type your name to continue to the payment.</p>}
+          {c.preview && name.trim() && <p className="pt-muted small">(A preview: the card or bank form would show here.)</p>}
+          <div className="pt-actions"><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
+        </div>
+      )}
+      {mode === "payg" && (
+        <form onSubmit={(ev) => { ev.preventDefault(); respond("accept"); }}>
+          <h2 className="pt-h2">Pay As We Go</h2>
+          <p className="pt-muted">Type your name to accept {what} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}, billed as each service is done.</p>
+          {nameField}{noteField}
+          <div className="pt-actions"><button className="pt-btn primary" disabled={busy || !name.trim()}>{busy ? "Saving…" : "Accept"}</button><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
+        </form>
+      )}
+      {formError && <p className="pt-note bad" role="alert">{formError}</p>}
+      <p className="pt-muted small" style={{ marginBottom: 0 }}>Your service renews automatically each year. To make changes or cancel, please {co.phone ? <>call us at <a className="pt-link" href={`tel:${co.phone}`}>{co.phone}</a></> : "call"}{co.email ? <> or email <a className="pt-link" href={`mailto:${co.email}`}>{co.email}</a></> : " or email us"}.</p>
+      {!c.preview && c.canPrepay && mode === "accept" && name.trim() && (
+        <StripePay payable dueCents={c.prepayCents} payments={data.payments}
+          start={() => api<any>(`/public/estimates/${c.token}/prepay${c.q}`, { body: { name, comment: comment || undefined, selectedLineIds: [...c.chosen] } })}
+          confirm={(paymentIntentId) => api<EstimateData>(`/public/estimates/${c.token}/deposit/confirm${c.q}`, { body: { paymentIntentId } })}
+          onConfirmed={(r) => { if (r?.estimate) { c.onData(r); setMode(null); c.setPaidNote(r.estimate.status === "accepted" ? null : "Thank you! We're processing your payment; the offer is accepted once it goes through."); } }} />
+      )}
+    </div>
+  );
+  return (
+    <div className="est-accept pt-pay">
+      {mode === null && (
+        <div className="pt-actions" style={{ flexWrap: "wrap" }}>
+          <button className="pt-btn primary big" onClick={() => setMode("accept")}>Accept</button>
+          <button className="pt-btn" onClick={() => setMode("changes")}>Ask for changes</button>
+          <button className="pt-btn" onClick={() => setMode("decline")}>Decline</button>
+        </div>
+      )}
+      {mode === "accept" && c.payDeposit && (
+        <div>
+          <h2 className="pt-h2">Accept the Estimate</h2>
+          <p className="pt-muted">Type your name to accept {what} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}, then pay the {formatMoney(c.depNow)} deposit. It&apos;s accepted once the deposit goes through.</p>
+          {nameField}{noteField}
+          {!name.trim() && <p className="pt-muted small">Type your name to continue to the payment.</p>}
+          <div className="pt-actions"><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
+        </div>
+      )}
+      {mode === "accept" && !c.payDeposit && (
+        <form onSubmit={(ev) => { ev.preventDefault(); respond("accept"); }}>
+          <h2 className="pt-h2">Accept the Estimate</h2>
+          <p className="pt-muted">Type your name to accept {what} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}.</p>
+          {nameField}{noteField}
+          <div className="pt-actions"><button className="pt-btn primary" disabled={busy || !name.trim()}>{busy ? "Saving…" : "Accept"}</button><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
+        </form>
+      )}
+      {(mode === "decline" || mode === "changes") && (
+        <form onSubmit={(ev) => { ev.preventDefault(); respond(mode); }}>
+          <h2 className="pt-h2">{mode === "changes" ? "Ask for Changes" : "Decline the Estimate"}</h2>
+          <label className="pt-field">{mode === "changes" ? "What would you like changed?" : "Mind telling us why? (optional)"}<textarea rows={3} required={mode === "changes"} value={comment} onChange={(ev) => setComment(ev.target.value)} autoFocus /></label>
+          <div className="pt-actions"><button className="pt-btn primary" disabled={busy}>{busy ? "Sending…" : mode === "changes" ? "Send" : "Decline"}</button><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
+        </form>
+      )}
+      {formError && <p className="pt-note bad" role="alert">{formError}</p>}
+      {!c.preview && mode === "accept" && c.payDeposit && name.trim() && (
+        <StripePay payable dueCents={c.depNow} payments={data.payments}
+          start={async () => {
+            const r = await api<any>(`/public/estimates/${c.token}/deposit${c.q}`, { body: { name, comment: comment || undefined, selectedLineIds: [...c.chosen] } });
+            if (r.accepted) { c.onData(r); setMode(null); throw new Error("Your deposit was already paid, so the estimate is accepted. Thank you!"); }
+            return r;
+          }}
+          confirm={(paymentIntentId) => api<EstimateData>(`/public/estimates/${c.token}/deposit/confirm${c.q}`, { body: { paymentIntentId } })}
+          onConfirmed={(r) => { if (r?.estimate) { c.onData(r); setMode(null); c.setPaidNote(r.estimate.status === "accepted" ? null : "Thank you! We're processing your deposit; the estimate is accepted once it goes through."); } }} />
+      )}
+    </div>
+  );
+}
+
+/* ───────────── The design ───────────── */
+
+/** A block made by the email builder, as it will look, kept apart from this page's own styles in its own shadow tree. */
+function ShownHtml({ html }: { html: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const host = ref.current;
+    if (!host) return;
+    const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>.cd-block img{max-width:100%;height:auto}@media (max-width:620px){.cd-hide-m{display:none!important}.cd-full-m{width:100%!important}}@media (min-width:621px){.cd-hide-d{display:none!important}}</style><div style="font-size:14px;line-height:1.2;color:#000000;text-align:left">${html}</div>`;
+  }, [html]);
+  return <div ref={ref} className="est-shown" />;
+}
+
+/**
+ * A design drawn as a page: rows (their color the full width) of columns (side by side, one under another on a
+ * phone when the row says), holding blocks. `doc` draws the estimate's own blocks.
+ */
+export function DesignView({ design, doc }: { design: ShownDesign; doc: (b: ShownBlock) => ReactNode }) {
+  const width = Math.min(900, Math.max(320, n(design.p.width, 680)));
+  const left = design.p.align === "left";
+  const hide = (p: Props) => (p.hideOn === "mobile" ? " est-hide-m" : p.hideOn === "desktop" ? " est-hide-d" : "");
+  return (
+    <div className="est-design" style={{ background: colr(design.p.bg, "#ffffff"), ...designStyle(design) }}>
+      {design.rows.map((r) => {
+        const bw = n(r.p.borderWidth, 0);
+        const own = colr(r.p.contentBg, "transparent");
+        return (
+          <div key={r.id} className={`est-drow${hide(r.p)}`} style={{ background: colr(r.p.bg, "transparent") }}>
+            <div className={`est-drow-box${r.p.stack !== false ? " stack" : ""}`} style={{
+              maxWidth: width, margin: left ? "0" : "0 auto", background: own === "transparent" ? colr(design.p.contentBg, "transparent") : own,
+              border: bw ? `${bw}px ${s(r.p.borderStyle, "solid")} ${colr(r.p.borderColor, "transparent")}` : undefined, borderRadius: n(r.p.radius, 0),
+              alignItems: r.p.valign === "middle" ? "center" : r.p.valign === "bottom" ? "flex-end" : "stretch",
+            }}>
+              {r.columns.map((c) => {
+                const cb = n(c.p.borderWidth, 0);
+                return (
+                  <div key={c.id} className="est-dcol" style={{ flex: `${c.span} 1 0`, background: colr(c.p.bg, "transparent"), padding: padOf(c.p), border: cb ? `${cb}px ${s(c.p.borderStyle, "solid")} ${colr(c.p.borderColor, "transparent")}` : undefined }}>
+                    {c.blocks.map((b) => (isDocBlock(b.type)
+                      ? <div key={b.id} className={`est-dblock${hide(b.p)}`} style={{ padding: padOf(b.p) }}>{doc(b)}</div>
+                      : b.html ? <ShownHtml key={b.id} html={b.html} /> : null))}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The design to draw: the estimate's, or Crewdesk's standard; the Accept buttons added at the bottom when it has none. */
+function withAccept(d: ShownDesign | undefined): ShownDesign {
+  const design = d ?? (standardEstimateDesign() as ShownDesign);
+  const has = design.rows.some((r) => r.columns.some((c) => c.blocks.some((b) => b.type === "est_accept")));
+  if (has) return design;
+  const last = design.rows[design.rows.length - 1];
+  return { ...design, rows: [...design.rows, { id: "accept", p: { ...(last?.p ?? {}), bg: "transparent", hideOn: "" }, columns: [{ id: "accept-col", span: 12, p: { padTop: 6, padBottom: 12, padLeft: 14, padRight: 14 }, blocks: [{ id: "accept-block", type: "est_accept", p: { padTop: 10, padBottom: 10 } }] }] }] };
+}
+
+/**
+ * The estimate the customer sees, in its layout's design: the blocks in the design's order, the estimate's own ones
+ * live (ticking an add-on changes the totals), then the card step once it's accepted. `preview` (the layout
+ * editor) shows it all but doesn't answer anything.
+ */
+export function EstimateDoc({ token, data, onData, via, preview }: { token: string; data: EstimateData; onData: (d: EstimateData) => void; via: "email" | "text"; preview?: boolean }) {
+  const c = useEstimate(data, { token, via, preview, onData });
+  const design = withAccept(data.design);
+  const hasHeader = design.rows.some((r) => r.columns.some((col) => col.blocks.some((b) => b.type === "est_header")));
+  return (
+    <div className="est-doc">
+      {!hasHeader && <div className="pt-card"><Notes c={c} /></div>}
+      <DesignView design={design} doc={(b) => <EstBlock b={b} c={c} />} />
+      {!preview && data.estimate.status === "accepted" && data.card?.needed && data.payments.enabled && <CardStep token={token} q={c.q} onSaved={onData} />}
+    </div>
+  );
+}
+
+/* ───────────── The layout editor's sample ───────────── */
+
+/** A made-up estimate for the layout editor: a season program, an add-on package and two add-on services. */
+export function sampleEstimateData(company: PortalCompany, offer: boolean): EstimateData {
+  const year = new Date().getFullYear() + 1;
+  const line = (id: string, description: string, cents: number, more: Partial<EstimateLine> = {}): EstimateLine => ({
+    id, description, quantity: 1, unitPriceCents: cents, visits: 1, taxRate: 0, amountCents: cents, optional: false, selected: true, recommended: false, included: true, address: null, ...more,
+  });
+  const round = (id: string, d: string) => line(id, d, 5200, { packageId: "p1", packageName: "Eco Lawn Program" });
+  const shrub = (id: string, d: string) => line(id, d, 6500, { packageId: "p2", packageName: "Tree & Shrub Program", optional: true, selected: false, recommended: true, included: false });
+  return {
+    company, taxName: "Sales tax", canRespond: true, payments: { enabled: true, publishableKey: "pk_preview", testMode: false },
+    estimate: {
+      number: 1001, title: `Your ${year} Lawn Program`, status: "sent", statusLabel: "Sent", issueDate: `${year - 1}-11-30`, validUntil: `${year}-01-31`, expired: false, discountPercent: 0,
+      customer: { name: "Pat Sample" }, serviceAddress: "12 Elm St, Norman, OK 73069", terms: "Service renews automatically each year. To make changes or cancel, call or email us.",
+      customerNotes: "Thank you for choosing us! Every application is guaranteed.", respondedAt: null, responseName: null, responseComment: null,
+      subtotalCents: 20800, discountCents: 0, taxCents: 0, totalCents: 20800, deposit: null,
+      lines: [
+        round("r1", "Early Spring"), round("r2", "Late Spring"), round("r3", "Summer"), round("r4", "Fall"),
+        shrub("s1", "Spring shrubs"), shrub("s2", "Summer shrubs"), shrub("s3", "Fall shrubs"),
+        line("g", "Grub control", 8500, { optional: true, selected: false, included: false }), line("a", "Core aeration", 9500, { optional: true, selected: false, included: false }),
+      ],
+      packages: [{ id: "p1", name: "Eco Lawn Program", rounds: 4, totalCents: 20800 }, { id: "p2", name: "Tree & Shrub Program", rounds: 3, totalCents: 19500 }],
+      prepay: offer ? { kind: "percent", value: 5, savings: "5%", discountCents: 1040, deadline: `${year}-01-31` } : null,
+    },
+  };
+}
+/** One of the estimate's blocks drawn with the sample, for the builder's stage. */
+export function SampleBlock({ b, design, data }: { b: Block; design: EmailDesign; data: EstimateData }) {
+  const c = useEstimate(data, { token: "preview", via: "email", preview: true, onData: () => {} });
+  return <div className="est-doc sample" style={designStyle(design)}><EstBlock b={b} c={c} /></div>;
 }
 
 /**

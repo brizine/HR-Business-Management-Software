@@ -1,11 +1,12 @@
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { DEFAULT_ESTIMATE_LAYOUT, ESTIMATE_LOGO_BOX, OFFER_LINE, fillLayoutText, formatMoney, formatTaxRate, sectionHeading, type EstimateLayout } from "@crewdesk/shared";
-import { H, IN, MUTED, Pen, W, companyLines, embedLogo, qty, usDate, wrap, type PdfCompany } from "./invoicePdf";
+import { PDFDocument, rgb, type PDFPage, type RGB } from "pdf-lib";
+import { designAccent, formatMoney, formatTaxRate, standardEstimateDesign, type Block, type EmailDesign } from "@crewdesk/shared";
+import { color, drawDesign, GREY, INK, PAGE_H, pdfText, plainChunks, roundRect, RULE, num, str, type Chunk, type DrawCtx } from "./designPdf";
+import { companyLines, qty, usDate, type PdfCompany } from "./invoicePdf";
 
 /**
- * An estimate as a PDF, in its layout (Resources → Estimate Layouts): the logo where it says, the header, then its
- * sections in order (the prepay offer box, the program, the add-ons, the totals, notes, terms and the company's own
- * text), and where to accept.
+ * An estimate as a PDF, drawn from its layout's design (Resources → Estimate Layouts): the design's own blocks
+ * (logo, pictures, words, buttons…) and the estimate's (its header, the prepay offer box, the program, the
+ * add-ons, the totals, notes, terms and where to accept), in the design's order and columns.
  */
 export interface PdfEstimate {
   number: number; status: string; issueDate: string; validUntil: string | null; poNumber: string | null; title: string | null;
@@ -19,179 +20,172 @@ export interface PdfEstimate {
   acceptUrl: string | null; accepted: { name: string | null; at: string } | null;
   /** A prepay offer: the saving, the discount on what's chosen, and what was prepaid (once it is). */
   prepay?: { savings: string; discountCents: number; prepaidCents: number | null } | null;
-  /** Its layout, words filled in (Crewdesk's standard when there's none). */
-  layout?: EstimateLayout;
+  /** Its design, words filled in (Crewdesk's standard when there's none). */
+  design?: EmailDesign;
+  /** Reads a picture the design shows (the company's own). */
+  loadImage?: (src: string) => Promise<Buffer | null>;
 }
 
-const hexColor = (h: string) => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
+const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 export async function estimatePdf(c: PdfCompany, e: PdfEstimate): Promise<Uint8Array> {
-  const L0 = e.layout ?? DEFAULT_ESTIMATE_LAYOUT;
   const doc = await PDFDocument.create();
   doc.setTitle(`Estimate ${e.number}`);
-  const serif = L0.font === "serif";
-  const reg = await doc.embedFont(serif ? StandardFonts.TimesRoman : StandardFonts.Helvetica);
-  const bold = await doc.embedFont(serif ? StandardFonts.TimesRomanBold : StandardFonts.HelveticaBold);
-  const accent = hexColor(L0.accent);
-  const logo = L0.logo.show ? await embedLogo(doc, c.logo) : null;
-  let page = doc.addPage([W, H]);
-  let pen = new Pen(page, reg, bold);
-  const L = 0.5 * IN, R = W - 0.5 * IN;
-  const limit = H - 0.8 * IN;
-  const newPage = () => { page = doc.addPage([W, H]); pen = new Pen(page, reg, bold); return 0.6 * IN; };
-
-  // The logo: left above the company, centered above everything, or right above the title.
-  let y = 0.45 * IN, ry = 0.45 * IN;
-  if (logo) {
-    const box = ESTIMATE_LOGO_BOX[L0.logo.size];
-    const s = Math.min((box.w * 0.75) / logo.width, (box.h * 0.75) / logo.height);
-    const w = logo.width * s, h = logo.height * s;
-    const x = L0.logo.place === "left" ? L : L0.logo.place === "right" ? R - w : (W - w) / 2;
-    page.drawImage(logo, { x, y: H - 0.45 * IN - h, width: w, height: h });
-    if (L0.logo.place === "left") y += h + 6;
-    else if (L0.logo.place === "right") ry += h + 6;
-    else { y += h + 10; ry += h + 10; }
-  }
-  pen.text(c.name, L, y, { bold: true, size: 11 }); y += 13;
-  for (const l of companyLines(c)) { pen.text(l, L, y, { size: 9 }); y += 11; }
-  const contact = [c.phone, c.email].filter(Boolean).join(" · ");
-  if (contact) { pen.text(contact, L, y, { size: 8.5, color: MUTED }); y += 11; }
-
-  pen.text("ESTIMATE", R, ry, { bold: true, size: 18, right: true, color: accent });
-  const facts: [string, string][] = [
-    ...(L0.header.number ? [["Estimate #", String(e.number)] as [string, string]] : []),
-    ...(L0.header.dates ? [["Date", usDate(e.issueDate)] as [string, string], ...(e.validUntil ? [["Good until", usDate(e.validUntil)] as [string, string]] : [])] : []),
-    ...(L0.header.number ? [["Customer #", String(e.customerNumber)] as [string, string]] : []),
-    ...(e.poNumber ? [["PO #", e.poNumber] as [string, string]] : []),
-  ];
-  let fy = ry + 26;
-  for (const [k, v] of facts) { pen.text(k, R - 120, fy, { size: 9, color: MUTED, right: true }); pen.text(v, R, fy, { size: 9, right: true }); fy += 12; }
+  const design = e.design ?? standardEstimateDesign();
+  const accent = color(designAccent(design)) ?? rgb(0.12, 0.48, 0.23);
   const openOffer = !!e.prepay && !e.accepted;
-  if (L0.header.amount === "total" && !openOffer) {
-    pen.text(e.prepay?.prepaidCents != null ? "Prepaid" : "Total", R - 120, fy + 4, { size: 10, bold: true, right: true });
-    pen.text(formatMoney(e.prepay?.prepaidCents ?? e.totalCents), R, fy + 2, { size: 13, bold: true, right: true });
-    fy += 16;
-  }
-
-  let by = Math.max(y, fy + 4) + 14;
-  pen.text("Prepared for", L, by, { size: 8.5, color: MUTED }); by += 11;
-  pen.text(e.customerName, L, by, { size: 10.5, bold: true }); by += 13;
-  for (const l of e.billTo) { pen.text(l, L, by, { size: 10 }); by += 12; }
-  let ty = by + 12;
-  if (e.title) { for (const t of wrap(e.title, bold, 12, R - L)) { pen.text(t, L, ty, { size: 12, bold: true }); ty += 15; } ty += 2; }
-  if (L0.header.address && e.serviceAddress) { pen.text(`Service address: ${e.serviceAddress}`, L, ty, { size: 9, color: MUTED }); ty += 16; }
-  ty += 4;
-
-  const taxed = e.lines.some((l) => l.taxRate > 0);
-  const COL = taxed ? { qty: R - 215, price: R - 135, tax: R - 78, amount: R } : { qty: R - 170, price: R - 85, tax: 0, amount: R };
-  const room = (h: number) => { if (ty + h > limit) { ty = newPage(); pen.text(`Estimate ${e.number} continued`, L, ty, { size: 9, color: MUTED }); ty += 18; return true; } return false; };
-  const heading = (text: string) => { if (!text) return; room(30); pen.text(text, L, ty, { size: 11, bold: true, color: accent }); ty += 15; };
-  const header = () => {
-    pen.text("Description", L, ty, { size: 8.5, bold: true, color: MUTED });
-    pen.text("Qty", COL.qty, ty, { size: 8.5, bold: true, color: MUTED, right: true });
-    pen.text("Price", COL.price, ty, { size: 8.5, bold: true, color: MUTED, right: true });
-    if (taxed) pen.text("Tax", COL.tax, ty, { size: 8.5, bold: true, color: MUTED, right: true });
-    pen.text("Amount", COL.amount, ty, { size: 8.5, bold: true, color: MUTED, right: true });
-    ty += 13; pen.line(L, ty - 2, R, { color: accent }); ty += 4;
-  };
-  /** A table of lines: each package under its name (its season total, and each round's price if the layout says). */
-  const table = (lines: PdfEstimate["lines"]) => {
-    if (!lines.length) return;
-    room(40); header();
-    lines.forEach((l, k) => {
-      const prev = lines[k - 1];
-      const color = l.included ? undefined : MUTED;
-      if (l.packageId && (!prev || prev.packageId !== l.packageId)) {
-        const mine = lines.filter((x) => x.packageId === l.packageId);
-        const total = mine.reduce((s, x) => s + x.amountCents, 0);
-        if (room(16)) header();
-        const tag = [l.recommended ? "Recommended" : "", l.optional ? (l.included ? "Optional, included" : "Optional, not included") : ""].filter(Boolean).join(" · ");
-        pen.text(`${l.packageName ?? "Package"}: ${mine.length} application${mine.length === 1 ? "" : "s"}${tag ? ` (${tag})` : ""}`, L, ty, { size: 9.5, bold: true, color });
-        if (L0.program.seasonTotal || !L0.program.roundPrices) pen.text(l.included ? formatMoney(total) : `(${formatMoney(total)})`, COL.amount, ty, { size: 9.5, bold: true, right: true, color });
-        ty += 14;
-      }
-      const tags = l.packageId ? "" : [l.recommended ? "Recommended" : "", l.optional ? (l.included ? "Optional, included" : "Optional, not included") : "", l.visits > 1 ? `${l.visits} visits` : ""].filter(Boolean).join(" · ");
-      const indent = l.packageId ? 12 : 0;
-      const rows = wrap(l.description, reg, 9.5, COL.qty - L - 40 - indent);
-      const height = rows.length * 12 + (tags ? 11 : 0);
-      if (room(height)) header();
-      rows.forEach((r, i) => pen.text(r, L + indent, ty + i * 12, { size: 9.5, color }));
-      if (!l.packageId || L0.program.roundPrices) {
-        pen.text(qty(l.quantity), COL.qty, ty, { size: 9.5, right: true, color });
-        pen.text(formatMoney(l.unitPriceCents), COL.price, ty, { size: 9.5, right: true, color });
-        if (taxed) pen.text(l.taxRate ? formatTaxRate(l.taxRate) : "-", COL.tax, ty, { size: 9.5, right: true, color });
-        pen.text(l.included ? formatMoney(l.amountCents) : `(${formatMoney(l.amountCents)})`, COL.amount, ty, { size: 9.5, right: true, color });
-      }
-      if (tags) pen.text(tags, L, ty + rows.length * 12, { size: 8, color: MUTED });
-      ty += height + 5;
-    });
-    ty += 6;
-  };
-  const block = (title: string, text: string | null) => {
-    if (!text?.trim()) return;
-    const rows = wrap(text, reg, 9, R - L);
-    room(14 + Math.min(rows.length, 6) * 11);
-    if (title) { pen.text(title, L, ty, { size: 9.5, bold: true, color: accent }); ty += 12; }
-    for (const r of rows) { if (ty > limit) ty = newPage(); pen.text(r, L, ty, { size: 9 }); ty += 11; }
-    ty += 8;
-  };
   const prepayCents = e.prepay ? e.totalCents - e.prepay.discountCents : 0;
-
-  for (const s of L0.sections) {
-    if (!s.show) continue;
-    const head = sectionHeading(s);
-    if (s.key === "offer") {
-      if (!openOffer) continue;
-      // Its own first line, else the standard one with the deadline and the saving filled in.
-      const until = e.validUntil ? new Date(`${e.validUntil}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "the deadline";
-      const line = (head || fillLayoutText(OFFER_LINE, { ESTIMATE_VALID_UNTIL: until, PREPAY_SAVINGS: e.prepay!.savings })).trim();
-      const rows = wrap(line, bold, 10, R - L - 20);
-      const h = rows.length * 13 + 38;
-      room(h + 8);
-      page.drawRectangle({ x: L, y: H - ty - h, width: R - L, height: h, borderColor: accent, borderWidth: 1, color: rgb(1, 1, 1) });
-      let oy = ty + 8;
-      for (const r of rows) { pen.text(r, L + 10, oy, { size: 10, bold: true, color: accent }); oy += 13; }
-      pen.text("Prepay now", L + 10, oy + 2, { size: 9.5 }); pen.text(formatMoney(prepayCents), R - 10, oy + 2, { size: 9.5, bold: true, right: true }); oy += 13;
-      pen.text("Pay as we go", L + 10, oy + 2, { size: 9.5 }); pen.text(formatMoney(e.totalCents), R - 10, oy + 2, { size: 9.5, bold: true, right: true });
-      ty += h + 12;
-    } else if (s.key === "program") {
-      const lines = e.lines.filter((l) => !l.optional);
-      if (!lines.length) continue;
-      heading(head);
-      table(lines);
-    } else if (s.key === "addons") {
-      const lines = e.lines.filter((l) => l.optional);
-      if (!lines.length) continue;
-      heading(head);
-      if (s.body.trim()) { pen.text(s.body.trim(), L, ty, { size: 9, color: MUTED }); ty += 13; }
-      table(lines);
-    } else if (s.key === "totals") {
-      const totals: [string, string, boolean][] = [];
-      if (L0.totals.subtotal) totals.push(["Subtotal", formatMoney(e.subtotalCents), false]);
-      if (e.discountCents) totals.push([`Discount (${e.discountPercent}%)`, `-${formatMoney(e.discountCents)}`, false]);
-      if (e.taxCents) totals.push([e.taxName || "Sales tax", formatMoney(e.taxCents), false]);
-      totals.push(["Total", formatMoney(e.totalCents), true]);
-      if (openOffer) { totals.push([`Prepay discount (${e.prepay!.savings})`, `-${formatMoney(e.prepay!.discountCents)}`, false]); totals.push(["If you prepay", formatMoney(prepayCents), true]); }
-      if (e.prepay?.prepaidCents != null) totals.push(["Prepaid", formatMoney(e.prepay.prepaidCents), true]);
-      room(totals.length * 13 + 24);
-      if (head) heading(head);
-      pen.line(COL.price - 60, ty, R); ty += 6;
-      for (const [k, v, strong] of totals) { pen.text(k, COL.price, ty, { size: 9.5, bold: strong, right: true }); pen.text(v, COL.amount, ty, { size: 9.5, bold: strong, right: true }); ty += 13; }
-      if (e.lines.some((l) => l.optional && !l.included)) { pen.text("Amounts in brackets are optional and not in the total.", R, ty + 2, { size: 8, color: MUTED, right: true }); ty += 12; }
-      ty += 10;
-    } else if (s.key === "notes") block(head, e.customerNotes);
-    else if (s.key === "terms") block(head, e.terms);
-    else if (s.key === "text") block(head, s.body);
-  }
-
-  if (ty + 60 > limit) ty = newPage();
-  ty += 6;
-  if (e.accepted) {
-    pen.text(`Accepted${e.accepted.name ? ` by ${e.accepted.name}` : ""} on ${new Date(e.accepted.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`, L, ty, { size: 10, bold: true });
-  } else {
-    if (e.acceptUrl) { pen.text("Accept online:", L, ty, { size: 9, color: MUTED }); pen.text(e.acceptUrl, L + 68, ty, { size: 9, bold: true }); ty += 22; }
-    pen.text("Accepted by", L, ty + 14, { size: 9, color: MUTED }); pen.line(L + 60, ty + 24, L + 300);
-    pen.text("Date", L + 320, ty + 14, { size: 9, color: MUTED }); pen.line(L + 345, ty + 24, R);
-  }
+  // The company's logo drawn from its own file (the design shows it by address).
+  const load = async (src: string) => (e.loadImage ? e.loadImage(src) : null);
+  await drawDesign(doc, design, { load, title: `Estimate ${e.number}`, doc: (b, width, ctx) => estimateBlock(b, width, ctx) });
   return doc.save();
+
+  function estimateBlock(b: Block, width: number, ctx: DrawCtx): Chunk[] {
+    const p = b.p, k = ctx.scale, fonts = ctx.fonts, fam = ctx.family;
+    const reg = fonts.get(fam), bold = fonts.get(fam, true);
+    const size = 10.5;
+    const text = (t: string, o: { size?: number; bold?: boolean; color?: RGB; align?: string; w?: number; lh?: number } = {}) =>
+      plainChunks(t, { fonts, family: fam, size: o.size ?? size, color: o.color ?? INK, lineHeight: o.lh ?? 1.35, align: o.align ?? "left", width: o.w ?? width, gap: 4, bold: o.bold });
+    const head = (t: unknown): Chunk[] => (str(t).trim() ? [...text(str(t).trim(), { size: num(p.headingSize, 18, 10, 40) * k, bold: true, color: color(p.headingColor) ?? INK }), { h: 4, draw: () => {} }] : []);
+    const put = (page: PDFPage, s: string, x: number, y: number, o: { size?: number; bold?: boolean; color?: RGB; right?: boolean } = {}) => {
+      const f = o.bold ? bold : reg, t = pdfText(s), sz = o.size ?? size;
+      page.drawText(t, { x: o.right ? x - f.widthOfTextAtSize(t, sz) : x, y: PAGE_H - y - sz, size: sz, font: f, color: o.color ?? INK });
+    };
+    switch (b.type) {
+      case "est_header": {
+        const out: Chunk[] = [];
+        const facts: [string, string][] = [
+          ...(p.number !== false ? [["Estimate #", String(e.number)] as [string, string]] : []),
+          ...(p.dates !== false ? [["Date", usDate(e.issueDate)] as [string, string], ...(e.validUntil ? [["Good until", usDate(e.validUntil)] as [string, string]] : [])] : []),
+          ...(p.number !== false ? [["Customer #", String(e.customerNumber)] as [string, string]] : []),
+          ...(e.poNumber ? [["PO #", e.poNumber] as [string, string]] : []),
+        ];
+        // Who it's from (left) and the estimate's numbers (right).
+        if (p.company !== false) {
+          const left = [c.name, ...companyLines(c), [c.phone, c.email].filter(Boolean).join(" · ")].filter(Boolean);
+          const h = Math.max(left.length * 12 + 4, 24 + facts.length * 12);
+          out.push({ h: h + 10, draw: (page, x, y) => {
+            left.forEach((l, i) => put(page, l, x, y + i * 12, { size: i === 0 ? 11 : 9, bold: i === 0, color: i === left.length - 1 && (c.phone || c.email) ? GREY : INK }));
+            put(page, "ESTIMATE", x + width, y, { size: 18, bold: true, color: accent, right: true });
+            facts.forEach(([kk, v], i) => { put(page, kk, x + width - 90, y + 26 + i * 12, { size: 9, color: GREY, right: true }); put(page, v, x + width, y + 26 + i * 12, { size: 9, right: true }); });
+          } });
+        } else if (facts.length) {
+          out.push({ h: facts.length * 12 + 6, draw: (page, x, y) => facts.forEach(([kk, v], i) => { put(page, `${kk}  ${v}`, x + width, y + i * 12, { size: 9, color: GREY, right: true }); }) });
+        }
+        // Who it's for.
+        out.push({ h: 14 + 13 + e.billTo.length * 12 + 8, draw: (page, x, y) => {
+          put(page, "Prepared for", x, y, { size: 8.5, color: GREY });
+          put(page, e.customerName, x, y + 11, { size: 10.5, bold: true });
+          e.billTo.forEach((l, i) => put(page, l, x, y + 25 + i * 12, { size: 10 }));
+          if (p.amount !== "none" && !openOffer) {
+            put(page, e.prepay?.prepaidCents != null ? "Prepaid" : "Total", x + width, y, { size: 9, color: GREY, right: true });
+            put(page, formatMoney(e.prepay?.prepaidCents ?? e.totalCents), x + width, y + 11, { size: 15, bold: true, right: true });
+          }
+        } });
+        const align = str(p.align) || "left";
+        if (e.title) out.push(...text(e.title, { size: num(p.titleSize, 26, 14, 48) * k, bold: true, color: color(p.titleColor) ?? INK, align, lh: 1.2 }));
+        if (p.address !== false && e.serviceAddress) out.push(...text(`Service address: ${e.serviceAddress}`, { size: 9, color: color(p.color) ?? GREY, align }));
+        if (e.accepted) out.push({ h: 4, draw: () => {} }, ...text(`Accepted${e.accepted.name ? ` by ${e.accepted.name}` : ""} on ${longDay(e.accepted.at.slice(0, 10))}${e.prepay?.prepaidCents != null ? `, prepaid ${formatMoney(e.prepay.prepaidCents)}` : ""}.`, { bold: true, color: accent, align }));
+        return out;
+      }
+      case "est_offer": {
+        if (!openOffer) return [];
+        const line = str(p.heading).trim() || `Prepay by ${e.validUntil ? longDay(e.validUntil) : "the deadline"} and save ${e.prepay!.savings}.`;
+        const fg = color(p.color) ?? accent;
+        const bg = color(p.bg);
+        const lines = text(line, { bold: true, color: fg, w: width - 24, size: 11 });
+        const h = lines.reduce((s, x) => s + x.h, 0) + 44;
+        return [{ h, draw: (page, x, y) => {
+          roundRect(page, x, y, width, h, num(p.radius, 10, 0, 30) * k, { fill: bg ?? rgb(1, 1, 1), border: fg, borderWidth: 1 });
+          let ly = y + 10;
+          for (const l of lines) { l.draw(page, x + 12, ly); ly += l.h; }
+          put(page, "Prepay now", x + 12, ly + 4, { color: fg }); put(page, formatMoney(prepayCents), x + width - 12, ly + 4, { bold: true, right: true, color: fg });
+          put(page, "Pay as we go", x + 12, ly + 18, { color: fg }); put(page, formatMoney(e.totalCents), x + width - 12, ly + 18, { bold: true, right: true, color: fg });
+        } }];
+      }
+      case "est_program": case "est_addons": {
+        const add = b.type === "est_addons";
+        const lines = e.lines.filter((l) => (add ? l.optional : !l.optional));
+        if (!lines.length) return [];
+        const roundPrices = p.roundPrices !== false, seasonTotal = p.seasonTotal !== false, details = p.lineDetails !== false;
+        const taxed = e.lines.some((l) => l.taxRate > 0);
+        const R = width;
+        const COL = taxed ? { qty: R - 215, price: R - 135, tax: R - 78, amount: R } : { qty: R - 170, price: R - 85, tax: 0, amount: R };
+        const out: Chunk[] = [...head(p.heading)];
+        if (add && str(p.sub).trim() && !e.accepted) out.push(...text(str(p.sub), { size: 9, color: GREY }));
+        out.push({ h: 17, draw: (page, x, y) => {
+          put(page, "Description", x, y, { size: 8.5, bold: true, color: GREY });
+          if (roundPrices || lines.some((l) => !l.packageId)) {
+            put(page, "Qty", x + COL.qty, y, { size: 8.5, bold: true, color: GREY, right: true });
+            put(page, "Price", x + COL.price, y, { size: 8.5, bold: true, color: GREY, right: true });
+            if (taxed) put(page, "Tax", x + COL.tax, y, { size: 8.5, bold: true, color: GREY, right: true });
+          }
+          put(page, "Amount", x + COL.amount, y, { size: 8.5, bold: true, color: GREY, right: true });
+          page.drawLine({ start: { x, y: PAGE_H - y - 12 }, end: { x: x + R, y: PAGE_H - y - 12 }, thickness: 0.8, color: accent });
+        } });
+        lines.forEach((l, i) => {
+          const prev = lines[i - 1];
+          const muted = l.included ? INK : GREY;
+          if (l.packageId && (!prev || prev.packageId !== l.packageId)) {
+            const mine = lines.filter((x) => x.packageId === l.packageId);
+            const total = mine.reduce((s, x) => s + x.amountCents, 0);
+            const tag = [l.recommended ? "Recommended" : "", l.optional ? (l.included ? "Optional, included" : "Optional, not included") : ""].filter(Boolean).join(" · ");
+            out.push({ h: 16, draw: (page, x, y) => {
+              put(page, `${l.packageName ?? "Package"}: ${mine.length} application${mine.length === 1 ? "" : "s"}${tag ? ` (${tag})` : ""}`, x, y + 2, { bold: true, color: muted, size: 9.5 });
+              if (seasonTotal || !roundPrices) put(page, l.included ? formatMoney(total) : `(${formatMoney(total)})`, x + COL.amount, y + 2, { bold: true, right: true, color: muted, size: 9.5 });
+            } });
+          }
+          const tags = l.packageId || !details ? "" : [l.recommended ? "Recommended" : "", l.optional ? (l.included ? "Optional, included" : "Optional, not included") : "", l.visits > 1 ? `${l.visits} visits` : ""].filter(Boolean).join(" · ");
+          const indent = l.packageId ? 12 : 0;
+          const desc = text(l.description, { size: 9.5, color: muted, w: COL.qty - 40 - indent, lh: 1.25 });
+          const dh = desc.reduce((s, x) => s + x.h, 0);
+          out.push({ h: dh + (tags ? 11 : 0) + 5, draw: (page, x, y) => {
+            let dy = y + 2;
+            for (const d of desc) { d.draw(page, x + indent, dy); dy += d.h; }
+            if (!l.packageId || roundPrices) {
+              put(page, qty(l.quantity), x + COL.qty, y + 2, { size: 9.5, right: true, color: muted });
+              put(page, formatMoney(l.unitPriceCents), x + COL.price, y + 2, { size: 9.5, right: true, color: muted });
+              if (taxed) put(page, l.taxRate ? formatTaxRate(l.taxRate) : "-", x + COL.tax, y + 2, { size: 9.5, right: true, color: muted });
+              put(page, l.included ? formatMoney(l.amountCents) : `(${formatMoney(l.amountCents)})`, x + COL.amount, y + 2, { size: 9.5, right: true, color: muted });
+            }
+            if (tags) put(page, tags, x, dy, { size: 8, color: GREY });
+          } });
+        });
+        out.push({ h: 6, draw: () => {} });
+        return out;
+      }
+      case "est_totals": {
+        const rows: [string, string, boolean][] = [];
+        if (p.subtotal !== false) rows.push(["Subtotal", formatMoney(e.subtotalCents), false]);
+        if (e.discountCents) rows.push([`Discount (${e.discountPercent}%)`, `-${formatMoney(e.discountCents)}`, false]);
+        if (e.taxCents) rows.push([e.taxName || "Sales tax", formatMoney(e.taxCents), false]);
+        rows.push(["Total", formatMoney(e.totalCents), true]);
+        if (openOffer) { rows.push([`Prepay discount (${e.prepay!.savings})`, `-${formatMoney(e.prepay!.discountCents)}`, false]); rows.push(["If you prepay", formatMoney(prepayCents), true]); }
+        if (e.prepay?.prepaidCents != null) rows.push(["Prepaid", formatMoney(e.prepay.prepaidCents), true]);
+        const note = e.lines.some((l) => l.optional && !l.included);
+        return [{ h: rows.length * 13 + 10 + (note ? 12 : 0), draw: (page, x, y) => {
+          page.drawLine({ start: { x: x + width - 220, y: PAGE_H - y - 2 }, end: { x: x + width, y: PAGE_H - y - 2 }, thickness: 0.7, color: RULE });
+          rows.forEach(([kk, v, strong], i) => { put(page, kk, x + width - 90, y + 8 + i * 13, { size: 9.5, bold: strong, right: true }); put(page, v, x + width, y + 8 + i * 13, { size: 9.5, bold: strong, right: true }); });
+          if (note) put(page, "Amounts in brackets are optional and not in the total.", x + width, y + 10 + rows.length * 13, { size: 8, color: GREY, right: true });
+        } }];
+      }
+      case "est_notes": case "est_terms": {
+        const body = b.type === "est_notes" ? e.customerNotes : e.terms;
+        if (!body?.trim()) return [];
+        return [...head(p.heading), ...text(body, { size: 9.5, color: color(p.color) ?? (b.type === "est_terms" ? GREY : INK) })];
+      }
+      case "est_accept": {
+        if (e.accepted) return [];
+        return [{ h: (e.acceptUrl ? 22 : 0) + 34, draw: (page, x, y) => {
+          let ay = y;
+          if (e.acceptUrl) { put(page, "Accept online:", x, ay, { size: 9, color: GREY }); put(page, e.acceptUrl, x + 68, ay, { size: 9, bold: true, color: accent }); ay += 22; }
+          put(page, "Accepted by", x, ay + 14, { size: 9, color: GREY });
+          page.drawLine({ start: { x: x + 60, y: PAGE_H - ay - 24 }, end: { x: x + Math.min(300, width * 0.55), y: PAGE_H - ay - 24 }, thickness: 0.7, color: RULE });
+          put(page, "Date", x + Math.min(320, width * 0.6), ay + 14, { size: 9, color: GREY });
+          page.drawLine({ start: { x: x + Math.min(345, width * 0.65), y: PAGE_H - ay - 24 }, end: { x: x + width, y: PAGE_H - ay - 24 }, thickness: 0.7, color: RULE });
+        } }];
+      }
+      default: return [];
+    }
+  }
 }

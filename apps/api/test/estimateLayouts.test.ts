@@ -3,10 +3,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inflateSync } from "node:zlib";
 import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
-import { DEFAULT_ESTIMATE_LAYOUT, cleanEstimateLayout } from "@crewdesk/shared";
+import { DEFAULT_ESTIMATE_LAYOUT, cleanEstimateDesign, estimateStarters, newBlock, newEstimateBlock, newRow, standardEstimateDesign, type EmailDesign } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { estimates } from "../src/db/schema";
+import { estimateLayouts, estimates } from "../src/db/schema";
 import { setEmailTransport, type EmailMessage } from "../src/lib/channels";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 import { TEXT_QUEUE, setTextingProvider } from "../src/lib/texting";
@@ -46,7 +46,12 @@ function pdfText(pdf: Uint8Array | Buffer): string {
   }
   return out.replace(/ +/g, " ");
 }
-const layout = (more: object = {}) => ({ ...DEFAULT_ESTIMATE_LAYOUT, ...more });
+/** A design: a paragraph (with fill-ins), then the estimate's blocks. */
+function design(o: { para?: string; accent?: string; blocks?: ReturnType<typeof newEstimateBlock>[] } = {}): EmailDesign {
+  const para = { ...newBlock("paragraph"), p: { ...newBlock("paragraph").p, html: o.para ?? "<p>Hi {{CUSTOMER_FIRST_NAME}}, thanks for choosing {{COMPANY_NAME}}.</p>" } };
+  const blocks = o.blocks ?? [newEstimateBlock("est_header"), newEstimateBlock("est_program", { heading: "Your Program" }), newEstimateBlock("est_totals"), newEstimateBlock("est_notes"), newEstimateBlock("est_accept")];
+  return { v: 1, p: { ...standardEstimateDesign().p, accent: o.accent ?? "#1f7a3a" }, rows: [newRow([12], [para]), newRow([12], blocks)] };
+}
 const tokenOf = async (id: string) => (await db.select().from(estimates).where(eq(estimates.id, id)))[0].token!;
 
 beforeAll(async () => {
@@ -74,29 +79,28 @@ afterAll(async () => {
 });
 
 describe("estimate layouts", () => {
-  it("keeps layouts whole and makes one the default for email and one for text", async () => {
-    // A layout saved without some sections gets them back where they'd usually be; extra copies are dropped.
-    const clean = cleanEstimateLayout({ sections: [{ key: "terms" }, { key: "program", heading: "Your Program" }, { key: "program" }, { key: "text", heading: "Why prepay?", body: "Save {{PREPAY_SAVINGS}}" }] });
-    expect(clean.sections.map((s) => s.key)).toEqual(["offer", "terms", "program", "addons", "totals", "notes", "text"]);
-    expect(clean.sections.find((s) => s.key === "text")!.id).toBe("t1");
-    expect(clean.accent).toBe("#1f7a3a");
-
-    const bad = await call("POST", "/estimate-layouts", "office", { name: "", layout: layout() });
-    expect(bad.status).toBe(400);
-    const email = await call("POST", "/estimate-layouts", "office", { name: "Email look", layout: layout({ accent: "#224488", header: { ...DEFAULT_ESTIMATE_LAYOUT.header, number: false } }) });
+  it("keeps designs: one default for email and one for text; older layouts open as designs", async () => {
+    // A layout saved before the builder (settings) opens as a design.
+    const old = cleanEstimateDesign({ ...DEFAULT_ESTIMATE_LAYOUT, sections: [{ key: "text", heading: "Why prepay?", body: "Save {{PREPAY_SAVINGS}}" }, ...DEFAULT_ESTIMATE_LAYOUT.sections] }, null);
+    expect(old.rows[0].columns[0].blocks.map((b) => b.type)).toEqual(["est_header", "title", "paragraph", "est_offer", "est_program", "est_addons", "est_totals", "est_notes", "est_terms", "est_accept"]);
+    // The HTML block isn't allowed in an estimate.
+    const html = design();
+    html.rows[0].columns[0].blocks.push({ ...newBlock("html"), p: { html: "<b>x</b>" } });
+    expect((await call("POST", "/estimate-layouts", "office", { name: "With HTML", design: html })).status).toBe(400);
+    expect((await call("POST", "/estimate-layouts", "office", { name: "", design: design() })).status).toBe(400);
+    const email = await call("POST", "/estimate-layouts", "office", { name: "Email look", design: design({ accent: "#224488" }) });
     expect(email.status, JSON.stringify(email.body)).toBe(200);
     ID.email = email.body.id;
-    const phone = await call("POST", "/estimate-layouts", "office", { name: "Phone look", layout: layout({
-      header: { ...DEFAULT_ESTIMATE_LAYOUT.header, dates: false, amount: "none" },
-      sections: [
-        { key: "text", id: "hi", heading: "Hi {{CUSTOMER_FIRST_NAME}}!", body: "Thanks for being with {{COMPANY_NAME}}. Call {{COMPANY_PHONE}} with questions." },
-        { key: "program", heading: "Your Program" }, { key: "addons", heading: "Add More", body: "Tick what you'd like." }, { key: "totals" }, { key: "notes", show: false }, { key: "terms" },
-      ],
+    const phone = await call("POST", "/estimate-layouts", "office", { name: "Phone look", design: design({
+      para: '<p>Hi {{CUSTOMER_FIRST_NAME}}! Call {{COMPANY_PHONE}} with questions.<img src=x onerror="alert(1)"><script>alert(2)</script></p>',
+      blocks: [newEstimateBlock("est_header", { dates: false, amount: "none" }), newEstimateBlock("est_program", { heading: "Your Program" }), newEstimateBlock("est_addons", { heading: "Add More", sub: "Tick what you'd like." }), newEstimateBlock("est_notes", { hideOn: "desktop" }), newEstimateBlock("est_accept")],
     }) });
     expect(phone.status, JSON.stringify(phone.body)).toBe(200);
     ID.phone = phone.body.id;
-    expect(phone.body.layout.sections.map((s: any) => s.key)).toEqual(["offer", "text", "program", "addons", "totals", "notes", "terms"]);
-    // One default for each.
+    // Saved cleaned: no scripts, no event handlers.
+    const savedPara = phone.body.design.rows[0].columns[0].blocks[0].p.html;
+    expect(savedPara).not.toMatch(/script|onerror/);
+    expect(savedPara).toContain("Hi {{CUSTOMER_FIRST_NAME}}!");
     expect((await call("PUT", `/estimate-layouts/${ID.email}/default`, "office", { for: "email", on: true })).body).toMatchObject({ isDefault: true, isTextDefault: false });
     expect((await call("PUT", `/estimate-layouts/${ID.phone}/default`, "office", { for: "text", on: true })).body).toMatchObject({ isDefault: false, isTextDefault: true });
     expect((await call("PUT", `/estimate-layouts/${ID.phone}/default`, "office", { for: "email", on: true })).body).toMatchObject({ isDefault: true, isTextDefault: true });
@@ -105,18 +109,24 @@ describe("estimate layouts", () => {
     await call("PUT", `/estimate-layouts/${ID.email}/default`, "office", { for: "email", on: true });
     list = (await call("GET", "/estimate-layouts", "office")).body;
     expect(list.map((l: any) => [l.name, l.isDefault, l.isTextDefault])).toEqual([["Email look", true, false], ["Phone look", false, true]]);
-    // Another company can't see or use them.
     expect((await call("GET", `/estimate-layouts/${ID.email}`, "other")).status).toBe(404);
     const copy = await call("POST", `/estimate-layouts/${ID.phone}/copy`, "office");
     expect(copy.body).toMatchObject({ name: "Phone look (copy)", isDefault: false, isTextDefault: false });
     expect((await call("DELETE", `/estimate-layouts/${copy.body.id}`, "office")).body).toEqual({ ok: true });
+    // A layout from before the builder, still in the database, opens as a design.
+    const companyId = (await db.select().from(estimateLayouts).where(eq(estimateLayouts.id, ID.email)))[0].companyId;
+    const [legacy] = await db.insert(estimateLayouts).values({ companyId, name: "Old settings", layout: DEFAULT_ESTIMATE_LAYOUT }).returning();
+    const opened = (await call("GET", `/estimate-layouts/${legacy.id}`, "office")).body;
+    expect(opened.design.rows.at(-1).columns[0].blocks.map((b: any) => b.type)).toContain("est_program");
+    await db.delete(estimateLayouts).where(eq(estimateLayouts.id, legacy.id));
+    // Starters are whole designs.
+    expect(estimateStarters({ logoUrl: null, name: "Layout Co", phone: null, email: null }).map((x) => x.key)).toEqual(["clean", "band", "letter", "standard"]);
   });
 
-  it("the customer's page uses the email layout, or the text one when opened from a text", async () => {
+  it("the customer's page gets its design filled in: the email one, or the text one when opened from a text", async () => {
     const e = await call("POST", "/estimates", "office", { customerId: ID.amy, propertyId: ID.amyProp, title: "Spring program", customerNotes: "See you soon", lines: [{ description: "Fertilizer", quantity: 1, unitPriceCents: 6000 }] });
     expect(e.status, JSON.stringify(e.body)).toBe(200);
     ID.est = e.body.id;
-    expect(e.body).toMatchObject({ layoutId: null, textLayoutId: null });
     texts.length = 0; mails.length = 0;
     expect((await call("POST", `/estimates/${ID.est}/send`, "office", { via: ["email", "text"] })).status).toBe(200);
     for (let i = 0; i < 50 && !texts.length; i++) await new Promise((r) => setTimeout(r, 30));
@@ -125,43 +135,46 @@ describe("estimate layouts", () => {
     expect(mails[0].html).not.toContain("?v=t");
     const token = await tokenOf(ID.est);
     const byEmail = (await call("GET", `/public/estimates/${token}`, null)).body;
-    expect(byEmail.layout).toMatchObject({ accent: "#224488", header: { number: false, dates: true } });
+    expect(byEmail.design.p.accent).toBe("#224488");
+    expect(byEmail.design.rows[0].columns[0].blocks[0].html).toContain("Hi Amy, thanks for choosing Layout Co.");
     const byText = (await call("GET", `/public/estimates/${token}?v=t`, null)).body;
-    expect(byText.layout.header).toMatchObject({ dates: false, amount: "none" });
-    // Its words filled in for this customer.
-    expect(byText.layout.sections.find((s: any) => s.key === "text")).toMatchObject({ heading: "Hi Amy!", body: "Thanks for being with Layout Co. Call (405) 555-0100 with questions." });
-    expect(byText.layout.sections.find((s: any) => s.key === "addons")).toMatchObject({ heading: "Add More", body: "Tick what you'd like." });
+    const blocks = byText.design.rows.flatMap((r: any) => r.columns.flatMap((c: any) => c.blocks));
+    expect(blocks[0].html).toContain("Hi Amy! Call (405) 555-0100 with questions.");
+    expect(blocks[0].html).not.toMatch(/script|onerror/);
+    expect(blocks.find((b: any) => b.type === "est_header").p).toMatchObject({ dates: false, amount: "none" });
+    expect(blocks.find((b: any) => b.type === "est_addons").p).toMatchObject({ heading: "Add More", sub: "Tick what you'd like." });
     // The estimate's own picks win; another company's layout can't be picked.
     const cur = (await call("GET", `/estimates/${ID.est}`, "office")).body;
-    const body = (more: object) => ({ customerId: ID.amy, propertyId: ID.amyProp, title: cur.title, lines: cur.lines, ...more });
-    const theirs = await call("POST", "/estimate-layouts", "other", { name: "Theirs", layout: layout() });
+    const body = (more: object) => ({ customerId: ID.amy, propertyId: ID.amyProp, title: cur.title, customerNotes: cur.customerNotes, lines: cur.lines, ...more });
+    const theirs = await call("POST", "/estimate-layouts", "other", { name: "Theirs", design: design() });
     expect((await call("PUT", `/estimates/${ID.est}`, "office", body({ layoutId: theirs.body.id }))).body.error).toBe("That estimate layout doesn't exist");
     const upd = await call("PUT", `/estimates/${ID.est}`, "office", body({ layoutId: ID.phone, textLayoutId: ID.email }));
     expect(upd.body).toMatchObject({ layoutId: ID.phone, textLayoutId: ID.email });
-    expect((await call("GET", `/public/estimates/${token}`, null)).body.layout.header.amount).toBe("none");
-    expect((await call("GET", `/public/estimates/${token}?v=t`, null)).body.layout.accent).toBe("#224488");
+    expect((await call("GET", `/public/estimates/${token}`, null)).body.design.rows[0].columns[0].blocks[0].html).toContain("Hi Amy!");
+    expect((await call("GET", `/public/estimates/${token}?v=t`, null)).body.design.p.accent).toBe("#224488");
   });
 
-  it("the PDF follows the layout: its order, headings, hidden sections and text", async () => {
+  it("the PDF is drawn from the design: its words filled in, its order, hidden blocks left off", async () => {
     const token = await tokenOf(ID.est);
-    // Email layout (the phone one, picked above): its text block first, notes hidden.
+    // Email layout (the phone one, picked above): its paragraph first, the notes hidden on paper.
     const pdf = await call("GET", `/public/estimates/${token}/pdf`, null);
     expect(pdf.headers["content-type"]).toMatch(/pdf/);
     const words = pdfText(pdf.raw);
     expect(words).toContain("Hi Amy!");
     expect(words).toContain("Your Program");
+    expect(words).toContain("Fertilizer");
     expect(words).not.toContain("See you soon");
     expect(words.indexOf("Hi Amy!")).toBeLessThan(words.indexOf("Your Program"));
-    // The editor's preview: a sample estimate in a layout that isn't saved yet.
-    const prev = await call("POST", "/estimate-layouts/preview-pdf", "office", { layout: layout({ sections: [{ key: "text", heading: "Why Prepay?", body: "Save {{PREPAY_SAVINGS}} with {{COMPANY_NAME}}." }, ...DEFAULT_ESTIMATE_LAYOUT.sections] }), offer: true });
+    // The builder's PDF view: a sample estimate in a design that isn't saved yet.
+    const sample = estimateStarters({ logoUrl: null, name: "Layout Co", phone: "(405) 555-0100", email: null }).find((x) => x.key === "letter")!.design;
+    const prev = await call("POST", "/estimate-layouts/preview-pdf", "office", { design: sample, offer: true });
     expect(prev.headers["content-type"]).toMatch(/pdf/);
     const pw = pdfText(prev.raw);
-    expect(pw).toContain("Why Prepay?");
-    expect(pw).toContain("Save 5% with Layout Co.");
-    expect(pw).toContain("Prepay now");
+    expect(pw).toContain("Hi Pat,");
     expect(pw).toMatch(/Prepay by January 31, \d{4} and save 5%\./);
-    expect(pw).not.toContain("{{");
+    expect(pw).toContain("Prepay now");
     expect(pw).toContain("Tree & Shrub Program");
+    expect(pw).not.toContain("{{");
   });
 
   it("templates and prepay offers carry layouts to the estimates they make; a deleted layout falls back to the default", async () => {
@@ -172,20 +185,17 @@ describe("estimate layouts", () => {
     expect(saved.body).toMatchObject({ layoutId: ID.phone, textLayoutId: ID.email });
     const today = (await call("GET", "/my-day", "office")).body.today;
     const deadline = new Date(Date.parse(`${today}T00:00:00Z`) + 30 * 86_400_000).toISOString().slice(0, 10);
-    const o = await call("POST", "/prepay-offers", "office", {
-      name: "Looks offer", seasonYear: 2027, templateId: tpl.body.id, discountKind: "percent", discountValue: 5, deadline, via: ["email"], tagName: "PrePay2027",
-      emailSubject: "Renew", emailBody: "Hi {{ESTIMATE_LINK}}", textBody: "Hi {{ESTIMATE_LINK}}", textLayoutId: ID.email,
-    });
+    const o = await call("POST", "/prepay-offers", "office", { name: "Looks offer", seasonYear: 2027, templateId: tpl.body.id, discountKind: "percent", discountValue: 5, deadline, via: ["email"], tagName: "PrePay2027", textLayoutId: ID.email });
     expect(o.status, JSON.stringify(o.body)).toBe(200);
     expect((await call("POST", `/prepay-offers/${o.body.id}/send`, "office", { recipients: [{ customerId: ID.amy, propertyId: ID.amyProp }] })).body.made).toBe(1);
     for (let i = 0; i < 100 && (await call("GET", `/prepay-offers/${o.body.id}`, "office")).body.sending; i++) await new Promise((r) => setTimeout(r, 30));
     const [made] = await db.select().from(estimates).where(eq(estimates.prepayOfferId, o.body.id));
     // The offer's text layout; the template's email layout.
     expect(made).toMatchObject({ layoutId: ID.email, textLayoutId: ID.email });
-    // Deleted: the estimate uses the company's default.
+    // Deleted: the estimate uses the company's default (the phone layout for text).
     await call("DELETE", `/estimate-layouts/${ID.email}`, "office");
     const token = await tokenOf(ID.est);
-    expect((await call("GET", `/public/estimates/${token}?v=t`, null)).body.layout.header.amount).toBe("none");
+    expect((await call("GET", `/public/estimates/${token}?v=t`, null)).body.design.rows[0].columns[0].blocks[0].html).toContain("Hi Amy!");
     expect((await call("GET", `/estimates/${ID.est}`, "office")).body.textLayoutId).toBeNull();
   });
 });

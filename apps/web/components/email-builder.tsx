@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import {
-  BLOCK_LABELS, BLOCK_TYPES, COLUMN_DEFAULTS, EMAIL_FONTS, ROW_LAYOUTS, SOCIAL_NETWORKS, TEMPLATE_TAGS, designId, linkedRow, newBlock, newRow, renderDesignBlock, unlinkRow,
-  type Block, type BlockType, type Column, type EmailDesign, type Item, type Props, type Row, type SavedRow,
+  BLOCK_LABELS, BLOCK_TYPES, COLUMN_DEFAULTS, EMAIL_FONTS, ROW_LAYOUTS, SOCIAL_NETWORKS, TEMPLATE_TAGS, designId, isDocBlock, linkedRow, newBlock, newRow, renderDesignBlock, unlinkRow,
+  type Block, type BlockType, type Column, type DocBlockType, type EmailDesign, type Item, type Props, type Row, type SavedRow,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
@@ -32,7 +32,7 @@ const s = (v: unknown, d = "") => (typeof v === "string" ? v : d);
 
 /* ───────────── The properties each kind of block has ───────────── */
 
-type Field =
+export type Field =
   | { t: "section"; label: string }
   | { t: "font" | "weight" | "color" | "toggle" | "text" | "url" | "align3" | "align4" | "lineheight" | "hide" | "html" | "image"; k: string; label: string; hint?: string }
   | { t: "num"; k: string; label: string; min: number; max: number; step?: number; unit?: string; when?: (p: Props) => boolean }
@@ -327,7 +327,7 @@ const ICON = {
 
 /* ───────────── The builder ───────────── */
 
-type Drag = { kind: "new"; type: BlockType } | { kind: "block"; id: string } | { kind: "row"; spans: number[] } | { kind: "moverow"; id: string } | { kind: "saved"; row: SavedRow };
+type Drag = { kind: "new"; type: BlockType | DocBlockType } | { kind: "block"; id: string } | { kind: "row"; spans: number[] } | { kind: "moverow"; id: string } | { kind: "saved"; row: SavedRow };
 /** Saved rows (a header, a footer): kept by name, used in many templates, changed in one place. */
 export type SavedRows = {
   rows: (SavedRow & { usedIn?: number })[];
@@ -341,8 +341,24 @@ export type SavedRows = {
 };
 type Drop = { colId: string; index: number } | { rowIndex: number } | null;
 
-export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, saved, oneRow }: {
+/**
+ * Another document built with this builder (an estimate): its own blocks on the Content tab (drawn on the stage by
+ * `render`), its own Settings, blocks it leaves out, and views beside Desktop and Mobile (its PDF).
+ */
+export type KitBlock = { type: DocBlockType; label: string; help?: string; icon: string; fields: Field[]; make: () => Block; once?: boolean };
+export type BuilderKit = {
+  title: string;
+  blocks: KitBlock[];
+  render: (b: Block, design: EmailDesign, colWidth: number) => ReactNode;
+  hide?: BlockType[];
+  settings?: Field[];
+  views?: { key: string; title: string; icon: string; render: (design: EmailDesign) => ReactNode }[];
+};
+
+export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, saved, oneRow, kit }: {
   value: EmailDesign; onChange: (d: EmailDesign) => void; onPreview?: () => void; onSendTest?: () => void;
+  /** Another document's blocks and settings (an estimate). */
+  kit?: BuilderKit;
   /** More settings for the Settings tab (who the template is for). */
   extra?: ReactNode;
   /** Saved rows; left out where a saved row itself is being edited. */
@@ -356,7 +372,13 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
   const saving = useAction();
   const [tab, setTab] = useState<"content" | "rows" | "settings">("content");
   const [sel, setSel] = useState<Sel>(null);
-  const [mobile, setMobile] = useState(false);
+  const [mode, setMode] = useState("d");
+  const mobile = mode === "m";
+  const view = kit?.views?.find((v) => v.key === mode);
+  const kitBlock = (t: string) => kit?.blocks.find((k) => k.type === t);
+  const labelOf = (t: Block["type"]) => (isDocBlock(t) ? kitBlock(t)?.label ?? t : BLOCK_LABELS[t]);
+  const make = (t: BlockType | DocBlockType): Block => (isDocBlock(t) ? kitBlock(t)!.make() : newBlock(t));
+  const has = (t: string) => value.rows.some((r) => r.columns.some((c) => c.blocks.some((b) => b.type === t)));
   const [structure, setStructure] = useState(false);
   const [actions, setActions] = useState(false);
   const [drop, setDrop] = useState<Drop>(null);
@@ -378,8 +400,10 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
   const pickedRow = sel?.kind === "row" ? value.rows.find((r) => r.id === sel.id) ?? null : null;
 
   /** Adds a block where it makes sense: after the picked block, in the picked row, or at the end. */
-  const addBlock = (type: BlockType) => {
-    const b = newBlock(type);
+  const addBlock = (type: BlockType | DocBlockType) => {
+    // A block there's only one of (an estimate's program): picked instead of added again.
+    if (kitBlock(type)?.once && has(type)) { const at = value.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).find((b) => b.type === type); if (at) setSel({ kind: "block", id: at.id }); return; }
+    const b = make(type);
     if (type === "button" && saved?.brandColor) b.p.bg = saved.brandColor;
     const at = picked ? { colId: picked.col.id, index: picked.index + 1 } : pickedRow ? { colId: pickedRow.columns[0].id, index: pickedRow.columns[0].blocks.length }
       : value.rows.length ? { colId: value.rows[value.rows.length - 1].columns[0].id, index: value.rows[value.rows.length - 1].columns[0].blocks.length } : null;
@@ -427,7 +451,7 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
     end();
     if (!d || !at) return;
     if ("colId" in at && (d.kind === "new" || d.kind === "block")) {
-      if (d.kind === "new") { const b = newBlock(d.type); apply(putBlock(value, at.colId, at.index, b)); setSel({ kind: "block", id: b.id }); return; }
+      if (d.kind === "new") { if (kitBlock(d.type)?.once && has(d.type)) return; const b = make(d.type); apply(putBlock(value, at.colId, at.index, b)); setSel({ kind: "block", id: b.id }); return; }
       const from = findBlock(value, d.id);
       if (!from) return;
       const index = from.col.id === at.colId && from.index < at.index ? at.index - 1 : at.index;
@@ -436,7 +460,7 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
       if (d.kind === "row") addRow(d.spans, at.rowIndex);
       else if (d.kind === "saved") addSaved(d.row, at.rowIndex);
       else if (d.kind === "moverow") { const i = value.rows.findIndex((r) => r.id === d.id); if (i < 0) return; const rest = value.rows.filter((r) => r.id !== d.id); const to = i < at.rowIndex ? at.rowIndex - 1 : at.rowIndex; apply({ ...value, rows: [...rest.slice(0, to), value.rows[i], ...rest.slice(to)] }); }
-      else if (d.kind === "new") { const b = newBlock(d.type); const r = newRow([12], [b]); apply({ ...value, rows: [...value.rows.slice(0, at.rowIndex), r, ...value.rows.slice(at.rowIndex)] }); setSel({ kind: "block", id: b.id }); }
+      else if (d.kind === "new") { if (kitBlock(d.type)?.once && has(d.type)) return; const b = make(d.type); const r = newRow([12], [b]); apply({ ...value, rows: [...value.rows.slice(0, at.rowIndex), r, ...value.rows.slice(at.rowIndex)] }); setSel({ kind: "block", id: b.id }); }
       else { const from = findBlock(value, d.id); if (!from) return; const without = dropBlock(value, d.id); const r = newRow([12], [from.block]); apply({ ...without, rows: [...without.rows.slice(0, at.rowIndex), r, ...without.rows.slice(at.rowIndex)] }); }
     }
   };
@@ -446,10 +470,11 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
   const stageWidth = mobile ? 360 : width;
   const block = (b: Block, col: Column, row: Row, colWidth: number) => {
     const on = sel?.kind === "block" && sel.id === b.id;
-    const isText = TEXT_BLOCKS.includes(b.type);
+    const isText = TEXT_BLOCKS.includes(b.type as BlockType);
+    const isDoc = isDocBlock(b.type);
     const p = b.p;
     const pad = `${n(p.padTop, 0)}px ${n(p.padRight, 0)}px ${n(p.padBottom, 0)}px ${n(p.padLeft, 0)}px`;
-    const html = isText ? "" : renderDesignBlock(b, value, colWidth);
+    const html = isText || isDoc ? "" : renderDesignBlock(b, value, colWidth);
     const typo: CSSProperties = {
       fontFamily: EMAIL_FONTS.find(([name]) => name === (p.font || value.p.font))?.[1], fontSize: n(p.size, 14), fontWeight: s(p.weight, "400") as never, color: s(p.color, "#000000"), lineHeight: n(p.lineHeight, 1.2),
       letterSpacing: n(p.letterSpacing, 0), textAlign: s(p.align, "left") as never, margin: 0, ["--gap" as never]: `${b.type === "paragraph" || b.type === "text" ? n(p.paraSpacing, 16) : 0}px`, ["--link" as never]: s(p.linkColor, "#0068a5"),
@@ -457,17 +482,18 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
     const dim = (mobile && p.hideOn === "mobile") || (!mobile && p.hideOn === "desktop");
     return (
       <div key={b.id} data-block={b.id} data-type={b.type} className={`eb-block${on ? " on" : ""}${dim ? " dim" : ""}`} onClick={(e) => { e.stopPropagation(); setSel({ kind: "block", id: b.id }); setTab("content"); }}>
-        {isText
+        {isDoc ? <div className="eb-doc" style={{ padding: pad }}>{kit?.render(b, value, colWidth - n(p.padLeft, 0) - n(p.padRight, 0))}</div>
+          : isText
           ? <div style={{ padding: pad }} onFocus={() => { setTyping(true); setSel({ kind: "block", id: b.id }); }} onBlur={() => setTyping(false)}>
             <Editable tag={b.type === "title" ? s(p.level, "h1") : "div"} className="eb-text" style={typo} html={s(p.html)} singleLine={b.type === "title"} onCommit={(v) => apply(patchBlock(value, b.id, (x) => ({ ...x, p: { ...x.p, html: v } })))} />
           </div>
           : html ? <Shown html={html} />
             : b.type === "image" ? <ImageDrop onUrl={(url) => apply(patchBlock(value, b.id, (x) => ({ ...x, p: { ...x.p, src: url } })))} />
-              : <div className="eb-empty"><Glyph d={TILE_ICONS[b.type]} /><strong>{BLOCK_LABELS[b.type]}</strong></div>}
+              : <div className="eb-empty"><Glyph d={isDocBlock(b.type) ? kitBlock(b.type)?.icon ?? "" : TILE_ICONS[b.type]} /><strong>{labelOf(b.type)}</strong></div>}
         {on && <span className="eb-handle" draggable onDragStart={start({ kind: "block", id: b.id })} onDragEnd={end} title="Drag to move" aria-label="Drag to move"><Glyph d={ICON.move} size={16} /></span>}
         {on && <span className="eb-tools"><button type="button" title="Delete" aria-label="Delete block" onClick={(e) => { e.stopPropagation(); removeSel(); }}><Glyph d={ICON.trash} size={16} /></button><button type="button" title="Duplicate" aria-label="Duplicate block" onClick={(e) => { e.stopPropagation(); duplicateSel(); }}><Glyph d={ICON.copy} size={16} /></button></span>}
         {on && isText && typing && <TextBar />}
-        {on && <span className="eb-tag">{BLOCK_LABELS[b.type]}</span>}
+        {on && <span className="eb-tag">{labelOf(b.type)}</span>}
       </div>
     );
   };
@@ -557,7 +583,11 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
           </div>
           <div className="eb-panel">
             {picked ? (
-              <>{head("CONTENT PROPERTIES")}<Fields fields={FIELDS[picked.block.type]} p={picked.block.p} set={setBlockProps(picked.block)} block={picked.block} setBlock={(b) => apply(patchBlock(value, b.id, () => b))} /></>
+              <>
+                {head(isDocBlock(picked.block.type) ? labelOf(picked.block.type).toUpperCase() : "CONTENT PROPERTIES")}
+                {isDocBlock(picked.block.type) && kitBlock(picked.block.type)?.help && <p className="eb-note" style={{ margin: "0 0 8px" }}>{kitBlock(picked.block.type)!.help}</p>}
+                <Fields fields={isDocBlock(picked.block.type) ? kitBlock(picked.block.type)?.fields ?? [] : FIELDS[picked.block.type]} p={picked.block.p} set={setBlockProps(picked.block)} block={picked.block} setBlock={(b) => apply(patchBlock(value, b.id, () => b))} />
+              </>
             ) : pickedRow && typeof pickedRow.p.saved === "string" ? (
               <>
                 {head("ROW PROPERTIES")}
@@ -589,7 +619,10 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
               </>
             ) : tab === "content" ? (
               <div className="eb-tiles">
-                {BLOCK_TYPES.map((t) => <button key={t} type="button" className="eb-tile" draggable onDragStart={start({ kind: "new", type: t })} onDragEnd={end} onClick={() => addBlock(t)} title={`Drag onto the email, or click to add a ${BLOCK_LABELS[t].toLowerCase()}`}><Glyph d={TILE_ICONS[t]} /><span>{BLOCK_LABELS[t].toUpperCase()}</span></button>)}
+                {kit && <div className="eb-tiles-head">{kit.title.toUpperCase()}</div>}
+                {kit?.blocks.map((k) => <button key={k.type} type="button" className={`eb-tile kit${k.once && has(k.type) ? " used" : ""}`} draggable={!(k.once && has(k.type))} onDragStart={start({ kind: "new", type: k.type })} onDragEnd={end} onClick={() => addBlock(k.type)} title={k.once && has(k.type) ? `${k.label} is on the page: click to pick it` : `${k.help ?? ""} Drag it onto the page, or click to add it.`}><Glyph d={k.icon} /><span>{k.label.toUpperCase()}</span></button>)}
+                {kit && <div className="eb-tiles-head">CONTENT</div>}
+                {BLOCK_TYPES.filter((t) => !kit?.hide?.includes(t)).map((t) => <button key={t} type="button" className="eb-tile" draggable onDragStart={start({ kind: "new", type: t })} onDragEnd={end} onClick={() => addBlock(t)} title={`Drag onto the email, or click to add a ${BLOCK_LABELS[t].toLowerCase()}`}><Glyph d={TILE_ICONS[t]} /><span>{BLOCK_LABELS[t].toUpperCase()}</span></button>)}
               </div>
             ) : tab === "rows" ? (
               oneRow ? <div className="eb-rows"><p className="eb-note">A saved row is a single row. Click it on the right to change its background, padding and columns; add what goes in it from <strong>Content</strong>.</p></div> : <div className="eb-rows">
@@ -611,17 +644,19 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
                 ) : ROW_LAYOUTS.map((l) => <button key={l.join("-")} type="button" className="eb-rowtile" draggable onDragStart={start({ kind: "row", spans: l })} onDragEnd={end} onClick={() => addRow(l)} title="Drag onto the email, or click to add this row at the end" aria-label={`Row: ${l.map((x) => `${Math.round(x / 12 * 100)}%`).join(" + ")}`}>{l.map((x, i) => <span key={i} style={{ flex: x }}><i /></span>)}</button>)}
               </div>
             ) : (
-              <><Fields fields={SETTINGS_FIELDS} p={value.p} set={(patch) => apply({ ...value, p: { ...value.p, ...patch } })} />{extra}</>
+              <><Fields fields={kit?.settings ?? SETTINGS_FIELDS} p={value.p} set={(patch) => apply({ ...value, p: { ...value.p, ...patch } })} />{extra}</>
             )}
           </div>
         </aside>
         <div className="eb-stage" style={{ background: s(value.p.bg, "#ffffff") }} onClick={() => setSel(null)} onDragOver={overStage} onDrop={onDrop}>
-          <div className="eb-modes"><Segmented label="Stage mode" value={mobile ? "m" : "d"} onChange={(v) => setMobile(v === "m")} options={[["d", <Glyph key="d" d={ICON.desktop} size={16} />, "Desktop"], ["m", <Glyph key="m" d={ICON.mobile} size={16} />, "Mobile"]]} /></div>
+          <div className="eb-modes"><Segmented label="Stage mode" value={mode} onChange={(v) => { setMode(v); if (v !== "d" && v !== "m") setSel(null); }} options={[["d", <Glyph key="d" d={ICON.desktop} size={16} />, "Desktop"], ["m", <Glyph key="m" d={ICON.mobile} size={16} />, "Mobile"], ...(kit?.views ?? []).map((v) => [v.key, <span key={v.key} className="eb-mode-word">{v.title}</span>, v.title] as [string, ReactNode, string])]} /></div>
+          {view ? <div className="eb-view" onClick={(e) => e.stopPropagation()}>{view.render(value)}</div> : (
           <div className={`eb-page${mobile ? " mobile" : ""}`} style={mobile ? { width: 360 } : undefined}>
             {value.rows.map((r, i) => <div key={r.id}>{drop && "rowIndex" in drop && drop.rowIndex === i && line}{rowEl(r)}</div>)}
             {drop && "rowIndex" in drop && drop.rowIndex === value.rows.length && value.rows.length > 0 && line}
             {!value.rows.length && <div className={`eb-dropzone first${drop ? " over" : ""}`} style={{ width: Math.min(stageWidth, 500), maxWidth: "100%" }}>{drop ? "Drop it here" : "Drop content blocks here"}</div>}
           </div>
+          )}
           <div className="eb-history"><button type="button" title="Undo" aria-label="Undo" disabled={!past.current.length} onClick={(e) => { e.stopPropagation(); undo(); }}><Glyph d={ICON.undo} size={16} /></button><button type="button" title="Redo" aria-label="Redo" disabled={!future.current.length} onClick={(e) => { e.stopPropagation(); redo(); }}><Glyph d={ICON.redo} size={16} /></button></div>
         </div>
       </div>

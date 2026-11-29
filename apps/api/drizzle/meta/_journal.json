@@ -869,6 +869,13 @@
       "when": 1795961627249,
       "tag": "0123_estimate_layouts",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1795966809108,
+      "tag": "0124_prepay_offer_templates",
+      "breakpoints": true
     }
   ]
 }

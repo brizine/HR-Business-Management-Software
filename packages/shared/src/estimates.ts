@@ -274,10 +274,13 @@ export const prepayOfferSchema = z.object({
   via: z.array(z.enum(ESTIMATE_SEND_VIA)).min(1, "Choose email, text or both").max(2).default(["email"]),
   /** Added to customers who prepay. */
   tagName: z.string().trim().min(1, "Name the tag").max(60),
-  emailSubject: z.string().trim().min(1, "Write the email's subject").max(250),
-  /** Plain words with fill-ins ({{CUSTOMER_FIRST_NAME}}, {{ESTIMATE_PRICES}}, {{PREPAY_SAVINGS}}, {{ESTIMATE_LINK}}…). */
-  emailBody: z.string().trim().min(1, "Write the email").max(5000),
-  textBody: z.string().trim().min(1, "Write the text").max(640),
+  /** The email and the text it's sent with (Resources → Templates); blank: Crewdesk's own prepay offer ones. */
+  emailTemplateId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  textTemplateId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  /** Offers made before templates: their own words (used when no template is picked). */
+  emailSubject: z.string().trim().max(250).optional(),
+  emailBody: z.string().trim().max(5000).optional(),
+  textBody: z.string().trim().max(640).optional(),
   /** Its look (Resources → Estimate Layouts) from an email (and the PDF), and from a text. Blank: the company default. */
   layoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
   textLayoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),

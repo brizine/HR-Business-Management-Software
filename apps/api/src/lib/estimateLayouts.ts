@@ -1,12 +1,19 @@
 import { and, eq, inArray, or } from "drizzle-orm";
-import { DEFAULT_ESTIMATE_LAYOUT, cleanEstimateLayout, fillLayoutText, prepaySavingsText, type EstimateLayout } from "@crewdesk/shared";
+import {
+  cleanEstimateDesign, fillTags, isDocBlock, renderDesignBlock, standardEstimateDesign, withSavedRows,
+  type Block, type EmailDesign, type TemplateVars,
+} from "@crewdesk/shared";
 import { db } from "../db";
-import { companies, customers, estimateLayouts } from "../db/schema";
+import { companies, emailImages, estimateLayouts } from "../db/schema";
+import { PUBLIC_API_URL } from "./channels";
 import { HttpError } from "./errors";
+import { storage } from "./storage";
+import { cleanDesign, savedRows, templateVars } from "./templates";
 
 /**
- * Estimate layouts (see packages/shared/src/estimateLayout.ts): which one an estimate uses, and its words filled in
- * for the customer.
+ * Estimate layouts (Resources → Estimate Layouts): designs made in the email template builder, with the estimate's
+ * own blocks (see packages/shared/src/estimateDesign.ts). Which one an estimate uses, and that design filled in for
+ * its customer.
  */
 type Picks = { companyId: string; layoutId?: string | null; textLayoutId?: string | null };
 
@@ -18,29 +25,101 @@ export async function checkLayouts(companyId: string, ...ids: (string | null | u
   if (found.length !== want.length) throw new HttpError(400, "That estimate layout doesn't exist");
 }
 
+/** The company's logo, for designs made from layouts saved before the builder. */
+export async function logoUrlOf(companyId: string) {
+  const [c] = await db.select({ logoKey: companies.logoKey }).from(companies).where(eq(companies.id, companyId));
+  return c?.logoKey ? `${PUBLIC_API_URL}/public/company/${companyId}/logo` : null;
+}
+
+/** A layout's design as saved (a layout from before the builder made into one). */
+export const designOf = async (row: typeof estimateLayouts.$inferSelect) => cleanEstimateDesign(row.layout, await logoUrlOf(row.companyId));
+
+/** A design as it's saved: every block's words cleaned (no scripts, no outside styles). */
+export const cleanEstimateDesignForSave = (d: EmailDesign) => cleanDesign(d);
+
 /**
- * The layout for an estimate opened from an email (and its PDF), or from a text: its own, else the company's
- * default for that; a text falls back to the email one. Crewdesk's standard layout when there's none.
+ * The design for an estimate opened from an email (and its PDF), or from a text: its own layout, else the company's
+ * default for that; a text falls back to the email one. Crewdesk's standard design when there's none.
  */
-export async function layoutFor(e: Picks, via: "email" | "text"): Promise<EstimateLayout> {
+export async function designFor(e: Picks, via: "email" | "text"): Promise<EmailDesign> {
   const ids = [e.layoutId, e.textLayoutId].filter((x): x is string => !!x);
   const rows = await db.select().from(estimateLayouts)
     .where(and(eq(estimateLayouts.companyId, e.companyId), or(eq(estimateLayouts.isDefault, true), eq(estimateLayouts.isTextDefault, true), ...(ids.length ? [inArray(estimateLayouts.id, ids)] : []))));
   const own = (id?: string | null) => (id ? rows.find((r) => r.id === id) : undefined);
   const emailOne = own(e.layoutId) ?? rows.find((r) => r.isDefault);
   const pick = via === "text" ? own(e.textLayoutId) ?? rows.find((r) => r.isTextDefault) ?? emailOne : emailOne;
-  return pick ? cleanEstimateLayout(pick.layout) : DEFAULT_ESTIMATE_LAYOUT;
+  if (!pick) return standardEstimateDesign();
+  // Saved rows (a header, a footer) follow their latest version.
+  return withSavedRows(await designOf(pick), await savedRows(e.companyId)).design;
 }
 
-const longDate = (d: string | null | undefined) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "");
+/** What the estimate's fill-ins come to: the company, the customer and the estimate ({{CUSTOMER_FIRST_NAME}}, {{PREPAY_SAVINGS}}…). */
+export const estimateVars = (e: { companyId: string; id: string; customerId: string }) => templateVars(e.companyId, { estimateId: e.id, customerId: e.customerId });
 
-/** The layout with its words filled in for this estimate's customer (text blocks, the offer line, the add-ons line). */
-export async function filledLayout(layout: EstimateLayout, e: { companyId: string; customerId: string; validUntil: string | null; prepayDiscountKind: string | null; prepayDiscountValue: number | null }) {
-  const [c] = await db.select({ firstName: customers.firstName, lastName: customers.lastName, company: customers.companyName }).from(customers).where(eq(customers.id, e.customerId));
-  const [co] = await db.select({ name: companies.name, phone: companies.phone }).from(companies).where(eq(companies.id, e.companyId));
-  const values = {
-    CUSTOMER_FIRST_NAME: c?.firstName || c?.company || "", CUSTOMER_NAME: [c?.firstName, c?.lastName].filter(Boolean).join(" ") || c?.company || "",
-    COMPANY_NAME: co?.name ?? "", COMPANY_PHONE: co?.phone ?? "", ESTIMATE_VALID_UNTIL: longDate(e.validUntil), PREPAY_SAVINGS: prepaySavingsText(e.prepayDiscountKind, e.prepayDiscountValue),
+/** The words in an estimate block's settings that can hold fill-ins. */
+const DOC_TEXT = ["heading", "sub"] as const;
+/**
+ * A design filled in for one estimate, as the customer's page draws it: the email builder's blocks as their HTML
+ * (made, then filled in safely), the estimate's own blocks with their headings filled in.
+ */
+export function shownDesign(d: EmailDesign, vars: TemplateVars) {
+  const width = Math.min(900, Math.max(320, typeof d.p.width === "number" ? d.p.width : 680));
+  return {
+    ...d,
+    rows: d.rows.map((r) => {
+      const total = r.columns.reduce((s, c) => s + c.span, 0) || 12;
+      return {
+        ...r,
+        columns: r.columns.map((c) => {
+          const inner = Math.round(width * c.span / total) - (Number(c.p.padLeft) || 0) - (Number(c.p.padRight) || 0);
+          return {
+            ...c,
+            blocks: c.blocks.map((b): Block & { html?: string } => (isDocBlock(b.type)
+              ? { ...b, p: { ...b.p, ...Object.fromEntries(DOC_TEXT.filter((k) => typeof b.p[k] === "string").map((k) => [k, fillTags(b.p[k] as string, vars)])) } }
+              : { id: b.id, type: b.type, p: { hideOn: b.p.hideOn ?? "" }, html: fillTags(renderDesignBlock(b, d, inner), vars, { html: true }) })),
+          };
+        }),
+      };
+    }),
   };
-  return { ...layout, sections: layout.sections.map((s) => ({ ...s, heading: fillLayoutText(s.heading, values), body: fillLayoutText(s.body, values) })) };
+}
+
+/** A design filled in for one estimate's PDF: the builder's blocks with their words (and links) filled in, and the estimate blocks' headings. */
+export function pdfDesign(d: EmailDesign, vars: TemplateVars): EmailDesign {
+  const fill = (v: unknown, html: boolean) => (typeof v === "string" ? fillTags(v, vars, { html, plainLinks: true }) : v);
+  return {
+    ...d,
+    rows: d.rows.map((r) => ({
+      ...r,
+      columns: r.columns.map((c) => ({
+        ...c,
+        blocks: c.blocks.map((b) => (isDocBlock(b.type)
+          ? { ...b, p: { ...b.p, ...Object.fromEntries(DOC_TEXT.filter((k) => typeof b.p[k] === "string").map((k) => [k, fillTags(b.p[k] as string, vars)])) } }
+          : { ...b, p: { ...b.p, html: fill(b.p.html, true) as string, text: fill(b.p.text, false) as string, alt: fill(b.p.alt, false) as string }, cells: b.cells?.map((row) => row.map((x) => fillTags(x, vars))), items: b.items?.map((i) => ({ ...i, text: i.text ? fillTags(i.text, vars) : i.text })) })),
+      })),
+    })),
+  };
+}
+
+/**
+ * Reads a picture a design shows, for its PDF: the company's logo, or one uploaded in the builder. Pictures from
+ * anywhere else aren't fetched (they're left off the PDF).
+ */
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export function imageLoader(companyId: string) {
+  return async (src: string): Promise<Buffer | null> => {
+    const root = escapeRe(PUBLIC_API_URL.replace(/\/$/, ""));
+    const logo = new RegExp(`^${root}/public/company/([0-9a-f-]{36})/logo`, "i").exec(src);
+    if (logo) {
+      if (logo[1] !== companyId) return null;
+      const [c] = await db.select({ logoKey: companies.logoKey }).from(companies).where(eq(companies.id, companyId));
+      return c?.logoKey ? storage.get(c.logoKey).catch(() => null) : null;
+    }
+    const pic = new RegExp(`^${root}/public/email-image/([0-9a-f-]{36})`, "i").exec(src);
+    if (pic) {
+      const [img] = await db.select({ key: emailImages.key }).from(emailImages).where(and(eq(emailImages.id, pic[1]), eq(emailImages.companyId, companyId)));
+      return img ? storage.get(img.key).catch(() => null) : null;
+    }
+    return null;
+  };
 }

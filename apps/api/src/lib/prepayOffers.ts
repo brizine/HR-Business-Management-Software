@@ -1,15 +1,16 @@
 import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
   customerName, estimateLineAmount, estimateTotals, formatAddress, lineTaxRate, packageToLines, prepayDiscountCents, prepaySavingsText, seriesDates, splitIncome, taxRateFor, wholePackages,
-  type PrepayOfferInput,
+  PREPAY_OFFER_TEMPLATE_KEYS, type PrepayOfferInput,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import {
   companies, crmTags, customers, estimateLines, estimateTemplates, estimates, packageLines, packages, prepayOffers, prepayments, properties, propertyAssignments,
-  propertyPackageRounds, propertyPackages, serviceTypes, visitSeries,
+  propertyPackageRounds, propertyPackages, serviceTypes, templates, visitSeries,
 } from "../db/schema";
 import { HttpError, notFound } from "./errors";
 import { checkLayouts } from "./estimateLayouts";
+import { ensureSystemTemplates } from "./templates";
 import { billingSettings } from "./invoices";
 import { companyToday } from "./payRates";
 import { recordTagChanges, type Tx } from "./crm";
@@ -37,6 +38,11 @@ export async function checkOffer(companyId: string, b: PrepayOfferInput) {
   const [t] = await db.select({ id: estimateTemplates.id }).from(estimateTemplates).where(and(eq(estimateTemplates.id, b.templateId), eq(estimateTemplates.companyId, companyId)));
   if (!t) throw new HttpError(400, "That estimate template doesn't exist");
   await checkLayouts(companyId, b.layoutId, b.textLayoutId);
+  for (const [id, channel] of [[b.emailTemplateId, "email"], [b.textTemplateId, "text"]] as const) {
+    if (!id) continue;
+    const [tpl] = await db.select({ channel: templates.channel }).from(templates).where(and(eq(templates.id, id), eq(templates.companyId, companyId)));
+    if (!tpl || tpl.channel !== channel) throw new HttpError(400, channel === "email" ? "Pick one of your email templates" : "Pick one of your text templates");
+  }
 }
 
 /**
@@ -242,12 +248,34 @@ export async function resendOffer(companyId: string, o: Offer, by: string) {
   setImmediate(() => { sendOfferEstimates(o.id, by).catch((err) => console.error("sending the prepay offer failed", err)); });
 }
 
+/**
+ * The email and text an offer goes out with: the templates it picked (the offer form always picks them, Crewdesk's
+ * prepay offer ones unless others are chosen). An offer with none picked (made before templates) uses its own words.
+ */
+async function offerWording(o: Offer) {
+  await ensureSystemTemplates(o.companyId);
+  const pick = async (id: string | null, key: string) => {
+    const [t] = id ? await db.select().from(templates).where(and(eq(templates.id, id), eq(templates.companyId, o.companyId)))
+      : await db.select().from(templates).where(and(eq(templates.companyId, o.companyId), eq(templates.systemKey, key)));
+    return t ?? null;
+  };
+  const own = !o.emailTemplateId && !o.textTemplateId;
+  const email = own ? null : await pick(o.emailTemplateId, PREPAY_OFFER_TEMPLATE_KEYS.email);
+  const text = own ? null : await pick(o.textTemplateId, PREPAY_OFFER_TEMPLATE_KEYS.text);
+  return {
+    email: email ? { id: email.id, subject: email.subject ?? o.emailSubject, body: email.body } : { id: null, subject: o.emailSubject, body: plainToHtml(o.emailBody) },
+    text: { body: text?.body ?? o.textBody },
+  };
+}
+const plainToHtml = (t: string) => t.split(/\n{2,}/).map((p) => `<p>${p.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!).replace(/\n/g, "<br>")}</p>`).join("\n");
+
 /** Sends the offer's estimates that haven't gone yet, each the ways it can go. */
 export async function sendOfferEstimates(offerId: string, by: string | null) {
   const [o] = await db.select().from(prepayOffers).where(eq(prepayOffers.id, offerId));
   if (!o) return;
   const { sendEstimateBy } = await import("../routes/estimates");
   const texting = !!(await textingConfig(o.companyId));
+  const wording = await offerWording(o);
   const waiting = await db.select({ e: estimates, c: customers }).from(estimates).innerJoin(customers, eq(customers.id, estimates.customerId))
     .where(and(eq(estimates.prepayOfferId, o.id), eq(estimates.status, "draft"))).orderBy(asc(estimates.number));
   // Each try replaces what went wrong last time for the ones it's trying again.
@@ -257,7 +285,7 @@ export async function sendOfferEstimates(offerId: string, by: string | null) {
     const via = o.via.filter((v) => (v === "email" ? !!c.email && !!emailTransport() : texting && !c.textOptOutAt && !!textNumberFor(c))) as ("email" | "text")[];
     if (!via.length) { problems.push({ estimateId: e.id, customer: customerName(c), error: `No ${o.via.join(" or ")} to send it by` }); continue; }
     try {
-      const r = await sendEstimateBy(e, { via }, by, { emailSubject: o.emailSubject, emailBody: o.emailBody, textBody: o.textBody });
+      const r = await sendEstimateBy(e, { via }, by, wording);
       if (r.textError) problems.push({ estimateId: e.id, customer: customerName(c), error: `Text: ${r.textError}` });
     } catch (err) {
       problems.push({ estimateId: e.id, customer: customerName(c), error: (err as Error).message });

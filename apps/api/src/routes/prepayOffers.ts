@@ -1,16 +1,21 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { prepayOfferSchema, prepayRecipientsSchema, prepaySendSchema, type PrepayOfferInput } from "@crewdesk/shared";
+import { defaultPrepayWording, prepayOfferSchema, prepayRecipientsSchema, prepaySendSchema, type PrepayOfferInput } from "@crewdesk/shared";
 import { db } from "../db";
 import { estimates, prepayOffers } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
 import { checkOffer, createOfferEstimates, findOffer, offerView, previewRecipients, resendOffer } from "../lib/prepayOffers";
 
-const values = (b: PrepayOfferInput) => ({
-  name: b.name, seasonYear: b.seasonYear, templateId: b.templateId, discountKind: b.discountKind, discountValue: b.discountValue, deadline: b.deadline,
-  via: b.via, tagName: b.tagName, emailSubject: b.emailSubject, emailBody: b.emailBody, textBody: b.textBody, layoutId: b.layoutId ?? null, textLayoutId: b.textLayoutId ?? null,
-});
+const values = (b: PrepayOfferInput) => {
+  // Its own words only matter for offers made before templates; new ones keep the standard words as a fallback.
+  const words = defaultPrepayWording(b.seasonYear);
+  return {
+    name: b.name, seasonYear: b.seasonYear, templateId: b.templateId, discountKind: b.discountKind, discountValue: b.discountValue, deadline: b.deadline,
+    via: b.via, tagName: b.tagName, emailSubject: b.emailSubject || words.emailSubject, emailBody: b.emailBody || words.emailBody, textBody: b.textBody || words.textBody,
+    emailTemplateId: b.emailTemplateId ?? null, textTemplateId: b.textTemplateId ?? null, layoutId: b.layoutId ?? null, textLayoutId: b.textLayoutId ?? null,
+  };
+};
 
 /** Billing → Prepay Offers: Customers & billing managers. */
 const routes: FastifyPluginAsync = async (app) => {

@@ -2204,6 +2204,14 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .eb-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 20px 16px; }
 .eb-tile { height: 124px; background: #fff; border: 1px solid #dcdcdc; border-radius: 3px; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #333; cursor: grab; font-size: 11px; letter-spacing: .02em; }
 .eb-tile:hover { border-color: #6d8fd0; box-shadow: 0 2px 6px rgba(0, 0, 0, .18); }
+/* Another document's blocks on the Content tab (an estimate's), and how they sit on the stage. */
+.eb-tiles-head { grid-column: 1 / -1; font-size: 11px; font-weight: 700; letter-spacing: .06em; color: #555; margin: 4px 0 -6px; }
+.eb-tile.kit { border-color: #b9d3bf; background: #f6fbf7; }
+.eb-tile.kit.used { opacity: .55; cursor: pointer; }
+.eb-doc > * { pointer-events: none; }
+.eb-doc { font-family: inherit; }
+.eb-view { flex: 1; min-height: 640px; display: flex; flex-direction: column; padding-top: 34px; }
+.eb-mode-word { font-size: 12px; font-weight: 600; padding: 0 4px; }
 .eb-rows { padding: 20px; display: grid; gap: 16px; }
 .eb-rows-pick { border: 1px solid #ccc; border-radius: 3px; background: #fff; padding: 7px 10px; font-size: 12px; color: #333; }
 select.eb-rows-pick { height: 34px; width: 100%; }
@@ -2212,7 +2220,7 @@ select.eb-rows-pick { height: 34px; width: 100%; }
 .eb-savedname { flex: 1; min-width: 0; display: grid; text-align: left; border: 0; background: transparent; padding: 6px 12px; cursor: pointer; color: #333; font-size: 13px; }
 .eb-savedname small { color: #8a8a8a; font-size: 11px; }
 .eb-note { margin: 0; font-size: 12px; color: #8a8a8a; line-height: 1.5; }
-.eb-text { height: 32px; border: 1px solid #ccc; border-radius: 3px; background: #fff; color: #333; font-size: 13px; padding: 0 8px; width: 100%; box-sizing: border-box; }
+input.eb-text { height: 32px; border: 1px solid #ccc; border-radius: 3px; background: #fff; color: #333; font-size: 13px; padding: 0 8px; width: 100%; box-sizing: border-box; }
 .eb-plain { background: #fff; border: 1px solid #ccc; border-radius: 3px; padding: 7px 13px; font-size: 13px; cursor: pointer; color: #333; }
 .eb-row-wrap.tied { cursor: pointer; }
 .eb-row-wrap.tied .eb-row-tag { display: block; background: #6d8fd0; }
@@ -2835,20 +2843,40 @@ button.hp-card:hover { border-color: var(--primary); }
 .est-pt-group { background: var(--bg, #f6f7f9); }
 .est-pt-line.in-pkg { padding-left: 26px; }
 .est-pt-group.out { opacity: .7; }
-/* An estimate in its layout (components/estimate-doc.tsx). */
-.est-doc.serif { font-family: Georgia, "Times New Roman", serif; }
-.est-doc .est-pt-offer { background: color-mix(in srgb, var(--pt-accent) 12%, transparent); color: var(--pt-accent); }
-.est-doc-logo { margin: 0 0 14px; }
-.est-doc-logo img { display: inline-block; width: auto; height: auto; object-fit: contain; }
-.est-doc-sections > .pt-list { margin-top: 4px; }
-.est-doc-h { margin: 18px 0 8px; }
-/* The estimate layout editor's page preview: a phone-width or computer-width frame. */
-.el-preview { grid-template-rows: auto 1fr; }
-.el-frame-wrap { min-height: 0; display: flex; justify-content: center; overflow: auto; }
-.el-frame-wrap.phone .el-frame { width: 390px; max-width: 100%; height: 100%; min-height: 640px; border: 10px solid #1d2230; border-radius: 28px; }
-.el-frame-wrap.computer .el-frame { width: 100%; height: 100%; min-height: 640px; border: 1px solid var(--border); border-radius: 8px; }
-.el-frame { background: #fff; }
-.el-section { padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+/* An estimate drawn from its layout's design (components/estimate-doc.tsx). */
+.est-design { border-radius: 12px; overflow: hidden; margin: 0 0 16px; color: #1d2230; }
+.est-drow-box { display: flex; box-sizing: border-box; }
+.est-dcol { min-width: 0; box-sizing: border-box; }
+.est-dblock { box-sizing: border-box; }
+.est-shown { display: block; }
+.est-doc .est-pt-offer { padding: 12px 14px; display: grid; gap: 6px; }
+.est-doc-h { margin: 6px 0 8px; font-weight: 700; line-height: 1.25; }
+.est-hdr-row { display: flex; justify-content: space-between; gap: 12px; }
+.est-hdr-label { font-size: 13px; }
+.est-hdr-title { margin: 4px 0; line-height: 1.2; font-weight: 700; }
+.est-hdr-amount { white-space: nowrap; }
+.est-hdr .pt-note { margin: 12px 0 0; }
+.est-accept .pt-actions { margin-top: 12px; }
+.est-doc-placeholder { margin: 0; padding: 10px 12px; border: 1px dashed #c4c9d2; border-radius: 8px; color: #667085; font-size: 13px; background: #fafbfc; }
+.est-doc.sample { color: #1d2230; }
+@media (max-width: 620px) {
+  .est-drow-box.stack { flex-direction: column; }
+  .est-drow-box.stack > .est-dcol { flex: 1 1 auto !important; width: 100%; }
+  .est-hide-m { display: none !important; }
+  .est-hdr-row { flex-direction: column; }
+}
+@media (min-width: 621px) { .est-hide-d { display: none !important; } }
+/* The estimate layout editor (the email builder with the estimate's blocks). */
+.el-bar { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(220px, 1.2fr) auto auto; gap: 12px 16px; align-items: end; }
+.el-bar > .error { grid-column: 1 / -1; }
+.el-sample { display: grid; gap: 4px; }
+.el-sample .tabs { margin: 0; }
+.el-pdf { display: grid; grid-template-rows: auto 1fr auto; gap: 10px; min-height: 760px; }
+.el-pdf .inv-frame { width: 100%; height: 100%; min-height: 720px; border: 1px solid #d0d5dd; background: #fff; }
+.el-starters { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.el-starter { text-align: left; display: grid; gap: 6px; cursor: pointer; border: 1px solid var(--border); font: inherit; color: inherit; }
+.el-starter:hover { border-color: var(--primary); }
+@media (max-width: 980px) { .el-bar { grid-template-columns: 1fr; } }
 /* An open prepay offer's two prices, under its title. */
 .est-pt-offer { display: grid; gap: 6px; }
 .est-pt-offer-row { display: flex; justify-content: space-between; gap: 12px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); font-variant-numeric: tabular-nums; }

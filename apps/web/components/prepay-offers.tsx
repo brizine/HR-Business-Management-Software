@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { defaultPrepayWording } from "@crewdesk/shared";
+import { PREPAY_OFFER_TEMPLATE_KEYS } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
@@ -14,6 +14,7 @@ export type OfferEstimate = {
 export type Offer = {
   id: string; name: string; seasonYear: number; templateId: string | null; discountKind: "percent" | "amount"; discountValue: number; deadline: string;
   via: ("email" | "text")[]; tagName: string; emailSubject: string; emailBody: string; textBody: string; layoutId?: string | null; textLayoutId?: string | null;
+  emailTemplateId?: string | null; textTemplateId?: string | null;
   recipients: { tagIds: string[]; packageId?: string | null } | null; sendingAt: string | null; sentDoneAt: string | null;
   problems: { estimateId: string; customer: string; error: string }[]; createdAt: string;
   expired: boolean; today: string; savings: string; sending: boolean; estimates: OfferEstimate[];
@@ -25,7 +26,7 @@ export const OFFER_STATES: Record<OfferEstimate["state"], [string, string]> = {
   prepaid: ["Prepaid", "ok"], pay_as_we_go: ["Pay As We Go", "ok"], waiting: ["Waiting", "warn"], not_sent: ["Not sent", "bad"], expired: ["Ended", ""],
 };
 
-const FILL_INS = ["CUSTOMER_FIRST_NAME", "COMPANY_NAME", "ESTIMATE_PRICES", "PREPAY_SAVINGS", "ESTIMATE_VALID_UNTIL", "ESTIMATE_LINK"];
+type Tpl = { id: string; channel: "email" | "text"; name: string; systemKey: string | null };
 
 /**
  * Setting up a prepay offer: the season, the estimate template (the package plus add-ons), the discount, the deadline,
@@ -36,7 +37,6 @@ export function OfferForm({ offer, onDone, onCancel }: { offer: Offer | null; on
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(String(offer?.seasonYear ?? thisYear + 1));
   const y = Number(year) || thisYear + 1;
-  const words = defaultPrepayWording(y);
   const [name, setName] = useState(offer?.name ?? "");
   const [templateId, setTemplateId] = useState(offer?.templateId ?? "");
   const [kind, setKind] = useState<"percent" | "amount">(offer?.discountKind ?? "percent");
@@ -45,9 +45,12 @@ export function OfferForm({ offer, onDone, onCancel }: { offer: Offer | null; on
   const [via, setVia] = useState<("email" | "text")[]>(offer?.via ?? ["email", "text"]);
   // Until they're changed, the name, tag and wording follow the season.
   const [tagName, setTagName] = useState<string | null>(offer?.tagName ?? null);
-  const [subject, setSubject] = useState<string | null>(offer?.emailSubject ?? null);
-  const [body, setBody] = useState<string | null>(offer?.emailBody ?? null);
-  const [text, setText] = useState<string | null>(offer?.textBody ?? null);
+  // The email and text it goes out with (Resources → Templates): Crewdesk's prepay offer ones unless others are picked.
+  const tpls = useApi<Tpl[]>("/templates");
+  const sys = (k: string) => tpls.data?.find((t) => t.systemKey === k)?.id ?? "";
+  const [emailTpl, setEmailTpl] = useState<string | null>(offer?.emailTemplateId ?? null);
+  const [textTpl, setTextTpl] = useState<string | null>(offer?.textTemplateId ?? null);
+  const emailId = emailTpl ?? sys(PREPAY_OFFER_TEMPLATE_KEYS.email), textId = textTpl ?? sys(PREPAY_OFFER_TEMPLATE_KEYS.text);
   // Blank: the template's layouts (else the company's defaults).
   const [looks, setLooks] = useState({ layoutId: offer?.layoutId ?? "", textLayoutId: offer?.textLayoutId ?? "" });
   const act = useAction();
@@ -60,7 +63,7 @@ export function OfferForm({ offer, onDone, onCancel }: { offer: Offer | null; on
         const payload = {
           name: name.trim() || `${y} Prepay Offer`, seasonYear: y, templateId, discountKind: kind,
           discountValue: kind === "amount" ? Math.round((Number(value.replace(/[$,\s]/g, "")) || 0) * 100) : Number(value) || 0,
-          deadline, via, tagName: tagName ?? `PrePay${y}`, layoutId: looks.layoutId || null, textLayoutId: looks.textLayoutId || null, emailSubject: subject ?? words.emailSubject, emailBody: body ?? words.emailBody, textBody: text ?? words.textBody,
+          deadline, via, tagName: tagName ?? `PrePay${y}`, layoutId: looks.layoutId || null, textLayoutId: looks.textLayoutId || null, emailTemplateId: emailId || null, textTemplateId: textId || null,
         };
         onDone(await api<Offer>(offer ? `/prepay-offers/${offer.id}` : "/prepay-offers", { method: offer ? "PUT" : "POST", body: payload }));
       });
@@ -98,20 +101,28 @@ export function OfferForm({ offer, onDone, onCancel }: { offer: Offer | null; on
       </div>
       <div className="grid cols-2"><LayoutPicks layoutId={looks.layoutId} textLayoutId={looks.textLayoutId} onChange={setLooks} /></div>
       <p className="muted" style={{ margin: "-6px 0 0", fontSize: 13 }}>Left on the default, each estimate uses the template&apos;s layouts, else the company&apos;s defaults.</p>
-      <label>Email subject *<input required maxLength={250} value={subject ?? words.emailSubject} onChange={(e) => setSubject(e.target.value)} /></label>
-      <label>Email *<textarea required rows={9} maxLength={5000} value={body ?? words.emailBody} onChange={(e) => setBody(e.target.value)} /></label>
-      <label>Text *<textarea required rows={3} maxLength={640} value={text ?? words.textBody} onChange={(e) => setText(e.target.value)} />
-        <span className="muted field-hint">{ESTIMATE_PRICES_HINT}</span>
-      </label>
-      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Fill-ins: {FILL_INS.map((f) => `{{${f}}}`).join(", ")}.</p>
+      <div className="grid cols-2">
+        <label>Email template
+          <select value={emailId} onChange={(e) => setEmailTpl(e.target.value)}>
+            {(tpls.data ?? []).filter((t) => t.channel === "email").map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+          <span className="muted field-hint">Design it in <Link href="/templates" target="_blank">Templates</Link> with the email builder. {"{{PREPAY_SAVINGS}}"}, {"{{ESTIMATE_PRICES}}"} and {"{{ESTIMATE_LINK}}"} fill in for each customer.</span>
+        </label>
+        <label>Text template
+          <select value={textId} onChange={(e) => setTextTpl(e.target.value)}>
+            {(tpls.data ?? []).filter((t) => t.channel === "text").map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+          <span className="muted field-hint">{ESTIMATE_PRICES_HINT}</span>
+        </label>
+      </div>
+      {offer && !offer.emailTemplateId && !offer.textTemplateId && <p className="muted" style={{ margin: 0, fontSize: 13 }}>This offer was set up with its own words before templates. Saving it sends what&apos;s picked above from now on.</p>}
       <ErrorBox error={act.error} />
       <div className="row">
         <button className="btn primary" disabled={act.busy || !via.length}>{act.busy ? "Saving…" : offer ? "Save Changes" : "Save Offer"}</button>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
-        {(subject != null || body != null || text != null) && <button type="button" className="btn" onClick={() => { setSubject(null); setBody(null); setText(null); }}>Use the Standard Wording</button>}
       </div>
     </form>
   );
 }
 
-const ESTIMATE_PRICES_HINT = "{{ESTIMATE_PRICES}} lists the price of each application (not the package total) and the add-ons.";
+const ESTIMATE_PRICES_HINT = "In a text, {{ESTIMATE_PRICES}} lists the price of each application (not the package total) and the add-ons.";

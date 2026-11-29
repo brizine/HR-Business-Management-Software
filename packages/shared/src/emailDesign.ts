@@ -32,6 +32,13 @@ export const BLOCK_LABELS: Record<BlockType, string> = {
   title: "Title", paragraph: "Paragraph", list: "List", image: "Image", button: "Button", table: "Table", divider: "Divider", spacer: "Spacer",
   social: "Social", html: "HTML", video: "Video", icons: "Icons", menu: "Menu", text: "Text",
 };
+/**
+ * Blocks other builders add to the same rows and columns: an estimate's header, its program and so on (see
+ * estimateDesign.ts). An email never has them (its schema doesn't allow them), and the email HTML leaves them out.
+ */
+export const DOC_BLOCK_TYPES = ["est_header", "est_offer", "est_program", "est_addons", "est_totals", "est_notes", "est_terms", "est_accept"] as const;
+export type DocBlockType = (typeof DOC_BLOCK_TYPES)[number];
+export const isDocBlock = (t: string): t is DocBlockType => (DOC_BLOCK_TYPES as readonly string[]).includes(t);
 /** The column layouts on the Rows tab (twelfths). */
 export const ROW_LAYOUTS: number[][] = [[12], [3, 9], [4, 8], [6, 6], [8, 4], [9, 3], [4, 4, 4], [3, 3, 3, 3], [2, 2, 2, 2, 2, 2]];
 
@@ -52,7 +59,7 @@ export const SOCIAL_NETWORKS: Record<string, { label: string; color: string; mar
 
 export type Props = Record<string, string | number | boolean>;
 export type Item = Record<string, string>;
-export type Block = { id: string; type: BlockType; p: Props; items?: Item[]; cells?: string[][] };
+export type Block = { id: string; type: BlockType | DocBlockType; p: Props; items?: Item[]; cells?: string[][] };
 export type Column = { id: string; span: number; p: Props; blocks: Block[] };
 export type Row = { id: string; p: Props; columns: Column[] };
 export type EmailDesign = { v: 1; p: Props; rows: Row[] };
@@ -248,6 +255,8 @@ function renderBlock(b: Block, base: string, colWidth: number): string {
       }).join("");
       return wrap(`<table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;font-family:${fontStack(p.font, base)};font-size:${num(p.size, 14, 6, 80)}px;line-height:${num(p.lineHeight, 1.2, 0.8, 4)}">${rows}</table>`, 10);
     }
+    // Another builder's blocks (an estimate's program…) are drawn by that builder, not as email HTML.
+    default: return "";
   }
 }
 
@@ -286,7 +295,7 @@ export function renderDesign(d: EmailDesign): string {
 const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").trim();
 /** Whether there's anything to send: some words, an image or a button. */
 export function designHasContent(d: EmailDesign): boolean {
-  return d.rows.some((r) => r.columns.some((c) => c.blocks.some((b) =>
+  return d.rows.some((r) => r.columns.some((c) => c.blocks.some((b) => isDocBlock(b.type) ||
     b.type === "image" ? !!safeHref(b.p.src) : b.type === "button" ? !!str(b.p.text).trim() : b.type === "video" ? !!safeHref(b.p.url)
       : b.type === "table" ? (b.cells ?? []).some((r2) => r2.some((x) => x.trim())) : b.type === "social" || b.type === "icons" || b.type === "menu" ? !!b.items?.length
         : b.type === "divider" || b.type === "spacer" ? false : !!plain(str(b.p.html)))));

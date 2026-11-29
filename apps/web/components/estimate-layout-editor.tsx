@@ -1,180 +1,170 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ADDONS_SUB, DEFAULT_ESTIMATE_LAYOUT, ESTIMATE_FONTS, ESTIMATE_FONT_LABELS, ESTIMATE_LAYOUT_FILL_INS, ESTIMATE_LOGO_SIZES, ESTIMATE_LOGO_SIZE_LABELS, ESTIMATE_SECTION_HEADINGS,
-  ESTIMATE_SECTION_HELP, ESTIMATE_SECTION_NAMES, LOGO_ALIGNS, LOGO_ALIGN_LABELS, MAX_LAYOUT_TEXT_BLOCKS, OFFER_LINE, TOP_AMOUNTS, TOP_AMOUNT_LABELS, cleanEstimateLayout,
-  type EstimateLayout, type EstimateLayoutSectionRow,
+  ESTIMATE_BLOCK_HELP, ESTIMATE_BLOCK_LABELS, ESTIMATE_HIDDEN_BLOCKS, brandHeaderRow, estimateStarters, newEstimateBlock,
+  type DocBlockType, type EmailDesign, type SavedRow,
 } from "@crewdesk/shared";
-import { apiBlob } from "@/lib/api";
+import { api, apiBlob } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
+import { EmailBuilder, type BuilderKit, type Field } from "@/components/email-builder";
+import { SampleBlock, sampleEstimateData } from "@/components/estimate-doc";
+import type { PortalCompany } from "@/components/portal";
 
-export type SavedLayout = { id: string; name: string; layout: EstimateLayout; isDefault: boolean; isTextDefault: boolean; updatedAt: string; uses: number };
+export type SavedLayout = { id: string; name: string; design: EmailDesign; isDefault: boolean; isTextDefault: boolean; updatedAt: string; uses: number };
+type RowsInfo = { rows: (SavedRow & { usedIn?: number })[]; brandColor: string | null; companyName: string; logoUrl: string | null };
 
-function Section({ title, hint, open = true, children }: { title: string; hint?: string; open?: boolean; children: ReactNode }) {
-  return (
-    <details className="card inv-sec" open={open}>
-      <summary>{title}{hint && <span className="muted"> {hint}</span>}</summary>
-      <div className="stack">{children}</div>
-    </details>
-  );
-}
-const Check = ({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) => (
-  <label className="check"><input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> {label}</label>
-);
+/* ───────────── The estimate's blocks in the builder ───────────── */
 
-/**
- * The estimate layout editor: the settings on the left, the sample estimate on the right as the customer would see
- * it on a phone or a computer, or as its PDF. `onSave` gets the name and layout.
- */
-export function EstimateLayoutEditor({ initial, name: initialName, busy, error, onSave, onCancel }: {
-  initial: EstimateLayout; name: string; busy: boolean; error: string | null; onSave: (name: string, layout: EstimateLayout) => void; onCancel: () => void;
-}) {
-  const [l, setL] = useState<EstimateLayout>(() => cleanEstimateLayout(initial));
-  const [name, setName] = useState(initialName);
-  const company = useApi<{ id: string; name: string; phone: string | null; email: string | null; website: string | null; hasLogo: boolean }>("/company");
-  const [view, setView] = useState<"phone" | "computer" | "pdf">("phone");
-  const [offer, setOffer] = useState(true);
-  const set = (patch: Partial<EstimateLayout>) => setL((x) => ({ ...x, ...patch }));
-  const setSection = (i: number, patch: Partial<EstimateLayoutSectionRow>) => setL((x) => ({ ...x, sections: x.sections.map((s, k) => (k === i ? { ...s, ...patch } : s)) }));
-  const move = (i: number, d: -1 | 1) => setL((x) => {
-    const j = i + d;
-    if (j < 0 || j >= x.sections.length) return x;
-    const s = [...x.sections];
-    [s[i], s[j]] = [s[j], s[i]];
-    return { ...x, sections: s };
-  });
-  const blocks = l.sections.filter((s) => s.key === "text").length;
+const PAD: Field[] = [{ t: "section", label: "BLOCK OPTIONS" }, { t: "padding", prefix: "pad", label: "Padding" }, { t: "hide", k: "hideOn", label: "Hide on" }];
+const HEAD: Field[] = [
+  { t: "section", label: "HEADING" }, { t: "text", k: "heading", label: "Heading", hint: "Blank: no heading. Fill-ins such as {{CUSTOMER_FIRST_NAME}} work." },
+  { t: "color", k: "headingColor", label: "Heading color" }, { t: "num", k: "headingSize", label: "Heading size", min: 10, max: 40 },
+];
+const PRICES: Field[] = [
+  { t: "section", label: "PRICES" }, { t: "toggle", k: "roundPrices", label: "Each application's price" }, { t: "toggle", k: "seasonTotal", label: "A package's season total" },
+  { t: "toggle", k: "lineDetails", label: "The small line under each service" },
+];
+const FIELDS: Record<DocBlockType, Field[]> = {
+  est_header: [
+    { t: "toggle", k: "number", label: "Estimate number and customer" }, { t: "toggle", k: "dates", label: "Date and good-until date" }, { t: "toggle", k: "address", label: "Service address" },
+    { t: "toggle", k: "company", label: "Your name and address (PDF)" },
+    { t: "select", k: "amount", label: "Beside the title", options: [["total", "The total"], ["none", "Nothing"]] }, { t: "align3", k: "align", label: "Align" },
+    { t: "section", label: "TEXT" }, { t: "num", k: "titleSize", label: "Title size", min: 14, max: 48 }, { t: "color", k: "titleColor", label: "Title color" }, { t: "color", k: "color", label: "Text color" }, ...PAD,
+  ],
+  est_offer: [
+    { t: "text", k: "heading", label: "First line", hint: "Blank: \"Prepay by (the deadline) and save (the discount).\"" },
+    { t: "color", k: "bg", label: "Background", hint: "" }, { t: "color", k: "color", label: "Text color" }, { t: "num", k: "radius", label: "Rounded corners", min: 0, max: 30 }, ...PAD,
+  ],
+  est_program: [...HEAD, ...PRICES, ...PAD],
+  est_addons: [...HEAD, { t: "text", k: "sub", label: "Line under the heading" }, ...PRICES, ...PAD],
+  est_totals: [{ t: "toggle", k: "subtotal", label: "Subtotal" }, ...PAD],
+  est_notes: [...HEAD, { t: "color", k: "color", label: "Text color" }, ...PAD],
+  est_terms: [...HEAD, { t: "color", k: "color", label: "Text color" }, ...PAD],
+  est_accept: PAD,
+};
+const ICONS: Record<DocBlockType, string> = {
+  est_header: "M4 4h16v6H4zM4 14h10M4 18h7",
+  est_offer: "M12 2l2.5 2.5H18v3.5l2.5 2.5L18 13v3.5h-3.5L12 19l-2.5-2.5H6V13l-2.5-2.5L6 8V4.5h3.5zM9 13l6-6M9.5 7.5h.01M14.5 12.5h.01",
+  est_program: "M3 6l2 2 3-3M10 7h11M3 13l2 2 3-3M10 14h11M10 20h11",
+  est_addons: "M4 4h6v6H4zM14 7h7M4 14h6v6H4zM14 17h7",
+  est_totals: "M5 3h14v18H5zM8 7h8M8 11h8M8 15h4M14 15h2M8 18h8",
+  est_notes: "M6 3h9l4 4v14H6zM9 10h7M9 14h7M9 18h4",
+  est_terms: "M6 3h12v18H6zM9 7h6M9 11h6M9 15h3M13 17l2 2 3-4",
+  est_accept: "M3 8h18v8H3zM8 12l2 2 4-4",
+};
+const SETTINGS: Field[] = [
+  { t: "section", label: "DESIGN SETTINGS" }, { t: "num", k: "width", label: "Content area width", min: 480, max: 900, step: 10, unit: "px" },
+  { t: "select", k: "align", label: "Content area alignment", options: [["left", "LEFT"], ["center", "CENTER"]] }, { t: "color", k: "bg", label: "Background color" },
+  { t: "color", k: "contentBg", label: "Content area background color" }, { t: "font", k: "font", label: "Default font" }, { t: "color", k: "linkColor", label: "Link color" },
+  { t: "color", k: "accent", label: "Accent color", hint: "Buttons, checkboxes and the offer box." },
+];
 
-  // The page preview: a frame showing the sample estimate, sent the layout as it changes.
-  const frame = useRef<HTMLIFrameElement>(null);
-  const post = useCallback(() => {
-    if (!company.data) return;
-    frame.current?.contentWindow?.postMessage({ type: "estimate-layout-preview", layout: l, offer, company: { ...company.data, isTest: false } }, window.location.origin);
-  }, [l, offer, company.data]);
-  useEffect(() => { post(); }, [post]);
-  useEffect(() => {
-    const on = (ev: MessageEvent) => { if (ev.origin === window.location.origin && ev.data?.type === "estimate-layout-preview-ready") post(); };
-    window.addEventListener("message", on);
-    return () => window.removeEventListener("message", on);
-  }, [post]);
-
-  // The PDF preview, redrawn a moment after the last change.
+/** The PDF of the sample estimate in the design as it stands, redrawn a moment after the last change. */
+function PdfPreview({ design, offer }: { design: EmailDesign; offer: boolean }) {
   const [pdf, setPdf] = useState<string | null>(null);
-  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
   useEffect(() => {
-    if (view !== "pdf") return;
     const mine = ++seq.current;
     const t = setTimeout(async () => {
       try {
-        const { blob } = await apiBlob("/estimate-layouts/preview-pdf", { layout: l, offer });
+        const { blob } = await apiBlob("/estimate-layouts/preview-pdf", { design, offer });
         if (mine !== seq.current) return;
         setPdf((old) => { if (old) URL.revokeObjectURL(old); return URL.createObjectURL(blob); });
-        setPdfError(null);
-      } catch (e) { if (mine === seq.current) setPdfError((e as Error).message); }
+        setError(null);
+      } catch (e) { if (mine === seq.current) setError((e as Error).message); }
     }, 450);
     return () => clearTimeout(t);
-  }, [l, offer, view]);
-
+  }, [design, offer]);
   return (
-    <div className="inv-editor" data-lkeep>
-      <div className="inv-settings stack">
-        <div className="card stack">
-          <label>Layout name *<input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="Prepay offer, for texts" /></label>
-          <ErrorBox error={error} />
-          <div className="row">
-            <button className="btn primary" disabled={busy || !name.trim()} onClick={() => onSave(name.trim(), l)}>{busy ? "Saving…" : "Save Layout"}</button>
-            <button className="btn" onClick={onCancel}>Cancel</button>
-            <button className="btn" title="Start again from Crewdesk's standard layout" onClick={() => confirm("Put this layout back to Crewdesk's standard? Your text blocks are taken off.") && setL(DEFAULT_ESTIMATE_LAYOUT)}>Standard Layout</button>
+    <div className="el-pdf">
+      <ErrorBox error={error} />
+      {pdf ? <><iframe className="inv-frame" title="Estimate PDF preview" src={`${pdf}#toolbar=0&navpanes=0&view=FitH`} /><a className="btn" href={pdf} target="_blank" rel="noreferrer">Open the PDF in a new tab</a></> : <p className="muted">Drawing the PDF…</p>}
+    </div>
+  );
+}
+
+/**
+ * The estimate layout editor: the email template builder, with the estimate's blocks on its Content tab (drag them
+ * anywhere, in columns, beside pictures and text), its settings on the left and the page on the right: on a
+ * computer, on a phone, or as the PDF. The stage shows a made-up estimate (a prepay offer, or a regular one).
+ */
+export function EstimateLayoutEditor({ initial, name: initialName, busy, error, onSave, onCancel }: {
+  initial: EmailDesign; name: string; busy: boolean; error: string | null; onSave: (name: string, design: EmailDesign) => void; onCancel: () => void;
+}) {
+  const [design, setDesign] = useState<EmailDesign>(initial);
+  const [name, setName] = useState(initialName);
+  const [offer, setOffer] = useState(true);
+  const company = useApi<{ id: string; name: string; phone: string | null; email: string | null; website: string | null; hasLogo: boolean }>("/company");
+  const rows = useApi<RowsInfo>("/templates/rows");
+  const portalCompany: PortalCompany = { id: company.data?.id ?? "", name: company.data?.name ?? "", phone: company.data?.phone ?? null, email: company.data?.email ?? null, website: company.data?.website ?? null, hasLogo: !!company.data?.hasLogo, isTest: false };
+  const sample = useMemo(() => sampleEstimateData(portalCompany, offer), [offer, company.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const starters = useMemo(() => estimateStarters({ logoUrl: rows.data?.logoUrl ?? null, name: company.data?.name ?? rows.data?.companyName ?? "", phone: company.data?.phone ?? null, email: company.data?.email ?? null, color: rows.data?.brandColor }), [rows.data, company.data]);
+  const kit: BuilderKit = {
+    title: "Estimate",
+    blocks: (Object.keys(FIELDS) as DocBlockType[]).map((type) => ({ type, label: ESTIMATE_BLOCK_LABELS[type], help: ESTIMATE_BLOCK_HELP[type], icon: ICONS[type], fields: FIELDS[type], make: () => newEstimateBlock(type), once: true })),
+    render: (b, d) => <SampleBlock b={b} design={d} data={sample} />,
+    hide: ESTIMATE_HIDDEN_BLOCKS,
+    settings: SETTINGS,
+    views: [{ key: "pdf", title: "PDF", icon: "", render: (d) => <PdfPreview design={d} offer={offer} /> }],
+  };
+  return (
+    <div className="stack">
+      <div className="card el-bar">
+        <label>Layout name *<input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="Prepay offer, for texts" /></label>
+        <label>Start from
+          <select value="" onChange={(e) => { const s = starters.find((x) => x.key === e.target.value); if (s && confirm(`Start again from ${s.name}? What's on the page now is replaced.`)) setDesign(s.design); }}>
+            <option value="">A finished design…</option>
+            {starters.map((s) => <option key={s.key} value={s.key}>{s.name}: {s.description}</option>)}
+          </select>
+        </label>
+        <div className="el-sample">
+          <span className="todo-label">Show it as</span>
+          <div className="tabs" role="tablist" aria-label="Sample estimate">
+            <button type="button" role="tab" aria-selected={offer} onClick={() => setOffer(true)}>A prepay offer</button>
+            <button type="button" role="tab" aria-selected={!offer} onClick={() => setOffer(false)}>A regular estimate</button>
           </div>
         </div>
-
-        <Section title="Logo">
-          <Check label="Show the logo on the estimate" checked={l.logo.show} onChange={(show) => set({ logo: { ...l.logo, show } })} />
-          {company.data && !company.data.hasLogo && <p className="muted" style={{ margin: 0, fontSize: 13 }}>There&apos;s no logo yet: the owner adds it in <Link href="/settings/company-info">Settings → Company Info</Link>.</p>}
-          {l.logo.show && (
-            <div className="formgrid">
-              <label>Where<select value={l.logo.place} onChange={(e) => set({ logo: { ...l.logo, place: e.target.value as EstimateLayout["logo"]["place"] } })}>{LOGO_ALIGNS.map((p) => <option key={p} value={p}>{LOGO_ALIGN_LABELS[p]}</option>)}</select></label>
-              <label>Size<select value={l.logo.size} onChange={(e) => set({ logo: { ...l.logo, size: e.target.value as EstimateLayout["logo"]["size"] } })}>{ESTIMATE_LOGO_SIZES.map((p) => <option key={p} value={p}>{ESTIMATE_LOGO_SIZE_LABELS[p]}</option>)}</select></label>
-            </div>
-          )}
-        </Section>
-
-        <Section title="Look">
-          <div className="formgrid">
-            <label>Color
-              <span className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
-                <input type="color" value={l.accent} onChange={(e) => set({ accent: e.target.value })} aria-label="Color" style={{ width: 48, padding: 2 }} />
-                <input value={l.accent} maxLength={7} onChange={(e) => /^#[0-9a-f]{6}$/i.test(e.target.value) && set({ accent: e.target.value })} aria-label="Color code" style={{ maxWidth: 110 }} />
-              </span>
-              <span className="muted field-hint">The buttons, checkboxes, the offer box and the PDF&apos;s headings.</span>
-            </label>
-            <label>Font<select value={l.font} onChange={(e) => set({ font: e.target.value as EstimateLayout["font"] })}>{ESTIMATE_FONTS.map((f) => <option key={f} value={f}>{ESTIMATE_FONT_LABELS[f]}</option>)}</select></label>
-          </div>
-        </Section>
-
-        <Section title="Top of the Page">
-          <Check label={'"Estimate 1001 for …" above the title (and the numbers on the PDF)'} checked={l.header.number} onChange={(number) => set({ header: { ...l.header, number } })} />
-          <Check label="The date and good-until date" checked={l.header.dates} onChange={(dates) => set({ header: { ...l.header, dates } })} />
-          <Check label="The service address" checked={l.header.address} onChange={(address) => set({ header: { ...l.header, address } })} />
-          <label>Beside the title<select value={l.header.amount} onChange={(e) => set({ header: { ...l.header, amount: e.target.value as EstimateLayout["header"]["amount"] } })}>{TOP_AMOUNTS.map((a) => <option key={a} value={a}>{TOP_AMOUNT_LABELS[a]}</option>)}</select></label>
-        </Section>
-
-        <Section title="Sections" hint="top to bottom; the Accept buttons always come last">
-          <ul className="plain-list stack" style={{ gap: 10, margin: 0 }}>
-            {l.sections.map((s, i) => (
-              <li key={s.key === "text" ? s.id : s.key} className="stack el-section" style={{ gap: 6 }}>
-                <div className="inv-row">
-                  <button type="button" className="btn sm" aria-label={`Move ${ESTIMATE_SECTION_NAMES[s.key]} up`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
-                  <button type="button" className="btn sm" aria-label={`Move ${ESTIMATE_SECTION_NAMES[s.key]} down`} disabled={i === l.sections.length - 1} onClick={() => move(i, 1)}>↓</button>
-                  <input type="checkbox" checked={s.show} onChange={(e) => setSection(i, { show: e.target.checked })} aria-label={`Show ${ESTIMATE_SECTION_NAMES[s.key]}`} />
-                  <span className="inv-name wide" title={ESTIMATE_SECTION_HELP[s.key]}>{s.key === "text" ? (s.heading.trim() || "Your text") : ESTIMATE_SECTION_NAMES[s.key]}</span>
-                  {s.key === "text" && <button type="button" className="btn sm" aria-label="Take off this text block" onClick={() => setL((x) => ({ ...x, sections: x.sections.filter((_, k) => k !== i) }))}>×</button>}
-                </div>
-                {s.show && (
-                  <div className="stack" style={{ gap: 6, paddingLeft: 30 }}>
-                    {s.key === "offer"
-                      ? <input value={s.heading} maxLength={160} onChange={(e) => setSection(i, { heading: e.target.value })} placeholder={OFFER_LINE.replace("{{ESTIMATE_VALID_UNTIL}}", "the deadline").replace("{{PREPAY_SAVINGS}}", "5%")} aria-label="The offer box's first line" />
-                      : <input value={s.heading} maxLength={160} onChange={(e) => setSection(i, { heading: e.target.value })} placeholder={s.key === "text" ? "Heading" : ESTIMATE_SECTION_HEADINGS[s.key] ? `Heading: ${ESTIMATE_SECTION_HEADINGS[s.key]}` : "Heading (none)"} aria-label={`${ESTIMATE_SECTION_NAMES[s.key]} heading`} />}
-                    {s.key === "addons" && <input value={s.body} maxLength={300} onChange={(e) => setSection(i, { body: e.target.value })} placeholder={ADDONS_SUB} aria-label="The line under the add-ons heading" />}
-                    {s.key === "text" && <textarea rows={3} maxLength={3000} value={s.body} onChange={(e) => setSection(i, { body: e.target.value })} placeholder="Why prepay? Lock in this year's prices and skip the bills: every application is paid for." aria-label="The text" />}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-          {blocks < MAX_LAYOUT_TEXT_BLOCKS && <div><button type="button" className="btn" onClick={() => setL((x) => ({ ...x, sections: [...x.sections, { key: "text", id: `t${Date.now().toString(36)}`, show: true, heading: "", body: "" }] }))}>Add a text block</button></div>}
-          <p className="muted" style={{ margin: 0, fontSize: 13 }}>Fill-ins for headings and text: {ESTIMATE_LAYOUT_FILL_INS.map((f) => `{{${f}}}`).join(", ")}. A blank heading uses the standard one.</p>
-        </Section>
-
-        <Section title="Prices and Totals">
-          <Check label={'Each application\'s price ("$52.00 per application")'} checked={l.program.roundPrices} onChange={(roundPrices) => set({ program: { ...l.program, roundPrices } })} />
-          <Check label="A package's total for the season" checked={l.program.seasonTotal} onChange={(seasonTotal) => set({ program: { ...l.program, seasonTotal } })} />
-          <Check label="The small line under each service (quantity × price, visits, tax)" checked={l.program.lineDetails} onChange={(lineDetails) => set({ program: { ...l.program, lineDetails } })} />
-          <Check label="The subtotal" checked={l.totals.subtotal} onChange={(subtotal) => set({ totals: { ...l.totals, subtotal } })} />
-        </Section>
-      </div>
-
-      <div className="inv-preview card el-preview">
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          <div className="tabs" role="tablist" aria-label="Preview">
-            {(["phone", "computer", "pdf"] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)}>{v === "phone" ? "Phone" : v === "computer" ? "Computer" : "PDF"}</button>)}
-          </div>
-          <label className="check"><input type="checkbox" checked={offer} onChange={(e) => setOffer(e.target.checked)} /> A prepay offer</label>
+        <div className="row" style={{ alignSelf: "end" }}>
+          <button className="btn primary" disabled={busy || !name.trim()} onClick={() => onSave(name.trim(), design)}>{busy ? "Saving…" : "Save Layout"}</button>
+          <button className="btn" onClick={onCancel}>Cancel</button>
         </div>
-        {view === "pdf" ? (
-          <>
-            <ErrorBox error={pdfError} />
-            {pdf ? <iframe className="inv-frame" title="Estimate PDF preview" src={`${pdf}#toolbar=0&navpanes=0&view=FitH`} /> : <p className="muted">Drawing the preview…</p>}
-          </>
-        ) : (
-          <div className={`el-frame-wrap ${view}`}>
-            <iframe ref={frame} className="el-frame" title="Estimate page preview" src="/estimate/preview" onLoad={post} />
-          </div>
-        )}
+        <ErrorBox error={error} />
       </div>
+      <EmailBuilder value={design} onChange={setDesign} kit={kit}
+        saved={{
+          rows: rows.data?.rows ?? [], brandColor: rows.data?.brandColor ?? null,
+          onSave: async (row, rowName) => { const sr = await api<SavedRow>("/templates/rows", { body: { name: rowName, row } }); rows.reload(); return sr; },
+          onEdit: () => window.open("/templates", "_blank"),
+          onDelete: () => window.open("/templates", "_blank"),
+          onHeader: () => setDesign((d) => ({ ...d, rows: [brandHeaderRow({ color: rows.data?.brandColor ?? "#ffffff", logoUrl: rows.data?.logoUrl ?? null, companyName: rows.data?.companyName ?? company.data?.name ?? "" }), ...d.rows] })),
+        }} />
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+        The estimate&apos;s own blocks (header, offer box, program, add-ons, totals, notes, terms, Accept buttons) show a made-up estimate here and the real one for each customer.
+        Saved rows are shared with your email templates; change or delete them in <Link href="/templates">Templates</Link>.
+      </p>
+    </div>
+  );
+}
+
+/** Picking a new layout's starting design: the finished ones, or a blank page. */
+export function StarterPicker({ onPick }: { onPick: (d: EmailDesign, name: string) => void }) {
+  const company = useApi<{ name: string; phone: string | null; email: string | null }>("/company");
+  const rows = useApi<RowsInfo>("/templates/rows");
+  if (!company.data || !rows.data) return <p className="muted">Loading…</p>;
+  const starters = estimateStarters({ logoUrl: rows.data.logoUrl, name: company.data.name, phone: company.data.phone, email: company.data.email, color: rows.data.brandColor });
+  return (
+    <div className="el-starters">
+      {starters.map((s) => (
+        <button key={s.key} type="button" className="card el-starter" onClick={() => onPick(s.design, s.name)}>
+          <strong>{s.name}</strong><span className="muted">{s.description}</span>
+        </button>
+      ))}
+      <button type="button" className="card el-starter" onClick={() => onPick({ v: 1, p: { width: 680, align: "center", bg: "#f2f4f7", contentBg: "#ffffff", font: "Helvetica", linkColor: "#1f7a3a", accent: "#1f7a3a" }, rows: [] }, "")}>
+        <strong>Blank</strong><span className="muted">An empty page: drag in the estimate&apos;s blocks and your own.</span>
+      </button>
     </div>
   );
 }
