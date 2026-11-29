@@ -18,8 +18,8 @@ export type EstSource = "set" | "history" | "size" | "none";
 
 /**
  * Estimated minutes for work orders. The property's own past visits of the same services (Start to Complete) come
- * first; until there's one, the hours typed on the work order, else lawn size × the service rate. Typed hours are
- * the first visit's guess: from the first timed visit on, the real times replace them (not blended with them).
+ * first; until there's one, the hours typed on the work order, else lawn size × the service rate. Those are the
+ * first visit's guess: from the first timed visit on, the real times replace them (not blended with them).
  */
 export async function estimateMinutes(rows: { id: string; propertyId: string | null; budgetedHours: number | null }[]) {
   const out = new Map<string, { minutes: number | null; source: EstSource; used: number; leftOut: number; typed: number | null }>();
@@ -46,8 +46,8 @@ export async function estimateMinutes(rows: { id: string; propertyId: string | n
     // Past visits that did the same services (a fertilizer-and-grub visit isn't timed by fertilizer-only ones).
     const services = [...new Set(ls.map((l) => l.serviceTypeId).filter((x): x is string => !!x))].sort().join(",");
     const durations = services ? past.filter((p) => p.propertyId === r.propertyId && p.services === services).map((p) => (p.completedAt!.getTime() - p.startedAt!.getTime()) / 60_000) : [];
-    // With typed hours, the real times take over from the first visit; otherwise one or two are blended with the size estimate.
-    const h = historyMinutes(durations, typed != null ? null : size);
+    // The real times take over from the first timed visit, from the typed hours or the size estimate alike.
+    const h = historyMinutes(durations);
     if (h.minutes != null) out.set(r.id, { minutes: h.minutes, source: "history", used: h.used, leftOut: h.leftOut, typed });
     else if (typed != null) out.set(r.id, { minutes: typed, source: "set", used: 0, leftOut: 0, typed });
     else out.set(r.id, { minutes: size, source: size != null ? "size" : "none", used: 0, leftOut: 0, typed });

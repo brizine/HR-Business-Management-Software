@@ -91,11 +91,11 @@ export function sizeMinutes(rate: { setupMinutes: number | null; minutesPer1000:
 }
 
 /**
- * Minutes from the property's own visits (newest first, each Start to Complete): an average of the
- * last 3 to 5, recent ones counting more; visits far off the usual are left out (and counted, to flag).
- * One or two visits are blended with the size estimate; from three on, the history takes over.
+ * Minutes from the property's own visits (newest first, each Start to Complete): an average of the last 5,
+ * recent ones counting more. From three visits on, any far off the usual are left out (and counted, to flag).
+ * One timed visit is enough: the real times replace the typed hours or the size estimate from then on.
  */
-export function historyMinutes(durations: number[], sizeEstimate: number | null): { minutes: number | null; used: number; leftOut: number } {
+export function historyMinutes(durations: number[]): { minutes: number | null; used: number; leftOut: number } {
   const recent = durations.filter((d) => d > 0).slice(0, 8);
   if (!recent.length) return { minutes: null, used: 0, leftOut: 0 };
   const sorted = [...recent].sort((a, b) => a - b);
@@ -103,8 +103,7 @@ export function historyMinutes(durations: number[], sizeEstimate: number | null)
   const kept = recent.filter((d) => recent.length < 3 || (d <= median * 2.5 && d >= median * 0.4)).slice(0, 5);
   const weights = kept.map((_, i) => kept.length - i);
   const avg = kept.reduce((s, d, i) => s + d * weights[i], 0) / weights.reduce((a, b) => a + b, 0);
-  const share = kept.length >= 3 || sizeEstimate == null ? 1 : kept.length === 2 ? 2 / 3 : 1 / 2;
-  return { minutes: Math.round(avg * share + (sizeEstimate ?? 0) * (1 - share)), used: kept.length, leftOut: recent.length - kept.length };
+  return { minutes: Math.round(avg), used: kept.length, leftOut: recent.length - kept.length };
 }
 
 const ids = z.array(z.string().uuid()).min(1, "Select at least one").max(500);

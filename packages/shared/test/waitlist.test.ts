@@ -25,12 +25,12 @@ describe("waiting list rules", () => {
     expect(sizeMinutes({ setupMinutes: 5, minutesPer1000: 3 }, 10000)).toBe(35);
     expect(sizeMinutes({ setupMinutes: null, minutesPer1000: null }, 10000)).toBeNull();
     // One visit: half and half with the size estimate.
-    expect(historyMinutes([45], 35)).toEqual({ minutes: 40, used: 1, leftOut: 0 });
+    expect(historyMinutes([45])).toEqual({ minutes: 45, used: 1, leftOut: 0 });
     // Three or more: the history alone, recent ones counting more.
-    expect(historyMinutes([40, 30, 30], 99).minutes).toBe(35);
+    expect(historyMinutes([40, 30, 30]).minutes).toBe(35);
     // A breakdown (200 min) is left out.
-    expect(historyMinutes([30, 200, 30, 32], 35)).toMatchObject({ used: 3, leftOut: 1 });
-    expect(historyMinutes([], 35).minutes).toBeNull();
+    expect(historyMinutes([30, 200, 30, 32])).toMatchObject({ used: 3, leftOut: 1 });
+    expect(historyMinutes([]).minutes).toBeNull();
   });
 
   it("schedule and bulk requests", () => {

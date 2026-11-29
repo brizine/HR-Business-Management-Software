@@ -66,9 +66,9 @@ function EstHours({ r }: { r: WaitRow }) {
   if (r.estMinutes == null) return <span className="muted" title="No estimate yet: set setup and per-1,000 sq ft minutes on the service in the price list, or give the work order budgeted hours">—</span>;
   const h = hoursText(r.estMinutes);
   if (r.estSource === "set") return <span title="Typed on the work order (budgeted hours). Used until this property has a timed visit of this service; then its real times take over">{h} <span aria-label="typed by the office">✎</span></span>;
-  if (r.estSource === "size") return <span title="Estimated from the lawn size and the service's minutes per 1,000 sq ft">~{h}</span>;
+  if (r.estSource === "size") return <span title="Estimated from the lawn size and the service's setup and minutes per 1,000 sq ft. Used until this property has a timed visit of this service; then its real times take over">~{h}</span>;
   return (
-    <span title={`From this property's last ${r.estUsed} visit${r.estUsed === 1 ? "" : "s"} of this service${r.estTyped != null ? ` (in place of the ${hoursText(r.estTyped)} typed on the work order)` : r.estUsed < 3 ? ", blended with the size estimate" : ""}${r.estLeftOut ? `; ${r.estLeftOut} left out as far off the usual` : ""}`}>
+    <span title={`From this property's last ${r.estUsed} visit${r.estUsed === 1 ? "" : "s"} of this service${r.estTyped != null ? ` (in place of the ${hoursText(r.estTyped)} typed on the work order)` : ""}${r.estLeftOut ? `; ${r.estLeftOut} left out as far off the usual` : ""}`}>
       {h}{r.estLeftOut ? <span className="wl-flag" aria-label="Some visits were left out"> !</span> : null}
     </span>
   );

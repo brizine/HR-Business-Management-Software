@@ -84,8 +84,8 @@ describe("waiting list", () => {
       service: { name: "Fertilizer" }, customer: { name: "Ann Lee" }, property: { street: "1 Oak St", sqFt: 10000 }, totalCents: 5000, needsCard: false,
     });
     expect(ann.badges).toEqual(["closing", "early", "high", "dog"]);
-    // One visit (45 min) and the size estimate (5 + 3 × 10 = 35): half and half.
-    expect(ann).toMatchObject({ estMinutes: 40, estSource: "history" });
+    // One timed visit (45 min) replaces the size estimate (5 + 3 × 10 = 35).
+    expect(ann).toMatchObject({ estMinutes: 45, estSource: "history" });
     // Bob: no history, so from size: 5 + 3 × 4 = 17.
     expect(await row(ID.bobNext)).toMatchObject({ estMinutes: 17, estSource: "size", badges: [], eligible: null });
   });

@@ -1687,15 +1687,15 @@ the list, then **Edit work orders** to schedule them.
   shown; the bar above adds up what's selected, with **By crew and service**. **Export** downloads the shown (or
   selected) rows as a spreadsheet.
 - **Estimated hours** fill themselves in. Hover them to see where they came from:
-  - **~0.6** (with ~): from the lawn size, using the service's **setup minutes** and **minutes per 1,000 sq ft**
-    (set them on the price list, e.g. 5 + 3, so a 10,000 sq ft lawn is about 35 minutes).
-  - **0.7**: from the property's own visits of the same services (Arrived to Completed), recent ones counting
-    more. Without typed hours, one or two visits are blended with the size estimate; from three on, the history
-    takes over. A visit far off the usual (a breakdown, a Completed tapped hours late) is left out and marked **!**.
-    Only visits that did the same services count, so a fertilizer-and-grub visit isn't timed by fertilizer-only ones.
-  - **0.5 ✎**: the budgeted hours typed on the work order (or its package round). They're the guess for the first
-    visit: once the property has a timed visit of those services, its real times are used instead, from the very
-    first one. Techs need to tap **Start** on arrival for a visit to be timed.
+  - **0.5 ✎**: the budgeted hours typed on the work order (or its package round), for the first visit.
+  - **~0.6** (with ~): no hours typed, so from the lawn size, using the service's **setup minutes** and **minutes
+    per 1,000 sq ft** (set them on the price list, e.g. 5 + 3, so a 10,000 sq ft lawn is about 35 minutes), for
+    the first visit.
+  - **0.7**: once the property has a timed visit (Arrived to Completed) of the same services, its real times are
+    used instead of either of those, from the very first one: an average of the last 5, recent ones counting more.
+    From three visits on, one far off the usual (a breakdown, a Completed tapped hours late) is left out and marked
+    **!**. Only visits that did the same services count, so a fertilizer-and-grub visit isn't timed by
+    fertilizer-only ones. Techs need to tap **Start** on arrival for a visit to be timed.
 - **Edit work orders** schedules the selection in one step: the **date**, **truck / crew**, **appointment window**
   (left empty, each keeps its own) and **route order** (**Optimize into the route**, **Add to the end**, or **Keep
   the current order**). It shows what it adds to that crew's day ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue
