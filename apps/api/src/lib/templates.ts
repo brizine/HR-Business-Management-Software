@@ -146,6 +146,8 @@ export async function messageTemplates(companyId: string, kind: MessageKind) {
 
 export type TemplateContext = {
   customerId?: string | null; invoiceId?: string | null; estimateId?: string | null; visitId?: string | null; paymentId?: string | null;
+  /** Filled in for a text: the estimate's link opens with its text layout (made for a phone). */
+  forText?: boolean;
   /** Automations: a to-do or an equipment repair order (their title and date fill the EVENT tags). */
   todoId?: string | null; maintenanceId?: string | null;
   message?: string | null;
@@ -254,7 +256,7 @@ export async function templateVars(companyId: string, ctx: TemplateContext): Pro
       PREPAY_SAVINGS: prepaySavingsText(est.prepayDiscountKind, est.prepayDiscountValue),
       ESTIMATE_PRICES: estimatePrices(shown.map(({ l, serviceName }) => ({ ...l, serviceName, optional: l.optional && !chosen })), est.discountPercent),
       ESTIMATE_NUMBER: String(est.number ?? ""), ESTIMATE_TITLE: est.title ?? "", ESTIMATE_TOTAL: formatMoney(est.totalCents), ESTIMATE_VALID_UNTIL: longDate(est.validUntil),
-      ESTIMATE_LINK: est.token ? `${WEB_URL}/estimate/${est.token}` : "", ESTIMATE_EDIT_LINK: `${WEB_URL}/estimates/${est.id}`,
+      ESTIMATE_LINK: est.token ? `${WEB_URL}/estimate/${est.token}${ctx.forText ? "?v=t" : ""}` : "", ESTIMATE_EDIT_LINK: `${WEB_URL}/estimates/${est.id}`,
       ESTIMATE_CHANGES: est.status === "changes" ? est.responseComment ?? "" : "",
     });
   }
@@ -381,7 +383,7 @@ export async function sendTemplateEmail(o: {
 export async function sendTemplateText(o: { companyId: string; template: Pick<TemplateRow, "body">; ctx: TemplateContext; by: string | null; source?: "office" | "automation"; to?: string | null }) {
   const customerId = await customerFor(o.companyId, o.ctx);
   if (!customerId) return { sent: false, skipped: "No customer" };
-  const body = fillTemplateText(o.template.body, await templateVars(o.companyId, o.ctx));
+  const body = fillTemplateText(o.template.body, await templateVars(o.companyId, { ...o.ctx, forText: true }));
   const r = await sendCustomerText(o.companyId, customerId, body, { by: o.by, source: o.source ?? "office", to: o.to });
   return { sent: !!r.text && r.text.status !== "failed", skipped: r.skipped, phone: r.text?.phone ?? null, error: r.text?.status === "failed" ? r.text.error ?? "Not sent" : null };
 }

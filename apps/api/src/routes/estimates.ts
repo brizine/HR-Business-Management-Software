@@ -19,6 +19,7 @@ import { customerInCompany, type Tx } from "../lib/crm";
 import { randomToken } from "../lib/crypto";
 import { HttpError, parse } from "../lib/errors";
 import { estimatePdf } from "../lib/estimatePdf";
+import { checkLayouts, filledLayout, layoutFor } from "../lib/estimateLayouts";
 import { billToLines } from "../lib/invoicePdf";
 import { addDays, billingSettings } from "../lib/invoices";
 import { notify, staffWithRole } from "../lib/notify";
@@ -30,6 +31,9 @@ import { recordPaymentIntent, stripeConfig } from "../lib/stripe";
 import { sendPrepayLink, PREPAY_LINK_DAYS } from "./prepayments";
 
 const AREA = "customers" as const;
+
+/** How the customer opened the link: from a text (?v=t, made for a phone) or not. */
+const viaOf = (req: { query: unknown }) => ((req.query as { v?: string } | undefined)?.v === "t" ? "text" as const : "email" as const);
 type Estimate = typeof estimates.$inferSelect;
 type Line = typeof estimateLines.$inferSelect;
 
@@ -130,7 +134,7 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
     // What the Send screen offers: the customer's mobile and how they like to get things, and whether texting is connected.
     sendTo: { email: cust.email, mobile: textNumberFor(cust), delivery: cust.delivery ?? [], textOptOut: !!cust.textOptOutAt, texting: !!(await textingConfig(e.companyId)) },
     visitId: e.visitId, invoiceId: e.invoiceId, custom: e.custom,
-    startedAt: e.startedAt, propertyPackageId: e.propertyPackageId,
+    startedAt: e.startedAt, propertyPackageId: e.propertyPackageId, layoutId: e.layoutId, textLayoutId: e.textLayoutId,
     madeWorkOrders: (await db.select({ id: visits.id, number: visits.number, title: visits.title, status: visits.status, date: visits.date }).from(visits).where(eq(visits.estimateId, e.id)).orderBy(asc(visits.number))), depositMode: e.depositMode, depositKind: e.depositKind, depositValue: e.depositValue, link: e.token ? `${WEB_URL}/estimate/${e.token}` : null,
     internal: { costCents: totals.costCents, profitCents: totals.profitCents, marginPercent: totals.marginPercent, hours: totals.hours, visitsRevenueCents: totals.visitsRevenueCents },
   };
@@ -142,7 +146,10 @@ async function pdfFor(e: Estimate) {
   const [cust] = await db.select().from(customers).where(eq(customers.id, e.customerId));
   const [prop] = e.propertyId ? await db.select().from(properties).where(eq(properties.id, e.propertyId)) : [];
   const settings = await billingSettings(e.companyId);
+  const paid = view.deposit && (view.deposit.status === "paid" || view.deposit.status === "clearing") ? view.deposit.cents : null;
   return estimatePdf(await companyForPdf(e.companyId), {
+    layout: await filledLayout(await layoutFor(e, "email"), e),
+    prepay: view.prepay ? { savings: view.prepay.savings, discountCents: view.prepay.discountCents, prepaidCents: e.status === "accepted" ? paid : null } : null,
     number: e.number, status: e.status, issueDate: e.issueDate, validUntil: e.validUntil, poNumber: e.poNumber, title: e.title,
     customerName: view.customer.name, customerNumber: cust.number, billTo: billToLines(cust, prop ?? null), serviceAddress: view.serviceAddress,
     lines: view.lines, subtotalCents: view.subtotalCents, discountCents: view.discountCents, discountPercent: e.discountPercent, taxCents: view.taxCents,
@@ -257,6 +264,7 @@ const routes: FastifyPluginAsync = async (app) => {
     await customerInCompany(db, companyId, body.customerId);
     await checkProperties(companyId, body);
     await checkPackages(companyId, body);
+    await checkLayouts(companyId, body.layoutId, body.textLayoutId);
     const today = await companyToday(companyId);
     const e = await db.transaction(async (tx) => {
       const number = await nextEstimateNumber(tx, companyId);
@@ -264,7 +272,7 @@ const routes: FastifyPluginAsync = async (app) => {
         companyId, number, customerId: body.customerId, propertyId: body.propertyId ?? null, title: body.title ?? null, issueDate: body.issueDate ?? today,
         validUntil: body.validUntil ?? null, requestedAt: body.requestedAt ? new Date(body.requestedAt) : null, poNumber: body.poNumber ?? null,
         discountPercent: body.discountPercent, terms: body.terms ?? null, customerNotes: body.customerNotes ?? null, internalNotes: body.internalNotes ?? null, createdById: sub,
-        ...depositFields(body),
+        layoutId: body.layoutId ?? null, textLayoutId: body.textLayoutId ?? null, ...depositFields(body),
       }).returning();
       await saveLines(tx, row, body);
       return row;
@@ -295,12 +303,13 @@ const routes: FastifyPluginAsync = async (app) => {
     await customerInCompany(db, companyId, body.customerId);
     await checkProperties(companyId, body);
     await checkPackages(companyId, body);
+    await checkLayouts(companyId, body.layoutId, body.textLayoutId);
     await db.transaction(async (tx) => {
       const [u] = await tx.update(estimates).set({
         customerId: body.customerId, propertyId: body.propertyId ?? null, title: body.title ?? null, issueDate: body.issueDate ?? e.issueDate, validUntil: body.validUntil ?? null,
         requestedAt: body.requestedAt ? new Date(body.requestedAt) : null, poNumber: body.poNumber ?? null, discountPercent: body.discountPercent,
         terms: body.terms ?? null, customerNotes: body.customerNotes ?? null, internalNotes: body.internalNotes ?? null, updatedAt: new Date(),
-        ...depositFields(body),
+        layoutId: body.layoutId ?? null, textLayoutId: body.textLayoutId ?? null, ...depositFields(body),
       }).where(eq(estimates.id, e.id)).returning();
       await saveLines(tx, u, body);
     });
@@ -470,11 +479,13 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     const onFile = (await methodsFor(e.customerId)).length > 0;
     return { needed: !onFile, onFile };
   };
-  const out = async (e: Estimate) => {
+  /** The customer's view of it, in its layout for how they opened it (?v=t: from a text). */
+  const out = async (e: Estimate, via: "email" | "text" = "email") => {
     const view = await estimateView(e, { office: false });
     const settings = await billingSettings(e.companyId);
     const s = await stripeConfig(e.companyId);
     return {
+      layout: await filledLayout(await layoutFor(e, via), e),
       company: await company(e.companyId), taxName: settings.taxName, estimate: view, canRespond: (e.status === "sent" || e.status === "changes") && !view.expired,
       payments: s ? { enabled: true, publishableKey: s.publishableKey, testMode: s.mode === "test" } : { enabled: false as const },
       card: await cardStep(e, !!settings.requireCardOnFile, !!s),
@@ -491,13 +502,13 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     const e = await byToken(req.params.token);
     const { setupIntentId } = parse(z.object({ setupIntentId: z.string().regex(/^seti_[A-Za-z0-9]+$/) }), req.body);
     await finishSetup(e.companyId, setupIntentId, e.customerId);
-    return out(e);
+    return out(e, viaOf(req));
   });
 
   app.get<{ Params: { token: string } }>("/:token", limited, async (req) => {
     const e = await byToken(req.params.token);
     if (!e.viewedAt) await db.update(estimates).set({ viewedAt: new Date() }).where(eq(estimates.id, e.id));
-    return out(e);
+    return out(e, viaOf(req));
   });
 
   app.get<{ Params: { token: string } }>("/:token/pdf", limited, async (req, reply) => {
@@ -520,7 +531,7 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
       depositDue = need.cents;
     }
     const u = await recordResponse(e, r, { customer: true }, { depositDue });
-    return out((await db.select().from(estimates).where(eq(estimates.id, u.id)))[0]);
+    return out((await db.select().from(estimates).where(eq(estimates.id, u.id)))[0], viaOf(req));
   });
 
   /** Accept and pay the deposit: starts the card or bank payment (paying it accepts the estimate). */
@@ -531,7 +542,7 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     if (e.validUntil && e.validUntil < (await companyToday(e.companyId))) throw new HttpError(400, "This estimate has expired. Call or email us for an updated one");
     if (!r.name) throw new HttpError(400, "Type your name to accept");
     const started = await startDeposit(e, { selectedLineIds: r.selectedLineIds, name: r.name, comment: r.comment ?? null });
-    if ("accepted" in started) return { accepted: true, ...(await out((await db.select().from(estimates).where(eq(estimates.id, e.id)))[0])) };
+    if ("accepted" in started) return { accepted: true, ...(await out((await db.select().from(estimates).where(eq(estimates.id, e.id)))[0], viaOf(req))) };
     return { ...started.payment, prepaymentId: started.prepaymentId };
   });
 
@@ -555,7 +566,7 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     const e = await byToken(req.params.token);
     const result = await recordPaymentIntent(e.companyId, paymentIntentId) as { status?: string; prepaymentId?: string };
     if (result.prepaymentId) await acceptAfterDeposit(result.prepaymentId);
-    return { status: result.status ?? "unknown", ...(await out((await db.select().from(estimates).where(eq(estimates.id, e.id)))[0])) };
+    return { status: result.status ?? "unknown", ...(await out((await db.select().from(estimates).where(eq(estimates.id, e.id)))[0], viaOf(req))) };
   });
 };
 

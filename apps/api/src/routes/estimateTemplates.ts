@@ -6,6 +6,7 @@ import { db } from "../db";
 import { estimateLines, estimateTemplates, estimates, packages, serviceTypes } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
+import { checkLayouts } from "../lib/estimateLayouts";
 
 type Row = typeof estimateTemplates.$inferSelect;
 
@@ -20,6 +21,7 @@ async function check(companyId: string, b: EstimateTemplateInput) {
     if (found.length !== pkgIds.length) throw new HttpError(400, "That package doesn't exist");
   }
   if (b.packageId && b.lines.some((l) => l.packageId === b.packageId)) throw new HttpError(400, "The main package can't be an add-on too");
+  await checkLayouts(companyId, b.layoutId, b.textLayoutId);
   const ids = [...new Set(b.lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x))];
   if (ids.length) {
     const found = await db.select({ id: serviceTypes.id }).from(serviceTypes).where(and(eq(serviceTypes.companyId, companyId), inArray(serviceTypes.id, ids)));
@@ -33,6 +35,7 @@ const values = (b: EstimateTemplateInput) => ({
     : { serviceTypeId: l.serviceTypeId ?? null, packageId: null, description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents ?? null, visits: l.visits, optional: l.optional, selected: l.optional ? l.selected : true, recommended: l.recommended })),
   customerNotes: b.customerNotes ?? null, terms: b.terms ?? null, validDays: b.validDays ?? null,
   depositMode: b.depositMode, depositKind: b.depositMode === "custom" ? b.depositKind ?? null : null, depositValue: b.depositMode === "custom" ? b.depositValue ?? null : null, active: b.active,
+  layoutId: b.layoutId ?? null, textLayoutId: b.textLayoutId ?? null,
 });
 async function views(companyId: string, rows: Row[]) {
   const pk = await db.select({ id: packages.id, name: packages.name, active: packages.active }).from(packages).where(eq(packages.companyId, companyId));
@@ -87,7 +90,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const seen = new Set<string>();
     const validDays = e.validUntil ? Math.max(1, Math.round((Date.parse(e.validUntil) - Date.parse(e.issueDate)) / 86_400_000)) : null;
     const body = parse(estimateTemplateSchema, {
-      name, title: e.title, packageId, customerNotes: e.customerNotes, terms: e.terms, validDays: validDays && validDays <= 365 ? validDays : null,
+      name, title: e.title, packageId, customerNotes: e.customerNotes, terms: e.terms, validDays: validDays && validDays <= 365 ? validDays : null, layoutId: e.layoutId, textLayoutId: e.textLayoutId,
       depositMode: e.depositMode, depositKind: e.depositKind, depositValue: e.depositValue,
       lines: lines.flatMap((l): Record<string, unknown>[] => {
         if (l.packageRoundId) {

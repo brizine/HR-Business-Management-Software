@@ -1782,6 +1782,9 @@ export const estimates = pgTable(
     prepayOfferId: uuid("prepay_offer_id").references((): AnyPgColumn => prepayOffers.id, { onDelete: "set null" }),
     prepayDiscountKind: text("prepay_discount_kind"),
     prepayDiscountValue: doublePrecision("prepay_discount_value"),
+    /** How it looks (Resources → Estimate Layouts): opened from an email (and the PDF), and from a text. Blank: the company default. */
+    layoutId: uuid("layout_id").references((): AnyPgColumn => estimateLayouts.id, { onDelete: "set null" }),
+    textLayoutId: uuid("text_layout_id").references((): AnyPgColumn => estimateLayouts.id, { onDelete: "set null" }),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     custom: jsonb("custom").$type<CustomValues>().notNull().default({}),
     /** Deposit to accept: "default" (the company's rule), "none", or "custom" (depositKind/depositValue: cents or %). */
@@ -1853,6 +1856,9 @@ export const prepayOffers = pgTable(
     emailSubject: text("email_subject").notNull(),
     emailBody: text("email_body").notNull(),
     textBody: text("text_body").notNull(),
+    /** How it looks (Resources → Estimate Layouts): opened from an email (and the PDF), and from a text. Blank: the company default. */
+    layoutId: uuid("layout_id").references((): AnyPgColumn => estimateLayouts.id, { onDelete: "set null" }),
+    textLayoutId: uuid("text_layout_id").references((): AnyPgColumn => estimateLayouts.id, { onDelete: "set null" }),
     /** Who it was last sent to (the filter), and how the sending went. */
     recipients: jsonb("recipients").$type<{ tagIds: string[]; packageId?: string | null }>(),
     sendingAt: timestamp("sending_at", { withTimezone: true }),
@@ -1881,6 +1887,9 @@ export const estimateTemplates = pgTable(
     depositMode: text("deposit_mode").notNull().default("default"),
     depositKind: text("deposit_kind"),
     depositValue: doublePrecision("deposit_value"),
+    /** How it looks (Resources → Estimate Layouts): opened from an email (and the PDF), and from a text. Blank: the company default. */
+    layoutId: uuid("layout_id").references((): AnyPgColumn => estimateLayouts.id, { onDelete: "set null" }),
+    textLayoutId: uuid("text_layout_id").references((): AnyPgColumn => estimateLayouts.id, { onDelete: "set null" }),
     active: boolean("active").notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
@@ -1888,6 +1897,24 @@ export const estimateTemplates = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("estimate_templates_company_idx").on(t.companyId)],
+);
+
+/** Estimate layouts (Resources → Estimate Layouts): how an estimate's page and PDF look. See packages/shared/src/estimateLayout.ts. */
+export const estimateLayouts = pgTable(
+  "estimate_layouts",
+  {
+    id: id(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    layout: jsonb("layout").$type<import("@crewdesk/shared").EstimateLayout>().notNull(),
+    /** The company's default for estimates opened from an email (and PDFs), and for ones opened from a text. */
+    isDefault: boolean("is_default").notNull().default(false),
+    isTextDefault: boolean("is_text_default").notNull().default(false),
+    createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("estimate_layouts_company_idx").on(t.companyId)],
 );
 
 /** An email sent to many customers at once (the Customers list's Send menu). */

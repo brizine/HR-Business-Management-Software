@@ -77,6 +77,9 @@ export const estimateSchema = z.object({
   depositMode: z.enum(ESTIMATE_DEPOSIT_MODES).default("default"),
   depositKind: z.enum(["amount", "percent"]).nullable().optional(),
   depositValue: z.coerce.number().min(0).max(100_000_000).nullable().optional(),
+  /** Its look (Resources → Estimate Layouts) from an email (and the PDF), and from a text. Blank: the company default. */
+  layoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  textLayoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
 }).superRefine((v, ctx) => {
   if (v.issueDate && v.validUntil && v.validUntil < v.issueDate) ctx.addIssue({ code: "custom", path: ["validUntil"], message: "It can't end before its date" });
   checkEstimateDeposit(v, (path, message) => ctx.addIssue({ code: "custom", path: [path], message }));
@@ -167,6 +170,9 @@ export const estimateTemplateSchema = z.object({
   depositMode: z.enum(ESTIMATE_DEPOSIT_MODES).default("default"),
   depositKind: z.enum(["amount", "percent"]).nullable().optional(),
   depositValue: z.coerce.number().min(0).max(100_000_000).nullable().optional(),
+  /** Its look (Resources → Estimate Layouts) from an email (and the PDF), and from a text. Blank: the company default. */
+  layoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  textLayoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
   active: z.boolean().default(true),
 }).superRefine((v, ctx) => {
   if (!v.packageId && !v.lines.length) ctx.addIssue({ code: "custom", path: ["lines"], message: "Add a package or at least one service" });
@@ -272,6 +278,9 @@ export const prepayOfferSchema = z.object({
   /** Plain words with fill-ins ({{CUSTOMER_FIRST_NAME}}, {{ESTIMATE_PRICES}}, {{PREPAY_SAVINGS}}, {{ESTIMATE_LINK}}…). */
   emailBody: z.string().trim().min(1, "Write the email").max(5000),
   textBody: z.string().trim().min(1, "Write the text").max(640),
+  /** Its look (Resources → Estimate Layouts) from an email (and the PDF), and from a text. Blank: the company default. */
+  layoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  textLayoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
 }).superRefine((v, ctx) => {
   if (v.discountKind === "percent" && v.discountValue > 100) ctx.addIssue({ code: "custom", path: ["discountValue"], message: "A percent can't be over 100" });
 });

@@ -5,9 +5,11 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
+import { LayoutPicks } from "@/components/estimate-layout-editor";
 
 type TLine = { serviceTypeId: string | null; packageId?: string | null; description: string; quantity: number; unitPriceCents: number | null; visits: number; optional: boolean; selected: boolean; recommended: boolean };
 type Template = {
+  layoutId?: string | null; textLayoutId?: string | null;
   id: string; name: string; title: string | null; packageId: string | null; package: { id: string; name: string; active: boolean } | null; lines: TLine[];
   customerNotes: string | null; terms: string | null; validDays: number | null; depositMode: string; depositKind: string | null; depositValue: number | null; active: boolean;
 };
@@ -73,6 +75,7 @@ function TemplateForm({ t, onDone }: { t: Template | null; onDone: () => void })
   const [depositKind, setDepositKind] = useState<"amount" | "percent">((t?.depositKind as "amount" | "percent") ?? "percent");
   const [depositValue, setDepositValue] = useState(t?.depositValue != null ? (t.depositKind === "amount" ? (t.depositValue / 100).toFixed(2) : String(t.depositValue)) : "");
   const [active, setActive] = useState(t?.active ?? true);
+  const [looks, setLooks] = useState({ layoutId: t?.layoutId ?? "", textLayoutId: t?.textLayoutId ?? "" });
   const act = useAction();
   const set = (i: number, patch: Partial<Draft>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const pkg = pkgs.data?.find((p) => p.id === packageId);
@@ -83,6 +86,7 @@ function TemplateForm({ t, onDone }: { t: Template | null; onDone: () => void })
       act.run(async () => {
         const body = {
           name, title: title || null, packageId: packageId || null, customerNotes: notes || null, terms: terms || null, validDays: validDays ? Number(validDays) : null, active,
+          layoutId: looks.layoutId || null, textLayoutId: looks.textLayoutId || null,
           depositMode, depositKind: depositMode === "custom" ? depositKind : null, depositValue: depositMode === "custom" ? (depositKind === "amount" ? cents(depositValue) : Number(depositValue) || 0) : null,
           lines: lines.filter((l) => l.description.trim()).map((l) => ({
             serviceTypeId: l.packageId ? null : l.serviceTypeId || null, packageId: l.packageId || null, description: l.description.trim(), quantity: Number(l.quantity) || 1, unitPriceCents: l.packageId || !l.price.trim() ? null : cents(l.price),
@@ -157,6 +161,7 @@ function TemplateForm({ t, onDone }: { t: Template | null; onDone: () => void })
       </div>
       <div className="formgrid">
         <label>Good for (days)<input inputMode="numeric" value={validDays} onChange={(e) => setValidDays(e.target.value)} placeholder="No end" /></label>
+        <LayoutPicks layoutId={looks.layoutId} textLayoutId={looks.textLayoutId} onChange={setLooks} />
         <label>Deposit to accept
           <select value={depositMode} onChange={(e) => setDepositMode(e.target.value)}>{ESTIMATE_DEPOSIT_MODES.map((m) => <option key={m} value={m}>{DEPOSIT_LABELS[m] ?? m}</option>)}</select>
         </label>

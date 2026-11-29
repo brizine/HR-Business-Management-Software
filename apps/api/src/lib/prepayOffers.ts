@@ -9,6 +9,7 @@ import {
   propertyPackageRounds, propertyPackages, serviceTypes, visitSeries,
 } from "../db/schema";
 import { HttpError, notFound } from "./errors";
+import { checkLayouts } from "./estimateLayouts";
 import { billingSettings } from "./invoices";
 import { companyToday } from "./payRates";
 import { recordTagChanges, type Tx } from "./crm";
@@ -35,6 +36,7 @@ export async function findOffer(companyId: string, id: string) {
 export async function checkOffer(companyId: string, b: PrepayOfferInput) {
   const [t] = await db.select({ id: estimateTemplates.id }).from(estimateTemplates).where(and(eq(estimateTemplates.id, b.templateId), eq(estimateTemplates.companyId, companyId)));
   if (!t) throw new HttpError(400, "That estimate template doesn't exist");
+  await checkLayouts(companyId, b.layoutId, b.textLayoutId);
 }
 
 /**
@@ -219,6 +221,8 @@ export async function createOfferEstimates(companyId: string, o: Offer, picks: {
         companyId, number: await nextEstimateNumber(tx, companyId), customerId: row.c.id, propertyId: row.p.id, title: t.title ?? o.name, issueDate: today, validUntil: o.deadline,
         discountPercent: 0, terms: t.terms, customerNotes: t.customerNotes, createdById: by, depositMode: "none",
         prepayOfferId: o.id, prepayDiscountKind: o.discountKind, prepayDiscountValue: o.discountValue,
+        // The offer's layouts, else the template's (else the company's default).
+        layoutId: o.layoutId ?? t.layoutId, textLayoutId: o.textLayoutId ?? t.textLayoutId,
       }).returning();
       const saved = await tx.insert(estimateLines).values(lines.map((l, i) => ({ ...l, estimateId: e.id, sortOrder: i }))).returning();
       await updateTotals(tx, e.id, saved, 0, null);

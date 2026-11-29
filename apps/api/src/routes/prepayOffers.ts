@@ -9,7 +9,7 @@ import { checkOffer, createOfferEstimates, findOffer, offerView, previewRecipien
 
 const values = (b: PrepayOfferInput) => ({
   name: b.name, seasonYear: b.seasonYear, templateId: b.templateId, discountKind: b.discountKind, discountValue: b.discountValue, deadline: b.deadline,
-  via: b.via, tagName: b.tagName, emailSubject: b.emailSubject, emailBody: b.emailBody, textBody: b.textBody,
+  via: b.via, tagName: b.tagName, emailSubject: b.emailSubject, emailBody: b.emailBody, textBody: b.textBody, layoutId: b.layoutId ?? null, textLayoutId: b.textLayoutId ?? null,
 });
 
 /** Billing → Prepay Offers: Customers & billing managers. */

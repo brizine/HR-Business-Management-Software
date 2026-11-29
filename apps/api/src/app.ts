@@ -78,6 +78,7 @@ import creditRoutes from "./routes/credits";
 import prepaymentRoutes, { prepayLinkRoutes } from "./routes/prepayments";
 import levelBillingRoutes from "./routes/levelBilling";
 import estimateTemplateRoutes from "./routes/estimateTemplates";
+import estimateLayoutRoutes from "./routes/estimateLayouts";
 import prepayOfferRoutes from "./routes/prepayOffers";
 import { stripeSettingsRoutes, stripeWebhookRoutes } from "./routes/stripe";
 import { payLinkRoutes, portalRoutes } from "./routes/portal";
@@ -207,6 +208,7 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(prepaymentRoutes, { prefix: "/prepayments" });
   await app.register(levelBillingRoutes, { prefix: "/level-billing" });
   await app.register(estimateTemplateRoutes, { prefix: "/estimate-templates" });
+  await app.register(estimateLayoutRoutes, { prefix: "/estimate-layouts" });
   await app.register(prepayOfferRoutes, { prefix: "/prepay-offers" });
   await app.register(stripeSettingsRoutes, { prefix: "/stripe" });
   // Public, but checked against the company's Stripe signing secret.

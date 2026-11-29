@@ -5,6 +5,7 @@ import { defaultPrepayWording } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
+import { LayoutPicks } from "@/components/estimate-layout-editor";
 
 export type OfferEstimate = {
   id: string; number: number; customer: { id: string; name: string }; address: string | null;
@@ -12,7 +13,7 @@ export type OfferEstimate = {
 };
 export type Offer = {
   id: string; name: string; seasonYear: number; templateId: string | null; discountKind: "percent" | "amount"; discountValue: number; deadline: string;
-  via: ("email" | "text")[]; tagName: string; emailSubject: string; emailBody: string; textBody: string;
+  via: ("email" | "text")[]; tagName: string; emailSubject: string; emailBody: string; textBody: string; layoutId?: string | null; textLayoutId?: string | null;
   recipients: { tagIds: string[]; packageId?: string | null } | null; sendingAt: string | null; sentDoneAt: string | null;
   problems: { estimateId: string; customer: string; error: string }[]; createdAt: string;
   expired: boolean; today: string; savings: string; sending: boolean; estimates: OfferEstimate[];
@@ -47,6 +48,8 @@ export function OfferForm({ offer, onDone, onCancel }: { offer: Offer | null; on
   const [subject, setSubject] = useState<string | null>(offer?.emailSubject ?? null);
   const [body, setBody] = useState<string | null>(offer?.emailBody ?? null);
   const [text, setText] = useState<string | null>(offer?.textBody ?? null);
+  // Blank: the template's layouts (else the company's defaults).
+  const [looks, setLooks] = useState({ layoutId: offer?.layoutId ?? "", textLayoutId: offer?.textLayoutId ?? "" });
   const act = useAction();
   const toggle = (v: "email" | "text") => setVia((cur) => (cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]));
   const usable = (templates.data ?? []).filter((t) => t.active || t.id === templateId);
@@ -57,7 +60,7 @@ export function OfferForm({ offer, onDone, onCancel }: { offer: Offer | null; on
         const payload = {
           name: name.trim() || `${y} Prepay Offer`, seasonYear: y, templateId, discountKind: kind,
           discountValue: kind === "amount" ? Math.round((Number(value.replace(/[$,\s]/g, "")) || 0) * 100) : Number(value) || 0,
-          deadline, via, tagName: tagName ?? `PrePay${y}`, emailSubject: subject ?? words.emailSubject, emailBody: body ?? words.emailBody, textBody: text ?? words.textBody,
+          deadline, via, tagName: tagName ?? `PrePay${y}`, layoutId: looks.layoutId || null, textLayoutId: looks.textLayoutId || null, emailSubject: subject ?? words.emailSubject, emailBody: body ?? words.emailBody, textBody: text ?? words.textBody,
         };
         onDone(await api<Offer>(offer ? `/prepay-offers/${offer.id}` : "/prepay-offers", { method: offer ? "PUT" : "POST", body: payload }));
       });
@@ -93,6 +96,8 @@ export function OfferForm({ offer, onDone, onCancel }: { offer: Offer | null; on
         <label className="check"><input type="checkbox" checked={via.includes("text")} onChange={() => toggle("text")} /> Text</label>
         <span className="muted field-hint">Each customer gets it the ways they can (an email address, a mobile number that hasn&apos;t opted out).</span>
       </div>
+      <div className="grid cols-2"><LayoutPicks layoutId={looks.layoutId} textLayoutId={looks.textLayoutId} onChange={setLooks} /></div>
+      <p className="muted" style={{ margin: "-6px 0 0", fontSize: 13 }}>Left on the default, each estimate uses the template&apos;s layouts, else the company&apos;s defaults.</p>
       <label>Email subject *<input required maxLength={250} value={subject ?? words.emailSubject} onChange={(e) => setSubject(e.target.value)} /></label>
       <label>Email *<textarea required rows={9} maxLength={5000} value={body ?? words.emailBody} onChange={(e) => setBody(e.target.value)} /></label>
       <label>Text *<textarea required rows={3} maxLength={640} value={text ?? words.textBody} onChange={(e) => setText(e.target.value)} />

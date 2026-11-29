@@ -1001,6 +1001,34 @@ Leave an add-on service's price blank to price it from each property's lawn size
 estimate, pick the customer and service address, then **Start from template**. **Save as Template** on any estimate
 makes one from it.
 
+#### Estimate layouts
+
+Resources → **Estimate Layouts** sets how estimates look, both on the page the customer opens and on the PDF. Make as
+many as you need (for example one for prepay offers by email and one for texts, which open on a phone). Until there's
+one, estimates use Crewdesk's standard look.
+
+- **The editor** shows a sample estimate as you change things: **Phone**, **Computer** or **PDF**, as a prepay offer
+  or a regular estimate. Nothing changes for customers until you **Save Layout**.
+- **Logo:** show it or not, left, centered or right, and small, medium or large. It's the logo from Settings →
+  **Company Info** (the owner adds it there).
+- **Look:** the color (buttons, checkboxes, the offer box, the PDF's headings) and the font.
+- **Top of the page:** whether "Estimate 1001 for …", the dates and the service address show, and what's beside the
+  title: the total, or nothing so the title has the whole width. An open prepay offer always shows its two prices in
+  the offer box instead.
+- **Sections**, top to bottom: the prepay offer box, the program (what's always included), the add-ons, totals,
+  notes, terms and up to six text blocks of your own. Move each with ↑ ↓, untick it to hide it, and give it your own
+  heading (blank keeps the standard one). The offer box's first line and the line under the add-ons heading can be
+  reworded too. Headings and text can use fill-ins: {{CUSTOMER_FIRST_NAME}}, {{CUSTOMER_NAME}}, {{COMPANY_NAME}},
+  {{COMPANY_PHONE}}, {{ESTIMATE_VALID_UNTIL}} and {{PREPAY_SAVINGS}}. The Accept buttons always come last.
+- **Prices and totals:** each application's price, a package's season total, the small detail line under each
+  service, and the subtotal can each be shown or hidden.
+- **Defaults:** on the list, tick **Default for email** on one layout and **Default for text** on one. Anything
+  without its own layout uses them (a text uses the email default if there's no text default).
+- **Picking one:** estimate templates, estimates and prepay offers each have **Layout from an email** (the page the
+  email's link opens, and the PDF) and **Layout from a text** (the page a text's link opens). An estimate started
+  from a template takes the template's; a prepay offer's estimates take the offer's, else the template's.
+- **Copy** starts a new layout from one; **Delete** puts whatever used it back on the default.
+
 #### Deposits on estimates
 
 Deposits are **off** until an admin sets them in **Settings → Customers & billing → Deposits on estimates**.
@@ -1033,7 +1061,8 @@ package plus add-ons they can tick, like aeration or grub control).
    make an estimate template with next year's package (for properties on nothing yet) and the add-ons you want to
    offer, services and packages.
 2. **New Offer.** Pick the season, the template, the **prepay discount** ($ or %; a % comes off the add-ons they
-   choose too, before tax), the **deadline**, and **Send by** (email, text or both). The **tag** (e.g.
+   choose too, before tax), the **deadline**, **Send by** (email, text or both), and the layouts for email and text
+   (see **Estimate layouts**). The **tag** (e.g.
    *PrePay2027*) is added to everyone who prepays. The email and text start with standard wording you can change;
    **{{ESTIMATE_PRICES}}** lists the price of each application rather than the package total, and
    **{{PREPAY_SAVINGS}}** is the discount (5% or $25.00).

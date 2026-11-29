@@ -26,14 +26,14 @@ export const longDate = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).to
 const METHOD: Record<string, string> = { card: "Card", ach: "Bank account", cash: "Cash", check: "Check", other: "Payment" };
 export const methodText = (p: PortalPayment) => p.methodDetail ?? METHOD[p.method] ?? "Payment";
 
-/** The page frame: the company's logo and name, and how to reach them. */
-export function PortalFrame({ company, right, children }: { company: PortalCompany | null; right?: ReactNode; children: ReactNode }) {
+/** The page frame: the company's logo and name, and how to reach them. `hideLogo`: the page shows the logo itself. */
+export function PortalFrame({ company, right, children, hideLogo }: { company: PortalCompany | null; right?: ReactNode; children: ReactNode; hideLogo?: boolean }) {
   useEffect(() => { if (company) document.title = `${company.name}: your account`; }, [company]);
   return (
     <div className="pt-page">
       <header className="pt-head">
         <div className="pt-brand">
-          {company?.hasLogo && <img src={`${API_URL}/public/company/${company.id}/logo?size=small`} alt="" className="pt-logo" />}
+          {company?.hasLogo && !hideLogo && <img src={`${API_URL}/public/company/${company.id}/logo?size=small`} alt="" className="pt-logo" />}
           <span className="pt-name">{company?.name ?? ""}</span>
         </div>
         {right}

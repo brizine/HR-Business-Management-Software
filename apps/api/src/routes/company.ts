@@ -18,6 +18,7 @@ type Company = typeof companies.$inferSelect;
 function view(c: Company, req: FastifyRequest) {
   const seesEin = hasRole(roleIn(req, "company"), "admin") || hasRole(roleIn(req, "payroll"), "admin");
   return {
+    id: c.id,
     name: c.name,
     legalName: c.legalName,
     ein: seesEin ? c.ein : null,

@@ -7,6 +7,7 @@ import {
 import { api, fmtDate, today } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
+import { LayoutPicks } from "@/components/estimate-layout-editor";
 import { CustomerPicker } from "@/components/customers";
 import { dollars, toCents, useBillingSettings, type ServiceType } from "@/components/invoices";
 import { LineAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, wholeLawn, type AreaDraft } from "@/components/line-area";
@@ -63,6 +64,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
   const [customerNotes, setCustomerNotes] = useState(estimate?.customerNotes ?? "");
   const [internalNotes, setInternalNotes] = useState(estimate?.internalNotes ?? preset?.internalNotes ?? "");
   const [depositMode, setDepositMode] = useState<string>(estimate?.depositMode ?? "default");
+  const [looks, setLooks] = useState({ layoutId: estimate?.layoutId ?? "", textLayoutId: estimate?.textLayoutId ?? "" });
   const [depositKind, setDepositKind] = useState<"amount" | "percent">(estimate?.depositKind ?? "percent");
   const [depositValue, setDepositValue] = useState<string>(estimate?.depositValue != null ? (estimate.depositKind === "amount" ? (estimate.depositValue / 100).toFixed(2) : String(estimate.depositValue)) : "");
   const save = useAction();
@@ -165,6 +167,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
       }];
     });
     setLines((ls) => [...ls.filter((l) => l.description.trim() || l.price), ...(t.packageId ? packageLinesFor(t.packageId) : []), ...extra]);
+    if (t.layoutId || t.textLayoutId) setLooks({ layoutId: t.layoutId ?? "", textLayoutId: t.textLayoutId ?? "" });
     if (t.title && !title) setTitle(t.title);
     if (t.customerNotes && !customerNotes) setCustomerNotes(t.customerNotes);
     if (t.terms && !terms) setTerms(t.terms);
@@ -198,6 +201,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
       const body = {
         customerId: customer.id, propertyId: propertyId || null, title, issueDate, validUntil: validUntil || null, poNumber, discountPercent: Number(discount) || 0,
         requestedAt: requested ? new Date(requested).toISOString() : null, lines: out, terms, customerNotes, internalNotes,
+        layoutId: looks.layoutId || null, textLayoutId: looks.textLayoutId || null,
         depositMode, depositKind: depositMode === "custom" ? depositKind : null,
         depositValue: depositMode === "custom" ? (depositKind === "amount" ? toCents(depositValue || "0") : Number(depositValue) || 0) : null,
       };
@@ -338,6 +342,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
         <label>Terms<textarea rows={4} value={terms} onChange={(e) => setTerms(e.target.value)} placeholder="Good for 30 days. Price includes all materials." /></label>
         <label>Notes for the customer<textarea rows={4} value={customerNotes} onChange={(e) => setCustomerNotes(e.target.value)} /></label>
       </div>
+      <div className="grid cols-2"><LayoutPicks layoutId={looks.layoutId} textLayoutId={looks.textLayoutId} onChange={setLooks} /></div>
       <div className="row est-deposit" style={{ alignItems: "flex-end" }}>
         <label>Deposit to accept
           <select value={depositMode} onChange={(e) => setDepositMode(e.target.value)} style={{ width: "auto" }}>
