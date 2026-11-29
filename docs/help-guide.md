@@ -1696,6 +1696,11 @@ the list, then **Edit work orders** to schedule them.
     From three visits on, one far off the usual (a breakdown, a Completed tapped hours late) is left out and marked
     **!**. Only visits that did the same services count, so a fertilizer-and-grub visit isn't timed by
     fertilizer-only ones. Techs need to tap **Start** on arrival for a visit to be timed.
+  - **Side-by-side stops:** when a crew taps Arrived on two neighbors' yards at once (one tech or two), the second
+    yard isn't charged the first yard's time. Each stop counts from the later of its Arrived and the crew's
+    previous Completed (Arrived on both at 9:00, Completed at 9:30 and 10:00: half an hour each). Stops Completed
+    within two minutes of each other share their time by lawn size (an hour shared by a 10,000 and a 5,000 sq ft
+    lawn: about 38 and 22 minutes). The work order shows what it counts as beside its time on site.
 - **Edit work orders** schedules the selection in one step: the **date**, **truck / crew**, **appointment window**
   (left empty, each keeps its own) and **route order** (**Optimize into the route**, **Add to the end**, or **Keep
   the current order**). It shows what it adds to that crew's day ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue

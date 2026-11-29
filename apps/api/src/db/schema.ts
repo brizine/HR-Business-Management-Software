@@ -2642,6 +2642,11 @@ export const visits = pgTable(
     status: text("status").notNull().default("open"),
     startedAt: timestamp("started_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    /**
+     * The minutes this stop counts for in budgeted hours: Arrived to Completed, with side-by-side stops sorted out
+     * (lib/stopTimes.ts). Null before it was worked out (then Arrived to Completed is used).
+     */
+    timedMinutes: doublePrecision("timed_minutes"),
     /** Where the phone was when it was marked completed (when location was allowed). */
     completedLat: doublePrecision("completed_lat"),
     completedLng: doublePrecision("completed_lng"),

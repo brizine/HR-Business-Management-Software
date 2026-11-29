@@ -24,33 +24,50 @@ export type EstSource = "set" | "history" | "size" | "none";
 export async function estimateMinutes(rows: { id: string; propertyId: string | null; budgetedHours: number | null }[]) {
   const out = new Map<string, { minutes: number | null; source: EstSource; used: number; leftOut: number; typed: number | null }>();
   if (!rows.length) return out;
-  const ids = rows.map((r) => r.id);
-  const lines = await db.select({ visitId: visitLines.visitId, serviceTypeId: visitLines.serviceTypeId, sortOrder: visitLines.sortOrder, lawnArea: visitLines.lawnArea, lawnAreaSqFt: visitLines.lawnAreaSqFt }).from(visitLines).where(inArray(visitLines.visitId, ids));
-  const typeIds = [...new Set(lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x))];
-  const rates = new Map((typeIds.length ? await db.select({ id: serviceTypes.id, setupMinutes: serviceTypes.setupMinutes, minutesPer1000: serviceTypes.minutesPer1000 }).from(serviceTypes).where(inArray(serviceTypes.id, typeIds)) : []).map((r) => [r.id, r]));
+  const sized = await sizeEstimates(rows);
   const propIds = [...new Set(rows.map((r) => r.propertyId).filter((x): x is string => !!x))];
-  const sizes = new Map((propIds.length ? await db.select({ id: properties.id, lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, custom: properties.custom }).from(properties).where(inArray(properties.id, propIds)) : []).map((p) => [p.id, p]));
-  // The property's past visits, Start to Complete (newest first), with the services each one did.
-  const past = !propIds.length ? [] : await db.select({ propertyId: visits.propertyId, startedAt: visits.startedAt, completedAt: visits.completedAt, services: sql<string>`(select coalesce(string_agg(distinct l.service_type_id::text, ',' order by l.service_type_id::text), '') from visit_lines l where l.visit_id = "visits"."id")` })
+  // The property's past visits, the time each counts for (side-by-side stops sorted out), newest first, with the services each did.
+  const past = !propIds.length ? [] : await db.select({ propertyId: visits.propertyId, startedAt: visits.startedAt, completedAt: visits.completedAt, timedMinutes: visits.timedMinutes, services: sql<string>`(select coalesce(string_agg(distinct l.service_type_id::text, ',' order by l.service_type_id::text), '') from visit_lines l where l.visit_id = "visits"."id")` })
     .from(visits).where(and(inArray(visits.propertyId, propIds), eq(visits.status, "completed"), isNotNull(visits.startedAt), isNotNull(visits.completedAt), gte(visits.completedAt, new Date(Date.now() - 2 * 365 * 86_400_000))))
     .orderBy(desc(visits.completedAt)).limit(20_000);
-  const byLine = new Map<string, typeof lines>();
-  for (const l of lines) byLine.set(l.visitId, [...(byLine.get(l.visitId) ?? []), l]);
   for (const r of rows) {
     const typed = r.budgetedHours != null && r.budgetedHours > 0 ? Math.round(r.budgetedHours * 60) : null;
-    const ls = (byLine.get(r.id) ?? []).sort((a, b) => a.sortOrder - b.sortOrder);
-    // Each line's time is for the part of the lawn it covers (a back-yard-only line takes less).
-    const lawn = r.propertyId ? sizes.get(r.propertyId) ?? null : null;
-    const sizeParts = ls.map((l) => (l.serviceTypeId && rates.get(l.serviceTypeId) ? sizeMinutes(rates.get(l.serviceTypeId)!, lineSqFt(l, lawn)) : null)).filter((m): m is number => m != null);
-    const size = sizeParts.length ? sizeParts.reduce((a, b) => a + b, 0) : null;
+    const { size, services } = sized.get(r.id)!;
     // Past visits that did the same services (a fertilizer-and-grub visit isn't timed by fertilizer-only ones).
-    const services = [...new Set(ls.map((l) => l.serviceTypeId).filter((x): x is string => !!x))].sort().join(",");
-    const durations = services ? past.filter((p) => p.propertyId === r.propertyId && p.services === services).map((p) => (p.completedAt!.getTime() - p.startedAt!.getTime()) / 60_000) : [];
+    const durations = services ? past.filter((p) => p.propertyId === r.propertyId && p.services === services).map((p) => p.timedMinutes ?? (p.completedAt!.getTime() - p.startedAt!.getTime()) / 60_000) : [];
     // The real times take over from the first timed visit, from the typed hours or the size estimate alike.
     const h = historyMinutes(durations);
     if (h.minutes != null) out.set(r.id, { minutes: h.minutes, source: "history", used: h.used, leftOut: h.leftOut, typed });
     else if (typed != null) out.set(r.id, { minutes: typed, source: "set", used: 0, leftOut: 0, typed });
     else out.set(r.id, { minutes: size, source: size != null ? "size" : "none", used: 0, leftOut: 0, typed });
+  }
+  return out;
+}
+
+/**
+ * Each work order's lawn-size estimate in minutes (setup plus minutes per 1,000 sq ft, each line for the part of the
+ * lawn it covers), the services it does (sorted ids, joined), and the property's lawn size.
+ */
+export async function sizeEstimates(rows: { id: string; propertyId: string | null }[]) {
+  const out = new Map<string, { size: number | null; services: string; sqFt: number | null }>();
+  if (!rows.length) return out;
+  const lines = await db.select({ visitId: visitLines.visitId, serviceTypeId: visitLines.serviceTypeId, sortOrder: visitLines.sortOrder, lawnArea: visitLines.lawnArea, lawnAreaSqFt: visitLines.lawnAreaSqFt }).from(visitLines).where(inArray(visitLines.visitId, rows.map((r) => r.id)));
+  const typeIds = [...new Set(lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x))];
+  const rates = new Map((typeIds.length ? await db.select({ id: serviceTypes.id, setupMinutes: serviceTypes.setupMinutes, minutesPer1000: serviceTypes.minutesPer1000 }).from(serviceTypes).where(inArray(serviceTypes.id, typeIds)) : []).map((r) => [r.id, r]));
+  const propIds = [...new Set(rows.map((r) => r.propertyId).filter((x): x is string => !!x))];
+  const sizes = new Map((propIds.length ? await db.select({ id: properties.id, lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, custom: properties.custom }).from(properties).where(inArray(properties.id, propIds)) : []).map((p) => [p.id, p]));
+  const byVisit = new Map<string, typeof lines>();
+  for (const l of lines) byVisit.set(l.visitId, [...(byVisit.get(l.visitId) ?? []), l]);
+  for (const r of rows) {
+    const ls = (byVisit.get(r.id) ?? []).sort((a, b) => a.sortOrder - b.sortOrder);
+    // Each line's time is for the part of the lawn it covers (a back-yard-only line takes less).
+    const lawn = r.propertyId ? sizes.get(r.propertyId) ?? null : null;
+    const parts = ls.map((l) => (l.serviceTypeId && rates.get(l.serviceTypeId) ? sizeMinutes(rates.get(l.serviceTypeId)!, lineSqFt(l, lawn)) : null)).filter((m): m is number => m != null);
+    out.set(r.id, {
+      size: parts.length ? parts.reduce((a, b) => a + b, 0) : null,
+      services: [...new Set(ls.map((l) => l.serviceTypeId).filter((x): x is string => !!x))].sort().join(","),
+      sqFt: lawn?.lawnSqFt ?? null,
+    });
   }
   return out;
 }

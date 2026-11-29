@@ -114,7 +114,7 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
                 : VISIT_BILLING_LABELS[v.billing]}</dd>
               {v.invoice && <><dt>Invoice</dt><dd><Link href={`/invoices/${v.invoice.id}`}>{v.invoice.number ? `Invoice ${v.invoice.number}` : "Draft invoice"}</Link> · {v.invoice.status}</dd></>}
               {v.startedAt && <><dt>Arrived</dt><dd>{fmtDateTime(v.startedAt)}</dd></>}
-              {v.completedAt && <><dt>Completed</dt><dd>{fmtDateTime(v.completedAt)}{v.finishedBy ? ` by ${v.finishedBy}` : ""}{v.trackedMinutes != null ? ` · ${trackedLabel(v.trackedMinutes)} on site` : ""}</dd></>}
+              {v.completedAt && <><dt>Completed</dt><dd>{fmtDateTime(v.completedAt)}{v.finishedBy ? ` by ${v.finishedBy}` : ""}{v.trackedMinutes != null ? ` · ${trackedLabel(v.trackedMinutes)} on site` : ""}{v.timedMinutes != null && v.trackedMinutes != null && v.timedMinutes < v.trackedMinutes ? ` (counts as ${trackedLabel(v.timedMinutes)} in budgeted hours: it was side by side with another stop)` : ""}</dd></>}
               {v.skippedAt && <><dt>Skipped</dt><dd>{fmtDateTime(v.skippedAt)}{v.finishedBy ? ` by ${v.finishedBy}` : ""}: {v.skipReason}</dd></>}
               {v.completionNotes && <><dt>Crew notes</dt><dd style={{ whiteSpace: "pre-wrap" }}>{v.completionNotes}</dd></>}
               {v.createdBy && <><dt>Made by</dt><dd>{v.createdBy}</dd></>}

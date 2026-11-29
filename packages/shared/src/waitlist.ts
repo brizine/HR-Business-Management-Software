@@ -106,6 +106,38 @@ export function historyMinutes(durations: number[]): { minutes: number | null; u
   return { minutes: Math.round(avg), used: kept.length, leftOut: recent.length - kept.length };
 }
 
+/** Stops Completed within this long of each other were finished together. */
+export const TOGETHER_MS = 2 * 60_000;
+
+/**
+ * The minutes each stop counts for, for one group of side-by-side stops (the same crew or people, on site at
+ * overlapping times; one tech or two alike). In the order they were Completed, each is timed from the later of its
+ * Arrived and the group's previous Completed; stops Completed within two minutes of each other share that time by
+ * `weight` (their lawn-size estimates; equal when any is missing). Arrived on two at 9:00, Completed at 9:30 and
+ * 10:00: 30 minutes each. Both Completed at 10:00, a 35-minute and a 20-minute lawn: about 38 and 22.
+ */
+export function stopShares(stops: { id: string; start: number; end: number; weight: number | null }[]): Map<string, number> {
+  const out = new Map<string, number>();
+  const sorted = [...stops].sort((a, b) => a.end - b.end);
+  const batches: (typeof sorted)[] = [];
+  for (const s of sorted) {
+    const last = batches[batches.length - 1];
+    if (last && s.end - last[last.length - 1].end <= TOGETHER_MS) last.push(s);
+    else batches.push([s]);
+  }
+  let prevEnd = -Infinity;
+  for (const b of batches) {
+    const end = Math.max(...b.map((s) => s.end));
+    const begin = Math.max(prevEnd, Math.min(...b.map((s) => s.start)));
+    const total = Math.max(0, end - begin) / 60_000;
+    const weighed = b.every((s) => s.weight != null && s.weight > 0);
+    const sum = weighed ? b.reduce((t, s) => t + s.weight!, 0) : b.length;
+    for (const s of b) out.set(s.id, Math.round((total * (weighed ? s.weight! : 1) / sum) * 10) / 10);
+    prevEnd = end;
+  }
+  return out;
+}
+
 const ids = z.array(z.string().uuid()).min(1, "Select at least one").max(500);
 
 /** "Edit work orders": schedule the selection. */

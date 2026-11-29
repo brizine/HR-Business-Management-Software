@@ -19,6 +19,7 @@ import { crews, crmTags, customers, employees, estimates, invoiceLines, invoices
 import { addFormHistory, applyFlags, autoFormIds, emailCopiesAfter, emailEntry, entryPdf, formHistory, formsByVisit, formsFor, formsLocked, formsStillNeeded, syncVisitForms } from "../lib/visitForms";
 import { authenticate, isManager } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
+import { retimeStops } from "../lib/stopTimes";
 import { addDays, billingSettings } from "../lib/invoices";
 import { fieldsFor, jobSources, newRecordCustom, updatedCustom } from "../lib/customFields";
 import { companyToday } from "../lib/payRates";
@@ -105,6 +106,8 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
       tags: (v.tagIds ?? []).map((id) => tagRows.find((t) => t.id === id)).filter((t): t is { id: string; name: string; color: string } => !!t),
       invoiced: invoicesItself ? !!i && i.status !== "void" : null,
       trackedMinutes: minutesBetween(v.startedAt, v.completedAt),
+      /** What it counts for in budgeted hours (less than the time on site when it was side by side with another stop). */
+      timedMinutes: v.timedMinutes != null ? Math.round(v.timedMinutes) : null,
       finishedBy: name(v.finishedById),
       createdBy: name(v.createdById),
       statusLabel: VISIT_STATUS_LABELS[v.status as VisitStatus] ?? v.status,
@@ -465,6 +468,8 @@ const routes: FastifyPluginAsync = async (app) => {
       // The chemical application record (ODAFF), from what it applied and who, where and when.
       await createApplicationRecord(tx, v.id, req.user.companyId, chemicals?.site);
     });
+    // The time it counts for in budgeted hours, with any side-by-side stops sorted out.
+    if (v.startedAt) await retimeStops(v.companyId, { startedAt: v.startedAt, completedAt: new Date() }).catch((err) => req.log.error({ err }, "stop times"));
     // Chemical applications get the weather (in the background).
     weatherAfterComplete(v.id, v.companyId);
     // And the customer's after-application notice, the way their property chooses.
@@ -486,13 +491,15 @@ const routes: FastifyPluginAsync = async (app) => {
       throw new HttpError(400, "This work order is on an invoice; void the invoice first");
     }
     await db.transaction(async (tx) => {
-      await tx.update(visits).set({ status: "open", startedAt: null, completedAt: null, skippedAt: null, finishedById: null, skipReason: null, completedLat: null, completedLng: null, completedAccuracy: null, updatedAt: new Date() }).where(eq(visits.id, v.id));
+      await tx.update(visits).set({ status: "open", startedAt: null, completedAt: null, timedMinutes: null, skippedAt: null, finishedById: null, skipReason: null, completedLat: null, completedLng: null, completedAccuracy: null, updatedAt: new Date() }).where(eq(visits.id, v.id));
       // Its weather and products were for the completion being undone.
       await tx.delete(visitWeather).where(eq(visitWeather.visitId, v.id));
       await tx.delete(visitProducts).where(eq(visitProducts.visitId, v.id));
       // Chemical records are never deleted: this completion's record is voided instead.
       await voidApplicationRecords(tx, v.id, "Work order reopened");
     });
+    // Stops it was side by side with are timed again without it.
+    if (v.status === "completed" && v.startedAt && v.completedAt) await retimeStops(v.companyId, { startedAt: v.startedAt, completedAt: v.completedAt }).catch((err) => req.log.error({ err }, "stop times"));
     return reply(req, v.id);
   });
 

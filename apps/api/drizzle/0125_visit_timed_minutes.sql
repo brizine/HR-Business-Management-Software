@@ -1,0 +1,1 @@
+ALTER TABLE "visits" ADD COLUMN "timed_minutes" double precision;

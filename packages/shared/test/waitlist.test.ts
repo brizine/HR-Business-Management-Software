@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eligibleFrom, historyMinutes, sizeMinutes, waitBadges, waitBulkSchema, waitScheduleSchema } from "../src";
+import { eligibleFrom, historyMinutes, sizeMinutes, stopShares, waitBadges, waitBulkSchema, waitScheduleSchema } from "../src";
 
 describe("waiting list rules", () => {
   it("eligible from: the release date or the last service plus the minimum days, whichever is later", () => {
@@ -31,6 +31,20 @@ describe("waiting list rules", () => {
     // A breakdown (200 min) is left out.
     expect(historyMinutes([30, 200, 30, 32])).toMatchObject({ used: 3, leftOut: 1 });
     expect(historyMinutes([]).minutes).toBeNull();
+  });
+
+  it("side-by-side stops: each timed from the previous Completed, or sharing by lawn size when Completed together", () => {
+    const at = (h: number, m: number) => Date.UTC(2026, 4, 1, h, m);
+    // Arrived on both at 9:00; one Completed at 9:30, the other at 10:00.
+    expect(Object.fromEntries(stopShares([{ id: "a", start: at(9, 0), end: at(9, 30), weight: 35 }, { id: "b", start: at(9, 0), end: at(10, 0), weight: 20 }]))).toEqual({ a: 30, b: 30 });
+    // Both Completed at 10:00 (a minute apart): 60 minutes shared 35 : 20.
+    expect(Object.fromEntries(stopShares([{ id: "a", start: at(9, 0), end: at(10, 0), weight: 35 }, { id: "b", start: at(9, 0), end: at(10, 1), weight: 20 }]))).toEqual({ a: 38.8, b: 22.2 });
+    // No lawn sizes: shared evenly.
+    expect(Object.fromEntries(stopShares([{ id: "a", start: at(9, 0), end: at(10, 0), weight: null }, { id: "b", start: at(9, 0), end: at(10, 0), weight: 20 }]))).toEqual({ a: 30, b: 30 });
+    // A third stop begun after the first was Completed counts from its own Arrived.
+    expect(stopShares([{ id: "a", start: at(9, 0), end: at(9, 30), weight: 1 }, { id: "b", start: at(9, 0), end: at(10, 0), weight: 1 }, { id: "c", start: at(9, 35), end: at(9, 50), weight: 1 }]).get("c")).toBe(15);
+    // On its own, a stop is just Arrived to Completed.
+    expect(stopShares([{ id: "a", start: at(9, 0), end: at(9, 45), weight: 9 }]).get("a")).toBe(45);
   });
 
   it("schedule and bulk requests", () => {

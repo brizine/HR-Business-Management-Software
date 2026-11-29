@@ -7,6 +7,7 @@ import { db, pool } from "../src/db";
 import { customerPaymentMethods, customers, visits } from "../src/db/schema";
 import { setPushTransport } from "../src/lib/notify";
 import { setEmailTransport, type EmailMessage } from "../src/lib/channels";
+import { retimeStops } from "../src/lib/stopTimes";
 
 let app: FastifyInstance;
 const suffix = Date.now();
@@ -107,6 +108,45 @@ describe("waiting list", () => {
       expect(await row(made[0])).toMatchObject({ estMinutes: 45, estSource: "history", estUsed: 1, estTyped: 90 });
       expect(await row(made[1])).toMatchObject({ estMinutes: 90, estSource: "set", estTyped: 90 });
       expect(await row(made[2])).toMatchObject({ estMinutes: 47, estSource: "size", estTyped: null });
+    } finally {
+      for (const id of made) await call("DELETE", `/visits/${id}`, "owner");
+    }
+  });
+
+  it("side-by-side stops: the second isn't charged the first's time, and ones Completed together share by lawn size", async () => {
+    const neighbor = async (first: string, street: string, lawnSqFt: number) => {
+      const c = (await call("POST", "/customers", "owner", { firstName: first, lastName: "Side", email: email(first.toLowerCase()), property: { street, city: "Norman", zip: "73069", lawnSqFt } })).body.id as string;
+      return { c, p: (await call("GET", `/customers/${c}`, "owner")).body.properties[0].id as string };
+    };
+    const cal = await neighbor("Cal", "10 Side St", 10000), dee = await neighbor("Dee", "12 Side St", 5000);
+    const stop = async (n: { c: string; p: string }, when: Record<string, unknown> = { scheduling: "single", date: today, crewId: ID.crew, assigneeIds: [ID.tech] }) =>
+      (await call("POST", "/visits", "owner", { title: "Round", customerId: n.c, propertyId: n.p, ...when, lines: [{ serviceTypeId: ID.fert, description: "Fertilizer", quantity: 1, unitPriceCents: 5000 }] })).body.id as string;
+    const a = await stop(cal), b = await stop(dee);
+    const made = [a, b];
+    try {
+      // The tech pulls up and taps Arrived on both an hour ago.
+      for (const id of [a, b]) expect((await call("POST", `/visits/${id}/start`, "tech")).status).toBe(200);
+      const t0 = new Date(Date.now() - 60 * 60_000);
+      await db.update(visits).set({ startedAt: t0 }).where(eq(visits.id, a));
+      await db.update(visits).set({ startedAt: t0 }).where(eq(visits.id, b));
+      // Completed together: the hour is shared by lawn size (5 + 3 × 10 = 35 and 5 + 3 × 5 = 20).
+      for (const id of [a, b]) expect((await call("POST", `/visits/${id}/complete`, "tech", {})).status).toBe(200);
+      const timed = async (id: string) => (await call("GET", `/visits/${id}`, "owner")).body;
+      expect(await timed(a)).toMatchObject({ trackedMinutes: 60, timedMinutes: 38 });
+      expect(await timed(b)).toMatchObject({ trackedMinutes: 60, timedMinutes: 22 });
+      // Completed one after the other instead (9:00 Arrived on both, 9:30 and 10:00): half an hour each.
+      await db.update(visits).set({ completedAt: new Date(t0.getTime() + 30 * 60_000) }).where(eq(visits.id, a));
+      await retimeStops(companyId, { startedAt: t0, completedAt: new Date() });
+      expect((await timed(a)).timedMinutes).toBe(30);
+      expect((await timed(b)).timedMinutes).toBe(30);
+      // Dee's next round is estimated from the half hour, not the hour on site.
+      const next = await stop(dee, { scheduling: "waitlist" });
+      made.push(next);
+      expect(await row(next)).toMatchObject({ estMinutes: 30, estSource: "history" });
+      // Reopening Cal's stop leaves Dee's on its own again: the whole hour.
+      expect((await call("POST", `/visits/${a}/reopen`, "owner")).status).toBe(200);
+      expect((await timed(b)).timedMinutes).toBe(60);
+      expect((await timed(a)).timedMinutes).toBeNull();
     } finally {
       for (const id of made) await call("DELETE", `/visits/${id}`, "owner");
     }
