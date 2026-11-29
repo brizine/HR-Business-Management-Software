@@ -1,6 +1,6 @@
 import { PDFDocument, rgb, type PDFPage, type RGB } from "pdf-lib";
 import { designAccent, formatMoney, formatTaxRate, standardEstimateDesign, type Block, type EmailDesign } from "@crewdesk/shared";
-import { color, drawDesign, GREY, INK, PAGE_H, pdfText, plainChunks, roundRect, RULE, num, str, type Chunk, type DrawCtx } from "./designPdf";
+import { color, drawDesign, GREY, htmlParas, INK, PAGE_H, pdfText, plainChunks, roundRect, RULE, num, str, textChunks, type Chunk, type DrawCtx } from "./designPdf";
 import { companyLines, qty, usDate, type PdfCompany } from "./invoicePdf";
 
 /**
@@ -46,7 +46,11 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate): Promise<Uint8A
     const size = 10.5;
     const text = (t: string, o: { size?: number; bold?: boolean; color?: RGB; align?: string; w?: number; lh?: number } = {}) =>
       plainChunks(t, { fonts, family: fam, size: o.size ?? size, color: o.color ?? INK, lineHeight: o.lh ?? 1.35, align: o.align ?? "left", width: o.w ?? width, gap: 4, bold: o.bold });
-    const head = (t: unknown): Chunk[] => (str(t).trim() ? [...text(str(t).trim(), { size: num(p.headingSize, 18, 10, 40) * k, bold: true, color: color(p.headingColor) ?? INK }), { h: 4, draw: () => {} }] : []);
+    /** Formatted words (bold, italic, colors, links) from a block's settings. */
+    const rich = (html: string, o: { size?: number; bold?: boolean; color?: RGB; w?: number; lh?: number } = {}) =>
+      textChunks(htmlParas(html, { bold: o.bold, linkColor: accent }), { fonts, family: fam, size: o.size ?? size, color: o.color ?? INK, lineHeight: o.lh ?? 1.3, align: "left", width: o.w ?? width, gap: 4 });
+    const hasWords = (html: unknown) => str(html).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim() !== "";
+    const head = (t: unknown): Chunk[] => (hasWords(t) ? [...rich(str(t), { size: num(p.headingSize, 18, 10, 40) * k, bold: true, color: color(p.headingColor) ?? INK, lh: 1.25 }), { h: 4, draw: () => {} }] : []);
     const put = (page: PDFPage, s: string, x: number, y: number, o: { size?: number; bold?: boolean; color?: RGB; right?: boolean } = {}) => {
       const f = o.bold ? bold : reg, t = pdfText(s), sz = o.size ?? size;
       page.drawText(t, { x: o.right ? x - f.widthOfTextAtSize(t, sz) : x, y: PAGE_H - y - sz, size: sz, font: f, color: o.color ?? INK });
@@ -90,10 +94,10 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate): Promise<Uint8A
       }
       case "est_offer": {
         if (!openOffer) return [];
-        const line = str(p.heading).trim() || `Prepay by ${e.validUntil ? longDay(e.validUntil) : "the deadline"} and save ${e.prepay!.savings}.`;
         const fg = color(p.color) ?? accent;
         const bg = color(p.bg);
-        const lines = text(line, { bold: true, color: fg, w: width - 24, size: 11 });
+        const lines = hasWords(p.heading) ? rich(str(p.heading), { bold: true, color: fg, w: width - 24, size: 11 })
+          : text(`Prepay by ${e.validUntil ? longDay(e.validUntil) : "the deadline"} and save ${e.prepay!.savings}.`, { bold: true, color: fg, w: width - 24, size: 11 });
         const h = lines.reduce((s, x) => s + x.h, 0) + 44;
         return [{ h, draw: (page, x, y) => {
           roundRect(page, x, y, width, h, num(p.radius, 10, 0, 30) * k, { fill: bg ?? rgb(1, 1, 1), border: fg, borderWidth: 1 });
@@ -112,7 +116,7 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate): Promise<Uint8A
         const R = width;
         const COL = taxed ? { qty: R - 215, price: R - 135, tax: R - 78, amount: R } : { qty: R - 170, price: R - 85, tax: 0, amount: R };
         const out: Chunk[] = [...head(p.heading)];
-        if (add && str(p.sub).trim() && !e.accepted) out.push(...text(str(p.sub), { size: 9, color: GREY }));
+        if (add && hasWords(p.sub) && !e.accepted) out.push(...rich(str(p.sub), { size: 9, color: GREY }));
         out.push({ h: 17, draw: (page, x, y) => {
           put(page, "Description", x, y, { size: 8.5, bold: true, color: GREY });
           if (roundPrices || lines.some((l) => !l.packageId)) {

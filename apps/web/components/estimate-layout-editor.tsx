@@ -19,7 +19,7 @@ type RowsInfo = { rows: (SavedRow & { usedIn?: number })[]; brandColor: string |
 
 const PAD: Field[] = [{ t: "section", label: "BLOCK OPTIONS" }, { t: "padding", prefix: "pad", label: "Padding" }, { t: "hide", k: "hideOn", label: "Hide on" }];
 const HEAD: Field[] = [
-  { t: "section", label: "HEADING" }, { t: "text", k: "heading", label: "Heading", hint: "Blank: no heading. Fill-ins such as {{CUSTOMER_FIRST_NAME}} work." },
+  { t: "section", label: "HEADING" }, { t: "rich", k: "heading", label: "Heading", single: true, placeholder: "No heading", hint: "Bold, colors, links and merge tags such as {{CUSTOMER_FIRST_NAME}} are on the toolbar while you type." },
   { t: "color", k: "headingColor", label: "Heading color" }, { t: "num", k: "headingSize", label: "Heading size", min: 10, max: 40 },
 ];
 const PRICES: Field[] = [
@@ -34,23 +34,23 @@ const FIELDS: Record<DocBlockType, Field[]> = {
     { t: "section", label: "TEXT" }, { t: "num", k: "titleSize", label: "Title size", min: 14, max: 48 }, { t: "color", k: "titleColor", label: "Title color" }, { t: "color", k: "color", label: "Text color" }, ...PAD,
   ],
   est_offer: [
-    { t: "text", k: "heading", label: "First line", hint: "Blank: \"Prepay by (the deadline) and save (the discount).\"" },
+    { t: "rich", k: "heading", label: "First line", single: true, placeholder: "Prepay by (the deadline) and save (the discount).", hint: "Blank: the standard line. Bold, colors and merge tags are on the toolbar while you type." },
     { t: "color", k: "bg", label: "Background", hint: "" }, { t: "color", k: "color", label: "Text color" }, { t: "num", k: "radius", label: "Rounded corners", min: 0, max: 30 }, ...PAD,
   ],
   est_program: [...HEAD, ...PRICES, ...PAD],
-  est_addons: [...HEAD, { t: "text", k: "sub", label: "Line under the heading" }, ...PRICES, ...PAD],
+  est_addons: [...HEAD, { t: "rich", k: "sub", label: "Line under the heading", single: true, placeholder: "No line" }, ...PRICES, ...PAD],
   est_totals: [{ t: "toggle", k: "subtotal", label: "Subtotal" }, ...PAD],
   est_notes: [...HEAD, { t: "color", k: "color", label: "Text color" }, ...PAD],
   est_terms: [...HEAD, { t: "color", k: "color", label: "Text color" }, ...PAD],
   est_accept: [
-    { t: "section", label: "BUTTON WORDS" }, { t: "text", k: "acceptText", label: "Accept" }, { t: "text", k: "paygText", label: "Pay As We Go", hint: "On prepay offers." },
-    { t: "text", k: "changesText", label: "Ask for changes" }, { t: "text", k: "declineText", label: "Decline", hint: "Ask for changes and Decline show on regular estimates only." },
+    { t: "section", label: "BUTTON WORDS" }, { t: "text", k: "acceptText", label: "Accept", tags: true }, { t: "text", k: "paygText", label: "Pay As We Go", tags: true, hint: "On prepay offers." },
+    { t: "text", k: "changesText", label: "Ask for changes", tags: true }, { t: "text", k: "declineText", label: "Decline", tags: true, hint: "Ask for changes and Decline show on regular estimates only." },
     { t: "section", label: "BUTTON COLORS" }, { t: "color", k: "bg", label: "Accept button", hint: "Blank: the accent color (Settings)." }, { t: "color", k: "color", label: "Accept button words" },
     { t: "color", k: "otherBg", label: "Other buttons" }, { t: "color", k: "otherColor", label: "Other buttons' words" }, { t: "num", k: "radius", label: "Rounded corners", min: 0, max: 30 },
     { t: "section", label: "ON A PREPAY OFFER" }, { t: "toggle", k: "choices", label: "Both choices with their prices, above the buttons" },
-    { t: "text", k: "acceptSub", label: "Under Accept", hint: "Blank: \"Prepay now and save\" and the dollar saving for what they've ticked." },
-    { t: "text", k: "paygSub", label: "Under Pay As We Go", hint: "Blank: \"Billed as each service is done.\"" },
-    { t: "text", k: "note", label: "Line under the buttons", hint: "Blank: \"Your service renews automatically each year. To make changes or cancel, please call or email us\" with your phone and email. Fill-ins such as {{COMPANY_PHONE}} and {{COMPANY_EMAIL}} work." },
+    { t: "rich", k: "acceptSub", label: "Under Accept", single: true, placeholder: "Prepay now and save (the dollar saving for what they've ticked).", hint: "Blank: the standard line, with the live saving." },
+    { t: "rich", k: "paygSub", label: "Under Pay As We Go", single: true, placeholder: "Billed as each service is done." },
+    { t: "rich", k: "note", label: "Line under the buttons", placeholder: "Your service renews automatically each year. To make changes or cancel, please call or email us (with your phone and email).", hint: "Bold, colors, links and merge tags such as {{COMPANY_PHONE}} are on the toolbar while you type." },
     ...PAD,
   ],
 };

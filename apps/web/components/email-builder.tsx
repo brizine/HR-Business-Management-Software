@@ -34,7 +34,9 @@ const s = (v: unknown, d = "") => (typeof v === "string" ? v : d);
 
 export type Field =
   | { t: "section"; label: string }
-  | { t: "font" | "weight" | "color" | "toggle" | "text" | "url" | "align3" | "align4" | "lineheight" | "hide" | "html" | "image"; k: string; label: string; hint?: string }
+  | { t: "font" | "weight" | "color" | "toggle" | "text" | "url" | "align3" | "align4" | "lineheight" | "hide" | "html" | "image"; k: string; label: string; hint?: string; /** A text box with a merge-tag picker. */ tags?: boolean }
+  /** Words with formatting (bold, colors, links, merge tags), typed in the panel with the text toolbar. `single`: one line. */
+  | { t: "rich"; k: string; label: string; hint?: string; single?: boolean; placeholder?: string }
   | { t: "num"; k: string; label: string; min: number; max: number; step?: number; unit?: string; when?: (p: Props) => boolean }
   | { t: "select"; k: string; label: string; options: [string, string][] }
   | { t: "padding"; prefix: string; label: string }
@@ -170,7 +172,16 @@ function Fields({ fields, p, set, block, setBlock }: { fields: Field[]; p: Props
         if (f.t === "lineheight") return <div key={i} className="eb-field"><span>{f.label}</span><select aria-label={f.label} value={String(n(p[f.k], 1.2))} onChange={(e) => set({ [f.k]: Number(e.target.value) })}>{[1, 1.2, 1.5, 1.8, 2, 2.5, 3].map((v) => <option key={v} value={v}>{v}</option>)}</select></div>;
         if (f.t === "color") return <div key={i} className="eb-field"><span>{f.label}</span><ColorInput label={f.label} value={s(p[f.k], "transparent")} onChange={(v) => set({ [f.k]: v })} /></div>;
         if (f.t === "toggle") return <label key={i} className="eb-field"><span>{f.label}</span><input type="checkbox" className="eb-toggle" checked={p[f.k] !== false && p[f.k] !== undefined ? !!p[f.k] : false} onChange={(e) => set({ [f.k]: e.target.checked })} /></label>;
-        if (f.t === "text") return <div key={i} className="eb-field col"><label className="eb-addon"><span>{f.label}</span><input type="text" aria-label={f.label} value={s(p[f.k])} onChange={(e) => set({ [f.k]: e.target.value })} /></label>{f.hint && <small>{f.hint}</small>}</div>;
+        if (f.t === "text") return (
+          <div key={i} className="eb-field col">
+            <label className="eb-addon"><span>{f.label}</span><input type="text" aria-label={f.label} value={s(p[f.k])} onChange={(e) => set({ [f.k]: e.target.value })} /></label>
+            {f.tags && <select className="eb-tagpick" aria-label={`Put a merge tag in ${f.label}`} value="" onChange={(e) => { if (e.target.value) set({ [f.k]: `${s(p[f.k])}${s(p[f.k]) && !s(p[f.k]).endsWith(" ") ? " " : ""}{{${e.target.value}}}` }); }}>
+              <option value="">Merge tags…</option>{TEMPLATE_TAGS.map((t) => <option key={t.tag} value={t.tag}>{t.tag.replace(/_/g, " ")}</option>)}
+            </select>}
+            {f.hint && <small>{f.hint}</small>}
+          </div>
+        );
+        if (f.t === "rich") return <RichField key={`${i}-${f.k}`} label={f.label} hint={f.hint} single={f.single} placeholder={f.placeholder} value={s(p[f.k])} onChange={(v) => set({ [f.k]: v })} />;
         if (f.t === "url") return <div key={i} className="eb-field col"><label className="eb-addon"><span>{f.label}</span><input type="text" aria-label={f.label} value={s(p[f.k])} placeholder="https://  or a tag like {{ESTIMATE_LINK}}" onChange={(e) => set({ [f.k]: e.target.value })} /></label>{f.hint && <small>{f.hint}</small>}</div>;
         if (f.t === "html") return <div key={i} className="eb-field col"><textarea aria-label={f.label} className="eb-code" rows={9} spellCheck={false} value={s(p[f.k])} onChange={(e) => set({ [f.k]: e.target.value })} />{f.hint && <small><strong>{f.hint.split(".")[0]}.</strong>{f.hint.slice(f.hint.indexOf(".") + 1)}</small>}</div>;
         if (f.t === "image") return <ImageField key={i} label={f.label} value={s(p[f.k])} onChange={(v) => set({ [f.k]: v })} />;
@@ -269,7 +280,24 @@ const CHARS = ["©", "®", "™", "°", "•", "…", "–", "—", "½", "¼", 
 /** The bar that shows while typing in a block: bold, colors, links, emoji and the fill-in tags. */
 function TextBar() {
   const [open, setOpen] = useState<null | "emoji" | "chars" | "tags">(null);
-  const cmd = (name: string, value?: string, css = false) => { document.execCommand("styleWithCSS", false, css ? "true" : "false"); document.execCommand(name, false, value); };
+  // Where the words were last picked in what's being typed: a color picker takes the focus, so it's put back first.
+  const range = useRef<Range | null>(null);
+  useEffect(() => {
+    const keep = () => {
+      const sel = document.getSelection();
+      const at = sel?.rangeCount ? sel.getRangeAt(0) : null;
+      const node = at ? (at.startContainer.nodeType === 1 ? at.startContainer as Element : at.startContainer.parentElement) : null;
+      if (at && node?.closest("[contenteditable=true]")) range.current = at.cloneRange();
+    };
+    document.addEventListener("selectionchange", keep);
+    return () => document.removeEventListener("selectionchange", keep);
+  }, []);
+  const cmd = (name: string, value?: string, css = false) => {
+    const r = range.current;
+    const box = r ? (r.startContainer.nodeType === 1 ? r.startContainer as Element : r.startContainer.parentElement)?.closest<HTMLElement>("[contenteditable=true]") : null;
+    if (r && box && document.activeElement !== box) { box.focus(); const sel = document.getSelection(); sel?.removeAllRanges(); sel?.addRange(r); }
+    document.execCommand("styleWithCSS", false, css ? "true" : "false"); document.execCommand(name, false, value);
+  };
   const keep = (e: React.MouseEvent) => e.preventDefault();
   const B = ({ c, title, children, v }: { c: string; title: string; children: ReactNode; v?: string }) => <button type="button" title={title} aria-label={title} onMouseDown={keep} onClick={() => cmd(c, v)}>{children}</button>;
   const link = () => { const url = window.prompt("Link to (a web address, or a tag like {{REVIEW_PAGE}}):", "https://"); if (url && url.trim() && url.trim() !== "https://") cmd("createLink", url.trim()); };
@@ -290,6 +318,20 @@ function TextBar() {
       {menu("emoji", EMOJI.map((e) => [e, e]))}
       {menu("chars", CHARS.map((c) => [c, c]))}
       {menu("tags", TEMPLATE_TAGS.map((t) => [t.tag.replace(/_/g, " "), `{{${t.tag}}}`]))}
+    </div>
+  );
+}
+
+/** Words with formatting typed in the side panel, with the same toolbar as words typed on the page. */
+function RichField({ label, hint, value, onChange, single, placeholder }: { label: string; hint?: string; value: string; onChange: (html: string) => void; single?: boolean; placeholder?: string }) {
+  const [focus, setFocus] = useState(false);
+  return (
+    <div className="eb-field col eb-rich" onFocus={() => setFocus(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocus(false); }}>
+      <span>{label}</span>
+      {focus && <TextBar />}
+      <Editable tag="div" className={`eb-rich-box${value ? "" : " empty"}`} html={value} singleLine={single} onCommit={onChange} style={{}} />
+      {!value && !focus && placeholder && <small className="eb-rich-ph">{placeholder}</small>}
+      {hint && <small>{hint}</small>}
     </div>
   );
 }

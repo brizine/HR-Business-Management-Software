@@ -37,6 +37,13 @@ const n = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v
 const s = (v: unknown, d = "") => (typeof v === "string" ? v : d);
 const on = (v: unknown, d = true) => (typeof v === "boolean" ? v : d);
 const colr = (v: unknown, d: string) => (typeof v === "string" && /^(#[0-9a-f]{3,8}|transparent)$/i.test(v) ? v : d);
+/** Whether formatted words have anything to read in them. */
+const hasWords = (html: unknown) => s(html).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim() !== "";
+/** Formatted words from a block's settings (cleaned and filled in by the server; the layout editor's own on its sample). */
+const Rich = ({ html, as = "span", style, className }: { html: string; as?: "span" | "h2" | "p" | "strong"; style?: CSSProperties; className?: string }) => {
+  const Tag = as;
+  return <Tag className={className} style={style} dangerouslySetInnerHTML={{ __html: html }} />;
+};
 const padOf = (p: Props) => `${n(p.padTop, 0)}px ${n(p.padRight, 0)}px ${n(p.padBottom, 0)}px ${n(p.padLeft, 0)}px`;
 const fontOf = (name: unknown) => EMAIL_FONTS.find(([x]) => x === name)?.[1] ?? EMAIL_FONTS[0][1];
 /** Readable words on the accent (dark on a light color, white on a dark one). */
@@ -100,7 +107,7 @@ export function useEstimate(data: EstimateData, o: { token: string; via: "email"
 /** One of the estimate's own blocks, live. */
 export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
   const p = b.p;
-  const head = (text: unknown) => (s(text).trim() ? <h2 className="est-doc-h" style={{ color: colr(p.headingColor, "#1d2230"), fontSize: n(p.headingSize, 18) }}>{s(text).trim()}</h2> : null);
+  const head = (text: unknown) => (hasWords(text) ? <Rich as="h2" className="est-doc-h" style={{ color: colr(p.headingColor, "#1d2230"), fontSize: n(p.headingSize, 18) }} html={s(text)} /> : null);
   const { e, live, t, offer } = c;
   switch (b.type) {
     case "est_header": {
@@ -127,7 +134,7 @@ export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
       const bg = colr(p.bg, "") || "color-mix(in srgb, var(--pt-accent) 12%, transparent)";
       return (
         <div className="est-pt-offer" style={{ background: bg, color: fg, borderRadius: n(p.radius, 10) }}>
-          <div><strong>{s(p.heading).trim() || `Prepay by ${offer.deadline ? longDate(offer.deadline) : "the deadline"} and save ${offer.savings}${offer.kind === "percent" ? ", add-ons included" : ""}.`}</strong></div>
+          <div>{hasWords(p.heading) ? <Rich as="strong" html={s(p.heading)} /> : <strong>{`Prepay by ${offer.deadline ? longDate(offer.deadline) : "the deadline"} and save ${offer.savings}${offer.kind === "percent" ? ", add-ons included" : ""}.`}</strong>}</div>
           {c.data.payments.enabled && <div className="est-pt-offer-row"><span>Prepay now</span><strong>{formatMoney(c.prepayCents)}</strong></div>}
           <div className="est-pt-offer-row"><span>Pay as we go</span><strong>{formatMoney(t.totalCents)}</strong></div>
         </div>
@@ -140,7 +147,7 @@ export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
       return (
         <>
           {head(p.heading)}
-          {add && live && s(p.sub).trim() && <p className="pt-muted" style={{ margin: "-4px 0 8px" }}>{s(p.sub)}</p>}
+          {add && live && hasWords(p.sub) && <Rich as="p" className="pt-muted" style={{ margin: "-4px 0 8px" }} html={s(p.sub)} />}
           <LineList lines={lines} c={c} opts={{ roundPrices: on(p.roundPrices), seasonTotal: on(p.seasonTotal), lineDetails: on(p.lineDetails) }} />
         </>
       );
@@ -248,6 +255,7 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
   const { e, live, offer, data, mode, setMode, name, setName, comment, setComment, busy, formError, respond, t, co } = c;
   if (!live) return null;
   const word = (k: string, d: string) => s(p[k]).trim() || d;
+  const lines = (k: string, d: ReactNode) => (hasWords(p[k]) ? <Rich html={s(p[k])} /> : d);
   const radius = n(p.radius, 8);
   const bg = colr(p.bg, ""), fg = colr(p.color, "");
   const primary: CSSProperties = { borderRadius: radius, ...(bg && bg !== "transparent" ? { background: bg, borderColor: bg, color: fg || (/^#[0-9a-f]{6}$/i.test(bg) ? inkOn(bg) : undefined) } : fg ? { color: fg } : {}) };
@@ -261,8 +269,8 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
         <>
           {on(p.choices) && (
             <ul className="pt-list prepay-choices">
-              {data.payments.enabled && <li className="pt-row static"><span><strong>{word("acceptText", "Accept")}</strong><span className="pt-muted block">{word("acceptSub", `Prepay now and save ${formatMoney(c.prepayOff)}.`)}</span></span><span className="pt-right"><strong>{formatMoney(c.prepayCents)}</strong></span></li>}
-              <li className="pt-row static"><span><strong>{word("paygText", "Pay As We Go")}</strong><span className="pt-muted block">{word("paygSub", "Billed as each service is done.")}</span></span><span className="pt-right"><strong>{formatMoney(t.totalCents)}</strong></span></li>
+              {data.payments.enabled && <li className="pt-row static"><span><strong>{word("acceptText", "Accept")}</strong><span className="pt-muted block">{lines("acceptSub", `Prepay now and save ${formatMoney(c.prepayOff)}.`)}</span></span><span className="pt-right"><strong>{formatMoney(c.prepayCents)}</strong></span></li>}
+              <li className="pt-row static"><span><strong>{word("paygText", "Pay As We Go")}</strong><span className="pt-muted block">{lines("paygSub", "Billed as each service is done.")}</span></span><span className="pt-right"><strong>{formatMoney(t.totalCents)}</strong></span></li>
             </ul>
           )}
           <div className="pt-actions" style={{ flexWrap: "wrap" }}>
@@ -291,7 +299,7 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
         </form>
       )}
       {formError && <p className="pt-note bad" role="alert">{formError}</p>}
-      {s(p.note).trim() ? <p className="pt-muted small" style={{ marginBottom: 0, whiteSpace: "pre-wrap" }}>{s(p.note).trim()}</p> : <p className="pt-muted small" style={{ marginBottom: 0 }}>Your service renews automatically each year. To make changes or cancel, please {co.phone ? <>call us at <a className="pt-link" href={`tel:${co.phone}`}>{co.phone}</a></> : "call"}{co.email ? <> or email <a className="pt-link" href={`mailto:${co.email}`}>{co.email}</a></> : " or email us"}.</p>}
+      {hasWords(p.note) ? <Rich as="p" className="pt-muted small est-rich-note" style={{ marginBottom: 0 }} html={s(p.note)} /> : <p className="pt-muted small" style={{ marginBottom: 0 }}>Your service renews automatically each year. To make changes or cancel, please {co.phone ? <>call us at <a className="pt-link" href={`tel:${co.phone}`}>{co.phone}</a></> : "call"}{co.email ? <> or email <a className="pt-link" href={`mailto:${co.email}`}>{co.email}</a></> : " or email us"}.</p>}
       {!c.preview && c.canPrepay && mode === "accept" && name.trim() && (
         <StripePay payable dueCents={c.prepayCents} payments={data.payments}
           start={() => api<any>(`/public/estimates/${c.token}/prepay${c.q}`, { body: { name, comment: comment || undefined, selectedLineIds: [...c.chosen] } })}

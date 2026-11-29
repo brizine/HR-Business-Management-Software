@@ -1020,7 +1020,10 @@ one, estimates use Crewdesk's standard look.
 - **Accept Buttons:** click the block to change each button's words (Accept, Pay As We Go, Ask for changes,
   Decline), the Accept button's color and its words' color (blank uses the Accent color), the other buttons'
   colors, the rounded corners, and on a prepay offer whether both choices show with their prices, the line under
-  each, and the line under the buttons (fill-ins such as {{COMPANY_PHONE}} work).
+  each, and the line under the buttons. Those lines, the blocks' headings, the offer box's first line and the
+  add-ons' line have the same text toolbar as words on the page while you type in them (bold, italic, colors,
+  highlight, links, emoji and **Merge tags** such as {{COMPANY_PHONE}}); the button words have a **Merge tags…**
+  list under them.
 - **Words** are typed right on the page, with bold, colors, links and **Merge tags** such as
   {{CUSTOMER_FIRST_NAME}} and {{PREPAY_SAVINGS}}, filled in for each customer. **Images** upload from your
   computer; your logo is in Settings → **Company Info**.

@@ -8,7 +8,7 @@ import { companies, emailImages, estimateLayouts } from "../db/schema";
 import { PUBLIC_API_URL } from "./channels";
 import { HttpError } from "./errors";
 import { storage } from "./storage";
-import { cleanDesign, savedRows, templateVars } from "./templates";
+import { cleanBlockText, cleanDesign, savedRows, templateVars } from "./templates";
 
 /**
  * Estimate layouts (Resources → Estimate Layouts): designs made in the email template builder, with the estimate's
@@ -34,8 +34,29 @@ export async function logoUrlOf(companyId: string) {
 /** A layout's design as saved (a layout from before the builder made into one). */
 export const designOf = async (row: typeof estimateLayouts.$inferSelect) => cleanEstimateDesign(row.layout, await logoUrlOf(row.companyId));
 
+/**
+ * The estimate blocks' words: formatted ones (headings, the offer's first line, the lines around the buttons) are
+ * HTML with bold, colors and links only; one-line ones lose their paragraphs. The button words are plain.
+ */
+const RICH: Record<string, boolean> = { heading: true, sub: true, acceptSub: true, paygSub: true, note: false };
+const PLAIN = ["acceptText", "paygText", "changesText", "declineText"] as const;
+export function cleanDocText(html: string, single: boolean) {
+  const clean = cleanBlockText(html);
+  return single ? clean.replace(/<\/p>\s*<p[^>]*>/g, "<br>").replace(/<\/?p[^>]*>/g, "").trim() : clean;
+}
+const docWords = (b: Block, fill: (v: string, html: boolean) => string): Block => ({
+  ...b,
+  p: {
+    ...b.p,
+    ...Object.fromEntries(Object.entries(RICH).filter(([k]) => typeof b.p[k] === "string").map(([k, single]) => [k, fill(cleanDocText(b.p[k] as string, single), true)])),
+    ...Object.fromEntries(PLAIN.filter((k) => typeof b.p[k] === "string").map((k) => [k, fill(b.p[k] as string, false)])),
+  },
+});
 /** A design as it's saved: every block's words cleaned (no scripts, no outside styles). */
-export const cleanEstimateDesignForSave = (d: EmailDesign) => cleanDesign(d);
+export const cleanEstimateDesignForSave = (d: EmailDesign): EmailDesign => {
+  const c = cleanDesign(d);
+  return { ...c, rows: c.rows.map((r) => ({ ...r, columns: r.columns.map((col) => ({ ...col, blocks: col.blocks.map((b) => (isDocBlock(b.type) ? docWords(b, (v) => v) : b)) })) })) };
+};
 
 /**
  * The design for an estimate opened from an email (and its PDF), or from a text: its own layout, else the company's
@@ -56,8 +77,6 @@ export async function designFor(e: Picks, via: "email" | "text"): Promise<EmailD
 /** What the estimate's fill-ins come to: the company, the customer and the estimate ({{CUSTOMER_FIRST_NAME}}, {{PREPAY_SAVINGS}}…). */
 export const estimateVars = (e: { companyId: string; id: string; customerId: string }) => templateVars(e.companyId, { estimateId: e.id, customerId: e.customerId });
 
-/** The words in an estimate block's settings that can hold fill-ins. */
-const DOC_TEXT = ["heading", "sub", "acceptText", "paygText", "changesText", "declineText", "acceptSub", "paygSub", "note"] as const;
 /**
  * A design filled in for one estimate, as the customer's page draws it: the email builder's blocks as their HTML
  * (made, then filled in safely), the estimate's own blocks with their headings filled in.
@@ -75,7 +94,7 @@ export function shownDesign(d: EmailDesign, vars: TemplateVars) {
           return {
             ...c,
             blocks: c.blocks.map((b): Block & { html?: string } => (isDocBlock(b.type)
-              ? { ...b, p: { ...b.p, ...Object.fromEntries(DOC_TEXT.filter((k) => typeof b.p[k] === "string").map((k) => [k, fillTags(b.p[k] as string, vars)])) } }
+              ? docWords(b, (v, html) => fillTags(v, vars, { html }))
               : { id: b.id, type: b.type, p: { hideOn: b.p.hideOn ?? "" }, html: fillTags(renderDesignBlock(b, d, inner), vars, { html: true }) })),
           };
         }),
@@ -94,7 +113,7 @@ export function pdfDesign(d: EmailDesign, vars: TemplateVars): EmailDesign {
       columns: r.columns.map((c) => ({
         ...c,
         blocks: c.blocks.map((b) => (isDocBlock(b.type)
-          ? { ...b, p: { ...b.p, ...Object.fromEntries(DOC_TEXT.filter((k) => typeof b.p[k] === "string").map((k) => [k, fillTags(b.p[k] as string, vars)])) } }
+          ? docWords(b, (v, html) => fillTags(v, vars, { html, plainLinks: true }))
           : { ...b, p: { ...b.p, html: fill(b.p.html, true) as string, text: fill(b.p.text, false) as string, alt: fill(b.p.alt, false) as string }, cells: b.cells?.map((row) => row.map((x) => fillTags(x, vars))), items: b.items?.map((i) => ({ ...i, text: i.text ? fillTags(i.text, vars) : i.text })) })),
       })),
     })),

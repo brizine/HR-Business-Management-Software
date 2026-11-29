@@ -37,7 +37,7 @@ export function cleanEmailHtml(html: string): string {
 const SAFE_COLOR = [/^#[0-9a-f]{3,8}$/i, /^rgba?\(\s*[\d.]+%?\s*,\s*[\d.]+%?\s*,\s*[\d.]+%?\s*(,\s*[\d.]+%?\s*)?\)$/, /^transparent$/];
 const tagHrefs = (html: string) => html.replace(/href="%7B%7B([A-Z0-9_]+)%7D%7D"/g, 'href="{{$1}}"');
 /** The words in a title, paragraph or list block: formatting, colours and links only. */
-function cleanBlockText(html: string): string {
+export function cleanBlockText(html: string): string {
   return tagHrefs(sanitizeHtml(html, {
     allowedTags: ["p", "br", "strong", "b", "em", "i", "u", "s", "strike", "sup", "sub", "span", "a", "ul", "ol", "li", "font"],
     allowedAttributes: { a: ["href"], span: ["style"], p: ["style"], li: ["style"], font: ["color"] },
