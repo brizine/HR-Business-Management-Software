@@ -14,7 +14,7 @@ export type DEvent = {
   propertyId: string | null;
   location: { address: string; lat: number | null; lng: number | null; mapCode: string | null } | null;
   sqFt: number | null; lastServiceOn: string | null; pets: string | null; notifyBefore: string;
-  budgetedHours: number | null; estMinutes: number | null; estSource: string;
+  budgetedHours: number | null; estMinutes: number | null; estSource: string; estOneTech?: number | null;
   totalCents: number | null;
   invoiceable: boolean; invoice: { id: string; number: number | null; status: string } | null;
   /** On a level billing agreement ("LB-4"). */

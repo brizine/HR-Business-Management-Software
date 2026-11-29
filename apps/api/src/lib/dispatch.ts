@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
-  BACK_REASON_LABELS, DISPATCH_ROUTE_MAX, END, START, customerName, eventKey, formatAddress, holidaysBetween, laneKeyOf, optimizeOrder, parseEventKey, personColor, routeTimeline,
+  BACK_REASON_LABELS, DEFAULT_TWO_TECH_PERCENT, DISPATCH_ROUTE_MAX, END, START, crewFactor, customerName, eventKey, formatAddress, holidaysBetween, laneKeyOf, optimizeOrder, parseEventKey, personColor, routeTimeline,
   type DispatchEditInput, type DispatchSettings, type DispatchSettingsInput, type EventKind, type Leg, type Pt, type RouteOrder, type RoutePointInput, type RouteSaveInput,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -94,6 +94,8 @@ export type DispatchEvent = {
   location: { address: string; lat: number | null; lng: number | null; mapCode: string | null } | null;
   sqFt: number | null; lastServiceOn: string | null; pets: string | null; notifyBefore: string;
   budgetedHours: number | null; estMinutes: number | null; estSource: string;
+  /** The estimate for one tech, to make it another crew's (null when it doesn't change with the crew: typed hours, to-dos). */
+  estOneTech: number | null;
   /** Null for people who can't see prices. */
   totalCents: number | null;
   invoiceable: boolean; invoice: { id: string; number: number | null; status: string } | null;
@@ -193,7 +195,7 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         propertyId: v.propertyId,
         location: p ? { address: formatAddress(p), lat: p.lat, lng: p.lng, mapCode: p.mapCode } : v.location ? { address: v.location, lat: null, lng: null, mapCode: null } : null,
         sqFt: p?.lawnSqFt ?? null, lastServiceOn: (p && last.get(p.id)) || null, pets: p?.pets ?? null, notifyBefore: (p?.notifyBefore ?? c?.notifyBefore) || "none",
-        budgetedHours: v.budgetedHours, estMinutes: e?.minutes ?? null, estSource: e?.source ?? "none",
+        budgetedHours: v.budgetedHours, estMinutes: e?.minutes ?? null, estSource: e?.source ?? "none", estOneTech: e?.oneTech ?? null,
         totalCents: o.showPrices ? v.totalCents : null,
         invoiceable: v.billing === "invoice" || (v.billing === "level" && lines.some((l) => l.visitId === v.id && !isCovered(v, l, levels))), invoice: inv && inv.status !== "void" ? inv : null,
         levelBilling: v.billing === "level" && v.levelAgreementId && levels.has(v.levelAgreementId) ? `LB-${levels.get(v.levelAgreementId)!.number}` : null,
@@ -228,7 +230,7 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         propertyId: t.propertyId,
         location: p ? { address: formatAddress(p), lat: p.lat, lng: p.lng, mapCode: p.mapCode } : t.location ? { address: t.location, lat: null, lng: null, mapCode: null } : null,
         sqFt: p?.lawnSqFt ?? null, lastServiceOn: null, pets: p?.pets ?? null, notifyBefore: "none",
-        budgetedHours: t.budgetedHours, estMinutes: t.budgetedHours != null ? Math.round(t.budgetedHours * 60) : null, estSource: t.budgetedHours != null ? "set" : "none",
+        budgetedHours: t.budgetedHours, estOneTech: null, estMinutes: t.budgetedHours != null ? Math.round(t.budgetedHours * 60) : null, estSource: t.budgetedHours != null ? "set" : "none",
         totalCents: o.showPrices ? 0 : null, invoiceable: false, invoice: null, levelBilling: null,
         trackedSeconds: t.trackedSeconds + (t.startedAt ? Math.max(0, Math.round((now - t.startedAt.getTime()) / 1000)) : 0),
         runningSince: t.startedAt?.toISOString() ?? null, onSite: !!t.startedAt && !t.doneAt,
@@ -861,13 +863,18 @@ export async function editPreview(companyId: string, b: { visitIds: string[]; da
   const picked = await eventsFor(companyId, keys, false);
   const w = await orderWith(companyId, { date: b.date, crewId: b.crewId, keys, routeOrder: b.routeOrder });
   const there = new Set(w.lane.map((e) => e.key));
-  const joining = picked.filter((e) => !there.has(e.key));
+  // Joining this crew, a work order with nobody on it gets the crew's people: its time is for that many techs.
+  const heads = (await db.select({ n: sql<number>`count(*)::int` }).from(crewMembers).where(eq(crewMembers.crewId, crew.id)))[0]?.n ?? 0;
+  const twoTechPercent = (await billingSettings(companyId)).twoTechPercent ?? DEFAULT_TWO_TECH_PERCENT;
+  const asJoining = (e: DispatchEvent): DispatchEvent => (e.estOneTech != null && !e.assigneeIds.length ? { ...e, estMinutes: Math.round(e.estOneTech * crewFactor(Number(heads) || 1, twoTechPercent)) } : e);
+  const joining = picked.filter((e) => !there.has(e.key)).map(asJoining);
+  const joiningKeys = new Set(joining.map((e) => e.key));
   const minutes = (es: { estMinutes: number | null; budgetedHours: number | null }[]) => es.reduce((s, e) => s + (e.estMinutes ?? Math.round((e.budgetedHours ?? 0) * 60)), 0);
   const driveBefore = w.route?.totalDriveSeconds ?? 0;
   const driveAfter = w.preview ? w.preview.totalDriveSeconds : driveBefore;
   const late: { name: string; at: number; windowEnd: string }[] = [];
   if (w.preview) {
-    const t = routeTimeline({ startTime: w.route?.startTime ?? "08:00", minutes: w.preview.events.map((e) => e.estMinutes ?? Math.round((e.budgetedHours ?? 0) * 60)), legs: w.preview.stops.map((s) => s.leg), endLeg: w.preview.endLeg });
+    const t = routeTimeline({ startTime: w.route?.startTime ?? "08:00", minutes: w.preview.events.map((e) => (joiningKeys.has(e.key) ? asJoining(e) : e)).map((e) => e.estMinutes ?? Math.round((e.budgetedHours ?? 0) * 60)), legs: w.preview.stops.map((s) => s.leg), endLeg: w.preview.endLeg });
     w.preview.events.forEach((e, i) => {
       if (e.status !== "open" || !e.windowEnd) return;
       const [h, m] = e.windowEnd.split(":").map(Number);

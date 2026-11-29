@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import {
-  BACK_REASON_LABELS, NOTIFY_BEFORE, hasRole, savedViewSchema, waitBackSchema, waitBulkSchema, waitScheduleSchema,
+  BACK_REASON_LABELS, DEFAULT_TWO_TECH_PERCENT, NOTIFY_BEFORE, hasRole, savedViewSchema, waitBackSchema, waitBulkSchema, waitScheduleSchema,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, crewMembers, crews, customers, properties, savedViews, visitAssignees, visits } from "../db/schema";
@@ -12,7 +12,7 @@ import { HttpError, parse } from "../lib/errors";
 import { billingSettings } from "../lib/invoices";
 import { companyToday } from "../lib/payRates";
 import { visitTeller } from "../lib/visitNotices";
-import { waitingList, workload } from "../lib/waitlist";
+import { learnedCrewFactor, waitingList, workload } from "../lib/waitlist";
 
 const AREA = "customers" as const;
 const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
@@ -159,13 +159,17 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  /** The company setting: card on file required before scheduling. */
+  /** The company settings: card on file required before scheduling; the share of one tech's time two techs take. */
   app.put("/settings", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    const b = parse(z.object({ requireCardOnFile: z.boolean() }), req.body);
+    const b = parse(z.object({ requireCardOnFile: z.boolean().optional(), twoTechPercent: z.number().int().min(20, "Two techs take at least 20% of one tech's time").max(100, "Two techs take at most 100% of one tech's time").optional() }), req.body);
     const current = await billingSettings(req.user.companyId);
-    await db.update(companies).set({ billing: { ...current, requireCardOnFile: b.requireCardOnFile } }).where(eq(companies.id, req.user.companyId));
-    return b;
+    const next = { ...current, ...(b.requireCardOnFile !== undefined ? { requireCardOnFile: b.requireCardOnFile } : {}), ...(b.twoTechPercent !== undefined ? { twoTechPercent: b.twoTechPercent } : {}) };
+    await db.update(companies).set({ billing: next }).where(eq(companies.id, req.user.companyId));
+    return { requireCardOnFile: !!next.requireCardOnFile, twoTechPercent: next.twoTechPercent ?? DEFAULT_TWO_TECH_PERCENT };
   });
+
+  /** The two-tech figure from the company's own stops (properties done by one tech and by two), to compare with the setting. */
+  app.get("/crew-factor", async (req) => learnedCrewFactor(req.user.companyId));
 
   /* ── Saved views ── */
 

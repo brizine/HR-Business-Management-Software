@@ -10,7 +10,7 @@ import { Grip, useDragOrder } from "@/components/drag-order";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { TagChip, useTags, type Tag } from "@/components/customers";
 import { AutoSendCard, EstimateDepositCard, EstimateSettingsCard, LateFeesCard } from "@/components/billing-rules";
-import { CardOnFileCard } from "@/components/waitlist";
+import { CardOnFileCard, TwoTechCard } from "@/components/waitlist";
 
 /** Customer settings (admins in Customers & billing): the tag list and the reasons for going inactive. */
 export default function CustomerSettings() {
@@ -18,8 +18,8 @@ export default function CustomerSettings() {
   return (
     <>
       <SettingsTabs />
-      <PageHead title="Customers & Billing" sub="Invoice numbering and terms, late fees, auto-sending, estimate deposits and reminders, card on file, tags and reasons for going inactive." />
-      {can("admin", "customers") ? <><BillingCard /><LateFeesCard /><AutoSendCard /><EstimateDepositCard /><EstimateSettingsCard /><CardRule /><TagsCard /><ReasonsCard /></> : <p className="muted">Only admins in Customers &amp; billing can change these.</p>}
+      <PageHead title="Customers & Billing" sub="Invoice numbering and terms, late fees, auto-sending, estimate deposits and reminders, card on file, two techs on one stop, tags and reasons for going inactive." />
+      {can("admin", "customers") ? <><BillingCard /><LateFeesCard /><AutoSendCard /><EstimateDepositCard /><EstimateSettingsCard /><CardRule /><TwoTechCard /><TagsCard /><ReasonsCard /></> : <p className="muted">Only admins in Customers &amp; billing can change these.</p>}
     </>
   );
 }

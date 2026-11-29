@@ -1,10 +1,10 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import {
-  customerName, eligibleFrom, formatAddress, historyMinutes, holidaysBetween, lineSqFt, sizeMinutes, waitBadges,
+  DEFAULT_TWO_TECH_PERCENT, crewFactor, customerName, learnedTwoTechPercent, eligibleFrom, formatAddress, historyMinutes, holidaysBetween, lineSqFt, sizeMinutes, waitBadges,
   type NotifyBefore, type Priority, type WaitBadge,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { crews, customerPaymentMethods, customers, dispatchRoutes, holidays, properties, serviceTypes, visitLines, visits } from "../db/schema";
+import { crewMembers, crews, customerPaymentMethods, customers, dispatchRoutes, holidays, properties, serviceTypes, visitLines, visits } from "../db/schema";
 import { billingSettings } from "./invoices";
 import { companyToday } from "./payRates";
 import { notifyContactCounts } from "./propertyContacts";
@@ -20,28 +20,81 @@ export type EstSource = "set" | "history" | "size" | "none";
  * Estimated minutes for work orders. The property's own past visits of the same services (Start to Complete) come
  * first; until there's one, the hours typed on the work order, else lawn size × the service rate. Those are the
  * first visit's guess: from the first timed visit on, the real times replace them (not blended with them).
+ *
+ * Crew size: past stops are turned into one-tech minutes (a two-tech stop ÷ the company's two-tech share), averaged,
+ * and made the crew's again for the people on the work order (or its crew's headcount; one tech when it has
+ * neither). The lawn-size estimate is one tech's too. Typed hours are taken as they are. `oneTech` is the one-tech
+ * figure (null for typed hours, which don't change with the crew).
  */
 export async function estimateMinutes(rows: { id: string; propertyId: string | null; budgetedHours: number | null }[]) {
-  const out = new Map<string, { minutes: number | null; source: EstSource; used: number; leftOut: number; typed: number | null }>();
+  const out = new Map<string, { minutes: number | null; source: EstSource; used: number; leftOut: number; typed: number | null; techs: number; oneTech: number | null }>();
   if (!rows.length) return out;
   const sized = await sizeEstimates(rows);
+  const crewOf = await plannedTechs(rows.map((r) => r.id));
   const propIds = [...new Set(rows.map((r) => r.propertyId).filter((x): x is string => !!x))];
-  // The property's past visits, the time each counts for (side-by-side stops sorted out), newest first, with the services each did.
-  const past = !propIds.length ? [] : await db.select({ propertyId: visits.propertyId, startedAt: visits.startedAt, completedAt: visits.completedAt, timedMinutes: visits.timedMinutes, services: sql<string>`(select coalesce(string_agg(distinct l.service_type_id::text, ',' order by l.service_type_id::text), '') from visit_lines l where l.visit_id = "visits"."id")` })
+  // The property's past visits, the time each counts for (side-by-side stops sorted out), newest first, with the services each did and how many were on it.
+  const past = !propIds.length ? [] : await db.select({
+    propertyId: visits.propertyId, startedAt: visits.startedAt, completedAt: visits.completedAt, timedMinutes: visits.timedMinutes,
+    services: sql<string>`(select coalesce(string_agg(distinct l.service_type_id::text, ',' order by l.service_type_id::text), '') from visit_lines l where l.visit_id = "visits"."id")`,
+    techs: sql<number>`greatest(1, (select count(*)::int from visit_assignees a where a.visit_id = "visits"."id"))`,
+  })
     .from(visits).where(and(inArray(visits.propertyId, propIds), eq(visits.status, "completed"), isNotNull(visits.startedAt), isNotNull(visits.completedAt), gte(visits.completedAt, new Date(Date.now() - 2 * 365 * 86_400_000))))
     .orderBy(desc(visits.completedAt)).limit(20_000);
   for (const r of rows) {
     const typed = r.budgetedHours != null && r.budgetedHours > 0 ? Math.round(r.budgetedHours * 60) : null;
     const { size, services } = sized.get(r.id)!;
-    // Past visits that did the same services (a fertilizer-and-grub visit isn't timed by fertilizer-only ones).
-    const durations = services ? past.filter((p) => p.propertyId === r.propertyId && p.services === services).map((p) => p.timedMinutes ?? (p.completedAt!.getTime() - p.startedAt!.getTime()) / 60_000) : [];
+    const { techs, twoTechPercent } = crewOf.get(r.id) ?? { techs: 1, twoTechPercent: DEFAULT_TWO_TECH_PERCENT };
+    const share = crewFactor(techs, twoTechPercent);
+    // Past visits that did the same services (a fertilizer-and-grub visit isn't timed by fertilizer-only ones), in one-tech minutes.
+    const durations = services ? past.filter((p) => p.propertyId === r.propertyId && p.services === services)
+      .map((p) => (p.timedMinutes ?? (p.completedAt!.getTime() - p.startedAt!.getTime()) / 60_000) / crewFactor(Number(p.techs), twoTechPercent)) : [];
     // The real times take over from the first timed visit, from the typed hours or the size estimate alike.
     const h = historyMinutes(durations);
-    if (h.minutes != null) out.set(r.id, { minutes: h.minutes, source: "history", used: h.used, leftOut: h.leftOut, typed });
-    else if (typed != null) out.set(r.id, { minutes: typed, source: "set", used: 0, leftOut: 0, typed });
-    else out.set(r.id, { minutes: size, source: size != null ? "size" : "none", used: 0, leftOut: 0, typed });
+    if (h.minutes != null) out.set(r.id, { minutes: Math.round(h.minutes * share), source: "history", used: h.used, leftOut: h.leftOut, typed, techs, oneTech: h.minutes });
+    else if (typed != null) out.set(r.id, { minutes: typed, source: "set", used: 0, leftOut: 0, typed, techs, oneTech: null });
+    else out.set(r.id, { minutes: size != null ? Math.round(size * share) : null, source: size != null ? "size" : "none", used: 0, leftOut: 0, typed, techs, oneTech: size });
   }
   return out;
+}
+
+/** How many techs each work order is planned for (its people, else its crew's headcount, else one), and its company's two-tech share. */
+export async function plannedTechs(ids: string[]) {
+  const out = new Map<string, { techs: number; twoTechPercent: number }>();
+  if (!ids.length) return out;
+  const meta = await db.select({ id: visits.id, companyId: visits.companyId, crewId: visits.crewId, people: sql<number>`(select count(*)::int from visit_assignees a where a.visit_id = "visits"."id")` })
+    .from(visits).where(inArray(visits.id, ids));
+  const crewIds = [...new Set(meta.map((m) => m.crewId).filter((x): x is string => !!x))];
+  const heads = new Map((crewIds.length ? await db.select({ crewId: crewMembers.crewId, n: sql<number>`count(*)::int` }).from(crewMembers).where(inArray(crewMembers.crewId, crewIds)).groupBy(crewMembers.crewId) : []).map((r) => [r.crewId, Number(r.n)]));
+  const pct = new Map<string, number>();
+  for (const c of new Set(meta.map((m) => m.companyId))) pct.set(c, (await billingSettings(c)).twoTechPercent ?? DEFAULT_TWO_TECH_PERCENT);
+  for (const m of meta) out.set(m.id, { techs: Number(m.people) || (m.crewId ? heads.get(m.crewId) ?? 0 : 0) || 1, twoTechPercent: pct.get(m.companyId)! });
+  return out;
+}
+
+/**
+ * The two-tech figure from the company's own stops of the last two years: each property and service done by one
+ * tech and by two, its two-tech time against its one-tech time. Side-by-side stops are left out (a crew that split up
+ * to do two yards at once had one tech on each).
+ */
+export async function learnedCrewFactor(companyId: string) {
+  const rows = await db.select({
+    key: sql<string>`${visits.propertyId}::text || '|' || (select coalesce(string_agg(distinct l.service_type_id::text, ',' order by l.service_type_id::text), '') from visit_lines l where l.visit_id = "visits"."id")`,
+    techs: sql<number>`greatest(1, (select count(*)::int from visit_assignees a where a.visit_id = "visits"."id"))`,
+    timedMinutes: visits.timedMinutes, startedAt: visits.startedAt, completedAt: visits.completedAt,
+  }).from(visits).where(and(eq(visits.companyId, companyId), eq(visits.status, "completed"), isNotNull(visits.propertyId), isNotNull(visits.startedAt), isNotNull(visits.completedAt), gte(visits.completedAt, new Date(Date.now() - 2 * 365 * 86_400_000))))
+    .limit(50_000);
+  const groups = new Map<string, { one: number[]; two: number[] }>();
+  for (const r of rows) {
+    const raw = (r.completedAt!.getTime() - r.startedAt!.getTime()) / 60_000;
+    if (r.timedMinutes != null && r.timedMinutes < raw - 1) continue;
+    const n = Number(r.techs);
+    if (n > 2) continue;
+    const g = groups.get(r.key) ?? { one: [], two: [] };
+    (n === 1 ? g.one : g.two).push(r.timedMinutes ?? raw);
+    groups.set(r.key, g);
+  }
+  const settings = await billingSettings(companyId);
+  return { ...learnedTwoTechPercent([...groups.values()]), current: settings.twoTechPercent ?? DEFAULT_TWO_TECH_PERCENT };
 }
 
 /**
@@ -84,7 +137,7 @@ export async function customersWithCard(customerIds: string[], today: string) {
 export type WaitRow = {
   id: string; number: number; title: string; status: string; date: string | null; priority: Priority; releaseOn: string | null; dueBy: string | null; minDaysAfterLast: number | null;
   eligible: string | null; lastServiceOn: string | null; waitingDays: number; windowStart: string | null; windowEnd: string | null; backReason: string | null;
-  estMinutes: number | null; estSource: EstSource; estUsed: number; estLeftOut: number; estTyped: number | null; totalCents: number; crewId: string | null; preferredCrewId: string | null;
+  estMinutes: number | null; estSource: EstSource; estUsed: number; estLeftOut: number; estTyped: number | null; estTechs: number; estOneTech: number | null; totalCents: number; crewId: string | null; preferredCrewId: string | null;
   service: { id: string | null; name: string }; serviceTypeIds: string[]; tagIds: string[];
   customer: { id: string; name: string; notifyBefore: NotifyBefore; tagIds: string[] };
   /** `notifyContacts`: how many contacts on the property (tenants and the like) get its service notifications. */
@@ -127,7 +180,7 @@ export async function waitingList(companyId: string, o: { upcoming?: boolean; id
       return {
         id: v.id, number: v.number, title: v.title, status: v.status, date: v.date, priority: (v.priority || "normal") as Priority, releaseOn: v.releaseOn, dueBy: v.dueBy, minDaysAfterLast: v.minDaysAfterLast,
         eligible, lastServiceOn: lastOn, waitingDays: Math.max(0, Math.floor((now - (v.waitingSince ?? v.createdAt).getTime()) / 86_400_000)),
-        windowStart: v.windowStart, windowEnd: v.windowEnd, backReason: v.backReason, estMinutes: e.minutes, estSource: e.source, estUsed: e.used, estLeftOut: e.leftOut, estTyped: e.typed, totalCents: v.totalCents ?? 0,
+        windowStart: v.windowStart, windowEnd: v.windowEnd, backReason: v.backReason, estMinutes: e.minutes, estSource: e.source, estUsed: e.used, estLeftOut: e.leftOut, estTyped: e.typed, estTechs: e.techs, estOneTech: e.oneTech, totalCents: v.totalCents ?? 0,
         crewId: v.crewId, preferredCrewId: p.preferredCrewId,
         service: { id: main?.serviceTypeId ?? null, name: main?.name ?? main?.description ?? v.title }, serviceTypeIds: [...new Set(ls.map((l) => l.serviceTypeId).filter((x): x is string => !!x))], tagIds: v.tagIds,
         customer: { id: c.id, name: customerName(c), notifyBefore: (c.notifyBefore || "none") as NotifyBefore, tagIds: c.tagIds },

@@ -19,7 +19,7 @@ import { ErrorBox } from "./ui";
 export type WaitRow = {
   id: string; number: number; title: string; status: string; date: string | null; priority: Priority; releaseOn: string | null; dueBy: string | null; minDaysAfterLast: number | null;
   eligible: string | null; lastServiceOn: string | null; waitingDays: number; windowStart: string | null; windowEnd: string | null; backReason: string | null;
-  estMinutes: number | null; estSource: "set" | "history" | "size" | "none"; estUsed: number; estLeftOut: number; estTyped: number | null; totalCents: number; crewId: string | null; preferredCrewId: string | null;
+  estMinutes: number | null; estSource: "set" | "history" | "size" | "none"; estUsed: number; estLeftOut: number; estTyped: number | null; estTechs: number; estOneTech: number | null; totalCents: number; crewId: string | null; preferredCrewId: string | null;
   service: { id: string | null; name: string }; serviceTypeIds: string[]; tagIds: string[];
   customer: { id: string; name: string; notifyBefore: NotifyBefore; tagIds: string[] };
   property: { id: string; address: string; street: string; city: string | null; zip: string | null; lat: number | null; lng: number | null; mapCode: string | null; sqFt: number | null; pets: string | null; tagIds: string[]; notifyContacts?: number };
@@ -66,9 +66,11 @@ function EstHours({ r }: { r: WaitRow }) {
   if (r.estMinutes == null) return <span className="muted" title="No estimate yet: set setup and per-1,000 sq ft minutes on the service in the price list, or give the work order budgeted hours">—</span>;
   const h = hoursText(r.estMinutes);
   if (r.estSource === "set") return <span title="Typed on the work order (budgeted hours). Used until this property has a timed visit of this service; then its real times take over">{h} <span aria-label="typed by the office">✎</span></span>;
-  if (r.estSource === "size") return <span title="Estimated from the lawn size and the service's setup and minutes per 1,000 sq ft. Used until this property has a timed visit of this service; then its real times take over">~{h}</span>;
+  // For two or more techs: what one tech would take.
+  const crew = r.estTechs >= 2 && r.estOneTech != null ? `; for ${r.estTechs} techs (one tech: ${hoursText(r.estOneTech)} h)` : "";
+  if (r.estSource === "size") return <span title={`Estimated from the lawn size and the service's setup and minutes per 1,000 sq ft. Used until this property has a timed visit of this service; then its real times take over${crew}`}>~{h}</span>;
   return (
-    <span title={`From this property's last ${r.estUsed} visit${r.estUsed === 1 ? "" : "s"} of this service${r.estTyped != null ? ` (in place of the ${hoursText(r.estTyped)} typed on the work order)` : ""}${r.estLeftOut ? `; ${r.estLeftOut} left out as far off the usual` : ""}`}>
+    <span title={`From this property's last ${r.estUsed} visit${r.estUsed === 1 ? "" : "s"} of this service${r.estTyped != null ? ` (in place of the ${hoursText(r.estTyped)} typed on the work order)` : ""}${r.estLeftOut ? `; ${r.estLeftOut} left out as far off the usual` : ""}${crew}`}>
       {h}{r.estLeftOut ? <span className="wl-flag" aria-label="Some visits were left out"> !</span> : null}
     </span>
   );
@@ -1016,6 +1018,45 @@ export function CardOnFileCard({ value, onSaved }: { value: boolean; onSaved: (v
       <h2 style={{ margin: 0 }}>Card on File Required</h2>
       <p className="muted" style={{ margin: 0 }}>Work orders for customers with no card or bank account on file show &quot;Needs card&quot; on the waiting list and can&apos;t be scheduled until one is added. You can turn it off for one customer or property (with why) on their page.</p>
       <label className="check"><input type="checkbox" checked={value} disabled={act.busy} onChange={(e) => act.run(async () => { await api("/waitlist/settings", { method: "PUT", body: { requireCardOnFile: e.target.checked } }); onSaved(e.target.checked); })} /> Require a card or bank account on file before scheduling</label>
+      <ErrorBox error={act.error} />
+    </div>
+  );
+}
+
+/**
+ * Settings: the share of one tech's time a stop takes with two techs on it (budgeted hours), with the figure from the
+ * company's own stops beside it.
+ */
+export function TwoTechCard() {
+  const learned = useApi<{ percent: number | null; properties: number; current: number }>("/waitlist/crew-factor");
+  const [draft, setDraft] = useState<string | null>(null);
+  const act = useAction();
+  if (!learned.data) return <ErrorBox error={learned.error} />;
+  const d = learned.data;
+  const value = draft ?? String(d.current);
+  const save = (pct: number) => act.run(async () => {
+    const r = await api<{ twoTechPercent: number }>("/waitlist/settings", { method: "PUT", body: { twoTechPercent: pct } });
+    learned.setData({ ...d, current: r.twoTechPercent });
+    setDraft(null);
+  });
+  return (
+    <div className="card stack">
+      <h2 style={{ margin: 0 }}>Two Techs on One Stop</h2>
+      <p className="muted" style={{ margin: 0 }}>
+        A second tech doesn&apos;t halve the time on a property, but it shortens it. Budgeted hours count every stop in one tech&apos;s
+        minutes and give a work order with two techs on it this share of one tech&apos;s time (three or more count as two).
+        At 60%, a yard one tech does in 40 minutes is planned at 24 for two, and a 24-minute two-tech stop counts as 40 for one.
+      </p>
+      <div className="row" style={{ gap: 8, alignItems: "end" }}>
+        <label>Two techs take<span className="row nowrap" style={{ gap: 4 }}><input inputMode="numeric" style={{ width: 70 }} aria-label="Two techs take this percent of one tech's time" value={value} onChange={(e) => setDraft(e.target.value.replace(/\D/g, "").slice(0, 3))} />% of one tech&apos;s time</span></label>
+        <button type="button" className="btn primary" disabled={act.busy || draft == null || Number(draft) === d.current} onClick={() => save(Number(draft))}>Save</button>
+      </div>
+      <p className="muted" style={{ margin: 0 }}>
+        {d.percent != null
+          ? <>From your own stops: two techs take <strong>{d.percent}%</strong> of one tech&apos;s time, at {d.properties} propert{d.properties === 1 ? "y" : "ies"} done both ways (the same services, by one tech and by two).{" "}
+            {d.percent !== d.current && <button type="button" className="btn" disabled={act.busy} onClick={() => save(d.percent!)}>Use {d.percent}%</button>}</>
+          : <>Once properties have been done both by one tech and by two, the figure from your own stops shows here to compare.</>}
+      </p>
       <ErrorBox error={act.error} />
     </div>
   );

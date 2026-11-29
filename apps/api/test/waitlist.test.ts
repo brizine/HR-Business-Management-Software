@@ -305,4 +305,45 @@ describe("waiting list", () => {
     expect(a.date).toBeNull();
     expect(a.waitingSince).not.toBeNull();
   });
+
+  it("two techs: stops count in one tech's minutes, and estimates are for the crew that does them", async () => {
+    const eve = (await call("POST", "/customers", "owner", { firstName: "Eve", lastName: "Pair", email: email("eve"), property: { street: "20 Pair St", city: "Norman", zip: "73069", lawnSqFt: 8000 } })).body.id as string;
+    const eveProp = (await call("GET", `/customers/${eve}`, "owner")).body.properties[0].id as string;
+    const pair = (await call("POST", "/crews", "owner", { name: "Pair", color: "#16a34a", memberIds: [ID.tech, ID.mgr], dailyHours: 8 })).body.id as string;
+    const wo = async (when: Record<string, unknown>) => (await call("POST", "/visits", "owner", { title: "Round", customerId: eve, propertyId: eveProp, ...when, lines: [{ serviceTypeId: ID.fert, description: "Fertilizer", quantity: 1, unitPriceCents: 5000 }] })).body.id as string;
+    // A finished stop, `daysAgo`, that took `minutes` with these people on it.
+    const done = async (people: string[], daysAgo: number, minutes: number) => {
+      const id = await wo({ scheduling: "single", date: today, assigneeIds: people });
+      await call("POST", `/visits/${id}/start`, "owner");
+      await call("POST", `/visits/${id}/complete`, "owner", {});
+      const end = new Date(Date.now() - daysAgo * 86_400_000);
+      await db.update(visits).set({ startedAt: new Date(end.getTime() - minutes * 60_000), completedAt: end, timedMinutes: minutes }).where(eq(visits.id, id));
+      return id;
+    };
+    const made: string[] = [];
+    try {
+      made.push(await done([ID.tech], 30, 40));
+      // On the Pair crew (two people) it's planned at 60% of the 40 minutes one tech took; with nobody on it, one tech's 40.
+      const forPair = await wo({ scheduling: "waitlist", crewId: pair });
+      const alone = await wo({ scheduling: "waitlist" });
+      made.push(forPair, alone);
+      expect(await row(forPair)).toMatchObject({ estMinutes: 24, estSource: "history", estTechs: 2, estOneTech: 40 });
+      expect(await row(alone)).toMatchObject({ estMinutes: 40, estTechs: 1 });
+      // Putting the one-tech work order on the Pair crew's day adds the two-tech time.
+      const preview = await call("POST", "/dispatch/edit/preview", "owner", { visitIds: [alone], date: plus(today, 3), crewId: pair, routeOrder: "keep" });
+      expect(preview.body).toMatchObject({ addsMinutes: 24 });
+      // A two-tech stop of 24 minutes counts as 40 for one tech, and gives the figure from their own stops: 60%.
+      made.push(await done([ID.tech, ID.mgr], 20, 24));
+      expect((await call("GET", "/waitlist/crew-factor", "owner")).body).toEqual({ percent: 60, properties: 1, current: 60 });
+      expect(await row(alone)).toMatchObject({ estMinutes: 40, estUsed: 2 });
+      // At 50%: the two-tech stop is 48 one-tech minutes, newest counting more: (48 × 2 + 40) ÷ 3 = 45, so 23 for two.
+      expect((await call("PUT", "/waitlist/settings", "mgr", { twoTechPercent: 50 })).status).toBe(403);
+      expect((await call("PUT", "/waitlist/settings", "owner", { twoTechPercent: 50 })).body).toEqual({ requireCardOnFile: false, twoTechPercent: 50 });
+      expect(await row(forPair)).toMatchObject({ estMinutes: 23, estOneTech: 45 });
+      expect((await call("PUT", "/waitlist/settings", "owner", { twoTechPercent: 10 })).status).toBe(400);
+    } finally {
+      await call("PUT", "/waitlist/settings", "owner", { twoTechPercent: 60 });
+      for (const id of made) await call("DELETE", `/visits/${id}`, "owner");
+    }
+  });
 });

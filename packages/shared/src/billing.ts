@@ -338,6 +338,8 @@ export const billingSettingsSchema = z.object({
   startPackagesOnAccept: z.boolean().optional(),
   /** Reminders for estimates nobody has answered. */
   estimateReminders: estimateReminderSettingsSchema.optional(),
+  /** Two techs on one stop take this percent of one tech's time (budgeted hours). */
+  twoTechPercent: z.number().int().min(20).max(100).optional(),
 });
 export type BillingSettings = z.infer<typeof billingSettingsSchema>;
 export const DEFAULT_BILLING_SETTINGS: BillingSettings = {
@@ -348,6 +350,7 @@ export const DEFAULT_BILLING_SETTINGS: BillingSettings = {
   requireCardOnFile: false,
   startPackagesOnAccept: false,
   estimateReminders: DEFAULT_ESTIMATE_REMINDERS,
+  twoTechPercent: 60,
 };
 
 export function termsLabel(days: number) {

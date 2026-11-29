@@ -106,6 +106,30 @@ export function historyMinutes(durations: number[]): { minutes: number | null; u
   return { minutes: Math.round(avg), used: kept.length, leftOut: recent.length - kept.length };
 }
 
+/** Two techs on one stop take this share of one tech's time, unless the company sets its own (Settings → Customers & Billing). */
+export const DEFAULT_TWO_TECH_PERCENT = 60;
+
+/**
+ * The share of one tech's time a stop takes with this many techs on it: 1 for one tech, the company's two-tech
+ * figure for two (three or more count as two until there's a figure for them). Stop times are turned into one-tech
+ * minutes with it (a 24-minute two-tech stop at 60% is 40 one-tech minutes), and estimates back into the crew's.
+ */
+export const crewFactor = (techs: number, twoTechPercent: number = DEFAULT_TWO_TECH_PERCENT) => (techs >= 2 ? Math.min(100, Math.max(20, twoTechPercent)) / 100 : 1);
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+};
+/**
+ * The two-tech figure from the company's own stops: for each property and service done both ways, its two-tech
+ * time against its one-tech time (the middle of each); the middle of those, as a percent, and how many properties
+ * it's from.
+ */
+export function learnedTwoTechPercent(groups: { one: number[]; two: number[] }[]): { percent: number | null; properties: number } {
+  const ratios = groups.filter((g) => g.one.some((m) => m > 0) && g.two.some((m) => m > 0)).map((g) => median(g.two.filter((m) => m > 0)) / median(g.one.filter((m) => m > 0)));
+  return { percent: ratios.length ? Math.round(median(ratios) * 100) : null, properties: ratios.length };
+}
+
 /** Stops Completed within this long of each other were finished together. */
 export const TOGETHER_MS = 2 * 60_000;
 

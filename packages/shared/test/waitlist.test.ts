@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eligibleFrom, historyMinutes, sizeMinutes, stopShares, waitBadges, waitBulkSchema, waitScheduleSchema } from "../src";
+import { crewFactor, eligibleFrom, historyMinutes, learnedTwoTechPercent, sizeMinutes, stopShares, waitBadges, waitBulkSchema, waitScheduleSchema } from "../src";
 
 describe("waiting list rules", () => {
   it("eligible from: the release date or the last service plus the minimum days, whichever is later", () => {
@@ -45,6 +45,15 @@ describe("waiting list rules", () => {
     expect(stopShares([{ id: "a", start: at(9, 0), end: at(9, 30), weight: 1 }, { id: "b", start: at(9, 0), end: at(10, 0), weight: 1 }, { id: "c", start: at(9, 35), end: at(9, 50), weight: 1 }]).get("c")).toBe(15);
     // On its own, a stop is just Arrived to Completed.
     expect(stopShares([{ id: "a", start: at(9, 0), end: at(9, 45), weight: 9 }]).get("a")).toBe(45);
+  });
+
+  it("crew size: two techs take the company's share of one tech's time; the figure from its own stops", () => {
+    expect(crewFactor(1)).toBe(1);
+    expect(crewFactor(2)).toBe(0.6);
+    expect(crewFactor(3, 50)).toBe(0.5);
+    // One property done both ways (40 alone, 24 with two) and one at 30 / 21: 60% and 70%, so 65% from 2 properties.
+    expect(learnedTwoTechPercent([{ one: [40, 42, 38], two: [24] }, { one: [30], two: [21, 21] }, { one: [50], two: [] }])).toEqual({ percent: 65, properties: 2 });
+    expect(learnedTwoTechPercent([{ one: [40], two: [] }])).toEqual({ percent: null, properties: 0 });
   });
 
   it("schedule and bulk requests", () => {

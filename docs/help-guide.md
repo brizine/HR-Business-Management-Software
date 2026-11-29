@@ -1701,6 +1701,14 @@ the list, then **Edit work orders** to schedule them.
     previous Completed (Arrived on both at 9:00, Completed at 9:30 and 10:00: half an hour each). Stops Completed
     within two minutes of each other share their time by lawn size (an hour shared by a 10,000 and a 5,000 sq ft
     lawn: about 38 and 22 minutes). The work order shows what it counts as beside its time on site.
+  - **Two techs on one stop:** a second tech doesn't halve the time on a property, but it shortens it. Stop times
+    are counted in one tech's minutes, using **Two techs take __% of one tech's time** (Settings → Customers &
+    billing, 60% to start; three or more count as two). At 60%, a 24-minute stop with two techs counts as 40 for one
+    tech, and a yard one tech does in 40 minutes is planned at 24 for two. How many techs: the people on the work
+    order (when it was completed, for past stops), else its crew's headcount; with neither, one. Putting a work order
+    with nobody on it onto a crew's day plans it for that crew. The lawn-size estimate is one tech's; typed hours are
+    used as they are. Beside the setting, **From your own stops** shows the figure from properties done both by one
+    tech and by two (the same services), with **Use** to take it.
 - **Edit work orders** schedules the selection in one step: the **date**, **truck / crew**, **appointment window**
   (left empty, each keeps its own) and **route order** (**Optimize into the route**, **Add to the end**, or **Keep
   the current order**). It shows what it adds to that crew's day ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue
