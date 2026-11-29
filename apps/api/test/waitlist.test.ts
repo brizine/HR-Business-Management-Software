@@ -90,6 +90,28 @@ describe("waiting list", () => {
     expect(await row(ID.bobNext)).toMatchObject({ estMinutes: 17, estSource: "size", badges: [], eligible: null });
   });
 
+  it("typed hours are the first visit's guess: the property's real times replace them from the first timed visit", async () => {
+    const add = async (prop: { c: string; p: string }, extra: Record<string, unknown>) =>
+      (await call("POST", "/visits", "owner", { title: "Extra", customerId: prop.c, propertyId: prop.p, scheduling: "waitlist", lines: [{ serviceTypeId: ID.fert, description: "Fertilizer", quantity: 1, unitPriceCents: 5000 }], ...extra })).body.id as string;
+    const ann = { c: ID.ann, p: ID.annProp }, bob = { c: ID.bob, p: ID.bobProp };
+    ID.grub = (await call("POST", "/service-types", "owner", { name: "Grub control", priceCents: 4000, setupMinutes: 2, minutesPer1000: 1 })).body.id;
+    const made = [
+      // Ann has one timed fertilizer visit (45 min): it replaces the 1.5 h typed, whole (not blended).
+      await add(ann, { budgetedHours: 1.5 }),
+      // Bob has none: the typed hours stand.
+      await add(bob, { budgetedHours: 1.5 }),
+      // Fertilizer and grub together: Ann's fertilizer-only visit doesn't time it, so the lawn size does (35 + 2 + 10).
+      await add(ann, { lines: [{ serviceTypeId: ID.fert, description: "Fertilizer", quantity: 1, unitPriceCents: 5000 }, { serviceTypeId: ID.grub, description: "Grub control", quantity: 1, unitPriceCents: 4000 }] }),
+    ];
+    try {
+      expect(await row(made[0])).toMatchObject({ estMinutes: 45, estSource: "history", estUsed: 1, estTyped: 90 });
+      expect(await row(made[1])).toMatchObject({ estMinutes: 90, estSource: "set", estTyped: 90 });
+      expect(await row(made[2])).toMatchObject({ estMinutes: 47, estSource: "size", estTyped: null });
+    } finally {
+      for (const id of made) await call("DELETE", `/visits/${id}`, "owner");
+    }
+  });
+
   it("is for managers", async () => {
     expect((await call("GET", "/waitlist", "tech")).status).toBe(403);
     expect((await call("GET", "/waitlist", "mgr")).status).toBe(200);

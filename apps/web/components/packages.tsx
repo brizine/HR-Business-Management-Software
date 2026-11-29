@@ -145,7 +145,7 @@ function PackageForm({ pkg, others, onDone }: { pkg: Package | null; others: Pac
           <thead><tr>
             <th style={{ minWidth: 150 }}>Round</th><th style={{ minWidth: 170 }}>Service</th><th>Start</th><th>End</th>
             <th style={{ width: 96 }} title="At least this many days after the property's last service">Min. days</th>
-            <th style={{ width: 96 }} title="Budgeted hours on the round's work order (blank: worked out from the lawn's size)">Hours</th>
+            <th style={{ width: 96 }} title="Budgeted hours on the round's work order, used until the property has a timed visit of this service (then its real times). Blank: worked out from the lawn's size">Hours</th>
             <th style={{ width: 150 }} title="Blank: the service's price for each property's lawn">Rate</th><th style={{ width: 80 }} />
           </tr></thead>
           <tbody>{rounds.map((r, i) => {

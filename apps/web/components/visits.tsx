@@ -370,7 +370,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
         )}
         {scheduling !== "waitlist" && <label>{scheduling === "repeat" ? "First date" : multi ? "First day" : "Date"}<input type="date" required value={date} onChange={(e) => { setDate(e.target.value); setRepeat((r) => followStart(r, e.target.value)); if (endDate <= e.target.value) setEndDate(plusDays(e.target.value, 1)); }} /></label>}
         {multi && scheduling === "single" && <label>Last day<input type="date" required min={date} value={endDate} onChange={(e) => setEndDate(e.target.value)} /></label>}
-        <label>Budgeted hours<input inputMode="decimal" value={hours} onChange={(e) => setHours(e.target.value)} placeholder={lineHours ? `${lineHours} (from the line items)` : "0"} /></label>
+        <label title="Used to plan the day until this property has a timed visit (Start to Complete) of these services; after that, its real times are used">Budgeted hours<input inputMode="decimal" value={hours} onChange={(e) => setHours(e.target.value)} placeholder={lineHours ? `${lineHours} (from the line items)` : "0"} /></label>
       </div>
       {scheduling !== "waitlist" && (
         <div className="row" style={{ gap: 16 }}>

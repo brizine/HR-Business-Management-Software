@@ -16,9 +16,13 @@ import { notifyContactCounts } from "./propertyContacts";
 
 export type EstSource = "set" | "history" | "size" | "none";
 
-/** Estimated minutes for work orders: the work order's own hours (locked), else the property's history, else lawn size × the service rate. */
+/**
+ * Estimated minutes for work orders. The property's own past visits of the same services (Start to Complete) come
+ * first; until there's one, the hours typed on the work order, else lawn size × the service rate. Typed hours are
+ * the first visit's guess: from the first timed visit on, the real times replace them (not blended with them).
+ */
 export async function estimateMinutes(rows: { id: string; propertyId: string | null; budgetedHours: number | null }[]) {
-  const out = new Map<string, { minutes: number | null; source: EstSource; used: number; leftOut: number }>();
+  const out = new Map<string, { minutes: number | null; source: EstSource; used: number; leftOut: number; typed: number | null }>();
   if (!rows.length) return out;
   const ids = rows.map((r) => r.id);
   const lines = await db.select({ visitId: visitLines.visitId, serviceTypeId: visitLines.serviceTypeId, sortOrder: visitLines.sortOrder, lawnArea: visitLines.lawnArea, lawnAreaSqFt: visitLines.lawnAreaSqFt }).from(visitLines).where(inArray(visitLines.visitId, ids));
@@ -26,24 +30,27 @@ export async function estimateMinutes(rows: { id: string; propertyId: string | n
   const rates = new Map((typeIds.length ? await db.select({ id: serviceTypes.id, setupMinutes: serviceTypes.setupMinutes, minutesPer1000: serviceTypes.minutesPer1000 }).from(serviceTypes).where(inArray(serviceTypes.id, typeIds)) : []).map((r) => [r.id, r]));
   const propIds = [...new Set(rows.map((r) => r.propertyId).filter((x): x is string => !!x))];
   const sizes = new Map((propIds.length ? await db.select({ id: properties.id, lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, custom: properties.custom }).from(properties).where(inArray(properties.id, propIds)) : []).map((p) => [p.id, p]));
-  // The property's past visits of the same main service, Start to Complete (newest first).
-  const past = !propIds.length ? [] : await db.select({ propertyId: visits.propertyId, startedAt: visits.startedAt, completedAt: visits.completedAt, serviceTypeId: sql<string | null>`(select l.service_type_id from visit_lines l where l.visit_id = "visits"."id" order by l.sort_order limit 1)` })
+  // The property's past visits, Start to Complete (newest first), with the services each one did.
+  const past = !propIds.length ? [] : await db.select({ propertyId: visits.propertyId, startedAt: visits.startedAt, completedAt: visits.completedAt, services: sql<string>`(select coalesce(string_agg(distinct l.service_type_id::text, ',' order by l.service_type_id::text), '') from visit_lines l where l.visit_id = "visits"."id")` })
     .from(visits).where(and(inArray(visits.propertyId, propIds), eq(visits.status, "completed"), isNotNull(visits.startedAt), isNotNull(visits.completedAt), gte(visits.completedAt, new Date(Date.now() - 2 * 365 * 86_400_000))))
     .orderBy(desc(visits.completedAt)).limit(20_000);
   const byLine = new Map<string, typeof lines>();
   for (const l of lines) byLine.set(l.visitId, [...(byLine.get(l.visitId) ?? []), l]);
   for (const r of rows) {
-    if (r.budgetedHours != null && r.budgetedHours > 0) { out.set(r.id, { minutes: Math.round(r.budgetedHours * 60), source: "set", used: 0, leftOut: 0 }); continue; }
+    const typed = r.budgetedHours != null && r.budgetedHours > 0 ? Math.round(r.budgetedHours * 60) : null;
     const ls = (byLine.get(r.id) ?? []).sort((a, b) => a.sortOrder - b.sortOrder);
     // Each line's time is for the part of the lawn it covers (a back-yard-only line takes less).
     const lawn = r.propertyId ? sizes.get(r.propertyId) ?? null : null;
     const sizeParts = ls.map((l) => (l.serviceTypeId && rates.get(l.serviceTypeId) ? sizeMinutes(rates.get(l.serviceTypeId)!, lineSqFt(l, lawn)) : null)).filter((m): m is number => m != null);
     const size = sizeParts.length ? sizeParts.reduce((a, b) => a + b, 0) : null;
-    const main = ls.find((l) => l.serviceTypeId)?.serviceTypeId ?? null;
-    const durations = main ? past.filter((p) => p.propertyId === r.propertyId && p.serviceTypeId === main).map((p) => (p.completedAt!.getTime() - p.startedAt!.getTime()) / 60_000) : [];
-    const h = historyMinutes(durations, size);
-    if (h.minutes != null) out.set(r.id, { minutes: h.minutes, source: "history", used: h.used, leftOut: h.leftOut });
-    else out.set(r.id, { minutes: size, source: size != null ? "size" : "none", used: 0, leftOut: 0 });
+    // Past visits that did the same services (a fertilizer-and-grub visit isn't timed by fertilizer-only ones).
+    const services = [...new Set(ls.map((l) => l.serviceTypeId).filter((x): x is string => !!x))].sort().join(",");
+    const durations = services ? past.filter((p) => p.propertyId === r.propertyId && p.services === services).map((p) => (p.completedAt!.getTime() - p.startedAt!.getTime()) / 60_000) : [];
+    // With typed hours, the real times take over from the first visit; otherwise one or two are blended with the size estimate.
+    const h = historyMinutes(durations, typed != null ? null : size);
+    if (h.minutes != null) out.set(r.id, { minutes: h.minutes, source: "history", used: h.used, leftOut: h.leftOut, typed });
+    else if (typed != null) out.set(r.id, { minutes: typed, source: "set", used: 0, leftOut: 0, typed });
+    else out.set(r.id, { minutes: size, source: size != null ? "size" : "none", used: 0, leftOut: 0, typed });
   }
   return out;
 }
@@ -60,7 +67,7 @@ export async function customersWithCard(customerIds: string[], today: string) {
 export type WaitRow = {
   id: string; number: number; title: string; status: string; date: string | null; priority: Priority; releaseOn: string | null; dueBy: string | null; minDaysAfterLast: number | null;
   eligible: string | null; lastServiceOn: string | null; waitingDays: number; windowStart: string | null; windowEnd: string | null; backReason: string | null;
-  estMinutes: number | null; estSource: EstSource; estUsed: number; estLeftOut: number; totalCents: number; crewId: string | null; preferredCrewId: string | null;
+  estMinutes: number | null; estSource: EstSource; estUsed: number; estLeftOut: number; estTyped: number | null; totalCents: number; crewId: string | null; preferredCrewId: string | null;
   service: { id: string | null; name: string }; serviceTypeIds: string[]; tagIds: string[];
   customer: { id: string; name: string; notifyBefore: NotifyBefore; tagIds: string[] };
   /** `notifyContacts`: how many contacts on the property (tenants and the like) get its service notifications. */
@@ -103,7 +110,7 @@ export async function waitingList(companyId: string, o: { upcoming?: boolean; id
       return {
         id: v.id, number: v.number, title: v.title, status: v.status, date: v.date, priority: (v.priority || "normal") as Priority, releaseOn: v.releaseOn, dueBy: v.dueBy, minDaysAfterLast: v.minDaysAfterLast,
         eligible, lastServiceOn: lastOn, waitingDays: Math.max(0, Math.floor((now - (v.waitingSince ?? v.createdAt).getTime()) / 86_400_000)),
-        windowStart: v.windowStart, windowEnd: v.windowEnd, backReason: v.backReason, estMinutes: e.minutes, estSource: e.source, estUsed: e.used, estLeftOut: e.leftOut, totalCents: v.totalCents ?? 0,
+        windowStart: v.windowStart, windowEnd: v.windowEnd, backReason: v.backReason, estMinutes: e.minutes, estSource: e.source, estUsed: e.used, estLeftOut: e.leftOut, estTyped: e.typed, totalCents: v.totalCents ?? 0,
         crewId: v.crewId, preferredCrewId: p.preferredCrewId,
         service: { id: main?.serviceTypeId ?? null, name: main?.name ?? main?.description ?? v.title }, serviceTypeIds: [...new Set(ls.map((l) => l.serviceTypeId).filter((x): x is string => !!x))], tagIds: v.tagIds,
         customer: { id: c.id, name: customerName(c), notifyBefore: (c.notifyBefore || "none") as NotifyBefore, tagIds: c.tagIds },

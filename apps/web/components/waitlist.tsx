@@ -19,7 +19,7 @@ import { ErrorBox } from "./ui";
 export type WaitRow = {
   id: string; number: number; title: string; status: string; date: string | null; priority: Priority; releaseOn: string | null; dueBy: string | null; minDaysAfterLast: number | null;
   eligible: string | null; lastServiceOn: string | null; waitingDays: number; windowStart: string | null; windowEnd: string | null; backReason: string | null;
-  estMinutes: number | null; estSource: "set" | "history" | "size" | "none"; estUsed: number; estLeftOut: number; totalCents: number; crewId: string | null; preferredCrewId: string | null;
+  estMinutes: number | null; estSource: "set" | "history" | "size" | "none"; estUsed: number; estLeftOut: number; estTyped: number | null; totalCents: number; crewId: string | null; preferredCrewId: string | null;
   service: { id: string | null; name: string }; serviceTypeIds: string[]; tagIds: string[];
   customer: { id: string; name: string; notifyBefore: NotifyBefore; tagIds: string[] };
   property: { id: string; address: string; street: string; city: string | null; zip: string | null; lat: number | null; lng: number | null; mapCode: string | null; sqFt: number | null; pets: string | null; tagIds: string[]; notifyContacts?: number };
@@ -65,10 +65,10 @@ export function Badges({ badges }: { badges: WaitBadge[] }) {
 function EstHours({ r }: { r: WaitRow }) {
   if (r.estMinutes == null) return <span className="muted" title="No estimate yet: set setup and per-1,000 sq ft minutes on the service in the price list, or give the work order budgeted hours">—</span>;
   const h = hoursText(r.estMinutes);
-  if (r.estSource === "set") return <span title="Set on the work order (budgeted hours)">{h} <span aria-label="set by the office">🔒</span></span>;
+  if (r.estSource === "set") return <span title="Typed on the work order (budgeted hours). Used until this property has a timed visit of this service; then its real times take over">{h} <span aria-label="typed by the office">✎</span></span>;
   if (r.estSource === "size") return <span title="Estimated from the lawn size and the service's minutes per 1,000 sq ft">~{h}</span>;
   return (
-    <span title={`From this property's last ${r.estUsed} visit${r.estUsed === 1 ? "" : "s"} of this service${r.estUsed < 3 ? ", blended with the size estimate" : ""}${r.estLeftOut ? `; ${r.estLeftOut} left out as far off the usual` : ""}`}>
+    <span title={`From this property's last ${r.estUsed} visit${r.estUsed === 1 ? "" : "s"} of this service${r.estTyped != null ? ` (in place of the ${hoursText(r.estTyped)} typed on the work order)` : r.estUsed < 3 ? ", blended with the size estimate" : ""}${r.estLeftOut ? `; ${r.estLeftOut} left out as far off the usual` : ""}`}>
       {h}{r.estLeftOut ? <span className="wl-flag" aria-label="Some visits were left out"> !</span> : null}
     </span>
   );
