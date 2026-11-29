@@ -1778,6 +1778,10 @@ export const estimates = pgTable(
     /** Its package started on the property (and its add-ons made into work orders), and when. */
     propertyPackageId: uuid("property_package_id").references((): AnyPgColumn => propertyPackages.id, { onDelete: "set null" }),
     startedAt: timestamp("started_at", { withTimezone: true }),
+    /** Sent as part of a prepay offer: Accept prepays with this discount ("percent" or "amount" in cents), or Pay As We Go. */
+    prepayOfferId: uuid("prepay_offer_id").references((): AnyPgColumn => prepayOffers.id, { onDelete: "set null" }),
+    prepayDiscountKind: text("prepay_discount_kind"),
+    prepayDiscountValue: doublePrecision("prepay_discount_value"),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     custom: jsonb("custom").$type<CustomValues>().notNull().default({}),
     /** Deposit to accept: "default" (the company's rule), "none", or "custom" (depositKind/depositValue: cents or %). */
@@ -1827,6 +1831,38 @@ export const estimateLines = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [index("estimate_lines_estimate_idx").on(t.estimateId)],
+);
+
+/**
+ * Prepay offers (Billing → Prepay Offers): next season's program sent to many customers at once, each as their own
+ * estimate priced for their lawn; prepaying gets the discount and the tag.
+ */
+export const prepayOffers = pgTable(
+  "prepay_offers",
+  {
+    id: id(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    seasonYear: integer("season_year").notNull(),
+    templateId: uuid("template_id").references((): AnyPgColumn => estimateTemplates.id, { onDelete: "set null" }),
+    discountKind: text("discount_kind").notNull().default("percent"),
+    discountValue: doublePrecision("discount_value").notNull(),
+    deadline: date("deadline").notNull(),
+    via: text("via").array().notNull(),
+    tagName: text("tag_name").notNull(),
+    emailSubject: text("email_subject").notNull(),
+    emailBody: text("email_body").notNull(),
+    textBody: text("text_body").notNull(),
+    /** Who it was last sent to (the filter), and how the sending went. */
+    recipients: jsonb("recipients").$type<{ tagIds: string[]; packageId?: string | null }>(),
+    sendingAt: timestamp("sending_at", { withTimezone: true }),
+    sentDoneAt: timestamp("sent_done_at", { withTimezone: true }),
+    problems: jsonb("problems").$type<{ estimateId: string; customer: string; error: string }[]>().notNull().default([]),
+    createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("prepay_offers_company_idx").on(t.companyId)],
 );
 
 /** Estimate templates (Resources → Estimate Templates): a package and add-ons, ready to quote. */

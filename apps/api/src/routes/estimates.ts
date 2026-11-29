@@ -3,12 +3,13 @@ import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-o
 import { z } from "zod";
 import {
   ESTIMATE_STATUSES, ESTIMATE_STATUS_LABELS, customerName, estimateLineAmount, estimateResponseSchema, estimateSchema, estimateTotals, formatAddress,
-  formatMoney, lineAreaValues, lineIncluded, sendEstimateSchema, type EstimateInput, type EstimateResponse,
-  systemTemplate, toE164,
+  formatMoney, lineAreaValues, lineIncluded, sendEstimateSchema, type EstimateInput, type EstimateResponse, type SendEstimateInput,
+  systemTemplate, toE164, prepayDiscountCents, prepaySavingsText,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { companies, customers, employees, estimateLines, estimates, invoiceLines, invoices, packageLines, packages, properties, visits } from "../db/schema";
+import { companies, customers, employees, estimateLines, estimates, invoiceLines, invoices, packageLines, packages, prepayOffers, properties, visits } from "../db/schema";
 import { startFromEstimate, startedText } from "../lib/estimateStart";
+import { startPrepay } from "../lib/prepayOffers";
 import { finishSetup, methodsFor, startSetup } from "../lib/paymentMethods";
 import { authenticate, requireRole } from "../lib/auth";
 import { WEB_URL, emailTransport } from "../lib/channels";
@@ -33,7 +34,7 @@ type Estimate = typeof estimates.$inferSelect;
 type Line = typeof estimateLines.$inferSelect;
 
 /** Numbered per company from 1000 (like Homeworks). */
-async function nextEstimateNumber(tx: Tx, companyId: string) {
+export async function nextEstimateNumber(tx: Tx, companyId: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`estimates:${companyId}`}))`);
   const [r] = await tx.select({ n: sql<number | null>`max(${estimates.number})` }).from(estimates).where(eq(estimates.companyId, companyId));
   return Math.max(999, r?.n ?? 999) + 1;
@@ -94,6 +95,7 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
   const totals = estimateTotals(lines, e.discountPercent, chosen);
   const today = await companyToday(e.companyId);
   const expired = !!e.validUntil && e.validUntil < today && (e.status === "sent" || e.status === "changes");
+  const [offer] = e.prepayOfferId ? await db.select({ id: prepayOffers.id, name: prepayOffers.name }).from(prepayOffers).where(eq(prepayOffers.id, e.prepayOfferId)) : [];
   const base = {
     id: e.id, number: e.number, title: e.title, status: e.status, statusLabel: ESTIMATE_STATUS_LABELS[e.status as keyof typeof ESTIMATE_STATUS_LABELS] ?? e.status,
     issueDate: e.issueDate, validUntil: e.validUntil, poNumber: e.poNumber, discountPercent: e.discountPercent, expired,
@@ -103,6 +105,12 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
     respondedBy: e.respondedBy, chosenLineIds: e.chosenLineIds ?? null,
     subtotalCents: totals.subtotalCents, discountCents: totals.discountCents, taxCents: totals.taxCents, totalCents: totals.totalCents,
     deposit: await depositView(e, totals.totalCents),
+    /** A prepay offer: Accept prepays with this discount (also on add-ons), or Pay As We Go; no Decline. */
+    prepay: e.prepayOfferId ? {
+      kind: e.prepayDiscountKind, value: e.prepayDiscountValue, savings: prepaySavingsText(e.prepayDiscountKind, e.prepayDiscountValue),
+      discountCents: prepayDiscountCents(e.prepayDiscountKind, e.prepayDiscountValue, totals.subtotalCents - totals.discountCents),
+      deadline: e.validUntil, offerId: e.prepayOfferId, offerName: offer?.name ?? null,
+    } : null,
     /** The package(s) on it: their rounds are always included. */
     packages: pkgs.map((p) => ({ ...p, rounds: lines.filter((l) => l.packageId === p.id).length, totalCents: lines.filter((l) => l.packageId === p.id).reduce((sum, l) => sum + l.amountCents, 0) })),
     lines: lines.map((l) => ({
@@ -157,6 +165,53 @@ const listQuery = z.object({
 });
 
 /** Estimates (Billing → Estimates), for managers in Customers & billing. */
+/**
+ * Sends an estimate by email (the PDF and the link), by text (the link and each service's price per application), or
+ * both. Everything is checked before anything goes, so a half-sent estimate is rare; a text the texting service
+ * refuses is reported back. A prepay offer sends its own wording (`wording`).
+ */
+export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: string | null, wording?: { emailSubject: string; emailBody: string; textBody: string }) {
+  const companyId = e.companyId;
+  if (e.status === "accepted" || e.status === "declined") throw new HttpError(400, `It's already ${e.status}`);
+  const [cust] = await db.select().from(customers).where(eq(customers.id, e.customerId));
+  const byEmail = body.via.includes("email"), byText = body.via.includes("text");
+  const to = byEmail ? body.emailTo ?? cust.email : null;
+  if (byEmail && !to) throw new HttpError(400, "This customer has no email address. Add one, enter where to send it, or send it by text");
+  const transport = byEmail ? emailTransport() : null;
+  if (byEmail && !transport) throw new HttpError(400, "Email isn't set up on this server yet");
+  const phone = byText ? (body.textTo ? toE164(body.textTo) : textNumberFor(cust)) : null;
+  if (byText) {
+    if (!(await textingConfig(companyId))) throw new HttpError(400, "Texting isn't connected (Settings → Integrations)");
+    if (cust.textOptOutAt) throw new HttpError(400, `${customerName(cust)} replied STOP to texts, so they can't be texted until they reply START. Send it by email`);
+    if (!phone) throw new HttpError(400, body.textTo ? `${body.textTo} isn't a phone number that can get texts` : "This customer has no mobile number. Add one, enter where to text it, or send it by email");
+  }
+  const [u] = await db.update(estimates).set({
+    status: "sent", token: e.token ?? randomToken(24), sentAt: new Date(), sentVia: body.via,
+    ...(byEmail ? { emailedTo: to } : {}), ...(byText ? { textedTo: phone, textedAt: new Date() } : {}), updatedAt: new Date(),
+  }).where(eq(estimates.id, e.id)).returning();
+  // The estimate templates chosen in Resources → Templates (Crewdesk's own unless others were picked), or the offer's wording.
+  const chosen = await messageTemplates(companyId, "estimate");
+  if (byEmail) {
+    const pdf = await pdfFor(u);
+    const tpl = wording ? { id: null, subject: wording.emailSubject, body: plainToHtml(wording.emailBody) }
+      : chosen.email ?? { id: null, subject: systemTemplate("estimate_email")!.subject!, body: systemTemplate("estimate_email")!.body };
+    await sendTemplateEmail({
+      companyId, template: tpl, to: to!, ctx: { estimateId: u.id, message: body.message }, transactional: true,
+      attachments: chosen.attachPdf || !chosen.email ? [{ filename: `Estimate-${u.number}.pdf`, content: Buffer.from(pdf), contentType: "application/pdf" }] : [],
+    });
+  }
+  let textError: string | null = null;
+  if (byText) {
+    const tpl = wording ? { body: wording.textBody } : chosen.text ?? { body: systemTemplate("estimate_text")!.body };
+    const r = await sendTemplateText({ companyId, template: tpl, ctx: { estimateId: u.id }, by, to: phone }).catch((err) => ({ sent: false, error: (err as Error).message, skipped: undefined }));
+    if (!r.sent) textError = ("error" in r && r.error) || r.skipped || "The text didn't go";
+  }
+  return { ...(await estimateView(u, { office: true })), textError };
+}
+
+/** Plain words with blank lines between paragraphs, as an email body. */
+const plainToHtml = (t: string) => t.split(/\n{2,}/).map((p) => `<p>${p.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!).replace(/\n/g, "<br>")}</p>`).join("\n");
+
 const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
   app.addHook("preHandler", requireRole("manager", AREA));
@@ -292,42 +347,8 @@ const routes: FastifyPluginAsync = async (app) => {
    */
   app.post<{ Params: { id: string } }>("/:id/send", async (req) => {
     const body = parse(sendEstimateSchema, req.body ?? {});
-    const { companyId, sub } = req.user;
-    const e = await find(companyId, req.params.id);
-    if (e.status === "accepted" || e.status === "declined") throw new HttpError(400, `It's already ${e.status}`);
-    const [cust] = await db.select().from(customers).where(eq(customers.id, e.customerId));
-    const byEmail = body.via.includes("email"), byText = body.via.includes("text");
-    const to = byEmail ? body.emailTo ?? cust.email : null;
-    if (byEmail && !to) throw new HttpError(400, "This customer has no email address. Add one, enter where to send it, or send it by text");
-    const transport = byEmail ? emailTransport() : null;
-    if (byEmail && !transport) throw new HttpError(400, "Email isn't set up on this server yet");
-    const phone = byText ? (body.textTo ? toE164(body.textTo) : textNumberFor(cust)) : null;
-    if (byText) {
-      if (!(await textingConfig(companyId))) throw new HttpError(400, "Texting isn't connected (Settings → Integrations)");
-      if (cust.textOptOutAt) throw new HttpError(400, `${customerName(cust)} replied STOP to texts, so they can't be texted until they reply START. Send it by email`);
-      if (!phone) throw new HttpError(400, body.textTo ? `${body.textTo} isn't a phone number that can get texts` : "This customer has no mobile number. Add one, enter where to text it, or send it by email");
-    }
-    const [u] = await db.update(estimates).set({
-      status: "sent", token: e.token ?? randomToken(24), sentAt: new Date(), sentVia: body.via,
-      ...(byEmail ? { emailedTo: to } : {}), ...(byText ? { textedTo: phone, textedAt: new Date() } : {}), updatedAt: new Date(),
-    }).where(eq(estimates.id, e.id)).returning();
-    // The estimate templates chosen in Resources → Templates (Crewdesk's own unless others were picked).
-    const chosen = await messageTemplates(companyId, "estimate");
-    if (byEmail) {
-      const pdf = await pdfFor(u);
-      const tpl = chosen.email ?? { id: null, subject: systemTemplate("estimate_email")!.subject!, body: systemTemplate("estimate_email")!.body };
-      await sendTemplateEmail({
-        companyId, template: tpl, to: to!, ctx: { estimateId: u.id, message: body.message }, transactional: true,
-        attachments: chosen.attachPdf || !chosen.email ? [{ filename: `Estimate-${u.number}.pdf`, content: Buffer.from(pdf), contentType: "application/pdf" }] : [],
-      });
-    }
-    let textError: string | null = null;
-    if (byText) {
-      const tpl = chosen.text ?? { body: systemTemplate("estimate_text")!.body };
-      const r = await sendTemplateText({ companyId, template: tpl, ctx: { estimateId: u.id }, by: sub, to: phone }).catch((err) => ({ sent: false, error: (err as Error).message, skipped: undefined }));
-      if (!r.sent) textError = ("error" in r && r.error) || r.skipped || "The text didn't go";
-    }
-    return { ...(await estimateView(u, { office: true })), textError };
+    const e = await find(req.user.companyId, req.params.id);
+    return sendEstimateBy(e, body, req.user.sub);
   });
 
   /**
@@ -489,6 +510,8 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     if (e.status === "accepted" || e.status === "declined") throw new HttpError(400, `This estimate was already ${e.status}. Questions? Call or email us`);
     if (e.validUntil && e.validUntil < (await companyToday(e.companyId))) throw new HttpError(400, "This estimate has expired. Call or email us for an updated one");
     if (r.action === "accept" && !r.name) throw new HttpError(400, "Type your name to accept");
+    // A prepay offer renews their service: no declining or changes online (they call or email the office).
+    if (e.prepayOfferId && r.action !== "accept") throw new HttpError(400, "To make changes or cancel, please call or email us");
     let depositDue = 0;
     if (r.action === "accept") {
       const need = await depositNeeded(e, r.selectedLineIds);
@@ -508,6 +531,20 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     if (!r.name) throw new HttpError(400, "Type your name to accept");
     const started = await startDeposit(e, { selectedLineIds: r.selectedLineIds, name: r.name, comment: r.comment ?? null });
     if ("accepted" in started) return { accepted: true, ...(await out((await db.select().from(estimates).where(eq(estimates.id, e.id)))[0])) };
+    return { ...started.payment, prepaymentId: started.prepaymentId };
+  });
+
+  /**
+   * Accept on a prepay offer: pay the season now, less the prepay discount (on the add-ons they chose too). Paying it
+   * accepts the estimate and tags them; confirmed like a deposit (below).
+   */
+  app.post<{ Params: { token: string } }>("/:token/prepay", limited, async (req) => {
+    const r = parse(estimateResponseSchema, { ...(req.body as object), action: "accept" });
+    const e = await byToken(req.params.token);
+    if (e.status === "accepted" || e.status === "declined") throw new HttpError(400, `This estimate was already ${e.status}. Questions? Call or email us`);
+    if (e.validUntil && e.validUntil < (await companyToday(e.companyId))) throw new HttpError(400, "This offer has ended. Call or email us");
+    if (!r.name) throw new HttpError(400, "Type your name to accept");
+    const started = await startPrepay(e, { selectedLineIds: r.selectedLineIds, name: r.name, comment: r.comment ?? null });
     return { ...started.payment, prepaymentId: started.prepaymentId };
   });
 

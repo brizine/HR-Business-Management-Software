@@ -79,6 +79,11 @@ export async function recordResponse(e: Estimate, r: EstimateResponse, by: { cus
     respondedBy: "customer" in by ? "customer" : "office", respondedById: "employeeId" in by ? by.employeeId : null, pendingResponse: null, updatedAt: new Date(),
   }).where(eq(estimates.id, e.id)).returning();
   await updateTotals(db, u.id, lines, u.discountPercent, chosen ? new Set(chosen) : null);
+  // A prepay offer prepaid: the customer gets the offer's tag (e.g. PrePay2027).
+  if (status === "accepted" && o.depositPaid && e.prepayOfferId) {
+    const { tagPrepaid } = await import("./prepayOffers");
+    await db.transaction((tx) => tagPrepaid(tx, u)).catch((err) => console.error("tagging a prepay failed", (err as Error).message));
+  }
   // A package on it, and the company starts packages as soon as they're accepted: the property goes on the package
   // and the add-ons become work orders now. If that can't be done, the office hears why and starts it by hand.
   let started: string | null = null, startError: string | null = null;
@@ -95,7 +100,7 @@ export async function recordResponse(e: Estimate, r: EstimateResponse, by: { cus
     const [fresh] = await db.select().from(estimates).where(eq(estimates.id, e.id));
     const who = customerName(cust);
     const words = status === "accepted" ? `accepted (${formatMoney(fresh.totalCents)})` : status === "declined" ? "declined" : "asked for changes to";
-    const deposit = o.depositPaid ? ` and paid a ${formatMoney(o.depositPaid.cents)} deposit (PP-${o.depositPaid.number})` : "";
+    const deposit = o.depositPaid ? (e.prepayOfferId ? ` and prepaid ${formatMoney(o.depositPaid.cents)} (PP-${o.depositPaid.number})` : ` and paid a ${formatMoney(o.depositPaid.cents)} deposit (PP-${o.depositPaid.number})`) : e.prepayOfferId && status === "accepted" ? " (pay as we go)" : "";
     const managers = await staffWithRole(e.companyId, "manager", AREA);
     const body = [
       r.comment ? `"${r.comment.slice(0, 200)}"` : null,

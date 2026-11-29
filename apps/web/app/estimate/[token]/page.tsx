@@ -1,6 +1,6 @@
 "use client";
 import { Fragment, use, useEffect, useState } from "react";
-import { depositCents, estimateTotals, formatMoney, formatTaxRate, visitsText, type DepositRule } from "@crewdesk/shared";
+import { depositCents, estimateTotals, formatMoney, formatTaxRate, prepayDiscountCents, visitsText, type DepositRule } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
 import { PortalFrame, StripePay, longDate, type PortalCompany, type PortalPayments } from "@/components/portal";
 import { useStripeSetup } from "@/components/payment-methods";
@@ -16,16 +16,21 @@ type Data = {
     subtotalCents: number; discountCents: number; taxCents: number; totalCents: number; deposit: Deposit | null;
     lines: { id: string; description: string; quantity: number; unitPriceCents: number; visits: number; taxRate: number; amountCents: number; optional: boolean; selected: boolean; recommended: boolean; included: boolean; address: string | null; packageId?: string | null; packageName?: string | null }[];
     packages?: { id: string; name: string; rounds: number; totalCents: number }[];
+    /** A prepay offer: Accept prepays with the discount, or Pay As We Go; there's no Decline. */
+    prepay?: { kind: string; value: number; savings: string; discountCents: number; deadline: string | null } | null;
   };
 };
 
-/** The customer's estimate link (from the email): see it, choose options, and accept, decline or ask for changes. No sign-in. */
+/**
+ * The customer's estimate link (from the email or text): see it, choose options, and accept, decline or ask for changes.
+ * No sign-in. A prepay offer has two choices instead: Accept (prepay now with the discount) or Pay As We Go.
+ */
 export default function EstimatePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
-  const [mode, setMode] = useState<null | "accept" | "decline" | "changes">(null);
+  const [mode, setMode] = useState<null | "accept" | "decline" | "changes" | "payg">(null);
   const [name, setName] = useState("");
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,6 +59,13 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
   const dep = e.deposit;
   const depNow = !dep ? 0 : live && (dep.status === "due" || dep.status === "requested" || dep.status === "none") ? depositCents(dep.rule, t.totalCents) : dep.cents;
   const payDeposit = live && depNow > 0 && dep!.online && data.payments.enabled;
+  // A prepay offer: the discount follows what they've ticked (add-ons too).
+  const offer = e.prepay ?? null;
+  const prepayOff = offer ? prepayDiscountCents(offer.kind, offer.value, t.subtotalCents - t.discountCents) : 0;
+  const prepayCents = t.totalCents - prepayOff;
+  const prepaid = offer && dep && (dep.status === "paid" || dep.status === "clearing") ? dep : null;
+  const canPrepay = live && !!offer && data.payments.enabled;
+  const co = data.company;
   const respond = async (action: "accept" | "decline" | "changes") => {
     setBusy(true); setFormError(null);
     try { load(await api<Data>(`/public/estimates/${token}/respond`, { body: { action, selectedLineIds: [...chosen], name: name || undefined, comment: comment || undefined } })); setMode(null); }
@@ -68,13 +80,20 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
             <h1 className="pt-h1" style={{ margin: "4px 0" }}>{e.title || `Estimate ${e.number}`}</h1>
             <div className="pt-muted">{longDate(e.issueDate)}{e.validUntil ? ` · good until ${longDate(e.validUntil)}` : ""}{e.serviceAddress ? ` · ${e.serviceAddress}` : ""}</div>
           </div>
-          <div className="pt-right"><div className="pt-amount">{formatMoney(t.totalCents)}</div></div>
+          <div className="pt-right">
+            <div className="pt-amount">{formatMoney(offer && (live || prepaid) ? prepaid?.cents ?? prepayCents : t.totalCents)}</div>
+            {offer && live && <div className="pt-muted small">if you prepay · {formatMoney(t.totalCents)} pay as we go</div>}
+          </div>
         </div>
-        {e.status === "accepted" && <p className="pt-note ok" role="status">Accepted{e.responseName ? ` by ${e.responseName}` : ""} on {longDate(e.respondedAt!.slice(0, 10))}{dep?.status === "paid" ? `, with a ${formatMoney(dep.cents)} deposit` : dep?.status === "clearing" ? `, with a ${formatMoney(dep.cents)} deposit from your bank (clearing)` : ""}. Thank you! We&apos;ll be in touch to schedule.</p>}
+        {offer && live && <p className="pt-note ok">Prepay by {offer.deadline ? longDate(offer.deadline) : "the deadline"} and save {offer.savings}{offer.kind === "percent" ? ", add-ons included" : ""}.</p>}
+        {e.status === "accepted" && offer && <p className="pt-note ok" role="status">{prepaid
+          ? `Prepaid ${formatMoney(prepaid.cents)}${prepaid.status === "clearing" ? " from your bank (clearing)" : ""} on ${longDate(localDay(e.respondedAt!))}${e.responseName ? ` by ${e.responseName}` : ""}. Thank you!`
+          : `Accepted${e.responseName ? ` by ${e.responseName}` : ""} on ${longDate(localDay(e.respondedAt!))}: pay as we go, billed as each service is done. Thank you!`}</p>}
+        {e.status === "accepted" && !offer && <p className="pt-note ok" role="status">Accepted{e.responseName ? ` by ${e.responseName}` : ""} on {longDate(localDay(e.respondedAt!))}{dep?.status === "paid" ? `, with a ${formatMoney(dep.cents)} deposit` : dep?.status === "clearing" ? `, with a ${formatMoney(dep.cents)} deposit from your bank (clearing)` : ""}. Thank you! We&apos;ll be in touch to schedule.</p>}
         {paidNote && <p className="pt-note ok" role="status">{paidNote}</p>}
         {e.status === "declined" && <p className="pt-note warn" role="status">You declined this estimate. Changed your mind? Call or email us.</p>}
         {e.status === "changes" && <p className="pt-note warn" role="status">You asked for changes{e.responseComment ? `: "${e.responseComment}"` : ""}. We&apos;ll send an updated estimate. You can still accept this one as it is.</p>}
-        {e.expired && <p className="pt-note warn">This estimate has expired. Call or email us for an updated one.</p>}
+        {e.expired && <p className="pt-note warn">{offer ? `This offer ended on ${longDate(offer.deadline ?? e.validUntil!)}. Call or email us.` : "This estimate has expired. Call or email us for an updated one."}</p>}
 
         <ul className="pt-list" style={{ marginTop: 12 }}>
           {e.lines.map((l, k) => {
@@ -111,16 +130,63 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
           {t.discountCents > 0 && <><dt>Discount ({e.discountPercent}%)</dt><dd>-{formatMoney(t.discountCents)}</dd></>}
           {(taxed || t.taxCents > 0) && <><dt>{data.taxName || "Sales tax"}</dt><dd>{formatMoney(t.taxCents)}</dd></>}
           <dt><strong>Total</strong></dt><dd><strong>{formatMoney(t.totalCents)}</strong></dd>
-          {depNow > 0 && <><dt>{dep!.status === "paid" ? "Deposit paid" : dep!.status === "clearing" ? "Deposit (clearing)" : "Deposit to accept"}</dt><dd>{formatMoney(depNow)}</dd></>}
+          {offer && !prepaid && live && <><dt>Prepay discount ({offer.savings})</dt><dd>-{formatMoney(prepayOff)}</dd><dt><strong>If you prepay</strong></dt><dd><strong>{formatMoney(prepayCents)}</strong></dd></>}
+          {prepaid && <><dt>Prepay discount ({offer!.savings})</dt><dd>-{formatMoney(t.totalCents - prepaid.cents)}</dd><dt><strong>{prepaid.status === "clearing" ? "Prepaid (clearing)" : "Prepaid"}</strong></dt><dd><strong>{formatMoney(prepaid.cents)}</strong></dd></>}
+          {!offer && depNow > 0 && <><dt>{dep!.status === "paid" ? "Deposit paid" : dep!.status === "clearing" ? "Deposit (clearing)" : "Deposit to accept"}</dt><dd>{formatMoney(depNow)}</dd></>}
         </dl>
-        {live && depNow > 0 && <p className="pt-muted small">{payDeposit ? `A ${formatMoney(depNow)} deposit is paid when you accept. It goes toward your invoices for this work.` : `A ${formatMoney(depNow)} deposit is due before we start. We'll contact you about it after you accept.`}</p>}
+        {!offer && live && depNow > 0 && <p className="pt-muted small">{payDeposit ? `A ${formatMoney(depNow)} deposit is paid when you accept. It goes toward your invoices for this work.` : `A ${formatMoney(depNow)} deposit is due before we start. We'll contact you about it after you accept.`}</p>}
         {e.customerNotes && <><h2 className="pt-h2">Notes</h2><p style={{ whiteSpace: "pre-wrap" }}>{e.customerNotes}</p></>}
         {e.terms && <><h2 className="pt-h2">Terms</h2><p className="pt-muted" style={{ whiteSpace: "pre-wrap" }}>{e.terms}</p></>}
       </div>
 
       {e.status === "accepted" && data.card?.needed && data.payments.enabled && <CardStep token={token} onSaved={load} />}
 
-      {live && (
+      {live && offer && (
+        <div className="pt-card pt-pay">
+          {mode === null && (
+            <>
+              <ul className="pt-list prepay-choices">
+                {data.payments.enabled && <li className="pt-row static"><span><strong>Accept</strong><span className="pt-muted block">Prepay now and save {formatMoney(prepayOff)}.</span></span><span className="pt-right"><strong>{formatMoney(prepayCents)}</strong></span></li>}
+                <li className="pt-row static"><span><strong>Pay As We Go</strong><span className="pt-muted block">Billed as each service is done.</span></span><span className="pt-right"><strong>{formatMoney(t.totalCents)}</strong></span></li>
+              </ul>
+              <div className="pt-actions" style={{ flexWrap: "wrap" }}>
+                {data.payments.enabled && <button className="pt-btn primary big" onClick={() => setMode("accept")}>Accept</button>}
+                <button className={`pt-btn big${data.payments.enabled ? "" : " primary"}`} onClick={() => setMode("payg")}>Pay As We Go</button>
+              </div>
+              {!data.payments.enabled && <p className="pt-muted small">To prepay and save {offer.savings}, call or email us.</p>}
+            </>
+          )}
+          {mode === "accept" && (
+            <div>
+              <h2 className="pt-h2">Accept and Prepay</h2>
+              <p className="pt-muted">Type your name to accept {e.title ? `"${e.title}"` : `estimate ${e.number}`}{e.terms ? " and its terms" : ""}, then pay {formatMoney(prepayCents)} (you save {formatMoney(prepayOff)}). It goes toward your invoices as each service is done, and it&apos;s accepted once the payment goes through.</p>
+              <label className="pt-field">Your name<input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus /></label>
+              <label className="pt-field">Anything we should know? (optional)<textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>
+              {!name.trim() && <p className="pt-muted small">Type your name to continue to the payment.</p>}
+              <div className="pt-actions"><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
+            </div>
+          )}
+          {mode === "payg" && (
+            <form onSubmit={(ev) => { ev.preventDefault(); respond("accept"); }}>
+              <h2 className="pt-h2">Pay As We Go</h2>
+              <p className="pt-muted">Type your name to accept {e.title ? `"${e.title}"` : `estimate ${e.number}`} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}, billed as each service is done.</p>
+              <label className="pt-field">Your name<input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus /></label>
+              <label className="pt-field">Anything we should know? (optional)<textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>
+              <div className="pt-actions"><button className="pt-btn primary" disabled={busy || !name.trim()}>{busy ? "Saving…" : "Accept"}</button><button type="button" className="pt-btn" onClick={() => setMode(null)}>Back</button></div>
+            </form>
+          )}
+          {formError && <p className="pt-note bad" role="alert">{formError}</p>}
+          <p className="pt-muted small" style={{ marginBottom: 0 }}>Your service renews automatically each year. To make changes or cancel, please {co.phone ? <>call us at <a className="pt-link" href={`tel:${co.phone}`}>{co.phone}</a></> : "call"}{co.email ? <> or email <a className="pt-link" href={`mailto:${co.email}`}>{co.email}</a></> : " or email us"}.</p>
+        </div>
+      )}
+      {canPrepay && mode === "accept" && name.trim() && (
+        <StripePay payable dueCents={prepayCents} payments={data.payments}
+          start={() => api<any>(`/public/estimates/${token}/prepay`, { body: { name, comment: comment || undefined, selectedLineIds: [...chosen] } })}
+          confirm={(paymentIntentId) => api<Data>(`/public/estimates/${token}/deposit/confirm`, { body: { paymentIntentId } })}
+          onConfirmed={(r) => { if (r?.estimate) { load(r); setMode(null); setPaidNote(r.estimate.status === "accepted" ? null : "Thank you! We're processing your payment; the offer is accepted once it goes through."); } }} />
+      )}
+
+      {live && !offer && (
         <div className="pt-card pt-pay">
           {mode === null && (
             <div className="pt-actions" style={{ flexWrap: "wrap" }}>
@@ -159,7 +225,7 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
         </div>
       )}
       {/* The card or bank form, under the accept box once they've typed their name. */}
-      {live && mode === "accept" && payDeposit && name.trim() && (
+      {live && !offer && mode === "accept" && payDeposit && name.trim() && (
         <StripePay payable dueCents={depNow} payments={data.payments}
           start={async () => {
             const r = await api<any>(`/public/estimates/${token}/deposit`, { body: { name, comment: comment || undefined, selectedLineIds: [...chosen] } });
@@ -171,6 +237,12 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
       )}
     </PortalFrame>
   );
+}
+
+/** The day of a time stamp where the customer is (not in UTC, which runs ahead in the evening). */
+function localDay(iso: string) {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /**

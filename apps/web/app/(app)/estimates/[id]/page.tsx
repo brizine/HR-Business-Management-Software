@@ -134,7 +134,7 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
             <div className="card"><h2 style={{ fontSize: 16, marginTop: 0 }}>Terms</h2><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{e.terms || <span className="muted">None</span>}</p></div>
             <div className="card"><h2 style={{ fontSize: 16, marginTop: 0 }}>Notes for the Customer</h2><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{e.customerNotes || <span className="muted">None</span>}</p></div>
           </div>
-          {e.deposit && <DepositBox e={e} onChange={(msg) => done(msg)} />}
+          {e.prepay ? <PrepayBox e={e} /> : e.deposit && <DepositBox e={e} onChange={(msg) => done(msg)} />}
           <div className="card">
             <h2 style={{ fontSize: 16, marginTop: 0 }}>For the Office</h2>
             <dl className="facts">
@@ -151,6 +151,32 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
         </>
       )}
     </>
+  );
+}
+
+/** An estimate from a prepay offer: the discount, and whether they prepaid, chose Pay As We Go, or haven't answered. */
+function PrepayBox({ e }: { e: any }) {
+  const p = e.prepay;
+  const pp = e.deposit?.prepayment;
+  const paid = e.deposit && (e.deposit.status === "paid" || e.deposit.status === "clearing");
+  return (
+    <div className="card">
+      <h2 style={{ fontSize: 16, marginTop: 0 }}>Prepay Offer</h2>
+      <dl className="facts">
+        <dt>Offer</dt><dd>{p.offerId ? <Link href={`/prepay-offers/${p.offerId}`}>{p.offerName ?? "Prepay offer"}</Link> : "—"}</dd>
+        <dt>Prepay discount</dt><dd>{p.savings} ({formatMoney(p.discountCents)} on what&apos;s chosen now)</dd>
+        <dt>If prepaid</dt><dd>{formatMoney(e.totalCents - p.discountCents)}</dd>
+        <dt>Status</dt>
+        <dd>
+          {e.status === "accepted" ? (paid
+            ? <span className="ok-text">{e.deposit.status === "clearing" ? "Prepaid (bank payment clearing)" : `Prepaid ${formatMoney(e.deposit.cents)}`}{pp?.receivedOn ? ` ${fmtDate(pp.receivedOn)}` : ""}{pp?.methodDetail ? ` (${pp.methodDetail})` : ""}</span>
+            : <span>Pay As We Go: billed as each service is done</span>)
+            : e.expired ? <span className="muted">The offer ended {fmtDate(p.deadline)}</span> : <span>Waiting for their answer (until {fmtDate(p.deadline)})</span>}
+          {pp && paid && <> · <Link href={`/customers/${e.customer.id}#prepayments`}>PP-{pp.number}</Link></>}
+        </dd>
+      </dl>
+      <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Online they can only Accept (prepay) or choose Pay As We Go. To change or cancel, they call or email you.</p>
+    </div>
   );
 }
 

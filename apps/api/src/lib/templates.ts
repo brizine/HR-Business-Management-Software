@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import sanitizeHtml from "sanitize-html";
 import {
-  DESIGN_CSS, EMPTY_TEMPLATE_DEFAULTS, estimatePrices, MESSAGE_KINDS, PAYMENT_METHOD_LABELS, SYSTEM_TEMPLATES, beeToDesign, customerName, designHasContent, fillTags, formatAddress, formatMoney, formatPhone,
+  DESIGN_CSS, EMPTY_TEMPLATE_DEFAULTS, estimatePrices, prepaySavingsText, MESSAGE_KINDS, PAYMENT_METHOD_LABELS, SYSTEM_TEMPLATES, beeToDesign, customerName, designHasContent, fillTags, formatAddress, formatMoney, formatPhone,
   htmlToDesign, htmlToText, isDesignedBody, renderDesign, withSavedRows,
   type EmailDesign, type MessageKind, type PaymentMethod, type Row, type SavedRow, type TemplateDefaults, type TemplateVars,
 } from "@crewdesk/shared";
@@ -251,6 +251,7 @@ export async function templateVars(companyId: string, ctx: TemplateContext): Pro
     const chosen = est.chosenLineIds ? new Set(est.chosenLineIds) : null;
     const shown = estLines.filter(({ l }) => !chosen || !l.optional || chosen.has(l.id));
     Object.assign(v, {
+      PREPAY_SAVINGS: prepaySavingsText(est.prepayDiscountKind, est.prepayDiscountValue),
       ESTIMATE_PRICES: estimatePrices(shown.map(({ l, serviceName }) => ({ ...l, serviceName, optional: l.optional && !chosen })), est.discountPercent),
       ESTIMATE_NUMBER: String(est.number ?? ""), ESTIMATE_TITLE: est.title ?? "", ESTIMATE_TOTAL: formatMoney(est.totalCents), ESTIMATE_VALID_UNTIL: longDate(est.validUntil),
       ESTIMATE_LINK: est.token ? `${WEB_URL}/estimate/${est.token}` : "", ESTIMATE_EDIT_LINK: `${WEB_URL}/estimates/${est.id}`,

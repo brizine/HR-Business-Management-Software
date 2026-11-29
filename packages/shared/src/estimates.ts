@@ -221,3 +221,70 @@ export const visitsText = (l: { visits?: number | null; quantity: number; unitPr
 export const ESTIMATE_FILTER_OPTIONS = [
   ["sent", "Pending (waiting for an answer)"], ["accepted", "Accepted"], ["declined", "Declined"], ["changes", "Changes requested"], ["none", "No estimates"],
 ] as const;
+
+/* ───────────── Prepay offers ───────────── */
+
+/**
+ * Prepay offers (Billing → Prepay Offers): next season's program sent to many customers at once at year end, each as
+ * their own estimate priced for their lawn, from an estimate template (the package plus upsell add-ons). The customer
+ * chooses Accept (prepay now with the discount, which covers any add-ons too) or Pay As We Go (full price, billed as
+ * the work is done). There's no Decline: service renews every year, and cancelling goes through the office. The whole
+ * offer ends at its deadline. Prepaying adds the offer's tag (e.g. PrePay2027) so next year's offer can find them.
+ */
+export const PREPAY_DISCOUNT_KINDS = ["percent", "amount"] as const;
+export const prepayOfferSchema = z.object({
+  name: z.string().trim().min(1, "Name the offer").max(120),
+  /** The season it's for (the tag and the wording use it). */
+  seasonYear: z.coerce.number().int().min(2000).max(2100),
+  templateId: z.string({ required_error: "Pick the estimate template" }).uuid({ message: "Pick the estimate template" }),
+  discountKind: z.enum(PREPAY_DISCOUNT_KINDS).default("percent"),
+  /** Percent, or cents off each estimate. */
+  discountValue: z.coerce.number().positive("Enter the prepay discount").max(100_000_000),
+  /** The offer ends after this day (accept or pay as you go). */
+  deadline: isoDate,
+  via: z.array(z.enum(ESTIMATE_SEND_VIA)).min(1, "Choose email, text or both").max(2).default(["email"]),
+  /** Added to customers who prepay. */
+  tagName: z.string().trim().min(1, "Name the tag").max(60),
+  emailSubject: z.string().trim().min(1, "Write the email's subject").max(250),
+  /** Plain words with fill-ins ({{CUSTOMER_FIRST_NAME}}, {{ESTIMATE_PRICES}}, {{PREPAY_SAVINGS}}, {{ESTIMATE_LINK}}…). */
+  emailBody: z.string().trim().min(1, "Write the email").max(5000),
+  textBody: z.string().trim().min(1, "Write the text").max(640),
+}).superRefine((v, ctx) => {
+  if (v.discountKind === "percent" && v.discountValue > 100) ctx.addIssue({ code: "custom", path: ["discountValue"], message: "A percent can't be over 100" });
+});
+export type PrepayOfferInput = z.infer<typeof prepayOfferSchema>;
+
+/** Who gets it: customers with any of these tags, and/or properties on this package. */
+export const prepayRecipientsSchema = z.object({
+  tagIds: z.array(z.string().uuid()).max(20).default([]),
+  packageId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+}).refine((v) => v.tagIds.length > 0 || !!v.packageId, "Pick a tag or a package");
+export const prepaySendSchema = z.object({
+  recipients: z.array(z.object({ customerId: z.string().uuid(), propertyId: z.string().uuid() })).min(1, "Pick who gets it").max(2000),
+});
+
+/** The prepay discount on what they chose (before tax), never more than it. */
+export function prepayDiscountCents(kind: string | null | undefined, value: number | null | undefined, cents: number) {
+  if (!kind || !value || cents <= 0) return 0;
+  const d = kind === "percent" ? Math.round((cents * value) / 100) : Math.round(value);
+  return Math.max(0, Math.min(cents, d));
+}
+/** "5%" or "$25.00". */
+export const prepaySavingsText = (kind: string | null | undefined, value: number | null | undefined) =>
+  !kind || !value ? "" : kind === "percent" ? `${Number(value.toFixed(2))}%` : formatMoney(Math.round(value));
+
+/** The wording an offer starts with (the office can change it). */
+export function defaultPrepayWording(year: number) {
+  return {
+    emailSubject: `Renew for ${year} with {{COMPANY_NAME}} and save {{PREPAY_SAVINGS}}`,
+    emailBody: [
+      "Hi {{CUSTOMER_FIRST_NAME}},",
+      `It's time to renew your lawn program for ${year}. Prepay by {{ESTIMATE_VALID_UNTIL}} and save {{PREPAY_SAVINGS}}, or choose to pay as we go.`,
+      "Your program: {{ESTIMATE_PRICES}}",
+      `You can also add services for ${year} on the same page.`,
+      "{{ESTIMATE_LINK}}",
+      "Thank you,\n{{COMPANY_NAME}}",
+    ].join("\n\n"),
+    textBody: `Hi {{CUSTOMER_FIRST_NAME}}, it's time to renew with {{COMPANY_NAME}} for ${year}: {{ESTIMATE_PRICES}}. Prepay by {{ESTIMATE_VALID_UNTIL}} and save {{PREPAY_SAVINGS}}: {{ESTIMATE_LINK}}`,
+  };
+}

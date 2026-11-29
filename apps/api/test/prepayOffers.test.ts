@@ -1,0 +1,337 @@
+/** Prepay offers: next season's program sent to many customers, each priced for their lawn; Accept prepays with the discount and tags them, Pay As We Go accepts at full price, no Decline. Against a pretend Stripe. */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createServer, type Server } from "node:http";
+import type { FastifyInstance } from "fastify";
+import { eq } from "drizzle-orm";
+import { defaultPrepayWording } from "@crewdesk/shared";
+import { buildApp } from "../src/app";
+import { db, pool } from "../src/db";
+import { estimates, prepayOffers, prepayments, properties } from "../src/db/schema";
+import { setEmailTransport, type EmailMessage } from "../src/lib/channels";
+import { flushBillingSync } from "../src/lib/billingSync";
+import { flushNotifications, setPushTransport } from "../src/lib/notify";
+import { TEXT_QUEUE, setTextingProvider } from "../src/lib/texting";
+
+/* ── A pretend Stripe (what paying online uses) ── */
+type PI = { id: string; amount: number; metadata: Record<string, string>; status: string };
+const intents = new Map<string, PI>();
+let n = 0;
+let server: Server;
+const suffix = Date.now();
+function fakeStripe() {
+  return createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      const url = new URL(req.url ?? "/", "http://x");
+      const form = new URLSearchParams(req.method === "GET" ? url.search : raw);
+      const send = (status: number, data: unknown) => { res.writeHead(status, { "Content-Type": "application/json", "request-id": `req_${++n}` }); res.end(JSON.stringify(data)); };
+      if (req.headers.authorization !== "Bearer sk_test_good") return send(401, { error: { type: "invalid_request_error", message: "Invalid API Key provided" } });
+      const p = url.pathname;
+      if (req.method === "GET" && p === "/v1/account") return send(200, { id: "acct_1", object: "account", business_profile: { name: "Prepay (test)" } });
+      if (req.method === "GET" && p === "/v1/webhook_endpoints") return send(200, { object: "list", data: [], has_more: false });
+      if (req.method === "POST" && p === "/v1/webhook_endpoints") return send(200, { id: `we_${++n}`, object: "webhook_endpoint", url: form.get("url"), secret: "whsec_x" });
+      if (req.method === "POST" && p === "/v1/customers") return send(200, { id: `cus_${++n}`, object: "customer" });
+      if (req.method === "POST" && p === "/v1/payment_intents") {
+        const metadata: Record<string, string> = {};
+        for (const [k, v] of form) { const m = k.match(/^metadata\[(.+)\]$/); if (m) metadata[m[1]] = v; }
+        const pi: PI = { id: `pi_${suffix}x${++n}`, amount: Number(form.get("amount")), metadata, status: "requires_payment_method" };
+        intents.set(pi.id, pi);
+        return send(200, { ...pi, object: "payment_intent", client_secret: `${pi.id}_secret_x` });
+      }
+      if (req.method === "GET" && p.startsWith("/v1/payment_intents/")) {
+        const pi = intents.get(p.split("/")[3]);
+        if (!pi) return send(404, { error: { type: "invalid_request_error", message: "No such payment_intent" } });
+        const charge = pi.status === "succeeded" ? { id: "ch_1", object: "charge", balance_transaction: { id: "txn_1", object: "balance_transaction", fee: 520 } } : null;
+        return send(200, { ...pi, object: "payment_intent", amount_received: pi.status === "succeeded" ? pi.amount : 0,
+          payment_method: { id: "pm_1", object: "payment_method", type: "card", card: { brand: "visa", last4: "4242" } }, latest_charge: charge });
+      }
+      send(404, { error: { type: "invalid_request_error", message: `Unrecognized request URL (${req.method}: ${p})` } });
+    });
+  });
+}
+
+const texts: { to: string; body: string }[] = [];
+const KEY = `prepay-key-${suffix}`;
+TEXT_QUEUE.gapMs = 0;
+setTextingProvider({
+  ready: true,
+  async check(c) { if (c.key !== KEY) throw new Error("Talkroute didn't accept that API key"); return { accountName: "Test" }; },
+  async numbers() { return [{ number: "+14055550199", label: "Office", canSend: true }]; },
+  async send(_c, to, body) { texts.push({ to, body }); return { id: `m_${suffix}_${texts.length}` }; },
+  async inbound() { return []; },
+});
+
+let app: FastifyInstance;
+const email = (x: string) => `${x}-${suffix}@prepay.test`;
+const T: Record<string, string> = {};
+const ID: Record<string, string> = {};
+const mails: EmailMessage[] = [];
+let today = "";
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const plus = (d: string, days: number) => iso(new Date(Date.parse(`${d}T00:00:00Z`) + days * 86_400_000));
+
+async function call(method: string, url: string, who: string | null, payload?: unknown) {
+  const res = await app.inject({ method: method as never, url, payload: payload as never, headers: who ? { authorization: `Bearer ${T[who]}` } : {} });
+  let body: any = null;
+  try { body = res.json(); } catch { body = res.rawPayload; }
+  return { status: res.statusCode, body };
+}
+const offerBody = (more: object = {}) => ({
+  name: "2027 Prepay", seasonYear: 2027, templateId: ID.template, discountKind: "percent", discountValue: 5, deadline: plus(today, 30),
+  via: ["email"], tagName: "PrePay2027", ...defaultPrepayWording(2027), ...more,
+});
+/** Waits for the background send to finish. */
+async function sent(offerId: string) {
+  for (let i = 0; i < 100; i++) {
+    const o = (await call("GET", `/prepay-offers/${offerId}`, "office")).body;
+    if (!o.sending) return o;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error("still sending");
+}
+const tokenFor = async (offerId: string, propertyId: string) =>
+  (await db.select().from(estimates).where(eq(estimates.prepayOfferId, offerId))).find((e) => e.propertyId === propertyId)!;
+
+beforeAll(async () => {
+  server = fakeStripe();
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  const addr = server.address();
+  process.env.STRIPE_API_HOST = "127.0.0.1";
+  process.env.STRIPE_API_PORT = String(typeof addr === "object" && addr ? addr.port : 0);
+  process.env.STRIPE_API_PROTOCOL = "http";
+  process.env.PUBLIC_API_URL = "https://crew.example.test/api";
+  setPushTransport({ send: async (m) => m.map(() => ({ status: "ok" as const, id: "x" })) });
+  setEmailTransport({ send: async (m) => { mails.push(m); } });
+  app = await buildApp({ logger: false });
+  T.owner = (await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Prepay Co", firstName: "Pat", lastName: "Owner", email: email("owner"), password: "password123" } })).json().token;
+  await call("PUT", "/auth/policy", "owner", { twoFactorRequiredFor: "none" });
+  await call("PUT", "/company", "owner", { name: "Prepay Co", addressLine1: "1 Main", city: "Norman", state: "OK", zip: "73069", email: "office@prepay.test", timezone: "America/Chicago" });
+  await call("POST", "/employees", "owner", { firstName: "Olive", lastName: "Office", email: email("office"), password: "password123", role: "manager" });
+  T.office = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: email("office"), password: "password123" } })).json().token;
+  today = (await call("GET", "/my-day", "office")).body.today;
+  // Fertilizer at $5 per 1,000 sq ft ($40 at least); grub control $85 flat.
+  ID.fert = (await call("POST", "/service-types", "owner", { name: "Fertilizer & weed control", pricing: "per_thousand", priceCents: 500, minimumCents: 4000 })).body.id;
+  ID.grub = (await call("POST", "/service-types", "owner", { name: "Grub control", priceCents: 8500 })).body.id;
+  const pkg = await call("POST", "/packages", "owner", { name: "Eco Lawn 2027", rounds: [
+    { name: "Spring", serviceTypeId: ID.fert, startDate: plus(today, 60), endDate: plus(today, 90), minDays: 0 },
+    { name: "Summer", serviceTypeId: ID.fert, startDate: plus(today, 120), endDate: plus(today, 150), minDays: 30 },
+  ] });
+  expect(pkg.status, JSON.stringify(pkg.body)).toBe(200);
+  ID.pkg = pkg.body.id;
+  const tpl = await call("POST", "/estimate-templates", "office", {
+    name: "2027 renewal", title: "2027 lawn program", packageId: ID.pkg,
+    lines: [{ serviceTypeId: ID.grub, description: "Grub control", quantity: 1, optional: true, selected: false, recommended: true }],
+  });
+  expect(tpl.status, JSON.stringify(tpl.body)).toBe(200);
+  ID.template = tpl.body.id;
+  const tag = await call("POST", "/crm/tags", "owner", { name: "PrePay2026" });
+  expect(tag.status, JSON.stringify(tag.body)).toBe(200);
+  ID.tag2026 = tag.body.id;
+  const mk = async (first: string, last: string, lawnSqFt: number | null, tagged = true) => {
+    const c = await call("POST", "/customers", "office", {
+      firstName: first, lastName: last, email: email(first.toLowerCase()), tagIds: tagged ? [ID.tag2026] : [],
+      property: { street: `${first.length} ${last} St`, city: "Norman", zip: "73069", ...(lawnSqFt ? { lawnSqFt } : {}) },
+    });
+    expect(c.status, JSON.stringify(c.body)).toBe(200);
+    ID[first] = c.body.id;
+    ID[`${first}Prop`] = (await call("GET", `/customers/${c.body.id}`, "office")).body.properties[0].id;
+  };
+  await mk("Amy", "Aster", 10000);
+  await mk("Ben", "Birch", null);
+  await mk("Cal", "Cedar", 6000);
+  await mk("Dee", "Dogwood", 9000, false);
+  expect((await call("PUT", "/stripe/settings", "owner", { publishableKey: "pk_test_abcdefghij", secretKey: "sk_test_good" })).status).toBe(200);
+});
+
+afterAll(async () => {
+  setTextingProvider(null);
+  setEmailTransport(null);
+  for (const k of ["STRIPE_API_HOST", "STRIPE_API_PORT", "STRIPE_API_PROTOCOL", "PUBLIC_API_URL"]) delete process.env[k];
+  await flushBillingSync();
+  await app.close();
+  await flushNotifications();
+  server.close();
+  await pool.end();
+});
+
+describe("prepay offers", () => {
+  it("sets up an offer from an estimate template", async () => {
+    const bad = await call("POST", "/prepay-offers", "office", offerBody({ discountValue: 120 }));
+    expect(bad.status).toBe(400);
+    expect(bad.body.issues[0].message).toBe("A percent can't be over 100");
+    expect((await call("POST", "/prepay-offers", "office", offerBody({ templateId: ID.Amy }))).status).toBe(400);
+    const o = await call("POST", "/prepay-offers", "office", offerBody());
+    expect(o.status, JSON.stringify(o.body)).toBe(200);
+    expect(o.body).toMatchObject({ name: "2027 Prepay", seasonYear: 2027, tagName: "PrePay2027", savings: "5%", estimates: [], expired: false });
+    ID.offer = o.body.id;
+    // Signed out: refused.
+    expect((await call("GET", "/prepay-offers", null)).status).toBe(401);
+    const list = await call("GET", "/prepay-offers", "office");
+    expect(list.body.map((x: any) => [x.name, x.estimates, x.prepaid])).toEqual([["2027 Prepay", 0, 0]]);
+  });
+
+  it("previews who'd get it by tag or package, priced for each lawn", async () => {
+    expect((await call("POST", `/prepay-offers/${ID.offer}/preview`, "office", { tagIds: [] })).status).toBe(400);
+    const byTag = (await call("POST", `/prepay-offers/${ID.offer}/preview`, "office", { tagIds: [ID.tag2026] })).body.rows;
+    expect(byTag.map((r: any) => r.customer).sort()).toEqual(["Amy Aster", "Ben Birch", "Cal Cedar"]);
+    const amy = byTag.find((r: any) => r.customerId === ID.Amy);
+    // Two rounds at $50 (10,000 sq ft); the grub add-on isn't ticked.
+    expect(amy).toMatchObject({ totalCents: 10000, prepayCents: 9500, via: ["email"], problem: null, propertyId: ID.AmyProp });
+    expect(byTag.find((r: any) => r.customerId === ID.Cal)).toMatchObject({ totalCents: 8000, prepayCents: 7600, problem: null });
+    expect(byTag.find((r: any) => r.customerId === ID.Ben).problem).toBe("No lawn size to price Spring");
+    // On the package: Dee isn't tagged, but she's on Eco Lawn 2027.
+    const rounds = (await call("GET", `/packages/${ID.pkg}`, "office")).body.rounds;
+    const on = await call("POST", "/packages/enrollments", "office", { packageId: ID.pkg, propertyId: ID.DeeProp, renewal: "auto", rounds: rounds.map((r: any) => ({ roundId: r.id, unitPriceCents: 4500 })) });
+    expect(on.status, JSON.stringify(on.body)).toBe(200);
+    const onPkg = (await call("POST", `/prepay-offers/${ID.offer}/preview`, "office", { tagIds: [], packageId: ID.pkg })).body.rows;
+    expect(onPkg.map((r: any) => [r.customer, r.totalCents])).toEqual([["Dee Dogwood", 9000]]);
+    // Either: tagged or on the package.
+    const both = (await call("POST", `/prepay-offers/${ID.offer}/preview`, "office", { tagIds: [ID.tag2026], packageId: ID.pkg })).body.rows;
+    expect(both).toHaveLength(4);
+  });
+
+  it("makes each one's estimate and sends it", async () => {
+    mails.length = 0;
+    const picks = ["Amy", "Ben", "Cal"].map((x) => ({ customerId: ID[x], propertyId: ID[`${x}Prop`] }));
+    const s = await call("POST", `/prepay-offers/${ID.offer}/send`, "office", { recipients: picks, filter: { tagIds: [ID.tag2026] } });
+    expect(s.status, JSON.stringify(s.body)).toBe(200);
+    expect(s.body).toMatchObject({ made: 2, skipped: 1 });
+    const o = await sent(ID.offer);
+    expect(o.recipients).toEqual({ tagIds: [ID.tag2026], packageId: null });
+    expect(o.estimates.map((e: any) => [e.customer.name, e.state, e.totalCents])).toEqual([["Amy Aster", "waiting", 10000], ["Cal Cedar", "waiting", 8000]]);
+    expect(o.counts).toMatchObject({ sent: 2, prepaid: 0, payAsWeGo: 0, waiting: 2, notSent: 0 });
+    const amy = await tokenFor(ID.offer, ID.AmyProp);
+    expect(amy).toMatchObject({ status: "sent", validUntil: plus(today, 30), depositMode: "none", prepayDiscountKind: "percent", prepayDiscountValue: 5, title: "2027 lawn program" });
+    expect(mails).toHaveLength(2);
+    const m = mails.find((x) => x.to === email("amy"))!;
+    expect(m.subject).toBe("Renew for 2027 with Prepay Co and save 5%");
+    expect(m.html).toContain("Prepay by");
+    expect(m.html).toContain("/estimate/");
+    // Sent once only.
+    const again = (await call("POST", `/prepay-offers/${ID.offer}/preview`, "office", { tagIds: [ID.tag2026] })).body.rows;
+    expect(again.find((r: any) => r.customerId === ID.Amy).problem).toBe("Already sent this offer");
+    expect((await call("POST", `/prepay-offers/${ID.offer}/send`, "office", { recipients: [picks[0]] })).body).toMatchObject({ made: 0, skipped: 1 });
+    await sent(ID.offer);
+    // Kept once it's gone out.
+    const del = await call("DELETE", `/prepay-offers/${ID.offer}`, "office");
+    expect(del.status).toBe(400);
+  });
+
+  it("shows the customer the prepay price; no declining or changes online", async () => {
+    const amy = await tokenFor(ID.offer, ID.AmyProp);
+    const v = await call("GET", `/public/estimates/${amy.token}`, null);
+    expect(v.status).toBe(200);
+    expect(v.body.canRespond).toBe(true);
+    expect(v.body.estimate.prepay).toMatchObject({ kind: "percent", value: 5, savings: "5%", discountCents: 500, deadline: plus(today, 30) });
+    const pkgLines = v.body.estimate.lines.filter((l: any) => l.packageId);
+    expect(pkgLines.every((l: any) => !l.optional)).toBe(true);
+    const grub = v.body.estimate.lines.find((l: any) => l.description === "Grub control");
+    expect(grub).toMatchObject({ optional: true, selected: false, unitPriceCents: 8500 });
+    ID.amyGrub = grub.id;
+    for (const action of ["decline", "changes"]) {
+      const r = await call("POST", `/public/estimates/${amy.token}/respond`, null, { action, name: "Amy Aster", comment: "No thanks" });
+      expect(r.status).toBe(400);
+      expect(r.body.error).toBe("To make changes or cancel, please call or email us");
+    }
+  });
+
+  it("Pay As We Go accepts at full price, with no tag", async () => {
+    const cal = await tokenFor(ID.offer, ID.CalProp);
+    const r = await call("POST", `/public/estimates/${cal.token}/respond`, null, { action: "accept", name: "Cal Cedar", selectedLineIds: [] });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.estimate.status).toBe("accepted");
+    const c = (await call("GET", `/customers/${ID.Cal}`, "office")).body;
+    expect(c.tagIds).toEqual([ID.tag2026]);
+  });
+
+  it("Accept prepays the season less the discount, add-ons too, and tags them PrePay2027", async () => {
+    const amy = await tokenFor(ID.offer, ID.AmyProp);
+    expect((await call("POST", `/public/estimates/${amy.token}/prepay`, null, { selectedLineIds: [] })).status).toBe(400);
+    const start = await call("POST", `/public/estimates/${amy.token}/prepay`, null, { name: "Amy Aster", selectedLineIds: [ID.amyGrub] });
+    expect(start.status, JSON.stringify(start.body)).toBe(200);
+    const pi = [...intents.values()].at(-1)!;
+    // $100 of rounds plus the $85 grub add-on, less 5%.
+    expect(pi.amount).toBe(17575);
+    // Not accepted until it's paid.
+    expect((await call("GET", `/public/estimates/${amy.token}`, null)).body.estimate.status).toBe("sent");
+    pi.status = "succeeded";
+    const done = await call("POST", `/public/estimates/${amy.token}/deposit/confirm`, null, { paymentIntentId: pi.id });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(done.body.estimate.status).toBe("accepted");
+    const [pp] = await db.select().from(prepayments).where(eq(prepayments.estimateId, amy.id));
+    expect(pp).toMatchObject({ status: "open", coversCents: 18500, discountCents: 925, amountCents: 17575 });
+    const tags = (await call("GET", "/crm/tags", "office")).body;
+    const t2027 = (tags.tags ?? tags).find((t: any) => t.name === "PrePay2027");
+    expect(t2027).toBeTruthy();
+    const c = (await call("GET", `/customers/${ID.Amy}`, "office")).body;
+    expect(c.tagIds).toEqual(expect.arrayContaining([ID.tag2026, t2027.id]));
+    const o = (await call("GET", `/prepay-offers/${ID.offer}`, "office")).body;
+    expect(o.counts).toMatchObject({ prepaid: 1, payAsWeGo: 1, waiting: 0 });
+    expect(o.money).toEqual({ prepaidCents: 17575, payAsWeGoCents: 8000 });
+    expect(o.estimates.find((e: any) => e.customer.id === ID.Amy)).toMatchObject({ state: "prepaid", prepaidCents: 17575, totalCents: 18500 });
+    expect((await call("GET", "/prepay-offers", "office")).body[0]).toMatchObject({ estimates: 2, prepaid: 1 });
+  });
+
+  it("the whole offer ends at its deadline", async () => {
+    // Ben gets a lawn size and the offer.
+    await db.update(properties).set({ lawnSqFt: 8000 }).where(eq(properties.id, ID.BenProp));
+    expect((await call("POST", `/prepay-offers/${ID.offer}/send`, "office", { recipients: [{ customerId: ID.Ben, propertyId: ID.BenProp }] })).body.made).toBe(1);
+    await sent(ID.offer);
+    const ben = await tokenFor(ID.offer, ID.BenProp);
+    expect(ben.status).toBe("sent");
+    // A new deadline moves the open estimates with it.
+    const moved = await call("PUT", `/prepay-offers/${ID.offer}`, "office", offerBody({ deadline: plus(today, 20) }));
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect((await tokenFor(ID.offer, ID.BenProp)).validUntil).toBe(plus(today, 20));
+    expect((await tokenFor(ID.offer, ID.AmyProp)).validUntil).toBe(plus(today, 30));
+    // The deadline passes.
+    await db.update(prepayOffers).set({ deadline: plus(today, -1) }).where(eq(prepayOffers.id, ID.offer));
+    await db.update(estimates).set({ validUntil: plus(today, -1) }).where(eq(estimates.id, ben.id));
+    expect((await call("POST", `/public/estimates/${ben.token}/prepay`, null, { name: "Ben Birch", selectedLineIds: [] })).body.error).toBe("This offer has ended. Call or email us");
+    expect((await call("POST", `/public/estimates/${ben.token}/respond`, null, { action: "accept", name: "Ben Birch", selectedLineIds: [] })).status).toBe(400);
+    const o = (await call("GET", `/prepay-offers/${ID.offer}`, "office")).body;
+    expect(o.expired).toBe(true);
+    expect(o.estimates.find((e: any) => e.customer.id === ID.Ben).state).toBe("expired");
+    expect((await call("POST", `/prepay-offers/${ID.offer}/send`, "office", { recipients: [{ customerId: ID.Dee, propertyId: ID.DeeProp }] })).body.error).toBe("The offer's deadline has passed. Pick a later one");
+  });
+
+  it("texts the price of each application, and sends again the ones that couldn't go", async () => {
+    const tag = (await call("POST", "/crm/tags", "owner", { name: "Text only" })).body.id;
+    const c = await call("POST", "/customers", "office", {
+      firstName: "Eve", lastName: "Elm", phone: "(405) 555-0144", delivery: ["text"], tagIds: [tag], property: { street: "4 Elm St", city: "Norman", zip: "73069", lawnSqFt: 12000 },
+    });
+    expect(c.status, JSON.stringify(c.body)).toBe(200);
+    const prop = (await call("GET", `/customers/${c.body.id}`, "office")).body.properties[0].id;
+    const o = (await call("POST", "/prepay-offers", "office", offerBody({ name: "Texted", via: ["text"], discountKind: "amount", discountValue: 2500 }))).body;
+    expect(o.savings).toBe("$25.00");
+    // Texting isn't connected yet.
+    const before = (await call("POST", `/prepay-offers/${o.id}/preview`, "office", { tagIds: [tag] })).body.rows;
+    expect(before).toMatchObject([{ customer: "Eve Elm", totalCents: 12000, prepayCents: 9500, via: [], problem: "No text to send it by" }]);
+    // Sent anyway, it waits as not sent.
+    expect((await call("POST", `/prepay-offers/${o.id}/send`, "office", { recipients: [{ customerId: c.body.id, propertyId: prop }] })).body.made).toBe(1);
+    let v = await sent(o.id);
+    expect(v.counts).toMatchObject({ notSent: 1, sent: 0 });
+    expect(v.problems).toMatchObject([{ customer: "Eve Elm", error: "No text to send it by" }]);
+    // Connected: send again.
+    await call("PUT", "/texting/settings", "owner", { apiKey: KEY, fromNumber: "405-555-0199" });
+    texts.length = 0;
+    expect((await call("POST", `/prepay-offers/${o.id}/resend`, "office")).status).toBe(200);
+    v = await sent(o.id);
+    expect(v.counts).toMatchObject({ notSent: 0, sent: 1 });
+    expect(v.problems).toEqual([]);
+    for (let i = 0; i < 50 && !texts.length; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(texts).toHaveLength(1);
+    // Each application's price, not the package total.
+    expect(texts[0].body).toContain("$60.00");
+    expect(texts[0].body).not.toContain("$120.00");
+    expect(texts[0].body).toContain("save $25.00");
+    expect(texts[0].body).toContain("/estimate/");
+  });
+
+  it("an unsent offer can be deleted", async () => {
+    const o = await call("POST", "/prepay-offers", "office", offerBody({ name: "Spare" }));
+    expect((await call("DELETE", `/prepay-offers/${o.body.id}`, "office")).body).toEqual({ ok: true });
+    expect((await call("GET", `/prepay-offers/${o.body.id}`, "office")).status).toBe(404);
+  });
+});

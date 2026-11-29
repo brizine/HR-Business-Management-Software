@@ -1,0 +1,252 @@
+import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  customerName, estimateLineAmount, estimateTotals, formatAddress, lineTaxRate, packageToLines, prepayDiscountCents, prepaySavingsText, splitIncome, taxRateFor,
+  type PrepayOfferInput,
+} from "@crewdesk/shared";
+import { db } from "../db";
+import {
+  companies, crmTags, customers, estimateLines, estimateTemplates, estimates, packageLines, prepayOffers, prepayments, properties, propertyAssignments, serviceTypes,
+} from "../db/schema";
+import { HttpError, notFound } from "./errors";
+import { billingSettings } from "./invoices";
+import { companyToday } from "./payRates";
+import { recordTagChanges, type Tx } from "./crm";
+import { nextPrepaymentNumber } from "./prepayments";
+import { startPrepaymentPayment, stripeConfig } from "./stripe";
+import { textNumberFor, textingConfig } from "./texting";
+import { emailTransport } from "./channels";
+
+/**
+ * Prepay offers (see packages/shared/src/estimates.ts): next season's program, priced for each property from an
+ * estimate template, sent to many customers at once; Accept prepays with the discount (and tags them), Pay As We Go
+ * accepts at full price.
+ */
+type Offer = typeof prepayOffers.$inferSelect;
+type Estimate = typeof estimates.$inferSelect;
+
+export async function findOffer(companyId: string, id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound("Prepay offer");
+  const [o] = await db.select().from(prepayOffers).where(and(eq(prepayOffers.id, id), eq(prepayOffers.companyId, companyId)));
+  if (!o) notFound("Prepay offer");
+  return o;
+}
+
+export async function checkOffer(companyId: string, b: PrepayOfferInput) {
+  const [t] = await db.select({ id: estimateTemplates.id }).from(estimateTemplates).where(and(eq(estimateTemplates.id, b.templateId), eq(estimateTemplates.companyId, companyId)));
+  if (!t) throw new HttpError(400, "That estimate template doesn't exist");
+}
+
+/**
+ * Each property's estimate lines from the template: the package's rounds (always included) and the add-ons, priced
+ * for its lawn. `missing` names any line that couldn't be priced (no lawn size for a per-1,000 service).
+ */
+async function pricedLines(companyId: string, t: typeof estimateTemplates.$inferSelect, property: typeof properties.$inferSelect, customer: typeof customers.$inferSelect) {
+  const rounds = t.packageId ? await db.select().from(packageLines).where(eq(packageLines.packageId, t.packageId)).orderBy(asc(packageLines.sortOrder)) : [];
+  const ids = [...new Set([...rounds.map((r) => r.serviceTypeId), ...t.lines.map((l) => l.serviceTypeId)].filter((x): x is string => !!x))];
+  const services = ids.length ? await db.select().from(serviceTypes).where(and(eq(serviceTypes.companyId, companyId), inArray(serviceTypes.id, ids))) : [];
+  const rate = taxRateFor({ settings: await billingSettings(companyId), customer, property });
+  const sizes = { lawnSqFt: property.lawnSqFt, frontSqFt: property.frontSqFt, backSqFt: property.backSqFt, otherSqFt: property.otherSqFt, custom: property.custom };
+  const svc = (id: string | null) => services.find((s) => s.id === id);
+  const pr = packageToLines(rounds.map((r) => ({ serviceTypeId: r.serviceTypeId, description: r.description, quantity: r.quantity, budgetedHours: r.budgetedHours, unitPriceCents: r.unitPriceCents })), services as never, sizes);
+  const ad = packageToLines(t.lines.map((l) => ({ serviceTypeId: l.serviceTypeId, description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents })), services as never, sizes);
+  const missing = [...pr, ...ad].filter((l) => l.unitPriceCents == null).map((l) => l.description);
+  const line = (l: (typeof pr)[number], extra: { visits: number; optional: boolean; selected: boolean; recommended: boolean; packageId: string | null; packageRoundId: string | null }) => {
+    const s = svc(l.serviceTypeId);
+    const row = {
+      serviceTypeId: l.serviceTypeId, propertyId: null, description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents ?? 0, visits: extra.visits,
+      taxRate: lineTaxRate(s?.taxable, rate), incomeAccountCode: s?.incomeAccountCode ?? "4000", lawnArea: l.lawnArea, lawnAreaSqFt: null, costCents: null, costAuto: !!l.serviceTypeId,
+      budgetedHours: l.budgetedHours, optional: extra.optional, selected: extra.optional ? extra.selected : true, recommended: extra.recommended,
+      packageId: extra.packageId, packageRoundId: extra.packageRoundId,
+    };
+    return { ...row, amountCents: estimateLineAmount(row) };
+  };
+  const lines = [
+    ...pr.map((l, i) => line(l, { visits: 1, optional: false, selected: true, recommended: false, packageId: t.packageId, packageRoundId: rounds[i].id })),
+    ...ad.map((l, i) => line(l, { visits: t.lines[i].visits, optional: t.lines[i].optional, selected: t.lines[i].selected, recommended: t.lines[i].recommended, packageId: null, packageRoundId: null })),
+  ];
+  return { lines, missing };
+}
+
+/**
+ * Who'd get it: each property of the customers with any of the tags (where they're the bill-to), and each property
+ * on the package; with its price and anything in the way (no lawn size, nowhere to send it, already sent).
+ */
+export async function previewRecipients(companyId: string, o: Offer, f: { tagIds: string[]; packageId?: string | null }) {
+  const [co] = await db.select({ testOf: companies.testOfCompanyId }).from(companies).where(eq(companies.id, companyId));
+  const where = [eq(propertyAssignments.companyId, companyId), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate), eq(properties.status, "active"), ne(customers.status, "cancelled")];
+  // Anyone with one of the tags, or on the package.
+  const either = [
+    ...(f.tagIds.length ? [sql`${customers.tagIds} && ${sql.raw(`ARRAY[${f.tagIds.map((t) => `'${t.replace(/[^0-9a-f-]/gi, "")}'`).join(",")}]::uuid[]`)}`] : []),
+    ...(f.packageId ? [sql`exists (select 1 from property_packages pp where pp.property_id = ${properties.id} and pp.package_id = ${f.packageId} and pp.status <> 'cancelled')`] : []),
+  ];
+  if (!either.length) return [];
+  where.push(or(...either)!);
+  const rows = await db.select({ c: customers, p: properties }).from(propertyAssignments)
+    .innerJoin(customers, eq(customers.id, propertyAssignments.customerId)).innerJoin(properties, eq(properties.id, propertyAssignments.propertyId))
+    .where(and(...where)).orderBy(asc(customers.lastName), asc(customers.firstName)).limit(2000);
+  const [t] = o.templateId ? await db.select().from(estimateTemplates).where(eq(estimateTemplates.id, o.templateId)) : [];
+  if (!t) throw new HttpError(400, "The offer's estimate template was deleted. Pick another");
+  const already = new Set((await db.select({ p: estimates.propertyId }).from(estimates).where(eq(estimates.prepayOfferId, o.id))).map((r) => r.p));
+  const texting = !!(await textingConfig(companyId));
+  const out = [];
+  for (const { c, p } of rows) {
+    if (c.sample && !co?.testOf) continue;
+    const { lines, missing } = await pricedLines(companyId, t, p, c);
+    const included = lines.filter((l) => !l.optional || l.selected);
+    const total = estimateTotals(included, 0).totalCents;
+    const canEmail = o.via.includes("email") && !!c.email;
+    const canText = o.via.includes("text") && texting && !c.textOptOutAt && !!textNumberFor(c);
+    const problem = already.has(p.id) ? "Already sent this offer" : missing.length ? `No lawn size to price ${missing[0]}` : !canEmail && !canText ? `No ${o.via.join(" or ")} to send it by` : null;
+    out.push({
+      customerId: c.id, customer: customerName(c), propertyId: p.id, address: formatAddress(p), lawnSqFt: p.lawnSqFt, totalCents: total,
+      prepayCents: total - prepayDiscountCents(o.discountKind, o.discountValue, total), via: [...(canEmail ? ["email"] : []), ...(canText ? ["text"] : [])], problem,
+    });
+  }
+  return out;
+}
+
+/** Makes each recipient's estimate (priced for their lawn, good until the deadline, no deposit rule), then sends them in the background. */
+export async function createOfferEstimates(companyId: string, o: Offer, picks: { customerId: string; propertyId: string }[], by: string) {
+  const [t] = o.templateId ? await db.select().from(estimateTemplates).where(eq(estimateTemplates.id, o.templateId)) : [];
+  if (!t) throw new HttpError(400, "The offer's estimate template was deleted. Pick another");
+  const today = await companyToday(companyId);
+  if (o.deadline < today) throw new HttpError(400, "The offer's deadline has passed. Pick a later one");
+  const { nextEstimateNumber } = await import("../routes/estimates");
+  const { updateTotals } = await import("./estimateResponses");
+  const made: string[] = [], skipped: string[] = [];
+  for (const pick of picks) {
+    const [row] = await db.select({ c: customers, p: properties }).from(propertyAssignments)
+      .innerJoin(customers, eq(customers.id, propertyAssignments.customerId)).innerJoin(properties, eq(properties.id, propertyAssignments.propertyId))
+      .where(and(eq(propertyAssignments.companyId, companyId), eq(propertyAssignments.customerId, pick.customerId), eq(propertyAssignments.propertyId, pick.propertyId), isNull(propertyAssignments.endDate)));
+    if (!row) { skipped.push(pick.propertyId); continue; }
+    const [dup] = await db.select({ id: estimates.id }).from(estimates).where(and(eq(estimates.prepayOfferId, o.id), eq(estimates.propertyId, pick.propertyId)));
+    if (dup) { skipped.push(pick.propertyId); continue; }
+    const { lines, missing } = await pricedLines(companyId, t, row.p, row.c);
+    if (missing.length) { skipped.push(pick.propertyId); continue; }
+    await db.transaction(async (tx) => {
+      const [e] = await tx.insert(estimates).values({
+        companyId, number: await nextEstimateNumber(tx, companyId), customerId: row.c.id, propertyId: row.p.id, title: t.title ?? o.name, issueDate: today, validUntil: o.deadline,
+        discountPercent: 0, terms: t.terms, customerNotes: t.customerNotes, createdById: by, depositMode: "none",
+        prepayOfferId: o.id, prepayDiscountKind: o.discountKind, prepayDiscountValue: o.discountValue,
+      }).returning();
+      const saved = await tx.insert(estimateLines).values(lines.map((l, i) => ({ ...l, estimateId: e.id, sortOrder: i }))).returning();
+      await updateTotals(tx, e.id, saved, 0, null);
+      made.push(e.id);
+    });
+  }
+  await db.update(prepayOffers).set({ sendingAt: new Date(), sentDoneAt: null, updatedAt: new Date() }).where(eq(prepayOffers.id, o.id));
+  // Sent one by one in the background; the offer's page shows how it's going.
+  setImmediate(() => { sendOfferEstimates(o.id, by).catch((err) => console.error("sending the prepay offer failed", err)); });
+  return { made: made.length, skipped: skipped.length };
+}
+
+/** Tries again to send the ones that didn't go (no email or phone then, or sending failed), in the background. */
+export async function resendOffer(companyId: string, o: Offer, by: string) {
+  if (o.deadline < (await companyToday(companyId))) throw new HttpError(400, "The offer's deadline has passed. Pick a later one");
+  await db.update(prepayOffers).set({ sendingAt: new Date(), sentDoneAt: null, updatedAt: new Date() }).where(eq(prepayOffers.id, o.id));
+  setImmediate(() => { sendOfferEstimates(o.id, by).catch((err) => console.error("sending the prepay offer failed", err)); });
+}
+
+/** Sends the offer's estimates that haven't gone yet, each the ways it can go. */
+export async function sendOfferEstimates(offerId: string, by: string | null) {
+  const [o] = await db.select().from(prepayOffers).where(eq(prepayOffers.id, offerId));
+  if (!o) return;
+  const { sendEstimateBy } = await import("../routes/estimates");
+  const texting = !!(await textingConfig(o.companyId));
+  const waiting = await db.select({ e: estimates, c: customers }).from(estimates).innerJoin(customers, eq(customers.id, estimates.customerId))
+    .where(and(eq(estimates.prepayOfferId, o.id), eq(estimates.status, "draft"))).orderBy(asc(estimates.number));
+  // Each try replaces what went wrong last time for the ones it's trying again.
+  const retrying = new Set(waiting.map((w) => w.e.id));
+  const problems = o.problems.filter((p) => !retrying.has(p.estimateId));
+  for (const { e, c } of waiting) {
+    const via = o.via.filter((v) => (v === "email" ? !!c.email && !!emailTransport() : texting && !c.textOptOutAt && !!textNumberFor(c))) as ("email" | "text")[];
+    if (!via.length) { problems.push({ estimateId: e.id, customer: customerName(c), error: `No ${o.via.join(" or ")} to send it by` }); continue; }
+    try {
+      const r = await sendEstimateBy(e, { via }, by, { emailSubject: o.emailSubject, emailBody: o.emailBody, textBody: o.textBody });
+      if (r.textError) problems.push({ estimateId: e.id, customer: customerName(c), error: `Text: ${r.textError}` });
+    } catch (err) {
+      problems.push({ estimateId: e.id, customer: customerName(c), error: (err as Error).message });
+    }
+  }
+  await db.update(prepayOffers).set({ problems: problems.slice(-200), sentDoneAt: new Date(), updatedAt: new Date() }).where(eq(prepayOffers.id, o.id));
+}
+
+/** What prepaying would come to for the lines they chose: the total, the discount, and what they pay. */
+export async function prepayAmount(e: Estimate, chosenIds: string[]) {
+  const lines = await db.select().from(estimateLines).where(eq(estimateLines.estimateId, e.id));
+  const ids = new Set(lines.filter((l) => l.optional).map((l) => l.id).filter((id) => chosenIds.includes(id)));
+  const t = estimateTotals(lines, e.discountPercent, ids);
+  const discount = prepayDiscountCents(e.prepayDiscountKind, e.prepayDiscountValue, t.subtotalCents - t.discountCents);
+  return { lines, chosen: [...ids], totalCents: t.totalCents, discountCents: discount, payCents: t.totalCents - discount };
+}
+
+/**
+ * Accept on an offer: the customer pays the season now, less the discount (on the add-ons they chose too). It becomes
+ * a prepayment covering what they chose, used on their invoices as the work is done; paying it accepts the estimate.
+ */
+export async function startPrepay(e: Estimate, r: { selectedLineIds: string[]; name: string; comment?: string | null }) {
+  if (!e.prepayOfferId) throw new HttpError(400, "This estimate isn't a prepay offer");
+  if (!(await stripeConfig(e.companyId))) throw new HttpError(400, "Online payments aren't set up. Choose Pay As We Go, or call us to prepay");
+  const [o] = await db.select().from(prepayOffers).where(eq(prepayOffers.id, e.prepayOfferId));
+  const a = await prepayAmount(e, r.selectedLineIds);
+  const included = a.lines.filter((l) => !l.optional || a.chosen.includes(l.id));
+  const values = {
+    description: `${o?.name ?? "Prepay"}${e.title ? `: ${e.title}` : ""}`.slice(0, 200),
+    lines: included.map((l) => ({ serviceTypeId: l.serviceTypeId, description: l.description, quantity: Math.round(l.quantity * l.visits * 100) / 100, unitPriceCents: l.unitPriceCents })),
+    coversCents: a.totalCents, discountCents: a.discountCents, amountCents: a.payCents,
+    income: splitIncome(a.payCents, included.map((l) => [l.incomeAccountCode, l.amountCents] as [string, number])),
+  };
+  const pp = await db.transaction(async (tx) => {
+    await tx.update(estimates).set({ pendingResponse: { selectedLineIds: a.chosen, name: r.name, comment: r.comment ?? null }, updatedAt: new Date() }).where(eq(estimates.id, e.id));
+    const [open] = await tx.select().from(prepayments).where(and(eq(prepayments.estimateId, e.id), eq(prepayments.status, "requested")));
+    if (open) return (await tx.update(prepayments).set(values).where(eq(prepayments.id, open.id)).returning())[0];
+    const [p] = await tx.insert(prepayments).values({
+      ...values, companyId: e.companyId, number: await nextPrepaymentNumber(tx, e.companyId), customerId: e.customerId, propertyId: e.propertyId,
+      status: "requested", useNow: false, estimateId: e.id,
+    }).returning();
+    return p;
+  });
+  return { payment: await startPrepaymentPayment(e.companyId, pp.id), prepaymentId: pp.id };
+}
+
+/** A customer who prepaid gets the offer's tag (made if the company doesn't have it yet). */
+export async function tagPrepaid(tx: Tx, e: Estimate) {
+  if (!e.prepayOfferId) return;
+  const [o] = await tx.select().from(prepayOffers).where(eq(prepayOffers.id, e.prepayOfferId));
+  if (!o) return;
+  let [tag] = await tx.select().from(crmTags).where(and(eq(crmTags.companyId, e.companyId), sql`lower(${crmTags.name}) = lower(${o.tagName})`));
+  if (!tag) [tag] = await tx.insert(crmTags).values({ companyId: e.companyId, name: o.tagName, color: "green" }).onConflictDoNothing().returning();
+  if (!tag) [tag] = await tx.select().from(crmTags).where(and(eq(crmTags.companyId, e.companyId), sql`lower(${crmTags.name}) = lower(${o.tagName})`));
+  const [c] = await tx.select({ tagIds: customers.tagIds }).from(customers).where(eq(customers.id, e.customerId));
+  if (!c || c.tagIds.includes(tag.id)) return;
+  const after = [...c.tagIds, tag.id];
+  await tx.update(customers).set({ tagIds: after, updatedAt: new Date() }).where(eq(customers.id, e.customerId));
+  await recordTagChanges(tx, { companyId: e.companyId, before: c.tagIds, after, customerId: e.customerId, source: "prepay offer", byId: null });
+}
+
+/** The offer's page: each estimate and where it stands (prepaid, pay as we go, waiting), with the totals. */
+export async function offerView(companyId: string, o: Offer) {
+  const rows = await db.select({ e: estimates, c: customers, p: properties }).from(estimates).innerJoin(customers, eq(customers.id, estimates.customerId))
+    .leftJoin(properties, eq(properties.id, estimates.propertyId)).where(and(eq(estimates.companyId, companyId), eq(estimates.prepayOfferId, o.id))).orderBy(asc(estimates.number));
+  const pps = rows.length ? await db.select().from(prepayments).where(and(inArray(prepayments.estimateId, rows.map((r) => r.e.id)), inArray(prepayments.status, ["open", "pending", "closed"]))) : [];
+  const today = await companyToday(companyId);
+  const list = rows.map(({ e, c, p }) => {
+    const pp = pps.find((x) => x.estimateId === e.id);
+    const state = e.status === "accepted" ? (pp ? "prepaid" : "pay_as_we_go") : e.status === "draft" ? "not_sent" : o.deadline < today ? "expired" : "waiting";
+    return {
+      id: e.id, number: e.number, customer: { id: c.id, name: customerName(c) }, address: p ? formatAddress(p) : null, state, viewed: !!e.viewedAt,
+      totalCents: e.totalCents, prepaidCents: pp?.amountCents ?? 0, sentVia: e.sentVia ?? [],
+    };
+  });
+  const sum = (k: string) => list.filter((x) => x.state === k);
+  return {
+    ...o, expired: o.deadline < today, today, savings: prepaySavingsText(o.discountKind, o.discountValue), sending: !!o.sendingAt && !o.sentDoneAt,
+    estimates: list,
+    counts: {
+      sent: list.filter((x) => x.state !== "not_sent").length, viewed: list.filter((x) => x.viewed).length,
+      prepaid: sum("prepaid").length, payAsWeGo: sum("pay_as_we_go").length, waiting: sum("waiting").length, notSent: sum("not_sent").length, expired: sum("expired").length,
+    },
+    money: { prepaidCents: sum("prepaid").reduce((s, x) => s + x.prepaidCents, 0), payAsWeGoCents: sum("pay_as_we_go").reduce((s, x) => s + x.totalCents, 0) },
+  };
+}
+

@@ -1013,6 +1013,43 @@ Deposits are **off** until an admin sets them in **Settings → Customers & bill
 - **No online payments set up:** customers can still accept. Their notification tells you to collect the deposit
   yourself (add a check or cash prepayment on their page).
 
+#### Prepay offers
+
+Billing → **Prepay Offers** sends next season's program to many customers at once, with a discount for paying the
+season up front. Each customer gets their own estimate, priced for their lawn, from an estimate template (the
+package plus add-ons they can tick, like aeration or grub control).
+
+1. **Get the season ready.** Copy this year's package to next year's with the new round dates (**Copy** on the
+   package, under Products & Services, e.g. *Eco Lawn 2027*). Then make an estimate template with that package and
+   the add-ons you want to offer.
+2. **New Offer.** Pick the season, the template, the **prepay discount** ($ or %; a % comes off the add-ons they
+   choose too, before tax), the **deadline**, and **Send by** (email, text or both). The **tag** (e.g.
+   *PrePay2027*) is added to everyone who prepays. The email and text start with standard wording you can change;
+   **{{ESTIMATE_PRICES}}** lists the price of each application rather than the package total, and
+   **{{PREPAY_SAVINGS}}** is the discount (5% or $25.00).
+3. **Who Gets It.** Tick tags (e.g. last year's *PrePay2026*) and/or pick a package (everyone on this year's
+   package), then **Preview**. Each customer shows their season price and their prepay price. Anyone already sent
+   this offer, or without a lawn size for a service priced by size, can't be picked; add the lawn size and preview
+   again. Untick anyone you don't want, then **Send to …**. They go out in the background; the page fills in as they
+   do.
+4. **What the customer sees:** their program, the add-ons to tick, and two buttons. **Accept** prepays the season
+   now, less the discount, by card or bank. **Pay As We Go** accepts it at the full price, billed as each service is
+   done. There's **no Decline or Ask for changes**: the service renews every year, so the page tells them to call or
+   email you to make changes or cancel. Without online payments set up, only Pay As We Go shows, with a note to call
+   you to prepay.
+5. **When they prepay:** the estimate is accepted, the payment becomes a **prepayment** on their account (PP-…,
+   used on their invoices as the work is done), and the offer's tag is added to them (made if you don't have it
+   yet). You get a notification either way.
+6. **The offer's page** shows how many were sent, opened, prepaid, chose Pay As We Go, and are still waiting, with
+   the money prepaid so far. **Couldn't Send** lists anyone with no email or mobile number; add it on the customer
+   and **Send Again**.
+7. **The deadline ends the whole offer:** after that day, neither button works online. To keep it going, **Edit**
+   the offer and pick a later deadline (its open estimates move with it).
+
+Accepted offers work like any accepted estimate: **Start the Package** (or the setting **Start a package as soon as
+the customer accepts its estimate**) puts the property on the package, and add-ons become one-time work orders on the
+waiting list. To find who prepaid, filter the Customers list by the tag.
+
 ### Templates
 
 **Resources → Templates** (Customers & billing managers) holds the emails and texts Crewdesk sends. The first two

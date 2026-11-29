@@ -41,6 +41,7 @@ export const NAV: Record<Side, NavGroup[]> = {
         { href: "/invoices", label: "Invoices", min: "manager", area: "customers" },
         { href: "/level-billing", label: "Level Billing", min: "manager", area: "customers" },
         { href: "/estimates", label: "Estimates", min: "manager", area: "customers" },
+        { href: "/prepay-offers", label: "Prepay Offers", min: "manager", area: "customers" },
         { href: "/sales-tax", label: "Sales Tax Report", min: "manager", area: "customers" },
         { href: "/invoice-layout", label: "Invoice Layout", min: "admin", area: "customers" },
       ],
