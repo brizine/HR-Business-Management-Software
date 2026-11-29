@@ -10,14 +10,16 @@ import { HttpError, notFound, parse } from "../lib/errors";
 type Row = typeof estimateTemplates.$inferSelect;
 
 /**
- * Estimate templates (Resources → Estimate Templates): a package and add-on services ready to quote. Used on a new
+ * Estimate templates (Resources → Estimate Templates): a package and add-ons (services and packages) ready to quote. Used on a new
  * estimate ("Start from template"), priced from the property's lawn size; or saved from an estimate.
  */
 async function check(companyId: string, b: EstimateTemplateInput) {
-  if (b.packageId) {
-    const [p] = await db.select({ id: packages.id }).from(packages).where(and(eq(packages.id, b.packageId), eq(packages.companyId, companyId)));
-    if (!p) throw new HttpError(400, "That package doesn't exist");
+  const pkgIds = [...new Set([b.packageId, ...b.lines.map((l) => l.packageId)].filter((x): x is string => !!x))];
+  if (pkgIds.length) {
+    const found = await db.select({ id: packages.id }).from(packages).where(and(eq(packages.companyId, companyId), inArray(packages.id, pkgIds)));
+    if (found.length !== pkgIds.length) throw new HttpError(400, "That package doesn't exist");
   }
+  if (b.packageId && b.lines.some((l) => l.packageId === b.packageId)) throw new HttpError(400, "The main package can't be an add-on too");
   const ids = [...new Set(b.lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x))];
   if (ids.length) {
     const found = await db.select({ id: serviceTypes.id }).from(serviceTypes).where(and(eq(serviceTypes.companyId, companyId), inArray(serviceTypes.id, ids)));
@@ -26,7 +28,9 @@ async function check(companyId: string, b: EstimateTemplateInput) {
 }
 const values = (b: EstimateTemplateInput) => ({
   name: b.name, title: b.title ?? null, packageId: b.packageId ?? null,
-  lines: b.lines.map((l) => ({ serviceTypeId: l.serviceTypeId ?? null, description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents ?? null, visits: l.visits, optional: l.optional, selected: l.optional ? l.selected : true, recommended: l.recommended })),
+  lines: b.lines.map((l) => (l.packageId
+    ? { serviceTypeId: null, packageId: l.packageId, description: l.description, quantity: 1, unitPriceCents: null, visits: 1, optional: l.optional, selected: l.optional ? l.selected : true, recommended: l.recommended }
+    : { serviceTypeId: l.serviceTypeId ?? null, packageId: null, description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents ?? null, visits: l.visits, optional: l.optional, selected: l.optional ? l.selected : true, recommended: l.recommended })),
   customerNotes: b.customerNotes ?? null, terms: b.terms ?? null, validDays: b.validDays ?? null,
   depositMode: b.depositMode, depositKind: b.depositMode === "custom" ? b.depositKind ?? null : null, depositValue: b.depositMode === "custom" ? b.depositValue ?? null : null, active: b.active,
 });
@@ -77,15 +81,26 @@ const routes: FastifyPluginAsync = async (app) => {
     const [e] = await db.select().from(estimates).where(and(eq(estimates.id, req.params.estimateId), eq(estimates.companyId, req.user.companyId)));
     if (!e) notFound("Estimate");
     const lines = await db.select().from(estimateLines).where(eq(estimateLines.estimateId, e.id)).orderBy(asc(estimateLines.sortOrder));
-    const packageId = lines.find((l) => l.packageId)?.packageId ?? null;
+    // The first package that's always included is the template's; optional packages are add-ons.
+    const packageId = lines.find((l) => l.packageRoundId && !l.optional)?.packageId ?? null;
+    const pkgNames = await db.select({ id: packages.id, name: packages.name }).from(packages).where(eq(packages.companyId, req.user.companyId));
+    const seen = new Set<string>();
     const validDays = e.validUntil ? Math.max(1, Math.round((Date.parse(e.validUntil) - Date.parse(e.issueDate)) / 86_400_000)) : null;
     const body = parse(estimateTemplateSchema, {
       name, title: e.title, packageId, customerNotes: e.customerNotes, terms: e.terms, validDays: validDays && validDays <= 365 ? validDays : null,
       depositMode: e.depositMode, depositKind: e.depositKind, depositValue: e.depositValue,
-      lines: lines.filter((l) => !l.packageRoundId).map((l) => ({
-        serviceTypeId: l.serviceTypeId, description: l.description, quantity: l.quantity, unitPriceCents: l.serviceTypeId ? null : l.unitPriceCents, visits: l.visits,
-        optional: l.optional, selected: lineIncluded(l, null), recommended: l.recommended,
-      })),
+      lines: lines.flatMap((l): Record<string, unknown>[] => {
+        if (l.packageRoundId) {
+          // An add-on package: once, where its first round is.
+          if (l.packageId === packageId || !l.packageId || seen.has(l.packageId)) return [];
+          seen.add(l.packageId);
+          return [{ packageId: l.packageId, description: pkgNames.find((p) => p.id === l.packageId)?.name ?? "Package", optional: l.optional, selected: lineIncluded(l, null), recommended: l.recommended }];
+        }
+        return [{
+          serviceTypeId: l.serviceTypeId, description: l.description, quantity: l.quantity, unitPriceCents: l.serviceTypeId ? null : l.unitPriceCents, visits: l.visits,
+          optional: l.optional, selected: lineIncluded(l, null), recommended: l.recommended,
+        }];
+      }),
     });
     const [t] = await db.insert(estimateTemplates).values({ companyId: req.user.companyId, ...values(body), createdById: req.user.sub }).returning();
     return (await views(req.user.companyId, [t]))[0];

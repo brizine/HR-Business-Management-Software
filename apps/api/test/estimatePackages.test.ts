@@ -80,7 +80,7 @@ const rounds = () => JSON.parse(ID.rounds) as string[];
 const packageEstimate = (customerId: string, propertyId: string, more: object = {}) => ({
   customerId, propertyId, title: "2027 lawn program",
   lines: [
-    ...rounds().map((r, i) => ({ serviceTypeId: ID.fert, description: ["Spring", "Summer", "Fall"][i], quantity: 1, unitPriceCents: 6500, packageId: ID.pkg, packageRoundId: r, optional: true })),
+    ...rounds().map((r, i) => ({ serviceTypeId: ID.fert, description: ["Spring", "Summer", "Fall"][i], quantity: 1, unitPriceCents: 6500, packageId: ID.pkg, packageRoundId: r })),
     { serviceTypeId: ID.grub, description: "Grub control", quantity: 1, unitPriceCents: 8500, optional: true, selected: false, recommended: true },
   ],
   ...more,
@@ -200,5 +200,70 @@ describe("estimates by text, packages, templates and reminders", () => {
     const e = (await call("GET", `/estimates/${ID.amyEst}`, "office")).body;
     // Without online payments (Stripe), there's nothing to put on file from the page.
     expect((await call("GET", `/public/estimates/${tokenOf(e.link)}`, null)).body.card).toEqual({ needed: false, onFile: false });
+    await call("PUT", "/waitlist/settings", "owner", { requireCardOnFile: false });
+  });
+
+  it("a package can be an add-on the customer takes whole; templates hold add-on packages", async () => {
+    const shrubSvc = (await call("POST", "/service-types", "owner", { name: "Tree & shrub care", priceCents: 5500 })).body.id;
+    const shrub = await call("POST", "/packages", "owner", { name: "Tree & Shrub", rounds: [
+      { name: "Spring shrubs", serviceTypeId: shrubSvc, startDate: today, endDate: plus(today, 40) },
+      { name: "Fall shrubs", serviceTypeId: shrubSvc, startDate: plus(today, 100), endDate: plus(today, 140) },
+    ] });
+    expect(shrub.status, JSON.stringify(shrub.body)).toBe(200);
+    const zed = (await call("POST", "/customers", "office", { firstName: "Zed", lastName: "Zinnia", email: email("zed"), property: { street: "3 Ash St", city: "Norman", zip: "73069" } })).body.id;
+    const zedProp = (await call("GET", `/customers/${zed}`, "office")).body.properties[0].id;
+    // The first round says the package is optional; the second follows it (a package is one choice).
+    const est = await call("POST", "/estimates", "office", { ...packageEstimate(zed, zedProp), lines: [
+      ...packageEstimate(zed, zedProp).lines.slice(0, 3),
+      { serviceTypeId: shrubSvc, description: "Spring shrubs", quantity: 1, unitPriceCents: 5500, packageId: shrub.body.id, packageRoundId: shrub.body.rounds[0].id, optional: true, selected: false, recommended: true },
+      { serviceTypeId: shrubSvc, description: "Fall shrubs", quantity: 1, unitPriceCents: 5500, packageId: shrub.body.id, packageRoundId: shrub.body.rounds[1].id },
+    ] });
+    expect(est.status, JSON.stringify(est.body)).toBe(200);
+    expect(est.body.lines.map((l: any) => [l.optional, l.selected, l.recommended])).toEqual([
+      [false, true, false], [false, true, false], [false, true, false], [true, false, true], [true, false, true],
+    ]);
+    expect(est.body.totalCents).toBe(19500);
+    expect((await call("POST", `/estimates/${est.body.id}/send`, "office", { via: ["email"] })).status).toBe(200);
+    const token = tokenOf((await call("GET", `/estimates/${est.body.id}`, "office")).body.link);
+    // Ticking any of it takes the whole package.
+    const r = await call("POST", `/public/estimates/${token}/respond`, null, { action: "accept", name: "Zed Zinnia", selectedLineIds: [est.body.lines[4].id] });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.estimate.totalCents).toBe(19500 + 11000);
+    expect(r.body.estimate.chosenLineIds.sort()).toEqual([est.body.lines[3].id, est.body.lines[4].id].sort());
+    // The company starts packages as they're accepted (set above): both packages go on the property, no add-on work orders.
+    const on = (await call("GET", `/packages/enrollments?propertyId=${zedProp}`, "office")).body.items;
+    expect(on.map((x: any) => x.rounds.length).sort()).toEqual([2, 3]);
+    expect((await call("GET", `/estimates/${est.body.id}`, "office")).body.madeWorkOrders).toEqual([]);
+
+    // A template with the package and add-ons: a package and a service.
+    const bad = await call("POST", "/estimate-templates", "office", { name: "Bad", packageId: ID.pkg, lines: [{ packageId: ID.pkg, description: "Eco Lawn" }] });
+    expect(bad.body.error).toBe("The main package can't be an add-on too");
+    const tpl = await call("POST", "/estimate-templates", "office", { name: "Lawn + shrubs", packageId: ID.pkg, lines: [
+      { packageId: shrub.body.id, description: "Tree & Shrub", optional: true, recommended: true }, { serviceTypeId: ID.grub, description: "Grub control" },
+    ] });
+    expect(tpl.status, JSON.stringify(tpl.body)).toBe(200);
+    expect(tpl.body.lines.map((l: any) => [l.packageId, l.serviceTypeId, l.description])).toEqual([[shrub.body.id, null, "Tree & Shrub"], [null, ID.grub, "Grub control"]]);
+    // Saved from the estimate: the always-included package is the template's; the optional one an add-on.
+    const saved = await call("POST", `/estimate-templates/from-estimate/${est.body.id}`, "office", { name: "From Zed" });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body.packageId).toBe(ID.pkg);
+    expect(saved.body.lines).toMatchObject([{ packageId: shrub.body.id, description: "Tree & Shrub", optional: true, recommended: true }]);
+  });
+
+  it("copying a package makes it next season's: the original renews into the copy", async () => {
+    const copy = await call("POST", `/packages/${ID.pkg}/copy`, "owner");
+    expect(copy.status, JSON.stringify(copy.body)).toBe(200);
+    const orig = (await call("GET", `/packages/${ID.pkg}`, "office")).body;
+    expect(orig.renewsIntoId).toBe(copy.body.id);
+    expect(copy.body.renewsIntoId).toBeNull();
+    // A second copy doesn't take it over.
+    const again = await call("POST", `/packages/${ID.pkg}/copy`, "owner");
+    expect((await call("GET", `/packages/${ID.pkg}`, "office")).body.renewsIntoId).toBe(copy.body.id);
+    const body = (renewsIntoId: string | null) => ({ name: orig.name, renewsIntoId, rounds: orig.rounds.map((r: any) => ({ id: r.id, name: r.name, serviceTypeId: r.serviceTypeId, startDate: r.startDate, endDate: r.endDate, minDays: r.minDays })) });
+    expect((await call("PUT", `/packages/${ID.pkg}`, "owner", body(ID.pkg))).body.error).toBe("A package can't renew into itself");
+    const changed = await call("PUT", `/packages/${ID.pkg}`, "owner", body(again.body.id));
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    expect(changed.body.renewsIntoId).toBe(again.body.id);
+    expect((await call("PUT", `/packages/${ID.pkg}`, "owner", body(null))).body.renewsIntoId).toBeNull();
   });
 });

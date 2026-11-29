@@ -57,6 +57,14 @@ const roundRow = (packageId: string, r: PackageInput["rounds"][number], i: numbe
   budgetedHours: r.budgetedHours ?? null, unitPriceCents: r.unitPriceCents ?? null, notes: r.notes ?? null, sortOrder: i,
 });
 
+/** Next season's package: one of the company's, and not itself. */
+async function checkRenewsInto(companyId: string, id: string | null | undefined, self?: string) {
+  if (!id) return;
+  if (id === self) throw new HttpError(400, "A package can't renew into itself");
+  const [p] = await db.select({ id: packages.id }).from(packages).where(and(eq(packages.id, id), eq(packages.companyId, companyId)));
+  if (!p) throw new HttpError(400, "That next-season package doesn't exist");
+}
+
 async function checkCrew(companyId: string, crewId: string | null | undefined) {
   if (!crewId) return;
   const [c] = await db.select({ id: crews.id }).from(crews).where(and(eq(crews.id, crewId), eq(crews.companyId, companyId)));
@@ -215,9 +223,10 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post("/", admin, async (req) => {
     const body = parse(packageSchema, req.body);
     await checkServices(req.user.companyId, body);
+    await checkRenewsInto(req.user.companyId, body.renewsIntoId);
     const id = await db.transaction(async (tx) => {
       const [{ n }] = await tx.select({ n: max(packages.sortOrder) }).from(packages).where(eq(packages.companyId, req.user.companyId));
-      const [p] = await tx.insert(packages).values({ companyId: req.user.companyId, name: body.name, description: body.description ?? null, renewalDate: body.renewalDate ?? null, active: body.active, sortOrder: (n ?? -1) + 1 }).returning();
+      const [p] = await tx.insert(packages).values({ companyId: req.user.companyId, name: body.name, description: body.description ?? null, renewalDate: body.renewalDate ?? null, renewsIntoId: body.renewsIntoId ?? null, active: body.active, sortOrder: (n ?? -1) + 1 }).returning();
       await tx.insert(packageLines).values(body.rounds.map((r, i) => roundRow(p.id, r, i)));
       return p.id;
     });
@@ -233,8 +242,9 @@ const routes: FastifyPluginAsync = async (app) => {
     const [p] = await db.select().from(packages).where(and(eq(packages.id, req.params.id), eq(packages.companyId, req.user.companyId)));
     if (!p) notFound("Package");
     await checkServices(req.user.companyId, body);
+    await checkRenewsInto(req.user.companyId, body.renewsIntoId, p.id);
     const moved = await db.transaction(async (tx) => {
-      await tx.update(packages).set({ name: body.name, description: body.description ?? null, renewalDate: body.renewalDate ?? null, active: body.active }).where(eq(packages.id, p.id));
+      await tx.update(packages).set({ name: body.name, description: body.description ?? null, renewalDate: body.renewalDate ?? null, renewsIntoId: body.renewsIntoId ?? null, active: body.active }).where(eq(packages.id, p.id));
       const have = await tx.select().from(packageLines).where(eq(packageLines.packageId, p.id));
       const kept = new Set(body.rounds.map((r) => r.id).filter((x): x is string => !!x && have.some((h) => h.id === x)));
       const gone = have.filter((h) => !kept.has(h.id)).map((h) => h.id);
@@ -257,7 +267,10 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ...(await packageList(req.user.companyId, true, p.id))[0], movedWorkOrders: moved };
   });
 
-  /** A new package with the same rounds, to change for another program or next season. */
+  /**
+   * A new package with the same rounds, to change for another program or next season. The original renews into it
+   * (for prepay offers) unless it already renews into another.
+   */
   app.post<{ Params: { id: string } }>("/:id/copy", admin, async (req) => {
     const [p] = await db.select().from(packages).where(and(eq(packages.id, req.params.id), eq(packages.companyId, req.user.companyId)));
     if (!p) notFound("Package");
@@ -266,6 +279,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const [copy] = await tx.insert(packages).values({ companyId: p.companyId, name: `${p.name} (copy)`.slice(0, 120), description: p.description, renewalDate: p.renewalDate, active: p.active, sortOrder: (n ?? -1) + 1 }).returning();
       const lines = await tx.select().from(packageLines).where(eq(packageLines.packageId, p.id)).orderBy(asc(packageLines.sortOrder));
       if (lines.length) await tx.insert(packageLines).values(lines.map(({ id: _id, packageId: _p, ...l }) => ({ ...l, packageId: copy.id })));
+      if (!p.renewsIntoId) await tx.update(packages).set({ renewsIntoId: copy.id }).where(eq(packages.id, p.id));
       return copy.id;
     });
     return (await packageList(req.user.companyId, true, id))[0];

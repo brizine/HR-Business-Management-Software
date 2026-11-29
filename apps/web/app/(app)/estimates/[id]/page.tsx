@@ -93,7 +93,7 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
                 <thead><tr><th>Description</th><th className="num">Qty</th><th className="num">Rate</th><th className="num">Visits</th>{taxed && <th className="num">Tax</th>}<th className="num">Total</th></tr></thead>
                 <tbody>{e.lines.map((l: any, k: number) => (<Fragment key={l.id}>
                   {l.packageId && (k === 0 || e.lines[k - 1].packageId !== l.packageId) && (
-                    <tr><td colSpan={taxed ? 6 : 5}><span className="badge lb">Package</span> <strong>{l.packageName}</strong> <span className="muted">· always included</span></td></tr>
+                    <tr><td colSpan={taxed ? 6 : 5}><span className="badge lb">Package</span> <strong>{l.packageName}</strong> <span className="muted">· {l.optional ? `optional add-on, ${l.included ? "in" : "not in"} (taken whole)` : "always included"}</span></td></tr>
                   )}
                   <tr className={l.included ? undefined : "muted"}>
                     <td style={l.packageId ? { paddingLeft: 18 } : undefined}>
@@ -265,7 +265,10 @@ function RecordAnswer({ e, onDone, onClose }: { e: any; onDone: () => void; onCl
   const [picked, setPicked] = useState<string[]>(e.lines.filter((l: any) => l.optional && l.selected).map((l: any) => l.id));
   const [comment, setComment] = useState("");
   const { busy, error, run } = useAction();
-  const optional = e.lines.filter((l: any) => l.optional);
+  // An optional package is one choice (all its rounds); other optional lines one each.
+  const optional = e.lines.filter((l: any, k: number) => l.optional && (!l.packageId || e.lines.findIndex((x: any) => x.packageId === l.packageId) === k));
+  const idsOf = (l: any) => (l.packageId ? e.lines.filter((x: any) => x.packageId === l.packageId).map((x: any) => x.id) : [l.id]);
+  const amountOf = (l: any) => (l.packageId ? e.lines.filter((x: any) => x.packageId === l.packageId).reduce((s: number, x: any) => s + x.amountCents, 0) : l.amountCents);
   return (
     <form className="card stack" onSubmit={(ev) => { ev.preventDefault(); run(async () => { await api(`/estimates/${e.id}/respond`, { body: { action, selectedLineIds: picked, comment: comment || undefined } }); onDone(); }); }}>
       <h2 style={{ fontSize: 16, margin: 0 }}>Record Their Answer</h2>
@@ -278,7 +281,7 @@ function RecordAnswer({ e, onDone, onClose }: { e: any; onDone: () => void; onCl
         <div className="stack" style={{ gap: 4 }}>
           <span className="todo-label">Options they want</span>
           {optional.map((l: any) => (
-            <label key={l.id} className="check"><input type="checkbox" checked={picked.includes(l.id)} onChange={(ev) => setPicked(ev.target.checked ? [...picked, l.id] : picked.filter((x) => x !== l.id))} /> {l.description} ({formatMoney(l.amountCents)})</label>
+            <label key={l.id} className="check"><input type="checkbox" checked={picked.includes(l.id)} onChange={(ev) => setPicked(ev.target.checked ? [...picked, ...idsOf(l)] : picked.filter((x) => !idsOf(l).includes(x)))} /> {l.packageId ? `${l.packageName} (package)` : l.description} ({formatMoney(amountOf(l))})</label>
           ))}
         </div>
       )}

@@ -6,7 +6,8 @@ import { eq } from "drizzle-orm";
 import { defaultPrepayWording } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { estimates, prepayOffers, prepayments, properties } from "../src/db/schema";
+import { randomUUID } from "node:crypto";
+import { estimates, prepayOffers, prepayments, properties, visitSeries } from "../src/db/schema";
 import { setEmailTransport, type EmailMessage } from "../src/lib/channels";
 import { flushBillingSync } from "../src/lib/billingSync";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
@@ -327,6 +328,69 @@ describe("prepay offers", () => {
     expect(texts[0].body).not.toContain("$120.00");
     expect(texts[0].body).toContain("save $25.00");
     expect(texts[0].body).toContain("/estimate/");
+  });
+
+  it("quotes what each property is on now, as next season's package at the price it pays, and leaves off add-ons it has", async () => {
+    // This year's program renews into next year's (ID.pkg, "Eco Lawn 2027"); a one-service grub package carries on as is.
+    const y = Number(today.slice(0, 4));
+    const old = await call("POST", "/packages", "owner", { name: `Eco Lawn ${y}`, renewsIntoId: ID.pkg, rounds: [
+      { name: "Spring", serviceTypeId: ID.fert, startDate: `${y}-03-01`, endDate: `${y}-04-15` },
+      { name: "Summer", serviceTypeId: ID.fert, startDate: `${y}-06-01`, endDate: `${y}-07-15` },
+    ] });
+    expect(old.status, JSON.stringify(old.body)).toBe(200);
+    const stale = (await call("POST", "/packages", "owner", { name: "Old Program", rounds: [{ name: "Once", serviceTypeId: ID.fert, startDate: `${y}-05-01`, endDate: `${y}-05-30` }] })).body;
+    const grubPkg = (await call("POST", "/packages", "owner", { name: `Grub ${y + 1}`, rounds: [{ name: "Grub", serviceTypeId: ID.grub, startDate: plus(today, 150), endDate: plus(today, 180) }] })).body;
+    const tpl = await call("POST", "/estimate-templates", "office", { name: "Renewal", title: `${y + 1} renewal`, packageId: ID.pkg, lines: [
+      { packageId: grubPkg.id, description: grubPkg.name, optional: true, recommended: true }, { serviceTypeId: ID.grub, description: "Grub control" },
+    ] });
+    expect(tpl.status, JSON.stringify(tpl.body)).toBe(200);
+    const tag = (await call("POST", "/crm/tags", "owner", { name: "Renew test" })).body.id;
+    const P: Record<string, string> = {};
+    const mk = async (first: string, lawnSqFt: number) => {
+      const c = (await call("POST", "/customers", "office", { firstName: first, lastName: "Renew", email: email(`${first}-renew`), tagIds: [tag], property: { street: `${first.length} Renew Rd`, city: "Norman", zip: "73069", lawnSqFt } })).body.id;
+      P[first] = (await call("GET", `/customers/${c}`, "office")).body.properties[0].id;
+      P[`${first}C`] = c;
+    };
+    for (const [n, sq] of [["Fay", 10000], ["Gus", 10000], ["Hal", 10000], ["Ivy", 10000], ["Jo", 8000]] as const) await mk(n, sq);
+    const enroll = async (prop: string, pkg: any, prices: (number | null)[], renewal = "auto") => {
+      const r = await call("POST", "/packages/enrollments", "office", { propertyId: prop, packageId: pkg.id, renewal, rounds: pkg.rounds.map((x: any, i: number) => ({ roundId: x.id, include: prices[i] != null, unitPriceCents: prices[i] ?? undefined })) });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    };
+    await enroll(P.Fay, old.body, [4500, 4700]);
+    await enroll(P.Gus, old.body, [4600, null]);
+    await enroll(P.Gus, grubPkg, [7000]);
+    await enroll(P.Hal, old.body, [4500, 4500], "none");
+    await enroll(P.Ivy, stale, [4000]);
+    // Jo is on nothing, but grub control comes round every spring as a recurring work order.
+    await db.insert(visitSeries).values({
+      id: randomUUID(), companyId: (await db.select().from(prepayOffers).where(eq(prepayOffers.id, ID.offer)))[0].companyId, customerId: P.JoC,
+      rule: { freq: "yearly", every: 1, weekdaysOnly: false, weekdays: [], by: "day", day: 15, month: 4, end: "never" } as never, offMonths: [], startDate: `${y}-04-15`, generatedThrough: `${y}-04-15`,
+      template: { fields: { title: "Grub control", customerId: P.JoC, propertyId: P.Jo }, lines: [{ serviceTypeId: ID.grub, description: "Grub control", quantity: 1, budgetedHours: null, unitPriceCents: 8500, taxRate: 0, lawnArea: "whole", lawnAreaSqFt: null }], assigneeIds: [], formIds: [] } as never,
+      label: "Every year on Apr 15",
+    });
+    const o = (await call("POST", "/prepay-offers", "office", offerBody({ name: "Renewal offer", templateId: tpl.body.id }))).body;
+    const rows = (await call("POST", `/prepay-offers/${o.id}/preview`, "office", { tagIds: [tag] })).body.rows;
+    const row = (n: string) => rows.find((r: any) => r.propertyId === P[n]);
+    // Fay: next year's two rounds at what she pays now ($45, $47); both add-ons offered (not in the total until ticked).
+    expect(row("Fay")).toMatchObject({ totalCents: 9200, blocked: false, problem: null, program: [`Eco Lawn 2027 (renewing Eco Lawn ${y})`], leftOff: [] });
+    // Gus: the round he skips stays skipped; his grub package carries on, so neither grub add-on is offered.
+    expect(row("Gus")).toMatchObject({ totalCents: 4600 + 7000, blocked: false, program: [`Eco Lawn 2027 (renewing Eco Lawn ${y})`, `Grub ${y + 1}`], leftOff: [`Grub ${y + 1}`, "Grub control"] });
+    expect(row("Hal")).toMatchObject({ blocked: true, problem: "Set to Do not renew" });
+    expect(row("Ivy")).toMatchObject({ blocked: true, problem: `Old Program has no ${y + 1} package. Set Renews into on it` });
+    // Jo: on nothing, so the template's package for her lawn ($40 each); her recurring grub keeps both grub add-ons off.
+    expect(row("Jo")).toMatchObject({ totalCents: 8000, blocked: false, program: ["Eco Lawn 2027"], leftOff: [`Grub ${y + 1}`, "Grub control"] });
+    const picks = rows.map((r: any) => ({ customerId: r.customerId, propertyId: r.propertyId }));
+    expect((await call("POST", `/prepay-offers/${o.id}/send`, "office", { recipients: picks })).body).toMatchObject({ made: 3, skipped: 2 });
+    await sent(o.id);
+    const fay = await tokenFor(o.id, P.Fay);
+    const v = (await call("GET", `/public/estimates/${fay.token}`, null)).body.estimate;
+    expect(v.lines.map((l: any) => [l.description, l.unitPriceCents, l.optional, l.packageName])).toEqual([
+      ["Spring", 4500, false, "Eco Lawn 2027"], ["Summer", 4700, false, "Eco Lawn 2027"], ["Grub", 8500, true, `Grub ${y + 1}`], ["Grub control", 8500, true, null],
+    ]);
+    // Prepaying with the grub package ticked (any of its rounds takes it whole).
+    const start = await call("POST", `/public/estimates/${fay.token}/prepay`, null, { name: "Fay Renew", selectedLineIds: [v.lines[2].id] });
+    expect(start.status, JSON.stringify(start.body)).toBe(200);
+    expect([...intents.values()].at(-1)!.amount).toBe(Math.round((9200 + 8500) * 0.95));
   });
 
   it("an unsent offer can be deleted", async () => {

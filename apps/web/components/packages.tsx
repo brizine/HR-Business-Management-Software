@@ -14,7 +14,7 @@ import { dollars, toCents, useServices } from "./invoices";
 import { Empty, ErrorBox } from "./ui";
 
 export interface PackageRound { id?: string; name: string; description?: string; serviceTypeId: string | null; quantity?: number; startDate: string | null; endDate: string | null; minDays: number | null; budgetedHours: number | null; unitPriceCents: number | null; notes: string | null }
-export interface Package { id: string; name: string; description: string | null; renewalDate: string | null; active: boolean; startDate: string | null; endDate: string | null; propertyCount: number; rounds: PackageRound[] }
+export interface Package { id: string; name: string; description: string | null; renewalDate: string | null; renewsIntoId?: string | null; active: boolean; startDate: string | null; endDate: string | null; propertyCount: number; rounds: PackageRound[] }
 type OnPackage = { id: string; status: PropertyPackageStatus; renewal: PackageRenewal; property: { id: string; address: string; mapCode: string | null }; customer: { id: string; name: string }; crew: { id: string; name: string } | null; totalCents: number };
 
 const STATUS_TONE: Record<PropertyPackageStatus, string> = { active: "ok", paused: "warn", cancelled: "" };
@@ -44,7 +44,7 @@ export function PackagesCard() {
         </div>
         {admin && !editing && <button className="btn" onClick={() => setEditing("new")}><Icon name="plus" size={14} /> Add package</button>}
       </div>
-      {editing && <div style={{ marginTop: 12 }}><PackageForm key={editing === "new" ? "new" : editing.id} pkg={editing === "new" ? null : editing} onDone={() => { setEditing(null); list.reload(); }} /></div>}
+      {editing && <div style={{ marginTop: 12 }}><PackageForm key={editing === "new" ? "new" : editing.id} pkg={editing === "new" ? null : editing} others={list.data ?? []} onDone={() => { setEditing(null); list.reload(); }} /></div>}
       <ErrorBox error={copy.error} />
       <div className="tabs" role="tablist" aria-label="Packages" style={{ margin: "12px 0 4px" }}>
         {(["active", "inactive", "all"] as const).map((k) => (
@@ -63,6 +63,7 @@ export function PackagesCard() {
                     <strong>{p.name}</strong>{!p.active && <span className="badge" style={{ marginLeft: 6 }}>inactive</span>}
                     {noWindow && <span className="badge warn" style={{ marginLeft: 6 }} title="From before packages had rounds with dates. Edit it and give each round a service and a window, or delete it.">needs dates</span>}
                     {p.description && <div className="muted">{p.description}</div>}
+                    {p.renewsIntoId && <div className="muted" style={{ fontSize: 13 }}>Renews into {list.data?.find((x) => x.id === p.renewsIntoId)?.name ?? "another package"}</div>}
                   </td>
                   <td title={p.rounds.map((r) => `${r.name}: ${fmtDate(r.startDate)} – ${fmtDate(r.endDate)}`).join("\n")}>{p.rounds.length}</td>
                   <td>{fmtDate(p.startDate)}</td>
@@ -72,7 +73,7 @@ export function PackagesCard() {
                   {admin && (
                     <td className="row">
                       <button className="btn" onClick={() => setEditing(p)}>Edit</button>
-                      <button className="btn" disabled={copy.busy} title="Start a new package with the same rounds" onClick={() => copy.run(async () => { const made = await api<Package>(`/packages/${p.id}/copy`, { method: "POST" }); await list.reload(); setEditing(made); })}>Copy</button>
+                      <button className="btn" disabled={copy.busy} title="Start a new package with the same rounds, e.g. next season's. This one then renews into it (prepay offers quote it)." onClick={() => copy.run(async () => { const made = await api<Package>(`/packages/${p.id}/copy`, { method: "POST" }); await list.reload(); setEditing(made); })}>Copy</button>
                     </td>
                   )}
                 </tr>
@@ -92,12 +93,13 @@ const roundDraft = (r?: PackageRound): RoundDraft => ({
   hours: r?.budgetedHours != null ? String(r.budgetedHours) : "", price: r?.unitPriceCents != null ? dollars(r.unitPriceCents) : "", notes: r?.notes ?? "", showNotes: !!r?.notes,
 });
 
-function PackageForm({ pkg, onDone }: { pkg: Package | null; onDone: () => void }) {
+function PackageForm({ pkg, others, onDone }: { pkg: Package | null; others: Package[]; onDone: () => void }) {
   const services = useServices(false);
   const all = useServices(true);
   const [name, setName] = useState(pkg?.name ?? "");
   const [description, setDescription] = useState(pkg?.description ?? "");
   const [renewalDate, setRenewalDate] = useState(pkg?.renewalDate ?? "");
+  const [renewsIntoId, setRenewsIntoId] = useState(pkg?.renewsIntoId ?? "");
   const [active, setActive] = useState(pkg?.active ?? true);
   const [rounds, setRounds] = useState<RoundDraft[]>(pkg?.rounds.length ? pkg.rounds.map(roundDraft) : [roundDraft()]);
   const [moved, setMoved] = useState<number | null>(null);
@@ -113,7 +115,7 @@ function PackageForm({ pkg, onDone }: { pkg: Package | null; onDone: () => void 
       e.preventDefault();
       save.run(async () => {
         const body = {
-          name, description, renewalDate, active,
+          name, description, renewalDate, renewsIntoId: renewsIntoId || null, active,
           rounds: rounds.filter((r) => r.name.trim() || r.serviceTypeId).map((r) => ({
             id: r.id, name: r.name.trim(), serviceTypeId: r.serviceTypeId, startDate: r.startDate, endDate: r.endDate, minDays: r.minDays.trim() === "" ? null : Number(r.minDays),
             budgetedHours: r.hours.trim() === "" ? null : Number(r.hours), unitPriceCents: r.price.trim() === "" ? null : toCents(r.price), notes: r.notes,
@@ -130,6 +132,13 @@ function PackageForm({ pkg, onDone }: { pkg: Package | null; onDone: () => void 
         <label>Package name *<input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Eco Lawn Service" /></label>
         <label>Description (optional)<input maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Weed control & fertilization, 6 rounds" /></label>
         <label title="When this season ends. Properties on the package are renewed (or called) for the next season from this date.">Renewal date<input type="date" value={renewalDate} onChange={(e) => setRenewalDate(e.target.value)} /></label>
+        <label>Renews into
+          <select value={renewsIntoId} onChange={(e) => setRenewsIntoId(e.target.value)}>
+            <option value="">Itself (no new season&apos;s package)</option>
+            {others.filter((o) => o.id !== pkg?.id && (o.active || o.id === renewsIntoId)).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+          <span className="muted field-hint">Next season&apos;s version. A prepay offer quotes it to everyone on this one, at the prices they pay now. Copy fills it in.</span>
+        </label>
       </div>
       <div className="tablewrap">
         <table className="invoice-lines package-rounds">

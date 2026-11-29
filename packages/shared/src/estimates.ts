@@ -147,6 +147,8 @@ export const estimateTemplateLineSchema = z.object({
   /** Blank: priced from the property's lawn size when the template is used. */
   unitPriceCents: z.preprocess(blankToNull, z.coerce.number().int().min(0).max(100_000_000).nullable()).optional(),
   visits: z.coerce.number().int().min(1).max(365).default(1),
+  /** An add-on package: its rounds go on the estimate, ticked as a whole (the description is the package's name). */
+  packageId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
   optional: z.boolean().default(true),
   selected: z.boolean().default(false),
   recommended: z.boolean().default(false),
@@ -189,6 +191,27 @@ type TotalLine = { id?: string; quantity: number; unitPriceCents: number; visits
 
 /** quantity × price × visits, in cents. */
 export const estimateLineAmount = (l: TotalLine) => Math.round(l.quantity * l.unitPriceCents * (l.visits ?? 1));
+/**
+ * A package on an estimate is one choice: its rounds share whether it's optional, starts ticked and is recommended
+ * (the first round's say), so the customer takes the whole package or none of it.
+ */
+export function packageGroupFlags<T extends { packageId?: string | null; packageRoundId?: string | null; optional: boolean; selected: boolean; recommended: boolean }>(lines: T[]): T[] {
+  const first = new Map<string, T>();
+  return lines.map((l) => {
+    if (!l.packageRoundId || !l.packageId) return l;
+    if (!first.has(l.packageId)) first.set(l.packageId, l);
+    const f = first.get(l.packageId)!;
+    return { ...l, optional: f.optional, selected: f.optional ? f.selected : true, recommended: f.recommended };
+  });
+}
+/** What the customer picked, with every round of an optional package they picked any of. */
+export function wholePackages(lines: { id: string; optional: boolean; packageId?: string | null; packageRoundId?: string | null }[], chosen: Iterable<string>) {
+  const set = new Set(chosen);
+  const picked = new Set(lines.filter((l) => l.packageRoundId && l.optional && set.has(l.id)).map((l) => l.packageId));
+  for (const l of lines) if (l.packageRoundId && l.optional && picked.has(l.packageId)) set.add(l.id);
+  return [...set];
+}
+
 /** Whether a line counts: not optional, or optional and ticked (by the customer's choice when given). */
 export const lineIncluded = (l: TotalLine, chosen?: Set<string> | null) => !l.optional || (chosen && l.id ? chosen.has(l.id) : !!l.selected);
 

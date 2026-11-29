@@ -10,10 +10,16 @@ import { Empty, ErrorBox, PageHead, Stat } from "@/components/ui";
 import { day } from "@/components/level-billing";
 import { OFFER_STATES, OfferForm, type Offer, type OfferEstimate } from "@/components/prepay-offers";
 
-type Pick = { customerId: string; customer: string; propertyId: string; address: string; lawnSqFt: number | null; totalCents: number; prepayCents: number; via: string[]; problem: string | null };
+type Pick = {
+  customerId: string; customer: string; propertyId: string; address: string; lawnSqFt: number | null; totalCents: number; prepayCents: number; via: string[];
+  /** What's quoted at the top (their packages renewed, or the template's); add-ons left off because they have them. */
+  program: string[]; leftOff: string[];
+  /** Can't go (already sent, Do not renew, no next season's package, no lawn size); `problem` says why. */
+  blocked: boolean; problem: string | null;
+};
 const VIEWS = [["all", "All"], ["prepaid", "Prepaid"], ["pay_as_we_go", "Pay As We Go"], ["waiting", "Waiting"], ["not_sent", "Not Sent"], ["expired", "Ended"]] as const;
 /** These can't go: the server skips them. */
-const blocked = (p: Pick) => !!p.problem && (p.problem.startsWith("Already sent") || p.problem.startsWith("No lawn size"));
+const blocked = (p: Pick) => p.blocked;
 
 /** One prepay offer: who gets it (picked by tag or package, each priced for their lawn), sending it, and how it's going. */
 export default function PrepayOfferPage() {
@@ -127,7 +133,7 @@ function SendBox({ offer, onSent }: { offer: Offer; onSent: () => void }) {
   return (
     <div className="card stack">
       <h2 style={{ fontSize: 16, margin: 0 }}>Who Gets It</h2>
-      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Customers with any of these tags, or properties on the package. Each is priced from their lawn size before it goes; you choose who&apos;s in.</p>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Customers with any of these tags, or properties on the package. Each is quoted what it&apos;s on now as next season&apos;s package (its Renews into) at the prices it pays now; a property on nothing gets the template&apos;s package for its lawn. Add-ons it already has are left off. You choose who&apos;s in.</p>
       <div className="grid cols-2">
         <div className="stack" style={{ gap: 4 }}>
           <span className="todo-label">Tags</span>
@@ -160,10 +166,14 @@ function SendBox({ offer, onSent }: { offer: Offer; onSent: () => void }) {
               <tbody>{shown.map((p) => (
                 <tr key={key(p)} className={blocked(p) ? "muted" : undefined}>
                   <td><input type="checkbox" aria-label={`Send to ${p.customer}`} disabled={blocked(p)} checked={picked.has(key(p))} onChange={(e) => setPicked((cur) => { const s = new Set(cur); if (e.target.checked) s.add(key(p)); else s.delete(key(p)); return s; })} /></td>
-                  <td><Link href={`/customers/${p.customerId}`}>{p.customer}</Link><div className="muted" style={{ fontSize: 13 }}>{p.address}</div></td>
+                  <td>
+                    <Link href={`/customers/${p.customerId}`}>{p.customer}</Link><div className="muted" style={{ fontSize: 13 }}>{p.address}</div>
+                    {p.program.length > 0 && <div style={{ fontSize: 13 }}>{p.program.join(" + ")}</div>}
+                    {p.leftOff.length > 0 && <div className="muted" style={{ fontSize: 12 }}>Not offered (they have it): {p.leftOff.join(", ")}</div>}
+                  </td>
                   <td style={{ textAlign: "right" }}>{p.lawnSqFt ? `${p.lawnSqFt.toLocaleString()} sq ft` : "—"}</td>
-                  <td style={{ textAlign: "right" }}>{blocked(p) && p.problem?.startsWith("No lawn") ? "—" : formatMoney(p.totalCents)}</td>
-                  <td style={{ textAlign: "right" }}>{blocked(p) && p.problem?.startsWith("No lawn") ? "—" : formatMoney(p.prepayCents)}</td>
+                  <td style={{ textAlign: "right" }}>{blocked(p) ? "—" : formatMoney(p.totalCents)}</td>
+                  <td style={{ textAlign: "right" }}>{blocked(p) ? "—" : formatMoney(p.prepayCents)}</td>
                   <td>{p.via.length ? p.via.join(", ") : "—"}</td>
                   <td>{p.problem && <span className={`badge ${blocked(p) ? "" : "warn"}`}>{p.problem}</span>}</td>
                 </tr>

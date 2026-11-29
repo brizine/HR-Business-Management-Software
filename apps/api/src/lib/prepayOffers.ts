@@ -1,11 +1,12 @@
 import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
-  customerName, estimateLineAmount, estimateTotals, formatAddress, lineTaxRate, packageToLines, prepayDiscountCents, prepaySavingsText, splitIncome, taxRateFor,
+  customerName, estimateLineAmount, estimateTotals, formatAddress, lineTaxRate, packageToLines, prepayDiscountCents, prepaySavingsText, seriesDates, splitIncome, taxRateFor, wholePackages,
   type PrepayOfferInput,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import {
-  companies, crmTags, customers, estimateLines, estimateTemplates, estimates, packageLines, prepayOffers, prepayments, properties, propertyAssignments, serviceTypes,
+  companies, crmTags, customers, estimateLines, estimateTemplates, estimates, packageLines, packages, prepayOffers, prepayments, properties, propertyAssignments,
+  propertyPackageRounds, propertyPackages, serviceTypes, visitSeries,
 } from "../db/schema";
 import { HttpError, notFound } from "./errors";
 import { billingSettings } from "./invoices";
@@ -37,20 +38,31 @@ export async function checkOffer(companyId: string, b: PrepayOfferInput) {
 }
 
 /**
- * Each property's estimate lines from the template: the package's rounds (always included) and the add-ons, priced
- * for its lawn. `missing` names any line that couldn't be priced (no lawn size for a per-1,000 service).
+ * Each property's estimate for the offer. The top section is what the property is on now: each package it's on
+ * (unless set to Do not renew) becomes next season's version of it (the package's Renews into), at the prices the
+ * property pays now. A property on nothing gets the template's package, priced for its lawn. The template's add-ons
+ * follow (services, and packages ticked whole), leaving off anything it already has: a service in the top section or
+ * on a recurring work order that carries on into the season, or a package it's on.
+ *
+ * `missing` names any line that couldn't be priced (no lawn size); `problem` is anything else in the way.
  */
-async function pricedLines(companyId: string, t: typeof estimateTemplates.$inferSelect, property: typeof properties.$inferSelect, customer: typeof customers.$inferSelect) {
-  const rounds = t.packageId ? await db.select().from(packageLines).where(eq(packageLines.packageId, t.packageId)).orderBy(asc(packageLines.sortOrder)) : [];
+async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: typeof estimateTemplates.$inferSelect, property: typeof properties.$inferSelect, customer: typeof customers.$inferSelect) {
+  const seasonStart = `${o.seasonYear}-01-01`, seasonEnd = `${o.seasonYear}-12-31`;
+  const current = await db.select().from(propertyPackages).where(and(eq(propertyPackages.propertyId, property.id), eq(propertyPackages.status, "active")));
+  const renewing = current.filter((pp) => pp.renewal !== "none" && pp.packageId);
+  const srcIds = renewing.map((pp) => pp.packageId!);
+  const srcRows = srcIds.length ? await db.select().from(packages).where(and(eq(packages.companyId, companyId), inArray(packages.id, srcIds))) : [];
+  const pkgIds = [...new Set([...srcIds, ...srcRows.map((p) => p.renewsIntoId), t.packageId, ...t.lines.map((l) => l.packageId)].filter((x): x is string => !!x))];
+  const pkgs = pkgIds.length ? await db.select().from(packages).where(and(eq(packages.companyId, companyId), inArray(packages.id, pkgIds))) : [];
+  const rounds = pkgIds.length ? await db.select().from(packageLines).where(inArray(packageLines.packageId, pkgIds)).orderBy(asc(packageLines.sortOrder)) : [];
+  const roundsOf = (id: string) => rounds.filter((r) => r.packageId === id);
   const ids = [...new Set([...rounds.map((r) => r.serviceTypeId), ...t.lines.map((l) => l.serviceTypeId)].filter((x): x is string => !!x))];
   const services = ids.length ? await db.select().from(serviceTypes).where(and(eq(serviceTypes.companyId, companyId), inArray(serviceTypes.id, ids))) : [];
   const rate = taxRateFor({ settings: await billingSettings(companyId), customer, property });
   const sizes = { lawnSqFt: property.lawnSqFt, frontSqFt: property.frontSqFt, backSqFt: property.backSqFt, otherSqFt: property.otherSqFt, custom: property.custom };
   const svc = (id: string | null) => services.find((s) => s.id === id);
-  const pr = packageToLines(rounds.map((r) => ({ serviceTypeId: r.serviceTypeId, description: r.description, quantity: r.quantity, budgetedHours: r.budgetedHours, unitPriceCents: r.unitPriceCents })), services as never, sizes);
-  const ad = packageToLines(t.lines.map((l) => ({ serviceTypeId: l.serviceTypeId, description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents })), services as never, sizes);
-  const missing = [...pr, ...ad].filter((l) => l.unitPriceCents == null).map((l) => l.description);
-  const line = (l: (typeof pr)[number], extra: { visits: number; optional: boolean; selected: boolean; recommended: boolean; packageId: string | null; packageRoundId: string | null }) => {
+  type Extra = { visits: number; optional: boolean; selected: boolean; recommended: boolean; packageId: string | null; packageRoundId: string | null };
+  const line = (l: { serviceTypeId: string | null; description: string; quantity: number; unitPriceCents: number | null; budgetedHours: number | null; lawnArea: string }, extra: Extra) => {
     const s = svc(l.serviceTypeId);
     const row = {
       serviceTypeId: l.serviceTypeId, propertyId: null, description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents ?? 0, visits: extra.visits,
@@ -60,11 +72,89 @@ async function pricedLines(companyId: string, t: typeof estimateTemplates.$infer
     };
     return { ...row, amountCents: estimateLineAmount(row) };
   };
-  const lines = [
-    ...pr.map((l, i) => line(l, { visits: 1, optional: false, selected: true, recommended: false, packageId: t.packageId, packageRoundId: rounds[i].id })),
-    ...ad.map((l, i) => line(l, { visits: t.lines[i].visits, optional: t.lines[i].optional, selected: t.lines[i].selected, recommended: t.lines[i].recommended, packageId: null, packageRoundId: null })),
-  ];
-  return { lines, missing };
+  /** A package's rounds priced for the lawn (or at a round's set price). */
+  const lawnPriced = (rs: typeof rounds) => packageToLines(rs.map((r) => ({ serviceTypeId: r.serviceTypeId, description: r.description, quantity: r.quantity, budgetedHours: r.budgetedHours, unitPriceCents: r.unitPriceCents })), services as never, sizes);
+  const missing: string[] = [];
+  const top: ReturnType<typeof line>[] = [];
+  const program: string[] = [];
+  let problem: string | null = null;
+
+  // What the property is on now, as next season's packages at the prices it pays now.
+  if (renewing.length) {
+    const settings = await db.select().from(propertyPackageRounds).where(inArray(propertyPackageRounds.propertyPackageId, renewing.map((pp) => pp.id)));
+    const quoted = new Set<string>();
+    for (const pp of renewing) {
+      const src = pkgs.find((p) => p.id === pp.packageId);
+      if (!src) continue;
+      const target = src.renewsIntoId ? pkgs.find((p) => p.id === src.renewsIntoId) : src;
+      const tr = target ? roundsOf(target.id) : [];
+      if (!target || !target.active) { problem ??= `${src.name}'s next-season package is inactive`; continue; }
+      if (!tr.length || tr.every((r) => (r.endDate ?? r.startDate ?? "") < seasonStart)) { problem ??= `${src.name} has no ${o.seasonYear} package. Set Renews into on it`; continue; }
+      if (quoted.has(target.id)) continue;
+      quoted.add(target.id);
+      const mine = settings.filter((s) => s.propertyPackageId === pp.id);
+      const srcRounds = roundsOf(src.id);
+      const used = new Set<string>();
+      // Round by round: the same round (same package), else the one in the same place with the same service, else any with that service.
+      const settingFor = (r: (typeof tr)[number], i: number) => {
+        let from = target.id === src.id ? srcRounds.find((x) => x.id === r.id) : srcRounds[i]?.serviceTypeId === r.serviceTypeId && !used.has(srcRounds[i].id) ? srcRounds[i] : undefined;
+        from ??= srcRounds.find((x) => x.serviceTypeId === r.serviceTypeId && !used.has(x.id));
+        if (!from) return null;
+        used.add(from.id);
+        return mine.find((m) => m.roundId === from!.id) ?? null;
+      };
+      const priced = lawnPriced(tr);
+      tr.forEach((r, i) => {
+        const s = settingFor(r, i);
+        if (s && !s.included) return;
+        const price = s?.unitPriceCents ?? priced[i].unitPriceCents;
+        if (price == null) missing.push(r.description);
+        top.push(line({ ...priced[i], quantity: s?.quantity ?? priced[i].quantity, unitPriceCents: price }, { visits: 1, optional: false, selected: true, recommended: false, packageId: target.id, packageRoundId: r.id }));
+      });
+      program.push(target.id === src.id ? target.name : `${target.name} (renewing ${src.name})`);
+    }
+  } else if (current.length) {
+    problem = "Set to Do not renew";
+  } else if (t.packageId) {
+    // On nothing yet: the template's package, priced for the lawn.
+    const main = pkgs.find((p) => p.id === t.packageId);
+    const tr = roundsOf(t.packageId);
+    lawnPriced(tr).forEach((l, i) => {
+      if (l.unitPriceCents == null) missing.push(l.description);
+      top.push(line(l, { visits: 1, optional: false, selected: true, recommended: false, packageId: t.packageId, packageRoundId: tr[i].id }));
+    });
+    if (main) program.push(main.name);
+  }
+
+  // What it already has: the top section's services and packages, its packages now, and recurring work orders that carry on into the season.
+  const haveServices = new Set(top.map((l) => l.serviceTypeId).filter((x): x is string => !!x));
+  const series = await db.select().from(visitSeries).where(and(eq(visitSeries.companyId, companyId), eq(visitSeries.customerId, customer.id), isNull(visitSeries.stoppedAt), isNull(visitSeries.pausedAt)));
+  for (const s of series) {
+    if (s.template.fields.propertyId !== property.id) continue;
+    if (!seriesDates(s.startDate, s.rule, s.offMonths, { after: `${o.seasonYear - 1}-12-31`, through: seasonEnd, max: 1 }).length) continue;
+    for (const l of s.template.lines) if (l.serviceTypeId) haveServices.add(l.serviceTypeId);
+  }
+  const havePackages = new Set([...top.map((l) => l.packageId), ...current.map((pp) => pp.packageId), ...srcRows.map((p) => p.renewsIntoId)].filter((x): x is string => !!x));
+  const leftOff: string[] = [];
+  const addOns: ReturnType<typeof line>[] = [];
+  for (const tl of t.lines) {
+    if (tl.packageId) {
+      const p = pkgs.find((x) => x.id === tl.packageId);
+      const rs = p ? roundsOf(p.id) : [];
+      if (!p || !rs.length) continue;
+      if (havePackages.has(p.id) || rs.every((r) => !!r.serviceTypeId && haveServices.has(r.serviceTypeId))) { leftOff.push(p.name); continue; }
+      lawnPriced(rs).forEach((l, i) => {
+        if (l.unitPriceCents == null) missing.push(l.description);
+        addOns.push(line(l, { visits: 1, optional: tl.optional, selected: tl.selected, recommended: tl.recommended, packageId: p.id, packageRoundId: rs[i].id }));
+      });
+      continue;
+    }
+    if (tl.serviceTypeId && haveServices.has(tl.serviceTypeId)) { leftOff.push(tl.description); continue; }
+    const [l] = packageToLines([{ serviceTypeId: tl.serviceTypeId, description: tl.description, quantity: tl.quantity, unitPriceCents: tl.unitPriceCents }], services as never, sizes);
+    if (l.unitPriceCents == null) missing.push(l.description);
+    addOns.push(line(l, { visits: tl.visits, optional: tl.optional, selected: tl.selected, recommended: tl.recommended, packageId: null, packageRoundId: null }));
+  }
+  return { lines: [...top, ...addOns], missing, problem, program, leftOff };
 }
 
 /**
@@ -91,15 +181,16 @@ export async function previewRecipients(companyId: string, o: Offer, f: { tagIds
   const out = [];
   for (const { c, p } of rows) {
     if (c.sample && !co?.testOf) continue;
-    const { lines, missing } = await pricedLines(companyId, t, p, c);
-    const included = lines.filter((l) => !l.optional || l.selected);
-    const total = estimateTotals(included, 0).totalCents;
+    const r = await offerLines(companyId, o, t, p, c);
+    const tt = estimateTotals(r.lines.filter((l) => !l.optional || l.selected), 0);
     const canEmail = o.via.includes("email") && !!c.email;
     const canText = o.via.includes("text") && texting && !c.textOptOutAt && !!textNumberFor(c);
-    const problem = already.has(p.id) ? "Already sent this offer" : missing.length ? `No lawn size to price ${missing[0]}` : !canEmail && !canText ? `No ${o.via.join(" or ")} to send it by` : null;
+    // These can't go (they're skipped if picked); nowhere to send it can, and waits under Couldn't Send.
+    const blocked = already.has(p.id) ? "Already sent this offer" : r.problem ?? (r.missing.length ? `No lawn size to price ${r.missing[0]}` : null);
     out.push({
-      customerId: c.id, customer: customerName(c), propertyId: p.id, address: formatAddress(p), lawnSqFt: p.lawnSqFt, totalCents: total,
-      prepayCents: total - prepayDiscountCents(o.discountKind, o.discountValue, total), via: [...(canEmail ? ["email"] : []), ...(canText ? ["text"] : [])], problem,
+      customerId: c.id, customer: customerName(c), propertyId: p.id, address: formatAddress(p), lawnSqFt: p.lawnSqFt, totalCents: tt.totalCents,
+      prepayCents: tt.totalCents - prepayDiscountCents(o.discountKind, o.discountValue, tt.subtotalCents - tt.discountCents), via: [...(canEmail ? ["email"] : []), ...(canText ? ["text"] : [])],
+      program: r.program, leftOff: r.leftOff, blocked: !!blocked, problem: blocked ?? (!canEmail && !canText ? `No ${o.via.join(" or ")} to send it by` : null),
     });
   }
   return out;
@@ -121,8 +212,8 @@ export async function createOfferEstimates(companyId: string, o: Offer, picks: {
     if (!row) { skipped.push(pick.propertyId); continue; }
     const [dup] = await db.select({ id: estimates.id }).from(estimates).where(and(eq(estimates.prepayOfferId, o.id), eq(estimates.propertyId, pick.propertyId)));
     if (dup) { skipped.push(pick.propertyId); continue; }
-    const { lines, missing } = await pricedLines(companyId, t, row.p, row.c);
-    if (missing.length) { skipped.push(pick.propertyId); continue; }
+    const { lines, missing, problem } = await offerLines(companyId, o, t, row.p, row.c);
+    if (missing.length || problem || !lines.length) { skipped.push(pick.propertyId); continue; }
     await db.transaction(async (tx) => {
       const [e] = await tx.insert(estimates).values({
         companyId, number: await nextEstimateNumber(tx, companyId), customerId: row.c.id, propertyId: row.p.id, title: t.title ?? o.name, issueDate: today, validUntil: o.deadline,
@@ -174,7 +265,8 @@ export async function sendOfferEstimates(offerId: string, by: string | null) {
 /** What prepaying would come to for the lines they chose: the total, the discount, and what they pay. */
 export async function prepayAmount(e: Estimate, chosenIds: string[]) {
   const lines = await db.select().from(estimateLines).where(eq(estimateLines.estimateId, e.id));
-  const ids = new Set(lines.filter((l) => l.optional).map((l) => l.id).filter((id) => chosenIds.includes(id)));
+  const picked = wholePackages(lines, chosenIds);
+  const ids = new Set(lines.filter((l) => l.optional).map((l) => l.id).filter((id) => picked.includes(id)));
   const t = estimateTotals(lines, e.discountPercent, ids);
   const discount = prepayDiscountCents(e.prepayDiscountKind, e.prepayDiscountValue, t.subtotalCents - t.discountCents);
   return { lines, chosen: [...ids], totalCents: t.totalCents, discountCents: discount, payCents: t.totalCents - discount };

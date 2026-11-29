@@ -4,7 +4,7 @@ import { z } from "zod";
 import {
   ESTIMATE_STATUSES, ESTIMATE_STATUS_LABELS, customerName, estimateLineAmount, estimateResponseSchema, estimateSchema, estimateTotals, formatAddress,
   formatMoney, lineAreaValues, lineIncluded, sendEstimateSchema, type EstimateInput, type EstimateResponse, type SendEstimateInput,
-  systemTemplate, toE164, prepayDiscountCents, prepaySavingsText,
+  systemTemplate, toE164, prepayDiscountCents, prepaySavingsText, packageGroupFlags,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customers, employees, estimateLines, estimates, invoiceLines, invoices, packageLines, packages, prepayOffers, properties, visits } from "../db/schema";
@@ -58,22 +58,23 @@ async function checkPackages(companyId: string, body: EstimateInput) {
     if (!l.packageRoundId) continue;
     const r = rounds.find((x) => x.id === l.packageRoundId);
     if (!r || (l.packageId && r.packageId !== l.packageId)) throw new HttpError(400, "A package on this estimate has changed. Take it off and add it again");
+    l.packageId = r.packageId;
   }
 }
 
 /**
- * Saves the lines (keeping their ids, so a customer's choices stay with the right line) and the totals. A package's
- * rounds are always included: the customer can't untick them.
+ * Saves the lines (keeping their ids, so a customer's choices stay with the right line) and the totals. A package is
+ * one choice: always included, or an optional add-on the customer ticks whole (they can't untick single rounds).
  */
 async function saveLines(tx: Tx, e: Estimate, body: EstimateInput) {
   const old = await tx.select({ id: estimateLines.id }).from(estimateLines).where(eq(estimateLines.estimateId, e.id));
   const keep = new Set(old.map((l) => l.id));
   await tx.delete(estimateLines).where(eq(estimateLines.estimateId, e.id));
-  const rows = body.lines.map((l, i) => ({
+  const rows = packageGroupFlags(body.lines).map((l, i) => ({
     ...(l.id && keep.has(l.id) ? { id: l.id } : {}), estimateId: e.id, serviceTypeId: l.serviceTypeId ?? null, propertyId: l.propertyId ?? null, description: l.description,
     quantity: l.quantity, unitPriceCents: l.unitPriceCents, visits: l.visits, taxRate: l.taxRate, incomeAccountCode: l.incomeAccountCode, ...lineAreaValues(l),
     costCents: l.costCents ?? null, costAuto: !!l.costAuto && !!l.serviceTypeId, budgetedHours: l.budgetedHours ?? null,
-    optional: l.packageRoundId ? false : l.optional, selected: l.packageRoundId ? true : l.optional ? l.selected : true, recommended: l.recommended,
+    optional: l.optional, selected: l.optional ? l.selected : true, recommended: l.recommended,
     packageId: l.packageRoundId ? l.packageId ?? null : null, packageRoundId: l.packageRoundId ?? null,
     amountCents: estimateLineAmount(l), sortOrder: i,
   }));

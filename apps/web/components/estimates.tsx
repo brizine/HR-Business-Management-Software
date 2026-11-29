@@ -25,7 +25,7 @@ type Line = {
   costAuto: boolean;
   /** The part of the lawn the line is for (its price and cost come from that size). */
   area: AreaDraft;
-  /** A package's round: always included (the customer can't untick it). */
+  /** A package's round. A package is one choice: always included, or an optional add-on the customer ticks whole. */
   packageId?: string | null; packageRoundId?: string | null; packageName?: string | null;
 };
 const blankLine = (): Line => ({ serviceTypeId: null, propertyId: "", description: "", quantity: "1", price: "", visits: "1", tax: "", incomeAccountCode: "4000", cost: "", hours: "", optional: false, selected: true, recommended: false, more: false, costAuto: false, area: wholeLawn() });
@@ -88,6 +88,8 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
     lastRate.current = rate;
   }, [rate, billing.data, detail.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  /** A package is one choice: its rounds share optional, starts ticked and recommended. */
+  const setPackage = (packageId: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.packageRoundId && l.packageId === packageId ? { ...l, ...patch } : l)));
   // The property sizes a line can be priced from (the company's number fields on properties).
   const sizes = useSizes();
   const propFor = (l: Line) => properties.find((p) => p.id === (l.propertyId || propertyId)) ?? null;
@@ -120,8 +122,8 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
       ...(l.costAuto || !l.cost.trim() ? { cost: material != null ? dollars(material) : "", costAuto: material != null } : {}),
     });
   };
-  /** A package's rounds as lines: always included, each priced from the part of the lawn its service covers. */
-  const packageLinesFor = (id: string): Line[] => {
+  /** A package's rounds as lines (always included unless it's an optional add-on), each priced from the part of the lawn its service covers. */
+  const packageLinesFor = (id: string, flags: { optional: boolean; selected: boolean; recommended: boolean } = { optional: false, selected: true, recommended: false }): Line[] => {
     const p = pkgs.data?.find((x) => x.id === id);
     if (!p) return [];
     // A line for each of the package's rounds, named for the round.
@@ -133,8 +135,8 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
       const material = s ? lineMaterialCents(s, draftSqFt(area, property)) : null;
       return {
         ...blankLine(), area, serviceTypeId: l.serviceTypeId ?? null, description: withAreaNote(l.description ?? s?.name ?? "", areaValue(area), sizes.names), quantity: String(l.quantity ?? 1), price: price != null ? dollars(price) : "", incomeAccountCode: s?.incomeAccountCode ?? "4000", tax: taxText(lineTaxRate(s?.taxable, rate)), hours: l.budgetedHours != null ? String(l.budgetedHours) : "", cost: material != null ? dollars(material) : "", costAuto: material != null,
-        // Part of the package: always included, and accepted it starts the package on the property.
-        packageId: p.id, packageRoundId: l.id, packageName: p.name,
+        // Part of the package: accepted, it starts the package on the property.
+        packageId: p.id, packageRoundId: l.id, packageName: p.name, ...flags, more: false,
       };
     });
     return added;
@@ -149,16 +151,18 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
   const applyTemplate = (id: string) => {
     const t = templates.data?.find((x) => x.id === id);
     if (!t) return;
-    const extra: Line[] = t.lines.map((tl: any) => {
+    const extra: Line[] = t.lines.flatMap((tl: any): Line[] => {
+      // An add-on package: its rounds, ticked whole.
+      if (tl.packageId) return packageLinesFor(tl.packageId, { optional: !!tl.optional, selected: !!tl.optional && !!tl.selected, recommended: !!tl.recommended });
       const s = services.data?.find((x) => x.id === tl.serviceTypeId);
       const area = s ? serviceArea(s) : wholeLawn();
       const price = tl.unitPriceCents ?? (s ? priceFor(s, draftSqFt(area, property)) : null);
       const material = s ? lineMaterialCents(s, draftSqFt(area, property)) : null;
-      return {
+      return [{
         ...blankLine(), area, serviceTypeId: tl.serviceTypeId ?? null, description: tl.description, quantity: String(tl.quantity ?? 1), visits: String(tl.visits ?? 1),
         price: price != null ? dollars(price) : "", incomeAccountCode: s?.incomeAccountCode ?? "4000", tax: taxText(lineTaxRate(s?.taxable, rate)),
         cost: material != null ? dollars(material) : "", costAuto: material != null, optional: !!tl.optional, selected: !!tl.selected, recommended: !!tl.recommended, more: !!(tl.optional || tl.recommended),
-      };
+      }];
     });
     setLines((ls) => [...ls.filter((l) => l.description.trim() || l.price), ...(t.packageId ? packageLinesFor(t.packageId) : []), ...extra]);
     if (t.title && !title) setTitle(t.title);
@@ -187,7 +191,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
         if (!Number.isFinite(toCents(l.price || "0"))) throw new Error(`Line ${i + 1}: check the price`);
         out.push({
           ...p, quantity: Math.round(p.quantity * 100) / 100, serviceTypeId: l.serviceTypeId, propertyId: l.propertyId || null, description: l.description.trim(), incomeAccountCode: l.incomeAccountCode, recommended: l.recommended, costAuto: l.costAuto && !!l.serviceTypeId, ...areaValue(l.area),
-          packageId: l.packageId ?? null, packageRoundId: l.packageRoundId ?? null, ...(l.packageRoundId ? { optional: false, selected: true } : {}),
+          packageId: l.packageId ?? null, packageRoundId: l.packageRoundId ?? null,
         });
       }
       if (!out.length) throw new Error("Add at least one line");
@@ -244,7 +248,14 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
           return (
             <div key={i} className={`est-line${l.optional && !l.packageRoundId ? " optional" : ""}${l.packageRoundId ? " est-pkg" : ""}`}>
               {l.packageRoundId && (i === 0 || lines[i - 1].packageId !== l.packageId) && (
-                <div className="est-pkg-head"><span className="badge lb">Package</span> <strong>{l.packageName ?? "Package"}</strong> <span className="muted">· its rounds are always included; the customer can&apos;t untick them</span></div>
+                <div className="est-pkg-head">
+                  <div><span className="badge lb">Package</span> <strong>{l.packageName ?? "Package"}</strong> <span className="muted">· {l.optional ? "an add-on: the customer takes all its rounds or none" : "its rounds are always included; the customer can't untick them"}</span></div>
+                  <div className="row" style={{ gap: 14, marginTop: 4 }}>
+                    <label className="check"><input type="checkbox" checked={l.optional} onChange={(e) => setPackage(l.packageId!, { optional: e.target.checked, selected: e.target.checked ? false : true })} /> Optional add-on</label>
+                    {l.optional && <label className="check"><input type="checkbox" checked={l.selected} onChange={(e) => setPackage(l.packageId!, { selected: e.target.checked })} /> Starts ticked</label>}
+                    <label className="check"><input type="checkbox" checked={l.recommended} onChange={(e) => setPackage(l.packageId!, { recommended: e.target.checked })} /> Recommended</label>
+                  </div>
+                </div>
               )}
               <div className="est-line-main">
                 <div className="stack" style={{ gap: 4 }}>
@@ -269,10 +280,10 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
               {l.more && (
                 <div className="est-line-more">
                   {l.packageRoundId
-                    ? <span className="muted" style={{ fontSize: 13 }}>Part of {l.packageName ?? "the package"}: always included.</span>
+                    ? <span className="muted" style={{ fontSize: 13 }}>Part of {l.packageName ?? "the package"}{l.optional ? ", an optional add-on (ticked whole)." : ": always included."}</span>
                     : <label className="check"><input type="checkbox" checked={l.optional} onChange={(e) => setLine(i, { optional: e.target.checked })} /> Optional add-on (the customer chooses)</label>}
                   {l.optional && !l.packageRoundId && <label className="check"><input type="checkbox" checked={l.selected} onChange={(e) => setLine(i, { selected: e.target.checked })} /> Starts ticked</label>}
-                  <label className="check"><input type="checkbox" checked={l.recommended} onChange={(e) => setLine(i, { recommended: e.target.checked })} /> Recommended</label>
+                  {!l.packageRoundId && <label className="check"><input type="checkbox" checked={l.recommended} onChange={(e) => setLine(i, { recommended: e.target.checked })} /> Recommended</label>}
                   {properties.length > 1 && (
                     <label>Address
                       <select value={l.propertyId} onChange={(e) => setLine(i, { propertyId: e.target.value })}>

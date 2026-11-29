@@ -1,0 +1,2 @@
+ALTER TABLE "packages" ADD COLUMN "renews_into_id" uuid;--> statement-breakpoint
+ALTER TABLE "packages" ADD CONSTRAINT "packages_renews_into_id_packages_id_fk" FOREIGN KEY ("renews_into_id") REFERENCES "public"."packages"("id") ON DELETE set null ON UPDATE no action;

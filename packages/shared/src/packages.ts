@@ -38,6 +38,8 @@ export const packageSchema = z.object({
   description: z.preprocess(blankToNull, z.string().trim().max(1000).nullable()).optional(),
   /** When the season ends and the package is renewed for the next one. */
   renewalDate: z.preprocess(blankToNull, isoDate.nullable()).optional(),
+  /** Next season's version of it (a prepay offer quotes that one to everyone on this). */
+  renewsIntoId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
   rounds: z.array(packageRoundSchema).min(1, "Add at least one round").max(PACKAGE_ROUNDS_MAX),
   active: z.boolean().default(true),
 }).superRefine((p, ctx) => {

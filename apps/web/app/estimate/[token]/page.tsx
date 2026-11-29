@@ -80,12 +80,16 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
             <h1 className="pt-h1" style={{ margin: "4px 0" }}>{e.title || `Estimate ${e.number}`}</h1>
             <div className="pt-muted">{longDate(e.issueDate)}{e.validUntil ? ` · good until ${longDate(e.validUntil)}` : ""}{e.serviceAddress ? ` · ${e.serviceAddress}` : ""}</div>
           </div>
-          <div className="pt-right">
-            <div className="pt-amount">{formatMoney(offer && (live || prepaid) ? prepaid?.cents ?? prepayCents : t.totalCents)}</div>
-            {offer && live && <div className="pt-muted small">if you prepay · {formatMoney(t.totalCents)} pay as we go</div>}
-          </div>
+          {/* An open offer shows its two prices in the box below instead, so the title has the room. */}
+          {!(offer && live) && <div className="pt-right"><div className="pt-amount">{formatMoney(prepaid ? prepaid.cents : t.totalCents)}</div></div>}
         </div>
-        {offer && live && <p className="pt-note ok">Prepay by {offer.deadline ? longDate(offer.deadline) : "the deadline"} and save {offer.savings}{offer.kind === "percent" ? ", add-ons included" : ""}.</p>}
+        {offer && live && (
+          <div className="pt-note ok est-pt-offer">
+            <div>Prepay by {offer.deadline ? longDate(offer.deadline) : "the deadline"} and save {offer.savings}{offer.kind === "percent" ? ", add-ons included" : ""}.</div>
+            {data.payments.enabled && <div className="est-pt-offer-row"><span>Prepay now</span><strong>{formatMoney(prepayCents)}</strong></div>}
+            <div className="est-pt-offer-row"><span>Pay as we go</span><strong>{formatMoney(t.totalCents)}</strong></div>
+          </div>
+        )}
         {e.status === "accepted" && offer && <p className="pt-note ok" role="status">{prepaid
           ? `Prepaid ${formatMoney(prepaid.cents)}${prepaid.status === "clearing" ? " from your bank (clearing)" : ""} on ${longDate(localDay(e.respondedAt!))}${e.responseName ? ` by ${e.responseName}` : ""}. Thank you!`
           : `Accepted${e.responseName ? ` by ${e.responseName}` : ""} on ${longDate(localDay(e.respondedAt!))}: pay as we go, billed as each service is done. Thank you!`}</p>}
@@ -99,25 +103,36 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
           {e.lines.map((l, k) => {
             const inNow = live ? !l.optional || chosen.has(l.id) : l.included;
             const prev = e.lines[k - 1];
-            // A package's rounds sit under its name (always included); the add-ons to choose from under their own heading.
-            const pkg = l.packageId && (!prev || prev.packageId !== l.packageId) ? (e.packages ?? []).find((x) => x.id === l.packageId) : null;
-            const addOnsStart = l.optional && !l.packageId && (!prev || !prev.optional || !!prev.packageId);
+            // A package's rounds sit under its name; the add-ons to choose from (services, and packages ticked whole) under their own heading.
+            const pkgStart = !!l.packageId && (!prev || prev.packageId !== l.packageId);
+            const pkg = pkgStart ? (e.packages ?? []).find((x) => x.id === l.packageId) : null;
+            const addOnsStart = l.optional && (!l.packageId || pkgStart) && (!prev || !prev.optional);
+            const pkgIds = pkg ? e.lines.filter((x) => x.packageId === pkg.id).map((x) => x.id) : [];
+            const pkgIn = live ? pkgIds.every((id) => chosen.has(id)) : l.included;
             return (<Fragment key={l.id}>
+              {addOnsStart && live && <li className="pt-row static est-pt-group"><span><strong>Add-ons</strong><span className="pt-muted block">Tick any you&apos;d like added.</span></span></li>}
               {pkg && (
-                <li className="pt-row static est-pt-group">
-                  <span><strong>{pkg.name}</strong><span className="pt-muted block">{pkg.rounds} application{pkg.rounds === 1 ? "" : "s"}, priced per application below</span></span>
+                <li className={`pt-row static est-pt-group${l.optional && !pkgIn ? " out" : ""}`}>
+                  <span>
+                    {live && l.optional ? (
+                      <label className="pt-check" style={{ marginTop: 0 }}>
+                        <input type="checkbox" checked={pkgIn} onChange={(ev) => { const n = new Set(chosen); for (const id of pkgIds) { if (ev.target.checked) n.add(id); else n.delete(id); } setChosen(n); }} />
+                        <span><strong>{pkg.name}</strong>{l.recommended && <span className="pt-pill ok" style={{ marginLeft: 6 }}>Recommended</span>} <span className="pt-muted">(optional)</span></span>
+                      </label>
+                    ) : <><strong>{pkg.name}</strong>{l.recommended && <span className="pt-pill ok" style={{ marginLeft: 6 }}>Recommended</span>}{l.optional && <span className="pt-muted"> (optional{pkgIn ? "" : ", not included"})</span>}</>}
+                    <span className="pt-muted block">{pkg.rounds} application{pkg.rounds === 1 ? "" : "s"}, priced per application below</span>
+                  </span>
                   <span className="pt-right"><strong>{formatMoney(pkg.totalCents)}</strong><span className="pt-muted block">for the season</span></span>
                 </li>
               )}
-              {addOnsStart && live && <li className="pt-row static est-pt-group"><span><strong>Add-ons</strong><span className="pt-muted block">Tick any you&apos;d like added.</span></span></li>}
               <li className={`pt-row static est-pt-line${inNow ? "" : " out"}${l.packageId ? " in-pkg" : ""}`}>
                 <span>
-                  {live && l.optional ? (
+                  {live && l.optional && !l.packageId ? (
                     <label className="pt-check" style={{ marginTop: 0 }}>
                       <input type="checkbox" checked={chosen.has(l.id)} onChange={(ev) => { const n = new Set(chosen); if (ev.target.checked) n.add(l.id); else n.delete(l.id); setChosen(n); }} />
                       <span><strong>{l.description}</strong>{l.recommended && <span className="pt-pill ok" style={{ marginLeft: 6 }}>Recommended</span>} <span className="pt-muted">(optional)</span></span>
                     </label>
-                  ) : <><strong>{l.description}</strong>{l.recommended && <span className="pt-pill ok" style={{ marginLeft: 6 }}>Recommended</span>}{l.optional && <span className="pt-muted"> (optional{inNow ? "" : ", not included"})</span>}</>}
+                  ) : <><strong>{l.description}</strong>{!l.packageId && l.recommended && <span className="pt-pill ok" style={{ marginLeft: 6 }}>Recommended</span>}{l.optional && !l.packageId && <span className="pt-muted"> (optional{inNow ? "" : ", not included"})</span>}</>}
                   {!(l.packageId && l.quantity === 1 && l.visits <= 1 && !l.taxRate && !l.address) && <span className="pt-muted block">{l.visits > 1 ? `${l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)} each visit · ` : ""}${visitsText(l)}` : l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)}` : formatMoney(l.unitPriceCents)}{l.taxRate ? ` · tax ${formatTaxRate(l.taxRate)}` : ""}{l.address ? ` · ${l.address}` : ""}</span>}
                 </span>
                 <span className="pt-right"><strong>{formatMoney(l.amountCents)}</strong>{l.packageId && <span className="pt-muted block">per application</span>}</span>

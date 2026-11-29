@@ -634,6 +634,11 @@ billing; admins change prices).
   - The list shows each package's rounds, the season it covers, its **renewal date** and how many properties are on
     it, under **Active**, **Inactive** and **All**. **Copy** starts a new package with the same rounds. Admins add
     and change packages; everyone in Customers & billing sees them.
+  - **Renews into:** next season's version of a package (Eco Lawn 2026 → Eco Lawn 2027). A prepay offer quotes it
+    to everyone on this one, at the prices they pay now. **Copy** fills it in on the package you copied (unless it
+    already renews into another); change or clear it on the package's form. A package with no Renews into whose
+    rounds are already in the offer's season (e.g. a one-service *Grub Control* package that carries on year to
+    year) is quoted as it is.
   - **Putting a package on a property:** on the property's page, **Add work order** in the **Work orders** box,
     then **Package Work Order** (from anywhere else, **New work order → Package Work Order** and pick the customer
     and property). Pick the package, what
@@ -973,7 +978,9 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   lines (multi-visit lines with the visits as the quantity). Both are linked from the estimate. To change an accepted
   or declined estimate, **Copy** it to a new draft.
 - **With a package:** **Start the Package** puts the property on the package at the quoted prices, so each round goes
-  on the waiting list in its window (a round whose window has already passed is left out). Each add-on they chose
+  on the waiting list in its window (a round whose window has already passed is left out). A package can also be an
+  **add-on**: tick **Optional add-on** on its heading in the estimate form. The customer then ticks the whole package
+  (all its rounds) or leaves it; if they take it, it goes on the property too. Each add-on service they chose
   becomes a one-time work order on the waiting list (one per visit). The estimate links to them, and to **Bill it
   with level billing**. To start packages as soon as the customer accepts, tick **Start a package as soon as the
   customer accepts its estimate** in Settings → Customers & billing → **Estimates**.
@@ -988,8 +995,9 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
 #### Estimate templates
 
 Resources → **Estimate Templates** keeps ready-made estimates: a **package** (its rounds always included) and
-**add-ons** (each **Optional**, **Starts ticked** and **Recommended** as you choose), a title, notes, terms, how many
-days it's good for and the deposit. Leave an add-on's price blank to price it from each property's lawn size. On a new
+**add-ons**: services (**Add a service**) and packages (**Add a package…**, ticked whole), each **Optional**, **Starts
+ticked** and **Recommended** as you choose, plus a title, notes, terms, how many days it's good for and the deposit.
+Leave an add-on service's price blank to price it from each property's lawn size. On a new
 estimate, pick the customer and service address, then **Start from template**. **Save as Template** on any estimate
 makes one from it.
 
@@ -1020,16 +1028,23 @@ season up front. Each customer gets their own estimate, priced for their lawn, f
 package plus add-ons they can tick, like aeration or grub control).
 
 1. **Get the season ready.** Copy this year's package to next year's with the new round dates (**Copy** on the
-   package, under Products & Services, e.g. *Eco Lawn 2027*). Then make an estimate template with that package and
-   the add-ons you want to offer.
+   package, under Products & Services, e.g. *Eco Lawn 2027*). Copying sets this year's package to **Renew into**
+   next year's. Raise prices on properties now if you're going to: the offer quotes the prices they pay now. Then
+   make an estimate template with next year's package (for properties on nothing yet) and the add-ons you want to
+   offer, services and packages.
 2. **New Offer.** Pick the season, the template, the **prepay discount** ($ or %; a % comes off the add-ons they
    choose too, before tax), the **deadline**, and **Send by** (email, text or both). The **tag** (e.g.
    *PrePay2027*) is added to everyone who prepays. The email and text start with standard wording you can change;
    **{{ESTIMATE_PRICES}}** lists the price of each application rather than the package total, and
    **{{PREPAY_SAVINGS}}** is the discount (5% or $25.00).
 3. **Who Gets It.** Tick tags (e.g. last year's *PrePay2026*) and/or pick a package (everyone on this year's
-   package), then **Preview**. Each customer shows their season price and their prepay price. Anyone already sent
-   this offer, or without a lawn size for a service priced by size, can't be picked; add the lawn size and preview
+   package), then **Preview**. Each property's estimate starts with **what it's on now**: each of its packages
+   becomes next season's (its **Renews into**) with the same rounds it gets now, at the prices it pays now. A
+   property on nothing gets the template's package, priced for its lawn. Then come the template's add-ons, leaving
+   off anything it already has (a service in its program or on a recurring work order that carries on, or a
+   package it's on); Preview lists those under **Not offered**. Each customer shows their season price and their
+   prepay price. These can't be picked: already sent this offer, set to **Do not renew**, on a package with no next
+   season's package (set its Renews into), or no lawn size for a service priced by size. Fix it and preview
    again. Untick anyone you don't want, then **Send to …**. They go out in the background; the page fills in as they
    do.
 4. **What the customer sees:** their program, the add-ons to tick, and two buttons. **Accept** prepays the season

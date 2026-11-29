@@ -6,12 +6,12 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 
-type TLine = { serviceTypeId: string | null; description: string; quantity: number; unitPriceCents: number | null; visits: number; optional: boolean; selected: boolean; recommended: boolean };
+type TLine = { serviceTypeId: string | null; packageId?: string | null; description: string; quantity: number; unitPriceCents: number | null; visits: number; optional: boolean; selected: boolean; recommended: boolean };
 type Template = {
   id: string; name: string; title: string | null; packageId: string | null; package: { id: string; name: string; active: boolean } | null; lines: TLine[];
   customerNotes: string | null; terms: string | null; validDays: number | null; depositMode: string; depositKind: string | null; depositValue: number | null; active: boolean;
 };
-type Draft = { serviceTypeId: string; description: string; quantity: string; price: string; visits: string; optional: boolean; selected: boolean; recommended: boolean };
+type Draft = { serviceTypeId: string; packageId: string; description: string; quantity: string; price: string; visits: string; optional: boolean; selected: boolean; recommended: boolean };
 const DEPOSIT_LABELS: Record<string, string> = { default: "The company's rule", none: "No deposit", custom: "Its own" };
 
 /**
@@ -40,7 +40,7 @@ export default function EstimateTemplatesPage() {
                 <tr key={t.id} className={t.active ? undefined : "muted"}>
                   <td><strong>{t.name}</strong>{t.title && <div className="muted" style={{ fontSize: 13 }}>{t.title}</div>}{!t.active && <span className="badge" style={{ marginLeft: 6 }}>Inactive</span>}</td>
                   <td>{t.package ? t.package.name : <span className="muted">None</span>}</td>
-                  <td>{t.lines.length ? t.lines.map((l) => l.description).join(", ") : <span className="muted">None</span>}</td>
+                  <td>{t.lines.length ? t.lines.map((l) => (l.packageId ? `${l.description} (package)` : l.description)).join(", ") : <span className="muted">None</span>}</td>
                   <td>{t.validDays ? `${t.validDays} days` : "No end"}</td>
                   <td className="row" style={{ justifyContent: "flex-end" }}>
                     <button className="btn" onClick={() => setEditing(t)}>Edit</button>
@@ -63,7 +63,7 @@ function TemplateForm({ t, onDone }: { t: Template | null; onDone: () => void })
   const [title, setTitle] = useState(t?.title ?? "");
   const [packageId, setPackageId] = useState(t?.packageId ?? "");
   const [lines, setLines] = useState<Draft[]>((t?.lines ?? []).map((l) => ({
-    serviceTypeId: l.serviceTypeId ?? "", description: l.description, quantity: String(l.quantity), price: l.unitPriceCents != null ? (l.unitPriceCents / 100).toFixed(2) : "",
+    serviceTypeId: l.serviceTypeId ?? "", packageId: l.packageId ?? "", description: l.description, quantity: String(l.quantity), price: l.unitPriceCents != null ? (l.unitPriceCents / 100).toFixed(2) : "",
     visits: String(l.visits), optional: l.optional, selected: l.selected, recommended: l.recommended,
   })));
   const [notes, setNotes] = useState(t?.customerNotes ?? "");
@@ -85,7 +85,7 @@ function TemplateForm({ t, onDone }: { t: Template | null; onDone: () => void })
           name, title: title || null, packageId: packageId || null, customerNotes: notes || null, terms: terms || null, validDays: validDays ? Number(validDays) : null, active,
           depositMode, depositKind: depositMode === "custom" ? depositKind : null, depositValue: depositMode === "custom" ? (depositKind === "amount" ? cents(depositValue) : Number(depositValue) || 0) : null,
           lines: lines.filter((l) => l.description.trim()).map((l) => ({
-            serviceTypeId: l.serviceTypeId || null, description: l.description.trim(), quantity: Number(l.quantity) || 1, unitPriceCents: l.price.trim() ? cents(l.price) : null,
+            serviceTypeId: l.packageId ? null : l.serviceTypeId || null, packageId: l.packageId || null, description: l.description.trim(), quantity: Number(l.quantity) || 1, unitPriceCents: l.packageId || !l.price.trim() ? null : cents(l.price),
             visits: Math.max(1, Math.round(Number(l.visits) || 1)), optional: l.optional, selected: l.optional && l.selected, recommended: l.recommended,
           })),
         };
@@ -106,13 +106,27 @@ function TemplateForm({ t, onDone }: { t: Template | null; onDone: () => void })
         </label>
       </div>
       <div className="stack" style={{ gap: 6 }}>
-        <span className="todo-label">Add-ons and other services</span>
-        <span className="muted field-hint">Leave the price blank to price it from each property&apos;s lawn size. Optional add-ons are the ones the customer ticks.</span>
+        <span className="todo-label">Add-ons: services and packages</span>
+        <span className="muted field-hint">Leave a service&apos;s price blank to price it from each property&apos;s lawn size. Optional add-ons are the ones the customer ticks; a package is ticked whole (all its rounds).</span>
         {lines.length > 0 && (
           <div className="tablewrap">
             <table className="lb-services">
               <thead><tr><th>Service</th><th>Name on the estimate</th><th style={{ width: 70 }}>Qty</th><th style={{ width: 70 }}>Visits</th><th style={{ width: 110 }}>Price each</th><th>Customer</th><th style={{ width: 40 }} /></tr></thead>
-              <tbody>{lines.map((l, i) => (
+              <tbody>{lines.map((l, i) => l.packageId ? (
+                <tr key={i}>
+                  <td><select aria-label={`Add-on ${i + 1} package`} value={l.packageId} onChange={(e) => { const p = pkgs.data?.find((x) => x.id === e.target.value); set(i, { packageId: e.target.value, description: p?.name ?? l.description }); }}>
+                    {(pkgs.data ?? []).filter((p) => (p.active && p.id !== packageId) || p.id === l.packageId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select></td>
+                  <td><input aria-label={`Add-on ${i + 1} name`} required value={l.description} onChange={(e) => set(i, { description: e.target.value })} /></td>
+                  <td colSpan={3} className="muted" style={{ fontSize: 13 }}>Package: {pkgs.data?.find((p) => p.id === l.packageId)?.rounds.length ?? 0} rounds, priced per application for each lawn</td>
+                  <td className="stack" style={{ gap: 2 }}>
+                    <label className="check"><input type="checkbox" checked={l.optional} onChange={(e) => set(i, { optional: e.target.checked })} /> Optional</label>
+                    {l.optional && <label className="check"><input type="checkbox" checked={l.selected} onChange={(e) => set(i, { selected: e.target.checked })} /> Starts ticked</label>}
+                    <label className="check"><input type="checkbox" checked={l.recommended} onChange={(e) => set(i, { recommended: e.target.checked })} /> Recommended</label>
+                  </td>
+                  <td><button type="button" className="btn" aria-label={`Take off add-on ${i + 1}`} onClick={() => setLines((ls) => ls.filter((_, k) => k !== i))}>×</button></td>
+                </tr>
+              ) : (
                 <tr key={i}>
                   <td><select aria-label={`Add-on ${i + 1} service`} value={l.serviceTypeId} onChange={(e) => { const s = services.data?.find((x) => x.id === e.target.value); set(i, { serviceTypeId: e.target.value, description: !l.description || services.data?.some((x) => x.name === l.description) ? s?.name ?? "" : l.description }); }}>
                     <option value="">Custom line</option>
@@ -133,7 +147,13 @@ function TemplateForm({ t, onDone }: { t: Template | null; onDone: () => void })
             </table>
           </div>
         )}
-        <div><button type="button" className="btn" onClick={() => setLines((ls) => [...ls, { serviceTypeId: "", description: "", quantity: "1", price: "", visits: "1", optional: true, selected: false, recommended: false }])}>Add a service</button></div>
+        <div className="row">
+          <button type="button" className="btn" onClick={() => setLines((ls) => [...ls, { serviceTypeId: "", packageId: "", description: "", quantity: "1", price: "", visits: "1", optional: true, selected: false, recommended: false }])}>Add a service</button>
+          <select aria-label="Add a package" value="" style={{ width: "auto" }} onChange={(e) => { const p = pkgs.data?.find((x) => x.id === e.target.value); if (p) setLines((ls) => [...ls, { serviceTypeId: "", packageId: p.id, description: p.name, quantity: "1", price: "", visits: "1", optional: true, selected: false, recommended: false }]); }}>
+            <option value="">Add a package…</option>
+            {(pkgs.data ?? []).filter((p) => p.active && p.id !== packageId && !lines.some((l) => l.packageId === p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </div>
       </div>
       <div className="formgrid">
         <label>Good for (days)<input inputMode="numeric" value={validDays} onChange={(e) => setValidDays(e.target.value)} placeholder="No end" /></label>

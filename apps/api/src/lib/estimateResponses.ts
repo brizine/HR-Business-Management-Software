@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import {
-  customerName, depositCents, depositRuleFor, describeDepositRule, estimateTotals, formatMoney, splitIncome, type EstimateResponse,
+  customerName, depositCents, depositRuleFor, describeDepositRule, estimateTotals, formatMoney, splitIncome, type EstimateResponse, wholePackages,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { customers, estimateLines, estimates, invoices, prepayments } from "../db/schema";
@@ -33,7 +33,7 @@ export async function updateTotals(tx: Tx, id: string, lines: Line[], discountPe
 async function choice(e: Estimate, selectedLineIds: string[]) {
   const lines = await db.select().from(estimateLines).where(eq(estimateLines.estimateId, e.id));
   const optionalIds = new Set(lines.filter((l) => l.optional).map((l) => l.id));
-  const chosen = selectedLineIds.filter((id) => optionalIds.has(id));
+  const chosen = wholePackages(lines, selectedLineIds).filter((id) => optionalIds.has(id));
   return { lines, chosen, totalCents: estimateTotals(lines, e.discountPercent, new Set(chosen)).totalCents };
 }
 
