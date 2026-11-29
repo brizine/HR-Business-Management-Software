@@ -68,9 +68,11 @@ const routes: FastifyPluginAsync = async (app) => {
           ...(isEarly ? { earlyReason: b.earlyReason!, earlyById: sub, earlyAt: new Date() } : {}),
           updatedAt: new Date(),
         }).where(eq(visits.id, r.id));
-        // The crew's people do it, unless people were picked already.
+        // A new crew's people do it (as on the dispatch board); with the same crew, its people fill in only when nobody was picked.
+        const crewChanged = !!b.crewId && b.crewId !== r.crewId;
+        if (crewChanged) await tx.delete(visitAssignees).where(eq(visitAssignees.visitId, r.id));
         if (members.length) {
-          const has = await tx.select({ id: visitAssignees.employeeId }).from(visitAssignees).where(eq(visitAssignees.visitId, r.id));
+          const has = crewChanged ? [] : await tx.select({ id: visitAssignees.employeeId }).from(visitAssignees).where(eq(visitAssignees.visitId, r.id));
           if (!has.length) await tx.insert(visitAssignees).values(members.map((employeeId) => ({ visitId: r.id, employeeId }))).onConflictDoNothing();
         }
         if (b.makePreferred && b.crewId) await tx.update(properties).set({ preferredCrewId: b.crewId }).where(eq(properties.id, r.property.id));

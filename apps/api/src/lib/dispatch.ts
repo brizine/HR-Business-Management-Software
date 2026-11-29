@@ -863,10 +863,11 @@ export async function editPreview(companyId: string, b: { visitIds: string[]; da
   const picked = await eventsFor(companyId, keys, false);
   const w = await orderWith(companyId, { date: b.date, crewId: b.crewId, keys, routeOrder: b.routeOrder });
   const there = new Set(w.lane.map((e) => e.key));
-  // Joining this crew, a work order with nobody on it gets the crew's people: its time is for that many techs.
+  // Joining this crew from another crew (or with nobody on it), a work order gets the crew's people: its time is for that many techs.
   const heads = (await db.select({ n: sql<number>`count(*)::int` }).from(crewMembers).where(eq(crewMembers.crewId, crew.id)))[0]?.n ?? 0;
   const twoTechPercent = (await billingSettings(companyId)).twoTechPercent ?? DEFAULT_TWO_TECH_PERCENT;
-  const asJoining = (e: DispatchEvent): DispatchEvent => (e.estOneTech != null && !e.assigneeIds.length ? { ...e, estMinutes: Math.round(e.estOneTech * crewFactor(Number(heads) || 1, twoTechPercent)) } : e);
+  const asJoining = (e: DispatchEvent): DispatchEvent => (e.estOneTech != null && (e.crewId !== crew.id || !e.assigneeIds.length) && heads > 0
+    ? { ...e, estMinutes: Math.round(e.estOneTech * crewFactor(Number(heads), twoTechPercent)) } : e);
   const joining = picked.filter((e) => !there.has(e.key)).map(asJoining);
   const joiningKeys = new Set(joining.map((e) => e.key));
   const minutes = (es: { estMinutes: number | null; budgetedHours: number | null }[]) => es.reduce((s, e) => s + (e.estMinutes ?? Math.round((e.budgetedHours ?? 0) * 60)), 0);

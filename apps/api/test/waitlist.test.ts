@@ -332,6 +332,15 @@ describe("waiting list", () => {
       // Putting the one-tech work order on the Pair crew's day adds the two-tech time.
       const preview = await call("POST", "/dispatch/edit/preview", "owner", { visitIds: [alone], date: plus(today, 3), crewId: pair, routeOrder: "keep" });
       expect(preview.body).toMatchObject({ addsMinutes: 24 });
+      // So does moving one from the one-person crew (its tech comes off; the Pair crew's two go on).
+      const fromNorth = await wo({ scheduling: "waitlist", crewId: ID.crew, assigneeIds: [ID.tech] });
+      made.push(fromNorth);
+      expect(await row(fromNorth)).toMatchObject({ estMinutes: 40, estTechs: 1 });
+      expect((await call("POST", "/dispatch/edit/preview", "owner", { visitIds: [fromNorth], date: plus(today, 3), crewId: pair, routeOrder: "keep" })).body).toMatchObject({ addsMinutes: 24 });
+      // Scheduled onto the Pair crew, it gets their two people, and their day books the two-tech time (0.4 h).
+      expect((await call("POST", "/dispatch/edit", "owner", { visitIds: [fromNorth], to: "board", date: plus(today, 3), crewId: pair, routeOrder: "keep" })).status).toBe(200);
+      const day = (await call("GET", `/waitlist/workload?from=${plus(today, 3)}&days=1`, "owner")).body;
+      expect(day.crews.find((c: any) => c.id === pair).days[0]).toMatchObject({ count: 1, hours: 0.4 });
       // A two-tech stop of 24 minutes counts as 40 for one tech, and gives the figure from their own stops: 60%.
       made.push(await done([ID.tech, ID.mgr], 20, 24));
       expect((await call("GET", "/waitlist/crew-factor", "owner")).body).toEqual({ percent: 60, properties: 1, current: 60 });
