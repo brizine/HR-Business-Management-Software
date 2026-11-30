@@ -1600,6 +1600,15 @@ A separate company, named after yours with "(Test)", for trying things out witho
 - **Test books:** connect it to a test organization in Bigcapital (Settings → Integrations, with that
   organization's own API key), then click **Set up test books** to give it the same chart of accounts and
   preferences as your real books. This button only exists in the test company and is refused anywhere else.
+- **Copying services and packages to the real company:** built your price list in the test company? Owners and
+  admins, in the real company, go to Settings → Company Info → Test Company → **Copy services and packages** and
+  click **See what would be copied**. The list shows the services, packages, products, mixes and application
+  methods that would be added, and what's already here by the same name (case and extra spaces don't count), which is
+  left exactly as it is. Nothing changes until you click **Copy**. The copied services bring the products and mixes
+  they apply, at the same rates, with each new product's costs and labels. A product the real company already has is
+  used as it is, and gains any rate the copied services need that it hasn't got. Package rounds on a service that
+  was already here use the real company's service, and a package renews into the copy of the package it renewed into.
+  Copying again only adds what's new since. Customers, work orders, estimate templates and visit forms aren't copied.
 - **Starting over:** the owner can **Delete test company** (Settings → Company Info); everything in it goes, and
   the real company isn't affected. Creating it again starts fresh.
 

@@ -5,7 +5,18 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 
-type Status = { isTest: true; realCompanyName: string | null } | { isTest: false; exists: boolean; name: string | null; canCreate: boolean; canOpen: boolean };
+type Status = { isTest: true; realCompanyName: string | null } | { isTest: false; exists: boolean; name: string | null; canCreate: boolean; canOpen: boolean; canCopy?: boolean };
+
+/** What copying the test company's services and packages adds to the real company, and what it leaves alone. */
+type PriceListCopy = {
+  from: string; into: string;
+  services: { add: string[]; skip: string[] };
+  packages: { add: string[]; skip: string[] };
+  products: { add: string[]; reuse: string[]; addRates: string[] };
+  mixes: { add: string[]; reuse: string[] };
+  methods: { add: string[] };
+  labels: number;
+};
 
 /** Switching companies changes the session, so reload the app there. */
 const go = (path: string) => { window.location.href = path; };
@@ -48,6 +59,72 @@ export function TestCompanyCard() {
           <button className="btn primary" disabled={busy} onClick={() => run(async () => { await api("/auth/test-company", { method: "POST" }); status.reload(); })}>Create test company</button>
         )}
       </div>
+      {s.exists && s.canCopy && <CopyPriceList testName={s.name ?? "the test company"} />}
+    </div>
+  );
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** One line of the preview: a count, then the names. */
+function Names({ label, names, tone }: { label: string; names: string[]; tone?: "muted" }) {
+  if (!names.length) return null;
+  return (
+    <li className={tone === "muted" ? "muted" : undefined}>
+      <strong>{label}</strong> ({names.length}): {names.join(", ")}
+    </li>
+  );
+}
+
+/**
+ * Owners and admins, in the real company: bring the services and packages built in the test company over, with the
+ * products and mixes those services apply. A preview first; names the real company already has are left alone.
+ */
+function CopyPriceList({ testName }: { testName: string }) {
+  const { busy, error, run } = useAction();
+  const [preview, setPreview] = useState<PriceListCopy | null>(null);
+  const [done, setDone] = useState<PriceListCopy | null>(null);
+  const look = () => run(async () => { setDone(null); setPreview(await api<PriceListCopy>("/auth/test-company/copy-price-list")); });
+  const copy = () => run(async () => { setDone(await api<PriceListCopy>("/auth/test-company/copy-price-list", { method: "POST" })); setPreview(null); });
+  const p = preview;
+  const nothing = p && !p.services.add.length && !p.packages.add.length;
+  return (
+    <div className="stack" style={{ borderTop: "1px solid var(--border)", paddingTop: 12 }}>
+      <h3 style={{ fontSize: 14, margin: 0 }}>Copy services and packages</h3>
+      <p className="muted" style={{ margin: 0 }}>
+        Bring the services and packages set up in {testName} into this company, with the products and mixes those services apply.
+        Anything already here with the same name is left as it is. You&apos;ll see the list before anything is copied.
+      </p>
+      {!p && !done && <div><button className="btn" disabled={busy} onClick={look}>See what would be copied</button></div>}
+      {p && (
+        <div className="stack">
+          {nothing ? <p style={{ margin: 0 }}>Everything in {p.from} is already here by name, so there&apos;s nothing to copy.</p> : <p style={{ margin: 0 }}>Copying from {p.from} into {p.into}:</p>}
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            <Names label="Services to add" names={p.services.add} />
+            <Names label="Packages to add" names={p.packages.add} />
+            <Names label="Products to add" names={p.products.add} />
+            <Names label="Mixes to add" names={p.mixes.add} />
+            <Names label="Application methods to add" names={p.methods.add} />
+            <Names label="Rates added to products you already have" names={p.products.addRates} />
+            <Names label="Services already here, left as they are" names={p.services.skip} tone="muted" />
+            <Names label="Packages already here, left as they are" names={p.packages.skip} tone="muted" />
+            <Names label="Products already here, used as they are" names={p.products.reuse} tone="muted" />
+            <Names label="Mixes already here, used as they are" names={p.mixes.reuse} tone="muted" />
+          </ul>
+          {p.labels > 0 && <p className="muted" style={{ margin: 0, fontSize: 13 }}>The new products bring their {plural(p.labels, "label")} (PDFs and photos) with them.</p>}
+          <div className="row">
+            {!nothing && <button className="btn primary" disabled={busy} onClick={copy}>Copy {[plural(p.services.add.length, "service"), plural(p.packages.add.length, "package")].join(" and ")}</button>}
+            <button className="btn" disabled={busy} onClick={() => setPreview(null)}>{nothing ? "Close" : "Cancel"}</button>
+          </div>
+        </div>
+      )}
+      {done && (
+        <p role="status" style={{ margin: 0 }}>
+          Copied {plural(done.services.add.length, "service")} and {plural(done.packages.add.length, "package")}
+          {done.products.add.length || done.mixes.add.length ? `, with ${[done.products.add.length && plural(done.products.add.length, "product"), done.mixes.add.length && plural(done.mixes.add.length, "mix", "mixes")].filter(Boolean).join(" and ")}` : ""}.
+          {" "}They&apos;re under Products &amp; Services now.
+        </p>
+      )}
+      <ErrorBox error={error} />
     </div>
   );
 }

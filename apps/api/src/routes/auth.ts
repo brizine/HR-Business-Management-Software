@@ -27,6 +27,7 @@ import { HttpError, parse } from "../lib/errors";
 import { newTotpSecret, otpauthUri, verifyTotp } from "../lib/totp";
 import { publicEmployee } from "./employees";
 import { addSamples } from "../lib/sampleCustomers";
+import { copyPriceList } from "../lib/copyFromTest";
 import { companyToday } from "../lib/payRates";
 
 /** Which area of the Permissions page controls access here. */
@@ -335,7 +336,7 @@ const routes: FastifyPluginAsync = async (app) => {
       return { isTest: true, realCompanyName: real?.name ?? null };
     }
     const test = await testCompanyOf(company.id);
-    return { isTest: false, exists: !!test, name: test?.name ?? null, canCreate: req.user.role === "owner", canOpen: canUseTest(req) };
+    return { isTest: false, exists: !!test, name: test?.name ?? null, canCreate: req.user.role === "owner", canOpen: canUseTest(req), canCopy: hasRole(req.user.role, "admin") };
   });
 
   /** The owner makes the test company (once). It gets its own copy of nothing: no people, customers or settings. */
@@ -393,6 +394,21 @@ const routes: FastifyPluginAsync = async (app) => {
     await db.delete(companies).where(eq(companies.id, test.id));
     return { ok: true };
   });
+
+  /**
+   * Owners and admins, from the real company: copy the test company's services and packages (with the products and
+   * mixes they use) into it. The GET says what it would do and changes nothing; names the real company already has are left alone.
+   */
+  async function copyFromTest(req: FastifyRequest, apply: boolean) {
+    if (!hasRole(req.user.role, "admin")) throw new HttpError(403, "Only owners and admins can copy from the test company");
+    const [company] = await db.select().from(companies).where(eq(companies.id, req.user.companyId));
+    if (company.testOfCompanyId) throw new HttpError(400, "Go back to your real company to copy into it");
+    const test = await testCompanyOf(company.id);
+    if (!test) throw new HttpError(404, "There's no test company");
+    return { from: test.name, into: company.name, ...(await copyPriceList(test.id, company.id, req.user.sub, { apply })) };
+  }
+  app.get("/test-company/copy-price-list", { preHandler: authenticate }, async (req) => copyFromTest(req, false));
+  app.post("/test-company/copy-price-list", { preHandler: authenticate }, async (req) => copyFromTest(req, true));
 
   app.get("/me", { preHandler: authenticate }, async (req) => {
     const [user] = await db.select().from(employees).where(eq(employees.id, req.user.sub));
