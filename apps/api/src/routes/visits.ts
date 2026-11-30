@@ -15,13 +15,15 @@ import {
 } from "@crewdesk/shared";
 import { db } from "../db";
 import type { Tx } from "../lib/crm";
-import { techNoteViews, techNotes, crews, crmTags, customers, employees, estimates, invoiceLines, invoices, properties, propertyAssignments, propertyContacts, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
+import { companies, techNoteViews, techNotes, crews, crmTags, customers, employees, estimates, invoiceLines, invoices, properties, propertyAssignments, propertyContacts, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
 import { addFormHistory, applyFlags, autoFormIds, emailCopiesAfter, emailEntry, entryPdf, formHistory, formsByVisit, formsFor, formsLocked, formsStillNeeded, syncVisitForms } from "../lib/visitForms";
 import { authenticate, isManager } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { retimeStops } from "../lib/stopTimes";
 import { withTreatedAreas } from "../lib/treatedAreas";
 import { crewNotes, notesForVisits, officeNotes, packageServices } from "../lib/techNotes";
+import { routeSheets, techsWithWork } from "../lib/routeSheets";
+import { routeSheetPdf } from "../lib/routeSheetPdf";
 import { addDays, billingSettings } from "../lib/invoices";
 import { fieldsFor, jobSources, newRecordCustom, updatedCustom } from "../lib/customFields";
 import { companyToday } from "../lib/payRates";
@@ -509,6 +511,29 @@ const routes: FastifyPluginAsync = async (app) => {
     // Stops it was side by side with are timed again without it.
     if (v.status === "completed" && v.startedAt && v.completedAt) await retimeStops(v.companyId, { startedAt: v.startedAt, completedAt: v.completedAt }).catch((err) => req.log.error({ err }, "stop times"));
     return reply(req, v.id);
+  });
+
+  /* ── Route sheets: each tech's stops for a day, with everything to read before heading out ── */
+
+  /** Whose sheets: a tech gets their own; the office anyone's (`employeeId`, comma-separated), or everyone's and the work nobody is on. */
+  const sheetsAsked = async (req: FastifyRequest<{ Querystring: { date?: string; employeeId?: string } }>) => {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date ?? "") ? req.query.date! : await companyToday(req.user.companyId);
+    if (!canManageVisits(req)) return { date, employeeIds: [req.user.sub], unassigned: false, office: false };
+    const ids = (req.query.employeeId ?? "").split(",").filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+    return { date, employeeIds: ids.length ? ids : undefined, unassigned: !ids.length, office: true };
+  };
+  app.get<{ Querystring: { date?: string; employeeId?: string } }>("/route-sheet", async (req) => {
+    const o = await sheetsAsked(req);
+    const sheets = await routeSheets(req.user.companyId, o.date, o);
+    return { date: o.date, sheets, ...(o.office ? { techs: await techsWithWork(req.user.companyId, o.date) } : {}) };
+  });
+  app.get<{ Querystring: { date?: string; employeeId?: string } }>("/route-sheet.pdf", async (req, reply) => {
+    const o = await sheetsAsked(req);
+    const [co] = await db.select({ name: companies.name }).from(companies).where(eq(companies.id, req.user.companyId));
+    const pdf = await routeSheetPdf(co?.name ?? "", await routeSheets(req.user.companyId, o.date, o));
+    reply.header("Content-Type", "application/pdf");
+    reply.header("Content-Disposition", `inline; filename="route-sheets-${o.date}.pdf"`);
+    return Buffer.from(pdf);
   });
 
   /* ── Notes for the tech: shown when they tap Arrived ── */

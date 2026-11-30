@@ -1675,6 +1675,19 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
     week"). Leave both blank to keep it. A note outside its dates stays in the box, greyed, for the office.
   - **Change** or **Delete** a note from any work order it shows on; a Master or By service note changes or goes
     from all of them.
+- **Route sheets:** a printable sheet of each tech's day. On the **Dispatch Board**, **Route sheets** picks the day
+  and whose (everyone with work that day, ticked to start) and opens a PDF with each tech's sheet on its own pages;
+  printing everyone also adds a sheet of the work orders nobody is on. Anyone can print their own from **My Day →
+  My route sheet**. Each stop, in the order of the tech's route on the dispatch board (else by time), shows:
+  - a box to tick, the time, the work order number, the Map Code and the budgeted hours;
+  - the **property address**, the **customer** and any **tenants or residents**, with their **phone numbers**;
+  - each **service** with its **sq ft** and treated area, and the service's notes for your team;
+  - every **note**: notes for the tech (those in effect that day), the work order's notes, access notes, the gate
+    code, pets and the property's notes.
+  Skipped work orders are left off. A tech only ever gets their own sheet.
+- **Before heading out (phone app):** **My work orders → My route sheet** shows the same sheet for **Today** or
+  **Tomorrow**, so a tech can read every stop's notes before the day starts. Tap an address for directions, or a
+  phone number to call.
 - **Photos & documents** (like Homeworks'): on a work order, drop files on the box or **Add** them: photos (JPG,
   PNG, HEIC, WebP, GIF), PDFs and short videos (MP4, MOV), up to 25 MB each and 40 per work order. Big photos are
   shrunk before they're sent. Click one to see it full size (← → to page through), add a **caption** (Before,

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { router } from "expo-router";
 import { Alert, Linking, Platform, Pressable, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
@@ -113,9 +114,16 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
     );
   };
 
-  if (!items.length) return list.data ? <Card title="My work orders"><Txt muted>No work orders this week.</Txt></Card> : null;
+  // Today's and tomorrow's stops in order with every note, to read before heading out.
+  const sheetLink = (
+    <Pressable onPress={() => router.push("/route-sheet" as never)} accessibilityRole="button" accessibilityLabel="Open my route sheet" style={{ paddingVertical: 6 }}>
+      <Txt style={{ color: t.primary, fontWeight: "600" }}>{"My route sheet: today's stops and notes →"}</Txt>
+    </Pressable>
+  );
+  if (!items.length) return list.data ? <Card title="My work orders"><Txt muted>No work orders this week.</Txt>{sheetLink}</Card> : null;
   return (
     <Card title="My work orders">
+      {sheetLink}
       {items.map((v) => {
         const late = v.status === "open" && v.date && today && (v.endDate ?? v.date) < today;
         const p = v.property;

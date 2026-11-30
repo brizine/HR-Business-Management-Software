@@ -9,6 +9,7 @@ import { Popover, readLocal, writeLocal } from "@/components/customer-list";
 import { useTags } from "@/components/customers";
 import { Icon } from "@/components/icons";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
+import { RouteSheetsButton } from "@/components/route-sheets";
 import {
   AddFilter, BOARD_FILTER_KINDS, BoardPicker, BulkMenu, Columns, EditWorkOrders, FILTER_KINDS, STATUS_LABELS, SaveView, WL_COLUMNS, WaitMap, WorkloadStrip,
   applyFilters, badgeLegend, dayLabel, describeFilter, plusDays, totalsOf,
@@ -481,6 +482,7 @@ export function DispatchBoard() {
         <Popover open={legendOpen} setOpen={setLegendOpen} label="Badges" align="right" className="cl-pop-wide">
           <div className="wl-legend-list">{badgeLegend()}</div>
         </Popover>
+        {day && <RouteSheetsButton date={day} />}
         <Link className="btn" href="/dispatch-beta" title="The other dispatch board, a copy of Homeworks' New Dispatch">New Dispatch <span className="nav-badge">Beta</span></Link>
         <Link className="btn" href="/visits/new">New work order</Link>
       </PageHead>

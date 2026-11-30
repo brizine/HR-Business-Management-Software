@@ -6,6 +6,7 @@ import { fmtDate } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { ErrorBox, PageHead } from "@/components/ui";
+import { MyRouteSheetButton } from "@/components/route-sheets";
 
 /** Date ranges like Homeworks' Job Stats picker (weeks start on Sunday). */
 const PRESETS = [
@@ -88,7 +89,9 @@ export default function MyDay() {
 
   return (
     <div className="myday">
-      <PageHead title="My Day" sub={d ? longToday(d.today) : "Loading…"} />
+      <PageHead title="My Day" sub={d ? longToday(d.today) : "Loading…"}>
+        {d && me && <MyRouteSheetButton date={d.today} employeeId={me.user.id} />}
+      </PageHead>
       <ErrorBox error={day.error} />
       {d && (
         <>
