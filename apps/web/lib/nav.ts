@@ -17,6 +17,8 @@ export type NavGroup = { key: string; label: string; icon: string; items: NavIte
 export const NAV: Record<Side, NavGroup[]> = {
   operations: [
     { key: "myday", label: "My Day", icon: "dashboard", items: [{ href: "/my-day", label: "My Day", min: "manager", area: "customers" }] },
+    // Right after My Day, as in Homeworks.
+    { key: "kpi", label: "KPI Cockpit", icon: "gauge", items: [{ href: "/kpi", label: "KPI Cockpit", min: "manager", area: "customers" }] },
     {
       key: "customers", label: "Customers", icon: "customers",
       items: [

@@ -109,7 +109,7 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   computer. Widened (and on a phone), each heading opens and closes its pages, like Homeworks: click **Billing** to
   see Invoices, Estimates and Sales tax report, and click it again to fold it away. The section you're in starts
   open, and the menu remembers which ones you opened or closed.
-- **Operations:** **Customers** (Customers, Properties), **Schedule** (Calendar, Work orders, To-dos), **Billing** (Invoices,
+- **Operations:** **My Day**, **KPI Cockpit** (Customers & billing managers), **Customers** (Customers, Properties), **Schedule** (Calendar, Work orders, To-dos), **Billing** (Invoices,
   Estimates, Sales tax report), **Resources** (Products & services, Chemical Tracking, Custom fields, Tags, Templates, Automations, Documents, Visit Forms, Text), **Field**
   (Property Measure, Spray Mix Calculator), **Fleet** (Assets, Repair Orders, Inspections), **Reports**
   (managers) and, last, **Marketing**.
@@ -251,6 +251,66 @@ and which customers can't get it.
   (e.g. @gmial.com), or a domain that takes no email. Click a name to fix it. Also how many unsubscribed (they still
   get invoices and receipts) and how many get invoices by email but have no address.
 - Crewdesk keeps a log of what it sends (who to, the subject, and whether it went) for six months for this box.
+
+## KPI Cockpit
+
+How the business is doing at a glance, like Homeworks' KPI Cockpit. It's right under **My Day** on the
+**Operations** side, for Customers & billing managers. Hover over a name for what it counts, and over a trend line
+or chart for each month's number. Demo (sample) customers are never counted.
+
+**The trend lines** show the last 12 months, ending with this one. Their color says which way this month went
+against last month: **green** better, **red** worse, **amber** the same, **gray** when either month has nothing
+(for times, lower is better; for the rest, higher).
+
+**First table (30 Rolling Days, Rolling 12 Months):**
+
+- **Time To Close:** days from sending an estimate to the customer accepting it, for estimates accepted in the last
+  30 days.
+- **Close Ratio:** of the estimates sent in the last 30 days, the share accepted so far.
+- **Lead Response Time:** days from the request to sending the estimate. The request is the estimate's
+  **Requested** date; when that's blank, when the estimate was started.
+- **Time To Get Paid:** days from sending an invoice to its payment in full, for invoices paid in the last 30 days.
+  Invoices paid from a prepayment aren't counted.
+- **Labor Efficiency:** budgeted hours as a share of the time actually on site (Arrived to Completed) for completed
+  work orders. Over 100% means jobs ran faster than budgeted.
+
+**Second table (This Month, Yearly):**
+
+- **Attrition Rate:** recurring packages cancelled this month, out of those running; the trend line is each month's.
+- **Lifetime Value Per Recurring Client:** everything ever collected from customers who have (or had) a recurring
+  package, a repeating series or level billing, divided by how many paid.
+- **Annual Value Per Recurring Client** and **Per Project Client:** collected over the last 12 months, per paying
+  customer, for customers with recurring work and for the rest (one-time work).
+
+**Third table (Period, Budgeted Hours, Revenue):** the budgeted hours and revenue scheduled for **Today**,
+**Tomorrow** and **This Week** (Sunday to Saturday). Revenue is what the work orders will invoice, before tax; level
+billing and "no invoice" work orders count for hours but not revenue. Click a period to open the calendar on it.
+
+**Middle column:**
+
+- **Service Area:** straight-line miles from the business address (Settings → Company Info): the average over the
+  last 30 days' completed work orders, and the farthest property worked at in the last 12 months (the radius your
+  customers are inside).
+- **# of Employees**, **# of BH/Employees** and **BH Per Week Capacity:** the people who count toward capacity, the
+  budgeted hours each can take in a 5-day week, and the team's total. These come from **New Dispatch → View →
+  Routing and capacity** (each person's daily hours and weekly cap; people marked **Excluded**, such as the office,
+  don't count).
+- **Booked Out For:** the next 4 weeks (Sunday to Saturday, starting next Sunday). The blue bars are the budgeted
+  hours scheduled; the dashed line is that week's capacity (weekdays, less holidays). Under it, **Booked Out Until**
+  is the date you say you're booked out until (pick a date, or **Clear** it), and a line saying how far the schedule
+  is already full.
+- **Revenue by Service (trailing 12 months):** paid invoices from the last 12 months by service (after invoice
+  discounts; late fees left out): the five biggest, then the rest as **Other**.
+
+**Right column:**
+
+- **Effective:** collected this month for each hour on the time clock (people excluded from capacity aren't
+  counted).
+- **Average Project Size** and **Average Recurring Size:** the average completed work order this month, one-time
+  and recurring (from a package, a repeating series or level billing).
+- **Month Revenue:** collected this month (payments and prepayments, less refunds), with a bar for each month.
+- **Recurring vs Project Revenue (trailing 12 months):** completed work orders over the last 12 months, recurring
+  against one-time.
 
 ## Dashboard
 

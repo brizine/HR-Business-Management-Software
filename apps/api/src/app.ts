@@ -27,6 +27,7 @@ import payPeriodRoutes from "./routes/payPeriods";
 import permissionRoutes from "./routes/permissions";
 import companyRoutes from "./routes/company";
 import dashboardRoutes from "./routes/dashboard";
+import kpiRoutes from "./routes/kpi";
 import notificationRoutes from "./routes/notifications";
 import shiftRoutes from "./routes/shifts";
 import unsubscribeRoutes from "./routes/unsubscribe";
@@ -154,6 +155,7 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(permissionRoutes, { prefix: "/permissions" });
   await app.register(companyRoutes, { prefix: "/company" });
   await app.register(dashboardRoutes, { prefix: "/dashboard" });
+  await app.register(kpiRoutes, { prefix: "/kpi" });
   await app.register(notificationRoutes, { prefix: "/notifications" });
   await app.register(shiftRoutes, { prefix: "/shifts" });
   await app.register(unsubscribeRoutes, { prefix: "/public/unsubscribe" });
