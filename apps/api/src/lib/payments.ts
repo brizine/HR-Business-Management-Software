@@ -26,7 +26,7 @@ import { prepaymentsFor } from "../routes/prepayments";
  * Payments list. A payment is cash, a check, "other", or a charge to a card or bank account (on file, or a new card
  * typed in). It pays the invoices picked, and what's left stays on the account as a prepayment for any service,
  * used on the next invoices. Ticked as a prepayment, it's for some services or packages only, at the properties
- * picked, with an optional discount that ends on a date.
+ * picked, with an optional discount.
  *
  * One payment's parts (each invoice it paid, and what was left) share a batch id, so the list shows them as one.
  */
@@ -176,7 +176,7 @@ async function prepaymentPlan(companyId: string, customerId: string, input: Take
   const options = await prepayOptions(companyId, customerId, at);
   if (!spec) {
     // What was left over: for any service, at the properties picked.
-    return { serviceTypeIds: [] as string[], packageIds: [] as string[], discountCents: 0, coversCents: amountCents, lines: [], income: [{ code: "4000", cents: amountCents }], description: "Left on the account", discountUntil: null };
+    return { serviceTypeIds: [] as string[], packageIds: [] as string[], discountCents: 0, coversCents: amountCents, lines: [], income: [{ code: "4000", cents: amountCents }], description: "Left on the account" };
   }
   const pk = options.packages.filter((p) => p.packageId && spec.packageIds.includes(p.packageId));
   const sv = options.services.filter((s) => spec.serviceTypeIds.includes(s.serviceTypeId));
@@ -198,7 +198,6 @@ async function prepaymentPlan(companyId: string, customerId: string, input: Take
     serviceTypeIds, packageIds: [...new Set(pk.map((p) => p.packageId!))], discountCents, coversCents: amountCents + discountCents, lines,
     income: splitIncome(amountCents, weights.length ? weights : [["4000", amountCents]]),
     description: `Prepayment: ${lines.map((l) => l.description).join(", ")}`.slice(0, 200),
-    discountUntil: spec.discountUntil ?? null,
   };
 }
 
@@ -260,7 +259,7 @@ async function recordByHand(companyId: string, by: string, customerId: string, i
       const [p] = await tx.insert(prepayments).values({
         companyId, number: await nextPrepaymentNumber(tx, companyId), customerId, propertyId: input.propertyIds.length === 1 ? input.propertyIds[0] : null, propertyIds: input.propertyIds,
         description: o.plan.description, lines: o.plan.lines, coversCents: o.plan.coversCents, discountCents: o.plan.discountCents, amountCents: amount, income: o.plan.income,
-        serviceTypeIds: o.plan.serviceTypeIds, packageIds: o.plan.packageIds, discountUntil: o.plan.discountUntil,
+        serviceTypeIds: o.plan.serviceTypeIds, packageIds: o.plan.packageIds,
         status: "open", method, reference: input.reference ?? null, receivedOn: o.receivedOn, note: input.memo ?? null,
         // A prepayment pays open invoices for its services now; what was left over waits for the next invoices.
         useNow: !!input.prepayment, createdById: by, batchId: o.batchId,
@@ -342,7 +341,7 @@ async function chargeCard(companyId: string, by: string, c: typeof customers.$in
       const [p] = await db.transaction(async (tx) => tx.insert(prepayments).values({
         companyId, number: await nextPrepaymentNumber(tx, companyId), customerId: c.id, propertyId: input.propertyIds.length === 1 ? input.propertyIds[0] : null, propertyIds: input.propertyIds,
         description: o.plan!.description, lines: o.plan!.lines, coversCents: o.plan!.coversCents, discountCents: o.plan!.discountCents, amountCents: amount, income: o.plan!.income,
-        serviceTypeIds: o.plan!.serviceTypeIds, packageIds: o.plan!.packageIds, discountUntil: o.plan!.discountUntil,
+        serviceTypeIds: o.plan!.serviceTypeIds, packageIds: o.plan!.packageIds,
         status: "requested", note: input.memo ?? null, useNow: !!input.prepayment, createdById: by, batchId: o.batchId,
       }).returning());
       prepaymentId = p.id;
@@ -539,7 +538,7 @@ export async function paymentDetail(companyId: string, key: string) {
     prepayments: pps.filter((p) => p.receivedOn).map((p) => ({
       id: p.id, number: p.number, description: p.description, amountCents: p.amountCents, discountCents: p.discountCents, coversCents: p.coversCents, appliedCents: p.appliedCents,
       appliedDiscountCents: p.appliedDiscountCents, refundedCents: p.refundedCents, leftCents: cashLeft(p), status: p.status, method: p.method, methodDetail: p.methodDetail,
-      discountUntil: p.discountUntil, discountReversed: p.discountReversed,
+      discountReversed: p.discountReversed,
       services: p.serviceTypeIds.map((id) => names.get(id) ?? "A service"), packages: p.packageIds.map((id) => pkgNames.get(id) ?? "A package"),
       properties: prepaymentProperties(p).map((id) => addr.get(id) ?? "A property"),
     })),

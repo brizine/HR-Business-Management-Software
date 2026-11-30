@@ -6,7 +6,7 @@ import {
   type EmailDesign, type MessageKind, type PaymentMethod, type Row, type SavedRow, type TemplateDefaults, type TemplateVars,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { assets, companies, customerNotes, customers, emailSavedRows, employees, estimateLines, estimates, invoicePayments, serviceTypes, invoices, properties, propertyAssignments, templates, todos, visitAssignees, visits, workOrders, prepayOffers } from "../db/schema";
+import { assets, companies, customerNotes, customers, emailSavedRows, employees, estimateLines, estimates, invoicePayments, serviceTypes, invoices, properties, propertyAssignments, templates, todos, visitAssignees, visits, workOrders } from "../db/schema";
 import { PUBLIC_API_URL, WEB_URL, emailTransport, type EmailMessage } from "./channels";
 import { customerUnsubscribeToken } from "./customerMessages";
 import { payLinkFor, portalUrl } from "./invoices";
@@ -254,10 +254,6 @@ export async function templateVars(companyId: string, ctx: TemplateContext): Pro
     const shown = estLines.filter(({ l }) => !chosen || !l.optional || chosen.has(l.id));
     Object.assign(v, {
       PREPAY_SAVINGS: prepaySavingsText(est.prepayDiscountKind, est.prepayDiscountValue),
-      PREPAY_DISCOUNT_ENDS: est.prepayOfferId ? await (async () => {
-        const [o] = await db.select({ until: prepayOffers.discountUntil }).from(prepayOffers).where(eq(prepayOffers.id, est.prepayOfferId!));
-        return o?.until ? longDate(o.until) : "";
-      })() : "",
       ESTIMATE_PRICES: estimatePrices(shown.map(({ l, serviceName }) => ({ ...l, serviceName, optional: l.optional && !chosen })), est.discountPercent),
       ESTIMATE_NUMBER: String(est.number ?? ""), ESTIMATE_TITLE: est.title ?? "", ESTIMATE_TOTAL: formatMoney(est.totalCents), ESTIMATE_VALID_UNTIL: longDate(est.validUntil),
       ESTIMATE_LINK: est.token ? `${WEB_URL}/estimate/${est.token}${ctx.forText ? "?v=t" : ""}` : "", ESTIMATE_EDIT_LINK: `${WEB_URL}/estimates/${est.id}`,

@@ -66,9 +66,8 @@ export const takePaymentSchema = z.object({
     serviceTypeIds: z.array(uuid).max(100).default([]),
     packageIds: z.array(uuid).max(50).default([]),
     discountKind: z.enum(["none", "percent", "amount"]).default("none"),
+    /** The discount is a fixed amount, spread over the invoices it pays; it runs out with the prepaid money. */
     discountValue: z.number().min(0).max(10_000_000).default(0),
-    /** Invoices dated after this don't get the discount (the prepaid money still pays them). */
-    discountUntil: isoDate.nullable().optional(),
   }).nullable().optional(),
 }).superRefine((v, ctx) => {
   if (v.method === "onfile" && v.newCard) ctx.addIssue({ code: "custom", path: ["newCard"], message: "Pick a card on file or a new card, not both" });

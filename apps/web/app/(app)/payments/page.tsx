@@ -17,7 +17,7 @@ type Row = {
 type Detail = {
   customerId: string;
   invoices: { id: string; invoiceId: string; invoiceNumber: number | null; amountCents: number; refundedCents: number; method: string; methodDetail: string | null; status: string; reference: string | null; note: string | null; canVoid: boolean; canRefund: boolean }[];
-  prepayments: { id: string; number: number; description: string; amountCents: number; discountCents: number; coversCents: number; appliedCents: number; appliedDiscountCents: number; refundedCents: number; leftCents: number; status: string; method: string | null; methodDetail: string | null; discountUntil: string | null; discountReversed: boolean; services: string[]; packages: string[]; properties: string[] }[];
+  prepayments: { id: string; number: number; description: string; amountCents: number; discountCents: number; coversCents: number; appliedCents: number; appliedDiscountCents: number; refundedCents: number; leftCents: number; status: string; method: string | null; methodDetail: string | null; discountReversed: boolean; services: string[]; packages: string[]; properties: string[] }[];
 };
 
 const METHOD_LABELS: Record<string, string> = { card: "Card", ach: "Bank (ACH)", check: "Check", cash: "Cash", other: "Other" };
@@ -139,7 +139,7 @@ function PaymentDetail({ k, onChanged }: { k: string; onChanged: (m: string) => 
         <div key={p.id} className="stack" style={{ gap: 4 }}>
           <div className="row" style={{ justifyContent: "space-between", gap: 12 }}>
             <span>
-              <strong>PP-{p.number}</strong> {p.description}: {formatMoney(p.amountCents)} paid{p.discountCents > 0 ? `, ${formatMoney(p.discountCents)} discount${p.discountReversed ? " (taken back)" : ""}${p.discountUntil ? ` until ${fmtDay(p.discountUntil)}` : ""}` : ""}
+              <strong>PP-{p.number}</strong> {p.description}: {formatMoney(p.amountCents)} paid{p.discountCents > 0 ? `, ${formatMoney(p.discountCents)} discount${p.discountReversed ? " (taken back)" : ""}` : ""}
               <span className="muted"> · used {formatMoney(p.appliedCents)}{p.leftCents > 0 ? ` · ${formatMoney(p.leftCents)} left` : ""}{p.refundedCents > 0 ? ` · ${formatMoney(p.refundedCents)} refunded` : ""}</span>
             </span>
             {admin && (

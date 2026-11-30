@@ -209,35 +209,35 @@ describe("taking payments", () => {
     expect((await call("POST", "/payments", "office", { customerId: ID.Pam, amountCents: 99999, method: "cash", allocations: [{ invoiceId: ID.pamGrub, amountCents: 99999 }] })).status).toBe(400);
   });
 
-  it("a prepayment for some services at one property: it pays only those, with its discount until the date it ends", async () => {
+  it("a prepayment for some services at one property: it pays only those, its discount spread over them until it runs out", async () => {
     await customerWith("Ray", ["5 Pine St", "6 Ash St"]);
     await call("PUT", `/customers/${ID.Ray}/preferred-payment`, "office", { preferredPayment: "check" });
     const grubOpen = await invoiceFor(ID.Ray, ID.Ray0, ID.grub, 8500);
     const fertOpen = await invoiceFor(ID.Ray, ID.Ray0, ID.fert, 5000);
     const otherProp = await invoiceFor(ID.Ray, ID.Ray1, ID.grub, 8500);
-    // Grub control at 5 Pine St, $153 paid ahead with 10% off its $85 value ($8.50): it covers $161.50. The discount ends tomorrow.
+    // Grub control at 5 Pine St, $153 paid ahead with 10% off its $85 value ($8.50): it covers $161.50.
     expect((await call("POST", "/payments", "office", { customerId: ID.Ray, propertyIds: [ID.Ray0], amountCents: 15300, method: "check", prepayment: { serviceTypeIds: [] } })).status).toBe(400);
     const r = await call("POST", "/payments", "office", {
       customerId: ID.Ray, propertyIds: [ID.Ray0], amountCents: 15300, method: "check", reference: "77",
-      prepayment: { serviceTypeIds: [ID.grub], discountKind: "percent", discountValue: 10, discountUntil: plus(today, 1) },
+      prepayment: { serviceTypeIds: [ID.grub], discountKind: "percent", discountValue: 10 },
     });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const [p] = await db.select().from(prepayments).where(eq(prepayments.id, r.body.prepaymentId));
-    expect(p).toMatchObject({ amountCents: 15300, discountCents: 850, coversCents: 16150, serviceTypeIds: [ID.grub], propertyIds: [ID.Ray0], discountUntil: plus(today, 1), useNow: true });
+    expect(p).toMatchObject({ amountCents: 15300, discountCents: 850, coversCents: 16150, serviceTypeIds: [ID.grub], propertyIds: [ID.Ray0], useNow: true });
     // The open grub invoice there is paid, its share of the discount spread over all it covers ($85 of $161.50: $4.47);
     // the fertilizer one and the other property's aren't.
     const g = await inv(grubOpen);
     expect(g).toMatchObject({ status: "paid", paidCents: 8053, creditedCents: 447 });
     expect((await inv(fertOpen)).status).toBe("sent");
     expect((await inv(otherProp)).status).toBe("sent");
-    // A grub invoice dated after the discount ends: paid from what's left, at full price.
+    // A later grub invoice: paid from what's left, with its share of what's left of the discount ($72.47 and $4.03 left: $2.63).
     const late = await invoiceFor(ID.Ray, ID.Ray0, ID.grub, 5000, plus(today, 3));
     const l = await inv(late);
-    expect(l).toMatchObject({ status: "paid", paidCents: 5000, creditedCents: 0 });
+    expect(l).toMatchObject({ status: "paid", paidCents: 4737, creditedCents: 263 });
     // Listed as a prepayment.
     const row = (await call("GET", `/payments?customerId=${ID.Ray}&kind=prepayment`, "office")).body.rows[0];
-    expect(row).toMatchObject({ kind: "prepayment", amountCents: 15300, leftCents: 15300 - 8053 - 5000 });
-    expect((await call("GET", `/payments/detail/${row.key}`, "office")).body.prepayments[0]).toMatchObject({ services: ["Grub control"], properties: ["5 Pine St, Norman"], discountUntil: plus(today, 1) });
+    expect(row).toMatchObject({ kind: "prepayment", amountCents: 15300, leftCents: 15300 - 8053 - 4737 });
+    expect((await call("GET", `/payments/detail/${row.key}`, "office")).body.prepayments[0]).toMatchObject({ services: ["Grub control"], properties: ["5 Pine St, Norman"] });
   });
 
   it("a card on file: the property's own card for that property's invoices; what's left is its own charge", async () => {

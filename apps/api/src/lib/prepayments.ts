@@ -11,8 +11,7 @@ import { applyCredit, lockCustomerCredit, nextCreditNumber, roomOn, voidCredit }
  * Prepayments: money a customer paid ahead, used on their invoices as they're sent. Each invoice
  * gets a "prepaid" payment for the cash share and, when there's a prepay discount, a credit for the
  * discount share (so the discount is spread over the services it covers). A property's prepayment
- * only pays that property's invoices; one for some services pays only those lines of each invoice; its discount
- * stops for invoices dated after its discount end.
+ * only pays that property's invoices; one for some services pays only those lines of each invoice.
  *
  * Changes run in a transaction under the customer's credit lock (the same lock credits use), so
  * credit and prepayments are never used twice at once.
@@ -30,9 +29,9 @@ export async function nextPrepaymentNumber(tx: Tx, companyId: string) {
 /** Cash still to use (only once it's paid). */
 export const cashLeft = (p: Pick<Prepayment, "status" | "amountCents" | "appliedCents" | "refundedCents">) =>
   p.status === "open" ? Math.max(0, p.amountCents - p.appliedCents - p.refundedCents) : 0;
-/** Discount still to give with it (none once reversed, nor on an invoice dated after its discount end). */
-export const discountLeft = (p: Pick<Prepayment, "status" | "discountCents" | "appliedDiscountCents" | "discountReversed"> & { discountUntil?: string | null }, invoiceDate?: string) =>
-  p.status === "open" && !p.discountReversed && !(p.discountUntil && invoiceDate && invoiceDate > p.discountUntil) ? Math.max(0, p.discountCents - p.appliedDiscountCents) : 0;
+/** Discount still to give with it (none once reversed). It runs out with the prepaid money: each invoice uses both in proportion. */
+export const discountLeft = (p: Pick<Prepayment, "status" | "discountCents" | "appliedDiscountCents" | "discountReversed">) =>
+  p.status === "open" && !p.discountReversed ? Math.max(0, p.discountCents - p.appliedDiscountCents) : 0;
 
 /** The properties it pays for (empty: any of the customer's). */
 export const prepaymentProperties = (p: Pick<Prepayment, "propertyId" | "propertyIds">) => (p.propertyIds?.length ? p.propertyIds : p.propertyId ? [p.propertyId] : []);
@@ -86,7 +85,7 @@ export async function applyPrepayments(tx: Tx, companyId: string, customerId: st
       if ((props.length && (!inv.propertyId || !props.includes(inv.propertyId))) || inv.status === "paid" || cashLeft(p) <= 0) continue;
       const room = await roomFor(tx, p, inv, await roomOn(tx, inv));
       if (room <= 0) continue;
-      const { cashCents, discountCents } = prepaySplit(room, cashLeft(p), discountLeft(p, inv.issueDate));
+      const { cashCents, discountCents } = prepaySplit(room, cashLeft(p), discountLeft(p));
       if (cashCents <= 0) continue;
       const [pay] = await tx.insert(invoicePayments).values({
         companyId, invoiceId: inv.id, customerId, amountCents: cashCents, method: "prepaid", receivedOn: today, status: "completed",

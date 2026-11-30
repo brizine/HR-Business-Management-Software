@@ -1860,8 +1860,6 @@ export const prepayOffers = pgTable(
     discountKind: text("discount_kind").notNull().default("percent"),
     discountValue: doublePrecision("discount_value").notNull(),
     deadline: date("deadline").notNull(),
-    /** Its prepayments' discount stops for invoices dated after this (blank: it never ends). The prepaid money still pays them. */
-    discountUntil: date("discount_until"),
     via: text("via").array().notNull(),
     tagName: text("tag_name").notNull(),
     emailSubject: text("email_subject").notNull(),
@@ -2270,8 +2268,6 @@ export const prepayments = pgTable(
     serviceTypeIds: uuid("service_type_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
     packageIds: uuid("package_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
     propertyIds: uuid("property_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
-    /** Invoices dated after this don't get its discount (the prepaid money still pays them). */
-    discountUntil: date("discount_until"),
     /** Taken in the Add Payment box with invoice payments (what was left over), sharing their batch. */
     batchId: uuid("batch_id"),
     createdAt: createdAt(),

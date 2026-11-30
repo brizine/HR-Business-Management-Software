@@ -13,7 +13,7 @@ import { useStripeSetup } from "./payment-methods";
  * The Add Payment box (Billing → Payments, and the customer, property and invoice pages): find who's paying, then
  * the date, amount, payment method (their preferred one to start) and memo. A regular payment pays their open
  * invoices oldest first (each share can be changed), and what's left stays on their account. Ticked as a
- * prepayment, it's for the services and packages ticked, with a discount ($ or %) that ends on a date.
+ * prepayment, it's for the services and packages ticked, with a discount ($ or %).
  */
 
 type Found = { kind: "customer" | "property" | "invoice"; customerId: string; propertyId?: string | null; invoiceId?: string; label: string; sub: string };
@@ -136,7 +136,6 @@ function PaymentFields({ c, canChange, onChange, onDone, onClose }: { c: Ctx; ca
   const [extra, setExtra] = useState<string[]>([]);
   const [discountKind, setDiscountKind] = useState<"none" | "percent" | "amount">("none");
   const [discountValue, setDiscountValue] = useState("");
-  const [discountUntil, setDiscountUntil] = useState("");
   const [manual, setManual] = useState<Record<string, string> | null>(null);
   const [save, setSave] = useState<"save" | "once">("save");
   const [makeDefault, setMakeDefault] = useState(!usable.some((m) => m.isDefault));
@@ -192,7 +191,7 @@ function PaymentFields({ c, canChange, onChange, onDone, onClose }: { c: Ctx; ca
     ...(prepay
       ? { prepayment: {
         serviceTypeIds: [...ticks].filter((k) => k.startsWith("svc:")).map((k) => k.slice(4)), packageIds: [...ticks].filter((k) => k.startsWith("pkg:")).map((k) => k.slice(4)),
-        discountKind: discountKind === "none" || !(Number(discountValue) > 0) ? "none" : discountKind, discountValue: Number(discountValue) || 0, discountUntil: discountUntil || null,
+        discountKind: discountKind === "none" || !(Number(discountValue) > 0) ? "none" : discountKind, discountValue: Number(discountValue) || 0,
       } }
       : { allocations: invoices.map((i) => ({ invoiceId: i.id, amountCents: toCents(shares[i.id] ?? "") })).filter((a) => a.amountCents > 0) }),
   });
@@ -323,7 +322,6 @@ function PaymentFields({ c, canChange, onChange, onDone, onClose }: { c: Ctx; ca
                 {discountKind !== "none" && <input inputMode="decimal" style={{ width: 90 }} value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} aria-label="Discount" placeholder={discountKind === "percent" ? "e.g. 5" : "0.00"} />}
               </span>
             </label>
-            {discountKind !== "none" && <label>Discount expires<input type="date" value={discountUntil} onChange={(e) => setDiscountUntil(e.target.value)} /></label>}
           </div>
           {ticks.size > 0 && (
             <p className="muted" style={{ margin: 0 }}>
@@ -331,7 +329,7 @@ function PaymentFields({ c, canChange, onChange, onDone, onClose }: { c: Ctx; ca
               {valueCents > 0 && Math.max(0, valueCents - discountCents) !== amountCents && <> <button type="button" className="linkbtn" onClick={() => setAmount(dollars(Math.max(0, valueCents - discountCents)))}>Use {formatMoney(Math.max(0, valueCents - discountCents))}</button></>}
             </p>
           )}
-          <p className="muted" style={{ margin: 0, fontSize: 13 }}>It only pays invoices for what&apos;s ticked{propIds.length ? " at the properties picked" : ""}, open ones now and the rest as they&apos;re sent. Invoices dated after the discount expires are paid at full price.</p>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>It only pays invoices for what&apos;s ticked{propIds.length ? " at the properties picked" : ""}, open ones now and the rest as they&apos;re sent. The discount is spread over those invoices and runs out with the prepaid money.</p>
         </div>
       ) : invoices.length ? (
         <div className="stack" style={{ gap: 6 }}>

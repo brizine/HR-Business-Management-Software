@@ -271,8 +271,6 @@ export const prepayOfferSchema = z.object({
   discountValue: z.coerce.number().positive("Enter the prepay discount").max(100_000_000),
   /** The offer ends after this day (accept or pay as you go). */
   deadline: isoDate,
-  /** The prepay discount covers invoices dated up to this day (e.g. the end of the season); blank: it never ends. */
-  discountUntil: z.preprocess(blankToNull, isoDate.nullable()).optional(),
   via: z.array(z.enum(ESTIMATE_SEND_VIA)).min(1, "Choose email, text or both").max(2).default(["email"]),
   /** Added to customers who prepay. */
   tagName: z.string().trim().min(1, "Name the tag").max(60),
@@ -288,7 +286,6 @@ export const prepayOfferSchema = z.object({
   textLayoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
 }).superRefine((v, ctx) => {
   if (v.discountKind === "percent" && v.discountValue > 100) ctx.addIssue({ code: "custom", path: ["discountValue"], message: "A percent can't be over 100" });
-  if (v.discountUntil && v.discountUntil < v.deadline) ctx.addIssue({ code: "custom", path: ["discountUntil"], message: "The discount can't end before the offer's deadline" });
 });
 export type PrepayOfferInput = z.infer<typeof prepayOfferSchema>;
 

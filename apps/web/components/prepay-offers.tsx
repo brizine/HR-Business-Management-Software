@@ -12,7 +12,7 @@ export type OfferEstimate = {
   state: "prepaid" | "pay_as_we_go" | "waiting" | "not_sent" | "expired"; viewed: boolean; totalCents: number; prepaidCents: number; sentVia: string[];
 };
 export type Offer = {
-  id: string; name: string; seasonYear: number; templateId: string | null; discountKind: "percent" | "amount"; discountValue: number; deadline: string; discountUntil?: string | null;
+  id: string; name: string; seasonYear: number; templateId: string | null; discountKind: "percent" | "amount"; discountValue: number; deadline: string;
   via: ("email" | "text")[]; tagName: string; emailSubject: string; emailBody: string; textBody: string; layoutId?: string | null; textLayoutId?: string | null;
   emailTemplateId?: string | null; textTemplateId?: string | null;
   recipients: { tagIds: string[]; packageId?: string | null } | null; sendingAt: string | null; sentDoneAt: string | null;
@@ -42,8 +42,6 @@ export function OfferForm({ offer, onDone, onCancel }: { offer: Offer | null; on
   const [kind, setKind] = useState<"percent" | "amount">(offer?.discountKind ?? "percent");
   const [value, setValue] = useState(offer ? (offer.discountKind === "amount" ? (offer.discountValue / 100).toFixed(2) : String(offer.discountValue)) : "5");
   const [deadline, setDeadline] = useState(offer?.deadline ?? `${thisYear + 1}-01-31`);
-  // New offers: the discount covers the season's services (to the end of the season's year).
-  const [discountUntil, setDiscountUntil] = useState<string>(offer ? offer.discountUntil ?? "" : `${thisYear + 1}-12-31`);
   const [via, setVia] = useState<("email" | "text")[]>(offer?.via ?? ["email", "text"]);
   // Until they're changed, the name, tag and wording follow the season.
   const [tagName, setTagName] = useState<string | null>(offer?.tagName ?? null);
@@ -65,7 +63,7 @@ export function OfferForm({ offer, onDone, onCancel }: { offer: Offer | null; on
         const payload = {
           name: name.trim() || `${y} Prepay Offer`, seasonYear: y, templateId, discountKind: kind,
           discountValue: kind === "amount" ? Math.round((Number(value.replace(/[$,\s]/g, "")) || 0) * 100) : Number(value) || 0,
-          deadline, discountUntil: discountUntil || null, via, tagName: tagName ?? `PrePay${y}`, layoutId: looks.layoutId || null, textLayoutId: looks.textLayoutId || null, emailTemplateId: emailId || null, textTemplateId: textId || null,
+          deadline, via, tagName: tagName ?? `PrePay${y}`, layoutId: looks.layoutId || null, textLayoutId: looks.textLayoutId || null, emailTemplateId: emailId || null, textTemplateId: textId || null,
         };
         onDone(await api<Offer>(offer ? `/prepay-offers/${offer.id}` : "/prepay-offers", { method: offer ? "PUT" : "POST", body: payload }));
       });
@@ -90,9 +88,6 @@ export function OfferForm({ offer, onDone, onCancel }: { offer: Offer | null; on
         </label>
         <label>Deadline *<input type="date" required value={deadline} onChange={(e) => setDeadline(e.target.value)} />
           <span className="muted field-hint">The whole offer ends after this day: Accept and Pay As We Go both close.</span>
-        </label>
-        <label>Discount ends<input type="date" value={discountUntil} onChange={(e) => setDiscountUntil(e.target.value)} />
-          <span className="muted field-hint">The prepay discount covers services invoiced up to this day (e.g. the end of the season). After it, what they prepaid still pays, at full price. Blank: it never ends.</span>
         </label>
         <label>Tag for those who prepay *<input required maxLength={60} value={tagName ?? `PrePay${y}`} onChange={(e) => setTagName(e.target.value)} />
           <span className="muted field-hint">Added when they prepay, so next year&apos;s offer can go to them.</span>

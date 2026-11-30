@@ -12,7 +12,7 @@ const values = (b: PrepayOfferInput) => {
   // Its own words only matter for offers made before templates; new ones keep the standard words as a fallback.
   const words = defaultPrepayWording(b.seasonYear);
   return {
-    name: b.name, seasonYear: b.seasonYear, templateId: b.templateId, discountKind: b.discountKind, discountValue: b.discountValue, deadline: b.deadline, discountUntil: b.discountUntil ?? null,
+    name: b.name, seasonYear: b.seasonYear, templateId: b.templateId, discountKind: b.discountKind, discountValue: b.discountValue, deadline: b.deadline,
     via: b.via, tagName: b.tagName, emailSubject: b.emailSubject || words.emailSubject, emailBody: b.emailBody || words.emailBody, textBody: b.textBody || words.textBody,
     emailTemplateId: b.emailTemplateId ?? null, textTemplateId: b.textTemplateId ?? null, layoutId: b.layoutId ?? null, textLayoutId: b.textLayoutId ?? null,
   };

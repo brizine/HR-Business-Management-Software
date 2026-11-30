@@ -745,13 +745,13 @@ billing; admins change prices).
   - **What it's for:** tick the packages and services it pays for: the properties' packages and scheduled services
     are listed (with what's still to do on each), and **+ Add a service** adds anything else on the price list. Pick
     the properties under **Apply to** when it's only for some of them.
-  - **Discount:** **$** or **%** (a percent of what's ticked), and **Discount expires**. Crewdesk shows what's ticked,
-    the discount and what that leaves; **Use $…** puts it in the amount.
+  - **Discount:** **$** or **%** (a percent of what's ticked). Crewdesk shows what's ticked, the discount and what that
+    leaves; **Use $…** puts it in the amount. The discount is a set amount, spread over the invoices the prepayment
+    pays, so it runs out with the prepaid money; anything after that is billed at full price.
   - **How they pay:** any payment method in the box (card or bank on file, a new card, check, cash or other).
     Customers can also **prepay any amount** in the portal, and pay a prepay offer from the office there.
   - **It only pays for what's ticked:** each invoice's lines for those services (at those properties), open ones now
-    and the rest as they're sent. **Invoices dated after the discount expires** get no discount; the prepaid money
-    still pays them at full price.
+    and the rest as they're sent.
   - **Using it:** a paid prepayment pays the customer's invoices as they're sent (a property's prepayment only that
     property's), after any credit. Each invoice gets a **Prepaid (PP-3)** payment for the cash share and, with a
     discount, a "Prepay discount" credit for its share, so the discount is spread over the services it covers. Tick
@@ -1106,10 +1106,7 @@ package plus add-ons they can tick, like aeration or grub control).
    make an estimate template with next year's package (for properties on nothing yet) and the add-ons you want to
    offer, services and packages.
 2. **New Offer.** Pick the season, the template, the **prepay discount** ($ or %; a % comes off the add-ons they
-   choose too, before tax), the **deadline**, **Discount ends** (the prepay discount covers services invoiced up to
-   this day, the end of the season to start; after it, what they prepaid still pays, at full price; blank: it never
-   ends; the page and PDF tell the customer, and **{{PREPAY_DISCOUNT_ENDS}}** puts the date in the email), **Send by**
-   (email, text or both), and the layouts for email and text
+   choose too, before tax), the **deadline**, **Send by** (email, text or both), and the layouts for email and text
    (see **Estimate layouts**). The **tag** (e.g. *PrePay2027*) is added to everyone who prepays. **Email template**
    and **Text template** are picked from Resources → **Templates**: Crewdesk's **Prepay offer** email and text to
    start with, or any you design in the email builder. In them, **{{ESTIMATE_PRICES}}** lists the price of each
