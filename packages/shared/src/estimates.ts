@@ -77,7 +77,7 @@ export const estimateSchema = z.object({
   depositMode: z.enum(ESTIMATE_DEPOSIT_MODES).default("default"),
   depositKind: z.enum(["amount", "percent"]).nullable().optional(),
   depositValue: z.coerce.number().min(0).max(100_000_000).nullable().optional(),
-  /** Its look (Resources → Estimate Layouts) from an email (and the PDF), and from a text. Blank: the company default. */
+  /** Its look (Resources → Templates → Estimate Layouts) from an email (and the PDF), and from a text. Blank: the company default. */
   layoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
   textLayoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
 }).superRefine((v, ctx) => {
@@ -139,7 +139,7 @@ export function estimateReminderDue(s: EstimateReminderSettings, o: { sentOn: st
 }
 
 /**
- * Estimate templates (Resources → Estimate Templates): a package and add-on services ready to quote, priced from the
+ * Estimate templates (Resources → Templates → Estimate Templates): a package and add-on services ready to quote, priced from the
  * property's lawn size when used (or at a set price). Package rounds are always included; add-ons are optional (the
  * customer ticks them) and can be marked Recommended.
  */
@@ -170,7 +170,7 @@ export const estimateTemplateSchema = z.object({
   depositMode: z.enum(ESTIMATE_DEPOSIT_MODES).default("default"),
   depositKind: z.enum(["amount", "percent"]).nullable().optional(),
   depositValue: z.coerce.number().min(0).max(100_000_000).nullable().optional(),
-  /** Its look (Resources → Estimate Layouts) from an email (and the PDF), and from a text. Blank: the company default. */
+  /** Its look (Resources → Templates → Estimate Layouts) from an email (and the PDF), and from a text. Blank: the company default. */
   layoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
   textLayoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
   active: z.boolean().default(true),
@@ -281,7 +281,7 @@ export const prepayOfferSchema = z.object({
   emailSubject: z.string().trim().max(250).optional(),
   emailBody: z.string().trim().max(5000).optional(),
   textBody: z.string().trim().max(640).optional(),
-  /** Its look (Resources → Estimate Layouts) from an email (and the PDF), and from a text. Blank: the company default. */
+  /** Its look (Resources → Templates → Estimate Layouts) from an email (and the PDF), and from a text. Blank: the company default. */
   layoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
   textLayoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
 }).superRefine((v, ctx) => {

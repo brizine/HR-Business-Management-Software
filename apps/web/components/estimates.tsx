@@ -147,7 +147,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
     const added = packageLinesFor(id);
     setLines((ls) => [...ls.filter((l) => l.description.trim() || l.price), ...added]);
   };
-  // Estimate templates (Resources → Estimate Templates): a package and add-ons, priced from this property's lawn.
+  // Estimate templates (Resources → Templates → Estimate Templates): a package and add-ons, priced from this property's lawn.
   const templates = useApi<any[]>(estimate ? null : "/estimate-templates?active=1");
   const [templateNote, setTemplateNote] = useState<string | null>(null);
   const applyTemplate = (id: string) => {

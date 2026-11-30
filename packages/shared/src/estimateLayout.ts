@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Estimate layouts (Resources → Estimate Layouts): how an estimate looks, on the page the customer opens and on its
+ * Estimate layouts (Resources → Templates → Estimate Layouts): how an estimate looks, on the page the customer opens and on its
  * PDF. A company keeps as many as it likes and picks one for email and one for text (a text's link opens on a phone)
  * on each estimate template, estimate and prepay offer; one is the company default.
  *

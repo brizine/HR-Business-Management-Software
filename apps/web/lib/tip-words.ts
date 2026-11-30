@@ -156,6 +156,9 @@ export const TIPS_TABS: Record<string, string> = {
   "/templates?tab=text": "The wording of your text messages (opens Resources → Templates)",
   "/templates?tab=email": "The designs of your emails (opens Resources → Templates)",
   "/templates?tab=history": "Every email and text Crewdesk has sent",
+  "/estimate-templates": "Ready-made estimates: a package and add-ons, priced from each property's lawn",
+  "/estimate-layouts": "How estimates look on the customer's page and the PDF, for email and for text",
+  "/templates?tab=defaults": "Which templates invoices, estimates and receipts go out with",
   // Resources → Documents
   "/docs": "Letters and forms made for customers: open, email or print them",
   "/docs?tab=documents": "Letters and forms made for customers: open, email or print them",

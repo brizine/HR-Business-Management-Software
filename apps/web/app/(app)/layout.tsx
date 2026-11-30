@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { Trail } from "@/components/trail";
-import { NAV, pathMatches, sideOf, type NavGroup, type NavItem, type Side } from "@/lib/nav";
+import { NAV, itemMatches, pathMatches, sideOf, type NavGroup, type NavItem, type Side } from "@/lib/nav";
 import { PageLayoutRoot } from "@/components/page-layout";
 import { Rail, TopBar } from "@/components/app-shell";
 import { HelpProvider } from "@/components/help-window";
@@ -109,7 +109,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   };
   const fullPage = pathMatches(path, "/dispatch-beta");
   const renderItem = (i: NavItem, onPick: () => void) => {
-    const active = pathMatches(path, i.href) || (i.href === "/payroll" && (path.startsWith("/pay-periods") || path.startsWith("/tax-forms")));
+    const active = itemMatches(path, i) || (i.href === "/payroll" && (path.startsWith("/pay-periods") || path.startsWith("/tax-forms")));
     if (i.href === "/accounting" && booksUrl) {
       return <a href={booksUrl} target="_blank" rel="noopener noreferrer" title="Opens Bigcapital in a new tab" className="menu-link" onClick={onPick}>{i.label}</a>;
     }

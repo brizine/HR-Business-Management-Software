@@ -5,10 +5,11 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
+import { TemplatesTabs } from "@/components/templates-tabs";
 import type { SavedLayout } from "@/components/estimate-layout-editor";
 
 /**
- * Resources → Estimate Layouts: how estimates look on the customer's page and the PDF. Make as many as you need, pick
+ * Resources → Templates → Estimate Layouts: how estimates look on the customer's page and the PDF. Make as many as you need, pick
  * them for email and for text on templates, estimates and prepay offers, and set the defaults here.
  */
 export default function EstimateLayoutsPage() {
@@ -24,6 +25,7 @@ export default function EstimateLayoutsPage() {
       <PageHead title="Estimate Layouts" sub="How estimates look on the page the customer opens and on the PDF: the logo, what's at the top, the order of the sections, headings, your own text, color and font. Pick one for email and one for text on each template, estimate and prepay offer.">
         <Link className="btn primary" href="/estimate-layouts/new">New Layout</Link>
       </PageHead>
+      <TemplatesTabs current="layouts" />
       <ErrorBox error={list.error || act.error} />
       <div className="card">
         {list.data?.length ? (

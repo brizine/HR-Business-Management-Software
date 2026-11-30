@@ -49,8 +49,8 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
             })}>Copy Link</button>
         )}
         <a className="btn" href={`${API_URL}/estimates/${id}/pdf`} target="_blank" rel="noopener noreferrer">PDF</a>
-        <button className="btn" disabled={action.busy} title="Keep its package, add-ons, notes and terms as a template for new estimates (Resources → Estimate Templates)"
-          onClick={() => { const name = prompt("Name the template", e.title || `Estimate ${e.number}`); if (name?.trim()) action.run(async () => { await api("/estimate-templates/from-estimate/" + e.id, { body: { name: name.trim() } }); done(`Saved as the template "${name.trim()}" (Resources → Estimate Templates).`); }); }}>Save as Template</button>
+        <button className="btn" disabled={action.busy} title="Keep its package, add-ons, notes and terms as a template for new estimates (Resources → Templates → Estimate Templates)"
+          onClick={() => { const name = prompt("Name the template", e.title || `Estimate ${e.number}`); if (name?.trim()) action.run(async () => { await api("/estimate-templates/from-estimate/" + e.id, { body: { name: name.trim() } }); done(`Saved as the template "${name.trim()}" (Resources → Templates → Estimate Templates).`); }); }}>Save as Template</button>
         <button className="btn" disabled={action.busy} onClick={() => action.run(async () => { const r = await api<{ id: string; number: number }>(`/estimates/${e.id}/copy`, { method: "POST" }); router.push(`/estimates/${r.id}`); })}>Copy</button>
         {(e.status === "accepted" || e.status === "declined") && !converted && (
           <button className="btn" disabled={action.busy} onClick={() => confirm("Undo the answer and put it back to pending?") && action.run(async () => { await api(`/estimates/${e.id}/reopen`, { method: "POST" }); done("Put back to pending."); })}>Undo answer</button>

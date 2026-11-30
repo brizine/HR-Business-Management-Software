@@ -7,21 +7,24 @@ import { useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { DefaultsTab, ImportTemplates, TemplateEditor, useFilteredTemplates, type Template } from "@/components/templates";
 import { EmailHistoryTab, EmailTemplatesTab } from "@/components/email-templates";
+import { TemplatesTabs } from "@/components/templates-tabs";
 
-/** Homeworks' two tabs first (Email Templates, Sent / History), then Crewdesk's own. */
-const TABS = [["email", "Email Templates"], ["history", "Sent / History"], ["text", "Text Templates"], ["defaults", "Defaults"]] as const;
-type Tab = (typeof TABS)[number][0];
+/** Homeworks' two tabs first (Email Templates, Sent / History), then Crewdesk's own (Estimate Templates and Estimate Layouts are pages of their own, under the same tabs). */
+const TABS = ["email", "history", "text", "defaults"] as const;
+type Tab = (typeof TABS)[number];
 
 /**
  * Resources → Templates. Email Templates and Sent / History are laid out like Homeworks, with its
- * drag-and-drop builder; Text Templates keeps the list on the left and the editor on the right.
+ * drag-and-drop builder; Text Templates keeps the list on the left and the editor on the right. Estimate Templates and
+ * Estimate Layouts are tabs here too (pages of their own).
  */
 export default function TemplatesPage() {
   const { can } = useAuth();
   const isAdmin = can("admin", "customers");
   const router = useRouter();
   const params = useSearchParams();
-  const tab = ((params.get("tab") as Tab) || "email") as Tab;
+  const asked = params.get("tab") as Tab | null;
+  const tab: Tab = asked && (TABS as readonly string[]).includes(asked) ? asked : "email";
   const list = useApi<Template[]>("/templates");
   const [selected, setSelected] = useState<string | "new" | null>(null);
   const [q, setQ] = useState("");
@@ -47,9 +50,11 @@ export default function TemplatesPage() {
       <PageHead title={tab === "text" ? "Text Templates" : tab === "defaults" ? "Templates" : "Email Templates"}>
         {isAdmin && <ImportTemplates onDone={list.reload} />}
       </PageHead>
-      <nav className="hwd-tabs" aria-label="Templates">
-        {TABS.map(([k, label]) => <button key={k} type="button" aria-current={tab === k ? "page" : undefined} className={tab === k ? "active" : ""} onClick={() => go(k)}>{label}</button>)}
-      </nav>
+      {/* This page's tabs open in place; Estimate Templates and Estimate Layouts are their own pages. */}
+      <TemplatesTabs current={tab} onPick={(k) => {
+        if ((TABS as readonly string[]).includes(k)) { go(k as Tab); return false; }
+        return leave();
+      }} />
       <ErrorBox error={list.error} />
       {tab === "email" && list.data && <EmailTemplatesTab list={list.data} reload={list.reload} />}
       {tab === "history" && <EmailHistoryTab />}

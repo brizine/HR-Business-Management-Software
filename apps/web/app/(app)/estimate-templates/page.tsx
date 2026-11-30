@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
+import { TemplatesTabs } from "@/components/templates-tabs";
 import { LayoutPicks } from "@/components/estimate-layout-editor";
 
 type TLine = { serviceTypeId: string | null; packageId?: string | null; description: string; quantity: number; unitPriceCents: number | null; visits: number; optional: boolean; selected: boolean; recommended: boolean };
@@ -17,7 +18,7 @@ type Draft = { serviceTypeId: string; packageId: string; description: string; qu
 const DEPOSIT_LABELS: Record<string, string> = { default: "The company's rule", none: "No deposit", custom: "Its own" };
 
 /**
- * Resources → Estimate Templates: a package (always included) and add-on services the customer can tick, ready to
+ * Resources → Templates → Estimate Templates: a package (always included) and add-on services the customer can tick, ready to
  * quote. On a new estimate, "Start from template" fills it in, priced from the property's lawn size.
  */
 export default function EstimateTemplatesPage() {
@@ -31,6 +32,7 @@ export default function EstimateTemplatesPage() {
       <PageHead title="Estimate Templates" sub="A package and add-ons ready to quote. On a new estimate, Start from template fills it in, priced from the property's lawn size.">
         <button className="btn primary" onClick={() => setEditing("new")}>New Template</button>
       </PageHead>
+      <TemplatesTabs current="estimates" />
       {editing && <TemplateForm t={editing === "new" ? null : editing} onDone={() => { setEditing(null); list.reload(); }} />}
       <ErrorBox error={list.error || act.error} />
       <div className="card">

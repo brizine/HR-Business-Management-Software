@@ -180,7 +180,7 @@ export function StarterPicker({ onPick }: { onPick: (d: EmailDesign, name: strin
 }
 
 /**
- * Picking an estimate's look (Resources → Estimate Layouts): one for when it's opened from an email (and its PDF),
+ * Picking an estimate's look (Resources → Templates → Estimate Layouts): one for when it's opened from an email (and its PDF),
  * one for when it's opened from a text. Blank: the company's default.
  */
 export function LayoutPicks({ layoutId, textLayoutId, onChange }: { layoutId: string; textLayoutId: string; onChange: (v: { layoutId: string; textLayoutId: string }) => void }) {

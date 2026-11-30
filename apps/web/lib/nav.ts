@@ -10,7 +10,8 @@ export const SIDES: { key: Side; label: string }[] = [{ key: "operations", label
 
 /** `gate: "chemical"`: only admins and the people they add to Chemical Tracking see it. */
 /** `badge`: a small tag after the label (the second dispatch board is marked Beta, as in Homeworks). */
-export type NavItem = { href: string; label: string; min?: Role; area?: PermissionArea; gate?: "chemical" | "texting"; badge?: string };
+/** `also`: pages under this item without a menu entry of their own (it stays highlighted on them). */
+export type NavItem = { href: string; label: string; min?: Role; area?: PermissionArea; gate?: "chemical" | "texting"; badge?: string; also?: string[] };
 export type NavGroup = { key: string; label: string; icon: string; items: NavItem[] };
 
 export const NAV: Record<Side, NavGroup[]> = {
@@ -56,9 +57,8 @@ export const NAV: Record<Side, NavGroup[]> = {
         { href: "/settings/customers", label: "Tags", min: "admin", area: "customers" },
         { href: "/map-codes", label: "Map Codes", min: "manager", area: "customers" },
         // What Crewdesk says to customers, and when. These were the Marketing group (as in Homeworks).
-        { href: "/templates", label: "Templates", min: "manager", area: "customers" },
-        { href: "/estimate-templates", label: "Estimate Templates", min: "manager", area: "customers" },
-        { href: "/estimate-layouts", label: "Estimate Layouts", min: "manager", area: "customers" },
+        // Estimate Templates and Estimate Layouts are tabs of Templates.
+        { href: "/templates", label: "Templates", min: "manager", area: "customers", also: ["/estimate-templates", "/estimate-layouts"] },
         { href: "/automations", label: "Automations", min: "manager", area: "customers" },
         { href: "/docs", label: "Documents", min: "manager", area: "customers" },
         { href: "/visit-forms", label: "Visit Forms", min: "manager", area: "customers" },
@@ -120,11 +120,13 @@ export const NAV: Record<Side, NavGroup[]> = {
 const EXTRA: Record<Side, string[]> = { operations: [], team: ["/pay-periods"] };
 
 export const pathMatches = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
+/** A menu item is the current page's: its own page, or one of the pages under it. */
+export const itemMatches = (path: string, i: NavItem) => pathMatches(path, i.href) || !!i.also?.some((h) => pathMatches(path, h));
 
 /** Which side a page belongs to (null for shared pages such as Notifications, Wiki, Help and Settings). */
 export function sideOf(path: string): Side | null {
   for (const side of ["operations", "team"] as Side[]) {
-    if (NAV[side].some((g) => g.items.some((i) => pathMatches(path, i.href))) || EXTRA[side].some((h) => pathMatches(path, h))) return side;
+    if (NAV[side].some((g) => g.items.some((i) => itemMatches(path, i))) || EXTRA[side].some((h) => pathMatches(path, h))) return side;
   }
   return null;
 }

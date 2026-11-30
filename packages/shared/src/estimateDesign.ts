@@ -6,7 +6,7 @@ import {
 import { cleanEstimateLayout, type EstimateLayout } from "./estimateLayout";
 
 /**
- * Estimate designs: what Resources → Estimate Layouts makes, in the same builder as email templates. A design is
+ * Estimate designs: what Resources → Templates → Estimate Layouts makes, in the same builder as email templates. A design is
  * rows of columns holding blocks: the email builder's (title, paragraph, image, button, divider…) and the
  * estimate's own (its header, the prepay offer box, the program, the add-ons, the totals, notes, terms and the
  * Accept buttons). The same design draws the page the customer opens and the PDF.

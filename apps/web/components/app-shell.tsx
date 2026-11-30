@@ -6,7 +6,7 @@ import { entryHours, formatTodoTime } from "@crewdesk/shared";
 import { API_URL, api, fmtDateTime } from "@/lib/api";
 import { hrefFor } from "@/lib/links";
 import { useAuth } from "@/lib/auth";
-import { NAV, NEW_MENU, SIDES, pathMatches, type NavGroup, type NavItem, type Side } from "@/lib/nav";
+import { NAV, NEW_MENU, SIDES, itemMatches, type NavGroup, type NavItem, type Side } from "@/lib/nav";
 import { Icon } from "@/components/icons";
 import { TextsButton } from "./texting";
 import { EmailButton, PhoneButton, WeatherButton } from "./topbar-extras";
@@ -548,7 +548,7 @@ export function Rail(props: {
   const help = useHelp();
   const theme = useTheme();
   const themeNow = THEME_CHOICES.find((c) => c.key === theme) ?? THEME_CHOICES[2];
-  const groupActive = (g: NavGroup) => g.items.some((i) => pathMatches(path, i.href)) || (g.key === "pay" && (path.startsWith("/pay-periods") || path.startsWith("/tax-forms")));
+  const groupActive = (g: NavGroup) => g.items.some((i) => itemMatches(path, i)) || (g.key === "pay" && (path.startsWith("/pay-periods") || path.startsWith("/tax-forms")));
   const pick = () => { setOpenGroup(null); props.onCloseDrawer(); };
   // Which headings are open in the expanded menu: what each person opened or closed (kept in this
   // browser); otherwise just the section of the page you're on.

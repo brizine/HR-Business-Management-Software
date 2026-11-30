@@ -994,7 +994,7 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
 
 #### Estimate templates
 
-Resources → **Estimate Templates** keeps ready-made estimates: a **package** (its rounds always included) and
+Resources → **Templates** → **Estimate Templates** keeps ready-made estimates: a **package** (its rounds always included) and
 **add-ons**: services (**Add a service**) and packages (**Add a package…**, ticked whole), each **Optional**, **Starts
 ticked** and **Recommended** as you choose, plus a title, notes, terms, how many days it's good for and the deposit.
 Leave an add-on service's price blank to price it from each property's lawn size. On a new
@@ -1003,7 +1003,7 @@ makes one from it.
 
 #### Estimate layouts
 
-Resources → **Estimate Layouts** sets how estimates look, both on the page the customer opens and on the PDF. Make as
+Resources → **Templates** → **Estimate Layouts** sets how estimates look, both on the page the customer opens and on the PDF. Make as
 many as you need (for example one for prepay offers by email and one for texts, which open on a phone). Until there's
 one, estimates use Crewdesk's standard look.
 
@@ -1119,7 +1119,8 @@ waiting list. To find who prepaid, filter the Customers list by the tag.
 
 **Resources → Templates** (Customers & billing managers) holds the emails and texts Crewdesk sends. The first two
 tabs, **Email Templates** and **Sent / History**, are laid out like Homeworks, with the same kind of drag-and-drop
-template builder. **Text Templates** and **Defaults** follow.
+template builder. **Text Templates**, **Estimate Templates**, **Estimate Layouts** and **Defaults** follow (Estimate
+Templates and Estimate Layouts are described under Estimates).
 
 - **Email Templates:** the **Templates List** is on top; each template has a pencil (edit), a trash can (delete)
   and a copy icon. Clicking a name opens it too. Underneath are **Template Name**, **Subject** (with **Insert
