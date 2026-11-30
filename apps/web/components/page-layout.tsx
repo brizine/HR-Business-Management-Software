@@ -6,7 +6,10 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { MenuEditors } from "./menu-editors";
 import { menusForPage } from "@crewdesk/shared";
-import { HIDDEN_KEY, WIDTHS, WIDTH_KEY, WIDTH_LABELS, applyLayout, besideWidths, boxDrop, dropsAfter, isEmptyLayout, moveWithin, pageKey, readWidths, writeWidths, type PageLayout, type PageLayouts } from "@/lib/layout-engine";
+import {
+  COLS_KEY, HIDDEN_KEY, WIDTHS, WIDTH_KEY, WIDTH_LABELS, applyLayout, besideWidths, boxDrop, columnAt, dropsAfter, isEmptyLayout, moveWithin, pageKey, readCols, readWidths,
+  writeCols, writeWidths, type PageLayout, type PageLayouts,
+} from "@/lib/layout-engine";
 
 const EDITOR_FLAG = "crewdesk.layoutEditor";
 /** Unsaved editor changes, kept for this tab so a reload doesn't lose them. */
@@ -128,9 +131,16 @@ export function PageLayoutRoot({ children }: { children: ReactNode }) {
       if (!moving) return null;
       const parent = moving.dataset.lparent ?? "";
       const hit = under?.closest?.(`[data-lparent="${CSS.escape(parent)}"]`) as HTMLElement | null;
-      if (hit && hit !== moving) return hit;
+      if (hit && hit !== moving && moving.dataset.lincol !== "1") return hit;
       if (hit === moving) return null; // still over itself: no move
-      const siblings = (scanned.current?.containers.get(parent) ?? []).filter((s) => s !== moving && s.isConnected && s.getClientRects().length);
+      let siblings = (scanned.current?.containers.get(parent) ?? []).filter((s) => s !== moving && s.isConnected && s.getClientRects().length);
+      // In a column section: only the boxes in the column under the pointer (none there: an empty column, dropped at its top).
+      const section = moving.dataset.lincol === "1" ? (moving.closest("[data-lcolumns]") as HTMLElement | null) : null;
+      if (section) {
+        const col = String(columnAt(section, x));
+        if (hit && hit !== moving && hit.dataset.lcolumn === col) return hit;
+        siblings = siblings.filter((s) => s.dataset.lcolumn === col);
+      }
       // Items only move within their own box, so only look for them while the pointer is near it.
       if (moving.dataset.lkind !== "box") {
         const box = moving.parentElement?.getBoundingClientRect();
@@ -150,6 +160,8 @@ export function PageLayoutRoot({ children }: { children: ReactNode }) {
     const spotFor = (over: HTMLElement, x: number, y: number) => {
       // Outside the target (in a gap): above/below it, or beside it if level with it.
       const r = over.getBoundingClientRect();
+      // A box in a column section goes above or below the one it's dropped on (its column comes from the pointer).
+      if (dragging.current?.dataset.lincol === "1") return y > r.top + r.height / 2 ? "after" : "before";
       if (dragging.current?.dataset.lkind === "box") {
         if (y >= r.top && y <= r.bottom && x < r.left) return "left";
         if (y >= r.top && y <= r.bottom && x > r.right) return "right";
@@ -202,6 +214,27 @@ export function PageLayoutRoot({ children }: { children: ReactNode }) {
       const over = marked.el;
       const spot = marked.spot;
       finish();
+      // A box in a column section: into the column under the pointer, above or below the box marked there (an empty column: its top).
+      const section = moving?.dataset.lincol === "1" ? (moving.closest("[data-lcolumns]") as HTMLElement | null) : null;
+      if (moving && section) {
+        const visual = scanned.current?.containers.get(moving.dataset.lparent!);
+        if (!visual) return;
+        const col = columnAt(section, e.clientX);
+        const inCol = visual.filter((el) => el !== moving && Number(el.dataset.lcolumn) === col);
+        const ids = visual.map((el) => el.dataset.lid!);
+        const order = over && spot && inCol.includes(over) ? moveWithin(visual, moving, over, spot === "after")
+          : inCol.length ? moveWithin(visual, moving, inCol[0], false) : null;
+        const moved = Number(moving.dataset.lcolumn) !== col;
+        if (!order && !moved) return;
+        setDraft((d) => {
+          const current = page in d ? d[page] : saved[page] ?? {};
+          const cols = readCols(current);
+          cols.set(moving.dataset.lid!, col);
+          return { ...d, [page]: { ...current, [moving.dataset.lparent!]: order ?? ids, [COLS_KEY]: writeCols(cols) } };
+        });
+        setNote(moved ? `“${moving.dataset.lname}” moved to the ${col === 1 ? "left" : col === 2 ? "right" : `column ${col}`} column.` : null);
+        return;
+      }
       if (!moving || !over || !spot) return;
       const visual = scanned.current?.containers.get(moving.dataset.lparent!);
       if (!visual) return;
@@ -317,7 +350,7 @@ export function PageLayoutRoot({ children }: { children: ReactNode }) {
           <div>
             <strong>Layout Editor</strong> · {pageName}
             <div className="layout-editor-hint">
-              {note ?? "Drag boxes anywhere on the page: drop on another box's left or right edge to sit beside it, or top or bottom to go above or below. Drag items within their box. Point at a box to set its width or hide it. Only you see changes until you save."}
+              {note ?? "Drag boxes anywhere on the page: drop on another box's left or right edge to sit beside it, or top or bottom to go above or below. On a page with columns (a customer's page), drop a box in either column, above or below another. Drag items within their box. Point at a box to set its width or hide it. Only you see changes until you save."}
             </div>
           </div>
           <div className="row" style={{ flexWrap: "nowrap" }}>
@@ -364,7 +397,7 @@ export function PageLayoutRoot({ children }: { children: ReactNode }) {
           role="toolbar"
           aria-label={`Layout of ${hovered.el.dataset.lname}`}
         >
-          {hovered.el.dataset.lkind === "box" && (
+          {hovered.el.dataset.lkind === "box" && hovered.el.dataset.lincol !== "1" && (
             <>
               <span className="layout-toolbar-label">Width</span>
               {WIDTHS.map((w) => (

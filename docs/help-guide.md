@@ -194,7 +194,10 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   - **Weather links** (owner): the other weather sites listed in the top bar's weather box. See **Weather**
     under "Finding your way".
 - **Layout Editor** (owner): drag boxes and fields to rearrange pages, hide items, edit drop-down
-  menus (job titles, departments and so on), set **Role access**, and edit the **User Manual**
+  menus (job titles, departments and so on). On a page laid out in columns (a customer's page, on Customer
+  details and Communication), each box moves on its own: drag it by its edge or name up or down its column, or
+  into the other column, above or below the box you drop it on; the boxes in each column stack under one another.
+  Drag the items inside a box (a table, a button) to move them within it. Also: set **Role access**, and edit the **User Manual**
   (**Edit the user manual**: change anything or add company procedures, check it on **Preview**,
   then **Save the manual**; **Reset to the standard manual** undoes all edits). Help and the
   assistant use the edited copy. When Crewdesk's standard manual is updated, a notice offers the

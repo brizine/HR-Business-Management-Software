@@ -83,7 +83,7 @@ export function CustomerCredits({ customerId, properties, onChange }: { customer
   const shown = credits.filter((c) => showVoid || c.status !== "void");
   const voided = credits.length - credits.filter((c) => c.status !== "void").length;
   return (
-    <div className="card stack">
+    <div className="card stack" data-ltitle="Credits">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div>
           <h2 style={{ fontSize: 16, margin: 0 }}>Credits</h2>

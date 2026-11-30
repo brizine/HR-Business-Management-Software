@@ -17,6 +17,71 @@ export const WIDTHS = [25, 33, 50, 67, 75, 100] as const;
 export const WIDTH_LABELS: Record<number, string> = { 25: "¼", 33: "⅓", 50: "½", 67: "⅔", 75: "¾", 100: "Full" };
 const snapWidth = (w: number) => WIDTHS.reduce((best, x) => (Math.abs(x - w) < Math.abs(best - w) ? x : best), 100);
 
+/**
+ * …and this one the column each box in a column section sits in, as "<box id>|<column>" (1 is the left). A column
+ * section (marked data-lcolumns, e.g. the customer page's two columns) keeps its columns: each box stacks in its
+ * own column at its own height, and can move up or down in it, or to another column.
+ */
+export const COLS_KEY = "__cols";
+export function readCols(layout: PageLayout | undefined) {
+  return new Map((layout?.[COLS_KEY] ?? []).map((v) => { const i = v.lastIndexOf("|"); return [v.slice(0, i), Number(v.slice(i + 1))] as const; }).filter(([, c]) => Number.isInteger(c) && c >= 1 && c <= 6));
+}
+export function writeCols(cols: Map<string, number>) {
+  return [...cols].map(([id, c]) => `${id}|${c}`);
+}
+
+/** A column section's columns, left to right, as x ranges on screen. */
+export function columnTracks(section: HTMLElement) {
+  const r = section.getBoundingClientRect();
+  const cs = getComputedStyle(section);
+  const widths = cs.gridTemplateColumns.split(/\s+/).map((v) => parseFloat(v)).filter((n) => Number.isFinite(n) && n > 0);
+  const gap = parseFloat(cs.columnGap) || 0;
+  let x = r.left;
+  return widths.map((w) => { const t = { left: x, right: x + w, gap }; x += w + gap; return t; });
+}
+/** The column (1 = left) under an x on screen, in a column section. */
+export function columnAt(section: HTMLElement, x: number) {
+  const tracks = columnTracks(section);
+  if (!tracks.length) return 1;
+  const i = tracks.findIndex((t) => x < t.right + t.gap / 2);
+  return (i < 0 ? tracks.length - 1 : i) + 1;
+}
+
+/** The space between boxes stacked in a column. */
+const COLUMN_GAP = 16;
+/**
+ * Stacks a column section's boxes: each in its column, under the one before it there, at its own height. The
+ * section is a grid of 1px rows, filled densely, so each box takes the first free space in its column.
+ */
+export function respan(section: HTMLElement) {
+  const count = Math.max(1, columnTracks(section).length);
+  for (const b of Array.from(section.querySelectorAll<HTMLElement>("[data-lincol='1']"))) {
+    if (b.closest("[data-lcolumns]") !== section) continue;
+    b.style.gridColumn = String(Math.min(Number(b.dataset.lcolumn) || 1, count));
+    const cs = getComputedStyle(b);
+    if (cs.display === "none") { b.style.gridRowEnd = ""; continue; }
+    const h = b.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+    b.style.gridRowEnd = `span ${Math.max(1, Math.ceil(h + COLUMN_GAP))}`;
+  }
+}
+/** Boxes in column sections are restacked when they change size (a box opening, a list loading). */
+let resized: ResizeObserver | null = null;
+const watched = new WeakSet<Element>();
+function watchSize(el: HTMLElement) {
+  if (typeof ResizeObserver === "undefined" || watched.has(el)) return;
+  resized ??= new ResizeObserver((entries) => {
+    const sections = new Set<HTMLElement>();
+    for (const e of entries) {
+      if (!e.target.isConnected) { resized!.unobserve(e.target); watched.delete(e.target); continue; }
+      const s = e.target.closest("[data-lcolumns]") as HTMLElement | null;
+      if (s) sections.add(s);
+    }
+    if (sections.size) requestAnimationFrame(() => sections.forEach(respan));
+  });
+  watched.add(el);
+  resized.observe(el);
+}
+
 export function readWidths(layout: PageLayout | undefined) {
   return new Map((layout?.[WIDTH_KEY] ?? []).map((v) => { const i = v.lastIndexOf("|"); return [v.slice(0, i), Number(v.slice(i + 1))] as const; }).filter(([, w]) => WIDTHS.includes(w as never)));
 }
@@ -81,8 +146,10 @@ function idBaseOf(el: Element, kind: "box" | "item") {
   return slug(`${firstClass(el)}-${firstClass(el.firstElementChild)}`) || "box";
 }
 
-/** What the editor shows on a box: its heading, or "Box: " and its first couple of item labels. */
+/** What the editor shows on a box: its name (data-ltitle), its heading, or "Box: " and its first couple of item labels. */
 function boxLabel(el: Element) {
+  const titled = (el as HTMLElement).dataset?.ltitle;
+  if (titled) return titled.slice(0, 48);
   const heading = el.querySelector(HEADING)?.textContent?.trim();
   if (heading) return heading.replace(/\s+/g, " ").slice(0, 48);
   const labels = Array.from(el.querySelectorAll("label, .muted, strong, legend")).map((n) => (n.childNodes[0]?.textContent ?? "").trim()).filter(Boolean);
@@ -140,7 +207,7 @@ export function applyLayout(root: HTMLElement, layout: PageLayout | undefined, e
       el.dataset.lparent = key;
       if (hidden.has(id) && !el.matches(".pagehead")) el.dataset.lhidden = "1";
       else delete el.dataset.lhidden;
-      const movable = editing && !el.matches(".pagehead");
+      const movable = editing && !el.matches(".pagehead, [data-lcolumns]");
       if (movable) el.setAttribute("draggable", "true");
       else if (el.dataset.ldrag) el.removeAttribute("draggable");
       el.dataset.ldrag = movable ? "1" : "";
@@ -174,8 +241,11 @@ export function applyLayout(root: HTMLElement, layout: PageLayout | undefined, e
   // Every box on the page shares one space so it can go anywhere: wrappers around boxes (two-column
   // sections, tab panels) step aside with display: contents, and each box gets a width.
   const boxes: HTMLElement[] = [];
+  const sections: HTMLElement[] = [];
   const gather = (container: Element, depth: number) => {
     for (const el of children(container) as HTMLElement[]) {
+      // A column section stays one piece on the page; its boxes are arranged within it (below).
+      if (depth < 2 && el.matches("[data-lcolumns]")) { boxes.push(el); sections.push(el); continue; }
       // data-lkeep: a layout that must stay together (e.g. a lesson's side menu and content) is one box.
       const wrapper = depth < 2 && !el.matches(".card, .pagehead, [data-lkeep], " + SKIP) && (el.matches(".grid") || !!el.querySelector(":scope > .card"));
       if (wrapper) {
@@ -190,10 +260,33 @@ export function applyLayout(root: HTMLElement, layout: PageLayout | undefined, e
   const placed = tagList(boxes, "page", "box");
   for (const b of placed) {
     // Default: full width, or half for boxes that sat in a two-column section.
-    const w = b.matches(".pagehead") ? 100 : widths.get(b.dataset.lid!) ?? (b.dataset.lhalf === "1" ? 50 : 100);
+    const w = b.matches(".pagehead, [data-lcolumns]") ? 100 : widths.get(b.dataset.lid!) ?? (b.dataset.lhalf === "1" ? 50 : 100);
     b.dataset.lwidth = String(w);
     b.style.flex = w === 100 ? "0 0 100%" : `0 0 calc(${w}% - ${(16 * (1 - w / 100)).toFixed(2)}px)`;
-    if (!b.matches(".pagehead")) tagItems(b);
+    if (!b.matches(".pagehead, [data-lcolumns]")) tagItems(b);
+  }
+
+  // Column sections: their columns step aside, and every box in them is one of the section's boxes, kept in the
+  // column it's saved in (else the one the page put it in), stacked at its own height.
+  const cols = readCols(layout);
+  for (const section of sections) {
+    const key = section.dataset.lid;
+    if (!key) continue;
+    const cards: HTMLElement[] = [];
+    (children(section) as HTMLElement[]).forEach((col, i) => {
+      col.dataset.lflat = "1";
+      delete col.dataset.lid;
+      for (const c of children(col) as HTMLElement[]) { c.dataset.lhome = String(i + 1); cards.push(c); }
+    });
+    Object.assign(section.style, { gridAutoFlow: "row dense", gridAutoRows: "1px", rowGap: "0px", alignItems: "start" });
+    for (const c of tagList(cards, key, "box")) {
+      c.dataset.lincol = "1";
+      c.dataset.lcolumn = String(cols.get(c.dataset.lid!) ?? (Number(c.dataset.lhome) || 1));
+      c.style.alignSelf = "start";
+      tagItems(c);
+      watchSize(c);
+    }
+    respan(section);
   }
   return { containers };
 }
@@ -235,5 +328,5 @@ export function besideWidths(widths: Map<string, number>, moving: HTMLElement, t
   return next;
 }
 
-export const isEmptyLayout = (l: PageLayout | undefined) => !l || !Object.entries(l).some(([k, v]) => (k !== HIDDEN_KEY && k !== WIDTH_KEY) || v.length);
+export const isEmptyLayout = (l: PageLayout | undefined) => !l || !Object.entries(l).some(([k, v]) => (k !== HIDDEN_KEY && k !== WIDTH_KEY && k !== COLS_KEY) || v.length);
 export type { PageLayouts };

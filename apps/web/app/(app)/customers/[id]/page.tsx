@@ -139,7 +139,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
 
       {tab === "automations" && <CustomerAutomations customerId={id} name={c.name} />}
       {tab === "communication" && (
-        <div className="cp-grid">
+        <div className="cp-grid" data-lcolumns="" data-lkey="communication columns">
           <div className="cp-col">
             <CustomerTexts key={textFocus} customerId={id} focus={textFocus > 0} />
             <CustomerCalls customerId={id} />
@@ -153,7 +153,8 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
         <div className="card"><VisitFiles base={`/customers/${id}`} canAdd canManage /></div>
       )}
       {tab === "details" && (editing ? <EditCustomer customer={c} tags={tags} onDone={() => { setEditing(false); reload(); }} /> : (
-        <div className="cp-grid">
+        // Two columns of boxes; in the layout editor each box moves up or down its column, or to the other one.
+        <div className="cp-grid" data-lcolumns="" data-lkey="detail columns">
           <div className="cp-col">
             <div className="card">
               <h2 className="cp-h">Main Info</h2>
@@ -250,7 +251,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
                 </ul>
               </div>
             )}
-            <div className="card"><VisitFiles base={`/customers/${id}`} canAdd canManage /></div>
+            <div className="card" data-ltitle="Photos & Documents"><VisitFiles base={`/customers/${id}`} canAdd canManage /></div>
           </div>
         </div>
       ))}

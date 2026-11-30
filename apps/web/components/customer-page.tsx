@@ -32,10 +32,10 @@ export function AccountBox({ customerId, propertyId, name, onChanged }: { custom
   const stats = useApi<Stats>(customerId && !propertyId ? `/customers/${customerId}/stats` : null).data;
   const [showProjection, setShowProjection] = useState(false);
   const [period, setPeriod] = useState<"todayCents" | "weekCents" | "monthCents" | "yearCents">("monthCents");
-  if (!s) return <div className="card cp-account"><p className="muted">Loading…</p></div>;
+  if (!s) return <div className="card cp-account" data-ltitle="Account"><p className="muted">Loading…</p></div>;
   const row = (label: string, cents: number, cls?: string) => <div className="cp-row"><span>{label}</span><strong className={cls}>{formatMoney(cents)}</strong></div>;
   return (
-    <div className="card cp-account">
+    <div className="card cp-account" data-ltitle="Account">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <strong>{name}</strong>
         {(customerId ?? s.customerId) && <AddPaymentButton start={{ customerId: customerId ?? s.customerId, propertyId }} onDone={(m) => { summary.reload(); onChanged?.(m); }} />}
@@ -116,7 +116,7 @@ export function CallNotes({ customerId, customerName, onSaved }: { customerId: s
   const people = (staff.data ?? []).filter((e) => !isInactive(e.status));
   const { busy, error, run } = useAction();
   return (
-    <div className="card stack">
+    <div className="card stack" data-ltitle="Call Notes">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div><h2 className="cp-h">Call Notes</h2><span className="muted" style={{ fontSize: 12 }}>For the office. The customer never sees these.</span></div>
         <div className="cal-seg" role="radiogroup" aria-label="Kind">
