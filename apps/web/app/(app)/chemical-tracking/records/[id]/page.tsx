@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { use, useState } from "react";
-import { NOTICE_CHANNEL_LABELS, NOTICE_STATUS_LABELS, ODAFF_RULE, WEATHER_SOURCE_LABELS, type NoticeChannel, formatRateAmount, windText, type WeatherSource } from "@crewdesk/shared";
+import { treatedAreaLabel, NOTICE_CHANNEL_LABELS, NOTICE_STATUS_LABELS, ODAFF_RULE, WEATHER_SOURCE_LABELS, type NoticeChannel, formatRateAmount, windText, type WeatherSource } from "@crewdesk/shared";
 import { API_URL, api, fmtDate, fmtDateTime } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead } from "@/components/ui";
@@ -13,7 +13,7 @@ interface RecProduct {
 interface Rec {
   id: string; visitId: string | null; visitNumber: number | null; companyName: string; companyAddress: string | null; companyLicenseNo: string | null;
   applicatorName: string; applicatorCertNo: string | null; applicatorCertExpires: string | null; customerName: string; customerAddress: string | null;
-  siteAddress: string | null; appliedOn: string; startedAt: string | null; stoppedAt: string | null; site: string | null; areaSqFt: number | null; tankMixGal: number | null;
+  siteAddress: string | null; appliedOn: string; startedAt: string | null; stoppedAt: string | null; site: string | null; treatedArea?: string | null; areaSqFt: number | null; tankMixGal: number | null;
   lat: number | null; lng: number | null; issues: string[]; voidedAt: string | null; voidReason: string | null; createdAt: string;
   products: RecProduct[];
   weather: { source: string | null; windMph: number | null; windDeg: number | null; gustMph: number | null; tempF: number | null; rainIn: number | null; station: string | null; observedAt: string | null } | null;
@@ -55,7 +55,7 @@ export default function ChemicalRecord({ params }: { params: Promise<{ id: strin
           {item("6", "Where (legal description)", r.siteAddress)}
           {item("7", "Date", fmtDate(r.appliedOn))}
           {item("1", "Start and stop", r.startedAt && r.stoppedAt ? `${time(r.startedAt)} – ${time(r.stoppedAt)}` : null)}
-          {item("16", "Site", r.site)}
+          {item("16", "Site", r.treatedArea && r.site !== treatedAreaLabel(r.treatedArea) ? <>{r.site}<div className="muted">Treated area: {treatedAreaLabel(r.treatedArea)}</div></> : r.site)}
           {item("17", "Area treated", r.areaSqFt != null ? `${n(r.areaSqFt, 0)} sq ft` : null)}
           {item("10", "Tank mix used", r.tankMixGal != null ? `${n(r.tankMixGal, 1)} gal` : "Not mixed (applied dry)")}
           {item("22", "Weather", r.weather?.source ? <>{windText(r.weather)}{r.weather.tempF != null ? ` · ${r.weather.tempF}°F` : ""}{r.weather.rainIn != null ? ` · ${r.weather.rainIn}" rain (24 h)` : ""}<div className="muted">{WEATHER_SOURCE_LABELS[r.weather.source as WeatherSource] ?? r.weather.source}{r.weather.station ? ` · ${r.weather.station}` : ""}</div></> : <span className="muted">Pending (see the Weather tab)</span>)}

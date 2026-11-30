@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { lineAmount, priceFor, type PricedService } from "./billing";
 import { lineSqFt, type LawnSizes, type ServiceLawnArea } from "./lawnArea";
+import { TREATED_AREAS, asTreatedArea } from "./treatedArea";
 
 /**
  * Packages: a season program (like Service Autopilot's master packages). A package is a list of
@@ -65,6 +66,8 @@ export const propertyPackageRoundSchema = z.object({
   quantity: z.coerce.number().positive("The quantity must be more than 0").max(100_000).multipleOf(0.01).default(1),
   unitPriceCents: z.preprocess(blankToNull, z.coerce.number().int().min(0, "Prices can't be negative").max(100_000_000).nullable()).optional(),
   budgetedHours: z.preprocess(blankToNull, z.coerce.number().min(0).max(999).nullable()).optional(),
+  /** What the round treats at this property (left out: its service's). */
+  treatedArea: z.enum(TREATED_AREAS).nullable().optional(),
   /** A round whose window has already ended is left out unless this is ticked ("Schedule anyway"). */
   scheduleMissed: z.boolean().default(false),
 });
@@ -103,7 +106,7 @@ export const roundMissed = (round: { endDate: string | null }, today: string) =>
  */
 export function packageToLines(
   lines: { serviceTypeId?: string | null; description: string; quantity: number; budgetedHours?: number | null; unitPriceCents?: number | null }[],
-  services: (PricedService & { id: string; defaultLawnArea?: string | null })[],
+  services: (PricedService & { id: string; defaultLawnArea?: string | null; treatedArea?: string | null })[],
   lawn: number | LawnSizes | null | undefined,
 ) {
   const sizes: LawnSizes | null = typeof lawn === "number" ? { lawnSqFt: lawn } : lawn ?? null;
@@ -112,7 +115,7 @@ export function packageToLines(
     // Only a whole property's sizes can say what "front" or "back" is; a bare number is the whole lawn.
     const lawnArea = (typeof lawn === "number" || !s?.defaultLawnArea ? "whole" : s.defaultLawnArea) as ServiceLawnArea;
     const price = l.unitPriceCents ?? (s ? priceFor(s, lineSqFt({ lawnArea }, sizes)) : null);
-    return { serviceTypeId: l.serviceTypeId ?? null, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours ?? null, unitPriceCents: price, lawnArea };
+    return { serviceTypeId: l.serviceTypeId ?? null, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours ?? null, unitPriceCents: price, lawnArea, treatedArea: asTreatedArea(s?.treatedArea) };
   });
 }
 

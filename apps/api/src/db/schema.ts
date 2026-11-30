@@ -1213,6 +1213,8 @@ export const visitProducts = pgTable(
     carrierGalPer1000: doublePrecision("carrier_gal_per_1000"),
     /** The mix it was applied as part of (Chemical Tracking → Mixes), if any. */
     mixName: text("mix_name"),
+    /** What it was applied to (TREATED_AREAS); null on rows saved before treated areas. */
+    treatedArea: text("treated_area"),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: createdAt(),
   },
@@ -1826,6 +1828,8 @@ export const estimateLines = pgTable(
     /** The part of the lawn the line is for ("whole", "front", "back" or "custom" with its typed size). */
     lawnArea: text("lawn_area").$type<LawnArea>().notNull().default("whole"),
     lawnAreaSqFt: doublePrecision("lawn_area_sq_ft"),
+    /** What it treats (TREATED_AREAS); work orders made from it keep it. */
+    treatedArea: text("treated_area").notNull().default("lawn"),
     visits: integer("visits").notNull().default(1),
     taxRate: doublePrecision("tax_rate").notNull().default(0),
     incomeAccountCode: text("income_account_code").notNull().default("4000"),
@@ -2047,6 +2051,8 @@ export const serviceTypes = pgTable(
     chemical: boolean("chemical").notNull().default(false),
     /** Chemical records: where it's applied (ODAFF item 16), e.g. "Turf – front and back lawn". */
     applicationSite: text("application_site"),
+    /** What its lines treat to start with: "lawn", "trees_shrubs" or "bare_ground" (TREATED_AREAS); each line can change it. */
+    treatedArea: text("treated_area").notNull().default("lawn"),
     active: boolean("active").notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: createdAt(),
@@ -2743,6 +2749,8 @@ export const visitLines = pgTable(
     /** The part of the lawn the line is for ("whole", "front", "back" or "custom" with its typed size). */
     lawnArea: text("lawn_area").$type<LawnArea>().notNull().default("whole"),
     lawnAreaSqFt: doublePrecision("lawn_area_sq_ft"),
+    /** What it treats (TREATED_AREAS): its chemicals go on that area's record. */
+    treatedArea: text("treated_area").notNull().default("lawn"),
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [index("visit_lines_visit_idx").on(t.visitId)],
@@ -2876,6 +2884,8 @@ export const propertyPackageRounds = pgTable(
     quantity: doublePrecision("quantity").notNull().default(1),
     unitPriceCents: integer("unit_price_cents"),
     budgetedHours: doublePrecision("budgeted_hours"),
+    /** What the round treats at this property (null: its service's). */
+    treatedArea: text("treated_area"),
   },
   (t) => [primaryKey({ columns: [t.propertyPackageId, t.roundId] })],
 );
@@ -3411,6 +3421,8 @@ export const applicationRecords = pgTable(
     stoppedAt: timestamp("stopped_at", { withTimezone: true }),
     /** 16: site. 17: area. 10: tank mix used (gallons; null when nothing was mixed). */
     site: text("site"),
+    /** What was treated (TREATED_AREAS): a work order makes one record per treated area. Null on records from before. */
+    treatedArea: text("treated_area"),
     areaSqFt: doublePrecision("area_sq_ft"),
     tankMixGal: doublePrecision("tank_mix_gal"),
     /** Where the phone was at completion, when location was allowed. */
@@ -3804,4 +3816,44 @@ export const mapAreas = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("map_areas_company_idx").on(t.companyId)],
+);
+
+/**
+ * Notes for the tech, shown when they tap Arrived on a work order (and on it while they're there).
+ * One is for a single work order, or for a package on a property: all its work orders (Master), or
+ * only those for some of its services. Start and end dates make one temporary.
+ */
+export const techNotes = pgTable(
+  "tech_notes",
+  {
+    id: id(),
+    companyId: companyId(),
+    propertyId: uuid("property_id").references(() => properties.id, { onDelete: "cascade" }),
+    /** "visit": that work order. "package": every work order from the property's package. "service": those for `serviceTypeIds`. */
+    scope: text("scope").notNull(),
+    visitId: uuid("visit_id").references(() => visits.id, { onDelete: "cascade" }),
+    propertyPackageId: uuid("property_package_id").references(() => propertyPackages.id, { onDelete: "cascade" }),
+    serviceTypeIds: uuid("service_type_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
+    body: text("body").notNull(),
+    /** Shown only from and through these days (either may be blank). */
+    startDate: date("start_date"),
+    endDate: date("end_date"),
+    createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
+    updatedById: uuid("updated_by_id").references(() => employees.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("tech_notes_visit_idx").on(t.visitId), index("tech_notes_package_idx").on(t.propertyPackageId), index("tech_notes_company_idx").on(t.companyId)],
+);
+
+/** Who tapped "Got it" on a note for the tech, on which work order, and when. */
+export const techNoteViews = pgTable(
+  "tech_note_views",
+  {
+    noteId: uuid("note_id").notNull().references(() => techNotes.id, { onDelete: "cascade" }),
+    visitId: uuid("visit_id").notNull().references(() => visits.id, { onDelete: "cascade" }),
+    employeeId: uuid("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.noteId, t.visitId, t.employeeId] }), index("tech_note_views_visit_idx").on(t.visitId)],
 );

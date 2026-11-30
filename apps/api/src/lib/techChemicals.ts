@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { DEFAULT_APPLICATION_METHODS, costOn, costPerUseUnitCents, lineSqFt, type ChemicalCompletion } from "@crewdesk/shared";
+import { TREATED_AREA_LABELS, asTreatedArea, type TreatedArea, DEFAULT_APPLICATION_METHODS, costOn, costPerUseUnitCents, lineSqFt, type ChemicalCompletion } from "@crewdesk/shared";
 import { db } from "../db";
 import { applicationMethods, chemicalMixItems, chemicalMixes, productCosts, productRates, products, properties, serviceTypes, visitLines, visitProducts, visits } from "../db/schema";
 import { HttpError } from "./errors";
@@ -44,9 +44,29 @@ function defaultMethod(methods: Method[], rate: { applicationMethodId?: string |
  * a whole-lawn round plus a back-yard-only add-on is still the whole lawn). With no chemical line
  * it's the whole lawn, as before.
  */
-function treatedArea(lines: { serviceTypeId: string | null; chemical: boolean | null; area: number | null }[], byService: Map<string, { applies: boolean }[]>, whole: number | null) {
-  const sizes = lines.filter((l) => l.chemical || (l.serviceTypeId && (byService.get(l.serviceTypeId) ?? []).some((p) => p.applies))).map((l) => l.area).filter((a): a is number => a != null && a > 0);
+function coveredSqFt(lines: { serviceTypeId: string | null; chemical: boolean | null; area: number | null }[], byService: Map<string, { applies: boolean }[]>, whole: number | null) {
+  const sizes = lines.filter((l) => appliesChemicals(l, byService)).map((l) => l.area).filter((a): a is number => a != null && a > 0);
   return sizes.length ? Math.max(...sizes) : whole;
+}
+/** A line that's a chemical service, or whose service applies products. */
+const appliesChemicals = (l: { serviceTypeId: string | null; chemical: boolean | null }, byService: Map<string, { applies: boolean }[]>) =>
+  !!l.chemical || (!!l.serviceTypeId && (byService.get(l.serviceTypeId) ?? []).some((p) => p.applies));
+
+type AreaLine = { serviceTypeId: string | null; chemical: boolean | null; area: number | null; treatedArea: string | null; site?: string | null; serviceArea?: string | null };
+/**
+ * The treated areas a work order's chemicals go on (Lawn, Trees & Shrubs, Bare Ground), in its lines' order: each
+ * with the size its lines cover (the lawn's size when it's the lawn and nothing else says) and its site. A service's
+ * own site wording is used only on a line treating what the service usually does. With no chemical lines, the first line's area.
+ */
+export function chemicalAreas(lines: AreaLine[], byService: Map<string, { applies: boolean }[]>, lawnSqFt: number | null) {
+  const chem = lines.filter((l) => appliesChemicals(l, byService));
+  const keys = [...new Set((chem.length ? chem : lines.slice(0, 1)).map((l) => asTreatedArea(l.treatedArea)))];
+  if (!keys.length) keys.push("lawn");
+  return keys.map((k) => {
+    const mine = lines.filter((l) => asTreatedArea(l.treatedArea) === k);
+    const own = mine.find((l) => l.site && asTreatedArea(l.serviceArea) === k)?.site ?? null;
+    return { treatedArea: k, label: TREATED_AREA_LABELS[k], areaSqFt: coveredSqFt(mine, byService, k === "lawn" ? lawnSqFt : null), site: own };
+  });
 }
 
 /**
@@ -59,7 +79,7 @@ export async function chemicalOptions(visitId: string, companyId: string) {
   const day = v?.date ?? (await companyToday(companyId));
   const [prop] = v?.propertyId ? await db.select({ lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, custom: properties.custom }).from(properties).where(eq(properties.id, v.propertyId)) : [];
   // Each line's own area: the whole lawn, or the front, back or typed size set on it.
-  const lines = (await db.select({ serviceTypeId: visitLines.serviceTypeId, chemical: serviceTypes.chemical, site: serviceTypes.applicationSite, lawnArea: visitLines.lawnArea, lawnAreaSqFt: visitLines.lawnAreaSqFt })
+  const lines = (await db.select({ serviceTypeId: visitLines.serviceTypeId, chemical: serviceTypes.chemical, site: serviceTypes.applicationSite, serviceArea: serviceTypes.treatedArea, lawnArea: visitLines.lawnArea, lawnAreaSqFt: visitLines.lawnAreaSqFt, treatedArea: visitLines.treatedArea })
     .from(visitLines).leftJoin(serviceTypes, eq(serviceTypes.id, visitLines.serviceTypeId)).where(eq(visitLines.visitId, visitId)).orderBy(asc(visitLines.sortOrder)))
     .map((l) => ({ ...l, area: lineSqFt(l, prop) }));
   const serviceIds = [...new Set(lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x))];
@@ -85,7 +105,7 @@ export async function chemicalOptions(visitId: string, companyId: string) {
       const method = methods.find((m) => m.id === p.applicationMethodId) ?? defaultMethod(methods, { carrierGalPer1000: p.carrierGalPer1000 });
       return {
         productId: p.productId, productName: p.productName, unit: p.unit, fromService: true, used: true, mixName: p.mixName,
-        methodId: method?.id ?? null, ratePer1000: p.amountPer1000, amount: area ? (p.amountPer1000 * area) / 1000 : null,
+        methodId: method?.id ?? null, ratePer1000: p.amountPer1000, amount: area ? (p.amountPer1000 * area) / 1000 : null, treatedArea: asTreatedArea(l.treatedArea),
       };
     }
     const rate = rates.find((r) => r.id === p.productRateId) ?? null;
@@ -95,7 +115,7 @@ export async function chemicalOptions(visitId: string, companyId: string) {
     const ratePer1000 = rate?.applicationMethodId === method?.id ? p.amountPer1000 : forMethod?.amountPer1000 ?? p.amountPer1000;
     return {
       productId: p.productId, productName: p.productName, unit: p.unit, fromService: true, used: true, mixName: null as string | null,
-      methodId: method?.id ?? null, ratePer1000, amount: area ? (ratePer1000 * area) / 1000 : null,
+      methodId: method?.id ?? null, ratePer1000, amount: area ? (ratePer1000 * area) / 1000 : null, treatedArea: asTreatedArea(l.treatedArea),
     };
   }));
   // Mixes: add every product in one tap, each at the mix's rate, applied the mix's way.
@@ -106,11 +126,14 @@ export async function chemicalOptions(visitId: string, companyId: string) {
     methodId: methods.some((x) => x.id === m.applicationMethodId) ? m.applicationMethodId : null,
     items: mixItems.filter((i) => i.mixId === m.id && catalog.some((c) => c.id === i.productId)).map((i) => ({ productId: i.productId, ratePer1000: i.ratePer1000 })),
   })).filter((m) => m.items.length);
+  // Each treated area makes its own record: its size and site (the first is also given alone, for older phone apps).
+  const areas = chemicalAreas(lines, byService, prop?.lawnSqFt ?? null);
   return {
     mixes: mixList,
     chemical: lines.some((l) => l.chemical) || items.length > 0,
-    areaSqFt: treatedArea(lines, byService, prop?.lawnSqFt ?? null),
-    site: lines.find((l) => l.site)?.site ?? null,
+    areas,
+    areaSqFt: areas[0].areaSqFt,
+    site: areas[0].site,
     methods: methods.map((m) => ({ id: m.id, name: m.name, galPer1000: m.galPer1000 })),
     items,
     products: productInfo,
@@ -135,13 +158,22 @@ export async function snapshotFromTech(tx: Tx, visitId: string, companyId: strin
   if (ps.length !== ids.length) throw new HttpError(400, "One of the products isn't in your product list");
   const methods = await methodsFor(companyId, tx, { all: true });
   const costs = await tx.select().from(productCosts).where(inArray(productCosts.productId, ids));
-  const lines = (await tx.select({ serviceTypeId: visitLines.serviceTypeId, chemical: serviceTypes.chemical, lawnArea: visitLines.lawnArea, lawnAreaSqFt: visitLines.lawnAreaSqFt })
+  const lines = (await tx.select({ serviceTypeId: visitLines.serviceTypeId, chemical: serviceTypes.chemical, lawnArea: visitLines.lawnArea, lawnAreaSqFt: visitLines.lawnAreaSqFt, treatedArea: visitLines.treatedArea })
     .from(visitLines).leftJoin(serviceTypes, eq(serviceTypes.id, visitLines.serviceTypeId)).where(eq(visitLines.visitId, visitId)).orderBy(asc(visitLines.sortOrder)))
     .map((l) => ({ ...l, area: lineSqFt(l, prop) }));
   const byService = await serviceProductLines([...new Set(lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x))], day, tx);
-  // The area the tech confirmed, else the part of the lawn the chemical lines cover.
-  const area = c.areaSqFt ?? treatedArea(lines, byService, prop?.lawnSqFt ?? null) ?? 0;
+  // Each treated area's size: what the tech confirmed for it (one area alone: the single size older apps send), else what its lines cover.
+  const areas = chemicalAreas(lines, byService, prop?.lawnSqFt ?? null);
+  const sizeOf = (k: TreatedArea) => c.areas?.find((a) => a.treatedArea === k)?.areaSqFt
+    ?? (k === areas[0].treatedArea && !c.areas?.length ? c.areaSqFt : null)
+    ?? areas.find((a) => a.treatedArea === k)?.areaSqFt ?? 0;
   const links = [...byService.values()].flat().filter((l) => l.applies);
+  // A product the tech didn't say: the area of the line whose service applies it, else the first area.
+  const areaOf = (productId: string, said?: TreatedArea) => {
+    if (said) return said;
+    const line = lines.find((l) => l.serviceTypeId && (byService.get(l.serviceTypeId) ?? []).some((p) => p.applies && p.productId === productId));
+    return line ? asTreatedArea(line.treatedArea) : areas[0].treatedArea;
+  };
 
   const rows = used.map((i, n) => {
     const p = ps.find((x) => x.id === i.productId)!;
@@ -150,9 +182,10 @@ export async function snapshotFromTech(tx: Tx, visitId: string, companyId: strin
     const link = links.find((l) => l.productId === p.id);
     const cost = costOn(costs.filter((x) => x.productId === p.id), day);
     const perUse = costPerUseUnitCents(cost?.costPerPurchaseUnitCents, p.purchaseUnitSize);
+    const where = areaOf(p.id, i.treatedArea);
     return {
       companyId, visitId, serviceTypeId: link?.serviceTypeId ?? null, productId: p.id, productRateId: link?.productRateId ?? null, productCostId: cost?.id ?? null,
-      productName: p.name, epaRegNo: p.epaRegNo, rateName: link?.rateName ?? null, amountPer1000: i.ratePer1000, areaSqFt: area, amount: i.amount, unit: p.useUnit,
+      productName: p.name, epaRegNo: p.epaRegNo, rateName: link?.rateName ?? null, amountPer1000: i.ratePer1000, areaSqFt: sizeOf(where), treatedArea: where, amount: i.amount, unit: p.useUnit,
       costPerUseUnitCents: perUse, costCents: perUse == null ? null : Math.round(i.amount * perUse), costDate: day,
       applicationMethodId: method.id, methodName: method.name, carrierGalPer1000: method.galPer1000, mixName: i.mixName ?? null, sortOrder: n,
     };

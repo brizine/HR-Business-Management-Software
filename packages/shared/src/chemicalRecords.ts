@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TREATED_AREAS } from "./treatedArea";
 
 /**
  * Chemical application records for Oklahoma (ODAFF): OAC 35:30-17-21(a) lists what a commercial
@@ -169,8 +170,15 @@ export const per1000FromAcre = (ratePerAcre: number) => ratePerAcre / 43.56;
  * site, when they differ from the property and the service.
  */
 export const chemicalCompletionSchema = z.object({
+  /** The size and site treated, when there's one treated area (older phone apps send only these). */
   areaSqFt: z.number().positive().max(100_000_000).nullable().optional(),
   site: z.preprocess(blankToNull, z.string().trim().max(200).nullable()).optional(),
+  /** Each treated area's size and site, as the tech confirmed them: each makes its own record. */
+  areas: z.array(z.object({
+    treatedArea: z.enum(TREATED_AREAS),
+    areaSqFt: z.number().positive().max(100_000_000).nullable().optional(),
+    site: z.preprocess(blankToNull, z.string().trim().max(200).nullable()).optional(),
+  })).max(TREATED_AREAS.length).optional(),
   items: z.array(z.object({
     productId: z.string().uuid(),
     used: z.boolean().default(true),
@@ -179,6 +187,8 @@ export const chemicalCompletionSchema = z.object({
     amount: z.number().nonnegative().max(1_000_000),
     /** Added as part of a mix (Chemical Tracking → Mixes): its name, kept on the record. */
     mixName: z.preprocess(blankToNull, z.string().trim().max(80).nullable()).optional(),
+    /** What it was applied to (left out: its service's line, else the first treated area). */
+    treatedArea: z.enum(TREATED_AREAS).optional(),
   })).max(40),
 });
 export type ChemicalCompletion = z.infer<typeof chemicalCompletionSchema>;

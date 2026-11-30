@@ -97,7 +97,7 @@ export async function snapshotVisitProducts(tx: Tx, visitId: string, companyId: 
   if (!v) return 0;
   const day = v.date ?? (await companyToday(companyId));
   const [prop] = v.propertyId ? await tx.select({ lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, custom: properties.custom }).from(properties).where(eq(properties.id, v.propertyId)) : [];
-  const lines = (await tx.select({ serviceTypeId: visitLines.serviceTypeId, quantity: visitLines.quantity, lawnArea: visitLines.lawnArea, lawnAreaSqFt: visitLines.lawnAreaSqFt }).from(visitLines).where(eq(visitLines.visitId, visitId)).orderBy(asc(visitLines.sortOrder)))
+  const lines = (await tx.select({ serviceTypeId: visitLines.serviceTypeId, quantity: visitLines.quantity, lawnArea: visitLines.lawnArea, lawnAreaSqFt: visitLines.lawnAreaSqFt, treatedArea: visitLines.treatedArea }).from(visitLines).where(eq(visitLines.visitId, visitId)).orderBy(asc(visitLines.sortOrder)))
     .map((l) => ({ ...l, area: lineSqFt(l, prop) })).filter((l): l is typeof l & { area: number } => l.area != null && l.area > 0);
   if (!lines.length) return 0;
   const serviceIds = [...new Set(lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x))];
@@ -110,7 +110,7 @@ export async function snapshotVisitProducts(tx: Tx, visitId: string, companyId: 
       productName: p.productName, epaRegNo: p.epaRegNo, rateName: p.rateName, amountPer1000: p.amountPer1000, areaSqFt: sqFt, amount, unit: p.unit,
       costPerUseUnitCents: p.costPerUseUnitCents, costCents: p.costPerUseUnitCents == null ? null : Math.round(amount * p.costPerUseUnitCents), costDate: day, sortOrder: li * 100 + pi,
       applicationMethodId: p.applicationMethodId, carrierGalPer1000: p.carrierGalPer1000,
-      methodName: p.applicationMethodName ?? APPLICATION_METHOD_LABELS[p.method as ApplicationMethod] ?? null, mixName: p.mixName,
+      methodName: p.applicationMethodName ?? APPLICATION_METHOD_LABELS[p.method as ApplicationMethod] ?? null, mixName: p.mixName, treatedArea: l.treatedArea,
     };
   }));
   if (rows.length) await tx.insert(visitProducts).values(rows);

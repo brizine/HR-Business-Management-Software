@@ -61,3 +61,5 @@ export * from "./visitForms";
 export * from "./dispatch";
 export * from "./logo";
 export * from "./levelBilling";
+export * from "./treatedArea";
+export * from "./techNotes";

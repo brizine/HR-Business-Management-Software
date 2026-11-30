@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { INCOME_ACCOUNTS, PRICING_LABELS, PRICING_OFFERED, describePricing, formatMoney, formatRateAmount, priceFor, pricingChoices, sizeMinutes, tieredBreakdown, type PricedService, type PricingKind } from "@crewdesk/shared";
+import {
+  TREATED_AREAS, TREATED_AREA_LABELS, asTreatedArea, type TreatedArea, INCOME_ACCOUNTS, PRICING_LABELS, PRICING_OFFERED, describePricing, formatMoney, formatRateAmount, priceFor, pricingChoices, sizeMinutes, tieredBreakdown, type PricedService, type PricingKind } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
@@ -92,6 +93,7 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
   const [taxable, setTaxable] = useState(from?.taxable ?? false);
   const [chemical, setChemical] = useState(from?.chemical ?? false);
   const [lawnArea, setLawnArea] = useState(from?.defaultLawnArea ?? "whole");
+  const [treatedArea, setTreatedArea] = useState<TreatedArea>(asTreatedArea(from?.treatedArea));
   // The property sizes a service can be priced from (the company's number fields on properties).
   const sizes = useSizes();
   const [tiers, setTiers] = useState<{ from: string; rate: string }[]>(
@@ -149,7 +151,7 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
     <form className="card stack" onSubmit={(e) => {
       e.preventDefault();
       const body: Record<string, unknown> = {
-        name, description: description.trim() || null, invoiceDescription: invoiceDescription.trim() || null, pricing, incomeAccountCode, active, taxable, chemical, defaultLawnArea: lawnArea, priceCents: 0, minimumCents: 0, brackets: [],
+        name, description: description.trim() || null, invoiceDescription: invoiceDescription.trim() || null, pricing, incomeAccountCode, active, taxable, chemical, defaultLawnArea: lawnArea, treatedArea, priceCents: 0, minimumCents: 0, brackets: [],
         setupMinutes: setupMin.trim() === "" ? null : Number(setupMin), minutesPer1000: per1000.trim() === "" ? null : Number(per1000),
         targetCentsPerHour: target.trim() ? toCents(target) : null,
       };
@@ -256,6 +258,11 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
         <select value={lawnArea} onChange={(e) => setLawnArea(e.target.value)}>
           {sizes.choices.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}
           {!sizes.choices.some((c) => c.key === lawnArea) && <option value={lawnArea}>A field that&apos;s been deleted</option>}
+        </select>
+      </label>
+      <label style={{ maxWidth: 560 }}>Chemical treated area <span className="muted">(what its lines treat to start with; each work order, estimate or package line can change it. Chemical records are made one per treated area)</span>
+        <select value={treatedArea} onChange={(e) => setTreatedArea(asTreatedArea(e.target.value))}>
+          {TREATED_AREAS.map((a) => <option key={a} value={a}>{TREATED_AREA_LABELS[a]}</option>)}
         </select>
       </label>
       <label className="check"><input type="checkbox" checked={chemical} onChange={(e) => tickChemical(e.target.checked)} /> Chemical application <span className="muted">(this service keeps chemical application records; see {chemAccess ? <Link href="/chemical-tracking">Chemical Tracking</Link> : "Chemical Tracking"})</span></label>

@@ -2,9 +2,11 @@
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import {
+  asTreatedArea, type TreatedArea,
   PACKAGE_RENEWALS, PACKAGE_RENEWAL_LABELS, PROPERTY_PACKAGE_STATUS_LABELS, describePricing, formatAddress, formatMoney, lineAmount, packageToLines, roundMissed, tripChargeFor, visitNumber,
   type PackageRenewal, type PropertyPackageStatus,
 } from "@crewdesk/shared";
+import { TreatedAreaPicker } from "./line-area";
 import { api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
@@ -450,7 +452,8 @@ function EditEnrollment({ e, onDone }: { e: Enrollment; onDone: (saved: boolean)
   );
 }
 
-type Pick = { include: boolean; quantity: string; price: string; hours: string; scheduleMissed: boolean };
+/** `treatedArea`: what the round treats at this property (its service's to start with). */
+type Pick = { include: boolean; quantity: string; price: string; hours: string; scheduleMissed: boolean; treatedArea: TreatedArea };
 
 function AddPackage({ properties, taken, today, onClose, onDone }: { properties: PropertyOption[]; taken: Enrollment[]; today: string; onClose: () => void; onDone: (e: Enrollment, created: number) => void }) {
   const pkgs = useApi<Package[]>("/packages");
@@ -471,6 +474,7 @@ function AddPackage({ properties, taken, today, onClose, onDone }: { properties:
     if (!pkg) return setPicks({});
     setPicks(Object.fromEntries(pkg.rounds.map((r, i) => [r.id!, {
       include: true, quantity: "1", price: listed[i]?.unitPriceCents != null ? dollars(listed[i].unitPriceCents!) : "", hours: r.budgetedHours != null ? String(r.budgetedHours) : "", scheduleMissed: false,
+      treatedArea: asTreatedArea(services.list.find((s) => s.id === r.serviceTypeId)?.treatedArea),
     }])));
   }, [packageId, propertyId, listed.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const setPick = (id: string, patch: Partial<Pick>) => setPicks((ps) => ({ ...ps, [id]: { ...ps[id], ...patch } }));
@@ -491,7 +495,9 @@ function AddPackage({ properties, taken, today, onClose, onDone }: { properties:
           const p = picks[r.id!];
           const cents = p.price.trim() === "" ? null : toCents(p.price);
           if (p.include && cents != null && !Number.isFinite(cents)) throw new Error(`Check the rate for ${r.name}`);
-          return { roundId: r.id, include: p.include, quantity: Number(p.quantity) || 1, unitPriceCents: cents, budgetedHours: p.hours.trim() === "" ? null : Number(p.hours), scheduleMissed: p.scheduleMissed };
+          // Only a treated area changed from the service's is kept for the property (so it follows the service otherwise).
+          const own = asTreatedArea(services.list.find((s) => s.id === r.serviceTypeId)?.treatedArea);
+          return { roundId: r.id, include: p.include, quantity: Number(p.quantity) || 1, unitPriceCents: cents, budgetedHours: p.hours.trim() === "" ? null : Number(p.hours), scheduleMissed: p.scheduleMissed, treatedArea: r.serviceTypeId && p.treatedArea !== own ? p.treatedArea : null };
         });
         const made = await api<Enrollment & { created: number }>("/packages/enrollments", { body: { propertyId, packageId, renewal, crewId, notes, rounds } });
         onDone(made, made.created);
@@ -529,7 +535,10 @@ function AddPackage({ properties, taken, today, onClose, onDone }: { properties:
               return (
                 <tr key={r.id} style={{ opacity: on ? 1 : 0.6 }}>
                   <td><input type="checkbox" aria-label={`Include ${r.name}`} checked={p.include} onChange={(e) => setPick(r.id!, { include: e.target.checked })} /></td>
-                  <td><strong>{r.name}</strong>{service && service.name !== r.name && <div className="muted" style={{ fontSize: 12 }}>{service.name}</div>}{r.notes && <div className="muted" style={{ fontSize: 12 }}>{r.notes}</div>}</td>
+                  <td>
+                    <strong>{r.name}</strong>{service && service.name !== r.name && <div className="muted" style={{ fontSize: 12 }}>{service.name}</div>}{r.notes && <div className="muted" style={{ fontSize: 12 }}>{r.notes}</div>}
+                    {service && p.include && <TreatedAreaPicker label={`${r.name} chemical treated area`} value={p.treatedArea} onChange={(treatedArea) => setPick(r.id!, { treatedArea })} />}
+                  </td>
                   <td>
                     {fmtDate(r.startDate)} – {fmtDate(r.endDate)}
                     {missed && p.include && (

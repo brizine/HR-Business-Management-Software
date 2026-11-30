@@ -9,6 +9,7 @@ import { WorkOrderWeather } from "@/components/weather";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead } from "@/components/ui";
 import { CrewButtons, VisitForm, VisitStatus, VisitTags, crewNames, trackedLabel, visitWhen, type Visit } from "@/components/visits";
+import { TechNotesBox, TechNotesList } from "@/components/tech-notes";
 import { VisitFiles } from "@/components/visit-files";
 import { areaSummary, useSizes } from "@/components/line-area";
 import { WorkOrderForms } from "@/components/visit-forms";
@@ -85,6 +86,7 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
               {v.earlyReason && <><dt>Scheduled early</dt><dd>{v.earlyReason}</dd></>}
               {v.backReason && !v.date && <><dt>Back on the waiting list</dt><dd>{v.backReason}</dd></>}
               {v.notes && <><dt>Notes</dt><dd style={{ whiteSpace: "pre-wrap" }}>{v.notes}</dd></>}
+              {!v.canManage && !!v.techNotes?.length && <><dt>For the tech</dt><dd><TechNotesList notes={v.techNotes} /></dd></>}
             </dl>
             {(v.canManage || v.isCrew) && <CrewButtons v={v} onChange={update} />}
             {v.canManage && v.date && (v.status === "open" || v.status === "on_site") && <BackToWaitlist visitId={v.id} onDone={data.reload} />}
@@ -132,6 +134,7 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
           </div>
         </div>
       )}
+      {!editing && v.canManage && <div style={{ marginTop: 16 }}><TechNotesBox visitId={v.id} /></div>}
       {!editing && v.series && <div style={{ marginTop: 16 }}><SeriesBox series={v.series} visitId={v.id} visitDate={v.date} today={v.today} canManage={v.canManage} onChanged={data.reload} /></div>}
       {!editing && !!v.forms?.length && <div style={{ marginTop: 16 }}><WorkOrderForms visitId={v.id} forms={v.forms} onChanged={data.reload} /></div>}
       {!editing && me?.access?.chemicalTracking && v.status === "completed" && <div style={{ marginTop: 16 }}><WorkOrderWeather visitId={v.id} /></div>}

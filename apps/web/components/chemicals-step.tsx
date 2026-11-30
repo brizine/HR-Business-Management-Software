@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { formatRateAmount } from "@crewdesk/shared";
+import { TREATED_AREAS, TREATED_AREA_LABELS, asTreatedArea, formatRateAmount, type TreatedArea } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
@@ -10,14 +10,21 @@ export interface ChemicalOptions {
   chemical: boolean;
   areaSqFt: number | null;
   site: string | null;
+  /** Each treated area the work order's chemicals go on (Lawn, Trees & Shrubs, Bare Ground): its size and site. Each makes its own record. */
+  areas?: { treatedArea: TreatedArea; label: string; areaSqFt: number | null; site: string | null }[];
   methods: { id: string; name: string; galPer1000: number | null }[];
-  items: { productId: string; productName: string; unit: string; used: boolean; methodId: string | null; ratePer1000: number; amount: number | null; mixName?: string | null }[];
+  items: { productId: string; productName: string; unit: string; used: boolean; methodId: string | null; ratePer1000: number; amount: number | null; mixName?: string | null; treatedArea?: TreatedArea }[];
   products: { id: string; name: string; unit: string; ratePer1000: number | null; defaultMethodId: string | null; byMethod: Record<string, number | null> }[];
   /** Products that go in one tank together: added in one go. */
   mixes?: { id: string; name: string; notes: string | null; methodId: string | null; items: { productId: string; ratePer1000: number }[] }[];
 }
-interface Item { productId: string; name: string; unit: string; used: boolean; methodId: string; rate: string; amount: string; edited: boolean; mixName: string | null }
-export interface ChemicalCompletion { areaSqFt: number | null; site: string | null; items: { productId: string; used: boolean; methodId: string; ratePer1000: number; amount: number; mixName: string | null }[] }
+interface Item { productId: string; name: string; unit: string; used: boolean; methodId: string; rate: string; amount: string; edited: boolean; mixName: string | null; treatedArea: TreatedArea }
+type AreaDraft = { size: string; site: string };
+export interface ChemicalCompletion {
+  areaSqFt: number | null; site: string | null;
+  areas: { treatedArea: TreatedArea; areaSqFt: number | null; site: string | null }[];
+  items: { productId: string; used: boolean; methodId: string; ratePer1000: number; amount: number; mixName: string | null; treatedArea: TreatedArea }[];
+}
 
 const num = (v: string) => (v.trim() === "" ? NaN : Number(v.replace(/,/g, "")));
 const fmt = (n: number | null | undefined, d = 3) => (n == null || !Number.isFinite(n) ? "" : String(Math.round(n * 10 ** d) / 10 ** d));
@@ -27,17 +34,21 @@ export const loadChemicalOptions = (visitId: string) => api<ChemicalOptions>(`/v
 
 /**
  * The chemicals step when a chemical work order is marked completed on the website, the same as
- * the phone's: each product prefilled as used, with its usual method and the amount for this lawn.
- * Change the method (its rate fills in), the amount, the area or site; mark one not used; add any
- * product. What's saved here is what goes on the chemical record.
+ * the phone's: each product prefilled as used, with its usual method and the amount for its area.
+ * Change the method (its rate fills in), the amount, the treated area it went on, each area's size
+ * or site; mark one not used; add any product. Each treated area (Lawn, Trees & Shrubs, Bare Ground)
+ * makes its own chemical record from what's saved here.
  */
 export function ChemicalsStep({ options, busy, error, onSave, onCancel }: {
   options: ChemicalOptions; busy: boolean; error?: string | null;
   onSave: (notes: string, chemicals: ChemicalCompletion) => void;
   onCancel: () => void;
 }) {
-  const [area, setArea] = useState(fmt(options.areaSqFt, 0));
-  const [site, setSite] = useState(options.site ?? "");
+  // Older servers send one area and site; it's the lawn's.
+  const given = options.areas?.length ? options.areas : [{ treatedArea: "lawn" as TreatedArea, label: TREATED_AREA_LABELS.lawn, areaSqFt: options.areaSqFt, site: options.site }];
+  const first = given[0].treatedArea;
+  const [areas, setAreas] = useState<Record<string, AreaDraft>>(() => Object.fromEntries(given.map((a) => [a.treatedArea, { size: fmt(a.areaSqFt, 0), site: a.site ?? "" }])));
+  const sizeOf = (k: TreatedArea) => areas[k]?.size ?? "";
   const [notes, setNotes] = useState("");
   const [adding, setAdding] = useState("");
   const rateFor = (productId: string, methodId: string | null, fallback: number | null) => {
@@ -45,30 +56,40 @@ export function ChemicalsStep({ options, busy, error, onSave, onCancel }: {
     return ((methodId ? p?.byMethod[methodId] : null) ?? p?.ratePer1000 ?? fallback) ?? 0;
   };
   const amountFor = (rate: number, a: string) => (Number.isFinite(num(a)) ? (rate * num(a)) / 1000 : NaN);
-  const [items, setItems] = useState<Item[]>(() => options.items.map((i) => ({
-    productId: i.productId, name: i.productName, unit: i.unit, used: true, methodId: i.methodId ?? options.methods[0]?.id ?? "",
-    rate: fmt(i.ratePer1000), amount: fmt(i.amount ?? amountFor(i.ratePer1000, fmt(options.areaSqFt, 0))), edited: false, mixName: i.mixName ?? null,
-  })));
+  const [items, setItems] = useState<Item[]>(() => options.items.map((i) => {
+    const treatedArea = i.treatedArea ?? first;
+    const size = fmt(given.find((a) => a.treatedArea === treatedArea)?.areaSqFt, 0);
+    return {
+      productId: i.productId, name: i.productName, unit: i.unit, used: true, methodId: i.methodId ?? options.methods[0]?.id ?? "",
+      rate: fmt(i.ratePer1000), amount: fmt(i.amount ?? amountFor(i.ratePer1000, size)), edited: false, mixName: i.mixName ?? null, treatedArea,
+    };
+  }));
   const update = (n: number, patch: Partial<Item>) => setItems((list) => list.map((x, j) => (j === n ? { ...x, ...patch } : x)));
   const changeMethod = (n: number, methodId: string) => {
     const it = items[n];
     const rate = rateFor(it.productId, methodId, num(it.rate));
-    update(n, { methodId, rate: fmt(rate), amount: it.edited ? it.amount : fmt(amountFor(rate, area)) });
+    update(n, { methodId, rate: fmt(rate), amount: it.edited ? it.amount : fmt(amountFor(rate, sizeOf(it.treatedArea))) });
   };
   const changeRate = (n: number, rate: string) => {
     const it = items[n];
-    update(n, { rate, amount: it.edited ? it.amount : fmt(amountFor(num(rate), area)) });
+    update(n, { rate, amount: it.edited ? it.amount : fmt(amountFor(num(rate), sizeOf(it.treatedArea))) });
   };
-  const changeArea = (a: string) => {
-    setArea(a);
-    setItems((list) => list.map((x) => (x.edited ? x : { ...x, amount: fmt(amountFor(num(x.rate), a)) })));
+  /** Moving a product to another area: that area's size works out its amount (a new area starts blank, to fill in). */
+  const changeTreated = (n: number, treatedArea: TreatedArea) => {
+    const it = items[n];
+    if (!areas[treatedArea]) setAreas((a) => ({ ...a, [treatedArea]: { size: "", site: "" } }));
+    update(n, { treatedArea, amount: it.edited ? it.amount : fmt(amountFor(num(it.rate), sizeOf(treatedArea))) });
+  };
+  const changeSize = (k: TreatedArea, size: string) => {
+    setAreas((a) => ({ ...a, [k]: { ...(a[k] ?? { site: "" }), size } }));
+    setItems((list) => list.map((x) => (x.edited || x.treatedArea !== k ? x : { ...x, amount: fmt(amountFor(num(x.rate), size)) })));
   };
   const add = (id: string) => {
     const p = options.products.find((x) => x.id === id);
     if (!p) return;
     const methodId = p.defaultMethodId ?? options.methods[0]?.id ?? "";
     const rate = rateFor(id, methodId, p.ratePer1000);
-    setItems((list) => [...list, { productId: id, name: p.name, unit: p.unit, used: true, methodId, rate: fmt(rate), amount: fmt(amountFor(rate, area)), edited: false, mixName: null }]);
+    setItems((list) => [...list, { productId: id, name: p.name, unit: p.unit, used: true, methodId, rate: fmt(rate), amount: fmt(amountFor(rate, sizeOf(first))), edited: false, mixName: null, treatedArea: first }]);
     setAdding("");
   };
   /** A whole mix in one go: each product at the mix's rate, applied the mix's way (a product already listed takes the mix's). */
@@ -81,8 +102,9 @@ export function ChemicalsStep({ options, busy, error, onSave, onCancel }: {
         const p = options.products.find((x) => x.id === mi.productId);
         if (!p) continue;
         const methodId = m.methodId ?? p.defaultMethodId ?? options.methods[0]?.id ?? "";
-        const row: Item = { productId: p.id, name: p.name, unit: p.unit, used: true, methodId, rate: fmt(mi.ratePer1000), amount: fmt(amountFor(mi.ratePer1000, area)), edited: false, mixName: m.name };
         const at = next.findIndex((x) => x.productId === p.id);
+        const treatedArea = at >= 0 ? next[at].treatedArea : first;
+        const row: Item = { productId: p.id, name: p.name, unit: p.unit, used: true, methodId, rate: fmt(mi.ratePer1000), amount: fmt(amountFor(mi.ratePer1000, sizeOf(treatedArea))), edited: false, mixName: m.name, treatedArea };
         next = at >= 0 ? next.map((x, j) => (j === at ? row : x)) : [...next, row];
       }
       return next;
@@ -91,16 +113,31 @@ export function ChemicalsStep({ options, busy, error, onSave, onCancel }: {
   };
   const [addingMix, setAddingMix] = useState("");
   const setMixUsed = (mixName: string, used: boolean) => setItems((list) => list.map((x) => (x.mixName === mixName ? { ...x, used } : x)));
+  const setMixArea = (mixName: string, treatedArea: TreatedArea) => {
+    if (!areas[treatedArea]) setAreas((a) => ({ ...a, [treatedArea]: { size: "", site: "" } }));
+    setItems((list) => list.map((x) => (x.mixName === mixName ? { ...x, treatedArea, amount: x.edited ? x.amount : fmt(amountFor(num(x.rate), sizeOf(treatedArea))) } : x)));
+  };
   const removeMix = (mixName: string) => setItems((list) => list.filter((x) => x.mixName !== mixName));
   const addable = useMemo(() => options.products.filter((p) => !items.some((i) => i.productId === p.id)), [options.products, items]);
+  // The areas with something on them (or the work order's own, when nothing's listed yet), in the usual order.
+  const inUse = TREATED_AREAS.filter((k) => items.some((i) => i.used && i.treatedArea === k) || (given.some((a) => a.treatedArea === k) && !items.some((i) => i.used)));
+  const shown = inUse.length ? inUse : [first];
   const bad = items.some((i) => i.used && (!i.methodId || !Number.isFinite(num(i.amount)) || !Number.isFinite(num(i.rate))));
+  const sizeValue = (k: TreatedArea) => (Number.isFinite(num(sizeOf(k))) && num(sizeOf(k)) > 0 ? num(sizeOf(k)) : null);
   const save = () => onSave(notes, {
-    areaSqFt: Number.isFinite(num(area)) && num(area) > 0 ? num(area) : null,
-    site: site.trim() || null,
-    items: items.map((i) => ({ productId: i.productId, used: i.used, methodId: i.methodId, ratePer1000: i.used ? num(i.rate) : 0, amount: i.used ? num(i.amount) : 0, mixName: i.mixName })),
+    areaSqFt: sizeValue(shown[0]), site: areas[shown[0]]?.site.trim() || null,
+    areas: shown.map((k) => ({ treatedArea: k, areaSqFt: sizeValue(k), site: areas[k]?.site.trim() || null })),
+    items: items.map((i) => ({ productId: i.productId, used: i.used, methodId: i.methodId, ratePer1000: i.used ? num(i.rate) : 0, amount: i.used ? num(i.amount) : 0, mixName: i.mixName, treatedArea: i.treatedArea })),
   });
+  const treatedPick = (value: TreatedArea, onChange: (v: TreatedArea) => void, label: string) => (
+    <label>Treated area
+      <select aria-label={label} value={value} onChange={(e) => onChange(asTreatedArea(e.target.value))}>
+        {TREATED_AREAS.map((a) => <option key={a} value={a}>{TREATED_AREA_LABELS[a]}</option>)}
+      </select>
+    </label>
+  );
 
-  const productRow = (it: Item, n: number) => {
+  const productRow = (it: Item, n: number, inMix = false) => {
     const unit = formatRateAmount(1, it.unit).replace(/^1 /, "");
     return (
       <fieldset key={`${it.productId}-${n}`} className="contacts" style={{ opacity: it.used ? 1 : 0.6 }}>
@@ -111,6 +148,7 @@ export function ChemicalsStep({ options, busy, error, onSave, onCancel }: {
         </legend>
         {it.used ? (
           <div className="formgrid">
+            {!inMix && treatedPick(it.treatedArea, (v) => changeTreated(n, v), `${it.name} treated area`)}
             <label>How it was applied
               <select value={it.methodId} onChange={(e) => changeMethod(n, e.target.value)}>
                 {!it.methodId && <option value="">Pick a method…</option>}
@@ -129,7 +167,7 @@ export function ChemicalsStep({ options, busy, error, onSave, onCancel }: {
     <div className="stack chem-step">
       <div>
         <h3 style={{ margin: 0 }}>Chemicals Applied</h3>
-        <p className="muted" style={{ margin: "2px 0 0" }}>Check what went down. This goes on the state record.</p>
+        <p className="muted" style={{ margin: "2px 0 0" }}>Check what went down. This goes on the state record{shown.length > 1 ? "s: one for each treated area" : ""}.</p>
       </div>
       {items.length === 0 && <p className="muted" style={{ margin: 0 }}>No products on this service. Add what was applied below.</p>}
       {items.map((it, n) => (it.mixName ? null : productRow(it, n)))}
@@ -145,7 +183,8 @@ export function ChemicalsStep({ options, busy, error, onSave, onCancel }: {
               </label>
             </legend>
             {notes && <p className="muted" style={{ margin: 0 }}>{notes}</p>}
-            {rows.map(([it, n]) => productRow(it, n))}
+            {used && <div className="formgrid">{treatedPick(rows[0][0].treatedArea, (v) => setMixArea(mixName, v), `Mix ${mixName} treated area`)}</div>}
+            {rows.map(([it, n]) => productRow(it, n, true))}
             <div><button type="button" className="linkbtn" onClick={() => removeMix(mixName)}>Remove this mix</button></div>
           </fieldset>
         );
@@ -166,10 +205,15 @@ export function ChemicalsStep({ options, busy, error, onSave, onCancel }: {
           </select>
         </label>
       )}
-      <div className="formgrid">
-        <label>Area treated (sq ft)<input inputMode="numeric" value={area} onChange={(e) => changeArea(e.target.value)} /></label>
-        <label>Site<input value={site} onChange={(e) => setSite(e.target.value)} placeholder="Turf – front and back lawn" /></label>
-      </div>
+      {shown.map((k) => (
+        <div key={k} className="stack" style={{ gap: 4 }}>
+          {shown.length > 1 && <strong>{TREATED_AREA_LABELS[k]}</strong>}
+          <div className="formgrid">
+            <label>{shown.length > 1 ? `${TREATED_AREA_LABELS[k]}: area treated (sq ft)` : "Area treated (sq ft)"}<input inputMode="numeric" value={sizeOf(k)} onChange={(e) => changeSize(k, e.target.value)} /></label>
+            <label>{shown.length > 1 ? `${TREATED_AREA_LABELS[k]}: site` : "Site"}<input value={areas[k]?.site ?? ""} onChange={(e) => setAreas((a) => ({ ...a, [k]: { ...(a[k] ?? { size: "" }), site: e.target.value } }))} placeholder={TREATED_AREA_LABELS[k]} /></label>
+          </div>
+        </div>
+      ))}
       <label>Notes about the work (optional)<textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Applied round 3; back gate was open" /></label>
       {bad && <p className="warn-text" style={{ margin: 0 }}>Pick how each product was applied and enter its rate and amount.</p>}
       <ErrorBox error={error} />

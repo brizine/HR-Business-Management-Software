@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import {
   DEFAULT_TODO_COLOR, PRIORITIES, PRIORITY_LABELS, TODO_COLORS, VISIT_BILLING, VISIT_BILLING_LABELS, VISIT_SCHEDULING, VISIT_SCHEDULING_LABELS, WORK_ORDER_TYPE_LABELS, TRIP_CHARGE_LABEL, tripChargeFor,
   describePricing, formatMoney, formatTodoTime, isInactive, lineAmount, lineTaxRate, priceFor, rewordForArea, taxFor as taxForLines, taxRateFor, visitLineHours, visitNumber, withAreaNote,
-  type CustomValues, type Priority, type VisitBilling, type VisitScheduling,
+  asTreatedArea, type CustomValues, type Priority, type TreatedArea, type VisitBilling, type VisitScheduling,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { VisitFormsPicker, type WorkOrderForm } from "./visit-forms";
-import { LineAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, type AreaDraft } from "./line-area";
+import { LineAreaPicker, TreatedAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, type AreaDraft } from "./line-area";
 import { CustomerPicker, TagChip, TagPicker, useTags } from "./customers";
 import { Icon } from "./icons";
 import { useBillingSettings } from "./invoices";
@@ -19,8 +19,9 @@ import { ChemicalsStep, loadChemicalOptions, type ChemicalOptions } from "@/comp
 import { PropertyPackageRows } from "./packages";
 import { RepeatRuleFields, draftToRule, followStart, ruleDraft, rulePreview, type RuleDraft } from "./repeat-rule";
 import { ErrorBox } from "./ui";
+import { TechNotesPopup, type CrewTechNote } from "./tech-notes";
 
-export interface VisitLine { id?: string; serviceTypeId: string | null; description: string; quantity: number; budgetedHours: number | null; unitPriceCents: number | null; amountCents: number | null; taxRate?: number; lawnArea?: string | null; lawnAreaSqFt?: number | null; covered?: boolean }
+export interface VisitLine { id?: string; serviceTypeId: string | null; description: string; quantity: number; budgetedHours: number | null; unitPriceCents: number | null; amountCents: number | null; taxRate?: number; lawnArea?: string | null; lawnAreaSqFt?: number | null; treatedArea?: string | null; covered?: boolean }
 export interface Visit {
   id: string; number: number; title: string; color: string; location: string | null; billing: VisitBilling;
   /** On level billing: the agreement, and what the work order invoices itself (the lines it doesn't cover). */
@@ -38,6 +39,8 @@ export interface Visit {
   finishedBy: string | null; createdBy: string | null;
   /** Its visit forms (Resources → Visit Forms), and whether each has been submitted. */
   forms?: WorkOrderForm[];
+  /** Notes for the tech in effect today: they pop up on Arrived. */
+  techNotes?: CrewTechNote[];
   /** The waiting-list window (see the Waiting list page). */
   releaseOn?: string | null; dueBy?: string | null; minDaysAfterLast?: number | null; priority?: Priority; windowStart?: string | null; windowEnd?: string | null;
   earlyReason?: string | null; backReason?: string | null;
@@ -66,6 +69,13 @@ export function CrewButtons({ v, onChange, compact }: { v: Visit; onChange: (v: 
   const [mode, setMode] = useState<null | "complete" | "skip">(null);
   const [text, setText] = useState("");
   const [chem, setChem] = useState<ChemicalOptions | null>(null);
+  // Arrived: the notes for this stop pop up (Got it closes them).
+  const [popup, setPopup] = useState<CrewTechNote[] | null>(null);
+  const arrive = () => act.run(async () => {
+    const next = await api<Visit>(`/visits/${v.id}/start`, { method: "POST", body: {} });
+    onChange(next);
+    if (next.techNotes?.length) setPopup(next.techNotes);
+  });
   const run = (path: string, body?: unknown) => act.run(async () => { onChange(await api<Visit>(`/visits/${v.id}/${path}`, { method: "POST", body: body ?? {} })); setMode(null); setText(""); setChem(null); });
   // Completed: a chemical work order asks what was applied (the same step as the phone's).
   const startComplete = () => act.run(async () => {
@@ -98,7 +108,8 @@ export function CrewButtons({ v, onChange, compact }: { v: Visit; onChange: (v: 
   const needed = v.status === "open" || v.status === "on_site" ? (v.forms ?? []).filter((f) => f.mustSubmit && !f.submitted) : [];
   return (
     <div className="row" style={{ gap: 6 }}>
-      {v.status === "open" && <button type="button" className={compact ? "btn" : "btn"} disabled={act.busy} onClick={() => run("start")}>Arrived (on site)</button>}
+      {popup && <TechNotesPopup visitId={v.id} notes={popup} onClose={() => setPopup(null)} />}
+      {v.status === "open" && <button type="button" className={compact ? "btn" : "btn"} disabled={act.busy} onClick={arrive}>Arrived (on site)</button>}
       {(v.status === "open" || v.status === "on_site") && <button type="button" className="btn primary" disabled={act.busy || needed.length > 0} title={needed.length ? `Submit ${needed.map((f) => f.name).join(", ")} first` : undefined} onClick={startComplete}>Completed</button>}
       {(v.status === "open" || v.status === "on_site") && <button type="button" className="btn" disabled={act.busy} onClick={() => setMode("skip")}>Skip</button>}
       {(v.status === "completed" || v.status === "skipped") && !v.invoiced && <button type="button" className="btn" disabled={act.busy} onClick={() => run("reopen")}>Undo ({v.status === "completed" ? "not done" : "not skipped"})</button>}
@@ -109,9 +120,9 @@ export function CrewButtons({ v, onChange, compact }: { v: Visit; onChange: (v: 
 }
 
 /** `area`: the part of the lawn the line is for (its price comes from that size). `trip`: the map code's trip charge, added on its own. */
-type LineDraft = { serviceTypeId: string | null; description: string; quantity: string; hours: string; price: string; tax: string; area: AreaDraft; trip?: boolean };
+type LineDraft = { serviceTypeId: string | null; description: string; quantity: string; hours: string; price: string; tax: string; area: AreaDraft; treatedArea: TreatedArea; trip?: boolean };
 const taxText = (r: number | null | undefined) => (r ? String(Number(r.toFixed(3))) : "");
-const draftLine = (l?: VisitLine): LineDraft => ({ serviceTypeId: l?.serviceTypeId ?? null, description: l?.description ?? "", quantity: l ? String(l.quantity) : "1", hours: l?.budgetedHours != null ? String(l.budgetedHours) : "", price: dollars(l?.unitPriceCents), tax: taxText(l?.taxRate), area: areaDraft(l) });
+const draftLine = (l?: VisitLine): LineDraft => ({ serviceTypeId: l?.serviceTypeId ?? null, description: l?.description ?? "", quantity: l ? String(l.quantity) : "1", hours: l?.budgetedHours != null ? String(l.budgetedHours) : "", price: dollars(l?.unitPriceCents), tax: taxText(l?.taxRate), area: areaDraft(l), treatedArea: asTreatedArea(l?.treatedArea) });
 
 /**
  * New or changed work order, laid out like Homeworks' visit form: title; customer, property, color and
@@ -193,7 +204,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
     // The service's own part of the lawn (whole, front or back) to start with.
     const area = serviceArea(s);
     const price = priceFor(s, draftSqFt(area, property));
-    setLine(i, { serviceTypeId: s.id, area, description: lines[i].description && lines[i].serviceTypeId === null ? lines[i].description : withAreaNote(s.name, areaValue(area), sizes.names), price: price != null ? dollars(price) : lines[i].price, tax: taxFor(s.id) });
+    setLine(i, { serviceTypeId: s.id, area, treatedArea: asTreatedArea(s.treatedArea), description: lines[i].description && lines[i].serviceTypeId === null ? lines[i].description : withAreaNote(s.name, areaValue(area), sizes.names), price: price != null ? dollars(price) : lines[i].price, tax: taxFor(s.id) });
   };
   /** A line for another part of the lawn: priced from that size, and its wording says so (unless somebody reworded it). */
   const setArea = (i: number, area: AreaDraft) => {
@@ -231,7 +242,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
       return s && s.pricing !== "flat" && p != null ? { ...l, price: dollars(p) } : l;
     }));
   }, [propertyId, services.data]); // eslint-disable-line react-hooks/exhaustive-deps
-  const parsed = lines.filter((l) => l.description.trim()).map((l) => ({ serviceTypeId: l.serviceTypeId, description: l.description.trim(), quantity: Number(l.quantity) || 0, budgetedHours: l.hours.trim() === "" ? null : Number(l.hours), unitPriceCents: toCents(l.price || "0"), taxRate: Number(l.tax) || 0, ...areaValue(l.area) }));
+  const parsed = lines.filter((l) => l.description.trim()).map((l) => ({ serviceTypeId: l.serviceTypeId, description: l.description.trim(), quantity: Number(l.quantity) || 0, budgetedHours: l.hours.trim() === "" ? null : Number(l.hours), unitPriceCents: toCents(l.price || "0"), taxRate: Number(l.tax) || 0, ...areaValue(l.area), ...(l.serviceTypeId ? { treatedArea: l.treatedArea } : {}) }));
   const total = parsed.reduce((s, l) => s + (Number.isFinite(l.unitPriceCents) ? lineAmount(l) : 0), 0);
   const tax = taxForLines(parsed.filter((l) => Number.isFinite(l.unitPriceCents)));
   const lineHours = visitLineHours(parsed);
@@ -323,6 +334,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
                   </select>
                   <input aria-label={`Line ${i + 1} description`} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} placeholder="Description" style={{ marginTop: 4 }} />
                   {usesLawnArea(s) && <LineAreaPicker label={`Line ${i + 1} lawn area`} value={l.area} onChange={(a) => setArea(i, a)} property={property} sizes={sizes} />}
+                  {s && <TreatedAreaPicker label={`Line ${i + 1} chemical treated area`} value={l.treatedArea} onChange={(treatedArea) => setLine(i, { treatedArea })} />}
                   {s && <div className="muted" style={{ fontSize: 12 }}>{describePricing(s)}{unpriced ? " · add the lawn size to price it" : ""}</div>}
                   {l.trip && <div className="muted" style={{ fontSize: 12 }}>Map Code {property?.mapCode}&apos;s trip charge (Settings → Map Codes). Remove the line to leave it off.</div>}
                   {covered(l) && <div style={{ fontSize: 12 }}><span className="badge lb">{level!.label}</span> Included in level billing: not invoiced from this work order</div>}

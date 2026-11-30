@@ -1,9 +1,9 @@
 import type { FastifyPluginAsync } from "fastify";
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { serviceTypeSchema } from "@crewdesk/shared";
 import { db } from "../db";
-import { serviceTypes } from "../db/schema";
+import { serviceTypes, visitLines, visits } from "../db/schema";
 import { companyToday, materialSummary, serviceProductLines } from "../lib/productCosts";
 import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
@@ -86,11 +86,17 @@ const routes: FastifyPluginAsync = async (app) => {
   app.put<{ Params: { id: string } }>("/:id", admin, async (req) => {
     const { applicationSite: _site, ...body } = parse(serviceTypeSchema, req.body);
     return db.transaction(async (tx) => {
-      const [cur] = await tx.select({ name: serviceTypes.name }).from(serviceTypes).where(and(eq(serviceTypes.id, req.params.id), eq(serviceTypes.companyId, req.user.companyId)));
+      const [cur] = await tx.select({ name: serviceTypes.name, treatedArea: serviceTypes.treatedArea }).from(serviceTypes).where(and(eq(serviceTypes.id, req.params.id), eq(serviceTypes.companyId, req.user.companyId)));
       if (!cur) throw new HttpError(404, "Service not found");
       // A name kept as it was is fine (two that already share one can still be edited, to tell them apart).
       if (nameKey(cur.name) !== nameKey(body.name)) await checkName(tx, req.user.companyId, body.name, req.params.id);
       const [row] = await tx.update(serviceTypes).set(body).where(and(eq(serviceTypes.id, req.params.id), eq(serviceTypes.companyId, req.user.companyId))).returning();
+      // What it treats changed: its lines on work orders not yet done follow, unless one was set to something else by hand.
+      if (cur.treatedArea !== row.treatedArea) {
+        await tx.update(visitLines).set({ treatedArea: row.treatedArea })
+          .where(and(eq(visitLines.serviceTypeId, row.id), eq(visitLines.treatedArea, cur.treatedArea),
+            inArray(visitLines.visitId, tx.select({ id: visits.id }).from(visits).where(and(eq(visits.companyId, req.user.companyId), inArray(visits.status, ["open", "on_site"]))))));
+      }
       return row;
     });
   });

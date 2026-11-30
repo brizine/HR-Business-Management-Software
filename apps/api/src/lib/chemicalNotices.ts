@@ -28,9 +28,14 @@ export async function buildNotice(recordId: string, who?: Parameters<typeof cont
   if (!r) throw new HttpError(404, "Record not found");
   const [co] = await db.select({ chemicalNotices: companies.chemicalNotices }).from(companies).where(eq(companies.id, r.companyId));
   const settings = noticeSettings(co?.chemicalNotices);
-  const items = await db.select({ name: applicationRecordProducts.tradeName, type: applicationRecordProducts.productType, customerNote: products.customerNote, reiHours: products.reiHours })
+  // A work order that treated more than one area has a record for each: one notice tells the customer about them all.
+  const together = r.visitId && !r.voidedAt
+    ? (await db.select({ id: applicationRecords.id }).from(applicationRecords).where(and(eq(applicationRecords.visitId, r.visitId), isNull(applicationRecords.voidedAt))).orderBy(asc(applicationRecords.createdAt), asc(applicationRecords.id))).map((x) => x.id)
+    : [r.id];
+  const items = (await db.select({ recordId: applicationRecordProducts.recordId, name: applicationRecordProducts.tradeName, type: applicationRecordProducts.productType, customerNote: products.customerNote, reiHours: products.reiHours })
     .from(applicationRecordProducts).leftJoin(products, eq(products.id, applicationRecordProducts.productId))
-    .where(eq(applicationRecordProducts.recordId, r.id)).orderBy(asc(applicationRecordProducts.sortOrder));
+    .where(inArray(applicationRecordProducts.recordId, together.length ? together : [r.id])).orderBy(asc(applicationRecordProducts.sortOrder)))
+    .sort((a, b) => together.indexOf(a.recordId) - together.indexOf(b.recordId));
   // Surfactants and other adjuvants are on the record, not in the customer's notice.
   const shown = items.filter((i) => i.type !== "adjuvant");
   const company = await companyInfo(r.companyId);
@@ -110,10 +115,12 @@ export function noticeAfterComplete(visitId: string, companyId: string) {
   const p = (async () => {
     const [co] = await db.select({ chemicalNotices: companies.chemicalNotices }).from(companies).where(eq(companies.id, companyId));
     if (!noticeSettings(co?.chemicalNotices).on) return;
-    const [r] = await db.select({ id: applicationRecords.id, propertyId: applicationRecords.propertyId }).from(applicationRecords)
-      .where(and(eq(applicationRecords.visitId, visitId), isNull(applicationRecords.voidedAt))).orderBy(desc(applicationRecords.createdAt)).limit(1);
+    // One notice for the work order (on its first record), however many areas it treated.
+    const recs = await db.select({ id: applicationRecords.id, propertyId: applicationRecords.propertyId }).from(applicationRecords)
+      .where(and(eq(applicationRecords.visitId, visitId), isNull(applicationRecords.voidedAt))).orderBy(asc(applicationRecords.createdAt), asc(applicationRecords.id));
+    const r = recs[0];
     if (!r) return;
-    const [already] = await db.select({ id: chemicalNotices.id }).from(chemicalNotices).where(eq(chemicalNotices.recordId, r.id)).limit(1);
+    const [already] = await db.select({ id: chemicalNotices.id }).from(chemicalNotices).where(inArray(chemicalNotices.recordId, recs.map((x) => x.id))).limit(1);
     if (already) return;
     const [prop] = r.propertyId ? await db.select({ chemicalNotice: properties.chemicalNotice }).from(properties).where(eq(properties.id, r.propertyId)) : [];
     const channel = (prop?.chemicalNotice ?? "email") as NoticeChannel;

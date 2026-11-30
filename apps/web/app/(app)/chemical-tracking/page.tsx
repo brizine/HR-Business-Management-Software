@@ -1,14 +1,14 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ODAFF_RULE, formatRateAmount, windText } from "@crewdesk/shared";
+import { TREATED_AREAS, TREATED_AREA_LABELS, treatedAreaLabel, ODAFF_RULE, formatRateAmount, windText } from "@crewdesk/shared";
 import { download, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 
 interface Row {
   id: string; visitId: string | null; visitNumber: number | null; appliedOn: string; startedAt: string | null; stoppedAt: string | null;
-  customerName: string; siteAddress: string | null; applicatorName: string; issues: string[]; voidedAt: string | null;
+  customerName: string; siteAddress: string | null; treatedArea?: string | null; applicatorName: string; issues: string[]; voidedAt: string | null;
   products: { id: string; tradeName: string; epaRegNo: string | null; amount: number; unit: string }[];
   weather: { source: string | null; windMph: number | null; windDeg: number | null; gustMph: number | null; tempF: number | null } | null;
 }
@@ -30,6 +30,7 @@ export default function ChemicalRecords() {
   const [mapCode, setMapCode] = useState("");
   const [productId, setProductId] = useState("");
   const [applicatorId, setApplicatorId] = useState("");
+  const [treatedArea, setTreatedArea] = useState("");
   // Typing in the property search waits a moment before searching.
   useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 350); return () => clearTimeout(t); }, [search]);
   const products = useApi<{ id: string; name: string }[]>("/products?all=1");
@@ -39,12 +40,12 @@ export default function ChemicalRecords() {
   const drawn = useApi<{ codes: { code: string }[] }>("/map-codes/summary");
   const codeChoices = [...new Map([...(mapCodes.data ?? []), ...(drawn.data?.codes ?? []).map((c) => c.code)].map((c) => [c.trim().toUpperCase(), c.trim()])).values()]
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  const qs = new URLSearchParams(Object.entries({ from, to, status, q, mapCode: mapCode.trim(), productId, applicatorId }).filter(([, v]) => v)).toString();
+  const qs = new URLSearchParams(Object.entries({ from, to, status, q, mapCode: mapCode.trim(), productId, applicatorId, treatedArea }).filter(([, v]) => v)).toString();
   const list = useApi<Row[]>(view === "records" ? `/chemical-records?${qs}` : null);
   const monthly = useApi<Monthly[]>(view === "monthly" ? `/chemical-records/monthly?${qs}` : null);
   const act = useAction();
   const base = view === "records" ? "/chemical-records/export" : "/chemical-records/monthly";
-  const filtered = !!(q || mapCode.trim() || productId || applicatorId);
+  const filtered = !!(q || mapCode.trim() || productId || applicatorId || treatedArea);
   const rows = list.data ?? [];
   const withIssues = rows.filter((r) => r.issues.length && !r.voidedAt).length;
   return (
@@ -76,12 +77,18 @@ export default function ChemicalRecords() {
             {(applicators.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>
+        <label style={{ width: 160 }}>Treated area
+          <select value={treatedArea} onChange={(e) => setTreatedArea(e.target.value)}>
+            <option value="">Any</option>
+            {TREATED_AREAS.map((a) => <option key={a} value={a}>{TREATED_AREA_LABELS[a]}</option>)}
+          </select>
+        </label>
         <label style={{ width: 200 }}>Show
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="all">All records</option><option value="issues">Records with something missing</option><option value="voided">Voided (reopened work orders)</option>
           </select>
         </label>
-        {filtered && <button type="button" className="linkbtn" style={{ alignSelf: "center" }} onClick={() => { setSearch(""); setQ(""); setMapCode(""); setProductId(""); setApplicatorId(""); }}>Clear filters</button>}
+        {filtered && <button type="button" className="linkbtn" style={{ alignSelf: "center" }} onClick={() => { setSearch(""); setQ(""); setMapCode(""); setProductId(""); setApplicatorId(""); setTreatedArea(""); }}>Clear filters</button>}
         {view === "records" && withIssues > 0 && status !== "issues" && <span className="badge warn" style={{ alignSelf: "center" }}>{withIssues} need attention</span>}
       </div>
       <ErrorBox error={list.error ?? monthly.error ?? act.error} />
@@ -93,7 +100,7 @@ export default function ChemicalRecords() {
             <tbody>{rows.map((r) => (
               <tr key={r.id} style={{ opacity: r.voidedAt ? 0.6 : 1 }}>
                 <td><Link href={`/chemical-tracking/records/${r.id}`}><strong>{fmtDate(r.appliedOn)}</strong></Link><div className="muted">{time(r.startedAt)}–{time(r.stoppedAt)}{r.visitNumber ? ` · WO-${r.visitNumber}` : ""}</div></td>
-                <td>{r.customerName}<div className="muted">{r.siteAddress}</div></td>
+                <td>{r.customerName}<div className="muted">{r.siteAddress}</div>{r.treatedArea && <div className="muted">{treatedAreaLabel(r.treatedArea)}</div>}</td>
                 <td>{r.applicatorName}</td>
                 <td>{r.products.map((p) => <div key={p.id}>{p.tradeName} <span className="muted">{formatRateAmount(p.amount, p.unit)}</span></div>)}</td>
                 <td>{r.weather?.source ? <>{windText(r.weather)}{r.weather.tempF != null && <div className="muted">{r.weather.tempF}°F</div>}</> : <span className="muted">pending</span>}</td>

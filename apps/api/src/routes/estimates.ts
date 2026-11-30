@@ -8,6 +8,7 @@ import {
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customers, employees, estimateLines, estimates, invoiceLines, invoices, packageLines, packages, prepayOffers, properties, visits } from "../db/schema";
+import { withTreatedAreas } from "../lib/treatedAreas";
 import { startFromEstimate, startedText } from "../lib/estimateStart";
 import { startPrepay } from "../lib/prepayOffers";
 import { finishSetup, methodsFor, startSetup } from "../lib/paymentMethods";
@@ -74,9 +75,11 @@ async function saveLines(tx: Tx, e: Estimate, body: EstimateInput) {
   const old = await tx.select({ id: estimateLines.id }).from(estimateLines).where(eq(estimateLines.estimateId, e.id));
   const keep = new Set(old.map((l) => l.id));
   await tx.delete(estimateLines).where(eq(estimateLines.estimateId, e.id));
-  const rows = packageGroupFlags(body.lines).map((l, i) => ({
+  // Each line treats what was picked on it, else what its service treats.
+  const lines = await withTreatedAreas(e.companyId, packageGroupFlags(body.lines), tx);
+  const rows = lines.map((l, i) => ({
     ...(l.id && keep.has(l.id) ? { id: l.id } : {}), estimateId: e.id, serviceTypeId: l.serviceTypeId ?? null, propertyId: l.propertyId ?? null, description: l.description,
-    quantity: l.quantity, unitPriceCents: l.unitPriceCents, visits: l.visits, taxRate: l.taxRate, incomeAccountCode: l.incomeAccountCode, ...lineAreaValues(l),
+    quantity: l.quantity, unitPriceCents: l.unitPriceCents, visits: l.visits, taxRate: l.taxRate, incomeAccountCode: l.incomeAccountCode, ...lineAreaValues(l), treatedArea: l.treatedArea,
     costCents: l.costCents ?? null, costAuto: !!l.costAuto && !!l.serviceTypeId, budgetedHours: l.budgetedHours ?? null,
     optional: l.optional, selected: l.optional ? l.selected : true, recommended: l.recommended,
     packageId: l.packageRoundId ? l.packageId ?? null : null, packageRoundId: l.packageRoundId ?? null,
@@ -123,7 +126,7 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
       quantity: l.quantity, unitPriceCents: l.unitPriceCents, visits: l.visits, taxRate: l.taxRate, amountCents: l.amountCents,
       optional: l.optional, selected: l.selected, recommended: l.recommended, included: lineIncluded(l, chosen),
       packageId: l.packageId, packageRoundId: l.packageRoundId, packageName: pkgs.find((p) => p.id === l.packageId)?.name ?? null,
-      ...(opts.office ? { incomeAccountCode: l.incomeAccountCode, costCents: l.costCents, costAuto: l.costAuto, budgetedHours: l.budgetedHours, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt } : {}),
+      ...(opts.office ? { incomeAccountCode: l.incomeAccountCode, costCents: l.costCents, costAuto: l.costAuto, budgetedHours: l.budgetedHours, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt, treatedArea: l.treatedArea } : {}),
     })),
   };
   if (!opts.office) return base;

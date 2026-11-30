@@ -3,6 +3,7 @@ import { optionalTaxRateSchema, taxFor, taxRateSchema } from "./tax";
 import { DEFAULT_SEND_SCHEDULE, autoSendSettingsSchema, lateFeeSettingsSchema } from "./billingRules";
 import { formatMoney } from "./money";
 import { lawnAreaFields, serviceLawnArea } from "./lawnArea";
+import { TREATED_AREAS } from "./treatedArea";
 import { DEFAULT_ESTIMATE_DEPOSIT, estimateDepositSettingsSchema } from "./deposits";
 import { DEFAULT_ESTIMATE_REMINDERS, estimateReminderSettingsSchema } from "./estimates";
 
@@ -88,6 +89,8 @@ export const serviceTypeSchema = z.object({
   incomeAccountCode: z.string().trim().regex(/^\d{3,6}$/, "Choose an income account").default("4000"),
   /** Homeworks' "This is Taxable": lines with it get the sales tax rate (once sales tax is on). */
   taxable: z.boolean().default(false),
+  /** What its lines treat to start with (Lawn, Trees & Shrubs, Bare Ground); each line can change it. */
+  treatedArea: z.enum(TREATED_AREAS).default("lawn"),
   active: z.boolean().default(true),
   /** Time estimate for the waiting list: setup minutes plus minutes per 1,000 sq ft. */
   setupMinutes: z.preprocess((v) => (v === "" ? null : v), z.coerce.number().int().min(0).max(600).nullable()).optional(),

@@ -2807,6 +2807,8 @@ button.hp-card:hover { border-color: var(--primary); }
 .line-area { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 .line-area select { flex: 1 1 170px; min-width: 0; }
 .line-area input { flex: 0 1 96px; min-width: 70px; }
+.line-treated { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; }
+.line-treated select { flex: 1 1 140px; min-width: 0; font-size: 13px; }
 .line-area .muted { font-size: 12px; flex-basis: 100%; }
 
 /* ───────────── The Property box: every detail is one item in one grid (the layout editor moves and hides them) ───────────── */
@@ -2922,3 +2924,10 @@ button.hp-card:hover { border-color: var(--primary); }
 .pay-table tr.pay-row.open td { background: var(--bg-soft, rgba(0,0,0,.03)); }
 .pay-table tr.pay-row.void td { opacity: .55; }
 .pay-table tr.pay-detail > td { background: var(--bg-soft, rgba(0,0,0,.03)); padding: 10px 16px 14px; }
+
+/* Notes for the tech: the Arrived pop-up, the work order's box and the crew's list. */
+.tech-notes-pop { width: min(520px, 100%); }
+.tech-note { border-left: 3px solid var(--warn, #d97706); padding: 4px 0 4px 10px; display: grid; gap: 2px; }
+.tech-notes-list { display: grid; gap: 6px; }
+.tech-note-form { border-top: 1px solid var(--border); padding-top: 10px; }
+

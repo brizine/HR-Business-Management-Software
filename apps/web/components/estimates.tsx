@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
+  asTreatedArea, type TreatedArea,
   ESTIMATE_STATUS_LABELS, INCOME_ACCOUNTS, depositCents, describeDepositRule, describePricing, estimateLineAmount, estimateTotals, formatMoney, lineMaterialCents, lineTaxRate, priceFor, taxRateFor, type EstimateStatus as Status, lineTextFor, rewordForArea, withAreaNote,
 } from "@crewdesk/shared";
 import { api, fmtDate, today } from "@/lib/api";
@@ -10,7 +11,7 @@ import { Empty, ErrorBox } from "@/components/ui";
 import { LayoutPicks } from "@/components/estimate-layout-editor";
 import { CustomerPicker } from "@/components/customers";
 import { dollars, toCents, useBillingSettings, type ServiceType } from "@/components/invoices";
-import { LineAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, wholeLawn, type AreaDraft } from "@/components/line-area";
+import { LineAreaPicker, TreatedAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, wholeLawn, type AreaDraft } from "@/components/line-area";
 
 /** Draft, Pending, Accepted, Declined, Changes requested (and Expired), colored. */
 export function EstimateStatus({ status, expired }: { status: string; expired?: boolean }) {
@@ -26,15 +27,17 @@ type Line = {
   costAuto: boolean;
   /** The part of the lawn the line is for (its price and cost come from that size). */
   area: AreaDraft;
+  /** What it treats (its chemical record's area); the service's to start with. */
+  treatedArea: TreatedArea;
   /** A package's round. A package is one choice: always included, or an optional add-on the customer ticks whole. */
   packageId?: string | null; packageRoundId?: string | null; packageName?: string | null;
 };
-const blankLine = (): Line => ({ serviceTypeId: null, propertyId: "", description: "", quantity: "1", price: "", visits: "1", tax: "", incomeAccountCode: "4000", cost: "", hours: "", optional: false, selected: true, recommended: false, more: false, costAuto: false, area: wholeLawn() });
+const blankLine = (): Line => ({ serviceTypeId: null, propertyId: "", description: "", quantity: "1", price: "", visits: "1", tax: "", incomeAccountCode: "4000", cost: "", hours: "", optional: false, selected: true, recommended: false, more: false, costAuto: false, area: wholeLawn(), treatedArea: "lawn" });
 const taxText = (r: number | null | undefined) => (r ? String(Number(r.toFixed(3))) : "");
 const fromLine = (l: any): Line => ({
   id: l.id, serviceTypeId: l.serviceTypeId, propertyId: l.propertyId ?? "", description: l.description, quantity: String(l.quantity), price: dollars(l.unitPriceCents), visits: String(l.visits ?? 1),
   tax: taxText(l.taxRate), incomeAccountCode: l.incomeAccountCode ?? "4000", cost: l.costCents != null ? dollars(l.costCents) : "", hours: l.budgetedHours != null ? String(l.budgetedHours) : "",
-  area: areaDraft(l), costAuto: !!l.costAuto, optional: l.optional, selected: l.selected, recommended: l.recommended, more: l.costCents != null || l.budgetedHours != null || l.optional || l.recommended || !!l.propertyId,
+  area: areaDraft(l), treatedArea: asTreatedArea(l.treatedArea), costAuto: !!l.costAuto, optional: l.optional, selected: l.selected, recommended: l.recommended, more: l.costCents != null || l.budgetedHours != null || l.optional || l.recommended || !!l.propertyId,
   packageId: l.packageId ?? null, packageRoundId: l.packageRoundId ?? null, packageName: l.packageName ?? null,
 });
 
@@ -107,7 +110,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
     // Our cost (each): the service's products for this lawn, at today's prices.
     const material = lineMaterialCents(s, lawnFor(lines[i], area));
     setLine(i, {
-      serviceTypeId: s.id, area, description: lines[i].description || withAreaNote(lineTextFor(s, "estimate"), areaValue(area), sizes.names), price: price != null ? dollars(price) : lines[i].price, incomeAccountCode: s.incomeAccountCode, tax: taxText(lineTaxRate(s.taxable, rate)),
+      serviceTypeId: s.id, area, treatedArea: asTreatedArea(s.treatedArea), description: lines[i].description || withAreaNote(lineTextFor(s, "estimate"), areaValue(area), sizes.names), price: price != null ? dollars(price) : lines[i].price, incomeAccountCode: s.incomeAccountCode, tax: taxText(lineTaxRate(s.taxable, rate)),
       cost: material != null ? dollars(material) : lines[i].cost, costAuto: material != null || (lines[i].costAuto && !lines[i].cost.trim()),
     });
   };
@@ -136,7 +139,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
       const price = l.unitPriceCents ?? (s ? priceFor(s, draftSqFt(area, property)) : null);
       const material = s ? lineMaterialCents(s, draftSqFt(area, property)) : null;
       return {
-        ...blankLine(), area, serviceTypeId: l.serviceTypeId ?? null, description: withAreaNote(l.description ?? s?.name ?? "", areaValue(area), sizes.names), quantity: String(l.quantity ?? 1), price: price != null ? dollars(price) : "", incomeAccountCode: s?.incomeAccountCode ?? "4000", tax: taxText(lineTaxRate(s?.taxable, rate)), hours: l.budgetedHours != null ? String(l.budgetedHours) : "", cost: material != null ? dollars(material) : "", costAuto: material != null,
+        ...blankLine(), area, treatedArea: asTreatedArea(s?.treatedArea), serviceTypeId: l.serviceTypeId ?? null, description: withAreaNote(l.description ?? s?.name ?? "", areaValue(area), sizes.names), quantity: String(l.quantity ?? 1), price: price != null ? dollars(price) : "", incomeAccountCode: s?.incomeAccountCode ?? "4000", tax: taxText(lineTaxRate(s?.taxable, rate)), hours: l.budgetedHours != null ? String(l.budgetedHours) : "", cost: material != null ? dollars(material) : "", costAuto: material != null,
         // Part of the package: accepted, it starts the package on the property.
         packageId: p.id, packageRoundId: l.id, packageName: p.name, ...flags, more: false,
       };
@@ -161,7 +164,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
       const price = tl.unitPriceCents ?? (s ? priceFor(s, draftSqFt(area, property)) : null);
       const material = s ? lineMaterialCents(s, draftSqFt(area, property)) : null;
       return [{
-        ...blankLine(), area, serviceTypeId: tl.serviceTypeId ?? null, description: tl.description, quantity: String(tl.quantity ?? 1), visits: String(tl.visits ?? 1),
+        ...blankLine(), area, treatedArea: asTreatedArea(s?.treatedArea), serviceTypeId: tl.serviceTypeId ?? null, description: tl.description, quantity: String(tl.quantity ?? 1), visits: String(tl.visits ?? 1),
         price: price != null ? dollars(price) : "", incomeAccountCode: s?.incomeAccountCode ?? "4000", tax: taxText(lineTaxRate(s?.taxable, rate)),
         cost: material != null ? dollars(material) : "", costAuto: material != null, optional: !!tl.optional, selected: !!tl.selected, recommended: !!tl.recommended, more: !!(tl.optional || tl.recommended),
       }];
@@ -193,7 +196,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
         if (!(p.quantity > 0)) throw new Error(`Line ${i + 1}: enter a quantity`);
         if (!Number.isFinite(toCents(l.price || "0"))) throw new Error(`Line ${i + 1}: check the price`);
         out.push({
-          ...p, quantity: Math.round(p.quantity * 100) / 100, serviceTypeId: l.serviceTypeId, propertyId: l.propertyId || null, description: l.description.trim(), incomeAccountCode: l.incomeAccountCode, recommended: l.recommended, costAuto: l.costAuto && !!l.serviceTypeId, ...areaValue(l.area),
+          ...p, quantity: Math.round(p.quantity * 100) / 100, serviceTypeId: l.serviceTypeId, propertyId: l.propertyId || null, description: l.description.trim(), incomeAccountCode: l.incomeAccountCode, recommended: l.recommended, costAuto: l.costAuto && !!l.serviceTypeId, ...areaValue(l.area), ...(l.serviceTypeId ? { treatedArea: l.treatedArea } : {}),
           packageId: l.packageId ?? null, packageRoundId: l.packageRoundId ?? null,
         });
       }
@@ -269,6 +272,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
                   </select>
                   <input aria-label={`Line ${i + 1} description`} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} placeholder="Description" />
                   {usesLawnArea(s) && <LineAreaPicker label={`Line ${i + 1} lawn area`} value={l.area} onChange={(a) => setArea(i, a)} property={propFor(l)} sizes={sizes} />}
+                  {s && <TreatedAreaPicker label={`Line ${i + 1} chemical treated area`} value={l.treatedArea} onChange={(treatedArea) => setLine(i, { treatedArea })} />}
                   {s && <span className="muted" style={{ fontSize: 12 }}>{describePricing(s)}</span>}
                 </div>
                 <label>Qty<input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} /></label>

@@ -6,6 +6,7 @@ import {
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { customers, visitAssignees, visitFormEntries, visitForms, visitLines, visitSeries, visits, properties } from "../db/schema";
+import { withTreatedAreas } from "./treatedAreas";
 import type { Tx } from "./crm";
 import { HttpError } from "./errors";
 import { tripChargeCents } from "./mapCodes";
@@ -47,7 +48,7 @@ export async function templateFromVisit(tx: Tx, visitId: string): Promise<VisitT
       tagIds: v.tagIds, startTime: v.startTime, endTime: v.endTime, notes: v.notes, budgetedHours: v.budgetedHours, priority: v.priority, windowStart: v.windowStart, windowEnd: v.windowEnd,
       custom: v.custom as Record<string, unknown>,
     },
-    lines: lines.map((l) => ({ serviceTypeId: l.serviceTypeId, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours, unitPriceCents: l.unitPriceCents, taxRate: l.taxRate, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt })),
+    lines: lines.map((l) => ({ serviceTypeId: l.serviceTypeId, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours, unitPriceCents: l.unitPriceCents, taxRate: l.taxRate, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt, treatedArea: l.treatedArea })),
     assigneeIds: people.map((p) => p.id),
     formIds: [...new Set(forms.map((f) => f.formId).filter((x): x is string => !!x))],
   };
@@ -62,9 +63,10 @@ export async function makeFromTemplate(tx: Tx, o: { companyId: string; seriesId:
   const t = o.template;
   const [prop] = t.fields.propertyId ? await tx.select({ mapCode: properties.mapCode }).from(properties).where(eq(properties.id, t.fields.propertyId)) : [];
   const trip = await tripChargeCents(o.companyId, prop?.mapCode, tx);
+  // Older templates' lines have no treated area: they take their service's.
   const lines = [
-    ...t.lines.filter((l) => !(l.serviceTypeId == null && l.description === TRIP_CHARGE_LABEL)),
-    ...(trip > 0 ? [{ serviceTypeId: null, description: TRIP_CHARGE_LABEL, quantity: 1, budgetedHours: null, unitPriceCents: trip, taxRate: 0, lawnArea: "whole", lawnAreaSqFt: null }] : []),
+    ...(await withTreatedAreas(o.companyId, t.lines.filter((l) => !(l.serviceTypeId == null && l.description === TRIP_CHARGE_LABEL)), tx)),
+    ...(trip > 0 ? [{ serviceTypeId: null, description: TRIP_CHARGE_LABEL, quantity: 1, budgetedHours: null, unitPriceCents: trip, taxRate: 0, lawnArea: "whole", lawnAreaSqFt: null, treatedArea: "lawn" as const }] : []),
   ];
   // On a level billing agreement only while it's running (one that ended or was cancelled bills them as usual).
   const level = t.fields.billing === "level" ? await liveAgreement(tx, t.fields.levelAgreementId) : null;
@@ -81,7 +83,7 @@ export async function makeFromTemplate(tx: Tx, o: { companyId: string; seriesId:
   }
   const lineRows = rows.flatMap((v) => lines.map((l, i) => ({
     visitId: v.id, serviceTypeId: l.serviceTypeId, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours, unitPriceCents: l.unitPriceCents,
-    amountCents: Math.round(l.quantity * l.unitPriceCents), taxRate: l.taxRate, lawnArea: l.lawnArea as "whole", lawnAreaSqFt: l.lawnAreaSqFt, sortOrder: i,
+    amountCents: Math.round(l.quantity * l.unitPriceCents), taxRate: l.taxRate, lawnArea: l.lawnArea as "whole", lawnAreaSqFt: l.lawnAreaSqFt, treatedArea: l.treatedArea, sortOrder: i,
   })));
   for (let i = 0; i < lineRows.length; i += 1000) await tx.insert(visitLines).values(lineRows.slice(i, i + 1000));
   const people = rows.flatMap((v) => t.assigneeIds.map((employeeId) => ({ visitId: v.id, employeeId })));

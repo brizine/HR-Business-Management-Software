@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, exists, gte, ilike, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
-import { applicatorCertSchema, chemicalSettingsSchema, csvRow, formatRateAmount, recordCorrectionSchema, windText } from "@crewdesk/shared";
+import { isTreatedArea, treatedAreaLabel, applicatorCertSchema, chemicalSettingsSchema, csvRow, formatRateAmount, recordCorrectionSchema, windText } from "@crewdesk/shared";
 import { db } from "../db";
 import {
   applicationRecordChanges, applicationRecordProducts, applicationRecords, applicatorCerts, companies, employees, productLabels, products, properties, visitWeather,
@@ -15,7 +15,7 @@ import { monthlyPdf, recordsPdf, type PdfMonthlyRow, type PdfRecordLine } from "
 
 const isoDate = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 
-type Q = { from?: string; to?: string; customerId?: string; propertyId?: string; productId?: string; applicatorId?: string; mapCode?: string; q?: string; visitId?: string; status?: string };
+type Q = { from?: string; to?: string; customerId?: string; propertyId?: string; productId?: string; applicatorId?: string; mapCode?: string; q?: string; visitId?: string; status?: string; treatedArea?: string };
 
 /** The filters the log and its export share. Voided records only when asked for (status=voided). */
 function filters(req: FastifyRequest<{ Querystring: Q }>) {
@@ -36,6 +36,8 @@ function filters(req: FastifyRequest<{ Querystring: Q }>) {
   }
   if (q.applicatorId) where.push(eq(applicationRecords.applicatorId, q.applicatorId));
   if (q.visitId) where.push(eq(applicationRecords.visitId, q.visitId));
+  // Lawn, Trees & Shrubs or Bare Ground (records from before treated areas are the lawn's).
+  if (isTreatedArea(q.treatedArea)) where.push(q.treatedArea === "lawn" ? or(eq(applicationRecords.treatedArea, "lawn"), isNull(applicationRecords.treatedArea))! : eq(applicationRecords.treatedArea, q.treatedArea));
   if (q.productId) where.push(exists(db.select({ x: applicationRecordProducts.id }).from(applicationRecordProducts).where(and(eq(applicationRecordProducts.recordId, applicationRecords.id), eq(applicationRecordProducts.productId, q.productId)))));
   if (q.status === "voided") where.push(isNotNull(applicationRecords.voidedAt));
   else {
@@ -175,7 +177,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const time = (d: Date | null) => (d ? d.toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }) : "");
     const out = [csvRow([
       "Date", "Start", "Stop", "Work order", "Company", "Company address", "License #", "Applicator", "Cert #", "Cert expires",
-      "Customer", "Customer address", "Site address", "Site", "Area (sq ft)", "Tank mix (gal)",
+      "Customer", "Customer address", "Site address", "Treated area", "Site", "Area (sq ft)", "Tank mix (gal)",
       "Product (trade name)", "EPA reg #", "Mix", "Application method", "Rate per 1,000 sq ft", "Unit", "Dilution per gal", "Amount used", "Target pest", "REI (hours)",
       "Wind", "Temperature (°F)", "Issues",
     ])];
@@ -186,7 +188,7 @@ const routes: FastifyPluginAsync = async (app) => {
       for (const p of lines.length ? lines : [null]) {
         out.push(csvRow([
           r.appliedOn, time(r.startedAt), time(r.stoppedAt), r.visitNumber ? `WO-${r.visitNumber}` : "", r.companyName, r.companyAddress, r.companyLicenseNo,
-          r.applicatorName, r.applicatorCertNo, r.applicatorCertExpires, r.customerName, r.customerAddress, r.siteAddress, r.site,
+          r.applicatorName, r.applicatorCertNo, r.applicatorCertExpires, r.customerName, r.customerAddress, r.siteAddress, treatedAreaLabel(r.treatedArea), r.site,
           r.areaSqFt != null ? Math.round(r.areaSqFt) : "", r.tankMixGal != null ? Math.round(r.tankMixGal * 10) / 10 : "",
           p?.tradeName, p?.epaRegNo, p?.mixName ?? "", p?.methodName, p?.ratePer1000, p?.unit, p?.dilutionPerGal != null ? Math.round(p.dilutionPerGal * 10000) / 10000 : (p ? "not mixed" : ""),
           p ? Math.round(p.amount * 1000) / 1000 : "", p?.targets, p?.reiHours, wind, w?.tempF ?? "", r.issues.join("; "),
@@ -210,7 +212,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const w = weather.find((x) => x.visitId === r.visitId);
       const record = {
         date: longDate(r.appliedOn), time: [time(r.startedAt), time(r.stoppedAt)].filter(Boolean).join("–") || "no times",
-        customer: r.customerName, site: [r.siteAddress, r.site].filter(Boolean).join("\n"),
+        customer: r.customerName, site: [r.siteAddress, r.site && r.site !== treatedAreaLabel(r.treatedArea) ? `${treatedAreaLabel(r.treatedArea)}${treatedAreaLabel(r.treatedArea) ? ": " : ""}${r.site}` : r.site].filter(Boolean).join("\n"),
         applicator: `${r.applicatorName}${r.applicatorCertNo ? `\nCert ${r.applicatorCertNo}` : ""}`,
         area: r.areaSqFt != null ? Math.round(r.areaSqFt).toLocaleString("en-US") : "",
         weather: w ? [windText(w), w.tempF != null ? `${w.tempF}°F` : null].filter(Boolean).join(", ") : "not recorded",

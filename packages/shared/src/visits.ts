@@ -6,6 +6,7 @@ import { checkWaitWindow, waitWindowFields } from "./waitlist";
 import { chemicalCompletionSchema } from "./chemicalRecords";
 import { VISIT_FORMS_MAX } from "./visitForms";
 import { lawnAreaFields } from "./lawnArea";
+import { treatedAreaField } from "./treatedArea";
 
 /**
  * Work orders: scheduled jobs at a customer's property (Homeworks calls them visits). Each has the
@@ -80,6 +81,8 @@ export const visitLineSchema = z.object({
   taxRate: taxRateSchema.default(0),
   /** The part of the lawn the line is for: its price, time and product amounts come from that size. */
   ...lawnAreaFields,
+  /** What it treats (Lawn, Trees & Shrubs, Bare Ground): its chemical record is for that area. */
+  ...treatedAreaField,
 });
 export type VisitLineInput = z.infer<typeof visitLineSchema>;
 
@@ -327,7 +330,8 @@ export interface VisitTemplate {
     tagIds: string[]; startTime: string | null; endTime: string | null; notes: string | null; budgetedHours: number | null;
     priority: string; windowStart: string | null; windowEnd: string | null; custom: Record<string, unknown>;
   };
-  lines: { serviceTypeId: string | null; description: string; quantity: number; budgetedHours: number | null; unitPriceCents: number; taxRate: number; lawnArea: string; lawnAreaSqFt: number | null }[];
+  /** `treatedArea`: older templates have none (their lines treat the lawn). */
+  lines: { serviceTypeId: string | null; description: string; quantity: number; budgetedHours: number | null; unitPriceCents: number; taxRate: number; lawnArea: string; lawnAreaSqFt: number | null; treatedArea?: string }[];
   assigneeIds: string[];
   formIds: string[];
 }

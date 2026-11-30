@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { TRIP_CHARGE_LABEL, lineAmount, lineIncluded, visitNumber } from "@crewdesk/shared";
+import { TRIP_CHARGE_LABEL, asTreatedArea, lineAmount, lineIncluded, visitNumber } from "@crewdesk/shared";
 import { db } from "../db";
 import { estimateLines, estimates, packageLines, packages, properties, visitLines, visits } from "../db/schema";
 import { HttpError } from "./errors";
@@ -40,7 +40,7 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
         propertyId, packageId, renewal: "auto", crewId: null, notes: `From estimate ${e.number}`,
         rounds: rounds.map((round) => {
           const l = mine.find((x) => x.packageRoundId === round.id);
-          return { roundId: round.id, include: !!l, quantity: l?.quantity ?? 1, unitPriceCents: l?.unitPriceCents ?? null, budgetedHours: l?.budgetedHours ?? null, scheduleMissed: false };
+          return { roundId: round.id, include: !!l, quantity: l?.quantity ?? 1, unitPriceCents: l?.unitPriceCents ?? null, budgetedHours: l?.budgetedHours ?? null, scheduleMissed: false, treatedArea: asTreatedArea(l?.treatedArea) };
         }),
       }, { tx });
       started.push({ id: r.id, name: r.name, created: r.created, missed: r.missed });
@@ -66,7 +66,7 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
           }).returning({ id: visits.id, number: visits.number });
           await tx.insert(visitLines).values({
             visitId: v.id, serviceTypeId: l.serviceTypeId, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours, unitPriceCents: l.unitPriceCents,
-            amountCents: amount, taxRate: l.taxRate, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt, sortOrder: 0,
+            amountCents: amount, taxRate: l.taxRate, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt, treatedArea: asTreatedArea(l.treatedArea), sortOrder: 0,
           });
           if (trip > 0) await tx.insert(visitLines).values({ visitId: v.id, serviceTypeId: null, description: TRIP_CHARGE_LABEL, quantity: 1, budgetedHours: null, unitPriceCents: trip, amountCents: trip, taxRate: 0, sortOrder: 1 });
           if (forms.length) await syncVisitForms(tx, companyId, [v.id], forms);

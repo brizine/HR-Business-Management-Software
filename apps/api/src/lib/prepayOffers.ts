@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
+  asTreatedArea,
   customerName, estimateLineAmount, estimateTotals, formatAddress, lineTaxRate, packageToLines, prepayDiscountCents, prepaySavingsText, seriesDates, splitIncome, taxRateFor, wholePackages,
   PREPAY_OFFER_TEMPLATE_KEYS, type PrepayOfferInput,
 } from "@crewdesk/shared";
@@ -74,7 +75,7 @@ async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: ty
     const s = svc(l.serviceTypeId);
     const row = {
       serviceTypeId: l.serviceTypeId, propertyId: null, description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents ?? 0, visits: extra.visits,
-      taxRate: lineTaxRate(s?.taxable, rate), incomeAccountCode: s?.incomeAccountCode ?? "4000", lawnArea: l.lawnArea, lawnAreaSqFt: null, costCents: null, costAuto: !!l.serviceTypeId,
+      taxRate: lineTaxRate(s?.taxable, rate), incomeAccountCode: s?.incomeAccountCode ?? "4000", lawnArea: l.lawnArea, lawnAreaSqFt: null, treatedArea: asTreatedArea(s?.treatedArea), costCents: null, costAuto: !!l.serviceTypeId,
       budgetedHours: l.budgetedHours, optional: extra.optional, selected: extra.optional ? extra.selected : true, recommended: extra.recommended,
       packageId: extra.packageId, packageRoundId: extra.packageRoundId,
     };

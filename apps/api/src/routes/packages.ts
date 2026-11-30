@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  TRIP_CHARGE_LABEL, areaNames, customerName, formatAddress, lineAmount, lineTaxRate, packageSchema, packageToLines, propertyPackageSchema, propertyPackageUpdateSchema, roundMissed, taxRateFor, withAreaNote, type PropertyPackageInput,
+  TRIP_CHARGE_LABEL, areaNames, customerName, formatAddress, isTreatedArea, lineAmount, lineTaxRate, packageSchema, packageToLines, propertyPackageSchema, propertyPackageUpdateSchema, roundMissed, taxRateFor, withAreaNote, type PropertyPackageInput,
   type PackageInput, type PropertyPackageStatus,
 } from "@crewdesk/shared";
 import { tripChargeCents } from "../lib/mapCodes";
@@ -95,7 +95,7 @@ async function enrollmentViews(companyId: string, by: { propertyId?: string; cus
       const v = made.find((x) => x.propertyPackageId === e.id && x.packageRoundId === l.id);
       return {
         roundId: l.id, name: l.description, service, serviceTypeId: l.serviceTypeId, startDate: l.startDate, endDate: l.endDate, minDays: l.minDays, included: r.included, quantity: r.quantity,
-        unitPriceCents: r.unitPriceCents, budgetedHours: r.budgetedHours,
+        unitPriceCents: r.unitPriceCents, budgetedHours: r.budgetedHours, treatedArea: r.treatedArea,
         // A round that was missed (its window ended with no work order) isn't part of this season's total.
         amountCents: r.included && r.unitPriceCents != null && (v || !roundMissed(l, today)) ? lineAmount({ quantity: r.quantity, unitPriceCents: r.unitPriceCents }) : 0,
         visit: v ? { id: v.id, number: v.number, status: v.status, date: v.date, totalCents: v.totalCents } : null,
@@ -117,7 +117,8 @@ async function enrollmentViews(companyId: string, by: { propertyId?: string; cus
  */
 async function makeRoundVisits(tx: Tx, o: {
   companyId: string; me: string | null; enrollment: Enrollment;
-  items: { round: Round; quantity: number; unitPriceCents: number; budgetedHours: number | null; missed: boolean }[];
+  /** `treatedArea`: set for this property (null: the service's). */
+  items: { round: Round; quantity: number; unitPriceCents: number; budgetedHours: number | null; missed: boolean; treatedArea?: string | null }[];
 }) {
   if (!o.items.length) return 0;
   const { companyId, enrollment: e } = o;
@@ -151,7 +152,8 @@ async function makeRoundVisits(tx: Tx, o: {
     }).returning({ id: visits.id });
     await tx.insert(visitLines).values({
       visitId: v.id, serviceTypeId: s?.id ?? null, description: withAreaNote(line.description, line, names), quantity: item.quantity, budgetedHours: item.budgetedHours,
-      unitPriceCents: item.unitPriceCents, amountCents, taxRate: lineTaxRate(s?.taxable, rate), lawnArea: line.lawnArea, lawnAreaSqFt: null, sortOrder: 0,
+      unitPriceCents: item.unitPriceCents, amountCents, taxRate: lineTaxRate(s?.taxable, rate), lawnArea: line.lawnArea, lawnAreaSqFt: null,
+      treatedArea: isTreatedArea(item.treatedArea) ? item.treatedArea : line.treatedArea, sortOrder: 0,
     });
     if (trip > 0) await tx.insert(visitLines).values({ visitId: v.id, serviceTypeId: null, description: TRIP_CHARGE_LABEL, quantity: 1, budgetedHours: null, unitPriceCents: trip, amountCents: trip, taxRate: 0, sortOrder: 1 });
     if (people.length) await tx.insert(visitAssignees).values(people.map((employeeId) => ({ visitId: v.id, employeeId })));
@@ -192,10 +194,11 @@ export async function enrollPackage(companyId: string, me: string | null, body: 
     }).returning();
     await tx.insert(propertyPackageRounds).values(picks.map(({ round, pick }) => ({
       propertyPackageId: e.id, roundId: round.id, included: !!pick?.include, quantity: pick?.quantity ?? 1, unitPriceCents: pick?.unitPriceCents ?? null, budgetedHours: pick?.budgetedHours ?? round.budgetedHours ?? null,
+      treatedArea: pick?.treatedArea ?? null,
     })));
     const wanted = picks.filter(({ pick }) => pick?.include);
     const items = wanted.filter(({ round, pick }) => !roundMissed(round, today) || pick!.scheduleMissed)
-      .map(({ round, pick }) => ({ round, quantity: pick!.quantity, unitPriceCents: pick!.unitPriceCents!, budgetedHours: pick!.budgetedHours ?? round.budgetedHours ?? null, missed: roundMissed(round, today) }));
+      .map(({ round, pick }) => ({ round, quantity: pick!.quantity, unitPriceCents: pick!.unitPriceCents!, budgetedHours: pick!.budgetedHours ?? round.budgetedHours ?? null, missed: roundMissed(round, today), treatedArea: pick!.treatedArea ?? null }));
     return { id: e.id, name: pkg.name, propertyId: property.id, created: await makeRoundVisits(tx, { companyId, me, enrollment: e, items }), missed: wanted.length - items.length };
   };
   return o.tx ? run(o.tx) : db.transaction(run);
@@ -378,7 +381,7 @@ const routes: FastifyPluginAsync = async (app) => {
         .where(and(eq(propertyPackageRounds.propertyPackageId, e.id), eq(propertyPackageRounds.included, true))).orderBy(asc(packageLines.sortOrder));
       const have = new Set((await tx.select({ id: visits.packageRoundId }).from(visits).where(eq(visits.propertyPackageId, e.id))).map((v) => v.id));
       const items = rounds.filter(({ r, round }) => !have.has(round.id) && !roundMissed(round, today) && r.unitPriceCents != null)
-        .map(({ r, round }) => ({ round, quantity: r.quantity, unitPriceCents: r.unitPriceCents!, budgetedHours: r.budgetedHours, missed: false }));
+        .map(({ r, round }) => ({ round, quantity: r.quantity, unitPriceCents: r.unitPriceCents!, budgetedHours: r.budgetedHours, missed: false, treatedArea: r.treatedArea }));
       return makeRoundVisits(tx, { companyId, me, enrollment: { ...e, status: "active" }, items });
     });
     return { ...(await enrollmentViews(companyId, { id: e.id }))[0], created };

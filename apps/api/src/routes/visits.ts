@@ -10,16 +10,18 @@ import {
   cleanFormAnswers, cleanFormSignatures, formAnswersSchema, formChanges, formFields, isImageType, isSigned, missingRequired,
   visitCompleteSchema, visitLineHours, visitNumber, visitSchema, visitSkipSchema, visitTotal, visitUpdateSchema,
   describeVisitRule, legacyVisitRule, normalizeRule, seriesDates, visitSeriesChangeSchema, visitSeriesDateSchema, type VisitTemplate,
-  areaNames, lineAreaValues, withAreaNote,
+  areaNames, asTreatedArea, lineAreaValues, techNoteSchema, withAreaNote, type TechNoteInput,
   type VisitStatus, type VisitUpdate,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import type { Tx } from "../lib/crm";
-import { crews, crmTags, customers, employees, estimates, invoiceLines, invoices, properties, propertyAssignments, propertyContacts, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
+import { techNoteViews, techNotes, crews, crmTags, customers, employees, estimates, invoiceLines, invoices, properties, propertyAssignments, propertyContacts, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
 import { addFormHistory, applyFlags, autoFormIds, emailCopiesAfter, emailEntry, entryPdf, formHistory, formsByVisit, formsFor, formsLocked, formsStillNeeded, syncVisitForms } from "../lib/visitForms";
 import { authenticate, isManager } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { retimeStops } from "../lib/stopTimes";
+import { withTreatedAreas } from "../lib/treatedAreas";
+import { crewNotes, notesForVisits, officeNotes, packageServices } from "../lib/techNotes";
 import { addDays, billingSettings } from "../lib/invoices";
 import { fieldsFor, jobSources, newRecordCustom, updatedCustom } from "../lib/customFields";
 import { companyToday } from "../lib/payRates";
@@ -79,6 +81,8 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
   const cr = crewIds.length ? await db.select({ id: crews.id, name: crews.name, color: crews.color }).from(crews).where(inArray(crews.id, crewIds)) : [];
   const forms = await formsByVisit(ids);
   const levels = await agreementsById(rows.map((v) => (v.billing === "level" ? v.levelAgreementId : null)));
+  // Notes for the tech in effect today: shown when they tap Arrived, and on the work order.
+  const notes = await crewNotes(rows, await companyToday(req.user.companyId));
   const name = (id: string | null) => { const e = es.find((x) => x.id === id); return e ? `${e.firstName} ${e.lastName}` : null; };
   return rows.map((v) => {
     const c = cs.find((x) => x.id === v.customerId)!;
@@ -103,6 +107,7 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
       fileCount: fileCounts.find((x) => x.visitId === v.id)?.n ?? 0,
       /** Its visit forms, and whether each has been submitted. */
       forms: forms.get(v.id) ?? [],
+      techNotes: notes.get(v.id) ?? [],
       tags: (v.tagIds ?? []).map((id) => tagRows.find((t) => t.id === id)).filter((t): t is { id: string; name: string; color: string } => !!t),
       invoiced: invoicesItself ? !!i && i.status !== "void" : null,
       trackedMinutes: minutesBetween(v.startedAt, v.completedAt),
@@ -175,7 +180,7 @@ const fields = (b: VisitUpdate) => ({
 });
 const lineRows = (visitId: string, b: VisitUpdate) => b.lines.map((l, i) => ({
   visitId, serviceTypeId: l.serviceTypeId ?? null, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours ?? null,
-  unitPriceCents: l.unitPriceCents, amountCents: lineAmount(l), taxRate: l.taxRate ?? 0, ...lineAreaValues(l), sortOrder: i,
+  unitPriceCents: l.unitPriceCents, amountCents: lineAmount(l), taxRate: l.taxRate ?? 0, ...lineAreaValues(l), treatedArea: asTreatedArea(l.treatedArea), sortOrder: i,
 }));
 
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
@@ -334,6 +339,8 @@ const routes: FastifyPluginAsync = async (app) => {
     requireManager(req);
     const body = parse(visitSchema, req.body);
     const { companyId, sub: me } = req.user;
+    // Each line treats what was picked on it, else what its service treats.
+    body.lines = await withTreatedAreas(companyId, body.lines);
     const crew = await checkInput(companyId, body);
     // The forms picked for it; when the form isn't asked (not from the work order form), the ones set to attach to every new work order.
     // (Automatic ones: set for every work order, or tied to one of its services.)
@@ -369,7 +376,7 @@ const routes: FastifyPluginAsync = async (app) => {
             budgetedHours: body.budgetedHours ?? null, priority: body.priority ?? "normal", windowStart: body.windowStart ?? null, windowEnd: body.windowStart ? body.windowEnd ?? null : null,
             custom: custom as Record<string, unknown>,
           },
-          lines: body.lines.map((l) => ({ serviceTypeId: l.serviceTypeId ?? null, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours ?? null, unitPriceCents: l.unitPriceCents, taxRate: l.taxRate ?? 0, ...lineAreaValues(l) })),
+          lines: body.lines.map((l) => ({ serviceTypeId: l.serviceTypeId ?? null, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours ?? null, unitPriceCents: l.unitPriceCents, taxRate: l.taxRate ?? 0, ...lineAreaValues(l), treatedArea: asTreatedArea(l.treatedArea) })),
           assigneeIds: crew, formIds: forms.map((f) => f.id),
         };
         await createSeriesRow(tx, { companyId, seriesId, customerId: body.customerId, start: body.date!, rule: rule!, offMonths: body.offMonths, dates: dates as string[], template, label: label! });
@@ -402,6 +409,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const v = await findVisit(req, req.params.id);
     const body = parse(visitUpdateSchema, req.body);
     const { companyId, sub: me } = req.user;
+    body.lines = await withTreatedAreas(companyId, body.lines);
     const crew = await checkInput(companyId, body, v.levelAgreementId);
     const forms = body.formIds ? await formsFor(companyId, body.formIds) : null;
     const before = new Set((await db.select({ id: visitAssignees.employeeId }).from(visitAssignees).where(eq(visitAssignees.visitId, v.id))).map((r) => r.id));
@@ -466,7 +474,7 @@ const routes: FastifyPluginAsync = async (app) => {
       if (chemicals) await snapshotFromTech(tx, v.id, req.user.companyId, chemicals);
       else await snapshotVisitProducts(tx, v.id, req.user.companyId);
       // The chemical application record (ODAFF), from what it applied and who, where and when.
-      await createApplicationRecord(tx, v.id, req.user.companyId, chemicals?.site);
+      await createApplicationRecord(tx, v.id, req.user.companyId, chemicals);
     });
     // The time it counts for in budgeted hours, with any side-by-side stops sorted out.
     if (v.startedAt) await retimeStops(v.companyId, { startedAt: v.startedAt, completedAt: new Date() }).catch((err) => req.log.error({ err }, "stop times"));
@@ -501,6 +509,67 @@ const routes: FastifyPluginAsync = async (app) => {
     // Stops it was side by side with are timed again without it.
     if (v.status === "completed" && v.startedAt && v.completedAt) await retimeStops(v.companyId, { startedAt: v.startedAt, completedAt: v.completedAt }).catch((err) => req.log.error({ err }, "stop times"));
     return reply(req, v.id);
+  });
+
+  /* ── Notes for the tech: shown when they tap Arrived ── */
+
+  /** Every note on the work order (in effect today or not), and its package's services for By service. */
+  app.get<{ Params: { id: string } }>("/:id/tech-notes", async (req) => {
+    const v = await findVisit(req, req.params.id);
+    const today = await companyToday(req.user.companyId);
+    return { notes: await officeNotes(v, today), package: v.propertyPackageId ? await packageServices(v.propertyPackageId) : null, canEdit: canManageVisits(req) };
+  });
+  /** A note's saved form: on this work order, or on its package on the property (all of it, or some of its services). */
+  const noteValues = async (v: Visit, body: TechNoteInput) => {
+    if (body.scope !== "visit" && !v.propertyPackageId) throw new HttpError(400, "Only a work order from a package can have a Master or By service note");
+    let serviceTypeIds: string[] = [];
+    if (body.scope === "service") {
+      const pkg = await packageServices(v.propertyPackageId!);
+      const ok = new Set(pkg?.services.map((x) => x.id));
+      serviceTypeIds = [...new Set(body.serviceTypeIds)];
+      if (serviceTypeIds.some((id) => !ok.has(id))) throw new HttpError(400, "Pick services from this work order's package");
+    }
+    return {
+      scope: body.scope, body: body.body, serviceTypeIds, startDate: body.startDate ?? null, endDate: body.endDate ?? null, propertyId: v.propertyId,
+      visitId: body.scope === "visit" ? v.id : null, propertyPackageId: body.scope === "visit" ? null : v.propertyPackageId,
+    };
+  };
+  /** A note this work order shows (its own or its package's), or 404. */
+  const findNote = async (v: Visit, noteId: string) => {
+    const n = ((await notesForVisits([v])).get(v.id) ?? []).find((x) => x.id === noteId);
+    if (!n) notFound("Note");
+    return n;
+  };
+  app.post<{ Params: { id: string } }>("/:id/tech-notes", async (req) => {
+    requireManager(req);
+    const v = await findVisit(req, req.params.id);
+    const values = await noteValues(v, parse(techNoteSchema, req.body));
+    const [n] = await db.insert(techNotes).values({ ...values, companyId: req.user.companyId, createdById: req.user.sub, updatedById: req.user.sub }).returning({ id: techNotes.id });
+    return { id: n.id, notes: await officeNotes(v, await companyToday(req.user.companyId)) };
+  });
+  app.put<{ Params: { id: string; noteId: string } }>("/:id/tech-notes/:noteId", async (req) => {
+    requireManager(req);
+    const v = await findVisit(req, req.params.id);
+    const n = await findNote(v, req.params.noteId);
+    const values = await noteValues(v, parse(techNoteSchema, req.body));
+    await db.update(techNotes).set({ ...values, updatedById: req.user.sub, updatedAt: new Date() }).where(eq(techNotes.id, n.id));
+    return { notes: await officeNotes(v, await companyToday(req.user.companyId)) };
+  });
+  app.delete<{ Params: { id: string; noteId: string } }>("/:id/tech-notes/:noteId", async (req) => {
+    requireManager(req);
+    const v = await findVisit(req, req.params.id);
+    const n = await findNote(v, req.params.noteId);
+    await db.delete(techNotes).where(eq(techNotes.id, n.id));
+    return { notes: await officeNotes(v, await companyToday(req.user.companyId)) };
+  });
+  /** The tech tapped "Got it": kept, so the office can see who read which note on which work order. */
+  app.post<{ Params: { id: string } }>("/:id/tech-notes/seen", async (req) => {
+    const v = await crewAction(req, req.params.id);
+    const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).max(50) }), req.body ?? {});
+    const mine = new Set(((await notesForVisits([v])).get(v.id) ?? []).map((n) => n.id));
+    const rows = [...new Set(ids)].filter((id) => mine.has(id)).map((noteId) => ({ noteId, visitId: v.id, employeeId: req.user.sub }));
+    if (rows.length) await db.insert(techNoteViews).values(rows).onConflictDoNothing();
+    return { ok: true, seen: rows.length };
   });
 
   /* ── Visit forms on the work order ── */

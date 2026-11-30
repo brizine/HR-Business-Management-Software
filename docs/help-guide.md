@@ -583,6 +583,17 @@ billing; admins change prices).
   down at, and any mixes, each with optional from/until dates. It is the same list as Chemical Tracking →
   Services, so change it in either place. Those products set the service's material cost and what the tech sees
   filled in when completing the work order.
+- **Chemical treated area:** every service says what its lines treat: **Lawn** (to start with), **Trees &
+  Shrubs** or **Bare Ground**. Set it on the service form. Every line for a service added to a property (on a work
+  order, a recurring work order, an estimate, or a package's round when you put the package on a property) has a
+  **Chemical treated area** drop-down under its description, starting on the service's; change it there for one
+  customer. Changing a service's treated area also changes its lines on work orders not yet done (a line someone
+  set by hand keeps theirs). It ties into Chemical Tracking: a completed work order makes **one chemical record
+  per treated area**, each with its own site, area treated, tank mix and products (a lawn round and a shrub spray
+  on one visit make a Lawn record and a Trees & Shrubs record). The record's **site** is what the tech typed for
+  that area, else the service's site wording (Chemical Tracking → Services) when the line treats what the service
+  usually does, else the area's name ("Trees & Shrubs"). The records log has a **Treated area** filter, and the CSV
+  and PDF exports show it. The customer still gets one notice per visit, listing everything applied.
 - **Copy:** each service has a **Copy** button. It opens a new service with everything the other one has
   (pricing, tiers, time estimate, invoice description, taxable and chemical ticks, products and mixes) under the
   name "… (copy)". Change what differs, rename it and save; the original is not touched.
@@ -1651,7 +1662,19 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   the ones they're on, without prices.
 - **The crew's steps** (website or phone): **Arrived (on site)**, then **Completed** (with optional notes), or
   **Skip** with a reason. The time from arriving to finishing is kept as **time on site**. **Undo** reopens it
-  (not once it's on an invoice).
+  (not once it's on an invoice). On a chemical work order, Completed asks what was applied: each product says
+  which **treated area** it went on (Lawn, Trees & Shrubs, Bare Ground; its service line's to start with), and
+  each area in use has its own **area treated** and **site**. Each area becomes its own chemical record.
+- **Notes for the tech:** on a work order, **Notes for the Tech → Add a note** (Customers & billing managers). The
+  note **pops up when the tech taps Arrived** (on the website or the phone), and shows on the work order while
+  they're there. They tap **Got it**, and the box shows who read it and when.
+  - **Applies to:** **This work order only**; or, on a work order from a package, **Master** (every work order from
+    that package on this property, now and later) or **By service** (the package's work orders for the services
+    you tick, such as only the shrub rounds).
+  - **Starts / Ends** (optional) make a note temporary: it shows only on those days ("gate code changed this
+    week"). Leave both blank to keep it. A note outside its dates stays in the box, greyed, for the office.
+  - **Change** or **Delete** a note from any work order it shows on; a Master or By service note changes or goes
+    from all of them.
 - **Photos & documents** (like Homeworks'): on a work order, drop files on the box or **Add** them: photos (JPG,
   PNG, HEIC, WebP, GIF), PDFs and short videos (MP4, MOV), up to 25 MB each and 40 per work order. Big photos are
   shrunk before they're sent. Click one to see it full size (← → to page through), add a **caption** (Before,

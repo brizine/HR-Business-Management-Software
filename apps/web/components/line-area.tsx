@@ -1,5 +1,5 @@
 "use client";
-import { areaFieldId, lawnAreaNote, lineSqFt, sizeChoices, type LawnArea, type LawnSizes } from "@crewdesk/shared";
+import { TREATED_AREAS, TREATED_AREA_LABELS, areaFieldId, asTreatedArea, lawnAreaNote, lineSqFt, sizeChoices, type LawnArea, type LawnSizes, type TreatedArea } from "@crewdesk/shared";
 import { useCustomFields } from "./custom-fields";
 
 /**
@@ -75,4 +75,19 @@ export function areaSummary(l: { description?: string; lawnArea?: string | null;
   const v = l.lawnArea === "custom" ? null : lineSqFt(l, property);
   const said = !!note && (l.description ?? "").toLowerCase().includes(note);
   return [said ? "" : note, v ? `${n(v)} sq ft` : ""].filter(Boolean).join(", ");
+}
+
+/**
+ * What a service line treats for chemical records: Lawn, Trees & Shrubs or Bare Ground. It starts on
+ * the service's own (set on the price list); the chemicals the line puts down go on that area's record.
+ */
+export function TreatedAreaPicker({ value, onChange, label }: { value: TreatedArea; onChange: (v: TreatedArea) => void; label: string }) {
+  return (
+    <label className="line-treated" title="Chemical records are made one per treated area, with this line's chemicals on this area's record.">
+      <span className="muted">Chemical treated area</span>
+      <select aria-label={label} value={value} onChange={(e) => onChange(asTreatedArea(e.target.value))}>
+        {TREATED_AREAS.map((a) => <option key={a} value={a}>{TREATED_AREA_LABELS[a]}</option>)}
+      </select>
+    </label>
+  );
 }

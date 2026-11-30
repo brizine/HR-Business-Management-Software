@@ -94,9 +94,23 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
 
   const post = async (id: string, path: string, body: object = {}) => {
     setBusy(id);
-    try { await api(`/visits/${id}/${path}`, { method: "POST", body }); setWriting(null); setChem(null); await list.reload(); }
+    try {
+      const v = await api<{ techNotes?: { id: string; body: string; dates?: string }[] }>(`/visits/${id}/${path}`, { method: "POST", body });
+      setWriting(null); setChem(null);
+      await list.reload();
+      // Arrived: the notes for this stop pop up; "Got it" is kept so the office knows they were read.
+      if (path === "start" && v.techNotes?.length) showTechNotes(id, v.techNotes);
+    }
     catch (e) { Alert.alert("Couldn't save that", (e as Error).message); }
     setBusy(null);
+  };
+  const showTechNotes = (id: string, notes: { id: string; body: string; dates?: string }[]) => {
+    Alert.alert(
+      notes.length === 1 ? "Note for this stop" : "Notes for this stop",
+      notes.map((n) => `${n.body}${n.dates ? ` (${n.dates})` : ""}`).join("\n\n"),
+      [{ text: "Got it", onPress: () => { api(`/visits/${id}/tech-notes/seen`, { method: "POST", body: { ids: notes.map((n) => n.id) } }).catch(() => {}); } }],
+      { cancelable: false },
+    );
   };
 
   if (!items.length) return list.data ? <Card title="My work orders"><Txt muted>No work orders this week.</Txt></Card> : null;
@@ -130,6 +144,9 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
               {p?.accessNotes ? <Txt muted>{p.accessNotes}</Txt> : null}
               {v.lines.length ? <Txt muted>{v.lines.map((l: any) => `${l.description}${l.quantity !== 1 ? ` × ${l.quantity}` : ""}`).join(" · ")}</Txt> : null}
               {v.notes ? <Txt muted numberOfLines={4}>{v.notes}</Txt> : null}
+              {(v.techNotes ?? []).map((n: { id: string; body: string; dates?: string }) => (
+                <Txt key={n.id} style={{ fontWeight: "600" }}>Note: {n.body}{n.dates ? <Txt muted> ({n.dates})</Txt> : null}</Txt>
+              ))}
               {v.budgetedHours ? <Txt muted>{v.budgetedHours} h budgeted</Txt> : null}
               {v.fileCount ? <Txt muted>📎 {v.fileCount} photo{v.fileCount === 1 ? "" : "s"} or document{v.fileCount === 1 ? "" : "s"}</Txt> : null}
             </View>
