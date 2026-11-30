@@ -513,31 +513,44 @@ export function WaitMap({ rows, colors, selected, onToggle, onSelect, onSelectio
   const live = useRef({ pins: [] as WaitRow[], selected, onSelect, onSelection });
   live.current = { pins: [...mapped, ...ghostRows], selected, onSelect, onSelection };
 
-  // Group Selection: drag a box on the map to tick every pin inside. The box then stays: drag a
-  // corner or an edge to resize it, or the box itself to move it, and the ticks follow. Around the
-  // box the map drags as usual. Done (or Esc) takes the box away and leaves the ticks.
+  // Group Selection: drag a box on the map to tick every pin inside. The shape then stays to be adjusted:
+  // drag a corner to move it, or pull a side's middle dot out to add a corner there (a point, like a
+  // triangle, rather than moving the whole side); double-click a corner to take it out. Drag inside the
+  // shape to move it. The ticks follow. Around it the map drags as usual. Done (or Esc) takes it away and
+  // leaves the ticks.
   useEffect(() => {
     const m = map.current, Lf = L.current, box = el.current;
     if (!ready || !m || !Lf || !box || !boxMode) return;
     type LL = import("leaflet").LatLng;
-    type Bounds = import("leaflet").LatLngBounds;
-    const SPOTS = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
-    let rect: import("leaflet").Rectangle | null = null;
-    let handles: import("leaflet").Marker[] = [];
-    let owned = new Set<string>();                       // the pins the box itself ticked
+    type Pt = [number, number];
+    let shape: import("leaflet").Polygon | null = null;
+    /** The shape's corners, in order around it. */
+    let pts: Pt[] = [];
+    let corners: import("leaflet").Marker[] = [];
+    let mids: import("leaflet").Marker[] = [];
+    let owned = new Set<string>();                       // the pins the shape itself ticked
     let frame = 0;
     let drawing: { from: LL; x: number; y: number } | null = null;
-    let moving: { from: LL; bounds: Bounds } | null = null;
+    let moving: { from: LL; pts: Pt[] } | null = null;
     m.dragging.disable();
+    m.doubleClickZoom.disable();
     box.style.cursor = "crosshair";
     const at = (e: PointerEvent) => m.mouseEventToLatLng(e as unknown as MouseEvent);
 
-    /** Tick what the box holds now; untick what it had ticked and no longer holds. Ticks made by hand are left alone. */
+    /** Whether a spot is inside the shape (counting crossings of a line from it, sides as straight on the map). */
+    const holds = (lat: number, lng: number) => {
+      let yes = false;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const [yi, xi] = pts[i], [yj, xj] = pts[j];
+        if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) yes = !yes;
+      }
+      return yes;
+    };
+    /** Tick what the shape holds now; untick what it had ticked and no longer holds. Ticks made by hand are left alone. */
     const apply = () => {
       frame = 0;
-      if (!rect) return;
-      const b = rect.getBounds();
-      const inside = live.current.pins.filter((r) => b.contains([r.property.lat!, r.property.lng!])).map((r) => r.id);
+      if (!shape || pts.length < 3) return;
+      const inside = live.current.pins.filter((r) => holds(r.property.lat!, r.property.lng!)).map((r) => r.id);
       const now = live.current.selected;
       const next = new Set([...now].filter((id) => !owned.has(id)));
       const mine = new Set<string>();
@@ -548,64 +561,84 @@ export function WaitMap({ rows, colors, selected, onToggle, onSelect, onSelectio
       if (live.current.onSelection) live.current.onSelection([...next]); else live.current.onSelect(inside);
     };
     const soon = () => { if (!frame) frame = requestAnimationFrame(apply); };
-
-    const spot = (b: Bounds, k: (typeof SPOTS)[number]): [number, number] => {
-      const n = b.getNorth(), so = b.getSouth(), e = b.getEast(), w = b.getWest();
-      return [k.includes("n") ? n : k.includes("s") ? so : (n + so) / 2, k.includes("e") ? e : k.includes("w") ? w : (e + w) / 2];
+    const redraw = () => shape?.setLatLngs(pts);
+    const middle = (i: number): Pt => { const a = pts[i], b = pts[(i + 1) % pts.length]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+    const ll = (h: import("leaflet").Marker): Pt => { const p = h.getLatLng(); return [p.lat, p.lng]; };
+    /** Every handle where it belongs (all but the one being dragged). */
+    const place = (skip?: import("leaflet").Marker) => {
+      corners.forEach((h, i) => { if (h !== skip) h.setLatLng(pts[i]); });
+      mids.forEach((h, i) => { if (h !== skip) h.setLatLng(middle(i)); });
     };
-    const place = (skip?: import("leaflet").Marker) => { const b = rect!.getBounds(); handles.forEach((h, i) => { if (h !== skip) h.setLatLng(spot(b, SPOTS[i])); }); };
-    /** Eight handles: the corners resize both ways, the edges one way. */
+    const clearHandles = () => { corners.forEach((h) => h.remove()); mids.forEach((h) => h.remove()); corners = []; mids = []; };
+    /** A handle on each corner (drag it; double-click takes it out), and a dot in the middle of each side to pull a new corner out of. */
     const addHandles = () => {
-      handles = SPOTS.map((k) => {
-        const h = Lf.marker(spot(rect!.getBounds(), k), {
-          draggable: true, keyboard: false, zIndexOffset: 2000, title: "Drag to resize the box",
-          icon: Lf.divIcon({ className: `wl-sel-grab ${k}`, iconSize: [26, 26], iconAnchor: [13, 13], html: `<span class="wl-sel-handle"></span>` }),
+      clearHandles();
+      corners = pts.map((p, i) => {
+        const h = Lf.marker(p, {
+          draggable: true, keyboard: false, zIndexOffset: 2000, title: pts.length > 3 ? "Drag to move this corner. Double-click to take it out." : "Drag to move this corner",
+          icon: Lf.divIcon({ className: "wl-sel-grab corner", iconSize: [26, 26], iconAnchor: [13, 13], html: `<span class="wl-sel-handle"></span>` }),
         }).addTo(m);
-        let held: Bounds = rect!.getBounds();
-        h.on("dragstart", () => { held = rect!.getBounds(); });
-        h.on("drag", () => {
-          const p = h.getLatLng();
-          const n = k.includes("n") ? p.lat : held.getNorth(), so = k.includes("s") ? p.lat : held.getSouth();
-          const e = k.includes("e") ? p.lng : held.getEast(), w = k.includes("w") ? p.lng : held.getWest();
-          rect!.setBounds(Lf.latLngBounds([n, w], [so, e]));
-          place(h); soon();
-        });
+        h.on("drag", () => { pts[i] = ll(h); redraw(); place(h); soon(); });
         h.on("dragend", () => { place(); soon(); });
+        h.on("dblclick", (e) => {
+          Lf.DomEvent.stop(e);
+          if (pts.length <= 3) return;
+          pts.splice(i, 1);
+          redraw(); addHandles(); soon();
+        });
+        return h;
+      });
+      mids = pts.map((_, i) => {
+        const h = Lf.marker(middle(i), {
+          draggable: true, keyboard: false, zIndexOffset: 1900, title: "Drag to pull out a new corner here",
+          icon: Lf.divIcon({ className: "wl-sel-grab mid", iconSize: [22, 22], iconAnchor: [11, 11], html: `<span class="wl-sel-mid"></span>` }),
+        }).addTo(m);
+        // Pulling it out puts a new corner in the side, between the two it joins; the rest of the side stays put.
+        h.on("dragstart", () => { pts.splice(i + 1, 0, ll(h)); });
+        h.on("drag", () => { pts[i + 1] = ll(h); redraw(); soon(); });
+        h.on("dragend", () => { redraw(); addHandles(); soon(); });
         return h;
       });
     };
 
-    // Pins, the box's own handles and the map's buttons keep their own clicks and drags.
+    // Pins, the shape's own handles and the map's buttons keep their own clicks and drags.
     const theirs = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.(".leaflet-control, .leaflet-marker-icon");
     const down = (e: PointerEvent) => {
       if (e.button > 0 || theirs(e.target)) return;
       const p = at(e);
-      if (rect && !drawing) {
-        // Inside the box: move it. Outside: the map drags as usual.
-        if (!rect.getBounds().contains(p)) return;
+      if (shape && !drawing) {
+        // Inside the shape: move it. Outside: the map drags as usual.
+        if (!holds(p.lat, p.lng)) return;
         m.dragging.disable();
-        moving = { from: p, bounds: rect.getBounds() };
+        moving = { from: p, pts: pts.map((x) => [...x] as Pt) };
       } else {
         drawing = { from: p, x: e.clientX, y: e.clientY };
-        rect = Lf.rectangle(Lf.latLngBounds(p, p), { color: "#111827", weight: 1.5, dashArray: "5 4", fillOpacity: 0.08, className: "wl-sel-box" }).addTo(m);
+        pts = [[p.lat, p.lng], [p.lat, p.lng], [p.lat, p.lng], [p.lat, p.lng]];
+        shape = Lf.polygon(pts, { color: "#111827", weight: 1.5, dashArray: "5 4", fillOpacity: 0.08, className: "wl-sel-box" }).addTo(m);
       }
       box.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
-      if (drawing && rect) { rect.setBounds(Lf.latLngBounds(drawing.from, at(e))); soon(); return; }
-      if (!moving || !rect) return;
-      const p = at(e), dLat = p.lat - moving.from.lat, dLng = p.lng - moving.from.lng, b = moving.bounds;
-      rect.setBounds(Lf.latLngBounds([b.getSouth() + dLat, b.getWest() + dLng], [b.getNorth() + dLat, b.getEast() + dLng]));
-      place(); soon();
+      if (drawing && shape) {
+        // While drawing it's a box: the corner you started from and the one under the pointer.
+        const a = drawing.from, b = at(e);
+        pts = [[a.lat, a.lng], [a.lat, b.lng], [b.lat, b.lng], [b.lat, a.lng]];
+        redraw(); soon();
+        return;
+      }
+      if (!moving || !shape) return;
+      const p = at(e), dLat = p.lat - moving.from.lat, dLng = p.lng - moving.from.lng;
+      pts = moving.pts.map(([lat, lng]) => [lat + dLat, lng + dLng] as Pt);
+      redraw(); place(); soon();
     };
     const up = (e: PointerEvent) => {
       if (moving) { moving = null; m.dragging.enable(); soon(); return; }
-      if (!drawing || !rect) return;
+      if (!drawing || !shape) return;
       const click = Math.hypot(e.clientX - drawing.x, e.clientY - drawing.y) < 6;
       drawing = null;
       // A click isn't a box: wait for a drag.
-      if (click) { rect.remove(); rect = null; return; }
-      // The box stays to be adjusted, and the map drags again around it.
+      if (click) { shape.remove(); shape = null; pts = []; return; }
+      // The shape stays to be adjusted, and the map drags again around it.
       m.dragging.enable();
       box.style.cursor = "";
       addHandles();
@@ -622,8 +655,8 @@ export function WaitMap({ rows, colors, selected, onToggle, onSelect, onSelectio
       box.removeEventListener("pointerdown", down, true); box.removeEventListener("pointermove", move); box.removeEventListener("pointerup", up); box.removeEventListener("pointercancel", up);
       document.removeEventListener("keydown", esc);
       if (frame) cancelAnimationFrame(frame);
-      rect?.remove(); handles.forEach((h) => h.remove());
-      m.dragging.enable(); box.style.cursor = "";
+      shape?.remove(); clearHandles();
+      m.dragging.enable(); m.doubleClickZoom.enable(); box.style.cursor = "";
       setBoxed(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -653,13 +686,13 @@ export function WaitMap({ rows, colors, selected, onToggle, onSelect, onSelectio
       <div className="wl-map-bar">
         <strong>Map</strong>
         {boxMode
-          ? <span className="muted" role="status">{boxed ? "Drag a corner or an edge to resize the box, or the box itself to move it. The ticks follow." : "Drag a box around the pins you want."}</span>
+          ? <span className="muted" role="status">{boxed ? "Drag a corner to move it, or a side's middle dot to pull out a new corner. Double-click a corner to take it out; drag inside to move it all. The ticks follow." : "Drag a box around the pins you want."}</span>
           : <span className="muted">{mapped.length} on the map{unmapped ? ` · ${unmapped} without a map location` : ""}</span>}
         <span className="row" style={{ gap: 6, marginLeft: "auto" }}>
           {children}
           {!prefs.collapsed && (
             <button type="button" className={`btn sm${boxMode ? " primary" : ""}`} aria-pressed={boxMode} onClick={() => setBoxMode(!boxMode)}
-              title={boxMode && boxed ? "Take the box off the map. What it ticked stays ticked." : "Drag a box on the map to tick every pin inside it. The box stays so you can drag its corners or edges to resize it, or the box itself to move it."}>
+              title={boxMode && boxed ? "Take the shape off the map. What it ticked stays ticked." : "Drag a box on the map to tick every pin inside it. It stays so you can shape it: drag a corner, pull a side's middle dot out to add a corner, or drag inside to move it."}>
               {!boxMode ? "Group Selection" : boxed ? "Done" : "Drag on the map…"}
             </button>
           )}

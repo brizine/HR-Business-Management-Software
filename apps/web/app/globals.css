@@ -2792,10 +2792,11 @@ button.hp-card:hover { border-color: var(--primary); }
 .wl-map .wl-sel-grab { display: flex; align-items: center; justify-content: center; background: transparent; border: 0; touch-action: none; }
 .wl-sel-handle { width: 12px; height: 12px; border-radius: 3px; background: #fff; border: 2px solid #111827; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
 .wl-map .wl-sel-grab:hover .wl-sel-handle { background: #111827; }
-.wl-map .wl-sel-grab.nw, .wl-map .wl-sel-grab.se { cursor: nwse-resize; }
-.wl-map .wl-sel-grab.ne, .wl-map .wl-sel-grab.sw { cursor: nesw-resize; }
-.wl-map .wl-sel-grab.n, .wl-map .wl-sel-grab.s { cursor: ns-resize; }
-.wl-map .wl-sel-grab.e, .wl-map .wl-sel-grab.w { cursor: ew-resize; }
+.wl-map .wl-sel-grab.corner { cursor: move; }
+/* The dot in the middle of a side: pull it out to add a corner. */
+.wl-map .wl-sel-grab.mid { cursor: crosshair; }
+.wl-sel-mid { width: 10px; height: 10px; border-radius: 50%; background: rgba(255, 255, 255, .85); border: 2px solid #111827; opacity: .75; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); }
+.wl-map .wl-sel-grab.mid:hover .wl-sel-mid { opacity: 1; background: #111827; }
 
 /* ───────────── Rate chart on the price list (folds away) ───────────── */
 .rate-chart { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; background: var(--surface); }
