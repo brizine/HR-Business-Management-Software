@@ -95,19 +95,39 @@ Pick one:
 Don't leave `UPLOAD_DIR` at its default (`./uploads`): that's inside the deployed code and may be
 replaced on redeploy.
 
-## 5. A mailbox for sending email
+## 5. Sending email (Postmark)
 
-Use a mailbox on a domain whose email SiteGround hosts, e.g. `no-reply@prospraylawns.com`. In **that
-website's** Site Tools: **Email → Accounts**, create the mailbox, then open its **Mail Configuration**
-to see the outgoing (SMTP) server and port. Then:
+Crewdesk sends email through **Postmark** (the Basic plan covers 10,000 emails a month), from the
+**prospray.net** domain.
+
+1. **Sign up** at postmarkapp.com. New accounts are reviewed before they can send to outside
+   addresses; until then they only send to your own domain.
+2. **Sender signature:** under **Sender Signatures**, add the domain `prospray.net` and add the DKIM
+   and Return-Path records it shows to prospray.net's DNS (in SiteGround: **Domain → DNS Zone
+   Editor**). Wait for both to show as verified.
+3. **Server:** open the Server Postmark made for you. Its default **Transactional** stream sends
+   invoices, receipts, estimates and notices. Under **API Tokens**, copy the **Server API token**.
+4. **Broadcast stream** (for prepay offers, the same message to many customers): **Create Message
+   Stream → Broadcasts**. Note its **ID** (shown on the stream), and under the stream's **Settings**,
+   generate an **SMTP token** (an Access Key and a Secret Key). Postmark refuses promotional mail on the
+   transactional stream, so Crewdesk won't send a prepay offer until this is set.
 
 ```
-SMTP_URL=smtps://no-reply%40prospraylawns.com:MAILBOX_PASSWORD@SMTP_SERVER:465
-EMAIL_FROM="Crewdesk <no-reply@prospraylawns.com>"
+SMTP_URL=smtp://SERVER_API_TOKEN:SERVER_API_TOKEN@smtp.postmarkapp.com:587
+SMTP_BULK_URL=smtp://ACCESS_KEY:SECRET_KEY@smtp-broadcasts.postmarkapp.com:587
+EMAIL_FROM="Crewdesk <no-reply@prospray.net>"
 ```
 
-Use the server name and port SiteGround shows. With port 587, use `smtp://` instead of `smtps://`.
-(SiteGround doesn't block email ports, unlike some cloud servers.)
+`SMTP_BULK_URL` is the Broadcast stream's own SMTP (its token picks the stream). Instead of it, you can
+set `EMAIL_BULK_STREAM` to the Broadcast stream's ID: prepay offers then go through `SMTP_URL` with that
+stream named on each one. Each prepay offer email carries Crewdesk's unsubscribe link, and customers
+who unsubscribed from email aren't sent one (the offer lists them under Couldn't Send). In the
+Broadcast stream's settings, check how Postmark handles unsubscribes, so customers don't see two links.
+
+Put the tokens in only as these environment variables (step 6), never in a file in the code. Any other
+SMTP provider works too, with its own `SMTP_URL` (a SiteGround mailbox:
+`smtps://no-reply%40prospray.net:MAILBOX_PASSWORD@SMTP_SERVER:465`); without Postmark, prepay offers
+go through `SMTP_URL` like everything else.
 
 ## 6. Environment variables, then deploy
 
@@ -124,7 +144,7 @@ settings, not in a file):
 | `PUBLIC_API_URL` | `https://management.prospray.net/api` |
 | `CORS_ORIGINS` | `https://management.prospray.net` |
 | `UPLOAD_DIR` *or* `S3_*` | From step 4 |
-| `SMTP_URL`, `EMAIL_FROM` | From step 5 |
+| `SMTP_URL`, `SMTP_BULK_URL` (or `EMAIL_BULK_STREAM`), `EMAIL_FROM` | From step 5 |
 | `BACKUP_PUBLIC_KEY`, `BACKUP_DIR` | From step 12 (can be added later) |
 | `TWILIO_*` | Optional, for text messages (see README) |
 

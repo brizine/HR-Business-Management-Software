@@ -1104,6 +1104,10 @@ package plus add-ons they can tick, like aeration or grub control).
 6. **The offer's page** shows how many were sent, opened, prepaid, chose Pay As We Go, and are still waiting, with
    the money prepaid so far. **Couldn't Send** lists anyone with no email or mobile number; add it on the customer
    and **Send Again**.
+   - **Offers are bulk email:** the same message to many customers, so each email carries an **Unsubscribe** link,
+     and customers who unsubscribed from email aren't emailed the offer (Preview and Couldn't Send say so; text it
+     to them, or send them their own estimate from the estimate page). With Postmark, offers go out on its
+     **Broadcast** stream, and Crewdesk won't send one until that stream is set up on the server.
 7. **The deadline ends the whole offer:** after that day, neither button works online. To keep it going, **Edit**
    the offer and pick a later deadline (its open estimates move with it).
 

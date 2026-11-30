@@ -7,8 +7,8 @@ import { defaultPrepayWording } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
 import { randomUUID } from "node:crypto";
-import { estimates, prepayOffers, prepayments, properties, visitSeries } from "../src/db/schema";
-import { setEmailTransport, type EmailMessage } from "../src/lib/channels";
+import { customers, estimates, prepayOffers, prepayments, properties, visitSeries } from "../src/db/schema";
+import { bulkEmailSetup, setEmailTransport, type EmailMessage } from "../src/lib/channels";
 import { flushBillingSync } from "../src/lib/billingSync";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 import { TEXT_QUEUE, setTextingProvider } from "../src/lib/texting";
@@ -209,6 +209,10 @@ describe("prepay offers", () => {
     expect(m.subject).toBe("Renew for 2027 with Prepay Co and save 5%");
     expect(m.html).toContain("Prepay by");
     expect(m.html).toContain("/estimate/");
+    // The same message to many: sent the bulk way (Postmark's Broadcast stream), with the unsubscribe link.
+    expect(m.bulk).toBe(true);
+    expect(m.headers?.["List-Unsubscribe"]).toContain("/public/unsubscribe/customer");
+    expect(m.html).toContain("Unsubscribe");
     // Sent once only.
     const again = (await call("POST", `/prepay-offers/${ID.offer}/preview`, "office", { tagIds: [ID.tag2026] })).body.rows;
     expect(again.find((r: any) => r.customerId === ID.Amy).problem).toBe("Already sent this offer");
@@ -295,6 +299,39 @@ describe("prepay offers", () => {
     expect(o.expired).toBe(true);
     expect(o.estimates.find((e: any) => e.customer.id === ID.Ben).state).toBe("expired");
     expect((await call("POST", `/prepay-offers/${ID.offer}/send`, "office", { recipients: [{ customerId: ID.Dee, propertyId: ID.DeeProp }] })).body.error).toBe("The offer's deadline has passed. Pick a later one");
+  });
+
+  it("by email, an offer is bulk mail: not to customers who unsubscribed, and refused on Postmark until its Broadcast stream is set up", async () => {
+    const tag = (await call("POST", "/crm/tags", "owner", { name: "Bulk check" })).body.id;
+    const c = await call("POST", "/customers", "office", { firstName: "Fay", lastName: "Fir", email: email("fay"), tagIds: [tag], property: { street: "6 Fir St", city: "Norman", zip: "73069", lawnSqFt: 8000 } });
+    expect(c.status, JSON.stringify(c.body)).toBe(200);
+    const prop = (await call("GET", `/customers/${c.body.id}`, "office")).body.properties[0].id;
+    await db.update(customers).set({ emailOptOutAt: new Date() }).where(eq(customers.id, c.body.id));
+    const o = (await call("POST", "/prepay-offers", "office", offerBody({ name: "Bulk check" }))).body;
+    expect((await call("POST", `/prepay-offers/${o.id}/preview`, "office", { tagIds: [tag] })).body.rows).toMatchObject([{ customer: "Fay Fir", via: [], problem: "Unsubscribed from email" }]);
+    // On Postmark with no Broadcast stream set up, it isn't sent at all (never on the transactional stream).
+    const saved = { url: process.env.SMTP_URL, bulk: process.env.SMTP_BULK_URL, stream: process.env.EMAIL_BULK_STREAM };
+    try {
+      process.env.SMTP_URL = "smtp://server-token:server-token@smtp.postmarkapp.com:587";
+      delete process.env.SMTP_BULK_URL; delete process.env.EMAIL_BULK_STREAM;
+      const refused = await call("POST", `/prepay-offers/${o.id}/send`, "office", { recipients: [{ customerId: c.body.id, propertyId: prop }] });
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toMatch(/Broadcast stream/);
+    } finally {
+      for (const [k, v] of [["SMTP_URL", saved.url], ["SMTP_BULK_URL", saved.bulk], ["EMAIL_BULK_STREAM", saved.stream]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+    // Sent with email set up for it: Fay unsubscribed, so it waits under Couldn't Send.
+    mails.length = 0;
+    expect((await call("POST", `/prepay-offers/${o.id}/send`, "office", { recipients: [{ customerId: c.body.id, propertyId: prop }] })).body.made).toBe(1);
+    const v = await sent(o.id);
+    expect(v.problems).toMatchObject([{ customer: "Fay Fir", error: "Unsubscribed from email" }]);
+    expect(mails.filter((m) => m.to === email("fay"))).toHaveLength(0);
+    // The bulk setup: its own SMTP (Postmark's broadcast host and stream token), or a stream named on the usual one.
+    const pm = { SMTP_URL: "smtp://t:t@smtp.postmarkapp.com:587" };
+    expect(bulkEmailSetup(pm)).toMatchObject({ ok: false });
+    expect(bulkEmailSetup({ ...pm, EMAIL_BULK_STREAM: "broadcast" })).toEqual({ ok: true, stream: "broadcast" });
+    expect(bulkEmailSetup({ ...pm, SMTP_BULK_URL: "smtp://key:secret@smtp-broadcasts.postmarkapp.com:587" })).toEqual({ ok: true, stream: null });
+    expect(bulkEmailSetup({ SMTP_URL: "smtps://mailbox:pw@mail.example.com:465" })).toEqual({ ok: true, stream: null });
   });
 
   it("texts the price of each application, and sends again the ones that couldn't go", async () => {

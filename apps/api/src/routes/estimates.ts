@@ -178,7 +178,7 @@ const listQuery = z.object({
  * both. Everything is checked before anything goes, so a half-sent estimate is rare; a text the texting service
  * refuses is reported back. A prepay offer sends its own wording (`wording`).
  */
-export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: string | null, wording?: { email: { id: string | null; subject: string; body: string }; text: { body: string } }) {
+export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: string | null, wording?: { email: { id: string | null; subject: string; body: string }; text: { body: string } }, o: { bulk?: boolean } = {}) {
   const companyId = e.companyId;
   if (e.status === "accepted" || e.status === "declined") throw new HttpError(400, `It's already ${e.status}`);
   const [cust] = await db.select().from(customers).where(eq(customers.id, e.customerId));
@@ -204,7 +204,7 @@ export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: s
     const tpl = wording ? wording.email
       : chosen.email ?? { id: null, subject: systemTemplate("estimate_email")!.subject!, body: systemTemplate("estimate_email")!.body };
     await sendTemplateEmail({
-      companyId, template: tpl, to: to!, ctx: { estimateId: u.id, message: body.message }, transactional: true,
+      companyId, template: tpl, to: to!, ctx: { estimateId: u.id, message: body.message }, transactional: true, bulk: o.bulk,
       attachments: chosen.attachPdf || !chosen.email ? [{ filename: `Estimate-${u.number}.pdf`, content: Buffer.from(pdf), contentType: "application/pdf" }] : [],
     });
   }

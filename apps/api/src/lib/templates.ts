@@ -366,14 +366,16 @@ export async function sendTemplateEmail(o: {
   internal?: boolean;
   /** Tags only this email knows (a visit form's name). */
   vars?: TemplateVars;
+  /** One of many alike (a prepay offer): sent the bulk way (see EmailMessage.bulk), with the unsubscribe link. */
+  bulk?: boolean;
 }) {
   const transport = emailTransport();
   if (!transport) throw new Error("Email isn't set up on this server yet");
   const vars = { ...(await templateVars(o.companyId, o.ctx)), ...(o.vars ?? {}) };
   const customerId = await customerFor(o.companyId, o.ctx);
-  const m = await renderTemplateEmail(o.companyId, o.template, vars, { unsubscribeCustomerId: o.transactional || o.internal ? null : customerId });
+  const m = await renderTemplateEmail(o.companyId, o.template, vars, { unsubscribeCustomerId: (o.transactional && !o.bulk) || o.internal ? null : customerId });
   await transport.send({
-    to: o.to, cc: o.cc, subject: m.subject, text: m.text, html: m.html, headers: m.headers, fromName: m.fromName, replyTo: m.replyTo, attachments: o.attachments,
+    to: o.to, cc: o.cc, subject: m.subject, text: m.text, html: m.html, headers: m.headers, fromName: m.fromName, replyTo: m.replyTo, attachments: o.attachments, bulk: o.bulk,
     track: { companyId: o.companyId, customerId: o.internal ? null : customerId, templateId: o.template.id ?? null, keepBody: true, opens: !o.internal },
   });
   return m;

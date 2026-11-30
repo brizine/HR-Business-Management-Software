@@ -5,6 +5,7 @@ import { db } from "../db";
 import { estimates, prepayOffers } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
+import { bulkEmailSetup } from "../lib/channels";
 import { checkOffer, createOfferEstimates, findOffer, offerView, previewRecipients, resendOffer } from "../lib/prepayOffers";
 
 const values = (b: PrepayOfferInput) => {
@@ -18,6 +19,13 @@ const values = (b: PrepayOfferInput) => {
 };
 
 /** Billing → Prepay Offers: Customers & billing managers. */
+/** An offer by email goes out the bulk way; refused up front when the server's email isn't set up for it. */
+function bulkReady(o: { via: string[] }) {
+  if (!o.via.includes("email")) return;
+  const setup = bulkEmailSetup();
+  if (!setup.ok) throw new HttpError(400, setup.why);
+}
+
 const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
   app.addHook("preHandler", requireRole("manager", "customers"));
@@ -64,6 +72,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: { id: string } }>("/:id/send", async (req) => {
     const b = parse(prepaySendSchema, req.body);
     const o = await findOffer(req.user.companyId, req.params.id);
+    bulkReady(o);
     const filter = (req.body as { filter?: { tagIds?: string[]; packageId?: string | null } }).filter;
     if (filter) await db.update(prepayOffers).set({ recipients: { tagIds: filter.tagIds ?? [], packageId: filter.packageId ?? null } }).where(eq(prepayOffers.id, o.id));
     const r = await createOfferEstimates(req.user.companyId, o, b.recipients, req.user.sub);
@@ -72,6 +81,7 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Tries again to send the ones that didn't go. */
   app.post<{ Params: { id: string } }>("/:id/resend", async (req) => {
     const o = await findOffer(req.user.companyId, req.params.id);
+    bulkReady(o);
     await resendOffer(req.user.companyId, o, req.user.sub);
     return offerView(req.user.companyId, await findOffer(req.user.companyId, o.id));
   });

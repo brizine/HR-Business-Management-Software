@@ -25,6 +25,11 @@ export interface EmailMessage {
    * `keepBody` saves the plain-text message too; `opens` adds a tracking image to count opens.
    */
   track?: { companyId: string; customerId?: string | null; templateId?: string | null; keepBody?: boolean; opens?: boolean };
+  /**
+   * The same message to many customers at once (a prepay offer): sent the email service's bulk way, which for
+   * Postmark is a Broadcast stream (promotional mail on its transactional stream gets sending paused).
+   */
+  bulk?: boolean;
 }
 
 export interface EmailTransport {
@@ -34,17 +39,42 @@ export interface EmailTransport {
 /** Addresses on the reserved ".invalid" domain (test-company sign-ins) never get mail. */
 export const isUndeliverable = (to: string) => /\.invalid>?\s*$/i.test(to.trim());
 
+/**
+ * Bulk email (the same message to many customers): SMTP_BULK_URL when it's set (for Postmark, its Broadcast stream's
+ * SMTP: smtp-broadcasts.postmarkapp.com with that stream's SMTP token), else SMTP_URL; EMAIL_BULK_STREAM, when set,
+ * names the stream in Postmark's X-PM-Message-Stream header. Sending through Postmark with neither set is refused,
+ * so a bulk send never goes out on the transactional stream.
+ */
+const isPostmark = (url: string | undefined) => !!url && /postmarkapp\.com/i.test(url);
+export function bulkEmailSetup(env: Record<string, string | undefined> = process.env): { ok: true; stream: string | null } | { ok: false; why: string } {
+  const stream = env.EMAIL_BULK_STREAM?.trim() || null;
+  if (env.SMTP_BULK_URL) return { ok: true, stream };
+  if (isPostmark(env.SMTP_URL) && !stream) {
+    return { ok: false, why: "Prepay offers go out on Postmark's Broadcast stream, which isn't set up on the server yet (SMTP_BULK_URL, or EMAIL_BULK_STREAM)" };
+  }
+  return { ok: true, stream };
+}
+
 /** Any SMTP provider (Postmark, SendGrid, SES, Mailgun, Google Workspace…) via SMTP_URL. */
 class SmtpEmail implements EmailTransport {
   private transporter = nodemailer.createTransport(process.env.SMTP_URL);
+  private bulkTransporter: ReturnType<typeof nodemailer.createTransport> | null = null;
   async send(msg: EmailMessage) {
     // Test-company sign-ins use ".invalid" addresses, which can never receive mail; don't try.
     if (isUndeliverable(msg.to)) return;
-    const { fromName, cc, ...rest } = msg;
+    const { fromName, cc, bulk, ...rest } = msg;
     const configured = process.env.EMAIL_FROM ?? "Crewdesk <no-reply@example.com>";
     const address = configured.match(/<([^>]+)>/)?.[1] ?? configured;
     const from = fromName ? { name: fromName, address } : configured;
-    await this.transporter.sendMail({ ...rest, from, ...(cc?.length ? { cc: cc.filter((a) => !isUndeliverable(a)) } : {}) });
+    let transporter = this.transporter;
+    let headers = rest.headers;
+    if (bulk) {
+      const setup = bulkEmailSetup();
+      if (!setup.ok) throw new Error(setup.why);
+      if (process.env.SMTP_BULK_URL) transporter = this.bulkTransporter ??= nodemailer.createTransport(process.env.SMTP_BULK_URL);
+      if (setup.stream) headers = { ...headers, "X-PM-Message-Stream": setup.stream };
+    }
+    await transporter.sendMail({ ...rest, headers, from, ...(cc?.length ? { cc: cc.filter((a) => !isUndeliverable(a)) } : {}) });
   }
 }
 

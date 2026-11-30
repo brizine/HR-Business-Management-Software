@@ -191,14 +191,15 @@ export async function previewRecipients(companyId: string, o: Offer, f: { tagIds
     if (c.sample && !co?.testOf) continue;
     const r = await offerLines(companyId, o, t, p, c);
     const tt = estimateTotals(r.lines.filter((l) => !l.optional || l.selected), 0);
-    const canEmail = o.via.includes("email") && !!c.email;
+    const canEmail = o.via.includes("email") && !!c.email && !c.emailOptOutAt;
     const canText = o.via.includes("text") && texting && !c.textOptOutAt && !!textNumberFor(c);
     // These can't go (they're skipped if picked); nowhere to send it can, and waits under Couldn't Send.
     const blocked = already.has(p.id) ? "Already sent this offer" : r.problem ?? (r.missing.length ? `No lawn size to price ${r.missing[0]}` : null);
     out.push({
       customerId: c.id, customer: customerName(c), propertyId: p.id, address: formatAddress(p), lawnSqFt: p.lawnSqFt, totalCents: tt.totalCents,
       prepayCents: tt.totalCents - prepayDiscountCents(o.discountKind, o.discountValue, tt.subtotalCents - tt.discountCents), via: [...(canEmail ? ["email"] : []), ...(canText ? ["text"] : [])],
-      program: r.program, leftOff: r.leftOff, blocked: !!blocked, problem: blocked ?? (!canEmail && !canText ? `No ${o.via.join(" or ")} to send it by` : null),
+      program: r.program, leftOff: r.leftOff, blocked: !!blocked,
+      problem: blocked ?? (!canEmail && !canText ? (o.via.includes("email") && c.email && c.emailOptOutAt ? `Unsubscribed from email${o.via.includes("text") ? ", and no text to send it by" : ""}` : `No ${o.via.join(" or ")} to send it by`) : null),
     });
   }
   return out;
@@ -282,10 +283,16 @@ export async function sendOfferEstimates(offerId: string, by: string | null) {
   const retrying = new Set(waiting.map((w) => w.e.id));
   const problems = o.problems.filter((p) => !retrying.has(p.estimateId));
   for (const { e, c } of waiting) {
-    const via = o.via.filter((v) => (v === "email" ? !!c.email && !!emailTransport() : texting && !c.textOptOutAt && !!textNumberFor(c))) as ("email" | "text")[];
-    if (!via.length) { problems.push({ estimateId: e.id, customer: customerName(c), error: `No ${o.via.join(" or ")} to send it by` }); continue; }
+    // An offer is the same message to many: by email, not to customers who unsubscribed from email.
+    const via = o.via.filter((v) => (v === "email" ? !!c.email && !c.emailOptOutAt && !!emailTransport() : texting && !c.textOptOutAt && !!textNumberFor(c))) as ("email" | "text")[];
+    if (!via.length) {
+      const why = o.via.includes("email") && c.email && c.emailOptOutAt ? `Unsubscribed from email${o.via.includes("text") ? ", and no text to send it by" : ""}` : `No ${o.via.join(" or ")} to send it by`;
+      problems.push({ estimateId: e.id, customer: customerName(c), error: why });
+      continue;
+    }
     try {
-      const r = await sendEstimateBy(e, { via }, by, wording);
+      // On the email service's bulk stream (Postmark's Broadcast stream), with the unsubscribe link.
+      const r = await sendEstimateBy(e, { via }, by, wording, { bulk: true });
       if (r.textError) problems.push({ estimateId: e.id, customer: customerName(c), error: `Text: ${r.textError}` });
     } catch (err) {
       problems.push({ estimateId: e.id, customer: customerName(c), error: (err as Error).message });
