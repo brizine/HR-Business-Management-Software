@@ -1860,6 +1860,8 @@ export const prepayOffers = pgTable(
     discountKind: text("discount_kind").notNull().default("percent"),
     discountValue: doublePrecision("discount_value").notNull(),
     deadline: date("deadline").notNull(),
+    /** Its prepayments' discount stops for invoices dated after this (blank: it never ends). The prepaid money still pays them. */
+    discountUntil: date("discount_until"),
     via: text("via").array().notNull(),
     tagName: text("tag_name").notNull(),
     emailSubject: text("email_subject").notNull(),

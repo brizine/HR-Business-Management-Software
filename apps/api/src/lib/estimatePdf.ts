@@ -19,7 +19,7 @@ export interface PdfEstimate {
   customerNotes: string | null; terms: string | null;
   acceptUrl: string | null; accepted: { name: string | null; at: string } | null;
   /** A prepay offer: the saving, the discount on what's chosen, and what was prepaid (once it is). */
-  prepay?: { savings: string; discountCents: number; prepaidCents: number | null } | null;
+  prepay?: { savings: string; discountCents: number; prepaidCents: number | null; discountUntil?: string | null } | null;
   /** Its design, words filled in (Crewdesk's standard when there's none). */
   design?: EmailDesign;
   /** Reads a picture the design shows (the company's own). */
@@ -98,13 +98,15 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate): Promise<Uint8A
         const bg = color(p.bg);
         const lines = hasWords(p.heading) ? rich(str(p.heading), { bold: true, color: fg, w: width - 24, size: 11 })
           : text(`Prepay by ${e.validUntil ? longDay(e.validUntil) : "the deadline"} and save ${e.prepay!.savings}.`, { bold: true, color: fg, w: width - 24, size: 11 });
-        const h = lines.reduce((s, x) => s + x.h, 0) + 44;
+        const ends = e.prepay?.discountUntil ? `The discount covers services done by ${longDay(e.prepay.discountUntil)}.` : null;
+        const h = lines.reduce((s, x) => s + x.h, 0) + 44 + (ends ? 14 : 0);
         return [{ h, draw: (page, x, y) => {
           roundRect(page, x, y, width, h, num(p.radius, 10, 0, 30) * k, { fill: bg ?? rgb(1, 1, 1), border: fg, borderWidth: 1 });
           let ly = y + 10;
           for (const l of lines) { l.draw(page, x + 12, ly); ly += l.h; }
           put(page, "Prepay now", x + 12, ly + 4, { color: fg }); put(page, formatMoney(prepayCents), x + width - 12, ly + 4, { bold: true, right: true, color: fg });
           put(page, "Pay as we go", x + 12, ly + 18, { color: fg }); put(page, formatMoney(e.totalCents), x + width - 12, ly + 18, { bold: true, right: true, color: fg });
+          if (ends) put(page, ends, x + 12, ly + 32, { size: 8, color: GREY });
         } }];
       }
       case "est_program": case "est_addons": {

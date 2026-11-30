@@ -321,7 +321,13 @@ export async function startPrepay(e: Estimate, r: { selectedLineIds: string[]; n
   const [o] = await db.select().from(prepayOffers).where(eq(prepayOffers.id, e.prepayOfferId));
   const a = await prepayAmount(e, r.selectedLineIds);
   const included = a.lines.filter((l) => !l.optional || a.chosen.includes(l.id));
+  // It pays only for what they're prepaying: the program's services and the add-ons they chose, at this property, with
+  // the discount ending when the offer says. A line that isn't a price-list service can't be matched to invoices, so
+  // with one of those it pays any service there.
+  const services = included.every((l) => l.serviceTypeId) ? [...new Set(included.map((l) => l.serviceTypeId!))] : [];
   const values = {
+    serviceTypeIds: services, packageIds: [...new Set(included.map((l) => l.packageId).filter((x): x is string => !!x))],
+    propertyIds: e.propertyId ? [e.propertyId] : [], discountUntil: o?.discountUntil ?? null,
     description: `${o?.name ?? "Prepay"}${e.title ? `: ${e.title}` : ""}`.slice(0, 200),
     lines: included.map((l) => ({ serviceTypeId: l.serviceTypeId, description: l.description, quantity: Math.round(l.quantity * l.visits * 100) / 100, unitPriceCents: l.unitPriceCents })),
     coversCents: a.totalCents, discountCents: a.discountCents, amountCents: a.payCents,

@@ -55,6 +55,7 @@ export const TEMPLATE_TAGS: TemplateTag[] = [
   { tag: "ESTIMATE_TOTAL", label: "Estimate total", group: "Estimate", needs: "estimate", example: "$240.00" },
   { tag: "ESTIMATE_PRICES", label: "Price per application", group: "Estimate", needs: "estimate", example: "Fertilizer & weed control $65.00 per application (7 applications); Grub control $85.00 (optional)" },
   { tag: "PREPAY_SAVINGS", label: "Prepay discount", group: "Estimate", needs: "estimate", example: "5%" },
+  { tag: "PREPAY_DISCOUNT_ENDS", label: "Prepay discount ends", group: "Estimate", needs: "estimate", example: "December 31, 2027" },
   { tag: "ESTIMATE_VALID_UNTIL", label: "Good until", group: "Estimate", needs: "estimate", example: "December 31, 2026" },
   { tag: "ESTIMATE_LINK", label: "View and accept link", group: "Estimate", needs: "estimate", link: "View and accept your estimate", example: "View and accept your estimate" },
   { tag: "ESTIMATE_CHANGES", label: "Changes the customer asked for", group: "Estimate", needs: "estimate", example: "Can you skip the back yard?" },

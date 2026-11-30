@@ -29,7 +29,7 @@ export type EstimateData = {
     lines: EstimateLine[];
     packages?: { id: string; name: string; rounds: number; totalCents: number }[];
     /** A prepay offer: Accept prepays with the discount, or Pay As We Go; there's no Decline. */
-    prepay?: { kind: string; value: number; savings: string; discountCents: number; deadline: string | null } | null;
+    prepay?: { kind: string; value: number; savings: string; discountCents: number; deadline: string | null; discountUntil?: string | null } | null;
   };
 };
 
@@ -278,6 +278,7 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
             <button className={`pt-btn big${data.payments.enabled ? "" : " primary"}`} style={data.payments.enabled ? other : primary} onClick={() => setMode("payg")}>{word("paygText", "Pay As We Go")}</button>
           </div>
           {!data.payments.enabled && <p className="pt-muted small">To prepay and save {offer.savings}, call or email us.</p>}
+          {offer.discountUntil && <p className="pt-muted small">The prepay discount covers services done by {new Date(`${offer.discountUntil}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}.</p>}
         </>
       )}
       {mode === "accept" && (

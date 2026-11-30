@@ -100,7 +100,7 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
   const totals = estimateTotals(lines, e.discountPercent, chosen);
   const today = await companyToday(e.companyId);
   const expired = !!e.validUntil && e.validUntil < today && (e.status === "sent" || e.status === "changes");
-  const [offer] = e.prepayOfferId ? await db.select({ id: prepayOffers.id, name: prepayOffers.name }).from(prepayOffers).where(eq(prepayOffers.id, e.prepayOfferId)) : [];
+  const [offer] = e.prepayOfferId ? await db.select({ id: prepayOffers.id, name: prepayOffers.name, discountUntil: prepayOffers.discountUntil }).from(prepayOffers).where(eq(prepayOffers.id, e.prepayOfferId)) : [];
   const base = {
     id: e.id, number: e.number, title: e.title, status: e.status, statusLabel: ESTIMATE_STATUS_LABELS[e.status as keyof typeof ESTIMATE_STATUS_LABELS] ?? e.status,
     issueDate: e.issueDate, validUntil: e.validUntil, poNumber: e.poNumber, discountPercent: e.discountPercent, expired,
@@ -114,7 +114,7 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
     prepay: e.prepayOfferId ? {
       kind: e.prepayDiscountKind, value: e.prepayDiscountValue, savings: prepaySavingsText(e.prepayDiscountKind, e.prepayDiscountValue),
       discountCents: prepayDiscountCents(e.prepayDiscountKind, e.prepayDiscountValue, totals.subtotalCents - totals.discountCents),
-      deadline: e.validUntil, offerId: e.prepayOfferId, offerName: offer?.name ?? null,
+      deadline: e.validUntil, offerId: e.prepayOfferId, offerName: offer?.name ?? null, discountUntil: offer?.discountUntil ?? null,
     } : null,
     /** The package(s) on it: their rounds are always included. */
     packages: pkgs.map((p) => ({ ...p, rounds: lines.filter((l) => l.packageId === p.id).length, totalCents: lines.filter((l) => l.packageId === p.id).reduce((sum, l) => sum + l.amountCents, 0) })),
@@ -149,7 +149,7 @@ async function pdfFor(e: Estimate) {
   const paid = view.deposit && (view.deposit.status === "paid" || view.deposit.status === "clearing") ? view.deposit.cents : null;
   return estimatePdf(await companyForPdf(e.companyId), {
     design: pdfDesign(await designFor(e, "email"), await estimateVars(e)), loadImage: imageLoader(e.companyId),
-    prepay: view.prepay ? { savings: view.prepay.savings, discountCents: view.prepay.discountCents, prepaidCents: e.status === "accepted" ? paid : null } : null,
+    prepay: view.prepay ? { savings: view.prepay.savings, discountCents: view.prepay.discountCents, discountUntil: view.prepay.discountUntil, prepaidCents: e.status === "accepted" ? paid : null } : null,
     number: e.number, status: e.status, issueDate: e.issueDate, validUntil: e.validUntil, poNumber: e.poNumber, title: e.title,
     customerName: view.customer.name, customerNumber: cust.number, billTo: billToLines(cust, prop ?? null), serviceAddress: view.serviceAddress,
     lines: view.lines, subtotalCents: view.subtotalCents, discountCents: view.discountCents, discountPercent: e.discountPercent, taxCents: view.taxCents,

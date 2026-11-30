@@ -1106,7 +1106,10 @@ package plus add-ons they can tick, like aeration or grub control).
    make an estimate template with next year's package (for properties on nothing yet) and the add-ons you want to
    offer, services and packages.
 2. **New Offer.** Pick the season, the template, the **prepay discount** ($ or %; a % comes off the add-ons they
-   choose too, before tax), the **deadline**, **Send by** (email, text or both), and the layouts for email and text
+   choose too, before tax), the **deadline**, **Discount ends** (the prepay discount covers services invoiced up to
+   this day, the end of the season to start; after it, what they prepaid still pays, at full price; blank: it never
+   ends; the page and PDF tell the customer, and **{{PREPAY_DISCOUNT_ENDS}}** puts the date in the email), **Send by**
+   (email, text or both), and the layouts for email and text
    (see **Estimate layouts**). The **tag** (e.g. *PrePay2027*) is added to everyone who prepays. **Email template**
    and **Text template** are picked from Resources → **Templates**: Crewdesk's **Prepay offer** email and text to
    start with, or any you design in the email builder. In them, **{{ESTIMATE_PRICES}}** lists the price of each
@@ -1128,7 +1131,8 @@ package plus add-ons they can tick, like aeration or grub control).
    email you to make changes or cancel. Without online payments set up, only Pay As We Go shows, with a note to call
    you to prepay.
 5. **When they prepay:** the estimate is accepted, the payment becomes a **prepayment** on their account (PP-…,
-   used on their invoices as the work is done), and the offer's tag is added to them (made if you don't have it
+   used on their invoices as the work is done, and only for what they prepaid: the program's services and the add-ons
+   they chose, at that property), and the offer's tag is added to them (made if you don't have it
    yet). You get a notification either way.
 6. **The offer's page** shows how many were sent, opened, prepaid, chose Pay As We Go, and are still waiting, with
    the money prepaid so far. **Couldn't Send** lists anyone with no email or mobile number; add it on the customer

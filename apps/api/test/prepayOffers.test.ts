@@ -162,7 +162,9 @@ describe("prepay offers", () => {
     expect(bad.status).toBe(400);
     expect(bad.body.issues[0].message).toBe("A percent can't be over 100");
     expect((await call("POST", "/prepay-offers", "office", offerBody({ templateId: ID.Amy }))).status).toBe(400);
-    const o = await call("POST", "/prepay-offers", "office", offerBody());
+    // The discount can't end before the offer does.
+    expect((await call("POST", "/prepay-offers", "office", offerBody({ discountUntil: plus(today, 10) }))).body.issues[0].message).toBe("The discount can't end before the offer's deadline");
+    const o = await call("POST", "/prepay-offers", "office", offerBody({ discountUntil: plus(today, 300) }));
     expect(o.status, JSON.stringify(o.body)).toBe(200);
     expect(o.body).toMatchObject({ name: "2027 Prepay", seasonYear: 2027, tagName: "PrePay2027", savings: "5%", estimates: [], expired: false });
     ID.offer = o.body.id;
@@ -266,6 +268,11 @@ describe("prepay offers", () => {
     expect(done.body.estimate.status).toBe("accepted");
     const [pp] = await db.select().from(prepayments).where(eq(prepayments.estimateId, amy.id));
     expect(pp).toMatchObject({ status: "open", coversCents: 18500, discountCents: 925, amountCents: 17575 });
+    // It pays only for what she prepaid (the program's fertilizer and the grub add-on she chose), at her property, with
+    // the discount ending when the offer says.
+    expect([...pp.serviceTypeIds].sort()).toEqual([ID.fert, ID.grub].sort());
+    expect(pp).toMatchObject({ propertyIds: [ID.AmyProp], discountUntil: plus(today, 300) });
+    expect(pp.packageIds).toEqual([ID.pkg]);
     const tags = (await call("GET", "/crm/tags", "office")).body;
     const t2027 = (tags.tags ?? tags).find((t: any) => t.name === "PrePay2027");
     expect(t2027).toBeTruthy();

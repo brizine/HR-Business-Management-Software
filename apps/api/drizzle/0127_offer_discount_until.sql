@@ -1,0 +1,1 @@
+ALTER TABLE "prepay_offers" ADD COLUMN "discount_until" date;
