@@ -120,14 +120,47 @@ const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
   return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
 };
+/** The windows the running two-tech figure is shown for. */
+export const TWO_TECH_PERIODS = [
+  { key: "30", label: "Last 30 days", days: 30 },
+  { key: "90", label: "Last 90 days", days: 90 },
+  { key: "365", label: "Last 12 months", days: 365 },
+] as const;
+/** Fewer two-tech stops than this in a window and no figure is given for it yet. */
+export const TWO_TECH_MIN_STOPS = 3;
+
+/** One finished stop, for the running two-tech figure: what it counted for, how many were on it, its lawn-size estimate. */
+export type CrewStop = { property: string; services: string; techs: number; minutes: number; size: number | null; at: number };
+
 /**
- * The two-tech figure from the company's own stops: for each property and service done both ways, its two-tech
- * time against its one-tech time (the middle of each); the middle of those, as a percent, and how many properties
- * it's from.
+ * What two techs are actually taking, as a share of one tech's time, kept up to date from the company's own stops.
+ * Each two-tech stop is compared with what one tech takes there: the property's own one-tech stops of the same
+ * services when it has them, else its lawn-size estimate, adjusted by how the company's one-tech stops compare with
+ * their estimates (per service when there are 5 or more, else overall). The middle of those, per window.
  */
-export function learnedTwoTechPercent(groups: { one: number[]; two: number[] }[]): { percent: number | null; properties: number } {
-  const ratios = groups.filter((g) => g.one.some((m) => m > 0) && g.two.some((m) => m > 0)).map((g) => median(g.two.filter((m) => m > 0)) / median(g.one.filter((m) => m > 0)));
-  return { percent: ratios.length ? Math.round(median(ratios) * 100) : null, properties: ratios.length };
+export function twoTechRunning(stops: CrewStop[], now: number) {
+  const one = stops.filter((s) => s.techs === 1 && s.minutes > 0);
+  const place = (s: CrewStop) => `${s.property}|${s.services}`;
+  const byPlace = new Map<string, number[]>();
+  for (const s of one) byPlace.set(place(s), [...(byPlace.get(place(s)) ?? []), s.minutes]);
+  const vsSize = (xs: CrewStop[]) => xs.filter((s) => s.size != null && s.size > 0).map((s) => s.minutes / s.size!);
+  const overall = vsSize(one);
+  const perService = new Map<string, number>();
+  for (const key of new Set(one.map((s) => s.services))) {
+    const r = vsSize(one.filter((s) => s.services === key));
+    if (r.length >= 5) perService.set(key, median(r));
+  }
+  const adjust = (key: string) => perService.get(key) ?? (overall.length ? median(overall) : null);
+  const ratios = stops.filter((s) => s.techs === 2 && s.minutes > 0).map((s) => {
+    const own = byPlace.get(place(s));
+    const k = adjust(s.services);
+    const base = own ? median(own) : s.size != null && s.size > 0 && k != null ? s.size * k : null;
+    return base ? { at: s.at, ratio: s.minutes / base } : null;
+  }).filter((x): x is { at: number; ratio: number } => !!x);
+  return TWO_TECH_PERIODS.map((p) => {
+    const rs = ratios.filter((r) => r.at >= now - p.days * 86_400_000).map((r) => r.ratio);
+    return { key: p.key, label: p.label, percent: rs.length >= TWO_TECH_MIN_STOPS ? Math.round(median(rs) * 100) : null, stops: rs.length };
+  });
 }
 
 /** Stops Completed within this long of each other were finished together. */

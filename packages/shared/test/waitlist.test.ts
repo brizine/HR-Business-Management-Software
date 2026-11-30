@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crewFactor, eligibleFrom, historyMinutes, learnedTwoTechPercent, sizeMinutes, stopShares, waitBadges, waitBulkSchema, waitScheduleSchema } from "../src";
+import { crewFactor, eligibleFrom, historyMinutes, twoTechRunning, sizeMinutes, stopShares, waitBadges, waitBulkSchema, waitScheduleSchema } from "../src";
 
 describe("waiting list rules", () => {
   it("eligible from: the release date or the last service plus the minimum days, whichever is later", () => {
@@ -47,13 +47,29 @@ describe("waiting list rules", () => {
     expect(stopShares([{ id: "a", start: at(9, 0), end: at(9, 45), weight: 9 }]).get("a")).toBe(45);
   });
 
-  it("crew size: two techs take the company's share of one tech's time; the figure from its own stops", () => {
+  it("crew size: two techs take the company's share of one tech's time; the running figure from its own stops", () => {
     expect(crewFactor(1)).toBe(1);
     expect(crewFactor(2)).toBe(0.6);
     expect(crewFactor(3, 50)).toBe(0.5);
-    // One property done both ways (40 alone, 24 with two) and one at 30 / 21: 60% and 70%, so 65% from 2 properties.
-    expect(learnedTwoTechPercent([{ one: [40, 42, 38], two: [24] }, { one: [30], two: [21, 21] }, { one: [50], two: [] }])).toEqual({ percent: 65, properties: 2 });
-    expect(learnedTwoTechPercent([{ one: [40], two: [] }])).toEqual({ percent: null, properties: 0 });
+    const now = Date.UTC(2026, 10, 30);
+    const ago = (days: number) => now - days * 86_400_000;
+    const stop = (property: string, techs: number, minutes: number, size: number | null, days: number) => ({ property, services: "fert", techs, minutes, size, at: ago(days) });
+    const stops = [
+      // One tech runs 20% over the lawn-size estimates (36 for a 30-minute estimate)...
+      ...[1, 2, 3, 4, 5].map((i) => stop(`solo${i}`, 1, 36, 30, 100)),
+      // ...and takes 40 minutes at "both", which two techs then do in 24 and 26: 60% and 65%.
+      stop("both", 1, 40, 35, 200), stop("both", 2, 24, 35, 10), stop("both", 2, 26, 35, 50),
+      // Two techs at a yard one tech never did: against its estimate adjusted by 1.2 (30 × 1.2 = 36), 18 is 50%.
+      stop("pair", 2, 18, 30, 20),
+      // An older one, only in the 12 months: 70%.
+      stop("old", 2, 25.2, 30, 200),
+    ];
+    expect(twoTechRunning(stops, now)).toEqual([
+      { key: "30", label: "Last 30 days", percent: null, stops: 2 },
+      { key: "90", label: "Last 90 days", percent: 60, stops: 3 },
+      { key: "365", label: "Last 12 months", percent: 63, stops: 4 },
+    ]);
+    expect(twoTechRunning([stop("solo", 1, 40, null, 1)], now).every((p) => p.percent == null && p.stops === 0)).toBe(true);
   });
 
   it("schedule and bulk requests", () => {

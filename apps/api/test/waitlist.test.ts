@@ -343,12 +343,22 @@ describe("waiting list", () => {
       expect(day.crews.find((c: any) => c.id === pair).days[0]).toMatchObject({ count: 1, hours: 0.4 });
       // A two-tech stop of 24 minutes counts as 40 for one tech, and gives the figure from their own stops: 60%.
       made.push(await done([ID.tech, ID.mgr], 20, 24));
-      expect((await call("GET", "/waitlist/crew-factor", "owner")).body).toEqual({ percent: 60, properties: 1, current: 60 });
+      // Only one two-tech stop so far: counted, but too few for a figure.
+      expect((await call("GET", "/waitlist/crew-factor", "owner")).body).toEqual({
+        current: 60,
+        periods: [{ key: "30", label: "Last 30 days", percent: null, stops: 1 }, { key: "90", label: "Last 90 days", percent: null, stops: 1 }, { key: "365", label: "Last 12 months", percent: null, stops: 1 }],
+      });
       expect(await row(alone)).toMatchObject({ estMinutes: 40, estUsed: 2 });
-      // At 50%: the two-tech stop is 48 one-tech minutes, newest counting more: (48 × 2 + 40) ÷ 3 = 45, so 23 for two.
+      // Two more two-tech stops (26 and 22 minutes against one tech's 40): the running figure is the middle, 60%.
+      made.push(await done([ID.tech, ID.mgr], 15, 26), await done([ID.tech, ID.mgr], 10, 22));
+      expect((await call("GET", "/waitlist/crew-factor", "owner")).body.periods).toEqual([
+        { key: "30", label: "Last 30 days", percent: 60, stops: 3 }, { key: "90", label: "Last 90 days", percent: 60, stops: 3 }, { key: "365", label: "Last 12 months", percent: 60, stops: 3 },
+      ]);
+      // At 50%: the two-tech stops are 44, 52 and 48 one-tech minutes (newest first), then one tech's 40; newest counting more:
+      // (44 × 4 + 52 × 3 + 48 × 2 + 40) ÷ 10 = 47, so 24 for two.
       expect((await call("PUT", "/waitlist/settings", "mgr", { twoTechPercent: 50 })).status).toBe(403);
       expect((await call("PUT", "/waitlist/settings", "owner", { twoTechPercent: 50 })).body).toEqual({ requireCardOnFile: false, twoTechPercent: 50 });
-      expect(await row(forPair)).toMatchObject({ estMinutes: 23, estOneTech: 45 });
+      expect(await row(forPair)).toMatchObject({ estMinutes: 24, estOneTech: 47 });
       expect((await call("PUT", "/waitlist/settings", "owner", { twoTechPercent: 10 })).status).toBe(400);
     } finally {
       await call("PUT", "/waitlist/settings", "owner", { twoTechPercent: 60 });

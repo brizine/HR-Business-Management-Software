@@ -1707,8 +1707,12 @@ the list, then **Edit work orders** to schedule them.
     tech, and a yard one tech does in 40 minutes is planned at 24 for two. How many techs: the people on the work
     order (when it was completed, for past stops), else its crew's headcount; with neither, one. Putting a work order
     with nobody on it onto a crew's day plans it for that crew. The lawn-size estimate is one tech's; typed hours are
-    used as they are. Beside the setting, **From your own stops** shows the figure from properties done both by one
-    tech and by two (the same services), with **Use** to take it.
+    used as they are. Under the setting, **What two techs are actually taking** shows a running figure for the last
+    30 days, 90 days and 12 months, with how many two-tech stops it's from and **Use** to take one. Each two-tech stop
+    is compared with what one tech takes there: that property's own one-tech times for the same services, or else its
+    lawn size, adjusted by how your one-tech stops compare with their lawn-size estimates; the middle figure is shown,
+    so one odd stop doesn't swing it. Side-by-side stops and stops with three or more techs are left out. It updates as
+    stops are completed (and every few minutes while the page is open); the setting only changes when you save it.
 - **Edit work orders** schedules the selection in one step: the **date**, **truck / crew**, **appointment window**
   (left empty, each keeps its own) and **route order** (**Optimize into the route**, **Add to the end**, or **Keep
   the current order**). It shows what it adds to that crew's day ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue

@@ -170,7 +170,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return { requireCardOnFile: !!next.requireCardOnFile, twoTechPercent: next.twoTechPercent ?? DEFAULT_TWO_TECH_PERCENT };
   });
 
-  /** The two-tech figure from the company's own stops (properties done by one tech and by two), to compare with the setting. */
+  /** The running two-tech figure from the company's own stops (last 30 days, 90 days, 12 months), to compare with the setting. */
   app.get("/crew-factor", async (req) => learnedCrewFactor(req.user.companyId));
 
   /* ── Saved views ── */

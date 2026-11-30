@@ -2892,3 +2892,9 @@ button.hp-card:hover { border-color: var(--primary); }
 /* An open prepay offer's two prices, under its title. */
 .est-pt-offer { display: grid; gap: 6px; }
 .est-pt-offer-row { display: flex; justify-content: space-between; gap: 12px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); font-variant-numeric: tabular-nums; }
+
+/* Settings → Customers & Billing: the running two-tech figures. */
+.two-tech-table { border-collapse: collapse; width: auto; justify-self: start; }
+.two-tech-table th, .two-tech-table td { padding: 3px 18px 3px 0; text-align: left; font-weight: normal; border: 0; vertical-align: middle; white-space: nowrap; }
+.two-tech-table .btn { padding: 3px 10px; font-size: 13px; }
+.two-tech-table td.num { text-align: right; min-width: 48px; }

@@ -1024,13 +1024,19 @@ export function CardOnFileCard({ value, onSaved }: { value: boolean; onSaved: (v
 }
 
 /**
- * Settings: the share of one tech's time a stop takes with two techs on it (budgeted hours), with the figure from the
- * company's own stops beside it.
+ * Settings: the share of one tech's time a stop takes with two techs on it (budgeted hours), with the running figure
+ * from the company's own stops beside it (refreshed every few minutes while the page is open).
  */
+type CrewPeriod = { key: string; label: string; percent: number | null; stops: number };
 export function TwoTechCard() {
-  const learned = useApi<{ percent: number | null; properties: number; current: number }>("/waitlist/crew-factor");
+  const learned = useApi<{ periods: CrewPeriod[]; current: number }>("/waitlist/crew-factor");
   const [draft, setDraft] = useState<string | null>(null);
   const act = useAction();
+  const { reload } = learned;
+  useEffect(() => {
+    const t = setInterval(() => reload(), 5 * 60_000);
+    return () => clearInterval(t);
+  }, [reload]);
   if (!learned.data) return <ErrorBox error={learned.error} />;
   const d = learned.data;
   const value = draft ?? String(d.current);
@@ -1039,6 +1045,7 @@ export function TwoTechCard() {
     learned.setData({ ...d, current: r.twoTechPercent });
     setDraft(null);
   });
+  const any = d.periods.some((p) => p.stops > 0);
   return (
     <div className="card stack">
       <h2 style={{ margin: 0 }}>Two Techs on One Stop</h2>
@@ -1051,12 +1058,29 @@ export function TwoTechCard() {
         <label>Two techs take<span className="row nowrap" style={{ gap: 4 }}><input inputMode="numeric" style={{ width: 70 }} aria-label="Two techs take this percent of one tech's time" value={value} onChange={(e) => setDraft(e.target.value.replace(/\D/g, "").slice(0, 3))} />% of one tech&apos;s time</span></label>
         <button type="button" className="btn primary" disabled={act.busy || draft == null || Number(draft) === d.current} onClick={() => save(Number(draft))}>Save</button>
       </div>
-      <p className="muted" style={{ margin: 0 }}>
-        {d.percent != null
-          ? <>From your own stops: two techs take <strong>{d.percent}%</strong> of one tech&apos;s time, at {d.properties} propert{d.properties === 1 ? "y" : "ies"} done both ways (the same services, by one tech and by two).{" "}
-            {d.percent !== d.current && <button type="button" className="btn" disabled={act.busy} onClick={() => save(d.percent!)}>Use {d.percent}%</button>}</>
-          : <>Once properties have been done both by one tech and by two, the figure from your own stops shows here to compare.</>}
-      </p>
+      <div className="stack" style={{ gap: 6 }}>
+        <strong>What two techs are actually taking</strong>
+        {any ? (
+          <table className="two-tech-table">
+            <tbody>
+              {d.periods.map((p) => (
+                <tr key={p.key}>
+                  <th scope="row">{p.label}</th>
+                  <td className="num"><strong>{p.percent != null ? `${p.percent}%` : "—"}</strong></td>
+                  <td className="muted">{p.stops} two-tech stop{p.stops === 1 ? "" : "s"}{p.percent == null ? " (too few for a figure yet)" : ""}</td>
+                  <td>{p.percent != null && p.percent !== d.current && <button type="button" className="btn" disabled={act.busy} onClick={() => save(p.percent!)}>Use {p.percent}%</button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <p className="muted" style={{ margin: 0 }}>No two-tech stops to compare yet. The figures show here as they&apos;re completed.</p>}
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+          Each two-tech stop is compared with what one tech takes there: that property&apos;s own one-tech times for the same services,
+          or else its lawn size, adjusted by how your one-tech stops compare with their lawn-size estimates. The middle figure is shown,
+          so one odd stop doesn&apos;t swing it. Side-by-side stops and stops with three or more techs are left out. It updates as stops are
+          completed; your setting only changes when you save it.
+        </p>
+      </div>
       <ErrorBox error={act.error} />
     </div>
   );
