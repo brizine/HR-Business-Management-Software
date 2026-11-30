@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
-import { CUSTOMER_KIND_LABELS, customerName, statusWord, PROPERTY_ROLE_LABELS, formatAddress, formatPhone, type CustomerKind, type PropertyRole } from "@crewdesk/shared";
+import { CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, LEAD_SOURCES, customerName, statusWord, PROPERTY_ROLE_LABELS, formatAddress, formatPhone, formatPhoneTyping, type CustomerKind, type PropertyRole } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
@@ -12,7 +12,7 @@ import { Icon } from "@/components/icons";
 import { CustomerBilling } from "@/components/invoices";
 import { CustomerCredits } from "@/components/credits";
 import { CustomerLevelBilling } from "@/components/level-billing";
-import { CancelForm, CustomerFields, PropertyFields, TagChips, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
+import { CancelForm, CustomerFields, PropertyFields, TagChips, TagPicker, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { CustomFieldsCard } from "@/components/custom-fields";
 import { CopyPhones, CustomerEmails, EmailComposer } from "@/components/customer-messages";
 import { PaymentMethodsCard, PreferredPaymentSelect } from "@/components/payment-methods";
@@ -67,7 +67,6 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   if (!c) return <PageHead title="Customer" sub="Loading…" />;
   const current = c.properties.filter((p: any) => !p.endDate);
   const past = c.properties.filter((p: any) => p.endDate);
-  const person = [c.title, c.firstName, c.lastName].filter(Boolean).join(" ");
   const toggle = (k: string) => (o: boolean) => setOpen(o ? k : null);
   const reload = () => { customer.reload(); setVersion((v) => v + 1); };
   const viewAs = () => {
@@ -156,30 +155,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
         // Two columns of boxes; in the layout editor each box moves up or down its column, or to the other one.
         <div className="cp-grid" data-lcolumns="" data-lkey="detail columns">
           <div className="cp-col">
-            <div className="card">
-              <h2 className="cp-h">Main Info</h2>
-              <dl className="facts cp-facts">
-                {c.kind !== "residential" && person && <><dt>Contact</dt><dd>{person}</dd></>}
-                {c.kind === "residential" && c.title && <><dt>Name</dt><dd>{person}</dd></>}
-                <dt>Phone</dt><dd>{c.phone ? <a href={`tel:${c.phone}`}>{formatPhone(c.phone)}</a> : "—"}</dd>
-                <dt>Email</dt><dd>{c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : "—"}</dd>
-                <dt>Billing address</dt><dd>{formatAddress({ street: c.billingStreet, city: c.billingCity, state: c.billingState, zip: c.billingZip }) || "—"}</dd>
-                <dt>Tags</dt><dd><TagChips ids={c.tagIds} tags={tags} /> {!c.tagIds.length && "—"}</dd>
-                <dt>Preferred payment</dt><dd><PreferredPaymentSelect customerId={id} value={c.preferredPayment} onSaved={reload} /></dd>
-                {more && (
-                  <>
-                    <dt>Customer #</dt><dd>{c.number}</dd>
-                    <dt>Other phone</dt><dd>{c.altPhone ? <a href={`tel:${c.altPhone}`}>{formatPhone(c.altPhone)}</a> : "—"}</dd>
-                    <dt>County</dt><dd>{c.county ?? "—"}</dd>
-                    <dt>Heard about us</dt><dd>{c.source ?? "—"}</dd>
-                    <dt>Customer since</dt><dd>{fmtDate(c.createdAt)}</dd>
-                    <dt>Tax exempt</dt><dd>{c.taxExempt ? `Yes${c.taxExemptNumber ? ` (${c.taxExemptNumber})` : ""}` : "No"}</dd>
-                    <dt>Discount</dt><dd>{c.discountPercent ? `${c.discountPercent}%` : "None"}</dd>
-                  </>
-                )}
-              </dl>
-              <button type="button" className="btn no-print" style={{ marginTop: 8 }} onClick={() => setMore(!more)}>{more ? "Show less" : "Show more"}</button>
-            </div>
+            <CustomerInfoBox customer={c} tags={tags} more={more} setMore={setMore} onSaved={reload} />
             <CustomerNotesBox key={`notes-${c.updatedAt}`} customer={c} onSaved={reload} />
             <WorkOrdersBox customerId={id} />
             <CustomerForms customerId={id} />
@@ -276,6 +252,108 @@ function PropertyTable({ rows, tags, past, autoCodes }: { rows: any[]; tags: any
           </tr>
         ))}</tbody>
       </table>
+    </div>
+  );
+}
+
+/**
+ * Customer Info (was Main Info): like the Property Info box, every detail is one item in one grid (so the layout
+ * editor can move or hide each), and Edit details turns them into boxes to type in, saved together. Preferred
+ * payment saves as soon as it's picked.
+ */
+function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved }: { customer: any; tags: any[]; more: boolean; setMore: (v: boolean) => void; onSaved: () => void }) {
+  const [editing, setEditing] = useState<ReturnType<typeof customerFormValue> | null>(null);
+  const save = useAction();
+  const person = [c.title, c.firstName, c.lastName].filter(Boolean).join(" ");
+  const active = c.status !== "cancelled";
+  const set = (patch: Partial<ReturnType<typeof customerFormValue>>) => setEditing((v) => (v ? { ...v, ...patch } : v));
+  const item = (label: string, view: React.ReactNode, edit?: React.ReactNode, o: { wide?: boolean; key?: string } = {}) => (
+    <div key={o.key ?? label} className={`prop-item${o.wide ? " wide" : ""}`} aria-label={label}>
+      <div className="prop-label">{label}</div>
+      {editing && edit !== undefined ? edit : <div className="prop-value">{view || <span className="muted">—</span>}</div>}
+    </div>
+  );
+  const input = (key: keyof ReturnType<typeof customerFormValue>, label: string, props: Record<string, unknown> = {}) => (
+    <input aria-label={label} value={(editing?.[key] as string) ?? ""} onChange={(e) => set({ [key]: e.target.value } as never)} {...props} />
+  );
+  const phoneInput = (key: "phone" | "altPhone", label: string) => (
+    <input type="tel" aria-label={label} autoComplete="off" value={editing?.[key] ?? ""} onChange={(e) => set({ [key]: formatPhoneTyping(e.target.value) })} />
+  );
+  const showMore = more || !!editing;
+  return (
+    // data-lkey: it was called Main Info; the key keeps its place in layouts saved under that name.
+    <div className="card stack" data-lkey="Main Info">
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <h2 className="cp-h">Customer Info</h2>
+        {active && !editing && <button type="button" className="btn no-print" title="Change their name, phone numbers, email, billing address, tags and the rest here" onClick={() => setEditing(customerFormValue(c))}>Edit details</button>}
+      </div>
+      <div className="grid prop-items">
+        {item("Type", CUSTOMER_KIND_LABELS[c.kind as CustomerKind] ?? c.kind, editing && (
+          <select aria-label="Type" value={editing.kind} onChange={(e) => set({ kind: e.target.value })}>
+            {CUSTOMER_KINDS.map((k) => <option key={k} value={k}>{CUSTOMER_KIND_LABELS[k]}</option>)}
+          </select>
+        ))}
+        {(c.kind !== "residential" || (editing && editing.kind !== "residential")) && item(editing?.kind === "hoa" || c.kind === "hoa" ? "HOA name" : "Company name", c.companyName, editing && input("companyName", "Company name", { required: true }))}
+        {item(c.kind !== "residential" ? "Contact" : "Name", person, editing && (
+          <div className="row nowrap" style={{ gap: 6 }}>
+            {input("title", "Title", { placeholder: "Title", maxLength: 20, style: { maxWidth: 70 } })}
+            {input("firstName", "First name", { placeholder: "First", autoComplete: "off" })}
+            {input("lastName", "Last name", { placeholder: "Last", autoComplete: "off" })}
+          </div>
+        ), { wide: !!editing })}
+        {item("Cell Phone", c.phone ? <a href={`tel:${c.phone}`}>{formatPhone(c.phone)}</a> : null, editing && phoneInput("phone", "Cell Phone"))}
+        {item("Email", c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : null, editing && input("email", "Email", { type: "email", autoComplete: "off" }))}
+        {item("Billing address", formatAddress({ street: c.billingStreet, city: c.billingCity, state: c.billingState, zip: c.billingZip }), editing && (
+          <div className="stack" style={{ gap: 6 }}>
+            {input("billingStreet", "Billing street", { placeholder: "Street" })}
+            <div className="row nowrap" style={{ gap: 6 }}>
+              {input("billingCity", "City", { placeholder: "City" })}
+              {input("billingState", "State", { placeholder: "ST", maxLength: 2, style: { maxWidth: 60 } })}
+              {input("billingZip", "ZIP", { placeholder: "ZIP", inputMode: "numeric", style: { maxWidth: 90 } })}
+            </div>
+          </div>
+        ), { wide: true })}
+        {item("Tags", <><TagChips ids={c.tagIds} tags={tags} />{!c.tagIds.length && <span className="muted">—</span>}</>, editing && <TagPicker label="" value={editing.tagIds} onChange={(tagIds) => set({ tagIds })} tags={tags} />, { wide: !!editing })}
+        <div className="prop-item" aria-label="Preferred payment">
+          <div className="prop-label">Preferred payment</div>
+          <PreferredPaymentSelect customerId={c.id} value={c.preferredPayment} onSaved={onSaved} />
+        </div>
+        {showMore && (
+          <>
+            {item("Customer #", String(c.number))}
+            {item("Other phone", c.altPhone ? <a href={`tel:${c.altPhone}`}>{formatPhone(c.altPhone)}</a> : null, editing && phoneInput("altPhone", "Other phone"))}
+            {item("County", c.county, editing && input("county", "County", { maxLength: 60 }))}
+            {item("Heard about us", c.source, editing && (
+              <>
+                {input("source", "Heard about us", { list: "info-lead-sources" })}
+                <datalist id="info-lead-sources">{LEAD_SOURCES.map((x) => <option key={x} value={x} />)}</datalist>
+              </>
+            ))}
+            {item("Customer since", fmtDate(c.createdAt))}
+            {item("Tax exempt", c.taxExempt ? `Yes${c.taxExemptNumber ? ` (${c.taxExemptNumber})` : ""}` : "No", editing && (
+              <div className="stack" style={{ gap: 6 }}>
+                <label className="check"><input type="checkbox" checked={editing.taxExempt} onChange={(e) => set({ taxExempt: e.target.checked })} /> Tax exempt</label>
+                {editing.taxExempt && input("taxExemptNumber", "Exemption certificate number", { placeholder: "Certificate # (optional)", maxLength: 60 })}
+              </div>
+            ))}
+            {item("Discount", c.discountPercent ? `${c.discountPercent}%` : "None", editing && input("discountPercent", "Discount %", { inputMode: "decimal", placeholder: "0" }))}
+          </>
+        )}
+        {editing && (
+          <div className="prop-item wide" aria-label="Save details">
+            <ErrorBox error={save.error} />
+            <div className="row">
+              <button type="button" className="btn primary" disabled={save.busy} onClick={() => save.run(async () => {
+                // The whole customer goes back (contacts, delivery and the rest as they were), with these changes.
+                await api(`/customers/${c.id}`, { method: "PUT", body: customerBody(editing) });
+                setEditing(null); onSaved();
+              })}>{save.busy ? "Saving…" : "Save details"}</button>
+              <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>
+            </div>
+          </div>
+        )}
+      </div>
+      {!editing && <div><button type="button" className="btn no-print" onClick={() => setMore(!more)}>{more ? "Show less" : "Show more"}</button></div>}
     </div>
   );
 }

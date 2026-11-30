@@ -76,6 +76,19 @@ describe("customers and properties", () => {
     expect((await call("POST", "/customers", "office", { lastName: "X", email: "x@example.com", tagIds: ["00000000-0000-4000-8000-000000000000"] })).status).toBe(400);
   });
 
+  it("Customer Info's save sends the whole customer: a cell phone or address emptied is cleared, the rest kept", async () => {
+    const body = { firstName: "Jane", lastName: "Example", email: "jane@example.com", phone: "405-555-0101", billingStreet: "9 Oak St", billingCity: "Norman", billingZip: "73069", tagIds: [ID.vip],
+      contacts: [{ name: "John Example", relation: "Spouse", email: "john@example.com", getsInvoices: true }] };
+    expect((await call("PUT", `/customers/${ID.jane}`, "office", body)).body).toMatchObject({ phone: "(405) 555-0101", billingStreet: "9 Oak St" });
+    // Blank boxes aren't sent: the phone and billing address left empty are cleared; email, tags and contacts stay.
+    const { phone: _p, billingStreet: _s, billingCity: _c, billingZip: _z, ...rest } = body;
+    const saved = await call("PUT", `/customers/${ID.jane}`, "office", rest);
+    expect(saved.body).toMatchObject({ phone: null, billingStreet: null, billingCity: null, billingZip: null, email: "jane@example.com", tagIds: [ID.vip] });
+    expect((await call("GET", `/customers/${ID.jane}`, "office")).body.contacts).toHaveLength(1);
+    // Put the number back for the searches below.
+    await call("PUT", `/customers/${ID.jane}`, "office", body);
+  });
+
   it("lists and searches customers by name, phone, address, number and tag", async () => {
     const all = await call("GET", "/customers", "office");
     expect(all.body.total).toBe(3);

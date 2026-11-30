@@ -350,10 +350,15 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     notes and calls, emails, estimates, payments, work orders or account changes, plus emails sent to many
     customers); and **Photos & documents** (drop in photos, PDFs or short videos, up to 25 MB each).
   - **Left column:**
-    - **Main info**, with **Preferred payment** (how they usually pay: **Autopay credit card** to start, **Autopay
-      ACH (bank account)**, **Credit card on file** or **ACH on file** (charged by the office), online from the
-      invoice, check, cash or other; it carries down to their properties unless a property picks its own) and **Show more** for customer #, other phone, county, how they
-      heard about us, customer since, tax exempt and discount.
+    - **Customer Info** (it used to be called Main Info): type, name, **Cell Phone**, email, billing address, tags and
+      **Preferred payment** (how they usually pay: **Autopay credit card** to start, **Autopay ACH (bank account)**,
+      **Credit card on file** or **ACH on file** (charged by the office), online from the invoice, check, cash or
+      other; it carries down to their properties unless a property picks its own), with **Show more** for customer #,
+      other phone, county, how they heard about us, customer since, tax exempt and discount. Like the Property Info
+      box, **Edit details** turns these into boxes to type in right there; **Save details** saves them together (or
+      **Cancel**). Preferred payment saves as soon as it's picked. The page's **Edit** button still opens the full form
+      (delivery, invoice defaults, other contacts and the rest). In the layout editor each detail can be moved or
+      hidden.
     - **Customer notes:** office-only notes you can save right there.
     - **Work orders:** tabs for **One time** work orders coming up, **Recurring** ones (with how often and
       what's next), the **Packages** the customer's properties are on, and **History**. **Add work order** asks

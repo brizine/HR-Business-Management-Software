@@ -143,7 +143,7 @@ export function CustomerFields({ value, onChange, tags, showStatus }: { value: C
       </div>
       <div className="formgrid">
         {text("email", "Email", { type: "email", autoComplete: "off" })}
-        {phone("phone", "Phone")}
+        {phone("phone", "Cell phone")}
         {phone("altPhone", "Other phone")}
         <label>How they heard about us
           <input list="lead-sources" value={value.source} onChange={(e) => set({ source: e.target.value })} />

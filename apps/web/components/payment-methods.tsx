@@ -12,7 +12,7 @@ export type SavedMethod = {
   bankName: string | null; isDefault: boolean; addedBy: string; expired: boolean; properties?: { id: string; address: string }[];
 };
 
-/** Main Info → Preferred Payment: how the customer usually pays (autopay charges the card on file when an invoice is sent). */
+/** Customer Info → Preferred Payment: how the customer usually pays (autopay charges the card on file when an invoice is sent). */
 export function PreferredPaymentSelect({ customerId, value, onSaved }: { customerId: string; value: PreferredPayment; onSaved: () => void }) {
   const act = useAction();
   return (

@@ -146,7 +146,7 @@ export async function setAutopay(companyId: string, customerId: string, on: bool
   return { ok: true, autopay: on };
 }
 
-/** Main Info → Preferred Payment. Autopay keeps the autopay switch on; anything else turns it off. */
+/** Customer Info → Preferred Payment. Autopay keeps the autopay switch on; anything else turns it off. */
 export async function setPreferredPayment(companyId: string, customerId: string, pref: PreferredPayment) {
   if (!PREFERRED_PAYMENTS.includes(pref)) throw new HttpError(400, "Pick how they pay");
   const [u] = await db.update(customers).set({ preferredPayment: pref, autopay: isAutopayPreference(pref), updatedAt: new Date() })

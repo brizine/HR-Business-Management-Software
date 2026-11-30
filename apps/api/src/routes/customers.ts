@@ -262,7 +262,12 @@ const routes: FastifyPluginAsync = async (app) => {
       const nextStatus = c.status === "cancelled" ? "cancelled" : status;
       const custom = await updatedCustom(companyId, "customer", (req.body as { custom?: unknown })?.custom, c.custom);
       // The form sends the whole customer: a box left blank clears it.
-      const cleared = { title: body.title ?? null, county: body.county ?? null, invoiceNotes: body.invoiceNotes ?? null, notes: body.notes ?? null, source: body.source ?? null, altPhone: body.altPhone ?? null, termsDays: body.termsDays ?? null };
+      const cleared = {
+        title: body.title ?? null, county: body.county ?? null, invoiceNotes: body.invoiceNotes ?? null, notes: body.notes ?? null, source: body.source ?? null, altPhone: body.altPhone ?? null, termsDays: body.termsDays ?? null,
+        // Customer Info's boxes too: a cell phone, email, name or billing address emptied there is cleared.
+        phone: body.phone ?? null, email: body.email ?? null, firstName: body.firstName ?? null, lastName: body.lastName ?? null, companyName: body.companyName ?? null,
+        billingStreet: body.billingStreet ?? null, billingCity: body.billingCity ?? null, billingZip: body.billingZip ?? null,
+      };
       const [u] = await tx.update(customers).set({ ...body, ...cleared, ...(custom ? { custom } : {}), status: nextStatus, tagIds, updatedAt: new Date() }).where(eq(customers.id, c.id)).returning();
       await tx.delete(customerContacts).where(eq(customerContacts.customerId, c.id));
       if (contacts.length) await tx.insert(customerContacts).values(contacts.map((k, i) => ({ ...k, companyId, customerId: c.id, sortOrder: i })));
