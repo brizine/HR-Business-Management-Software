@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { loadStripe, type Stripe, type StripeElements } from "@stripe/stripe-js";
-import { PREFERRED_PAYMENTS, PREFERRED_PAYMENT_LABELS, cardExpiry, formatMoney, type PreferredPayment } from "@crewdesk/shared";
+import { methodKindFor, pickMethod, PREFERRED_PAYMENTS, PREFERRED_PAYMENT_LABELS, cardExpiry, formatMoney, type PreferredPayment } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { isDark } from "@/lib/theme";
@@ -36,7 +36,12 @@ export function PropertyPaymentFields({ propertyId, customerId, preferredPayment
   const data = useApi<{ stripe: { mode: string } | null; methods: SavedMethod[] }>(customerId ? `/customers/${customerId}/payment-methods` : null);
   const act = useAction();
   const save = (body: object) => act.run(async () => { await api(`/payments/property/${propertyId}`, { method: "PUT", body }); onSaved(); });
-  const methods = data.data?.methods ?? [];
+  // The saved methods of the kind it pays with (cards for card, bank accounts for ACH; either otherwise).
+  const kind = methodKindFor(preferredPayment ?? customerPreferred);
+  const all = data.data?.methods ?? [];
+  const methods = kind ? all.filter((m) => m.type === kind || m.id === paymentMethodId) : all;
+  const usual = pickMethod(all, { kind });
+  const what = kind === "ach" ? "bank account" : kind === "card" ? "card" : "default";
   return (
     <>
       <div className="prop-item" aria-label="Preferred payment">
@@ -50,8 +55,8 @@ export function PropertyPaymentFields({ propertyId, customerId, preferredPayment
         <div className="prop-item" aria-label="Pays with">
           <label className="prop-label" htmlFor="prop-card">Pays with</label>
           <select id="prop-card" value={paymentMethodId ?? ""} disabled={act.busy} onChange={(e) => save({ paymentMethodId: e.target.value || null })}>
-            <option value="">The customer&apos;s default{methods.find((m) => m.isDefault) ? ` (${methods.find((m) => m.isDefault)!.label})` : ""}</option>
-            {methods.map((m) => <option key={m.id} value={m.id}>{m.label}{m.expired ? " (expired)" : ""}</option>)}
+            <option value="">The customer&apos;s {what}{usual ? ` (${usual.label})` : kind ? ": none on file" : ""}</option>
+            {methods.map((m) => <option key={m.id} value={m.id}>{m.label}{m.expired ? " (expired)" : ""}{kind && m.type !== kind ? ` (not a ${what})` : ""}</option>)}
           </select>
         </div>
       )}

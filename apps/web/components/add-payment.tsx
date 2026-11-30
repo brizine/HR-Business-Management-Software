@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import {
-  PREFERRED_PAYMENT_LABELS, TAKE_METHOD_LABELS, allocateOldestFirst, formatMoney, prepayDiscountFor, takeMethodFor,
+  PREFERRED_PAYMENT_LABELS, TAKE_METHOD_LABELS, allocateOldestFirst, formatMoney, methodKindFor, pickMethod, prepayDiscountFor, takeMethodFor,
   type PreferredPayment, type TakeMethod,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -121,13 +121,15 @@ function PaymentFields({ c, canChange, onChange, onDone, onClose }: { c: Ctx; ca
   const one = propIds.length === 1 ? c.properties.find((p) => p.id === propIds[0]) ?? null : c.properties.length === 1 ? c.properties[0] : null;
   const preferred: PreferredPayment = one?.effectivePreferred ?? c.customer.preferredPayment;
   const usable = c.methods.filter((m) => !m.expired);
-  const cardFor = () => (one?.paymentMethodId && usable.find((m) => m.id === one.paymentMethodId)) || usable.find((m) => m.isDefault) || usable[0] || null;
+  // The saved method of the kind they pay with (card or ACH): the property's own, else the default of that kind; else any.
+  const cardFor = () => pickMethod(usable, { kind: methodKindFor(preferred), propertyMethodId: one?.paymentMethodId }) ?? pickMethod(usable, { kind: null, propertyMethodId: one?.paymentMethodId });
+  const kinds = { cards: usable.filter((m) => m.type === "card").length, banks: usable.filter((m) => m.type === "ach").length };
   const invoices = c.openInvoices.filter((i) => scope(i.propertyId));
   const startAmount = c.picked.invoiceId ? invoices.find((i) => i.id === c.picked.invoiceId)?.balanceCents ?? 0 : invoices.reduce((s, i) => s + i.balanceCents, 0);
 
   const [date, setDate] = useState(c.today);
   const [amount, setAmount] = useState(startAmount > 0 ? dollars(startAmount) : "");
-  const [method, setMethod] = useState<TakeMethod>(takeMethodFor(preferred, { hasCard: usable.length > 0, online: !!c.online }));
+  const [method, setMethod] = useState<TakeMethod>(takeMethodFor(preferred, { ...kinds, online: !!c.online }));
   const [cardId, setCardId] = useState<string>(cardFor()?.id ?? "");
   const [reference, setReference] = useState("");
   const [memo, setMemo] = useState("");
@@ -145,7 +147,7 @@ function PaymentFields({ c, canChange, onChange, onDone, onClose }: { c: Ctx; ca
 
   // A different property: its own preferred payment and card.
   useEffect(() => {
-    setMethod(takeMethodFor(preferred, { hasCard: usable.length > 0, online: !!c.online }));
+    setMethod(takeMethodFor(preferred, { ...kinds, online: !!c.online }));
     setCardId(cardFor()?.id ?? "");
     setManual(null);
   }, [propIds.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps

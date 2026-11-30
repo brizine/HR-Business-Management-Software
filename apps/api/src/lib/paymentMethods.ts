@@ -1,6 +1,6 @@
 import type Stripe from "stripe";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { PREFERRED_PAYMENTS, cardExpired, customerName, invoiceBalance, paymentMethodLabel, type PreferredPayment } from "@crewdesk/shared";
+import { isAutopayPreference, methodKindFor, pickMethod, PREFERRED_PAYMENTS, cardExpired, customerName, invoiceBalance, paymentMethodLabel, type PreferredPayment } from "@crewdesk/shared";
 import { db } from "../db";
 import { customerPaymentMethods, customers, invoicePayments, invoices, properties, propertyAssignments } from "../db/schema";
 import { HttpError } from "./errors";
@@ -105,9 +105,11 @@ export async function forgetMethod(m: Row) {
   await db.transaction(async (tx) => {
     await tx.delete(customerPaymentMethods).where(eq(customerPaymentMethods.id, m.id));
     const rest = await tx.select().from(customerPaymentMethods).where(eq(customerPaymentMethods.customerId, m.customerId)).orderBy(asc(customerPaymentMethods.createdAt));
-    // Nothing left on file: autopay is off (an autopay preference becomes card on file) until it's chosen again.
-    if (!rest.length) await tx.update(customers).set({ autopay: false, preferredPayment: sql`case when ${customers.preferredPayment} = 'autopay' then 'card' else ${customers.preferredPayment} end` }).where(eq(customers.id, m.customerId));
-    else if (m.isDefault) await tx.update(customerPaymentMethods).set({ isDefault: true }).where(eq(customerPaymentMethods.id, rest[0].id));
+    // No card (or no bank account) left on file: that kind of autopay is off (it becomes card, or ACH, on file) until it's chosen again.
+    const cards = rest.some((r) => r.type === "card"), banks = rest.some((r) => r.type === "ach");
+    if (!cards) await tx.update(customers).set({ autopay: false, preferredPayment: "card" }).where(and(eq(customers.id, m.customerId), eq(customers.preferredPayment, "autopay")));
+    if (!banks) await tx.update(customers).set({ autopay: false, preferredPayment: "ach" }).where(and(eq(customers.id, m.customerId), eq(customers.preferredPayment, "autopay_ach")));
+    if (rest.length && m.isDefault) await tx.update(customerPaymentMethods).set({ isDefault: true }).where(eq(customerPaymentMethods.id, rest[0].id));
   });
 }
 
@@ -127,11 +129,19 @@ export async function makeDefault(companyId: string, customerId: string, id: str
   return { ok: true };
 }
 
-/** Turns autopay on (needs a method on file) or off; the preferred payment follows (off: card on file). */
+/**
+ * Turns autopay on (needs a method on file) or off; the preferred payment follows. On: autopay by card, or by ACH
+ * when the default method is a bank account. Off: the same kind, on file (charged by the office).
+ */
 export async function setAutopay(companyId: string, customerId: string, on: boolean) {
-  if (on && !(await methodsFor(customerId)).length) throw new HttpError(400, "Save a card or bank account first");
+  const methods = await methodsFor(customerId);
+  if (on && !methods.length) throw new HttpError(400, "Save a card or bank account first");
   const [c] = await db.select({ pref: customers.preferredPayment }).from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
-  const preferredPayment = on ? "autopay" : c?.pref === "autopay" ? "card" : c?.pref ?? "card";
+  const pref = (c?.pref ?? "card") as PreferredPayment;
+  const kind = methodKindFor(pref) ?? ((methods.find((m) => m.isDefault) ?? methods[0])?.type === "ach" ? "ach" : "card");
+  const preferredPayment: PreferredPayment = on
+    ? (isAutopayPreference(pref) ? pref : kind === "ach" ? "autopay_ach" : "autopay")
+    : isAutopayPreference(pref) ? (pref === "autopay_ach" ? "ach" : "card") : pref;
   await db.update(customers).set({ autopay: on, preferredPayment, updatedAt: new Date() }).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
   return { ok: true, autopay: on };
 }
@@ -139,10 +149,10 @@ export async function setAutopay(companyId: string, customerId: string, on: bool
 /** Main Info → Preferred Payment. Autopay keeps the autopay switch on; anything else turns it off. */
 export async function setPreferredPayment(companyId: string, customerId: string, pref: PreferredPayment) {
   if (!PREFERRED_PAYMENTS.includes(pref)) throw new HttpError(400, "Pick how they pay");
-  const [u] = await db.update(customers).set({ preferredPayment: pref, autopay: pref === "autopay", updatedAt: new Date() })
+  const [u] = await db.update(customers).set({ preferredPayment: pref, autopay: isAutopayPreference(pref), updatedAt: new Date() })
     .where(and(eq(customers.id, customerId), eq(customers.companyId, companyId))).returning({ id: customers.id });
   if (!u) throw new HttpError(404, "Customer not found");
-  return { preferredPayment: pref, autopay: pref === "autopay" };
+  return { preferredPayment: pref, autopay: isAutopayPreference(pref) };
 }
 
 /** The customer a property bills to now. */
@@ -183,13 +193,16 @@ export async function assignMethodToProperties(companyId: string, customerId: st
   await db.update(properties).set({ paymentMethodId: methodId, updatedAt: new Date() }).where(and(eq(properties.companyId, companyId), inArray(properties.id, propertyIds)));
 }
 
-/** How an invoice's property pays (its own choice, else its customer's), and the card for it (the property's, else the default). */
+/**
+ * How an invoice's property pays (its own choice, else its customer's), and the saved method for it: of the kind the
+ * choice pays with (a card, or a bank account by ACH), the property's own, else the default of that kind, else the first.
+ */
 export async function payingFor(companyId: string, inv: { customerId: string; propertyId: string | null }) {
   const [c] = await db.select({ pref: customers.preferredPayment }).from(customers).where(eq(customers.id, inv.customerId));
   const [p] = inv.propertyId ? await db.select({ pref: properties.preferredPayment, methodId: properties.paymentMethodId }).from(properties).where(and(eq(properties.id, inv.propertyId), eq(properties.companyId, companyId))) : [];
-  const methods = await methodsFor(inv.customerId);
-  const method = (p?.methodId ? methods.find((m) => m.id === p.methodId) : undefined) ?? methods.find((m) => m.isDefault) ?? methods[0] ?? null;
-  return { preferred: ((p?.pref ?? c?.pref ?? "autopay") as PreferredPayment), method };
+  const preferred = (p?.pref ?? c?.pref ?? "autopay") as PreferredPayment;
+  const method = pickMethod(await methodsFor(inv.customerId), { kind: methodKindFor(preferred), propertyMethodId: p?.methodId });
+  return { preferred, method };
 }
 
 /** Plain words for why Stripe turned a charge down. */
@@ -251,8 +264,8 @@ export async function autopayInvoice(companyId: string, invoiceId: string) {
   if (!inv || invoiceBalance(inv) <= 0 || inv.status === "void") return null;
   // The property's own preferred payment (else the customer's), charged to the property's card (else the default).
   const { preferred, method } = await payingFor(companyId, inv);
-  // Autopay with nothing on file (or online payments not set up) charges nothing.
-  if (preferred !== "autopay" || !method || !(await stripeConfig(companyId))) return null;
+  // Autopay with nothing of its kind on file (no card for card autopay, no bank account for ACH), or online payments not set up, charges nothing.
+  if (!isAutopayPreference(preferred) || !method || !(await stripeConfig(companyId))) return null;
   try {
     return { ok: true as const, ...(await chargeInvoice(companyId, invoiceId, { autopay: true, methodId: method.id })) };
   } catch (e) {

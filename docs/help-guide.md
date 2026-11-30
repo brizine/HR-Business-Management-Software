@@ -347,9 +347,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     notes and calls, emails, estimates, payments, work orders or account changes, plus emails sent to many
     customers); and **Photos & documents** (drop in photos, PDFs or short videos, up to 25 MB each).
   - **Left column:**
-    - **Main info**, with **Preferred payment** (how they usually pay: **Autopay credit card/ACH** to start,
-      card on file charged by the office, online from the invoice, check, cash or other; it carries down to their
-      properties unless a property picks its own) and **Show more** for customer #, other phone, county, how they
+    - **Main info**, with **Preferred payment** (how they usually pay: **Autopay credit card** to start, **Autopay
+      ACH (bank account)**, **Credit card on file** or **ACH on file** (charged by the office), online from the
+      invoice, check, cash or other; it carries down to their properties unless a property picks its own) and **Show more** for customer #, other phone, county, how they
       heard about us, customer since, tax exempt and discount.
     - **Customer notes:** office-only notes you can save right there.
     - **Work orders:** tabs for **One time** work orders coming up, **Recurring** ones (with how often and
@@ -1568,12 +1568,17 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   - **Add payment** on an invoice page charges a saved card or bank account (the property's card, or the default, or
     pick another). A card is paid at once; a bank payment clears in about 4 business days. A decline says why (e.g. not
     enough funds, or the card's bank wants the customer to approve it, in which case send them the invoice).
-  - **Autopay** (**Preferred payment: Autopay credit card/ACH**, the tick box on the customer's page, or **Pay
-    automatically** in the portal): when an invoice is sent, its balance is charged right after, to the property's
-    card when it has one, else the default card or bank account, and the customer gets the invoice and a receipt. A
-    property with its own preferred payment (e.g. Check) isn't autopaid. Nothing is charged until a card or bank
-    account is on file. If it doesn't go through, the invoice says why and stays owed (charge it again once fixed).
-    Autopay turns off by itself (to card on file) if the last saved method is removed.
+  - **Autopay** (**Preferred payment: Autopay credit card** or **Autopay ACH (bank account)**, the tick box on the
+    customer's page, or **Pay automatically** in the portal): when an invoice is sent, its balance is charged right
+    after, and the customer gets the invoice and a receipt. **Autopay credit card** charges only a card and **Autopay
+    ACH** only a bank account: the property's own when it has one of that kind, else the customer's default of that
+    kind, else their first. Nothing is charged until one of that kind is on file. Ticking autopay on picks card or ACH
+    from the customer's default method. A property with its own preferred payment (e.g. Check) isn't autopaid. If it
+    doesn't go through, the invoice says why and stays owed (charge it again once fixed). Autopay turns off by itself
+    (to card on file, or ACH on file) if the last card, or the last bank account, is removed.
+  - **Card or ACH on file** (charged by the office): **Add Payment** starts on that kind of saved method. An ACH
+    payer with no bank account saved starts on Check, since a bank account can't be typed in there. On a property,
+    **Pays with** lists only cards, or only bank accounts, to match its preferred payment.
   - On the Customers list, the **Payment method on file** filter (card, bank account or none) and **Autopay**
     filter, and the **Card / bank on file** and **Autopay** columns.
 - **Refunds:** on the invoice page, **Refund** (admins in Customers & billing) next to a card or bank payment sends

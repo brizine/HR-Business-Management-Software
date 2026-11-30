@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { allocateOldestFirst, coveredShare, prepayDiscountFor, takeMethodFor, takePaymentSchema } from "../src";
+import {
+  PREFERRED_PAYMENTS, PREFERRED_PAYMENT_LABELS, allocateOldestFirst, coveredShare, isAutopayPreference, methodKindFor, pickMethod, preferenceFor, prepayDiscountFor,
+  takeMethodFor, takePaymentSchema,
+} from "../src";
 
 describe("taking payments", () => {
   it("fills open invoices oldest first (the one it was opened from first); the rest is left over", () => {
@@ -22,11 +25,33 @@ describe("taking payments", () => {
     expect(coveredShare(inv, ["aeration"])).toBe(0);
   });
 
-  it("the method the box starts on follows the preferred payment", () => {
-    expect(takeMethodFor("autopay", { hasCard: true, online: true })).toBe("onfile");
-    expect(takeMethodFor("card", { hasCard: false, online: true })).toBe("newcard");
-    expect(takeMethodFor("autopay", { hasCard: true, online: false })).toBe("check");
-    expect(takeMethodFor("cash", { hasCard: true, online: true })).toBe("cash");
+  it("the method the box starts on follows the preferred payment, card or ACH", () => {
+    expect(takeMethodFor("autopay", { cards: 1, banks: 0, online: true })).toBe("onfile");
+    expect(takeMethodFor("card", { cards: 0, banks: 1, online: true })).toBe("newcard");
+    expect(takeMethodFor("autopay", { cards: 1, banks: 0, online: false })).toBe("check");
+    expect(takeMethodFor("cash", { cards: 1, banks: 1, online: true })).toBe("cash");
+    // ACH payers: their bank account; with none saved (one can't be typed in here), Check.
+    expect(takeMethodFor("autopay_ach", { cards: 0, banks: 1, online: true })).toBe("onfile");
+    expect(takeMethodFor("ach", { cards: 1, banks: 0, online: true })).toBe("check");
+    expect(takeMethodFor("online", { cards: 0, banks: 1, online: true })).toBe("onfile");
+  });
+
+  it("card and ACH are separate choices, and each pays with its own kind of saved method", () => {
+    expect(PREFERRED_PAYMENTS).toEqual(["autopay", "autopay_ach", "card", "ach", "online", "check", "cash", "other"]);
+    expect(PREFERRED_PAYMENT_LABELS.autopay).toBe("Autopay credit card");
+    expect(PREFERRED_PAYMENT_LABELS.autopay_ach).toBe("Autopay ACH (bank account)");
+    expect([isAutopayPreference("autopay"), isAutopayPreference("autopay_ach"), isAutopayPreference("card")]).toEqual([true, true, false]);
+    expect([methodKindFor("autopay"), methodKindFor("ach"), methodKindFor("online")]).toEqual(["card", "ach", null]);
+    expect([preferenceFor("autopay", "ach"), preferenceFor("ach", "card"), preferenceFor("check", "ach")]).toEqual(["autopay_ach", "card", "check"]);
+    const methods = [
+      { id: "card1", type: "card", isDefault: true }, { id: "bank1", type: "ach", isDefault: false }, { id: "bank2", type: "ach", isDefault: false },
+    ];
+    expect(pickMethod(methods, { kind: "ach" })?.id).toBe("bank1");
+    expect(pickMethod(methods, { kind: "ach", propertyMethodId: "bank2" })?.id).toBe("bank2");
+    // The property's own method is used only when it's the right kind.
+    expect(pickMethod(methods, { kind: "card", propertyMethodId: "bank2" })?.id).toBe("card1");
+    expect(pickMethod(methods, { kind: null, propertyMethodId: "bank2" })?.id).toBe("bank2");
+    expect(pickMethod(methods.slice(1), { kind: "card" })).toBeNull();
   });
 
   it("checks the box: a new card needs its form, a prepayment needs what it's for, invoices can't add up to more", () => {

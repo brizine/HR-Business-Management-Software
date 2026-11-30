@@ -6,17 +6,44 @@ import { z } from "zod";
  */
 
 /** How a customer (or one property) usually pays. Autopay charges the card or bank account on file when an invoice is sent. */
-export const PREFERRED_PAYMENTS = ["autopay", "card", "online", "check", "cash", "other"] as const;
+export const PREFERRED_PAYMENTS = ["autopay", "autopay_ach", "card", "ach", "online", "check", "cash", "other"] as const;
 export type PreferredPayment = (typeof PREFERRED_PAYMENTS)[number];
 export const PREFERRED_PAYMENT_LABELS: Record<PreferredPayment, string> = {
-  autopay: "Autopay credit card/ACH",
-  card: "Credit card/ACH on file (charged by the office)",
+  autopay: "Autopay credit card",
+  autopay_ach: "Autopay ACH (bank account)",
+  card: "Credit card on file (charged by the office)",
+  ach: "ACH on file (charged by the office)",
   online: "Pays online from the invoice",
   check: "Check",
   cash: "Cash",
   other: "Other",
 };
 export const DEFAULT_PREFERRED_PAYMENT: PreferredPayment = "autopay";
+/** Autopay: charged when an invoice is sent (a card, or a bank account by ACH). */
+export const isAutopayPreference = (p: string | null | undefined) => p === "autopay" || p === "autopay_ach";
+
+/** The kind of saved method a preference pays with: a card, a bank account (ACH), or either. */
+export type MethodKind = "card" | "ach";
+export function methodKindFor(p: string | null | undefined): MethodKind | null {
+  if (p === "autopay" || p === "card") return "card";
+  if (p === "autopay_ach" || p === "ach") return "ach";
+  return null;
+}
+/** The same kind of preference for the other kind of method ("autopay" ↔ "autopay_ach", "card" ↔ "ach"). */
+export function preferenceFor(p: PreferredPayment, kind: MethodKind): PreferredPayment {
+  if (isAutopayPreference(p)) return kind === "ach" ? "autopay_ach" : "autopay";
+  if (p === "card" || p === "ach") return kind;
+  return p;
+}
+
+/**
+ * The saved method a payment goes on: the property's own when it's the right kind, else the default of that kind,
+ * else the first of it. With no kind (pays online, by check…): the property's, the default, the first.
+ */
+export function pickMethod<M extends { id: string; type: string; isDefault: boolean }>(methods: M[], o: { kind: MethodKind | null; propertyMethodId?: string | null }): M | null {
+  const fits = o.kind ? methods.filter((m) => m.type === o.kind) : methods;
+  return (o.propertyMethodId ? fits.find((m) => m.id === o.propertyMethodId) : undefined) ?? fits.find((m) => m.isDefault) ?? fits[0] ?? null;
+}
 
 /** The ways a payment can be taken in the Add Payment box. `onfile` charges a saved card or bank account; `newcard` is typed in. */
 export const TAKE_METHODS = ["onfile", "newcard", "check", "cash", "other"] as const;
@@ -24,12 +51,17 @@ export type TakeMethod = (typeof TAKE_METHODS)[number];
 export const TAKE_METHOD_LABELS: Record<TakeMethod, string> = { onfile: "Card or bank account on file", newcard: "New card", check: "Check", cash: "Cash", other: "Other" };
 
 /**
- * The method the box starts on for a preferred payment: the card on file for card payers (a new card when there's
- * none saved), else the same. Without online payments set up, card payers start on Check.
+ * The method the box starts on for a preferred payment. Card payers: their card on file (a new card when there's
+ * none saved). ACH payers: their bank account on file (Check when there's none, since a bank account can't be typed
+ * in here). Online payers: whatever's on file. Without online payments set up, all of them start on Check.
  */
-export function takeMethodFor(preferred: PreferredPayment, o: { hasCard: boolean; online: boolean }): TakeMethod {
-  if (preferred === "autopay" || preferred === "card" || preferred === "online") return !o.online ? "check" : o.hasCard ? "onfile" : "newcard";
-  return preferred;
+export function takeMethodFor(preferred: PreferredPayment, o: { cards: number; banks: number; online: boolean }): TakeMethod {
+  const kind = methodKindFor(preferred);
+  if (!kind && preferred !== "online") return preferred as TakeMethod;
+  if (!o.online) return "check";
+  if (kind === "ach") return o.banks ? "onfile" : "check";
+  if (kind === "card") return o.cards ? "onfile" : "newcard";
+  return o.cards + o.banks ? "onfile" : "newcard";
 }
 
 const uuid = z.string().uuid();

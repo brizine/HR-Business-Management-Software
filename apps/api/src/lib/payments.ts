@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import {
+import { methodKindFor, pickMethod,
   cardExpired, customerName, formatAddress, invoiceBalance, paymentMethodLabel, prepayDiscountFor, priceFor, splitIncome,
   type PreferredPayment, type PricedService, type TakePaymentInput,
 } from "@crewdesk/shared";
@@ -302,9 +302,10 @@ async function chargeCard(companyId: string, by: string, c: typeof customers.$in
   }
   const methods = await methodsFor(c.id);
   if (!methodId) {
-    // The property's own card when the payment is for one property, else the default.
-    const props = input.propertyIds.length === 1 ? await db.select({ m: properties.paymentMethodId }).from(properties).where(eq(properties.id, input.propertyIds[0])) : [];
-    methodId = (props[0]?.m && methods.some((m) => m.id === props[0].m) ? props[0].m : null) ?? methods.find((m) => m.isDefault)?.id ?? methods[0]?.id ?? null;
+    // Of the kind the property (else the customer) pays with: the property's own when the payment is for one property, else the default.
+    const props = input.propertyIds.length === 1 ? await db.select({ m: properties.paymentMethodId, pref: properties.preferredPayment }).from(properties).where(eq(properties.id, input.propertyIds[0])) : [];
+    const kind = methodKindFor(props[0]?.pref ?? c.preferredPayment);
+    methodId = (pickMethod(methods, { kind, propertyMethodId: props[0]?.m }) ?? pickMethod(methods, { kind: null, propertyMethodId: props[0]?.m }))?.id ?? null;
   }
   const m = methods.find((x) => x.id === methodId);
   if (!m) throw new HttpError(400, "There's no card or bank account on file for this customer");

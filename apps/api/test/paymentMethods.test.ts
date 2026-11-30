@@ -226,10 +226,32 @@ describe("cards and bank accounts on file", () => {
     expect(me.customers[0].paymentMethods).toMatchObject([{ type: "ach", isDefault: true }]);
   });
 
-  it("detached in Stripe: forgotten here, and autopay stops with nothing left", async () => {
+  it("card and ACH are separate: autopay by card charges only a card, autopay ACH only a bank account", async () => {
+    // Bob's card went (above): card autopay had nothing left to charge, so it turned off, to card on file.
+    let r = (await call("GET", `/customers/${ID.bob}/payment-methods`, "office")).body;
+    expect(r).toMatchObject({ preferredPayment: "card", autopay: false });
+    expect((await call("PUT", `/customers/${ID.bob}/preferred-payment`, "office", { preferredPayment: "autopay_ach" })).body).toEqual({ preferredPayment: "autopay_ach", autopay: true });
+    const byBank = await sentInvoice(ID.bob, 3100);
+    expect(byBank.send.autopay).toMatchObject({ ok: true });
+    expect((await call("GET", `/invoices/${byBank.id}`, "office")).body.payments).toEqual([expect.objectContaining({ method: "ach", amountCents: 3100 })]);
+    // Autopay by card with only a bank account on file charges nothing.
+    await call("PUT", `/customers/${ID.bob}/preferred-payment`, "office", { preferredPayment: "autopay" });
+    expect((await sentInvoice(ID.bob, 1200)).send.autopay).toBeNull();
+    // The autopay tick box keeps the kind: off is ACH on file; on again, from the default (a bank account), is autopay ACH.
+    await call("PUT", `/customers/${ID.bob}/preferred-payment`, "office", { preferredPayment: "autopay_ach" });
+    await call("PUT", `/customers/${ID.bob}/autopay`, "office", { on: false });
+    expect((await call("GET", `/customers/${ID.bob}/payment-methods`, "office")).body).toMatchObject({ preferredPayment: "ach", autopay: false });
+    await call("PUT", `/customers/${ID.bob}/preferred-payment`, "office", { preferredPayment: "check" });
+    await call("PUT", `/customers/${ID.bob}/autopay`, "office", { on: true });
+    r = (await call("GET", `/customers/${ID.bob}/payment-methods`, "office")).body;
+    expect(r).toMatchObject({ preferredPayment: "autopay_ach", autopay: true });
+    expect((await call("PUT", `/customers/${ID.bob}/preferred-payment`, "office", { preferredPayment: "venmo" })).status).toBe(400);
+  });
+
+  it("detached in Stripe: forgotten here, and autopay stops with nothing left (autopay ACH becomes ACH on file)", async () => {
     expect(await webhook("payment_method.detached", { id: "pm_bank", object: "payment_method" })).toBe(200);
     const r = (await call("GET", `/customers/${ID.bob}/payment-methods`, "office")).body;
-    expect(r).toMatchObject({ methods: [], autopay: false });
+    expect(r).toMatchObject({ methods: [], autopay: false, preferredPayment: "ach" });
   });
 
   it("list filters and columns: payment method on file, autopay", async () => {
