@@ -347,8 +347,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     notes and calls, emails, estimates, payments, work orders or account changes, plus emails sent to many
     customers); and **Photos & documents** (drop in photos, PDFs or short videos, up to 25 MB each).
   - **Left column:**
-    - **Main info**, with **Show more** for customer #, other phone, county, how they heard about us, customer
-      since, tax exempt and discount.
+    - **Main info**, with **Preferred payment** (how they usually pay: **Autopay credit card/ACH** to start,
+      card on file charged by the office, online from the invoice, check, cash or other; it carries down to their
+      properties unless a property picks its own) and **Show more** for customer #, other phone, county, how they
+      heard about us, customer since, tax exempt and discount.
     - **Customer notes:** office-only notes you can save right there.
     - **Work orders:** tabs for **One time** work orders coming up, **Recurring** ones (with how often and
       what's next), the **Packages** the customer's properties are on, and **History**. **Add work order** asks
@@ -361,15 +363,16 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       stats** (collected, owed, average visit value, work orders done, past-due invoices, last and next
       service) and **To-dos**.
   - **Right column:**
-    - The **account box**: past due, outstanding, paid this year, credit and prepaid. **Record payment** picks an
-      open invoice. **Show revenue projection** shows what scheduled work brings in today, this week, this
-      month or this year.
+    - The **account box**: past due, outstanding, paid this year, credit, **prepaid** (with **see** for their
+      prepayments on Billing → Payments) and **uninvoiced** (finished work that isn't on an invoice yet).
+      **Add payment** opens the Add Payment box (see **Payments** under Invoices). **Show revenue projection**
+      shows what scheduled work brings in today, this week, this month or this year.
     - **Call notes:** call or note; tick **Notify someone** to send them a notification, and **Create a
       follow-up to-do** to make a to-do for a day and person. Then the **Timeline** of everything that
       happened with them, newest first.
     - **Cards & bank accounts on file**, **Invoice settings** (days to pay, discount, notes on their invoices,
       PO, sales tax, autopay; **Change** edits them), **Customer portal** (the emails that can sign in, and
-      **View as customer**), **Other contacts**, **Prepayments**, **Credits**, when it was made inactive and why, and photos and
+      **View as customer**), **Other contacts**, **Credits**, when it was made inactive and why, and photos and
       documents.
   - **Their own invoice defaults** (Edit → "Their invoices and estimates"): **Discount %**, **Days to pay** and
     **Notes on their invoices**. New invoices use their days to pay and notes. Invoices made from work orders also
@@ -377,7 +380,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
 - **Properties** (Operations → Properties): search by address, ZIP, label or customer; filter by **Map Code
   starts with** (e.g. 80 for 800–809; type **none** for properties without one), status, property tags, and the
   bill-to customer's tags (e.g. properties whose customer is tagged Commercial).
-- **Property page:** the **Property** box and the **People** on it, then the **Work orders** box (the property's
+- **Property page:** the **Property Info** box with the property's own **account box** beside it (past due,
+  outstanding, paid this year, credit, prepaid and uninvoiced for this property only, with **Add payment**), the
+  **People** on it, then the **Work orders** box (the property's
   work orders coming up and done lately, with any **packages** it's on listed at the top) and its to-dos. **Map**
   opens the address in Google Maps. **Add work order** asks what type to add: see **Work orders → Making one**.
 - **People on a property:**
@@ -414,7 +419,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     bill-to's time ends the day before, their past invoices stay with them, and the property's history stays
     with the property. Use it for a landlord, an owner or anyone you invoice. **Moved out** ends a resident's
     time.
-- **The Property box:** everything about the property in one box, each piece its own item.
+- **The Property Info box:** everything about the property in one box, each piece its own item. **Preferred
+  payment** (blank: the same as the customer's) and **Pays with** (the card or bank account this property pays with;
+  blank: the customer's default) are here for properties that pay their own way.
   - **Its details are custom fields.** Map Code, Front Lawn ft, Back Lawn ft, Other ft, Total ft, Gate Code,
     Pets, Access Notes and Notes come with Crewdesk; your own property fields show right beside them. Rename
     any of them, change their order or add more in **Resources → Custom fields** (admins can also click **Add
@@ -675,18 +682,37 @@ billing; admins change prices).
   the top window, the customer's billing address in the bottom one) with a tear-off stub to send back with a check.
   After mailing, click **Mark mailed**. Reprints of mailed invoices say "Copy."
 - **PDF:** the **PDF** button on an invoice opens it to print or save.
-- **Payments:** **Record payment** for a check (with its number), cash or other payment; the amount starts at what's
-  still owed. Part payments mark the invoice **Partly paid**; the rest marks it **Paid**. A payment entered by
-  mistake can be voided, which puts the amount back as owed. Card and bank payments come in online (below); they show
-  the card or bank (for example "Visa ·· 4242"), Stripe's fee, **clearing** while a bank payment is on its way, and
-  anything refunded.
+- **Payments (the Add Payment box):** **Billing → Payments → Add Payment**, or **Add payment** on a customer's or a
+  property's account box, or on an invoice (already filled in for them).
+  - **Search** by customer, property address or invoice number, and pick one. The box shows their **preferred
+    payment** and starts the **Payment method** on it: their card on file (the property's own card when it has
+    one), else a **New card**, check, cash or other. Change it for this payment if they pay another way.
+  - **Date**, **Amount** (it starts at what's owed), **Payment method**, **Check number** for a check, and a **Memo**.
+  - A customer with several properties: **Apply to** all of them or only the ones ticked.
+  - **Open invoices** are listed oldest first (the invoice it was opened from first) and the amount fills them in
+    order; change any share. What's left over **stays on their account** and pays their next invoices when they're
+    sent.
+  - **Card or bank account on file:** charged right then through Stripe. **New card:** **Enter card** opens Stripe's
+    form for the card they read to you; choose **Update the card on file** (make it their default, and with several
+    properties, tick the properties that pay with it from now on) or **Use it this once** (charged, then removed).
+    Paying invoices and leaving some over makes two charges on the card: one for the invoices, one for what's left.
+  - **This is a prepayment:** see **Prepayments** below.
+  - Part payments mark the invoice **Partly paid**; the rest marks it **Paid**. Card and bank payments show the card
+    or bank (for example "Visa ·· 4242"), Stripe's fee, **clearing** while a bank payment is on its way, and anything
+    refunded.
+- **Billing → Payments:** every payment that's come in, one row each (a payment over several invoices, and what it
+  left on the account, together), newest first, with a totals row. **Filters** at the top: search (customer,
+  address, invoice #, check # or memo), invoice #, customer, address, from and to dates, payment method, status
+  (paid, clearing, refunded, partly refunded, void) and type (paid invoices or prepayments). Click a row for what it
+  paid: each invoice (with **Void** for cash, checks and other payments entered by mistake, which puts the amount back
+  as owed; card and bank payments are refunded on the invoice) and any prepayment, with its actions (below).
   An invoice paid in full before it was mailed comes off the **To mail** list.
 - **Editing and voiding:** a draft, or a sent invoice with no payments, can be edited (send it again afterwards).
   **Void** keeps a sent invoice on record with a reason and stops it counting as owed; void its payments first.
 - **Statuses:** Draft, Unpaid, Overdue (past the due date), Partly paid, Paid, Void. The tabs (Open, Overdue, Drafts,
   To mail, Paid, Void, All) and search (invoice number, customer, address, PO) find them; the total due shows at the top.
-- **Customer page:** the account box (top right) shows past due, outstanding, paid this year, credit and prepaid;
-  the **Invoices** and **Payments** boxes list theirs.
+- **Customer page:** the account box (top right) shows past due, outstanding, paid this year, credit, prepaid and
+  uninvoiced; the **Invoices** and **Payments** boxes list theirs (**All payments** opens Billing → Payments for them).
 - **Bigcapital (your books):** when Bigcapital is connected (Settings → Integrations), Crewdesk sends billing to it as it
   happens: the customer the first time one of their invoices is sent (and any later changes to their name, email, phone
   or address); each sent invoice with the same number, each line in its service's income account; edits to an unpaid
@@ -714,22 +740,25 @@ billing; admins change prices).
     same invoices; taking credit off unapplies it, and voiding removes the credit note. Credit kept on the account
     shows in Bigcapital as the customer's unused credit.
   - **Customers** see their credit in the portal: on each invoice, and "credit on your account" on the home page.
-- **Prepayments:** money a customer pays ahead (a season, some services, or any amount), with an optional prepay
-  discount. On the customer's page, **Prepayments → Take a prepayment**: say what it covers (the customer sees it),
-  choose a property if it's only for one, then **work it out from services** (pick services from the price list,
-  priced for the lawn size, and how many) or **enter an amount**, and the discount (percent or dollars off). Crewdesk
-  shows what it covers, the discount and what the customer pays.
-  - **How they pay:** **cash**, **check** (with its number) or **other**, received now; or **Send a pay link**: the
-    customer gets an email with a link to pay by card or bank account (Stripe must be connected). The link works for
-    30 days; **copy** it or **email again** from the Prepayments box. Customers can also **prepay any amount** in the
-    portal, and pay a prepay offer from the office there.
+- **Prepayments:** money a customer pays ahead, for some services, with an optional prepay discount. In the Add
+  Payment box, tick **This is a prepayment**:
+  - **What it's for:** tick the packages and services it pays for: the properties' packages and scheduled services
+    are listed (with what's still to do on each), and **+ Add a service** adds anything else on the price list. Pick
+    the properties under **Apply to** when it's only for some of them.
+  - **Discount:** **$** or **%** (a percent of what's ticked), and **Discount expires**. Crewdesk shows what's ticked,
+    the discount and what that leaves; **Use $…** puts it in the amount.
+  - **How they pay:** any payment method in the box (card or bank on file, a new card, check, cash or other).
+    Customers can also **prepay any amount** in the portal, and pay a prepay offer from the office there.
+  - **It only pays for what's ticked:** each invoice's lines for those services (at those properties), open ones now
+    and the rest as they're sent. **Invoices dated after the discount expires** get no discount; the prepaid money
+    still pays them at full price.
   - **Using it:** a paid prepayment pays the customer's invoices as they're sent (a property's prepayment only that
     property's), after any credit. Each invoice gets a **Prepaid (PP-3)** payment for the cash share and, with a
     discount, a "Prepay discount" credit for its share, so the discount is spread over the services it covers. Tick
-    **Also pay their open invoices** to use it on invoices already sent. What's left shows on the customer's page,
-    the invoice page's Billing box, and in the portal.
+    **Also pay their open invoices** to use it on invoices already sent. What's left shows in the account box (Prepaid),
+    on Billing → Payments (Left on account), the invoice page's Billing box, and in the portal.
   - **Voiding a prepaid payment** on an invoice puts the money (and its discount) back on the prepayment.
-  - **The customer cancels** (admins): **Take back discount** charges the full price for what was done, paid from the
+  - **The customer cancels** (admins, from the prepayment's row on Billing → Payments): **Take back discount** charges the full price for what was done, paid from the
     prepayment as far as it goes (anything more shows as owed on the invoices), and no more discount is given. Then
     **Refund the rest**: back to the card or bank account through Stripe, or record how you paid it back (a check
     number) for cash and checks. Or leave the rest to pay future invoices. A refund made in Stripe's dashboard closes
@@ -1511,16 +1540,22 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   - In the portal, **Payment methods → Add a card or bank account**, or tick **Save this card or bank account for
     next time** when paying an invoice. They can pick the default and remove one there.
   - On the customer's page, **Cards & bank accounts on file → Add a card** saves a card they read out to you over
-    the phone. Bank accounts need the customer's own authorization, so they add those in the portal.
+    the phone (or use **New card** in the Add Payment box). Bank accounts need the customer's own authorization, so
+    they add those in the portal.
+  - **Cards for properties:** with several properties, **Properties** on a card ticks the ones that pay with it (a
+    property manager paying from their own account); the rest use the default. **Pays with** in a property's
+    Property Info box picks it there too.
   - The details stay at Stripe; Crewdesk shows only the kind, last 4 digits and expiry (e.g. Visa ·· 4242,
     expires 04/28). Removing one removes it from Stripe too.
-  - **Charge** on an invoice page charges what's still owed to a saved card or bank account (the default, or pick
-    another). A card is paid at once; a bank payment clears in about 4 business days. A decline says why (e.g. not
+  - **Add payment** on an invoice page charges a saved card or bank account (the property's card, or the default, or
+    pick another). A card is paid at once; a bank payment clears in about 4 business days. A decline says why (e.g. not
     enough funds, or the card's bank wants the customer to approve it, in which case send them the invoice).
-  - **Autopay** (the tick box on the customer's page, or **Pay automatically** in the portal): when an invoice is
-    sent, its balance is charged to the default card or bank account right after, and the customer gets the
-    invoice and a receipt. If it doesn't go through, the invoice says why and stays owed (charge it again once
-    fixed). Autopay turns off by itself if the last saved method is removed.
+  - **Autopay** (**Preferred payment: Autopay credit card/ACH**, the tick box on the customer's page, or **Pay
+    automatically** in the portal): when an invoice is sent, its balance is charged right after, to the property's
+    card when it has one, else the default card or bank account, and the customer gets the invoice and a receipt. A
+    property with its own preferred payment (e.g. Check) isn't autopaid. Nothing is charged until a card or bank
+    account is on file. If it doesn't go through, the invoice says why and stays owed (charge it again once fixed).
+    Autopay turns off by itself (to card on file) if the last saved method is removed.
   - On the Customers list, the **Payment method on file** filter (card, bank account or none) and **Autopay**
     filter, and the **Card / bank on file** and **Autopay** columns.
 - **Refunds:** on the invoice page, **Refund** (admins in Customers & billing) next to a card or bank payment sends
@@ -1960,7 +1995,7 @@ Your own fields, like Homeworks' Custom Fields: "Gallons used" on work orders, "
   - On a new record the defaults are filled in. A transferable field left blank says where it will be filled from.
 - **On each page:** customers, work orders, to-dos, invoices and equipment have a **Custom fields**
   card. Click **Edit**, change the values, then **Save custom fields**. A property's fields are in its
-  **Property** box instead (**Edit details**).
+  **Property Info** box instead (**Edit details**).
   - Customers, properties and invoices: Customers & billing managers can change them.
   - Work orders: managers, or the crew on the work order.
   - To-dos: managers, whoever made it, or the people it's for.

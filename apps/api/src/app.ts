@@ -76,6 +76,7 @@ import invoiceRoutes from "./routes/invoices";
 import invoiceLayoutRoutes from "./routes/invoiceLayout";
 import creditRoutes from "./routes/credits";
 import prepaymentRoutes, { prepayLinkRoutes } from "./routes/prepayments";
+import paymentRoutes from "./routes/payments";
 import levelBillingRoutes from "./routes/levelBilling";
 import estimateTemplateRoutes from "./routes/estimateTemplates";
 import estimateLayoutRoutes from "./routes/estimateLayouts";
@@ -206,6 +207,7 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(invoiceLayoutRoutes, { prefix: "/invoice-layout" });
   await app.register(creditRoutes, { prefix: "/credits" });
   await app.register(prepaymentRoutes, { prefix: "/prepayments" });
+  await app.register(paymentRoutes, { prefix: "/payments" });
   await app.register(levelBillingRoutes, { prefix: "/level-billing" });
   await app.register(estimateTemplateRoutes, { prefix: "/estimate-templates" });
   await app.register(estimateLayoutRoutes, { prefix: "/estimate-layouts" });

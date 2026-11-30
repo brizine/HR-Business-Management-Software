@@ -1635,7 +1635,7 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .cp-col > .card { margin: 0; }
 .cp-h { font-size: 16px; margin: 0; }
 .cp-facts { margin-top: 8px; }
-.cp-account { display: grid; gap: 4px; }
+.cp-account { display: grid; gap: 4px; align-content: start; }
 .cp-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 .cp-proj-btn { margin-top: 8px; width: 100%; }
 .cp-people { display: flex; flex-wrap: wrap; gap: 4px 14px; max-height: 140px; overflow-y: auto; padding: 6px; border: 1px solid var(--border); border-radius: 8px; }
@@ -2898,3 +2898,27 @@ button.hp-card:hover { border-color: var(--primary); }
 .two-tech-table th, .two-tech-table td { padding: 3px 18px 3px 0; text-align: left; font-weight: normal; border: 0; vertical-align: middle; white-space: nowrap; }
 .two-tech-table .btn { padding: 3px 10px; font-size: 13px; }
 .two-tech-table td.num { text-align: right; min-width: 48px; }
+
+/* Add Payment box and Billing → Payments. */
+.pay-modal { width: min(820px, 100%); }
+.pay-found { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 340px; overflow-y: auto; }
+.pay-found button { width: 100%; text-align: left; background: var(--card, transparent); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; cursor: pointer; color: inherit; font: inherit; }
+.pay-found button:hover { border-color: var(--primary); }
+.pay-who { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.pay-props { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px 8px; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; }
+.pay-props legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
+.pay-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 16px; }
+.pay-alloc input { width: 100px; text-align: right; }
+.pay-alloc td, .pay-alloc th { padding: 4px 8px; }
+.formgrid .span2 { grid-column: span 2; }
+@media (max-width: 640px) { .formgrid .span2 { grid-column: auto; } }
+.pay-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.pay-filters > input[type="search"] { flex: 1 1 260px; }
+.pay-filters > input:not([type="search"]) { width: 140px; }
+.pay-filters .pay-date { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); }
+.pay-filters select { width: auto; flex: 0 0 auto; }
+.pay-modal select[aria-label="Discount kind"] { width: auto; }
+.pay-table .pay-total td { background: var(--bg-soft, rgba(0,0,0,.03)); font-size: 13px; }
+.pay-table tr.pay-row.open td { background: var(--bg-soft, rgba(0,0,0,.03)); }
+.pay-table tr.pay-row.void td { opacity: .55; }
+.pay-table tr.pay-detail > td { background: var(--bg-soft, rgba(0,0,0,.03)); padding: 10px 16px 14px; }

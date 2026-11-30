@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   NOTICE_CHANNELS, NOTICE_CHANNEL_LABELS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, followPropertyTotal, formatCustomValue, propertyFieldValues,
-  type CustomFieldDef, type CustomValue, type CustomValues, type NotifyBefore,
+  type CustomFieldDef, type CustomValue, type CustomValues, type NotifyBefore, type PreferredPayment,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -12,6 +12,7 @@ import { TagChips } from "./customers";
 import { Icon } from "./icons";
 import { PropertyImage } from "./property-image";
 import { PropertyMap } from "./property-map";
+import { PropertyPaymentFields } from "@/components/payment-methods";
 import { ErrorBox } from "./ui";
 import { CardExemptToggle } from "./waitlist";
 
@@ -31,6 +32,8 @@ type Property = {
   gateCode: string | null; pets: string | null; accessNotes: string | null; notes: string | null;
   measurementId: string | null; preferredCrewId?: string | null; notifyBefore?: NotifyBefore | null; chemicalNotice?: string | null;
   cardExemptReason?: string | null; cardExemptAt?: string | null;
+  preferredPayment?: PreferredPayment | null; paymentMethodId?: string | null;
+  assignments?: { customerId: string; role: string; endDate: string | null; preferredPayment?: PreferredPayment }[];
 };
 
 /**
@@ -64,6 +67,7 @@ export function PropertyBox({ property: p, tags, onSaved }: { property: Property
   const { can } = useAuth();
   const admin = can("admin");
   const active = p.status !== "cancelled";
+  const billTo = p.assignments?.find((a) => a.role === "bill_to" && !a.endDate) ?? null;
   const list = useCustomFields("property");
   const fields = list.data ?? [];
   const values = propertyFieldValues(fields, p);
@@ -90,7 +94,7 @@ export function PropertyBox({ property: p, tags, onSaved }: { property: Property
   return (
     <div className="card stack">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ fontSize: 16, margin: 0 }}>Property</h2>
+        <h2 style={{ fontSize: 16, margin: 0 }}>Property Info</h2>
         <div className="row">
           {active && !editing && fields.length > 0 && <button type="button" className="btn" title="Change this property's details: Map Code, sizes, Gate Code and your own fields" onClick={() => setEditing({ ...values })}>Edit details</button>}
           {admin && !editing && <button type="button" className="btn" title="Add your own field to every property" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add custom field</button>}
@@ -169,6 +173,9 @@ export function PropertyBox({ property: p, tags, onSaved }: { property: Property
             {NOTICE_CHANNELS.map((c) => <option key={c} value={c}>{NOTICE_CHANNEL_LABELS[c]}</option>)}
           </select>
         </div>
+        {/* How this property pays: the customer's way unless it has its own, and the card it pays with. */}
+        <PropertyPaymentFields propertyId={p.id} customerId={billTo?.customerId ?? null} preferredPayment={p.preferredPayment ?? null}
+          customerPreferred={billTo?.preferredPayment ?? null} paymentMethodId={p.paymentMethodId ?? null} onSaved={onSaved} />
         <div className="prop-item wide" aria-label="Card on file">
           <CardExemptToggle what="property" on={!!p.cardExemptAt} reason={p.cardExemptReason ?? ""} placeholder="Why (e.g. commercial account, net 30)" busy={act.busy}
             exempting={exempting} setExempting={setExempting} draft={reason} setDraft={setReason} onSave={exempt} />

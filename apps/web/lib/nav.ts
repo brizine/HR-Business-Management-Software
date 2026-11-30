@@ -40,6 +40,7 @@ export const NAV: Record<Side, NavGroup[]> = {
       key: "billing", label: "Billing", icon: "billing",
       items: [
         { href: "/invoices", label: "Invoices", min: "manager", area: "customers" },
+        { href: "/payments", label: "Payments", min: "manager", area: "customers" },
         { href: "/level-billing", label: "Level Billing", min: "manager", area: "customers" },
         { href: "/estimates", label: "Estimates", min: "manager", area: "customers" },
         { href: "/prepay-offers", label: "Prepay Offers", min: "manager", area: "customers" },

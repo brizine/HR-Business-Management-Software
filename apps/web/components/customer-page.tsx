@@ -10,6 +10,7 @@ import { visitWhen, type Visit } from "@/components/visits";
 import { PackageRows, usePackagesOn } from "@/components/packages";
 import { CustomerSeriesList, type SeriesInfo } from "@/components/visit-series";
 import { CustomerBillingRules, describeCustomerRules } from "@/components/billing-rules";
+import { AddPaymentButton } from "@/components/add-payment";
 
 /**
  * Boxes on a customer's page, laid out like Homeworks': the account summary with a revenue
@@ -17,29 +18,38 @@ import { CustomerBillingRules, describeCustomerRules } from "@/components/billin
  * preference, invoice defaults and the customer portal.
  */
 
-type Summary = { outstandingCents: number; pastDueCents: number; paidThisYearCents: number; creditCents: number; prepaidCents: number };
+type Summary = { outstandingCents: number; pastDueCents: number; paidThisYearCents: number; creditCents: number; prepaidCents: number; uninvoicedCents: number; customerId: string | null };
 type Stats = {
   collectedCents: number; balanceCents: number; pastDueInvoices: number; visitsDone: number; averageVisitCents: number; lastService: string | null; nextService: string | null;
   projection: { todayCents: number; weekCents: number; monthCents: number; yearCents: number };
 };
 
 /** Past due, outstanding, paid this year, credit and prepaid; a payment button; what scheduled work will bring in. */
-export function AccountBox({ customerId, name, onPay }: { customerId: string; name: string; onPay: () => void }) {
-  const s = useApi<Summary>(`/invoices/customer-summary/${customerId}`).data;
-  const stats = useApi<Stats>(`/customers/${customerId}/stats`).data;
+export function AccountBox({ customerId, propertyId, name, onChanged }: { customerId: string | null; propertyId?: string; name: string; onChanged?: (message: string) => void }) {
+  // A customer's account, or (on a property's page) that property's only.
+  const summary = useApi<Summary>(`/payments/summary?${propertyId ? `propertyId=${propertyId}` : `customerId=${customerId}`}`);
+  const s = summary.data;
+  const stats = useApi<Stats>(customerId && !propertyId ? `/customers/${customerId}/stats` : null).data;
   const [showProjection, setShowProjection] = useState(false);
   const [period, setPeriod] = useState<"todayCents" | "weekCents" | "monthCents" | "yearCents">("monthCents");
   if (!s) return <div className="card cp-account"><p className="muted">Loading…</p></div>;
   const row = (label: string, cents: number, cls?: string) => <div className="cp-row"><span>{label}</span><strong className={cls}>{formatMoney(cents)}</strong></div>;
   return (
     <div className="card cp-account">
-      <div className="row" style={{ justifyContent: "space-between" }}><strong>{name}</strong><button type="button" className="btn" onClick={onPay}>Record payment</button></div>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <strong>{name}</strong>
+        {(customerId ?? s.customerId) && <AddPaymentButton start={{ customerId: customerId ?? s.customerId, propertyId }} onDone={(m) => { summary.reload(); onChanged?.(m); }} />}
+      </div>
       {row("Past due", s.pastDueCents, s.pastDueCents ? "bad-text" : undefined)}
       {row("Outstanding", s.outstandingCents)}
       {row("Paid this year", s.paidThisYearCents)}
       {row("Credit", s.creditCents, s.creditCents ? "ok-text" : undefined)}
-      {s.prepaidCents > 0 && row("Prepaid", s.prepaidCents, "ok-text")}
-      <button type="button" className="btn cp-proj-btn" aria-expanded={showProjection} onClick={() => setShowProjection(!showProjection)}>{showProjection ? "Hide" : "Show"} revenue projection</button>
+      <div className="cp-row">
+        <span>Prepaid{s.prepaidCents > 0 && <> <Link className="muted" style={{ fontSize: 12 }} href={`/payments?kind=prepayment&${propertyId ? `propertyId=${propertyId}` : `customerId=${customerId}`}`}>see</Link></>}</span>
+        <strong className={s.prepaidCents ? "ok-text" : undefined}>{formatMoney(s.prepaidCents)}</strong>
+      </div>
+      <div className="cp-row" title="Finished work that isn't on an invoice yet"><span>Uninvoiced</span><strong>{formatMoney(s.uninvoicedCents)}</strong></div>
+      {!propertyId && <button type="button" className="btn cp-proj-btn" aria-expanded={showProjection} onClick={() => setShowProjection(!showProjection)}>{showProjection ? "Hide" : "Show"} revenue projection</button>}
       {showProjection && stats && (
         <div className="stack" style={{ gap: 6 }}>
           <div className="cal-seg" role="tablist" aria-label="Period">
@@ -254,6 +264,7 @@ export function PaymentsBox({ customerId }: { customerId: string }) {
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2 className="cp-h">Payments</h2>
         <div className="row" style={{ gap: 6 }}>
+          <Link className="btn" href={`/payments?customerId=${customerId}`}>All payments</Link>
           <select value={month} disabled={!year} onChange={(e) => setMonth(e.target.value)} aria-label="Month" style={{ width: "auto" }}>
             <option value="">All months</option>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
           </select>
@@ -347,18 +358,3 @@ export function PortalBox({ customer, onViewAs, busy }: { customer: any; onViewA
   );
 }
 
-/** "Record payment": pick one of their open invoices. */
-export function PayPicker({ customerId, onClose }: { customerId: string; onClose: () => void }) {
-  const list = useApi<{ rows: any[] }>(`/invoices?status=all&customerId=${customerId}&limit=50`);
-  const open = (list.data?.rows ?? []).filter((r) => (r.status === "sent" || r.status === "partial") && r.balanceCents > 0);
-  return (
-    <div className="card stack">
-      <div className="row" style={{ justifyContent: "space-between" }}><h2 className="cp-h">Record a Payment</h2><button type="button" className="btn" onClick={onClose} aria-label="Close">✕</button></div>
-      {open.length ? (
-        <ul className="plain-list">
-          {open.map((r) => <li key={r.id}><Link href={`/invoices/${r.id}?pay=1`}>Invoice {r.number}</Link> <span className="muted">· {formatMoney(r.balanceCents)} owed · due {fmtDate(r.dueDate)}</span></li>)}
-        </ul>
-      ) : <p className="muted" style={{ margin: 0 }}>{list.loading ? "Loading…" : "Nothing is owed. To take money ahead of time, add a prepayment below."}</p>}
-    </div>
-  );
-}

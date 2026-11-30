@@ -266,40 +266,6 @@ export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: 
   );
 }
 
-/** Record a cash, check or other payment (defaults to what's still owed). */
-export function PaymentForm({ invoice, onDone, onClose }: { invoice: any; onDone: () => void; onClose: () => void }) {
-  const [amount, setAmount] = useState(dollars(invoice.balanceCents));
-  const [method, setMethod] = useState("check");
-  const [receivedOn, setReceivedOn] = useState(today());
-  const [reference, setReference] = useState("");
-  const [note, setNote] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  return (
-    <form className="card stack" onSubmit={async (e) => {
-      e.preventDefault();
-      const amountCents = toCents(amount);
-      if (!(amountCents > 0)) return setError("Enter the amount");
-      setBusy(true); setError(null);
-      try { await api(`/invoices/${invoice.id}/payments`, { body: { amountCents, method, receivedOn, reference: reference || undefined, note: note || undefined } }); onDone(); }
-      catch (err) { setError((err as Error).message); } finally { setBusy(false); }
-    }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>Record a Payment</h2>
-      <div className="formgrid">
-        <label>Amount ($)<input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required /></label>
-        <label>Method
-          <select value={method} onChange={(e) => setMethod(e.target.value)}><option value="check">Check</option><option value="cash">Cash</option><option value="other">Other</option></select>
-        </label>
-        <label>Received<input type="date" value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} /></label>
-        {method === "check" && <label>Check number<input value={reference} onChange={(e) => setReference(e.target.value)} /></label>}
-        <label>Note<input value={note} onChange={(e) => setNote(e.target.value)} /></label>
-      </div>
-      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Card and bank payments come in through the customer portal (next).</p>
-      <ErrorBox error={error} />
-      <div className="row"><button className="btn primary" disabled={busy}>Record payment</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
-    </form>
-  );
-}
 
 export function useServices(all = false) {
   const r = useApi<ServiceType[]>(`/service-types${all ? "?all=1" : ""}`);

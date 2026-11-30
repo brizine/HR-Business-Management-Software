@@ -30,6 +30,7 @@ export * from "./measureSnap";
 export * from "./customers";
 export * from "./lawnArea";
 export * from "./billing";
+export * from "./payments";
 export * from "./todos";
 export * from "./calendar";
 export * from "./visits";

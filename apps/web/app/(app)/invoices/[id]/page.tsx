@@ -8,8 +8,8 @@ import { useAction, useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { CreditForm, InvoiceCredits } from "@/components/credits";
 import { ErrorBox, PageHead } from "@/components/ui";
-import { ChargeOnFile } from "@/components/payment-methods";
-import { InvoiceFields, InvoiceStatus, PaymentForm, SendPanel, invoiceBody, invoiceFormValue, useBillingSettings } from "@/components/invoices";
+import { AddPaymentModal } from "@/components/add-payment";
+import { InvoiceFields, InvoiceStatus, SendPanel, invoiceBody, invoiceFormValue, useBillingSettings } from "@/components/invoices";
 import { CustomFieldsCard } from "@/components/custom-fields";
 
 export default function InvoiceDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -27,7 +27,7 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
   useEffect(() => {
     const url = new URL(window.location.href);
     if (url.searchParams.get("send") === "1") { setPanel("send"); url.searchParams.delete("send"); window.history.replaceState(window.history.state, "", url.pathname); }
-    // From a customer's page: "Record payment".
+    // Opened to take a payment (an older link to this invoice).
     if (url.searchParams.get("pay") === "1") { setPanel("pay"); url.searchParams.delete("pay"); window.history.replaceState(window.history.state, "", url.pathname); }
   }, []);
   const inv = invoice.data;
@@ -42,7 +42,7 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
       <PageHead title={title} before={<Link className="btn" href="/invoices" aria-label="Back to invoices">←</Link>}
         sub={<><Link href={`/customers/${inv.customer.id}`}>{inv.customer.name}</Link> · <InvoiceStatus status={inv.status} overdue={inv.overdue} />{inv.needsMailing && <> · <span className="badge">to mail</span></>}</>}>
         {inv.status !== "void" && <button className="btn primary" onClick={() => setPanel(panel === "send" ? null : "send")}>{inv.number ? "Send again" : "Send"}</button>}
-        {(inv.status === "sent" || inv.status === "partial") && <button className="btn" onClick={() => setPanel(panel === "pay" ? null : "pay")}>Record payment</button>}
+        {(inv.status === "sent" || inv.status === "partial") && <button className="btn" onClick={() => setPanel("pay")}>Add payment</button>}
         {(inv.status === "sent" || inv.status === "partial") && <button className="btn" onClick={() => setAddingCredit(!addingCredit)}>Add credit</button>}
         <a className="btn" href={`${API_URL}/invoices/${id}/pdf`} target="_blank" rel="noopener noreferrer">PDF</a>
         {editable && <button className="btn" onClick={() => setPanel(panel === "edit" ? null : "edit")}>Edit</button>}
@@ -51,10 +51,10 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
       </PageHead>
       <ErrorBox error={action.error} />
       {panel === "send" && <SendPanel invoice={inv} onDone={done} onClose={() => setPanel(null)} />}
-      {panel === "pay" && <PaymentForm invoice={inv} onDone={done} onClose={() => setPanel(null)} />}
+      {panel === "pay" && <AddPaymentModal start={{ customerId: inv.customer.id, propertyId: inv.propertyId ?? null, invoiceId: inv.id }} onClose={() => setPanel(null)} onDone={(msg) => { setPanel(null); setCharged(msg); invoice.reload(); }} />}
       {panel === "void" && <VoidForm id={id} onDone={done} onClose={() => setPanel(null)} />}
       {charged && <div className="notice" role="status">{charged} <button type="button" className="linkbtn" onClick={() => setCharged(null)}>OK</button></div>}
-      {!panel && <ChargeOnFile key={`${inv.paidCents}-${inv.status}`} invoice={{ ...inv, customerId: inv.customer.id }} onDone={(msg) => { setCharged(msg); invoice.reload(); }} />}
+      {!panel && inv.autopayError && (inv.status === "sent" || inv.status === "partial") && <p className="bad-text">Autopay didn&apos;t go through: {inv.autopayError}</p>}
       {panel === "edit" ? <EditInvoice invoice={inv} onDone={done} /> : (
         <>
           <div className="card">

@@ -135,7 +135,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .select({
         assignmentId: propertyAssignments.id, role: propertyAssignments.role, startDate: propertyAssignments.startDate, endDate: propertyAssignments.endDate,
         customerId: customers.id, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName,
-        email: customers.email, phone: customers.phone, status: customers.status, number: customers.number,
+        email: customers.email, phone: customers.phone, status: customers.status, number: customers.number, preferredPayment: customers.preferredPayment,
       })
       .from(propertyAssignments)
       .innerJoin(customers, eq(customers.id, propertyAssignments.customerId))

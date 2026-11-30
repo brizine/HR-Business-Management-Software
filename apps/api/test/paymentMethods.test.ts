@@ -133,6 +133,8 @@ beforeAll(async () => {
   ID.ann = (await call("POST", "/customers", "owner", { firstName: "Ann", lastName: "Apple", email: email("ann") })).body.id;
   ID.bob = (await call("POST", "/customers", "owner", { firstName: "Bob", lastName: "Berry", email: email("bob") })).body.id;
   ID.cat = (await call("POST", "/customers", "owner", { firstName: "Cat", lastName: "Cole", email: email("cat") })).body.id;
+  // New customers start on Autopay (Preferred Payment); these start on card on file, so autopay is turned on here.
+  for (const c of [ID.ann, ID.bob, ID.cat]) expect((await call("PUT", `/customers/${c}/preferred-payment`, "owner", { preferredPayment: "card" })).body).toEqual({ preferredPayment: "card", autopay: false });
 });
 
 afterAll(async () => {

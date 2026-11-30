@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { loadStripe, type Stripe, type StripeElements } from "@stripe/stripe-js";
-import { cardExpiry, formatMoney } from "@crewdesk/shared";
+import { PREFERRED_PAYMENTS, PREFERRED_PAYMENT_LABELS, cardExpiry, formatMoney, type PreferredPayment } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { isDark } from "@/lib/theme";
@@ -9,8 +9,56 @@ import { ErrorBox } from "@/components/ui";
 
 export type SavedMethod = {
   id: string; type: string; label: string; brand: string | null; last4: string | null; expMonth: number | null; expYear: number | null;
-  bankName: string | null; isDefault: boolean; addedBy: string; expired: boolean;
+  bankName: string | null; isDefault: boolean; addedBy: string; expired: boolean; properties?: { id: string; address: string }[];
 };
+
+/** Main Info → Preferred Payment: how the customer usually pays (autopay charges the card on file when an invoice is sent). */
+export function PreferredPaymentSelect({ customerId, value, onSaved }: { customerId: string; value: PreferredPayment; onSaved: () => void }) {
+  const act = useAction();
+  return (
+    <>
+      <select aria-label="Preferred payment" value={value} disabled={act.busy}
+        onChange={(e) => act.run(async () => { await api(`/customers/${customerId}/preferred-payment`, { method: "PUT", body: { preferredPayment: e.target.value } }); onSaved(); })}>
+        {PREFERRED_PAYMENTS.map((p) => <option key={p} value={p}>{PREFERRED_PAYMENT_LABELS[p]}</option>)}
+      </select>
+      <ErrorBox error={act.error} />
+    </>
+  );
+}
+
+/**
+ * Property Info → Preferred Payment (blank: the same as the customer) and the card it pays with (blank: the
+ * customer's default): for property managers who pay from different accounts.
+ */
+export function PropertyPaymentFields({ propertyId, customerId, preferredPayment, customerPreferred, paymentMethodId, onSaved }: {
+  propertyId: string; customerId: string | null; preferredPayment: PreferredPayment | null; customerPreferred: PreferredPayment | null; paymentMethodId: string | null; onSaved: () => void;
+}) {
+  const data = useApi<{ stripe: { mode: string } | null; methods: SavedMethod[] }>(customerId ? `/customers/${customerId}/payment-methods` : null);
+  const act = useAction();
+  const save = (body: object) => act.run(async () => { await api(`/payments/property/${propertyId}`, { method: "PUT", body }); onSaved(); });
+  const methods = data.data?.methods ?? [];
+  return (
+    <>
+      <div className="prop-item" aria-label="Preferred payment">
+        <label className="prop-label" htmlFor="prop-pay">Preferred payment</label>
+        <select id="prop-pay" value={preferredPayment ?? ""} disabled={act.busy} onChange={(e) => save({ preferredPayment: e.target.value || null })}>
+          <option value="">Same as customer{customerPreferred ? ` (${PREFERRED_PAYMENT_LABELS[customerPreferred]})` : ""}</option>
+          {PREFERRED_PAYMENTS.map((p) => <option key={p} value={p}>{PREFERRED_PAYMENT_LABELS[p]}</option>)}
+        </select>
+      </div>
+      {data.data?.stripe && methods.length > 0 && (
+        <div className="prop-item" aria-label="Pays with">
+          <label className="prop-label" htmlFor="prop-card">Pays with</label>
+          <select id="prop-card" value={paymentMethodId ?? ""} disabled={act.busy} onChange={(e) => save({ paymentMethodId: e.target.value || null })}>
+            <option value="">The customer&apos;s default{methods.find((m) => m.isDefault) ? ` (${methods.find((m) => m.isDefault)!.label})` : ""}</option>
+            {methods.map((m) => <option key={m.id} value={m.id}>{m.label}{m.expired ? " (expired)" : ""}</option>)}
+          </select>
+        </div>
+      )}
+      {act.error && <div className="prop-item wide bad-text">{act.error}</div>}
+    </>
+  );
+}
 
 /**
  * Stripe's own form in "save" mode (card, or card or bank account in the portal). `start` asks
@@ -68,8 +116,9 @@ const expiryText = (m: SavedMethod) => (m.type === "card" ? `${m.expired ? "expi
 
 /** On a customer's page: their cards and bank accounts on file, autopay, and adding a card from the office. */
 export function PaymentMethodsCard({ customerId }: { customerId: string }) {
-  const data = useApi<{ autopay: boolean; stripe: { mode: string } | null; methods: SavedMethod[] }>(`/customers/${customerId}/payment-methods`);
+  const data = useApi<{ autopay: boolean; stripe: { mode: string } | null; methods: SavedMethod[]; properties: { id: string; address: string; paymentMethodId: string | null }[] }>(`/customers/${customerId}/payment-methods`);
   const action = useAction();
+  const [assigning, setAssigning] = useState<string | null>(null);
   const setup = useStripeSetup({
     start: () => api(`/customers/${customerId}/payment-methods/setup`, { method: "POST" }),
     finish: (setupIntentId) => api(`/customers/${customerId}/payment-methods/finish`, { body: { setupIntentId } }),
@@ -93,8 +142,25 @@ export function PaymentMethodsCard({ customerId }: { customerId: string }) {
                 <strong>{m.label}</strong> <span className={m.expired ? "bad-text" : "muted"}>· {expiryText(m)}</span>
                 {m.isDefault && <span className="badge" style={{ marginLeft: 6 }}>default</span>}
                 <span className="muted"> · saved by {m.addedBy === "office" ? "the office" : "the customer"}</span>
+                {!!m.properties?.length && <div className="muted" style={{ fontSize: 13 }}>Pays for {m.properties.map((p) => p.address).join("; ")}</div>}
+                {d.properties.length > 1 && assigning === m.id && (
+                  <fieldset className="pay-props" style={{ marginTop: 6 }}>
+                    <legend>Properties that pay with {m.label}</legend>
+                    {d.properties.map((p) => (
+                      <label key={p.id} className="check">
+                        <input type="checkbox" disabled={action.busy} checked={p.paymentMethodId === m.id}
+                          onChange={(e) => action.run(async () => {
+                            const now = d.properties.filter((x) => x.paymentMethodId === m.id).map((x) => x.id);
+                            await api(`/customers/${customerId}/payment-methods/${m.id}/properties`, { method: "PUT", body: { propertyIds: e.target.checked ? [...now, p.id] : now.filter((x) => x !== p.id) } });
+                            data.reload();
+                          })} /> {p.address}
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
               </span>
               <span className="row" style={{ gap: 8 }}>
+                {d.properties.length > 1 && <button className="linkbtn" onClick={() => setAssigning(assigning === m.id ? null : m.id)}>{assigning === m.id ? "Done" : "Properties"}</button>}
                 {!m.isDefault && <button className="linkbtn" disabled={action.busy} onClick={() => action.run(async () => { await api(`/customers/${customerId}/payment-methods/${m.id}/default`, { method: "POST" }); data.reload(); })}>Make default</button>}
                 <button className="linkbtn" disabled={action.busy} onClick={() => confirm(`Remove ${m.label}? It's removed from Stripe too.`) && action.run(async () => { await api(`/customers/${customerId}/payment-methods/${m.id}`, { method: "DELETE" }); data.reload(); })}>Remove</button>
               </span>
@@ -122,38 +188,6 @@ export function PaymentMethodsCard({ customerId }: { customerId: string }) {
   );
 }
 
-/** On an invoice: charge what's owed to a card or bank account on file. */
-export function ChargeOnFile({ invoice, onDone }: { invoice: { id: string; customerId: string; status: string; totalCents: number; paidCents: number; creditedCents: number; autopayError?: string | null }; onDone: (msg: string) => void }) {
-  const data = useApi<{ stripe: { mode: string } | null; methods: SavedMethod[] }>(`/customers/${invoice.customerId}/payment-methods`);
-  const [methodId, setMethodId] = useState<string>("");
-  const { busy, error, run } = useAction();
-  const owed = invoice.totalCents - invoice.paidCents - invoice.creditedCents;
-  const methods = (data.data?.methods ?? []).filter((m) => !m.expired);
-  if (!data.data?.stripe || !methods.length || owed <= 0 || invoice.status === "void" || invoice.status === "draft") {
-    return invoice.autopayError ? <p className="bad-text">Autopay didn&apos;t go through: {invoice.autopayError}</p> : null;
-  }
-  const chosen = methods.find((m) => m.id === methodId) ?? methods.find((m) => m.isDefault) ?? methods[0];
-  return (
-    <div className="card row" style={{ justifyContent: "space-between", gap: 12 }}>
-      <div>
-        <strong>Charge a card or bank account on file</strong>
-        {invoice.autopayError && <div className="bad-text">Autopay didn&apos;t go through: {invoice.autopayError}</div>}
-        <ErrorBox error={error} />
-      </div>
-      <div className="row" style={{ gap: 8 }}>
-        {methods.length > 1 && (
-          <select value={chosen.id} onChange={(e) => setMethodId(e.target.value)} aria-label="Card or bank account">
-            {methods.map((m) => <option key={m.id} value={m.id}>{m.label}{m.isDefault ? " (default)" : ""}</option>)}
-          </select>
-        )}
-        <button className="btn primary" disabled={busy} onClick={() => confirm(`Charge ${formatMoney(owed)} to ${chosen.label}?`) && run(async () => {
-          const r = await api<{ status: string; method: string; amountCents: number }>(`/invoices/${invoice.id}/charge`, { body: { methodId: chosen.id } });
-          onDone(r.status === "pending" ? `${formatMoney(r.amountCents)} from ${r.method} is on its way (bank payments take about 4 business days to clear).` : `Charged ${formatMoney(r.amountCents)} to ${r.method}.`);
-        })}>{busy ? "Charging…" : `Charge ${formatMoney(owed)} to ${methods.length > 1 ? "it" : chosen.label}`}</button>
-      </div>
-    </div>
-  );
-}
 
 /** In the portal: the customer's saved cards and bank accounts, adding one, and autopay. */
 export function PortalPaymentMethods({ customerId, methods, autopay, staff, testMode, onChange }: {

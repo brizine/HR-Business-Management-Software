@@ -11,12 +11,12 @@ import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { CustomerBilling } from "@/components/invoices";
 import { CustomerCredits } from "@/components/credits";
-import { CustomerPrepayments } from "@/components/prepayments";
 import { CustomerLevelBilling } from "@/components/level-billing";
 import { CancelForm, CustomerFields, PropertyFields, TagChips, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { CustomFieldsCard } from "@/components/custom-fields";
 import { CopyPhones, CustomerEmails, EmailComposer } from "@/components/customer-messages";
-import { PaymentMethodsCard } from "@/components/payment-methods";
+import { PaymentMethodsCard, PreferredPaymentSelect } from "@/components/payment-methods";
+import { AddPaymentModal } from "@/components/add-payment";
 import { LinkedEstimates } from "@/components/estimates";
 import { Popover } from "@/components/customer-list";
 import { VisitFiles } from "@/components/visit-files";
@@ -24,7 +24,7 @@ import { CustomerCalls, CustomerTexts } from "@/components/texting";
 import { CustomerAutomations } from "@/components/automations";
 import { CustomerSchedulingPrefs } from "@/components/waitlist";
 import { CustomerForms } from "@/components/visit-forms";
-import { AccountBox, CallNotes, CustomerNotesBox, DeliveryBox, InvoiceDefaultsBox, PayPicker, PaymentsBox, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
+import { AccountBox, CallNotes, CustomerNotesBox, DeliveryBox, InvoiceDefaultsBox, PaymentsBox, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
 
 /**
  * A customer's page, laid out like Homeworks': Send, Create and More menus; tabs for details,
@@ -48,7 +48,8 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   const [showPast, setShowPast] = useState(false);
   const [creditVersion, setCreditVersion] = useState(0);
   const [tab, setTab] = useState<"details" | "communication" | "files" | "automations">("details");
-  const [panel, setPanel] = useState<null | "email" | "text" | "pay">(null);
+  const [panel, setPanel] = useState<null | "email" | "text">(null);
+  const [paying, setPaying] = useState(false);
   const texting = useApi<{ connected: boolean }>("/texting/settings");
   const [textFocus, setTextFocus] = useState(0);
   // From the Texts page: open Communication at the texts.
@@ -93,7 +94,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
         <Popover label={<>Create ▾</>} open={open === "create"} setOpen={toggle("create")} align="right" buttonClass="btn primary no-print">
           <div className="cl-menu">
             <Link href={`/visits/new?customerId=${id}`}>Work order</Link>
-            <button type="button" onClick={() => { setPanel("pay"); setOpen(null); }}>Payment…</button>
+            <button type="button" onClick={() => { setPaying(true); setOpen(null); }}>Payment…</button>
             <Link href={`/estimates/new?customerId=${id}`}>Estimate</Link>
             <Link href={`/invoices/new?customerId=${id}`}>Invoice</Link>
             <Link href={`/todos?new=1&customerId=${id}`}>To-do</Link>
@@ -120,7 +121,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
           onSent={() => { setPanel(null); setNotice(`Emailing ${c.name}. It shows on the timeline once it's gone.`); setTimeout(reload, 3000); }} />
       )}
       {panel === "text" && <CopyPhones selection={{ ids: [id] }} onClose={() => setPanel(null)} />}
-      {panel === "pay" && <PayPicker customerId={id} onClose={() => setPanel(null)} />}
+      {paying && <AddPaymentModal start={{ customerId: id }} onClose={() => setPaying(false)} onDone={(m) => { setPaying(false); setNotice(m); setCreditVersion((v) => v + 1); }} />}
       {cancelling && (
         <>
           {current.some((p: any) => p.role === "bill_to" && p.status === "active") && (
@@ -163,6 +164,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
                 <dt>Email</dt><dd>{c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : "—"}</dd>
                 <dt>Billing address</dt><dd>{formatAddress({ street: c.billingStreet, city: c.billingCity, state: c.billingState, zip: c.billingZip }) || "—"}</dd>
                 <dt>Tags</dt><dd><TagChips ids={c.tagIds} tags={tags} /> {!c.tagIds.length && "—"}</dd>
+                <dt>Preferred payment</dt><dd><PreferredPaymentSelect customerId={id} value={c.preferredPayment} onSaved={reload} /></dd>
                 {more && (
                   <>
                     <dt>Customer #</dt><dd>{c.number}</dd>
@@ -213,7 +215,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             <LinkedTodos customerId={id} customer={{ id, name: customerName(c) }} />
           </div>
           <div className="cp-col">
-            <AccountBox key={`acct-${creditVersion}-${version}`} customerId={id} name={c.name} onPay={() => setPanel("pay")} />
+            <AccountBox key={`acct-${creditVersion}-${version}`} customerId={id} name={c.name} onChanged={(m) => { setNotice(m); setCreditVersion((v) => v + 1); }} />
             <CallNotes customerId={id} customerName={c.name} onSaved={() => setVersion((v) => v + 1)} />
             <Timeline customerId={id} version={version} />
             <PaymentMethodsCard customerId={id} />
@@ -233,8 +235,6 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
               ) : <p className="muted" style={{ margin: 0 }}>None. Add a spouse, property manager or accounts payable contact with Edit.</p>}
             </div>
             <CustomerLevelBilling customerId={id} />
-            <CustomerPrepayments customerId={id} onChange={() => setCreditVersion((v) => v + 1)}
-              properties={propOptions.map((p: any) => ({ id: p.id, address: [p.street, p.city].filter(Boolean).join(", "), lawnSqFt: p.lawnSqFt, frontSqFt: p.frontSqFt, backSqFt: p.backSqFt, otherSqFt: p.otherSqFt, custom: p.custom }))} />
             <CustomerCredits customerId={id} onChange={() => setCreditVersion((v) => v + 1)}
               properties={propOptions.map((p: any) => ({ id: p.id, address: [p.street, p.city].filter(Boolean).join(", ") }))} />
             {c.cancellations.length > 0 && (

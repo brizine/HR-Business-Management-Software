@@ -180,6 +180,9 @@ export async function startAccountPayment(companyId: string, invoiceIds: string[
 }
 
 /** "id:cents,id:cents" as kept with a payment for several invoices; nothing when it isn't one. */
+/** A charge made from the Add Payment box: the batch its parts share (the invoices and what was left on the account). */
+const batchOf = (pi: Stripe.PaymentIntent) => (/^[0-9a-f-]{36}$/i.test(pi.metadata?.crewdeskBatch ?? "") ? pi.metadata.crewdeskBatch : null);
+
 function parseSplit(s: string | undefined): { invoiceId: string; cents: number }[] {
   const out = (s ?? "").split(",").map((x) => { const [invoiceId, cents] = x.split(":"); return { invoiceId, cents: Number(cents) }; });
   return out.length > 1 && out.every((x) => /^[0-9a-f-]{36}$/i.test(x.invoiceId ?? "") && Number.isInteger(x.cents) && x.cents > 0) ? out : [];
@@ -219,7 +222,7 @@ async function applySplitIntent(companyId: string, pi: Stripe.PaymentIntent, spl
       const values = { status, method, methodDetail: detail, amountCents: part.cents, feeCents: fee, receivedOn, stripePaymentId: pi.id, note: `Paid online with invoices ${numbers}, in one payment of ${formatMoney(total)}` };
       const had = existing.find((e) => e.invoiceId === part.invoiceId);
       if (had) { if (had.status !== "completed" && had.status !== "void") await tx.update(invoicePayments).set(values).where(eq(invoicePayments.id, had.id)); ids.push(had.id); }
-      else ids.push((await tx.insert(invoicePayments).values({ ...values, companyId, invoiceId: part.invoiceId, customerId: invs[0].customerId }).returning({ id: invoicePayments.id }))[0].id);
+      else ids.push((await tx.insert(invoicePayments).values({ ...values, ...(pi.metadata?.crewdeskNote ? { note: pi.metadata.crewdeskNote } : {}), companyId, invoiceId: part.invoiceId, customerId: invs[0].customerId, batchId: batchOf(pi), recordedById: pi.metadata?.crewdeskBy || null }).returning({ id: invoicePayments.id }))[0].id);
     }
     return { ids };
   });
@@ -285,7 +288,8 @@ export async function applyPaymentIntent(companyId: string, pi: Stripe.PaymentIn
     await db.update(invoicePayments).set(values).where(eq(invoicePayments.id, existing.id));
     paymentId = existing.id;
   } else {
-    const [p] = await db.insert(invoicePayments).values({ ...values, companyId, invoiceId: inv.id, customerId: inv.customerId, note: "Paid online" })
+    // Taken in the Add Payment box: its batch and memo.
+    const [p] = await db.insert(invoicePayments).values({ ...values, companyId, invoiceId: inv.id, customerId: inv.customerId, note: pi.metadata?.crewdeskNote || "Paid online", batchId: batchOf(pi), recordedById: pi.metadata?.crewdeskBy || null })
       .onConflictDoNothing({ target: [invoicePayments.stripePaymentId, invoicePayments.invoiceId] }).returning();
     if (!p) return recordAgain(companyId, pi.id);
     paymentId = p.id;

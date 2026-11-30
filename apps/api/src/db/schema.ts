@@ -1386,7 +1386,12 @@ export const customers = pgTable(
     cardExemptById: uuid("card_exempt_by_id"),
     cardExemptAt: timestamp("card_exempt_at", { withTimezone: true }),
     /** Charge their default card or bank account on file when an invoice is sent. */
-    autopay: boolean("autopay").notNull().default(false),
+    autopay: boolean("autopay").notNull().default(true),
+    /**
+     * How they usually pay (Main Info): autopay, card on file, online, check, cash or other. Autopay here keeps
+     * `autopay` on; anything else keeps it off. Properties can choose their own.
+     */
+    preferredPayment: text("preferred_payment").notNull().default("autopay"),
     /** Mr., Mrs., Dr. ... (shown with their name on letters). */
     title: text("title"),
     county: text("county"),
@@ -1462,6 +1467,10 @@ export const properties = pgTable(
     pets: text("pets"),
     /** "Always assign to …" (the crew or truck). */
     preferredCrewId: uuid("preferred_crew_id"),
+    /** How this property pays (Property Info); blank: the same as its customer (Main Info). */
+    preferredPayment: text("preferred_payment"),
+    /** The card or bank account this property pays with (property managers paying from different accounts); blank: the customer's default. */
+    paymentMethodId: uuid("payment_method_id").references((): AnyPgColumn => customerPaymentMethods.id, { onDelete: "set null" }),
     /** Overrides the customer's: "none", "text" or "call". */
     notifyBefore: text("notify_before"),
     /** After a chemical application: "email", "text", "printed" or "none" (Chemical Tracking notices). */
@@ -2170,10 +2179,13 @@ export const invoicePayments = pgTable(
     bigcapitalPaymentId: text("bigcapital_payment_id"),
     recordedById: uuid("recorded_by_id").references(() => employees.id, { onDelete: "set null" }),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
+    /** One payment taken in the Add Payment box: its parts on several invoices (and what was left on the account) share it. */
+    batchId: uuid("batch_id"),
     createdAt: createdAt(),
   },
   (t) => [
     index("invoice_payments_invoice_idx").on(t.invoiceId),
+    index("invoice_payments_batch_idx").on(t.batchId),
     index("invoice_payments_company_idx").on(t.companyId, t.receivedOn),
     uniqueIndex("invoice_payments_stripe_idx").on(t.stripePaymentId, t.invoiceId),
   ],
@@ -2249,6 +2261,17 @@ export const prepayments = pgTable(
     closedAt: timestamp("closed_at", { withTimezone: true }),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
     voidReason: text("void_reason"),
+    /**
+     * What it pays for: only invoice lines for these services (empty: any), at these properties (empty: any; an older
+     * one's `propertyId` still counts). Packages are kept for showing what was ticked.
+     */
+    serviceTypeIds: uuid("service_type_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
+    packageIds: uuid("package_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
+    propertyIds: uuid("property_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
+    /** Invoices dated after this don't get its discount (the prepaid money still pays them). */
+    discountUntil: date("discount_until"),
+    /** Taken in the Add Payment box with invoice payments (what was left over), sharing their batch. */
+    batchId: uuid("batch_id"),
     createdAt: createdAt(),
   },
   (t) => [
