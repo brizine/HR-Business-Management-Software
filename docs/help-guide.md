@@ -467,7 +467,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     leave room for the rest of the page. Click the heading (the small arrow) to open or fold one. Each starts
     folded; your browser remembers how you last left each one and shows it that way on every property.
   - **Tags**, the **Preferred crew**, the **Pre Visit Notification**, how the customer hears **after a chemical
-    application**, and the **card on file** switch are in the same box.
+    application** (Email, Text, Printed or **No notice**; a new property starts on No notice until you pick a way),
+    and the **card on file** switch are in the same box.
   - **In the layout editor** (Settings → Layout editor) every item in the box can be dragged to a new place or
     hidden, like the items in any other box.
 - **Adding or editing a property** (the **Edit** button, or **Add a property** on a customer): the address, the

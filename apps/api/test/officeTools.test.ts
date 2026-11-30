@@ -128,7 +128,7 @@ describe("customer notices", () => {
     expect((await call("GET", "/chemical-tracking/notices", "owner")).body).toEqual([]);
   });
 
-  it("emails by default, with the products, their notes and the re-entry time", async () => {
+  it("emails the notice, with the products, their notes and the re-entry time", async () => {
     const s = (await call("GET", "/chemical-tracking/notice-settings", "owner")).body;
     expect(s).toMatchObject({ on: false, emailReady: true, textingReady: true });
     expect((await call("PUT", "/chemical-tracking/notice-settings", "owner", { ...s, on: true })).status).toBe(200);
@@ -172,6 +172,8 @@ describe("customer notices", () => {
     // Text to a customer with no number: skipped, with the reason.
     const noPhone = (await call("POST", "/customers", "owner", { firstName: "Nia", lastName: "Nophone", email: email("nia") })).body.id;
     const prop = (await call("POST", "/properties", "owner", { street: "Nia St 1", lawnSqFt: 5000, billToCustomerId: noPhone })).body.id;
+    // A new property starts on No notice until the office picks a way.
+    expect((await call("GET", `/properties/${prop}`, "owner")).body.chemicalNotice).toBe("none");
     await call("PUT", `/properties/${prop}/chemical-notice`, "owner", { chemicalNotice: "text" });
     const wo = (await call("POST", "/visits", "owner", workOrder(prop, noPhone, ID.leo))).body.id;
     await complete(wo);

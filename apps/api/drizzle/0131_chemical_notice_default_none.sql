@@ -1,0 +1,1 @@
+ALTER TABLE "properties" ALTER COLUMN "chemical_notice" SET DEFAULT 'none';

@@ -168,7 +168,7 @@ export function PropertyBox({ property: p, tags, onSaved }: { property: Property
         </div>
         <div className="prop-item" aria-label="After a chemical application">
           <label className="prop-label" htmlFor="prop-chem">After a chemical application</label>
-          <select id="prop-chem" value={p.chemicalNotice ?? "email"} disabled={act.busy}
+          <select id="prop-chem" value={p.chemicalNotice ?? "none"} disabled={act.busy}
             onChange={(e) => act.run(async () => { await api(`/properties/${p.id}/chemical-notice`, { method: "PUT", body: { chemicalNotice: e.target.value } }); onSaved(); })}>
             {NOTICE_CHANNELS.map((c) => <option key={c} value={c}>{NOTICE_CHANNEL_LABELS[c]}</option>)}
           </select>

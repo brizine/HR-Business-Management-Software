@@ -1476,7 +1476,7 @@ export const properties = pgTable(
     /** Overrides the customer's: "none", "text" or "call". */
     notifyBefore: text("notify_before"),
     /** After a chemical application: "email", "text", "printed" or "none" (Chemical Tracking notices). */
-    chemicalNotice: text("chemical_notice").notNull().default("email"),
+    chemicalNotice: text("chemical_notice").notNull().default("none"),
     /** Card on file not required for this property: why, who, when. */
     cardExemptReason: text("card_exempt_reason"),
     cardExemptById: uuid("card_exempt_by_id"),

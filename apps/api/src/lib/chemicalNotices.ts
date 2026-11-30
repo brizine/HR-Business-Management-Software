@@ -123,7 +123,7 @@ export function noticeAfterComplete(visitId: string, companyId: string) {
     const [already] = await db.select({ id: chemicalNotices.id }).from(chemicalNotices).where(inArray(chemicalNotices.recordId, recs.map((x) => x.id))).limit(1);
     if (already) return;
     const [prop] = r.propertyId ? await db.select({ chemicalNotice: properties.chemicalNotice }).from(properties).where(eq(properties.id, r.propertyId)) : [];
-    const channel = (prop?.chemicalNotice ?? "email") as NoticeChannel;
+    const channel = (prop?.chemicalNotice ?? "none") as NoticeChannel;
     if (channel !== "none") await deliverNotice(r.id, channel, null);
     // A tenant ticked for notifications is told even when the customer (a landlord, say) wants none.
     await noticeContacts(r.id, null);
