@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   BALANCE_PLACES, BALANCE_PLACE_LABELS, COLUMN_LOCKED, CUSTOM_FIELD_TARGET_LABELS, DETAIL_HELP, INVOICE_LAYOUT_TAGS, LAYOUT_FONTS, LAYOUT_FONT_LABELS, LAYOUT_INK, LAYOUT_SIZES, LAYOUT_SIZE_LABELS,
-  LOGO_PLACES, LOGO_PLACE_LABELS, MAX_DETAILS, MAX_TEXT_BLOCKS, NOTE_PLACES, NOTE_PLACE_LABELS, SECTION_NAMES, STUB_INCHES, TABLE_HEADS, TABLE_HEAD_LABELS, TEXT_ALIGNS,
+  LOGO_PLACES, LOGO_PLACE_LABELS, MAX_DETAILS, MAX_TEXT_BLOCKS, NOTE_PLACES, NOTE_PLACE_LABELS, PAGE_FOOTER_LINES, PAGE_FOOTER_PAGES, PAGE_FOOTER_PAGE_LABELS, SECTION_NAMES, STUB_INCHES, TABLE_HEADS, TABLE_HEAD_LABELS, TEXT_ALIGNS,
   TOTAL_NAMES, cleanInvoiceLayout, formatMoney, isFieldKey, newTextBlock, sameLayout, totalHideable, unknownLayoutTags,
   type CustomFieldTarget, type InvoiceLayout, type LayoutTextBlock,
 } from "@crewdesk/shared";
@@ -404,7 +404,7 @@ export function InvoiceLayoutEditor() {
               return <span className="inv-name wide">{block ? blockName(block) : (SECTION_NAMES as Record<string, string>)[x] ?? x}</span>;
             }}
           </DragList>
-          <p className="muted" style={{ margin: 0, fontSize: 13 }}>These sit between the addresses and the payment stub, and run onto more pages when they need to.</p>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>These sit between the addresses and {l.stub.show ? "the payment stub" : l.pageFooter.show && l.pageFooter.text ? "the bottom footer" : "the bottom of the page"}, and run onto more pages when they need to.</p>
         </Section>
 
         <Section title="Payment Stub" hint="the tear-off part at the bottom">
@@ -431,7 +431,25 @@ export function InvoiceLayoutEditor() {
                 <input value={l.stub.enclosedLabel} maxLength={40} disabled={!l.stub.enclosed} aria-label="Wording for the amount enclosed" onChange={(e) => setLayoutState({ ...l, stub: { ...l.stub, enclosedLabel: e.target.value } })} onBlur={() => set(l)} />
               </div>
             </>
-          ) : <p className="muted" style={{ margin: 0, fontSize: 13 }}>Without it, the lines can use the whole first page.</p>}
+          ) : (
+            <>
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>Without it, the lines can use the whole first page.</p>
+              <Check label="Print a footer at the bottom of the page instead" checked={l.pageFooter.show} onChange={(show) => set({ ...l, pageFooter: { ...l.pageFooter, show } })} />
+              {l.pageFooter.show && (
+                <>
+                  <FillInText label="Bottom footer" value={l.pageFooter.text} max={800} rows={3} onChange={(text) => setLayoutState({ ...l, pageFooter: { ...l.pageFooter, text } })} onDone={() => set(l)}
+                    placeholder="Thank you for your business! Questions? Call {{COMPANY_PHONE}}" />
+                  <div className="formgrid">
+                    <Pick label="Lined up" value={l.pageFooter.align} options={TEXT_ALIGNS} labels={ALIGN_LABELS} onChange={(align) => set({ ...l, pageFooter: { ...l.pageFooter, align } })} />
+                    <Pick label="Size" value={l.pageFooter.size} options={LAYOUT_SIZES} labels={LAYOUT_SIZE_LABELS} onChange={(size) => set({ ...l, pageFooter: { ...l.pageFooter, size } })} />
+                    <Pick label="Prints on" value={l.pageFooter.pages} options={PAGE_FOOTER_PAGES} labels={PAGE_FOOTER_PAGE_LABELS} onChange={(pages) => set({ ...l, pageFooter: { ...l.pageFooter, pages } })} />
+                  </div>
+                  <Check label="A thin line above it" checked={l.pageFooter.rule} onChange={(rule) => set({ ...l, pageFooter: { ...l.pageFooter, rule } })} />
+                  <p className="muted" style={{ margin: 0, fontSize: 13 }}>It sits half an inch from the bottom of the paper, up to {PAGE_FOOTER_LINES} lines, and the lines above stop short of it. It&apos;s separate from the footer under Notes and Footer, which follows the totals. Turning the stub back on puts the stub in its place.</p>
+                </>
+              )}
+            </>
+          )}
         </Section>
       </div>
 

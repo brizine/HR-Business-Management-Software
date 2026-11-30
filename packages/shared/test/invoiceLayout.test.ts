@@ -106,6 +106,16 @@ describe("invoice layout", () => {
     for (const no of ["UNSUBSCRIBE", "ESTIMATE_TOTAL", "EVENT_DATE", "PAYMENT_AMOUNT", "MESSAGE"]) expect(tags).not.toContain(no);
   });
 
+  it("the bottom-of-page footer is off until turned on, and its fill-ins are looked up only while the stub is off", () => {
+    expect(DEFAULT_INVOICE_LAYOUT.pageFooter).toEqual({ show: false, text: "", align: "center", size: "small", pages: "every", rule: true });
+    expect(cleanInvoiceLayout({ pageFooter: { show: true, text: "  Thanks!  ", align: "sideways", pages: "odd" } }).pageFooter)
+      .toEqual({ show: true, text: "Thanks!", align: "center", size: "small", pages: "every", rule: true });
+    const l = cleanInvoiceLayout({ stub: { show: false }, pageFooter: { show: true, text: "Questions? Call {{COMPANY_PHONE}}" } });
+    expect(layoutTags(l)).toContain("COMPANY_PHONE");
+    expect(layoutTags({ ...l, stub: { ...l.stub, show: true } })).not.toContain("COMPANY_PHONE");
+    expect(layoutTags({ ...l, pageFooter: { ...l.pageFooter, show: false } })).not.toContain("COMPANY_PHONE");
+  });
+
   it("the previous balance lines are off until turned on, named as asked; with them on, the invoice's own Total can go", () => {
     expect(DEFAULT_INVOICE_LAYOUT.totals.balance).toEqual({ show: false, place: "top", previousLabel: "Previous Balance", todayLabel: "Today's Amount", totalLabel: "Total Amount Due", payTotal: true });
     const total = (l: ReturnType<typeof cleanInvoiceLayout>) => l.totals.rows.find((r) => r.key === "total")!;

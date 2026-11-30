@@ -85,6 +85,11 @@ export const TEXT_ALIGNS = ["left", "center", "right"] as const;
 export type TextAlign = (typeof TEXT_ALIGNS)[number];
 
 export const MAX_TEXT_BLOCKS = 6;
+/** Without the payment stub, a footer can sit at the very bottom of the page instead: on every page or the first only. */
+export const PAGE_FOOTER_PAGES = ["every", "first"] as const;
+export const PAGE_FOOTER_PAGE_LABELS: Record<(typeof PAGE_FOOTER_PAGES)[number], string> = { every: "Every page", first: "The first page only" };
+/** The most lines the bottom-of-page footer prints, so it can't take more room than the stub did. */
+export const PAGE_FOOTER_LINES = 8;
 export const MAX_DETAILS = 16;
 /** The ink the invoice was always printed in: the accent until another colour is picked. */
 export const LAYOUT_INK = "#1a1f29";
@@ -158,6 +163,19 @@ const layoutSchema = z.object({
   blocks: listOf(textBlockSchema),
   /** The middle sections, top to bottom: "lines", "totals", "footer" and each text block as "text:<id>". */
   order: listOf(z.string().max(30)),
+  /**
+   * Wording pinned to the bottom of the page, where the stub would be. It prints only while the
+   * stub is off. Off until turned on.
+   */
+  pageFooter: z.object({
+    show: flag(false),
+    text: para(800),
+    align: pick(TEXT_ALIGNS, "center"),
+    size: pick(LAYOUT_SIZES, "small"),
+    pages: pick(PAGE_FOOTER_PAGES, "every"),
+    /** A thin line above it. */
+    rule: flag(true),
+  }).default({}),
   stub: z.object({
     show: flag(true),
     /** How far up from the bottom of the page the tear-off line is, in inches (where the paper is perforated). */
@@ -248,7 +266,8 @@ export const sameLayout = (a: unknown, b: unknown) => JSON.stringify(cleanInvoic
 /** The fill-ins that mean something on a printed invoice (not the estimate, work order or payment ones, and no unsubscribe link). */
 export const INVOICE_LAYOUT_TAGS: TemplateTag[] = TEMPLATE_TAGS.filter((t) => (!t.needs || t.needs === "invoice") && !["UNSUBSCRIBE", "MESSAGE", "CALL_NOTES"].includes(t.tag));
 /** The fill-ins a layout uses, so their values are only looked up when needed. */
-export const layoutTags = (l: InvoiceLayout) => usedTags(l.footer.show ? l.footer.text : "", ...l.blocks.map((b) => b.text));
+export const layoutTags = (l: InvoiceLayout) =>
+  usedTags(l.footer.show ? l.footer.text : "", !l.stub.show && l.pageFooter.show ? l.pageFooter.text : "", ...l.blocks.map((b) => b.text));
 /** Fill-ins typed into a layout that an invoice can't fill (they'd print as nothing). */
 export function unknownLayoutTags(l: InvoiceLayout): string[] {
   const ok = new Set(INVOICE_LAYOUT_TAGS.map((t) => t.tag));

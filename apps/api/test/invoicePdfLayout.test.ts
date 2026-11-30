@@ -323,6 +323,36 @@ describe("the invoice PDF and its layout", () => {
     expect(words(none)).not.toContain("Make checks payable to");
   });
 
+  it("without the stub, a footer can sit at the bottom of every page, or the first only; the lines stop above it", async () => {
+    const at = { stub: { show: false }, pageFooter: { show: true, text: "Thank you, {{CUSTOMER_FIRST_NAME}}! Questions? {{COMPANY_PHONE}}" } };
+    const vars = { vars: { CUSTOMER_FIRST_NAME: "Jane", COMPANY_PHONE: "(405) 555-0100" } };
+    const text = "Thank you, Jane! Questions? (405) 555-0100";
+    const every = await draw("long", at, vars);
+    const footers = every.filter((o) => o.includes(` text ${JSON.stringify(text)} `));
+    // On each page of the long invoice, centered, small and grey, half an inch above the bottom of the paper.
+    expect(new Set(footers.map((o) => o.split(" ")[0]))).toEqual(new Set(every.map((o) => o.split(" ")[0])));
+    expect(footers.length).toBeGreaterThan(1);
+    for (const f of footers) { expect(f).toMatch(/size=8\.5 font=Helvetica /); expect(num(f, "y")).toBeGreaterThan(36); expect(num(f, "y")).toBeLessThan(40); }
+    // The lines stop above it: fewer fit on page 1 than with no footer at all, and none print below the footer's line.
+    const none = await draw("long", { stub: { show: false } });
+    const onFirst = (ops: string[]) => ops.filter((o) => o.startsWith('p1 text "Visit ')).length;
+    expect(onFirst(every)).toBeLessThan(onFirst(none));
+    expect(onFirst(every)).toBeGreaterThan(onFirst(before.long));
+    const lowest = Math.min(...every.filter((o) => / text "Visit /.test(o)).map((o) => num(o, "y")));
+    expect(lowest).toBeGreaterThan(num(footers[0], "y") + 14);
+    // The first page only; and with the stub back on it's the stub, not the footer.
+    const first = await draw("long", { ...at, pageFooter: { ...at.pageFooter, pages: "first" } }, vars);
+    expect(first.filter((o) => o.includes(text)).map((o) => o.split(" ")[0])).toEqual(["p1"]);
+    const stubbed = await draw("long", { pageFooter: at.pageFooter }, vars);
+    expect(words(stubbed).some((x) => x.includes("Thank you, Jane"))).toBe(false);
+    expect(words(stubbed)).toContain("Please detach and return this part with your payment");
+    // At most 8 lines, lined up as chosen, larger if asked.
+    const tall = await draw("plain", { stub: { show: false }, pageFooter: { show: true, align: "right", size: "large", text: Array.from({ length: 12 }, (_, i) => `Bottom line ${i + 1}`).join("\n") } });
+    const rows = tall.filter((o) => / text "Bottom line /.test(o));
+    expect(rows).toHaveLength(8);
+    expect(rows[0]).toMatch(/size=12 /);
+  });
+
   it("what doesn't fit goes onto another page instead of being lost", async () => {
     const pages = (ops: string[]) => new Set(ops.map((o) => o.split(" ")[0])).size;
     const footer = Array.from({ length: 40 }, (_, i) => `Footer line ${i + 1} with enough words to be a line of its own on the page.`).join("\n");

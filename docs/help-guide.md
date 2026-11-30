@@ -834,16 +834,22 @@ the real invoice is on the right, redrawn a moment after each change.
   totals or under them. The **footer** prints on every invoice, left, centered or right.
 - **Your own text:** up to six blocks of your own wording (a guarantee, a seasonal offer, how to reach you), each
   left, centered or right, small to large, bold or not, with or without a box around it.
-- **Fill-ins:** in the footer and your text blocks, **Insert a fill-in** adds things like the customer's first
+- **Fill-ins:** in the footers and your text blocks, **Insert a fill-in** adds things like the customer's first
   name, the invoice number, the due date, the amount still due, the account balance or your phone number; each is
   filled in for the invoice it prints on. The editor warns about a fill-in an invoice can't fill.
 - **Order of the page:** drag the lines, the totals, the footer and each of your text blocks into the order you
-  want. They sit between the addresses and the stub, and run onto more pages when they need to.
+  want. They sit between the addresses and the stub (or the bottom footer), and run onto more pages when they need to.
 - **Payment stub:** keep or drop the tear-off stub (without it the lines use the whole first page). **Tear-off
   line, in inches from the bottom of the page** is where your paper is perforated: 3.5 to start with, for paper
   with a 3½ inch stub; 3.67 is a page folded in thirds. A shorter stub leaves more room for the lines. Change its
   wording too: the line above it, "Make checks payable to" and the name, "Mail to", the pay-online line (shown when
   online payments are connected) and the line to write the amount on.
+- **Bottom footer (without the stub):** with the stub unticked, tick **Print a footer at the bottom of the page
+  instead** to pin your own wording half an inch from the bottom of the paper, where the stub was: up to 8 lines,
+  left, centered or right, small to large, with or without a thin line above it, on **every page** or **the first
+  page only**. Fill-ins work in it too. The lines above stop short of it, and more go onto the next page. It's
+  separate from the footer under Notes and Footer, which follows the totals. Tick the stub again and the stub
+  takes its place (your bottom footer is kept for when you untick it).
 
 ### Late Fees
 

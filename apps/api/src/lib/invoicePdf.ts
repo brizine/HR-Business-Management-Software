@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
-import { DEFAULT_INVOICE_LAYOUT, LAYOUT_INK, LAYOUT_SIZE_SCALE, LOGO_BOX, fillTags, formatAddress, formatMoney, formatTaxRate, termsLabel, type InvoiceLayout, type TemplateVars } from "@crewdesk/shared";
+import { DEFAULT_INVOICE_LAYOUT, LAYOUT_INK, LAYOUT_SIZE_SCALE, LOGO_BOX, PAGE_FOOTER_LINES, fillTags, formatAddress, formatMoney, formatTaxRate, termsLabel, type InvoiceLayout, type TemplateVars } from "@crewdesk/shared";
 
 /**
  * Invoice PDFs, laid out for a standard #10 double-window envelope: the company's return address
@@ -201,8 +201,18 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
   let ty = Math.max(3.45 * IN, fy + 10);
   // The stub starts where the paper is perforated; the lines stop a little above it.
   const st = H - lay.stub.fromBottom * IN;
-  let limit = lay.stub.show ? st - 0.28 * IN : H - 0.8 * IN;
-  const nextPage = () => { page = doc.addPage([W, H]); pen = new Pen(page, reg, bold); ty = 0.6 * IN; limit = H - 0.8 * IN; };
+  // Without the stub, a footer can be pinned to the bottom of the page instead (every page, or the first only).
+  const pf = lay.pageFooter;
+  const pfSize = z({ small: 8.5, normal: 10, large: 12 }[pf.size]), pfStep = pfSize * 1.3;
+  const pfLines = !lay.stub.show && pf.show && pf.text ? wrap(fill(pf.text), reg, pfSize, R - L).slice(0, PAGE_FOOTER_LINES) : [];
+  while (pfLines.length && !pfLines[pfLines.length - 1].trim()) pfLines.pop();
+  /** Where the bottom footer starts: its last line ends half an inch from the bottom of the paper. */
+  const pfTop = H - 0.5 * IN - pfLines.length * pfStep;
+  /** How far down the middle can run on a page, which stops a little above the bottom footer when the page has one. */
+  const bottomOf = (footed: boolean) => (footed && pfLines.length ? Math.min(H - 0.8 * IN, pfTop - (pf.rule ? 8 : 0) - 0.2 * IN) : H - 0.8 * IN);
+  let limit = lay.stub.show ? st - 0.28 * IN : bottomOf(true);
+  const pages = [page];
+  const nextPage = () => { page = doc.addPage([W, H]); pages.push(page); pen = new Pen(page, reg, bold); ty = 0.6 * IN; limit = bottomOf(pf.pages === "every"); };
 
   // The numbers sit in columns from the right edge in; a Tax column only when a line is taxed.
   const taxed = inv.lines.some((l) => (l.taxRate ?? 0) > 0);
@@ -336,6 +346,16 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
     if (before && !(before === "lines" && s === "totals")) ty += 10;
     drawIt();
     before = s;
+  }
+
+  // The bottom-of-page footer, in the stub's place.
+  if (pfLines.length) {
+    const x = pf.align === "center" ? W / 2 : pf.align === "right" ? R : L;
+    for (const p of pf.pages === "every" ? pages : [firstPage]) {
+      const fp = new Pen(p, reg, bold);
+      if (pf.rule) fp.line(L, pfTop - 6, R);
+      pfLines.forEach((t, i) => fp.text(t, x, pfTop + i * pfStep, { size: pfSize, color: MUTED, center: pf.align === "center", right: pf.align === "right" }));
+    }
   }
 
   // The tear-off stub (bottom third of page 1).
