@@ -19,7 +19,14 @@ export { formatMoney };
 
 export const PRICING_KINDS = ["flat", "per_thousand", "bracket", "tiered"] as const;
 export type PricingKind = (typeof PRICING_KINDS)[number];
-export const PRICING_LABELS: Record<PricingKind, string> = { flat: "Flat price", per_thousand: "Per 1,000 sq ft", bracket: "By lawn size", tiered: "Per 1,000 sq ft with volume discount" };
+export const PRICING_LABELS: Record<PricingKind, string> = { flat: "Flat price", per_thousand: "Per 1,000 sq ft", bracket: "By lawn size", tiered: "Rate Matrix" };
+/** Each way of pricing in a few words: shown when the pointer is over its name, and with its name where it's explained. */
+export const PRICING_DEFINITIONS: Record<PricingKind, string> = {
+  flat: "One price for every lawn",
+  per_thousand: "Priced per 1,000 sq ft at one rate",
+  bracket: "A fixed price for each lawn size range",
+  tiered: "Priced per 1,000 sq ft with volume discount",
+};
 /**
  * The ways a service can be priced from the Priced box. One rate per 1,000 sq ft and By lawn size
  * are no longer offered; a service already priced one of those ways keeps it, and keeps pricing

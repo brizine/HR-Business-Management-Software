@@ -3,8 +3,8 @@ import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   asTreatedArea, type TreatedArea,
-  PACKAGE_RENEWALS, PACKAGE_RENEWAL_LABELS, PROPERTY_PACKAGE_STATUS_LABELS, describePricing, formatAddress, formatMoney, lineAmount, packageToLines, roundMissed, tripChargeFor, visitNumber,
-  type PackageRenewal, type PropertyPackageStatus,
+  PACKAGE_RENEWALS, PACKAGE_RENEWAL_LABELS, PRICING_DEFINITIONS, PRICING_LABELS, PROPERTY_PACKAGE_STATUS_LABELS, formatAddress, formatMoney, lineAmount, packageToLines, roundMissed, tripChargeFor, visitNumber,
+  type PackageRenewal, type PricingKind, type PropertyPackageStatus,
 } from "@crewdesk/shared";
 import { TreatedAreaPicker } from "./line-area";
 import { api, fmtDate } from "@/lib/api";
@@ -174,8 +174,8 @@ function PackageForm({ pkg, others, onDone }: { pkg: Package | null; others: Pac
                   <td><div className="row nowrap"><input aria-label={`Round ${n} minimum days`} inputMode="numeric" placeholder="0" value={r.minDays} onChange={(e) => setRound(i, { minDays: e.target.value })} />{down("minDays", "minimum days")}</div></td>
                   <td><div className="row nowrap"><input aria-label={`Round ${n} budgeted hours`} inputMode="decimal" placeholder="Auto" value={r.hours} onChange={(e) => setRound(i, { hours: e.target.value })} />{down("hours", "hours")}</div></td>
                   <td>
-                    <div className="row nowrap"><input aria-label={`Round ${n} rate`} inputMode="decimal" placeholder="By lawn" value={r.price} onChange={(e) => setRound(i, { price: e.target.value })} />{down("price", "rate")}</div>
-                    {s && r.price.trim() === "" && <div className="muted" style={{ fontSize: 12 }}>{describePricing(s)}</div>}
+                    <div className="row nowrap"><input aria-label={`Round ${n} rate`} inputMode="decimal" placeholder={s ? PRICING_LABELS[s.pricing as PricingKind] ?? "Price list" : "Price list"} value={r.price} onChange={(e) => setRound(i, { price: e.target.value })}
+                      title={s ? `${PRICING_LABELS[s.pricing as PricingKind] ?? ""}: ${(PRICING_DEFINITIONS[s.pricing as PricingKind] ?? "").toLowerCase()}. Leave it blank to price each property's lawn this way, or type a rate for every property.` : undefined} />{down("price", "rate")}</div>
                   </td>
                   <td>
                     <div className="row nowrap">

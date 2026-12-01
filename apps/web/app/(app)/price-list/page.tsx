@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
-  TREATED_AREAS, TREATED_AREA_LABELS, asTreatedArea, type TreatedArea, INCOME_ACCOUNTS, PRICING_LABELS, PRICING_OFFERED, describePricing, formatMoney, formatRateAmount, priceFor, pricingChoices, sizeMinutes, tieredBreakdown, type PricedService, type PricingKind } from "@crewdesk/shared";
+  TREATED_AREAS, TREATED_AREA_LABELS, asTreatedArea, type TreatedArea, INCOME_ACCOUNTS, PRICING_DEFINITIONS, PRICING_LABELS, PRICING_OFFERED, describePricing, formatMoney, formatRateAmount, priceFor, pricingChoices, sizeMinutes, tieredBreakdown, type PricedService, type PricingKind } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
@@ -46,7 +46,7 @@ export default function PriceList() {
               <tr key={s.id} {...drag.row(s.id)} style={{ opacity: s.active ? 1 : 0.6 }}>
                 {admin && <td className="drag-col"><Grip drag={drag} id={s.id} name={s.name} /></td>}
                 <td><strong>{s.name}</strong>{twice.has(key(s.name)) && <span className="badge warn" style={{ marginLeft: 6 }} title="Another service has this name. Rename one, or delete the extra (if it isn't used) or mark it inactive">same name</span>}{s.chemical && <span className="badge" style={{ marginLeft: 6 }} title="Keeps chemical application records">chemical</span>}{s.description && <div className="muted">{s.description}</div>}</td>
-                <td title={describePricing(s)}>{PRICING_LABELS[s.pricing as PricingKind] ?? s.pricing}</td>
+                <td title={`${PRICING_DEFINITIONS[s.pricing as PricingKind] ?? ""}: ${describePricing(s)}`}>{PRICING_LABELS[s.pricing as PricingKind] ?? s.pricing}</td>
                 <td>{s.incomeAccountCode} {account(s.incomeAccountCode)?.name ?? ""}</td>
                 <td>{s.taxable ? "Yes" : <span className="muted">No</span>}</td>
                 <td>{s.active ? <span className="badge ok">active</span> : <span className="badge">inactive</span>}</td>
@@ -190,8 +190,8 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
       </label>
       <div className="formgrid">
         <label>Priced
-          <select value={pricing} onChange={(e) => setPricing(e.target.value as PricingKind)}>
-            {pricingChoices(from?.pricing).map((k) => <option key={k} value={k}>{PRICING_LABELS[k]}{PRICING_OFFERED.includes(k) ? "" : " (no longer offered)"}</option>)}
+          <select value={pricing} onChange={(e) => setPricing(e.target.value as PricingKind)} title={PRICING_DEFINITIONS[pricing]}>
+            {pricingChoices(from?.pricing).map((k) => <option key={k} value={k} title={PRICING_DEFINITIONS[k]}>{PRICING_LABELS[k]}{PRICING_OFFERED.includes(k) ? "" : " (no longer offered)"}</option>)}
           </select>
         </label>
         {pricing === "flat" && <label>Price ($)<input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} required /></label>}
@@ -202,7 +202,7 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
         </>}
       </div>
       <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-        <strong>{PRICING_LABELS[pricing]}:</strong> {PRICING_HELP[pricing]}
+        <strong>{PRICING_LABELS[pricing]}</strong> ({PRICING_DEFINITIONS[pricing].toLowerCase()}): {PRICING_HELP[pricing]}
         {!PRICING_OFFERED.includes(pricing) && " This way of pricing is no longer offered for new services. This service keeps it, and prices lawns as before, until you pick another."}
       </p>
       {pricing === "per_thousand" && (
@@ -225,7 +225,7 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
         const draft = tieredDraft();
         return (
           <fieldset className="contacts">
-            <legend>Volume discount <span className="muted">(each rate applies only to the sq ft inside its tier, so a bigger lawn never costs less)</span></legend>
+            <legend>Rate Matrix <span className="muted">(each rate applies only to the sq ft inside its tier, so a bigger lawn never costs less)</span></legend>
             {tiers.map((t, i) => (
               <div key={i} className="row">
                 <label style={{ width: 210 }}>{i === 0 ? "Minimum covers up to (sq ft)" : "Next tier from (sq ft)"}<input inputMode="numeric" value={t.from} onChange={(e) => setTiers(tiers.map((x, j) => (j === i ? { ...x, from: e.target.value } : x)))} /></label>

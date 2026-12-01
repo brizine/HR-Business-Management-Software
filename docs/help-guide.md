@@ -776,18 +776,19 @@ only **admins and owners** draw, turn automatic map codes on, or run the pin cat
 Operations → **Billing** has **Invoices**, and **Resources → Products & services** is the price list (managers in Customers &
 billing; admins change prices).
 
-- **Price list:** each service is priced one of two ways: a **flat price**, or **per 1,000 sq ft with volume
-  discount** (see below). Each service posts to
+- **Price list:** each service is priced one of two ways: a **flat price**, or a **Rate Matrix** (priced per
+  1,000 sq ft with volume discount; see below). Each service posts to
   an income account (4000 Lawn Treatment Programs, 4100 Pest Control, 4200 One-Time Lawn Services, 4950 Other
   Income). Drag a service by its handle (the six dots at the left) to set the order; **Inactive** services stay on past invoices but aren't offered for new ones.
-  The list's **Priced** column says which way a service uses; hover over it for the prices themselves.
+  The list's **Priced** column says which way a service uses; hover over it for what that means and the prices themselves.
 - **Names:** two services can't have the same name, whatever the capitals or spacing. If the name is taken by an
   inactive service, turn that one back on instead. Two that already shared a name show a **same name** badge: rename
   one, or remove the extra. **Delete** (in the service's form) only shows for a service nothing uses yet; one on work
   orders, estimates, invoices or packages is marked **Inactive** instead.
-- **Which way to price:** under the **Priced** box the form says in a sentence what the chosen way does.
+- **Which way to price:** under the **Priced** box the form says in a sentence what the chosen way does (and hovering
+  over the box or a choice shows its short definition).
   - **Flat price:** one price for every lawn, whatever its size.
-  - **Per 1,000 sq ft with volume discount:** a minimum, then rates that change at the sizes you set (below).
+  - **Rate Matrix** (priced per 1,000 sq ft with volume discount): a minimum, then rates that change at the sizes you set (below).
     For one rate at every size, enter a single tier.
   - **Per 1,000 sq ft** (one rate) and **By lawn size** (a fixed price for each size range) are no longer
     offered in the Priced box. A service already priced one of those ways keeps it and prices lawns as before:
@@ -835,12 +836,12 @@ billing; admins change prices).
     back-yard-only add-on on the same work order still records the whole lawn as the area treated.
   - A property with nothing in the field has no size for that line: the box says "not on file" and the line
     isn't priced until you fill the field in on the property or type a size.
-- **Rate chart:** for volume discount pricing the form shows a **Rate chart** with every size the
+- **Rate chart:** for Rate Matrix pricing the form shows a **Rate chart** with every size the
   service prices (every 500 sq ft, or every step), up to
   the **Price by hand above** size or about an acre. Click its heading to fold it away or bring it back; the
   heading still shows how many sizes it covers and the lowest and highest price, and Crewdesk remembers which way
   you left it.
-- **Per 1,000 sq ft with volume discount:** a minimum charge for small lawns, then a rate per 1,000 sq ft that
+- **Rate Matrix** (priced per 1,000 sq ft with volume discount): a minimum charge for small lawns, then a rate per 1,000 sq ft that
   steps down as lawns get bigger. It works like tax brackets: **each rate is charged only on the square feet inside
   its own tier**, never on the whole lawn. That is why a bigger lawn can never cost less than a smaller one.
   - **Setting it up:** enter the **Minimum charge**. On the first row, **Minimum covers up to** is the largest lawn
@@ -869,7 +870,8 @@ billing; admins change prices).
   list of **rounds** (Early Spring, Spring, …). Each round is a service from the price list with the **window** it's
   done in (start and end dates), the **minimum days** since the property's last service, and optionally budgeted
   hours, a rate and notes for the crew. Leave a round's rate blank to price it for each property's lawn from the
-  price list. The **↓** next to a value copies it to every round below; **Add round** starts from the round above.
+  price list: the blank box says how the service is priced (**Rate Matrix** or **Flat price**; hover over it for
+  what that means). The **↓** next to a value copies it to every round below; **Add round** starts from the round above.
   - The list shows each package's rounds, the season it covers, its **renewal date** and how many properties are on
     it, under **Active**, **Inactive** and **All**. **Copy** starts a new package with the same rounds. Admins add
     and change packages; everyone in Customers & billing sees them.
