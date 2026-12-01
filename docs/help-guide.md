@@ -977,7 +977,7 @@ billing; admins change prices).
 
 ### Invoice Layout
 
-**Billing → Invoice layout** (also a tab in Settings; admins in Customers & billing) is where you decide what your
+**Billing → Invoice layout** (also a tab in Settings and in Resources → Templates; admins in Customers & billing) is where you decide what your
 invoices show, what each part is called, the order of the page and how it looks. It works like the email template
 and estimate layout builders: the invoice is drawn on the right, and **Content**, **Order** and **Settings** are on
 the left.
@@ -1365,8 +1365,9 @@ waiting list. To find who prepaid, filter the Customers list by the tag.
 
 **Resources → Templates** (Customers & billing managers) holds the emails and texts Crewdesk sends. The first two
 tabs, **Email Templates** and **Sent / History**, are laid out like Homeworks, with the same kind of drag-and-drop
-template builder. **Text Templates**, **Estimate Templates**, **Estimate Layouts** and **Defaults** follow (Estimate
-Templates and Estimate Layouts are described under Estimates).
+template builder. **Text Templates**, **Estimate Templates**, **Estimate Layouts**, **Invoice Layout** (admins in
+Customers & billing) and **Defaults** follow (Estimate Templates and Estimate Layouts are described under Estimates,
+Invoice Layout under Invoices).
 
 - **Email Templates:** the **Templates List** is on top; each template has a pencil (edit), a trash can (delete)
   and a copy icon. Clicking a name opens it too. Underneath are **Template Name**, **Subject** (with **Insert
