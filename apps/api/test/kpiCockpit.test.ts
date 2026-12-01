@@ -7,11 +7,11 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { eq } from "drizzle-orm";
-import { milesBetween, type KpiCockpit } from "@crewdesk/shared";
+import { and, eq } from "drizzle-orm";
+import { milesBetween, yearEarlier, type KpiCockpit, type KpiDetail } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { employees, estimates, invoiceLines, invoicePayments, invoices, prepayments, properties, propertyPackages, timeEntries, visits } from "../src/db/schema";
+import { crmTags, customers, employees, estimates, invoiceLines, invoicePayments, invoices, prepayments, properties, propertyPackages, serviceTypes, timeEntries, visitAssignees, visits } from "../src/db/schema";
 import { setDispatchLocator } from "../src/lib/dispatch";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 
@@ -38,7 +38,9 @@ const visit = async (customer: string, property: string, date: string, o: { cent
   title: "Work", customerId: ID[customer], propertyId: ID[property], date, billing: o.billing ?? "invoice",
   lines: [{ description: "Service", quantity: 1, unitPriceCents: o.cents ?? 10000, budgetedHours: o.hours ?? 1 }],
 })).body.id as string;
-const kpi = async () => (await call("GET", "/kpi", "owner")).body as KpiCockpit;
+const kpi = async (qs = "") => (await call("GET", `/kpi${qs ? `?${qs}` : ""}`, "owner")).body as KpiCockpit;
+const detail = async (qs: string) => (await call("GET", `/kpi/detail?${qs}`, "owner")).body as KpiDetail;
+const sumOf = (xs: (number | null)[]) => xs.reduce((t: number, x) => t + (x ?? 0), 0);
 
 beforeAll(async () => {
   setPushTransport({ send: async (m) => m.map(() => ({ status: "ok" as const, id: "x" })) });
@@ -86,9 +88,9 @@ describe("KPI Cockpit", () => {
     const k = await kpi();
     expect(k.months).toHaveLength(12);
     expect(k.months.at(-1)).toBe(today.slice(0, 7));
-    expect(k.timeToClose.last30).toBe(3);
-    expect(k.closeRatio.last30).toBe(50);
-    expect(k.leadResponse.last30).toBe(1.5);
+    expect(k.timeToClose.value).toBe(3);
+    expect(k.closeRatio.value).toBe(50);
+    expect(k.leadResponse.value).toBe(1.5);
     expect(k.timeToClose.months.filter((x) => x != null)).toEqual([3]);
   });
 
@@ -116,7 +118,7 @@ describe("KPI Cockpit", () => {
     await db.insert(propertyPackages).values({ companyId, propertyId: ID.raeProp, customerId: ID.rae, packageName: "Tree program", startedOn: plus(today, -100), status: "cancelled", cancelledAt: new Date() });
 
     const k = await kpi();
-    expect(k.timeToGetPaid.last30).toBe(6.5);
+    expect(k.timeToGetPaid.value).toBe(6.5);
     expect(k.lifetimeValueRecurringCents).toBe(15500);
     expect(k.annualValueRecurringCents).toBe(15500);
     expect(k.annualValueProjectCents).toBe(20000);
@@ -132,6 +134,7 @@ describe("KPI Cockpit", () => {
     const done = async (id: string, set: Partial<typeof visits.$inferInsert>) => db.update(visits).set({ status: "completed", startedAt: new Date(now - 3 * 3600_000), completedAt: new Date(now - 3600_000), ...set }).where(eq(visits.id, id));
     // Budgeted 2 hours, done in 100 minutes; budgeted 1 hour, took 80 minutes: 180 budgeted over 180 on site.
     const one = await visit("pat", "patProp", today, { cents: 30000, hours: 2 });
+    ID.one = one;
     await done(one, { timedMinutes: 100 });
     const rec = await visit("rae", "raeProp", today, { cents: 6000, hours: 1 });
     await done(rec, { timedMinutes: 80, propertyPackageId: ID.pp });
@@ -142,7 +145,7 @@ describe("KPI Cockpit", () => {
     await visit("pat", "patProp", tomorrow, { cents: 12000, hours: 2.5 });
 
     const k = await kpi();
-    expect(k.laborEfficiency.last30).toBe(100);
+    expect(k.laborEfficiency.value).toBe(100);
     expect(k.potential.today).toEqual({ from: today, to: today, hours: 4.5, cents: 36000 });
     expect(k.potential.tomorrow).toEqual({ from: tomorrow, to: tomorrow, hours: 2.5, cents: 12000 });
     const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
@@ -193,8 +196,128 @@ describe("KPI Cockpit", () => {
     expect(k.serviceArea.radiusMiles).toBeCloseTo(pat, 2);
   });
 
+  it("filters: a tag, a service, a Map Code or a tech narrows every number", async () => {
+    // A tag on Pat (the customer): only Pat's estimates, invoices, money and work.
+    const [tag] = await db.insert(crmTags).values({ companyId, name: "Cockpit test" }).returning();
+    ID.tag = tag.id;
+    await db.update(customers).set({ tagIds: [tag.id] }).where(eq(customers.id, ID.pat));
+    let k = await kpi(`tagId=${tag.id}`);
+    expect(k.filters).toMatchObject({ tagId: tag.id });
+    expect(k.closeRatio.value).toBe(100);
+    expect(k.timeToGetPaid.value).toBe(8);
+    expect(k.annualValueProjectCents).toBe(20000);
+    expect(k.annualValueRecurringCents).toBeNull();
+    expect(sumOf(k.monthRevenue.months)).toBe(20000);
+    expect(k.potential.today).toMatchObject({ hours: 3.5, cents: 30000 });
+    expect(k.recurringVsProject).toEqual({ recurringCents: 0, projectCents: 30000 });
+    // Time-clock hours aren't kept by customer, so the effective rate says why it's blank.
+    expect(k.effectiveRate.thisMonth).toBeNull();
+    expect(k.effectiveRate.unavailable).toMatch(/time-clock hours/);
+
+    // A service: records with it, and only its share of the money.
+    const [aer] = await db.select().from(serviceTypes).where(and(eq(serviceTypes.companyId, companyId), eq(serviceTypes.name, "Aeration")));
+    ID.aer = aer.id;
+    k = await kpi(`serviceTypeId=${aer.id}`);
+    expect(k.revenueByService).toEqual([{ name: "Aeration", cents: 20000 }]);
+    expect(k.timeToGetPaid.value).toBe(8);
+    expect(sumOf(k.monthRevenue.months)).toBe(20000);
+    expect(k.closeRatio.value).toBeNull();
+    expect(k.potential.today).toMatchObject({ hours: 0, cents: 0 });
+
+    // A Map Code (the property's): only Rae's property.
+    await db.update(properties).set({ mapCode: "N1" }).where(eq(properties.id, ID.raeProp));
+    k = await kpi("mapCode=N1");
+    expect(k.recurringVsProject).toEqual({ recurringCents: 6000, projectCents: 0 });
+    expect(k.laborEfficiency.value).toBe(75);
+
+    // A tech: the work orders they were on, their capacity and their time clock.
+    await db.insert(visitAssignees).values({ visitId: ID.one, employeeId: ID.tess });
+    k = await kpi(`employeeId=${ID.tess}`);
+    expect(k.laborEfficiency.value).toBe(120);
+    expect(k.capacity).toEqual({ employees: 1, hoursPerEmployee: 25, weeklyHours: 25 });
+    expect(k.averageProject.thisMonth).toBe(30000);
+    expect(k.averageRecurring.thisMonth).toBeNull();
+    expect(k.closeRatio.value).toBeNull();
+    expect(k.effectiveRate.unavailable).toBeNull();
+  });
+
+  it("dates: a range in place of the last 30 days, this month and the last 12 months", async () => {
+    const from = plus(today, -5), to = plus(today, -1);
+    const k = await kpi(`from=${from}&to=${to}`);
+    expect(k.window).toEqual({ from, to, custom: true });
+    expect(k.monthWindow).toEqual({ from, to });
+    expect(k.yearWindow).toEqual({ from, to });
+    expect(k.closeRatio.value).toBe(50);
+    expect(k.timeToGetPaid.value).toBe(8);
+    expect(k.monthRevenue.thisMonth).toBe(20000);
+    expect(k.annualValueRecurringCents).toBeNull();
+    // Later than today: up to today. Not both ends, backwards, or all ahead of today: refused.
+    expect((await kpi(`from=${from}&to=${plus(today, 30)}`)).window.to).toBe(today);
+    expect((await call("GET", `/kpi?from=${from}`, "owner")).status).toBe(400);
+    expect((await call("GET", `/kpi?from=${to}&to=${from}`, "owner")).status).toBe(400);
+    expect((await call("GET", `/kpi?from=${plus(today, 2)}&to=${plus(today, 9)}`, "owner")).status).toBe(400);
+  });
+
+  it("each number opens the rows behind it, and they add up to the number", async () => {
+    const k = await kpi();
+    let d = await detail("metric=closeRatio");
+    expect(d.rows).toHaveLength(2);
+    expect(d.summary).toMatch(/1 of 2 estimates sent were accepted \(50%\)/);
+    expect(d.rows.every((r) => r.href?.startsWith("/estimates/"))).toBe(true);
+
+    d = await detail("metric=timeToGetPaid");
+    expect(d.rows.map((r) => r.cells.days)).toEqual([8, 5]);
+    expect(d.rows[0].href).toMatch(/^\/invoices\//);
+    expect(d.columns.map((c) => c.label)).toEqual(["Invoice", "Customer", "Sent", "Paid", "Days", "Total"]);
+
+    d = await detail("metric=monthRevenue");
+    expect(sumOf(d.rows.map((r) => r.cells.cents as number))).toBe(k.monthRevenue.thisMonth);
+    d = await detail("metric=revenueByService&service=Aeration");
+    expect(d.rows.map((r) => r.cells.cents)).toEqual([20000]);
+    d = await detail("metric=potential&period=today");
+    expect(d.rows).toHaveLength(3);
+    expect(d.rows.find((r) => r.cells.hours === 1.5)?.cells.cents).toBeNull();
+    expect(d.link?.href).toBe(`/calendar?v=day&d=${today}`);
+    expect((await detail("metric=capacity")).rows).toHaveLength(2);
+    expect((await detail("metric=attrition")).rows.map((r) => r.cells.name)).toEqual(["Tree program"]);
+    expect((await detail("metric=bookedOut")).rows.map((r) => r.cells.hours)).toEqual([70]);
+    expect((await detail("metric=laborEfficiency")).rows).toHaveLength(2);
+    expect((await detail("metric=lifetimeValueRecurring")).rows.map((r) => [r.cells.customer, r.cells.cents])).toEqual([["Rae Recurring", 15500]]);
+    expect((await detail("metric=effectiveRate")).rows.map((r) => [r.cells.name, r.cells.hours])).toEqual([["Tess Staff", 4]]);
+    d = await detail("metric=serviceArea");
+    expect(d.rows.map((r) => r.href)).toEqual([`/properties/${ID.patProp}`, `/properties/${ID.raeProp}`]);
+    // The filters narrow the lists too.
+    expect((await detail(`metric=closeRatio&employeeId=${ID.tess}`)).rows).toHaveLength(0);
+    expect((await detail(`metric=closeRatio&tagId=${ID.tag}`)).sub).toMatch(/Tag: Cockpit test/);
+    expect((await call("GET", "/kpi/detail?metric=nope", "owner")).status).toBe(400);
+    const opts = (await call("GET", "/kpi/options", "owner")).body;
+    expect(opts.tags.map((t: any) => t.name)).toContain("Cockpit test");
+    expect(opts.mapCodes).toBeDefined();
+    expect(opts.people.map((p: any) => p.name)).toContain("Tess Staff");
+  });
+
+  it("month revenue against the same dates last year, and the year to date", async () => {
+    const lastYear = yearEarlier(today);
+    const [i] = await db.insert(invoices).values({ companyId, customerId: ID.pat, status: "paid", issueDate: lastYear, dueDate: lastYear, sentOn: lastYear, subtotalCents: 4000, totalCents: 4000, paidCents: 4000 }).returning();
+    await db.insert(invoiceLines).values({ invoiceId: i.id, description: "Spring cleanup", unitPriceCents: 4000, amountCents: 4000 });
+    await db.insert(invoicePayments).values({ companyId, invoiceId: i.id, customerId: ID.pat, amountCents: 4000, method: "check", receivedOn: lastYear });
+    const k = await kpi();
+    expect(k.monthRevenue.lastYear).toBe(4000);
+    expect(k.monthRevenue.lastYearMonths[11]).toBe(4000);
+    expect(k.monthRevenue.yearToDate).toMatchObject({ from: `${today.slice(0, 4)}-01-01`, to: today, lastYearCents: 4000 });
+    expect(k.monthRevenue.yearToDate.cents).toBe(sumOf(k.monthRevenue.months.slice(12 - Number(today.slice(5, 7)))));
+    expect(k.monthRevenue.firstPaymentOn).toBe(lastYear);
+    // Not in the last 12 months, so the yearly values don't change.
+    expect(k.annualValueProjectCents).toBe(20000);
+    const d = await detail("metric=monthRevenue&lastYear=1");
+    expect(d.title).toMatch(/a year earlier/);
+    expect(d.rows.map((r) => r.cells.cents)).toEqual([4000]);
+  });
+
   it("is for the office: a tech can't see it", async () => {
     expect((await call("GET", "/kpi", "tess")).status).toBe(403);
+    expect((await call("GET", "/kpi/detail?metric=closeRatio", "tess")).status).toBe(403);
+    expect((await call("GET", "/kpi/options", "tess")).status).toBe(403);
     expect((await call("PUT", "/kpi/booked-out-until", "tess", { until: "2027-01-09" })).status).toBe(403);
     expect((await call("GET", "/kpi", "ozzie")).status).toBe(200);
   });

@@ -26,7 +26,7 @@ function Tip({ x, children }: { x: number; children: ReactNode }) {
  * The 12 months as a small line, colored by which way the last month went: green when it got better,
  * red when worse, amber when the same, gray when either month has nothing. `better`: which way is good.
  */
-export function Spark({ months, values, format, better, label }: { months: string[]; values: KpiMonths; format: (v: number) => string; better: "up" | "down"; label: string }) {
+export function Spark({ months, values, format, better, label, onPick }: { months: string[]; values: KpiMonths; format: (v: number) => string; better: "up" | "down"; label: string; onPick?: (i: number) => void }) {
   const [at, setAt] = useState<number | null>(null);
   const W = 140, H = 34, P = 4;
   const nums = values.filter((v): v is number => v != null);
@@ -40,38 +40,70 @@ export function Spark({ months, values, format, better, label }: { months: strin
   return (
     <div className={`kpi-spark trend-${trend}`} onMouseLeave={() => setAt(null)}>
       <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={summary}
-        onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(Math.round(((e.clientX - r.left) / r.width) * (values.length - 1))); }}>
+        onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(Math.round(((e.clientX - r.left) / r.width) * (values.length - 1))); }}
+        onClick={(e) => { if (!onPick) return; e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); onPick(Math.round(((e.clientX - r.left) / r.width) * (values.length - 1))); }}>
         {!nums.length && <line x1={P} x2={W - P} y1={H / 2} y2={H / 2} className="kpi-spark-empty" />}
         {segs.length > 0 && <path d={segs.join("")} className="kpi-spark-line" />}
         {values.map((v, i) => v != null && <circle key={i} cx={x(i)} cy={y(v)} r={i === at ? 3.5 : 2} className="kpi-spark-dot" />)}
         {at != null && <line x1={x(at)} x2={x(at)} y1={0} y2={H} className="kpi-crosshair" />}
       </svg>
-      {at != null && <Tip x={(x(at) / W) * 100}><strong>{kpiMonthLabel(months[at])}</strong> {values[at] == null ? "nothing yet" : format(values[at]!)}</Tip>}
+      {at != null && <Tip x={(x(at) / W) * 100}><strong>{kpiMonthLabel(months[at])}</strong> {values[at] == null ? "nothing yet" : format(values[at]!)}{onPick && <span className="kpi-tip-hint"> · click for the list</span>}</Tip>}
     </div>
   );
 }
 
-/** The 12 months as bars (Month Revenue). */
-export function MonthBars({ months, values, format, label }: { months: string[]; values: KpiMonths; format: (v: number) => string; label: string }) {
+/** "+12%" / "−8%" from last year to this (null when last year had nothing). */
+export function changeText(now: number | null, before: number | null) {
+  if (now == null || !before) return null;
+  const pct = Math.round(((now - before) / before) * 100);
+  return pct === 0 ? "the same" : `${pct > 0 ? "up" : "down"} ${Math.abs(pct)}%`;
+}
+
+/**
+ * The 12 months as bars (Month Revenue). `lastYear`: the same months a year earlier, drawn as a gray
+ * line with dots on the same scale, with a legend; the hover gives both and the change.
+ */
+export function MonthBars({ months, values, lastYear, format, label, onPick }: { months: string[]; values: KpiMonths; lastYear?: KpiMonths; format: (v: number) => string; label: string; onPick?: (i: number) => void }) {
   const [at, setAt] = useState<number | null>(null);
   const W = 300, H = 120, B = 16, slot = W / values.length, bw = Math.max(4, slot - 8);
-  const hi = Math.max(1, ...values.map((v) => v ?? 0));
+  const prior = lastYear?.some((v) => v != null) ? lastYear : null;
+  const hi = Math.max(1, ...values.map((v) => v ?? 0), ...(prior ?? []).map((v) => v ?? 0));
+  const y = (v: number) => H - B - (v / hi) * (H - B - 8);
+  const cx = (i: number) => i * slot + slot / 2;
+  const segs: string[] = [];
+  prior?.forEach((v, i) => { if (v != null && i > 0 && prior[i - 1] != null) segs.push(`M${cx(i - 1)},${y(prior[i - 1]!)}L${cx(i)},${y(v)}`); });
+  const yearOf = (m: string) => `${Number(m.slice(0, 4)) - 1}${m.slice(4)}`;
   return (
     <div className="kpi-chart" onMouseLeave={() => setAt(null)}>
-      <svg viewBox={`0 0 ${W} ${H}`} className="kpi-svg" role="img" aria-label={`${label}: ${values.map((v, i) => `${kpiMonthLabel(months[i])} ${v == null ? "nothing" : format(v)}`).join(", ")}`}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="kpi-svg" role="img"
+        aria-label={`${label}: ${values.map((v, i) => `${kpiMonthLabel(months[i])} ${v == null ? "nothing" : format(v)}${prior ? `, a year earlier ${prior[i] == null ? "nothing" : format(prior[i]!)}` : ""}`).join("; ")}`}>
         <line x1={0} x2={W} y1={H - B} y2={H - B} className="kpi-axis" />
         {values.map((v, i) => {
-          const h = ((v ?? 0) / hi) * (H - B - 8);
+          const h = (H - B) - y(v ?? 0);
           return (
-            <g key={i} onMouseEnter={() => setAt(i)}>
+            <g key={i} onMouseEnter={() => setAt(i)} onClick={(e) => { if (onPick) { e.stopPropagation(); onPick(i); } }} className={onPick ? "kpi-pickable" : undefined}>
               <rect x={i * slot} y={0} width={slot} height={H} fill="transparent" />
               <path d={barPath(i * slot + (slot - bw) / 2, H - B - h, bw, h)} className={`kpi-bar${at === i ? " on" : ""}`} />
-              <text x={i * slot + slot / 2} y={H - 3} className="kpi-tick" textAnchor="middle">{kpiMonthLabel(months[i], true).slice(0, 1)}</text>
+              <text x={cx(i)} y={H - 3} className="kpi-tick" textAnchor="middle">{kpiMonthLabel(months[i], true).slice(0, 1)}</text>
             </g>
           );
         })}
+        {prior && segs.length > 0 && <path d={segs.join("")} className="kpi-prior-line" />}
+        {prior?.map((v, i) => v != null && <circle key={i} cx={cx(i)} cy={y(v)} r={at === i ? 3.5 : 2.5} className="kpi-prior-dot" />)}
       </svg>
-      {at != null && <Tip x={((at + 0.5) / values.length) * 100}><strong>{kpiMonthLabel(months[at])}</strong> {values[at] == null ? "nothing yet" : format(values[at]!)}</Tip>}
+      {prior && (
+        <div className="kpi-legend">
+          <span><i className="kpi-key bar" /> This year</span>
+          <span><i className="kpi-key prior" /> A year earlier</span>
+        </div>
+      )}
+      {at != null && (
+        <Tip x={((at + 0.5) / values.length) * 100}>
+          <strong>{kpiMonthLabel(months[at])}</strong> {values[at] == null ? "nothing" : format(values[at]!)}
+          {prior && <> · {kpiMonthLabel(yearOf(months[at]))} {prior[at] == null ? "nothing" : format(prior[at]!)}{changeText(values[at], prior[at]) ? ` (${changeText(values[at], prior[at])})` : ""}</>}
+          {onPick && <span className="kpi-tip-hint"> · click for the list</span>}
+        </Tip>
+      )}
     </div>
   );
 }
@@ -82,7 +114,7 @@ const span = (from: string, to: string) => (from.slice(0, 7) === to.slice(0, 7) 
 const hrs = (n: number) => `${n.toLocaleString("en-US", { maximumFractionDigits: 1 })} hours`;
 
 /** The next 4 weeks: budgeted hours booked (bars) against capacity (the dashed line). */
-export function BookedOutChart({ weeks }: { weeks: KpiWeek[] }) {
+export function BookedOutChart({ weeks, onPick }: { weeks: KpiWeek[]; onPick?: (i: number) => void }) {
   const [at, setAt] = useState<number | null>(null);
   const W = 360, H = 190, L = 34, B = 34, T = 8;
   const hi = Math.max(1, ...weeks.flatMap((w) => [w.hours, w.capacity]));
@@ -104,7 +136,7 @@ export function BookedOutChart({ weeks }: { weeks: KpiWeek[] }) {
         {weeks.map((w, i) => {
           const cx = L + slot * i + slot / 2;
           return (
-            <g key={w.from} onMouseEnter={() => setAt(i)}>
+            <g key={w.from} onMouseEnter={() => setAt(i)} onClick={() => onPick?.(i)} className={onPick ? "kpi-pickable" : undefined}>
               <rect x={L + slot * i} y={0} width={slot} height={H} fill="transparent" />
               <path d={barPath(cx - bw / 2, y(w.hours), bw, y(0) - y(w.hours))} className={`kpi-bar${at === i ? " on" : ""}`} />
               <line x1={L + slot * i + 6} x2={L + slot * (i + 1) - 6} y1={y(w.capacity)} y2={y(w.capacity)} className="kpi-capacity" />
@@ -122,6 +154,7 @@ export function BookedOutChart({ weeks }: { weeks: KpiWeek[] }) {
         <Tip x={((L + slot * at + slot / 2) / W) * 100}>
           <strong>{span(weeks[at].from, weeks[at].to)}</strong> {hrs(weeks[at].hours)} booked of {hrs(weeks[at].capacity)}
           {weeks[at].capacity > 0 && ` (${Math.round((weeks[at].hours / weeks[at].capacity) * 100)}%)`}
+          {onPick && <span className="kpi-tip-hint"> · click for the list</span>}
         </Tip>
       )}
     </div>
@@ -138,7 +171,7 @@ function niceStep(raw: number) {
  * A ring of parts (Revenue by Service, Recurring vs Project), each part in its own color in a fixed
  * order (the last, "Other", in gray), with a legend that names each and gives its amount and share.
  */
-export function Ring({ parts, format, label, empty = "No Records" }: { parts: { name: string; value: number; other?: boolean }[]; format: (v: number) => string; label: string; empty?: string }) {
+export function Ring({ parts, format, label, empty = "No Records", onPick }: { parts: { name: string; value: number; other?: boolean }[]; format: (v: number) => string; label: string; empty?: string; onPick?: (i: number) => void }) {
   const [at, setAt] = useState<number | null>(null);
   const total = parts.reduce((t, p) => t + Math.max(0, p.value), 0);
   const R = 52, SW = 18, C = 2 * Math.PI * R;
@@ -155,9 +188,9 @@ export function Ring({ parts, format, label, empty = "No Records" }: { parts: { 
           const gap = parts.filter((q) => q.value > 0).length > 1 ? Math.min(2, len / 2) : 0;
           const seg = (
             <circle key={p.name} cx={70} cy={70} r={R} fill="none" strokeWidth={at === i ? SW + 4 : SW}
-              className={p.other ? "kpi-part other" : `kpi-part s${i + 1}`}
+              className={`${p.other ? "kpi-part other" : `kpi-part s${i + 1}`}${onPick ? " kpi-pickable" : ""}`}
               strokeDasharray={`${Math.max(0, len - gap)} ${C}`} strokeDashoffset={-run} transform="rotate(-90 70 70)"
-              onMouseEnter={() => setAt(i)} />
+              onMouseEnter={() => setAt(i)} onClick={() => onPick?.(i)} />
           );
           run += len;
           return seg;
@@ -169,10 +202,21 @@ export function Ring({ parts, format, label, empty = "No Records" }: { parts: { 
         <ul className="kpi-legend list">
           {parts.map((p, i) => (
             <li key={p.name} className={at === i ? "on" : ""} onMouseEnter={() => setAt(i)}>
-              <i className={p.other ? "kpi-key other" : `kpi-key s${i + 1}`} />
-              <span className="name">{p.name}</span>
-              <span className="amt">{format(p.value)}</span>
-              <span className="muted pct">{pct(p.value)}</span>
+              {onPick ? (
+                <button type="button" className="kpi-legend-row" onClick={() => onPick(i)} onFocus={() => setAt(i)} title={`The list behind ${p.name}`}>
+                  <i className={p.other ? "kpi-key other" : `kpi-key s${i + 1}`} />
+                  <span className="name">{p.name}</span>
+                  <span className="amt">{format(p.value)}</span>
+                  <span className="muted pct">{pct(p.value)}</span>
+                </button>
+              ) : (
+                <>
+                  <i className={p.other ? "kpi-key other" : `kpi-key s${i + 1}`} />
+                  <span className="name">{p.name}</span>
+                  <span className="amt">{format(p.value)}</span>
+                  <span className="muted pct">{pct(p.value)}</span>
+                </>
+              )}
             </li>
           ))}
         </ul>

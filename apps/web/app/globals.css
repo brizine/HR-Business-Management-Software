@@ -2951,14 +2951,15 @@ button.hp-card:hover { border-color: var(--primary); }
 .kpi-table tbody tr:last-child > :first-child { border-bottom-left-radius: var(--radius); } .kpi-table tbody tr:last-child > :last-child { border-bottom-right-radius: var(--radius); }
 .kpi-table th, .kpi-table td { padding: 12px 10px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border); }
 .kpi-table thead th { font-size: 12px; font-weight: 600; color: var(--muted); padding: 10px; }
-.kpi-table tbody th { font-weight: 400; font-size: 14px; color: var(--text); text-transform: none; letter-spacing: 0; cursor: help; }
+.kpi-table tbody th { font-weight: 400; font-size: 14px; color: var(--text); text-transform: none; letter-spacing: 0; }
 .kpi-table tbody tr:last-child > * { border-bottom: 0; }
 .kpi-table tbody tr:nth-child(even) > * { background: color-mix(in srgb, var(--bg) 60%, transparent); }
 .kpi-table th:first-child, .kpi-table td:first-child { width: 40%; }
 .kpi-table td:last-child { width: 1%; white-space: nowrap; }
 .kpi-note { font-size: 12px; margin: -8px 2px 16px; }
-.kpi-tile h2 { font-size: 15px; font-weight: 500; margin: 0 0 10px; }
+.kpi-tile h2 { font-size: 15px; font-weight: 500; margin: 0; flex: 1; }
 .kpi-tile h2[title] { cursor: help; }
+.kpi-tile-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
 .kpi-big { font-size: 28px; font-weight: 500; text-align: center; font-variant-numeric: tabular-nums; }
 .kpi-big.left { text-align: left; font-size: 24px; font-weight: 600; }
 .kpi-num { font-size: 22px; font-variant-numeric: tabular-nums; }
@@ -3011,7 +3012,43 @@ button.hp-card:hover { border-color: var(--primary); }
 .kpi-part.s1 { stroke: var(--viz-1); } .kpi-part.s2 { stroke: var(--viz-2); } .kpi-part.s3 { stroke: var(--viz-3); } .kpi-part.s4 { stroke: var(--viz-4); } .kpi-part.s5 { stroke: var(--viz-5); }
 .kpi-ring-total { fill: var(--text); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .kpi-legend.list { flex-direction: column; gap: 4px; list-style: none; padding: 0; margin: 0; flex: 1; min-width: 160px; color: var(--text); }
-.kpi-legend.list li { display: grid; grid-template-columns: auto 1fr auto 3.2em; gap: 6px; align-items: center; padding: 2px 4px; border-radius: 4px; }
+.kpi-legend.list li, .kpi-legend-row { display: grid; grid-template-columns: auto 1fr auto 3.2em; gap: 6px; align-items: center; padding: 2px 4px; border-radius: 4px; }
+.kpi-legend.list li:has(> .kpi-legend-row) { display: block; padding: 0; }
+.kpi-legend-row { width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.kpi-legend-row:hover .name, .kpi-legend-row:focus-visible .name { text-decoration: underline; }
 .kpi-legend.list li.on { background: var(--bg); }
 .kpi-legend.list .amt, .kpi-legend.list .pct { text-align: right; font-variant-numeric: tabular-nums; }
 .kpi-empty { font-size: 18px; margin: 0; }
+
+/* Filters, clickable numbers and their lists. */
+.kpi-filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; padding: 12px 14px; }
+.kpi-filters label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; min-width: 130px; max-width: 260px; }
+.kpi-filters select, .kpi-filters input { font-size: 14px; color: var(--text); }
+.kpi-scope { font-size: 13px; color: var(--muted); margin: -4px 2px 14px; }
+.kpi-click { cursor: pointer; }
+tr.kpi-click:hover > * { background: color-mix(in srgb, var(--primary) 6%, var(--surface)); }
+section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); }
+.kpi-link { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.kpi-link:hover, .kpi-link:focus-visible { color: var(--primary); text-decoration: underline; }
+.kpi-pickable { cursor: pointer; }
+.kpi-tip-hint { opacity: .75; }
+.kpi-prior-line { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 4 3; }
+.kpi-prior-dot { fill: var(--muted); stroke: var(--surface); stroke-width: 1; }
+.kpi-key.prior { width: 16px; height: 0; border-top: 2px dashed var(--muted); border-radius: 0; background: none; vertical-align: 3px; }
+.kpi-compare { font-size: 13px; margin: 4px 0; }
+.kpi-compare .kpi-link { color: var(--text); }
+.kpi-up { color: var(--ok); }
+.kpi-down { color: var(--bad); }
+.cal-modal.kpi-detail { width: min(980px, 100%); }
+.kpi-detail-head { justify-content: space-between; align-items: flex-start; }
+.kpi-detail-summary { margin: 0; }
+.kpi-detail-scroll { max-height: 62vh; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.kpi-detail-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.kpi-detail-table th { position: sticky; top: 0; background: var(--surface); text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.kpi-detail-table td { padding: 7px 10px; border-bottom: 1px solid var(--border); }
+.kpi-detail-table tr:last-child td { border-bottom: 0; }
+.kpi-detail-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kpi-detail-table tr.go { cursor: pointer; }
+.kpi-detail-table tr.go:hover td { background: color-mix(in srgb, var(--primary) 6%, var(--surface)); }
+.kpi-unavailable { font-size: 13px; color: var(--muted); margin: 0; max-width: 220px; }
+@media (max-width: 760px) { .kpi-filters label { flex: 1 1 140px; max-width: none; min-width: 0; } .kpi-filters select, .kpi-filters input { width: 100%; } }

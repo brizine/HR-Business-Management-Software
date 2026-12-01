@@ -258,6 +258,30 @@ How the business is doing at a glance, like Homeworks' KPI Cockpit. It's right u
 **Operations** side, for Customers & billing managers. Hover over a name for what it counts, and over a trend line
 or chart for each month's number. Demo (sample) customers are never counted.
 
+**Click any number for the list behind it.** A row's name, a tile, a month on a trend line, a bar, or a slice of a
+ring opens the records that make that number, with what they add up to (so the list always matches the tile). Each
+row opens its estimate, invoice, work order, customer, property or person; press **Esc** or ✕ to close the list.
+For example, **Time To Get Paid** lists the invoices paid in full, slowest first, with their sent and paid dates;
+**Close Ratio** lists the estimates sent and whether each was accepted; a **Booked Out For** bar lists that week's
+work orders; a **Revenue by Service** slice lists the paid invoices for that service; a **Month Revenue** bar lists
+that month's payments. Tiles with controls of their own have a **List** button in the corner.
+
+**Filters** across the top narrow every number at once. They stay in the page's web address, so a filtered view
+can be bookmarked or sent to someone. **Clear filters** puts it back.
+
+- **Dates:** the last 30 days (the normal view), this month, last month, this year, last year, or **Pick dates…**.
+  Picked dates take the place of the last 30 days, this month and the last 12 months everywhere (a note at the top
+  says so); trend lines show the 12 months up to the end date. Dates past today count up to today.
+- **Tag:** only customers or properties with that tag.
+- **Service:** only records with that service. Money counts that service's share (of each invoice or prepayment),
+  and work orders count that service's lines.
+- **Map Code:** only that area's properties.
+- **Tech:** the work orders that person was on, the invoices for them and the money paid on those, the estimates
+  they wrote, their time clock and their capacity.
+- **Today**, **Tomorrow**, **This Week** and **Booked Out For** are about what's scheduled ahead: they follow the
+  tag, service, Map Code and tech, but not the dates. **Effective** isn't worked out with a tag, service or Map Code
+  (time-clock hours aren't kept by customer or service) and says so.
+
 **The trend lines** show the last 12 months, ending with this one. Their color says which way this month went
 against last month: **green** better, **red** worse, **amber** the same, **gray** when either month has nothing
 (for times, lower is better; for the rest, higher).
@@ -308,7 +332,11 @@ billing and "no invoice" work orders count for hours but not revenue. Click a pe
   counted).
 - **Average Project Size** and **Average Recurring Size:** the average completed work order this month, one-time
   and recurring (from a package, a repeating series or level billing).
-- **Month Revenue:** collected this month (payments and prepayments, less refunds), with a bar for each month.
+- **Month Revenue:** collected this month (payments and prepayments, less refunds), against the same month last
+  year ("Up 12% from $43,050 in Nov 2025"; click it for last year's payments), and the year to date against last
+  year's. The chart has a bar for each month and last year's months as a dashed gray line. With picked dates, it's
+  those dates against the same dates a year earlier. Crewdesk only knows the payments recorded in it, so "last
+  year" shows nothing until there's a year of history (it says when Crewdesk's payments start).
 - **Recurring vs Project Revenue (trailing 12 months):** completed work orders over the last 12 months, recurring
   against one-time.
 
