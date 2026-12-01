@@ -47,7 +47,6 @@ export const NAV: Record<Side, NavGroup[]> = {
         { href: "/estimates", label: "Estimates", min: "manager", area: "customers" },
         { href: "/prepay-offers", label: "Prepay Offers", min: "manager", area: "customers" },
         { href: "/sales-tax", label: "Sales Tax Report", min: "manager", area: "customers" },
-        { href: "/invoice-layout", label: "Invoice Layout", min: "admin", area: "customers" },
       ],
     },
     {
@@ -60,8 +59,8 @@ export const NAV: Record<Side, NavGroup[]> = {
         { href: "/settings/customers", label: "Tags", min: "admin", area: "customers" },
         { href: "/map-codes", label: "Map Codes", min: "manager", area: "customers" },
         // What Crewdesk says to customers, and when. These were the Marketing group (as in Homeworks).
-        // Estimate Templates and Estimate Layouts are tabs of Templates.
-        { href: "/templates", label: "Templates", min: "manager", area: "customers", also: ["/estimate-templates", "/estimate-layouts"] },
+        // Estimate Templates, Estimate Layouts and Invoice Layout are tabs of Templates.
+        { href: "/templates", label: "Templates", min: "manager", area: "customers", also: ["/estimate-templates", "/estimate-layouts", "/invoice-layout"] },
         { href: "/automations", label: "Automations", min: "manager", area: "customers" },
         { href: "/docs", label: "Documents", min: "manager", area: "customers" },
         { href: "/visit-forms", label: "Visit Forms", min: "manager", area: "customers" },

@@ -5,7 +5,7 @@ import { useAuth } from "@/lib/auth";
 /**
  * Resources → Templates' tabs. Email Templates, Sent / History, Text Templates and Defaults are on the Templates page;
  * Estimate Templates, Estimate Layouts and Invoice Layout are their own pages under it, showing the same tabs. Invoice
- * Layout (also a Settings tab) is for admins in Customers & billing only.
+ * Layout is for admins in Customers & billing only.
  */
 export const TEMPLATE_TABS = [
   { key: "email", label: "Email Templates", href: "/templates?tab=email" },
@@ -13,7 +13,7 @@ export const TEMPLATE_TABS = [
   { key: "text", label: "Text Templates", href: "/templates?tab=text" },
   { key: "estimates", label: "Estimate Templates", href: "/estimate-templates" },
   { key: "layouts", label: "Estimate Layouts", href: "/estimate-layouts" },
-  { key: "invoice", label: "Invoice Layout", href: "/invoice-layout?from=templates" },
+  { key: "invoice", label: "Invoice Layout", href: "/invoice-layout" },
   { key: "defaults", label: "Defaults", href: "/templates?tab=defaults" },
 ] as const;
 export type TemplatesTab = (typeof TEMPLATE_TABS)[number]["key"];

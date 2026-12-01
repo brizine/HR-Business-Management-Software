@@ -6,7 +6,7 @@ import { DEFAULT_INVOICE_LAYOUT, LAYOUT_INK, LAYOUT_SIZE_SCALE, LOGO_BOX, PAGE_F
  * shows through the top window and the customer's billing address through the bottom one when the
  * letter-size page is folded in thirds. The bottom third is a tear-off remittance stub to mail back
  * with a check. What shows between those, what it's called and how it looks comes from the
- * company's invoice layout (Settings → Invoice layout).
+ * company's invoice layout (Resources → Templates → Invoice Layout).
  */
 
 export const W = 612, H = 792, IN = 72;

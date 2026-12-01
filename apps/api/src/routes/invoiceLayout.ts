@@ -13,7 +13,7 @@ import { companyForPdf, pdfInvoice, sendPdf } from "./invoices";
 const layoutBody = z.object({ layout: invoiceLayoutSchema });
 
 /**
- * The invoice layout editor (Settings → Invoice layout), for admins in Customers & billing. The
+ * The invoice layout editor (Resources → Templates → Invoice Layout), for admins in Customers & billing. The
  * editor's work is a draft until it's published; only the published layout reaches invoices.
  */
 const routes: FastifyPluginAsync = async (app) => {

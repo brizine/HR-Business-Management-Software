@@ -20,7 +20,6 @@ export function SettingsTabs() {
       {(me?.user.role === "owner" || me?.access?.claude || me?.access?.managesPermissions) && tab("/settings/claude", "Claude")}
       {can("admin") && tab("/settings/api", "API")}
       {can("admin", "customers") && tab("/settings/customers", "Customers & Billing")}
-      {can("admin", "customers") && tab("/invoice-layout", "Invoice Layout")}
       {can("manager", "customers") && tab("/map-codes", "Map Codes")}
       {can("admin") && tab("/custom-fields", "Custom Fields")}
       {can("admin", "payroll") && tab("/settings/integrations", "Integrations")}

@@ -973,11 +973,11 @@ billing; admins change prices).
 - **Settings → Customers & billing** (admins): the **next invoice number** (at switch-over, set it to follow Service
   Autopilot's last number), your usual **terms** (due on receipt, net 7/10/15/30), and whether a customer's credit is
   **used automatically** on their invoices when they're sent (on by default). The **footer**, who checks are
-  **payable to** and everything else about how the invoice looks are in **Invoice layout** (below).
+  **payable to** and everything else about how the invoice looks are in **Invoice Layout** (below).
 
 ### Invoice Layout
 
-**Billing → Invoice layout** (also a tab in Settings and in Resources → Templates; admins in Customers & billing) is where you decide what your
+**Resources → Templates → Invoice Layout** (admins in Customers & billing) is where you decide what your
 invoices show, what each part is called, the order of the page and how it looks. It works like the email template
 and estimate layout builders: the invoice is drawn on the right, and **Content**, **Order** and **Settings** are on
 the left.

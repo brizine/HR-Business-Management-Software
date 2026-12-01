@@ -193,7 +193,7 @@ function BillingCard() {
           </select>
         </label>
       </div>
-      <p className="muted" style={{ margin: 0 }}>The footer, who checks are payable to, and everything else about how the invoice looks are set in <Link href="/invoice-layout">Invoice layout</Link>.</p>
+      <p className="muted" style={{ margin: 0 }}>The footer, who checks are payable to, and everything else about how the invoice looks are set in <Link href="/invoice-layout">Invoice Layout</Link> (Resources → Templates).</p>
       <label className="check"><input type="checkbox" name="autoCredits" defaultChecked={s.autoApplyCredits !== false} /> Use a customer&apos;s credit on their invoices automatically when the invoices are sent</label>
       <fieldset className="cf-box">
         <legend>Sales tax</legend>

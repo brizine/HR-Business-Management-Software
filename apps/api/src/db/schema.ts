@@ -1646,7 +1646,7 @@ export const customerPaymentMethods = pgTable(
 );
 
 /**
- * Invoice layouts (Settings → Invoice layout): what the invoice shows, what it's called and how it
+ * Invoice layouts (Resources → Templates → Invoice Layout): what the invoice shows, what it's called and how it
  * looks. Invoices print in the published `layout`; the editor works on `draft`, which nothing uses
  * until it's published. One per company for now (`isDefault`); the table allows more later.
  */
