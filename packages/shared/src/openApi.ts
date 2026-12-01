@@ -7,9 +7,12 @@ import { z } from "zod";
 
 export const API_SCOPES = [
   { key: "customers:read", label: "Read customers, properties, services and tags" },
-  { key: "customers:write", label: "Add customers (with a property) and tag or untag them" },
+  { key: "customers:write", label: "Add customers and properties, tag or untag customers, and add notes" },
   { key: "work_orders:read", label: "Read work orders" },
+  { key: "work_orders:write", label: "Add work orders (priced from the price list), schedule them, and leave notes for the tech" },
   { key: "billing:read", label: "Read invoices, payments and estimates" },
+  { key: "billing:write", label: "Make draft invoices (from finished work orders, or with your own lines)" },
+  { key: "billing:send", label: "Send invoices to customers (by email or the print queue; autopay then charges cards on file)" },
   { key: "reports:read", label: "Read the KPI Cockpit" },
   { key: "webhooks:manage", label: "Add and remove webhooks (Zapier and the like do this for you)" },
 ] as const;

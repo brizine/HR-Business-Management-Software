@@ -239,9 +239,22 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
 - **New key:** give it a name (the program it's for), tick what it may do, and choose when it stops (never, or in
   30 days, 90 days or a year). The key (it starts **cdk_**) is shown **once**: copy it into the program then.
   Crewdesk keeps only a fingerprint of it.
-- What a key may do: **read customers, properties, services and tags**; **add customers** (with a property) and
-  **tag or untag** them; **read work orders**; **read invoices, payments and estimates**; **read the KPI Cockpit**;
-  **add and remove webhooks**.
+- What a key may do:
+  - **read customers, properties, services and tags**;
+  - **add customers and properties, tag or untag customers, and add notes** to a customer or a property (dated
+    and signed with the key's person and the key's name, e.g. "via API key "Zapier"");
+  - **read work orders**;
+  - **add work orders, schedule them, and leave notes for the tech**: a new work order is priced from the price
+    list for the property's lawn, with sales tax and any trip charge, as the work order form prices it, and goes on
+    a date or on the waiting list;
+  - **read invoices, payments and estimates**;
+  - **make draft invoices**, with lines you give or from finished work orders (one per customer and property);
+    they aren't sent;
+  - **send invoices**: exactly as the invoice's Send button (by email and/or the print queue; a draft gets its
+    number, credit and prepayments are used first, and **autopay then charges the card on file**). Give this only
+    to programs you trust to send to customers;
+  - **read the KPI Cockpit**;
+  - **add and remove webhooks**.
 - A key acts as the admin who made it, within what it's allowed. It stops working when it's **revoked**, when it
   expires, or when that person stops being an admin or leaves.
 - The list shows each key's first characters, what it may do, who it acts as, when it was last used and when it

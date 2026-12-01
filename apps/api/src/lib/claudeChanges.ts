@@ -218,7 +218,7 @@ export const WRITE_TOOLS: WriteTool[] = [
       if (!!a.customer_id === !!a.property_id) throw new ToolError("Give a customer_id or a property_id (one of them).");
       const companyId = ctx.who.employee.companyId;
       const today = await companyToday(companyId);
-      const line = `${new Date(`${today}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })} (${who(ctx)} via Claude): ${a.note}`;
+      const line = `${new Date(`${today}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })} (${who(ctx)} via ${ctx.via ?? "Claude"}): ${a.note}`;
       const label = a.customer_id ? (await customerOf(ctx, a.customer_id)).name : addr(await ctx.get(`/properties/${a.property_id}`).catch(() => { throw new ToolError("No property with that id."); }));
       return {
         preview: `Add to ${label}'s notes:\n"${line}"`,

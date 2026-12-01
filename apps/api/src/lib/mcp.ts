@@ -36,6 +36,8 @@ export interface Ctx {
   /** POST, PUT or DELETE a Crewdesk route as the person (the change tools, once confirmed). */
   send: <T = any>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) => Promise<T>;
   who: Connected;
+  /** Who's doing it, for notes ("via Claude" unless said otherwise: the open API says which key). */
+  via?: string;
 }
 export interface Tool<S extends z.AnyZodObject = z.AnyZodObject> {
   name: string; title: string; description: string; input: S;

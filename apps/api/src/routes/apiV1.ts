@@ -5,8 +5,11 @@ import { API_SCOPES, CUSTOMER_KINDS, WEBHOOK_EVENTS, webhookCreateSchema, type A
 import { db } from "../db";
 import { apiActivity, crmTags, serviceTypes, webhookSubscriptions } from "../db/schema";
 import { keyUser, type KeyUser } from "../lib/apiKeys";
+import { WRITE_TOOLS } from "../lib/claudeChanges";
+import { SEND_TOOLS } from "../lib/claudeSends";
 import { jsonSchema } from "../lib/jsonSchema";
-import { ToolError, filters, resolve } from "../lib/mcp";
+import { ToolError, filters, resolve, type Ctx as ToolCtx } from "../lib/mcp";
+import type { Connected } from "../lib/oauth";
 import { siteUrl } from "../lib/oauth";
 import { newSigningSecret, sealSecret } from "../lib/webhooks";
 
@@ -84,11 +87,58 @@ const workOrderOut = (v: Json) => ({
   techs: (v.assignees ?? []).map((a: Json) => a.name ?? `${a.firstName ?? ""} ${a.lastName ?? ""}`.trim()), notes: v.notes ?? null, completionNotes: v.completionNotes ?? null,
   startedAt: v.startedAt ?? null, completedAt: v.completedAt ?? null, invoiceId: v.invoiceId ?? null,
 });
+async function invoiceDetail(ctx: Ctx, id: string) {
+  const i = await ctx.call("GET", `/invoices/${id}`);
+  return {
+    id: i.id, number: i.number ?? null, status: i.status, issueDate: i.issueDate, dueDate: i.dueDate, customerId: i.customerId, customerName: i.customerName ?? i.customer?.name ?? null,
+    propertyId: i.propertyId ?? null, poNumber: i.poNumber ?? null, subtotalCents: i.subtotalCents, discountCents: i.discountCents, taxCents: i.taxCents, totalCents: i.totalCents,
+    paidCents: i.paidCents, creditedCents: i.creditedCents, balanceCents: (i.totalCents ?? 0) - (i.paidCents ?? 0) - (i.creditedCents ?? 0),
+    lines: (i.lines ?? []).map((l: Json) => ({ description: l.description, serviceDate: l.serviceDate ?? null, quantity: l.quantity ?? 1, unitPriceCents: l.unitPriceCents, amountCents: l.amountCents })),
+  };
+}
+async function propertyDetail(ctx: Ctx, id: string) {
+  const p = await ctx.call("GET", `/properties/${id}`);
+  return {
+    id: p.id, name: p.name ?? null, address: address(p), status: p.status, mapCode: p.mapCode ?? null, lawnSqFt: p.lawnSqFt ?? null, frontSqFt: p.frontSqFt ?? null, backSqFt: p.backSqFt ?? null,
+    gateCode: p.gateCode ?? null, pets: p.pets ?? null, accessNotes: p.accessNotes ?? null, notes: p.notes ?? null,
+    people: (p.assignments ?? []).map((a: Json) => ({ customerId: a.customerId, name: a.name, role: a.role })),
+  };
+}
+
+/** Claude's tools' words, for the API (it has endpoints, not tools). */
+const apiWords = (m: string) => m
+  .replace(" Look them up with search_customers first.", "").replace(" get_lists shows the names.", " GET /services and GET /tags list services and tags.")
+  .replace("(add_property)", "(POST /properties)").replace("(property_id)", "(propertyId)").replace(" Give its number (WO-2210) or id.", "").replace(/ \(list_\w+ finds them\)/, "")
+  .replace("Give a customer_id or a property_id (one of them).", "Give a customer or a property.");
+/**
+ * Runs one of the changes Claude can make (or send), straight through: the same checks, prices and Crewdesk routes, as
+ * the key's person, with no preview (the call itself is the go-ahead). Notes say which key made them.
+ */
+async function runChange(ctx: Ctx, name: string, args: Json) {
+  const t = [...WRITE_TOOLS, ...SEND_TOOLS].find((x) => x.name === name)!;
+  const parsed = t.input.safeParse(args);
+  if (!parsed.success) throw new ApiError(400, parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`.trim()).join("; "));
+  const who = { employee: ctx.who.employee, company: { name: ctx.who.company.name, timezone: null }, access: ctx.who.access, connection: { id: `key:${ctx.who.key.id}`, scope: "" } } as unknown as Connected;
+  const tc: ToolCtx = { who, via: `API key "${ctx.who.key.name}"`, get: (path, query) => ctx.call("GET", path, { query: query ?? undefined }), send: (method, path, body) => ctx.call(method, path, { body: body ?? {} }) };
+  try {
+    return (await (await t.plan(tc, parsed.data)).apply()).data as Json;
+  } catch (e) {
+    if (e instanceof ToolError) throw new ApiError(400, apiWords(e.message));
+    throw e;
+  }
+}
+const service = z.object({
+  service: z.string().min(1).max(200).describe("The service's name (GET /services lists them)."),
+  quantity: z.number().positive().max(1000).optional(),
+  priceCents: z.number().int().min(0).max(100_000_000).optional().describe("In place of the price list's price."),
+});
+
 const invoiceRowOut = (i: Json) => ({ id: i.id, number: i.number ?? null, status: i.status, issueDate: i.issueDate, dueDate: i.dueDate, customerId: i.customerId, customerName: i.customerName, address: [i.street, i.zip].filter(Boolean).join(" ") || null, totalCents: i.totalCents, balanceCents: i.balanceCents, overdue: !!i.overdue });
 
 const EXAMPLES = {
   customer: { id: "3f0c…", number: 1042, name: "Jane Example", firstName: "Jane", lastName: "Example", companyName: null, kind: "residential", email: "jane@example.com", phone: "(405) 555-0142", status: "active", address: "1201 Bluestem Dr, Norman, 73069", tags: ["Prepay"], balanceCents: 4675, pastDueCents: 0, creditCents: 0, prepaidCents: 0, lastService: "2026-10-14", nextService: "2027-02-20", createdAt: "2025-03-02T15:04:05.000Z" },
   workOrder: { id: "9a1e…", number: 2210, title: "Fertilizer round 6", status: "completed", date: "2026-11-03", customerId: "3f0c…", customerName: "Jane Example", propertyId: "77b2…", address: "1201 Bluestem Dr, Norman, OK 73069", lines: [{ description: "Fertilizer & weed control", serviceTypeId: "c1d0…", quantity: 1, amountCents: 4675 }], totalCents: 4675, budgetedHours: 0.5, crew: null, techs: ["Jarrett Henderson"], completedAt: "2026-11-03T16:20:00.000Z", invoiceId: "51aa…" },
+  property: { id: "77b2…", name: null, address: "1201 Bluestem Dr, Norman, OK 73069", status: "active", mapCode: "N1", lawnSqFt: 8000, frontSqFt: null, backSqFt: null, gateCode: "1357", pets: "Dog (friendly)", accessNotes: "Side gate sticks", notes: null, people: [{ customerId: "3f0c…", name: "Jane Example", role: "bill_to" }] },
   invoice: { id: "51aa…", number: 5001, status: "sent", issueDate: "2026-11-03", dueDate: "2026-11-18", customerId: "3f0c…", customerName: "Jane Example", address: "1201 Bluestem Dr 73069", totalCents: 4675, balanceCents: 4675, overdue: false },
 };
 
@@ -171,6 +221,16 @@ const ENDPOINTS: Endpoint[] = [
     },
   },
   {
+    method: "POST", path: "/customers/{id}/notes", group: "Customers", summary: "Add a note to a customer", scope: "customers:write", params: idParam, status: 201,
+    description: "Adds a line to the customer's notes, dated and signed with the key's person and the key's name.",
+    body: z.object({ note: z.string().trim().min(1).max(2000) }),
+    example: { customerId: "3f0c…", note: "Dec 1, 2026 (Brian Henderson via API key \"Zapier\"): Asked about a spring aeration" },
+    run: async (ctx, { params, body }) => {
+      const r = await runChange(ctx, "add_note", { customer_id: params.id, note: body.note });
+      return { customerId: params.id, note: r.note };
+    },
+  },
+  {
     method: "GET", path: "/properties", group: "Properties", summary: "List properties", scope: "customers:read",
     query: z.object({ q: z.string().max(100).optional().describe("Street, city or property name."), status: z.enum(["active", "cancelled", "all"]).default("active"), ...page }),
     example: { data: [{ id: "77b2…", name: null, address: "1201 Bluestem Dr, Norman, OK 73069", status: "active", mapCode: "N1", lawnSqFt: 8000, billTo: { id: "3f0c…", name: "Jane Example" } }], total: 1 },
@@ -181,14 +241,31 @@ const ENDPOINTS: Endpoint[] = [
   },
   {
     method: "GET", path: "/properties/{id}", group: "Properties", summary: "Get a property", scope: "customers:read", params: idParam,
-    example: { id: "77b2…", name: null, address: "1201 Bluestem Dr, Norman, OK 73069", status: "active", mapCode: "N1", lawnSqFt: 8000, gateCode: "1357", pets: "Dog (friendly)", accessNotes: "Side gate sticks", notes: null, people: [{ customerId: "3f0c…", name: "Jane Example", role: "bill_to" }] },
-    run: async (ctx, { params }) => {
-      const p = await ctx.call("GET", `/properties/${params.id}`);
-      return {
-        id: p.id, name: p.name ?? null, address: address(p), status: p.status, mapCode: p.mapCode ?? null, lawnSqFt: p.lawnSqFt ?? null, frontSqFt: p.frontSqFt ?? null, backSqFt: p.backSqFt ?? null,
-        gateCode: p.gateCode ?? null, pets: p.pets ?? null, accessNotes: p.accessNotes ?? null, notes: p.notes ?? null,
-        people: (p.assignments ?? []).map((a: Json) => ({ customerId: a.customerId, name: a.name, role: a.role })),
-      };
+    example: EXAMPLES.property,
+    run: async (ctx, { params }) => propertyDetail(ctx, params.id),
+  },
+  {
+    method: "POST", path: "/properties", group: "Properties", summary: "Add a property", scope: "customers:write", status: 201,
+    description: "A service address for a customer, who's its bill-to.",
+    body: z.object({
+      customerId: z.string().uuid(), street: z.string().trim().min(1).max(200), city: z.string().max(100).optional(), state: z.string().max(2).optional(), zip: z.string().max(10).optional(),
+      name: z.string().max(120).optional().describe("A label, like \"Rental on Elm\"."), lawnSqFt: z.number().int().min(0).max(10_000_000).optional().describe("Services priced by lawn size use it."),
+      gateCode: z.string().max(60).optional(), pets: z.string().max(200).optional(), accessNotes: z.string().max(2000).optional(), notes: z.string().max(5000).optional(),
+    }),
+    example: EXAMPLES.property,
+    run: async (ctx, { body }) => {
+      const r = await runChange(ctx, "add_property", { customer_id: body.customerId, street: body.street, city: body.city, state: body.state, zip: body.zip, name: body.name, lawn_sq_ft: body.lawnSqFt, gate_code: body.gateCode, pets: body.pets, access_notes: body.accessNotes, notes: body.notes });
+      return propertyDetail(ctx, r.propertyId);
+    },
+  },
+  {
+    method: "POST", path: "/properties/{id}/notes", group: "Properties", summary: "Add a note to a property", scope: "customers:write", params: idParam, status: 201,
+    description: "Adds a line to the property's notes, dated and signed with the key's person and the key's name.",
+    body: z.object({ note: z.string().trim().min(1).max(2000) }),
+    example: { propertyId: "77b2…", note: "Dec 1, 2026 (Brian Henderson via API key \"Zapier\"): New gate code 2468" },
+    run: async (ctx, { params, body }) => {
+      const r = await runChange(ctx, "add_note", { property_id: params.id, note: body.note });
+      return { propertyId: params.id, note: r.note };
     },
   },
   {
@@ -211,6 +288,44 @@ const ENDPOINTS: Endpoint[] = [
     run: async (ctx, { params }) => workOrderOut(await ctx.call("GET", `/visits/${params.id}`)),
   },
   {
+    method: "POST", path: "/work-orders", group: "Work orders", summary: "Add a work order", scope: "work_orders:write", status: 201,
+    description: "A work order at a customer's property for services on the price list, priced as the work order form prices them: for the property's lawn size, with sales tax and any trip charge. With a date it's scheduled; without one it goes on the waiting list.",
+    body: z.object({
+      customerId: z.string().uuid(), propertyId: z.string().uuid().optional().describe("Needed when the customer has more than one property."),
+      services: z.array(service).min(1).max(20), title: z.string().max(300).optional().describe("Defaults to the services' names."),
+      date: date.optional().describe("Leave out to put it on the waiting list."), startTime: z.string().regex(/^\d{2}:\d{2}$/).optional().describe("HH:MM, 24-hour."),
+      techs: z.array(z.string().max(100)).max(10).optional().describe("Names of the people doing it."), notes: z.string().max(5000).optional().describe("For the crew."),
+    }),
+    example: { ...EXAMPLES.workOrder, status: "open", date: null, completedAt: null, invoiceId: null },
+    run: async (ctx, { body }) => {
+      const r = await runChange(ctx, "create_work_order", {
+        customer_id: body.customerId, property_id: body.propertyId, title: body.title, date: body.date, start_time: body.startTime, techs: body.techs, notes: body.notes,
+        services: body.services.map((x: Json) => ({ service: x.service, quantity: x.quantity, price: x.priceCents != null ? x.priceCents / 100 : undefined })),
+      });
+      return workOrderOut(await ctx.call("GET", `/visits/${r.workOrderId}`));
+    },
+  },
+  {
+    method: "POST", path: "/work-orders/{id}/schedule", group: "Work orders", summary: "Schedule or move a work order", scope: "work_orders:write", params: idParam,
+    description: "Puts a work order on a date (off the waiting list, or moving it), and optionally who does it (replacing whoever's on it).",
+    body: z.object({ date, techs: z.array(z.string().max(100)).max(10).optional().describe("Names of the people doing it.") }),
+    example: { ...EXAMPLES.workOrder, status: "open", date: "2026-12-15", completedAt: null, invoiceId: null },
+    run: async (ctx, { params, body }) => {
+      await runChange(ctx, "schedule_work_order", { work_order: params.id, date: body.date, techs: body.techs });
+      return workOrderOut(await ctx.call("GET", `/visits/${params.id}`));
+    },
+  },
+  {
+    method: "POST", path: "/work-orders/{id}/tech-notes", group: "Work orders", summary: "Leave a note for the tech", scope: "work_orders:write", params: idParam, status: 201,
+    description: "A note the tech sees when they arrive (optionally only between two dates).",
+    body: z.object({ note: z.string().trim().min(1).max(2000), startDate: date.optional(), endDate: date.optional() }),
+    example: { workOrderId: "9a1e…", note: "Dog in the back yard" },
+    run: async (ctx, { params, body }) => {
+      await runChange(ctx, "add_tech_note", { work_order: params.id, note: body.note, start_date: body.startDate, end_date: body.endDate });
+      return { workOrderId: params.id, note: body.note };
+    },
+  },
+  {
     method: "GET", path: "/invoices", group: "Billing", summary: "List invoices", scope: "billing:read",
     query: z.object({ status: z.enum(["open", "overdue", "paid", "draft", "void"]).default("open").describe("open = sent and not fully paid."), customerId: z.string().uuid().optional(), q: z.string().max(100).optional().describe("Customer, street, invoice number or PO."), ...page }),
     example: { data: [EXAMPLES.invoice], total: 1, dueCents: 4675 },
@@ -222,14 +337,44 @@ const ENDPOINTS: Endpoint[] = [
   {
     method: "GET", path: "/invoices/{id}", group: "Billing", summary: "Get an invoice", scope: "billing:read", params: idParam,
     example: { ...EXAMPLES.invoice, subtotalCents: 4675, discountCents: 0, taxCents: 0, paidCents: 0, creditedCents: 0, lines: [{ description: "Fertilizer & weed control", serviceDate: "2026-11-03", quantity: 1, unitPriceCents: 4675, amountCents: 4675 }] },
-    run: async (ctx, { params }) => {
-      const i = await ctx.call("GET", `/invoices/${params.id}`);
-      return {
-        id: i.id, number: i.number ?? null, status: i.status, issueDate: i.issueDate, dueDate: i.dueDate, customerId: i.customerId, customerName: i.customerName ?? i.customer?.name ?? null,
-        propertyId: i.propertyId ?? null, poNumber: i.poNumber ?? null, subtotalCents: i.subtotalCents, discountCents: i.discountCents, taxCents: i.taxCents, totalCents: i.totalCents,
-        paidCents: i.paidCents, creditedCents: i.creditedCents, balanceCents: (i.totalCents ?? 0) - (i.paidCents ?? 0) - (i.creditedCents ?? 0),
-        lines: (i.lines ?? []).map((l: Json) => ({ description: l.description, serviceDate: l.serviceDate ?? null, quantity: l.quantity ?? 1, unitPriceCents: l.unitPriceCents, amountCents: l.amountCents })),
-      };
+    run: async (ctx, { params }) => invoiceDetail(ctx, params.id),
+  },
+  {
+    method: "POST", path: "/invoices", group: "Billing", summary: "Make a draft invoice", scope: "billing:write", status: 201,
+    description: "A draft invoice with lines you give. It isn't sent: send it in Crewdesk, or with POST /invoices/{id}/send.",
+    body: z.object({
+      customerId: z.string().uuid(), propertyId: z.string().uuid().optional(), poNumber: z.string().max(60).optional(), notes: z.string().max(2000).optional().describe("Shown on the invoice."),
+      issueDate: date.optional(), dueDate: date.optional().describe("Defaults to the customer's terms."),
+      lines: z.array(z.object({
+        description: z.string().trim().min(1).max(500), quantity: z.number().positive().max(100_000).default(1), unitPriceCents: z.number().int().min(-100_000_000).max(100_000_000),
+        serviceDate: date.optional().describe("When the work was done."), taxRate: z.number().min(0).max(30).optional().describe("Sales tax on this line, in percent."),
+      })).min(1).max(100),
+    }),
+    example: { ...EXAMPLES.invoice, number: null, status: "draft", subtotalCents: 4675, discountCents: 0, taxCents: 0, paidCents: 0, creditedCents: 0, lines: [{ description: "Fertilizer & weed control", serviceDate: "2026-11-03", quantity: 1, unitPriceCents: 4675, amountCents: 4675 }] },
+    run: async (ctx, { body }) => {
+      const made = await ctx.call("POST", "/invoices", { body: { customerId: body.customerId, propertyId: body.propertyId ?? null, poNumber: body.poNumber, notes: body.notes, issueDate: body.issueDate, dueDate: body.dueDate, lines: body.lines.map((l: Json) => ({ description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents, serviceDate: l.serviceDate ?? null, taxRate: l.taxRate ?? 0 })) } });
+      return invoiceDetail(ctx, made.id);
+    },
+  },
+  {
+    method: "POST", path: "/invoices/from-work-orders", group: "Billing", summary: "Invoice finished work", scope: "billing:write", status: 201,
+    description: "Draft invoices for completed work orders: one per customer and property, priced as the work was. They aren't sent.",
+    body: z.object({ workOrderIds: z.array(z.string().uuid()).min(1).max(50) }),
+    example: { data: [{ ...EXAMPLES.invoice, number: null, status: "draft", subtotalCents: 4675, discountCents: 0, taxCents: 0, paidCents: 0, creditedCents: 0, lines: [{ description: "Fertilizer & weed control", serviceDate: "2026-11-03", quantity: 1, unitPriceCents: 4675, amountCents: 4675 }] }], totalCents: 4675 },
+    run: async (ctx, { body }) => {
+      const r = await runChange(ctx, "draft_invoices", { work_orders: body.workOrderIds });
+      return { data: await Promise.all((r.invoices as Json[]).map((i) => invoiceDetail(ctx, i.id))), totalCents: r.totalCents };
+    },
+  },
+  {
+    method: "POST", path: "/invoices/{id}/send", group: "Billing", summary: "Send an invoice", scope: "billing:send", params: idParam,
+    description: "Sends it to the customer exactly as Crewdesk's Send button does: by email (to the address on file, with the PDF and a pay link) and/or onto the print queue to be mailed. A draft gets its number, credit or a prepayment on the account is used first, a text goes too when the customer gets invoices by text, and **autopay then charges the card or bank account on file**. Leave out via to use the customer's own delivery choices.",
+    body: z.object({ via: z.enum(["email", "paper", "both"]).optional(), message: z.string().max(2000).optional().describe("A line added to the email.") }),
+    example: { ...EXAMPLES.invoice, status: "paid", balanceCents: 0, autopay: { ok: true, amountCents: 4675, method: "Visa ·· 4242" } },
+    run: async (ctx, { params, body }) => {
+      const r = await runChange(ctx, "send_invoice", { invoice: params.id, via: body.via, message: body.message });
+      const i = await invoiceDetail(ctx, params.id);
+      return { ...i, autopay: r.autopay ? (r.autopay.ok ? { ok: true, amountCents: r.autopay.amountCents ?? null, method: r.autopay.method ?? null } : { ok: false, error: r.autopay.error }) : null };
     },
   },
   {
@@ -352,7 +497,7 @@ export function openApi(site: string, apiPrefix: string) {
     openapi: "3.1.0",
     info: {
       title: "Crewdesk API", version: "1.0.0",
-      description: "Read and add to Crewdesk from other software. Make a key in Crewdesk under Settings → API and send it as `Authorization: Bearer cdk_…`. A key acts as the admin who made it, narrowed to its scopes. Amounts are in cents; dates are YYYY-MM-DD; times are ISO 8601 in UTC.",
+      description: "Read and change Crewdesk from other software. Make a key in Crewdesk under Settings → API and send it as `Authorization: Bearer cdk_…`. A key acts as the admin who made it, narrowed to its scopes. Amounts are in cents; dates are YYYY-MM-DD; times are ISO 8601 in UTC.",
     },
     servers: [{ url: `${site}${apiPrefix}/v1` }],
     security: [{ apiKey: [] }],
