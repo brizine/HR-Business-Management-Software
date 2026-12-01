@@ -24,6 +24,8 @@ import { accessOf } from "./auth";
  */
 
 export const SCOPE = "crewdesk";
+/** Granted too when the person may let Claude make changes (each confirmed) when they click Allow. */
+export const WRITE_SCOPE = "crewdesk:write";
 export const ACCESS_SECONDS = 3600;
 const REFRESH_DAYS = 90;
 const CODE_SECONDS = 300;
@@ -50,7 +52,7 @@ export function protectedResourceMetadata(req: FastifyRequest) {
   return {
     resource: mcpUrl(req),
     authorization_servers: [siteUrl(req)],
-    scopes_supported: [SCOPE],
+    scopes_supported: [SCOPE, WRITE_SCOPE],
     bearer_methods_supported: ["header"],
     resource_name: "Crewdesk",
   };
@@ -63,7 +65,7 @@ export function authorizationServerMetadata(req: FastifyRequest) {
     token_endpoint: `${site}/oauth/token`,
     registration_endpoint: `${site}/oauth/register`,
     revocation_endpoint: `${site}/oauth/revoke`,
-    scopes_supported: [SCOPE],
+    scopes_supported: [SCOPE, WRITE_SCOPE],
     response_types_supported: ["code"],
     response_modes_supported: ["query"],
     grant_types_supported: ["authorization_code", "refresh_token"],
@@ -157,12 +159,12 @@ export async function claudeAllowed(e: typeof employees.$inferSelect) {
   return (await accessOf(e)).claude;
 }
 
-/** The person said Allow: a one-time code for the app to swap for tokens. */
-export async function issueCode(a: AuthorizeRequest, e: typeof employees.$inferSelect) {
+/** The person said Allow: a one-time code for the app to swap for tokens (with changes, when they may allow them). */
+export async function issueCode(a: AuthorizeRequest, e: typeof employees.$inferSelect, o: { changes: boolean }) {
   const code = newSecret("cdc");
   await db.insert(oauthCodes).values({
     codeHash: hashOf(code), clientId: a.client.id, companyId: e.companyId, employeeId: e.id, redirectUri: a.redirectUri,
-    codeChallenge: a.challenge, scope: SCOPE, resource: a.resource, expiresAt: new Date(Date.now() + CODE_SECONDS * 1000),
+    codeChallenge: a.challenge, scope: o.changes ? `${SCOPE} ${WRITE_SCOPE}` : SCOPE, resource: a.resource, expiresAt: new Date(Date.now() + CODE_SECONDS * 1000),
   });
   // Old, unused codes aren't needed.
   await db.delete(oauthCodes).where(lt(oauthCodes.expiresAt, new Date(Date.now() - 86_400_000)));
@@ -188,11 +190,11 @@ async function authenticateClient(req: FastifyRequest, body: Record<string, stri
   return client;
 }
 
-function newTokens() {
+function newTokens(scope: string) {
   const access = newSecret("cda"), refresh = newSecret("cdr");
   const now = Date.now();
   return {
-    reply: { access_token: access, token_type: "Bearer", expires_in: ACCESS_SECONDS, refresh_token: refresh, scope: SCOPE },
+    reply: { access_token: access, token_type: "Bearer", expires_in: ACCESS_SECONDS, refresh_token: refresh, scope },
     row: { accessHash: hashOf(access), accessExpiresAt: new Date(now + ACCESS_SECONDS * 1000), refreshHash: hashOf(refresh), refreshExpiresAt: new Date(now + REFRESH_DAYS * 86_400_000) },
   };
 }
@@ -213,7 +215,7 @@ export async function exchange(req: FastifyRequest, body: Record<string, string>
     if (!body.code_verifier || !sameHash(hashOf(body.code_verifier), code.codeChallenge)) throw new OAuthError(400, "invalid_grant", "The PKCE verifier doesn't match.");
     const [e] = await db.select().from(employees).where(eq(employees.id, code.employeeId));
     if (!e || !(await claudeAllowed(e))) throw new OAuthError(400, "invalid_grant", "This person can't connect Claude.");
-    const t = newTokens();
+    const t = newTokens(code.scope);
     const name = appLabel(client.name, code.redirectUri).name;
     // Mark the code used first, so a second swap racing this one finds it used.
     const [claimed] = await db.update(oauthCodes).set({ usedAt: new Date() }).where(and(eq(oauthCodes.codeHash, code.codeHash), isNull(oauthCodes.usedAt))).returning();
@@ -230,7 +232,7 @@ export async function exchange(req: FastifyRequest, body: Record<string, string>
       await db.update(oauthConnections).set({ revokedAt: new Date() }).where(eq(oauthConnections.id, conn.id));
       throw new OAuthError(400, "invalid_grant", "This connection was ended. Connect again.");
     }
-    const t = newTokens();
+    const t = newTokens(conn.scope);
     const [moved] = await db.update(oauthConnections).set(t.row).where(and(eq(oauthConnections.id, conn.id), eq(oauthConnections.refreshHash, conn.refreshHash))).returning();
     if (!moved) throw new OAuthError(400, "invalid_grant", "That refresh token was already used.");
     return t.reply;
@@ -272,6 +274,9 @@ export async function connectedBy(token: string): Promise<Connected | null> {
   }
   return { connection, employee, company: { name: company?.name ?? "", timezone: company?.timezone ?? null }, access };
 }
+
+/** May this connection make changes now? It was allowed when connected, and the person still may. */
+export const canChange = (c: Pick<Connected, "connection" | "access">) => c.connection.scope.split(" ").includes(WRITE_SCOPE) && c.access.claudeChanges;
 
 /** Ends a person's connections (the Claude switch was turned off, or they disconnected). */
 export async function disconnectAll(employeeId: string, by: string | null) {

@@ -5,7 +5,8 @@ import { jsonSchema } from "./jsonSchema";
 import { KPI_DETAILS, hasRole, kpiMonthLabel, roleInArea, type KpiCockpit, type KpiDetail, type PermissionArea, type Role } from "@crewdesk/shared";
 import { db } from "../db";
 import { aiActivity, crmTags, employees, mapCodes, serviceTypes } from "../db/schema";
-import type { Connected } from "./oauth";
+import { WRITE_TOOLS, codeMatches, confirmCode } from "./claudeChanges";
+import { canChange, type Connected } from "./oauth";
 
 /**
  * Crewdesk's MCP server (Model Context Protocol, Streamable HTTP, answered as plain JSON): what Claude
@@ -16,6 +17,7 @@ import type { Connected } from "./oauth";
 
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SERVER = { name: "crewdesk", title: "Crewdesk", version: "1.0.0" };
+const CHANGES_NOTE = "You can also make changes (add customers and properties, tags, notes, work orders, tech notes, draft estimates and invoices), always in two steps: call the tool without confirm to get a preview (nothing changes), show the preview to the person, and only after they say yes call it again with the same details and the confirm code. Never confirm on your own.";
 const INSTRUCTIONS = [
   "Crewdesk is the business software for a lawn care and pest control company: customers and their properties (service addresses),",
   "work orders (one visit to a property, with services), the waiting list (work orders with no date yet), estimates, invoices and payments,",
@@ -26,12 +28,14 @@ const INSTRUCTIONS = [
 
 /* ───────────── Tools ───────────── */
 
-interface Ctx {
+export interface Ctx {
   /** GET a Crewdesk route as the connected person (as the app would). */
   get: <T = any>(path: string, query?: Record<string, string | number | undefined | null>) => Promise<T>;
+  /** POST, PUT or DELETE a Crewdesk route as the person (the change tools, once confirmed). */
+  send: <T = any>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) => Promise<T>;
   who: Connected;
 }
-interface Tool<S extends z.AnyZodObject = z.AnyZodObject> {
+export interface Tool<S extends z.AnyZodObject = z.AnyZodObject> {
   name: string; title: string; description: string; input: S;
   /** Who can use it: at least this role, in this area (as on the Permissions page). */
   min: Role; area?: PermissionArea;
@@ -334,9 +338,15 @@ function kpiSummary(k: KpiCockpit) {
   };
 }
 
-/** The tools this person's role can use (the rest aren't offered). */
-export function toolsFor(who: Connected) {
-  return TOOLS.filter((t) => hasRole(roleInArea(who.employee.role as Role, who.access.areas, t.area), t.min));
+const roleAllows = (who: Pick<Connected, "employee" | "access">, t: { min: Role; area?: PermissionArea }) => hasRole(roleInArea(who.employee.role as Role, who.access.areas, t.area), t.min);
+/** The look-up tools this person's role can use (the rest aren't offered). */
+export function toolsFor(who: Pick<Connected, "employee" | "access">) {
+  return TOOLS.filter((t) => roleAllows(who, t));
+}
+/** The change tools offered: the connection was allowed to make changes, the person still may, and their role can. */
+export function changeToolsFor(who: Connected | (Pick<Connected, "employee" | "access"> & { connection?: undefined }), o: { asIfAllowed?: boolean } = {}) {
+  const allowed = o.asIfAllowed ? who.access.claudeChanges : who.connection ? canChange(who as Connected) : false;
+  return allowed ? WRITE_TOOLS.filter((t) => roleAllows(who, t)) : [];
 }
 
 /* ───────────── JSON-RPC ───────────── */
@@ -349,7 +359,7 @@ const fail = (id: Msg["id"], code: number, message: string) => ({ jsonrpc: "2.0"
  * Answers one POST to /mcp: a JSON-RPC message (or a batch). Notifications get no answer; when nothing
  * needs one, the reply is 202. `get` runs a Crewdesk route as the connected person.
  */
-export async function answerMcp(body: unknown, who: Connected, get: Ctx["get"]): Promise<{ status: number; body?: unknown }> {
+export async function answerMcp(body: unknown, who: Connected, run: Pick<Ctx, "get" | "send">): Promise<{ status: number; body?: unknown }> {
   const msgs = Array.isArray(body) ? body : [body];
   if (!msgs.length || msgs.some((m) => !m || typeof m !== "object")) return { status: 400, body: fail(null, -32600, "Invalid request") };
   const out: unknown[] = [];
@@ -357,13 +367,14 @@ export async function answerMcp(body: unknown, who: Connected, get: Ctx["get"]):
     const isRequest = m.id !== undefined && m.id !== null;
     if (!m.method || m.jsonrpc !== "2.0") { if (isRequest) out.push(fail(m.id, -32600, "Invalid request")); continue; }
     if (!isRequest) continue; // notifications (initialized, cancelled …)
-    out.push(await answerOne(m, who, get));
+    out.push(await answerOne(m, who, run));
   }
   if (!out.length) return { status: 202 };
   return { status: 200, body: Array.isArray(body) ? out : out[0] };
 }
 
-async function answerOne(m: Msg, who: Connected, get: Ctx["get"]) {
+async function answerOne(m: Msg, who: Connected, run: Pick<Ctx, "get" | "send">) {
+  const changes = changeToolsFor(who);
   switch (m.method) {
     case "initialize": {
       const asked = String(m.params?.protocolVersion ?? "");
@@ -371,27 +382,56 @@ async function answerOne(m: Msg, who: Connected, get: Ctx["get"]) {
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[1],
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER,
-        instructions: `${INSTRUCTIONS} You're connected as ${who.employee.firstName} ${who.employee.lastName} at ${who.company.name}.`,
+        instructions: `${changes.length ? INSTRUCTIONS.replace("Everything here is read-only.", CHANGES_NOTE) : INSTRUCTIONS} You're connected as ${who.employee.firstName} ${who.employee.lastName} at ${who.company.name}.`,
       });
     }
     case "ping": return ok(m.id, {});
     case "tools/list":
       return ok(m.id, {
-        tools: toolsFor(who).map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: jsonSchema(t.input), annotations: { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } })),
+        tools: [
+          ...toolsFor(who).map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: jsonSchema(t.input), annotations: { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } })),
+          ...changes.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: jsonSchema(t.input), annotations: { title: t.title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } })),
+        ],
       });
     case "tools/call": {
       const name = String(m.params?.name ?? "");
       const t = toolsFor(who).find((x) => x.name === name);
-      if (!t) return fail(m.id, -32602, TOOLS.some((x) => x.name === name) ? `Your Crewdesk access doesn't include ${name}.` : `Unknown tool: ${name}`);
-      const args = t.input.safeParse(m.params?.arguments ?? {});
+      const w = changes.find((x) => x.name === name);
+      if (!t && !w) {
+        const known = TOOLS.some((x) => x.name === name) || WRITE_TOOLS.some((x) => x.name === name);
+        const why = WRITE_TOOLS.some((x) => x.name === name) && !canChange(who)
+          ? (who.access.claudeChanges ? "This connection was made before changes were allowed: disconnect Crewdesk in Claude and connect again to let Claude make changes." : "Your Crewdesk access lets Claude look things up but not make changes (Settings → Permissions).")
+          : `Your Crewdesk access doesn't include ${name}.`;
+        return fail(m.id, -32602, known ? why : `Unknown tool: ${name}`);
+      }
+      const input = (t ?? w)!.input;
+      const args = input.safeParse(m.params?.arguments ?? {});
       if (!args.success) return fail(m.id, -32602, `Invalid arguments for ${name}: ${args.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}`);
       const log = (okay: boolean, summary: string) => db.insert(aiActivity).values({ companyId: who.employee.companyId, employeeId: who.employee.id, connectionId: who.connection.id, tool: name, input: (m.params?.arguments ?? {}) as Record<string, unknown>, ok: okay, summary: summary.slice(0, 300) });
+      const ctx: Ctx = { ...run, who };
       try {
-        const r = await t.run({ get, who }, args.data);
-        await log(true, r.summary);
-        return ok(m.id, { content: [{ type: "text", text: JSON.stringify(r.data) }] });
+        if (t) {
+          const r = await t.run(ctx, args.data);
+          await log(true, r.summary);
+          return ok(m.id, { content: [{ type: "text", text: JSON.stringify(r.data) }] });
+        }
+        // A change: a preview and a code first; done only with that code and the same details.
+        const { confirm, ...details } = args.data as Record<string, unknown> & { confirm?: string };
+        const planned = await w!.plan(ctx, details);
+        if (!confirm) {
+          const code = confirmCode(who.connection.id, name, details);
+          await log(true, `Previewed: ${planned.preview.split("\n").map((l) => l.trim()).filter(Boolean).join(" ").slice(0, 300)}`);
+          return ok(m.id, { content: [{ type: "text", text: `NOTHING HAS CHANGED YET. Here is what ${w!.title.toLowerCase()} would do:\n\n${planned.preview}\n\nShow this to the person and ask them to confirm. Only if they say yes, call ${name} again with exactly the same details plus confirm: "${code}" (good for about 10 minutes).` }] });
+        }
+        if (!codeMatches(confirm, who.connection.id, name, details)) {
+          await log(false, "Confirmation code didn't match");
+          return ok(m.id, { content: [{ type: "text", text: "That confirmation code doesn't match these details, or it's more than 10–20 minutes old. Nothing was changed. Call again without confirm for a fresh preview." }], isError: true });
+        }
+        const r = await planned.apply();
+        await log(true, `Done: ${r.summary}`);
+        return ok(m.id, { content: [{ type: "text", text: JSON.stringify({ done: r.summary, ...((r.data as object) ?? {}) }) }] });
       } catch (e) {
-        const msg = e instanceof ToolError || e instanceof RouteError ? e.message : "Something went wrong looking that up.";
+        const msg = e instanceof ToolError || e instanceof RouteError ? e.message : w ? "Something went wrong; nothing may have changed. Check in Crewdesk before trying again." : "Something went wrong looking that up.";
         await log(false, msg);
         return ok(m.id, { content: [{ type: "text", text: msg }], isError: true });
       }
@@ -403,17 +443,21 @@ async function answerOne(m: Msg, who: Connected, get: Ctx["get"]) {
 /** A Crewdesk route answered with an error (shown to Claude as the tool's error). */
 export class RouteError extends Error {}
 
-/** `get` for a request: runs routes on `app` as the person, with a session good for two minutes. */
-export function routeRunner(app: FastifyInstance, apiPrefix: string, who: Connected): Ctx["get"] {
+/** `get` and `send` for a request: run routes on `app` as the person, with a session good for two minutes. */
+export function routeRunner(app: FastifyInstance, apiPrefix: string, who: Connected): Pick<Ctx, "get" | "send"> {
   const e = who.employee;
   const token = app.jwt.sign({ sub: e.id, companyId: e.companyId, role: e.role as Role, ver: e.tokenVersion, purpose: "session" }, { expiresIn: "2m" });
-  return async (path, query) => {
+  const call = async (method: "GET" | "POST" | "PUT" | "DELETE", path: string, query?: Record<string, unknown>, body?: unknown) => {
     const qs = new URLSearchParams(Object.entries(query ?? {}).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)])).toString();
-    const res = await app.inject({ method: "GET", url: `${apiPrefix}${path}${qs ? `?${qs}` : ""}`, headers: { authorization: `Bearer ${token}` } });
+    const res = await app.inject({
+      method, url: `${apiPrefix}${path}${qs ? `?${qs}` : ""}`,
+      headers: { authorization: `Bearer ${token}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) }, ...(body !== undefined ? { payload: JSON.stringify(body) } : {}),
+    });
     if (res.statusCode >= 400) {
-      const msg = (() => { try { return res.json().error as string; } catch { return null; } })();
+      const msg = (() => { try { const j = res.json(); return (j.issues?.length ? `${j.error}: ${j.issues.map((i: { path?: string[]; message: string }) => `${(i.path ?? []).join(".")} ${i.message}`.trim()).join("; ")}` : j.error) as string; } catch { return null; } })();
       throw new RouteError(res.statusCode === 404 ? (msg ?? "Not found") : res.statusCode === 403 ? "Your Crewdesk access doesn't include that." : (msg ?? `Crewdesk answered ${res.statusCode}`));
     }
     return res.json();
   };
+  return { get: (path, query) => call("GET", path, query), send: (method, path, body) => call(method, path, undefined, body ?? {}) };
 }

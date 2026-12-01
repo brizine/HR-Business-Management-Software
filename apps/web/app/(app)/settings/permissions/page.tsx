@@ -8,7 +8,10 @@ import { Badge, ErrorBox, PageHead } from "@/components/ui";
 import { SettingsTabs } from "@/components/settings-tabs";
 
 type Area = { key: string; label: string; max?: Role; levels: Partial<Record<Role, string>> };
-type Person = { id: string; firstName: string; lastName: string; role: Role; title: string | null; areas: Record<string, Role>; managesPermissions: boolean; claude: boolean };
+type Person = { id: string; firstName: string; lastName: string; role: Role; title: string | null; areas: Record<string, Role>; managesPermissions: boolean; claude: boolean; claudeChanges: boolean };
+/** The Claude row's choice: off, look things up, or also make changes (each confirmed). */
+type ClaudeLevel = "off" | "look" | "change";
+const levelOf = (p: Pick<Person, "claude" | "claudeChanges">): ClaudeLevel => (!p.claude ? "off" : p.claudeChanges ? "change" : "look");
 
 const NONE = "__none";
 const NO_FILTERS = { q: "", role: "", title: "", access: "", area: "" };
@@ -36,12 +39,12 @@ function PersonEditor({ person, areas, roleAccess, onSaved }: { person: Person; 
   const locked = person.role === "owner" || self;
   const [draft, setDraft] = useState<Record<string, Role | "">>({});
   const [perms, setPerms] = useState(person.managesPermissions);
-  const [claude, setClaude] = useState(person.claude);
+  const [claude, setClaude] = useState<ClaudeLevel>(levelOf(person));
   const [saved, setSaved] = useState(false);
   const { busy, error, run } = useAction();
   // Reset only when switching to another person (saving updates `person` too).
-  useEffect(() => { setDraft(Object.fromEntries(areas.map((a) => [a.key, person.areas[a.key] ?? ""]))); setPerms(person.managesPermissions); setClaude(person.claude); setSaved(false); }, [person.id, areas]); // eslint-disable-line react-hooks/exhaustive-deps
-  const changed = areas.some((a) => (draft[a.key] ?? "") !== (person.areas[a.key] ?? "")) || perms !== person.managesPermissions || claude !== person.claude;
+  useEffect(() => { setDraft(Object.fromEntries(areas.map((a) => [a.key, person.areas[a.key] ?? ""]))); setPerms(person.managesPermissions); setClaude(levelOf(person)); setSaved(false); }, [person.id, areas]); // eslint-disable-line react-hooks/exhaustive-deps
+  const changed = areas.some((a) => (draft[a.key] ?? "") !== (person.areas[a.key] ?? "")) || perms !== person.managesPermissions || claude !== levelOf(person);
 
   return (
     <div className="card stack">
@@ -101,15 +104,21 @@ function PersonEditor({ person, areas, roleAccess, onSaved }: { person: Person; 
               </div>
             </td>
           </tr>
-          <tr className={claude && person.role !== "owner" ? "perm-custom" : undefined}>
+          <tr className={claude !== "off" && person.role !== "owner" ? "perm-custom" : undefined}>
             <th scope="row">Claude</th>
             <td>
-              <label className="check">
-                <input type="checkbox" checked={person.role === "owner" || claude} disabled={locked} onChange={(e) => { setClaude(e.target.checked); setSaved(false); }} />
-                Can connect Claude
-              </label>
+              {locked ? (
+                <span>{person.role === "owner" ? "Looks things up and makes changes" : { off: "Can't connect Claude", look: "Looks things up", change: "Looks things up and makes changes" }[claude]}</span>
+              ) : (
+                <select value={claude} onChange={(e) => { setClaude(e.target.value as ClaudeLevel); setSaved(false); }} aria-label={`Claude for ${person.firstName}`}>
+                  <option value="off">Can&apos;t connect Claude</option>
+                  <option value="look">Claude can look things up</option>
+                  <option value="change">Claude can look things up and make changes</option>
+                </select>
+              )}
               <div className="muted" style={{ fontSize: 12 }}>
-                Claude acts as them: it sees only what this page lets them see, and for now only looks things up. Turning this off disconnects it right away. (Settings → Claude)
+                Claude acts as them and sees only what this page lets them see. Changes (adding customers, work orders, notes, drafts) are each shown to them first and done only once they confirm.
+                Turning Claude off disconnects it right away. (Settings → Claude)
               </div>
             </td>
           </tr>
@@ -120,10 +129,10 @@ function PersonEditor({ person, areas, roleAccess, onSaved }: { person: Person; 
         <div className="row">
           <button className="btn primary" disabled={busy || !changed} onClick={() => run(async () => {
             const areasBody = Object.fromEntries(areas.map((a) => [a.key, draft[a.key] || null]));
-            onSaved(await api<Person>(`/permissions/${person.id}`, { method: "PUT", body: { areas: areasBody, claude, ...(isOwner ? { managesPermissions: perms } : {}) } }));
+            onSaved(await api<Person>(`/permissions/${person.id}`, { method: "PUT", body: { areas: areasBody, claude: claude !== "off", claudeChanges: claude === "change", ...(isOwner ? { managesPermissions: perms } : {}) } }));
             setSaved(true);
           })}>Save access</button>
-          {changed && <button className="btn" onClick={() => { setDraft(Object.fromEntries(areas.map((a) => [a.key, person.areas[a.key] ?? ""]))); setPerms(person.managesPermissions); setClaude(person.claude); }}>Undo changes</button>}
+          {changed && <button className="btn" onClick={() => { setDraft(Object.fromEntries(areas.map((a) => [a.key, person.areas[a.key] ?? ""]))); setPerms(person.managesPermissions); setClaude(levelOf(person)); }}>Undo changes</button>}
           {saved && !changed && <span className="muted" role="status">Saved. It takes effect right away.</span>}
         </div>
       )}

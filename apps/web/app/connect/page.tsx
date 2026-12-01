@@ -8,11 +8,11 @@ import { ErrorBox } from "@/components/ui";
 
 /**
  * The Allow page: Claude (or Claude Code) asks to connect to Crewdesk as the person signed in. They see
- * who's asking, that it acts as them and can only look things up, and Allow or Deny. Not signed in:
+ * who's asking, that it acts as them, what it can look up and (if allowed) change with their OK, and Allow or Deny. Not signed in:
  * sign in first and come straight back here.
  */
 
-type Request = { app: { name: string; host: string }; person: string; company: { name: string; test: boolean }; allowed: boolean; server: string; canSee: string[] };
+type Request = { app: { name: string; host: string }; person: string; company: { name: string; test: boolean }; allowed: boolean; server: string; canSee: string[]; canChange: string[] };
 
 function Connect() {
   const params = useSearchParams();
@@ -59,15 +59,24 @@ function Connect() {
             )}
             {req.allowed ? (
               <>
-                <p style={{ margin: 0 }}>{req.app.name} will act as you in <strong>{req.company.name}</strong>: it sees only what you can see there, and for now it can only look things up, not change anything.</p>
+                <p style={{ margin: 0 }}>
+                  {req.app.name} will act as you in <strong>{req.company.name}</strong>: it sees only what you can see there.
+                  {req.canChange.length ? " It can also make changes, but only after showing you each one and you saying yes." : " It can only look things up, not change anything."}
+                </p>
                 {req.canSee.length > 0 && (
                   <div>
-                    <div className="muted" style={{ fontSize: 13 }}>It will be able to use:</div>
+                    <div className="muted" style={{ fontSize: 13 }}>It will be able to look up:</div>
                     <ul className="connect-list">{req.canSee.map((t) => <li key={t}>{t}</li>)}</ul>
                   </div>
                 )}
+                {req.canChange.length > 0 && (
+                  <div>
+                    <div className="muted" style={{ fontSize: 13 }}>And, each time you confirm:</div>
+                    <ul className="connect-list">{req.canChange.map((t) => <li key={t}>{t}</li>)}</ul>
+                  </div>
+                )}
                 <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-                  Everything it looks up is logged under Settings → Claude, where you can disconnect it at any time. You&apos;ll go back to {req.app.host === "this computer" ? "Claude Code on this computer" : req.app.host}.
+                  Everything it looks up or changes is logged under Settings → Claude, where you can disconnect it at any time. You&apos;ll go back to {req.app.host === "this computer" ? "Claude Code on this computer" : req.app.host}.
                 </p>
                 <ErrorBox error={act.error} />
                 <div className="row">
@@ -77,7 +86,7 @@ function Connect() {
               </>
             ) : (
               <>
-                <p style={{ margin: 0 }}>Your Crewdesk access doesn&apos;t include Claude yet. Ask the owner to tick <strong>Can connect Claude</strong> for you on Settings → Permissions, then try again.</p>
+                <p style={{ margin: 0 }}>Your Crewdesk access doesn&apos;t include Claude yet. Ask the owner to turn on <strong>Claude</strong> for you on Settings → Permissions, then try again.</p>
                 <ErrorBox error={act.error} />
                 <div className="row"><button type="button" className="btn" disabled={act.busy} onClick={() => answer("deny")}>Go back to {req.app.name}</button></div>
               </>

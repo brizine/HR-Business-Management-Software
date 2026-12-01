@@ -148,7 +148,8 @@ describe("Claude connector: signing in", () => {
     expect((await token({ grant_type: "authorization_code", code, code_verifier: "wrong-wrong-wrong-wrong-wrong-wrong-wrong-wrong", client_id: ID.client, redirect_uri: CALLBACK })).body.error).toBe("invalid_grant");
     const t = await token({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: ID.client, redirect_uri: CALLBACK });
     expect(t.status).toBe(200);
-    expect(t.body).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "crewdesk" });
+    // Owners may let Claude make changes, so the connection is allowed to.
+    expect(t.body).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "crewdesk crewdesk:write" });
     expect((await mcp(t.body.access_token, "ping")).status).toBe(200);
     // Used again: someone else may have it, so what it made is disconnected.
     expect((await token({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: ID.client, redirect_uri: CALLBACK })).body.error).toBe("invalid_grant");
@@ -167,7 +168,9 @@ describe("Claude connector: the tools", () => {
     const list = await mcp(T.ownerAccess, "tools/list");
     const names = list.body.result.tools.map((x: any) => x.name);
     expect(names).toEqual(expect.arrayContaining(["search_customers", "get_customer", "search_properties", "get_property", "get_schedule", "get_waiting_list", "list_invoices", "list_estimates", "list_payments", "get_kpis", "get_kpi_list", "get_lists"]));
-    expect(list.body.result.tools.every((x: any) => x.annotations.readOnlyHint === true)).toBe(true);
+    // Looking things up is read-only; the change tools (owners may make changes) say they aren't.
+    expect(list.body.result.tools.filter((x: any) => x.annotations.readOnlyHint).map((x: any) => x.name)).toEqual(expect.arrayContaining(["search_customers", "get_kpis"]));
+    expect(list.body.result.tools.find((x: any) => x.name === "add_customer").annotations.readOnlyHint).toBe(false);
     const search = list.body.result.tools.find((x: any) => x.name === "search_customers");
     expect(search.inputSchema).toMatchObject({ type: "object", required: ["query"], properties: { query: { type: "string" }, status: { enum: ["current", "active", "lead", "cancelled", "all"], default: "current" } } });
     expect((await mcp(T.ownerAccess, "resources/read")).body.error.code).toBe(-32601);

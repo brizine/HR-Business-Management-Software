@@ -8,18 +8,22 @@ import { SettingsTabs } from "@/components/settings-tabs";
 
 /**
  * Settings → Claude: how to connect Claude (or Claude Code) to Crewdesk, the connections (yours; everyone's
- * for the owner and permission managers) with Disconnect, and everything Claude looked up.
+ * for the owner and permission managers) with Disconnect, and everything Claude looked up or changed.
  */
 
-type Connection = { id: string; app: string; person: string; mine: boolean; connectedAt: string; lastUsedAt: string | null };
+type Connection = { id: string; app: string; person: string; mine: boolean; connectedAt: string; lastUsedAt: string | null; can: "change" | "lookup" | "reconnect" };
+const CAN: Record<Connection["can"], string> = { change: "Looks up and makes changes (each confirmed)", lookup: "Looks things up", reconnect: "Looks things up. Reconnect in Claude to let it make changes" };
 type Activity = { id: string; at: string; person: string; app: string; tool: string; input: Record<string, unknown>; ok: boolean; summary: string | null };
 
 const TOOL_NAMES: Record<string, string> = {
   search_customers: "Searched customers", get_customer: "Looked at a customer", search_properties: "Searched properties", get_property: "Looked at a property",
   get_schedule: "Looked at a day's schedule", get_waiting_list: "Looked at the waiting list", list_invoices: "Listed invoices", list_estimates: "Listed estimates",
   list_payments: "Listed payments", get_kpis: "Looked at the KPI Cockpit", get_kpi_list: "Opened a KPI's list", get_lists: "Looked up tags, services and names",
+  add_customer: "Add a customer", add_property: "Add a property", tag_customer: "Tag a customer", add_note: "Add a note", create_work_order: "Create a work order",
+  schedule_work_order: "Schedule a work order", add_tech_note: "Note for the tech", draft_estimate: "Draft an estimate", draft_invoices: "Draft invoices",
 };
-const asked = (input: Record<string, unknown>) => Object.entries(input).filter(([, v]) => v !== "" && v != null).map(([k, v]) => `${k.replace(/_/g, " ")}: ${String(v)}`).join(", ");
+const asked = (input: Record<string, unknown>) => Object.entries(input).filter(([k, v]) => k !== "confirm" && v !== "" && v != null)
+  .map(([k, v]) => `${k.replace(/_/g, " ")}: ${typeof v === "object" ? JSON.stringify(v).replace(/[{}"[\]]/g, "").replace(/,/g, ", ").replace(/:/g, ": ") : String(v)}`).join(", ");
 
 function Copy({ text }: { text: string }) {
   const [done, setDone] = useState(false);
@@ -53,7 +57,7 @@ export default function ClaudeSettings() {
       <div className="card stack">
         <h2 style={{ margin: 0 }}>How to connect</h2>
         {!allowed ? (
-          <p style={{ margin: 0 }}>Your access doesn&apos;t include Claude yet. Ask the owner to tick <strong>Can connect Claude</strong> for you on Settings → Permissions.</p>
+          <p style={{ margin: 0 }}>Your access doesn&apos;t include Claude yet. Ask the owner to turn on <strong>Claude</strong> for you on Settings → Permissions.</p>
         ) : (
           <>
             <ol className="claude-steps">
@@ -67,8 +71,9 @@ export default function ClaudeSettings() {
               If your Claude account is a Team or Enterprise plan, an owner there may need to allow custom connectors first.
             </p>
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-              Claude acts as you: it sees only what you can see in Crewdesk, and for now it can only look things up. Charging cards, refunds, voids and deleting stay in Crewdesk.
-              Everything it looks up is listed below.
+              Claude acts as you: it sees only what you can see in Crewdesk. If your access includes changes (Settings → Permissions), it can add customers, properties, tags, notes,
+              work orders and tech notes, schedule work, and draft estimates and invoices, but it shows you each change first and does it only after you say yes.
+              Charging cards, refunds, voids, deleting and sending to customers stay in Crewdesk. Everything it does is listed below.
             </p>
           </>
         )}
@@ -79,12 +84,13 @@ export default function ClaudeSettings() {
         <ErrorBox error={conns.error ?? act.error} />
         {conns.data && (conns.data.connections.length ? (
           <table>
-            <thead><tr><th>App</th>{seesAll && <th>Person</th>}<th>Connected</th><th>Last used</th><th /></tr></thead>
+            <thead><tr><th>App</th>{seesAll && <th>Person</th>}<th>Can</th><th>Connected</th><th>Last used</th><th /></tr></thead>
             <tbody>
               {conns.data.connections.map((c) => (
                 <tr key={c.id}>
                   <td>{c.app}</td>
                   {seesAll && <td>{c.person}{c.mine ? " (you)" : ""}</td>}
+                  <td className={c.can === "reconnect" ? "muted" : undefined}>{CAN[c.can]}</td>
                   <td>{fmtDateTime(c.connectedAt)}</td>
                   <td>{c.lastUsedAt ? fmtDateTime(c.lastUsedAt) : "Not yet"}</td>
                   <td><button type="button" className="btn sm danger" disabled={act.busy} onClick={() => disconnect(c)}>Disconnect</button></td>
@@ -96,7 +102,7 @@ export default function ClaudeSettings() {
       </div>
 
       <div className="card stack">
-        <h2 style={{ margin: 0 }}>What Claude looked up</h2>
+        <h2 style={{ margin: 0 }}>What Claude looked up and changed</h2>
         <ErrorBox error={activity.error} />
         {activity.data && (activity.data.length ? (
           <div className="claude-activity">
@@ -109,13 +115,13 @@ export default function ClaudeSettings() {
                     {seesAll && <td>{a.person} via {a.app}</td>}
                     <td>{TOOL_NAMES[a.tool] ?? a.tool}</td>
                     <td className="muted">{asked(a.input) || "—"}</td>
-                    <td className={a.ok ? undefined : "claude-failed"}>{a.ok ? a.summary : `Couldn't: ${a.summary ?? ""}`}</td>
+                    <td className={a.ok ? (a.summary?.startsWith("Done:") ? "claude-done" : undefined) : "claude-failed"}>{a.ok ? (a.summary?.startsWith("Previewed:") ? `Asked you to confirm: ${a.summary.slice(11)}` : a.summary) : `Couldn't: ${a.summary ?? ""}`}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        ) : <Empty>Nothing yet. Once Claude is connected, each thing it looks up shows here.</Empty>)}
+        ) : <Empty>Nothing yet. Once Claude is connected, each thing it looks up or changes shows here.</Empty>)}
       </div>
     </>
   );

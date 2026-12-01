@@ -3064,6 +3064,7 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .claude-copy code { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; word-break: break-all; }
 .claude-activity { max-height: 60vh; overflow: auto; }
 .claude-failed { color: var(--bad); }
+.claude-done { color: var(--ok); font-weight: 600; }
 
 /* Settings → API and the API reference (/developers). */
 .api-secret { background: var(--ok-bg); border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent); border-radius: 8px; padding: 10px 12px; }

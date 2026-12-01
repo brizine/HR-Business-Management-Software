@@ -151,18 +151,19 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   access** sets the defaults for each role.
 - Some menu items only appear for the roles that can use them (for example Payroll for
   admins, Hiring, Dashboard and Reports for managers).
-- **Claude** on the Permissions page: tick **Can connect Claude** for each person who may connect Claude to
-  Crewdesk (owners always can). See [Claude](#claude) below.
+- **Claude** on the Permissions page: choose whether each person may connect Claude to Crewdesk, and whether it
+  may only look things up or also make changes they confirm (owners always can do both). See [Claude](#claude) below.
 - **Settings → API** (admins): keys and webhooks for other software. See [API and Webhooks](#api-and-webhooks).
 
 ## Claude
 
 Connect Claude (Anthropic's AI assistant) to Crewdesk and ask it about the business in plain English: "Who's
 more than 60 days past due?", "What's on Jarrett's route tomorrow?", "How did aeration do this fall against last
-year?", "Pull up the Smith account." For now Claude can only **look things up**; it can't change anything.
+year?", "Pull up the Smith account." People allowed to can also have it **make changes**: "Add the Joneses at
+412 Elm and put a spring aeration on the waiting list", always shown to them first and done only once they say yes.
 
-**Who can connect:** owners always; anyone else once someone who manages permissions ticks **Can connect Claude**
-for them on **Settings → Permissions**. Claude acts as the person who connected it: it sees only what they can
+**Who can connect:** owners always; anyone else once someone who manages permissions sets their **Claude** row on
+**Settings → Permissions** to **look things up**, or to **look things up and make changes**. Claude acts as the person who connected it: it sees only what they can
 see in Crewdesk (a tech only gets their own schedule), and the check is made fresh on every question.
 
 **Connecting** (once, on each Claude account): **Settings → Claude** shows the steps and the address to copy.
@@ -177,13 +178,31 @@ see in Crewdesk (a tech only gets their own schedule), and the check is made fre
 upcoming and recent work orders, open estimates), a day's schedule (each tech's stops in route order with every
 note, like the route sheet), the waiting list, invoices (overdue, open, paid), estimates, payments, the KPI Cockpit
 with any of its filters and the list behind any number, and the names of tags, services, Map Codes and the team.
-Charging cards, refunds, voids, deleting records and changing permissions are never available to Claude.
+Charging cards, refunds, voids, deleting records, changing permissions and sending anything to customers are
+never available to Claude.
+
+**What Claude can change** (when the person's access allows it, and within what they can do in Crewdesk):
+add a customer, add a property, add or remove a customer's tags, add a note to a customer or property (dated and
+signed "via Claude"), create a work order (on a date, or on the waiting list), schedule or move a work order and
+assign techs, add a note for the tech, draft an estimate, and draft invoices for completed work. Estimates and
+invoices stay drafts: nothing goes out to the customer until someone sends it from Crewdesk.
+
+**Every change is confirmed.** Claude first asks Crewdesk what the change would do and shows you, for example the
+customer, the property, the services with their prices, tax and trip charge, and the date and techs. Nothing has
+changed at that point. Only when you say yes does Claude make exactly that change, with a one-time confirmation
+code that works for 10 minutes and only for that exact change; if anything is different, it has to show you again.
 
 **Settings → Claude** also lists the connections (yours; everyone's for the owner and people who manage
-permissions) with **Disconnect**, and **What Claude looked up**: each question it asked Crewdesk, when, for whom,
-and what came back.
+permissions) with **Disconnect** and what each can do, and **What Claude looked up and changed**: each question
+it asked Crewdesk, each change it showed you to confirm, and each change it made (in green), when, for whom, and
+what came back.
 
-**A connection ends** when it's disconnected there, when the person's **Can connect Claude** is turned off
+**Connected before changes were allowed?** A connection made when the person could only look things up keeps
+looking things up. After their access is changed, disconnect Crewdesk in Claude (Settings → Connectors) and connect
+again; Settings → Claude shows "Reconnect in Claude to let it make changes" until then. Turning changes off takes
+effect right away, without reconnecting.
+
+**A connection ends** when it's disconnected there, when the person's **Claude** access is turned off
 (right away), when they're made inactive, or when they sign out everywhere (Settings → Security). They can
 connect again by clicking Connect in Claude. Crewdesk keeps only fingerprints of the sign-in codes and tokens
 Claude uses, never the codes themselves, and only Claude's own addresses (claude.ai, claude.com) and Claude Code
