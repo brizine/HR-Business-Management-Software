@@ -3,8 +3,11 @@ import { z } from "zod";
 import { invoiceLayoutSchema } from "@crewdesk/shared";
 import { authenticate, requireRole } from "../lib/auth";
 import { parse } from "../lib/errors";
-import { discardDraft, layoutState, layoutVersion, publishLayout, sampleInvoice, saveDraft } from "../lib/invoiceLayouts";
-import { invoicePdf } from "../lib/invoicePdf";
+import { eq } from "drizzle-orm";
+import { db } from "../db";
+import { companies } from "../db/schema";
+import { discardDraft, everythingLayout, layoutState, layoutVersion, publishLayout, sampleInvoice, saveDraft } from "../lib/invoiceLayouts";
+import { companyLines, invoicePdf } from "../lib/invoicePdf";
 import { companyForPdf, pdfInvoice, sendPdf } from "./invoices";
 
 const layoutBody = z.object({ layout: invoiceLayoutSchema });
@@ -35,6 +38,22 @@ const routes: FastifyPluginAsync = async (app) => {
   });
   /** An earlier published layout, for the editor to open (nothing changes until it's published again). */
   app.get<{ Params: { id: string } }>("/versions/:id", async (req) => ({ layout: await layoutVersion(req.user.companyId, req.params.id) }));
+
+  /**
+   * What the editor's page view draws: the company, and the made-up invoice (or a real one when picked) with everything any
+   * layout could show on it, so turning a part on shows it straight away.
+   */
+  app.post("/data", async (req) => {
+    const { invoiceId } = parse(z.object({ invoiceId: z.string().uuid().nullable().optional() }), req.body);
+    const { companyId } = req.user;
+    const everything = await everythingLayout(companyId);
+    const { layout: _layout, copy: _copy, ...invoice } = invoiceId ? await pdfInvoice(companyId, invoiceId, { layout: everything }) : await sampleInvoice(companyId, everything);
+    const [c] = await db.select().from(companies).where(eq(companies.id, companyId));
+    return {
+      company: { name: c.name, legalName: c.legalName, lines: companyLines(c), phone: c.phone, email: c.email, website: c.website, hasLogo: !!c.logoKey },
+      invoice: { ...invoice, zip: undefined },
+    };
+  });
 
   /** The invoice as this layout would print it: a real invoice when one is picked, else a made-up one. */
   app.post("/preview", async (req, reply) => {

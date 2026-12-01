@@ -156,6 +156,21 @@ export async function layoutExtras(companyId: string, layout: InvoiceLayout, r: 
   return out;
 }
 
+/**
+ * A layout that shows everything an invoice can have looked up for it (every detail and custom field, the previous
+ * balance, the footer's fill-ins), so the editor's page view has it all whatever is turned on.
+ */
+export async function everythingLayout(companyId: string): Promise<InvoiceLayout> {
+  const base = cleanInvoiceLayout({});
+  const fields = await detailFields(companyId);
+  return cleanInvoiceLayout({
+    ...base,
+    header: { ...base.header, details: [...fields.map((f) => ({ key: `cf:${f.id}`, label: f.name, show: true })), ...base.header.details.map((d) => ({ ...d, show: true }))] },
+    totals: { ...base.totals, balance: { ...base.totals.balance, show: true } },
+    footer: { ...base.footer, show: true, text: "{{COMPANY_NAME}}" },
+  });
+}
+
 /* ───────────── The editor's sample invoice ───────────── */
 
 const line = (description: string, quantity: number, unitPriceCents: number, taxRate = 0, serviceDate = "2026-11-18") => ({ description, quantity, unitPriceCents, amountCents: Math.round(quantity * unitPriceCents), taxRate, serviceDate });

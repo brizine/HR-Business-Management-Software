@@ -978,8 +978,17 @@ billing; admins change prices).
 ### Invoice Layout
 
 **Billing → Invoice layout** (also a tab in Settings; admins in Customers & billing) is where you decide what your
-invoices show, what each part is called, the order of the page and how it looks. The settings are on the left and
-the real invoice is on the right, redrawn a moment after each change.
+invoices show, what each part is called, the order of the page and how it looks. It works like the email template
+and estimate layout builders: the invoice is drawn on the right, and **Content**, **Order** and **Settings** are on
+the left.
+
+- **Click any part of the invoice** (or its tile on the Content tab) to change it on the left: the top of the page,
+  the details, the service address, the lines, the totals, the previous balance, the notes, the footer, the payment
+  stub or the bottom footer. Tiles marked **OFF** are parts that are switched off; click one to switch it on. **X**
+  closes the part and goes back to the tiles.
+- **Page** shows the invoice to click on; **PDF** shows the real PDF, made by the same code as every invoice.
+  **Show structure** outlines each part and the middle of the page, and shows the parts that are off. **Undo** and
+  **Redo** are at the bottom right.
 
 - **One layout for every copy:** emailed invoices, the ones you print to mail, the copy a customer downloads from
   the portal, and the invoice attached to a receipt all use it. An old invoice opened or sent again prints in the
@@ -989,19 +998,19 @@ the real invoice is on the right, redrawn a moment after each change.
   tall it is, to match your paper's perforation). Everything else is yours to change.
 - **Draft, then Publish:** nothing reaches an invoice until you click **Publish**. Until then your work is kept as a
   draft (it's saved as you go, so you can leave and come back). **Discard changes** goes back to what invoices print
-  in now. **History** lists every layout you've published; **Open** brings one back into the editor, and it only
-  goes onto invoices when you publish it again. **Start over** is Crewdesk's own layout, keeping your footer and
-  payable-to name.
-- **Preview with:** a sample invoice that uses every part of the page (a discount, a credit, a payment, notes and,
-  if you charge it, sales tax), or one of your recent invoices. **Open in a new tab** shows the preview on its own:
-  print that page and fold it to check it against one of your envelopes before publishing a big change.
-- **Look:** the **accent color** (the title, the amount due and the table's heading bar), the **typeface**
+  in now. **Start from** opens Crewdesk's own layout (keeping your footer and payable-to name) or any layout you've
+  published before; it only goes onto invoices when you publish it.
+- **Show it with:** a made-up invoice that uses every part of the page (a discount, a credit, a payment, notes and,
+  if you charge it, sales tax), or one of your recent invoices, on the page and in the PDF. **Open the PDF in a new
+  tab** shows it on its own: print that page and fold it to check it against one of your envelopes before publishing
+  a big change.
+- **Settings tab:** the **accent color** (the title, the amount due and the table's heading bar), the **typeface**
   (Helvetica, Times or Courier) and the **text size**.
 - **Top of the page:** show or hide your **logo**, pick its size, and put it on the left above your address or on
   the right above the title (a large logo on the left can push your address below the envelope's window; the editor
   warns you). Choose which of your lines show (address, phone, email, website), and change the **title** from
   INVOICE to whatever you call it.
-- **Details** (the facts at the top right): tick the ones to show, rename them, and drag them into order. They are
+- **Details** (the facts at the top right): switch on the ones to show, rename them, and drag them into order. They are
   the invoice number, date, due date, terms, customer number, PO number and **service date** (the dates of the work
   orders on the invoice; invoices made by hand have none). **Add one of your custom fields** puts any custom field
   from invoices, customers or properties there too, such as a Map Code or a job number. A detail with nothing to
@@ -1014,8 +1023,7 @@ the real invoice is on the right, redrawn a moment after each change.
 - **Totals:** rename any row. The subtotal, credit and paid rows can be left off; the discount and tax rows show
   only on invoices that have them, and the total and amount due always show. Leave the tax row's label empty to use
   the name sales tax has in billing settings.
-- **Previous balance:** in the Totals section, tick **Show the customer's previous balance, this invoice's amount
-  and the total due** to add three lines under the invoice's own totals:
+- **Previous balance:** click its tile and switch on **Show the previous balance** to add three lines:
   - **Previous Balance:** what the customer still owes on their earlier invoices: ones already sent, dated before
     this one (or the same day and made before it). Drafts and void invoices don't count.
   - **Today's Amount:** what this invoice comes to, after any credit or payment already on it.
@@ -1029,26 +1037,29 @@ the real invoice is on the right, redrawn a moment after each change.
   - **The payment stub asks for the total due** is ticked to start, so a customer mailing a check is asked for
     everything they owe; untick it to keep the stub (and, with the lines under the totals, the amount due at the
     top) as this invoice's amount alone.
-- **Notes and footer:** show or hide the notes typed on an invoice, give them a heading, and put them beside the
-  totals or under them. The **footer** prints on every invoice, left, centered or right.
-- **Your own text:** up to six blocks of your own wording (a guarantee, a seasonal offer, how to reach you), each
-  left, centered or right, small to large, bold or not, with or without a box around it.
-- **Fill-ins:** in the footers and your text blocks, **Insert a fill-in** adds things like the customer's first
+- **Notes:** show or hide the notes typed on an invoice, give them a heading, and put them beside the totals or
+  under them. **Footer:** wording that prints after the totals on every invoice, left, centered or right.
+- **Your own text:** drag the **Text** tile onto the page (or click it to add one at the end): up to six blocks of
+  your own wording (a guarantee, a seasonal offer, how to reach you), each left, centered or right, small to large,
+  bold or not, with or without a box around it. The bin and copy buttons above its settings delete or copy it.
+- **Fill-ins:** in the footers and your text blocks, **Fill-ins…** adds things like the customer's first
   name, the invoice number, the due date, the amount still due, the account balance or your phone number; each is
   filled in for the invoice it prints on. The editor warns about a fill-in an invoice can't fill.
-- **Order of the page:** drag the lines, the totals, the footer and each of your text blocks into the order you
-  want. They sit between the addresses and the stub (or the bottom footer), and run onto more pages when they need to.
+- **Order of the page:** click the lines, the totals, the footer or one of your text blocks on the page and drag
+  it up or down by the round handle, or drag them into order on the **Order** tab. They sit between the addresses
+  and the stub (or the bottom footer), and run onto more pages when they need to (the page says so; the PDF shows
+  the rest).
 - **Payment stub:** keep or drop the tear-off stub (without it the lines use the whole first page). **Tear-off
-  line, in inches from the bottom of the page** is where your paper is perforated: 3.5 to start with, for paper
-  with a 3½ inch stub; 3.67 is a page folded in thirds. A shorter stub leaves more room for the lines. Change its
+  line, inches from the bottom** is where your paper is perforated: 3.5 to start with, for paper with a 3½ inch
+  stub; 3.67 is a page folded in thirds (a button sets each). A shorter stub leaves more room for the lines. Change its
   wording too: the line above it, "Make checks payable to" and the name, "Mail to", the pay-online line (shown when
   online payments are connected) and the line to write the amount on.
-- **Bottom footer (without the stub):** with the stub unticked, tick **Print a footer at the bottom of the page
-  instead** to pin your own wording half an inch from the bottom of the paper, where the stub was: up to 8 lines,
+- **Bottom footer (without the stub):** with the stub off, click **Bottom Footer** and switch on **Print a footer
+  at the bottom of the page** to pin your own wording half an inch from the bottom of the paper, where the stub was: up to 8 lines,
   left, centered or right, small to large, with or without a thin line above it, on **every page** or **the first
   page only**. Fill-ins work in it too. The lines above stop short of it, and more go onto the next page. It's
-  separate from the footer under Notes and Footer, which follows the totals. Tick the stub again and the stub
-  takes its place (your bottom footer is kept for when you untick it).
+  separate from the Footer, which follows the totals. Switch the stub back on and the stub takes its place (your
+  bottom footer is kept for when you switch it off again).
 
 ### Late Fees
 

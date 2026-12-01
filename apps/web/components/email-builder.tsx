@@ -108,7 +108,7 @@ const SETTINGS_FIELDS: Field[] = [
 
 /* ───────────── Property inputs ───────────── */
 
-function Stepper({ value, min, max, step = 1, onChange, label }: { value: number; min: number; max: number; step?: number; onChange: (v: number) => void; label: string }) {
+export function Stepper({ value, min, max, step = 1, onChange, label }: { value: number; min: number; max: number; step?: number; onChange: (v: number) => void; label: string }) {
   const set = (v: number) => onChange(Math.min(max, Math.max(min, Math.round(v * 100) / 100)));
   return (
     <span className="eb-step">
@@ -118,7 +118,7 @@ function Stepper({ value, min, max, step = 1, onChange, label }: { value: number
     </span>
   );
 }
-function ColorInput({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+export function ColorInput({ value, onChange, label, solid }: { value: string; onChange: (v: string) => void; label: string; solid?: boolean }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const clear = value === "transparent";
@@ -126,11 +126,11 @@ function ColorInput({ value, onChange, label }: { value: string; onChange: (v: s
     <span className="eb-color">
       <input type="color" aria-label={`${label} picker`} className={clear ? "none" : ""} value={/^#[0-9a-f]{6}$/i.test(value) ? value : "#ffffff"} onChange={(e) => onChange(e.target.value)} />
       <input type="text" aria-label={label} value={text} spellCheck={false} onChange={(e) => { setText(e.target.value); const v = e.target.value.trim(); if (/^(#[0-9a-f]{3}|#[0-9a-f]{6}|transparent)$/i.test(v)) onChange(v.toLowerCase()); }} onBlur={() => setText(value)} />
-      <button type="button" title="No color (transparent)" aria-label={`${label}: transparent`} onClick={() => onChange("transparent")}>∅</button>
+      {!solid && <button type="button" title="No color (transparent)" aria-label={`${label}: transparent`} onClick={() => onChange("transparent")}>∅</button>}
     </span>
   );
 }
-function Segmented({ value, options, onChange, label }: { value: string; options: [string, ReactNode, string?][]; onChange: (v: string) => void; label: string }) {
+export function Segmented({ value, options, onChange, label }: { value: string; options: [string, ReactNode, string?][]; onChange: (v: string) => void; label: string }) {
   return <span className="eb-seg" role="radiogroup" aria-label={label}>{options.map(([v, text, title]) => <button key={v} type="button" role="radio" aria-checked={value === v} title={title} className={value === v ? "on" : ""} onClick={() => onChange(v)}>{text}</button>)}</span>;
 }
 const alignIcon = (kind: string) => (
@@ -360,7 +360,7 @@ const TILE_ICONS: Record<BlockType, string> = {
   html: "M6 3h9l4 4v14H6zM15 3v4h4M10 12l-2 2.5 2 2.5M14 12l2 2.5-2 2.5", video: "M3 5h18v14H3zM7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4M10.5 9.5v5l4-2.5z", icons: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z",
   menu: "M3 6h18M3 12h18M3 18h18", text: "M5 5h14M12 5v15M9 20h6",
 };
-const Glyph = ({ d, size = 34 }: { d: string; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
+export const Glyph = ({ d, size = 34 }: { d: string; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 const ICON = {
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6", copy: "M8 8h11v12H8zM5 16V4h10", close: "M5 5l14 14M19 5L5 19", move: "M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3",
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", desktop: "M3 4h18v12H3zM8 20h8M12 16v4", mobile: "M7 3h10v18H7zM11 18h2", undo: "M9 7L4 12l5 5M4 12h10a6 6 0 0 1 0 12", redo: "M15 7l5 5-5 5M20 12H10a6 6 0 0 0 0 12",

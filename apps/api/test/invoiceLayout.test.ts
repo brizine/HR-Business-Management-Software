@@ -125,6 +125,27 @@ describe("invoice layout", () => {
     expect((await pdfInvoice(companyId, ID.inv, { layout })).layout?.header.title).toBe("PREVIEW");
   });
 
+  it("the editor's page view gets the company and the invoice with everything a layout could show, and saves nothing", async () => {
+    const sample = await call("POST", "/invoice-layout/data", "owner", {});
+    expect(sample.status).toBe(200);
+    expect(sample.body.company).toMatchObject({ name: "Layout Co", lines: ["1 Main St", "Norman, OK 73069"], phone: "(405) 555-0100", hasLogo: false });
+    // The made-up invoice, with the extras a layout can turn on already there: both custom fields, the previous balance and the fill-ins.
+    expect(sample.body.invoice).toMatchObject({ number: 1042, customerName: "Jane Sample", previousBalanceCents: 4000 });
+    expect(Object.keys(sample.body.invoice.fields)).toEqual(expect.arrayContaining([`cf:${ID.job}`, `cf:${ID.route}`]));
+    expect(sample.body.invoice.vars.COMPANY_NAME).toBe("Layout Co");
+    expect(sample.body.invoice).not.toHaveProperty("layout");
+    // A real one: its own values, whether or not the layout shows them now.
+    const real = await call("POST", "/invoice-layout/data", "owner", { invoiceId: ID.inv });
+    expect(real.status).toBe(200);
+    expect(real.body.invoice).toMatchObject({ customerName: "Ann Lee", notes: "Thanks, Ann.", previousBalanceCents: 0, serviceAddress: expect.stringContaining("1 Oak St") });
+    expect(real.body.invoice.fields).toMatchObject({ [`cf:${ID.job}`]: "J-204", [`cf:${ID.route}`]: "North 4" });
+    expect(real.body.invoice.lines).toEqual([expect.objectContaining({ description: "Fertilizer round", amountCents: 6500 })]);
+    // Admins in Customers & billing only, and never another company's invoice.
+    expect((await call("POST", "/invoice-layout/data", "tech", {})).status).toBe(403);
+    expect((await call("POST", "/invoice-layout/data", "other", { invoiceId: ID.inv })).status).toBe(404);
+    expect((await state()).draft).toBeNull();
+  });
+
   it("publishing puts the layout on every invoice, and keeps what it replaced", async () => {
     const base = (await state()).published as InvoiceLayout;
     await call("PUT", "/invoice-layout/draft", "owner", { layout: titled(base, "DRAFTED") });

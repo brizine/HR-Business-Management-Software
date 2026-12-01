@@ -1730,29 +1730,58 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .alert.ok { background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 35%, var(--border)); }
 .wl-edit .alert { margin: 0; }
 /* The invoice layout editor: settings at the left, the PDF at the right. */
-.inv-editor { display: grid; grid-template-columns: minmax(340px, 470px) minmax(0, 1fr); gap: 16px; align-items: start; }
-.inv-settings { min-width: 0; }
-.inv-sec { padding: 0; }
-.inv-sec > summary { cursor: pointer; font-weight: 600; font-size: 15px; padding: 12px 16px; list-style-position: inside; }
-.inv-sec > summary .muted { font-weight: 400; font-size: 13px; }
-.inv-sec > .stack { padding: 0 16px 16px; }
-.inv-rows { display: grid; gap: 6px; margin: 0; }
-.inv-row { display: flex; align-items: center; gap: 8px; min-width: 0; border-radius: 6px; }
-.inv-row > input[type="checkbox"] { width: auto; flex: none; }
-.inv-row > input:not([type="checkbox"]) { flex: 1 1 auto; min-width: 0; }
-.inv-row .inv-name { flex: 0 0 96px; font-size: 13px; color: var(--muted); }
-.inv-row .inv-name.wide { flex: 1 1 auto; color: var(--text); font-size: 14px; }
-.inv-row .inv-name.wider { flex-basis: 128px; }
-.inv-row .inv-pad { flex: 0 0 28px; }
-.inv-fixed { margin-bottom: 6px; }
-.inv-line { flex-wrap: wrap; }
-.inv-line > input { flex: 1 1 160px; min-width: 0; }
-.inv-fill { display: grid; gap: 4px; }
-.inv-settings > .card { margin-bottom: 0; }
-.inv-status { position: sticky; top: 64px; z-index: 5; }
-.inv-preview { position: sticky; top: 64px; display: grid; gap: 10px; grid-template-rows: auto 1fr; height: calc(100vh - 84px); min-height: 480px; }
-.inv-preview:has(.warn-text), .inv-preview:has(.error) { grid-template-rows: auto auto 1fr; }
-.inv-with { flex: 1 1 260px; max-width: 420px; }
+/* The invoice layout builder: the email builder's shell around a drawing of the letter page. */
+.ib-bar { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(240px, 1.2fr) auto; gap: 12px 16px; align-items: end; }
+.ib-bar > .ib-status, .ib-bar > .error { grid-column: 1 / -1; }
+.ib-warn { color: #a15c00; }
+.eb.ib { height: max(720px, calc(100vh - 150px)); }
+.eb-stage.ib-stage { background: #e4e7eb; align-items: center; }
+.ib-stage .eb-modes { align-self: flex-start; }
+.ib-stage .eb-view { align-self: stretch; }
+.ib-stage .eb-history { align-self: flex-end; }
+.ib-paper { position: relative; flex: none; margin: 34px auto 70px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .22), 0 6px 18px rgba(0, 0, 0, .08); color: #1a1f29; }
+.ib-paper *, .ib-paper *::before, .ib-paper *::after { box-sizing: border-box; }
+.ib-part { cursor: pointer; outline: 1px solid transparent; outline-offset: 3px; }
+.ib-part:hover { outline: 1px dashed #6d8fd0; }
+.ib-part.on { outline: 2px solid #6d8fd0; z-index: 4; }
+.ib-part .ib-part.on { z-index: 5; }
+.ib-tag { position: absolute; right: -3px; top: -20px; background: #1b2a4a; color: #fff; font: 600 10px/16px system-ui, sans-serif; padding: 0 8px; white-space: nowrap; display: none; z-index: 6; pointer-events: none; align-items: center; gap: 4px; }
+.ib-part:hover > .ib-tag, .ib-part.on > .ib-tag { display: inline-flex; }
+.ib-part.on > .ib-tag { background: #6d8fd0; }
+.eb.structure .ib-part { outline: 1px dashed #b9c1cc; }
+.eb.structure .ib-part.on { outline: 2px solid #6d8fd0; }
+.ib-mid { clip-path: inset(-40px -40px 0 -40px); }
+.ib-sec { position: relative; }
+.ib-sec > .eb-handle { right: -30px; }
+.ib-table { border-collapse: collapse; table-layout: fixed; }
+.ib-table th, .ib-table td { border: 0; background: none; text-transform: none; letter-spacing: normal; height: auto; }
+.ib-table tr { background: none; }
+.ib-table tr:hover td { background: none; }
+.ib-ghost { border: 1px dashed #9aa3ad; color: #6b7280; font: 12px/1.4 system-ui, sans-serif; padding: 5px 10px; background: #f7f8fa; margin: 2px 0; white-space: nowrap; }
+.ib-zone { border: 1px dashed #c3ccd8; pointer-events: none; }
+.ib-zone span { position: absolute; left: 6px; top: -18px; font: 11px system-ui, sans-serif; color: #6b7c93; }
+.ib-more { position: absolute; left: 50%; transform: translateX(-50%); background: #fff4d6; color: #7a5a00; border: 1px solid #f0d58a; font: 12px/1.6 system-ui, sans-serif; padding: 0 10px; border-radius: 10px; white-space: nowrap; z-index: 6; }
+.eb-tile.ib-tile { position: relative; cursor: pointer; }
+.eb-tile.ib-tile.off { background: #fff; border-style: dashed; border-color: #c9c9c9; color: #8a8a8a; }
+.ib-badge { position: absolute; top: 6px; right: 6px; font-style: normal; font-size: 9px; font-weight: 700; letter-spacing: .04em; color: #8a8a8a; display: inline-flex; }
+.eb-tile:disabled { opacity: .45; cursor: default; }
+.ib-note { padding: 12px 20px 0; }
+.ib-note:empty { display: none; }
+.ib-note.warn { color: #a15c00; }
+.ib-note + .eb-field, .ib-note + .eb-section { margin-top: 12px; }
+.ib-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ib-li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ib-li input[type="text"] { flex: 1; min-width: 0; height: 30px; border: 1px solid #ccc; border-radius: 3px; padding: 0 8px; font-size: 12px; color: #333; background: #fff; }
+.ib-li .ib-name { flex: 0 0 82px; font-size: 12px; color: #555; }
+.ib-x-pad { flex: 0 0 24px; }
+.ib-li .drag-grip { flex: none; }
+.eb-field.col > select { height: 32px; border: 1px solid #ccc; border-radius: 3px; background: #fff; color: #333; font-size: 12px; padding: 0 8px; }
+.ib-area { width: 100%; box-sizing: border-box; border: 1px solid #ccc; border-radius: 3px; padding: 8px; font-size: 13px; line-height: 1.4; color: #333; background: #fff; resize: vertical; }
+.ib-order { gap: 10px; }
+.ib-order .ib-list { gap: 10px; }
+.eb-savedtile.locked { cursor: pointer; background: #f1f2f4; color: #555; padding-left: 12px; text-align: left; font: inherit; }
+.ib-orderrow { padding-left: 4px; }
+@media (max-width: 900px) { .ib-bar { grid-template-columns: 1fr; } .eb.ib .eb-side { width: 300px; } }
 .inv-frame { width: 100%; height: 100%; min-height: 0; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
 @media (max-width: 980px) {
   .inv-editor { grid-template-columns: minmax(0, 1fr); }
