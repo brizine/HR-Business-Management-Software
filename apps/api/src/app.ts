@@ -29,6 +29,8 @@ import companyRoutes from "./routes/company";
 import dashboardRoutes from "./routes/dashboard";
 import kpiRoutes from "./routes/kpi";
 import { claudeAppRoutes, claudePublicRoutes } from "./routes/claude";
+import { apiV1Routes } from "./routes/apiV1";
+import developerRoutes from "./routes/developer";
 import notificationRoutes from "./routes/notifications";
 import shiftRoutes from "./routes/shifts";
 import unsubscribeRoutes from "./routes/unsubscribe";
@@ -130,6 +132,8 @@ export async function buildApp(opts: AppOptions = {}) {
   await app.register(apiRoutes, { prefix: opts.prefix ?? "" });
   // Claude's connector lives at the site's root, where Claude looks: /mcp, /oauth/* and /.well-known/*.
   await app.register(claudePublicRoutes, { apiPrefix: opts.prefix ?? "", root: app });
+  // The open API (keys from Settings → API): /api/v1 in production.
+  await app.register(apiV1Routes, { prefix: `${opts.prefix ?? ""}/v1`, apiPrefix: opts.prefix ?? "", root: app });
   return app;
 }
 
@@ -160,6 +164,7 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(dashboardRoutes, { prefix: "/dashboard" });
   await app.register(kpiRoutes, { prefix: "/kpi" });
   await app.register(claudeAppRoutes, { prefix: "/oauth" });
+  await app.register(developerRoutes, { prefix: "/developer" });
   await app.register(notificationRoutes, { prefix: "/notifications" });
   await app.register(shiftRoutes, { prefix: "/shifts" });
   await app.register(unsubscribeRoutes, { prefix: "/public/unsubscribe" });

@@ -3064,3 +3064,41 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .claude-copy code { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; word-break: break-all; }
 .claude-activity { max-height: 60vh; overflow: auto; }
 .claude-failed { color: var(--bad); }
+
+/* Settings → API and the API reference (/developers). */
+.api-secret { background: var(--ok-bg); border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent); border-radius: 8px; padding: 10px 12px; }
+.api-secret code { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; word-break: break-all; }
+.api-form { border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+.api-picks { border: 0; padding: 0; margin: 0; display: grid; gap: 4px; }
+.api-picks legend { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.api-picks code, .api-events code { font-size: 12px; }
+.api-scroll { overflow: auto; }
+.api-dead td { color: var(--muted); }
+.api-hook { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.api-hook.off { opacity: .7; }
+.api-url { word-break: break-all; }
+.api-events { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.api-events code { background: var(--bg); border-radius: 4px; padding: 1px 5px; }
+.api-ok { color: var(--ok); }
+.api-bad { color: var(--bad); }
+.api-deliveries { font-size: 13px; }
+.dev-page { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 32px; max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; background: var(--bg); color: var(--text); }
+.dev-nav { position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 32px); overflow: auto; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.dev-nav a { display: block; color: var(--text); text-decoration: none; padding: 2px 4px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-nav a:hover { background: var(--surface); }
+.dev-nav-group { margin-top: 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.dev-body { min-width: 0; }
+.dev-body h1 { margin-top: 0; }
+.dev-body section { margin-bottom: 32px; }
+.dev-op { border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 12px 16px; margin: 12px 0; scroll-margin-top: 16px; }
+.dev-op h3, .dev-op h4 { margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.dev-summary { font-weight: 400; color: var(--muted); font-size: 14px; }
+.dev-m { font: 700 11px/1 ui-monospace, monospace; padding: 3px 6px; border-radius: 4px; color: #fff; background: #3b6fd8; }
+.dev-m.POST { background: #0f7b4b; }
+.dev-m.DELETE { background: #b42318; }
+.dev-code { background: #0d1117; color: #e6edf3; padding: 10px 12px; border-radius: 8px; overflow: auto; font-size: 12.5px; line-height: 1.45; }
+.dev-table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 8px 0; }
+.dev-table th, .dev-table td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.dev-table th { font-size: 12px; color: var(--muted); }
+.dev-req { color: var(--bad); font-size: 11px; }
+@media (max-width: 860px) { .dev-page { grid-template-columns: minmax(0, 1fr); } .dev-nav { position: static; max-height: none; } }

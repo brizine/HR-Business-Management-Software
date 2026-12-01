@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { and, eq, ilike, sql } from "drizzle-orm";
-import { z, type ZodTypeAny } from "zod";
+import { z } from "zod";
+import { jsonSchema } from "./jsonSchema";
 import { KPI_DETAILS, hasRole, kpiMonthLabel, roleInArea, type KpiCockpit, type KpiDetail, type PermissionArea, type Role } from "@crewdesk/shared";
 import { db } from "../db";
 import { aiActivity, crmTags, employees, mapCodes, serviceTypes } from "../db/schema";
@@ -23,35 +24,6 @@ const INSTRUCTIONS = [
   "service, Map Code and tech names for filters. Customer details are private: share them only with the person you're helping.",
 ].join(" ");
 
-/* ───────────── JSON Schema from the tools' zod inputs ───────────── */
-
-function jsonSchema(t: ZodTypeAny): Record<string, unknown> {
-  const def = (t as { _def: { typeName: string; [k: string]: unknown } })._def;
-  const base = t.description ? { description: t.description } : {};
-  switch (def.typeName) {
-    case "ZodOptional": case "ZodNullable": return { ...jsonSchema(def.innerType as ZodTypeAny), ...base };
-    case "ZodDefault": return { ...jsonSchema(def.innerType as ZodTypeAny), default: (def.defaultValue as () => unknown)(), ...base };
-    case "ZodString": {
-      const checks = (def.checks as { kind: string; value?: number; regex?: RegExp }[]) ?? [];
-      const max = checks.find((c) => c.kind === "max")?.value, re = checks.find((c) => c.kind === "regex")?.regex;
-      return { type: "string", ...(max ? { maxLength: max } : {}), ...(re ? { pattern: re.source } : {}), ...base };
-    }
-    case "ZodNumber": {
-      const checks = (def.checks as { kind: string; value?: number }[]) ?? [];
-      const min = checks.find((c) => c.kind === "min")?.value, max = checks.find((c) => c.kind === "max")?.value;
-      return { type: checks.some((c) => c.kind === "int") ? "integer" : "number", ...(min != null ? { minimum: min } : {}), ...(max != null ? { maximum: max } : {}), ...base };
-    }
-    case "ZodBoolean": return { type: "boolean", ...base };
-    case "ZodEnum": return { type: "string", enum: def.values as string[], ...base };
-    case "ZodObject": {
-      const shape = (t as z.AnyZodObject).shape as Record<string, ZodTypeAny>;
-      const required = Object.entries(shape).filter(([, v]) => !v.isOptional()).map(([k]) => k);
-      return { type: "object", properties: Object.fromEntries(Object.entries(shape).map(([k, v]) => [k, jsonSchema(v)])), ...(required.length ? { required } : {}), additionalProperties: false, ...base };
-    }
-    default: return { ...base };
-  }
-}
-
 /* ───────────── Tools ───────────── */
 
 interface Ctx {
@@ -67,7 +39,7 @@ interface Tool<S extends z.AnyZodObject = z.AnyZodObject> {
 }
 const tool = <S extends z.AnyZodObject>(t: Tool<S>) => t as unknown as Tool;
 
-class ToolError extends Error {}
+export class ToolError extends Error {}
 const dollars = (cents: number | null | undefined) => (cents == null ? null : (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" }));
 const id = z.string().uuid();
 const limit = (n: number, max = 100) => z.number().int().min(1).max(max).default(n).describe(`How many to return (at most ${max}).`);
@@ -80,7 +52,7 @@ async function tagNames(companyId: string) {
   return new Map((await db.select({ id: crmTags.id, name: crmTags.name }).from(crmTags).where(eq(crmTags.companyId, companyId))).map((t) => [t.id, t.name]));
 }
 /** A tag, service, Map Code or tech by name (as the person would say it), for the cockpit's filters. */
-async function resolve(companyId: string, kind: "tag" | "service" | "mapCode" | "tech", name: string) {
+export async function resolve(companyId: string, kind: "tag" | "service" | "mapCode" | "tech", name: string) {
   // Matched whole (case aside): % and _ are taken literally.
   const n = name.trim().replace(/[\\%_]/g, (c) => `\\${c}`);
   if (kind === "tag") { const [t] = await db.select({ id: crmTags.id }).from(crmTags).where(and(eq(crmTags.companyId, companyId), ilike(crmTags.name, n))); if (t) return t.id; }
@@ -93,7 +65,7 @@ async function resolve(companyId: string, kind: "tag" | "service" | "mapCode" | 
   }
   throw new ToolError(`No ${kind === "mapCode" ? "Map Code" : kind} named "${name.trim()}". get_lists shows the names.`);
 }
-async function filters(companyId: string, a: { from?: string; to?: string; tag?: string; service?: string; map_code?: string; tech?: string }) {
+export async function filters(companyId: string, a: { from?: string; to?: string; tag?: string; service?: string; map_code?: string; tech?: string }) {
   if (!!a.from !== !!a.to) throw new ToolError("Give both from and to, or neither (the last 30 days).");
   return {
     from: a.from, to: a.to,

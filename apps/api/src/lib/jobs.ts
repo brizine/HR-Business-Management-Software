@@ -3,6 +3,7 @@ import { runLevelBilling } from "./levelBilling";
 import { runEstimateReminders } from "./estimateReminders";
 import { pollInboundTexts, refreshContacts, releaseScheduledTexts, resumeTextQueue } from "./texting";
 import { runAutomations } from "./automations";
+import { runWebhooks } from "./webhooks";
 import { pruneEmailLog } from "./emailHealth";
 import { runWeather } from "./weather";
 import { drainCustomerMessages } from "./customerMessages";
@@ -459,6 +460,8 @@ export function startScheduler(intervalMs = 5 * 60_000) {
   };
   setTimeout(stripe, 90_000).unref();
   setInterval(stripe, 3_600_000).unref();
+  // Webhooks: new events found and deliveries sent (and retried) every minute.
+  setInterval(() => runWebhooks().catch((err) => console.error("webhooks failed", err)), 60_000).unref();
   return setInterval(tick, intervalMs);
 }
 

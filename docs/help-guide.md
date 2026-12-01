@@ -153,6 +153,7 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   admins, Hiring, Dashboard and Reports for managers).
 - **Claude** on the Permissions page: tick **Can connect Claude** for each person who may connect Claude to
   Crewdesk (owners always can). See [Claude](#claude) below.
+- **Settings → API** (admins): keys and webhooks for other software. See [API and Webhooks](#api-and-webhooks).
 
 ## Claude
 
@@ -187,6 +188,41 @@ and what came back.
 connect again by clicking Connect in Claude. Crewdesk keeps only fingerprints of the sign-in codes and tokens
 Claude uses, never the codes themselves, and only Claude's own addresses (claude.ai, claude.com) and Claude Code
 on your computer can connect.
+
+## API and Webhooks
+
+Connect other software to Crewdesk (Zapier, your website's forms, accounting or marketing tools) under
+**Settings → API** (admins). The full reference, with every endpoint, its inputs and an example answer, is at
+**/developers** (management.prospray.net/developers); programs can read the same thing as an OpenAPI document at
+/api/v1/openapi.json. For Claude, use the Claude connector instead (see [Claude](#claude)).
+
+**API keys:**
+- **New key:** give it a name (the program it's for), tick what it may do, and choose when it stops (never, or in
+  30 days, 90 days or a year). The key (it starts **cdk_**) is shown **once**: copy it into the program then.
+  Crewdesk keeps only a fingerprint of it.
+- What a key may do: **read customers, properties, services and tags**; **add customers** (with a property) and
+  **tag or untag** them; **read work orders**; **read invoices, payments and estimates**; **read the KPI Cockpit**;
+  **add and remove webhooks**.
+- A key acts as the admin who made it, within what it's allowed. It stops working when it's **revoked**, when it
+  expires, or when that person stops being an admin or leaves.
+- The list shows each key's first characters, what it may do, who it acts as, when it was last used and when it
+  stops. Give each program its own key, so you can revoke one without the others.
+- **Changes made with keys** lists every change a key made (reading isn't listed; the key's "last used" shows it).
+- A key can make 120 calls a minute.
+
+**Webhooks** tell another program the moment something happens, by posting it to that program's address:
+- Events: a customer or property added; a tag put on or taken off; a work order added, completed or skipped; an
+  estimate sent, accepted or declined; an invoice paid in full; a payment or prepayment received; a card or bank
+  payment declined; a customer's text.
+- **Add webhook:** the address (it must start https://), what it's for, and the events to send. Its **signing
+  secret** is shown once; the receiving program uses it to check each delivery really came from Crewdesk.
+- Zapier and similar tools add (and remove) their own webhooks with a key, so you usually don't add those by hand;
+  they show as "Added by API key …".
+- Events go out within a minute or so. If the other program doesn't answer, Crewdesk tries again after 1 minute,
+  5, 30, then 2, 6, 12 and 24 hours, then gives up. A webhook still failing after 3 days is turned off.
+- Each webhook has **Send a test**, **Deliveries** (what was sent, how it went, and **Try now** for one that
+  didn't), **Turn off** / **Turn on**, and **Delete**.
+- Demo (sample) customers never send events. Addresses on private networks are refused.
 
 ## Signing In and Security
 

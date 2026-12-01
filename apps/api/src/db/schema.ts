@@ -3944,3 +3944,101 @@ export const aiActivity = pgTable(
   },
   (t) => [index("ai_activity_company_idx").on(t.companyId, t.createdAt), index("ai_activity_connection_idx").on(t.connectionId)],
 );
+
+/* ───────────── The open API: keys and webhooks ───────────── */
+
+/**
+ * API keys for other software. A key acts as the admin who made it, narrowed to its scopes; it stops
+ * working when revoked, when it expires, or when that person loses admin access or leaves. Only a hash
+ * of the key is kept (and its first characters, so people can tell keys apart).
+ */
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: id(),
+    companyId: companyId(),
+    employeeId: uuid("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    prefix: text("prefix").notNull(),
+    keyHash: text("key_hash").notNull(),
+    scopes: text("scopes").array().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedById: uuid("revoked_by_id").references(() => employees.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("api_keys_hash_idx").on(t.keyHash), index("api_keys_company_idx").on(t.companyId)],
+);
+
+/** Every change made with an API key (reads only update the key's "last used"). */
+export const apiActivity = pgTable(
+  "api_activity",
+  {
+    id: id(),
+    companyId: companyId(),
+    keyId: uuid("key_id").notNull().references(() => apiKeys.id, { onDelete: "cascade" }),
+    method: text("method").notNull(),
+    path: text("path").notNull(),
+    status: integer("status").notNull(),
+    summary: text("summary"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("api_activity_company_idx").on(t.companyId, t.createdAt)],
+);
+
+/** Where to send events (webhooks out): an https address, the events wanted, and the secret deliveries are signed with (encrypted). */
+export const webhookSubscriptions = pgTable(
+  "webhook_subscriptions",
+  {
+    id: id(),
+    companyId: companyId(),
+    url: text("url").notNull(),
+    description: text("description"),
+    events: text("events").array().notNull(),
+    secret: text("secret").notNull(),
+    active: boolean("active").notNull().default(true),
+    /** Made by a person in Settings, or through the API (Zapier and the like) with this key. */
+    createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
+    keyId: uuid("key_id").references(() => apiKeys.id, { onDelete: "cascade" }),
+    lastDeliveryAt: timestamp("last_delivery_at", { withTimezone: true }),
+    lastStatus: integer("last_status"),
+    /** Deliveries have been failing since (cleared by a success); turned off after 3 days of failures. */
+    failingSince: timestamp("failing_since", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("webhook_subscriptions_company_idx").on(t.companyId)],
+);
+
+/** One event for one subscription: what was sent, how it went, and when to try again. */
+export const webhookDeliveries = pgTable(
+  "webhook_deliveries",
+  {
+    id: id(),
+    companyId: companyId(),
+    subscriptionId: uuid("subscription_id").notNull().references(() => webhookSubscriptions.id, { onDelete: "cascade" }),
+    eventType: text("event_type").notNull(),
+    /** What the event is about, so it's sent once ("customer:<id>:created"). */
+    eventKey: text("event_key").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    /** "pending", "delivered" or "failed" (gave up). */
+    status: text("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    lastStatus: integer("last_status"),
+    lastError: text("last_error"),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("webhook_deliveries_event_idx").on(t.subscriptionId, t.eventKey),
+    index("webhook_deliveries_due_idx").on(t.status, t.nextAttemptAt),
+    index("webhook_deliveries_subscription_idx").on(t.subscriptionId, t.createdAt),
+  ],
+);
+
+/** How far each company's events have been looked for (the next look starts a little before). */
+export const webhookScans = pgTable("webhook_scans", {
+  companyId: uuid("company_id").primaryKey().references(() => companies.id, { onDelete: "cascade" }),
+  scannedThrough: timestamp("scanned_through", { withTimezone: true }).notNull(),
+});
