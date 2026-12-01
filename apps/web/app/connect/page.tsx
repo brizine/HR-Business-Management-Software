@@ -1,0 +1,81 @@
+"use client";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { ApiError, api } from "@/lib/api";
+import { useAction } from "@/lib/hooks";
+import { ErrorBox } from "@/components/ui";
+
+/**
+ * The Allow page: Claude (or Claude Code) asks to connect to Crewdesk as the person signed in. They see
+ * who's asking, that it acts as them and can only look things up, and Allow or Deny. Not signed in:
+ * sign in first and come straight back here.
+ */
+
+type Request = { app: { name: string; host: string }; person: string; allowed: boolean; server: string; canSee: string[] };
+
+function Connect() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const query = params.toString();
+  const [req, setReq] = useState<Request | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const act = useAction();
+  useEffect(() => {
+    api<Request>(`/oauth/request?${query}`).then(setReq).catch((e) => {
+      if (e instanceof ApiError && e.status === 401) router.replace(`/login?next=${encodeURIComponent(`/connect?${query}`)}`);
+      else setProblem(e.message);
+    });
+  }, [query, router]);
+  const answer = (path: "approve" | "deny") => act.run(async () => {
+    const r = await api<{ redirect: string }>(`/oauth/${path}`, { method: "POST", body: Object.fromEntries(params.entries()) });
+    window.location.assign(r.redirect);
+  });
+  return (
+    <div className="authwrap">
+      <div className="card authcard stack connect-card">
+        {problem ? (
+          <>
+            <h1>Couldn&apos;t connect</h1>
+            <p>{problem}</p>
+            <p className="muted">Try removing the Crewdesk connector in Claude and adding it again.</p>
+          </>
+        ) : !req ? <p className="muted">Checking…</p> : (
+          <>
+            <h1>{req.app.name} wants to connect to Crewdesk</h1>
+            <p className="muted" style={{ margin: 0 }}>Signed in as <strong>{req.person}</strong>. Not you? <Link href={`/login?next=${encodeURIComponent(`/connect?${query}`)}`}>Sign in as someone else</Link>.</p>
+            {req.allowed ? (
+              <>
+                <p style={{ margin: 0 }}>{req.app.name} will act as you: it sees only what you can see in Crewdesk, and for now it can only look things up, not change anything.</p>
+                {req.canSee.length > 0 && (
+                  <div>
+                    <div className="muted" style={{ fontSize: 13 }}>It will be able to use:</div>
+                    <ul className="connect-list">{req.canSee.map((t) => <li key={t}>{t}</li>)}</ul>
+                  </div>
+                )}
+                <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                  Everything it looks up is logged under Settings → Claude, where you can disconnect it at any time. You&apos;ll go back to {req.app.host === "this computer" ? "Claude Code on this computer" : req.app.host}.
+                </p>
+                <ErrorBox error={act.error} />
+                <div className="row">
+                  <button type="button" className="btn primary" disabled={act.busy} onClick={() => answer("approve")}>Allow</button>
+                  <button type="button" className="btn" disabled={act.busy} onClick={() => answer("deny")}>Deny</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p style={{ margin: 0 }}>Your Crewdesk access doesn&apos;t include Claude yet. Ask the owner to tick <strong>Can connect Claude</strong> for you on Settings → Permissions, then try again.</p>
+                <ErrorBox error={act.error} />
+                <div className="row"><button type="button" className="btn" disabled={act.busy} onClick={() => answer("deny")}>Go back to {req.app.name}</button></div>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function ConnectPage() {
+  return <Suspense><Connect /></Suspense>;
+}

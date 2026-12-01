@@ -17,6 +17,7 @@ export function SettingsTabs() {
       {tab("/settings/company-info", "Company Info")}
       {can("owner", "company") && tab("/settings/company", "Layout Editor")}
       {(me?.user.role === "owner" || me?.access?.managesPermissions) && tab("/settings/permissions", "Permissions")}
+      {(me?.user.role === "owner" || me?.access?.claude || me?.access?.managesPermissions) && tab("/settings/claude", "Claude")}
       {can("admin", "customers") && tab("/settings/customers", "Customers & Billing")}
       {can("admin", "customers") && tab("/invoice-layout", "Invoice Layout")}
       {can("manager", "customers") && tab("/map-codes", "Map Codes")}

@@ -8,7 +8,7 @@ import { Badge, ErrorBox, PageHead } from "@/components/ui";
 import { SettingsTabs } from "@/components/settings-tabs";
 
 type Area = { key: string; label: string; max?: Role; levels: Partial<Record<Role, string>> };
-type Person = { id: string; firstName: string; lastName: string; role: Role; title: string | null; areas: Record<string, Role>; managesPermissions: boolean };
+type Person = { id: string; firstName: string; lastName: string; role: Role; title: string | null; areas: Record<string, Role>; managesPermissions: boolean; claude: boolean };
 
 const NONE = "__none";
 const NO_FILTERS = { q: "", role: "", title: "", access: "", area: "" };
@@ -36,11 +36,12 @@ function PersonEditor({ person, areas, roleAccess, onSaved }: { person: Person; 
   const locked = person.role === "owner" || self;
   const [draft, setDraft] = useState<Record<string, Role | "">>({});
   const [perms, setPerms] = useState(person.managesPermissions);
+  const [claude, setClaude] = useState(person.claude);
   const [saved, setSaved] = useState(false);
   const { busy, error, run } = useAction();
   // Reset only when switching to another person (saving updates `person` too).
-  useEffect(() => { setDraft(Object.fromEntries(areas.map((a) => [a.key, person.areas[a.key] ?? ""]))); setPerms(person.managesPermissions); setSaved(false); }, [person.id, areas]); // eslint-disable-line react-hooks/exhaustive-deps
-  const changed = areas.some((a) => (draft[a.key] ?? "") !== (person.areas[a.key] ?? "")) || perms !== person.managesPermissions;
+  useEffect(() => { setDraft(Object.fromEntries(areas.map((a) => [a.key, person.areas[a.key] ?? ""]))); setPerms(person.managesPermissions); setClaude(person.claude); setSaved(false); }, [person.id, areas]); // eslint-disable-line react-hooks/exhaustive-deps
+  const changed = areas.some((a) => (draft[a.key] ?? "") !== (person.areas[a.key] ?? "")) || perms !== person.managesPermissions || claude !== person.claude;
 
   return (
     <div className="card stack">
@@ -100,6 +101,18 @@ function PersonEditor({ person, areas, roleAccess, onSaved }: { person: Person; 
               </div>
             </td>
           </tr>
+          <tr className={claude && person.role !== "owner" ? "perm-custom" : undefined}>
+            <th scope="row">Claude</th>
+            <td>
+              <label className="check">
+                <input type="checkbox" checked={person.role === "owner" || claude} disabled={locked} onChange={(e) => { setClaude(e.target.checked); setSaved(false); }} />
+                Can connect Claude
+              </label>
+              <div className="muted" style={{ fontSize: 12 }}>
+                Claude acts as them: it sees only what this page lets them see, and for now only looks things up. Turning this off disconnects it right away. (Settings → Claude)
+              </div>
+            </td>
+          </tr>
         </tbody>
       </table>
       <ErrorBox error={error} />
@@ -107,10 +120,10 @@ function PersonEditor({ person, areas, roleAccess, onSaved }: { person: Person; 
         <div className="row">
           <button className="btn primary" disabled={busy || !changed} onClick={() => run(async () => {
             const areasBody = Object.fromEntries(areas.map((a) => [a.key, draft[a.key] || null]));
-            onSaved(await api<Person>(`/permissions/${person.id}`, { method: "PUT", body: { areas: areasBody, ...(isOwner ? { managesPermissions: perms } : {}) } }));
+            onSaved(await api<Person>(`/permissions/${person.id}`, { method: "PUT", body: { areas: areasBody, claude, ...(isOwner ? { managesPermissions: perms } : {}) } }));
             setSaved(true);
           })}>Save access</button>
-          {changed && <button className="btn" onClick={() => { setDraft(Object.fromEntries(areas.map((a) => [a.key, person.areas[a.key] ?? ""]))); setPerms(person.managesPermissions); }}>Undo changes</button>}
+          {changed && <button className="btn" onClick={() => { setDraft(Object.fromEntries(areas.map((a) => [a.key, person.areas[a.key] ?? ""]))); setPerms(person.managesPermissions); setClaude(person.claude); }}>Undo changes</button>}
           {saved && !changed && <span className="muted" role="status">Saved. It takes effect right away.</span>}
         </div>
       )}
@@ -125,7 +138,7 @@ export default function Permissions() {
   const data = useApi<{ areas: Area[]; people: Person[]; roleAccess: RoleAccess }>(allowed ? "/permissions" : null);
   const [selected, setSelected] = useState<string | null>(null);
   const people = data.data?.people ?? [];
-  const customCount = (p: Person) => Object.keys(p.areas).length + (p.managesPermissions && p.role !== "owner" ? 1 : 0);
+  const customCount = (p: Person) => Object.keys(p.areas).length + (p.managesPermissions && p.role !== "owner" ? 1 : 0) + (p.claude && p.role !== "owner" ? 1 : 0);
   const [filters, setFilters] = useState(NO_FILTERS);
   const setFilter = (patch: Partial<typeof NO_FILTERS>) => setFilters((f) => ({ ...f, ...patch }));
   const filtering = Object.values(filters).some(Boolean);
@@ -138,7 +151,8 @@ export default function Permissions() {
     (!filters.access ||
       (filters.access === "custom" && p.role !== "owner" && customCount(p) > 0) ||
       (filters.access === "role" && p.role !== "owner" && customCount(p) === 0) ||
-      (filters.access === "permissions" && (p.role === "owner" || p.managesPermissions))) &&
+      (filters.access === "permissions" && (p.role === "owner" || p.managesPermissions)) ||
+      (filters.access === "claude" && (p.role === "owner" || p.claude))) &&
     (!filters.area || !!p.areas[filters.area]));
   const person = shown.find((p) => p.id === selected) ?? shown.find((p) => p.role !== "owner" && p.id !== me?.user.id) ?? shown[0];
 
@@ -171,6 +185,7 @@ export default function Permissions() {
               <option value="custom">Custom access</option>
               <option value="role">Same as their role</option>
               <option value="permissions">Can manage Permissions</option>
+              <option value="claude">Can connect Claude</option>
             </select>
           </label>
           <label>Custom access in

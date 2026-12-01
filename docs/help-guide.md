@@ -151,6 +151,42 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   access** sets the defaults for each role.
 - Some menu items only appear for the roles that can use them (for example Payroll for
   admins, Hiring, Dashboard and Reports for managers).
+- **Claude** on the Permissions page: tick **Can connect Claude** for each person who may connect Claude to
+  Crewdesk (owners always can). See [Claude](#claude) below.
+
+## Claude
+
+Connect Claude (Anthropic's AI assistant) to Crewdesk and ask it about the business in plain English: "Who's
+more than 60 days past due?", "What's on Jarrett's route tomorrow?", "How did aeration do this fall against last
+year?", "Pull up the Smith account." For now Claude can only **look things up**; it can't change anything.
+
+**Who can connect:** owners always; anyone else once someone who manages permissions ticks **Can connect Claude**
+for them on **Settings → Permissions**. Claude acts as the person who connected it: it sees only what they can
+see in Crewdesk (a tech only gets their own schedule), and the check is made fresh on every question.
+
+**Connecting** (once, on each Claude account): **Settings → Claude** shows the steps and the address to copy.
+1. In Claude (claude.ai, the desktop app or the phone app), open **Settings → Connectors** and choose **Add custom
+   connector**. Name it **Crewdesk** and paste the address (it ends in **/mcp**).
+2. Click **Connect**. Crewdesk opens: sign in if asked (two-factor as usual), check it says it's you, and click
+   **Allow**. You go back to Claude, connected.
+3. In Claude Code, run the command shown on Settings → Claude, then type `/mcp` to sign in.
+4. If your Claude account is on a Team or Enterprise plan, an owner there may need to allow custom connectors first.
+
+**What Claude can look up:** customers and properties (contact details, notes, tags, balances, open invoices,
+upcoming and recent work orders, open estimates), a day's schedule (each tech's stops in route order with every
+note, like the route sheet), the waiting list, invoices (overdue, open, paid), estimates, payments, the KPI Cockpit
+with any of its filters and the list behind any number, and the names of tags, services, Map Codes and the team.
+Charging cards, refunds, voids, deleting records and changing permissions are never available to Claude.
+
+**Settings → Claude** also lists the connections (yours; everyone's for the owner and people who manage
+permissions) with **Disconnect**, and **What Claude looked up**: each question it asked Crewdesk, when, for whom,
+and what came back.
+
+**A connection ends** when it's disconnected there, when the person's **Can connect Claude** is turned off
+(right away), when they're made inactive, or when they sign out everywhere (Settings → Security). They can
+connect again by clicking Connect in Claude. Crewdesk keeps only fingerprints of the sign-in codes and tokens
+Claude uses, never the codes themselves, and only Claude's own addresses (claude.ai, claude.com) and Claude Code
+on your computer can connect.
 
 ## Signing In and Security
 

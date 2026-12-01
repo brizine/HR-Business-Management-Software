@@ -3857,3 +3857,90 @@ export const techNoteViews = pgTable(
   },
   (t) => [primaryKey({ columns: [t.noteId, t.visitId, t.employeeId] }), index("tech_note_views_visit_idx").on(t.visitId)],
 );
+
+/* ───────────── Claude (and other AI assistants) connected with OAuth ───────────── */
+
+/**
+ * Apps that connect to Crewdesk with OAuth (Claude's custom connector). Each registers itself first
+ * (dynamic client registration) with the addresses to send people back to; only Claude's own addresses
+ * and this computer (Claude Code) are taken. `secretHash`: for an app that registered with a secret.
+ */
+export const oauthClients = pgTable("oauth_clients", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  redirectUris: text("redirect_uris").array().notNull(),
+  /** "none" (a public app, proven by PKCE), "client_secret_post" or "client_secret_basic". */
+  authMethod: text("auth_method").notNull().default("none"),
+  secretHash: text("secret_hash"),
+  createdAt: createdAt(),
+});
+
+/** One-time codes from the Allow page, swapped for tokens within a few minutes. Only a hash is kept. */
+export const oauthCodes = pgTable(
+  "oauth_codes",
+  {
+    codeHash: text("code_hash").primaryKey(),
+    clientId: text("client_id").notNull().references(() => oauthClients.id, { onDelete: "cascade" }),
+    companyId: companyId(),
+    employeeId: uuid("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    redirectUri: text("redirect_uri").notNull(),
+    codeChallenge: text("code_challenge").notNull(),
+    scope: text("scope").notNull(),
+    resource: text("resource"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    /** The connection it was swapped for: disconnected if the code is ever used again. */
+    connectionId: uuid("connection_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("oauth_codes_expires_idx").on(t.expiresAt)],
+);
+
+/**
+ * A person's connected app (Claude): its current tokens (only hashes), the person's sign-in version when
+ * connected (signing out everywhere disconnects it), when it was last used, and when it was disconnected.
+ */
+export const oauthConnections = pgTable(
+  "oauth_connections",
+  {
+    id: id(),
+    companyId: companyId(),
+    employeeId: uuid("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    clientId: text("client_id").references(() => oauthClients.id, { onDelete: "set null" }),
+    clientName: text("client_name").notNull(),
+    scope: text("scope").notNull(),
+    accessHash: text("access_hash").notNull(),
+    accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }).notNull(),
+    refreshHash: text("refresh_hash").notNull(),
+    refreshExpiresAt: timestamp("refresh_expires_at", { withTimezone: true }).notNull(),
+    tokenVersion: integer("token_version").notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedById: uuid("revoked_by_id").references(() => employees.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("oauth_connections_access_idx").on(t.accessHash),
+    uniqueIndex("oauth_connections_refresh_idx").on(t.refreshHash),
+    index("oauth_connections_employee_idx").on(t.employeeId),
+    index("oauth_connections_company_idx").on(t.companyId),
+  ],
+);
+
+/** What a connected app did, one row per tool it used ("Brian via Claude: looked up customers matching Smith"). */
+export const aiActivity = pgTable(
+  "ai_activity",
+  {
+    id: id(),
+    companyId: companyId(),
+    employeeId: uuid("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").references(() => oauthConnections.id, { onDelete: "cascade" }),
+    tool: text("tool").notNull(),
+    input: jsonb("input").$type<Record<string, unknown>>().notNull().default({}),
+    ok: boolean("ok").notNull(),
+    /** A word or two on what came back ("12 customers", or the error). */
+    summary: text("summary"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("ai_activity_company_idx").on(t.companyId, t.createdAt), index("ai_activity_connection_idx").on(t.connectionId)],
+);

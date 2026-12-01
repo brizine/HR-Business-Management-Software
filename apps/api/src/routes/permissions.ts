@@ -4,8 +4,9 @@ import { z } from "zod";
 import { CONFIGURABLE_ROLES, PERMISSION_AREAS, PERMISSION_AREA_KEYS, ROLES, isInactive, maxLevel, hasRole, roleDefaultLevel, type PermissionArea, type Role, type RoleAccess } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, employeePermissions, employees } from "../db/schema";
-import { authenticate } from "../lib/auth";
+import { SWITCH_GRANTS, authenticate } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
+import { disconnectAll } from "../lib/oauth";
 
 /** Owners, and people the owner (or another permissions manager) gave Permissions access. */
 function requireManagesPermissions(req: FastifyRequest) {
@@ -20,6 +21,8 @@ const updateSchema = z.object({
   areas: areaLevels,
   /** May this person manage permissions? Only the owner can change this. */
   managesPermissions: z.boolean().optional(),
+  /** May this person connect Claude to Crewdesk (it sees what they can see)? */
+  claude: z.boolean().optional(),
 });
 
 async function roleAccessOf(companyId: string): Promise<RoleAccess> {
@@ -51,8 +54,9 @@ async function listFor(companyId: string) {
           lastName: e.lastName,
           role: e.role,
           title: e.title,
-          areas: Object.fromEntries(mine.filter((g) => g.area !== "permissions").map((g) => [g.area, g.level])),
+          areas: Object.fromEntries(mine.filter((g) => !(SWITCH_GRANTS as readonly string[]).includes(g.area)).map((g) => [g.area, g.level])),
           managesPermissions: e.role === "owner" || mine.some((g) => g.area === "permissions"),
+          claude: e.role === "owner" || mine.some((g) => g.area === "claude"),
         };
       }),
   };
@@ -106,11 +110,15 @@ const routes: FastifyPluginAsync = async (app) => {
       rows.push({ area, level });
     }
     const keepPerms = body.managesPermissions ?? currentPerms;
+    const hadClaude = current.some((g) => g.area === "claude");
+    const keepClaude = body.claude ?? hadClaude;
     await db.transaction(async (tx) => {
       await tx.delete(employeePermissions).where(eq(employeePermissions.employeeId, target.id));
-      const values = [...rows, ...(keepPerms ? [{ area: "permissions", level: "admin" as Role }] : [])];
+      const values = [...rows, ...(keepPerms ? [{ area: "permissions", level: "admin" as Role }] : []), ...(keepClaude ? [{ area: "claude", level: "employee" as Role }] : [])];
       if (values.length) await tx.insert(employeePermissions).values(values.map((v) => ({ ...v, companyId: req.user.companyId, employeeId: target.id })));
     });
+    // Claude taken away: their connections end now (they'd stop working anyway).
+    if (hadClaude && !keepClaude) await disconnectAll(target.id, req.user.sub);
     return (await listFor(req.user.companyId)).people.find((p) => p.id === target.id);
   });
 };

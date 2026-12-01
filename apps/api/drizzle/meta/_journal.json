@@ -925,6 +925,13 @@
       "when": 1796072087336,
       "tag": "0131_chemical_notice_default_none",
       "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1796087562354,
+      "tag": "0132_claude_connector",
+      "breakpoints": true
     }
   ]
 }
