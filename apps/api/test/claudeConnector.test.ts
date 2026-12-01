@@ -122,7 +122,7 @@ describe("Claude connector: signing in", () => {
     const { challenge } = pkce();
     const q = authorizeQuery(ID.client, challenge);
     const owner = await call("GET", `/oauth/request?${q}`, "owner");
-    expect(owner.body).toMatchObject({ app: { name: "Claude", host: "claude.ai" }, person: "Bri Owner", allowed: true });
+    expect(owner.body).toMatchObject({ app: { name: "Claude", host: "claude.ai" }, person: "Bri Owner", company: { name: "Claude Co", test: false }, allowed: true });
     expect(owner.body.canSee).toEqual(expect.arrayContaining(["Search customers", "KPI Cockpit", "A day's schedule"]));
     const mia = await call("GET", `/oauth/request?${q}`, "mia");
     expect(mia.body.allowed).toBe(false);
@@ -130,6 +130,10 @@ describe("Claude connector: signing in", () => {
     const denied = await call("POST", "/oauth/deny", "mia", Object.fromEntries(new URLSearchParams(q)));
     expect(new URL(denied.body.redirect).searchParams.get("error")).toBe("access_denied");
     expect((await call("GET", `/oauth/request?${q}`, null)).status).toBe(401);
+    // In the test company, the Allow page says so (a connection is to the company you're in).
+    expect((await call("POST", "/auth/test-company", "owner", {})).status).toBe(200);
+    T.ownerTest = (await call("POST", "/auth/test-company/open", "owner", {})).body.token;
+    expect((await call("GET", `/oauth/request?${q}`, "ownerTest")).body.company).toEqual({ name: "Claude Co (Test)", test: true });
   });
 
   it("swaps the code for tokens only with the right PKCE verifier, and only once", async () => {

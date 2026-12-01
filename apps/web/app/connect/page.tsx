@@ -12,7 +12,7 @@ import { ErrorBox } from "@/components/ui";
  * sign in first and come straight back here.
  */
 
-type Request = { app: { name: string; host: string }; person: string; allowed: boolean; server: string; canSee: string[] };
+type Request = { app: { name: string; host: string }; person: string; company: { name: string; test: boolean }; allowed: boolean; server: string; canSee: string[] };
 
 function Connect() {
   const params = useSearchParams();
@@ -43,10 +43,23 @@ function Connect() {
         ) : !req ? <p className="muted">Checking…</p> : (
           <>
             <h1>{req.app.name} wants to connect to Crewdesk</h1>
-            <p className="muted" style={{ margin: 0 }}>Signed in as <strong>{req.person}</strong>. Not you? <Link href={`/login?next=${encodeURIComponent(`/connect?${query}`)}`}>Sign in as someone else</Link>.</p>
+            <p className="muted" style={{ margin: 0 }}>
+              Signed in as <strong>{req.person}</strong> at <strong>{req.company.name}</strong>. Not you? <Link href={`/login?next=${encodeURIComponent(`/connect?${query}`)}`}>Sign in as someone else</Link>.
+            </p>
+            {req.company.test && (
+              <div className="connect-test" role="note">
+                <strong>This is your test company.</strong> {req.app.name} would see its sample customers and test data, not your real ones.
+                <div className="row" style={{ marginTop: 8 }}>
+                  <button type="button" className="btn sm primary" disabled={act.busy} onClick={() => act.run(async () => { await api("/auth/test-company/back", { method: "POST" }); window.location.reload(); })}>
+                    Switch to the real company
+                  </button>
+                  <span className="muted" style={{ fontSize: 13 }}>or Allow below to connect the test company.</span>
+                </div>
+              </div>
+            )}
             {req.allowed ? (
               <>
-                <p style={{ margin: 0 }}>{req.app.name} will act as you: it sees only what you can see in Crewdesk, and for now it can only look things up, not change anything.</p>
+                <p style={{ margin: 0 }}>{req.app.name} will act as you in <strong>{req.company.name}</strong>: it sees only what you can see there, and for now it can only look things up, not change anything.</p>
                 {req.canSee.length > 0 && (
                   <div>
                     <div className="muted" style={{ fontSize: 13 }}>It will be able to use:</div>

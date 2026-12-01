@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "../db";
-import { aiActivity, employees, oauthConnections } from "../db/schema";
+import { aiActivity, companies, employees, oauthConnections } from "../db/schema";
 import { authenticate } from "../lib/auth";
 import { HttpError, notFound } from "../lib/errors";
 import { answerMcp, routeRunner, toolsFor } from "../lib/mcp";
@@ -92,13 +92,16 @@ export const claudeAppRoutes: FastifyPluginAsync = async (app) => {
   /** Everyone's connections and activity: the owner, and people who manage permissions. */
   const seesAll = (req: FastifyRequest) => req.user.role === "owner" || !!req.user.managesPermissions;
 
-  /** The Allow page: who's asking, who's signed in, whether they may, and what Claude will be able to see. */
+  /** The Allow page: who's asking, who's signed in and to which company, whether they may, and what Claude will be able to see. */
   app.get("/request", async (req) => {
     const a = await asked(req, req.query);
     const e = await me(req);
+    const [co] = await db.select({ name: companies.name, testOf: companies.testOfCompanyId }).from(companies).where(eq(companies.id, e.companyId));
     const tools = toolsFor({ employee: e, access: { areas: req.user.areas ?? {}, managesPermissions: !!req.user.managesPermissions, claude: !!req.user.claude } } as Connected);
     return {
       app: appLabel(a.client.name, a.redirectUri), person: `${e.firstName} ${e.lastName}`.trim(), allowed: !!req.user.claude,
+      // Which company Claude will see (a connection belongs to the company you're in when you click Allow).
+      company: { name: co?.name ?? "", test: !!co?.testOf },
       server: mcpUrl(req), canSee: tools.map((t) => t.title),
     };
   });
