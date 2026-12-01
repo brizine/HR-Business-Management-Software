@@ -8,7 +8,7 @@ import { accessOf } from "../lib/auth";
 import { answerMcp, changeToolsFor, routeRunner, toolsFor } from "../lib/mcp";
 import {
   OAuthError, appLabel, authorizationServerMetadata, backTo, checkAuthorize, connectedBy, exchange, issueCode, mcpUrl, protectedResourceMetadata,
-  WRITE_SCOPE, registerClient, revokeToken, siteUrl, type AuthorizeQuery,
+  SEND_SCOPE, WRITE_SCOPE, registerClient, revokeToken, siteUrl, type AuthorizeQuery,
 } from "../lib/oauth";
 
 /**
@@ -79,8 +79,18 @@ export const claudePublicRoutes: FastifyPluginAsync<{ apiPrefix: string; root: F
   app.delete("/mcp", noStream);
 };
 
-/** What a connection can do now: make changes (allowed when connected, and still), look things up, or look up until reconnected. */
-const canChangeNow = (scope: string, mayChange: boolean) => (scope.split(" ").includes(WRITE_SCOPE) ? (mayChange ? "change" : "lookup") : mayChange ? "reconnect" : "lookup");
+const RANK = { lookup: 0, change: 1, send: 2 } as const;
+type Ability = keyof typeof RANK;
+/**
+ * What a connection can do now: the lesser of what it was allowed when connected and what the person may do now; and
+ * whether reconnecting would let it do more (the person was allowed more after connecting).
+ */
+function abilityNow(scope: string, access: { claudeChanges: boolean; claudeSends?: boolean }): { can: Ability; reconnect: boolean } {
+  const s = scope.split(" ");
+  const granted: Ability = s.includes(SEND_SCOPE) ? "send" : s.includes(WRITE_SCOPE) ? "change" : "lookup";
+  const may: Ability = access.claudeSends ? "send" : access.claudeChanges ? "change" : "lookup";
+  return { can: RANK[granted] <= RANK[may] ? granted : may, reconnect: RANK[may] > RANK[granted] };
+}
 
 /** Under the API, signed in: the Allow page, and Settings → Claude (connections and what they did). */
 export const claudeAppRoutes: FastifyPluginAsync = async (app) => {
@@ -101,20 +111,20 @@ export const claudeAppRoutes: FastifyPluginAsync = async (app) => {
     const a = await asked(req, req.query);
     const e = await me(req);
     const [co] = await db.select({ name: companies.name, testOf: companies.testOfCompanyId }).from(companies).where(eq(companies.id, e.companyId));
-    const access = { areas: req.user.areas ?? {}, managesPermissions: !!req.user.managesPermissions, claude: !!req.user.claude, claudeChanges: !!req.user.claudeChanges };
+    const access = { areas: req.user.areas ?? {}, managesPermissions: !!req.user.managesPermissions, claude: !!req.user.claude, claudeChanges: !!req.user.claudeChanges, claudeSends: !!req.user.claudeSends };
     const tools = toolsFor({ employee: e, access });
     const changes = changeToolsFor({ employee: e, access }, { asIfAllowed: true });
     return {
       app: appLabel(a.client.name, a.redirectUri), person: `${e.firstName} ${e.lastName}`.trim(), allowed: !!req.user.claude,
       // Which company Claude will see (a connection belongs to the company you're in when you click Allow).
       company: { name: co?.name ?? "", test: !!co?.testOf },
-      server: mcpUrl(req), canSee: tools.map((t) => t.title), canChange: changes.map((t) => t.title),
+      server: mcpUrl(req), canSee: tools.map((t) => t.title), canChange: changes.filter((t) => !t.sends).map((t) => t.title), canSend: changes.filter((t) => t.sends).map((t) => t.title),
     };
   });
   app.post("/approve", async (req) => {
     const a = await asked(req, req.body);
     if (!req.user.claude) throw new HttpError(403, "Your Crewdesk access doesn't include Claude. Ask the owner to turn on Claude for you on Settings → Permissions.");
-    const code = await issueCode(a, await me(req), { changes: !!req.user.claudeChanges });
+    const code = await issueCode(a, await me(req), { changes: !!req.user.claudeChanges, sends: !!req.user.claudeSends });
     return { redirect: backTo(req, a.redirectUri, { code, state: a.state }) };
   });
   app.post("/deny", async (req) => {
@@ -131,8 +141,8 @@ export const claudeAppRoutes: FastifyPluginAsync = async (app) => {
       seesAll: seesAll(req), allowed: !!req.user.claude,
       connections: await Promise.all(rows.map(async ({ c, first, last, role }) => ({
         id: c.id, app: c.clientName, person: `${first} ${last}`.trim(), mine: c.employeeId === req.user.sub, connectedAt: c.createdAt, lastUsedAt: c.lastUsedAt,
-        // "change": it may make changes they confirm; "lookup": looking things up only; "reconnect": they may now allow changes, but it was connected before.
-        can: canChangeNow(c.scope, (await accessOf({ id: c.employeeId, companyId: c.companyId, role })).claudeChanges),
+        // What it can do now (look things up, make changes, or also send, each confirmed), and whether reconnecting would let it do more.
+        ...abilityNow(c.scope, await accessOf({ id: c.employeeId, companyId: c.companyId, role })),
       }))),
     };
   });

@@ -26,6 +26,8 @@ import { accessOf } from "./auth";
 export const SCOPE = "crewdesk";
 /** Granted too when the person may let Claude make changes (each confirmed) when they click Allow. */
 export const WRITE_SCOPE = "crewdesk:write";
+/** Granted too when the person may let Claude send to customers (each confirmed) when they click Allow. */
+export const SEND_SCOPE = "crewdesk:send";
 export const ACCESS_SECONDS = 3600;
 const REFRESH_DAYS = 90;
 const CODE_SECONDS = 300;
@@ -52,7 +54,7 @@ export function protectedResourceMetadata(req: FastifyRequest) {
   return {
     resource: mcpUrl(req),
     authorization_servers: [siteUrl(req)],
-    scopes_supported: [SCOPE, WRITE_SCOPE],
+    scopes_supported: [SCOPE, WRITE_SCOPE, SEND_SCOPE],
     bearer_methods_supported: ["header"],
     resource_name: "Crewdesk",
   };
@@ -65,7 +67,7 @@ export function authorizationServerMetadata(req: FastifyRequest) {
     token_endpoint: `${site}/oauth/token`,
     registration_endpoint: `${site}/oauth/register`,
     revocation_endpoint: `${site}/oauth/revoke`,
-    scopes_supported: [SCOPE, WRITE_SCOPE],
+    scopes_supported: [SCOPE, WRITE_SCOPE, SEND_SCOPE],
     response_types_supported: ["code"],
     response_modes_supported: ["query"],
     grant_types_supported: ["authorization_code", "refresh_token"],
@@ -159,12 +161,12 @@ export async function claudeAllowed(e: typeof employees.$inferSelect) {
   return (await accessOf(e)).claude;
 }
 
-/** The person said Allow: a one-time code for the app to swap for tokens (with changes, when they may allow them). */
-export async function issueCode(a: AuthorizeRequest, e: typeof employees.$inferSelect, o: { changes: boolean }) {
+/** The person said Allow: a one-time code for the app to swap for tokens (with changes and sending, when they may allow them). */
+export async function issueCode(a: AuthorizeRequest, e: typeof employees.$inferSelect, o: { changes: boolean; sends?: boolean }) {
   const code = newSecret("cdc");
   await db.insert(oauthCodes).values({
     codeHash: hashOf(code), clientId: a.client.id, companyId: e.companyId, employeeId: e.id, redirectUri: a.redirectUri,
-    codeChallenge: a.challenge, scope: o.changes ? `${SCOPE} ${WRITE_SCOPE}` : SCOPE, resource: a.resource, expiresAt: new Date(Date.now() + CODE_SECONDS * 1000),
+    codeChallenge: a.challenge, scope: [SCOPE, ...(o.changes ? [WRITE_SCOPE] : []), ...(o.changes && o.sends ? [SEND_SCOPE] : [])].join(" "), resource: a.resource, expiresAt: new Date(Date.now() + CODE_SECONDS * 1000),
   });
   // Old, unused codes aren't needed.
   await db.delete(oauthCodes).where(lt(oauthCodes.expiresAt, new Date(Date.now() - 86_400_000)));
@@ -277,6 +279,8 @@ export async function connectedBy(token: string): Promise<Connected | null> {
 
 /** May this connection make changes now? It was allowed when connected, and the person still may. */
 export const canChange = (c: Pick<Connected, "connection" | "access">) => c.connection.scope.split(" ").includes(WRITE_SCOPE) && c.access.claudeChanges;
+/** May this connection send to customers now? Allowed when connected, and the person still may. */
+export const canSend = (c: Pick<Connected, "connection" | "access">) => c.connection.scope.split(" ").includes(SEND_SCOPE) && !!c.access.claudeSends;
 
 /** Ends a person's connections (the Claude switch was turned off, or they disconnected). */
 export async function disconnectAll(employeeId: string, by: string | null) {

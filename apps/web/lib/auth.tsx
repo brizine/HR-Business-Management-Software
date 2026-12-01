@@ -8,7 +8,7 @@ export interface Me {
   user: { id: string; firstName: string; lastName: string; email: string; role: Role; employmentType?: string };
   company: { id: string; name: string; hasLogo?: boolean; logoUpdatedAt?: string | null; isTest?: boolean };
   /** Access by area from the Permissions page (levels that differ from their role). */
-  access?: { areas: AreaLevels; managesPermissions: boolean; /** May connect Claude (Permissions page; owners always). */ claude?: boolean; /** And let it make changes they confirm. */ claudeChanges?: boolean; /** Admins, and people an admin added to Chemical Tracking. */ chemicalTracking?: boolean; /** Customers & billing managers, and people picked to answer texts. */ texting?: boolean };
+  access?: { areas: AreaLevels; managesPermissions: boolean; /** May connect Claude (Permissions page; owners always). */ claude?: boolean; /** And let it make changes they confirm. */ claudeChanges?: boolean; /** And send to customers, each confirmed. */ claudeSends?: boolean; /** Admins, and people an admin added to Chemical Tracking. */ chemicalTracking?: boolean; /** Customers & billing managers, and people picked to answer texts. */ texting?: boolean };
 }
 
 interface AuthCtx {

@@ -149,7 +149,7 @@ describe("Claude connector: signing in", () => {
     const t = await token({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: ID.client, redirect_uri: CALLBACK });
     expect(t.status).toBe(200);
     // Owners may let Claude make changes, so the connection is allowed to.
-    expect(t.body).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "crewdesk crewdesk:write" });
+    expect(t.body).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "crewdesk crewdesk:write crewdesk:send" });
     expect((await mcp(t.body.access_token, "ping")).status).toBe(200);
     // Used again: someone else may have it, so what it made is disconnected.
     expect((await token({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: ID.client, redirect_uri: CALLBACK })).body.error).toBe("invalid_grant");

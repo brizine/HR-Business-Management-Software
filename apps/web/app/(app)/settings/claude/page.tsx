@@ -11,8 +11,8 @@ import { SettingsTabs } from "@/components/settings-tabs";
  * for the owner and permission managers) with Disconnect, and everything Claude looked up or changed.
  */
 
-type Connection = { id: string; app: string; person: string; mine: boolean; connectedAt: string; lastUsedAt: string | null; can: "change" | "lookup" | "reconnect" };
-const CAN: Record<Connection["can"], string> = { change: "Looks up and makes changes (each confirmed)", lookup: "Looks things up", reconnect: "Looks things up. Reconnect in Claude to let it make changes" };
+type Connection = { id: string; app: string; person: string; mine: boolean; connectedAt: string; lastUsedAt: string | null; can: "send" | "change" | "lookup"; reconnect: boolean };
+const CAN: Record<Connection["can"], string> = { send: "Looks up, makes changes and sends (each confirmed)", change: "Looks up and makes changes (each confirmed)", lookup: "Looks things up" };
 type Activity = { id: string; at: string; person: string; app: string; tool: string; input: Record<string, unknown>; ok: boolean; summary: string | null };
 
 const TOOL_NAMES: Record<string, string> = {
@@ -21,6 +21,7 @@ const TOOL_NAMES: Record<string, string> = {
   list_payments: "Listed payments", get_kpis: "Looked at the KPI Cockpit", get_kpi_list: "Opened a KPI's list", get_lists: "Looked up tags, services and names",
   add_customer: "Add a customer", add_property: "Add a property", tag_customer: "Tag a customer", add_note: "Add a note", create_work_order: "Create a work order",
   schedule_work_order: "Schedule a work order", add_tech_note: "Note for the tech", draft_estimate: "Draft an estimate", draft_invoices: "Draft invoices",
+  send_estimate: "Send an estimate", send_invoice: "Send an invoice", text_customer: "Text a customer", email_customer: "Email a customer",
 };
 const asked = (input: Record<string, unknown>) => Object.entries(input).filter(([k, v]) => k !== "confirm" && v !== "" && v != null)
   .map(([k, v]) => `${k.replace(/_/g, " ")}: ${typeof v === "object" ? JSON.stringify(v).replace(/[{}"[\]]/g, "").replace(/,/g, ", ").replace(/:/g, ": ") : String(v)}`).join(", ");
@@ -72,8 +73,10 @@ export default function ClaudeSettings() {
             </p>
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>
               Claude acts as you: it sees only what you can see in Crewdesk. If your access includes changes (Settings → Permissions), it can add customers, properties, tags, notes,
-              work orders and tech notes, schedule work, and draft estimates and invoices, but it shows you each change first and does it only after you say yes.
-              Charging cards, refunds, voids, deleting and sending to customers stay in Crewdesk. Everything it does is listed below.
+              work orders and tech notes, schedule work, and draft estimates and invoices; if it also includes sending, it can send an estimate or an invoice and text or email
+              a customer, one at a time. It shows you each change or message first (who it goes to, and the words) and does it only after you say yes. Charging a card
+              directly, refunds, voids and deleting stay in Crewdesk (sending an invoice to a customer on autopay charges their card, as it does from Crewdesk; the preview says so).
+              Everything it does is listed below.
             </p>
           </>
         )}
@@ -90,7 +93,7 @@ export default function ClaudeSettings() {
                 <tr key={c.id}>
                   <td>{c.app}</td>
                   {seesAll && <td>{c.person}{c.mine ? " (you)" : ""}</td>}
-                  <td className={c.can === "reconnect" ? "muted" : undefined}>{CAN[c.can]}</td>
+                  <td>{CAN[c.can]}{c.reconnect && <div className="muted" style={{ fontSize: 12 }}>Reconnect in Claude to let it do more</div>}</td>
                   <td>{fmtDateTime(c.connectedAt)}</td>
                   <td>{c.lastUsedAt ? fmtDateTime(c.lastUsedAt) : "Not yet"}</td>
                   <td><button type="button" className="btn sm danger" disabled={act.busy} onClick={() => disconnect(c)}>Disconnect</button></td>

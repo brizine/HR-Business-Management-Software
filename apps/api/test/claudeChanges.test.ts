@@ -74,7 +74,7 @@ describe("Claude making changes", () => {
     const allow = await call("GET", `/oauth/request?${q}`, "owner");
     expect(allow.body.canChange).toEqual(expect.arrayContaining(["Add a customer", "Create a work order", "Draft an estimate"]));
     const t = await connect("owner");
-    expect(t.scope).toBe("crewdesk crewdesk:write");
+    expect(t.scope).toBe("crewdesk crewdesk:write crewdesk:send");
     T.ownerAccess = t.access_token;
     expect(await toolNames(T.ownerAccess)).toEqual(expect.arrayContaining(["search_customers", "add_customer", "add_property", "tag_customer", "add_note", "create_work_order", "schedule_work_order", "add_tech_note", "draft_estimate", "draft_invoices"]));
   });
@@ -178,7 +178,7 @@ describe("Claude making changes", () => {
     expect((await call("GET", "/auth/me", "mia")).body.access.claudeChanges).toBe(true);
     // The old connection was allowed to look only: reconnect first.
     expect((await tool(t.access_token, "add_customer", { first_name: "X", email: "x@example.com" })).error.message).toMatch(/connect again/);
-    expect((await call("GET", "/oauth/connections", "owner")).body.connections.find((c: any) => c.person === "Mia Staff").can).toBe("reconnect");
+    expect((await call("GET", "/oauth/connections", "owner")).body.connections.find((c: any) => c.person === "Mia Staff")).toMatchObject({ can: "lookup", reconnect: true });
     t = await connect("mia");
     expect(t.scope).toBe("crewdesk crewdesk:write");
     expect(await toolNames(t.access_token)).toContain("add_customer");

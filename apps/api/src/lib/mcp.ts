@@ -6,7 +6,8 @@ import { KPI_DETAILS, hasRole, kpiMonthLabel, roleInArea, type KpiCockpit, type 
 import { db } from "../db";
 import { aiActivity, crmTags, employees, mapCodes, serviceTypes } from "../db/schema";
 import { WRITE_TOOLS, codeMatches, confirmCode } from "./claudeChanges";
-import { canChange, type Connected } from "./oauth";
+import { SEND_TOOLS } from "./claudeSends";
+import { canChange, canSend, type Connected } from "./oauth";
 
 /**
  * Crewdesk's MCP server (Model Context Protocol, Streamable HTTP, answered as plain JSON): what Claude
@@ -18,6 +19,7 @@ import { canChange, type Connected } from "./oauth";
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SERVER = { name: "crewdesk", title: "Crewdesk", version: "1.0.0" };
 const CHANGES_NOTE = "You can also make changes (add customers and properties, tags, notes, work orders, tech notes, draft estimates and invoices), always in two steps: call the tool without confirm to get a preview (nothing changes), show the preview to the person, and only after they say yes call it again with the same details and the confirm code. Never confirm on your own.";
+const SENDS_NOTE = " You can also send to customers (an estimate, an invoice, a text or an email, one customer at a time) the same way: show the person the whole preview, including who it goes to and the words, and send only after they say yes. Never send anything the person hasn't seen and approved.";
 const INSTRUCTIONS = [
   "Crewdesk is the business software for a lawn care and pest control company: customers and their properties (service addresses),",
   "work orders (one visit to a property, with services), the waiting list (work orders with no date yet), estimates, invoices and payments,",
@@ -343,10 +345,16 @@ const roleAllows = (who: Pick<Connected, "employee" | "access">, t: { min: Role;
 export function toolsFor(who: Pick<Connected, "employee" | "access">) {
   return TOOLS.filter((t) => roleAllows(who, t));
 }
-/** The change tools offered: the connection was allowed to make changes, the person still may, and their role can. */
+/** Every tool that changes something or sends something. */
+const CHANGE_TOOLS = [...WRITE_TOOLS, ...SEND_TOOLS];
+/**
+ * The change tools offered: the connection was allowed to make changes (and, for the sending ones, to send), the
+ * person still may, and their role can.
+ */
 export function changeToolsFor(who: Connected | (Pick<Connected, "employee" | "access"> & { connection?: undefined }), o: { asIfAllowed?: boolean } = {}) {
-  const allowed = o.asIfAllowed ? who.access.claudeChanges : who.connection ? canChange(who as Connected) : false;
-  return allowed ? WRITE_TOOLS.filter((t) => roleAllows(who, t)) : [];
+  const changes = o.asIfAllowed ? who.access.claudeChanges : who.connection ? canChange(who as Connected) : false;
+  const sends = o.asIfAllowed ? !!who.access.claudeSends : who.connection ? canSend(who as Connected) : false;
+  return CHANGE_TOOLS.filter((t) => (t.sends ? changes && sends : changes) && roleAllows(who, t));
 }
 
 /* ───────────── JSON-RPC ───────────── */
@@ -382,7 +390,7 @@ async function answerOne(m: Msg, who: Connected, run: Pick<Ctx, "get" | "send">)
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[1],
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER,
-        instructions: `${changes.length ? INSTRUCTIONS.replace("Everything here is read-only.", CHANGES_NOTE) : INSTRUCTIONS} You're connected as ${who.employee.firstName} ${who.employee.lastName} at ${who.company.name}.`,
+        instructions: `${changes.length ? INSTRUCTIONS.replace("Everything here is read-only.", CHANGES_NOTE + (changes.some((t) => t.sends) ? SENDS_NOTE : "")) : INSTRUCTIONS} You're connected as ${who.employee.firstName} ${who.employee.lastName} at ${who.company.name}.`,
       });
     }
     case "ping": return ok(m.id, {});
@@ -390,7 +398,7 @@ async function answerOne(m: Msg, who: Connected, run: Pick<Ctx, "get" | "send">)
       return ok(m.id, {
         tools: [
           ...toolsFor(who).map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: jsonSchema(t.input), annotations: { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } })),
-          ...changes.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: jsonSchema(t.input), annotations: { title: t.title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } })),
+          ...changes.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: jsonSchema(t.input), annotations: { title: t.title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: !!t.sends } })),
         ],
       });
     case "tools/call": {
@@ -398,10 +406,13 @@ async function answerOne(m: Msg, who: Connected, run: Pick<Ctx, "get" | "send">)
       const t = toolsFor(who).find((x) => x.name === name);
       const w = changes.find((x) => x.name === name);
       if (!t && !w) {
-        const known = TOOLS.some((x) => x.name === name) || WRITE_TOOLS.some((x) => x.name === name);
-        const why = WRITE_TOOLS.some((x) => x.name === name) && !canChange(who)
+        const known = TOOLS.some((x) => x.name === name) || CHANGE_TOOLS.some((x) => x.name === name);
+        const sending = SEND_TOOLS.some((x) => x.name === name);
+        const why = CHANGE_TOOLS.some((x) => x.name === name) && !canChange(who)
           ? (who.access.claudeChanges ? "This connection was made before changes were allowed: disconnect Crewdesk in Claude and connect again to let Claude make changes." : "Your Crewdesk access lets Claude look things up but not make changes (Settings → Permissions).")
-          : `Your Crewdesk access doesn't include ${name}.`;
+          : sending && !canSend(who)
+            ? (who.access.claudeSends ? "This connection was made before sending was allowed: disconnect Crewdesk in Claude and connect again to let Claude send to customers." : "Your Crewdesk access lets Claude make changes but not send anything to customers (Settings → Permissions).")
+            : `Your Crewdesk access doesn't include ${name}.`;
         return fail(m.id, -32602, known ? why : `Unknown tool: ${name}`);
       }
       const input = (t ?? w)!.input;
@@ -418,14 +429,16 @@ async function answerOne(m: Msg, who: Connected, run: Pick<Ctx, "get" | "send">)
         // A change: a preview and a code first; done only with that code and the same details.
         const { confirm, ...details } = args.data as Record<string, unknown> & { confirm?: string };
         const planned = await w!.plan(ctx, details);
+        // The code covers the details, and the state they were previewed against (so an edit in between means a new preview).
+        const signed = planned.stamp ? { ...details, "~state": planned.stamp } : details;
         if (!confirm) {
-          const code = confirmCode(who.connection.id, name, details);
+          const code = confirmCode(who.connection.id, name, signed);
           await log(true, `Previewed: ${planned.preview.split("\n").map((l) => l.trim()).filter(Boolean).join(" ").slice(0, 300)}`);
           return ok(m.id, { content: [{ type: "text", text: `NOTHING HAS CHANGED YET. Here is what ${w!.title.toLowerCase()} would do:\n\n${planned.preview}\n\nShow this to the person and ask them to confirm. Only if they say yes, call ${name} again with exactly the same details plus confirm: "${code}" (good for about 10 minutes).` }] });
         }
-        if (!codeMatches(confirm, who.connection.id, name, details)) {
+        if (!codeMatches(confirm, who.connection.id, name, signed)) {
           await log(false, "Confirmation code didn't match");
-          return ok(m.id, { content: [{ type: "text", text: "That confirmation code doesn't match these details, or it's more than 10–20 minutes old. Nothing was changed. Call again without confirm for a fresh preview." }], isError: true });
+          return ok(m.id, { content: [{ type: "text", text: "That confirmation code doesn't match these details (or what they're about changed since the preview), or it's more than 10–20 minutes old. Nothing was changed or sent. Call again without confirm for a fresh preview, and show it to the person again." }], isError: true });
         }
         const r = await planned.apply();
         await log(true, `Done: ${r.summary}`);

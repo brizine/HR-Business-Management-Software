@@ -152,7 +152,8 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
 - Some menu items only appear for the roles that can use them (for example Payroll for
   admins, Hiring, Dashboard and Reports for managers).
 - **Claude** on the Permissions page: choose whether each person may connect Claude to Crewdesk, and whether it
-  may only look things up or also make changes they confirm (owners always can do both). See [Claude](#claude) below.
+  may only look things up, also make changes they confirm, or also send to customers (each confirmed). Owners always
+  can do all three. See [Claude](#claude) below.
 - **Settings → API** (admins): keys and webhooks for other software. See [API and Webhooks](#api-and-webhooks).
 
 ## Claude
@@ -160,10 +161,13 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
 Connect Claude (Anthropic's AI assistant) to Crewdesk and ask it about the business in plain English: "Who's
 more than 60 days past due?", "What's on Jarrett's route tomorrow?", "How did aeration do this fall against last
 year?", "Pull up the Smith account." People allowed to can also have it **make changes**: "Add the Joneses at
-412 Elm and put a spring aeration on the waiting list", always shown to them first and done only once they say yes.
+412 Elm and put a spring aeration on the waiting list", and, when allowed, **send** to a customer: "Send the
+Joneses their estimate", "Text Mrs. Lee that we're running late". Each is shown to them first and done only once
+they say yes.
 
 **Who can connect:** owners always; anyone else once someone who manages permissions sets their **Claude** row on
-**Settings → Permissions** to **look things up**, or to **look things up and make changes**. Claude acts as the person who connected it: it sees only what they can
+**Settings → Permissions** to **look things up**, to **look things up and make changes**, or to **also send to
+customers**. Claude acts as the person who connected it: it sees only what they can
 see in Crewdesk (a tech only gets their own schedule), and the check is made fresh on every question.
 
 **Connecting** (once, on each Claude account): **Settings → Claude** shows the steps and the address to copy.
@@ -178,29 +182,45 @@ see in Crewdesk (a tech only gets their own schedule), and the check is made fre
 upcoming and recent work orders, open estimates), a day's schedule (each tech's stops in route order with every
 note, like the route sheet), the waiting list, invoices (overdue, open, paid), estimates, payments, the KPI Cockpit
 with any of its filters and the list behind any number, and the names of tags, services, Map Codes and the team.
-Charging cards, refunds, voids, deleting records, changing permissions and sending anything to customers are
-never available to Claude.
+Charging a card directly, refunds, voids, deleting records and changing permissions are never available to Claude.
 
 **What Claude can change** (when the person's access allows it, and within what they can do in Crewdesk):
 add a customer, add a property, add or remove a customer's tags, add a note to a customer or property (dated and
 signed "via Claude"), create a work order (on a date, or on the waiting list), schedule or move a work order and
 assign techs, add a note for the tech, draft an estimate, and draft invoices for completed work. Estimates and
-invoices stay drafts: nothing goes out to the customer until someone sends it from Crewdesk.
+invoices it drafts stay drafts until they're sent, by someone in Crewdesk or by Claude when sending is allowed.
+
+**What Claude can send** (when the person's access includes sending, one customer at a time, always to the email
+address and mobile number on file, never to one Claude was told):
+- **An estimate**, by email (with the PDF and the link to accept it online), by text, or both; by the customer's own
+  delivery choices unless you say otherwise. It's then marked as sent, as from the estimate's Send button.
+- **An invoice**, by email (to the customer and contacts marked to get invoices, with the PDF and a pay link), onto
+  the print queue to be mailed (Invoices → To mail), or both. Exactly as the invoice's Send button does: a draft
+  gets its number, credit or a prepayment on the account is used first, a text goes too when the customer gets
+  invoices by text, and **autopay then charges the card or bank account on file**. The preview says when it will.
+- **A text** to a customer, in your words, from the business's texting number (it shows in their texts in Crewdesk).
+  Customers who replied STOP can't be texted.
+- **An email** to a customer, in your words, inside your letterhead with the footer and an unsubscribe link. It's
+  listed with your other emails to customers. Customers who unsubscribed don't get it.
 
 **Every change is confirmed.** Claude first asks Crewdesk what the change would do and shows you, for example the
 customer, the property, the services with their prices, tax and trip charge, and the date and techs. Nothing has
 changed at that point. Only when you say yes does Claude make exactly that change, with a one-time confirmation
 code that works for 10 minutes and only for that exact change; if anything is different, it has to show you again.
+For sending, the preview shows who it goes to and the words as the customer will get them (the email's subject and
+text, the text message), plus what else happens (an invoice's new number, autopay). If the estimate or invoice is
+changed after the preview, or the customer's email or number changes, the code no longer works and Claude has to
+show you the new version first.
 
 **Settings → Claude** also lists the connections (yours; everyone's for the owner and people who manage
 permissions) with **Disconnect** and what each can do, and **What Claude looked up and changed**: each question
-it asked Crewdesk, each change it showed you to confirm, and each change it made (in green), when, for whom, and
-what came back.
+it asked Crewdesk, each change or message it showed you to confirm, and each change it made or thing it sent (in
+green), when, for whom, and what came back.
 
-**Connected before changes were allowed?** A connection made when the person could only look things up keeps
-looking things up. After their access is changed, disconnect Crewdesk in Claude (Settings → Connectors) and connect
-again; Settings → Claude shows "Reconnect in Claude to let it make changes" until then. Turning changes off takes
-effect right away, without reconnecting.
+**Connected before changes or sending were allowed?** A connection keeps what the person was allowed when they
+connected it. After their access is raised, disconnect Crewdesk in Claude (Settings → Connectors) and connect
+again; Settings → Claude shows "Reconnect in Claude to let it do more" until then. Lowering someone's access (or
+turning sending off) takes effect right away, without reconnecting.
 
 **A connection ends** when it's disconnected there, when the person's **Claude** access is turned off
 (right away), when they're made inactive, or when they sign out everywhere (Settings → Security). They can

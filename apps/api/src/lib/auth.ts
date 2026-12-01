@@ -36,6 +36,8 @@ export interface AuthUser {
   claude?: boolean;
   /** Loaded per request: may Claude make changes for them (after they confirm)? (Owners always.) */
   claudeChanges?: boolean;
+  /** Loaded per request: may Claude also send to customers for them (after they confirm)? (Owners always.) */
+  claudeSends?: boolean;
 }
 
 declare module "@fastify/jwt" {
@@ -127,8 +129,9 @@ export async function accessOf(row: Pick<EmployeeRow, "id" | "companyId" | "role
     areas: effectiveAreaLevels(row.role as Role, company?.roleAccess, personal),
     managesPermissions: row.role === "owner" || grants.some((g) => g.area === "permissions"),
     claude: row.role === "owner" || grants.some((g) => g.area === "claude"),
-    // The Claude switch's level: "employee" looks things up; "manager" also makes changes they confirm.
-    claudeChanges: row.role === "owner" || grants.some((g) => g.area === "claude" && g.level === "manager"),
+    // The Claude switch's level: "employee" looks things up; "manager" also makes changes they confirm; "admin" also sends to customers.
+    claudeChanges: row.role === "owner" || grants.some((g) => g.area === "claude" && (g.level === "manager" || g.level === "admin")),
+    claudeSends: row.role === "owner" || grants.some((g) => g.area === "claude" && g.level === "admin"),
   };
 }
 

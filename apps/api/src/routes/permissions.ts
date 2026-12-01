@@ -25,6 +25,8 @@ const updateSchema = z.object({
   claude: z.boolean().optional(),
   /** And may Claude make changes for them, each confirmed first? (Needs claude.) */
   claudeChanges: z.boolean().optional(),
+  /** And send to customers (estimates, invoices, texts, emails), each confirmed first? (Needs claudeChanges.) */
+  claudeSends: z.boolean().optional(),
 });
 
 async function roleAccessOf(companyId: string): Promise<RoleAccess> {
@@ -59,7 +61,8 @@ async function listFor(companyId: string) {
           areas: Object.fromEntries(mine.filter((g) => !(SWITCH_GRANTS as readonly string[]).includes(g.area)).map((g) => [g.area, g.level])),
           managesPermissions: e.role === "owner" || mine.some((g) => g.area === "permissions"),
           claude: e.role === "owner" || mine.some((g) => g.area === "claude"),
-          claudeChanges: e.role === "owner" || mine.some((g) => g.area === "claude" && g.level === "manager"),
+          claudeChanges: e.role === "owner" || mine.some((g) => g.area === "claude" && (g.level === "manager" || g.level === "admin")),
+          claudeSends: e.role === "owner" || mine.some((g) => g.area === "claude" && g.level === "admin"),
         };
       }),
   };
@@ -115,10 +118,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const keepPerms = body.managesPermissions ?? currentPerms;
     const hadClaude = current.some((g) => g.area === "claude");
     const keepClaude = body.claude ?? hadClaude;
-    const claudeChanges = keepClaude && (body.claudeChanges ?? current.some((g) => g.area === "claude" && g.level === "manager"));
+    const claudeChanges = keepClaude && (body.claudeChanges ?? current.some((g) => g.area === "claude" && (g.level === "manager" || g.level === "admin")));
+    const claudeSends = claudeChanges && (body.claudeSends ?? current.some((g) => g.area === "claude" && g.level === "admin"));
     await db.transaction(async (tx) => {
       await tx.delete(employeePermissions).where(eq(employeePermissions.employeeId, target.id));
-      const values = [...rows, ...(keepPerms ? [{ area: "permissions", level: "admin" as Role }] : []), ...(keepClaude ? [{ area: "claude", level: (claudeChanges ? "manager" : "employee") as Role }] : [])];
+      const values = [...rows, ...(keepPerms ? [{ area: "permissions", level: "admin" as Role }] : []), ...(keepClaude ? [{ area: "claude", level: (claudeSends ? "admin" : claudeChanges ? "manager" : "employee") as Role }] : [])];
       if (values.length) await tx.insert(employeePermissions).values(values.map((v) => ({ ...v, companyId: req.user.companyId, employeeId: target.id })));
     });
     // Claude taken away: their connections end now (they'd stop working anyway).

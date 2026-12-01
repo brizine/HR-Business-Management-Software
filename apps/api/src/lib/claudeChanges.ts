@@ -22,7 +22,7 @@ import { companyToday } from "./payRates";
  *     every rule in the app applies). A code fits only those details, from that connection, for 10–20 minutes.
  *
  * Both calls are logged (Settings → Claude). Nothing here charges cards, refunds, voids, deletes, sends to
- * customers or changes permissions.
+ * customers or changes permissions. Sending is in claudeSends.ts, for people allowed to send.
  */
 
 const SECRET = () => process.env.JWT_SECRET ?? "dev-only-secret";
@@ -46,17 +46,17 @@ export function codeMatches(code: string, connectionId: string, tool: string, ar
 
 /* ───────────── Helpers ───────────── */
 
-const id = z.string().uuid();
+export const id = z.string().uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const confirm = z.string().max(40).optional().describe("Leave this out the first time: you get a preview and a code, and nothing changes. Show the preview to the person; only if they say yes, call again with the same details and this code.");
-const money = (cents: number) => formatMoney(cents);
+export const confirm = z.string().max(40).optional().describe("Leave this out the first time: you get a preview and a code, and nothing changes. Show the preview to the person; only if they say yes, call again with the same details and this code.");
+export const money = (cents: number) => formatMoney(cents);
 const addr = (p: { street?: string | null; city?: string | null; state?: string | null; zip?: string | null }) => [p.street, p.city, [p.state, p.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
-const who = (ctx: Ctx) => `${ctx.who.employee.firstName} ${ctx.who.employee.lastName}`.trim();
+export const who = (ctx: Ctx) => `${ctx.who.employee.firstName} ${ctx.who.employee.lastName}`.trim();
 const names = async (ctx: Ctx, kind: "tag" | "tech", list: string[]) => Promise.all(list.map((n) => resolve(ctx.who.employee.companyId, kind, n)));
 
 /** A customer by id (as the person can see it), with their properties. */
-async function customerOf(ctx: Ctx, customerId: string) {
+export async function customerOf(ctx: Ctx, customerId: string) {
   try { return await ctx.get(`/customers/${customerId}`); } catch { throw new ToolError("No customer with that id. Look them up with search_customers first."); }
 }
 /** The property to use: the one given, else the customer's only current one. */
@@ -118,12 +118,18 @@ async function workOrderOf(ctx: Ctx, ref: string) {
 }
 const woText = (v: any) => `WO-${v.number} (${v.title}${v.customer?.name ? `, ${v.customer.name}` : ""})`;
 
-type Planned = { preview: string; apply: () => Promise<{ data: unknown; summary: string }> };
-interface WriteTool<S extends z.AnyZodObject = z.AnyZodObject> extends Omit<Tool<S>, "run"> {
+/**
+ * What a change would do, and how to do it. `stamp`: the state it was previewed against (a document's last change, the
+ * address it goes to); the confirmation code covers it, so if that changes before the yes, it has to be shown again.
+ */
+export type Planned = { preview: string; apply: () => Promise<{ data: unknown; summary: string }>; stamp?: string };
+export interface WriteTool<S extends z.AnyZodObject = z.AnyZodObject> extends Omit<Tool<S>, "run"> {
   plan: (ctx: Ctx, args: Omit<z.infer<S>, "confirm">) => Promise<Planned>;
+  /** Sends something to a customer: only for people (and connections) allowed to send. */
+  sends?: boolean;
 }
-const write = <S extends z.AnyZodObject>(t: WriteTool<S>) => t as unknown as WriteTool;
-const manager = { min: "manager" as Role, area: "customers" as const };
+export const write = <S extends z.AnyZodObject>(t: WriteTool<S>) => t as unknown as WriteTool;
+export const manager = { min: "manager" as Role, area: "customers" as const };
 
 /* ───────────── The tools ───────────── */
 
