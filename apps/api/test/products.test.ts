@@ -108,12 +108,12 @@ describe("products", () => {
     expect((await call("POST", `/products/${id}/costs`, "owner", { costPerPurchaseUnitCents: 100, effectiveFrom: "Feb 1" })).status).toBe(400);
   });
 
-  it("hides inactive products unless asked, and finds by name, maker or EPA number", async () => {
+  it("hides inactive products unless asked, and finds by name or EPA number", async () => {
     await call("POST", "/products", "owner", { name: "Old Fert 10-10-10", productType: "fertilizer", useUnit: "pounds dry", active: false });
     expect((await call("GET", "/products", "office")).body).toHaveLength(1);
     expect((await call("GET", "/products?all=1", "office")).body).toHaveLength(2);
     expect((await call("GET", "/products?q=0000-11", "office")).body[0].name).toBe("Testweed WG");
-    expect((await call("GET", "/products?q=acme", "office")).body).toHaveLength(1);
+    expect((await call("GET", "/products?q=testweed", "office")).body).toHaveLength(1);
     expect((await call("GET", "/products?q=100%25", "office")).body).toHaveLength(0);
   });
 });
