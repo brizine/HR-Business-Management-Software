@@ -63,7 +63,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (opts.ids) where.push(inArray(products.id, opts.ids));
     if (opts.q?.trim()) {
       const like = `%${opts.q.trim().replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
-      where.push(or(ilike(products.name, like), ilike(products.manufacturer, like), ilike(products.epaRegNo, like))!);
+      where.push(or(ilike(products.name, like), ilike(products.epaRegNo, like))!);
     }
     const rows = await db.select().from(products).where(and(...where)).orderBy(asc(products.name));
     if (!rows.length) return [];

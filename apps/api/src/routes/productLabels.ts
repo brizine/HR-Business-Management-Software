@@ -19,13 +19,13 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get("/", async (req) => {
     const { companyId } = req.user;
     const list = await db.select({
-      id: products.id, name: products.name, manufacturer: products.manufacturer, epaRegNo: products.epaRegNo, signalWord: products.signalWord,
+      id: products.id, name: products.name, epaRegNo: products.epaRegNo, signalWord: products.signalWord,
       reiHours: products.reiHours, restrictedUse: products.restrictedUse,
     }).from(products).where(and(eq(products.companyId, companyId), eq(products.active, true))).orderBy(asc(products.name));
     const labels = await currentLabels(companyId, list.map((p) => p.id));
     return list.filter((p) => labels.has(p.id)).map((p) => {
       const l = labels.get(p.id)!;
-      return { productId: p.id, name: p.name, manufacturer: p.manufacturer, epaRegNo: p.epaRegNo, signalWord: p.signalWord, reiHours: p.reiHours, restrictedUse: p.restrictedUse,
+      return { productId: p.id, name: p.name, epaRegNo: p.epaRegNo, signalWord: p.signalWord, reiHours: p.reiHours, restrictedUse: p.restrictedUse,
         label: { id: l.id, fileName: l.fileName, contentType: l.contentType, sizeBytes: l.sizeBytes, uploadedAt: l.createdAt } };
     });
   });

@@ -953,6 +953,13 @@
       "when": 1796181995614,
       "tag": "0135_remove_renews_into",
       "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1796184381882,
+      "tag": "0136_trim_products",
+      "breakpoints": true
     }
   ]
 }

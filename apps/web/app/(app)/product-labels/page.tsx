@@ -8,7 +8,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 
 type Row = {
-  productId: string; name: string; manufacturer: string | null; epaRegNo: string | null; signalWord: string; reiHours: number | null; restrictedUse: boolean;
+  productId: string; name: string; epaRegNo: string | null; signalWord: string; reiHours: number | null; restrictedUse: boolean;
   label: { id: string; fileName: string; contentType: string; sizeBytes: number; uploadedAt: string };
 };
 
@@ -32,12 +32,12 @@ export default function ProductLabels() {
     });
   };
   const term = q.trim().toLowerCase();
-  const rows = (list.data ?? []).filter((r) => !term || [r.name, r.manufacturer, r.epaRegNo].some((x) => x?.toLowerCase().includes(term)));
+  const rows = (list.data ?? []).filter((r) => !term || [r.name, r.epaRegNo].some((x) => x?.toLowerCase().includes(term)));
   return (
     <>
       <PageHead title="Product Labels" sub="The label for each product you apply: open it before mixing or applying. Techs have the same list in the phone app, and a Label link on each product when they record what they applied." />
       <div className="row" style={{ marginBottom: 12 }}>
-        <input type="search" placeholder="Search name, maker or EPA #" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 320 }} aria-label="Search labels" />
+        <input type="search" placeholder="Search name or EPA #" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 320 }} aria-label="Search labels" />
         {can("admin") && <Link href="/chemical-tracking/products" className="muted" style={{ fontSize: 13 }}>Upload labels in Chemical Tracking → Products</Link>}
       </div>
       <ErrorBox error={list.error ?? act.error} />
@@ -48,7 +48,7 @@ export default function ProductLabels() {
               <thead><tr><th>Product</th><th>EPA Reg. No.</th><th>Signal word</th><th>Re-entry</th><th>Label</th></tr></thead>
               <tbody>{rows.map((r) => (
                 <tr key={r.productId}>
-                  <td><strong>{r.name}</strong>{r.restrictedUse && <> <span className="badge bad">RUP</span></>}{r.manufacturer && <div className="muted">{r.manufacturer}</div>}</td>
+                  <td><strong>{r.name}</strong>{r.restrictedUse && <> <span className="badge bad">RUP</span></>}</td>
                   <td>{r.epaRegNo ?? <span className="muted">—</span>}</td>
                   <td>{SIGNAL_WORD_LABELS[r.signalWord as keyof typeof SIGNAL_WORD_LABELS] ?? r.signalWord}</td>
                   <td>{r.reiHours != null ? `${r.reiHours} hours` : <span className="muted">—</span>}</td>

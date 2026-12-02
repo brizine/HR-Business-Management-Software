@@ -2416,6 +2416,14 @@ computer or a phone, or focus the handle and use the up and down arrow keys. The
 ## Product Labels
 
 Every product you apply can have its label on file, so whoever mixes or applies it can read it on the spot.
+- **Adding a product (Chemical Tracking → Products → Add product):** the form asks only for what chemical records
+  and Crewdesk use. At the top: the complete trade name, EPA registration number, type and signal word. **For chemical
+  records** (what Oklahoma requires on each application record, OAC 35:30-17-21): the targets (the record's target
+  pest), the re-entry interval, any adjuvant or drift agent the label requires, the RUP mark, the label itself, and
+  whether every application is recorded. Then what it's measured in, the label's maximum per application and its
+  rates for each application method; the **Note for the customer** (it goes in the after-application notice by
+  email, text or printed door hanger, not on route sheets); and, optionally, what it's bought as and its cost, for
+  the cost of each work order and budgets.
 - **Uploading (Chemical Tracking → Products, admins and the people they add):** when you **Add product**, pick the
   label (a PDF or a photo) under **Product label**; it's uploaded when you save. For a product already on the list,
   open its **Edit** and use **Upload the label** (or **Upload a newer label**). Older labels are kept: each chemical

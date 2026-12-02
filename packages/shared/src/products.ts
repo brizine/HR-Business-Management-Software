@@ -18,13 +18,6 @@ export const PRODUCT_TYPE_LABELS: Record<ProductType, string> = {
   adjuvant: "Adjuvant / surfactant", soil_amendment: "Soil amendment", colorant: "Colorant / dye", other: "Other",
 };
 
-export const FORMULATIONS = ["liquid", "flowable", "ec", "wg", "wp", "sp", "granular", "other"] as const;
-export type Formulation = (typeof FORMULATIONS)[number];
-export const FORMULATION_LABELS: Record<Formulation, string> = {
-  liquid: "Liquid", flowable: "Flowable (FL / SC)", ec: "Emulsifiable concentrate (EC)", wg: "Water-dispersible granule (WG / WDG)",
-  wp: "Wettable powder (WP)", sp: "Soluble powder (SP)", granular: "Granular", other: "Other",
-};
-
 export const SIGNAL_WORDS = ["none", "caution", "warning", "danger"] as const;
 export const SIGNAL_WORD_LABELS: Record<(typeof SIGNAL_WORDS)[number], string> = { none: "None", caution: "Caution", warning: "Warning", danger: "Danger" };
 
@@ -37,12 +30,6 @@ export const APPLICATION_METHOD_LABELS: Record<ApplicationMethod, string> = {
 const text = (max: number) => z.string().trim().max(max);
 const optText = (max: number) => z.string().trim().max(max).nullable().optional().transform((v) => (v ? v : null));
 const amount = z.number().nonnegative().max(1_000_000);
-
-export const activeIngredientSchema = z.object({
-  name: text(120).min(1, "Name the active ingredient"),
-  percent: z.number().min(0).max(100).nullable().default(null),
-});
-export type ActiveIngredient = z.infer<typeof activeIngredientSchema>;
 
 export const productRateSchema = z.object({
   /** Kept when editing so links to this rate (services, records) survive. */
@@ -60,15 +47,13 @@ export type ProductRateInput = z.infer<typeof productRateSchema>;
 
 export const productSchema = z
   .object({
+    /** The complete trade name (chemical records, item 11). */
     name: text(120).min(1, "Name the product"),
-    manufacturer: optText(120),
     productType: z.enum(PRODUCT_TYPES).default("other"),
-    formulation: z.enum(FORMULATIONS).nullable().default(null),
-    activeIngredients: z.array(activeIngredientSchema).max(10).default([]),
     epaRegNo: optText(40),
     restrictedUse: z.boolean().default(false),
     signalWord: z.enum(SIGNAL_WORDS).default("none"),
-    /** Re-entry interval, in hours ("until dry" products: 0 with a note in the label instructions). */
+    /** Re-entry interval, in hours ("until dry" products: 0, with the customer note saying so). */
     reiHours: z.number().nonnegative().max(1000).nullable().default(null),
     /** Weeds, pests or diseases it controls. */
     targets: optText(1000),
@@ -79,14 +64,8 @@ export const productSchema = z
     purchaseUnitSize: amount.refine((n) => n > 0, "Enter how much one purchase unit holds").nullable().default(null),
     /** Label maximum per application, per 1,000 sq ft, in the use unit. */
     labelMaxPer1000: amount.nullable().default(null),
-    /** Label maximum per year, per 1,000 sq ft, in the use unit. */
-    labelMaxPerYearPer1000: amount.nullable().default(null),
-    labelInstructions: optText(10_000),
-    /** Printed on the route sheet and the after-visit message (watering-in, keep pets off …). */
+    /** In the after-application notice (email, text or printed): watering-in, keep pets off … */
     customerNote: optText(2000),
-    incomeAccountCode: optText(20),
-    cogsAccountCode: optText(20),
-    taxable: z.boolean().default(false),
     /** Record every application of it (state chemical records). */
     trackRecords: z.boolean().default(true),
     /** When the label requires a specific adjuvant or drift agent, its name (it must be on the same application). */

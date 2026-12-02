@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { AutomationAction, AutomationDef, CustomValues, InvoiceLayout, FormAnswers, FormChange, FormDef, FormSignature, FormSignatures, LateFeeRule, SendSchedule, TodoRule, BillingSettings, Bracket, Tier, ActiveIngredient, AccountingSettings, AttendanceRules, HolidayRule, HolidayRules, NotificationLink, PtoTier, QuizQuestion, RoleAccess, FleetSettings, ReviewProgram, LawnArea, ServiceLawnArea, PropertyBuiltin, MeasureShape, MeasureImagerySettings, WeatherSettings, ChemicalNoticeSettings, TemplateDefaults } from "@crewdesk/shared";
+import type { AutomationAction, AutomationDef, CustomValues, InvoiceLayout, FormAnswers, FormChange, FormDef, FormSignature, FormSignatures, LateFeeRule, SendSchedule, TodoRule, BillingSettings, Bracket, Tier, AccountingSettings, AttendanceRules, HolidayRule, HolidayRules, NotificationLink, PtoTier, QuizQuestion, RoleAccess, FleetSettings, ReviewProgram, LawnArea, ServiceLawnArea, PropertyBuiltin, MeasureShape, MeasureImagerySettings, WeatherSettings, ChemicalNoticeSettings, TemplateDefaults } from "@crewdesk/shared";
 import {
   type AnyPgColumn,
   boolean,
@@ -1101,10 +1101,7 @@ export const products = pgTable(
     id: id(),
     companyId: companyId(),
     name: text("name").notNull(),
-    manufacturer: text("manufacturer"),
     productType: text("product_type").notNull().default("other"),
-    formulation: text("formulation"),
-    activeIngredients: jsonb("active_ingredients").$type<ActiveIngredient[]>().notNull().default([]),
     epaRegNo: text("epa_reg_no"),
     restrictedUse: boolean("restricted_use").notNull().default(false),
     signalWord: text("signal_word").notNull().default("none"),
@@ -1116,12 +1113,8 @@ export const products = pgTable(
     /** How many use units one purchase unit holds. */
     purchaseUnitSize: doublePrecision("purchase_unit_size"),
     labelMaxPer1000: doublePrecision("label_max_per_1000"),
-    labelMaxPerYearPer1000: doublePrecision("label_max_per_year_per_1000"),
-    labelInstructions: text("label_instructions"),
+    /** In the after-application notice (email, text or printed): watering-in, keep pets off … */
     customerNote: text("customer_note"),
-    incomeAccountCode: text("income_account_code"),
-    cogsAccountCode: text("cogs_account_code"),
-    taxable: boolean("taxable").notNull().default(false),
     trackRecords: boolean("track_records").notNull().default(true),
     /** When the label requires a specific adjuvant or drift agent (ODAFF items 13–14), its name. */
     requiredAdjuvant: text("required_adjuvant"),

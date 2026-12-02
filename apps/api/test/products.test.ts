@@ -34,8 +34,7 @@ afterAll(async () => {
 });
 
 const celsius = {
-  name: "Testweed WG", manufacturer: "Acme Turf", productType: "herbicide", formulation: "wg",
-  activeIngredients: [{ name: "Ingredient A", percent: 10 }, { name: "Ingredient B", percent: 2 }],
+  name: "Testweed WG", productType: "herbicide",
   epaRegNo: "0000-1111", signalWord: "caution", reiHours: 12, targets: "Broadleaf weeds",
   useUnit: "ounces dry", purchaseUnitName: "10 oz bottle", purchaseUnitSize: 10, labelMaxPer1000: 0.085,
   rates: [
