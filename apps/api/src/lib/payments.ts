@@ -122,7 +122,7 @@ type PrepayService = { propertyId: string | null; serviceTypeId: string; name: s
  */
 async function prepayOptions(companyId: string, customerId: string, props: Awaited<ReturnType<typeof billToProperties>>) {
   const ids = props.map((p) => p.id);
-  const pkgs = ids.length ? await db.select().from(propertyPackages).where(and(eq(propertyPackages.companyId, companyId), inArray(propertyPackages.propertyId, ids), ne(propertyPackages.status, "cancelled"))) : [];
+  const pkgs = ids.length ? await db.select().from(propertyPackages).where(and(eq(propertyPackages.companyId, companyId), inArray(propertyPackages.propertyId, ids), inArray(propertyPackages.status, ["active", "paused"]))) : [];
   const pkgIds = [...new Set(pkgs.map((p) => p.packageId).filter((x): x is string => !!x))];
   const rounds = pkgIds.length ? await db.select({ packageId: packageLines.packageId, serviceTypeId: packageLines.serviceTypeId }).from(packageLines).where(inArray(packageLines.packageId, pkgIds)) : [];
   // Work still to do (not done, skipped or invoiced): what a prepayment would pay for.

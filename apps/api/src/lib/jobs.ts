@@ -24,6 +24,7 @@ import { extendTodoSeries } from "../routes/todos";
 import { fmtTime, localParts } from "./tz";
 import { notify, staffWithRole } from "./notify";
 import { reviewSchedule } from "./reviewProgram";
+import { packageRenewalReminders } from "./packageRenewal";
 
 /** Hours on the clock after which we assume someone forgot to clock out. */
 export const FORGOT_CLOCK_OUT_HOURS = 12;
@@ -130,6 +131,8 @@ export async function runScheduledChecks(now = new Date()) {
 
   // Registration and insurance: reminders to renew as each date nears, and while expired.
   sent += await renewalReminders(now, settingsFor);
+  // Packages coming up for renewal (30 days ahead), and renewal dates that pass before they're renewed.
+  sent += await packageRenewalReminders(now, REMINDER_HOUR).catch((err) => { console.error("package renewal reminders failed", err); return 0; });
 
   // To-dos and work orders: a reminder to each person the morning one starts.
   sent += await todoReminders(now);

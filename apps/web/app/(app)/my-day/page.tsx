@@ -56,6 +56,7 @@ type Data = {
   unreadTexts: number;
   /** Recurring work order series ending within 30 days that make no more (managers only). */
   seriesEnding?: { id: string; label: string; title: string; end: string; lastDate: string | null; left: number; next: { id: string; number: number; date: string } | null; customer: Who }[];
+  packagesToRenew?: { id: string; name: string; renewalDate: string | null; daysLeft: number | null; due: boolean; properties: number; toCall: number }[];
   waiting: {
     count: number; totalCents: number; notSeen: number; expiringSoon: number;
     rows: { id: string; number: number; title: string | null; status: string; totalCents: number; validUntil: string | null; sentAt: string | null; seen: boolean; daysLeft: number | null; customer: Who }[];
@@ -149,6 +150,20 @@ export default function MyDay() {
                   </li>
                 ))}
               </Box>
+              {!!d.packagesToRenew?.length && (
+                <Box title="Packages to Renew" more={["/price-list#packages", "See packages"]} count={d.packagesToRenew.length}>
+                  {d.packagesToRenew.map((p) => (
+                    <li key={p.id}>
+                      <span><Link href={`/price-list?renew=${p.id}#packages`}><strong>{p.name}</strong></Link></span>
+                      <span className="muted">
+                        {p.due && <span className="warn-text">{p.daysLeft! < 0 ? `renewal date passed (${fmtDate(p.renewalDate)})` : p.daysLeft === 0 ? "renews today" : `renews in ${p.daysLeft} day${p.daysLeft === 1 ? "" : "s"}`}</span>}
+                        {p.due && ` · ${p.properties} propert${p.properties === 1 ? "y" : "ies"}`}
+                        {p.toCall > 0 && <>{p.due ? " · " : ""}<span className="warn-text">{p.toCall} to call about renewing</span></>}
+                      </span>
+                    </li>
+                  ))}
+                </Box>
+              )}
               {!!d.seriesEnding?.length && (
                 <Box title="Recurring Work Orders Ending Soon" more={["/visits", "See work orders"]} count={d.seriesEnding.length}>
                   {d.seriesEnding.map((x) => (

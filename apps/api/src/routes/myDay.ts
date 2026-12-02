@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-
 import { z } from "zod";
 import { AUTOMATION_ACTIONS, customerName, invoiceBalance, isOverdue } from "@crewdesk/shared";
 import { seriesEndingSoon } from "../lib/visitSeries";
+import { packagesToRenew } from "../lib/packageRenewal";
 import { db } from "../db";
 import {
   automationSteps, automations, crews, customerCredits, customerTexts, customers, employees, estimates, invoicePayments, invoices, prepayments, todoAssignees, todos, visits,
@@ -89,6 +90,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .where(and(eq(customerTexts.companyId, companyId), eq(customerTexts.direction, "in"), isNull(customerTexts.readAt)));
 
     const endingSeries = isManager(req, "customers") ? await seriesEndingSoon(companyId).catch(() => []) : [];
+    const renewing = isManager(req, "customers") ? await packagesToRenew(companyId).catch(() => []) : [];
     return {
       today, from, to,
       standing: { pastDueCents: owed.pastDue, outstandingCents: owed.outstanding, creditCents: credit.n, paidCents: paidInv.n + paidPre.n },
@@ -96,6 +98,8 @@ const routes: FastifyPluginAsync = async (app) => {
       review: { total: reviewTotal, rows: review.map((r) => ({ id: r.id, at: r.at, automation: r.name, step: AUTOMATION_ACTIONS[r.action.action]?.label ?? "", customer: r.c?.id ? { id: r.c.id, name: name(r.c) } : null })) },
       todos: { overdue: overdueTodos, rows: todoRows.map((t) => ({ id: t.id, title: t.title, date: t.date, startTime: t.startTime, color: t.color, customer: t.c?.id ? { id: t.c.id, name: name(t.c) } : null, people: who.filter((w) => w.todoId === t.id).map((w) => `${w.first} ${w.last}`) })) },
       // Recurring work orders whose series ends within 30 days and makes no more (only for those who schedule work orders).
+      // Packages due for renewal (within 30 days, or past their date) and ones with properties waiting on a call to renew.
+      packagesToRenew: renewing,
       seriesEnding: endingSeries.map((x) => ({ id: x.id, label: x.label, title: x.title, end: x.end, lastDate: x.lastDate, left: x.left, next: x.next, customer: x.customer })),
       visits: { total: visitsToday, rows: visitRows.map((v) => ({ id: v.id, title: v.title, status: v.status, startTime: v.startTime, crew: v.crew, customer: { id: v.c.id, name: name(v.c) } })) },
       payments: payRows.map((p) => ({ id: p.id, amountCents: p.amountCents, method: p.method, methodDetail: p.methodDetail, receivedOn: p.receivedOn, status: p.status, invoiceId: p.invoiceId, invoiceNumber: p.number, customer: p.c?.id ? { id: p.c.id, name: name(p.c) } : null })),

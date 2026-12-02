@@ -353,6 +353,9 @@ Homeworks' My Day.
 - **Estimates waiting on an answer:** how many are sent (or have changes asked for) and not yet answered or expired,
   what they come to, how many run out this week and how many haven't been opened. The list shows the ones that run
   out soonest first, with days left.
+- **Packages to Renew** (Customers & billing managers, when there are any): packages whose renewal date is within 30
+  days (or has passed) and packages with properties waiting on a call to renew. Each opens its renewal on the
+  Packages list (see Products & services → Packages → **Renewing a package**).
 
 ### Email Deliverability
 
@@ -875,7 +878,8 @@ billing; admins change prices).
   - The list shows each package's rounds, the season it covers, its **renewal date** and how many properties are on
     it, under **Active**, **Inactive** and **All**. **Copy** starts a new package with the same rounds. Admins add
     and change packages; everyone in Customers & billing sees them.
-  - **Renews into:** next season's version of a package (Eco Lawn 2026 → Eco Lawn 2027). A prepay offer quotes it
+  - **Renews into:** only for switching to a different package next season (Eco Lawn 2026 → Eco Lawn 2027). Leave it
+    on **Itself** for a package that carries on from year to year (see **Renewing a package** below). A prepay offer quotes it
     to everyone on this one, at the prices they pay now. **Copy** fills it in on the package you copied (unless it
     already renews into another); change or clear it on the package's form. A package with no Renews into whose
     rounds are already in the offer's season (e.g. a one-service *Grub Control* package that carries on year to
@@ -895,9 +899,31 @@ billing; admins change prices).
     **Cancel** takes them off for good. Work orders that already have a date are left alone and a note says how
     many, so you can decide about each. **Edit** changes the renewal choice, crew (also on its waiting work
     orders) and notes.
-  - **Changing a package later:** a round's new dates or minimum days also move its work orders still on the
-    waiting list; prices already on properties stay as they are. A package with properties on it can't be deleted:
-    make it **inactive** (it can't be added to more properties; the ones on it keep running).
+  - **Changing a package later:** a round's new dates or minimum days also move this season's work orders still on
+    the waiting list (not last season's); prices already on properties stay as they are. A package with properties on
+    it can't be deleted: make it **inactive** (it can't be added to more properties; the ones on it keep running).
+  - **Renewing a package:** the same package carries on from year to year. **30 days before its renewal date**, the
+    admins get a **Package renewals** notification (and another if the date passes before it's renewed), the package
+    is marked **Due for renewal** with a yellow note at the top of the Packages list, and it's listed on **My Day**.
+    Click **Renew** (on its row, the note or the notification):
+    1. **Next season's dates:** each round's start and end, a year on to start with; change any you need to. Then
+       the **Next renewal date** (a year on), when you'll be reminded again.
+    2. **Who's on it this season:** how many are on **Auto renew** (renewed now), **Call to renew** and paused (put on
+       a list to call) and **Do not renew** (end with the season).
+    3. **Renew:** everyone on Auto renew is renewed at once with the **same rounds at the same prices** (quantities,
+       hours, crew, notes and treated areas too, and level billing if they have it). Each round goes on the waiting
+       list in its new window. A round you added to the package since is included, priced for the lawn. If one can't
+       be renewed (no bill-to customer, or a new round with no lawn size to price it), it goes on the list to call,
+       with the reason.
+    4. **To Call About Renewing:** the Call to renew and paused ones (with their phone numbers and what they paid
+       last season). After calling, **Renew** puts them on next season at last season's rounds and prices, or
+       **Not renewing** takes them off the list (and sets them to Do not renew). The list stays on the package: its
+       row shows **N to call about renewing** until it's done. Accepting a prepay offer, or putting the package on
+       the property again by hand, also counts as renewing.
+    - This season's work orders aren't touched: any still to do stay on the waiting list. Last season's package shows
+      on the property as **Season over** (under **Show past seasons**), with its own dates and what was done.
+    - A package set to **Renews into** another goes onto that one instead (with that package's rounds, matched by
+      service), and the old one is made inactive.
   - Packages from before rounds had dates are inactive and marked **needs dates**: give each round a service and a
     window, or delete them.
 - **New invoice** (Billing → Invoices, the top bar's **+ New**, or **New invoice** on a customer's page): choose the
@@ -1364,13 +1390,14 @@ package plus add-ons they can tick, like aeration or grub control).
    application rather than the package total, **{{PREPAY_SAVINGS}}** is the discount (5% or $25.00) and
    **{{ESTIMATE_LINK}}** is the customer's own page.
 3. **Who Gets It.** Tick tags (e.g. last year's *PrePay2026*) and/or pick a package (everyone on this year's
-   package), then **Preview**. Each property's estimate starts with **what it's on now**: each of its packages
-   becomes next season's (its **Renews into**) with the same rounds it gets now, at the prices it pays now. A
+   package), then **Preview**. **Renew the package first** (Packages → **Renew**), so its rounds have next season's
+   dates. Each property's estimate starts with **what it's on now** (or waiting on a call to renew): each of its
+   packages, for next season (or its **Renews into**), with the same rounds it gets now, at the prices it pays now. A
    property on nothing gets the template's package, priced for its lawn. Then come the template's add-ons, leaving
    off anything it already has (a service in its program or on a recurring work order that carries on, or a
    package it's on); Preview lists those under **Not offered**. Each customer shows their season price and their
-   prepay price. These can't be picked: already sent this offer, set to **Do not renew**, on a package with no next
-   season's package (set its Renews into), or no lawn size for a service priced by size. Fix it and preview
+   prepay price. These can't be picked: already sent this offer, set to **Do not renew**, on a package that isn't
+   renewed for that season yet, or no lawn size for a service priced by size. Fix it and preview
    again. Untick anyone you don't want, then **Send to …**. They go out in the background; the page fills in as they
    do.
 4. **What the customer sees:** their program, the add-ons to tick, and two buttons. **Accept** prepays the season
@@ -1394,7 +1421,8 @@ package plus add-ons they can tick, like aeration or grub control).
 
 Accepted offers work like any accepted estimate: **Start the Package** (or the setting **Start a package as soon as
 the customer accepts its estimate**) puts the property on the package, and add-ons become one-time work orders on the
-waiting list. To find who prepaid, filter the Customers list by the tag.
+waiting list. A property already renewed onto the package for that season (Auto renew) is left as it is: only its
+add-ons are made. One waiting on a call to renew is renewed by it. To find who prepaid, filter the Customers list by the tag.
 
 ### Templates
 

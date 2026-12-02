@@ -55,9 +55,51 @@ export const PACKAGE_RENEWALS = ["auto", "call", "none"] as const;
 export type PackageRenewal = (typeof PACKAGE_RENEWALS)[number];
 export const PACKAGE_RENEWAL_LABELS: Record<PackageRenewal, string> = { auto: "Auto renew", call: "Call to renew", none: "Do not renew" };
 
-export const PROPERTY_PACKAGE_STATUSES = ["active", "paused", "cancelled"] as const;
+/** "ended": its season is over (the package was renewed): renewed into next season's, or not. */
+export const PROPERTY_PACKAGE_STATUSES = ["active", "paused", "cancelled", "ended"] as const;
 export type PropertyPackageStatus = (typeof PROPERTY_PACKAGE_STATUSES)[number];
-export const PROPERTY_PACKAGE_STATUS_LABELS: Record<PropertyPackageStatus, string> = { active: "Running", paused: "Paused", cancelled: "Cancelled" };
+export const PROPERTY_PACKAGE_STATUS_LABELS: Record<PropertyPackageStatus, string> = { active: "Running", paused: "Paused", cancelled: "Cancelled", ended: "Season over" };
+
+/** A package whose renewal date is this close (or past) is due for renewal: the office is told, and it's flagged. */
+export const PACKAGE_RENEW_WARNING_DAYS = 30;
+
+/** The same day a year on (Feb 29 → Feb 28): next season's date for a round or a renewal date. */
+export function nextSeasonDate(ymd: string) {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const last = new Date(Date.UTC(y + 1, m, 0)).getUTCDate();
+  return `${y + 1}-${String(m).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
+}
+
+/** Days from `today` to the package's renewal date (negative once it's passed); null with no renewal date. */
+export function daysToRenewal(renewalDate: string | null | undefined, today: string) {
+  if (!renewalDate) return null;
+  return Math.round((Date.parse(`${renewalDate}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000);
+}
+
+/** Due for renewal: its renewal date is within the warning days, or has passed. */
+export const renewalDue = (renewalDate: string | null | undefined, today: string) => {
+  const n = daysToRenewal(renewalDate, today);
+  return n != null && n <= PACKAGE_RENEW_WARNING_DAYS;
+};
+
+/**
+ * Renewing a package: next season's dates for each round of the package its properties go on (itself, or the one it
+ * renews into) and its next renewal date. Everyone on Auto renew is renewed at once; Call to renew (and paused) ones go
+ * on a list to call; Do not renew ones end with the season.
+ */
+export const packageRenewSchema = z.object({
+  renewalDate: z.preprocess(blankToNull, isoDate.nullable()).optional(),
+  rounds: z.array(z.object({
+    id: z.string().uuid(),
+    startDate: z.string({ required_error: "Give every round a start date" }).regex(/^\d{4}-\d{2}-\d{2}$/, "Give every round a start date"),
+    endDate: z.string({ required_error: "Give every round an end date" }).regex(/^\d{4}-\d{2}-\d{2}$/, "Give every round an end date"),
+  })).min(1).max(PACKAGE_ROUNDS_MAX),
+}).superRefine((p, ctx) => {
+  p.rounds.forEach((r, i) => {
+    if (r.endDate < r.startDate) ctx.addIssue({ code: "custom", path: ["rounds", i, "endDate"], message: "A round ends before it starts" });
+  });
+});
+export type PackageRenewInput = z.infer<typeof packageRenewSchema>;
 
 export const propertyPackageRoundSchema = z.object({
   roundId: z.string().uuid(),

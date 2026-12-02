@@ -2809,6 +2809,8 @@ export const packages = pgTable(
     renewalDate: date("renewal_date"),
     /** Next season's version of this package (Eco Lawn 2026 → Eco Lawn 2027): what a prepay offer quotes to those on it. Copy sets it. */
     renewsIntoId: uuid("renews_into_id").references((): AnyPgColumn => packages.id, { onDelete: "set null" }),
+    /** When it was last renewed (its properties moved on to the next season). */
+    renewedAt: timestamp("renewed_at", { withTimezone: true }),
     active: boolean("active").notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: createdAt(),
@@ -2855,8 +2857,13 @@ export const propertyPackages = pgTable(
     /** "auto", "call" or "none": what happens when the season ends. */
     renewal: text("renewal").notNull().default("auto"),
     crewId: uuid("crew_id").references(() => crews.id, { onDelete: "set null" }),
-    /** "active", "paused" or "cancelled". */
+    /** "active", "paused", "cancelled", or "ended" (its season is over: renewed, or not). */
     status: text("status").notNull().default("active"),
+    /** Its season ended and it's waiting on the office to call: renew it, or not. */
+    callToRenew: boolean("call_to_renew").notNull().default(false),
+    /** Last season's, when this one is its renewal. */
+    renewedFromId: uuid("renewed_from_id").references((): AnyPgColumn => propertyPackages.id, { onDelete: "set null" }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
     notes: text("notes"),
     /** Billed by this level billing agreement: its rounds' work orders are linked to it. */
     levelAgreementId: uuid("level_agreement_id").references((): AnyPgColumn => levelBillingAgreements.id, { onDelete: "set null" }),
@@ -2886,6 +2893,9 @@ export const propertyPackageRounds = pgTable(
     budgetedHours: doublePrecision("budgeted_hours"),
     /** What the round treats at this property (null: its service's). */
     treatedArea: text("treated_area"),
+    /** The round's window for this property's season (the package's dates move on when it's renewed; these don't). */
+    startDate: date("start_date"),
+    endDate: date("end_date"),
   },
   (t) => [primaryKey({ columns: [t.propertyPackageId, t.roundId] })],
 );

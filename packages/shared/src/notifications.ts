@@ -26,9 +26,10 @@ export type NotificationLink =
   | { screen: "customer"; id: string }
   | { screen: "invoices" }
   | { screen: "texts"; threadId?: string }
-  | { screen: "automations" };
+  | { screen: "automations" }
+  | { screen: "packages"; id?: string };
 
-export const NOTIFICATION_CATEGORIES = ["pto", "time", "schedule", "fleet", "documents", "onboarding", "hiring", "payroll", "wiki", "reviews", "training", "todos", "workorders", "estimates", "customers", "texts", "billing"] as const;
+export const NOTIFICATION_CATEGORIES = ["pto", "time", "schedule", "fleet", "documents", "onboarding", "hiring", "payroll", "wiki", "reviews", "training", "todos", "workorders", "estimates", "customers", "texts", "billing", "packages"] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
 /** Expo push tokens look like ExponentPushToken[xxxx] or ExpoPushToken[xxxx]. */
@@ -51,6 +52,7 @@ export const NOTIFICATION_CATEGORY_INFO: Record<NotificationCategory, { label: s
   customers: { label: "Customer notes", description: "Call notes and notes on a customer that someone flags for you" },
   texts: { label: "Text messages", description: "Texts that come in to the company's number (for the people picked under Settings → Integrations → Texting)" },
   billing: { label: "Billing", description: "Invoices sent automatically, and late fees added" },
+  packages: { label: "Package renewals", description: "Packages coming up for renewal (30 days ahead), and renewal dates that pass before they're renewed" },
   payroll: { label: "Payroll & tax forms", description: "Pay periods to approve, and new or updated W-4s and direct deposit details to enter in payroll" },
 };
 
@@ -100,6 +102,7 @@ export function webPathFor(link: NotificationLink | null | undefined): string | 
     case "invoices": return "/invoices";
     case "texts": return link.threadId ? `/texts?thread=${link.threadId}` : "/texts";
     case "automations": return "/automations";
+    case "packages": return link.id ? `/price-list?renew=${link.id}#packages` : "/price-list#packages";
     default: return null;
   }
 }

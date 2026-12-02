@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   asTreatedArea, type TreatedArea,
-  PACKAGE_RENEWALS, PACKAGE_RENEWAL_LABELS, PRICING_DEFINITIONS, PRICING_LABELS, PROPERTY_PACKAGE_STATUS_LABELS, formatAddress, formatMoney, lineAmount, packageToLines, roundMissed, tripChargeFor, visitNumber,
+  PACKAGE_RENEWALS, PACKAGE_RENEWAL_LABELS, PACKAGE_RENEW_WARNING_DAYS, PRICING_DEFINITIONS, PRICING_LABELS, PROPERTY_PACKAGE_STATUS_LABELS, formatAddress, formatMoney, formatPhone, lineAmount, packageToLines,
+  roundMissed, tripChargeFor, visitNumber,
   type PackageRenewal, type PricingKind, type PropertyPackageStatus,
 } from "@crewdesk/shared";
 import { TreatedAreaPicker } from "./line-area";
@@ -16,10 +17,21 @@ import { dollars, toCents, useServices } from "./invoices";
 import { Empty, ErrorBox } from "./ui";
 
 export interface PackageRound { id?: string; name: string; description?: string; serviceTypeId: string | null; quantity?: number; startDate: string | null; endDate: string | null; minDays: number | null; budgetedHours: number | null; unitPriceCents: number | null; notes: string | null }
-export interface Package { id: string; name: string; description: string | null; renewalDate: string | null; renewsIntoId?: string | null; active: boolean; startDate: string | null; endDate: string | null; propertyCount: number; rounds: PackageRound[] }
-type OnPackage = { id: string; status: PropertyPackageStatus; renewal: PackageRenewal; property: { id: string; address: string; mapCode: string | null }; customer: { id: string; name: string }; crew: { id: string; name: string } | null; totalCents: number };
+export interface Package {
+  id: string; name: string; description: string | null; renewalDate: string | null; renewsIntoId?: string | null; active: boolean; startDate: string | null; endDate: string | null; propertyCount: number; rounds: PackageRound[];
+  /** Days to the renewal date (negative once passed), and how many properties wait on a call to renew. */
+  daysToRenewal?: number | null; toCall?: number; renewedAt?: string | null;
+}
+type OnPackage = {
+  id: string; status: PropertyPackageStatus; renewal: PackageRenewal; property: { id: string; address: string; mapCode: string | null }; customer: { id: string; name: string; phone?: string | null };
+  crew: { id: string; name: string } | null; totalCents: number; callToRenew?: boolean; season?: string | null; renewedIntoId?: string | null;
+};
 
-const STATUS_TONE: Record<PropertyPackageStatus, string> = { active: "ok", paused: "warn", cancelled: "" };
+const STATUS_TONE: Record<PropertyPackageStatus, string> = { active: "ok", paused: "warn", cancelled: "", ended: "" };
+
+/** Due for renewal: an active package whose renewal date is within 30 days, or past. */
+const due = (p: Package) => p.active && p.daysToRenewal != null && p.daysToRenewal <= PACKAGE_RENEW_WARNING_DAYS;
+const whenRenews = (p: Package) => p.daysToRenewal == null ? "" : p.daysToRenewal < 0 ? `its renewal date (${fmtDate(p.renewalDate)}) has passed` : p.daysToRenewal === 0 ? "it renews today" : `it renews ${fmtDate(p.renewalDate)} (in ${p.daysToRenewal} day${p.daysToRenewal === 1 ? "" : "s"})`;
 
 /**
  * Packages: season programs (like Service Autopilot's master packages). Each is a list of rounds,
@@ -34,9 +46,23 @@ export function PackagesCard() {
   const services = useServices(true);
   const [show, setShow] = useState<"active" | "inactive" | "all">("active");
   const [editing, setEditing] = useState<Package | "new" | null>(null);
+  // Renewing one, or working through the properties on one waiting on a call.
+  const [panel, setPanel] = useState<{ kind: "renew" | "call"; pkg: Package } | null>(null);
   const copy = useAction();
   const rows = (list.data ?? []).filter((p) => show === "all" || p.active === (show === "active"));
   const inactive = (list.data ?? []).filter((p) => !p.active).length;
+  const dueNow = (list.data ?? []).filter(due);
+  // From the warning (?renew=<id>): open that package's renewal (or its list to call).
+  useEffect(() => {
+    if (!list.data) return;
+    let id: string | null = null;
+    try { id = new URLSearchParams(window.location.search).get("renew"); } catch { /* no URL */ }
+    const p = id ? list.data.find((x) => x.id === id) : null;
+    if (!p) return;
+    setPanel({ kind: admin && due(p) ? "renew" : "call", pkg: p });
+    document.getElementById("packages")?.scrollIntoView({ block: "start" });
+  }, [!!list.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const open = (kind: "renew" | "call", pkg: Package) => { setEditing(null); setPanel({ kind, pkg }); };
   return (
     <div className="card" id="packages">
       <div className="row" style={{ justifyContent: "space-between" }}>
@@ -46,7 +72,15 @@ export function PackagesCard() {
         </div>
         {admin && !editing && <button className="btn" onClick={() => setEditing("new")}><Icon name="plus" size={14} /> Add package</button>}
       </div>
+      {dueNow.map((p) => (
+        <p key={p.id} className="notice warn" style={{ margin: "12px 0 0" }}>
+          <strong>{p.name}</strong> is due for renewal: {whenRenews(p)}. Renewing sets next season&apos;s dates, renews everyone on Auto renew at the same prices, and lists the Call to renew ones.
+          {admin ? <> <button type="button" className="linkbtn" onClick={() => open("renew", p)}>Renew it</button></> : " An admin renews it."}
+        </p>
+      ))}
       {editing && <div style={{ marginTop: 12 }}><PackageForm key={editing === "new" ? "new" : editing.id} pkg={editing === "new" ? null : editing} others={list.data ?? []} onDone={() => { setEditing(null); list.reload(); }} /></div>}
+      {panel?.kind === "renew" && <RenewPackage key={`r${panel.pkg.id}`} pkg={panel.pkg} onClose={() => setPanel(null)} onChanged={list.reload} />}
+      {panel?.kind === "call" && <CallToRenew key={`c${panel.pkg.id}`} pkg={panel.pkg} onClose={() => setPanel(null)} onChanged={list.reload} />}
       <ErrorBox error={copy.error} />
       <div className="tabs" role="tablist" aria-label="Packages" style={{ margin: "12px 0 4px" }}>
         {(["active", "inactive", "all"] as const).map((k) => (
@@ -66,15 +100,22 @@ export function PackagesCard() {
                     {noWindow && <span className="badge warn" style={{ marginLeft: 6 }} title="From before packages had rounds with dates. Edit it and give each round a service and a window, or delete it.">needs dates</span>}
                     {p.description && <div className="muted">{p.description}</div>}
                     {p.renewsIntoId && <div className="muted" style={{ fontSize: 13 }}>Renews into {list.data?.find((x) => x.id === p.renewsIntoId)?.name ?? "another package"}</div>}
+                    {(due(p) || !!p.toCall) && (
+                      <div className="row" style={{ gap: 6, marginTop: 2 }}>
+                        {due(p) && <span className="badge warn" title={`Its renewal date is within ${PACKAGE_RENEW_WARNING_DAYS} days`}>{p.daysToRenewal! < 0 ? "Renewal date passed" : "Due for renewal"}</span>}
+                        {!!p.toCall && <button type="button" className="linkbtn" style={{ fontSize: 13 }} onClick={() => open("call", p)}>{p.toCall} to call about renewing</button>}
+                      </div>
+                    )}
                   </td>
                   <td title={p.rounds.map((r) => `${r.name}: ${fmtDate(r.startDate)} – ${fmtDate(r.endDate)}`).join("\n")}>{p.rounds.length}</td>
                   <td>{fmtDate(p.startDate)}</td>
                   <td>{fmtDate(p.endDate)}</td>
-                  <td>{fmtDate(p.renewalDate)}</td>
+                  <td className={due(p) ? "warn-text" : undefined}>{fmtDate(p.renewalDate)}</td>
                   <td>{p.propertyCount || <span className="muted">0</span>}</td>
                   {admin && (
                     <td className="row">
-                      <button className="btn" onClick={() => setEditing(p)}>Edit</button>
+                      {p.active && (p.renewalDate || due(p)) && <button className={`btn${due(p) ? " primary" : ""}`} title="Set next season's dates and renew the properties on it" onClick={() => open("renew", p)}>Renew</button>}
+                      <button className="btn" onClick={() => { setPanel(null); setEditing(p); }}>Edit</button>
                       <button className="btn" disabled={copy.busy} title="Start a new package with the same rounds, e.g. next season's. This one then renews into it (prepay offers quote it)." onClick={() => copy.run(async () => { const made = await api<Package>(`/packages/${p.id}/copy`, { method: "POST" }); await list.reload(); setEditing(made); })}>Copy</button>
                     </td>
                   )}
@@ -85,6 +126,169 @@ export function PackagesCard() {
         </div>
       ) : list.data && !editing ? <Empty>{show === "active" ? <>No packages yet.{admin ? " For example a lawn program: Early Spring, Spring, Early Summer, Summer, Early Fall and Fall." : " An admin adds them."}</> : "None."}</Empty> : null}
       {!services.loading && !services.list.length && admin && <p className="muted">Add your services above first: every round of a package is one of them.</p>}
+    </div>
+  );
+}
+
+type RenewalPreview = {
+  today: string; same: boolean; renewalDate: string | null;
+  package: { id: string; name: string; renewalDate: string | null }; target: { id: string; name: string; active: boolean };
+  rounds: { id: string; name: string; service: string | null; startDate: string | null; endDate: string | null; nextStart: string | null; nextEnd: string | null }[];
+  counts: { auto: number; call: number; paused: number; none: number; inactive: number };
+};
+type RenewResult = {
+  renewed: number; workOrders: number; toCall: number; ended: number; target: { id: string; name: string };
+  problems: { id: string; problem: string; customer: { id: string; name: string } | null; property: { id: string; address: string } | null }[];
+};
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * Renewing a package for next season: each round's new dates (a year on to start with) and the next renewal date,
+ * then everyone on Auto renew is renewed at the same rounds and prices, and the Call to renew ones are listed to call.
+ */
+function RenewPackage({ pkg, onClose, onChanged }: { pkg: Package; onClose: () => void; onChanged: () => void }) {
+  const preview = useApi<RenewalPreview>(`/packages/${pkg.id}/renewal`);
+  const [dates, setDates] = useState<Record<string, { start: string; end: string }>>({});
+  const [renewalDate, setRenewalDate] = useState("");
+  const [done, setDone] = useState<RenewResult | null>(null);
+  const run = useAction();
+  const p = preview.data;
+  useEffect(() => {
+    if (!p) return;
+    setDates(Object.fromEntries(p.rounds.map((r) => [r.id, { start: r.nextStart ?? "", end: r.nextEnd ?? "" }])));
+    setRenewalDate(p.renewalDate ?? "");
+  }, [p]);
+  const set = (id: string, patch: Partial<{ start: string; end: string }>) => setDates((d) => ({ ...d, [id]: { ...d[id], ...patch } }));
+  const c = p?.counts;
+  const toCall = c ? c.call + c.paused : 0;
+  return (
+    <div className="card stack" style={{ marginTop: 12, border: "1px solid var(--border)" }} aria-label={`Renew ${pkg.name}`}>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <h3 style={{ margin: 0 }}>Renew {pkg.name}</h3>
+        <button type="button" className="btn" onClick={onClose}>Close</button>
+      </div>
+      <ErrorBox error={preview.error} />
+      {!p && !preview.error && <p className="muted" style={{ margin: 0 }}>Loading…</p>}
+      {p && !done && (
+        <form className="stack" onSubmit={(e) => {
+          e.preventDefault();
+          const words = c!.auto ? `${plural(c!.auto, "property", "properties")} on Auto renew ${c!.auto === 1 ? "gets" : "get"} next season's rounds on the waiting list now.` : "Nobody is on Auto renew, so no work orders are made now.";
+          if (!confirm(`Renew ${pkg.name} for next season? ${words}`)) return;
+          run.run(async () => {
+            const r = await api<RenewResult>(`/packages/${pkg.id}/renew`, { body: { renewalDate, rounds: p.rounds.map((x) => ({ id: x.id, startDate: dates[x.id]?.start, endDate: dates[x.id]?.end })) } });
+            setDone(r);
+            onChanged();
+          });
+        }}>
+          {!p.same && <p className="notice" style={{ margin: 0 }}>{pkg.name} renews into <strong>{p.target.name}</strong>: its properties go on that package, and {pkg.name} is made inactive. These are {p.target.name}&apos;s rounds.</p>}
+          <p className="muted" style={{ margin: 0 }}>Next season&apos;s dates start a year on from this season&apos;s. Change any you need to.</p>
+          <div className="tablewrap">
+            <table className="invoice-lines package-rounds">
+              <thead><tr><th>Round</th><th>This season</th><th>Next season starts</th><th>Next season ends</th></tr></thead>
+              <tbody>{p.rounds.map((r) => (
+                <tr key={r.id}>
+                  <td><strong>{r.name}</strong>{r.service && r.service !== r.name && <div className="muted" style={{ fontSize: 12 }}>{r.service}</div>}</td>
+                  <td className="muted">{fmtDate(r.startDate)} – {fmtDate(r.endDate)}</td>
+                  <td><input type="date" aria-label={`${r.name} next season start`} required value={dates[r.id]?.start ?? ""} onChange={(e) => set(r.id, { start: e.target.value })} /></td>
+                  <td><input type="date" aria-label={`${r.name} next season end`} required min={dates[r.id]?.start || undefined} value={dates[r.id]?.end ?? ""} onChange={(e) => set(r.id, { end: e.target.value })} /></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <div className="formgrid">
+            <label style={{ maxWidth: 260 }} title="When next season ends: you're reminded 30 days before it to renew again">Next renewal date<input type="date" value={renewalDate} onChange={(e) => setRenewalDate(e.target.value)} /></label>
+          </div>
+          <div>
+            <strong>Who&apos;s on it this season</strong>
+            <ul style={{ margin: "4px 0 0", paddingLeft: 20 }}>
+              <li><strong>{plural(c!.auto, "property", "properties")} on Auto renew</strong> renewed now: the same rounds at the prices they pay now, each on the waiting list in its new window.</li>
+              <li><strong>{plural(c!.call, "on Call to renew", "on Call to renew")}</strong>{c!.paused ? <> and <strong>{c!.paused} paused</strong></> : null} go on a list for you to call, and renew from there.</li>
+              <li><strong>{plural(c!.none, "on Do not renew", "on Do not renew")}</strong> end with this season.</li>
+              {c!.inactive > 0 && <li>{plural(c!.inactive, "inactive property", "inactive properties")} end with this season.</li>}
+            </ul>
+          </div>
+          <p className="muted" style={{ margin: 0 }}>This season&apos;s work orders aren&apos;t touched: any still to do stay on the waiting list.</p>
+          <ErrorBox error={run.error} />
+          <div className="row">
+            <button className="btn primary" disabled={run.busy}>{run.busy ? "Renewing…" : c!.auto ? `Renew ${plural(c!.auto, "property", "properties")}` : "Renew package"}</button>
+            <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          </div>
+        </form>
+      )}
+      {done && (
+        <>
+          <p className="notice" role="status" style={{ margin: 0 }}>
+            {done.target.name} renewed. {plural(done.renewed, "property", "properties")} renewed, with {plural(done.workOrders, "round")} on the waiting list.
+            {done.ended ? ` ${plural(done.ended, "property", "properties")} ended with the season.` : ""}
+            {done.toCall ? ` ${plural(done.toCall, "property", "properties")} to call below.` : ""}
+          </p>
+          {done.problems.length > 0 && (
+            <div className="notice warn" style={{ margin: 0 }}>
+              <strong>Couldn&apos;t renew {plural(done.problems.length, "property", "properties")} on Auto renew</strong>, so they&apos;re on the list to call:
+              <ul style={{ margin: "4px 0 0", paddingLeft: 20 }}>
+                {done.problems.map((x) => <li key={x.id}>{x.customer ? <Link href={`/customers/${x.customer.id}`}>{x.customer.name}</Link> : "A property"}{x.property ? `, ${x.property.address}` : ""}: {x.problem}</li>)}
+              </ul>
+            </div>
+          )}
+          {done.toCall > 0 && <CallToRenew pkg={pkg} embedded onChanged={onChanged} />}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The properties on a package whose season is over, waiting on a call: renew each at last season's prices, or not. */
+function CallToRenew({ pkg, embedded, onClose, onChanged }: { pkg: Package; embedded?: boolean; onClose?: () => void; onChanged: () => void }) {
+  const detail = useApi<{ properties: OnPackage[] }>(`/packages/${pkg.id}`);
+  const [note, setNote] = useState<string | null>(null);
+  const act = useAction();
+  const rows = (detail.data?.properties ?? []).filter((x) => x.callToRenew);
+  const decide = (x: OnPackage, renew: boolean) => act.run(async () => {
+    if (renew) {
+      const r = await api<{ created: number; packageName: string }>(`/packages/enrollments/${x.id}/renew`, { method: "POST" });
+      setNote(`${x.customer.name} renewed: ${plural(r.created, "round")} on the waiting list.`);
+    } else {
+      await api(`/packages/enrollments/${x.id}/no-renew`, { method: "POST" });
+      setNote(`${x.customer.name} isn't renewing: off the list, and set to Do not renew.`);
+    }
+    await detail.reload();
+    onChanged();
+  });
+  const body = (
+    <>
+      <p className="muted" style={{ margin: 0 }}>Their season is over and they weren&apos;t renewed automatically (Call to renew, paused, or something in the way). Call each one: <strong>Renew</strong> puts them on next season at last season&apos;s rounds and prices.</p>
+      {note && <p className="notice" role="status" style={{ margin: 0 }}>{note}</p>}
+      <ErrorBox error={act.error ?? detail.error} />
+      {rows.length ? (
+        <div className="tablewrap">
+          <table>
+            <thead><tr><th>Customer</th><th>Phone</th><th>Property</th><th>Set to</th><th style={{ textAlign: "right" }}>Last season</th><th /></tr></thead>
+            <tbody>{rows.map((x) => (
+              <tr key={x.id}>
+                <td><Link href={`/customers/${x.customer.id}`}>{x.customer.name}</Link></td>
+                <td>{x.customer.phone ? <a href={`tel:${x.customer.phone}`}>{formatPhone(x.customer.phone)}</a> : <span className="muted">—</span>}</td>
+                <td><Link href={`/properties/${x.property.id}`}>{x.property.address}</Link></td>
+                <td>{PACKAGE_RENEWAL_LABELS[x.renewal] ?? x.renewal}</td>
+                <td style={{ textAlign: "right" }}>{formatMoney(x.totalCents)}</td>
+                <td className="row nowrap">
+                  <button type="button" className="btn primary" disabled={act.busy} onClick={() => decide(x, true)}>Renew</button>
+                  <button type="button" className="btn" disabled={act.busy} onClick={() => confirm(`${x.customer.name} isn't renewing ${pkg.name}? They come off the list.`) && decide(x, false)}>Not renewing</button>
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : detail.data ? <p className="muted" style={{ margin: 0 }}>Nobody left to call.</p> : null}
+    </>
+  );
+  if (embedded) return <div className="stack"><h3 style={{ margin: "8px 0 0", fontSize: 15 }}>To Call About Renewing</h3>{body}</div>;
+  return (
+    <div className="card stack" style={{ marginTop: 12, border: "1px solid var(--border)" }} aria-label={`${pkg.name}: to call about renewing`}>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <h3 style={{ margin: 0 }}>{pkg.name}: To Call About Renewing</h3>
+        {onClose && <button type="button" className="btn" onClick={onClose}>Close</button>}
+      </div>
+      {body}
     </div>
   );
 }
@@ -214,16 +418,19 @@ function PackageForm({ pkg, others, onDone }: { pkg: Package | null; others: Pac
 /** Under the package form: who's on it. */
 function PropertiesOnPackage({ packageId }: { packageId: string }) {
   const detail = useApi<{ properties: OnPackage[] }>(`/packages/${packageId}`);
-  const [show, setShow] = useState<PropertyPackageStatus>("active");
+  type Show = "active" | "paused" | "call" | "ended" | "cancelled";
+  const [show, setShow] = useState<Show>("active");
   const all = detail.data?.properties ?? [];
-  const rows = all.filter((x) => x.status === show);
-  const count = (s: PropertyPackageStatus) => all.filter((x) => x.status === s).length;
+  const tab = (x: OnPackage): Show => (x.callToRenew ? "call" : x.status);
+  const rows = all.filter((x) => tab(x) === show);
+  const count = (s: Show) => all.filter((x) => tab(x) === s).length;
+  const label = (s: Show) => (s === "call" ? "To call about renewing" : s === "ended" ? "Past seasons" : PROPERTY_PACKAGE_STATUS_LABELS[s]);
   if (!detail.data) return null;
   return (
     <div style={{ borderTop: "1px solid var(--border)", paddingTop: 12 }}>
       <h3 style={{ margin: 0, fontSize: 15 }}>Properties on This Package</h3>
       <div className="tabs" role="tablist" aria-label="Properties on this package" style={{ margin: "6px 0" }}>
-        {(["active", "paused", "cancelled"] as const).map((s) => <button key={s} type="button" role="tab" aria-selected={show === s} onClick={() => setShow(s)}>{PROPERTY_PACKAGE_STATUS_LABELS[s]} ({count(s)})</button>)}
+        {(["active", "paused", "call", "ended", "cancelled"] as const).filter((s) => s === "active" || count(s) > 0).map((s) => <button key={s} type="button" role="tab" aria-selected={show === s} onClick={() => setShow(s)}>{label(s)} ({count(s)})</button>)}
       </div>
       {rows.length ? (
         <div className="tablewrap" style={{ maxHeight: 320, overflowY: "auto" }}>
@@ -231,7 +438,7 @@ function PropertiesOnPackage({ packageId }: { packageId: string }) {
             <thead><tr><th>Customer</th><th>Property</th><th>MC</th><th>Renewal</th><th>Crew</th><th style={{ textAlign: "right" }}>Season</th></tr></thead>
             <tbody>{rows.map((x) => (
               <tr key={x.id}>
-                <td><Link href={`/customers/${x.customer.id}`}>{x.customer.name}</Link></td>
+                <td><Link href={`/customers/${x.customer.id}`}>{x.customer.name}</Link>{x.season && (show === "ended" || show === "call") ? <span className="muted"> · {x.season}</span> : null}</td>
                 <td><Link href={`/properties/${x.property.id}`}>{x.property.address}</Link></td>
                 <td>{x.property.mapCode ?? <span className="muted">—</span>}</td>
                 <td>{PACKAGE_RENEWAL_LABELS[x.renewal] ?? x.renewal}</td>
@@ -250,7 +457,12 @@ function PropertiesOnPackage({ packageId }: { packageId: string }) {
 
 type PropertyOption = { id: string; address: string; mapCode?: string | null; lawnSqFt?: number | null; frontSqFt?: number | null; backSqFt?: number | null; otherSqFt?: number | null; custom?: Record<string, unknown> | null };
 type RoundOnProperty = { roundId: string; name: string; service: string | null; startDate: string | null; endDate: string | null; minDays: number | null; included: boolean; quantity: number; unitPriceCents: number | null; budgetedHours: number | null; amountCents: number; visit: { id: string; number: number; status: string; date: string | null } | null };
-type Enrollment = { id: string; propertyId: string; packageId: string | null; packageName: string; renewal: PackageRenewal; status: PropertyPackageStatus; notes: string | null; startedOn: string; crew: { id: string; name: string } | null; property: { id: string; address: string }; rounds: RoundOnProperty[]; totalCents: number; levelAgreementId?: string | null };
+type Enrollment = {
+  id: string; propertyId: string; packageId: string | null; packageName: string; renewal: PackageRenewal; status: PropertyPackageStatus; notes: string | null; startedOn: string; crew: { id: string; name: string } | null;
+  property: { id: string; address: string }; rounds: RoundOnProperty[]; totalCents: number; levelAgreementId?: string | null;
+  /** Renewal: its season (by its rounds' dates), waiting on a call, and the seasons before and after it. */
+  season?: string | null; callToRenew?: boolean; renewedFromId?: string | null; renewedIntoId?: string | null;
+};
 type Crew = { id: string; name: string; active: boolean };
 
 /** Where a round stands for this property, in a few words. */
@@ -264,6 +476,7 @@ function roundStatus(e: Enrollment, r: RoundOnProperty, today: string) {
   }
   if (e.status === "cancelled") return "Cancelled";
   if (roundMissed(r, today)) return "Missed";
+  if (e.status === "ended") return "Not done";
   return e.status === "paused" ? "Paused" : "No work order";
 }
 
@@ -283,7 +496,9 @@ export function usePackagesOn(q: { propertyId?: string; customerId?: string }) {
   const manager = can("manager", "customers");
   const list = useApi<{ today: string; items: Enrollment[] }>(!manager ? null : q.customerId ? `/packages/enrollments?customerId=${q.customerId}` : q.propertyId ? `/packages/enrollments?propertyId=${q.propertyId}` : null);
   const items = list.data?.items ?? [];
-  return { manager, loaded: !!list.data, today: list.data?.today ?? "", current: items.filter((e) => e.status !== "cancelled"), past: items.filter((e) => e.status === "cancelled"), reload: list.reload };
+  // Current: running or paused, or a season that's over waiting on a call to renew. Past: cancelled, and seasons over.
+  const isCurrent = (e: Enrollment) => e.status === "active" || e.status === "paused" || !!e.callToRenew;
+  return { manager, loaded: !!list.data, today: list.data?.today ?? "", current: items.filter(isCurrent), past: items.filter((e) => !isCurrent(e)), reload: list.reload };
 }
 
 /**
@@ -302,7 +517,7 @@ export function PackageRows({ on, showProperty, onChanged }: { on: ReturnType<ty
       {on.current.length > 0 && rows(on.current)}
       {on.past.length > 0 && (
         <>
-          <button className="btn" style={{ marginTop: 8 }} onClick={() => setShowPast(!showPast)}>{showPast ? "Hide" : "Show"} cancelled packages ({on.past.length})</button>
+          <button className="btn" style={{ marginTop: 8 }} onClick={() => setShowPast(!showPast)}>{showPast ? "Hide" : "Show"} past seasons and cancelled packages ({on.past.length})</button>
           {showPast && rows(on.past)}
         </>
       )}
@@ -370,7 +585,7 @@ export function PackageWorkOrder({ customer: given, propertyId, onCancel, onDone
         </>
       )}
       {properties.length > 0 && on.data && (
-        <AddPackage key={propertyId ?? customer?.id} properties={properties} taken={on.data.items.filter((e) => e.status !== "cancelled")} today={on.data.today} onClose={onCancel} onDone={onDone} />
+        <AddPackage key={propertyId ?? customer?.id} properties={properties} taken={on.data.items.filter((e) => e.status === "active" || e.status === "paused")} today={on.data.today} onClose={onCancel} onDone={onDone} />
       )}
     </div>
   );
@@ -384,6 +599,17 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
     const r = await api<{ removed: number; stillScheduled: number }>(`/packages/enrollments/${e.id}/${what}`, { method: "POST" });
     onChanged(`${e.packageName} ${what === "pause" ? "paused" : "cancelled"}: ${r.removed} round${r.removed === 1 ? "" : "s"} taken off the waiting list.${r.stillScheduled ? ` ${r.stillScheduled} work order${r.stillScheduled === 1 ? " already has" : "s already have"} a date and ${r.stillScheduled === 1 ? "was" : "were"} left alone: open ${r.stillScheduled === 1 ? "it" : "them"} below to decide.` : ""}`);
   });
+  const ended = e.status === "ended";
+  /** A season that's over: renew it (last season's rounds and prices), or not. */
+  const decide = (renew: boolean) => action.run(async () => {
+    if (renew) {
+      const r = await api<{ created: number }>(`/packages/enrollments/${e.id}/renew`, { method: "POST" });
+      onChanged(`${e.packageName} renewed for next season: ${r.created} round${r.created === 1 ? "" : "s"} on the waiting list.`);
+    } else {
+      await api(`/packages/enrollments/${e.id}/no-renew`, { method: "POST" });
+      onChanged(`${e.packageName} isn't being renewed here.`);
+    }
+  });
   const rounds = (
     <ul className="package-lines">
       {e.rounds.map((r) => (
@@ -396,17 +622,25 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
     </ul>
   );
   return (
-    <li style={{ opacity: e.status === "cancelled" ? 0.7 : 1 }}>
+    <li style={{ opacity: e.status === "cancelled" || (ended && !e.callToRenew) ? 0.7 : 1 }}>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div>
-          <strong>{e.packageName}</strong> <span className={`badge ${STATUS_TONE[e.status]}`}>{PROPERTY_PACKAGE_STATUS_LABELS[e.status]}</span>
+          <strong>{e.packageName}</strong>{e.season && <span className="muted"> · {e.season} season</span>} <span className={`badge ${STATUS_TONE[e.status]}`}>{PROPERTY_PACKAGE_STATUS_LABELS[e.status]}</span>
+          {e.callToRenew && <> <span className="badge warn" title="Its season is over and it wasn't renewed automatically: renew it, or not">To call about renewing</span></>}
+          {ended && e.renewedIntoId && <span className="muted" style={{ fontSize: 13 }}> · renewed for next season</span>}
           <div className="muted" style={{ fontSize: 13 }}>
-            {[showProperty ? e.property.address : null, PACKAGE_RENEWAL_LABELS[e.renewal] ?? e.renewal, e.crew ? e.crew.name : "No crew", `${formatMoney(e.totalCents)} this season`, `since ${fmtDate(e.startedOn)}`].filter(Boolean).join(" · ")}
+            {[showProperty ? e.property.address : null, PACKAGE_RENEWAL_LABELS[e.renewal] ?? e.renewal, e.crew ? e.crew.name : "No crew", `${formatMoney(e.totalCents)} ${ended ? "that" : "this"} season`, `since ${fmtDate(e.startedOn)}`].filter(Boolean).join(" · ")}
           </div>
           {e.notes && <div style={{ fontSize: 13 }}>{e.notes}</div>}
           {e.levelAgreementId && <div style={{ fontSize: 13 }}><span className="badge lb">LB</span> Billed by a <Link href={`/level-billing/${e.levelAgreementId}`}>level billing agreement</Link>: its rounds aren&apos;t invoiced one by one.</div>}
         </div>
-        {e.status !== "cancelled" && (
+        {ended && !e.renewedIntoId && (
+          <span className="row">
+            <button className="btn primary" disabled={action.busy} title="Next season's rounds at last season's prices, on the waiting list" onClick={() => decide(true)}>Renew</button>
+            {e.callToRenew && <button className="btn" disabled={action.busy} onClick={() => confirm(`Not renewing ${e.packageName} here? It comes off the list to call.`) && decide(false)}>Not renewing</button>}
+          </span>
+        )}
+        {e.status !== "cancelled" && !ended && (
           <span className="row">
             <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>
             {!e.levelAgreementId && e.totalCents > 0 && <Link className="btn" href={`/level-billing/new?propertyPackageId=${e.id}&propertyId=${e.propertyId}`} title="Bill this package the same amount every month instead of round by round">Bill with Level Billing</Link>}

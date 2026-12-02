@@ -57,7 +57,8 @@ export async function checkOffer(companyId: string, b: PrepayOfferInput) {
  */
 async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: typeof estimateTemplates.$inferSelect, property: typeof properties.$inferSelect, customer: typeof customers.$inferSelect) {
   const seasonStart = `${o.seasonYear}-01-01`, seasonEnd = `${o.seasonYear}-12-31`;
-  const current = await db.select().from(propertyPackages).where(and(eq(propertyPackages.propertyId, property.id), eq(propertyPackages.status, "active")));
+  // What it's on: running now, or last season's waiting on a call to renew (renewing the package moved its dates on).
+  const current = await db.select().from(propertyPackages).where(and(eq(propertyPackages.propertyId, property.id), or(eq(propertyPackages.status, "active"), eq(propertyPackages.callToRenew, true))));
   const renewing = current.filter((pp) => pp.renewal !== "none" && pp.packageId);
   const srcIds = renewing.map((pp) => pp.packageId!);
   const srcRows = srcIds.length ? await db.select().from(packages).where(and(eq(packages.companyId, companyId), inArray(packages.id, srcIds))) : [];
@@ -98,7 +99,7 @@ async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: ty
       const target = src.renewsIntoId ? pkgs.find((p) => p.id === src.renewsIntoId) : src;
       const tr = target ? roundsOf(target.id) : [];
       if (!target || !target.active) { problem ??= `${src.name}'s next-season package is inactive`; continue; }
-      if (!tr.length || tr.every((r) => (r.endDate ?? r.startDate ?? "") < seasonStart)) { problem ??= `${src.name} has no ${o.seasonYear} package. Set Renews into on it`; continue; }
+      if (!tr.length || tr.every((r) => (r.endDate ?? r.startDate ?? "") < seasonStart)) { problem ??= `${src.name} isn't renewed for ${o.seasonYear} yet. Renew it on the Packages list (or set Renews into on it)`; continue; }
       if (quoted.has(target.id)) continue;
       quoted.add(target.id);
       const mine = settings.filter((s) => s.propertyPackageId === pp.id);

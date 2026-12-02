@@ -1,7 +1,7 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { TRIP_CHARGE_LABEL, asTreatedArea, lineAmount, lineIncluded, visitNumber } from "@crewdesk/shared";
 import { db } from "../db";
-import { estimateLines, estimates, packageLines, packages, properties, visitLines, visits } from "../db/schema";
+import { estimateLines, estimates, packageLines, packages, properties, propertyPackages, visitLines, visits } from "../db/schema";
 import { HttpError } from "./errors";
 import { jobSources, newRecordCustom } from "./customFields";
 import { tripChargeCents } from "./mapCodes";
@@ -28,13 +28,17 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
     const addOns = lines.filter((l) => !l.packageRoundId);
 
     // The package(s): the rounds quoted, at the quoted prices, at the line's address (else the estimate's).
-    const started: { id: string; name: string; created: number; missed: number }[] = [];
+    const started: { id: string; name: string; created: number; missed: number; kept?: boolean }[] = [];
     for (const packageId of [...new Set(pkgLines.map((l) => l.packageId!))]) {
       const mine = pkgLines.filter((l) => l.packageId === packageId);
       const propertyId = mine.find((l) => l.propertyId)?.propertyId ?? e.propertyId;
       if (!propertyId) throw new HttpError(400, "Pick the estimate's service address first, so the package knows which property it's for");
-      const [pkg] = await tx.select({ id: packages.id }).from(packages).where(and(eq(packages.id, packageId), eq(packages.companyId, companyId)));
+      const [pkg] = await tx.select({ id: packages.id, name: packages.name }).from(packages).where(and(eq(packages.id, packageId), eq(packages.companyId, companyId)));
       if (!pkg) throw new HttpError(400, "A package on this estimate has been deleted");
+      // Already on it this season (renewed automatically, say, before a prepay offer was accepted): that's the one.
+      const [on] = await tx.select({ id: propertyPackages.id }).from(propertyPackages)
+        .where(and(eq(propertyPackages.propertyId, propertyId), eq(propertyPackages.packageId, packageId), inArray(propertyPackages.status, ["active", "paused"]))).orderBy(desc(propertyPackages.createdAt)).limit(1);
+      if (on) { started.push({ id: on.id, name: pkg.name, created: 0, missed: 0, kept: true }); continue; }
       const rounds = await tx.select({ id: packageLines.id }).from(packageLines).where(eq(packageLines.packageId, packageId));
       const r = await enrollPackage(companyId, me, {
         propertyId, packageId, renewal: "auto", crewId: null, notes: `From estimate ${e.number}`,
@@ -81,7 +85,8 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
 
 /** Words for the office: what starting it made. */
 export function startedText(r: Awaited<ReturnType<typeof startFromEstimate>>) {
-  const pk = r.packages.map((p) => `${p.name}: ${p.created} round${p.created === 1 ? "" : "s"} on the waiting list${p.missed ? ` (${p.missed} past their window left out)` : ""}`);
+  const pk = r.packages.map((p) => p.kept ? `${p.name}: the property is already on it for the season, so it was left as it is`
+    : `${p.name}: ${p.created} round${p.created === 1 ? "" : "s"} on the waiting list${p.missed ? ` (${p.missed} past their window left out)` : ""}`);
   const wo = r.workOrders.length ? [`${r.workOrders.length} add-on work order${r.workOrders.length === 1 ? "" : "s"} on the waiting list`] : [];
   return [...pk, ...wo].join("; ");
 }

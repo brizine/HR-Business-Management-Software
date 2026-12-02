@@ -417,7 +417,7 @@ describe("prepay offers", () => {
     // Gus: the round he skips stays skipped; his grub package carries on, so neither grub add-on is offered.
     expect(row("Gus")).toMatchObject({ totalCents: 4600 + 7000, blocked: false, program: [`Eco Lawn 2027 (renewing Eco Lawn ${y})`, `Grub ${y + 1}`], leftOff: [`Grub ${y + 1}`, "Grub control"] });
     expect(row("Hal")).toMatchObject({ blocked: true, problem: "Set to Do not renew" });
-    expect(row("Ivy")).toMatchObject({ blocked: true, problem: `Old Program has no ${y + 1} package. Set Renews into on it` });
+    expect(row("Ivy")).toMatchObject({ blocked: true, problem: `Old Program isn't renewed for ${y + 1} yet. Renew it on the Packages list (or set Renews into on it)` });
     // Jo: on nothing, so the template's package for her lawn ($40 each); her recurring grub keeps both grub add-ons off.
     expect(row("Jo")).toMatchObject({ totalCents: 8000, blocked: false, program: ["Eco Lawn 2027"], leftOff: [`Grub ${y + 1}`, "Grub control"] });
     const picks = rows.map((r: any) => ({ customerId: r.customerId, propertyId: r.propertyId }));
