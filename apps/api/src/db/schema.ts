@@ -2807,8 +2807,6 @@ export const packages = pgTable(
     description: text("description"),
     /** When the season ends and the package is renewed for the next one. */
     renewalDate: date("renewal_date"),
-    /** Next season's version of this package (Eco Lawn 2026 → Eco Lawn 2027): what a prepay offer quotes to those on it. Copy sets it. */
-    renewsIntoId: uuid("renews_into_id").references((): AnyPgColumn => packages.id, { onDelete: "set null" }),
     /** When it was last renewed (its properties moved on to the next season). */
     renewedAt: timestamp("renewed_at", { withTimezone: true }),
     active: boolean("active").notNull().default(true),

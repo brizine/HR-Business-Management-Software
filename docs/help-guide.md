@@ -875,13 +875,10 @@ billing; admins change prices).
   hours, a rate and notes for the crew. Leave a round's rate blank to price it for each property's lawn from the
   price list: the blank box says how the service is priced (**Rate Matrix** or **Flat price**; hover over it for
   what that means). The **↓** next to a value copies it to every round below; **Add round** starts from the round above.
+  Drag a round by its handle (the dots on the left) to change the order, then **Save package**.
   - The list shows each package's rounds, the season it covers, its **renewal date** and how many properties are on
     it, under **Active**, **Inactive** and **All**. **Copy** starts a new package with the same rounds. Admins add
     and change packages; everyone in Customers & billing sees them.
-  - **Renews into:** leave it on **Itself**: the package carries on next season with next season's dates (see
-    **Renewing a package** below). Pick another package only to move everyone on this one onto that one instead,
-    when it's renewed and in prepay offers (each round matched by its service, at the prices they pay now). **Copy**
-    makes a new package with the same rounds and doesn't change this.
   - **Putting a package on a property:** on the property's page, **Add work order** in the **Work orders** box,
     then **Package Work Order** (from anywhere else, **New work order → Package Work Order** and pick the customer
     and property). Pick the package, what
@@ -925,8 +922,6 @@ billing; admins change prices).
       and they're not on the list to call. **Cancel** on it (on the property) if they change their mind.
     - This season's work orders aren't touched: any still to do stay on the waiting list. Last season's package shows
       on the property as **Season over** (under **Show past seasons**), with its own dates and what was done.
-    - A package set to **Renews into** another moves its customers onto that one instead (with that package's
-      rounds, matched by service), and the old one is made inactive.
   - Packages from before rounds had dates are inactive and marked **needs dates**: give each round a service and a
     window, or delete them.
 - **New invoice** (Billing → Invoices, the top bar's **+ New**, or **New invoice** on a customer's page): choose the
@@ -1394,13 +1389,13 @@ package plus add-ons they can tick, like aeration or grub control).
    **{{ESTIMATE_LINK}}** is the customer's own page.
 3. **Who Gets It.** Tick tags (e.g. last year's *PrePay2026*) and/or pick a package (everyone on this year's
    package), then **Preview**. This works before or after the packages are renewed. Each property's estimate starts
-   with **what it's on now** (or waiting on a call to renew): each of its packages, for next season (or its **Renews
-   into**), with the same rounds it gets now, at the prices it pays now. A
+   with **what it's on now** (or waiting on a call to renew): each of its packages, for next season, with the same
+   rounds it gets now, at the prices it pays now. A
    property on nothing gets the template's package, priced for its lawn. Then come the template's add-ons, leaving
    off anything it already has (a service in its program or on a recurring work order that carries on, or a
    package it's on); Preview lists those under **Not offered**. Each customer shows their season price and their
-   prepay price. These can't be picked: already sent this offer, set to **Do not renew**, on a package that renews
-   into another with no dates in that season, or no lawn size for a service priced by size. Fix it and preview
+   prepay price. These can't be picked: already sent this offer, set to **Do not renew**, on an inactive package, or
+   no lawn size for a service priced by size. Fix it and preview
    again. Untick anyone you don't want, then **Send to …**. They go out in the background; the page fills in as they
    do.
 4. **What the customer sees:** their program, the add-ons to tick, and two buttons. **Accept** prepays the season
@@ -1892,7 +1887,7 @@ A separate company, named after yours with "(Test)", for trying things out witho
   left exactly as it is. Nothing changes until you click **Copy**. The copied services bring the products and mixes
   they apply, at the same rates, with each new product's costs and labels. A product the real company already has is
   used as it is, and gains any rate the copied services need that it hasn't got. Package rounds on a service that
-  was already here use the real company's service, and a package renews into the copy of the package it renewed into.
+  was already here use the real company's service.
   Copying again only adds what's new since. Customers, work orders, estimate templates and visit forms aren't copied.
 - **Starting over:** the owner can **Delete test company** (Settings → Company Info); everything in it goes, and
   the real company isn't affected. Creating it again starts fresh.

@@ -48,21 +48,20 @@ export async function checkOffer(companyId: string, b: PrepayOfferInput) {
 
 /**
  * Each property's estimate for the offer. The top section is what the property is on now: each package it's on
- * (unless set to Do not renew) becomes next season's version of it (the package's Renews into), at the prices the
- * property pays now. A property on nothing gets the template's package, priced for its lawn. The template's add-ons
+ * (unless set to Do not renew) is quoted for next season, with the rounds it gets now at the prices the property pays
+ * now. A property on nothing gets the template's package, priced for its lawn. The template's add-ons
  * follow (services, and packages ticked whole), leaving off anything it already has: a service in the top section or
  * on a recurring work order that carries on into the season, or a package it's on.
  *
  * `missing` names any line that couldn't be priced (no lawn size); `problem` is anything else in the way.
  */
 async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: typeof estimateTemplates.$inferSelect, property: typeof properties.$inferSelect, customer: typeof customers.$inferSelect) {
-  const seasonStart = `${o.seasonYear}-01-01`, seasonEnd = `${o.seasonYear}-12-31`;
+  const seasonEnd = `${o.seasonYear}-12-31`;
   // What it's on: running now, or last season's waiting on a call to renew (renewing the package moved its dates on).
   const current = await db.select().from(propertyPackages).where(and(eq(propertyPackages.propertyId, property.id), or(eq(propertyPackages.status, "active"), eq(propertyPackages.callToRenew, true))));
   const renewing = current.filter((pp) => pp.renewal !== "none" && pp.packageId);
   const srcIds = renewing.map((pp) => pp.packageId!);
-  const srcRows = srcIds.length ? await db.select().from(packages).where(and(eq(packages.companyId, companyId), inArray(packages.id, srcIds))) : [];
-  const pkgIds = [...new Set([...srcIds, ...srcRows.map((p) => p.renewsIntoId), t.packageId, ...t.lines.map((l) => l.packageId)].filter((x): x is string => !!x))];
+  const pkgIds = [...new Set([...srcIds, t.packageId, ...t.lines.map((l) => l.packageId)].filter((x): x is string => !!x))];
   const pkgs = pkgIds.length ? await db.select().from(packages).where(and(eq(packages.companyId, companyId), inArray(packages.id, pkgIds))) : [];
   const rounds = pkgIds.length ? await db.select().from(packageLines).where(inArray(packageLines.packageId, pkgIds)).orderBy(asc(packageLines.sortOrder)) : [];
   const roundsOf = (id: string) => rounds.filter((r) => r.packageId === id);
@@ -94,37 +93,25 @@ async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: ty
     const settings = await db.select().from(propertyPackageRounds).where(inArray(propertyPackageRounds.propertyPackageId, renewing.map((pp) => pp.id)));
     const quoted = new Set<string>();
     for (const pp of renewing) {
-      const src = pkgs.find((p) => p.id === pp.packageId);
-      if (!src) continue;
-      const target = src.renewsIntoId ? pkgs.find((p) => p.id === src.renewsIntoId) : src;
-      const tr = target ? roundsOf(target.id) : [];
-      if (!target || !target.active) { problem ??= `${src.name}'s next-season package is inactive`; continue; }
-      // Renewing into itself: the same rounds next season, whether or not it's been renewed yet (accepting before it's
-      // renewed puts next season's on, a year on). Another package must have rounds in the season.
+      // The same package next season, whether or not it's been renewed yet (accepted before it's renewed, it waits for
+      // the renewal), with the rounds the property gets now at the prices it pays now.
+      const target = pkgs.find((p) => p.id === pp.packageId);
+      if (!target) continue;
+      const tr = roundsOf(target.id);
+      if (!target.active) { problem ??= `${target.name} is inactive`; continue; }
       if (!tr.length) { problem ??= `${target.name} has no rounds`; continue; }
-      if (target.id !== src.id && tr.every((r) => (r.endDate ?? r.startDate ?? "") < seasonStart)) { problem ??= `${target.name} (what ${src.name} renews into) has no ${o.seasonYear} dates`; continue; }
       if (quoted.has(target.id)) continue;
       quoted.add(target.id);
       const mine = settings.filter((s) => s.propertyPackageId === pp.id);
-      const srcRounds = roundsOf(src.id);
-      const used = new Set<string>();
-      // Round by round: the same round (same package), else the one in the same place with the same service, else any with that service.
-      const settingFor = (r: (typeof tr)[number], i: number) => {
-        let from = target.id === src.id ? srcRounds.find((x) => x.id === r.id) : srcRounds[i]?.serviceTypeId === r.serviceTypeId && !used.has(srcRounds[i].id) ? srcRounds[i] : undefined;
-        from ??= srcRounds.find((x) => x.serviceTypeId === r.serviceTypeId && !used.has(x.id));
-        if (!from) return null;
-        used.add(from.id);
-        return mine.find((m) => m.roundId === from!.id) ?? null;
-      };
       const priced = lawnPriced(tr);
       tr.forEach((r, i) => {
-        const s = settingFor(r, i);
+        const s = mine.find((m) => m.roundId === r.id) ?? null;
         if (s && !s.included) return;
         const price = s?.unitPriceCents ?? priced[i].unitPriceCents;
         if (price == null) missing.push(r.description);
         top.push(line({ ...priced[i], quantity: s?.quantity ?? priced[i].quantity, unitPriceCents: price }, { visits: 1, optional: false, selected: true, recommended: false, packageId: target.id, packageRoundId: r.id }));
       });
-      program.push(target.id === src.id ? target.name : `${target.name} (renewing ${src.name})`);
+      program.push(target.name);
     }
   } else if (current.length) {
     problem = "Set to Do not renew";
@@ -147,7 +134,7 @@ async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: ty
     if (!seriesDates(s.startDate, s.rule, s.offMonths, { after: `${o.seasonYear - 1}-12-31`, through: seasonEnd, max: 1 }).length) continue;
     for (const l of s.template.lines) if (l.serviceTypeId) haveServices.add(l.serviceTypeId);
   }
-  const havePackages = new Set([...top.map((l) => l.packageId), ...current.map((pp) => pp.packageId), ...srcRows.map((p) => p.renewsIntoId)].filter((x): x is string => !!x));
+  const havePackages = new Set([...top.map((l) => l.packageId), ...current.map((pp) => pp.packageId)].filter((x): x is string => !!x));
   const leftOff: string[] = [];
   const addOns: ReturnType<typeof line>[] = [];
   for (const tl of t.lines) {

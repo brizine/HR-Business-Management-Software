@@ -199,10 +199,5 @@ async function copyIn(tx: Tx, testId: string, realId: string, byId: string): Pro
       await tx.insert(packageLines).values(mine.map(({ id: _i, packageId: _p, serviceTypeId, ...r }) => ({ ...r, packageId: row.id, serviceTypeId: serviceTypeId ? serviceMap.get(serviceTypeId) ?? null : null })));
     }
   }
-  // What each copied package renews into: the copy of that package, or the real company's package of that name.
-  for (const p of newPackages) {
-    const into = p.renewsIntoId ? packageMap.get(p.renewsIntoId) : undefined;
-    if (into) await tx.update(packages).set({ renewsIntoId: into }).where(eq(packages.id, packageMap.get(p.id)!));
-  }
   return out;
 }

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { TRIP_CHARGE_LABEL, asTreatedArea, lineAmount, lineIncluded, visitNumber } from "@crewdesk/shared";
 import { db } from "../db";
 import { estimateLines, estimates, packageLines, packages, prepayOffers, properties, propertyPackageRounds, propertyPackages, visitLines, visits } from "../db/schema";
@@ -44,12 +44,11 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
       if (offer) {
         const seasonStart = `${offer.seasonYear}-01-01`;
         const lastEnd = rounds.map((r) => r.endDate).filter((d): d is string => !!d).sort().at(-1);
-        // Not renewed yet: the package's dates are still this season's, or the property's on it (or the one it renews
-        // from) for a season before the offer's.
+        // Not renewed yet: the package's dates are still this season's, or the property's on it for a season before
+        // the offer's.
         const [mine] = await tx.select({ end: sql<string | null>`max(${propertyPackageRounds.endDate})::text` })
-          .from(propertyPackages).leftJoin(packages, eq(packages.id, propertyPackages.packageId))
-          .innerJoin(propertyPackageRounds, eq(propertyPackageRounds.propertyPackageId, propertyPackages.id))
-          .where(and(eq(propertyPackages.propertyId, propertyId), inArray(propertyPackages.status, ["active", "paused"]), or(eq(propertyPackages.packageId, packageId), eq(packages.renewsIntoId, packageId))));
+          .from(propertyPackages).innerJoin(propertyPackageRounds, eq(propertyPackageRounds.propertyPackageId, propertyPackages.id))
+          .where(and(eq(propertyPackages.propertyId, propertyId), inArray(propertyPackages.status, ["active", "paused"]), eq(propertyPackages.packageId, packageId)));
         pending = (!!lastEnd && lastEnd < seasonStart) || (!!mine?.end && mine.end < seasonStart);
       }
       // Already on it for that season (or already waiting for it): left as it is.

@@ -100,7 +100,7 @@ describe("package renewal", () => {
     rounds = put.body.rounds;
     expect((await call("GET", `/packages/${ID.pkg}/renewal`, "office")).status).toBe(403);
     const p = (await call("GET", `/packages/${ID.pkg}/renewal`, "owner")).body;
-    expect(p).toMatchObject({ same: true, target: { id: ID.pkg, name: "Eco Lawn Service" }, renewalDate: nextSeasonDate(plus(today, 20)), counts: { auto: 2, call: 1, paused: 1, none: 1, inactive: 0 } });
+    expect(p).toMatchObject({ package: { id: ID.pkg, name: "Eco Lawn Service" }, renewalDate: nextSeasonDate(plus(today, 20)), counts: { auto: 2, call: 1, paused: 1, none: 1, inactive: 0, prepaid: 0 } });
     expect(p.rounds.map((r: any) => [r.name, r.nextStart, r.nextEnd])).toEqual(rounds.map((r) => [r.name, nextSeasonDate(r.startDate), nextSeasonDate(r.endDate)]));
   });
 

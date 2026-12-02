@@ -250,18 +250,12 @@ describe("estimates by text, packages, templates and reminders", () => {
     expect(saved.body.lines).toMatchObject([{ packageId: shrub.body.id, description: "Tree & Shrub", optional: true, recommended: true }]);
   });
 
-  it("copying a package leaves the original renewing into itself; Renews into is set by hand", async () => {
+  it("copying a package makes a new one with the same rounds", async () => {
     const copy = await call("POST", `/packages/${ID.pkg}/copy`, "owner");
     expect(copy.status, JSON.stringify(copy.body)).toBe(200);
     const orig = (await call("GET", `/packages/${ID.pkg}`, "office")).body;
-    expect(orig.renewsIntoId).toBeNull();
-    expect(copy.body).toMatchObject({ renewsIntoId: null, name: `${orig.name} (copy)` });
-    const again = await call("POST", `/packages/${ID.pkg}/copy`, "owner");
-    const body = (renewsIntoId: string | null) => ({ name: orig.name, renewsIntoId, rounds: orig.rounds.map((r: any) => ({ id: r.id, name: r.name, serviceTypeId: r.serviceTypeId, startDate: r.startDate, endDate: r.endDate, minDays: r.minDays })) });
-    expect((await call("PUT", `/packages/${ID.pkg}`, "owner", body(ID.pkg))).body.error).toBe("A package can't renew into itself");
-    const changed = await call("PUT", `/packages/${ID.pkg}`, "owner", body(again.body.id));
-    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
-    expect(changed.body.renewsIntoId).toBe(again.body.id);
-    expect((await call("PUT", `/packages/${ID.pkg}`, "owner", body(null))).body.renewsIntoId).toBeNull();
+    expect(copy.body).toMatchObject({ name: `${orig.name} (copy)`, propertyCount: 0 });
+    expect(copy.body.rounds.map((r: any) => [r.name, r.startDate, r.endDate])).toEqual(orig.rounds.map((r: any) => [r.name, r.startDate, r.endDate]));
+    expect(copy.body).not.toHaveProperty("renewsIntoId");
   });
 });

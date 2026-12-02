@@ -15,10 +15,11 @@ import { CustomerPicker } from "./customers";
 import { Icon } from "./icons";
 import { dollars, toCents, useServices } from "./invoices";
 import { Empty, ErrorBox } from "./ui";
+import { Grip, useDragOrder } from "./drag-order";
 
 export interface PackageRound { id?: string; name: string; description?: string; serviceTypeId: string | null; quantity?: number; startDate: string | null; endDate: string | null; minDays: number | null; budgetedHours: number | null; unitPriceCents: number | null; notes: string | null }
 export interface Package {
-  id: string; name: string; description: string | null; renewalDate: string | null; renewsIntoId?: string | null; active: boolean; startDate: string | null; endDate: string | null; propertyCount: number; rounds: PackageRound[];
+  id: string; name: string; description: string | null; renewalDate: string | null; active: boolean; startDate: string | null; endDate: string | null; propertyCount: number; rounds: PackageRound[];
   /** Days to the renewal date (negative once passed), and how many properties wait on a call to renew. */
   daysToRenewal?: number | null; toCall?: number; renewedAt?: string | null;
 }
@@ -78,7 +79,7 @@ export function PackagesCard() {
           {admin ? <> <button type="button" className="linkbtn" onClick={() => open("renew", p)}>Renew it</button></> : " An admin renews it."}
         </p>
       ))}
-      {editing && <div style={{ marginTop: 12 }}><PackageForm key={editing === "new" ? "new" : editing.id} pkg={editing === "new" ? null : editing} others={list.data ?? []} onDone={() => { setEditing(null); list.reload(); }} /></div>}
+      {editing && <div style={{ marginTop: 12 }}><PackageForm key={editing === "new" ? "new" : editing.id} pkg={editing === "new" ? null : editing} onDone={() => { setEditing(null); list.reload(); }} /></div>}
       {panel?.kind === "renew" && <RenewPackage key={`r${panel.pkg.id}`} pkg={panel.pkg} onClose={() => setPanel(null)} onChanged={list.reload} />}
       {panel?.kind === "call" && <CallToRenew key={`c${panel.pkg.id}`} pkg={panel.pkg} onClose={() => setPanel(null)} onChanged={list.reload} />}
       <ErrorBox error={copy.error} />
@@ -99,7 +100,6 @@ export function PackagesCard() {
                     <strong>{p.name}</strong>{!p.active && <span className="badge" style={{ marginLeft: 6 }}>inactive</span>}
                     {noWindow && <span className="badge warn" style={{ marginLeft: 6 }} title="From before packages had rounds with dates. Edit it and give each round a service and a window, or delete it.">needs dates</span>}
                     {p.description && <div className="muted">{p.description}</div>}
-                    {p.renewsIntoId && <div className="muted" style={{ fontSize: 13 }}>Renews into {list.data?.find((x) => x.id === p.renewsIntoId)?.name ?? "another package"}</div>}
                     {(due(p) || !!p.toCall) && (
                       <div className="row" style={{ gap: 6, marginTop: 2 }}>
                         {due(p) && <span className="badge warn" title={`Its renewal date is within ${PACKAGE_RENEW_WARNING_DAYS} days`}>{p.daysToRenewal! < 0 ? "Renewal date passed" : "Due for renewal"}</span>}
@@ -131,13 +131,13 @@ export function PackagesCard() {
 }
 
 type RenewalPreview = {
-  today: string; same: boolean; renewalDate: string | null;
-  package: { id: string; name: string; renewalDate: string | null }; target: { id: string; name: string; active: boolean };
+  today: string; renewalDate: string | null;
+  package: { id: string; name: string; renewalDate: string | null };
   rounds: { id: string; name: string; service: string | null; startDate: string | null; endDate: string | null; nextStart: string | null; nextEnd: string | null }[];
   counts: { renewed: number; prepaid: number; auto: number; call: number; paused: number; none: number; inactive: number };
 };
 type RenewResult = {
-  renewed: number; prepaid: number; workOrders: number; toCall: number; ended: number; target: { id: string; name: string };
+  renewed: number; prepaid: number; workOrders: number; toCall: number; ended: number;
   problems: { id: string; problem: string; customer: { id: string; name: string } | null; property: { id: string; address: string } | null }[];
 };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -181,7 +181,6 @@ function RenewPackage({ pkg, onClose, onChanged }: { pkg: Package; onClose: () =
             onChanged();
           });
         }}>
-          {!p.same && <p className="notice" style={{ margin: 0 }}>{pkg.name} renews into <strong>{p.target.name}</strong>: its properties go on that package, and {pkg.name} is made inactive. These are {p.target.name}&apos;s rounds.</p>}
           <p className="muted" style={{ margin: 0 }}>Next season&apos;s dates start a year on from this season&apos;s. Change any you need to.</p>
           <div className="tablewrap">
             <table className="invoice-lines package-rounds">
@@ -220,7 +219,7 @@ function RenewPackage({ pkg, onClose, onChanged }: { pkg: Package; onClose: () =
       {done && (
         <>
           <p className="notice" role="status" style={{ margin: 0 }}>
-            {done.target.name} renewed. {plural(done.renewed, "property", "properties")} renewed, with {plural(done.workOrders, "round")} on the waiting list.
+            {pkg.name} renewed. {plural(done.renewed, "property", "properties")} renewed, with {plural(done.workOrders, "round")} on the waiting list.
             {done.prepaid ? ` ${plural(done.prepaid, "property", "properties")} that accepted a prepay offer started too.` : ""}
             {done.ended ? ` ${plural(done.ended, "property", "properties")} ended with the season.` : ""}
             {done.toCall ? ` ${plural(done.toCall, "property", "properties")} to call below.` : ""}
@@ -296,25 +295,28 @@ function CallToRenew({ pkg, embedded, onClose, onChanged }: { pkg: Package; embe
   );
 }
 
-type RoundDraft = { id?: string; name: string; serviceTypeId: string; startDate: string; endDate: string; minDays: string; hours: string; price: string; notes: string; showNotes: boolean };
+/** `key`: the row's own, so it can be dragged (an existing round's id; a new one's made up). */
+type RoundDraft = { key: string; id?: string; name: string; serviceTypeId: string; startDate: string; endDate: string; minDays: string; hours: string; price: string; notes: string; showNotes: boolean };
+let draftKeys = 0;
 const roundDraft = (r?: PackageRound): RoundDraft => ({
-  id: r?.id, name: r?.name ?? "", serviceTypeId: r?.serviceTypeId ?? "", startDate: r?.startDate ?? "", endDate: r?.endDate ?? "", minDays: r?.minDays != null ? String(r.minDays) : "",
+  key: r?.id ?? `new-${++draftKeys}`, id: r?.id, name: r?.name ?? "", serviceTypeId: r?.serviceTypeId ?? "", startDate: r?.startDate ?? "", endDate: r?.endDate ?? "", minDays: r?.minDays != null ? String(r.minDays) : "",
   hours: r?.budgetedHours != null ? String(r.budgetedHours) : "", price: r?.unitPriceCents != null ? dollars(r.unitPriceCents) : "", notes: r?.notes ?? "", showNotes: !!r?.notes,
 });
 
-function PackageForm({ pkg, others, onDone }: { pkg: Package | null; others: Package[]; onDone: () => void }) {
+function PackageForm({ pkg, onDone }: { pkg: Package | null; onDone: () => void }) {
   const services = useServices(false);
   const all = useServices(true);
   const [name, setName] = useState(pkg?.name ?? "");
   const [description, setDescription] = useState(pkg?.description ?? "");
   const [renewalDate, setRenewalDate] = useState(pkg?.renewalDate ?? "");
-  const [renewsIntoId, setRenewsIntoId] = useState(pkg?.renewsIntoId ?? "");
   const [active, setActive] = useState(pkg?.active ?? true);
   const [rounds, setRounds] = useState<RoundDraft[]>(pkg?.rounds.length ? pkg.rounds.map(roundDraft) : [roundDraft()]);
   const [moved, setMoved] = useState<number | null>(null);
   const save = useAction();
   const del = useAction();
   const setRound = (i: number, patch: Partial<RoundDraft>) => setRounds((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  // Rounds are dragged into order (the order they're listed and made in); it's kept when the package is saved.
+  const drag = useDragOrder(rounds.map((r) => r.key), (keys) => setRounds((rs) => keys.map((k) => rs.find((r) => r.key === k)!).filter(Boolean)));
   /** The ↓ buttons: this row's value for every round below it. */
   const fillDown = (i: number, key: "minDays" | "hours" | "price") => setRounds((rs) => rs.map((r, j) => (j > i ? { ...r, [key]: rs[i][key] } : r)));
   // A round's service that has since been made inactive still shows in its own box.
@@ -324,7 +326,7 @@ function PackageForm({ pkg, others, onDone }: { pkg: Package | null; others: Pac
       e.preventDefault();
       save.run(async () => {
         const body = {
-          name, description, renewalDate, renewsIntoId: renewsIntoId || null, active,
+          name, description, renewalDate, active,
           rounds: rounds.filter((r) => r.name.trim() || r.serviceTypeId).map((r) => ({
             id: r.id, name: r.name.trim(), serviceTypeId: r.serviceTypeId, startDate: r.startDate, endDate: r.endDate, minDays: r.minDays.trim() === "" ? null : Number(r.minDays),
             budgetedHours: r.hours.trim() === "" ? null : Number(r.hours), unitPriceCents: r.price.trim() === "" ? null : toCents(r.price), notes: r.notes,
@@ -340,32 +342,28 @@ function PackageForm({ pkg, others, onDone }: { pkg: Package | null; others: Pac
       <div className="formgrid">
         <label>Package name *<input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Eco Lawn Service" /></label>
         <label>Description (optional)<input maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Weed control & fertilization, 6 rounds" /></label>
-        <label title="When this season ends. Properties on the package are renewed (or called) for the next season from this date.">Renewal date<input type="date" value={renewalDate} onChange={(e) => setRenewalDate(e.target.value)} /></label>
-        <label>Renews into
-          <select value={renewsIntoId} onChange={(e) => setRenewsIntoId(e.target.value)}>
-            <option value="">Itself: the same package, next season&apos;s dates</option>
-            {others.filter((o) => o.id !== pkg?.id && (o.active || o.id === renewsIntoId)).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-          </select>
-          <span className="muted field-hint">Leave it on Itself: its customers carry on with this package next season. Pick another package only to move everyone on this one onto that one when it&apos;s renewed (and in prepay offers).</span>
-        </label>
+        <label title="When this season ends: you're reminded 30 days before it to renew the package for next season">Renewal date<input type="date" value={renewalDate} onChange={(e) => setRenewalDate(e.target.value)} /></label>
       </div>
       <div className="tablewrap">
         <table className="invoice-lines package-rounds">
           <thead><tr>
+            <th className="drag-col" aria-label="Order" />
             <th style={{ minWidth: 150 }}>Round</th><th style={{ minWidth: 170 }}>Service</th><th>Start</th><th>End</th>
             <th style={{ width: 96 }} title="At least this many days after the property's last service">Min. days</th>
             <th style={{ width: 96 }} title="Budgeted hours on the round's work order, used until the property has a timed visit of this service (then its real times). Blank: worked out from the lawn's size">Hours</th>
             <th style={{ width: 150 }} title="Blank: the service's price for each property's lawn">Rate</th><th style={{ width: 80 }} />
           </tr></thead>
-          <tbody>{rounds.map((r, i) => {
+          <tbody ref={drag.box}>{drag.sorted(rounds, (r) => r.key).map((r) => {
+            const i = rounds.indexOf(r);
             const s = all.list.find((x) => x.id === r.serviceTypeId);
             const n = i + 1;
             const down = (key: "minDays" | "hours" | "price", what: string) => i < rounds.length - 1 && r[key].trim() !== "" && (
               <button type="button" className="btn fill-down" title={`Use this ${what} for every round below`} aria-label={`Use round ${n}'s ${what} for every round below`} onClick={() => fillDown(i, key)}>↓</button>
             );
             return (
-              <Fragment key={i}>
-                <tr>
+              <Fragment key={r.key}>
+                <tr {...drag.row(r.key)}>
+                  <td className="drag-col"><Grip drag={drag} id={r.key} name={r.name || `Round ${n}`} /></td>
                   <td><input aria-label={`Round ${n} name`} required={!!r.serviceTypeId} maxLength={120} value={r.name} onChange={(e) => setRound(i, { name: e.target.value })} placeholder="Early Spring" /></td>
                   <td>
                     <select aria-label={`Round ${n} service`} required value={r.serviceTypeId} onChange={(e) => {
@@ -392,7 +390,7 @@ function PackageForm({ pkg, others, onDone }: { pkg: Package | null; others: Pac
                   </td>
                 </tr>
                 {r.showNotes && (
-                  <tr><td colSpan={8}><input aria-label={`Round ${n} notes for the crew`} maxLength={2000} value={r.notes} onChange={(e) => setRound(i, { notes: e.target.value })} placeholder={`Notes for the crew on ${r.name || "this round"} (goes on its work orders)`} /></td></tr>
+                  <tr><td /><td colSpan={8}><input aria-label={`Round ${n} notes for the crew`} maxLength={2000} value={r.notes} onChange={(e) => setRound(i, { notes: e.target.value })} placeholder={`Notes for the crew on ${r.name || "this round"} (goes on its work orders)`} /></td></tr>
                 )}
               </Fragment>
             );
@@ -403,7 +401,7 @@ function PackageForm({ pkg, others, onDone }: { pkg: Package | null; others: Pac
         {/* A new round starts from the one above: same service, minimum days, hours and rate. */}
         <button type="button" className="btn" onClick={() => setRounds((rs) => { const last = rs[rs.length - 1]; return [...rs, { ...roundDraft(), serviceTypeId: last?.serviceTypeId ?? "", minDays: last?.minDays ?? "", hours: last?.hours ?? "", price: last?.price ?? "" }]; })}><Icon name="plus" size={14} /> Add round</button>
       </div>
-      <p className="muted" style={{ margin: 0 }}>A round is on the waiting list from its start date and due by its end date. Leave the rate blank to price it for each property&apos;s lawn from the price list.</p>
+      <p className="muted" style={{ margin: 0 }}>A round is on the waiting list from its start date and due by its end date. Leave the rate blank to price it for each property&apos;s lawn from the price list. Drag a round by its handle to change the order.</p>
       <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active (an inactive package can&apos;t be put on more properties; the ones already on it keep running)</label>
       <ErrorBox error={save.error || del.error} />
       {moved != null && <p className="notice" role="status">Saved. {moved} work order{moved === 1 ? "" : "s"} still on the waiting list {moved === 1 ? "was" : "were"} moved to the new dates. <button type="button" className="btn" onClick={onDone}>Done</button></p>}

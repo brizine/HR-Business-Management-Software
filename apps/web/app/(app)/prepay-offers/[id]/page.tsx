@@ -133,7 +133,7 @@ function SendBox({ offer, onSent }: { offer: Offer; onSent: () => void }) {
   return (
     <div className="card stack">
       <h2 style={{ fontSize: 16, margin: 0 }}>Who Gets It</h2>
-      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Customers with any of these tags, or properties on the package. Each is quoted what it&apos;s on now as next season&apos;s package (its Renews into) at the prices it pays now; a property on nothing gets the template&apos;s package for its lawn. Add-ons it already has are left off. You choose who&apos;s in.</p>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Customers with any of these tags, or properties on the package. Each is quoted what it&apos;s on now, for next season, at the prices it pays now; a property on nothing gets the template&apos;s package for its lawn. Add-ons it already has are left off. You choose who&apos;s in.</p>
       <div className="grid cols-2">
         <div className="stack" style={{ gap: 4 }}>
           <span className="todo-label">Tags</span>

@@ -372,9 +372,9 @@ describe("prepay offers", () => {
   });
 
   it("quotes what each property is on now, as next season's package at the price it pays, and leaves off add-ons it has", async () => {
-    // This year's program renews into next year's (ID.pkg, "Eco Lawn 2027"); a one-service grub package carries on as is.
+    // This year's program carries on next year at the prices each pays (not renewed yet); a grub package carries on as is.
     const y = Number(today.slice(0, 4));
-    const old = await call("POST", "/packages", "owner", { name: `Eco Lawn ${y}`, renewsIntoId: ID.pkg, rounds: [
+    const old = await call("POST", "/packages", "owner", { name: `Eco Lawn ${y}`, rounds: [
       { name: "Spring", serviceTypeId: ID.fert, startDate: `${y}-03-01`, endDate: `${y}-04-15` },
       { name: "Summer", serviceTypeId: ID.fert, startDate: `${y}-06-01`, endDate: `${y}-07-15` },
     ] });
@@ -413,9 +413,9 @@ describe("prepay offers", () => {
     const rows = (await call("POST", `/prepay-offers/${o.id}/preview`, "office", { tagIds: [tag] })).body.rows;
     const row = (n: string) => rows.find((r: any) => r.propertyId === P[n]);
     // Fay: next year's two rounds at what she pays now ($45, $47); both add-ons offered (not in the total until ticked).
-    expect(row("Fay")).toMatchObject({ totalCents: 9200, blocked: false, problem: null, program: [`Eco Lawn 2027 (renewing Eco Lawn ${y})`], leftOff: [] });
+    expect(row("Fay")).toMatchObject({ totalCents: 9200, blocked: false, problem: null, program: [`Eco Lawn ${y}`], leftOff: [] });
     // Gus: the round he skips stays skipped; his grub package carries on, so neither grub add-on is offered.
-    expect(row("Gus")).toMatchObject({ totalCents: 4600 + 7000, blocked: false, program: [`Eco Lawn 2027 (renewing Eco Lawn ${y})`, `Grub ${y + 1}`], leftOff: [`Grub ${y + 1}`, "Grub control"] });
+    expect(row("Gus")).toMatchObject({ totalCents: 4600 + 7000, blocked: false, program: [`Eco Lawn ${y}`, `Grub ${y + 1}`], leftOff: [`Grub ${y + 1}`, "Grub control"] });
     expect(row("Hal")).toMatchObject({ blocked: true, problem: "Set to Do not renew" });
     // Ivy: a package that renews into itself, not renewed yet: quoted all the same (accepting puts next season's on).
     expect(row("Ivy")).toMatchObject({ totalCents: 4000, blocked: false, problem: null, program: ["Old Program"] });
@@ -427,7 +427,7 @@ describe("prepay offers", () => {
     const fay = await tokenFor(o.id, P.Fay);
     const v = (await call("GET", `/public/estimates/${fay.token}`, null)).body.estimate;
     expect(v.lines.map((l: any) => [l.description, l.unitPriceCents, l.optional, l.packageName])).toEqual([
-      ["Spring", 4500, false, "Eco Lawn 2027"], ["Summer", 4700, false, "Eco Lawn 2027"], ["Grub", 8500, true, `Grub ${y + 1}`], ["Grub control", 8500, true, null],
+      ["Spring", 4500, false, `Eco Lawn ${y}`], ["Summer", 4700, false, `Eco Lawn ${y}`], ["Grub", 8500, true, `Grub ${y + 1}`], ["Grub control", 8500, true, null],
     ]);
     // Prepaying with the grub package ticked (any of its rounds takes it whole).
     const start = await call("POST", `/public/estimates/${fay.token}/prepay`, null, { name: "Fay Renew", selectedLineIds: [v.lines[2].id] });

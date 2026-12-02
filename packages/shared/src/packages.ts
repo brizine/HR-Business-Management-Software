@@ -39,8 +39,6 @@ export const packageSchema = z.object({
   description: z.preprocess(blankToNull, z.string().trim().max(1000).nullable()).optional(),
   /** When the season ends and the package is renewed for the next one. */
   renewalDate: z.preprocess(blankToNull, isoDate.nullable()).optional(),
-  /** Next season's version of it (a prepay offer quotes that one to everyone on this). */
-  renewsIntoId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
   rounds: z.array(packageRoundSchema).min(1, "Add at least one round").max(PACKAGE_ROUNDS_MAX),
   active: z.boolean().default(true),
 }).superRefine((p, ctx) => {
@@ -86,8 +84,7 @@ export const renewalDue = (renewalDate: string | null | undefined, today: string
 };
 
 /**
- * Renewing a package: next season's dates for each round of the package its properties go on (itself, or the one it
- * renews into) and its next renewal date. Everyone on Auto renew is renewed at once; Call to renew (and paused) ones go
+ * Renewing a package: next season's dates for each of its rounds and its next renewal date. Everyone on Auto renew is renewed at once; Call to renew (and paused) ones go
  * on a list to call; Do not renew ones end with the season.
  */
 export const packageRenewSchema = z.object({

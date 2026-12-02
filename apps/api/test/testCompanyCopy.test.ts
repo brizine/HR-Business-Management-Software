@@ -78,7 +78,6 @@ beforeAll(async () => {
     { companyId: testId, name: "Eco Lawn 2027", sortOrder: 1 },
     { companyId: testId, name: "Basic Program", sortOrder: 2 },
   ]).returning();
-  await db.update(packages).set({ renewsIntoId: eco27.id }).where(eq(packages.id, eco26.id));
   await db.insert(packageLines).values([
     { packageId: eco26.id, serviceTypeId: r1.id, description: "Round 1", startDate: "2026-02-15", endDate: "2026-03-31", minDays: 30, budgetedHours: 0.4, sortOrder: 0 },
     { packageId: eco26.id, serviceTypeId: grub.id, description: "Grubs", startDate: "2026-05-01", endDate: "2026-06-15", unitPriceCents: 6500, notes: "Water in", sortOrder: 1 },
@@ -168,7 +167,7 @@ describe("copying services and packages from the test company", () => {
     // Packages: rounds on the real company's services (Grub Control is the real one), and 2026 renews into the copied 2027.
     const pk = await db.select().from(packages).where(eq(packages.companyId, realId));
     const eco26 = pk.find((p) => p.name === "Eco Lawn 2026")!, eco27 = pk.find((p) => p.name === "Eco Lawn 2027")!;
-    expect(eco26).toMatchObject({ description: "Six rounds", renewalDate: "2026-12-31", renewsIntoId: eco27.id, sortOrder: 1 });
+    expect(eco26).toMatchObject({ description: "Six rounds", renewalDate: "2026-12-31", sortOrder: 1 });
     expect(pk.filter((p) => p.name === "Basic Program")).toEqual([expect.objectContaining({ description: "The real one" })]);
     const rounds = await db.select().from(packageLines).where(eq(packageLines.packageId, eco26.id));
     expect(rounds.map((r) => [r.description, r.serviceTypeId, r.startDate, r.endDate, r.minDays, r.budgetedHours, r.unitPriceCents, r.notes]).sort()).toEqual([
