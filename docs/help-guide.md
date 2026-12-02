@@ -569,7 +569,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       **Preferred payment** (how they usually pay: **Autopay credit card** to start, **Autopay ACH (bank account)**,
       **Credit card on file** or **ACH on file** (charged by the office), online from the invoice, check, cash or
       other; it carries down to their properties unless a property picks its own), with **Show more** for customer #,
-      other phone, county, how they heard about us, customer since, tax exempt and discount. Like the Property Info
+      other phone, county, how they heard about us, customer since, tax exempt and discount (Show more or Show less
+      stays as you last left it, on every customer's page, on that browser). Like the Property Info
       box, **Edit details** turns these into boxes to type in right there; **Save details** saves them together (or
       **Cancel**). Preferred payment saves as soon as it's picked. The page's **Edit** button still opens the full form
       (delivery, invoice defaults, other contacts and the rest). In the layout editor each detail can be moved or

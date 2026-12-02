@@ -18,7 +18,7 @@ import { CopyPhones, CustomerEmails, EmailComposer } from "@/components/customer
 import { PaymentMethodsCard, PreferredPaymentSelect } from "@/components/payment-methods";
 import { AddPaymentModal } from "@/components/add-payment";
 import { LinkedEstimates } from "@/components/estimates";
-import { Popover } from "@/components/customer-list";
+import { Popover, readLocal, writeLocal } from "@/components/customer-list";
 import { VisitFiles } from "@/components/visit-files";
 import { CustomerCalls, CustomerTexts } from "@/components/texting";
 import { CustomerAutomations } from "@/components/automations";
@@ -58,7 +58,9 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
     if (url.searchParams.get("tab") === "communication") { setTab("communication"); if (url.searchParams.get("texts")) setTextFocus((n) => n + 1); window.history.replaceState(window.history.state, "", url.pathname); }
   }, []);
   const [open, setOpen] = useState<string | null>(null);
-  const [more, setMore] = useState(false);
+  // The Customer Info box's Show more / Show less, as it was last left (on this browser), for every customer.
+  const [more, setMoreState] = useState(() => readLocal("customer-info-more", false));
+  const setMore = (v: boolean) => { setMoreState(v); writeLocal("customer-info-more", v); };
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const action = useAction();
