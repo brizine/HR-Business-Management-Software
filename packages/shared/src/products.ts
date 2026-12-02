@@ -27,6 +27,38 @@ export const APPLICATION_METHOD_LABELS: Record<ApplicationMethod, string> = {
   truck_spray: "Spray – truck", backpack: "Spray – backpack", push_spreader: "Spreader – push", ride_on_spreader: "Spreader – ride-on", other: "Other",
 };
 
+/**
+ * Targets: what a product is for (weeds, pests, diseases), ticked from the company's own list, which it can add to,
+ * rename and trim. Each chemical record's target pest is the product's targets, joined. A company starts with these.
+ */
+export const DEFAULT_PEST_TARGETS = [
+  "Broadleaf weeds", "Grassy weeds", "Crabgrass", "Nutsedge", "Annual bluegrass (Poa annua)", "Grubs", "Armyworms", "Chinch bugs",
+  "Fire ants", "Fleas and ticks", "Mosquitoes", "Brown patch", "Large patch", "Dollar spot", "Spring dead spot",
+] as const;
+export const PEST_TARGET_MAX = 60;
+
+/** Old free text ("Broadleaf weeds, crabgrass") as a list: split at commas, semicolons and new lines. */
+export const splitTargets = (text: string) => text.split(/[,;\n]+/).map((t) => t.trim()).filter(Boolean);
+/** Once each (ignoring capitals), in order. */
+export const uniqueTargets = (list: string[]) => list.filter((t, i) => list.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i);
+/** A product's targets as the record's target pest ("Broadleaf weeds, Crabgrass"), or null with none. */
+export const targetsText = (list: readonly string[] | null | undefined) => (list?.length ? list.join(", ") : null);
+
+const targetName = z.string().trim().min(1, "Name the target").max(PEST_TARGET_MAX, `Keep a target under ${PEST_TARGET_MAX} characters`);
+
+/** The company's list, in order; `renames` carry a target's new name onto the products that have it. */
+export const pestTargetsSchema = z.object({
+  targets: z.array(targetName).max(200),
+  renames: z.array(z.object({ from: targetName, to: targetName })).max(200).default([]),
+}).superRefine((b, ctx) => {
+  const seen = new Set<string>();
+  b.targets.forEach((t, i) => {
+    if (seen.has(t.toLowerCase())) ctx.addIssue({ code: "custom", path: ["targets", i], message: `${t} is on the list twice` });
+    seen.add(t.toLowerCase());
+  });
+});
+export type PestTargetsInput = z.infer<typeof pestTargetsSchema>;
+
 const text = (max: number) => z.string().trim().max(max);
 const optText = (max: number) => z.string().trim().max(max).nullable().optional().transform((v) => (v ? v : null));
 const amount = z.number().nonnegative().max(1_000_000);
@@ -55,8 +87,8 @@ export const productSchema = z
     signalWord: z.enum(SIGNAL_WORDS).default("none"),
     /** Re-entry interval, in hours ("until dry" products: 0, with the customer note saying so). */
     reiHours: z.number().nonnegative().max(1000).nullable().default(null),
-    /** Weeds, pests or diseases it controls. */
-    targets: optText(1000),
+    /** Weeds, pests or diseases it controls, ticked from the company's list (text is split into one). */
+    targets: z.preprocess((v) => (typeof v === "string" ? splitTargets(v) : v ?? []), z.array(targetName).max(40)).transform(uniqueTargets),
     /** The unit rates, costs and amounts used are kept in. */
     useUnit: z.enum(MIX_UNITS),
     /** What it's bought in, e.g. "2.5 gal jug", and how many use units that holds (320). */

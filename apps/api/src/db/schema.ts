@@ -48,6 +48,8 @@ export const companies = pgTable("companies", {
   weather: jsonb("weather").$type<Partial<WeatherSettings> & { links?: import("@crewdesk/shared").WeatherLink[] }>(),
   /** Chemical application records: the company's pesticide license number (on every record). */
   pesticideLicenseNo: text("pesticide_license_no"),
+  /** The targets (weeds, pests, diseases) products are ticked from; null until first opened (then a starter list). */
+  pestTargets: text("pest_targets").array(),
   /** Set on a test company: the real company it's a sandbox for (sample customers, test mode payments). */
   testOfCompanyId: uuid("test_of_company_id").references((): AnyPgColumn => companies.id, { onDelete: "cascade" }),
   timezone: text("timezone").notNull().default("America/Chicago"),
@@ -1106,7 +1108,8 @@ export const products = pgTable(
     restrictedUse: boolean("restricted_use").notNull().default(false),
     signalWord: text("signal_word").notNull().default("none"),
     reiHours: doublePrecision("rei_hours"),
-    targets: text("targets"),
+    /** What it's for (weeds, pests or diseases), ticked from the company's list: each record's target pest. */
+    targets: text("targets").array().notNull().default(sql`'{}'::text[]`),
     /** Rates, costs and amounts used are kept in this unit (one of MIX_UNITS). */
     useUnit: text("use_unit").notNull(),
     purchaseUnitName: text("purchase_unit_name"),

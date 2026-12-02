@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import {
-  MIX_UNITS, ODAFF_RULE, PRODUCT_TYPES, PRODUCT_TYPE_LABELS,
+  MIX_UNITS, ODAFF_RULE, PEST_TARGET_MAX, PRODUCT_TYPES, PRODUCT_TYPE_LABELS,
   SIGNAL_WORDS, SIGNAL_WORD_LABELS, costPerUseUnitCents, formatMoney, formatRateAmount, rateCostPer1000Cents,
   type ProductType,
 } from "@crewdesk/shared";
@@ -15,7 +15,7 @@ export interface Method { id: string; name: string; galPer1000: number | null; a
 interface Cost { id: string; costPerPurchaseUnitCents: number; vendor: string | null; effectiveFrom: string }
 interface Product {
   id: string; name: string; productType: string; epaRegNo: string | null; restrictedUse: boolean; signalWord: string;
-  reiHours: number | null; targets: string | null; useUnit: string; purchaseUnitName: string | null; purchaseUnitSize: number | null;
+  reiHours: number | null; targets: string[]; useUnit: string; purchaseUnitName: string | null; purchaseUnitSize: number | null;
   labelMaxPer1000: number | null; customerNote: string | null; trackRecords: boolean; active: boolean;
   requiredAdjuvant: string | null; requiredDriftAgent: string | null;
   rates: Rate[]; costs: Cost[]; currentCost: Omit<Cost, "id"> | null; costPerUseUnitCents: number | null;
@@ -93,7 +93,7 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
   const p = product;
   const [f, setF] = useState({
     name: p?.name ?? "", productType: (p?.productType ?? "herbicide") as ProductType, epaRegNo: p?.epaRegNo ?? "", restrictedUse: p?.restrictedUse ?? false,
-    signalWord: p?.signalWord ?? "none", reiHours: str(p?.reiHours), targets: p?.targets ?? "",
+    signalWord: p?.signalWord ?? "none", reiHours: str(p?.reiHours), targets: p?.targets ?? ([] as string[]),
     useUnit: p?.useUnit ?? "ounces liquid", purchaseUnitName: p?.purchaseUnitName ?? "", purchaseUnitSize: str(p?.purchaseUnitSize),
     labelMaxPer1000: str(p?.labelMaxPer1000), customerNote: p?.customerNote ?? "", trackRecords: p?.trackRecords ?? true, active: p?.active ?? true,
     requiredAdjuvant: p?.requiredAdjuvant ?? "", requiredDriftAgent: p?.requiredDriftAgent ?? "",
@@ -157,7 +157,7 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
 
       <fieldset className="contacts">
         <legend>For chemical records <span className="muted">(what Oklahoma requires on each application record, {ODAFF_RULE})</span></legend>
-        <label>Targets <span className="muted">(weeds, pests or diseases: the record&apos;s target pest)</span><input value={f.targets} onChange={(e) => set("targets", e.target.value)} /></label>
+        <TargetsPicker value={f.targets} onChange={(t) => set("targets", t)} />
         <div className="formgrid">
           <label>Re-entry interval (hours)<input inputMode="decimal" value={f.reiHours} onChange={(e) => set("reiHours", e.target.value)} /></label>
           <label>Adjuvant the label requires <span className="muted">(if any)</span><input value={f.requiredAdjuvant} onChange={(e) => set("requiredAdjuvant", e.target.value)} placeholder="e.g. a nonionic surfactant product name" /></label>
@@ -247,6 +247,76 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
   );
 }
 
+
+/**
+ * Targets: tick what the product is for (the target pest on each chemical record) from the company's list. The list
+ * is the company's: add to it here, or Edit list to rename or take targets off. A rename follows onto every product
+ * ticked with it; one taken off the list stays on the products that have it.
+ */
+function TargetsPicker({ value, onChange }: { value: string[]; onChange: (next: string[]) => void }) {
+  const list = useApi<{ targets: string[] }>("/chemical-tracking/targets");
+  const [adding, setAdding] = useState("");
+  const [editing, setEditing] = useState<{ was: string | null; name: string }[] | null>(null);
+  const act = useAction();
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const mine = list.data?.targets ?? [];
+  // Its own ticks show even if they've since come off the list.
+  const options = [...mine, ...value.filter((v) => !mine.some((t) => same(t, v)))];
+  const has = (t: string) => value.some((v) => same(v, t));
+  const toggle = (t: string) => onChange(has(t) ? value.filter((v) => !same(v, t)) : [...value, t]);
+  const add = () => act.run(async () => {
+    const name = adding.trim();
+    if (!name) return;
+    const there = mine.find((t) => same(t, name));
+    if (!there) await api("/chemical-tracking/targets", { method: "PUT", body: { targets: [...mine, name] } });
+    await list.reload();
+    if (!has(there ?? name)) onChange([...value, there ?? name]);
+    setAdding("");
+  });
+  const saveList = () => act.run(async () => {
+    const rows = (editing ?? []).map((r) => ({ ...r, name: r.name.trim() })).filter((r) => r.name);
+    const renames = rows.filter((r) => r.was && r.was !== r.name).map((r) => ({ from: r.was!, to: r.name }));
+    await api("/chemical-tracking/targets", { method: "PUT", body: { targets: rows.map((r) => r.name), renames } });
+    onChange(value.map((v) => renames.find((r) => r.from === v)?.to ?? v));
+    await list.reload();
+    setEditing(null);
+  });
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <span>Targets <span className="muted">(weeds, pests or diseases it&apos;s for: each record&apos;s target pest)</span></span>
+      {editing ? (
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="muted">Rename a target and it changes on every product ticked with it. Taking one off the list leaves it on the products that have it.</span>
+          {editing.map((r, i) => (
+            <div key={i} className="row nowrap" style={{ maxWidth: 420 }}>
+              <input aria-label={`Target ${i + 1}`} maxLength={PEST_TARGET_MAX} value={r.name} onChange={(e) => setEditing(editing.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+              <button type="button" className="btn" aria-label={`Take ${r.name || "this target"} off the list`} onClick={() => setEditing(editing.filter((_, j) => j !== i))}>✕</button>
+            </div>
+          ))}
+          <div className="row">
+            <button type="button" className="btn" onClick={() => setEditing([...editing, { was: null, name: "" }])}>Add a target</button>
+            <button type="button" className="btn primary" disabled={act.busy} onClick={saveList}>{act.busy ? "Saving…" : "Save list"}</button>
+            <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="target-ticks">
+            {options.map((t) => <label key={t} className="check"><input type="checkbox" checked={has(t)} onChange={() => toggle(t)} /> {t}</label>)}
+            {list.data && !options.length && <span className="muted">No targets yet. Add one below.</span>}
+          </div>
+          <div className="row nowrap" style={{ maxWidth: 520 }}>
+            <input aria-label="New target" maxLength={PEST_TARGET_MAX} placeholder="Add a target, e.g. Henbit" value={adding} onChange={(e) => setAdding(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
+            <button type="button" className="btn" disabled={act.busy || !adding.trim()} onClick={add}>Add</button>
+            <button type="button" className="btn" style={{ whiteSpace: "nowrap" }} disabled={!list.data} onClick={() => setEditing(mine.map((t) => ({ was: t, name: t })))}>Edit list</button>
+          </div>
+        </>
+      )}
+      <ErrorBox error={act.error ?? list.error} />
+    </div>
+  );
+}
 
 /** The product's labels (PDF or photo), newest first; each chemical record links the one in force that day. */
 function ProductLabels({ productId }: { productId: string }) {

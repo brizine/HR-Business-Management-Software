@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, asc, count, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
-import { applicationMethodSchema, chemicalMixSchema, hasRole, type ChemicalMixInput, noticeSettings, noticeSettingsSchema, serviceProductsSchema, type Role } from "@crewdesk/shared";
+import { DEFAULT_PEST_TARGETS, applicationMethodSchema, chemicalMixSchema, hasRole, type ChemicalMixInput, noticeSettings, noticeSettingsSchema, pestTargetsSchema, serviceProductsSchema, uniqueTargets, type Role } from "@crewdesk/shared";
 import { db } from "../db";
 import { applicationMethods, applicationRecords, applicatorCerts, chemicalAccess, chemicalMixItems, chemicalMixes, serviceMixes, chemicalNotices, companies, employees, productRates, products, serviceProducts, serviceTypes, visitProducts } from "../db/schema";
 import { authenticate } from "../lib/auth";
@@ -23,6 +23,36 @@ const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
   app.addHook("preHandler", requireChemicalAccess);
   const admin = { preHandler: requireAdmin };
+
+  // ---- Targets (weeds, pests, diseases) products are ticked from ----
+
+  /** The company's list: a starter list (and what its products already name) until it's been changed. */
+  async function targetList(companyId: string) {
+    const [co] = await db.select({ list: companies.pestTargets }).from(companies).where(eq(companies.id, companyId));
+    if (co?.list) return co.list;
+    const used = (await db.select({ t: products.targets }).from(products).where(eq(products.companyId, companyId))).flatMap((p) => p.t);
+    return uniqueTargets([...DEFAULT_PEST_TARGETS, ...used]);
+  }
+  app.get("/targets", async (req) => ({ targets: await targetList(req.user.companyId) }));
+
+  /** Save the list. A renamed target is renamed on the products ticked with it too; one taken off stays on those products. */
+  app.put("/targets", async (req) => {
+    const body = parse(pestTargetsSchema, req.body);
+    const { companyId } = req.user;
+    const productsChanged = await db.transaction(async (tx) => {
+      await tx.update(companies).set({ pestTargets: body.targets }).where(eq(companies.id, companyId));
+      const renames = body.renames.filter((r) => r.from !== r.to);
+      if (!renames.length) return 0;
+      const rows = (await tx.select({ id: products.id, targets: products.targets }).from(products).where(eq(products.companyId, companyId)))
+        .filter((p) => p.targets.some((t) => renames.some((r) => r.from === t)));
+      for (const p of rows) {
+        const next = uniqueTargets(p.targets.map((t) => renames.find((r) => r.from === t)?.to ?? t));
+        await tx.update(products).set({ targets: next, updatedAt: new Date() }).where(eq(products.id, p.id));
+      }
+      return rows.length;
+    });
+    return { targets: body.targets, productsChanged };
+  });
 
   // ---- Application methods ----
 

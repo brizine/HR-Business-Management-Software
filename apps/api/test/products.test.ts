@@ -116,4 +116,20 @@ describe("products", () => {
     expect((await call("GET", "/products?q=testweed", "office")).body).toHaveLength(1);
     expect((await call("GET", "/products?q=100%25", "office")).body).toHaveLength(0);
   });
+
+  it("targets: ticked from the company's list, which can be added to and renamed (renames follow onto products)", async () => {
+    // A starter list, plus what products already name.
+    const list = (await call("GET", "/chemical-tracking/targets", "owner")).body.targets as string[];
+    expect(list).toEqual(expect.arrayContaining(["Broadleaf weeds", "Crabgrass", "Grubs"]));
+    const p = await call("POST", "/products", "owner", { name: "Grub Stop", productType: "insecticide", useUnit: "pounds dry", targets: ["Grubs", "Henbit", "grubs"] });
+    expect(p.status, JSON.stringify(p.body)).toBe(200);
+    expect(p.body.targets).toEqual(["Grubs", "Henbit"]);
+    // Old-style text still works: split into a list.
+    expect((await call("PUT", `/products/${p.body.id}`, "owner", { ...p.body, targets: "Grubs; Henbit, Armyworms" })).body.targets).toEqual(["Grubs", "Henbit", "Armyworms"]);
+    expect(JSON.stringify((await call("PUT", "/chemical-tracking/targets", "owner", { targets: ["Grubs", "grubs"] })).body)).toMatch(/on the list twice/);
+    const saved = await call("PUT", "/chemical-tracking/targets", "owner", { targets: [...list.filter((t) => t !== "Grubs"), "White grubs", "Henbit"], renames: [{ from: "Grubs", to: "White grubs" }] });
+    expect(saved.body).toMatchObject({ productsChanged: 1 });
+    expect((await call("GET", "/chemical-tracking/targets", "owner")).body.targets).toEqual(expect.arrayContaining(["White grubs", "Henbit"]));
+    expect((await call("GET", `/products/${p.body.id}`, "owner")).body.targets).toEqual(["White grubs", "Henbit", "Armyworms"]);
+  });
 });
