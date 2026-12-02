@@ -30,8 +30,6 @@ const inSeason = (round: Round, r: Pick<RoundSetting, "startDate" | "endDate">):
 /** This season's: running or paused (not cancelled, and not a season that's over). */
 const CURRENT = ["active", "paused"] as const;
 
-/** A date this many years on (0: as it is). */
-const yearsOn = (d: string | null, k: number) => { let x = d; for (let i = 0; i < k && x; i++) x = nextSeasonDate(x); return x; };
 /** Two seasons share dates (one with no dates counts as overlapping anything). */
 const overlaps = (a: { start: string | null; end: string | null }, b: { startDate: string | null; endDate: string | null }) =>
   !a.start || !a.end || !b.startDate || !b.endDate || !(a.end < b.startDate || b.endDate < a.start);
@@ -126,7 +124,8 @@ async function enrollmentViews(companyId: string, by: { propertyId?: string; cus
   return rows.map(({ e, p, c, crewName, crewColor }) => {
     const mine = rounds.filter((x) => x.r.propertyPackageId === e.id).map(({ r, l, service }) => {
       const v = made.find((x) => x.propertyPackageId === e.id && x.packageRoundId === l.id);
-      const w = inSeason(l, r);
+      // Waiting for the renewal: no dates until then.
+      const w = e.status === "pending" ? { ...l, startDate: null, endDate: null } : inSeason(l, r);
       return {
         roundId: l.id, name: l.description, service, serviceTypeId: l.serviceTypeId, startDate: w.startDate, endDate: w.endDate, minDays: l.minDays, included: r.included, quantity: r.quantity,
         unitPriceCents: r.unitPriceCents, budgetedHours: r.budgetedHours, treatedArea: r.treatedArea,
@@ -230,8 +229,11 @@ const waitingOnly = (enrollmentId: string) => and(eq(visits.propertyPackageId, e
  */
 export async function enrollPackage(companyId: string, me: string | null, body: PropertyPackageInput, o: {
   tx?: Tx;
-  /** Next season's (a prepay offer accepted before the package is renewed): its rounds this many years on. */
-  shiftYears?: number;
+  /**
+   * Next season's, accepted before the package is renewed (a prepay offer): it waits ("pending"), with its rounds and
+   * prices but no dates or work orders, until the package is renewed. This season's work stays on its own till then.
+   */
+  pending?: boolean;
   /** Already on the package for that season: leave it as it is (and say so) instead of refusing. */
   keepIfOn?: boolean;
 } = {}) {
@@ -245,36 +247,49 @@ export async function enrollPackage(companyId: string, me: string | null, body: 
     if (!pkg) notFound("Package");
     if (!pkg.active) throw new HttpError(400, "That package is inactive");
     await checkCrew(companyId, body.crewId);
-    const k = o.shiftYears ?? 0;
-    const rounds = (await tx.select().from(packageLines).where(eq(packageLines.packageId, pkg.id)).orderBy(asc(packageLines.sortOrder)))
-      .map((r) => ({ ...r, startDate: yearsOn(r.startDate, k), endDate: yearsOn(r.endDate, k) }));
+    const rounds = await tx.select().from(packageLines).where(eq(packageLines.packageId, pkg.id)).orderBy(asc(packageLines.sortOrder));
     if (body.rounds.some((r) => !rounds.some((x) => x.id === r.roundId))) throw new HttpError(400, "The package's rounds have changed. Reload and try again.");
-    // One package per season: already on it for these dates?
-    const season = span(rounds);
-    const on = await seasonsOn(tx, property.id, pkg.id);
-    const dup = on.find((x) => overlaps(x, season));
-    if (dup && o.keepIfOn) return { id: dup.id, name: pkg.name, propertyId: property.id, created: 0, missed: 0, kept: true };
-    if (dup) throw new HttpError(400, `This property is already on ${pkg.name}${k && season.startDate ? ` for ${season.startDate.slice(0, 4)}` : ""}`);
-    // Its last season: on this package for an earlier season and not renewed yet, or over and waiting on a call to renew.
-    const earlier = on.filter((x) => !x.renewed && !!x.end && !!season.startDate && x.end < season.startDate).sort((a, b) => (a.end! < b.end! ? 1 : -1))[0];
-    const [waiting] = earlier ? [] : await tx.select({ id: propertyPackages.id }).from(propertyPackages).leftJoin(packages, eq(packages.id, propertyPackages.packageId))
-      .where(and(eq(propertyPackages.propertyId, property.id), eq(propertyPackages.callToRenew, true), or(eq(propertyPackages.packageId, pkg.id), eq(packages.renewsIntoId, pkg.id))))
-      .orderBy(desc(propertyPackages.createdAt)).limit(1);
+    let from: string | null = null;
+    let waiting: { id: string } | undefined;
+    if (o.pending) {
+      // One waiting per property and package.
+      const [queued] = await tx.select({ id: propertyPackages.id }).from(propertyPackages)
+        .where(and(eq(propertyPackages.propertyId, property.id), eq(propertyPackages.packageId, pkg.id), eq(propertyPackages.status, "pending")));
+      if (queued && o.keepIfOn) return { id: queued.id, name: pkg.name, propertyId: property.id, created: 0, missed: 0, kept: true, pending: true };
+      if (queued) throw new HttpError(400, `This property is already waiting to go on ${pkg.name} when it's renewed`);
+      // This season's (on this package, or one that renews into it): the waiting one is its renewal.
+      const [now] = await tx.select({ id: propertyPackages.id }).from(propertyPackages).leftJoin(packages, eq(packages.id, propertyPackages.packageId))
+        .where(and(eq(propertyPackages.propertyId, property.id), inArray(propertyPackages.status, CURRENT), or(eq(propertyPackages.packageId, pkg.id), eq(packages.renewsIntoId, pkg.id))))
+        .orderBy(desc(propertyPackages.createdAt)).limit(1);
+      from = now?.id ?? null;
+    } else {
+      // One package per season: already on it for these dates?
+      const dup = (await seasonsOn(tx, property.id, pkg.id)).find((x) => overlaps(x, span(rounds)));
+      if (dup && o.keepIfOn) return { id: dup.id, name: pkg.name, propertyId: property.id, created: 0, missed: 0, kept: true, pending: false };
+      if (dup) throw new HttpError(400, `This property is already on ${pkg.name}`);
+      // Last season's, over and waiting on a call to renew: this is its renewal.
+      [waiting] = await tx.select({ id: propertyPackages.id }).from(propertyPackages).leftJoin(packages, eq(packages.id, propertyPackages.packageId))
+        .where(and(eq(propertyPackages.propertyId, property.id), eq(propertyPackages.callToRenew, true), or(eq(propertyPackages.packageId, pkg.id), eq(packages.renewsIntoId, pkg.id))))
+        .orderBy(desc(propertyPackages.createdAt)).limit(1);
+      from = waiting?.id ?? null;
+    }
     const today = await companyToday(companyId);
     const picks = rounds.map((round) => ({ round, pick: body.rounds.find((r) => r.roundId === round.id) }));
     const [e] = await tx.insert(propertyPackages).values({
       companyId, propertyId: property.id, customerId: billTo.customerId, packageId: pkg.id, packageName: pkg.name, renewal: body.renewal, crewId: body.crewId ?? null,
-      notes: body.notes ?? null, startedOn: today, createdById: me, renewedFromId: earlier?.id ?? waiting?.id ?? null,
+      notes: body.notes ?? null, startedOn: today, createdById: me, renewedFromId: from, status: o.pending ? "pending" : "active",
     }).returning();
     if (waiting) await tx.update(propertyPackages).set({ callToRenew: false, updatedAt: new Date() }).where(eq(propertyPackages.id, waiting.id));
     await tx.insert(propertyPackageRounds).values(picks.map(({ round, pick }) => ({
       propertyPackageId: e.id, roundId: round.id, included: !!pick?.include, quantity: pick?.quantity ?? 1, unitPriceCents: pick?.unitPriceCents ?? null, budgetedHours: pick?.budgetedHours ?? round.budgetedHours ?? null,
-      treatedArea: pick?.treatedArea ?? null, startDate: round.startDate, endDate: round.endDate,
+      // Waiting for the renewal: its dates are next season's, set then.
+      treatedArea: pick?.treatedArea ?? null, startDate: o.pending ? null : round.startDate, endDate: o.pending ? null : round.endDate,
     })));
+    if (o.pending) return { id: e.id, name: pkg.name, propertyId: property.id, created: 0, missed: 0, kept: false, pending: true };
     const wanted = picks.filter(({ pick }) => pick?.include);
     const items = wanted.filter(({ round, pick }) => !roundMissed(round, today) || pick!.scheduleMissed)
       .map(({ round, pick }) => ({ round, quantity: pick!.quantity, unitPriceCents: pick!.unitPriceCents!, budgetedHours: pick!.budgetedHours ?? round.budgetedHours ?? null, missed: roundMissed(round, today), treatedArea: pick!.treatedArea ?? null }));
-    return { id: e.id, name: pkg.name, propertyId: property.id, created: await makeRoundVisits(tx, { companyId, me, enrollment: e, items }), missed: wanted.length - items.length, kept: false };
+    return { id: e.id, name: pkg.name, propertyId: property.id, created: await makeRoundVisits(tx, { companyId, me, enrollment: e, items }), missed: wanted.length - items.length, kept: false, pending: false };
   };
   return o.tx ? run(o.tx) : db.transaction(run);
 }
@@ -312,7 +327,7 @@ function planFor(e: Enrollment, propertyActive: boolean): "auto" | "call" | "end
 
 /**
  * Who's on a package this season (running or paused, with rounds no later than its season, `lastEnd`) and what
- * renewing does to each: "renewed" when next season's is already on (a prepay offer accepted early).
+ * renewing does to each: "renewed" when next season's is already waiting (a prepay offer accepted early).
  */
 async function seasonPlans(tx: Tx, packageId: string, lastEnd: string | null) {
   const on = await tx.select({
@@ -321,11 +336,28 @@ async function seasonPlans(tx: Tx, packageId: string, lastEnd: string | null) {
   }).from(propertyPackages).innerJoin(properties, eq(properties.id, propertyPackages.propertyId))
     .where(and(eq(propertyPackages.packageId, packageId), inArray(propertyPackages.status, CURRENT)));
   const mine = on.filter((x) => !lastEnd || !x.end || x.end <= lastEnd);
-  const next = mine.length ? await tx.select({ from: propertyPackages.renewedFromId }).from(propertyPackages).where(inArray(propertyPackages.renewedFromId, mine.map((x) => x.e.id))) : [];
+  const next = mine.length ? await tx.select({ from: propertyPackages.renewedFromId }).from(propertyPackages)
+    .where(and(inArray(propertyPackages.renewedFromId, mine.map((x) => x.e.id)), ne(propertyPackages.status, "cancelled"))) : [];
   return mine.map(({ e, propertyStatus }) => ({
     e, inactive: propertyStatus === "cancelled",
     what: next.some((n) => n.from === e.id) ? ("renewed" as const) : planFor(e, propertyStatus !== "cancelled"),
   }));
+}
+
+/**
+ * Next season's waiting for the renewal (a prepay offer accepted before it): on now, its rounds with next season's
+ * dates and each on the waiting list, at the prices accepted.
+ */
+async function startPending(tx: Tx, o: { companyId: string; me: string | null; e: Enrollment; rounds: Round[]; today: string }) {
+  const settings = await tx.select().from(propertyPackageRounds).where(eq(propertyPackageRounds.propertyPackageId, o.e.id));
+  for (const r of o.rounds) {
+    await tx.update(propertyPackageRounds).set({ startDate: r.startDate, endDate: r.endDate }).where(and(eq(propertyPackageRounds.propertyPackageId, o.e.id), eq(propertyPackageRounds.roundId, r.id)));
+  }
+  await tx.update(propertyPackages).set({ status: "active", startedOn: o.today, updatedAt: new Date() }).where(eq(propertyPackages.id, o.e.id));
+  const items = o.rounds.map((round) => ({ round, s: settings.find((x) => x.roundId === round.id) }))
+    .filter(({ round, s }) => !!s?.included && s.unitPriceCents != null && !roundMissed(round, o.today))
+    .map(({ round, s }) => ({ round, quantity: s!.quantity, unitPriceCents: s!.unitPriceCents!, budgetedHours: s!.budgetedHours, missed: false, treatedArea: s!.treatedArea }));
+  return makeRoundVisits(tx, { companyId: o.companyId, me: o.me, enrollment: { ...o.e, status: "active" }, items });
 }
 
 /**
@@ -341,7 +373,15 @@ async function renewEnrollment(tx: Tx, o: { companyId: string; me: string | null
   const [billTo] = await tx.select({ customerId: propertyAssignments.customerId }).from(propertyAssignments)
     .where(and(eq(propertyAssignments.propertyId, property.id), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate)));
   if (!billTo) throw new HttpError(400, "The property has no bill-to customer");
-  // Next season's already on (a prepay offer accepted before the package was renewed): that's its renewal.
+  // Next season's waiting for the renewal (a prepay offer accepted): that's its renewal, started now.
+  const [queued] = await tx.select().from(propertyPackages).where(and(eq(propertyPackages.propertyId, property.id), eq(propertyPackages.packageId, target.id), eq(propertyPackages.status, "pending")));
+  if (queued) {
+    const created = await startPending(tx, { companyId, me: o.me, e: queued, rounds: o.targetRounds, today });
+    await tx.update(propertyPackages).set({ renewedFromId: old.id }).where(and(eq(propertyPackages.id, queued.id), isNull(propertyPackages.renewedFromId)));
+    await tx.update(propertyPackages).set({ status: "ended", endedAt: old.endedAt ?? new Date(), callToRenew: false, updatedAt: new Date() }).where(eq(propertyPackages.id, old.id));
+    return { id: queued.id, created, missed: 0 };
+  }
+  // Next season's already on (renewed some other way): that's its renewal.
   const already = (await seasonsOn(tx, property.id, target.id)).find((x) => x.id !== old.id && overlaps(x, span(o.targetRounds)));
   if (already) {
     await tx.update(propertyPackages).set({ renewedFromId: old.id }).where(and(eq(propertyPackages.id, already.id), isNull(propertyPackages.renewedFromId)));
@@ -430,6 +470,8 @@ const routes: FastifyPluginAsync = async (app) => {
       rounds: rounds.map(({ l, service }) => ({ id: l.id, name: l.description, service, startDate: l.startDate, endDate: l.endDate, nextStart: move(l.startDate), nextEnd: move(l.endDate) })),
       counts: {
         renewed: plans.filter((x) => x.what === "renewed").length,
+        // Waiting for this renewal (prepay offers accepted): started with the new dates.
+        prepaid: (await db.select({ id: propertyPackages.id }).from(propertyPackages).where(and(eq(propertyPackages.packageId, target.id), eq(propertyPackages.status, "pending")))).length,
         auto: plans.filter((x) => x.what === "auto").length,
         call: plans.filter((x) => x.what === "call" && x.e.status === "active").length,
         paused: plans.filter((x) => x.what === "call" && x.e.status === "paused").length,
@@ -479,9 +521,15 @@ const routes: FastifyPluginAsync = async (app) => {
         await moveRound(tx, companyId, target.id, r.id, { startDate: b.startDate, endDate: b.endDate, minDays: r.minDays });
       }
       await tx.update(packages).set({ renewalDate: body.renewalDate ?? null, renewedAt: now }).where(eq(packages.id, target.id));
+      // The ones waiting for this (prepay offers accepted before it): on now, with the new dates.
+      let workOrders = 0, prepaid = 0;
+      for (const e of await tx.select().from(propertyPackages).where(and(eq(propertyPackages.packageId, target.id), eq(propertyPackages.status, "pending")))) {
+        workOrders += await startPending(tx, { companyId, me, e, rounds: fresh, today });
+        prepaid++;
+      }
       // Renewing into another package: this one's seasons are over, so it can't be put on more properties.
       if (!same) await tx.update(packages).set({ renewedAt: now, active: false }).where(eq(packages.id, pkg.id));
-      let renewed = 0, workOrders = 0;
+      let renewed = 0;
       const problems: { id: string; problem: string }[] = [];
       for (const { e, what } of plans) {
         if (what !== "auto") continue;
@@ -497,7 +545,7 @@ const routes: FastifyPluginAsync = async (app) => {
         }
       }
       return {
-        target: { id: target.id, name: target.name }, renewed, workOrders, problems, alreadyRenewed: plans.filter((x) => x.what === "renewed").length,
+        target: { id: target.id, name: target.name }, renewed, workOrders, problems, prepaid,
         toCall: plans.filter((x) => x.what === "call").length + problems.length, ended: plans.filter((x) => x.what === "end").length,
       };
     });
@@ -636,6 +684,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const e = await findEnrollment(companyId, req.params.id);
     if (e.status === "cancelled") throw new HttpError(400, "This package is already cancelled");
     if (e.status === "ended") throw new HttpError(400, "This package's season is over");
+    if (e.status === "pending" && status === "paused") throw new HttpError(400, "It hasn't started: it goes on when the package is renewed. Cancel it instead if they're not coming back.");
     if (e.status === status) throw new HttpError(400, "This package is already paused");
     const removed = await db.transaction(async (tx) => {
       await tx.update(propertyPackages).set({ status, ...(status === "paused" ? { pausedAt: new Date() } : { cancelledAt: new Date() }), updatedAt: new Date() }).where(eq(propertyPackages.id, e.id));

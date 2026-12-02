@@ -27,7 +27,7 @@ type OnPackage = {
   crew: { id: string; name: string } | null; totalCents: number; callToRenew?: boolean; season?: string | null; renewedIntoId?: string | null;
 };
 
-const STATUS_TONE: Record<PropertyPackageStatus, string> = { active: "ok", paused: "warn", cancelled: "", ended: "" };
+const STATUS_TONE: Record<PropertyPackageStatus, string> = { active: "ok", paused: "warn", cancelled: "", ended: "", pending: "info" };
 
 /** Due for renewal: an active package whose renewal date is within 30 days, or past. */
 const due = (p: Package) => p.active && p.daysToRenewal != null && p.daysToRenewal <= PACKAGE_RENEW_WARNING_DAYS;
@@ -134,10 +134,10 @@ type RenewalPreview = {
   today: string; same: boolean; renewalDate: string | null;
   package: { id: string; name: string; renewalDate: string | null }; target: { id: string; name: string; active: boolean };
   rounds: { id: string; name: string; service: string | null; startDate: string | null; endDate: string | null; nextStart: string | null; nextEnd: string | null }[];
-  counts: { renewed: number; auto: number; call: number; paused: number; none: number; inactive: number };
+  counts: { renewed: number; prepaid: number; auto: number; call: number; paused: number; none: number; inactive: number };
 };
 type RenewResult = {
-  renewed: number; alreadyRenewed: number; workOrders: number; toCall: number; ended: number; target: { id: string; name: string };
+  renewed: number; prepaid: number; workOrders: number; toCall: number; ended: number; target: { id: string; name: string };
   problems: { id: string; problem: string; customer: { id: string; name: string } | null; property: { id: string; address: string } | null }[];
 };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -172,7 +172,8 @@ function RenewPackage({ pkg, onClose, onChanged }: { pkg: Package; onClose: () =
       {p && !done && (
         <form className="stack" onSubmit={(e) => {
           e.preventDefault();
-          const words = c!.auto ? `${plural(c!.auto, "property", "properties")} on Auto renew ${c!.auto === 1 ? "gets" : "get"} next season's rounds on the waiting list now.` : "Nobody is on Auto renew, so no work orders are made now.";
+          const n = c!.auto + c!.prepaid;
+          const words = n ? `${plural(n, "property", "properties")} ${n === 1 ? "gets" : "get"} next season's rounds on the waiting list now.` : "Nobody is on Auto renew, so no work orders are made now.";
           if (!confirm(`Renew ${pkg.name} for next season? ${words}`)) return;
           run.run(async () => {
             const r = await api<RenewResult>(`/packages/${pkg.id}/renew`, { body: { renewalDate, rounds: p.rounds.map((x) => ({ id: x.id, startDate: dates[x.id]?.start, endDate: dates[x.id]?.end })) } });
@@ -201,7 +202,7 @@ function RenewPackage({ pkg, onClose, onChanged }: { pkg: Package; onClose: () =
           <div>
             <strong>Who&apos;s on it this season</strong>
             <ul style={{ margin: "4px 0 0", paddingLeft: 20 }}>
-              {c!.renewed > 0 && <li><strong>{plural(c!.renewed, "property", "properties")} already renewed</strong> (a prepay offer accepted): next season&apos;s is on, and takes these dates.</li>}
+              {c!.prepaid > 0 && <li><strong>{plural(c!.prepaid, "property", "properties")} waiting on this renewal</strong> (a prepay offer accepted): started now with these dates, at the prices they accepted.</li>}
               <li><strong>{plural(c!.auto, "property", "properties")} on Auto renew</strong> renewed now: the same rounds at the prices they pay now, each on the waiting list in its new window.</li>
               {c!.call + c!.paused > 0 && <li><strong>{plural(c!.call, "on Call to renew", "on Call to renew")}</strong>{c!.paused ? <> and <strong>{c!.paused} paused</strong></> : null} go on a list for you to call, and renew from there.</li>}
               {c!.none > 0 && <li><strong>{plural(c!.none, "on Do not renew", "on Do not renew")}</strong> end with this season.</li>}
@@ -211,7 +212,7 @@ function RenewPackage({ pkg, onClose, onChanged }: { pkg: Package; onClose: () =
           <p className="muted" style={{ margin: 0 }}>This season&apos;s work orders aren&apos;t touched: any still to do stay on the waiting list.</p>
           <ErrorBox error={run.error} />
           <div className="row">
-            <button className="btn primary" disabled={run.busy}>{run.busy ? "Renewing…" : c!.auto ? `Renew ${plural(c!.auto, "property", "properties")}` : "Renew package"}</button>
+            <button className="btn primary" disabled={run.busy}>{run.busy ? "Renewing…" : c!.auto + c!.prepaid ? `Renew ${plural(c!.auto + c!.prepaid, "property", "properties")}` : "Renew package"}</button>
             <button type="button" className="btn" onClick={onClose}>Cancel</button>
           </div>
         </form>
@@ -220,7 +221,7 @@ function RenewPackage({ pkg, onClose, onChanged }: { pkg: Package; onClose: () =
         <>
           <p className="notice" role="status" style={{ margin: 0 }}>
             {done.target.name} renewed. {plural(done.renewed, "property", "properties")} renewed, with {plural(done.workOrders, "round")} on the waiting list.
-            {done.alreadyRenewed ? ` ${plural(done.alreadyRenewed, "property", "properties")} already renewed by a prepay offer took the new dates.` : ""}
+            {done.prepaid ? ` ${plural(done.prepaid, "property", "properties")} that accepted a prepay offer started too.` : ""}
             {done.ended ? ` ${plural(done.ended, "property", "properties")} ended with the season.` : ""}
             {done.toCall ? ` ${plural(done.toCall, "property", "properties")} to call below.` : ""}
           </p>
@@ -420,19 +421,19 @@ function PackageForm({ pkg, others, onDone }: { pkg: Package | null; others: Pac
 /** Under the package form: who's on it. */
 function PropertiesOnPackage({ packageId }: { packageId: string }) {
   const detail = useApi<{ properties: OnPackage[] }>(`/packages/${packageId}`);
-  type Show = "active" | "paused" | "call" | "ended" | "cancelled";
+  type Show = "active" | "pending" | "paused" | "call" | "ended" | "cancelled";
   const [show, setShow] = useState<Show>("active");
   const all = detail.data?.properties ?? [];
   const tab = (x: OnPackage): Show => (x.callToRenew ? "call" : x.status);
   const rows = all.filter((x) => tab(x) === show);
   const count = (s: Show) => all.filter((x) => tab(x) === s).length;
-  const label = (s: Show) => (s === "call" ? "To call about renewing" : s === "ended" ? "Past seasons" : PROPERTY_PACKAGE_STATUS_LABELS[s]);
+  const label = (s: Show) => (s === "call" ? "To call about renewing" : s === "ended" ? "Past seasons" : s === "pending" ? "Next season (prepaid)" : PROPERTY_PACKAGE_STATUS_LABELS[s]);
   if (!detail.data) return null;
   return (
     <div style={{ borderTop: "1px solid var(--border)", paddingTop: 12 }}>
       <h3 style={{ margin: 0, fontSize: 15 }}>Properties on This Package</h3>
       <div className="tabs" role="tablist" aria-label="Properties on this package" style={{ margin: "6px 0" }}>
-        {(["active", "paused", "call", "ended", "cancelled"] as const).filter((s) => s === "active" || count(s) > 0).map((s) => <button key={s} type="button" role="tab" aria-selected={show === s} onClick={() => setShow(s)}>{label(s)} ({count(s)})</button>)}
+        {(["active", "pending", "paused", "call", "ended", "cancelled"] as const).filter((s) => s === "active" || count(s) > 0).map((s) => <button key={s} type="button" role="tab" aria-selected={show === s} onClick={() => setShow(s)}>{label(s)} ({count(s)})</button>)}
       </div>
       {rows.length ? (
         <div className="tablewrap" style={{ maxHeight: 320, overflowY: "auto" }}>
@@ -477,6 +478,7 @@ function roundStatus(e: Enrollment, r: RoundOnProperty, today: string) {
     return r.visit.date ? `Scheduled ${fmtDate(r.visit.date)}` : "On the waiting list";
   }
   if (e.status === "cancelled") return "Cancelled";
+  if (e.status === "pending") return "Goes on the waiting list when the package is renewed";
   if (roundMissed(r, today)) return "Missed";
   if (e.status === "ended") return "Not done";
   return e.status === "paused" ? "Paused" : "No work order";
@@ -499,7 +501,7 @@ export function usePackagesOn(q: { propertyId?: string; customerId?: string }) {
   const list = useApi<{ today: string; items: Enrollment[] }>(!manager ? null : q.customerId ? `/packages/enrollments?customerId=${q.customerId}` : q.propertyId ? `/packages/enrollments?propertyId=${q.propertyId}` : null);
   const items = list.data?.items ?? [];
   // Current: running or paused, or a season that's over waiting on a call to renew. Past: cancelled, and seasons over.
-  const isCurrent = (e: Enrollment) => e.status === "active" || e.status === "paused" || !!e.callToRenew;
+  const isCurrent = (e: Enrollment) => e.status === "active" || e.status === "paused" || e.status === "pending" || !!e.callToRenew;
   return { manager, loaded: !!list.data, today: list.data?.today ?? "", current: items.filter(isCurrent), past: items.filter((e) => !isCurrent(e)), reload: list.reload };
 }
 
@@ -617,7 +619,7 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
       {e.rounds.map((r) => (
         <li key={r.roundId} className={r.included ? "" : "muted"}>
           <strong style={{ fontWeight: 600 }}>{r.name}</strong>
-          <span className="muted"> · {fmtDate(r.startDate)} – {fmtDate(r.endDate)}{r.included && r.amountCents ? ` · ${formatMoney(r.amountCents)}` : ""} · </span>
+          <span className="muted"> · {e.status === "pending" ? "next season" : `${fmtDate(r.startDate)} – ${fmtDate(r.endDate)}`}{r.included && r.amountCents ? ` · ${formatMoney(r.amountCents)}` : ""} · </span>
           {r.visit ? <Link href={`/visits/${r.visit.id}`}>{visitNumber(r.visit.number)} {roundStatus(e, r, today)}</Link> : <span className="muted">{roundStatus(e, r, today)}</span>}
         </li>
       ))}
@@ -627,12 +629,13 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
     <li style={{ opacity: e.status === "cancelled" || (ended && !e.callToRenew) ? 0.7 : 1 }}>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div>
-          <strong>{e.packageName}</strong>{e.season && <span className="muted"> · {e.season} season</span>} <span className={`badge ${STATUS_TONE[e.status]}`}>{PROPERTY_PACKAGE_STATUS_LABELS[e.status]}</span>
+          <strong>{e.packageName}</strong>{e.status === "pending" ? <span className="muted"> · next season</span> : e.season && <span className="muted"> · {e.season} season</span>} <span className={`badge ${STATUS_TONE[e.status]}`}>{PROPERTY_PACKAGE_STATUS_LABELS[e.status]}</span>
           {e.callToRenew && <> <span className="badge warn" title="Its season is over and it wasn't renewed automatically: renew it, or not">To call about renewing</span></>}
           {e.renewedIntoId && <span className="muted" style={{ fontSize: 13 }}> · renewed for next season</span>}
           <div className="muted" style={{ fontSize: 13 }}>
-            {[showProperty ? e.property.address : null, PACKAGE_RENEWAL_LABELS[e.renewal] ?? e.renewal, e.crew ? e.crew.name : "No crew", `${formatMoney(e.totalCents)} ${ended ? "that" : "this"} season`, `since ${fmtDate(e.startedOn)}`].filter(Boolean).join(" · ")}
+            {[showProperty ? e.property.address : null, PACKAGE_RENEWAL_LABELS[e.renewal] ?? e.renewal, e.crew ? e.crew.name : "No crew", `${formatMoney(e.totalCents)} ${ended ? "that" : e.status === "pending" ? "next" : "this"} season`, `since ${fmtDate(e.startedOn)}`].filter(Boolean).join(" · ")}
           </div>
+          {e.status === "pending" && <div style={{ fontSize: 13 }}>Next season&apos;s, accepted ahead (a prepay offer). Nothing is on the waiting list yet: it starts, with next season&apos;s dates, when you renew {e.packageName}.</div>}
           {e.notes && <div style={{ fontSize: 13 }}>{e.notes}</div>}
           {e.levelAgreementId && <div style={{ fontSize: 13 }}><span className="badge lb">LB</span> Billed by a <Link href={`/level-billing/${e.levelAgreementId}`}>level billing agreement</Link>: its rounds aren&apos;t invoiced one by one.</div>}
         </div>
@@ -642,7 +645,13 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
             {e.callToRenew && <button className="btn" disabled={action.busy} onClick={() => confirm(`Not renewing ${e.packageName} here? It comes off the list to call.`) && decide(false)}>Not renewing</button>}
           </span>
         )}
-        {e.status !== "cancelled" && !ended && (
+        {e.status === "pending" && (
+          <span className="row">
+            <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>
+            <button className="btn danger" disabled={action.busy} onClick={() => confirm(`Cancel next season's ${e.packageName} here? It won't start when the package is renewed.`) && stop("cancel")}>Cancel</button>
+          </span>
+        )}
+        {e.status !== "cancelled" && !ended && e.status !== "pending" && (
           <span className="row">
             <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>
             {!e.levelAgreementId && e.totalCents > 0 && <Link className="btn" href={`/level-billing/new?propertyPackageId=${e.id}&propertyId=${e.propertyId}`} title="Bill this package the same amount every month instead of round by round">Bill with Level Billing</Link>}

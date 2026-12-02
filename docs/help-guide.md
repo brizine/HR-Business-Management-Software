@@ -919,9 +919,10 @@ billing; admins change prices).
        row shows **N to call about renewing** until it's done. Accepting a prepay offer, or putting the package on
        the property again by hand, also counts as renewing.
     - **Prepay offers can go out before or after renewing.** A customer who accepts one before the package is renewed
-      gets next season's package right away, at the quoted prices, with each round a year on. When you renew, they're
-      counted as **already renewed** (not renewed twice, and not on the list to call), and their rounds take the dates
-      you pick.
+      is put on next season's package as **Starts at renewal**: their rounds and the prices they accepted are kept,
+      but nothing goes on the waiting list, so this season's leftover work can be cleaned up on its own. When you
+      renew, they start with the dates you pick (each round on the waiting list), whatever their renewal choice was,
+      and they're not on the list to call. **Cancel** on it (on the property) if they change their mind.
     - This season's work orders aren't touched: any still to do stay on the waiting list. Last season's package shows
       on the property as **Season over** (under **Show past seasons**), with its own dates and what was done.
     - A package set to **Renews into** another moves its customers onto that one instead (with that package's
@@ -1423,9 +1424,11 @@ package plus add-ons they can tick, like aeration or grub control).
 
 Accepted offers work like any accepted estimate: **Start the Package** (or the setting **Start a package as soon as
 the customer accepts its estimate**) puts the property on the package, and add-ons become one-time work orders on the
-waiting list. Accepted before the package is renewed: next season's package goes on now (its rounds a year on, on the
-waiting list for next season), and renewing later gives it the dates you pick. Already renewed onto the package for
-that season: it's left as it is, and only its add-ons are made. One waiting on a call to renew is renewed by it. To find who prepaid, filter the Customers list by the tag.
+waiting list. Accepted before the package is renewed: next season's package waits on the property as **Starts at
+renewal** (nothing on the waiting list), and starts with next season's dates when you renew the package. Its add-ons
+are eligible from January 1 of the offer's season, so they stay off this season's waiting list too. Already
+renewed onto the package for that season: it's left as it is, and only its add-ons are made. One waiting on a call
+to renew is renewed by it. To find who prepaid, filter the Customers list by the tag.
 
 ### Templates
 

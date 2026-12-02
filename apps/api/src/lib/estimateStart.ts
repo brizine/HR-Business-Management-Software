@@ -1,11 +1,12 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { TRIP_CHARGE_LABEL, asTreatedArea, lineAmount, lineIncluded, visitNumber } from "@crewdesk/shared";
 import { db } from "../db";
-import { estimateLines, estimates, packageLines, packages, prepayOffers, properties, visitLines, visits } from "../db/schema";
+import { estimateLines, estimates, packageLines, packages, prepayOffers, properties, propertyPackageRounds, propertyPackages, visitLines, visits } from "../db/schema";
 import { HttpError } from "./errors";
 import { jobSources, newRecordCustom } from "./customFields";
 import { tripChargeCents } from "./mapCodes";
 import { autoFormIds, formsFor, syncVisitForms } from "./visitForms";
+import { companyToday } from "./payRates";
 
 /**
  * An accepted estimate with a package on it, started: the property goes on the package at the quoted prices (each
@@ -26,11 +27,12 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
     const pkgLines = lines.filter((l) => l.packageId && l.packageRoundId);
     if (!pkgLines.length) throw new HttpError(400, "It has no package on it. Make a work order from it instead");
     const addOns = lines.filter((l) => !l.packageRoundId);
-    // A prepay offer is for a season: a package whose rounds are still this season's (not renewed yet) goes on for that one.
+    // A prepay offer is for next season: accepted before the package is renewed, it waits for the renewal (so next
+    // season's work isn't mixed in with this season's while it's cleaned up).
     const [offer] = e.prepayOfferId ? await tx.select({ seasonYear: prepayOffers.seasonYear }).from(prepayOffers).where(eq(prepayOffers.id, e.prepayOfferId)) : [];
 
     // The package(s): the rounds quoted, at the quoted prices, at the line's address (else the estimate's).
-    const started: { id: string; name: string; created: number; missed: number; kept?: boolean }[] = [];
+    const started: { id: string; name: string; created: number; missed: number; kept?: boolean; waitsFor?: number }[] = [];
     for (const packageId of [...new Set(pkgLines.map((l) => l.packageId!))]) {
       const mine = pkgLines.filter((l) => l.packageId === packageId);
       const propertyId = mine.find((l) => l.propertyId)?.propertyId ?? e.propertyId;
@@ -38,20 +40,32 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
       const [pkg] = await tx.select({ id: packages.id }).from(packages).where(and(eq(packages.id, packageId), eq(packages.companyId, companyId)));
       if (!pkg) throw new HttpError(400, "A package on this estimate has been deleted");
       const rounds = await tx.select({ id: packageLines.id, endDate: packageLines.endDate }).from(packageLines).where(eq(packageLines.packageId, packageId));
-      const lastEnd = rounds.map((r) => r.endDate).filter((d): d is string => !!d).sort().at(-1);
-      const shiftYears = offer && lastEnd && lastEnd < `${offer.seasonYear}-01-01` ? offer.seasonYear - Number(lastEnd.slice(0, 4)) : 0;
-      // Already on it for that season (renewed, say, before the prepay offer was accepted): left as it is.
+      let pending = false;
+      if (offer) {
+        const seasonStart = `${offer.seasonYear}-01-01`;
+        const lastEnd = rounds.map((r) => r.endDate).filter((d): d is string => !!d).sort().at(-1);
+        // Not renewed yet: the package's dates are still this season's, or the property's on it (or the one it renews
+        // from) for a season before the offer's.
+        const [mine] = await tx.select({ end: sql<string | null>`max(${propertyPackageRounds.endDate})::text` })
+          .from(propertyPackages).leftJoin(packages, eq(packages.id, propertyPackages.packageId))
+          .innerJoin(propertyPackageRounds, eq(propertyPackageRounds.propertyPackageId, propertyPackages.id))
+          .where(and(eq(propertyPackages.propertyId, propertyId), inArray(propertyPackages.status, ["active", "paused"]), or(eq(propertyPackages.packageId, packageId), eq(packages.renewsIntoId, packageId))));
+        pending = (!!lastEnd && lastEnd < seasonStart) || (!!mine?.end && mine.end < seasonStart);
+      }
+      // Already on it for that season (or already waiting for it): left as it is.
       const r = await enrollPackage(companyId, me, {
         propertyId, packageId, renewal: "auto", crewId: null, notes: `From estimate ${e.number}`,
         rounds: rounds.map((round) => {
           const l = mine.find((x) => x.packageRoundId === round.id);
           return { roundId: round.id, include: !!l, quantity: l?.quantity ?? 1, unitPriceCents: l?.unitPriceCents ?? null, budgetedHours: l?.budgetedHours ?? null, scheduleMissed: false, treatedArea: asTreatedArea(l?.treatedArea) };
         }),
-      }, { tx, shiftYears, keepIfOn: true });
-      started.push({ id: r.id, name: r.name, created: r.created, missed: r.missed, kept: r.kept });
+      }, { tx, pending, keepIfOn: true });
+      started.push({ id: r.id, name: r.name, created: r.created, missed: r.missed, kept: r.kept, waitsFor: r.pending ? offer?.seasonYear : undefined });
     }
 
-    // The add-ons: a one-time work order each (one per visit), on the waiting list.
+    // The add-ons: a one-time work order each (one per visit), on the waiting list. From a prepay offer for a season
+    // still to come, they're eligible from its start, so they stay off this season's waiting list.
+    const nextSeason = offer && `${offer.seasonYear}-01-01` > (await companyToday(companyId)) ? `${offer.seasonYear}-01-01` : null;
     const made: { id: string; number: number }[] = [];
     if (addOns.length) {
       let number = await nextVisitNumber(tx, companyId);
@@ -66,7 +80,7 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
         for (let k = 0; k < Math.max(1, l.visits); k++) {
           const [v] = await tx.insert(visits).values({
             companyId, number: number++, title: l.visits > 1 ? `${l.description} (${k + 1} of ${l.visits})` : l.description, customerId: e.customerId, propertyId,
-            billing: "invoice", date: null, waitingSince: new Date(), budgetedHours: l.budgetedHours ?? null, totalCents: amount + trip,
+            billing: "invoice", date: null, waitingSince: new Date(), releaseOn: nextSeason, budgetedHours: l.budgetedHours ?? null, totalCents: amount + trip,
             notes: `From estimate ${e.number}`, estimateId: e.id, custom, createdById: me,
           }).returning({ id: visits.id, number: visits.number });
           await tx.insert(visitLines).values({
@@ -86,7 +100,8 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
 
 /** Words for the office: what starting it made. */
 export function startedText(r: Awaited<ReturnType<typeof startFromEstimate>>) {
-  const pk = r.packages.map((p) => p.kept ? `${p.name}: the property is already on it for the season, so it was left as it is`
+  const pk = r.packages.map((p) => p.waitsFor ? `${p.name}: ${p.kept ? "already waiting" : "waiting"} to go on for ${p.waitsFor} when you renew the package (at these prices)`
+    : p.kept ? `${p.name}: the property is already on it for the season, so it was left as it is`
     : `${p.name}: ${p.created} round${p.created === 1 ? "" : "s"} on the waiting list${p.missed ? ` (${p.missed} past their window left out)` : ""}`);
   const wo = r.workOrders.length ? [`${r.workOrders.length} add-on work order${r.workOrders.length === 1 ? "" : "s"} on the waiting list`] : [];
   return [...pk, ...wo].join("; ");

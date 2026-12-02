@@ -55,10 +55,13 @@ export const PACKAGE_RENEWALS = ["auto", "call", "none"] as const;
 export type PackageRenewal = (typeof PACKAGE_RENEWALS)[number];
 export const PACKAGE_RENEWAL_LABELS: Record<PackageRenewal, string> = { auto: "Auto renew", call: "Call to renew", none: "Do not renew" };
 
-/** "ended": its season is over (the package was renewed): renewed into next season's, or not. */
-export const PROPERTY_PACKAGE_STATUSES = ["active", "paused", "cancelled", "ended"] as const;
+/**
+ * "ended": its season is over (the package was renewed): renewed into next season's, or not. "pending": next season's,
+ * accepted (a prepay offer) before the package was renewed: no dates or work orders until it's renewed.
+ */
+export const PROPERTY_PACKAGE_STATUSES = ["active", "paused", "cancelled", "ended", "pending"] as const;
 export type PropertyPackageStatus = (typeof PROPERTY_PACKAGE_STATUSES)[number];
-export const PROPERTY_PACKAGE_STATUS_LABELS: Record<PropertyPackageStatus, string> = { active: "Running", paused: "Paused", cancelled: "Cancelled", ended: "Season over" };
+export const PROPERTY_PACKAGE_STATUS_LABELS: Record<PropertyPackageStatus, string> = { active: "Running", paused: "Paused", cancelled: "Cancelled", ended: "Season over", pending: "Starts at renewal" };
 
 /** A package whose renewal date is this close (or past) is due for renewal: the office is told, and it's flagged. */
 export const PACKAGE_RENEW_WARNING_DAYS = 30;
