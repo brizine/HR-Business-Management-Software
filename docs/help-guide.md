@@ -878,12 +878,10 @@ billing; admins change prices).
   - The list shows each package's rounds, the season it covers, its **renewal date** and how many properties are on
     it, under **Active**, **Inactive** and **All**. **Copy** starts a new package with the same rounds. Admins add
     and change packages; everyone in Customers & billing sees them.
-  - **Renews into:** only for switching to a different package next season (Eco Lawn 2026 → Eco Lawn 2027). Leave it
-    on **Itself** for a package that carries on from year to year (see **Renewing a package** below). A prepay offer quotes it
-    to everyone on this one, at the prices they pay now. **Copy** fills it in on the package you copied (unless it
-    already renews into another); change or clear it on the package's form. A package with no Renews into whose
-    rounds are already in the offer's season (e.g. a one-service *Grub Control* package that carries on year to
-    year) is quoted as it is.
+  - **Renews into:** leave it on **Itself**: the package carries on next season with next season's dates (see
+    **Renewing a package** below). Pick another package only to move everyone on this one onto that one instead,
+    when it's renewed and in prepay offers (each round matched by its service, at the prices they pay now). **Copy**
+    makes a new package with the same rounds and doesn't change this.
   - **Putting a package on a property:** on the property's page, **Add work order** in the **Work orders** box,
     then **Package Work Order** (from anywhere else, **New work order → Package Work Order** and pick the customer
     and property). Pick the package, what
@@ -920,10 +918,14 @@ billing; admins change prices).
        **Not renewing** takes them off the list (and sets them to Do not renew). The list stays on the package: its
        row shows **N to call about renewing** until it's done. Accepting a prepay offer, or putting the package on
        the property again by hand, also counts as renewing.
+    - **Prepay offers can go out before or after renewing.** A customer who accepts one before the package is renewed
+      gets next season's package right away, at the quoted prices, with each round a year on. When you renew, they're
+      counted as **already renewed** (not renewed twice, and not on the list to call), and their rounds take the dates
+      you pick.
     - This season's work orders aren't touched: any still to do stay on the waiting list. Last season's package shows
       on the property as **Season over** (under **Show past seasons**), with its own dates and what was done.
-    - A package set to **Renews into** another goes onto that one instead (with that package's rounds, matched by
-      service), and the old one is made inactive.
+    - A package set to **Renews into** another moves its customers onto that one instead (with that package's
+      rounds, matched by service), and the old one is made inactive.
   - Packages from before rounds had dates are inactive and marked **needs dates**: give each round a service and a
     window, or delete them.
 - **New invoice** (Billing → Invoices, the top bar's **+ New**, or **New invoice** on a customer's page): choose the
@@ -1390,14 +1392,14 @@ package plus add-ons they can tick, like aeration or grub control).
    application rather than the package total, **{{PREPAY_SAVINGS}}** is the discount (5% or $25.00) and
    **{{ESTIMATE_LINK}}** is the customer's own page.
 3. **Who Gets It.** Tick tags (e.g. last year's *PrePay2026*) and/or pick a package (everyone on this year's
-   package), then **Preview**. **Renew the package first** (Packages → **Renew**), so its rounds have next season's
-   dates. Each property's estimate starts with **what it's on now** (or waiting on a call to renew): each of its
-   packages, for next season (or its **Renews into**), with the same rounds it gets now, at the prices it pays now. A
+   package), then **Preview**. This works before or after the packages are renewed. Each property's estimate starts
+   with **what it's on now** (or waiting on a call to renew): each of its packages, for next season (or its **Renews
+   into**), with the same rounds it gets now, at the prices it pays now. A
    property on nothing gets the template's package, priced for its lawn. Then come the template's add-ons, leaving
    off anything it already has (a service in its program or on a recurring work order that carries on, or a
    package it's on); Preview lists those under **Not offered**. Each customer shows their season price and their
-   prepay price. These can't be picked: already sent this offer, set to **Do not renew**, on a package that isn't
-   renewed for that season yet, or no lawn size for a service priced by size. Fix it and preview
+   prepay price. These can't be picked: already sent this offer, set to **Do not renew**, on a package that renews
+   into another with no dates in that season, or no lawn size for a service priced by size. Fix it and preview
    again. Untick anyone you don't want, then **Send to …**. They go out in the background; the page fills in as they
    do.
 4. **What the customer sees:** their program, the add-ons to tick, and two buttons. **Accept** prepays the season
@@ -1421,8 +1423,9 @@ package plus add-ons they can tick, like aeration or grub control).
 
 Accepted offers work like any accepted estimate: **Start the Package** (or the setting **Start a package as soon as
 the customer accepts its estimate**) puts the property on the package, and add-ons become one-time work orders on the
-waiting list. A property already renewed onto the package for that season (Auto renew) is left as it is: only its
-add-ons are made. One waiting on a call to renew is renewed by it. To find who prepaid, filter the Customers list by the tag.
+waiting list. Accepted before the package is renewed: next season's package goes on now (its rounds a year on, on the
+waiting list for next season), and renewing later gives it the dates you pick. Already renewed onto the package for
+that season: it's left as it is, and only its add-ons are made. One waiting on a call to renew is renewed by it. To find who prepaid, filter the Customers list by the tag.
 
 ### Templates
 

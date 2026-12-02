@@ -10,7 +10,7 @@ import { eq, inArray } from "drizzle-orm";
 import { nextSeasonDate } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { properties, propertyPackages, visits } from "../src/db/schema";
+import { estimates, packages, prepayOffers, properties, propertyPackages, visits } from "../src/db/schema";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 import { packageRenewalReminders } from "../src/lib/packageRenewal";
 
@@ -195,5 +195,55 @@ describe("package renewal", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.renewedFromId).toBe(ID.diOld);
     expect((await on(ID.di)).find((e) => e.id === ID.diOld)).toMatchObject({ callToRenew: false, renewedIntoId: r.body.id });
+  });
+
+  it("a prepay offer accepted before the package is renewed: next season's goes on now, and renewing gives it the new dates", async () => {
+    const y = Number(today.slice(0, 4));
+    const pkg = (await call("POST", "/packages", "owner", { name: "Lawn Plus", renewalDate: plus(today, 20), rounds: [
+      { name: "Spring", serviceTypeId: ID.fert, startDate: plus(today, -90), endDate: plus(today, -60) },
+      { name: "Fall", serviceTypeId: ID.fert, startDate: plus(today, 2), endDate: plus(today, 15) },
+    ] })).body;
+    const fay = await customer("Fay", 9000);
+    const now = await call("POST", "/packages/enrollments", "office", { propertyId: fay.propertyId, packageId: pkg.id, renewal: "call", rounds: pkg.rounds.map((r: any, i: number) => ({ roundId: r.id, include: true, quantity: 1, unitPriceCents: 5000 + i * 500 })) });
+    expect(now.status, JSON.stringify(now.body)).toBe(200);
+    // Next season's prepay offer, accepted (before anyone renews the package).
+    const [{ companyId }] = await db.select({ companyId: packages.companyId }).from(packages).where(eq(packages.id, pkg.id));
+    const [offer] = await db.insert(prepayOffers).values({ companyId, name: "Prepay", seasonYear: y + 1, discountValue: 5, deadline: plus(today, 30), via: ["email"], tagName: "PrePay", emailSubject: "", emailBody: "", textBody: "" }).returning();
+    const quote = () => call("POST", "/estimates", "office", { customerId: fay.id, propertyId: fay.propertyId, title: "Next season",
+      lines: pkg.rounds.map((r: any, i: number) => ({ serviceTypeId: ID.fert, description: r.name, quantity: 1, unitPriceCents: 5000 + i * 500, packageId: pkg.id, packageRoundId: r.id })) });
+    const est = (await quote()).body;
+    await db.update(estimates).set({ prepayOfferId: offer.id }).where(eq(estimates.id, est.id));
+    await call("POST", `/estimates/${est.id}/respond`, "office", { action: "accept", selectedLineIds: [] });
+    const s = await call("POST", `/estimates/${est.id}/start`, "office");
+    expect(s.status, JSON.stringify(s.body)).toBe(200);
+    expect(s.body.startedText).toMatch(/Lawn Plus: 2 rounds on the waiting list/);
+    const both = await on(fay.propertyId);
+    const next = both.find((e) => e.id !== now.body.id);
+    expect(next).toMatchObject({ status: "active", renewedFromId: now.body.id, renewal: "auto" });
+    expect(next.rounds.map((r: any) => [r.startDate, r.unitPriceCents])).toEqual([[nextSeasonDate(pkg.rounds[0].startDate), 5000], [nextSeasonDate(pkg.rounds[1].startDate), 5500]]);
+    expect(both.find((e) => e.id === now.body.id)).toMatchObject({ status: "active", renewedIntoId: next.id });
+    // A second acceptance for the same season leaves it as it is.
+    const again = (await quote()).body;
+    await db.update(estimates).set({ prepayOfferId: offer.id }).where(eq(estimates.id, again.id));
+    await call("POST", `/estimates/${again.id}/respond`, "office", { action: "accept", selectedLineIds: [] });
+    expect((await call("POST", `/estimates/${again.id}/start`, "office")).body.startedText).toMatch(/already on it for the season/);
+
+    // Changing this season's Fall dates moves this season's work order only, not next season's.
+    const fall = pkg.rounds[1];
+    const put = await call("PUT", `/packages/${pkg.id}`, "owner", { name: "Lawn Plus", renewalDate: plus(today, 20), rounds: pkg.rounds.map((r: any, i: number) => ({ ...r, endDate: i === 1 ? plus(r.endDate, 1) : r.endDate })) });
+    expect(put.body.movedWorkOrders).toBe(1);
+    expect((await on(fay.propertyId)).find((e) => e.id === next.id).rounds[1].endDate).toBe(nextSeasonDate(fall.endDate));
+
+    // Renewing: Fay is already renewed (not on the list to call), and next season's takes the dates picked.
+    const p = (await call("GET", `/packages/${pkg.id}/renewal`, "owner")).body;
+    expect(p.counts).toMatchObject({ renewed: 1, auto: 0, call: 0 });
+    const dates = p.rounds.map((r: any, i: number) => ({ id: r.id, startDate: i === 1 ? plus(r.nextStart, 3) : r.nextStart, endDate: r.nextEnd }));
+    const r = await call("POST", `/packages/${pkg.id}/renew`, "owner", { renewalDate: p.renewalDate, rounds: dates });
+    expect(r.body).toMatchObject({ renewed: 0, alreadyRenewed: 1, toCall: 0, workOrders: 0 });
+    const after = await on(fay.propertyId);
+    expect(after.find((e) => e.id === now.body.id)).toMatchObject({ status: "ended", callToRenew: false });
+    expect(after.find((e) => e.id === next.id).rounds[1].startDate).toBe(dates[1].startDate);
+    const wo = await visitRows([next.id]);
+    expect(wo.find((v) => v.packageRoundId === fall.id)?.releaseOn).toBe(dates[1].startDate);
   });
 });

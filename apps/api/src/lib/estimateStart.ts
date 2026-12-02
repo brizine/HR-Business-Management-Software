@@ -1,7 +1,7 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { TRIP_CHARGE_LABEL, asTreatedArea, lineAmount, lineIncluded, visitNumber } from "@crewdesk/shared";
 import { db } from "../db";
-import { estimateLines, estimates, packageLines, packages, properties, propertyPackages, visitLines, visits } from "../db/schema";
+import { estimateLines, estimates, packageLines, packages, prepayOffers, properties, visitLines, visits } from "../db/schema";
 import { HttpError } from "./errors";
 import { jobSources, newRecordCustom } from "./customFields";
 import { tripChargeCents } from "./mapCodes";
@@ -26,6 +26,8 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
     const pkgLines = lines.filter((l) => l.packageId && l.packageRoundId);
     if (!pkgLines.length) throw new HttpError(400, "It has no package on it. Make a work order from it instead");
     const addOns = lines.filter((l) => !l.packageRoundId);
+    // A prepay offer is for a season: a package whose rounds are still this season's (not renewed yet) goes on for that one.
+    const [offer] = e.prepayOfferId ? await tx.select({ seasonYear: prepayOffers.seasonYear }).from(prepayOffers).where(eq(prepayOffers.id, e.prepayOfferId)) : [];
 
     // The package(s): the rounds quoted, at the quoted prices, at the line's address (else the estimate's).
     const started: { id: string; name: string; created: number; missed: number; kept?: boolean }[] = [];
@@ -33,21 +35,20 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
       const mine = pkgLines.filter((l) => l.packageId === packageId);
       const propertyId = mine.find((l) => l.propertyId)?.propertyId ?? e.propertyId;
       if (!propertyId) throw new HttpError(400, "Pick the estimate's service address first, so the package knows which property it's for");
-      const [pkg] = await tx.select({ id: packages.id, name: packages.name }).from(packages).where(and(eq(packages.id, packageId), eq(packages.companyId, companyId)));
+      const [pkg] = await tx.select({ id: packages.id }).from(packages).where(and(eq(packages.id, packageId), eq(packages.companyId, companyId)));
       if (!pkg) throw new HttpError(400, "A package on this estimate has been deleted");
-      // Already on it this season (renewed automatically, say, before a prepay offer was accepted): that's the one.
-      const [on] = await tx.select({ id: propertyPackages.id }).from(propertyPackages)
-        .where(and(eq(propertyPackages.propertyId, propertyId), eq(propertyPackages.packageId, packageId), inArray(propertyPackages.status, ["active", "paused"]))).orderBy(desc(propertyPackages.createdAt)).limit(1);
-      if (on) { started.push({ id: on.id, name: pkg.name, created: 0, missed: 0, kept: true }); continue; }
-      const rounds = await tx.select({ id: packageLines.id }).from(packageLines).where(eq(packageLines.packageId, packageId));
+      const rounds = await tx.select({ id: packageLines.id, endDate: packageLines.endDate }).from(packageLines).where(eq(packageLines.packageId, packageId));
+      const lastEnd = rounds.map((r) => r.endDate).filter((d): d is string => !!d).sort().at(-1);
+      const shiftYears = offer && lastEnd && lastEnd < `${offer.seasonYear}-01-01` ? offer.seasonYear - Number(lastEnd.slice(0, 4)) : 0;
+      // Already on it for that season (renewed, say, before the prepay offer was accepted): left as it is.
       const r = await enrollPackage(companyId, me, {
         propertyId, packageId, renewal: "auto", crewId: null, notes: `From estimate ${e.number}`,
         rounds: rounds.map((round) => {
           const l = mine.find((x) => x.packageRoundId === round.id);
           return { roundId: round.id, include: !!l, quantity: l?.quantity ?? 1, unitPriceCents: l?.unitPriceCents ?? null, budgetedHours: l?.budgetedHours ?? null, scheduleMissed: false, treatedArea: asTreatedArea(l?.treatedArea) };
         }),
-      }, { tx });
-      started.push({ id: r.id, name: r.name, created: r.created, missed: r.missed });
+      }, { tx, shiftYears, keepIfOn: true });
+      started.push({ id: r.id, name: r.name, created: r.created, missed: r.missed, kept: r.kept });
     }
 
     // The add-ons: a one-time work order each (one per visit), on the waiting list.

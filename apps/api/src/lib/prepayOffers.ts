@@ -99,7 +99,10 @@ async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: ty
       const target = src.renewsIntoId ? pkgs.find((p) => p.id === src.renewsIntoId) : src;
       const tr = target ? roundsOf(target.id) : [];
       if (!target || !target.active) { problem ??= `${src.name}'s next-season package is inactive`; continue; }
-      if (!tr.length || tr.every((r) => (r.endDate ?? r.startDate ?? "") < seasonStart)) { problem ??= `${src.name} isn't renewed for ${o.seasonYear} yet. Renew it on the Packages list (or set Renews into on it)`; continue; }
+      // Renewing into itself: the same rounds next season, whether or not it's been renewed yet (accepting before it's
+      // renewed puts next season's on, a year on). Another package must have rounds in the season.
+      if (!tr.length) { problem ??= `${target.name} has no rounds`; continue; }
+      if (target.id !== src.id && tr.every((r) => (r.endDate ?? r.startDate ?? "") < seasonStart)) { problem ??= `${target.name} (what ${src.name} renews into) has no ${o.seasonYear} dates`; continue; }
       if (quoted.has(target.id)) continue;
       quoted.add(target.id);
       const mine = settings.filter((s) => s.propertyPackageId === pp.id);
