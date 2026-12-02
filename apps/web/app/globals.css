@@ -690,7 +690,7 @@ tr.openrow td { background: var(--bg); }
 .leaflet-tooltip.measure-preview-label { background: rgba(0, 0, 0, 0.72); color: #fff; border: none; box-shadow: none; font-weight: 600; font-size: 11px; padding: 1px 5px; pointer-events: none; }
 .leaflet-tooltip.measure-preview-label::before { display: none; }
 /* Drawing crosshair (follows the mouse; the normal cursor is hidden over the map while drawing) */
-.measure-map.drawing, .measure-map.drawing .leaflet-interactive, .measure-map.drawing .leaflet-grab { cursor: none !important; }
+.measure-map.drawing:not(.mc-map), .measure-map.drawing:not(.mc-map) .leaflet-interactive, .measure-map.drawing:not(.mc-map) .leaflet-grab { cursor: none !important; }
 .measure-crosshair { position: absolute; left: 0; top: 0; width: 124px; height: 124px; pointer-events: none; z-index: 800; display: none; }
 .measure-crosshair svg { display: block; filter: drop-shadow(0 0 1px rgba(0,0,0,0.6)); }
 .measure-crosshair.snapped .xh-box { stroke: #7ee787; stroke-width: 3; }
@@ -1423,7 +1423,11 @@ label.check.switch input:focus-visible { outline: 2px solid var(--primary); outl
 /* Map Codes: the map beside its panel (the list of codes, the form, what needs attention). */
 .mc-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
 .mc-map { height: calc(100vh - 250px); min-height: 460px; }
-.mc-map.drawing, .mc-map.drawing .leaflet-interactive { cursor: crosshair; }
+/* Map Codes has no crosshair of its own (Property Measure draws one), so while drawing the pointer is a crosshair
+   outlined in white, plain on the aerial photo and the street map alike. */
+.mc-map.drawing, .mc-map.drawing .leaflet-interactive, .mc-map.drawing .leaflet-grab {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M12 1v8M12 15v8M1 12h8M15 12h8' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M12 1v8M12 15v8M1 12h8M15 12h8' stroke='black' stroke-width='2'/%3E%3Ccircle cx='12' cy='12' r='2' fill='red' stroke='white'/%3E%3C/svg%3E") 12 12, crosshair !important;
+}
 .leaflet-tooltip.mc-label { font-size: 13px; padding: 2px 8px; }
 /* Map code areas shaded on the waiting list and dispatch maps: a quiet label under the pins. */
 .leaflet-tooltip.mc-map-label { background: rgba(255,255,255,.78); color: #1c2330; border: 0; box-shadow: none; font-weight: 700; font-size: 12px; padding: 1px 6px; }
