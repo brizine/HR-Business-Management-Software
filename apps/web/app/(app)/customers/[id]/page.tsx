@@ -13,7 +13,7 @@ import { LinkedTodos } from "@/components/todos";
 import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { CustomerBilling } from "@/components/invoices";
-import { CustomerCredits } from "@/components/credits";
+import { CreditForm, CustomerCredits } from "@/components/credits";
 import { CustomerLevelBilling } from "@/components/level-billing";
 import { CancelForm, CustomerFields, PropertyFields, TagChips, TagPicker, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { FieldInput, NewFieldModal, fieldsChanged, useCustomFields } from "@/components/custom-fields";
@@ -27,7 +27,7 @@ import { CustomerCalls, CustomerTexts } from "@/components/texting";
 import { CustomerAutomations } from "@/components/automations";
 import { CardExemptToggle } from "@/components/waitlist";
 import { CustomerForms } from "@/components/visit-forms";
-import { AccountPanel, CallNotes, CustomerNotesBox, InvoiceDefaultsBox, PaymentsBox, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
+import { AccountPanel, CallNotes, ReachButtons, CustomerNotesBox, InvoiceDefaultsBox, PaymentsBox, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
 
 /**
  * A customer's page, laid out like Homeworks': Send, Create and More menus; tabs for details,
@@ -53,6 +53,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   const [tab, setTab] = useState<"details" | "communication" | "files" | "automations">("details");
   const [panel, setPanel] = useState<null | "email" | "text">(null);
   const [paying, setPaying] = useState(false);
+  const [crediting, setCrediting] = useState(false);
   const texting = useApi<{ connected: boolean }>("/texting/settings");
   const [textFocus, setTextFocus] = useState(0);
   // From the Texts page: open Communication at the texts.
@@ -88,13 +89,10 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
     <>
       <PageHead title={c.name} before={<Link className="btn no-print" href="/customers" aria-label="Back to customers">←</Link>}
         sub={<>#{c.number} · {CUSTOMER_KIND_LABELS[c.kind as CustomerKind]} · <Badge value={c.status} text={statusWord(c.status)} />{c.sample && <> · <span className="tag tag-gray">Sample</span></>}</>}>
+        <ReachButtons name={c.name} phone={c.phone || c.altPhone} email={c.email}
+          onText={() => { if (texting.data?.connected) { setTab("communication"); setTextFocus((n) => n + 1); } else setPanel("text"); }}
+          onEmail={() => setPanel("email")} />
         {c.status !== "cancelled" && <button className="btn no-print" onClick={() => { setEditing(!editing); setTab("details"); }}>Edit</button>}
-        <Popover label={<>Send ▾</>} open={open === "send"} setOpen={toggle("send")} align="right" buttonClass="btn no-print">
-          <div className="cl-menu">
-            <button type="button" disabled={!c.email} onClick={() => { setPanel("email"); setOpen(null); }}>Email{!c.email ? " (no email on file)" : "…"}</button>
-            <button type="button" onClick={() => { setOpen(null); if (texting.data?.connected) { setTab("communication"); setTextFocus((n) => n + 1); } else setPanel("text"); }}>Text…</button>
-          </div>
-        </Popover>
         <Popover label={<>Create ▾</>} open={open === "create"} setOpen={toggle("create")} align="right" buttonClass="btn primary no-print">
           <div className="cl-menu">
             <Link href={`/visits/new?customerId=${id}`}>Work order</Link>
@@ -103,6 +101,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             <Link href={`/invoices/new?customerId=${id}`}>Invoice</Link>
             <Link href={`/todos?new=1&customerId=${id}`}>To-do</Link>
             {c.status !== "cancelled" && <button type="button" onClick={() => { setAddingProperty(true); setTab("details"); setOpen(null); }}>Property</button>}
+            <button type="button" onClick={() => { setCrediting(true); setOpen(null); }}>Credit…</button>
           </div>
         </Popover>
         <Popover label={<Icon name="more" size={16} />} title="More" open={open === "more"} setOpen={toggle("more")} align="right" buttonClass="btn no-print">
@@ -125,6 +124,10 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
           onSent={() => { setPanel(null); setNotice(`Emailing ${c.name}. It shows on the timeline once it's gone.`); setTimeout(reload, 3000); }} />
       )}
       {panel === "text" && <CopyPhones selection={{ ids: [id] }} onClose={() => setPanel(null)} />}
+      {crediting && (
+        <CreditForm customerId={id} properties={propOptions.map((p: any) => ({ id: p.id, address: [p.street, p.city].filter(Boolean).join(", ") }))}
+          onDone={() => { setCrediting(false); setNotice(`Credit added for ${c.name}. It's under Credits.`); setCreditVersion((v) => v + 1); }} onClose={() => setCrediting(false)} />
+      )}
       {paying && <AddPaymentModal start={{ customerId: id }} onClose={() => setPaying(false)} onDone={(m) => { setPaying(false); setNotice(m); setCreditVersion((v) => v + 1); }} />}
       {cancelling && (
         <>
@@ -216,7 +219,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
               ) : <p className="muted" style={{ margin: 0 }}>None. Add a spouse, property manager or accounts payable contact with Edit.</p>}
             </div>
             <CustomerLevelBilling customerId={id} />
-            <CustomerCredits customerId={id} onChange={() => setCreditVersion((v) => v + 1)}
+            <CustomerCredits key={`credits-${creditVersion}`} customerId={id} onChange={() => setCreditVersion((v) => v + 1)}
               properties={propOptions.map((p: any) => ({ id: p.id, address: [p.street, p.city].filter(Boolean).join(", ") }))} />
             {c.cancellations.length > 0 && (
               <div className="card">

@@ -558,9 +558,12 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   **Add their service address now** to create their first property with them as bill-to (or untick **Service
   address is the billing address** to type a different one). Choose **Lead** for someone who hasn't bought yet.
 - **Customer page**, laid out like Homeworks':
-  - **At the top:** **Edit**; **Send ▾** (**Email…** writes them an email with fill-in fields and a preview;
-    **Text…** shows their number to copy); **Create ▾** (work order, payment, estimate, invoice, to-do,
-    property); **⋯** (print the page, view as customer, make inactive or reactivate, delete).
+  - **At the top right**, in this order: the **phone**, **text** and **email** icons (the same as on the top bar):
+    the phone calls their cell (or other) phone in Talkroute, your computer's calling app (grey when there's no
+    number); the text icon opens their texts on the Communication tab (or, without texting connected, shows their
+    number to copy); the envelope writes them an email with fill-in fields and a preview (grey with no email on
+    file). Then **Edit**; **Create ▾** (work order, payment, estimate, invoice, to-do, property, **credit**); and
+    **⋯** (print the page, view as customer, make inactive or reactivate, delete).
   - **Tabs:** **Customer details**; **Communication** (call notes and the timeline, which you can narrow to
     notes and calls, emails, estimates, payments, work orders or account changes, plus emails sent to many
     customers); and **Photos & documents** (drop in photos, PDFs or short videos, up to 25 MB each).
@@ -612,8 +615,12 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   same dark panel as on a customer's page, for this property only: outstanding in a grey box that turns red once
   any is past due, then uninvoiced, credits and prepayments, with **Add payment**), the
   **People** on it, then the **Work orders** box (the property's
-  work orders coming up and done lately, with any **packages** it's on listed at the top) and its to-dos. **Map**
-  opens the address in Google Maps. **Add work order** asks what type to add: see **Work orders → Making one**.
+  work orders coming up and done lately, with any **packages** it's on listed at the top) and its to-dos. At the
+  top right, like a customer's page: the **phone**, **text** and **email** icons (for the bill-to: call them in
+  Talkroute, open their texts, or write them an email), **Edit**, **Create ▾** (work order, payment, estimate,
+  invoice, to-do and **credit** for this property; an estimate or invoice starts with this property picked) and
+  **⋯** (open the address in Google Maps, make inactive or reactivate, delete). **Add work order** asks what type
+  to add: see **Work orders → Making one**.
 - **People on a property:**
   - **Add contact:** someone to reach about the address who is **not a customer**: a tenant, an on-site
     manager, a neighbor with the gate key. The **Add Contact** window opens with **First Name**, **Last Name**,
@@ -702,8 +709,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     hidden, like the items in any other box.
 - **Adding or editing a property** (the **Edit** button, or **Add a property** on a customer): the address, the
   sales tax rate, **Add image**, the same **Property details** fields and the tags.
-- **Inactive customers and properties:** **Make inactive** (in the customer's **⋯** menu, or at the top of a
-  property) asks for a reason from the list, an effective date and a comment (required for some reasons, such as
+- **Inactive customers and properties:** **Make inactive** (in the **⋯** menu at the top of a customer's or a
+  property's page) asks for a reason from the list, an effective date and a comment (required for some reasons, such as
   Other). Making a customer inactive also makes the properties they're the bill-to for inactive; properties
   where they're only a resident are left alone. Inactive records are hidden from everyday lists but kept with
   their history; **Reactivate** brings them back (reactivate each property from its own page). Crewdesk says
@@ -1000,8 +1007,8 @@ billing; admins change prices).
   Integrations lists anything still waiting. Sample customers are only sent from the test company, never to the real
   books.
 - **Credits:** give a customer credit for a missed or incomplete service, a goodwill gesture, a billing correction, a
-  referral reward or a prepay discount. **Add credit** on the customer's page (the **Credits** box), on a property's
-  page (credit only for that property's invoices), or on an invoice. Enter the amount, the reason, and a
+  referral reward or a prepay discount. **Add credit** on the customer's page (**Create ▾ → Credit…**, or the **Credits**
+  box), on a property's page (**Create ▾ → Credit…**: credit only for that property's invoices), or on an invoice. Enter the amount, the reason, and a
   **description the customer sees** ("Missed the back yard on 5/12"); a note for the office is optional. Then choose
   where it goes: **on open invoices now** (oldest first), **kept on the account for the next invoice**, or on one
   invoice. A credit lowers what's owed: the invoice shows it ("Credit CR-3 −$20.00" on the PDF, "Credit: …" in the

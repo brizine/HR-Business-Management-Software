@@ -53,9 +53,9 @@ function companyRule(settings: any) {
   return d && d.requireFor !== "none" && d.value > 0 ? { kind: d.kind, value: d.value, minTotalCents: d.minTotalCents } : null;
 }
 
-export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate?: any; preset?: { customer?: { id: string; name: string }; internalNotes?: string }; onSaved: (e: any) => void; onCancel: () => void }) {
+export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate?: any; preset?: { customer?: { id: string; name: string }; propertyId?: string; internalNotes?: string }; onSaved: (e: any) => void; onCancel: () => void }) {
   const [customer, setCustomer] = useState<{ id: string; name: string } | null>(estimate ? { id: estimate.customer.id, name: estimate.customer.name } : preset?.customer ?? null);
-  const [propertyId, setPropertyId] = useState<string>(estimate?.propertyId ?? "");
+  const [propertyId, setPropertyId] = useState<string>(estimate?.propertyId ?? preset?.propertyId ?? "");
   const [title, setTitle] = useState(estimate?.title ?? "");
   const [issueDate, setIssueDate] = useState(estimate?.issueDate ?? today());
   const [validUntil, setValidUntil] = useState(estimate?.validUntil ?? "");

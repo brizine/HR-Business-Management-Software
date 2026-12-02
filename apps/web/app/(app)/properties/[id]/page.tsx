@@ -12,7 +12,11 @@ import { Badge, ErrorBox, PageHead } from "@/components/ui";
 import { CancelForm, CustomerPicker, PropertyFields, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { CreditForm } from "@/components/credits";
 import { PropertyBox } from "@/components/property-box";
-import { AccountPanel } from "@/components/customer-page";
+import { AccountPanel, ReachButtons } from "@/components/customer-page";
+import { Popover } from "@/components/customer-list";
+import { Icon } from "@/components/icons";
+import { AddPaymentModal } from "@/components/add-payment";
+import { CopyPhones, EmailComposer } from "@/components/customer-messages";
 import { ContactForm, ContactRow, PastContact, type PropertyContact } from "@/components/property-contacts";
 
 export default function PropertyDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -28,6 +32,12 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
   const [showPast, setShowPast] = useState(false);
   const [crediting, setCrediting] = useState(false);
   const [creditNote, setCreditNote] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [panel, setPanel] = useState<null | "email" | "text">(null);
+  const [paying, setPaying] = useState(false);
+  // Bumped after a payment or credit from the top, so the account panel shows it.
+  const [acctVersion, setAcctVersion] = useState(0);
+  const texting = useApi<{ connected: boolean }>("/texting/settings");
   const action = useAction();
   const p = property.data;
   if (property.error) return <><PageHead title="Property" /><ErrorBox error={property.error} /></>;
@@ -45,23 +55,50 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
     <>
       <PageHead title={p.street} before={<Link className="btn" href="/properties" aria-label="Back to properties">←</Link>}
         sub={<>{[p.name, [p.city, p.state, p.zip].filter(Boolean).join(" ")].filter(Boolean).join(" · ")} · <Badge value={p.status} text={statusWord(p.status)} />{p.sample && <> · <span className="tag tag-gray">Sample</span></>}</>}>
-        <a className="btn" href={mapsLink} target="_blank" rel="noopener noreferrer">Map</a>
-        {billTo && can("manager", "customers") && <button className="btn" onClick={() => setCrediting(!crediting)}>Add credit</button>}
+        {/* Call, text and email the bill-to (the customer who gets this property's invoices). */}
+        <ReachButtons name={billTo?.name ?? ""} phone={billTo?.phone} email={billTo?.email} missing={billTo ? undefined : "No bill-to yet: add one under People"}
+          onText={() => {
+            if (!billTo) return;
+            if (texting.data?.connected) action.run(async () => { const t = await api<{ id: string }>("/texting/threads/open", { body: { customerId: billTo.customerId } }); router.push(`/texts?thread=${t.id}`); });
+            else setPanel("text");
+          }}
+          onEmail={() => setPanel("email")} />
         {p.status !== "cancelled" && <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>}
-        {p.status !== "cancelled"
-          ? <button className="btn danger" onClick={() => setCancelling(!cancelling)}>Make inactive</button>
-          : <button className="btn primary" disabled={action.busy} onClick={() => action.run(async () => { await api(`/properties/${id}/reactivate`, { method: "POST" }); property.reload(); })}>Reactivate</button>}
-        {can("admin", "customers") && (p.sample || p.assignments.length === 0) && (
-          <button className="btn danger" disabled={action.busy} onClick={() => confirm("Delete this property? This can't be undone.") && action.run(async () => { await api(`/properties/${id}`, { method: "DELETE" }); router.push("/properties"); })}>Delete</button>
-        )}
+        <Popover label={<>Create ▾</>} open={open === "create"} setOpen={(o) => setOpen(o ? "create" : null)} align="right" buttonClass="btn primary">
+          <div className="cl-menu">
+            <Link href={`/visits/new?${billTo ? `customerId=${billTo.customerId}&` : ""}propertyId=${id}`}>Work order</Link>
+            {billTo && <button type="button" onClick={() => { setPaying(true); setOpen(null); }}>Payment…</button>}
+            {billTo && <Link href={`/estimates/new?customerId=${billTo.customerId}&propertyId=${id}`}>Estimate</Link>}
+            {billTo && <Link href={`/invoices/new?customerId=${billTo.customerId}&propertyId=${id}`}>Invoice</Link>}
+            <Link href={`/todos?new=1&${billTo ? `customerId=${billTo.customerId}&` : ""}propertyId=${id}`}>To-do</Link>
+            {billTo && can("manager", "customers") && <button type="button" onClick={() => { setCrediting(true); setOpen(null); }}>Credit…</button>}
+          </div>
+        </Popover>
+        <Popover label={<Icon name="more" size={16} />} title="More" open={open === "more"} setOpen={(o) => setOpen(o ? "more" : null)} align="right" buttonClass="btn">
+          <div className="cl-menu">
+            <a href={mapsLink} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(null)}>Open in Google Maps</a>
+            {p.status !== "cancelled"
+              ? <button type="button" className="bad-text" onClick={() => { setCancelling(true); setOpen(null); }}>Make inactive…</button>
+              : <button type="button" disabled={action.busy} onClick={() => { setOpen(null); action.run(async () => { await api(`/properties/${id}/reactivate`, { method: "POST" }); property.reload(); }); }}>Reactivate</button>}
+            {can("admin", "customers") && (p.sample || p.assignments.length === 0) && (
+              <button type="button" className="bad-text" disabled={action.busy} onClick={() => { setOpen(null); if (confirm("Delete this property? This can't be undone.")) action.run(async () => { await api(`/properties/${id}`, { method: "DELETE" }); router.push("/properties"); }); }}>Delete</button>
+            )}
+          </div>
+        </Popover>
       </PageHead>
       <ErrorBox error={action.error} />
+      {panel === "email" && billTo && (
+        <EmailComposer selection={{ ids: [billTo.customerId] }} audience={billTo.name} onClose={() => setPanel(null)}
+          onSent={() => { setPanel(null); setCreditNote(`Emailing ${billTo.name}. It shows on their timeline once it's gone.`); }} />
+      )}
+      {panel === "text" && billTo && <CopyPhones selection={{ ids: [billTo.customerId] }} onClose={() => setPanel(null)} />}
+      {paying && billTo && <AddPaymentModal start={{ customerId: billTo.customerId, propertyId: id }} onClose={() => setPaying(false)} onDone={(m) => { setPaying(false); setCreditNote(m); setAcctVersion((v) => v + 1); }} />}
       {cancelling && <CancelForm what="property" onClose={() => setCancelling(false)} onSubmit={async (body) => { await api(`/properties/${id}/cancel`, { body }); property.reload(); }} />}
       {crediting && billTo && (
         <>
           <p className="muted" style={{ margin: "0 0 6px" }}>Credit for <strong>{billTo.name}</strong> (the bill-to), for this property&apos;s invoices.</p>
           <CreditForm customerId={billTo.customerId} properties={[{ id, address: formatAddress(p) }]} propertyId={id}
-            onDone={() => { setCrediting(false); setCreditNote(`Credit added for ${billTo.name}. It's on their page under Credits.`); }} onClose={() => setCrediting(false)} />
+            onDone={() => { setCrediting(false); setCreditNote(`Credit added for ${billTo.name}. It's on their page under Credits.`); setAcctVersion((v) => v + 1); }} onClose={() => setCrediting(false)} />
         </>
       )}
       {creditNote && <p className="notice" role="status">{creditNote} <Link href={`/customers/${billTo?.customerId}`}>Open {billTo?.name}</Link></p>}
@@ -69,7 +106,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
         <>
         {/* Property Info across the top, with this property's account only at its right. */}
         <PropertyBox property={p} tags={tags} onSaved={property.reload}
-          aside={billTo && can("manager", "customers") ? <AccountPanel customerId={billTo.customerId} propertyId={id} onChanged={(m) => setCreditNote(m)} /> : undefined} />
+          aside={billTo && can("manager", "customers") ? <AccountPanel key={acctVersion} customerId={billTo.customerId} propertyId={id} onChanged={(m) => setCreditNote(m)} /> : undefined} />
         <div className="grid cols-2">
           <div className="card">
             <div className="row" style={{ justifyContent: "space-between" }}>

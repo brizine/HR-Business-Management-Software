@@ -13,8 +13,11 @@ export default function NewInvoice() {
   const [value, setValue] = useState(invoiceFormValue());
   const { busy, error, run, setError } = useAction();
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("customerId");
-    if (id) api<any>(`/customers/${id}`).then((c) => setValue((v) => ({ ...v, customer: { id: c.id, name: c.name } })), () => {});
+    const q = new URLSearchParams(window.location.search);
+    const id = q.get("customerId");
+    // From a property's page: that property already picked.
+    const propertyId = q.get("propertyId") ?? "";
+    if (id) api<any>(`/customers/${id}`).then((c) => setValue((v) => ({ ...v, customer: { id: c.id, name: c.name }, propertyId: propertyId || v.propertyId })), () => {});
   }, []);
   const save = (thenSend: boolean) => {
     const { body, error: problem } = invoiceBody(value);

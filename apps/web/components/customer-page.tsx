@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { formatMoney, isInactive, visitNumber } from "@crewdesk/shared";
+import { formatMoney, formatPhone, isInactive, visitNumber } from "@crewdesk/shared";
 import { api, fmtDate, today as localToday } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
@@ -11,6 +11,7 @@ import { PackageRows, usePackagesOn } from "@/components/packages";
 import { CustomerSeriesList, type SeriesInfo } from "@/components/visit-series";
 import { CustomerBillingRules, describeCustomerRules } from "@/components/billing-rules";
 import { AddPaymentButton } from "@/components/add-payment";
+import { Icon } from "@/components/icons";
 
 /**
  * Boxes on a customer's page, laid out like Homeworks': the account summary with a revenue
@@ -23,6 +24,27 @@ type Stats = {
   collectedCents: number; balanceCents: number; pastDueInvoices: number; visitsDone: number; averageVisitCents: number; lastService: string | null; nextService: string | null;
   projection: { todayCents: number; weekCents: number; monthCents: number; yearCents: number };
 };
+
+/**
+ * Call, text and email, first at the top right of a customer's or property's page (the same icons as the top bar):
+ * the phone opens Talkroute (the computer's calling app) at their number; text and email are the page's own.
+ */
+export function ReachButtons({ name, phone, email, onText, onEmail, missing }: {
+  name: string; phone: string | null | undefined; email: string | null | undefined; onText: () => void; onEmail: () => void;
+  /** Why there's nobody to reach (a property with no bill-to): all three are off, with this as the hint. */
+  missing?: string;
+}) {
+  const off = (what: string) => missing ?? what;
+  return (
+    <>
+      {phone && !missing
+        ? <a className="btn head-icon no-print" href={`tel:${phone}`} aria-label={`Call ${name}`} title={`Call ${name} at ${formatPhone(phone)} (opens Talkroute)`}><Icon name="phone" size={17} /></a>
+        : <button type="button" className="btn head-icon no-print" disabled aria-label="Call" title={off("No phone number on file")}><Icon name="phone" size={17} /></button>}
+      <button type="button" className="btn head-icon no-print" disabled={!!missing} aria-label={`Text ${name}`} title={missing ?? `Text ${name}`} onClick={onText}><Icon name="messages" size={17} /></button>
+      <button type="button" className="btn head-icon no-print" disabled={!!missing || !email} aria-label={`Email ${name}`} title={email && !missing ? `Email ${name}` : off("No email on file")} onClick={onEmail}><Icon name="mail" size={17} /></button>
+    </>
+  );
+}
 
 /**
  * The account panel at the right of the Customer Info (or Property Info) box: what's outstanding in a big box that
