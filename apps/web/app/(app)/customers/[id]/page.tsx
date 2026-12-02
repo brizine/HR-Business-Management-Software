@@ -206,19 +206,6 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             <PaymentMethodsCard customerId={id} />
             <InvoiceDefaultsBox customer={c} onEdit={() => setEditing(true)} onSaved={reload} />
             <PortalBox customer={c} busy={action.busy} onViewAs={viewAs} />
-            <div className="card">
-              <h2 className="cp-h">Other Contacts</h2>
-              {c.contacts.length ? (
-                <ul className="plain-list">
-                  {c.contacts.map((k: any) => (
-                    <li key={k.id}>
-                      <strong>{k.name}</strong>{k.relation && <span className="muted"> · {k.relation}</span>}{k.getsInvoices && <span className="badge" style={{ marginLeft: 6 }}>gets invoices</span>}
-                      <div className="muted">{[k.email, k.phone && formatPhone(k.phone)].filter(Boolean).join(" · ")}</div>
-                    </li>
-                  ))}
-                </ul>
-              ) : <p className="muted" style={{ margin: 0 }}>None. Add a spouse, property manager or accounts payable contact with Edit.</p>}
-            </div>
             <CustomerLevelBilling customerId={id} />
             {c.cancellations.length > 0 && (
               <div className="card">
@@ -382,6 +369,43 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
               : <div className="prop-value">{formatCustomValue(f, c.custom?.[f.id]) || <span className="muted">—</span>}</div>}
           </div>
         ))}
+        {/* Spouse, property manager, accounts payable: edited here under Edit details, saved with the rest. */}
+        <div className="prop-item wide" aria-label="Other contacts">
+          <div className="prop-label">Other contacts{editing && <span className="muted"> (spouse, property manager, accounts payable)</span>}</div>
+          {editing ? (
+            <div className="cinfo-contacts-edit">
+              {editing.contacts.map((k, i) => {
+                const setContact = (patch: Partial<typeof k>) => set({ contacts: editing.contacts.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+                return (
+                  <div key={i} className="cinfo-contact">
+                    <input aria-label="Contact name" placeholder="Name" autoComplete="off" value={k.name} onChange={(e) => setContact({ name: e.target.value })} />
+                    <input aria-label="Relation" placeholder="Relation (e.g. Spouse)" value={k.relation ?? ""} onChange={(e) => setContact({ relation: e.target.value })} />
+                    <input type="email" aria-label="Contact email" placeholder="Email" autoComplete="off" value={k.email ?? ""} onChange={(e) => setContact({ email: e.target.value })} />
+                    <input type="tel" aria-label="Contact phone" placeholder="Phone" autoComplete="off" value={k.phone ?? ""} onChange={(e) => setContact({ phone: formatPhoneTyping(e.target.value) })} />
+                    <label className="check"><input type="checkbox" checked={k.getsInvoices} onChange={(e) => setContact({ getsInvoices: e.target.checked })} /> Copy on invoices</label>
+                    <button type="button" className="btn" onClick={() => set({ contacts: editing.contacts.filter((_, j) => j !== i) })}>Remove</button>
+                  </div>
+                );
+              })}
+              <div><button type="button" className="btn" onClick={() => set({ contacts: [...editing.contacts, { name: "", relation: "", email: "", phone: "", getsInvoices: false }] })}>Add a contact</button></div>
+            </div>
+          ) : c.contacts.length ? (
+            <ul className="plain-list cinfo-contacts">
+              {c.contacts.map((k: any) => (
+                <li key={k.id}>
+                  <strong>{k.name}</strong>{k.relation && <span className="muted"> · {k.relation}</span>}{k.getsInvoices && <span className="badge" style={{ marginLeft: 6 }}>gets invoices</span>}
+                  {(k.email || k.phone) && (
+                    <div className="muted">
+                      {k.email && <a href={`mailto:${k.email}`}>{k.email}</a>}
+                      {k.email && k.phone && " · "}
+                      {k.phone && <a href={`tel:${k.phone}`}>{formatPhone(k.phone)}</a>}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : <div className="prop-value"><span className="muted">None{active ? ". Add a spouse, property manager or accounts payable contact with Edit details." : ""}</span></div>}
+        </div>
         {showMore && (
           <>
             {item("Customer #", String(c.number))}
@@ -408,7 +432,8 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
             <ErrorBox error={save.error} />
             <div className="row">
               <button type="button" className="btn primary" disabled={save.busy} onClick={() => save.run(async () => {
-                // The whole customer goes back (contacts, delivery and the rest as they were), with these changes.
+                if (editing.contacts.some((k) => !k.name.trim())) throw new Error("Each other contact needs a name (or Remove it).");
+                // The whole customer goes back (delivery and the rest as they were), with these changes.
                 await api(`/customers/${c.id}`, { method: "PUT", body: customerBody(editing) });
                 setEditing(null); onSaved();
               })}>{save.busy ? "Saving…" : "Save details"}</button>

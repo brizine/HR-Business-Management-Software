@@ -579,10 +579,13 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       **Credit card on file** or **ACH on file** (charged by the office), online from the invoice, check, cash or
       other; it carries down to their properties unless a property picks its own), **Invoice delivery** (tick email,
       paper or text; at least one), **Pre Visit Notification** (no notice, text, email or call ahead), the **Don't
-      require a card on file for this customer** switch, and your **custom fields** for customers. **Show more** adds
+      require a card on file for this customer** switch, your **custom fields** for customers, and **Other contacts** (a
+      spouse, property manager or accounts payable, with their email and phone; **gets invoices** marks one copied on
+      their invoices). **Show more** adds
       customer #, other phone, county, how they heard about us, customer since, tax exempt and discount (Show more or
       Show less stays as you last left it, on every customer's page, on that browser). Like the Property Info box,
-      **Edit details** turns these into boxes to type in right there, custom fields included; **Save details** saves
+      **Edit details** turns these into boxes to type in right there, custom fields and other contacts included (**Add a
+      contact**, **Remove**, tick **Copy on invoices**); **Save details** saves
       them together (or **Cancel**). Preferred payment, invoice delivery, the pre-visit notice and the card switch save
       as soon as they're changed. Owners and admins get **Add custom field** beside Edit details. The page's **Edit**
       button still opens the full form (invoice defaults, other contacts and the rest). In the layout editor each
@@ -606,7 +609,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       happened with them, newest first.
     - **Cards & bank accounts on file**, **Invoice settings** (days to pay, discount, notes on their invoices,
       PO, sales tax, autopay; **Change** edits them), **Customer portal** (the emails that can sign in, and
-      **View as customer**), **Other contacts**, when it was made inactive and why, and photos and documents.
+      **View as customer**), when it was made inactive and why, and photos and documents.
   - **Their own invoice defaults** (Edit → "Their invoices and estimates"): **Discount %**, **Days to pay** and
     **Notes on their invoices**. New invoices use their days to pay and notes. Invoices made from work orders also
     get their discount. The invoice and estimate forms start with their discount filled in.
