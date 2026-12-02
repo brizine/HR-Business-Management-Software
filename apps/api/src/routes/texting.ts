@@ -1,14 +1,14 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
-import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import { aliasedTable, and, arrayOverlaps, asc, desc, eq, ilike, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
   INACTIVE_STATUSES, TEXT_FILTERS, TEXT_HISTORY_DAYS, TEXT_MAX, TEXT_MEDIA_MAX_BYTES, TEXT_MEDIA_TYPES, TEXT_SKIP_REASONS, TEXT_THREAD_STATUSES, customerName, formatPhone, textBodySchema, textGroupSchema,
-  textQuickReplySchema, textQuietSchema, textSendSchema, textingChoices, textingOptionsSchema, toE164, hasRole, type TextFilter,
+  textQuickReplySchema, textQuietSchema, textSendSchema, textingChoices, textingOptionsSchema, toE164, hasRole, parseCustomerFilters, type TextFilter,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, crewMembers, crews, customerTexts, customers, employees, phoneCalls, properties, propertyAssignments, pushTokens, textBatches, textGroupMembers, textGroups, textMedia, textQuickReplies, textThreads } from "../db/schema";
 import { authenticate, isManager, requireRole, roleIn } from "../lib/auth";
-import { customerInCompany } from "../lib/crm";
+import { customerInCompany, type Tx } from "../lib/crm";
 import { HttpError, parse } from "../lib/errors";
 import { storage } from "../lib/storage";
 import { fillTemplateText, templateVars } from "../lib/templates";
@@ -16,10 +16,14 @@ import {
   addTextNote, assignThread, connectTexting, disconnectTexting, markTextsRead, markThreadRead, mediaFor, queueTexts, receiveHook, requireTexting, sendCustomerText, sendStaffText, sendThreadText,
   startContactsCopy, startHistoryImport, textNumberFor, textPeople, textTeam, textingConfig, textingNumbers, textingProvider, threadFor, todoFromThread, type HookKind, type QueuedText,
 } from "../lib/texting";
-import { parseSelection, selectedIds } from "./customers";
+import { sortSql } from "../lib/customerList";
+import { listWhere, parseSelection, selectedIds } from "./customers";
 
 const AREA = "customers" as const;
 const PAGE = 25;
+/** The Add Group Text box's lists: a page at a time, and at most this many in one group or one "Add all". */
+const PICK_PAGE = 50;
+const PICK_ALL = 5000;
 const fullName = (e: { firstName: string; lastName: string }) => `${e.firstName} ${e.lastName}`.trim();
 const isAdmin = (req: FastifyRequest) => hasRole(roleIn(req, AREA), "admin");
 
@@ -461,9 +465,9 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  /* ── Send Group Text Messages: who it can go to ── */
+  /* ── Send Text Messages: who it can go to ── */
 
-  /** The pick lists on the Send Group Text Messages tab: customers (searched), the team, crews and groups, each with whether they can be texted. */
+  /** The pick lists on the Send Text Messages tab: customers (searched), the team, crews and groups, each with whether they can be texted. */
   app.get<{ Querystring: { kind?: string; q?: string } }>("/recipients", async (req) => {
     const { companyId } = req.user;
     const q = (req.query.q ?? "").trim().slice(0, 80);
@@ -489,6 +493,80 @@ const routes: FastifyPluginAsync = async (app) => {
     return { rows: rows.map((c) => ({ id: c.id, name: customerName(c), detail: c.textOptOutAt ? "Replied STOP" : textNumberFor(c) ? formatPhone(textNumberFor(c)!) : "No mobile number", ok: !c.textOptOutAt && !!textNumberFor(c) })) };
   });
 
+  /* ── Picking who's in a group text: customers (with the Customers list's filters), properties (their bill-to), the team ── */
+
+  /** One page of 50, or (all=1) everyone who matches, for "Add all". */
+  const pickPage = (q: { offset?: string; all?: string }) => (q.all === "1" ? { limit: PICK_ALL + 1, offset: 0 } : { limit: PICK_PAGE, offset: Math.max(Number(q.offset) || 0, 0) });
+  const tooMany = (n: number, what: string) => { if (n > PICK_ALL) throw new HttpError(400, `That's more than ${PICK_ALL.toLocaleString()} ${what}; narrow it down first`); };
+  const customerPick = (c: { id: string; kind: string; firstName: string | null; lastName: string | null; companyName: string | null; phone: string | null; altPhone: string | null; textOptOutAt: Date | null }) => {
+    const to = textNumberFor(c);
+    return { id: c.id, name: customerName(c), detail: c.textOptOutAt ? "Replied STOP" : to ? formatPhone(to) : "No mobile number", ok: !c.textOptOutAt && !!to };
+  };
+  const pickCols = { id: customers.id, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName, phone: customers.phone, altPhone: customers.altPhone, textOptOutAt: customers.textOptOutAt };
+
+  /** Customers by name, phone, email or address and any of the Customers list's filters. Inactive ones only when a Status filter asks for them. */
+  app.get<{ Querystring: { q?: string; filters?: string; offset?: string; all?: string } }>("/pick/customers", manager, async (req) => {
+    const { companyId } = req.user;
+    const rules = parseCustomerFilters(req.query.filters);
+    const { where, statusWhere, cols } = await listWhere(companyId, { q: req.query.q, filters: rules, status: rules.some((r) => r.f === "status") ? "any" : "current" });
+    if (statusWhere) where.push(statusWhere);
+    const { limit, offset } = pickPage(req.query);
+    const rows = await db.select(pickCols).from(customers).where(and(...where)).orderBy(sortSql("name", cols)!, asc(customers.number)).limit(limit).offset(offset);
+    if (req.query.all === "1") tooMany(rows.length, "customers");
+    const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(customers).where(and(...where));
+    return { total, rows: rows.map(customerPick) };
+  });
+
+  /** Active properties by address, city, ZIP or bill-to name, Map Code, property tags and the bill-to's tags (any of each). A property adds its bill-to customer. */
+  app.get<{ Querystring: { q?: string; mapCode?: string; tags?: string; customerTags?: string; offset?: string; all?: string } }>("/pick/properties", manager, async (req) => {
+    const { companyId } = req.user;
+    const billTo = aliasedTable(customers, "bill_to");
+    const ids = (v?: string) => (v ?? "").split(",").filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 50);
+    const where: SQL[] = [eq(properties.companyId, companyId), eq(properties.status, "active")];
+    const q = (req.query.q ?? "").trim().slice(0, 100);
+    if (q) {
+      const like = `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
+      where.push(or(ilike(properties.street, like), ilike(properties.city, like), ilike(properties.zip, like), ilike(properties.name, like), ilike(billTo.lastName, like), ilike(billTo.firstName, like), ilike(billTo.companyName, like))!);
+    }
+    const mc = (req.query.mapCode ?? "").trim().replace(/[%_\\]/g, "").slice(0, 20);
+    if (mc) where.push(ilike(properties.mapCode, `${mc}%`));
+    const tags = ids(req.query.tags), ctags = ids(req.query.customerTags);
+    if (tags.length) where.push(arrayOverlaps(properties.tagIds, tags));
+    if (ctags.length) where.push(arrayOverlaps(billTo.tagIds, ctags));
+    const from = () => db.select({ p: { id: properties.id, street: properties.street, city: properties.city, mapCode: properties.mapCode }, c: { id: billTo.id, kind: billTo.kind, firstName: billTo.firstName, lastName: billTo.lastName, companyName: billTo.companyName, phone: billTo.phone, altPhone: billTo.altPhone, textOptOutAt: billTo.textOptOutAt } })
+      .from(properties)
+      .leftJoin(propertyAssignments, and(eq(propertyAssignments.propertyId, properties.id), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate)))
+      .leftJoin(billTo, eq(billTo.id, propertyAssignments.customerId));
+    const { limit, offset } = pickPage(req.query);
+    const rows = await from().where(and(...where)).orderBy(asc(properties.street)).limit(limit).offset(offset);
+    if (req.query.all === "1") tooMany(rows.length, "properties");
+    const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(properties)
+      .leftJoin(propertyAssignments, and(eq(propertyAssignments.propertyId, properties.id), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate)))
+      .leftJoin(billTo, eq(billTo.id, propertyAssignments.customerId)).where(and(...where));
+    return {
+      total,
+      rows: rows.map(({ p, c }) => {
+        const address = [p.street, p.city].filter(Boolean).join(", ");
+        if (!c?.id) return { propertyId: p.id, id: null, name: "No bill-to customer", address, detail: "No bill-to customer", ok: false };
+        const who = customerPick({ ...c, id: c.id } as Parameters<typeof customerPick>[0]);
+        return { propertyId: p.id, ...who, address };
+      }),
+    };
+  });
+
+  /** People on the team who are still working, by name, and those on one crew. */
+  app.get<{ Querystring: { q?: string; crewId?: string } }>("/pick/employees", manager, async (req) => {
+    const { companyId } = req.user;
+    const q = (req.query.q ?? "").trim().slice(0, 80);
+    const like = `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
+    const crew = /^[0-9a-f-]{36}$/i.test(req.query.crewId ?? "") ? req.query.crewId! : null;
+    const rows = await db.select().from(employees).where(and(eq(employees.companyId, companyId), notInArray(employees.status, INACTIVE_STATUSES),
+      q ? sql`${employees.firstName} || ' ' || ${employees.lastName} ilike ${like}` : undefined,
+      crew ? inArray(employees.id, db.select({ id: crewMembers.employeeId }).from(crewMembers).where(eq(crewMembers.crewId, crew))) : undefined))
+      .orderBy(asc(employees.firstName), asc(employees.lastName)).limit(500);
+    return { total: rows.length, rows: rows.map((e) => ({ id: e.id, name: fullName(e), detail: toE164(e.phone) ? formatPhone(e.phone) : "No mobile number", ok: !!toE164(e.phone) })) };
+  });
+
   /* ── Groups ── */
 
   const groupIn = async (companyId: string, id: string) => {
@@ -498,14 +576,47 @@ const routes: FastifyPluginAsync = async (app) => {
   };
   const nameTaken = (e: unknown) => ((e as { code?: string; cause?: { code?: string } }).code === "23505" || (e as { cause?: { code?: string } }).cause?.code === "23505" ? new HttpError(400, "There's already a group with that name") : e);
 
+  /** A group's name, and (from the Add Group Text box) everyone in it: the lists sent replace who's in it. */
+  const groupBody = textGroupSchema.extend({
+    customerIds: z.array(z.string().uuid()).max(PICK_ALL).optional(),
+    employeeIds: z.array(z.string().uuid()).max(PICK_ALL).optional(),
+  });
+  /** Sets who's in a group to these customers and/or employees (only this company's; others are ignored). */
+  const setMembers = async (tx: Tx, companyId: string, groupId: string, b: { customerIds?: string[]; employeeIds?: string[] }) => {
+    if (b.customerIds) {
+      const ids = b.customerIds.length ? (await tx.select({ id: customers.id }).from(customers).where(and(eq(customers.companyId, companyId), inArray(customers.id, [...new Set(b.customerIds)])))).map((r) => r.id) : [];
+      await tx.delete(textGroupMembers).where(and(eq(textGroupMembers.groupId, groupId), isNotNull(textGroupMembers.customerId), ...(ids.length ? [notInArray(textGroupMembers.customerId, ids)] : [])));
+      if (ids.length) await tx.insert(textGroupMembers).values(ids.map((customerId) => ({ groupId, customerId }))).onConflictDoNothing();
+    }
+    if (b.employeeIds) {
+      const ids = b.employeeIds.length ? (await tx.select({ id: employees.id }).from(employees).where(and(eq(employees.companyId, companyId), inArray(employees.id, [...new Set(b.employeeIds)])))).map((r) => r.id) : [];
+      await tx.delete(textGroupMembers).where(and(eq(textGroupMembers.groupId, groupId), isNotNull(textGroupMembers.employeeId), ...(ids.length ? [notInArray(textGroupMembers.employeeId, ids)] : [])));
+      if (ids.length) await tx.insert(textGroupMembers).values(ids.map((employeeId) => ({ groupId, employeeId }))).onConflictDoNothing();
+    }
+  };
+
   app.post("/groups", async (req) => {
-    const { name } = parse(textGroupSchema, req.body);
-    try { const [g] = await db.insert(textGroups).values({ companyId: req.user.companyId, name }).returning(); return g; } catch (e) { throw nameTaken(e); }
+    const { name, ...members } = parse(groupBody, req.body);
+    const { companyId } = req.user;
+    try {
+      return await db.transaction(async (tx) => {
+        const [g] = await tx.insert(textGroups).values({ companyId, name }).returning();
+        await setMembers(tx, companyId, g.id, members);
+        return g;
+      });
+    } catch (e) { throw nameTaken(e); }
   });
   app.put<{ Params: { id: string } }>("/groups/:id", async (req) => {
-    const { name } = parse(textGroupSchema, req.body);
-    const g = await groupIn(req.user.companyId, req.params.id);
-    try { const [u] = await db.update(textGroups).set({ name }).where(eq(textGroups.id, g.id)).returning(); return u; } catch (e) { throw nameTaken(e); }
+    const { name, ...members } = parse(groupBody, req.body);
+    const { companyId } = req.user;
+    const g = await groupIn(companyId, req.params.id);
+    try {
+      return await db.transaction(async (tx) => {
+        const [u] = await tx.update(textGroups).set({ name }).where(eq(textGroups.id, g.id)).returning();
+        await setMembers(tx, companyId, g.id, members);
+        return u;
+      });
+    } catch (e) { throw nameTaken(e); }
   });
   app.delete<{ Params: { id: string } }>("/groups/:id", async (req) => {
     const g = await groupIn(req.user.companyId, req.params.id);
@@ -522,6 +633,8 @@ const routes: FastifyPluginAsync = async (app) => {
       members: rows.map((r) => ({
         id: r.m.id, kind: r.c ? "customer" : "employee", name: r.c ? customerName(r.c) : r.e ? fullName(r.e) : "Removed",
         detail: r.c ? (r.c.textOptOutAt ? "Replied STOP" : textNumberFor(r.c) ? formatPhone(textNumberFor(r.c)!) : "No mobile number") : toE164(r.e?.phone) ? formatPhone(r.e!.phone) : "No mobile number",
+        /** The customer's or employee's own id, and whether they can be texted. */
+        refId: r.m.customerId ?? r.m.employeeId, ok: r.c ? !r.c.textOptOutAt && !!textNumberFor(r.c) : !!toE164(r.e?.phone),
       })),
     };
   });

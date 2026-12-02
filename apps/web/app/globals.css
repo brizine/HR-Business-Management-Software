@@ -2473,8 +2473,6 @@ input.eb-text { height: 32px; border: 1px solid #ccc; border-radius: 3px; backgr
 .txt-pager-btns button { cursor: pointer; }
 .txt-pager-btns button:disabled { color: var(--muted); cursor: default; }
 .txt-pager-btns span { background: var(--hw-dark); color: var(--surface); }
-.txt-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.txt-bar .txt-new { margin-left: auto; }
 .txt-thread { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .txt-hello { margin: auto; display: grid; justify-items: center; gap: 8px; text-align: center; padding: 24px; }
 .txt-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--hw-line); flex-wrap: wrap; }
@@ -2544,6 +2542,31 @@ input.eb-text { height: 32px; border: 1px solid #ccc; border-radius: 3px; backgr
 .txt-pick li.none:hover { background: transparent; }
 .txt-pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .txt-pick .hw-icon-btn { width: 28px; height: 28px; font-size: 16px; }
+/* Add Group Text: the name, then searching and filtering on the left and who's in it on the right. */
+.gt-dialog { width: min(1100px, 100%); }
+.gt-name { display: grid; gap: 4px; max-width: 480px; font-weight: 500; }
+.gt-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.gt-find { display: grid; gap: 8px; min-width: 0; }
+.gt-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.gt-tools > input[type="search"] { flex: 1 1 240px; min-width: 0; }
+.gt-tools > select { flex: 0 1 200px; }
+.gt-inline { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.gt-inline input { width: 80px; }
+.gt-small { font-size: 12px; }
+.gt-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.gt-members { display: grid; gap: 8px; border: 1px solid var(--border); border-radius: 10px; padding: 10px; min-width: 0; position: sticky; top: 0; }
+.gt-members-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.gt-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 420px; overflow-y: auto; }
+.gt-list li { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 8px; border-radius: 8px; font-size: 14px; }
+.gt-list li:hover { background: color-mix(in srgb, var(--text) 4%, var(--surface)); }
+.gt-list li.off .gt-who { color: var(--muted); }
+.gt-list li.none { color: var(--muted); padding: 8px; }
+.gt-list li.none:hover { background: transparent; }
+.gt-list .hw-icon-btn { width: 28px; height: 28px; font-size: 16px; }
+.gt-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.gt-results { max-height: 380px; }
+@media (max-width: 760px) { .gt-split { grid-template-columns: 1fr; } .gt-members { position: static; } }
 .txt-send { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); gap: 20px; align-items: start; }
 .txt-send-main, .txt-send-side { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
 .txt-card { display: grid; gap: 12px; padding: 16px; grid-template-columns: minmax(0, 1fr); }

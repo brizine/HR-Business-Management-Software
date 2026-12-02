@@ -177,7 +177,7 @@ describe("texting", () => {
     expect(top).toMatchObject({ kind: "employee", name: "Tia Tech", employeeId: ID.tia });
   });
 
-  it("Send Group Text Messages: groups, the team and typed numbers; many go out in line, with who was left out and why", async () => {
+  it("Send Text Messages: groups, the team and typed numbers; many go out in line, with who was left out and why", async () => {
     ID.bo = (await call("POST", "/customers", "office", { firstName: "Bo", lastName: "Birch", phone: "405-555-0102", email: email("bo") })).body.id;
     ID.cy = (await call("POST", "/customers", "office", { firstName: "Cy", lastName: "Cedar", phone: "405-555-0103", email: email("cy") })).body.id;
     await receiveText(companyId, { id: `in_${suffix}_8`, from: "+14055550103", body: "Stop", at: new Date() });
@@ -225,6 +225,40 @@ describe("texting", () => {
     const stop = (await call("POST", `/texting/batches/${slow.batchId}/stop`, "office")).body;
     expect(stop.ok).toBe(true);
     TEXT_QUEUE.gapMs = 0;
+  });
+
+  it("Add Group Text: customers by filter and search, properties (their bill-to), the team by crew; saved with the group and changed later", async () => {
+    const vip = (await call("POST", "/crm/tags", "owner", { name: `Pick VIP ${suffix}`, color: "green" })).body.id;
+    ID.dee = (await call("POST", "/customers", "office", { firstName: "Dee", lastName: "Dogwood", phone: "405-555-0104", email: email("dee"), tagIds: [vip] })).body.id;
+    const pick = async (path: string) => (await call("GET", `/texting/pick/${path}`, "office")).body;
+    // Any of the Customers list's filter rules: here, tagged VIP.
+    expect(await pick(`customers?filters=${encodeURIComponent(JSON.stringify([{ f: "tags", op: "any", v: [vip] }]))}`)).toEqual({ total: 1, rows: [{ id: ID.dee, name: "Dee Dogwood", detail: "(405) 555-0104", ok: true }] });
+    expect((await pick("customers?q=nophone")).rows).toEqual([{ id: ID.nophone, name: "Ned Nophone", detail: "No mobile number", ok: false }]);
+    // "Add all": every match at once.
+    const all = await pick("customers?all=1");
+    expect(all.rows.length).toBe(all.total);
+    expect(all.rows.map((r: any) => r.id)).toEqual(expect.arrayContaining([ID.amy, ID.dee, ID.nophone]));
+    // A property adds its bill-to customer; Map Code starts with, and the address search.
+    const prop = (await call("POST", "/properties", "office", { street: `77 Pick Ln ${suffix}`, city: "Norman", zip: "73069", mapCode: "804", billToCustomerId: ID.dee })).body.id;
+    expect((await pick(`properties?mapCode=80&q=${encodeURIComponent(`Pick Ln ${suffix}`)}`)).rows).toEqual([{ propertyId: prop, id: ID.dee, name: "Dee Dogwood", detail: "(405) 555-0104", ok: true, address: `77 Pick Ln ${suffix}, Norman` }]);
+    expect((await pick(`properties?mapCode=90&q=${encodeURIComponent(`Pick Ln ${suffix}`)}`)).rows).toEqual([]);
+    // The team, and one crew.
+    const crew = (await call("POST", "/crews", "office", { name: `Pick crew ${suffix}`, memberIds: [ID.tia] })).body.id;
+    expect((await pick(`employees?crewId=${crew}`)).rows.map((r: any) => r.name)).toEqual(["Tia Tech"]);
+    // Only Customers & billing managers get the pick lists.
+    expect((await call("GET", "/texting/pick/customers", "tia")).status).toBe(403);
+
+    // Saved in one go; what the box sends later replaces who's in it.
+    const g = (await call("POST", "/texting/groups", "office", { name: "VIP lawns", customerIds: [ID.dee, ID.amy], employeeIds: [ID.tia] })).body;
+    const members = async () => (await call("GET", `/texting/groups/${g.id}`, "office")).body.members.map((m: any) => [m.name, m.refId, m.ok]).sort();
+    expect(await members()).toEqual([["Amy Aster", ID.amy, true], ["Dee Dogwood", ID.dee, true], ["Tia Tech", ID.tia, true]]);
+    expect((await call("PUT", `/texting/groups/${g.id}`, "office", { name: "VIP lawns 2026", customerIds: [ID.dee, ID.nophone], employeeIds: [] })).status).toBe(200);
+    expect(await members()).toEqual([["Dee Dogwood", ID.dee, true], ["Ned Nophone", ID.nophone, false]]);
+    // A rename on its own leaves who's in it; ids from elsewhere are ignored.
+    expect((await call("PUT", `/texting/groups/${g.id}`, "office", { name: "VIP lawns" })).body.name).toBe("VIP lawns");
+    expect((await call("PUT", `/texting/groups/${g.id}`, "office", { name: "VIP lawns", customerIds: [ID.dee, "00000000-0000-4000-8000-000000000000"] })).status).toBe(200);
+    expect(await members()).toEqual([["Dee Dogwood", ID.dee, true]]);
+    await call("DELETE", `/texting/groups/${g.id}`, "office");
   });
 
   it("a conversation can be started with a customer, someone on the team or a number, and deleted", async () => {

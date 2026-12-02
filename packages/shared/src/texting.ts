@@ -49,7 +49,7 @@ export function textInitials(name: string | null | undefined): string {
 export const TEXT_GROUP_NAME_MAX = 80;
 export const textGroupSchema = z.object({ name: z.string().trim().min(1, "Give the group a name").max(TEXT_GROUP_NAME_MAX) });
 
-/** Who a text goes to from the Send Group Text Messages tab: any mix of customers, employees, groups, crews and typed numbers. */
+/** Who a text goes to from the Send Text Messages tab: any mix of customers, employees, groups, crews and typed numbers. */
 export const textSendSchema = z.object({
   body: z.string().trim().min(1, "Write the text").max(TEXT_MAX, `Keep it under ${TEXT_MAX} characters`),
   customerIds: z.array(z.string().uuid()).max(5000).default([]),

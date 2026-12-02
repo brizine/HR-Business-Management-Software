@@ -367,7 +367,7 @@ export async function textPeople(companyId: string) {
 }
 
 /**
- * Texts the owner or an employee from the company's number (automations, and Send Group Text Messages).
+ * Texts the owner or an employee from the company's number (automations, and Send Text Messages).
  * Kept as a conversation with that number, so a reply has somewhere to land.
  */
 export async function sendStaffText(companyId: string, phone: string | null, body: string, o: { by?: string | null; employeeId?: string | null; source?: "office" | "automation" } = {}): Promise<{ sent: boolean; skipped?: string; error?: string }> {

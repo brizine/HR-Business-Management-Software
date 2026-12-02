@@ -27,7 +27,7 @@ type ListQuery = { q?: string; status?: string; tags?: string; anyTags?: string;
  * The list's search, old tag params and filter rules as SQL (everything but the status tab), and
  * the status tab on its own, so the counts can leave it out.
  */
-async function listWhere(companyId: string, query: { q?: string; tags?: string; anyTags?: string; notTags?: string; filters?: string | CustomerFilter[]; status?: string }) {
+export async function listWhere(companyId: string, query: { q?: string; tags?: string; anyTags?: string; notTags?: string; filters?: string | CustomerFilter[]; status?: string }) {
   const today = await companyToday(companyId);
   const cols = listColumns(today, `${today.slice(0, 4)}-01-01`);
   const where: SQL[] = [eq(customers.companyId, companyId)];

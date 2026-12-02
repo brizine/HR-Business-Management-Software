@@ -1572,16 +1572,26 @@ Homeworks' Text page.
     Talkroute).
   - A text from a number that isn't on a customer shows the number; **File the conversation under a customer…**
     attaches it. A text from someone on your team is filed under their name.
-  - **Send Text Message** (the blue button at the top right, above the conversations) starts a new conversation with
-    a customer, an employee or a number you type.
-- **Send Group Text Messages** (the second tab): pick a **Template** or write the message, then pick who gets it in the
+  - To text someone who isn't in the list yet, use **Send Text Messages** (one person's text goes right away and
+    starts the conversation here), or the text icon on their customer page.
+- **Send Text Messages** (the second tab): pick a **Template** or write the message, then pick who gets it in the
   box on the right: **Customers**, **Groups**, **Employees**, **Crews** or a **Number**. Add as many as you like.
   One person's text goes right away. More than one are lined up and go out a few a minute (carriers slow or block a
   burst); **Messages History** shows how many have gone, any that didn't, and who was left out and why (no mobile
   number, replied STOP, a sample customer, or the same number twice). **Stop** drops what hasn't gone yet.
-  - **Groups:** on the Groups tab, type a name under **Add Customer Group** and press **Add Group**; its members box
-    opens right away to add customers or employees. Later, the person icon beside a group opens its members (add
-    customers or employees with **+**, take them out with **×**), the pencil renames it, and the red × deletes it.
+  - **Group texts:** on the Groups tab, **Add Group Text** (Customers & billing managers) opens a box. Give it a
+    **Group Name**, then pick who's in it from three tabs, without scrolling through everyone:
+    - **Customers:** search by name, phone, email or address, and **+ Filter** narrows them with the same filters as
+      the Customers list (tags, type, city, ZIP, a service, balance and the rest). Active customers and leads are
+      shown; add a Status filter for inactive ones.
+    - **Properties:** search by address, city, ZIP or customer, **Map Code starts with**, **Property tags** and
+      **Customer tags** (any of the ones ticked). Each property adds its bill-to customer.
+    - **Employees:** search, or pick a crew.
+    - Tick people one at a time, or **Add all** for everyone the list shows (all pages). Anyone who can't be texted
+      (no mobile number, replied STOP, a property with no bill-to) is greyed out and left out. **In this group** on
+      the right lists who's in it (× takes one out, **Remove all** starts over).
+    - **Add Group Text** saves it and puts it in **Send Messages To**, ready for the message. The pencil beside a
+      group opens the same box to change its name or who's in it (**Save Group Text**); the red × deletes it.
 - **Text Message Templates** opens Resources → Templates, where text templates are kept.
 - **Error Log:** texts that didn't go, with the date, what Talkroute said, and the number.
 - **From the Customers page:** **Send ▾ → Text N customers…** texts the customers ticked (or everyone the list

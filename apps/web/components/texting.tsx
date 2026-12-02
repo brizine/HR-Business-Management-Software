@@ -12,11 +12,12 @@ import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import { ConfirmDialog } from "./automation-bits";
 import { Icon } from "./icons";
+import { GroupTextBox } from "./group-text";
 import { TagMenu } from "./templates";
 
 /**
  * Texting from the company's own number (Talkroute), laid out like Homeworks' Resources → Text:
- * Text Messages (every conversation, with the one that's open beside the list), Send Group Text Messages
+ * Text Messages (every conversation, with the one that's open beside the list), Send Text Messages
  * (to customers, groups, the team, crews or a number), and the Error Log. Also the connection on
  * Settings → Integrations, with who's told when a text comes in, and a customer's texts on their page.
  */
@@ -465,7 +466,6 @@ export function TextMessagesTab() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<string | null>(params.get("thread"));
-  const [starting, setStarting] = useState(false);
   const list = useApi<ThreadList>(`/texting/threads?filter=${filter}&page=${page}${search ? `&q=${encodeURIComponent(search)}` : ""}`);
   const settings = useApi<Settings>("/texting/settings");
   // New texts show up without a refresh.
@@ -478,11 +478,7 @@ export function TextMessagesTab() {
   return (
     <>
       {settings.data && !settings.data.connected && <p className="notice" style={{ margin: 0 }}>Texting isn&apos;t connected yet, so nothing new comes in here. {can("owner", "customers") ? <Link href="/settings/integrations">Connect Talkroute</Link> : "The owner connects it under Settings → Integrations."}</p>}
-      {/* Above the conversations: my quiet hours at the left, Send Text Message at the right. */}
-      <div className="txt-bar">
-        {settings.data && <div className="txt-mine"><span className="muted">Text notifications on my phone:</span> <QuietHours value={settings.data.myQuiet} label="My quiet hours" onSave={(quiet) => void api("/texting/settings/quiet", { method: "PUT", body: { quiet } }).then(() => settings.reload())} /></div>}
-        <button type="button" className="btn primary txt-new" onClick={() => setStarting(true)} title="Start a conversation with a customer, an employee or a number you type">Send Text Message</button>
-      </div>
+      {settings.data && <div className="txt-mine"><span className="muted">Text notifications on my phone:</span> <QuietHours value={settings.data.myQuiet} label="My quiet hours" onSave={(quiet) => void api("/texting/settings/quiet", { method: "PUT", body: { quiet } }).then(() => settings.reload())} /></div>}
       <div className="card txt-pane" data-lkeep="">
         <aside className={`txt-list${open ? " has-open" : ""}`} aria-label="Conversations">
           <div className="txt-seg" role="tablist" aria-label="Show">
@@ -526,10 +522,9 @@ export function TextMessagesTab() {
         </aside>
         <section className={`txt-thread${open ? " is-open" : ""}`} aria-label="Conversation">
           {open ? <Conversation key={open} id={open} onBack={() => pick(null)} onChanged={() => { void list.reload(); changed(); }} onGone={() => { pick(null); void list.reload(); changed(); }} />
-            : <div className="txt-hello"><span className="txt-avatar big" aria-hidden="true"><Icon name="messages" size={26} /></span><strong>Select a conversation to start messaging.</strong><span className="muted">Or press Send Text Message to start a new one.</span></div>}
+            : <div className="txt-hello"><span className="txt-avatar big" aria-hidden="true"><Icon name="messages" size={26} /></span><strong>Select a conversation to start messaging.</strong><span className="muted">To text someone new, use <Link href="/texts?tab=send">Send Text Messages</Link>.</span></div>}
         </section>
       </div>
-      {starting && <NewConversation onClose={() => setStarting(false)} onOpen={(id) => { setStarting(false); pick(id); void list.reload(); }} />}
     </>
   );
 }
@@ -734,41 +729,13 @@ function RecipientList({ kind, q, onPick, picked, extra }: { kind: Kind; q: stri
   );
 }
 
-/** Start a conversation: with a customer, someone on the team, or a number typed in. */
-function NewConversation({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string) => void }) {
-  const [kind, setKind] = useState<"customers" | "employees" | "number">("customers");
-  const [q, setQ] = useState("");
-  const { busy, error, run } = useAction();
-  const open = (payload: Record<string, string>) => run(async () => onOpen((await api<{ id: string }>("/texting/threads/open", { body: payload })).id));
-  return (
-    <Dialog title="New Message" onClose={onClose}>
-      <div className="stack" style={{ gap: 10 }}>
-        <div className="txt-seg" role="tablist" aria-label="Who to">
-          {([["customers", "Customers"], ["employees", "Employees"], ["number", "A number"]] as const).map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={kind === k} className={kind === k ? "on" : ""} onClick={() => { setKind(k); setQ(""); }}>{label}</button>)}
-        </div>
-        {kind === "number" ? (
-          <form className="row" onSubmit={(e) => { e.preventDefault(); open({ phone: q }); }}>
-            <input autoFocus inputMode="tel" placeholder="(405) 555-0100" aria-label="Mobile number" value={q} onChange={(e) => setQ(e.target.value)} />
-            <button className="btn hw-and" disabled={busy || q.replace(/\D/g, "").length < 10}>Start</button>
-          </form>
-        ) : (
-          <>
-            <input autoFocus type="search" placeholder={kind === "customers" ? "Search customers..." : "Search employees..."} aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
-            <RecipientList kind={kind} q={q} picked={() => false} onPick={(r) => open(kind === "customers" ? { customerId: r.id } : { employeeId: r.id })} />
-          </>
-        )}
-        <ErrorBox error={error} />
-      </div>
-    </Dialog>
-  );
-}
-
-/* ───────────── Send Group Text Messages ───────────── */
+/* ───────────── Send Text Messages ───────────── */
 
 type Picked = { kind: Kind | "phones"; id: string; name: string };
 type Batch = { id: string; at: string; by: string | null; label: string; body: string; total: number; stopped: boolean; sent: number; failed: number; waiting: number; scheduled: number; sendAt: string | null; skipped: { name: string; reason: string }[] };
 
 export function SendTextsTab() {
+  const { can } = useAuth();
   const settings = useApi<Settings>("/texting/settings");
   const batches = useApi<{ rows: Batch[] }>("/texting/batches");
   const templates = useTextTemplates();
@@ -779,10 +746,9 @@ export function SendTextsTab() {
   const [template, setTemplate] = useState("");
   const [done, setDone] = useState<{ text: string; skipped: { name: string; reason: string }[] } | null>(null);
   const [later, setLater] = useState<string | null>(null);
-  const [groupName, setGroupName] = useState("");
-  const groupInput = useRef<HTMLInputElement>(null);
   const [groupsKey, setGroupsKey] = useState(0);
-  const [editing, setEditing] = useState<Recipient | null>(null);
+  // The Add Group Text box: a new group, or one being changed.
+  const [box, setBox] = useState<{ group?: { id: string; name: string } } | null>(null);
   const [phone, setPhone] = useState("");
   const { busy, error, run } = useAction();
   const group = useAction();
@@ -873,74 +839,33 @@ export function SendTextsTab() {
             <>
               <input type="search" placeholder={kind === "groups" ? "search for group..." : `search for ${kind === "customers" ? "customer" : kind === "employees" ? "employee" : "crew"}...`} aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
               <RecipientList key={`${kind}:${groupsKey}`} kind={kind} q={q} picked={(id) => to.some((x) => x.kind === kind && x.id === id)} onPick={(r) => add(kind, r)}
-                extra={kind === "groups" ? (r) => (
+                extra={kind === "groups" && can("manager", "customers") ? (r) => (
                   <>
-                    <button type="button" className="hw-icon-btn" aria-label={`Members of ${r.name}`} title="Group members" onClick={() => setEditing(r)}><Icon name="user" size={16} /></button>
-                    <button type="button" className="hw-icon-btn" aria-label={`Rename ${r.name}`} title="Rename" onClick={() => { const name = prompt("Group name", r.name)?.trim(); if (name && name !== r.name) group.run(async () => { await api(`/texting/groups/${r.id}`, { method: "PUT", body: { name } }); setGroupsKey((k) => k + 1); }); }}><Icon name="pencil" size={15} /></button>
+                    <button type="button" className="hw-icon-btn" aria-label={`Edit ${r.name}`} title="Change its name or who's in it" onClick={() => setBox({ group: { id: r.id, name: r.name } })}><Icon name="pencil" size={15} /></button>
                     <button type="button" className="hw-icon-btn danger" aria-label={`Delete ${r.name}`} title="Delete group" onClick={() => confirm(`Delete the group "${r.name}"? The customers in it aren't touched.`) && group.run(async () => { await api(`/texting/groups/${r.id}`, { method: "DELETE" }); setTo((cur) => cur.filter((x) => !(x.kind === "groups" && x.id === r.id))); setGroupsKey((k) => k + 1); })}>×</button>
                   </>
                 ) : undefined} />
             </>
           )}
         </div>
-        {kind === "groups" && (
+        {kind === "groups" && can("manager", "customers") && (
           <div className="card txt-card">
-            <h3>Add Customer Group</h3>
-            {/* Always clickable: with no name it says so. A new group opens its members right away, to add customers to it. */}
-            <form className="stack" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); group.run(async () => {
-              const name = groupName.trim();
-              if (!name) { groupInput.current?.focus(); throw new Error("Type a name for the group first."); }
-              const g = await api<{ id: string; name: string }>("/texting/groups", { body: { name } });
-              setGroupName(""); setGroupsKey((k) => k + 1);
-              setEditing({ id: g.id, name: g.name, detail: "", ok: true });
-            }); }}>
-              <label><span>Group Name <span className="hwf-star">*</span></span><input ref={groupInput} value={groupName} maxLength={80} onChange={(e) => setGroupName(e.target.value)} /></label>
-              <ErrorBox error={group.error} />
-              <div className="txt-send-btn"><button className="btn hw-and" disabled={group.busy}>{group.busy ? "Adding…" : "Add Group"}</button></div>
-            </form>
+            <h3>Group Texts</h3>
+            <p className="muted" style={{ margin: 0 }}>Save a list of customers, properties or employees to text together. Search and filters find them; no scrolling through everyone.</p>
+            <ErrorBox error={group.error} />
+            <div className="txt-send-btn"><button type="button" className="btn hw-and" onClick={() => setBox({})}>Add Group Text</button></div>
           </div>
         )}
         <div className="card txt-card txt-number"><strong>Your Phone Number:</strong> {settings.data?.connected ? formatPhone(settings.data.fromNumber) : "not connected yet"}</div>
       </div>
-      {editing && <GroupMembers group={editing} onClose={() => { setEditing(null); setGroupsKey((k) => k + 1); }} />}
+      {box && <GroupTextBox group={box.group} onClose={() => setBox(null)} onSaved={(g) => {
+        const isNew = !box.group;
+        setBox(null); setGroupsKey((k) => k + 1); setKind("groups");
+        // A new group goes straight into Send Messages To, ready for the message; a changed one keeps its new name there.
+        if (isNew && g.textable) add("groups", { id: g.id, name: g.name });
+        else setTo((cur) => cur.map((x) => (x.kind === "groups" && x.id === g.id ? { ...x, name: g.name } : x)));
+      }} />}
     </div>
-  );
-}
-
-/** A group's members: customers and people on the team, added with + and taken off with ×. */
-function GroupMembers({ group, onClose }: { group: Recipient; onClose: () => void }) {
-  const data = useApi<{ members: { id: string; kind: string; name: string; detail: string }[] }>(`/texting/groups/${group.id}`);
-  const [kind, setKind] = useState<"customers" | "employees">("customers");
-  const [q, setQ] = useState("");
-  const { error, run } = useAction();
-  const add = (r: Recipient) => run(async () => { await api(`/texting/groups/${group.id}/members`, { body: kind === "customers" ? { customerId: r.id } : { employeeId: r.id } }); await data.reload(); });
-  const names = new Set((data.data?.members ?? []).map((m) => m.name));
-  return (
-    <Dialog title={`Group Members: ${group.name}`} onClose={onClose} wide>
-      <div className="txt-members">
-        <div className="stack" style={{ gap: 8 }}>
-          <div className="txt-seg" role="tablist" aria-label="Add">
-            {([["customers", "Customers"], ["employees", "Employees"]] as const).map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={kind === k} className={kind === k ? "on" : ""} onClick={() => { setKind(k); setQ(""); }}>{label}</button>)}
-          </div>
-          <input autoFocus type="search" placeholder={`Search ${kind}...`} aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
-          <RecipientList kind={kind} q={q} picked={() => false} onPick={add} extra={(r) => (names.has(r.name) ? <span className="muted" style={{ fontSize: 12 }}>in the group</span> : null)} />
-        </div>
-        <div className="stack" style={{ gap: 6 }}>
-          <strong>In the group ({data.data?.members.length ?? 0})</strong>
-          <ErrorBox error={data.error ?? error} />
-          <ul className="txt-pick">
-            {(data.data?.members ?? []).map((m) => (
-              <li key={m.id}>
-                <span className="txt-pick-name">{m.name}<span className="muted"> · {m.kind === "employee" ? "team · " : ""}{m.detail}</span></span>
-                <button type="button" className="hw-icon-btn danger" aria-label={`Remove ${m.name}`} title="Take out of the group" onClick={() => run(async () => { await api(`/texting/groups/${group.id}/members/${m.id}`, { method: "DELETE" }); await data.reload(); })}>×</button>
-              </li>
-            ))}
-            {data.data && !data.data.members.length && <li className="none">Nobody yet. Add customers or employees with +.</li>}
-          </ul>
-        </div>
-      </div>
-      <div className="hw-dialog-foot" style={{ margin: "12px -16px -16px" }}><button type="button" className="btn hw-and" onClick={onClose}>Close</button></div>
-    </Dialog>
   );
 }
 
