@@ -195,3 +195,46 @@ describe("chemical application records", () => {
     expect(lines.slice(1).some((l) => l.includes("Testweed WG Herbicide") && l.includes("0000-1111") && l.includes("OK-12345"))).toBe(true);
   });
 });
+
+describe("product labels for the people applying them", () => {
+  it("techs list each product's current label and open it through a 5-minute link", async () => {
+    const up = await uploadLabel(ID.herb);
+    expect(up.status).toBe(200);
+    // Techs can't upload; they read.
+    expect((await call("POST", `/chemical-records/labels/${ID.herb}`, "tech", {})).status).toBe(403);
+    const list = (await call("GET", "/product-labels", "tech")).body as any[];
+    const herb = list.find((r) => r.productId === ID.herb);
+    expect(herb).toMatchObject({ name: "Testweed WG Herbicide", epaRegNo: "0000-1111", reiHours: 12, label: { id: up.body.id, fileName: "label.pdf", contentType: "application/pdf" } });
+    // A product with no label isn't listed.
+    expect(list.some((r) => r.productId === ID.surf)).toBe(false);
+    const link = await call("POST", `/product-labels/${herb.label.id}/link`, "tech");
+    expect(link.body.path).toMatch(/^\/product-labels\/view\?t=/);
+    const view = await app.inject({ method: "GET", url: link.body.path });
+    expect(view.statusCode).toBe(200);
+    expect(view.headers["content-type"]).toBe("application/pdf");
+    expect(view.body.startsWith("%PDF")).toBe(true);
+    // The link's token opens the label and nothing else.
+    const token = new URL(`http://x${link.body.path}`).searchParams.get("t")!;
+    expect((await app.inject({ method: "GET", url: "/customers", headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/product-labels/view?t=nope" })).statusCode).toBe(404);
+  });
+
+  it("the tech's chemical step and the product list say which products have a label", async () => {
+    const wo = (await call("POST", "/visits", "office", workOrder())).body.id;
+    const step = (await call("GET", `/visits/${wo}/chemicals`, "tech")).body;
+    const label = (await call("GET", "/product-labels", "tech")).body.find((r: any) => r.productId === ID.herb).label.id;
+    expect(step.products.find((p: any) => p.id === ID.herb).labelId).toBe(label);
+    expect(step.products.find((p: any) => p.id === ID.surf).labelId).toBeNull();
+    const products = (await call("GET", "/products", "owner")).body as any[];
+    expect(products.find((p) => p.id === ID.herb).labelId).toBe(label);
+    expect(products.find((p) => p.id === ID.surf).labelId).toBeNull();
+  });
+
+  it("another company never sees or opens them", async () => {
+    T.other = (await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Other Labels Co", firstName: "Oz", lastName: "Other", email: email("other"), password: "password123" } })).json().token;
+    await call("PUT", "/auth/policy", "other", { twoFactorRequiredFor: "none" });
+    expect((await call("GET", "/product-labels", "other")).body).toEqual([]);
+    const label = (await call("GET", "/product-labels", "tech")).body.find((r: any) => r.productId === ID.herb).label.id;
+    expect((await call("POST", `/product-labels/${label}/link`, "other")).status).toBe(404);
+  });
+});

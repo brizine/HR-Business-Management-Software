@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { Alert, Pressable, View } from "react-native";
 import { TREATED_AREAS, TREATED_AREA_LABELS, formatRateAmount, type TreatedArea } from "@crewdesk/shared";
+import { openLabel } from "@/lib/labels";
 import { Chips } from "./chips";
 import { Button, Divider, Input, Row, Txt, useTheme } from "./ui";
 
@@ -13,7 +14,8 @@ export interface ChemicalOptions {
   areas?: { treatedArea: TreatedArea; label: string; areaSqFt: number | null; site: string | null }[];
   methods: { id: string; name: string; galPer1000: number | null }[];
   items: { productId: string; productName: string; unit: string; used: boolean; methodId: string | null; ratePer1000: number; amount: number | null; mixName?: string | null; treatedArea?: TreatedArea }[];
-  products: { id: string; name: string; unit: string; ratePer1000: number | null; defaultMethodId: string | null; byMethod: Record<string, number | null> }[];
+  /** labelId: its current label, to open from the step (older servers leave it out). */
+  products: { id: string; name: string; unit: string; ratePer1000: number | null; defaultMethodId: string | null; byMethod: Record<string, number | null>; labelId?: string | null }[];
   /** Products that go in one tank together: added in one tap. */
   mixes?: { id: string; name: string; notes: string | null; methodId: string | null; items: { productId: string; ratePer1000: number }[] }[];
 }
@@ -108,11 +110,18 @@ export function ChemicalsStep({ options, busy, onSave, onCancel }: {
   const inUse = TREATED_AREAS.filter((k) => items.some((i) => i.used && i.treatedArea === k) || (given.some((a) => a.treatedArea === k) && !items.some((i) => i.used)));
   const shown = inUse.length ? inUse : [first];
   const sizeValue = (k: TreatedArea) => (Number.isFinite(num(sizeOf(k))) && num(sizeOf(k)) > 0 ? num(sizeOf(k)) : null);
+  const labelOf = (productId: string) => options.products.find((p) => p.id === productId)?.labelId ?? null;
+  const showLabel = (labelId: string) => openLabel(labelId).catch((e) => Alert.alert("Couldn't open the label", (e as Error).message));
   const productRow = (it: Item, n: number, inMix = false) => (
         <View key={`${it.productId}-${n}`} style={{ gap: 6, opacity: it.used ? 1 : 0.55 }}>
           <Divider />
           <Row>
             <Txt style={{ fontWeight: "600", flex: 1 }}>{it.name}</Txt>
+            {labelOf(it.productId) ? (
+              <Pressable onPress={() => showLabel(labelOf(it.productId)!)} accessibilityRole="button" accessibilityLabel={`Open the label for ${it.name}`} hitSlop={8} style={{ paddingHorizontal: 6, paddingVertical: 6 }}>
+                <Txt style={{ color: t.primary, fontWeight: "600" }}>📄 Label</Txt>
+              </Pressable>
+            ) : null}
             <Pressable accessibilityRole="switch" accessibilityState={{ checked: it.used }} accessibilityLabel={`${it.name} used`}
               onPress={() => update(n, { used: !it.used })} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: it.used ? t.primary : t.border }}>
               <Txt style={{ color: it.used ? "#fff" : t.text, fontWeight: "600" }}>{it.used ? "Used" : "Not used"}</Txt>

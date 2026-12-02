@@ -21,6 +21,8 @@ interface Product {
   incomeAccountCode: string | null; cogsAccountCode: string | null; taxable: boolean; trackRecords: boolean; active: boolean;
   requiredAdjuvant: string | null; requiredDriftAgent: string | null;
   rates: Rate[]; costs: Cost[]; currentCost: Omit<Cost, "id"> | null; costPerUseUnitCents: number | null;
+  /** Its current label (the newest uploaded), if any. */
+  labelId?: string | null;
 }
 
 /** Fractional cents (a few cents of product per 1,000 sq ft) shown to the cent, or to a tenth of a cent when small. */
@@ -72,6 +74,7 @@ export default function Products() {
                 ) : <span className="badge warn">no cost</span>}</td>
                 <td>
                   {p.trackRecords ? <span className="badge ok">tracked</span> : <span className="muted">not tracked</span>}
+                  {p.trackRecords && !p.labelId && <> <span className="badge warn" title="Upload its label (Edit): techs open it from the app">no label</span></>}
                   {p.restrictedUse && <> <span className="badge bad">RUP</span></>}
                   {!p.active && <> <span className="badge">inactive</span></>}
                 </td>
@@ -109,6 +112,8 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
     ? p.rates.map((r) => ({ id: r.id as string | undefined, name: r.name, amount: str(r.amountPer1000), methodId: r.applicationMethodId ?? "" }))
     : [{ id: undefined as string | undefined, name: "", amount: "", methodId: "" }]);
   const [cost, setCost] = useState({ amount: "", vendor: "", from: new Date().toISOString().slice(0, 10) });
+  /** A new product's label, uploaded as soon as the product is saved. */
+  const [labelFile, setLabelFile] = useState<File | null>(null);
   const { busy, error, run, setError } = useAction();
   const unit = short(f.useUnit);
   const perUse = p?.currentCost ? costPerUseUnitCents(p.currentCost.costPerPurchaseUnitCents, num(f.purchaseUnitSize)) : null;
@@ -130,6 +135,15 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
     const saved = await api<Product>(p ? `/products/${p.id}` : "/products", { method: p ? "PUT" : "POST", body });
     if (!p && cost.amount.trim()) {
       await api(`/products/${saved.id}/costs`, { method: "POST", body: { costPerPurchaseUnitCents: toCents(cost.amount), vendor: cost.vendor, effectiveFrom: cost.from } });
+    }
+    if (!p && labelFile) {
+      const fd = new FormData();
+      fd.append("file", labelFile);
+      try { await api(`/chemical-records/labels/${saved.id}`, { method: "POST", body: fd }); } catch (e) {
+        // The product is saved; only the label didn't go. It opens for editing, where the label can be tried again.
+        window.alert(`${saved.name} was saved, but its label couldn't be uploaded: ${(e as Error).message}. Upload it again under Product label.`);
+        return onDone(saved);
+      }
     }
     onDone();
   });
@@ -235,7 +249,15 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
           <label>Drift agent the label requires <span className="muted">(if any)</span><input value={f.requiredDriftAgent} onChange={(e) => set("requiredDriftAgent", e.target.value)} /></label>
         </div>
         <label className="check"><input type="checkbox" checked={f.restrictedUse} onChange={(e) => set("restrictedUse", e.target.checked)} /> Restricted use pesticide (RUP)</label>
-        {p ? <ProductLabels productId={p.id} /> : <p className="muted" style={{ margin: 0 }}>Save the product, then upload its label here (chemical records link to it).</p>}
+        {p ? <ProductLabels productId={p.id} /> : (
+          <div className="stack" style={{ gap: 6 }}>
+            <strong>Product label</strong>
+            <label style={{ maxWidth: 420 }}>The label <span className="muted">(PDF or photo; uploaded when you save)</span>
+              <input type="file" accept="application/pdf,image/*" onChange={(e) => setLabelFile(e.target.files?.[0] ?? null)} />
+            </label>
+            {f.trackRecords && !labelFile && <span className="badge warn" style={{ alignSelf: "flex-start", justifySelf: "start" }}>no label yet: techs open it from the app, and chemical records link to it</span>}
+          </div>
+        )}
       </fieldset>
 
       <fieldset className="contacts">

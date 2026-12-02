@@ -6,6 +6,7 @@ import { applicationMethods, companies, productCosts, productRates, products, se
 import { authenticate } from "../lib/auth";
 import { requireChemicalAccess } from "../lib/chemicalAccess";
 import { HttpError, parse } from "../lib/errors";
+import { currentLabels } from "../lib/productLabels";
 import { localDate } from "../lib/tz";
 
 
@@ -67,10 +68,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = await db.select().from(products).where(and(...where)).orderBy(asc(products.name));
     if (!rows.length) return [];
     const ids = rows.map((r) => r.id);
-    const [rates, costs, day] = await Promise.all([
+    const [rates, costs, day, labels] = await Promise.all([
       db.select().from(productRates).where(inArray(productRates.productId, ids)).orderBy(asc(productRates.sortOrder)),
       db.select().from(productCosts).where(inArray(productCosts.productId, ids)).orderBy(desc(productCosts.effectiveFrom), desc(productCosts.createdAt)),
       today(companyId),
+      currentLabels(companyId, ids),
     ]);
     return rows.map((p) => {
       const history = costs.filter((c) => c.productId === p.id);
@@ -81,6 +83,8 @@ const routes: FastifyPluginAsync = async (app) => {
         costs: history.map(({ productId: _p, ...c }) => c),
         currentCost: current ? { costPerPurchaseUnitCents: current.costPerPurchaseUnitCents, vendor: current.vendor, effectiveFrom: current.effectiveFrom } : null,
         costPerUseUnitCents: costPerUseUnitCents(current?.costPerPurchaseUnitCents, p.purchaseUnitSize),
+        /** Its current label (the newest uploaded), if any. */
+        labelId: labels.get(p.id)?.id ?? null,
       };
     });
   }

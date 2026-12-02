@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { TREATED_AREA_LABELS, asTreatedArea, type TreatedArea, DEFAULT_APPLICATION_METHODS, costOn, costPerUseUnitCents, lineSqFt, type ChemicalCompletion } from "@crewdesk/shared";
 import { db } from "../db";
+import { currentLabels } from "./productLabels";
 import { applicationMethods, chemicalMixItems, chemicalMixes, productCosts, productRates, products, properties, serviceTypes, visitLines, visitProducts, visits } from "../db/schema";
 import { HttpError } from "./errors";
 import { companyToday, serviceProductLines } from "./productCosts";
@@ -88,6 +89,8 @@ export async function chemicalOptions(visitId: string, companyId: string) {
   const catalog = await db.select({ id: products.id, name: products.name, unit: products.useUnit, productType: products.productType })
     .from(products).where(and(eq(products.companyId, companyId), eq(products.active, true))).orderBy(asc(products.name));
   const rates = catalog.length ? await db.select().from(productRates).where(inArray(productRates.productId, catalog.map((c) => c.id))).orderBy(asc(productRates.sortOrder)) : [];
+  // Each product's current label, so the tech can open it from the step.
+  const labels = await currentLabels(companyId, catalog.map((c) => c.id));
 
   const productInfo = catalog.map((c) => {
     const own = rates.filter((r) => r.productId === c.id);
@@ -96,6 +99,7 @@ export async function chemicalOptions(visitId: string, companyId: string) {
       ratePer1000: own[0]?.amountPer1000 ?? null,
       defaultMethodId: defaultMethod(methods, own[0] ?? null)?.id ?? null,
       byMethod: Object.fromEntries(methods.map((m) => [m.id, rateFor(own, m.id)?.amountPer1000 ?? null])),
+      labelId: labels.get(c.id)?.id ?? null,
     };
   });
   const items = lines.flatMap((l) => (l.serviceTypeId ? byService.get(l.serviceTypeId) ?? [] : []).filter((p) => p.applies).map((p) => {

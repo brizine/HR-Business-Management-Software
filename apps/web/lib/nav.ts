@@ -73,6 +73,7 @@ export const NAV: Record<Side, NavGroup[]> = {
       items: [
         { href: "/measure", label: "Property Measure" },
         { href: "/spray-mix", label: "Spray Mix Calculator" },
+        { href: "/product-labels", label: "Product Labels" },
       ],
     },
     {

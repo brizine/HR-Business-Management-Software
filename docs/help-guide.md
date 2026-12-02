@@ -111,7 +111,7 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   open, and the menu remembers which ones you opened or closed.
 - **Operations:** **My Day**, **KPI Cockpit** (Customers & billing managers), **Customers** (Customers, Properties), **Schedule** (Calendar, Work orders, To-dos), **Billing** (Invoices,
   Estimates, Sales tax report), **Resources** (Products & services, Chemical Tracking, Custom fields, Tags, Templates, Automations, Documents, Visit Forms, Text), **Field**
-  (Property Measure, Spray Mix Calculator), **Fleet** (Assets, Repair Orders, Inspections), **Reports**
+  (Property Measure, Spray Mix Calculator, Product Labels), **Fleet** (Assets, Repair Orders, Inspections), **Reports**
   (managers) and, last, **Marketing**.
 - **Marketing** (the megaphone, under Reports) is being kept for what's coming: your website and other marketing
   tools. It has nothing of its own yet. Templates, Automations, Documents, Visit Forms and Text used to be here
@@ -2380,6 +2380,20 @@ Admins choose which employees can edit products, rates and mixes; every change i
 Editors can change the order of the products: drag a row up or down by its handle (⠿) at the left, on a
 computer or a phone, or focus the handle and use the up and down arrow keys. The new order is saved for everyone.
 
+## Product Labels
+
+Every product you apply can have its label on file, so whoever mixes or applies it can read it on the spot.
+- **Uploading (Chemical Tracking → Products, admins and the people they add):** when you **Add product**, pick the
+  label (a PDF or a photo) under **Product label**; it's uploaded when you save. For a product already on the list,
+  open its **Edit** and use **Upload the label** (or **Upload a newer label**). Older labels are kept: each chemical
+  record links the label that was current on its day. A product that keeps chemical records but has no label shows
+  **no label** on the list.
+- **Reading them:** **Field → Product Labels** lists every active product that has a label, with its EPA Reg. No.,
+  signal word, re-entry interval and RUP mark; **Open label** opens it in a new tab. Everyone can open it. In the
+  phone app it's the **📄 Product labels** button on the Spray Mix tab, and each product in the chemicals step (when
+  completing a chemical work order) has a **📄 Label** link. A label opens through a link that works for 5 minutes,
+  so the phone's own viewer can show it.
+
 ## Weather
 
 **Resources → Chemical Tracking → Weather** keeps the weather on chemical applications for the records. It's a tab
@@ -2774,7 +2788,10 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   needs a new version from the App Store or Google Play; the office will say when.
 - **Work orders** (Tasks tab): yours for the next week with the customer, the address (tap it for directions), gate
   code, pets, the services, tags and notes, **Visit forms** to fill in and sign (tap one), **Add photo** (take one
-  or choose several), and **Arrived**, **Completed** (with notes) and **Skip** (with a reason).
+  or choose several), and **Arrived**, **Completed** (with notes) and **Skip** (with a reason). Completing a chemical
+  work order asks what was applied; each product there has a **📄 Label** link when its label is on file.
+- **Product labels** (the **📄 Product labels** button on the Spray Mix tab): every product's label, to search and
+  open before mixing or applying. See [Product Labels](#product-labels).
 - **Text messages** (the 💬 by the bell, for the people picked to answer texts and Customers & billing managers):
   every conversation on the company's number, newest first, with unread ones marked. Tap one to read it and answer
   from the phone; **Mark unread** and **Mark done** are at the top. A notification for an incoming text opens its

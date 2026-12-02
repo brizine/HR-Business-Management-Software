@@ -7,6 +7,7 @@ import { api, fmtDate } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { Button, Card, Divider, ErrorText, Input, Row, Screen, Txt, useTheme } from "@/components/ui";
 import { Chips } from "@/components/chips";
+import { router } from "expo-router";
 
 const tankKey = (sheetId: string) => `spray-mix.tank.${sheetId}`;
 
@@ -183,6 +184,7 @@ export default function SprayMix() {
         <Card title="Spray Mix Calculator">
           <Txt muted>No mix sheets yet. {data.canEdit ? "Set them up on the website (Spray Mix Calculator)." : "Ask an admin to set them up."}</Txt>
         </Card>
+        <Button title="📄  Product labels" kind="secondary" onPress={() => router.push("/labels" as never)} />
       </Screen>
     );
   }
@@ -199,6 +201,7 @@ export default function SprayMix() {
 
   return (
     <Screen refreshing={loading} onRefresh={reload}>
+      <Button title="📄  Product labels" kind="secondary" onPress={() => router.push("/labels" as never)} />
       <Chips label="Mix" value={sheet.id} onChange={(id) => { setSheetId(id); setEditingProduct(null); setPicked(new Set()); }} options={data.sheets.map((s: any) => ({ value: s.id, label: s.name }))} />
       {/* Editors tap this line to change gallons per acre, the default tank and notes. */}
       <Pressable disabled={!data.canEdit} onPress={() => setEditing(!editing)} accessibilityRole={data.canEdit ? "button" : undefined}
