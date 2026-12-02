@@ -149,7 +149,7 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
     <form className="card stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
       <h3 style={{ margin: 0 }}>{p ? `Edit ${p.name}` : "New Product"}</h3>
       <div className="formgrid">
-        <label>Name <span className="muted">(complete trade name)</span><input value={f.name} onChange={(e) => set("name", e.target.value)} required placeholder="e.g. Resolute 4FL" /></label>
+        <label><span>Name <span className="muted">(complete trade name)</span></span><input value={f.name} onChange={(e) => set("name", e.target.value)} required placeholder="e.g. Resolute 4FL" /></label>
         <label>EPA registration #<input value={f.epaRegNo} onChange={(e) => set("epaRegNo", e.target.value)} placeholder="e.g. 432-1507" /></label>
         <label>Type<select value={f.productType} onChange={(e) => set("productType", e.target.value as ProductType)}>{PRODUCT_TYPES.map((t) => <option key={t} value={t}>{PRODUCT_TYPE_LABELS[t]}</option>)}</select></label>
         <label>Signal word<select value={f.signalWord} onChange={(e) => set("signalWord", e.target.value)}>{SIGNAL_WORDS.map((w) => <option key={w} value={w}>{SIGNAL_WORD_LABELS[w]}</option>)}</select></label>
@@ -160,14 +160,14 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
         <TargetsPicker value={f.targets} onChange={(t) => set("targets", t)} />
         <div className="formgrid">
           <label>Re-entry interval (hours)<input inputMode="decimal" value={f.reiHours} onChange={(e) => set("reiHours", e.target.value)} /></label>
-          <label>Adjuvant the label requires <span className="muted">(if any)</span><input value={f.requiredAdjuvant} onChange={(e) => set("requiredAdjuvant", e.target.value)} placeholder="e.g. a nonionic surfactant product name" /></label>
-          <label>Drift agent the label requires <span className="muted">(if any)</span><input value={f.requiredDriftAgent} onChange={(e) => set("requiredDriftAgent", e.target.value)} /></label>
+          <label><span>Adjuvant the label requires <span className="muted">(if any)</span></span><input value={f.requiredAdjuvant} onChange={(e) => set("requiredAdjuvant", e.target.value)} placeholder="e.g. a nonionic surfactant product name" /></label>
+          <label><span>Drift agent the label requires <span className="muted">(if any)</span></span><input value={f.requiredDriftAgent} onChange={(e) => set("requiredDriftAgent", e.target.value)} /></label>
         </div>
         <label className="check"><input type="checkbox" checked={f.restrictedUse} onChange={(e) => set("restrictedUse", e.target.checked)} /> Restricted use pesticide (RUP)</label>
         {p ? <ProductLabels productId={p.id} /> : (
           <div className="stack" style={{ gap: 6 }}>
             <strong>Product label</strong>
-            <label style={{ maxWidth: 420 }}>The label <span className="muted">(PDF or photo; uploaded when you save)</span>
+            <label style={{ maxWidth: 420 }}><span>The label <span className="muted">(PDF or photo; uploaded when you save)</span></span>
               <input type="file" accept="application/pdf,image/*" onChange={(e) => setLabelFile(e.target.files?.[0] ?? null)} />
             </label>
             {f.trackRecords && !labelFile && <span className="badge warn" style={{ alignSelf: "flex-start", justifySelf: "start" }}>no label yet: techs open it from the app, and chemical records link to it</span>}
@@ -192,7 +192,7 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
                 {methodList.map((m) => <option key={m.id} value={m.id}>{m.name}{m.active ? "" : " (off)"}</option>)}
               </select></label>
               <label style={{ width: 130 }}>Amount ({unit})<input inputMode="decimal" value={r.amount} onChange={(e) => upd({ amount: e.target.value })} /></label>
-              <label style={{ width: 220 }}>Name <span className="muted">(optional)</span><input value={r.name} onChange={(e) => upd({ name: e.target.value })} placeholder="e.g. High, Round 1" /></label>
+              <label style={{ width: 220 }}><span>Name <span className="muted">(optional)</span></span><input value={r.name} onChange={(e) => upd({ name: e.target.value })} placeholder="e.g. High, Round 1" /></label>
               <div style={{ alignSelf: "flex-end", minWidth: 110 }} className="muted">{c != null && num(r.amount) ? `${money(c)} / 1,000` : ""}</div>
               {rates.length > 1 && <button type="button" className="btn" style={{ alignSelf: "flex-end" }} onClick={() => setRates(rates.filter((_, j) => j !== i))}>Remove</button>}
             </div>
@@ -202,7 +202,7 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
         <p className="muted" style={{ margin: 0 }}>Techs pick how they applied it; the rate for that method fills in. Methods and their spray volumes are on the Application methods tab.</p>
       </fieldset>
 
-      <label>Note for the customer <span className="muted">(in the after-application notice: email, text or printed door hanger)</span><textarea rows={2} value={f.customerNote} onChange={(e) => set("customerNote", e.target.value)} placeholder="e.g. Water in within 24 hours. Keep pets off until dry." /></label>
+      <label><span>Note for the customer <span className="muted">(in the after-application notice: email, text or printed door hanger)</span></span><textarea rows={2} value={f.customerNote} onChange={(e) => set("customerNote", e.target.value)} placeholder="e.g. Water in within 24 hours. Keep pets off until dry." /></label>
 
       <fieldset className="contacts">
         <legend>Cost <span className="muted">(optional: for the cost of each work order and budgets)</span></legend>
@@ -335,7 +335,7 @@ function ProductLabels({ productId }: { productId: string }) {
       {list.length ? list.map((l, i) => (
         <div key={l.id}><a href={`${API_URL}/chemical-records/label-files/${l.id}`} target="_blank" rel="noreferrer">{l.fileName}</a> <span className="muted">uploaded {fmtDate(l.createdAt)}{i === 0 ? " · current" : ""}</span></div>
       )) : <span className="badge warn" style={{ alignSelf: "flex-start" }}>no label on file</span>}
-      <label style={{ maxWidth: 360 }}>{list.length ? "Upload a newer label" : "Upload the label"} <span className="muted">(PDF or photo; older ones are kept)</span>
+      <label style={{ maxWidth: 360 }}><span>{list.length ? "Upload a newer label" : "Upload the label"} <span className="muted">(PDF or photo; older ones are kept)</span></span>
         <input type="file" accept="application/pdf,image/*" disabled={act.busy} onChange={(e) => upload(e.target.files?.[0])} />
       </label>
       <ErrorBox error={act.error} />
