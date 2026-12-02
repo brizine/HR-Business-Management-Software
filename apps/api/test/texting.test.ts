@@ -177,7 +177,7 @@ describe("texting", () => {
     expect(top).toMatchObject({ kind: "employee", name: "Tia Tech", employeeId: ID.tia });
   });
 
-  it("Send Text Messages: groups, the team and typed numbers; many go out in line, with who was left out and why", async () => {
+  it("Send Group Text Messages: groups, the team and typed numbers; many go out in line, with who was left out and why", async () => {
     ID.bo = (await call("POST", "/customers", "office", { firstName: "Bo", lastName: "Birch", phone: "405-555-0102", email: email("bo") })).body.id;
     ID.cy = (await call("POST", "/customers", "office", { firstName: "Cy", lastName: "Cedar", phone: "405-555-0103", email: email("cy") })).body.id;
     await receiveText(companyId, { id: `in_${suffix}_8`, from: "+14055550103", body: "Stop", at: new Date() });

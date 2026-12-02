@@ -461,9 +461,9 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  /* ── Send Text Messages: who it can go to ── */
+  /* ── Send Group Text Messages: who it can go to ── */
 
-  /** The pick lists on the Send Text Messages tab: customers (searched), the team, crews and groups, each with whether they can be texted. */
+  /** The pick lists on the Send Group Text Messages tab: customers (searched), the team, crews and groups, each with whether they can be texted. */
   app.get<{ Querystring: { kind?: string; q?: string } }>("/recipients", async (req) => {
     const { companyId } = req.user;
     const q = (req.query.q ?? "").trim().slice(0, 80);

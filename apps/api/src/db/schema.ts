@@ -3019,7 +3019,7 @@ export const textThreads = pgTable(
   (t) => [uniqueIndex("text_threads_phone_idx").on(t.companyId, t.phone), index("text_threads_last_idx").on(t.companyId, t.lastAt), index("text_threads_customer_idx").on(t.customerId)],
 );
 
-/** A send to many at once (Send Text Messages, or the Customers page): its texts go out a few a minute. */
+/** A send to many at once (Send Group Text Messages, or the Customers page): its texts go out a few a minute. */
 export const textBatches = pgTable(
   "text_batches",
   {

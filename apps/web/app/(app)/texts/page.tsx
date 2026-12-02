@@ -8,7 +8,7 @@ import { SendTextsTab, TextErrorsTab, TextMessagesTab } from "@/components/texti
 /** Homeworks' tabs, in its order. Text Message Templates opens Resources → Templates, where the text templates are kept. */
 const TABS = [
   ["messages", "Text Messages", "/texts"],
-  ["send", "Send Text Messages", "/texts?tab=send"],
+  ["send", "Send Group Text Messages", "/texts?tab=send"],
   ["templates", "Text Message Templates", "/templates?tab=text"],
   ["errors", "Error Log", "/texts?tab=errors"],
 ] as const;

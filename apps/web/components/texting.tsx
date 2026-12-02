@@ -16,7 +16,7 @@ import { TagMenu } from "./templates";
 
 /**
  * Texting from the company's own number (Talkroute), laid out like Homeworks' Resources → Text:
- * Text Messages (every conversation, with the one that's open beside the list), Send Text Messages
+ * Text Messages (every conversation, with the one that's open beside the list), Send Group Text Messages
  * (to customers, groups, the team, crews or a number), and the Error Log. Also the connection on
  * Settings → Integrations, with who's told when a text comes in, and a customer's texts on their page.
  */
@@ -763,7 +763,7 @@ function NewConversation({ onClose, onOpen }: { onClose: () => void; onOpen: (id
   );
 }
 
-/* ───────────── Send Text Messages ───────────── */
+/* ───────────── Send Group Text Messages ───────────── */
 
 type Picked = { kind: Kind | "phones"; id: string; name: string };
 type Batch = { id: string; at: string; by: string | null; label: string; body: string; total: number; stopped: boolean; sent: number; failed: number; waiting: number; scheduled: number; sendAt: string | null; skipped: { name: string; reason: string }[] };
