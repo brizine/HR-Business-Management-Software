@@ -14,18 +14,23 @@ import { dollars, toCents, useServices, type ServiceType } from "@/components/in
 import { useSizes } from "@/components/line-area";
 import { PackagesCard } from "@/components/packages";
 
-/** The services price list. Everyone in Customers & billing sees it; admins change it. */
+/** The price list: services and products. Everyone in Customers & billing sees it; admins change it. */
 export default function PriceList() {
   const { can } = useAuth();
   const admin = can("admin", "customers");
   const services = useServices(true);
-  // A service being changed, a new one, or a new one started as a copy of another.
-  const [editing, setEditing] = useState<ServiceType | "new" | { copy: ServiceType } | null>(null);
-  const formKey = editing == null ? "" : editing === "new" ? "new" : "copy" in editing ? `copy-${editing.copy.id}` : editing.id;
+  // A service or product being changed, a new one, or a new one started as a copy of another.
+  const [editing, setEditing] = useState<ServiceType | "new" | "new-product" | { copy: ServiceType } | null>(null);
+  const formKey = editing == null ? "" : typeof editing === "string" ? editing : "copy" in editing ? `copy-${editing.copy.id}` : editing.id;
+  const formKind = editing === "new-product" ? "product" : editing && typeof editing === "object" ? (("copy" in editing ? editing.copy : editing).kind === "product" ? "product" : "service") : "service";
   useNewForm(() => { if (admin) setEditing("new"); });
   const action = useAction();
-  const list = services.list;
-  const drag = useDragOrder(list.map((s) => s.id), (ids) => action.run(async () => { await api("/service-types/order", { method: "PUT", body: { ids } }); await services.reload(); }), { disabled: !admin, busy: action.busy });
+  const list = services.list.filter((s) => s.kind !== "product");
+  const products = services.list.filter((s) => s.kind === "product");
+  const order = (ids: string[]) => action.run(async () => { await api("/service-types/order", { method: "PUT", body: { ids } }); await services.reload(); });
+  const drag = useDragOrder(list.map((s) => s.id), order, { disabled: !admin, busy: action.busy });
+  const dragProducts = useDragOrder(products.map((s) => s.id), order, { disabled: !admin, busy: action.busy });
+  const edit = (to: typeof editing) => { setEditing(to); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const account = (code: string) => INCOME_ACCOUNTS.find((a) => a.code === code);
   // Two services with the same name (from before names had to differ): flagged, to rename or delete one.
   const key = (n: string) => n.trim().replace(/\s+/g, " ").toLowerCase();
@@ -33,12 +38,14 @@ export default function PriceList() {
   return (
     <>
       <PageHead title="Products & Services"
-        sub="Your price list: the services you sell and how each is priced. Invoices, work orders and estimates fill in the price from the property's lawn size.">
-        {admin && <button className="btn primary" onClick={() => setEditing("new")}>Add service</button>}
+        sub="Your price list: the services you sell and how each is priced, and the products you sell by the unit. Invoices, work orders and estimates fill in the price (a service's from the property's lawn size).">
+        {admin && <button className="btn primary" onClick={() => edit("new")}>Add service</button>}
+        {admin && <button className="btn" onClick={() => edit("new-product")}>Add product</button>}
       </PageHead>
-      {editing && <ServiceForm key={formKey} service={editing === "new" || "copy" in editing ? null : editing} copyFrom={editing !== "new" && "copy" in editing ? editing.copy : null} onDone={() => { setEditing(null); services.reload(); }} />}
+      {editing && <ServiceForm key={formKey} kind={formKind} service={typeof editing === "string" || "copy" in editing ? null : editing} copyFrom={typeof editing === "object" && "copy" in editing ? editing.copy : null} onDone={() => { setEditing(null); services.reload(); }} />}
       <ErrorBox error={action.error} />
       <div className="card tablewrap">
+        <h2 style={{ margin: "0 0 4px" }}>Services</h2>
         {list.length ? (
           <table>
             <thead><tr>{admin && <th className="drag-col" aria-label="Order" />}<th>Service</th><th>Priced</th><th>Income account</th><th>Taxable</th><th>Status</th>{admin && <th />}</tr></thead>
@@ -52,14 +59,46 @@ export default function PriceList() {
                 <td>{s.active ? <span className="badge ok">active</span> : <span className="badge">inactive</span>}</td>
                 {admin && (
                   <td className="row">
-                    <button className="btn" onClick={() => setEditing(s)}>Edit</button>
-                    <button className="btn" title="Start a new service with everything this one has: pricing, time estimate, products and mixes" onClick={() => { setEditing({ copy: s }); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Copy</button>
+                    <button className="btn" onClick={() => edit(s)}>Edit</button>
+                    <button className="btn" title="Start a new service with everything this one has: pricing, time estimate, products and mixes" onClick={() => edit({ copy: s })}>Copy</button>
                   </td>
                 )}
               </tr>
             ))}</tbody>
           </table>
         ) : services.loading ? <Empty>Loading…</Empty> : <Empty>No services yet.{admin ? " Add your lawn programs, pest control and one-time services." : " An admin adds them."}</Empty>}
+      </div>
+      <div className="card" id="products" style={{ marginTop: 16 }}>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <div>
+            <h2 style={{ margin: 0 }}>Products</h2>
+            <p className="muted" style={{ margin: "2px 0 0" }}>What you sell by the unit, chemical or not: a bag of mulch or seed, bait stations, a pound of fertilizer. They go on work orders, estimates and invoices like services, at one price per unit. (Chemical Tracking&apos;s products are the chemicals you apply, for records and costs; a product here can be a chemical application too.)</p>
+          </div>
+          {admin && <button className="btn" onClick={() => edit("new-product")}>Add product</button>}
+        </div>
+        {products.length ? (
+          <div className="tablewrap" style={{ marginTop: 8 }}>
+            <table>
+              <thead><tr>{admin && <th className="drag-col" aria-label="Order" />}<th>Product</th><th>Price</th><th>Income account</th><th>Taxable</th><th>Status</th>{admin && <th />}</tr></thead>
+              <tbody ref={dragProducts.box}>{dragProducts.sorted(products, (s) => s.id).map((s) => (
+                <tr key={s.id} {...dragProducts.row(s.id)} style={{ opacity: s.active ? 1 : 0.6 }}>
+                  {admin && <td className="drag-col"><Grip drag={dragProducts} id={s.id} name={s.name} /></td>}
+                  <td><strong>{s.name}</strong>{s.chemical && <span className="badge" style={{ marginLeft: 6 }} title="Applying it keeps chemical application records">chemical</span>}{s.description && <div className="muted">{s.description}</div>}</td>
+                  <td>{formatMoney(s.priceCents)}{s.unit ? <span className="muted"> / {s.unit}</span> : null}</td>
+                  <td>{s.incomeAccountCode} {account(s.incomeAccountCode)?.name ?? ""}</td>
+                  <td>{s.taxable ? "Yes" : <span className="muted">No</span>}</td>
+                  <td>{s.active ? <span className="badge ok">active</span> : <span className="badge">inactive</span>}</td>
+                  {admin && (
+                    <td className="row">
+                      <button className="btn" onClick={() => edit(s)}>Edit</button>
+                      <button className="btn" title="Start a new product with everything this one has" onClick={() => edit({ copy: s })}>Copy</button>
+                    </td>
+                  )}
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : services.loading ? null : <Empty>No products yet.{admin ? " Add what you sell by the unit: mulch, grass seed, bait stations, a bag of fertilizer." : " An admin adds them."}</Empty>}
       </div>
       <PackagesCard />
     </>
@@ -74,8 +113,11 @@ const PRICING_HELP: Record<PricingKind, string> = {
   tiered: "A minimum for small lawns, then a rate per 1,000 sq ft that changes at the sizes you set. Each rate is charged only on the square feet inside its own tier, so a bigger lawn never costs less.",
 };
 
-function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | null; copyFrom?: ServiceType | null; onDone: () => void }) {
+function ServiceForm({ kind, service, copyFrom, onDone }: { kind: "service" | "product"; service: ServiceType | null; copyFrom?: ServiceType | null; onDone: () => void }) {
   const { me } = useAuth();
+  // A product: one price per unit, no lawn pricing or time estimate.
+  const product = kind === "product";
+  const noun = product ? "Product" : "Service";
   const chemAccess = !!me?.access?.chemicalTracking;
   // A copy starts from everything the other service has, under a new name.
   const from = service ?? copyFrom ?? null;
@@ -88,7 +130,8 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
   const [brackets, setBrackets] = useState<{ upTo: string; price: string }[]>(
     from?.brackets.length ? from.brackets.map((b) => ({ upTo: b.upToSqFt == null ? "" : String(b.upToSqFt), price: dollars(b.priceCents) })) : [{ upTo: "5000", price: "" }, { upTo: "", price: "" }],
   );
-  const [incomeAccountCode, setIncome] = useState(from?.incomeAccountCode ?? "4000");
+  const [incomeAccountCode, setIncome] = useState(from?.incomeAccountCode ?? (product ? "4950" : "4000"));
+  const [unit, setUnit] = useState(from?.unit ?? "");
   const [active, setActive] = useState(service?.active ?? true);
   const [taxable, setTaxable] = useState(from?.taxable ?? false);
   const [chemical, setChemical] = useState(from?.chemical ?? false);
@@ -151,11 +194,16 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
     <form className="card stack" onSubmit={(e) => {
       e.preventDefault();
       const body: Record<string, unknown> = {
-        name, description: description.trim() || null, invoiceDescription: invoiceDescription.trim() || null, pricing, incomeAccountCode, active, taxable, chemical, defaultLawnArea: lawnArea, treatedArea, priceCents: 0, minimumCents: 0, brackets: [],
-        setupMinutes: setupMin.trim() === "" ? null : Number(setupMin), minutesPer1000: per1000.trim() === "" ? null : Number(per1000),
-        targetCentsPerHour: target.trim() ? toCents(target) : null,
+        name, kind, unit: product ? unit.trim() || null : null, description: description.trim() || null, invoiceDescription: invoiceDescription.trim() || null, pricing: product ? "flat" : pricing, incomeAccountCode, active, taxable, chemical,
+        defaultLawnArea: lawnArea, treatedArea, priceCents: 0, minimumCents: 0, brackets: [],
+        setupMinutes: product || setupMin.trim() === "" ? null : Number(setupMin), minutesPer1000: product || per1000.trim() === "" ? null : Number(per1000),
+        targetCentsPerHour: !product && target.trim() ? toCents(target) : null,
       };
-      if (pricing === "tiered") {
+      if (product) {
+        const p = toCents(price);
+        if (!Number.isFinite(p) || p < 0) return setError("Enter the price");
+        body.priceCents = p;
+      } else if (pricing === "tiered") {
         const t = tieredDraft();
         if (t.minimumCents == null) return setError("Enter the minimum charge");
         Object.assign(body, t);
@@ -177,10 +225,10 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
         onDone();
       });
     }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>{service ? "Edit Service" : copyFrom ? `New Service, Copied from ${copyFrom.name}` : "New Service"}</h2>
-      {copyFrom && <p className="muted" style={{ margin: 0 }}>Everything is copied: the pricing, the time estimate{chemAccess ? ", the invoice description and its products and mixes" : " and the invoice description"}. Change what differs, give it its own name, and save. {copyFrom.name} stays as it is.</p>}
+      <h2 style={{ fontSize: 16, margin: 0 }}>{service ? `Edit ${noun}` : copyFrom ? `New ${noun}, Copied from ${copyFrom.name}` : `New ${noun}`}</h2>
+      {copyFrom && <p className="muted" style={{ margin: 0 }}>Everything is copied: the {product ? "price" : "pricing, the time estimate"}{chemAccess ? ", the invoice description and its products and mixes" : " and the invoice description"}. Change what differs, give it its own name, and save. {copyFrom.name} stays as it is.</p>}
       <div className="formgrid">
-        <label>Name<input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Fertilizer & weed control round" /></label>
+        <label>Name<input required value={name} onChange={(e) => setName(e.target.value)} placeholder={product ? "Mulch, hardwood" : "Fertilizer & weed control round"} /></label>
         <label>Income account
           <select value={incomeAccountCode} onChange={(e) => setIncome(e.target.value)}>{INCOME_ACCOUNTS.map((a) => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)}</select>
         </label>
@@ -188,7 +236,13 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
       <label>Invoice description <span className="muted">(what customers read on the invoice and estimate line; the name is used when this is empty)</span>
         <textarea rows={2} maxLength={500} value={invoiceDescription} onChange={(e) => setInvoiceDescription(e.target.value)} placeholder="Granular fertilizer with pre-emergent and broadleaf weed control" />
       </label>
-      <div className="formgrid">
+      {product && (
+        <div className="formgrid">
+          <label>Price per unit ($)<input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} required /></label>
+          <label><span>Unit <span className="muted">(what one is)</span></span><input maxLength={30} value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="bag, lb, each, bale" /></label>
+        </div>
+      )}
+      {!product && <div className="formgrid">
         <label>Priced
           <select value={pricing} onChange={(e) => setPricing(e.target.value as PricingKind)} title={PRICING_DEFINITIONS[pricing]}>
             {pricingChoices(from?.pricing).map((k) => <option key={k} value={k} title={PRICING_DEFINITIONS[k]}>{PRICING_LABELS[k]}{PRICING_OFFERED.includes(k) ? "" : " (no longer offered)"}</option>)}
@@ -200,15 +254,15 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
           <label>Per 1,000 sq ft ($)<input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} required /></label>
           <label>Minimum charge ($)<input inputMode="decimal" value={minimum} onChange={(e) => setMinimum(e.target.value)} placeholder="optional" /></label>
         </>}
-      </div>
-      <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+      </div>}
+      {!product && <p className="muted" style={{ margin: 0, fontSize: 13 }}>
         <strong>{PRICING_LABELS[pricing]}</strong> ({PRICING_DEFINITIONS[pricing].toLowerCase()}): {PRICING_HELP[pricing]}
         {!PRICING_OFFERED.includes(pricing) && " This way of pricing is no longer offered for new services. This service keeps it, and prices lawns as before, until you pick another."}
-      </p>
-      {pricing === "per_thousand" && (
+      </p>}
+      {!product && pricing === "per_thousand" && (
         <RateChart service={{ pricing: "per_thousand", priceCents: Number.isFinite(toCents(price)) ? toCents(price) : 0, minimumCents: minimum.trim() ? toCents(minimum) : 0, brackets: [] }} {...timing} />
       )}
-      {pricing === "bracket" && (
+      {!product && pricing === "bracket" && (
         <fieldset className="contacts">
           <legend>Price by lawn size <span className="muted">(leave the last size empty for "anything bigger")</span></legend>
           {brackets.map((b, i) => (
@@ -221,7 +275,7 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
           <div><button type="button" className="btn" onClick={() => setBrackets([...brackets, { upTo: "", price: "" }])}>Add a size</button></div>
         </fieldset>
       )}
-      {pricing === "tiered" && (() => {
+      {!product && pricing === "tiered" && (() => {
         const draft = tieredDraft();
         return (
           <fieldset className="contacts">
@@ -254,25 +308,25 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
           </fieldset>
         );
       })()}
-      <label style={{ maxWidth: 560 }}>Priced from <span className="muted">(the property field its size comes from, for the price, the time and the product amounts. Any number field on properties can be used; add more in Resources → Custom fields. A line can still be switched to another field, or to a typed size, for one customer.)</span>
+      {(!product || chemical) && <label style={{ maxWidth: 560 }}>{product ? "Treated area size from" : "Priced from"} <span className="muted">(the property field its size comes from, for the price, the time and the product amounts. Any number field on properties can be used; add more in Resources → Custom fields. A line can still be switched to another field, or to a typed size, for one customer.)</span>
         <select value={lawnArea} onChange={(e) => setLawnArea(e.target.value)}>
           {sizes.choices.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}
           {!sizes.choices.some((c) => c.key === lawnArea) && <option value={lawnArea}>A field that&apos;s been deleted</option>}
         </select>
-      </label>
-      <label style={{ maxWidth: 560 }}>Chemical treated area <span className="muted">(what its lines treat to start with; each work order, estimate or package line can change it. Chemical records are made one per treated area)</span>
+      </label>}
+      {(!product || chemical) && <label style={{ maxWidth: 560 }}>Chemical treated area <span className="muted">(what its lines treat to start with; each work order, estimate or package line can change it. Chemical records are made one per treated area)</span>
         <select value={treatedArea} onChange={(e) => setTreatedArea(asTreatedArea(e.target.value))}>
           {TREATED_AREAS.map((a) => <option key={a} value={a}>{TREATED_AREA_LABELS[a]}</option>)}
         </select>
-      </label>
-      <label className="check"><input type="checkbox" checked={chemical} onChange={(e) => tickChemical(e.target.checked)} /> Chemical application <span className="muted">(this service keeps chemical application records; see {chemAccess ? <Link href="/chemical-tracking">Chemical Tracking</Link> : "Chemical Tracking"})</span></label>
+      </label>}
+      <label className="check"><input type="checkbox" checked={chemical} onChange={(e) => tickChemical(e.target.checked)} /> Chemical application <span className="muted">({product ? "applying this product" : "this service"} keeps chemical application records; see {chemAccess ? <Link href="/chemical-tracking">Chemical Tracking</Link> : "Chemical Tracking"})</span></label>
       {chemical && chemAccess ? (
         <fieldset className="contacts">
-          <legend>Products applied <span className="muted">(the chemicals this service puts down; sets its material cost and what the tech sees prefilled)</span></legend>
+          <legend>Products applied <span className="muted">(the chemicals {product ? "it is" : "this service puts down"}, from Chemical Tracking; sets its material cost and what the tech sees prefilled)</span></legend>
           {chem ? <ServiceChemicalsEditor value={chem} onChange={changeChem} source={source} /> : <span className="muted">{chemList.error ?? "Loading…"}</span>}
         </fieldset>
       ) : <MaterialSummary service={from} note={chemical && !chemAccess ? "Its products are set in Chemical Tracking by the people allowed in there." : undefined} />}
-      <fieldset className="contacts">
+      {!product && <fieldset className="contacts">
         <legend>Time estimate <span className="muted">(for the waiting list until a property has its own history)</span></legend>
         <div className="formgrid">
           <label>Setup minutes<input inputMode="numeric" value={setupMin} onChange={(e) => setSetupMin(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="e.g. 5" /></label>
@@ -282,7 +336,7 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
           <label>Target $ per man-hour<input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="optional, e.g. 180" /></label>
         </div>
         {(setupMin || per1000) && <p className="muted" style={{ margin: 0 }}>A 10,000 sq ft lawn ≈ {Math.round((Number(setupMin) || 0) + (Number(per1000) || 0) * 10)} min.</p>}
-      </fieldset>
+      </fieldset>}
       <label>Notes for your team <span className="muted">(optional; shown under the name on this list, never to customers)</span><input value={description} onChange={(e) => setDescription(e.target.value)} /></label>
       <label className="check"><input type="checkbox" checked={taxable} onChange={(e) => setTaxable(e.target.checked)} /> This is taxable <span className="muted">(gets the sales tax rate on work orders and invoices once sales tax is on)</span></label>
       {service && <label className="check"><input type="checkbox" checked={!active} onChange={(e) => setActive(!e.target.checked)} /> Inactive (kept on past invoices, not offered for new ones)</label>}
@@ -290,7 +344,7 @@ function ServiceForm({ service, copyFrom, onDone }: { service: ServiceType | nul
       <div className="row">
         <button className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button><button type="button" className="btn" onClick={onDone}>Cancel</button>
         {service && service.inUse === false && (
-          <button type="button" className="btn danger" disabled={busy} style={{ marginLeft: "auto" }} title="Only a service nothing uses can be deleted"
+          <button type="button" className="btn danger" disabled={busy} style={{ marginLeft: "auto" }} title={`Only a ${noun.toLowerCase()} nothing uses can be deleted`}
             onClick={() => confirm(`Delete ${service.name}? Nothing uses it yet, so nothing else changes.`) && run(async () => { await api(`/service-types/${service.id}`, { method: "DELETE" }); onDone(); })}>Delete</button>
         )}
         {service?.inUse && <span className="muted" style={{ marginLeft: "auto", fontSize: 13 }}>In use, so it can&apos;t be deleted. Mark it inactive instead.</span>}

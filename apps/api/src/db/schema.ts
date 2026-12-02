@@ -2014,6 +2014,10 @@ export const serviceTypes = pgTable(
     id: id(),
     companyId: companyId(),
     name: text("name").notNull(),
+    /** "service" or "product" (something sold by the unit: a bag of mulch, ant bait…, chemical or not). */
+    kind: text("kind").notNull().default("service"),
+    /** A product's unit ("bag", "lb", "each"): its price is per one of these. */
+    unit: text("unit"),
     description: text("description"),
     /** What customers read on the invoice or estimate line for this service (the name when empty). */
     invoiceDescription: text("invoice_description"),

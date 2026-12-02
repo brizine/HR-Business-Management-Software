@@ -20,13 +20,15 @@ const nameKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase()
  */
 async function checkName(tx: Tx, companyId: string, name: string, exceptId?: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`service-names:${companyId}`}))`);
-  const [same] = await tx.select({ id: serviceTypes.id, name: serviceTypes.name, active: serviceTypes.active }).from(serviceTypes)
+  const [same] = await tx.select({ id: serviceTypes.id, name: serviceTypes.name, active: serviceTypes.active, kind: serviceTypes.kind }).from(serviceTypes)
     .where(and(eq(serviceTypes.companyId, companyId), sql`lower(regexp_replace(btrim(${serviceTypes.name}), '[[:space:]]+', ' ', 'g')) = ${nameKey(name)}`, exceptId ? ne(serviceTypes.id, exceptId) : undefined))
     .limit(1);
   if (same) {
+    // Services and products share the price list, so they share names too.
+    const what = same.kind === "product" ? "product" : "service";
     throw new HttpError(400, same.active
-      ? `There's already a service called "${same.name}". Give this one another name, or change that one`
-      : `There's already a service called "${same.name}" (inactive). Turn that one back on instead, or give this one another name`);
+      ? `There's already a ${what} called "${same.name}". Give this one another name, or change that one`
+      : `There's already a ${what} called "${same.name}" (inactive). Turn that one back on instead, or give this one another name`);
   }
 }
 

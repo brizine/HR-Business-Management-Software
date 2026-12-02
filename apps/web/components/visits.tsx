@@ -13,7 +13,7 @@ import { VisitFormsPicker, type WorkOrderForm } from "./visit-forms";
 import { LineAreaPicker, TreatedAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, type AreaDraft } from "./line-area";
 import { CustomerPicker, TagChip, TagPicker, useTags } from "./customers";
 import { Icon } from "./icons";
-import { useBillingSettings } from "./invoices";
+import { ServiceOptions, useBillingSettings } from "./invoices";
 import { CustomFieldInputs } from "./custom-fields";
 import { ChemicalsStep, loadChemicalOptions, type ChemicalOptions } from "@/components/chemicals-step";
 import { PropertyPackageRows } from "./packages";
@@ -330,7 +330,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
                 <td>
                   <select aria-label={`Line ${i + 1} service`} value={l.serviceTypeId ?? ""} onChange={(e) => pickService(i, e.target.value)}>
                     <option value="">Custom item</option>
-                    {(services.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    <ServiceOptions list={services.data ?? []} />
                   </select>
                   <input aria-label={`Line ${i + 1} description`} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} placeholder="Description" style={{ marginTop: 4 }} />
                   {usesLawnArea(s) && <LineAreaPicker label={`Line ${i + 1} lawn area`} value={l.area} onChange={(a) => setArea(i, a)} property={property} sizes={sizes} />}

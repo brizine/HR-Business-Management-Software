@@ -784,7 +784,16 @@ billing; admins change prices).
   an income account (4000 Lawn Treatment Programs, 4100 Pest Control, 4200 One-Time Lawn Services, 4950 Other
   Income). Drag a service by its handle (the six dots at the left) to set the order; **Inactive** services stay on past invoices but aren't offered for new ones.
   The list's **Priced** column says which way a service uses; hover over it for what that means and the prices themselves.
-- **Names:** two services can't have the same name, whatever the capitals or spacing. If the name is taken by an
+- **Products:** under the services, the **Products** section lists what you sell by the unit, chemical or not: a bag
+  of mulch or seed, bait stations, a pound of fertilizer. **Add product** asks for the name, the **price per unit**
+  and the **unit** (bag, lb, each…), the invoice description, income account (4950 Other Income to start with) and
+  whether it's taxable. Tick **Chemical application** for one that's applied (ant bait spread on a lawn, say): its
+  work orders then keep chemical records like a chemical service, with the Chemical Tracking product it is, its
+  treated area and its size. Products go on work orders, estimates, estimate templates and invoices from the same
+  picker as services, listed under **Products** with their unit ("Mulch (per bag)"); the quantity is how many. They
+  aren't package rounds. (Chemical Tracking → Products is a different list: the chemicals you apply, for records and
+  costs.)
+- **Names:** two services (or products) can't have the same name, whatever the capitals or spacing. If the name is taken by an
   inactive service, turn that one back on instead. Two that already shared a name show a **same name** badge: rename
   one, or remove the extra. **Delete** (in the service's form) only shows for a service nothing uses yet; one on work
   orders, estimates, invoices or packages is marked **Inactive** instead.

@@ -320,7 +320,8 @@ function PackageForm({ pkg, onDone }: { pkg: Package | null; onDone: () => void 
   /** The ↓ buttons: this row's value for every round below it. */
   const fillDown = (i: number, key: "minDays" | "hours" | "price") => setRounds((rs) => rs.map((r, j) => (j > i ? { ...r, [key]: rs[i][key] } : r)));
   // A round's service that has since been made inactive still shows in its own box.
-  const choices = (id: string) => [...services.list, ...all.list.filter((s) => s.id === id && !services.list.some((x) => x.id === id))];
+  // Rounds are services (products are sold by the unit on work orders, estimates and invoices).
+  const choices = (id: string) => [...services.list.filter((s) => s.kind !== "product"), ...all.list.filter((s) => s.id === id && !services.list.some((x) => x.id === id && x.kind !== "product"))];
   return (
     <form className="stack todo-form" onSubmit={(e) => {
       e.preventDefault();

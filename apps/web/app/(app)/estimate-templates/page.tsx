@@ -7,6 +7,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { TemplatesTabs } from "@/components/templates-tabs";
 import { LayoutPicks } from "@/components/estimate-layout-editor";
+import { ServiceOptions } from "@/components/invoices";
 
 type TLine = { serviceTypeId: string | null; packageId?: string | null; description: string; quantity: number; unitPriceCents: number | null; visits: number; optional: boolean; selected: boolean; recommended: boolean };
 type Template = {
@@ -136,7 +137,7 @@ function TemplateForm({ t, onDone }: { t: Template | null; onDone: () => void })
                 <tr key={i}>
                   <td><select aria-label={`Add-on ${i + 1} service`} value={l.serviceTypeId} onChange={(e) => { const s = services.data?.find((x) => x.id === e.target.value); set(i, { serviceTypeId: e.target.value, description: !l.description || services.data?.some((x) => x.name === l.description) ? s?.name ?? "" : l.description }); }}>
                     <option value="">Custom line</option>
-                    {(services.data ?? []).filter((s) => s.active || s.id === l.serviceTypeId).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    <ServiceOptions list={(services.data ?? []).filter((s) => s.active || s.id === l.serviceTypeId)} />
                   </select></td>
                   <td><input aria-label={`Add-on ${i + 1} name`} required value={l.description} onChange={(e) => set(i, { description: e.target.value })} /></td>
                   <td><input aria-label={`Add-on ${i + 1} quantity`} inputMode="decimal" value={l.quantity} onChange={(e) => set(i, { quantity: e.target.value })} /></td>

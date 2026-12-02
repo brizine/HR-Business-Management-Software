@@ -10,7 +10,7 @@ import { ErrorBox } from "@/components/ui";
 import { CustomerPicker } from "@/components/customers";
 import { LineAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, wholeLawn, type AreaDraft } from "@/components/line-area";
 
-export interface ServiceType { id: string; name: string; description: string | null; invoiceDescription?: string | null; pricing: string; priceCents: number; minimumCents: number; brackets: { upToSqFt: number | null; priceCents: number }[]; incomeAccountCode: string; active: boolean; taxable?: boolean; setupMinutes?: number | null; minutesPer1000?: number | null; tiers?: { fromSqFt: number; ratePer1000Cents: number }[]; bandSizeSqFt?: number | null; bandPricePoint?: number; roundToCents?: number; maxAutoSqFt?: number | null; targetCentsPerHour?: number | null; chemical?: boolean; applicationSite?: string | null; treatedArea?: string | null;
+export interface ServiceType { id: string; name: string; kind?: string; unit?: string | null; description: string | null; invoiceDescription?: string | null; pricing: string; priceCents: number; minimumCents: number; brackets: { upToSqFt: number | null; priceCents: number }[]; incomeAccountCode: string; active: boolean; taxable?: boolean; setupMinutes?: number | null; minutesPer1000?: number | null; tiers?: { fromSqFt: number; ratePer1000Cents: number }[]; bandSizeSqFt?: number | null; bandPricePoint?: number; roundToCents?: number; maxAutoSqFt?: number | null; targetCentsPerHour?: number | null; chemical?: boolean; applicationSite?: string | null; treatedArea?: string | null;
   /** In the full list (?all=1): used anywhere (work orders, estimates, invoices, packages…), so it can't be deleted. */
   inUse?: boolean;
   /** The property size its lines are priced from: "whole" (Total ft), "front", "back", "other" or "cf:<field id>". */
@@ -178,7 +178,7 @@ export function InvoiceFields({ value, onChange, lockCustomer, fresh }: { value:
                 <td>
                   <select aria-label={`Line ${i + 1} service`} value={l.serviceTypeId ?? ""} onChange={(e) => pickService(i, e.target.value)}>
                     <option value="">Custom line</option>
-                    {(services.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    <ServiceOptions list={services.data ?? []} />
                   </select>
                   {usesLawnArea(s) && <LineAreaPicker label={`Line ${i + 1} lawn area`} value={l.area} onChange={(a) => setArea(i, a)} property={property} sizes={sizes} />}
                   {s && unpriced && <div className="muted" style={{ fontSize: 12 }}>Add the lawn size to price it</div>}
@@ -266,6 +266,21 @@ export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: 
   );
 }
 
+
+/** A price-list item as a picker shows it: a product with its unit ("Mulch (per bag)"). */
+export const itemLabel = (x: Pick<ServiceType, "name" | "kind" | "unit">) => (x.kind === "product" && x.unit ? `${x.name} (per ${x.unit})` : x.name);
+
+/** A line's service picker: the price list's services, then its products, each in their own group. */
+export function ServiceOptions({ list }: { list: Pick<ServiceType, "id" | "name" | "kind" | "unit">[] }) {
+  const services = list.filter((x) => x.kind !== "product"), products = list.filter((x) => x.kind === "product");
+  if (!products.length) return <>{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</>;
+  return (
+    <>
+      <optgroup label="Services">{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>
+      <optgroup label="Products">{products.map((x) => <option key={x.id} value={x.id}>{itemLabel(x)}</option>)}</optgroup>
+    </>
+  );
+}
 
 export function useServices(all = false) {
   const r = useApi<ServiceType[]>(`/service-types${all ? "?all=1" : ""}`);

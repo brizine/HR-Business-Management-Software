@@ -10,7 +10,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
 import { LayoutPicks } from "@/components/estimate-layout-editor";
 import { CustomerPicker } from "@/components/customers";
-import { dollars, toCents, useBillingSettings, type ServiceType } from "@/components/invoices";
+import { ServiceOptions, dollars, toCents, useBillingSettings, type ServiceType } from "@/components/invoices";
 import { LineAreaPicker, TreatedAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, wholeLawn, type AreaDraft } from "@/components/line-area";
 
 /** Draft, Pending, Accepted, Declined, Changes requested (and Expired), colored. */
@@ -268,7 +268,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
                 <div className="stack" style={{ gap: 4 }}>
                   <select aria-label={`Line ${i + 1} service`} value={l.serviceTypeId ?? ""} onChange={(e) => pickService(i, e.target.value)}>
                     <option value="">Custom line</option>
-                    {(services.data ?? []).filter((x) => x.active || x.id === l.serviceTypeId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    <ServiceOptions list={(services.data ?? []).filter((x) => x.active || x.id === l.serviceTypeId)} />
                   </select>
                   <input aria-label={`Line ${i + 1} description`} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} placeholder="Description" />
                   {usesLawnArea(s) && <LineAreaPicker label={`Line ${i + 1} lawn area`} value={l.area} onChange={(a) => setArea(i, a)} property={propFor(l)} sizes={sizes} />}

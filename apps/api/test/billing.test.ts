@@ -102,6 +102,24 @@ describe("price list", () => {
     expect((await call("GET", "/service-types?all=1", "office")).body.find((x: any) => x.id === ID.aer).inUse).toBe(true);
     expect((await call("DELETE", `/service-types/${ID.aer}`, "owner")).body.error).toMatch(/Mark it inactive instead/);
   });
+
+  it("products: sold by the unit at one price, on the same list (names shared with services); used on lines", async () => {
+    const mulch = await call("POST", "/service-types", "owner", { name: "Mulch, hardwood", kind: "product", unit: "bag", pricing: "flat", priceCents: 650, incomeAccountCode: "4950", taxable: true });
+    expect(mulch.status, JSON.stringify(mulch.body)).toBe(200);
+    expect(mulch.body).toMatchObject({ kind: "product", unit: "bag", priceCents: 650, taxable: true });
+    // One price per unit: no lawn-size pricing.
+    expect(JSON.stringify((await call("POST", "/service-types", "owner", { name: "Seed", kind: "product", pricing: "per_thousand", priceCents: 100 })).body)).toMatch(/one price per unit/);
+    // A name a service has is taken, and the other way round.
+    expect((await call("POST", "/service-types", "owner", { name: "core aeration", kind: "product", pricing: "flat", priceCents: 100 })).body.error).toMatch(/already a service called/);
+    expect((await call("POST", "/service-types", "owner", { name: "MULCH, hardwood", pricing: "flat", priceCents: 100 })).body.error).toMatch(/already a product called "Mulch, hardwood"/);
+    const list = (await call("GET", "/service-types", "office")).body;
+    expect(list.find((x: any) => x.id === mulch.body.id)).toMatchObject({ kind: "product", unit: "bag" });
+    expect(list.find((x: any) => x.id === ID.aer)).toMatchObject({ kind: "service", unit: null });
+    // Three bags on an estimate, as any line.
+    const est = await call("POST", "/estimates", "office", { customerId: ID.jane, lines: [{ serviceTypeId: mulch.body.id, description: "Mulch, hardwood", quantity: 3, unitPriceCents: 650 }] });
+    expect(est.status, JSON.stringify(est.body)).toBe(200);
+    expect(est.body.lines[0]).toMatchObject({ serviceTypeId: mulch.body.id, quantity: 3, amountCents: 1950 });
+  });
 });
 
 describe("invoices", () => {

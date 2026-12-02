@@ -69,8 +69,18 @@ export type Tier = z.infer<typeof tierSchema>;
 /** Where in a size band the band is priced: its start, middle or end. */
 export const BAND_PRICE_POINTS = [0, 0.5, 1] as const;
 
+/**
+ * The price list holds services and products. A product is sold by the unit (a bag of mulch, a bait station, a
+ * pound of seed) at one price per unit, chemical or not; it goes on work orders, estimates and invoices like a service.
+ */
+export const PRICE_LIST_KINDS = ["service", "product"] as const;
+export type PriceListKind = (typeof PRICE_LIST_KINDS)[number];
+
 export const serviceTypeSchema = z.object({
-  name: z.string().trim().min(1, "Enter the service name").max(120),
+  name: z.string().trim().min(1, "Enter the name").max(120),
+  kind: z.enum(PRICE_LIST_KINDS).default("service"),
+  /** A product's unit: its price is per one ("bag", "lb", "each"). */
+  unit: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().trim().max(30).nullable()).optional(),
   /** Notes for the team; customers don't see them. Empty clears them. */
   description: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().trim().max(1000).nullable()).optional(),
   /** What customers read on the invoice or estimate line (the name when empty). */
@@ -112,6 +122,7 @@ export const serviceTypeSchema = z.object({
   applicationSite: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().trim().max(200).nullable()).optional(),
   minutesPer1000: z.preprocess((v) => (v === "" ? null : v), z.coerce.number().min(0).max(120).nullable()).optional(),
 }).superRefine((s, ctx) => {
+  if (s.kind === "product" && s.pricing !== "flat") ctx.addIssue({ code: "custom", path: ["pricing"], message: "A product has one price per unit" });
   if (s.pricing === "bracket") {
     if (!s.brackets.length) ctx.addIssue({ code: "custom", path: ["brackets"], message: "Add at least one lawn-size bracket" });
     const sizes = s.brackets.map((b) => b.upToSqFt);
