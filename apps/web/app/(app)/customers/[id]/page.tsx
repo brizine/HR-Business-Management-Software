@@ -27,7 +27,7 @@ import { CustomerCalls, CustomerTexts } from "@/components/texting";
 import { CustomerAutomations } from "@/components/automations";
 import { CardExemptToggle } from "@/components/waitlist";
 import { CustomerForms } from "@/components/visit-forms";
-import { AccountBox, CallNotes, CustomerNotesBox, InvoiceDefaultsBox, PaymentsBox, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
+import { AccountPanel, CallNotes, CustomerNotesBox, InvoiceDefaultsBox, PaymentsBox, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
 
 /**
  * A customer's page, laid out like Homeworks': Send, Create and More menus; tabs for details,
@@ -158,9 +158,12 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
       )}
       {tab === "details" && (editing ? <EditCustomer customer={c} tags={tags} onDone={() => { setEditing(false); reload(); }} /> : (
         // Two columns of boxes; in the layout editor each box moves up or down its column, or to the other one.
+        <>
+        {/* Customer Info across the top, with their account at its right; then two columns of boxes. */}
+        <CustomerInfoBox customer={c} tags={tags} more={more} setMore={setMore} onSaved={reload}
+          aside={<AccountPanel key={`acct-${creditVersion}-${version}`} customerId={id} onChanged={(m) => { setNotice(m); setCreditVersion((v) => v + 1); }} />} />
         <div className="cp-grid" data-lcolumns="" data-lkey="detail columns">
           <div className="cp-col">
-            <CustomerInfoBox customer={c} tags={tags} more={more} setMore={setMore} onSaved={reload} />
             <CustomerNotesBox key={`notes-${c.updatedAt}`} customer={c} onSaved={reload} />
             <WorkOrdersBox customerId={id} />
             <CustomerForms customerId={id} />
@@ -194,7 +197,6 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             <LinkedTodos customerId={id} customer={{ id, name: customerName(c) }} />
           </div>
           <div className="cp-col">
-            <AccountBox key={`acct-${creditVersion}-${version}`} customerId={id} name={c.name} onChanged={(m) => { setNotice(m); setCreditVersion((v) => v + 1); }} />
             <CallNotes customerId={id} customerName={c.name} onSaved={() => setVersion((v) => v + 1)} />
             <Timeline customerId={id} version={version} />
             <PaymentMethodsCard customerId={id} />
@@ -232,6 +234,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             <div className="card" data-ltitle="Photos & Documents"><VisitFiles base={`/customers/${id}`} canAdd canManage /></div>
           </div>
         </div>
+        </>
       ))}
     </>
   );
@@ -264,7 +267,7 @@ function PropertyTable({ rows, tags, past, autoCodes }: { rows: any[]; tags: any
  * fields with them). Preferred payment, invoice delivery, the pre-visit notice and the card-on-file switch save as
  * soon as they're changed.
  */
-function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved }: { customer: any; tags: any[]; more: boolean; setMore: (v: boolean) => void; onSaved: () => void }) {
+function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: { customer: any; tags: any[]; more: boolean; setMore: (v: boolean) => void; onSaved: () => void; /** Their account, at the box's right. */ aside?: React.ReactNode }) {
   const { can } = useAuth();
   const admin = can("admin");
   const [editing, setEditing] = useState<ReturnType<typeof customerFormValue> | null>(null);
@@ -317,6 +320,8 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved }: { custom
           {admin && !editing && <button type="button" className="btn no-print" title="Add your own field to every customer" onClick={() => setAddingField(true)}><Icon name="plus" size={14} /> Add custom field</button>}
         </div>
       </div>
+      <div className="info-split">
+      <div className="info-main">
       <div className="grid prop-items">
         {item("Type", CUSTOMER_KIND_LABELS[c.kind as CustomerKind] ?? c.kind, editing && (
           <select aria-label="Type" value={editing.kind} onChange={(e) => set({ kind: e.target.value })}>
@@ -412,6 +417,9 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved }: { custom
       </div>
       <ErrorBox error={act.error} />
       {!editing && <div><button type="button" className="btn no-print" onClick={() => setMore(!more)}>{more ? "Show less" : "Show more"}</button></div>}
+      </div>
+      {aside}
+      </div>
       {addingField && <NewFieldModal appliesTo="customer" onClose={() => setAddingField(false)} onSaved={() => { setAddingField(false); fieldsChanged(); }} />}
     </div>
   );

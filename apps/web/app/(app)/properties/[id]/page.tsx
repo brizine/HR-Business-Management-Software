@@ -12,7 +12,7 @@ import { Badge, ErrorBox, PageHead } from "@/components/ui";
 import { CancelForm, CustomerPicker, PropertyFields, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { CreditForm } from "@/components/credits";
 import { PropertyBox } from "@/components/property-box";
-import { AccountBox } from "@/components/customer-page";
+import { AccountPanel } from "@/components/customer-page";
 import { ContactForm, ContactRow, PastContact, type PropertyContact } from "@/components/property-contacts";
 
 export default function PropertyDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -66,10 +66,11 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
       )}
       {creditNote && <p className="notice" role="status">{creditNote} <Link href={`/customers/${billTo?.customerId}`}>Open {billTo?.name}</Link></p>}
       {editing ? <EditProperty property={p} tags={tags} onDone={() => { setEditing(false); property.reload(); }} /> : (
+        <>
+        {/* Property Info across the top, with this property's account only at its right. */}
+        <PropertyBox property={p} tags={tags} onSaved={property.reload}
+          aside={billTo && can("manager", "customers") ? <AccountPanel customerId={billTo.customerId} propertyId={id} onChanged={(m) => setCreditNote(m)} /> : undefined} />
         <div className="grid cols-2">
-          <PropertyBox property={p} tags={tags} onSaved={property.reload} />
-          {/* This property's account only, beside Property Info: what it owes, paid, prepaid and hasn't been invoiced yet. */}
-          {billTo && can("manager", "customers") && <AccountBox customerId={billTo.customerId} propertyId={id} name={formatAddress(p)} onChanged={(m) => setCreditNote(m)} />}
           <div className="card">
             <div className="row" style={{ justifyContent: "space-between" }}>
               <h2 style={{ fontSize: 16, margin: 0 }}>People</h2>
@@ -115,6 +116,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
             )}
           </div>
         </div>
+        </>
       )}
       <div style={{ marginTop: 16 }}>
         <LinkedVisits propertyId={id} />

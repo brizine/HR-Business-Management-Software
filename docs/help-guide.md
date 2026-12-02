@@ -564,7 +564,12 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **Tabs:** **Customer details**; **Communication** (call notes and the timeline, which you can narrow to
     notes and calls, emails, estimates, payments, work orders or account changes, plus emails sent to many
     customers); and **Photos & documents** (drop in photos, PDFs or short videos, up to 25 MB each).
-  - **Left column:**
+  - **Across the top:** one box, **Customer Info**, with their **account** at its right.
+    - **Their account** (the dark panel): what they owe on sent invoices (**Outstanding**) in a big grey box that
+      turns red, with the amount past due, once any of it is past due; then **Uninvoiced** (finished work that isn't
+      on an invoice yet), **Credits** and **Prepayments** (with **see** for their prepayments on Billing →
+      Payments). **Add payment** opens the Add Payment box (see **Payments** under Invoices). **Show revenue
+      projection** shows what scheduled work brings in today, this week, this month or this year.
     - **Customer Info** (it used to be called Main Info): type, name, **Cell Phone**, email, billing address, tags and
       **Preferred payment** (how they usually pay: **Autopay credit card** to start, **Autopay ACH (bank account)**,
       **Credit card on file** or **ACH on file** (charged by the office), online from the invoice, check, cash or
@@ -578,6 +583,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       as soon as they're changed. Owners and admins get **Add custom field** beside Edit details. The page's **Edit**
       button still opens the full form (invoice defaults, other contacts and the rest). In the layout editor each
       detail can be moved or hidden.
+  - **Left column:**
     - **Customer notes:** office-only notes you can save right there.
     - **Work orders:** tabs for **One time** work orders coming up, **Recurring** ones (with how often and
       what's next), the **Packages** the customer's properties are on, and **History**. **Add work order** asks
@@ -589,10 +595,6 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     - **Customer stats** (collected, owed, average visit value, work orders done, past-due invoices, last and next
       service) and **To-dos**.
   - **Right column:**
-    - The **account box**: past due, outstanding, paid this year, credit, **prepaid** (with **see** for their
-      prepayments on Billing → Payments) and **uninvoiced** (finished work that isn't on an invoice yet).
-      **Add payment** opens the Add Payment box (see **Payments** under Invoices). **Show revenue projection**
-      shows what scheduled work brings in today, this week, this month or this year.
     - **Call notes:** call or note; tick **Notify someone** to send them a notification, and **Create a
       follow-up to-do** to make a to-do for a day and person. Then the **Timeline** of everything that
       happened with them, newest first.
@@ -606,8 +608,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
 - **Properties** (Operations → Properties): search by address, ZIP, label or customer; filter by **Map Code
   starts with** (e.g. 80 for 800–809; type **none** for properties without one), status, property tags, and the
   bill-to customer's tags (e.g. properties whose customer is tagged Commercial).
-- **Property page:** the **Property Info** box with the property's own **account box** beside it (past due,
-  outstanding, paid this year, credit, prepaid and uninvoiced for this property only, with **Add payment**), the
+- **Property page:** the **Property Info** box across the top, with the property's own **account** at its right (the
+  same dark panel as on a customer's page, for this property only: outstanding in a grey box that turns red once
+  any is past due, then uninvoiced, credits and prepayments, with **Add payment**), the
   **People** on it, then the **Work orders** box (the property's
   work orders coming up and done lately, with any **packages** it's on listed at the top) and its to-dos. **Map**
   opens the address in Google Maps. **Add work order** asks what type to add: see **Work orders → Making one**.
@@ -957,7 +960,7 @@ billing; admins change prices).
   After mailing, click **Mark mailed**. Reprints of mailed invoices say "Copy."
 - **PDF:** the **PDF** button on an invoice opens it to print or save.
 - **Payments (the Add Payment box):** **Billing → Payments → Add Payment**, or **Add payment** on a customer's or a
-  property's account box, or on an invoice (already filled in for them).
+  property's account panel, or on an invoice (already filled in for them).
   - **Search** by customer, property address or invoice number, and pick one. The box shows their **preferred
     payment** and starts the **Payment method** on it: their card on file (the property's own card when it has
     one), else a **New card**, check, cash or other. Change it for this payment if they pay another way.
@@ -985,8 +988,8 @@ billing; admins change prices).
   **Void** keeps a sent invoice on record with a reason and stops it counting as owed; void its payments first.
 - **Statuses:** Draft, Unpaid, Overdue (past the due date), Partly paid, Paid, Void. The tabs (Open, Overdue, Drafts,
   To mail, Paid, Void, All) and search (invoice number, customer, address, PO) find them; the total due shows at the top.
-- **Customer page:** the account box (top right) shows past due, outstanding, paid this year, credit, prepaid and
-  uninvoiced; the **Invoices** and **Payments** boxes list theirs (**All payments** opens Billing → Payments for them).
+- **Customer page:** the account panel (at the right of Customer Info) shows outstanding (red once any is past due),
+  uninvoiced, credits and prepayments; the **Invoices** and **Payments** boxes list theirs (**All payments** opens Billing → Payments for them).
 - **Bigcapital (your books):** when Bigcapital is connected (Settings → Integrations), Crewdesk sends billing to it as it
   happens: the customer the first time one of their invoices is sent (and any later changes to their name, email, phone
   or address); each sent invoice with the same number, each line in its service's income account; edits to an unpaid
@@ -1029,7 +1032,7 @@ billing; admins change prices).
   - **Using it:** a paid prepayment pays the customer's invoices as they're sent (a property's prepayment only that
     property's), after any credit. Each invoice gets a **Prepaid (PP-3)** payment for the cash share and, with a
     discount, a "Prepay discount" credit for its share, so the discount is spread over the services it covers. Tick
-    **Also pay their open invoices** to use it on invoices already sent. What's left shows in the account box (Prepaid),
+    **Also pay their open invoices** to use it on invoices already sent. What's left shows in the account panel (Prepayments),
     on Billing → Payments (Left on account), the invoice page's Billing box, and in the portal.
   - **Voiding a prepaid payment** on an invoice puts the money (and its discount) back on the prepayment.
   - **The customer cancels** (admins, from the prepayment's row on Billing → Payments): **Take back discount** charges the full price for what was done, paid from the

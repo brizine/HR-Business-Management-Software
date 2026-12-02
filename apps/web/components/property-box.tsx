@@ -63,7 +63,7 @@ function Fold({ id, label, summary, children }: { id: string; label: string; sum
 /** Fields that read better across the whole box. */
 const wide = (f: CustomFieldDef) => f.builtin === "accessNotes" || f.builtin === "notes";
 
-export function PropertyBox({ property: p, tags, onSaved }: { property: Property; tags: Tag[]; onSaved: () => void }) {
+export function PropertyBox({ property: p, tags, onSaved, aside }: { property: Property; tags: Tag[]; onSaved: () => void; /** The property's account, at the box's right. */ aside?: React.ReactNode }) {
   const { can } = useAuth();
   const admin = can("admin");
   const active = p.status !== "cancelled";
@@ -100,6 +100,8 @@ export function PropertyBox({ property: p, tags, onSaved }: { property: Property
           {admin && !editing && <button type="button" className="btn" title="Add your own field to every property" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add custom field</button>}
         </div>
       </div>
+      <div className="info-split">
+      <div className="info-main">
       <div className="grid prop-items">
         {fields.map((f) => {
           const v = editing ? editing[f.id] : values[f.id];
@@ -182,6 +184,9 @@ export function PropertyBox({ property: p, tags, onSaved }: { property: Property
         </div>
       </div>
       <ErrorBox error={act.error} />
+      </div>
+      {aside}
+      </div>
       {adding && <NewFieldModal appliesTo="property" onClose={() => setAdding(false)} onSaved={() => { setAdding(false); fieldsChanged(); }} />}
     </div>
   );

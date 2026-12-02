@@ -974,6 +974,13 @@
       "when": 1796213281906,
       "tag": "0138_price_list_products",
       "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1796241772286,
+      "tag": "0139_customer_info_top",
+      "breakpoints": true
     }
   ]
 }

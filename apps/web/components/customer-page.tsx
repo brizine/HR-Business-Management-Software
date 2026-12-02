@@ -24,34 +24,39 @@ type Stats = {
   projection: { todayCents: number; weekCents: number; monthCents: number; yearCents: number };
 };
 
-/** Past due, outstanding, paid this year, credit and prepaid; a payment button; what scheduled work will bring in. */
-export function AccountBox({ customerId, propertyId, name, onChanged }: { customerId: string | null; propertyId?: string; name: string; onChanged?: (message: string) => void }) {
-  // A customer's account, or (on a property's page) that property's only.
+/**
+ * The account panel at the right of the Customer Info (or Property Info) box: what's outstanding in a big box that
+ * turns red once any of it is past due, then uninvoiced work, credits and prepayments; Add payment; and (for a
+ * customer) what scheduled work will bring in. On a property's page, that property's account only.
+ */
+export function AccountPanel({ customerId, propertyId, onChanged }: { customerId: string | null; propertyId?: string; onChanged?: (message: string) => void }) {
   const summary = useApi<Summary>(`/payments/summary?${propertyId ? `propertyId=${propertyId}` : `customerId=${customerId}`}`);
   const s = summary.data;
   const stats = useApi<Stats>(customerId && !propertyId ? `/customers/${customerId}/stats` : null).data;
   const [showProjection, setShowProjection] = useState(false);
   const [period, setPeriod] = useState<"todayCents" | "weekCents" | "monthCents" | "yearCents">("monthCents");
-  if (!s) return <div className="card cp-account" data-ltitle="Account"><p className="muted">Loading…</p></div>;
-  const row = (label: string, cents: number, cls?: string) => <div className="cp-row"><span>{label}</span><strong className={cls}>{formatMoney(cents)}</strong></div>;
+  const pastDue = !!s?.pastDueCents;
+  const payer = customerId ?? s?.customerId;
+  const row = (label: React.ReactNode, cents: number | undefined, title?: string) => (
+    <div className="acct-row" title={title}><span>{label}</span><strong>{cents === undefined ? "…" : formatMoney(cents)}</strong></div>
+  );
   return (
-    <div className="card cp-account" data-ltitle="Account">
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <strong>{name}</strong>
-        {(customerId ?? s.customerId) && <AddPaymentButton start={{ customerId: customerId ?? s.customerId, propertyId }} onDone={(m) => { summary.reload(); onChanged?.(m); }} />}
+    <div className="acct-panel" aria-label="Account">
+      <div className="acct-dark">
+        <div className={`acct-total${pastDue ? " due" : ""}`} title={pastDue ? "Some of what they owe is past due" : "What they owe on sent invoices"}>
+          <div className="acct-amount">{s ? formatMoney(s.outstandingCents) : "…"}</div>
+          <div className="acct-caption">{pastDue ? `Outstanding · ${formatMoney(s!.pastDueCents)} past due` : "Outstanding"}</div>
+        </div>
+        {row("Uninvoiced", s?.uninvoicedCents, "Finished work that isn't on an invoice yet")}
+        {row("Credits", s?.creditCents)}
+        {row(<>Prepayments{!!s?.prepaidCents && <> <Link href={`/payments?kind=prepayment&${propertyId ? `propertyId=${propertyId}` : `customerId=${customerId}`}`}>see</Link></>}</>, s?.prepaidCents)}
       </div>
-      {row("Past due", s.pastDueCents, s.pastDueCents ? "bad-text" : undefined)}
-      {row("Outstanding", s.outstandingCents)}
-      {row("Paid this year", s.paidThisYearCents)}
-      {row("Credit", s.creditCents, s.creditCents ? "ok-text" : undefined)}
-      <div className="cp-row">
-        <span>Prepaid{s.prepaidCents > 0 && <> <Link className="muted" style={{ fontSize: 12 }} href={`/payments?kind=prepayment&${propertyId ? `propertyId=${propertyId}` : `customerId=${customerId}`}`}>see</Link></>}</span>
-        <strong className={s.prepaidCents ? "ok-text" : undefined}>{formatMoney(s.prepaidCents)}</strong>
+      <div className="acct-actions no-print">
+        {payer && <AddPaymentButton start={{ customerId: payer, propertyId }} onDone={(m) => { summary.reload(); onChanged?.(m); }} />}
+        {!propertyId && <button type="button" className="btn" aria-expanded={showProjection} onClick={() => setShowProjection(!showProjection)}>{showProjection ? "Hide" : "Show"} revenue projection</button>}
       </div>
-      <div className="cp-row" title="Finished work that isn't on an invoice yet"><span>Uninvoiced</span><strong>{formatMoney(s.uninvoicedCents)}</strong></div>
-      {!propertyId && <button type="button" className="btn cp-proj-btn" aria-expanded={showProjection} onClick={() => setShowProjection(!showProjection)}>{showProjection ? "Hide" : "Show"} revenue projection</button>}
       {showProjection && stats && (
-        <div className="stack" style={{ gap: 6 }}>
+        <div className="acct-projection">
           <div className="cal-seg" role="tablist" aria-label="Period">
             {([["todayCents", "Today"], ["weekCents", "This week"], ["monthCents", "This month"], ["yearCents", "This year"]] as const).map(([k, l]) => (
               <button key={k} type="button" role="tab" aria-selected={period === k} aria-pressed={period === k} style={{ width: "auto", padding: "0 10px" }} onClick={() => setPeriod(k)}>{l}</button>
