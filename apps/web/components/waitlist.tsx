@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { MapCodeShape } from "./map-codes-map";
 import "leaflet/dist/leaflet.css";
 import {
-  BACK_REASONS, BACK_REASON_LABELS, BADGE_HINTS, BADGE_LABELS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, PRIORITIES, PRIORITY_LABELS, ROUTE_ORDERS, ROUTE_ORDER_LABELS,
+  BACK_REASONS, BACK_REASON_LABELS, BADGE_HINTS, BADGE_LABELS, PRIORITIES, PRIORITY_LABELS, ROUTE_ORDERS, ROUTE_ORDER_LABELS,
   clock12, formatMoney, visitNumber, type NotifyBefore, type Priority, type RouteOrder, type WaitBadge,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -1018,27 +1018,6 @@ export function CardExemptToggle({ what, on, reason, placeholder, busy, exemptin
           <button className="btn sm primary" disabled={busy || !draft.trim()}>Save reason</button><button type="button" className="btn sm" onClick={() => { setExempting(false); setDraft(""); }}>Cancel</button>
         </form>
       )}
-    </div>
-  );
-}
-
-/** How the customer wants to hear before a visit, and the card-on-file exemption. */
-export function CustomerSchedulingPrefs({ customer, onSaved }: { customer: { id: string; notifyBefore?: NotifyBefore | null; cardExemptReason?: string | null; cardExemptAt?: string | null }; onSaved: () => void }) {
-  const act = useAction();
-  const [reason, setReason] = useState("");
-  const [exempting, setExempting] = useState(false);
-  const notify = (v: NotifyBefore) => act.run(async () => { await api(`/waitlist/customer/${customer.id}`, { method: "PUT", body: { notifyBefore: v } }); onSaved(); });
-  const exempt = (on: boolean) => act.run(async () => { await api("/waitlist/card-exempt", { method: "PUT", body: { customerId: customer.id, exempt: on, reason: on ? reason : undefined } }); setExempting(false); setReason(""); onSaved(); });
-  return (
-    <div className="stack" style={{ gap: 8 }}>
-      <label>Pre Visit Notification
-        <select value={customer.notifyBefore ?? "none"} disabled={act.busy} onChange={(e) => notify(e.target.value as NotifyBefore)}>
-          {NOTIFY_BEFORE.map((n) => <option key={n} value={n}>{NOTIFY_BEFORE_LABELS[n]}</option>)}
-        </select>
-      </label>
-      <CardExemptToggle what="customer" on={!!customer.cardExemptAt} reason={customer.cardExemptReason ?? ""} placeholder="Why (e.g. net 30, pays by check)" busy={act.busy}
-        exempting={exempting} setExempting={setExempting} draft={reason} setDraft={setReason} onSave={exempt} />
-      <ErrorBox error={act.error} />
     </div>
   );
 }

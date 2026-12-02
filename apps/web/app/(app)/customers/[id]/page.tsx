@@ -2,7 +2,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
-import { CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, LEAD_SOURCES, customerName, statusWord, PROPERTY_ROLE_LABELS, formatAddress, formatPhone, formatPhoneTyping, type CustomerKind, type PropertyRole } from "@crewdesk/shared";
+import {
+  CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, customerName, statusWord, PROPERTY_ROLE_LABELS,
+  formatAddress, formatCustomValue, formatPhone, formatPhoneTyping, type CustomerKind, type DeliveryMethod, type NotifyBefore, type PropertyRole,
+} from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
@@ -13,7 +16,7 @@ import { CustomerBilling } from "@/components/invoices";
 import { CustomerCredits } from "@/components/credits";
 import { CustomerLevelBilling } from "@/components/level-billing";
 import { CancelForm, CustomerFields, PropertyFields, TagChips, TagPicker, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
-import { CustomFieldsCard } from "@/components/custom-fields";
+import { FieldInput, NewFieldModal, fieldsChanged, useCustomFields } from "@/components/custom-fields";
 import { CopyPhones, CustomerEmails, EmailComposer } from "@/components/customer-messages";
 import { PaymentMethodsCard, PreferredPaymentSelect } from "@/components/payment-methods";
 import { AddPaymentModal } from "@/components/add-payment";
@@ -22,9 +25,9 @@ import { Popover, readLocal, writeLocal } from "@/components/customer-list";
 import { VisitFiles } from "@/components/visit-files";
 import { CustomerCalls, CustomerTexts } from "@/components/texting";
 import { CustomerAutomations } from "@/components/automations";
-import { CustomerSchedulingPrefs } from "@/components/waitlist";
+import { CardExemptToggle } from "@/components/waitlist";
 import { CustomerForms } from "@/components/visit-forms";
-import { AccountBox, CallNotes, CustomerNotesBox, DeliveryBox, InvoiceDefaultsBox, PaymentsBox, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
+import { AccountBox, CallNotes, CustomerNotesBox, InvoiceDefaultsBox, PaymentsBox, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
 
 /**
  * A customer's page, laid out like Homeworks': Send, Create and More menus; tabs for details,
@@ -187,9 +190,6 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             <LinkedEstimates customerId={id} />
             <CustomerBilling customerId={id} key={`billing-${creditVersion}`} hideSummary />
             <PaymentsBox customerId={id} key={`pays-${creditVersion}`} />
-            <DeliveryBox customer={c} onSaved={reload} />
-            <div className="card"><h2 className="cp-h">Scheduling</h2><CustomerSchedulingPrefs customer={c} onSaved={reload} /></div>
-            <CustomFieldsCard target="customer" id={id} canEdit values={c.custom ?? {}} onSaved={() => customer.reload()} />
             <StatsBox customerId={id} />
             <LinkedTodos customerId={id} customer={{ id, name: customerName(c) }} />
           </div>
@@ -260,12 +260,21 @@ function PropertyTable({ rows, tags, past, autoCodes }: { rows: any[]; tags: any
 
 /**
  * Customer Info (was Main Info): like the Property Info box, every detail is one item in one grid (so the layout
- * editor can move or hide each), and Edit details turns them into boxes to type in, saved together. Preferred
- * payment saves as soon as it's picked.
+ * editor can move or hide each), and Edit details turns them into boxes to type in, saved together (the custom
+ * fields with them). Preferred payment, invoice delivery, the pre-visit notice and the card-on-file switch save as
+ * soon as they're changed.
  */
 function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved }: { customer: any; tags: any[]; more: boolean; setMore: (v: boolean) => void; onSaved: () => void }) {
+  const { can } = useAuth();
+  const admin = can("admin");
   const [editing, setEditing] = useState<ReturnType<typeof customerFormValue> | null>(null);
   const save = useAction();
+  const act = useAction();
+  const fieldList = useCustomFields("customer");
+  const fields = fieldList.data ?? [];
+  const [addingField, setAddingField] = useState(false);
+  const [reason, setReason] = useState("");
+  const [exempting, setExempting] = useState(false);
   const person = [c.title, c.firstName, c.lastName].filter(Boolean).join(" ");
   const active = c.status !== "cancelled";
   const set = (patch: Partial<ReturnType<typeof customerFormValue>>) => setEditing((v) => (v ? { ...v, ...patch } : v));
@@ -282,12 +291,31 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved }: { custom
     <input type="tel" aria-label={label} autoComplete="off" value={editing?.[key] ?? ""} onChange={(e) => set({ [key]: formatPhoneTyping(e.target.value) })} />
   );
   const showMore = more || !!editing;
+  // Ticked while editing, the boxes are part of what Save details sends; otherwise each tick saves.
+  const delivery: DeliveryMethod[] = editing ? editing.delivery : c.delivery;
+  const tickDelivery = (m: DeliveryMethod, on: boolean) => {
+    const next = on ? [...delivery, m] : delivery.filter((x) => x !== m);
+    if (editing) return set({ delivery: next });
+    act.run(async () => {
+      if (!next.length) throw new Error("Pick at least one way to send their invoices");
+      await api(`/customers/${c.id}`, { method: "PUT", body: { ...customerBody(customerFormValue(c)), delivery: next } });
+      onSaved();
+    });
+  };
+  const notify = (v: NotifyBefore) => act.run(async () => { await api(`/waitlist/customer/${c.id}`, { method: "PUT", body: { notifyBefore: v } }); onSaved(); });
+  const exempt = (on: boolean) => act.run(async () => {
+    await api("/waitlist/card-exempt", { method: "PUT", body: { customerId: c.id, exempt: on, reason: on ? reason : undefined } });
+    setExempting(false); setReason(""); onSaved();
+  });
   return (
     // data-lkey: it was called Main Info; the key keeps its place in layouts saved under that name.
     <div className="card stack" data-lkey="Main Info">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2 className="cp-h">Customer Info</h2>
-        {active && !editing && <button type="button" className="btn no-print" title="Change their name, phone numbers, email, billing address, tags and the rest here" onClick={() => setEditing(customerFormValue(c))}>Edit details</button>}
+        <div className="row">
+          {active && !editing && <button type="button" className="btn no-print" title="Change their name, phone numbers, email, billing address, tags, custom fields and the rest here" onClick={() => setEditing(customerFormValue(c))}>Edit details</button>}
+          {admin && !editing && <button type="button" className="btn no-print" title="Add your own field to every customer" onClick={() => setAddingField(true)}><Icon name="plus" size={14} /> Add custom field</button>}
+        </div>
       </div>
       <div className="grid prop-items">
         {item("Type", CUSTOMER_KIND_LABELS[c.kind as CustomerKind] ?? c.kind, editing && (
@@ -320,6 +348,33 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved }: { custom
           <div className="prop-label">Preferred payment</div>
           <PreferredPaymentSelect customerId={c.id} value={c.preferredPayment} onSaved={onSaved} />
         </div>
+        <div className="prop-item" aria-label="Invoice delivery">
+          <div className="prop-label">Invoice delivery</div>
+          <div className="row" style={{ gap: 12 }}>
+            {DELIVERY_METHODS.map((m) => (
+              <label key={m} className="check"><input type="checkbox" disabled={act.busy || (!active && !editing)} checked={delivery.includes(m)} onChange={(e) => tickDelivery(m, e.target.checked)} /> {DELIVERY_LABELS[m]}</label>
+            ))}
+          </div>
+        </div>
+        <div className="prop-item" aria-label="Pre Visit Notification">
+          <label className="prop-label" htmlFor="cust-notify">Pre Visit Notification</label>
+          <select id="cust-notify" value={c.notifyBefore ?? "none"} disabled={act.busy} onChange={(e) => notify(e.target.value as NotifyBefore)}>
+            {NOTIFY_BEFORE.map((n) => <option key={n} value={n}>{NOTIFY_BEFORE_LABELS[n]}</option>)}
+          </select>
+        </div>
+        <div className="prop-item wide" aria-label="Card on file">
+          <CardExemptToggle what="customer" on={!!c.cardExemptAt} reason={c.cardExemptReason ?? ""} placeholder="Why (e.g. net 30, pays by check)" busy={act.busy}
+            exempting={exempting} setExempting={setExempting} draft={reason} setDraft={setReason} onSave={exempt} />
+        </div>
+        {/* The company's own fields for customers, edited with the rest under Edit details. */}
+        {fields.map((f) => (
+          <div key={f.id} className="prop-item" aria-label={f.name}>
+            <label className="prop-label" htmlFor={editing ? `cf-${f.id}` : undefined}>{f.name}</label>
+            {editing
+              ? <FieldInput f={f} value={editing.custom[f.id]} onChange={(v) => set({ custom: { ...editing.custom, [f.id]: v } })} />
+              : <div className="prop-value">{formatCustomValue(f, c.custom?.[f.id]) || <span className="muted">—</span>}</div>}
+          </div>
+        ))}
         {showMore && (
           <>
             {item("Customer #", String(c.number))}
@@ -355,7 +410,9 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved }: { custom
           </div>
         )}
       </div>
+      <ErrorBox error={act.error} />
       {!editing && <div><button type="button" className="btn no-print" onClick={() => setMore(!more)}>{more ? "Show less" : "Show more"}</button></div>}
+      {addingField && <NewFieldModal appliesTo="customer" onClose={() => setAddingField(false)} onSaved={() => { setAddingField(false); fieldsChanged(); }} />}
     </div>
   );
 }

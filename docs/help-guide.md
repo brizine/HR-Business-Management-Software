@@ -568,13 +568,16 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     - **Customer Info** (it used to be called Main Info): type, name, **Cell Phone**, email, billing address, tags and
       **Preferred payment** (how they usually pay: **Autopay credit card** to start, **Autopay ACH (bank account)**,
       **Credit card on file** or **ACH on file** (charged by the office), online from the invoice, check, cash or
-      other; it carries down to their properties unless a property picks its own), with **Show more** for customer #,
-      other phone, county, how they heard about us, customer since, tax exempt and discount (Show more or Show less
-      stays as you last left it, on every customer's page, on that browser). Like the Property Info
-      box, **Edit details** turns these into boxes to type in right there; **Save details** saves them together (or
-      **Cancel**). Preferred payment saves as soon as it's picked. The page's **Edit** button still opens the full form
-      (delivery, invoice defaults, other contacts and the rest). In the layout editor each detail can be moved or
-      hidden.
+      other; it carries down to their properties unless a property picks its own), **Invoice delivery** (tick email,
+      paper or text; at least one), **Pre Visit Notification** (no notice, text, email or call ahead), the **Don't
+      require a card on file for this customer** switch, and your **custom fields** for customers. **Show more** adds
+      customer #, other phone, county, how they heard about us, customer since, tax exempt and discount (Show more or
+      Show less stays as you last left it, on every customer's page, on that browser). Like the Property Info box,
+      **Edit details** turns these into boxes to type in right there, custom fields included; **Save details** saves
+      them together (or **Cancel**). Preferred payment, invoice delivery, the pre-visit notice and the card switch save
+      as soon as they're changed. Owners and admins get **Add custom field** beside Edit details. The page's **Edit**
+      button still opens the full form (invoice defaults, other contacts and the rest). In the layout editor each
+      detail can be moved or hidden.
     - **Customer notes:** office-only notes you can save right there.
     - **Work orders:** tabs for **One time** work orders coming up, **Recurring** ones (with how often and
       what's next), the **Packages** the customer's properties are on, and **History**. **Add work order** asks
@@ -583,8 +586,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       **Pause** and **Cancel** on the row; to add one, **Add work order → Package Work Order**.
     - **Properties**, with when each was last serviced and next scheduled.
     - **Estimates**, **Invoices**, and **Payments** (pick a month and year).
-    - **Invoice delivery preference** (tick email, paper or text right there), **Custom fields**, **Customer
-      stats** (collected, owed, average visit value, work orders done, past-due invoices, last and next
+    - **Customer stats** (collected, owed, average visit value, work orders done, past-due invoices, last and next
       service) and **To-dos**.
   - **Right column:**
     - The **account box**: past due, outstanding, paid this year, credit, **prepaid** (with **see** for their
@@ -2105,10 +2107,10 @@ the list, then **Edit work orders** to schedule them.
   a note. It goes back with its date cleared, and the reason shows on the list.
 - **Card on file** (Settings → Customers & billing, off to start): when it's on, work orders for customers with no
   card or bank account on file (expired cards don't count) show **Needs card** and can't be scheduled. Turn it off
-  for one customer or one property in the **Scheduling** box on their page: switch on **Don't require a card on
+  for one customer (in their **Customer Info** box) or one property (in its **Property Info** box): switch on **Don't require a card on
   file for this customer** (or **property**), and a box opens for the reason (net 30, pays by check). It takes
   effect when you save the reason; switch it off to require a card again.
-- **Scheduling preferences:** on a customer's page, **Pre Visit Notification**: no notice, text ahead, email
+- **Scheduling preferences:** in the **Customer Info** box on a customer's page, **Pre Visit Notification**: no notice, text ahead, email
   ahead or call ahead. On a property's page, its **preferred crew** and its own notification (or the same as the
   customer's). When you schedule work, move it to another day or send it back to the waiting list with **Notify
   customers by their preference** ticked, Crewdesk texts the ones who chose a text, emails the ones who chose an

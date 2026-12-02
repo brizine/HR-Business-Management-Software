@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { DELIVERY_LABELS, DELIVERY_METHODS, formatMoney, isInactive, visitNumber } from "@crewdesk/shared";
+import { formatMoney, isInactive, visitNumber } from "@crewdesk/shared";
 import { api, fmtDate, today as localToday } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
@@ -288,28 +288,6 @@ export function PaymentsBox({ customerId }: { customerId: string }) {
           </table>
         </div>
       ) : <Empty>{data.loading ? "Loading…" : "No payments found."}</Empty>}
-    </div>
-  );
-}
-
-/** How they get invoices and estimates (like Homeworks' Communication / Invoice Delivery Preference), changed right here. */
-export function DeliveryBox({ customer, onSaved }: { customer: any; onSaved: () => void }) {
-  const { busy, error, run } = useAction();
-  const toggle = (m: string, on: boolean) => run(async () => {
-    const delivery = on ? [...customer.delivery, m] : customer.delivery.filter((x: string) => x !== m);
-    if (!delivery.length) throw new Error("Pick at least one way");
-    await api(`/customers/${customer.id}`, { method: "PUT", body: { ...customerBody(customerFormValue(customer)), delivery } });
-    onSaved();
-  });
-  return (
-    <div className="card">
-      <h2 className="cp-h">Invoice Delivery Preference</h2>
-      <div className="row">
-        {DELIVERY_METHODS.map((m) => (
-          <label key={m} className="check"><input type="checkbox" disabled={busy} checked={customer.delivery.includes(m)} onChange={(e) => toggle(m, e.target.checked)} /> {DELIVERY_LABELS[m]}</label>
-        ))}
-      </div>
-      <ErrorBox error={error} />
     </div>
   );
 }
