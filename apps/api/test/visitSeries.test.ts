@@ -116,8 +116,9 @@ describe("recurring work orders", () => {
       title: "Mowing & edging", customerId: ID.cust, propertyId: ID.prop, date: plus(v3.date, 1), lines: [{ description: "Mowing & edging", quantity: 1, unitPriceCents: 5500 }],
     });
     expect(edit.status).toBe(200);
-    // Pretend a month has gone by: the last month's work orders aren't made yet.
-    const cut = plus(start, 330);
+    // Pretend time has gone by: the last couple of months' work orders aren't made yet. (Counted from today, not the
+    // start, which can be a week out: the top-up only looks at series made through less than 335 days ahead.)
+    const cut = plus(today, 300);
     await db.execute(sql`delete from visits where series_id = ${seriesId} and date > ${plus(cut, 1)}`);
     await db.execute(sql`update visit_series set generated_through = ${cut} where id = ${seriesId}`);
     const before = (await seriesVisits(seriesId)).length;
