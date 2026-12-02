@@ -894,8 +894,12 @@ billing; admins change prices).
     **Cancel** takes them off for good. Work orders that already have a date are left alone and a note says how
     many, so you can decide about each. **Edit** changes the renewal choice, crew (also on its waiting work
     orders) and notes.
-  - **Changing a package later:** a round's new dates or minimum days also move this season's work orders still on
-    the waiting list (not last season's); prices already on properties stay as they are. A package with properties on
+  - **Changing a package later:** saving it updates this season's work orders still on the waiting list (no date
+    yet, not invoiced) to match each round's new dates, minimum days, name, service, crew notes and hours, with no
+    separate step; the save says how many changed. Work orders already scheduled, done or invoiced are left alone,
+    and so is anything changed by hand on a work order (its title, notes or hours, or a reworded line). Prices
+    already on properties stay as they are. A new service brings its own forms. Changing the service's products or
+    invoice description in the price list needs no save here: work orders use the service's current ones. A package with properties on
     it can't be deleted: make it **inactive** (it can't be added to more properties; the ones on it keep running).
   - **Renewing a package:** the same package carries on from year to year. **30 days before its renewal date**, the
     admins get a **Package renewals** notification (and another if the date passes before it's renewed), the package

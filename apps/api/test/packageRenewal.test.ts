@@ -6,11 +6,11 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { nextSeasonDate } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { estimates, packages, prepayOffers, properties, propertyPackages, visits } from "../src/db/schema";
+import { estimates, packages, prepayOffers, properties, propertyPackages, visitLines, visits } from "../src/db/schema";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 import { packageRenewalReminders } from "../src/lib/packageRenewal";
 
@@ -253,5 +253,41 @@ describe("package renewal", () => {
     expect(after.find((e) => e.id === next.id).rounds.map((x: any) => [x.startDate, x.unitPriceCents])).toEqual([[dates[0].startDate, 5200], [dates[1].startDate, 5700]]);
     const wo = await visitRows([next.id]);
     expect(wo.find((v) => v.packageRoundId === fall.id)).toMatchObject({ releaseOn: dates[1].startDate, dueBy: dates[1].endDate });
+  });
+
+  it("saving a package updates its rounds' work orders still on the waiting list (not scheduled ones, prices or hand edits)", async () => {
+    const feed = (await call("POST", "/service-types", "owner", { name: "Fert + Grub", pricing: "flat", priceCents: 9000 })).body.id;
+    const pkg = (await call("POST", "/packages", "owner", { name: "Edits", rounds: [
+      { name: "Early Summer", serviceTypeId: ID.fert, startDate: plus(today, 30), endDate: plus(today, 60), budgetedHours: 0.5 },
+      { name: "Fall", serviceTypeId: ID.fert, startDate: plus(today, 70), endDate: plus(today, 90) },
+    ] })).body;
+    const a = await customer("Gil", 8000), b = await customer("Hana", 8000);
+    for (const x of [a, b]) {
+      const r = await call("POST", "/packages/enrollments", "office", { propertyId: x.propertyId, packageId: pkg.id, rounds: pkg.rounds.map((r: any) => ({ roundId: r.id, include: true, quantity: 1, unitPriceCents: 4100 })) });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    }
+    const wo = async (propertyId: string, round: number) => {
+      const [v] = await db.select().from(visits).where(and(eq(visits.propertyId, propertyId), eq(visits.packageRoundId, pkg.rounds[round].id)));
+      const [l] = await db.select().from(visitLines).where(eq(visitLines.visitId, v.id));
+      return { ...v, line: l };
+    };
+    // Hana's Early Summer is scheduled; somebody renamed Gil's Fall by hand.
+    await db.update(visits).set({ date: plus(today, 35) }).where(eq(visits.id, (await wo(b.propertyId, 0)).id));
+    await db.update(visits).set({ title: "Fall (back gate)" }).where(eq(visits.id, (await wo(a.propertyId, 1)).id));
+    const put = await call("PUT", `/packages/${pkg.id}`, "owner", { name: "Edits", rounds: [
+      { ...pkg.rounds[0], name: "Summer Feed", serviceTypeId: feed, notes: "Water in after", budgetedHours: 0.75 },
+      { ...pkg.rounds[1], name: "Autumn" },
+    ] });
+    expect(put.status, JSON.stringify(put.body)).toBe(200);
+    // Gil's Summer Feed and Hana's Autumn.
+    expect(put.body.updatedWorkOrders).toBe(2);
+    const gil = await wo(a.propertyId, 0);
+    expect(gil).toMatchObject({ title: "Summer Feed", notes: "Water in after", budgetedHours: 0.75 });
+    expect(gil.line).toMatchObject({ serviceTypeId: feed, description: "Fert + Grub", unitPriceCents: 4100, budgetedHours: 0.75 });
+    expect(await wo(b.propertyId, 0)).toMatchObject({ title: "Early Summer", notes: null, line: expect.objectContaining({ serviceTypeId: ID.fert }) });
+    expect((await wo(a.propertyId, 1)).title).toBe("Fall (back gate)");
+    expect((await wo(b.propertyId, 1)).title).toBe("Autumn");
+    // The properties' own hours follow too (so a renewal carries them).
+    expect((await on(a.propertyId))[0].rounds[0]).toMatchObject({ name: "Summer Feed", budgetedHours: 0.75, unitPriceCents: 4100 });
   });
 });

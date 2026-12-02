@@ -333,8 +333,8 @@ function PackageForm({ pkg, onDone }: { pkg: Package | null; onDone: () => void 
           })),
         };
         if (pkg) {
-          const r = await api<{ movedWorkOrders: number }>(`/packages/${pkg.id}`, { method: "PUT", body });
-          if (r.movedWorkOrders) { setMoved(r.movedWorkOrders); return; }
+          const r = await api<{ updatedWorkOrders: number }>(`/packages/${pkg.id}`, { method: "PUT", body });
+          if (r.updatedWorkOrders) { setMoved(r.updatedWorkOrders); return; }
         } else await api("/packages", { body });
         onDone();
       });
@@ -404,7 +404,7 @@ function PackageForm({ pkg, onDone }: { pkg: Package | null; onDone: () => void 
       <p className="muted" style={{ margin: 0 }}>A round is on the waiting list from its start date and due by its end date. Leave the rate blank to price it for each property&apos;s lawn from the price list. Drag a round by its handle to change the order.</p>
       <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active (an inactive package can&apos;t be put on more properties; the ones already on it keep running)</label>
       <ErrorBox error={save.error || del.error} />
-      {moved != null && <p className="notice" role="status">Saved. {moved} work order{moved === 1 ? "" : "s"} still on the waiting list {moved === 1 ? "was" : "were"} moved to the new dates. <button type="button" className="btn" onClick={onDone}>Done</button></p>}
+      {moved != null && <p className="notice" role="status">Saved. {moved} work order{moved === 1 ? "" : "s"} still on the waiting list {moved === 1 ? "was" : "were"} updated to match (dates, name, service, notes or hours). Ones already scheduled, done or invoiced were left alone, and prices stay as they are. <button type="button" className="btn" onClick={onDone}>Done</button></p>}
       <div className="row">
         <button className="btn primary" disabled={save.busy}>{save.busy ? "Saving…" : pkg ? "Save package" : "Add package"}</button>
         <button type="button" className="btn" onClick={onDone}>Cancel</button>

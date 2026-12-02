@@ -1,14 +1,14 @@
 import type { FastifyPluginAsync } from "fastify";
-import { and, asc, desc, eq, inArray, isNull, max, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, max, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  TRIP_CHARGE_LABEL, areaNames, customerName, daysToRenewal, formatAddress, isTreatedArea, lineAmount, lineTaxRate, nextSeasonDate, packageRenewSchema, packageSchema, packageToLines, propertyPackageSchema,
+  TRIP_CHARGE_LABEL, areaNames, asTreatedArea, customerName, daysToRenewal, formatAddress, isTreatedArea, lineAmount, lineTaxRate, nextSeasonDate, packageRenewSchema, packageSchema, packageToLines, propertyPackageSchema,
   propertyPackageUpdateSchema, roundMissed, taxRateFor, withAreaNote, type PropertyPackageInput, type PackageInput, type PropertyPackageStatus,
 } from "@crewdesk/shared";
 import { tripChargeCents } from "../lib/mapCodes";
 import { liveAgreement } from "../lib/levelBilling";
 import { db } from "../db";
-import { crewMembers, crews, customers, packageLines, packages, properties, propertyAssignments, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitLines, visits } from "../db/schema";
+import { crewMembers, crews, customers, packageLines, packages, properties, propertyAssignments, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitFormEntries, visitLines, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { propertyInCompany, type Tx } from "../lib/crm";
 import { fieldsFor, jobSources, newRecordCustom } from "../lib/customFields";
@@ -203,12 +203,87 @@ async function moveRound(tx: Tx, companyId: string, packageId: string, roundId: 
     .where(and(eq(propertyPackages.packageId, packageId), inArray(propertyPackages.status, CURRENT),
       ...(was ? [sql`${propertyPackageRounds.startDate} is not distinct from ${was.startDate}::date`, sql`${propertyPackageRounds.endDate} is not distinct from ${was.endDate}::date`] : []))))
     .map((e) => e.id);
-  if (!current.length) return 0;
+  if (!current.length) return [];
   await tx.update(propertyPackageRounds).set({ startDate: w.startDate, endDate: w.endDate }).where(and(eq(propertyPackageRounds.roundId, roundId), inArray(propertyPackageRounds.propertyPackageId, current)));
   // Not the ones caught up after their window (no window at all): they're due now.
   return (await tx.update(visits).set({ releaseOn: w.startDate, dueBy: w.endDate, minDaysAfterLast: w.minDays, updatedAt: new Date() })
     .where(and(eq(visits.packageRoundId, roundId), eq(visits.companyId, companyId), inArray(visits.propertyPackageId, current), eq(visits.status, "open"), isNull(visits.date), sql`${visits.releaseOn} is not null`))
-    .returning({ id: visits.id })).length;
+    .returning({ id: visits.id })).map((v) => v.id);
+}
+
+/**
+ * A round's new name, service, crew notes or hours: this season's work orders for it still on the waiting list (no
+ * date, not invoiced) take them, as they'd be made now. What somebody changed on a work order by hand (its title,
+ * notes, hours or a reworded line) is kept, and so is every price. Its service's forms come with a new service.
+ * Returns the work orders changed.
+ */
+async function refreshRound(tx: Tx, companyId: string, packageId: string, old: Round, row: ReturnType<typeof roundRow>) {
+  const changed = new Set<string>();
+  const renamed = old.description !== row.description;
+  const noted = (old.notes ?? null) !== (row.notes ?? null);
+  const hours = (old.budgetedHours ?? null) !== (row.budgetedHours ?? null);
+  const service = old.serviceTypeId !== row.serviceTypeId && !!row.serviceTypeId;
+  if (!renamed && !noted && !hours && !service) return changed;
+  const current = (await tx.select({ id: propertyPackages.id }).from(propertyPackages).where(and(eq(propertyPackages.packageId, packageId), inArray(propertyPackages.status, CURRENT)))).map((e) => e.id);
+  if (hours && current.length) {
+    // The properties' own hours for the round, where they had the round's.
+    await tx.update(propertyPackageRounds).set({ budgetedHours: row.budgetedHours }).where(and(eq(propertyPackageRounds.roundId, old.id), inArray(propertyPackageRounds.propertyPackageId, current),
+      sql`${propertyPackageRounds.budgetedHours} is not distinct from ${old.budgetedHours}::float8`));
+  }
+  const waiting = current.length ? await tx.select().from(visits).where(and(eq(visits.packageRoundId, old.id), eq(visits.companyId, companyId), inArray(visits.propertyPackageId, current),
+    eq(visits.status, "open"), isNull(visits.date), isNull(visits.invoiceId))) : [];
+  if (!waiting.length) return changed;
+  const ids = waiting.map((v) => v.id);
+  const now = new Date();
+  for (const v of waiting) {
+    const set: Partial<typeof visits.$inferInsert> = {};
+    if (renamed && v.title === old.description) set.title = row.description;
+    if (noted && (v.notes ?? null) === (old.notes ?? null)) set.notes = row.notes;
+    if (hours && (v.budgetedHours ?? null) === (old.budgetedHours || null)) set.budgetedHours = row.budgetedHours || null;
+    if (!Object.keys(set).length) continue;
+    await tx.update(visits).set({ ...set, updatedAt: now }).where(eq(visits.id, v.id));
+    changed.add(v.id);
+  }
+  if (hours) {
+    const lines = await tx.update(visitLines).set({ budgetedHours: row.budgetedHours }).where(and(inArray(visitLines.visitId, ids), isNotNull(visitLines.serviceTypeId),
+      sql`${visitLines.budgetedHours} is not distinct from ${old.budgetedHours}::float8`)).returning({ visitId: visitLines.visitId });
+    lines.forEach((l) => changed.add(l.visitId));
+  }
+  if (service) {
+    // The round's line takes the new service: its wording (unless reworded), tax, lawn area and treated area. Its price stays.
+    const [s] = await tx.select().from(serviceTypes).where(eq(serviceTypes.id, row.serviceTypeId!));
+    const [was] = old.serviceTypeId ? await tx.select({ name: serviceTypes.name }).from(serviceTypes).where(eq(serviceTypes.id, old.serviceTypeId)) : [];
+    const lines = await tx.select().from(visitLines).where(and(inArray(visitLines.visitId, ids), old.serviceTypeId ? eq(visitLines.serviceTypeId, old.serviceTypeId) : isNull(visitLines.serviceTypeId), eq(visitLines.sortOrder, 0)));
+    if (s && lines.length) {
+      const names = areaNames(await fieldsFor(companyId, "property"));
+      const settings = await billingSettings(companyId, tx);
+      const custIds = [...new Set(waiting.map((v) => v.customerId))], propIds = [...new Set(waiting.map((v) => v.propertyId).filter((x): x is string => !!x))];
+      const custs = await tx.select().from(customers).where(inArray(customers.id, custIds));
+      const props = propIds.length ? await tx.select().from(properties).where(inArray(properties.id, propIds)) : [];
+      const own = await tx.select({ id: propertyPackageRounds.propertyPackageId, treatedArea: propertyPackageRounds.treatedArea }).from(propertyPackageRounds)
+        .where(and(eq(propertyPackageRounds.roundId, old.id), inArray(propertyPackageRounds.propertyPackageId, current)));
+      const lawnArea = s.defaultLawnArea ?? "whole";
+      for (const l of lines) {
+        const v = waiting.find((x) => x.id === l.visitId)!;
+        const rate = taxRateFor({ settings, customer: custs.find((c) => c.id === v.customerId)!, property: props.find((p) => p.id === v.propertyId) ?? null });
+        const automatic = !!was && [was.name.trim(), withAreaNote(was.name.trim(), l, names)].includes(l.description.trim());
+        const area = own.find((x) => x.id === v.propertyPackageId)?.treatedArea;
+        await tx.update(visitLines).set({
+          serviceTypeId: s.id, description: automatic ? withAreaNote(s.name, { lawnArea, lawnAreaSqFt: null }, names) : l.description, taxRate: lineTaxRate(s.taxable, rate),
+          lawnArea, lawnAreaSqFt: null, treatedArea: isTreatedArea(area) ? area : asTreatedArea(s.treatedArea),
+        }).where(eq(visitLines.id, l.id));
+        changed.add(v.id);
+      }
+      // Forms: the old service's automatic ones off (unless submitted), the new one's on; others stay.
+      const [oldAuto, newAuto] = await Promise.all([autoFormIds(companyId, old.serviceTypeId ? [old.serviceTypeId] : []), autoFormIds(companyId, [s.id])]);
+      const entries = await tx.select({ visitId: visitFormEntries.visitId, formId: visitFormEntries.formId }).from(visitFormEntries).where(inArray(visitFormEntries.visitId, ids));
+      for (const id of [...new Set(lines.map((l) => l.visitId))]) {
+        const keep = entries.filter((e) => e.visitId === id && e.formId && (!oldAuto.includes(e.formId) || newAuto.includes(e.formId))).map((e) => e.formId!);
+        await syncVisitForms(tx, companyId, [id], await formsFor(companyId, [...new Set([...keep, ...newAuto])]));
+      }
+    }
+  }
+  return changed;
 }
 
 /** The rounds' work orders that haven't been given a date yet (and aren't invoiced): the ones a pause or a cancel takes back. */
@@ -521,8 +596,9 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /**
-   * Rounds keep their ids, so work orders already made stay linked. A round's new window also moves
-   * its work orders still on the waiting list; ones with a date, and every price, are left alone.
+   * Rounds keep their ids, so work orders already made stay linked. This season's work orders still on the waiting
+   * list take a round's changes (window, minimum days, name, service, crew notes, hours); ones with a date, done or
+   * invoiced, and every price, are left alone.
    */
   app.put<{ Params: { id: string } }>("/:id", admin, async (req) => {
     const body = parse(packageSchema, req.body);
@@ -536,17 +612,24 @@ const routes: FastifyPluginAsync = async (app) => {
       const gone = have.filter((h) => !kept.has(h.id)).map((h) => h.id);
       if (gone.length) await tx.delete(packageLines).where(inArray(packageLines.id, gone));
       let moved = 0;
+      const updated = new Set<string>();
       for (const [i, r] of body.rounds.entries()) {
         const row = roundRow(p.id, r, i);
         const old = r.id ? have.find((h) => h.id === r.id) : undefined;
         if (!old) { await tx.insert(packageLines).values(row); continue; }
         await tx.update(packageLines).set(row).where(eq(packageLines.id, old.id));
-        if (old.startDate !== row.startDate || old.endDate !== row.endDate || (old.minDays ?? null) !== row.minDays) moved += await moveRound(tx, req.user.companyId, p.id, old.id, row, old);
+        if (old.startDate !== row.startDate || old.endDate !== row.endDate || (old.minDays ?? null) !== row.minDays) {
+          const ids = await moveRound(tx, req.user.companyId, p.id, old.id, row, old);
+          moved += ids.length;
+          ids.forEach((id) => updated.add(id));
+        }
+        (await refreshRound(tx, req.user.companyId, p.id, old, row)).forEach((id) => updated.add(id));
       }
       if (body.name !== p.name) await tx.update(propertyPackages).set({ packageName: body.name }).where(and(eq(propertyPackages.packageId, p.id), ne(propertyPackages.status, "cancelled")));
-      return moved;
+      return { moved, updated: updated.size };
     });
-    return { ...(await packageList(req.user.companyId, true, p.id))[0], movedWorkOrders: moved };
+    // How many of this season's work orders on the waiting list took the changes (`movedWorkOrders`: new dates).
+    return { ...(await packageList(req.user.companyId, true, p.id))[0], movedWorkOrders: moved.moved, updatedWorkOrders: moved.updated };
   });
 
   /** A new package with the same rounds, to change into another program. */
