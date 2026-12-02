@@ -478,10 +478,10 @@ export function TextMessagesTab() {
   return (
     <>
       {settings.data && !settings.data.connected && <p className="notice" style={{ margin: 0 }}>Texting isn&apos;t connected yet, so nothing new comes in here. {can("owner", "customers") ? <Link href="/settings/integrations">Connect Talkroute</Link> : "The owner connects it under Settings → Integrations."}</p>}
-      {/* Above the conversations: my quiet hours at the left, New Text Message at the right. */}
+      {/* Above the conversations: my quiet hours at the left, Send Text Message at the right. */}
       <div className="txt-bar">
         {settings.data && <div className="txt-mine"><span className="muted">Text notifications on my phone:</span> <QuietHours value={settings.data.myQuiet} label="My quiet hours" onSave={(quiet) => void api("/texting/settings/quiet", { method: "PUT", body: { quiet } }).then(() => settings.reload())} /></div>}
-        <button type="button" className="btn primary txt-new" onClick={() => setStarting(true)} title="Start a conversation with a customer, an employee or a number you type">New Text Message</button>
+        <button type="button" className="btn primary txt-new" onClick={() => setStarting(true)} title="Start a conversation with a customer, an employee or a number you type">Send Text Message</button>
       </div>
       <div className="card txt-pane" data-lkeep="">
         <aside className={`txt-list${open ? " has-open" : ""}`} aria-label="Conversations">
@@ -526,7 +526,7 @@ export function TextMessagesTab() {
         </aside>
         <section className={`txt-thread${open ? " is-open" : ""}`} aria-label="Conversation">
           {open ? <Conversation key={open} id={open} onBack={() => pick(null)} onChanged={() => { void list.reload(); changed(); }} onGone={() => { pick(null); void list.reload(); changed(); }} />
-            : <div className="txt-hello"><span className="txt-avatar big" aria-hidden="true"><Icon name="messages" size={26} /></span><strong>Select a conversation to start messaging.</strong><span className="muted">Or press New Text Message to start a new one.</span></div>}
+            : <div className="txt-hello"><span className="txt-avatar big" aria-hidden="true"><Icon name="messages" size={26} /></span><strong>Select a conversation to start messaging.</strong><span className="muted">Or press Send Text Message to start a new one.</span></div>}
         </section>
       </div>
       {starting && <NewConversation onClose={() => setStarting(false)} onOpen={(id) => { setStarting(false); pick(id); void list.reload(); }} />}
