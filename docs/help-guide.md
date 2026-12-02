@@ -1572,7 +1572,8 @@ Homeworks' Text page.
     Talkroute).
   - A text from a number that isn't on a customer shows the number; **File the conversation under a customer…**
     attaches it. A text from someone on your team is filed under their name.
-  - The round **+** starts a new conversation with a customer, an employee or a number you type.
+  - **New Text Message** (the blue button at the top right, above the conversations) starts a new conversation with
+    a customer, an employee or a number you type.
 - **Send Text Messages** (the second tab): pick a **Template** or write the message, then pick who gets it in the
   box on the right: **Customers**, **Groups**, **Employees**, **Crews** or a **Number**. Add as many as you like.
   One person's text goes right away. More than one are lined up and go out a few a minute (carriers slow or block a
