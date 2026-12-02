@@ -100,6 +100,15 @@ describe("customer page", () => {
     expect(s).toMatchObject({ collectedCents: 4000, visitsDone: 1, averageVisitCents: 5000, lastService: today, nextService: plus(today, 1) });
     expect(s.projection.yearCents).toBeGreaterThanOrEqual(6000);
     expect(s.projection.todayCents).toBe(0);
+    // A property's page: only that property's work orders count toward its projection.
+    const other = (await call("POST", "/properties", "office", { street: "3 Pine St", city: "Norman", zip: "73069", billToCustomerId: ID.ann })).body.id;
+    await call("POST", "/visits", "office", { title: "Pine round", customerId: ID.ann, propertyId: other, date: today, lines: [{ description: "Grub control", quantity: 1, unitPriceCents: 9000 }] });
+    const all = (await call("GET", `/customers/${ID.ann}/stats`, "office")).body.projection.yearCents;
+    const oak = (await call("GET", `/customers/${ID.ann}/stats?propertyId=${ID.prop}`, "office")).body.projection.yearCents;
+    const pine = (await call("GET", `/customers/${ID.ann}/stats?propertyId=${other}`, "office")).body.projection.yearCents;
+    expect(pine).toBe(9000);
+    expect(oak + pine).toBe(all);
+    expect((await call("GET", `/customers/${ID.ann}/stats?propertyId=nope`, "office")).status).toBe(400);
     const year = Number(today.slice(0, 4)), month = Number(today.slice(5, 7));
     const p = (await call("GET", `/customers/${ID.ann}/payments?year=${year}&month=${month}`, "office")).body;
     expect(p.years).toContain(year);

@@ -72,10 +72,13 @@ export function CreditForm({ customerId, properties, propertyId, invoiceId, onDo
   );
 }
 
-/** The customer's credits: what's on the account, each credit, and where it was used. */
-export function CustomerCredits({ customerId, properties, onChange }: { customerId: string; properties: { id: string; address: string }[]; onChange?: () => void }) {
+/**
+ * The customer's credits, in the Payments & Credits box on their page: what's on the account, each credit, and where
+ * it was used (take one off an invoice, or void a credit). New credits come from Add credit under the account panel
+ * or Create → Credit….
+ */
+export function CreditsSection({ customerId, onChange }: { customerId: string; onChange?: () => void }) {
   const list = useApi<{ credits: Credit[]; availableCents: number }>(`/credits?customerId=${customerId}`);
-  const [adding, setAdding] = useState(false);
   const [showVoid, setShowVoid] = useState(false);
   const action = useAction();
   const reload = () => { list.reload(); onChange?.(); };
@@ -83,15 +86,11 @@ export function CustomerCredits({ customerId, properties, onChange }: { customer
   const shown = credits.filter((c) => showVoid || c.status !== "void");
   const voided = credits.length - credits.filter((c) => c.status !== "void").length;
   return (
-    <div className="card stack" data-ltitle="Credits">
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <div>
-          <h2 style={{ fontSize: 16, margin: 0 }}>Credits</h2>
-          {list.data && <p className="muted" style={{ margin: "2px 0 0" }}>{list.data.availableCents > 0 ? <><strong className="ok-text">{formatMoney(list.data.availableCents)}</strong> on the account, used on the next invoice</> : "No credit on the account"}</p>}
-        </div>
-        <button className="btn" onClick={() => setAdding(!adding)}>Add credit</button>
+    <div className="stack pc-section">
+      <div className="pc-sub">
+        <h3>Credits</h3>
+        {list.data && <span className="muted">{list.data.availableCents > 0 ? <><strong className="ok-text">{formatMoney(list.data.availableCents)}</strong> on the account, used on the next invoice</> : "No credit on the account"}</span>}
       </div>
-      {adding && <CreditForm customerId={customerId} properties={properties} onDone={() => { setAdding(false); reload(); }} onClose={() => setAdding(false)} />}
       <ErrorBox error={list.error ?? action.error} />
       {shown.length > 0 && (
         <ul className="plain-list credit-list">
@@ -125,7 +124,7 @@ export function CustomerCredits({ customerId, properties, onChange }: { customer
         </ul>
       )}
       {voided > 0 && <button className="linkbtn" onClick={() => setShowVoid(!showVoid)}>{showVoid ? "Hide" : "Show"} voided credits ({voided})</button>}
-      {!list.loading && credits.length === 0 && !adding && <p className="muted" style={{ margin: 0 }}>None yet. Add one for a missed service, a goodwill gesture or a billing correction.</p>}
+      {!list.loading && credits.length === 0 && <p className="muted" style={{ margin: 0 }}>None yet. Add credit (under the account at the top) for a missed service, a goodwill gesture or a billing correction.</p>}
     </div>
   );
 }

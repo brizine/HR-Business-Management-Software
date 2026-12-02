@@ -11,6 +11,7 @@ import { PackageRows, usePackagesOn } from "@/components/packages";
 import { CustomerSeriesList, type SeriesInfo } from "@/components/visit-series";
 import { CustomerBillingRules, describeCustomerRules } from "@/components/billing-rules";
 import { AddPaymentButton } from "@/components/add-payment";
+import { CreditsSection } from "@/components/credits";
 import { Icon } from "@/components/icons";
 
 /**
@@ -51,11 +52,16 @@ export function ReachButtons({ name, phone, email, onText, onEmail, missing }: {
  * turns red once any of it is past due, then uninvoiced work, credits and prepayments; Add payment; and (for a
  * customer) what scheduled work will bring in. On a property's page, that property's account only.
  */
-export function AccountPanel({ customerId, propertyId, onChanged }: { customerId: string | null; propertyId?: string; onChanged?: (message: string) => void }) {
+export function AccountPanel({ customerId, propertyId, onChanged, onAddCredit }: {
+  customerId: string | null; propertyId?: string; onChanged?: (message: string) => void;
+  /** Add credit: the page opens its credit form (the same as Create → Credit…). */
+  onAddCredit?: () => void;
+}) {
   const summary = useApi<Summary>(`/payments/summary?${propertyId ? `propertyId=${propertyId}` : `customerId=${customerId}`}`);
   const s = summary.data;
-  const stats = useApi<Stats>(customerId && !propertyId ? `/customers/${customerId}/stats` : null).data;
   const [showProjection, setShowProjection] = useState(false);
+  // What scheduled work will bring in: the customer's, or on a property's page that property's (asked for when shown).
+  const stats = useApi<Stats>(showProjection && customerId ? `/customers/${customerId}/stats${propertyId ? `?propertyId=${propertyId}` : ""}` : null).data;
   const [period, setPeriod] = useState<"todayCents" | "weekCents" | "monthCents" | "yearCents">("monthCents");
   const pastDue = !!s?.pastDueCents;
   const payer = customerId ?? s?.customerId;
@@ -75,7 +81,8 @@ export function AccountPanel({ customerId, propertyId, onChanged }: { customerId
       </div>
       <div className="acct-actions no-print">
         {payer && <AddPaymentButton start={{ customerId: payer, propertyId }} onDone={(m) => { summary.reload(); onChanged?.(m); }} />}
-        {!propertyId && <button type="button" className="btn" aria-expanded={showProjection} onClick={() => setShowProjection(!showProjection)}>{showProjection ? "Hide" : "Show"} revenue projection</button>}
+        {onAddCredit && <button type="button" className="btn" onClick={onAddCredit}>Add credit</button>}
+        {customerId && <button type="button" className="btn acct-wide" aria-expanded={showProjection} onClick={() => setShowProjection(!showProjection)}>{showProjection ? "Hide" : "Show"} revenue projection</button>}
       </div>
       {showProjection && stats && (
         <div className="acct-projection">
@@ -86,7 +93,7 @@ export function AccountPanel({ customerId, propertyId, onChanged }: { customerId
           </div>
           {stats.projection[period] ? <div className="cp-row"><span>Scheduled work</span><strong>{formatMoney(stats.projection[period])}</strong></div>
             : <p className="muted" style={{ margin: 0 }}>No scheduled work in that time.</p>}
-          <span className="muted" style={{ fontSize: 12 }}>Open work orders to be invoiced, from today on.</span>
+          <span className="muted" style={{ fontSize: 12 }}>Open work orders {propertyId ? "at this property " : ""}to be invoiced, from today on.</span>
         </div>
       )}
     </div>
@@ -278,8 +285,11 @@ export function WorkOrdersBox({ customerId }: { customerId: string }) {
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-/** Payments, by month and year (like Homeworks'). */
-export function PaymentsBox({ customerId }: { customerId: string }) {
+/**
+ * Payments & Credits (one box): their payments, by month and year if picked (All payments opens Billing → Payments for
+ * them), then their credits. data-lkey: it took the Payments box's place, so layouts saved with that box keep it.
+ */
+export function PaymentsAndCredits({ customerId, onCreditsChanged }: { customerId: string; onCreditsChanged?: () => void }) {
   const now = localToday();
   const [year, setYear] = useState<string>("");
   const [month, setMonth] = useState<string>("");
@@ -287,34 +297,40 @@ export function PaymentsBox({ customerId }: { customerId: string }) {
   const years = [...new Set([Number(now.slice(0, 4)), ...(data.data?.years ?? [])])].sort((a, b) => b - a);
   const rows = data.data?.rows ?? [];
   return (
-    <div className="card">
+    <div className="card stack" data-lkey="Payments">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 className="cp-h">Payments</h2>
-        <div className="row" style={{ gap: 6 }}>
-          <Link className="btn" href={`/payments?customerId=${customerId}`}>All payments</Link>
-          <select value={month} disabled={!year} onChange={(e) => setMonth(e.target.value)} aria-label="Month" style={{ width: "auto" }}>
-            <option value="">All months</option>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-          </select>
-          <select value={year} onChange={(e) => { setYear(e.target.value); if (!e.target.value) setMonth(""); }} aria-label="Year" style={{ width: "auto" }}>
-            <option value="">All years</option>{years.map((y) => <option key={y} value={y}>{y}</option>)}
-          </select>
-        </div>
+        <h2 className="cp-h">Payments &amp; Credits</h2>
+        <Link className="btn no-print" href={`/payments?customerId=${customerId}`}>All payments</Link>
       </div>
-      {rows.length ? (
-        <div className="tablewrap">
-          <table>
-            <thead><tr><th>Date</th><th>Invoice</th><th>How</th><th className="num">Amount</th></tr></thead>
-            <tbody>{rows.map((p) => (
-              <tr key={p.id} className={p.status === "void" ? "muted" : undefined}>
-                <td className="nowrap">{fmtDate(p.receivedOn)}</td>
-                <td><Link href={`/invoices/${p.invoiceId}`}>{p.invoiceNumber}</Link></td>
-                <td>{p.methodDetail ?? p.method}{p.reference ? ` #${p.reference}` : ""}{p.status === "pending" ? " (clearing)" : p.status === "void" ? " (void)" : ""}{p.refundedCents ? ` · ${formatMoney(p.refundedCents)} refunded` : ""}</td>
-                <td className="num">{formatMoney(p.amountCents)}</td>
-              </tr>
-            ))}</tbody>
-          </table>
+      <div className="stack pc-section">
+        <div className="pc-sub">
+          <h3>Payments</h3>
+          <div className="row" style={{ gap: 6 }}>
+            <select value={month} disabled={!year} onChange={(e) => setMonth(e.target.value)} aria-label="Month" style={{ width: "auto" }}>
+              <option value="">All months</option>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+            </select>
+            <select value={year} onChange={(e) => { setYear(e.target.value); if (!e.target.value) setMonth(""); }} aria-label="Year" style={{ width: "auto" }}>
+              <option value="">All years</option>{years.map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </div>
         </div>
-      ) : <Empty>{data.loading ? "Loading…" : "No payments found."}</Empty>}
+        {rows.length ? (
+          <div className="tablewrap">
+            <table>
+              <thead><tr><th>Date</th><th>Invoice</th><th>How</th><th className="num">Amount</th></tr></thead>
+              <tbody>{rows.map((p) => (
+                <tr key={p.id} className={p.status === "void" ? "muted" : undefined}>
+                  <td className="nowrap">{fmtDate(p.receivedOn)}</td>
+                  <td><Link href={`/invoices/${p.invoiceId}`}>{p.invoiceNumber}</Link></td>
+                  <td>{p.methodDetail ?? p.method}{p.reference ? ` #${p.reference}` : ""}{p.status === "pending" ? " (clearing)" : p.status === "void" ? " (void)" : ""}{p.refundedCents ? ` · ${formatMoney(p.refundedCents)} refunded` : ""}</td>
+                  <td className="num">{formatMoney(p.amountCents)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : <Empty>{data.loading ? "Loading…" : "No payments found."}</Empty>}
+      </div>
+      <CreditsSection customerId={customerId} onChange={onCreditsChanged} />
     </div>
   );
 }

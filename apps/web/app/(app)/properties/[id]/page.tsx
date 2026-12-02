@@ -106,7 +106,8 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
         <>
         {/* Property Info across the top, with this property's account only at its right. */}
         <PropertyBox property={p} tags={tags} onSaved={property.reload}
-          aside={billTo && can("manager", "customers") ? <AccountPanel key={acctVersion} customerId={billTo.customerId} propertyId={id} onChanged={(m) => setCreditNote(m)} /> : undefined} />
+          aside={billTo && can("manager", "customers") ? <AccountPanel key={acctVersion} customerId={billTo.customerId} propertyId={id} onChanged={(m) => setCreditNote(m)}
+            onAddCredit={() => { setCrediting(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} /> : undefined} />
         <div className="grid cols-2">
           <div className="card">
             <div className="row" style={{ justifyContent: "space-between" }}>

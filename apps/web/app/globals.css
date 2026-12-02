@@ -1653,7 +1653,13 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .acct-row strong { font-weight: 500; }
 .acct-row a { color: #cfe3ff; font-size: 12px; }
 .acct-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.acct-actions > .btn { flex: 1 1 auto; justify-content: center; text-align: center; }
+.acct-actions > .btn { flex: 1 1 0; justify-content: center; text-align: center; white-space: nowrap; }
+.acct-actions > .btn.acct-wide { flex-basis: 100%; }
+/* The Payments & Credits box on a customer's page: a section each. */
+.pc-section { gap: 8px; }
+.pc-section + .pc-section { border-top: 1px solid var(--border); padding-top: 12px; }
+.pc-sub { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.pc-sub h3 { font-size: 14px; margin: 0; }
 .acct-projection { display: flex; flex-direction: column; gap: 6px; }
 @media print {
   .acct-dark, .acct-total, .acct-total.due { background: none; color: #000; box-shadow: none; border-color: #999; }

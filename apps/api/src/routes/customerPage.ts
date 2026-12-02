@@ -130,11 +130,13 @@ const routes: FastifyPluginAsync = async (app) => {
   /**
    * Like Homeworks' Customer Stat box: money collected, owed, past-due invoices, visits done and
    * their average value; plus last and next service, and what open work orders will bring in today,
-   * this week, this month and this year.
+   * this week, this month and this year. With ?propertyId= (a property's page), the projection and next
+   * service count that property's work orders only.
    */
   app.get<{ Params: { id: string } }>("/:id/stats", async (req) => {
     const { companyId } = req.user;
     const c = await customerInCompany(db, companyId, req.params.id);
+    const { propertyId } = parse(z.object({ propertyId: z.string().uuid().optional() }), req.query);
     const today = await companyToday(companyId);
     const dow = new Date(`${today}T12:00:00Z`).getUTCDay();
     const weekEnd = addDays(today, 6 - dow);
@@ -150,7 +152,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const [done] = await db.select({ n: sql<number>`count(*)::int`, cents: sql<number>`coalesce(sum(${value}), 0)::int`, last: sql<string | null>`max(${visits.date})::text` })
       .from(visits).where(and(eq(visits.customerId, c.id), eq(visits.status, "completed")));
     // What's still to be invoiced from work orders (a level billing agreement's covered services are billed by its own invoices).
-    const open = and(eq(visits.customerId, c.id), inArray(visits.status, ["open", "on_site"]), inArray(visits.billing, ["invoice", "level"]));
+    const open = and(eq(visits.customerId, c.id), inArray(visits.status, ["open", "on_site"]), inArray(visits.billing, ["invoice", "level"]),
+      ...(propertyId ? [eq(visits.propertyId, propertyId)] : []));
     const bill = billableValueSql;
     const [proj] = await db.select({
       today: sql<number>`coalesce(sum(${bill}) filter (where ${visits.date} = ${today}::date), 0)::int`,

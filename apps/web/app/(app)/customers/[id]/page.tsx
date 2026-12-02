@@ -13,7 +13,7 @@ import { LinkedTodos } from "@/components/todos";
 import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { CustomerBilling } from "@/components/invoices";
-import { CreditForm, CustomerCredits } from "@/components/credits";
+import { CreditForm } from "@/components/credits";
 import { CustomerLevelBilling } from "@/components/level-billing";
 import { CancelForm, CustomerFields, PropertyFields, TagChips, TagPicker, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { FieldInput, NewFieldModal, fieldsChanged, useCustomFields } from "@/components/custom-fields";
@@ -27,7 +27,7 @@ import { CustomerCalls, CustomerTexts } from "@/components/texting";
 import { CustomerAutomations } from "@/components/automations";
 import { CardExemptToggle } from "@/components/waitlist";
 import { CustomerForms } from "@/components/visit-forms";
-import { AccountPanel, CallNotes, ReachButtons, CustomerNotesBox, InvoiceDefaultsBox, PaymentsBox, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
+import { AccountPanel, CallNotes, ReachButtons, CustomerNotesBox, InvoiceDefaultsBox, PaymentsAndCredits, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
 
 /**
  * A customer's page, laid out like Homeworks': Send, Create and More menus; tabs for details,
@@ -164,7 +164,8 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
         <>
         {/* Customer Info across the top, with their account at its right; then two columns of boxes. */}
         <CustomerInfoBox customer={c} tags={tags} more={more} setMore={setMore} onSaved={reload}
-          aside={<AccountPanel key={`acct-${creditVersion}-${version}`} customerId={id} onChanged={(m) => { setNotice(m); setCreditVersion((v) => v + 1); }} />} />
+          aside={<AccountPanel key={`acct-${creditVersion}-${version}`} customerId={id} onChanged={(m) => { setNotice(m); setCreditVersion((v) => v + 1); }}
+            onAddCredit={() => { setCrediting(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} />} />
         <div className="cp-grid" data-lcolumns="" data-lkey="detail columns">
           <div className="cp-col">
             <CustomerNotesBox key={`notes-${c.updatedAt}`} customer={c} onSaved={reload} />
@@ -195,7 +196,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             </div>
             <LinkedEstimates customerId={id} />
             <CustomerBilling customerId={id} key={`billing-${creditVersion}`} hideSummary />
-            <PaymentsBox customerId={id} key={`pays-${creditVersion}`} />
+            <PaymentsAndCredits customerId={id} key={`pays-${creditVersion}`} onCreditsChanged={() => setCreditVersion((v) => v + 1)} />
             <StatsBox customerId={id} />
             <LinkedTodos customerId={id} customer={{ id, name: customerName(c) }} />
           </div>
@@ -219,8 +220,6 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
               ) : <p className="muted" style={{ margin: 0 }}>None. Add a spouse, property manager or accounts payable contact with Edit.</p>}
             </div>
             <CustomerLevelBilling customerId={id} />
-            <CustomerCredits key={`credits-${creditVersion}`} customerId={id} onChange={() => setCreditVersion((v) => v + 1)}
-              properties={propOptions.map((p: any) => ({ id: p.id, address: [p.street, p.city].filter(Boolean).join(", ") }))} />
             {c.cancellations.length > 0 && (
               <div className="card">
                 <h2 className="cp-h">Made Inactive</h2>

@@ -571,7 +571,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     - **Their account** (the dark panel): what they owe on sent invoices (**Outstanding**) in a big grey box that
       turns red, with the amount past due, once any of it is past due; then **Uninvoiced** (finished work that isn't
       on an invoice yet), **Credits** and **Prepayments** (with **see** for their prepayments on Billing →
-      Payments). **Add payment** opens the Add Payment box (see **Payments** under Invoices). **Show revenue
+      Payments). Under it: **Add payment** opens the Add Payment box (see **Payments** under Invoices), **Add
+      credit** opens the credit form at the top of the page (see **Credits** under Invoices), and **Show revenue
       projection** shows what scheduled work brings in today, this week, this month or this year.
     - **Customer Info** (it used to be called Main Info): type, name, **Cell Phone**, email, billing address, tags and
       **Preferred payment** (how they usually pay: **Autopay credit card** to start, **Autopay ACH (bank account)**,
@@ -594,7 +595,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       and a line such as *7 rounds · 2 done · 4 on the waiting list* (click it for the rounds), with **Edit**,
       **Pause** and **Cancel** on the row; to add one, **Add work order → Package Work Order**.
     - **Properties**, with when each was last serviced and next scheduled.
-    - **Estimates**, **Invoices**, and **Payments** (pick a month and year).
+    - **Estimates** and **Invoices**.
+    - **Payments & Credits:** one box with their **Payments** (pick a month and year; **All payments** opens
+      Billing → Payments for them) and below them their **Credits** (each with what's left and **Void**).
     - **Customer stats** (collected, owed, average visit value, work orders done, past-due invoices, last and next
       service) and **To-dos**.
   - **Right column:**
@@ -603,8 +606,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       happened with them, newest first.
     - **Cards & bank accounts on file**, **Invoice settings** (days to pay, discount, notes on their invoices,
       PO, sales tax, autopay; **Change** edits them), **Customer portal** (the emails that can sign in, and
-      **View as customer**), **Other contacts**, **Credits**, when it was made inactive and why, and photos and
-      documents.
+      **View as customer**), **Other contacts**, when it was made inactive and why, and photos and documents.
   - **Their own invoice defaults** (Edit → "Their invoices and estimates"): **Discount %**, **Days to pay** and
     **Notes on their invoices**. New invoices use their days to pay and notes. Invoices made from work orders also
     get their discount. The invoice and estimate forms start with their discount filled in.
@@ -613,7 +615,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   bill-to customer's tags (e.g. properties whose customer is tagged Commercial).
 - **Property page:** the **Property Info** box across the top, with the property's own **account** at its right (the
   same dark panel as on a customer's page, for this property only: outstanding in a grey box that turns red once
-  any is past due, then uninvoiced, credits and prepayments, with **Add payment**), the
+  any is past due, then uninvoiced, credits and prepayments, with **Add payment**, **Add credit** and **Show revenue
+  projection**, which counts only this property's work orders), the
   **People** on it, then the **Work orders** box (the property's
   work orders coming up and done lately, with any **packages** it's on listed at the top) and its to-dos. At the
   top right, like a customer's page: the **phone**, **text** and **email** icons (for the bill-to: call them in
@@ -996,7 +999,8 @@ billing; admins change prices).
 - **Statuses:** Draft, Unpaid, Overdue (past the due date), Partly paid, Paid, Void. The tabs (Open, Overdue, Drafts,
   To mail, Paid, Void, All) and search (invoice number, customer, address, PO) find them; the total due shows at the top.
 - **Customer page:** the account panel (at the right of Customer Info) shows outstanding (red once any is past due),
-  uninvoiced, credits and prepayments; the **Invoices** and **Payments** boxes list theirs (**All payments** opens Billing → Payments for them).
+  uninvoiced, credits and prepayments; the **Invoices** and **Payments & Credits** boxes list theirs (**All payments**
+  opens Billing → Payments for them).
 - **Bigcapital (your books):** when Bigcapital is connected (Settings → Integrations), Crewdesk sends billing to it as it
   happens: the customer the first time one of their invoices is sent (and any later changes to their name, email, phone
   or address); each sent invoice with the same number, each line in its service's income account; edits to an unpaid
@@ -1007,8 +1011,8 @@ billing; admins change prices).
   Integrations lists anything still waiting. Sample customers are only sent from the test company, never to the real
   books.
 - **Credits:** give a customer credit for a missed or incomplete service, a goodwill gesture, a billing correction, a
-  referral reward or a prepay discount. **Add credit** on the customer's page (**Create ▾ → Credit…**, or the **Credits**
-  box), on a property's page (**Create ▾ → Credit…**: credit only for that property's invoices), or on an invoice. Enter the amount, the reason, and a
+  referral reward or a prepay discount. **Add credit** under the account panel on the customer's page (or **Create ▾ →
+  Credit…**), on a property's page (the same two places: credit only for that property's invoices), or on an invoice. Enter the amount, the reason, and a
   **description the customer sees** ("Missed the back yard on 5/12"); a note for the office is optional. Then choose
   where it goes: **on open invoices now** (oldest first), **kept on the account for the next invoice**, or on one
   invoice. A credit lowers what's owed: the invoice shows it ("Credit CR-3 −$20.00" on the PDF, "Credit: …" in the
@@ -1017,7 +1021,7 @@ billing; admins change prices).
   used on that property's invoices.
   - **On an invoice:** the **Credits** box lists the credit on it; **Take off** puts it back on the account; **Use
     credit** puts account credit on this invoice (choose the credit and amount).
-  - **Void** a credit (Credits box on the customer's page) if it was a mistake: it comes off any invoices it was on
+  - **Void** a credit (**Payments & Credits** box on the customer's page) if it was a mistake: it comes off any invoices it was on
     and they owe it again. Voiding an invoice puts its credit back on the account. An invoice with credit on it can't
     be edited until the credit is taken off.
   - **Bigcapital:** each credit becomes a credit note (CR-number) in **4900 Discounts and Refunds**, applied to the
