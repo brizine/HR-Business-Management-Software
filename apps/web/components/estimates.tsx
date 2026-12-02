@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   asTreatedArea, type TreatedArea,
-  ESTIMATE_STATUS_LABELS, INCOME_ACCOUNTS, depositCents, describeDepositRule, describePricing, estimateLineAmount, estimateTotals, formatMoney, lineMaterialCents, lineTaxRate, priceFor, taxRateFor, type EstimateStatus as Status, lineTextFor, rewordForArea, withAreaNote,
+  ESTIMATE_STATUS_LABELS, INCOME_ACCOUNTS, depositCents, describeDepositRule, estimateLineAmount, estimateTotals, formatMoney, lineMaterialCents, lineTaxRate, priceFor, taxRateFor, type EstimateStatus as Status, lineTextFor, rewordForArea, withAreaNote,
 } from "@crewdesk/shared";
 import { api, fmtDate, today } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
@@ -273,7 +273,6 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
                   <input aria-label={`Line ${i + 1} description`} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} placeholder="Description" />
                   {usesLawnArea(s) && <LineAreaPicker label={`Line ${i + 1} lawn area`} value={l.area} onChange={(a) => setArea(i, a)} property={propFor(l)} sizes={sizes} />}
                   {s && <TreatedAreaPicker label={`Line ${i + 1} chemical treated area`} value={l.treatedArea} onChange={(treatedArea) => setLine(i, { treatedArea })} />}
-                  {s && <span className="muted" style={{ fontSize: 12 }}>{describePricing(s)}</span>}
                 </div>
                 <label>Qty<input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} /></label>
                 <label>Rate<input aria-label={`Line ${i + 1} price`} inputMode="decimal" placeholder="0.00" value={l.price} onChange={(e) => setLine(i, { price: e.target.value })} /></label>

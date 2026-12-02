@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  INCOME_ACCOUNTS, INVOICE_STATUS_LABELS, describePricing, formatMoney, invoiceTotals, lineAmount, lineTaxRate, priceFor, taxRateFor, type EstimateDepositSettings, type InvoiceStatus, lineTextFor, rewordForArea, withAreaNote,
+  INCOME_ACCOUNTS, INVOICE_STATUS_LABELS, formatMoney, invoiceTotals, lineAmount, lineTaxRate, priceFor, taxRateFor, type EstimateDepositSettings, type InvoiceStatus, lineTextFor, rewordForArea, withAreaNote,
 } from "@crewdesk/shared";
 import Link from "next/link";
 import { api, fmtDate, today } from "@/lib/api";
@@ -181,7 +181,7 @@ export function InvoiceFields({ value, onChange, lockCustomer, fresh }: { value:
                     {(services.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                   </select>
                   {usesLawnArea(s) && <LineAreaPicker label={`Line ${i + 1} lawn area`} value={l.area} onChange={(a) => setArea(i, a)} property={property} sizes={sizes} />}
-                  {s && <div className="muted" style={{ fontSize: 12 }}>{describePricing(s)}{unpriced ? " · add the lawn size to price it" : ""}</div>}
+                  {s && unpriced && <div className="muted" style={{ fontSize: 12 }}>Add the lawn size to price it</div>}
                   {!s && (
                     <select aria-label={`Line ${i + 1} income account`} value={l.incomeAccountCode} onChange={(e) => setLine(i, { incomeAccountCode: e.target.value })} style={{ marginTop: 4 }}>
                       {INCOME_ACCOUNTS.map((a) => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)}
