@@ -780,6 +780,7 @@ export function SendTextsTab() {
   const [done, setDone] = useState<{ text: string; skipped: { name: string; reason: string }[] } | null>(null);
   const [later, setLater] = useState<string | null>(null);
   const [groupName, setGroupName] = useState("");
+  const groupInput = useRef<HTMLInputElement>(null);
   const [groupsKey, setGroupsKey] = useState(0);
   const [editing, setEditing] = useState<Recipient | null>(null);
   const [phone, setPhone] = useState("");
@@ -885,10 +886,17 @@ export function SendTextsTab() {
         {kind === "groups" && (
           <div className="card txt-card">
             <h3>Add Customer Group</h3>
-            <form className="stack" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); group.run(async () => { await api("/texting/groups", { body: { name: groupName } }); setGroupName(""); setGroupsKey((k) => k + 1); }); }}>
-              <label><span>Group Name <span className="hwf-star">*</span></span><input value={groupName} maxLength={80} onChange={(e) => setGroupName(e.target.value)} /></label>
+            {/* Always clickable: with no name it says so. A new group opens its members right away, to add customers to it. */}
+            <form className="stack" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); group.run(async () => {
+              const name = groupName.trim();
+              if (!name) { groupInput.current?.focus(); throw new Error("Type a name for the group first."); }
+              const g = await api<{ id: string; name: string }>("/texting/groups", { body: { name } });
+              setGroupName(""); setGroupsKey((k) => k + 1);
+              setEditing({ id: g.id, name: g.name, detail: "", ok: true });
+            }); }}>
+              <label><span>Group Name <span className="hwf-star">*</span></span><input ref={groupInput} value={groupName} maxLength={80} onChange={(e) => setGroupName(e.target.value)} /></label>
               <ErrorBox error={group.error} />
-              <div className="txt-send-btn"><button className="btn hw-and" disabled={group.busy || !groupName.trim()}>Add Group</button></div>
+              <div className="txt-send-btn"><button className="btn hw-and" disabled={group.busy}>{group.busy ? "Adding…" : "Add Group"}</button></div>
             </form>
           </div>
         )}

@@ -1579,9 +1579,9 @@ Homeworks' Text page.
   One person's text goes right away. More than one are lined up and go out a few a minute (carriers slow or block a
   burst); **Messages History** shows how many have gone, any that didn't, and who was left out and why (no mobile
   number, replied STOP, a sample customer, or the same number twice). **Stop** drops what hasn't gone yet.
-  - **Groups:** on the Groups tab, type a name under **Add Customer Group** and press **Add Group**. The person
-    icon opens its members (add customers or employees with **+**, take them out with **×**), the pencil renames
-    it, and the red × deletes it.
+  - **Groups:** on the Groups tab, type a name under **Add Customer Group** and press **Add Group**; its members box
+    opens right away to add customers or employees. Later, the person icon beside a group opens its members (add
+    customers or employees with **+**, take them out with **×**), the pencil renames it, and the red × deletes it.
 - **Text Message Templates** opens Resources → Templates, where text templates are kept.
 - **Error Log:** texts that didn't go, with the date, what Talkroute said, and the number.
 - **From the Customers page:** **Send ▾ → Text N customers…** texts the customers ticked (or everyone the list
