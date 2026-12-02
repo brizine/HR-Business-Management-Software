@@ -29,8 +29,10 @@ describe("product costs", () => {
 
   it("needs a name and a use unit, and empty text becomes null", () => {
     expect(productSchema.safeParse({ name: "X" }).success).toBe(false);
-    const p = productSchema.parse({ name: "X", useUnit: "ounces liquid", manufacturer: "  ", epaRegNo: "" });
-    expect(p).toMatchObject({ manufacturer: null, epaRegNo: null, productType: "other", trackRecords: true, rates: [] });
+    const p = productSchema.parse({ name: "X", useUnit: "ounces liquid", customerNote: "  ", epaRegNo: "" });
+    expect(p).toMatchObject({ customerNote: null, epaRegNo: null, productType: "other", trackRecords: true, rates: [] });
+    // Fields the form no longer has aren't kept.
+    expect(productSchema.parse({ name: "X", useUnit: "ounces liquid", manufacturer: "Acme" })).not.toHaveProperty("manufacturer");
   });
 });
 
