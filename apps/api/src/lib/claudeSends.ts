@@ -3,6 +3,7 @@ import { z } from "zod";
 import { TEXT_MAX, customerName, formatPhone, isAutopayPreference, paymentMethodLabel, systemTemplate, textSegments } from "@crewdesk/shared";
 import { db } from "../db";
 import { customerContacts, customers, estimates, invoices } from "../db/schema";
+import { billToEmailFor } from "./billTo";
 import { emailTransport } from "./channels";
 import { confirm, customerOf, id, manager, money, write, type WriteTool } from "./claudeChanges";
 import type { Ctx } from "./mcp";
@@ -130,16 +131,18 @@ export const SEND_TOOLS: WriteTool[] = [
       const balance = Math.max(0, inv.totalCents - inv.paidCents - inv.creditedCents);
       const lines = [`Send ${label} (${money(inv.totalCents)}${balance !== inv.totalCents ? `, ${money(balance)} still owed` : ""}) to ${customerName(c)}${inv.sentOn ? `. It was sent before, on ${inv.sentOn}; this sends it again` : ""}:`];
       if (inv.number == null) lines.push("• It's a draft: it gets its invoice number now.");
+      // Its property's bill to email, else the customer's, else their email (as Crewdesk's Send does).
+      const to = await billToEmailFor(c, inv.propertyId);
       if (via.includes("email")) {
-        if (!c.email) throw new ToolError(`${customerName(c)} has no email address on file. Send it by paper, or add their email in Crewdesk first.`);
+        if (!to) throw new ToolError(`${customerName(c)} has no email address on file. Send it by paper, or add their email in Crewdesk first.`);
         emailReady();
         const copies = (await db.select({ email: customerContacts.email }).from(customerContacts)
-          .where(and(eq(customerContacts.customerId, c.id), eq(customerContacts.getsInvoices, true), isNotNull(customerContacts.email)))).map((x) => x.email!).filter((x) => x !== c.email);
+          .where(and(eq(customerContacts.customerId, c.id), eq(customerContacts.getsInvoices, true), isNotNull(customerContacts.email)))).map((x) => x.email!).filter((x) => x !== to);
         const tpl = chosen.email ?? { subject: systemTemplate("invoice_email")!.subject!, body: systemTemplate("invoice_email")!.body };
         const vars = await templateVars(companyId, { invoiceId: inv.id, message: a.message });
         if (inv.number == null) vars.INVOICE_NUMBER = "[its new number]";
         const m = await renderTemplateEmail(companyId, tpl, vars);
-        lines.push(`• Email to ${c.email}${copies.length ? `, copied to ${copies.join(", ")}` : ""}${chosen.attachPdf || !chosen.email ? ", with the invoice's PDF attached" : ""}.`, `  Subject: ${quoted(m.subject)}`, "  The email says:", indent(excerpt(m.text)));
+        lines.push(`• Email to ${to}${copies.length ? `, copied to ${copies.join(", ")}` : ""}${chosen.attachPdf || !chosen.email ? ", with the invoice's PDF attached" : ""}.`, `  Subject: ${quoted(m.subject)}`, "  The email says:", indent(excerpt(m.text)));
       }
       if (via.includes("paper")) lines.push("• It goes on the print queue to be mailed (Invoices → To mail).");
       if (phone) {
@@ -154,10 +157,10 @@ export const SEND_TOOLS: WriteTool[] = [
       if (autopay) lines.push(`• Then autopay charges what's still owed (up to ${money(balance)}) to ${paymentMethodLabel(method)}, as it does when the invoice is sent from Crewdesk.`);
       return {
         preview: lines.join("\n"),
-        stamp: [inv.updatedAt.toISOString(), inv.status, inv.totalCents, inv.paidCents, inv.creditedCents, c.email, phone, preferred, method?.id, a.via ? "" : own.join("+")].join("|"),
+        stamp: [inv.updatedAt.toISOString(), inv.status, inv.totalCents, inv.paidCents, inv.creditedCents, to, phone, preferred, method?.id, a.via ? "" : own.join("+")].join("|"),
         apply: async () => {
           const r = await ctx.send("POST", `/invoices/${inv.id}/send`, { via, ...(a.message ? { message: a.message } : {}) });
-          const went = [via.includes("text") && !r.textError && `texted to ${formatPhone(phone)}`, via.includes("email") && `emailed to ${c.email}`, via.includes("paper") && "on the print queue"].filter(Boolean).join(" and ") || "with no message";
+          const went = [via.includes("text") && !r.textError && `texted to ${formatPhone(phone)}`, via.includes("email") && `emailed to ${to}`, via.includes("paper") && "on the print queue"].filter(Boolean).join(" and ") || "with no message";
           const paid = r.autopay ? (r.autopay.ok ? "; autopay charged the card or account on file" : `; autopay didn't go through: ${r.autopay.error}`) : "";
           return { data: { invoice: r.number, status: r.status, autopay: r.autopay ?? null, textError: r.textError ?? null }, summary: `Sent invoice #${r.number} to ${customerName(c)}, ${went}${r.textError ? `; the text didn't go: ${r.textError}` : ""}${paid}` };
         },

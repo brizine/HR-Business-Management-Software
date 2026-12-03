@@ -32,8 +32,8 @@ type Property = {
   gateCode: string | null; pets: string | null; accessNotes: string | null; notes: string | null;
   measurementId: string | null; preferredCrewId?: string | null; notifyBefore?: NotifyBefore | null; chemicalNotice?: string | null;
   cardExemptReason?: string | null; cardExemptAt?: string | null;
-  preferredPayment?: PreferredPayment | null; paymentMethodId?: string | null;
-  assignments?: { customerId: string; role: string; endDate: string | null; preferredPayment?: PreferredPayment }[];
+  preferredPayment?: PreferredPayment | null; paymentMethodId?: string | null; billingEmail?: string | null;
+  assignments?: { customerId: string; role: string; endDate: string | null; preferredPayment?: PreferredPayment; email?: string | null; billingEmail?: string | null }[];
 };
 
 /**
@@ -177,7 +177,8 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
         </div>
         {/* How this property pays: the customer's way unless it has its own, and the card it pays with. */}
         <PropertyPaymentFields propertyId={p.id} customerId={billTo?.customerId ?? null} preferredPayment={p.preferredPayment ?? null}
-          customerPreferred={billTo?.preferredPayment ?? null} paymentMethodId={p.paymentMethodId ?? null} onSaved={onSaved} />
+          customerPreferred={billTo?.preferredPayment ?? null} paymentMethodId={p.paymentMethodId ?? null}
+          billingEmail={p.billingEmail ?? null} customerBillEmail={billTo?.billingEmail?.trim() || billTo?.email?.trim() || null} onSaved={onSaved} />
         <div className="prop-item wide" aria-label="Card on file">
           <CardExemptToggle what="property" on={!!p.cardExemptAt} reason={p.cardExemptReason ?? ""} placeholder="Why (e.g. commercial account, net 30)" busy={act.busy}
             exempting={exempting} setExempting={setExempting} draft={reason} setDraft={setReason} onSave={exempt} />

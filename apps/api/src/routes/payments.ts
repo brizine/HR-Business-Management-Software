@@ -51,9 +51,10 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Takes the payment. */
   app.post("/", async (req) => takePayment(req.user.companyId, req.user.sub, parse(takePaymentSchema, req.body)));
 
-  /** Property Info → Preferred Payment, and the card the property pays with. */
+  /** Property Info → Preferred Payment, the card the property pays with, and its bill to email (blank: the customer's). */
   app.put<{ Params: { id: string } }>("/property/:id", async (req) => {
-    const b = parse(z.object({ preferredPayment: z.enum(PREFERRED_PAYMENTS).nullable().optional(), paymentMethodId: id.nullable().optional() }), req.body);
+    const billingEmail = z.string().trim().toLowerCase().max(254).email("Enter a valid bill to email").or(z.literal("")).nullable().optional();
+    const b = parse(z.object({ preferredPayment: z.enum(PREFERRED_PAYMENTS).nullable().optional(), paymentMethodId: id.nullable().optional(), billingEmail }), req.body);
     return setPropertyPayment(req.user.companyId, req.params.id, b);
   });
 };

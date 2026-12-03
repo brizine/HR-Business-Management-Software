@@ -30,9 +30,14 @@ export function PreferredPaymentSelect({ customerId, value, onSaved }: { custome
  * Property Info → Preferred Payment (blank: the same as the customer) and the card it pays with (blank: the
  * customer's default): for property managers who pay from different accounts.
  */
-export function PropertyPaymentFields({ propertyId, customerId, preferredPayment, customerPreferred, paymentMethodId, onSaved }: {
-  propertyId: string; customerId: string | null; preferredPayment: PreferredPayment | null; customerPreferred: PreferredPayment | null; paymentMethodId: string | null; onSaved: () => void;
+export function PropertyPaymentFields({ propertyId, customerId, preferredPayment, customerPreferred, paymentMethodId, billingEmail, customerBillEmail, onSaved }: {
+  propertyId: string; customerId: string | null; preferredPayment: PreferredPayment | null; customerPreferred: PreferredPayment | null; paymentMethodId: string | null;
+  /** This property's own bill to email, and where its invoices go without one (the customer's bill to email, else their email). */
+  billingEmail: string | null; customerBillEmail: string | null; onSaved: () => void;
 }) {
+  const [email, setEmail] = useState(billingEmail ?? "");
+  useEffect(() => setEmail(billingEmail ?? ""), [billingEmail]);
+  const saveEmail = () => { if (email.trim() !== (billingEmail ?? "")) save({ billingEmail: email.trim() || null }); };
   const data = useApi<{ stripe: { mode: string } | null; methods: SavedMethod[] }>(customerId ? `/customers/${customerId}/payment-methods` : null);
   const act = useAction();
   const save = (body: object) => act.run(async () => { await api(`/payments/property/${propertyId}`, { method: "PUT", body }); onSaved(); });
@@ -60,6 +65,13 @@ export function PropertyPaymentFields({ propertyId, customerId, preferredPayment
           </select>
         </div>
       )}
+      <div className="prop-item" aria-label="Bill to email">
+        <label className="prop-label" htmlFor="prop-bill-email">Bill to email</label>
+        <input id="prop-bill-email" type="email" autoComplete="off" value={email} disabled={act.busy}
+          placeholder={customerBillEmail ? `Same as customer (${customerBillEmail})` : "Same as customer"}
+          title="This property's invoices, receipts and billing notices go here. Leave blank to use the customer's."
+          onChange={(e) => setEmail(e.target.value)} onBlur={saveEmail} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveEmail(); } }} />
+      </div>
       {act.error && <div className="prop-item wide bad-text">{act.error}</div>}
     </>
   );

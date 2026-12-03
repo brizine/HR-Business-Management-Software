@@ -78,6 +78,8 @@ const customerFields = z.object({
   lastName: optText(80),
   companyName: optText(160),
   email: optEmail,
+  /** Bill to email: invoices, receipts and billing notices go here instead of their email (blank: their email). */
+  billingEmail: optEmail,
   phone: optPhone,
   altPhone: optPhone,
   billingStreet: optText(200),
@@ -112,9 +114,18 @@ const customerFields = z.object({
  * How a customer gets invoices and estimates unless someone chooses: by text when they have a cell
  * phone (text is the default), else by email, else on paper mailed to their billing address.
  */
-export function defaultDelivery(c: { phone?: unknown; email?: unknown; billingStreet?: unknown }): DeliveryMethod[] {
+export function defaultDelivery(c: { phone?: unknown; email?: unknown; billingEmail?: unknown; billingStreet?: unknown }): DeliveryMethod[] {
   const has = (v: unknown) => typeof v === "string" && !!v.trim();
-  return has(c.phone) ? ["text"] : has(c.email) ? ["email"] : has(c.billingStreet) ? ["paper"] : ["text"];
+  return has(c.phone) ? ["text"] : has(c.email) || has(c.billingEmail) ? ["email"] : has(c.billingStreet) ? ["paper"] : ["text"];
+}
+
+/**
+ * Where invoices, receipts and billing notices are emailed: the property's bill to email (for that property's
+ * invoices), else the customer's bill to email, else their email. Null: nowhere to email them.
+ */
+export function billToEmail(c: { email?: string | null; billingEmail?: string | null }, p?: { billingEmail?: string | null } | null): string | null {
+  const v = (s?: string | null) => s?.trim() || null;
+  return v(p?.billingEmail) ?? v(c.billingEmail) ?? v(c.email);
 }
 const withDelivery = (v: unknown) =>
   v && typeof v === "object" && !Array.isArray(v) && (v as { delivery?: unknown }).delivery === undefined ? { ...v, delivery: defaultDelivery(v) } : v;
@@ -123,7 +134,7 @@ const withDelivery = (v: unknown) =>
 function checkCustomer(c: z.infer<typeof customerFields>, ctx: z.RefinementCtx) {
   if (!c.firstName && !c.lastName && !c.companyName) ctx.addIssue({ code: "custom", path: ["lastName"], message: "Enter a name or a company name" });
   if (c.kind !== "residential" && !c.companyName) ctx.addIssue({ code: "custom", path: ["companyName"], message: "Enter the company or HOA name" });
-  if (c.delivery.includes("email") && !c.email) ctx.addIssue({ code: "custom", path: ["email"], message: "Email delivery needs an email address" });
+  if (c.delivery.includes("email") && !c.email && !c.billingEmail) ctx.addIssue({ code: "custom", path: ["email"], message: "Email delivery needs an email address" });
   if (c.delivery.includes("text") && !c.phone) ctx.addIssue({ code: "custom", path: ["phone"], message: "Text delivery needs a phone number" });
   if (c.delivery.includes("paper") && !c.billingStreet) ctx.addIssue({ code: "custom", path: ["billingStreet"], message: "Paper delivery needs a billing address" });
 }

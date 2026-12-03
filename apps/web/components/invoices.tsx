@@ -237,12 +237,14 @@ export function InvoiceFields({ value, onChange, lockCustomer, fresh }: { value:
  */
 export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: (msg?: string) => void; onClose: () => void }) {
   const cust = invoice.customer;
+  // Where it's emailed: the property's bill to email, else the customer's, else their email.
+  const billEmail: string | null = cust.billEmail ?? cust.email ?? null;
   const pref: string[] = cust.delivery ?? [];
   const canText = !!invoice.texting && !cust.textOptOut;
   const textable = canText && !!cust.mobile;
   const [text, setText] = useState(textable);
-  const [email, setEmail] = useState(!!cust.email && (!textable || (pref.includes("email") && pref.includes("text")) || !!cust.copies?.length));
-  const [paper, setPaper] = useState(pref.includes("paper") || (!textable && !cust.email));
+  const [email, setEmail] = useState(!!billEmail && (!textable || (pref.includes("email") && pref.includes("text")) || !!cust.copies?.length));
+  const [paper, setPaper] = useState(pref.includes("paper") || (!textable && !billEmail));
   const [phone, setPhone] = useState("");
   const [to, setTo] = useState("");
   const [message, setMessage] = useState("");
@@ -270,10 +272,10 @@ export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: 
           <label>Text a different number instead (optional)<input type="tel" value={phone} onChange={(e) => setPhone(formatPhoneTyping(e.target.value))} placeholder={cust.mobile ? formatPhone(cust.mobile) : "Mobile number"} /></label>
         </div>
       )}
-      <label className="check"><input type="checkbox" checked={email} onChange={(e) => setEmail(e.target.checked)} /> Email the PDF to {cust.email ?? <em>no email on file</em>}{cust.copies?.length ? `, copying ${cust.copies.map((c: any) => c.email).join(", ")}` : ""}</label>
+      <label className="check"><input type="checkbox" checked={email} onChange={(e) => setEmail(e.target.checked)} /> Email the PDF to {billEmail ?? <em>no email on file</em>}{cust.copies?.length ? `, copying ${cust.copies.map((c: any) => c.email).join(", ")}` : ""}</label>
       {email && (
         <div className="formgrid">
-          <label>Send to a different address instead (optional)<input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder={cust.email ?? ""} /></label>
+          <label>Send to a different address instead (optional)<input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder={billEmail ?? ""} /></label>
           <label>Message (optional)<textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} /></label>
         </div>
       )}

@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { customerName, formatAddress, formatMoney, prepaymentSchema, prepayTotals, splitIncome } from "@crewdesk/shared";
+import { billToEmail, customerName, formatAddress, formatMoney, prepaymentSchema, prepayTotals, splitIncome } from "@crewdesk/shared";
 import { db } from "../db";
 import { accountingPostings, companies, customers, employees, invoicePayments, invoices, prepayments, properties, propertyAssignments, serviceTypes } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
@@ -87,7 +87,7 @@ const routes: FastifyPluginAsync = async (app) => {
       : [[body.incomeAccountCode, t.coversCents]]);
     const online = body.how === "link";
     if (online && !(await stripeConfig(companyId))) throw new HttpError(400, "Online payments aren't set up (Settings → Integrations → Stripe). Record a check or cash prepayment instead");
-    const to = body.emailTo ?? cust.email;
+    const to = body.emailTo ?? billToEmail(cust);
     const { p, made } = await db.transaction(async (tx) => {
       const [p] = await tx.insert(prepayments).values({
         companyId, number: await nextPrepaymentNumber(tx, companyId), customerId: body.customerId, propertyId: body.propertyId ?? null, description: body.description, lines: body.lines,
@@ -115,8 +115,8 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!p0) throw new HttpError(404, "Prepayment not found");
     if (p0.status !== "requested") throw new HttpError(400, "This prepayment is already paid (or void)");
     const [p] = await db.update(prepayments).set({ payToken: p0.payToken ?? randomToken(24), payTokenExpiresAt: new Date(Date.now() + PREPAY_LINK_DAYS * 86_400_000) }).where(eq(prepayments.id, p0.id)).returning();
-    const [cust] = await db.select({ email: customers.email }).from(customers).where(eq(customers.id, p.customerId));
-    const to = emailTo ?? cust.email;
+    const [cust] = await db.select({ email: customers.email, billingEmail: customers.billingEmail }).from(customers).where(eq(customers.id, p.customerId));
+    const to = emailTo ?? billToEmail(cust);
     if (!to) throw new HttpError(400, "This customer has no email address. Copy the link and send it yourself");
     await sendPrepayLink(req.user.companyId, p, to);
     return { ok: true, emailedTo: to, payLink: payLink(p) };

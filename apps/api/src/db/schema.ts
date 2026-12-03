@@ -1349,6 +1349,8 @@ export const customers = pgTable(
     lastName: text("last_name"),
     companyName: text("company_name"),
     email: text("email"),
+    /** Bill to email: invoices, receipts and billing notices go here instead of `email` (blank: `email`). */
+    billingEmail: text("billing_email"),
     phone: text("phone"),
     altPhone: text("alt_phone"),
     /** They replied STOP: no texts until they reply START. */
@@ -1469,6 +1471,8 @@ export const properties = pgTable(
     preferredPayment: text("preferred_payment"),
     /** The card or bank account this property pays with (property managers paying from different accounts); blank: the customer's default. */
     paymentMethodId: uuid("payment_method_id").references((): AnyPgColumn => customerPaymentMethods.id, { onDelete: "set null" }),
+    /** Where this property's invoices, receipts and billing notices are emailed (blank: the bill-to customer's bill to email, else their email). */
+    billingEmail: text("billing_email"),
     /** Overrides the customer's: "none", "text" or "call". */
     notifyBefore: text("notify_before"),
     /** After a chemical application: "email", "text", "printed" or "none" (Chemical Tracking notices). */

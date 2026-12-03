@@ -3,7 +3,7 @@ import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql, typ
 import { z } from "zod";
 import {
   DEFAULT_BILLING_SETTINGS, autoSendSettingsSchema, billingSettingsSchema, customerName, effectiveLateFeeRules, lateFeeSettingsSchema, estimateDepositSettingsSchema, estimateReminderSettingsSchema, formatAddress, formatMoney, invoiceSchema, invoiceTotals, isOverdue, lineAmount, paymentSchema, taxBreakdown,
-  invoiceBalance, sendInvoiceSchema, systemTemplate, termsLabel, toE164, voidSchema, type InvoiceInput, type InvoiceLayout, type InvoiceSendVia,
+  billToEmail, invoiceBalance, sendInvoiceSchema, systemTemplate, termsLabel, toE164, voidSchema, type InvoiceInput, type InvoiceLayout, type InvoiceSendVia,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { newRecordCustom, updatedCustom } from "../lib/customFields";
@@ -12,6 +12,7 @@ import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { customerInCompany, type Tx } from "../lib/crm";
+import { billToEmailFor } from "../lib/billTo";
 import { addDays, billingSettings, PAY_LINK_DAYS, payLinkFor, portalUrl, refreshInvoice, takeInvoiceNumber } from "../lib/invoices";
 import { autopayInvoice, chargeInvoice } from "../lib/paymentMethods";
 import { waiveLateFee } from "../lib/billingJobs";
@@ -107,7 +108,8 @@ export async function sendInvoice(companyId: string, invoiceId: string, body: { 
   const cust = await customerInCompany(db, companyId, first.customerId);
   if (cust.poRequired && !first.poNumber) throw new HttpError(400, `${customerName(cust)} needs a PO number on every invoice. Add it, then send`);
   const wantsEmail = body.via.includes("email");
-  const to = body.emailTo ?? cust.email;
+  // The property's bill to email, else the customer's, else their email.
+  const to = body.emailTo ?? (await billToEmailFor(cust, first.propertyId));
   if (wantsEmail && !to) throw new HttpError(400, "This customer has no email address. Add one, or send it by paper");
   const transport = emailTransport();
   if (wantsEmail && !transport) throw new HttpError(400, "Email isn't set up on this server yet, so it can't be emailed. Send it by text or paper for now");
@@ -419,7 +421,8 @@ const routes: FastifyPluginAsync = async (app) => {
       availableCreditCents: inv.status === "sent" || inv.status === "partial" ? openCredits.filter((c) => !c.propertyId || c.propertyId === inv.propertyId).reduce((sum, c) => sum + c.leftCents, 0) : 0,
       openCredits: inv.status === "sent" || inv.status === "partial" ? openCredits.filter((c) => !c.propertyId || c.propertyId === inv.propertyId).map((c) => ({ id: c.id, number: c.number, description: c.description, leftCents: c.leftCents })) : [],
       payLink: payLinkFor(inv), onlinePayments: !!(await stripeConfig(companyId)),
-      customer: { id: cust.id, number: cust.number, name: customerName(cust), email: cust.email, delivery: cust.delivery, poRequired: cust.poRequired, status: cust.status,
+      // billEmail: where this invoice is emailed (its property's bill to email, else the customer's, else their email).
+      customer: { id: cust.id, number: cust.number, name: customerName(cust), email: cust.email, billEmail: billToEmail(cust, prop), delivery: cust.delivery, poRequired: cust.poRequired, status: cust.status,
         billTo: billToLines(cust, prop), copies, mobile: textNumberFor(cust), textOptOut: !!cust.textOptOutAt },
       texting: !!(await textingConfig(companyId)),
       property: prop ? { id: prop.id, street: prop.street, name: prop.name, address: formatAddress(prop), lawnSqFt: prop.lawnSqFt, frontSqFt: prop.frontSqFt, backSqFt: prop.backSqFt, otherSqFt: prop.otherSqFt, custom: prop.custom } : null,

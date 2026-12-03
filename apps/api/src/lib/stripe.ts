@@ -1,10 +1,11 @@
 import Stripe from "stripe";
 import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
-import { customerName, formatMoney, systemTemplate } from "@crewdesk/shared";
+import { billToEmail, customerName, formatMoney, systemTemplate } from "@crewdesk/shared";
 import { db } from "../db";
 import { recordAutomationEvent } from "./automationEvents";
 import { companies, customers, invoicePayments, invoices, paymentRefunds, prepayments } from "../db/schema";
+import { billToEmailFor } from "./billTo";
 import { localDate } from "./tz";
 import { decrypt, encrypt } from "./crypto";
 import { HttpError } from "./errors";
@@ -321,7 +322,9 @@ async function sendReceipt(companyId: string, invoiceId: string, paymentId: stri
   const { messageTemplates, sendTemplateEmail, sendTemplateText } = await import("./templates");
   const chosen = await messageTemplates(companyId, "receipt");
   const tpl = chosen.email ?? { id: null, subject: systemTemplate("receipt_email")!.subject!, body: systemTemplate("receipt_email")!.body };
-  if (row.cust.email && emailTransport()) {
+  // To the invoice's bill to email (its property's, else the customer's, else their email).
+  const to = await billToEmailFor(row.cust, row.inv.propertyId);
+  if (to && emailTransport()) {
     let attachments: { filename: string; content: Buffer; contentType: string }[] = [];
     if (chosen.attachPdf) {
       const { companyForPdf, pdfInvoice } = await import("../routes/invoices");
@@ -333,7 +336,7 @@ async function sendReceipt(companyId: string, invoiceId: string, paymentId: stri
         attachments.push({ filename: `Invoice-${data.number}.pdf`, content: Buffer.from(await invoicePdf(company, data)), contentType: "application/pdf" });
       }
     }
-    await sendTemplateEmail({ companyId, template: tpl, to: row.cust.email, ctx: { invoiceId, paymentId }, transactional: true, attachments, vars: o.vars });
+    await sendTemplateEmail({ companyId, template: tpl, to, ctx: { invoiceId, paymentId }, transactional: true, attachments, vars: o.vars });
   }
   // The text keeps to the first invoice's own wording (a text has no room for a list).
   if ((row.cust.delivery ?? []).includes("text") && chosen.text) await sendTemplateText({ companyId, template: chosen.text, ctx: { invoiceId, paymentId }, by: null });
@@ -489,7 +492,7 @@ async function sendRefundEmail(companyId: string, p: typeof invoicePayments.$inf
   if (!transport) return;
   const [row] = await db.select({ inv: invoices, cust: customers, co: companies }).from(invoices).innerJoin(customers, eq(customers.id, invoices.customerId))
     .innerJoin(companies, eq(companies.id, invoices.companyId)).where(eq(invoices.id, p.invoiceId));
-  const to = row?.cust.email;
+  const to = row ? await billToEmailFor(row.cust, row.inv.propertyId) : null;
   if (!row || !to) return;
   const { inv, cust, co } = row;
   const where = p.methodDetail ? ` to your ${p.methodDetail}` : p.method === "ach" ? " to your bank account" : " to your card";
@@ -653,7 +656,7 @@ async function sendPrepayEmail(companyId: string, prepaymentId: string, kind: "r
   if (!transport) return;
   const [row] = await db.select({ p: prepayments, cust: customers, co: companies }).from(prepayments).innerJoin(customers, eq(customers.id, prepayments.customerId))
     .innerJoin(companies, eq(companies.id, prepayments.companyId)).where(eq(prepayments.id, prepaymentId));
-  const to = row?.cust.email;
+  const to = row ? billToEmail(row.cust) : null;
   if (!row || !to) return;
   const { p, cust, co } = row;
   const lines = kind === "receipt"

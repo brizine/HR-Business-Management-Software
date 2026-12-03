@@ -577,7 +577,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       Payments). Under it: **Add payment** opens the Add Payment box (see **Payments** under Invoices), **Add
       credit** opens the credit form at the top of the page (see **Credits** under Invoices), and **Show revenue
       projection** shows what scheduled work brings in today, this week, this month or this year.
-    - **Customer Info** (it used to be called Main Info): type, name, **Cell Phone**, email, billing address, tags and
+    - **Customer Info** (it used to be called Main Info): type, name, **Cell Phone**, email, **Bill to email** (where
+      their invoices, receipts, refunds, late fee notices and prepayment emails go, such as an accounts payable
+      address; blank shows "Same as email" and they go to their email. Estimates and other messages still go to their
+      email. A property can have its own, in its Property Info box), billing address, tags and
       **Preferred payment** (how they usually pay: **Autopay credit card** to start, **Autopay ACH (bank account)**,
       **Credit card on file** or **ACH on file** (charged by the office), online from the invoice, check, cash or
       other; it carries down to their properties unless a property picks its own), **Invoice delivery** (tick text,
@@ -667,8 +670,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     with the property. Use it for a landlord, an owner or anyone you invoice. **Moved out** ends a resident's
     time.
 - **The Property Info box:** everything about the property in one box, each piece its own item. **Preferred
-  payment** (blank: the same as the customer's) and **Pays with** (the card or bank account this property pays with;
-  blank: the customer's default) are here for properties that pay their own way.
+  payment** (blank: the same as the customer's), **Pays with** (the card or bank account this property pays with;
+  blank: the customer's default) and **Bill to email** (where this property's invoices, receipts and billing notices
+  go, say a property manager's office; blank: the customer's bill to email, else their email, shown in the box. It
+  saves when you leave the box or press Enter) are here for properties that pay their own way.
   - **Its details are custom fields.** Map Code, Front Lawn ft, Back Lawn ft, Other ft, Total ft, Gate Code,
     Pets, Access Notes and Notes come with Crewdesk; your own property fields show right beside them. Rename
     any of them, change their order or add more in **Resources → Custom fields** (admins can also click **Add
@@ -971,8 +976,8 @@ billing; admins change prices).
   drafts never use up numbers. Drafts can be deleted.
 - **Send:** **Text** is the default: it starts ticked whenever the customer can get a text (a mobile number on file,
   texting connected in Settings → Integrations, and they haven't replied STOP), and texts them the pay link; you can
-  type another number. **Email** sends the PDF to the customer's email, or another address you type, and to any
-  contacts marked "copy on invoices" (replies go to the company email in Company Info); it starts ticked when a text
+  type another number. **Email** sends the PDF to the invoice's **bill to email** (its property's, else the customer's,
+  else their email), or another address you type, and to any contacts marked "copy on invoices" (replies go to the company email in Company Info); it starts ticked when a text
   can't go, when the customer is set to get both, or when contacts get copies. **Paper** adds it to the **To mail**
   list; it starts ticked when the customer is set to paper or nothing else can go. Tick any mix. The text's wording
   is the invoice text in Resources → Templates (Crewdesk's own unless you pick another); if the text doesn't go, the
@@ -1176,7 +1181,7 @@ Late fees are **off** until an admin turns them on in **Settings → Customers &
   later only affects invoices sent after that. Invoices sent before late fees were turned on never get them.
 - **Paid invoices** get no fee. A bank payment that's still clearing counts as paid.
 - **Email.** With **Email the customer** ticked, a customer who gets invoices by email or by text (and has an email
-  on file) is told by email when a fee is added, with the new balance and a pay link. The office gets a notification listing the fees added.
+  on file) is told by email, at the invoice's bill to email, when a fee is added, with the new balance and a pay link. The office gets a notification listing the fees added.
 - **Per customer.** On a customer's page, open **Invoice settings → Change late fees or auto-send**. Choose the
   company default, **No late fees**, or the customer's own steps.
 - **Waive.** The invoice page has a **Late fees** box with the steps it got and their dates, plus any fees added.

@@ -88,6 +88,8 @@ const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(/,/g, ""))
 
 export interface CustomerFormValue {
   kind: string; firstName: string; lastName: string; companyName: string; email: string; phone: string; altPhone: string;
+  /** Bill to email: invoices, receipts and billing notices go here (blank: `email`). */
+  billingEmail: string;
   billingStreet: string; billingCity: string; billingState: string; billingZip: string; delivery: string[]; source: string;
   poRequired: boolean; notes: string; status: string; tagIds: string[]; contacts: CustomerContactInput[];
   custom: CustomValues; newRecord: boolean;
@@ -100,7 +102,7 @@ export interface CustomerFormValue {
 export function customerFormValue(c?: any): CustomerFormValue {
   return {
     kind: c?.kind ?? "residential", firstName: blank(c?.firstName), lastName: blank(c?.lastName), companyName: blank(c?.companyName),
-    email: blank(c?.email), phone: blank(c?.phone), altPhone: blank(c?.altPhone), billingStreet: blank(c?.billingStreet),
+    email: blank(c?.email), billingEmail: blank(c?.billingEmail), phone: blank(c?.phone), altPhone: blank(c?.altPhone), billingStreet: blank(c?.billingStreet),
     billingCity: blank(c?.billingCity), billingState: c?.billingState ?? "OK", billingZip: blank(c?.billingZip), delivery: c?.delivery ?? defaultDelivery({}),
     source: blank(c?.source), poRequired: !!c?.poRequired, notes: blank(c?.notes), status: c?.status === "lead" ? "lead" : "active",
     tagIds: c?.tagIds ?? [], contacts: (c?.contacts ?? []).map((k: any) => ({ name: k.name, relation: k.relation ?? "", email: k.email ?? "", phone: k.phone ?? "", getsInvoices: !!k.getsInvoices })),
@@ -148,6 +150,7 @@ export function CustomerFields({ value, onChange, tags, showStatus }: { value: C
       </div>
       <div className="formgrid">
         {text("email", "Email", { type: "email", autoComplete: "off" })}
+        {text("billingEmail", "Bill to email", { type: "email", autoComplete: "off", placeholder: "Same as email", title: "Invoices, receipts and billing notices go here. Leave blank to use their email." })}
         {phone("phone", "Cell phone")}
         {phone("altPhone", "Other phone")}
         <label>How they heard about us

@@ -1,10 +1,11 @@
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import {
-  DEFAULT_BILLING_SETTINGS, customerName, dueLateFeeRules, effectiveSchedule, formatMoney, invoiceBalance, invoiceTotals, lateFeeAmount, sendsOn,
+  DEFAULT_BILLING_SETTINGS, billToEmail, customerName, dueLateFeeRules, effectiveSchedule, formatMoney, invoiceBalance, invoiceTotals, lateFeeAmount, sendsOn,
   type LateFeeRule,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { companies, customers, invoiceLateFees, invoiceLines, invoicePayments, invoices, notificationLog, visits } from "../db/schema";
+import { companies, customers, invoiceLateFees, invoiceLines, invoicePayments, invoices, notificationLog, properties, visits } from "../db/schema";
+import { billToEmailFor } from "./billTo";
 import { emailTransport } from "./channels";
 import { queueBillingSync, syncInvoice } from "./billingSync";
 import { billingSettings, PAY_LINK_DAYS, payLinkFor, portalUrl, refreshInvoice } from "./invoices";
@@ -82,7 +83,7 @@ export async function applyLateFees(now = new Date()) {
     (added[inv.companyId] ??= []).push({ invoiceId: inv.id, number: inv.number, cents: addedHere, customer: customerName(cust) });
     const settings = await billingSettings(inv.companyId);
     // Told by email when they get invoices by email or by text (text is the default) and have an email on file.
-    if ((settings.lateFees ?? DEFAULT_BILLING_SETTINGS.lateFees!).emailCustomer && cust.email && (cust.delivery.includes("email") || cust.delivery.includes("text"))) {
+    if ((settings.lateFees ?? DEFAULT_BILLING_SETTINGS.lateFees!).emailCustomer && (await billToEmailFor(cust, inv.propertyId)) && (cust.delivery.includes("email") || cust.delivery.includes("text"))) {
       await emailLateFee(inv.id, addedHere).catch((e) => console.error("Late fee email failed:", (e as Error).message));
     }
   }
@@ -103,7 +104,8 @@ async function emailLateFee(invoiceId: string, cents: number) {
   if (!transport) return;
   const [row] = await db.select({ inv: invoices, cust: customers, co: companies }).from(invoices).innerJoin(customers, eq(customers.id, invoices.customerId))
     .innerJoin(companies, eq(companies.id, invoices.companyId)).where(eq(invoices.id, invoiceId));
-  if (!row?.cust.email) return;
+  const to = row ? await billToEmailFor(row.cust, row.inv.propertyId) : null;
+  if (!row || !to) return;
   const { cust, co } = row;
   let inv = row.inv;
   let payUrl: string | null = null;
@@ -118,7 +120,7 @@ async function emailLateFee(invoiceId: string, cents: number) {
   const html = `<p>Hello ${esc(customerName(cust))},</p><p>A late fee of <strong>${formatMoney(cents)}</strong> was added to invoice ${inv.number}, which is past due. The balance is now <strong>${balance}</strong>.</p>
 ${payUrl ? `<p><a href="${esc(payUrl)}" style="display:inline-block;background:#1f7a3a;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:600">Pay online</a></p>` : `<p>See and pay your invoices at <a href="${esc(portalUrl(inv.companyId))}">${esc(portalUrl(inv.companyId))}</a>.</p>`}
 <p>Already paid? Thank you, and please ignore this. Questions? Just reply${co.phone ? ` or call ${esc(co.phone)}` : ""}.</p><p>${esc(co.name)}</p>`;
-  await transport.send({ to: cust.email!, subject: `Late fee added: invoice ${inv.number} from ${co.name}`, text, html, fromName: co.name, replyTo: co.email ?? undefined });
+  await transport.send({ to, subject: `Late fee added: invoice ${inv.number} from ${co.name}`, text, html, fromName: co.name, replyTo: co.email ?? undefined });
 }
 
 /** The office takes a late fee off (the line goes; it won't be added again). */
@@ -184,13 +186,16 @@ async function sendFor(companyId: string, due: (typeof customers.$inferSelect)[]
   const texting = drafts.length ? !!(await textingConfig(companyId)) : false;
   let sent = 0, cents = 0;
   const untexted: string[] = [];
+  // Properties' own bill to emails, for their invoices.
+  const propIds = [...new Set(drafts.map((d) => d.propertyId).filter((x): x is string => !!x))];
+  const propEmail = new Map((propIds.length ? await db.select({ id: properties.id, billingEmail: properties.billingEmail }).from(properties).where(inArray(properties.id, propIds)) : []).map((p) => [p.id, p]));
   for (const inv of drafts) {
     const c = due.find((x) => x.id === inv.customerId)!;
     if (inv.totalCents <= 0) continue;
     // The way they get invoices: a text when they can get one, email when they have an address (also when a text
     // can't go and they have an email), paper otherwise.
     const text = c.delivery.includes("text") && texting && !c.textOptOutAt && !!textNumberFor(c);
-    const email = !!c.email && (c.delivery.includes("email") || (c.delivery.includes("text") && !text && !c.delivery.includes("paper")));
+    const email = !!billToEmail(c, inv.propertyId ? propEmail.get(inv.propertyId) : null) && (c.delivery.includes("email") || (c.delivery.includes("text") && !text && !c.delivery.includes("paper")));
     const via = [...(text ? ["text" as const] : []), ...(email ? ["email" as const] : []), ...(c.delivery.includes("paper") || (!email && !text) ? ["paper" as const] : [])];
     try {
       const r = await sendInvoice(companyId, inv.id, { via }, null, { auto: true });

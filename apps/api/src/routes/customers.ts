@@ -265,7 +265,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const cleared = {
         title: body.title ?? null, county: body.county ?? null, invoiceNotes: body.invoiceNotes ?? null, notes: body.notes ?? null, source: body.source ?? null, altPhone: body.altPhone ?? null, termsDays: body.termsDays ?? null,
         // Customer Info's boxes too: a cell phone, email, name or billing address emptied there is cleared.
-        phone: body.phone ?? null, email: body.email ?? null, firstName: body.firstName ?? null, lastName: body.lastName ?? null, companyName: body.companyName ?? null,
+        phone: body.phone ?? null, email: body.email ?? null, billingEmail: body.billingEmail ?? null, firstName: body.firstName ?? null, lastName: body.lastName ?? null, companyName: body.companyName ?? null,
         billingStreet: body.billingStreet ?? null, billingCity: body.billingCity ?? null, billingZip: body.billingZip ?? null,
       };
       const [u] = await tx.update(customers).set({ ...body, ...cleared, ...(custom ? { custom } : {}), status: nextStatus, tagIds, updatedAt: new Date() }).where(eq(customers.id, c.id)).returning();

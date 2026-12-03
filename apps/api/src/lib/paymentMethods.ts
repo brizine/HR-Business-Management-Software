@@ -163,10 +163,10 @@ export async function billToOf(companyId: string, propertyId: string) {
 }
 
 /**
- * Property Info → Preferred Payment and the card it pays with (blank: the customer's). The card has to be one of
- * the bill-to customer's.
+ * Property Info → Preferred Payment, the card it pays with and its bill to email (blank: the customer's). The card
+ * has to be one of the bill-to customer's.
  */
-export async function setPropertyPayment(companyId: string, propertyId: string, o: { preferredPayment?: PreferredPayment | null; paymentMethodId?: string | null }) {
+export async function setPropertyPayment(companyId: string, propertyId: string, o: { preferredPayment?: PreferredPayment | null; paymentMethodId?: string | null; billingEmail?: string | null }) {
   const [p] = await db.select({ id: properties.id }).from(properties).where(and(eq(properties.id, propertyId), eq(properties.companyId, companyId)));
   if (!p) throw new HttpError(404, "Property not found");
   if (o.preferredPayment && !PREFERRED_PAYMENTS.includes(o.preferredPayment)) throw new HttpError(400, "Pick how it pays");
@@ -179,6 +179,7 @@ export async function setPropertyPayment(companyId: string, propertyId: string, 
   await db.update(properties).set({
     ...(o.preferredPayment !== undefined ? { preferredPayment: o.preferredPayment } : {}),
     ...(o.paymentMethodId !== undefined ? { paymentMethodId: o.paymentMethodId } : {}),
+    ...(o.billingEmail !== undefined ? { billingEmail: o.billingEmail || null } : {}),
     updatedAt: new Date(),
   }).where(eq(properties.id, propertyId));
   return { ok: true };

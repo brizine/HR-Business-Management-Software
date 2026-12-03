@@ -8,6 +8,7 @@ import {
   automationEvents, automationRuns, automationSteps, automations, cancellations, companies, customerPaymentMethods, customers, employees, estimateLines, estimates,
   crewMembers, invoicePayments, invoices, tagEvents, templates, todoAssignees, todos, visitAssignees, visits, workOrders,
 } from "../db/schema";
+import { billToEmailFor } from "./billTo";
 import { emailTransport } from "./channels";
 import { recordTagChanges } from "./crm";
 import { notify } from "./notify";
@@ -492,11 +493,14 @@ export async function doAction(a: Automation, run: Run, act: AutomationAction, c
   try {
     switch (act.action) {
       case "email_customer": {
-        if (!cust.email) return { status: "skipped", detail: `${customerName(cust)} has no email address` };
+        // About an invoice (sent, past due, paid): to its bill to email, as the invoice itself went.
+        const [inv] = run.subjectType === "invoice" && run.subjectId ? await db.select({ propertyId: invoices.propertyId }).from(invoices).where(eq(invoices.id, run.subjectId)) : [];
+        const to = run.subjectType === "invoice" ? await billToEmailFor(cust, inv?.propertyId) : cust.email;
+        if (!to) return { status: "skipped", detail: `${customerName(cust)} has no email address` };
         if (cust.emailOptOutAt) return { status: "skipped", detail: `${customerName(cust)} unsubscribed from emails` };
         if (!emailTransport()) return { status: "failed", detail: "Email isn't set up on this server" };
-        const m = await sendTemplateEmail({ companyId: a.companyId, template: tpl, to: cust.email, ctx });
-        return { status: "done", detail: `Message sent to ${customerName(cust)} at ${cust.email} successfully ("${m.subject}")` };
+        const m = await sendTemplateEmail({ companyId: a.companyId, template: tpl, to, ctx });
+        return { status: "done", detail: `Message sent to ${customerName(cust)} at ${to} successfully ("${m.subject}")` };
       }
       case "text_customer": {
         const r = await sendTemplateText({ companyId: a.companyId, template: tpl, ctx, by: null, source: "automation" });

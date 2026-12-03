@@ -327,6 +327,9 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
         ), { wide: !!editing })}
         {item("Cell Phone", c.phone ? <a href={`tel:${c.phone}`}>{formatPhone(c.phone)}</a> : null, editing && phoneInput("phone", "Cell Phone"))}
         {item("Email", c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : null, editing && input("email", "Email", { type: "email", autoComplete: "off" }))}
+        {/* Invoices, receipts and billing notices go here; blank: their email. A property can have its own (Property Info). */}
+        {item("Bill to email", c.billingEmail ? <a href={`mailto:${c.billingEmail}`}>{c.billingEmail}</a> : c.email ? <span className="muted">Same as email</span> : null,
+          editing && input("billingEmail", "Bill to email", { type: "email", autoComplete: "off", placeholder: "Same as email" }))}
         {item("Billing address", formatAddress({ street: c.billingStreet, city: c.billingCity, state: c.billingState, zip: c.billingZip }), editing && (
           <div className="stack" style={{ gap: 6 }}>
             {input("billingStreet", "Billing street", { placeholder: "Street" })}

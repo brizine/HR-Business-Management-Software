@@ -133,7 +133,7 @@ const TOOLS: Tool[] = [
       const tags = await tagNames(who.employee.companyId);
       return {
         data: {
-          id: c.id, number: c.number, name: c.name, kind: c.kind, company: c.companyName, email: c.email, phone: c.phone, altPhone: c.altPhone, status: c.status,
+          id: c.id, number: c.number, name: c.name, kind: c.kind, company: c.companyName, email: c.email, billToEmail: c.billingEmail ?? null, phone: c.phone, altPhone: c.altPhone, status: c.status,
           billingAddress: addr({ street: c.billingStreet, city: c.billingCity, state: c.billingState, zip: c.billingZip }), preferredPayment: c.preferredPayment, autopay: c.autopay,
           tags: (c.tagIds ?? []).map((t: string) => tags.get(t)).filter(Boolean), notes: c.notes, source: c.source,
           contacts: (c.contacts ?? []).map((x: any) => ({ name: x.name, relation: x.relation, phone: x.cellPhone ?? x.phone, email: x.email })),
