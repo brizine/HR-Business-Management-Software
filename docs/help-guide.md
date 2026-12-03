@@ -2667,7 +2667,9 @@ The **Shifts** page (Team side of the menu) is the work schedule.
 
 - Clock in and out on the website, the employee page's Clock in box, or the phone app (with GPS).
 - Managers see who's on the clock now and weekly timesheets with overtime, can fix or add punches,
-  and approve time.
+  and approve time. Under **Timesheets**, **Entries** lists someone's punches for the week: **Edit** changes
+  the times (with a reason) and **Delete** removes one made by mistake (its hours come off the timesheet).
+  To add a missed punch or delete a whole day, such as a no-show, use the Attendance calendar.
 - **Job sites & location rules:** set separately for clocking in and clocking out: Optional,
   Required, Required and flag if away from a job site, or Required at a job site. To add a job
   site, type the address and click **Find on map** (or paste a Google/Apple Maps link, type
@@ -2693,6 +2695,12 @@ The **Shifts** page (Team side of the menu) is the work schedule.
 - **Click a day** to see its punches. Managers can **Fix times**, **Remove** a punch, or
   **+ Add a missed punch**; the day's colour and points update and the timesheet changes too.
   Owners and admins can **Change status or points** (for example mark called in sick) with a note.
+- **Delete day** (owners and admins): takes a day off someone's attendance, such as a no-show for a shift
+  that was cancelled, or a day entered by mistake. It shows no status and carries no points, and its
+  punches are deleted too (their hours come off the timesheet). Add a reason if you like. The shift
+  stays on the schedule. A deleted scheduled day shows as **Deleted** on the calendar (only owners and
+  admins see it; **Show days → Deleted days** picks them out). Click it to see who deleted it and why, and
+  **Restore this day** to bring it back as the schedule shows it; deleted punches don't come back.
 - **Report:** everyone's totals for a date range (on time, late, left early, no-shows, sick,
   excused, early clock-ins, on-time rate, points), with filters.
 - **Rules & settings** (owners/admins change them): late buffer, leaving-early buffer, no-show

@@ -1,9 +1,9 @@
 import type { FastifyPluginAsync } from "fastify";
-import { and, eq, notInArray } from "drizzle-orm";
+import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { z } from "zod";
-import { INACTIVE_STATUSES, attendanceOverrideSchema, attendanceRulesSchema, hasRole } from "@crewdesk/shared";
+import { DELETED_DAY, INACTIVE_STATUSES, attendanceDeleteDaySchema, attendanceOverrideSchema, attendanceRulesSchema, hasRole } from "@crewdesk/shared";
 import { db } from "../db";
-import { attendanceOverrides, companies, employees } from "../db/schema";
+import { attendanceOverrides, companies, employees, timeEntries } from "../db/schema";
 import { authenticate, isManager, requireRole, roleIn } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { attendanceRulesFor, computeAttendance } from "../lib/attendance";
@@ -39,7 +39,36 @@ const routes: FastifyPluginAsync = async (app) => {
       ids = rows.map((r) => r.id);
     }
     const data = await computeAttendance(req.user.companyId, q.from, q.to, ids);
-    return { ...data, canEdit: hasRole(roleIn(req, AREA), "admin") };
+    const canEdit = hasRole(roleIn(req, AREA), "admin");
+    // Deleted days are for owners and admins (to restore one); everyone else just doesn't see them.
+    return { ...data, people: canEdit ? data.people : data.people.map((p) => ({ ...p, deletedDays: [] })), canEdit };
+  });
+
+  /**
+   * Owners and admins delete a day from attendance: a no-show that shouldn't count, a late mark, a day entered by
+   * mistake. Its punches are deleted (their hours come off the timesheet) and a scheduled day is marked deleted, so it
+   * shows no status and carries no points. Restoring it (PUT /override with status null) brings back what the
+   * schedule shows; the punches stay deleted.
+   */
+  app.post("/delete-day", { preHandler: requireRole("admin", AREA) }, async (req) => {
+    const body = parse(attendanceDeleteDaySchema, req.body);
+    const { companyId, sub } = req.user;
+    const [who] = await db.select().from(employees).where(and(eq(employees.id, body.employeeId), eq(employees.companyId, companyId)));
+    if (!who) notFound("Employee");
+    const day = (await computeAttendance(companyId, body.date, body.date, [body.employeeId])).people[0]?.days.find((d) => d.date === body.date);
+    if (!day) throw new HttpError(404, "There's nothing on that day to delete");
+    const punchIds = day.punches.map((p) => p.id);
+    await db.transaction(async (tx) => {
+      if (punchIds.length) await tx.delete(timeEntries).where(and(inArray(timeEntries.id, punchIds), eq(timeEntries.companyId, companyId), eq(timeEntries.employeeId, body.employeeId)));
+      if (day.shifts.length) {
+        const values = { companyId, employeeId: body.employeeId, date: body.date, status: DELETED_DAY, note: body.note || null, points: null, setById: sub, updatedAt: new Date() };
+        await tx.insert(attendanceOverrides).values(values).onConflictDoUpdate({ target: [attendanceOverrides.employeeId, attendanceOverrides.date], set: values });
+      } else {
+        // Not scheduled: with its punches gone there's nothing left of the day.
+        await tx.delete(attendanceOverrides).where(and(eq(attendanceOverrides.employeeId, body.employeeId), eq(attendanceOverrides.date, body.date)));
+      }
+    });
+    return { deletedPunches: punchIds.length, restorable: day.shifts.length > 0 };
   });
 
   /** Owners and admins change a day on the calendar (or put it back to automatic). */

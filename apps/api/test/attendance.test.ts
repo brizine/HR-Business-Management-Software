@@ -221,3 +221,55 @@ describe("clock-in early buffer", () => {
     await call("PUT", "/attendance/rules", "owner", rules);
   });
 });
+
+describe("deleting days from attendance", () => {
+  const days = async (who = "owner") => (await call("GET", `/attendance?from=2026-11-02&to=2026-11-06&employeeId=${ID.crew}`, who)).body.people[0];
+
+  it("owners and admins delete a no-show or a worked day (its punches too), see it under deleted days, and restore it", async () => {
+    // Mon Nov 2: a no-show; Tue Nov 3: worked late; Wed Nov 4: punched in with no shift.
+    for (const d of ["2026-11-02", "2026-11-03"]) await shift(d);
+    await call("POST", "/shifts/publish", "owner", { from: "2026-11-02T00:00:00.000Z", to: "2026-11-07T00:00:00.000Z" });
+    await punch("2026-11-03", 8, 30, 16, 0);
+    const extra = await call("POST", "/time/entries", "lead", { employeeId: ID.crew, clockIn: at("2026-11-04", 9), clockOut: at("2026-11-04", 12) });
+    expect(extra.status).toBe(200);
+    let p = await days();
+    expect(p.days.map((d: any) => [d.date, d.status])).toEqual([["2026-11-02", "no_show"], ["2026-11-03", "tardy"], ["2026-11-04", "unscheduled"]]);
+    const pointsBefore = p.points.total;
+
+    // Only owners and admins.
+    expect((await call("POST", "/attendance/delete-day", "lead", { employeeId: ID.crew, date: "2026-11-02" })).status).toBe(403);
+    expect((await call("POST", "/attendance/delete-day", "owner", { employeeId: ID.crew, date: "2026-11-05" })).status).toBe(404);
+
+    // The no-show: gone from the days, its point too; listed as deleted with who and why.
+    const noShow = await call("POST", "/attendance/delete-day", "owner", { employeeId: ID.crew, date: "2026-11-02", note: "Shift was cancelled" });
+    expect(noShow.body).toEqual({ deletedPunches: 0, restorable: true });
+    p = await days();
+    expect(p.days.map((d: any) => d.date)).toEqual(["2026-11-03", "2026-11-04"]);
+    expect(p.summary.noShow).toBe(0);
+    expect(p.points.total).toBe(pointsBefore - 1);
+    expect(p.deletedDays).toEqual([{ date: "2026-11-02", note: "Shift was cancelled", by: "Ann Owner", at: expect.any(String) }]);
+    // Managers and the employee don't see deleted days.
+    expect((await days("lead")).deletedDays).toEqual([]);
+    expect((await days("crew")).days.map((d: any) => d.date)).toEqual(["2026-11-03", "2026-11-04"]);
+
+    // The late day: its punch is deleted too (the hours come off the timesheet).
+    const late = await call("POST", "/attendance/delete-day", "owner", { employeeId: ID.crew, date: "2026-11-03" });
+    expect(late.body).toEqual({ deletedPunches: 1, restorable: true });
+    const entries = (await call("GET", `/time/entries?employeeId=${ID.crew}`, "lead")).body as any[];
+    expect(entries.some((e) => e.clockIn === at("2026-11-03", 8, 30))).toBe(false);
+
+    // A day with no shift: its punches go and nothing is left to restore.
+    expect((await call("POST", "/attendance/delete-day", "owner", { employeeId: ID.crew, date: "2026-11-04" })).body).toEqual({ deletedPunches: 1, restorable: false });
+    p = await days();
+    expect(p.days).toEqual([]);
+    expect(p.deletedDays.map((d: any) => d.date)).toEqual(["2026-11-02", "2026-11-03"]);
+
+    // Restore: the schedule shows them again (with no punches left, both are no-shows).
+    expect((await call("PUT", "/attendance/override", "owner", { employeeId: ID.crew, date: "2026-11-03", status: null })).body.day).toMatchObject({ status: "no_show", overridden: false });
+    p = await days();
+    expect(p.days.map((d: any) => [d.date, d.status])).toEqual([["2026-11-03", "no_show"]]);
+    expect(p.deletedDays.map((d: any) => d.date)).toEqual(["2026-11-02"]);
+    // A deleted day can't be set through the status menu, only by Delete day.
+    expect((await call("PUT", "/attendance/override", "owner", { employeeId: ID.crew, date: "2026-11-03", status: "deleted" })).status).toBe(400);
+  });
+});

@@ -504,6 +504,9 @@ tr.openrow td { background: var(--bg); }
 .att-blue { background: #dbeafe; border-color: #93c5fd; color: #1e3a8a; }
 .att-grey { background: #f3f4f6; border-color: #d1d5db; color: #374151; }
 .att-pending { border-style: dashed; }
+/* A day deleted from attendance (owners/admins see it, to restore it). */
+.att-deleted { border-style: dashed; color: var(--muted); }
+.att-deleted .att-label { text-decoration: line-through; }
 .att-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); }
 .att-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; border: 1px solid; }
 .att-chip { display: inline-block; border: 1px solid; border-radius: 999px; padding: 1px 10px; font-size: 13px; font-weight: 600; }

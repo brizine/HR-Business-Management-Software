@@ -10,9 +10,12 @@ type ShiftResult = { start: number; end: number; clockIn: number | null; clockOu
 type Punch = { id: string; clockIn: string; clockOut: string | null };
 export type AttendanceDay = { date: string; status: AttendanceStatus; auto: AttendanceStatus | null; overridden: boolean; note: string | null; points: number; earlyIn: boolean; shifts: ShiftResult[]; punches: Punch[] };
 type Points = { total: number; highest: { points: number; label: string } | null; next: { points: number; label: string } | null; nextExpiry: string | null };
+type DeletedDay = { date: string; note: string | null; by: string | null; at: string };
 export type PersonAttendance = {
   employee: { id: string; firstName: string; lastName: string; title: string | null; department: string | null; active: boolean };
   days: AttendanceDay[];
+  /** Days an owner/admin deleted from attendance (only owners and admins get these, to restore one). */
+  deletedDays: DeletedDay[];
   summary: { scheduledDays: number; onTime: number; tardy: number; earlyLeave: number; noShow: number; sick: number; excused: number; unscheduled: number; earlyClockIns: number; onTimeRate: number | null; minutesLate: number };
   points: Points;
 };
@@ -141,6 +144,33 @@ function PunchFixer({ employeeId, date, day, onSaved }: { employeeId: string; da
   );
 }
 
+/**
+ * Owner/admin: delete a day from attendance (a no-show that shouldn't count, a day entered by mistake). Its punches are
+ * deleted too; a scheduled day can be restored later (its punches can't).
+ */
+function DeleteDay({ employeeId, date, day, onDone, onClose }: { employeeId: string; date: string; day: AttendanceDay; onDone: () => void; onClose: () => void }) {
+  const [note, setNote] = useState("");
+  const { busy, error, run } = useAction();
+  const n = day.punches.length;
+  const what = day.status === "unscheduled" ? "this day" : `this ${ATTENDANCE_LABELS[day.status].toLowerCase()}`;
+  return (
+    <form className="stack att-editor" onSubmit={(e) => {
+      e.preventDefault();
+      run(async () => { await api("/attendance/delete-day", { body: { employeeId, date, note: note || undefined } }); onDone(); });
+    }}>
+      <strong>Delete {what} ({longDay(date)})?</strong>
+      <span style={{ fontSize: 13 }}>
+        It comes off their attendance: no status and no points.
+        {n ? ` Its ${n} punch${n === 1 ? "" : "es"} ${n === 1 ? "is" : "are"} deleted for good, so the hours come off the timesheet.` : ""}
+        {day.shifts.length ? ` You can restore the day later${n ? " (not the punches)" : ""}. The shift stays on the schedule.` : ""}
+      </span>
+      {day.shifts.length > 0 && <label>Reason (optional)<input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="e.g. Shift was cancelled; scheduled by mistake" /></label>}
+      <ErrorBox error={error} />
+      <div className="row"><button className="btn danger sm" disabled={busy}>{busy ? "Deleting…" : "Delete"}</button><button type="button" className="btn sm" onClick={onClose}>Cancel</button></div>
+    </form>
+  );
+}
+
 /** A month of one person's attendance: each day coloured; owners/admins click a day to change it. */
 export function AttendanceCalendar({ employeeId, compact = false, highlight = "" }: { employeeId: string; compact?: boolean; highlight?: string }) {
   const { can } = useAuth();
@@ -148,16 +178,20 @@ export function AttendanceCalendar({ employeeId, compact = false, highlight = ""
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [picked, setPicked] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const restore = useAction();
   const first = ymd(month);
   const last = ymd(new Date(month.getFullYear(), month.getMonth() + 1, 0));
   const data = useApi<Response>(`/attendance?from=${first}&to=${last}&employeeId=${employeeId}`);
-  useEffect(() => { setPicked(null); setEditing(false); }, [employeeId, first]);
+  useEffect(() => { setPicked(null); setEditing(false); setDeleting(false); }, [employeeId, first]);
   const person = data.data?.people[0];
   const byDate = new Map((person?.days ?? []).map((d) => [d.date, d]));
+  const deletedOn = new Map((person?.deletedDays ?? []).map((d) => [d.date, d]));
   const start = new Date(month.getFullYear(), month.getMonth(), 1 - month.getDay());
   const cells = Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)).filter((d, i) => i < 35 || d.getMonth() === month.getMonth());
   const today = data.data?.today ?? ymd(new Date());
   const pickedDay = picked ? byDate.get(picked) : undefined;
+  const pickedDeleted = picked ? deletedOn.get(picked) : undefined;
 
   return (
     <div className={`att-calendar${compact ? " compact" : ""}`}>
@@ -172,16 +206,18 @@ export function AttendanceCalendar({ employeeId, compact = false, highlight = ""
         {cells.map((d) => {
           const iso = ymd(d);
           const day = byDate.get(iso);
+          const gone = deletedOn.get(iso);
           const other = d.getMonth() !== month.getMonth();
           // "Show days" filter: dim everything else.
-          const dim = !!highlight && !(day && (highlight === "points" ? day.points > 0 : highlight === "changed" ? day.overridden : highlight === "late" ? day.status === "tardy" || day.status === "early_leave" : day.status === highlight));
+          const dim = !!highlight && !(highlight === "deleted" ? !!gone : day && (highlight === "points" ? day.points > 0 : highlight === "changed" ? day.overridden : highlight === "late" ? day.status === "tardy" || day.status === "early_leave" : day.status === highlight));
           return (
             <button key={iso} type="button" disabled={other}
-              className={`att-day ${day ? STATUS_CLASS[day.status] : ""}${other ? " other" : ""}${dim ? " dim" : ""}${iso === today ? " today" : ""}${picked === iso ? " picked" : ""}`}
-              onClick={() => { setPicked(picked === iso ? null : iso); setEditing(false); }}
-              aria-label={`${longDay(iso)}: ${day ? ATTENDANCE_LABELS[day.status] : "nothing scheduled"}`}>
+              className={`att-day ${day ? STATUS_CLASS[day.status] : gone ? "att-deleted" : ""}${other ? " other" : ""}${dim ? " dim" : ""}${iso === today ? " today" : ""}${picked === iso ? " picked" : ""}`}
+              onClick={() => { setPicked(picked === iso ? null : iso); setEditing(false); setDeleting(false); }}
+              aria-label={`${longDay(iso)}: ${day ? ATTENDANCE_LABELS[day.status] : gone ? "deleted from attendance" : "nothing scheduled"}`}>
               <span className="att-date">{d.getDate()}</span>
               {!compact && day && <span className="att-label">{ATTENDANCE_LABELS[day.status]}</span>}
+              {!compact && !day && gone && <span className="att-label">Deleted</span>}
               {day && day.points > 0 && <span className="att-pts">{day.points}</span>}
               {day?.overridden && <span className="att-edited" title="Changed by an owner/admin">✎</span>}
               {day?.earlyIn && <span className="att-earlyin" title="Clocked in earlier than allowed">⏰</span>}
@@ -190,16 +226,36 @@ export function AttendanceCalendar({ employeeId, compact = false, highlight = ""
         })}
       </div>
       <AttendanceLegend />
-      {!compact && !picked && (canFixPunches || data.data?.canEdit) && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Click a day to see its punches, fix the times, add a missed punch{data.data?.canEdit ? ", or change its status and points" : ""}.</p>}
+      {!compact && !picked && (canFixPunches || data.data?.canEdit) && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Click a day to see its punches, fix the times, add a missed punch{data.data?.canEdit ? ", change its status and points, or delete it" : ""}.</p>}
       {picked && (
         <div className="card stack att-day-detail" style={{ margin: 0 }}>
           {editing ? (
             <DayEditor employeeId={employeeId} date={picked} day={pickedDay} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); data.reload(); }} />
+          ) : deleting && pickedDay ? (
+            <DeleteDay employeeId={employeeId} date={picked} day={pickedDay} onClose={() => setDeleting(false)} onDone={() => { setDeleting(false); data.reload(); }} />
+          ) : pickedDeleted && !pickedDay ? (
+            <>
+              <strong>{longDay(picked)}</strong>
+              <div className="muted" style={{ fontSize: 13 }}>
+                Deleted from attendance{pickedDeleted.by ? ` by ${pickedDeleted.by}` : ""} on {new Date(pickedDeleted.at).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}{pickedDeleted.note ? `. Reason: ${pickedDeleted.note}` : ""}. It shows no status and carries no points.
+              </div>
+              {data.data?.canEdit && (
+                <div className="row">
+                  <button type="button" className="btn sm" disabled={restore.busy} onClick={() => restore.run(async () => { await api("/attendance/override", { method: "PUT", body: { employeeId, date: picked, status: null } }); data.reload(); })}>Restore this day</button>
+                </div>
+              )}
+              <ErrorBox error={restore.error} />
+            </>
           ) : (
             <>
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <strong>{longDay(picked)}</strong>
-                {data.data?.canEdit && <button className="btn primary sm" onClick={() => setEditing(true)}>Change status or points</button>}
+                {data.data?.canEdit && (
+                  <div className="row" style={{ gap: 6 }}>
+                    <button className="btn primary sm" onClick={() => setEditing(true)}>Change status or points</button>
+                    {pickedDay && <button className="btn danger sm" onClick={() => setDeleting(true)}>Delete day</button>}
+                  </div>
+                )}
               </div>
               {pickedDay ? (
                 <>

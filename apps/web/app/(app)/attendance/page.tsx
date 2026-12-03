@@ -74,6 +74,7 @@ function Attendance() {
                 <option value="excused">Excused / time off</option>
                 <option value="points">Days with points</option>
                 <option value="changed">Changed by an owner/admin</option>
+                <option value="deleted">Deleted days</option>
               </select>
             </label>
             {filtering && <button type="button" className="btn" onClick={() => setF({ q: "", title: "", dept: "", show: "" })}>Clear filters</button>}

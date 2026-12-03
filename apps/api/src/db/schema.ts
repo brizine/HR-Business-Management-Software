@@ -861,7 +861,7 @@ export const attendanceOverrides = pgTable(
     companyId: companyId(),
     employeeId: uuid("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
     date: date("date").notNull(),
-    /** on_time | tardy | early_leave | no_show | sick | excused */
+    /** on_time | tardy | early_leave | no_show | sick | excused, or deleted (taken off attendance) */
     status: text("status").notNull(),
     note: text("note"),
     /** Points for this day instead of the usual amount. */

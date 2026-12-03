@@ -116,6 +116,17 @@ export const attendanceOverrideSchema = z.object({
   points: z.number().min(0).max(10).nullable().optional(),
 });
 
+/**
+ * A day an owner/admin deleted from attendance (a no-show that shouldn't count, a day entered by mistake): it shows
+ * no status and carries no points. Stored as an override with this status; restoring removes it.
+ */
+export const DELETED_DAY = "deleted";
+export const attendanceDeleteDaySchema = z.object({
+  employeeId: z.string().uuid(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  note: z.string().trim().max(500).optional(),
+});
+
 export interface ShiftLike { start: number; end: number }
 export interface PunchLike { clockIn: number; clockOut: number | null }
 

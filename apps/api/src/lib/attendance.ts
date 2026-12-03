@@ -2,6 +2,7 @@ import { and, eq, gte, inArray, isNotNull, lt, lte } from "drizzle-orm";
 import {
   ATTENDANCE_LABELS,
   DEFAULT_ATTENDANCE_RULES,
+  DELETED_DAY,
   classifyDay,
   clockedInTooEarly,
   currentPoints,
@@ -55,8 +56,9 @@ export async function computeAttendance(companyId: string, from: string, to: str
   const lo = new Date(Date.parse(`${loadFrom}T00:00:00Z`) - 2 * DAY);
   const hi = new Date(Date.parse(`${to > today ? to : today}T00:00:00Z`) + 2 * DAY);
 
-  const people = (await db.select().from(employees).where(eq(employees.companyId, companyId)))
-    .filter((e) => (!employeeIds || employeeIds.includes(e.id)));
+  const everyone = await db.select().from(employees).where(eq(employees.companyId, companyId));
+  const people = everyone.filter((e) => (!employeeIds || employeeIds.includes(e.id)));
+  const nameOf = (id: string | null) => { const x = id ? everyone.find((e) => e.id === id) : null; return x ? `${x.firstName} ${x.lastName}` : null; };
   const ids = people.map((p) => p.id);
   if (!ids.length) return { rules, today, people: [] };
 
@@ -86,8 +88,15 @@ export async function computeAttendance(companyId: string, from: string, to: str
       ...myOverrides.keys(),
     ]);
     const days: AttendanceDay[] = [];
+    /** Days deleted from attendance (no status, no points), so an owner/admin can restore one. */
+    const deletedDays: { date: string; note: string | null; by: string | null; at: string }[] = [];
     for (const date of [...dates].sort()) {
       if (date < loadFrom || date > (to > today ? to : today)) continue;
+      const o = myOverrides.get(date);
+      if (o?.status === DELETED_DAY) {
+        if (date >= from && date <= to) deletedDays.push({ date, note: o.note, by: nameOf(o.setById), at: o.updatedAt.toISOString() });
+        continue;
+      }
       const dayShifts = myShifts.filter((s) => s.date === date);
       const off = myOff.find((r) => r.startDate <= date && date <= r.endDate);
       const dayPunches = dayShifts.length
@@ -101,7 +110,6 @@ export async function computeAttendance(companyId: string, from: string, to: str
         now: nowMs,
       });
       const times = dayTimes(classified.shifts);
-      const o = myOverrides.get(date);
       const status = (o?.status as AttendanceStatus | undefined) ?? classified.status;
       if (!status) continue;
       days.push({
@@ -124,6 +132,7 @@ export async function computeAttendance(companyId: string, from: string, to: str
     return {
       employee: { id: e.id, firstName: e.firstName, lastName: e.lastName, title: e.title, department: e.department, active: !isInactive(e.status) },
       days: inRange,
+      deletedDays,
       summary: {
         scheduledDays: inRange.filter((d) => d.shifts.length).length,
         onTime: count("on_time"),
