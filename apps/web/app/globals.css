@@ -1921,6 +1921,17 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .db-group-name strong { font-size: 14.5px; }
 .db-group-acts { margin-left: auto; display: inline-flex; gap: 14px; align-items: baseline; }
 .db-warn { color: var(--warn); }
+.db-start { font: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+.db-start-edit { display: inline-flex; gap: 8px; align-items: baseline; }
+.db-start-edit input { width: auto; padding: 1px 4px; font: inherit; }
+.db-arrived { display: inline-flex; flex-direction: column; line-height: 1.25; }
+.db-arrived small { font-size: 11px; white-space: nowrap; }
+.pva-field { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.pva-field input, .pva-field select { width: auto; }
+.pva-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.pva-stops > td { background: var(--bg); padding: 8px 12px 12px; }
+.pva-stops table { width: 100%; }
+.pva-foot { margin-top: 12px; font-size: 12.5px; max-width: 900px; }
 .db-st-open { color: var(--muted); }
 .db-st-on_site { background: var(--info-bg); border-color: var(--primary); color: var(--primary); font-weight: 600; }
 .db-st-completed { background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); color: var(--ok); }

@@ -8,7 +8,7 @@ import { useAction, useApi, useNewForm } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 
 interface Crew {
-  id: string; name: string; color: string; leadId: string | null; assetId: string | null; assetName: string | null; notes: string | null; active: boolean; dailyHours?: number;
+  id: string; name: string; color: string; leadId: string | null; assetId: string | null; assetName: string | null; notes: string | null; active: boolean; dailyHours?: number; startTime?: string;
   members: { id: string; firstName: string; lastName: string; title: string | null; status: string }[]; memberIds: string[];
 }
 
@@ -70,6 +70,7 @@ function CrewForm({ crew, onSaved, onCancel, onDeleted }: { crew: Crew | null; o
   const [notes, setNotes] = useState(crew?.notes ?? "");
   const [active, setActive] = useState(crew?.active ?? true);
   const [dailyHours, setDailyHours] = useState(String(crew?.dailyHours ?? 8));
+  const [startTime, setStartTime] = useState(crew?.startTime ?? "08:00");
   const [updateOpen, setUpdateOpen] = useState(true);
   const staff = useApi<any[]>("/employees");
   const assets = useApi<any[]>("/assets");
@@ -81,7 +82,7 @@ function CrewForm({ crew, onSaved, onCancel, onDeleted }: { crew: Crew | null; o
     <form className="card stack todo-form" onSubmit={(e) => {
       e.preventDefault();
       save.run(async () => {
-        const body = { name, color, leadId: leadId || null, memberIds: members, assetId: assetId || null, notes, active, dailyHours: Number(dailyHours) || 8, updateOpenWorkOrders: !!changedPeople && updateOpen };
+        const body = { name, color, leadId: leadId || null, memberIds: members, assetId: assetId || null, notes, active, dailyHours: Number(dailyHours) || 8, startTime: startTime || "08:00", updateOpenWorkOrders: !!changedPeople && updateOpen };
         const r = crew ? await api<Crew & { workOrdersUpdated?: number }>(`/crews/${crew.id}`, { method: "PUT", body }) : await api<Crew & { workOrdersUpdated?: number }>("/crews", { body });
         onSaved(r, r.workOrdersUpdated ?? 0);
       });
@@ -102,6 +103,7 @@ function CrewForm({ crew, onSaved, onCancel, onDeleted }: { crew: Crew | null; o
           </select>
         </label>
         <label>Hours per day<input inputMode="decimal" required value={dailyHours} onChange={(e) => setDailyHours(e.target.value)} /><span className="muted field-hint">On the waiting list&apos;s workload strip</span></label>
+        <label>Usual start time<input type="time" required value={startTime} onChange={(e) => setStartTime(e.target.value)} /><span className="muted field-hint">When this crew&apos;s day starts. Arrival times on the dispatch boards and route sheets count from it; any one day can be changed on the board.</span></label>
       </div>
       <div className="stack" style={{ gap: 4 }}>
         <span className="todo-label">Color (on the calendar and work orders)</span>

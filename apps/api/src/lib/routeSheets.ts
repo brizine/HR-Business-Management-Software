@@ -1,9 +1,10 @@
 import { and, asc, eq, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
-import { TREATED_AREA_LABELS, asTreatedArea, customerName, formatAddress, formatPhone, formatTodoTime, lineSqFt, visitNumber } from "@crewdesk/shared";
+import { TREATED_AREA_LABELS, asTreatedArea, customerName, eventKey, formatAddress, formatPhone, formatTodoTime, lineSqFt, visitNumber } from "@crewdesk/shared";
 import { db } from "../db";
 import {
   customers, dispatchRoutes, dispatchStops, employees, properties, propertyAssignments, propertyContacts, serviceTypes, visitAssignees, visitLines, visits,
 } from "../db/schema";
+import { aboutTime, routeDayText, routePlans } from "./routePlan";
 import { crewNotes } from "./techNotes";
 
 /** One stop on a tech's route sheet: where, who (and how to call them), what's being done, and every note for it. */
@@ -11,6 +12,8 @@ export interface RouteStop {
   visitId: string; stop: number; number: string; title: string; status: string;
   /** "8:00 AM", "8:00 – 9:30 AM", "after 1:00 PM" (blank when it has no time). */
   time: string;
+  /** About when the crew should get there, from its route ("9:15 AM"); null when it's on no route. */
+  arrive: string | null;
   address: string; propertyName: string | null; mapCode: string | null; lat: number | null; lng: number | null;
   customer: { name: string; phones: string[] };
   /** Tenants and other people at the property (and residents with their own customer record). */
@@ -21,7 +24,11 @@ export interface RouteStop {
   /** Everything the tech should read first: notes for the tech, the work order's notes, access, gate code, pets, property notes. */
   notes: { label: string; text: string }[];
 }
-export interface RouteSheet { employee: { id: string; name: string } | null; date: string; stops: RouteStop[]; budgetedHours: number }
+export interface RouteSheet {
+  employee: { id: string; name: string } | null; date: string; stops: RouteStop[]; budgetedHours: number;
+  /** The day in a line, when its stops are on one route: "Starts 7:30 AM · leaves 7:45 AM · lunch about 12:10 PM (30 min) · back about 4:40 PM". */
+  day: string | null;
+}
 
 const phones = (...xs: (string | null | undefined)[]) => [...new Set(xs.map((x) => formatPhone(x)).filter(Boolean))];
 const ampm = (hhmm: string) => {
@@ -88,6 +95,8 @@ export async function routeSheets(companyId: string, date: string, o: { employee
     .innerJoin(customers, eq(customers.id, propertyAssignments.customerId))
     .where(and(inArray(propertyAssignments.propertyId, propIds), eq(propertyAssignments.role, "resident"), lte(propertyAssignments.startDate, date), or(isNull(propertyAssignments.endDate), gte(propertyAssignments.endDate, date)))) : [];
   const notes = await crewNotes(onSheets, date);
+  // About when each stop is reached, from the day's routes (the dispatch boards' arrival times).
+  const plan = await routePlans(companyId, { from: date, to: date }).catch(() => ({ stops: new Map(), routes: [] }) as Awaited<ReturnType<typeof routePlans>>);
 
   const stopFor = (v: (typeof vs)[number], n: number): RouteStop => {
     const c = cs.find((x) => x.id === v.customerId);
@@ -109,6 +118,7 @@ export async function routeSheets(companyId: string, date: string, o: { employee
     ];
     return {
       visitId: v.id, stop: n, number: visitNumber(v.number), title: v.title, status: v.status, time: timeText(v),
+      arrive: plan.stops.has(eventKey("visit", v.id)) ? aboutTime(plan.stops.get(eventKey("visit", v.id))!.arrive) : null,
       address: p ? formatAddress(p) : v.location ?? "", propertyName: p?.name ?? null, mapCode: p?.mapCode ?? null, lat: p?.lat ?? null, lng: p?.lng ?? null,
       customer: { name: c ? customerName(c) : "", phones: phones(c?.phone, c?.altPhone) },
       people,
@@ -123,7 +133,8 @@ export async function routeSheets(companyId: string, date: string, o: { employee
   };
   const sheet = (employee: RouteSheet["employee"], list: (typeof vs)[number][]): RouteSheet => {
     const stops = [...list].sort(byOrder).map((v, i) => stopFor(v, i + 1));
-    return { employee, date, stops, budgetedHours: Math.round(stops.reduce((s, x) => s + (x.budgetedHours ?? 0), 0) * 100) / 100 };
+    const on = plan.routes.filter((r) => list.some((v) => r.keys.includes(eventKey("visit", v.id))));
+    return { employee, date, stops, budgetedHours: Math.round(stops.reduce((s, x) => s + (x.budgetedHours ?? 0), 0) * 100) / 100, day: on.length === 1 ? routeDayText(on[0]) : null };
   };
   const out = [...techs].sort((a, b) => a[1].localeCompare(b[1]))
     .map(([id, name]) => sheet({ id, name }, onSheets.filter((v) => crew.some((c) => c.visitId === v.id && c.id === id))))

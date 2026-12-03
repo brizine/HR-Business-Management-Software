@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BACK_REASONS, BACK_REASON_LABELS, clock12, clockText, formatMoney, milesText, routeTimeline, type Leg } from "@crewdesk/shared";
+import { BACK_REASONS, BACK_REASON_LABELS, NO_DAY_PLAN, clock12, clockText, formatMoney, milesText, routeTimeline, type DayPlan, type Leg } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
@@ -16,7 +16,7 @@ import {
   type Crew, type Filter, type MapLine, type SavedView, type WCol, type WaitData, type WaitRow, type WaitView,
   toldParts,
 } from "@/components/waitlist";
-import { dispatchApi, type DRoute, type Preview } from "./data";
+import { crewStartOn, dispatchApi, type DRoute, type DayStart, type Planned, type Preview } from "./data";
 import { Ico } from "./beta-parts";
 import { RouteStops } from "./route-stops";
 
@@ -30,11 +30,13 @@ import { RouteStops } from "./route-stops";
  */
 
 type Note = { id: string; body: string; by: string | null; at: string };
-type BoardRow = WaitRow & { assigneeIds: string[]; route: { id: string; order: number; locked: boolean } | null; startTime: string | null; finishedAt: string | null; skipReason: string | null; notes: Note[]; waiting?: boolean };
-type BCrew = Crew & { memberIds: string[]; truck: string | null };
+type BoardRow = WaitRow & { assigneeIds: string[]; route: { id: string; order: number; locked: boolean } | null; startTime: string | null; finishedAt: string | null; skipReason: string | null; notes: Note[]; /** When the crew tapped Arrived, and the plan kept then (minutes from midnight). */ arrived?: number | null; planned?: Planned | null; waiting?: boolean };
+type BCrew = Crew & { memberIds: string[]; truck: string | null; /** The crew's usual start. */ startTime: string };
 type BoardData = {
   today: string; from: string; to: string; requireCard: boolean; rows: BoardRow[]; routes: DRoute[]; holidays: Record<string, string>; waiting: number;
   crews: BCrew[]; people: { id: string; firstName: string; name: string; color: string }[]; routing: "estimate" | "road"; /** New routes start out planned for curbside arrival. */ curbside: boolean; start: { address: string; lat: number; lng: number } | null;
+  /** Crew days with a start time of their own, and the day's load-up and lunch. */
+  starts: DayStart[]; day: DayPlan;
 };
 type Eta = { at: number; off: "late" | "early" | null; leg: Leg | null };
 type Ctx = { crews: BCrew[]; people: Map<string, { firstName: string; name: string }>; eta: Map<string, Eta>; onNotes: () => void };
@@ -78,14 +80,67 @@ function RowNotes({ r, onAdded }: { r: BoardRow; onAdded: () => void }) {
   );
 }
 
+/** When the crew got there, beside when the route said they would. */
+function Arrived({ r }: { r: BoardRow }) {
+  const off = r.planned ? r.arrived! - r.planned.arrive : null;
+  return (
+    <span className="db-arrived" title={off == null ? "When the crew tapped Arrived" : "When the crew tapped Arrived, and when its route said they'd arrive"}>
+      {clock12(r.arrived!)}
+      {off != null && <small className={off > 10 ? "bad-text" : "muted"}>planned {clock12(r.planned!.arrive)}{Math.abs(off) >= 1 ? ` · ${paceText(off)}` : ""}</small>}
+    </span>
+  );
+}
+/** "12 min", "1 h 35 min". */
+const spanText = (minutes: number) => { const m = Math.abs(Math.round(minutes)); return m >= 90 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`; };
+const paceText = (off: number) => `${spanText(off)} ${off > 0 ? "behind" : "ahead"}`;
+
+/** When a crew's day starts. Click the time to give this day its own. */
+function StartTime({ value, usual, disabled, onSave }: { value: string; usual: string; disabled?: boolean; onSave: (time: string | null) => void }) {
+  const [editing, setEditing] = useState(false);
+  if (!editing) return <button type="button" className="linkbtn db-start" disabled={disabled} aria-label={`Starts ${clock12(minutesOf(value))}. Click to change this day's start time`} title={value === usual ? "This crew's usual start. Click to change it for this day." : `Changed for this day (usually ${clock12(minutesOf(usual))}). Click to change it.`} onClick={() => setEditing(true)}>starts {clock12(minutesOf(value))}</button>;
+  return (
+    <span className="db-start-edit">
+      <input type="time" autoFocus defaultValue={value} aria-label="Start time for this day"
+        onBlur={(e) => { const t = e.target.value; if (/^\d\d:\d\d$/.test(t) && t !== value) onSave(t); setEditing(false); }}
+        onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setEditing(false); }} />
+      {value !== usual && <button type="button" className="linkbtn" onMouseDown={(e) => { e.preventDefault(); onSave(null); setEditing(false); }}>Back to {clock12(minutesOf(usual))}</button>}
+    </span>
+  );
+}
+
+/** Loading up and lunch: the parts of every crew's day that aren't stops or drives. */
+function DayPlanBox({ day, isAdmin, onSaved }: { day: DayPlan; isAdmin: boolean; onSaved: (text: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [load, setLoad] = useState(String(day.loadMinutes));
+  const [lunch, setLunch] = useState(String(day.lunchMinutes));
+  const [lunchAt, setLunchAt] = useState(day.lunchAt);
+  const act = useAction();
+  useEffect(() => { if (open) { setLoad(String(day.loadMinutes)); setLunch(String(day.lunchMinutes)); setLunchAt(day.lunchAt); } }, [open, day]);
+  return (
+    <Popover open={open} setOpen={setOpen} label="Day plan" align="right" className="cl-pop-wide" title="Loading up and lunch, for arrival times">
+      <form className="stack" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); act.run(async () => {
+        await api("/dispatch/settings", { method: "PUT", body: { loadMinutes: load.trim() || 0, lunchMinutes: lunch.trim() || 0, lunchAt: lunchAt || "12:00" } });
+        setOpen(false); onSaved("Day plan saved. Arrival times now count it.");
+      }); }}>
+        <p className="muted" style={{ margin: 0 }}>Time in the day that isn&apos;t a stop or a drive. It moves the arrival times and when each crew is back; it doesn&apos;t count against budgeted hours. Each crew&apos;s usual start time is on the <Link href="/crews">Crews</Link> page. To change one day, click &ldquo;starts&rdquo; beside the crew.</p>
+        <label>Loading up before leaving (minutes)<input inputMode="numeric" value={load} disabled={!isAdmin} onChange={(e) => setLoad(e.target.value)} /></label>
+        <label>Lunch (minutes; 0 for none)<input inputMode="numeric" value={lunch} disabled={!isAdmin} onChange={(e) => setLunch(e.target.value)} /></label>
+        <label>Lunch comes after the stop that ends at or past<input type="time" value={lunchAt} disabled={!isAdmin} onChange={(e) => setLunchAt(e.target.value)} /></label>
+        <ErrorBox error={act.error} />
+        {isAdmin ? <div className="row"><button className="btn primary sm" disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</button></div> : <p className="muted" style={{ margin: 0 }}>Only an admin can change these.</p>}
+      </form>
+    </Popover>
+  );
+}
+
 const crewOf = (r: BoardRow, c: Ctx) => (r.crewId ? c.crews.find((x) => x.id === r.crewId) ?? null : null);
 const techsOf = (r: BoardRow, c: Ctx) => r.assigneeIds.map((id) => c.people.get(id)?.firstName).filter(Boolean).join(", ");
 const BOARD_ONLY: BCol[] = [
   { key: "assigned", label: "Truck / crew", group: "Dispatch", sort: (r, c) => crewOf(r, c)?.name.toLowerCase() ?? "", text: (r, c) => crewOf(r, c)?.name ?? (r.assigneeIds.length ? techsOf(r, c) : ""),
     cell: (r, c) => { const crew = crewOf(r, c); return crew ? <><span className="wl-dot" style={{ background: crew.color }} />{crew.name}</> : r.assigneeIds.length ? <>{techsOf(r, c)}</> : <span className="muted">No crew yet</span>; } },
   { key: "techs", label: "Technicians", group: "Dispatch", text: (r, c) => techsOf(r, c) },
-  { key: "eta", label: "Arrives about", group: "Dispatch", sort: (r, c) => c.eta.get(r.id)?.at ?? null, text: (r, c) => { const e = c.eta.get(r.id); return e ? clock12(e.at) : ""; },
-    cell: (r, c) => { const e = c.eta.get(r.id); if (!e || r.status === "completed" || r.status === "skipped") return <span className="muted">—</span>; return <span className={e.off === "late" ? "bad-text" : undefined} title={e.off === "late" ? "After its appointment window" : e.off === "early" ? "Before its appointment window opens" : "From the route's start time, the drives and the time at each stop"}>{clock12(e.at)}{e.off === "late" ? " · late" : e.off === "early" ? " · early" : ""}</span>; } },
+  { key: "eta", label: "Arrives about", group: "Dispatch", sort: (r, c) => c.eta.get(r.id)?.at ?? null, text: (r, c) => { const e = c.eta.get(r.id); return r.arrived != null ? `Arrived ${clock12(r.arrived)}${r.planned ? ` (planned ${clock12(r.planned.arrive)})` : ""}` : e ? clock12(e.at) : ""; },
+    cell: (r, c) => { const e = c.eta.get(r.id); if (r.arrived != null) return <Arrived r={r} />; if (!e || r.status === "completed" || r.status === "skipped") return <span className="muted">—</span>; return <span className={e.off === "late" ? "bad-text" : undefined} title={e.off === "late" ? "After its appointment window" : e.off === "early" ? "Before its appointment window opens" : "From the route's start time, the drives and the time at each stop"}>{clock12(e.at)}{e.off === "late" ? " · late" : e.off === "early" ? " · early" : ""}</span>; } },
   { key: "drive", label: "Drive (min)", group: "Dispatch", num: true, sort: (r, c) => c.eta.get(r.id)?.leg?.seconds ?? null, text: (r, c) => { const l = c.eta.get(r.id)?.leg; return l ? String(Math.max(1, Math.round(l.seconds / 60))) : ""; } },
   { key: "status", label: "Status", group: "Dispatch", sort: (r) => ["on_site", "open", "completed", "skipped"].indexOf(r.status), text: (r) => (r.waiting ? "Waiting" : STATUS_LABELS[r.status] ?? r.status), cell: (r) => <StatusPill r={r} /> },
   { key: "date", label: "Date", group: "Dispatch", sort: (r) => r.date ?? "", text: (r) => (r.date ? dayLabel(r.date) : "") },
@@ -129,6 +184,8 @@ export function DispatchBoard() {
   const [pins, setPinsState] = useState<boolean>(() => readLocal("db-waiting-pins", true));
   const [waitOpen, setWaitOpenState] = useState<boolean>(() => readLocal("db-waiting-rows", false));
   const [date, setDate] = useState<string | null>(null);
+  // A link can open the board on a day (/dispatch?date=2026-12-03).
+  useEffect(() => { const asked = new URLSearchParams(window.location.search).get("date"); if (asked && /^\d{4}-\d{2}-\d{2}$/.test(asked)) setDate(asked); }, []);
   const [q, setQ] = useState(() => view.filters.find((f) => f.key === "q")?.value ?? "");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [edit, setEdit] = useState<{ date?: string; crewId?: string | null; to?: "board" | "waitlist" } | null>(null);
@@ -192,7 +249,7 @@ export function DispatchBoard() {
     const byId = new Map(all.map((r) => [`v:${r.id}`, r]));
     for (const rt of d?.routes ?? []) {
       const rows = rt.stops.map((s) => byId.get(s.key));
-      const t = routeTimeline({ startTime: rt.startTime, minutes: rows.map((r) => r?.estMinutes ?? 0), legs: rt.stops.map((s) => s.leg), endLeg: rt.endLeg });
+      const t = routeTimeline({ day: d?.day, startTime: rt.startTime, minutes: rows.map((r) => r?.estMinutes ?? 0), legs: rt.stops.map((s) => s.leg), endLeg: rt.endLeg });
       rows.forEach((r, i) => {
         if (!r) return;
         const at = t.arrive[i];
@@ -343,6 +400,15 @@ export function DispatchBoard() {
     await refresh();
     setBusy(null);
   };
+  /** A crew's day gets its own start time (null: back to the crew's usual). */
+  const setStart = async (l: Lane, time: string | null) => {
+    if (!l.crew) return;
+    try {
+      const r = await dispatchApi.crewStart(l.date, l.crew.id, time);
+      say(`${l.crew.name} starts at ${clock12(minutesOf(r.startTime))} on ${dayLabel(l.date)}${r.own ? "" : " (its usual time)"}.`);
+    } catch (e) { say((e as Error).message, true); }
+    await data.reload();
+  };
   const lock = async (rows: BoardRow[], locked: boolean) => {
     try { for (const r of rows.filter((x) => x.route && x.route.locked !== locked)) await dispatchApi.lock(`v:${r.id}`, locked); } catch (e) { say((e as Error).message, true); }
     await data.reload();
@@ -432,8 +498,13 @@ export function DispatchBoard() {
     const fresh = isOver && hint && hint.id === `${drag}|${over!.lane}|${over!.before}` ? hint.p : null;
     const byKey = new Map(all.map((r) => [`v:${r.id}`, r]));
     const afterHours = fresh ? fresh.keys.reduce((s, k) => s + hoursOf(byKey.get(k)?.estMinutes ?? null), 0) + fresh.totalDriveSeconds / 3600 : joining ? used + hoursOf(joining.estMinutes) : null;
-    const late = fresh ? (() => { const t = routeTimeline({ startTime: l.route?.startTime ?? "08:00", minutes: fresh.keys.map((k) => byKey.get(k)?.estMinutes ?? 0), legs: fresh.stops.map((s) => s.leg), endLeg: fresh.endLeg }); return fresh.keys.map((k, i) => ({ r: byKey.get(k), at: t.arrive[i] })).filter((x) => x.r && x.r.status === "open" && x.r.windowEnd && x.at > minutesOf(x.r.windowEnd)); })() : [];
-    const back = l.route ? routeTimeline({ startTime: l.route.startTime, minutes: l.route.stops.map((s) => byKey.get(s.key)?.estMinutes ?? 0), legs: l.route.stops.map((s) => s.leg), endLeg: l.route.endLeg }).endAt : null;
+    const startsAt = l.route?.startTime ?? crewStartOn(d?.starts, l.crew, l.date);
+    const late = fresh ? (() => { const t = routeTimeline({ day: d?.day, startTime: startsAt, minutes: fresh.keys.map((k) => byKey.get(k)?.estMinutes ?? 0), legs: fresh.stops.map((s) => s.leg), endLeg: fresh.endLeg }); return fresh.keys.map((k, i) => ({ r: byKey.get(k), at: t.arrive[i] })).filter((x) => x.r && x.r.status === "open" && x.r.windowEnd && x.at > minutesOf(x.r.windowEnd)); })() : [];
+    const plan = l.route ? routeTimeline({ day: d?.day, startTime: l.route.startTime, minutes: l.route.stops.map((s) => byKey.get(s.key)?.estMinutes ?? 0), legs: l.route.stops.map((s) => s.leg), endLeg: l.route.endLeg }) : null;
+    // How the day is going: the latest stop the crew reached, against when its route said they would.
+    const reached = l.all.filter((r) => r.arrived != null && r.planned).sort((a, b) => b.arrived! - a.arrived!)[0];
+    const pace = reached ? reached.arrived! - reached.planned!.arrive : null;
+    const stillOut = l.date === d?.today && l.all.some((r) => r.status === "open" || r.status === "on_site");
     const sqFt = l.rows.reduce((s, r) => s + (r.property.sqFt ?? 0), 0);
     const doneN = l.rows.filter((r) => r.status === "completed").length;
     const needs = l.crew && span === "day" ? loadOf(l.rows) : null;
@@ -460,7 +531,13 @@ export function DispatchBoard() {
                 <span className={full ? "bad-text" : undefined} title={l.route && d?.routing === "estimate" ? "Drive times are estimates" : undefined}>{h1(onSite)} h on site{l.route ? ` + ${h1(driving)} h drive` : ""} = <strong>{h1(used)} of {h1(capacity)} h</strong>{full ? ` · over by ${h1(used - capacity)} h` : ""}</span>
               ) : <span className="muted">{h1(capacity)} h free · drag work orders here</span>
             ) : l.all.length ? <span className="muted">{h1(onSite)} h waiting for a crew</span> : <span className="muted">Everything has a crew</span>}
-            {back != null && l.route && !joining && <span className="muted">leaves {clock12(minutesOf(l.route.startTime))}, back about {clock12(back)}</span>}
+            {l.crew && !joining && (
+              <span className="muted db-day">
+                <StartTime value={startsAt} usual={l.crew.startTime} disabled={!!busy} onSave={(t) => setStart(l, t)} />
+                {plan && <>{plan.leaveAt > minutesOf(startsAt) ? `, leaves ${clock12(plan.leaveAt)}` : ""}{plan.lunch ? `, lunch ${clock12(plan.lunch.at)} (${plan.lunch.minutes} min)` : ""}, back about {clock12(plan.endAt)}</>}
+              </span>
+            )}
+            {pace != null && !joining && <span className={pace > 10 ? "bad-text" : "muted"} title={`Stop ${reached!.planned!.stop ?? ""}: planned ${clock12(reached!.planned!.arrive)}, arrived ${clock12(reached!.arrived!)}`.replace("Stop :", "Latest stop:")}>{Math.abs(pace) < 5 ? (stillOut ? "running on time" : "last stop reached on time") : stillOut ? `running ${paceText(pace)}` : `last stop reached ${paceText(pace)}`}</span>}
             {lateNow > 0 && !joining && <span className="bad-text">{lateNow} after {lateNow === 1 ? "its" : "their"} window</span>}
             {unordered && !joining && <span className="db-warn">Some have no place in the route yet</span>}
             <span className="db-group-acts">
@@ -482,6 +559,8 @@ export function DispatchBoard() {
         <Popover open={legendOpen} setOpen={setLegendOpen} label="Badges" align="right" className="cl-pop-wide">
           <div className="wl-legend-list">{badgeLegend()}</div>
         </Popover>
+        {d && <DayPlanBox day={d.day ?? NO_DAY_PLAN} isAdmin={isAdmin} onSaved={done} />}
+        <Link className="btn" href="/dispatch/plan-vs-actual" title="How each crew's day went against its route's plan">Planned vs actual</Link>
         {day && <RouteSheetsButton date={day} />}
         <Link className="btn" href="/dispatch-beta" title="The other dispatch board, a copy of Homeworks' New Dispatch">New Dispatch <span className="nav-badge">Beta</span></Link>
         <Link className="btn" href="/visits/new">New work order</Link>
@@ -614,7 +693,7 @@ export function DispatchBoard() {
         </div>
       )}
       {edit && d && <EditWorkOrders board rows={picked} crews={crews} today={d.today} initial={edit} onClose={() => setEdit(null)} onDone={done} />}
-      {routing && d && <RouteStops lanes={routeLanes.filter((l) => l.date === routing.date)} crewId={routing.crewId} picked={[...selected]} routing={d.routing} curbsideDefault={d.curbside} onClose={() => setRouting(null)} onSaved={done} />}
+      {routing && d && <RouteStops lanes={routeLanes.filter((l) => l.date === routing.date)} crewId={routing.crewId} picked={[...selected]} routing={d.routing} curbsideDefault={d.curbside} day={d.day ?? NO_DAY_PLAN} starts={d.starts ?? []} onClose={() => setRouting(null)} onSaved={done} />}
       {rain && d && <RainDay rows={all} crews={crews} date={d.from} who={rain.who} onClose={() => setRain(null)} onDone={done} />}
     </>
   );

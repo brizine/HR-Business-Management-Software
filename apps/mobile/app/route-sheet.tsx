@@ -5,7 +5,7 @@ import { Chips } from "@/components/chips";
 import { Card, Divider, ErrorText, Row, Screen, Txt, useTheme } from "@/components/ui";
 
 type Stop = {
-  visitId: string; stop: number; number: string; title: string; status: string; time: string;
+  visitId: string; stop: number; number: string; title: string; status: string; time: string; arrive?: string | null;
   address: string; propertyName: string | null; mapCode: string | null; lat: number | null; lng: number | null;
   customer: { name: string; phones: string[] };
   people: { name: string; relation: string; phones: string[]; notes: string | null }[];
@@ -13,7 +13,7 @@ type Stop = {
   budgetedHours: number | null;
   notes: { label: string; text: string }[];
 };
-type Sheet = { employee: { id: string; name: string } | null; date: string; stops: Stop[]; budgetedHours: number };
+type Sheet = { employee: { id: string; name: string } | null; date: string; stops: Stop[]; budgetedHours: number; day?: string | null };
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const longDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
@@ -43,10 +43,11 @@ export default function RouteSheetScreen() {
       <ErrorText error={error} />
       {data && !sheet?.stops.length ? <Txt muted>No stops {which === "today" ? "today" : "tomorrow"}.</Txt> : null}
       {sheet ? <Txt muted>{sheet.stops.length} stop{sheet.stops.length === 1 ? "" : "s"}{sheet.budgetedHours ? ` · ${sheet.budgetedHours} budgeted hours` : ""}</Txt> : null}
+      {sheet?.day ? <Txt muted>{sheet.day}. Times are estimates.</Txt> : null}
       {sheet?.stops.map((s) => (
         <Card key={s.visitId} title={`${s.stop}. ${s.address}`} right={s.status === "completed" ? <Txt muted>Done</Txt> : undefined}>
           <View style={{ gap: 4 }}>
-            <Txt muted>{[s.time, s.number, s.mapCode ? `Map ${s.mapCode}` : null, s.budgetedHours ? `${s.budgetedHours} h` : null].filter(Boolean).join(" · ")}</Txt>
+            <Txt muted>{[s.arrive ? `About ${s.arrive}` : null, s.time, s.number, s.mapCode ? `Map ${s.mapCode}` : null, s.budgetedHours ? `${s.budgetedHours} h` : null].filter(Boolean).join(" · ")}</Txt>
             {s.propertyName ? <Txt muted>{s.propertyName}</Txt> : null}
             <Pressable onPress={() => openMap(s.address, s.lat, s.lng)} accessibilityRole="link" accessibilityLabel={`Directions to ${s.address}`}>
               <Txt style={{ color: t.primary }}>Directions</Txt>

@@ -6,7 +6,7 @@ import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, lte, max, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
-  INACTIVE_STATUSES, VISIT_FILES_MAX, VISIT_STATUS_LABELS, customerName, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
+  INACTIVE_STATUSES, VISIT_FILES_MAX, VISIT_STATUS_LABELS, customerName, eventKey, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
   cleanFormAnswers, cleanFormSignatures, formAnswersSchema, formChanges, formFields, isImageType, isSigned, missingRequired,
   visitCompleteSchema, visitLineHours, visitNumber, visitSchema, visitSkipSchema, visitTotal, visitUpdateSchema,
   describeVisitRule, legacyVisitRule, normalizeRule, seriesDates, visitSeriesChangeSchema, visitSeriesDateSchema, type VisitTemplate,
@@ -23,6 +23,7 @@ import { retimeStops } from "../lib/stopTimes";
 import { withTreatedAreas } from "../lib/treatedAreas";
 import { crewNotes, notesForVisits, officeNotes, packageServices } from "../lib/techNotes";
 import { routeSheets, techsWithWork } from "../lib/routeSheets";
+import { plannedStops, withArrivals } from "../lib/routePlan";
 import { routeSheetPdf } from "../lib/routeSheetPdf";
 import { addDays, billingSettings } from "../lib/invoices";
 import { fieldsFor, jobSources, newRecordCustom, updatedCustom } from "../lib/customFields";
@@ -294,7 +295,10 @@ const routes: FastifyPluginAsync = async (app) => {
     const limit = Math.min(Math.max(Number(q.limit) || 300, 1), 500);
     const order = q.order === "recent" ? [desc(visits.date), desc(visits.number)] : [sql`${visits.date} nulls first`, sql`${visits.startTime} nulls last`, asc(visits.number)];
     const rows = await db.select().from(visits).where(and(...where)).orderBy(...order).limit(limit + 1);
-    return { today: await companyToday(companyId), items: await presentVisits(req, rows.slice(0, limit)), more: rows.length > limit, canManage: canManageVisits(req) };
+    const today = await companyToday(companyId);
+    const items = await presentVisits(req, rows.slice(0, limit));
+    // A tech's own list: today's and tomorrow's in route order, with about when they'll reach each stop.
+    return { today, items: q.mine === "true" && q.order !== "recent" ? await withArrivals(companyId, today, items) : items, more: rows.length > limit, canManage: canManageVisits(req) };
   });
 
   app.get<{ Params: { id: string } }>("/:id", async (req) => {
@@ -447,6 +451,8 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ...shown, changed: targets.length };
   });
 
+  /** The plan kept at Arrived goes when the arrival does. */
+  const NO_PLAN = { plannedArriveAt: null, plannedStop: null, plannedMinutes: null, plannedDriveSeconds: null };
   /** The crew: arrived (on site), finished, or skipped it; or undo that. */
   const crewAction = async (req: FastifyRequest, id: string) => {
     const v = await findVisit(req, id);
@@ -458,7 +464,12 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: { id: string } }>("/:id/start", async (req) => {
     const v = await crewAction(req, req.params.id);
     if (v.status !== "open") throw new HttpError(400, `This work order is ${VISIT_STATUS_LABELS[v.status as VisitStatus].toLowerCase()}`);
-    await db.update(visits).set({ status: "on_site", startedAt: new Date(), updatedAt: new Date() }).where(eq(visits.id, v.id));
+    // The plan as it stands (when its route says the crew should get here), kept to compare with when they did.
+    const plan = await plannedStops(v.companyId, { visitIds: [v.id] }).then((m) => m.get(eventKey("visit", v.id)) ?? null).catch((err) => { req.log.error({ err }, "route plan"); return null; });
+    await db.update(visits).set({
+      status: "on_site", startedAt: new Date(), updatedAt: new Date(),
+      plannedArriveAt: plan?.arriveAt ?? null, plannedStop: plan?.stop ?? null, plannedMinutes: plan?.minutes ?? null, plannedDriveSeconds: plan?.leg ? Math.round(plan.leg.seconds) : null,
+    }).where(eq(visits.id, v.id));
     return reply(req, v.id);
   });
   app.post<{ Params: { id: string } }>("/:id/complete", async (req) => {
@@ -492,7 +503,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const v = await crewAction(req, req.params.id);
     const { reason } = parse(visitSkipSchema, req.body ?? {});
     if (v.status === "completed" || v.status === "skipped") throw new HttpError(400, `This work order is already ${VISIT_STATUS_LABELS[v.status as VisitStatus].toLowerCase()}`);
-    await db.update(visits).set({ status: "skipped", skippedAt: new Date(), finishedById: req.user.sub, skipReason: reason, startedAt: null, updatedAt: new Date() }).where(eq(visits.id, v.id));
+    await db.update(visits).set({ status: "skipped", skippedAt: new Date(), finishedById: req.user.sub, skipReason: reason, startedAt: null, ...NO_PLAN, updatedAt: new Date() }).where(eq(visits.id, v.id));
     return reply(req, v.id);
   });
   app.post<{ Params: { id: string } }>("/:id/reopen", async (req) => {
@@ -501,7 +512,7 @@ const routes: FastifyPluginAsync = async (app) => {
       throw new HttpError(400, "This work order is on an invoice; void the invoice first");
     }
     await db.transaction(async (tx) => {
-      await tx.update(visits).set({ status: "open", startedAt: null, completedAt: null, timedMinutes: null, skippedAt: null, finishedById: null, skipReason: null, completedLat: null, completedLng: null, completedAccuracy: null, updatedAt: new Date() }).where(eq(visits.id, v.id));
+      await tx.update(visits).set({ status: "open", startedAt: null, completedAt: null, timedMinutes: null, ...NO_PLAN, skippedAt: null, finishedById: null, skipReason: null, completedLat: null, completedLng: null, completedAccuracy: null, updatedAt: new Date() }).where(eq(visits.id, v.id));
       // Its weather and products were for the completion being undone.
       await tx.delete(visitWeather).where(eq(visitWeather.visitId, v.id));
       await tx.delete(visitProducts).where(eq(visitProducts.visitId, v.id));

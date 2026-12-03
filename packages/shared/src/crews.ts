@@ -11,6 +11,8 @@ export const crewSchema = z.object({
   memberIds: z.array(z.string().uuid()).max(50).default([]),
   /** Hours a day it can work (the waiting list's workload strip). */
   dailyHours: z.coerce.number().min(1).max(24).default(8),
+  /** When its day usually starts ("HH:MM"); the dispatch boards can give one day its own. Left out: stays as it is (08:00 for a new crew). */
+  startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 08:00").optional(),
   /** The truck or equipment the crew takes. */
   assetId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
   notes: z.preprocess(blankToNull, z.string().trim().max(1000).nullable()).optional(),

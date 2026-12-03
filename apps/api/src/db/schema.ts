@@ -2678,6 +2678,14 @@ export const visits = pgTable(
      * (lib/stopTimes.ts). Null before it was worked out (then Arrived to Completed is used).
      */
     timedMinutes: doublePrecision("timed_minutes"),
+    /**
+     * The plan as it stood when the crew tapped Arrived, kept to compare with what happened: when the route had it
+     * arriving, its place in the route, the minutes on site it was given and the drive into it. Null when it wasn't on a route.
+     */
+    plannedArriveAt: timestamp("planned_arrive_at", { withTimezone: true }),
+    plannedStop: integer("planned_stop"),
+    plannedMinutes: integer("planned_minutes"),
+    plannedDriveSeconds: integer("planned_drive_seconds"),
     /** Where the phone was when it was marked completed (when location was allowed). */
     completedLat: doublePrecision("completed_lat"),
     completedLng: doublePrecision("completed_lng"),
@@ -2782,6 +2790,8 @@ export const crews = pgTable(
     notes: text("notes"),
     /** Hours a day it can work (for the waiting list's workload strip). */
     dailyHours: doublePrecision("daily_hours").notNull().default(8),
+    /** When its day usually starts: "HH:MM" in the company's time zone. One day can have its own (crew_day_starts). */
+    startTime: text("start_time").notNull().default("08:00"),
     active: boolean("active").notNull().default(true),
     createdAt: createdAt(),
   },
@@ -3775,6 +3785,21 @@ export const dispatchRoutes = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("dispatch_routes_company_date_idx").on(t.companyId, t.date)],
+);
+
+/** A crew's start time on one day, when it isn't the crew's usual start. The crew's route for the day carries the same time. */
+export const crewDayStarts = pgTable(
+  "crew_day_starts",
+  {
+    id: id(),
+    companyId: companyId(),
+    crewId: uuid("crew_id").notNull().references(() => crews.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    /** "HH:MM" in the company's time zone. */
+    startTime: text("start_time").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("crew_day_starts_crew_date_idx").on(t.crewId, t.date), index("crew_day_starts_company_date_idx").on(t.companyId, t.date)],
 );
 
 /** One stop on a route: a work order or a to-do (each can be on one route). `stopOrder` only sorts; stops are numbered 1…n when shown. */

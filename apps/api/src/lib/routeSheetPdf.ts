@@ -48,6 +48,8 @@ function drawSheet(doc: PDFDocument, reg: PDFFont, bold: PDFFont, company: strin
       const hours = s.budgetedHours ? ` · ${s.budgetedHours} budgeted hour${s.budgetedHours === 1 ? "" : "s"}` : "";
       pen.text(`${s.stops.length} stop${s.stops.length === 1 ? "" : "s"}${hours}`, L, y, { size: 9.5, color: MUTED });
       y += 14;
+      // The day as planned; the times are estimates.
+      if (s.day) { pen.text(`${s.day}. Times are estimates.`, L, y, { size: 9.5, color: MUTED }); y += 14; }
     }
     pen.line(L, y, R, { color: LINE });
     y += 10;
@@ -90,7 +92,7 @@ function stopRows(stop: RouteStop, reg: PDFFont, bold: PDFFont): Row[] {
     });
   };
   // Time, work order number and map code; budgeted hours at the right.
-  const head = [stop.time, stop.number, stop.mapCode ? `Map ${stop.mapCode}` : null, stop.status === "completed" ? "DONE" : stop.status === "on_site" ? "ON SITE" : null].filter(Boolean).join("  ·  ");
+  const head = [stop.arrive ? `Arrive about ${stop.arrive}` : null, stop.time, stop.number, stop.mapCode ? `Map ${stop.mapCode}` : null, stop.status === "completed" ? "DONE" : stop.status === "on_site" ? "ON SITE" : null].filter(Boolean).join("  ·  ");
   rows.push({ runs: [{ text: head, x: X, size: 9, muted: true }, ...(stop.budgetedHours ? [{ text: `${stop.budgetedHours} h`, x: R, size: 9, muted: true, right: true }] : [])], h: 12 });
   para(stop.address + (stop.propertyName ? `  (${stop.propertyName})` : ""), { size: 11.5, bold: true });
   para([stop.customer.name, ...stop.customer.phones].filter(Boolean).join(" · "), { size: 10 });

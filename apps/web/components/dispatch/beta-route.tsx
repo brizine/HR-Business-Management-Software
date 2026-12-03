@@ -1,9 +1,9 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DISPATCH_ROUTE_MAX, ETA_WINDOWS, ETA_WINDOW_LABELS, clockText, etaText, legText, milesText, routeTimeline, type EtaWindow, type Leg } from "@crewdesk/shared";
+import { DISPATCH_ROUTE_MAX, ETA_WINDOWS, ETA_WINDOW_LABELS, clock12, clockText, etaText, legText, milesText, routeTimeline, type EtaWindow, type Leg } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
-import { assignmentText, dateLabel, dispatchApi, eventHours, hoursBoth, monthDay, plusDays, time12, trim1, type Board, type DEvent, type DRoute, type Preview } from "./data";
+import { assignmentText, crewStartOn, dateLabel, dispatchApi, eventHours, hoursBoth, monthDay, plusDays, time12, trim1, type Board, type DEvent, type DRoute, type Preview } from "./data";
 import { Check, Dialog, Ico, MenuItem, MiniCal, Pop, anchorOf } from "./beta-parts";
 import { pad2 } from "./beta-dialogs";
 
@@ -49,8 +49,13 @@ export function useRouteDraft(o: { board: Board | null; toast: (text: string, ba
     /** A new route from the selection (stops already routed keep their saved order first), or a saved route reopened whole. */
     begin(keys: string[], date: string, route?: DRoute, curbside = false) {
       if (route) setDraft({ id: route.id, date: route.date, keys: route.stops.map((s) => s.key), start: asChoice(route.start), end: asChoice(route.end), startTime: route.startTime, pinnedFirst: route.pinnedFirst, curbside: route.curbside, dirty: false, optimized: false });
-      // A new route starts from the company's choice for curbside arrival.
-      else setDraft({ date, keys: keys.slice(0, DISPATCH_ROUTE_MAX), ...latest.current.defaults, pinnedFirst: false, curbside, dirty: true, optimized: false });
+      // A new route starts from the company's choice for curbside arrival, and when its crew's day starts (stops of one crew).
+      else {
+        const b = latest.current.board;
+        const crewIds = new Set(keys.map((k) => b?.events.find((e) => e.key === k)?.crewId ?? null));
+        const crew = crewIds.size === 1 ? b?.crews.find((c) => c.id === [...crewIds][0]) : undefined;
+        setDraft({ date, keys: keys.slice(0, DISPATCH_ROUTE_MAX), ...latest.current.defaults, ...(crew ? { startTime: crewStartOn(b?.starts, crew, date) } : {}), pinnedFirst: false, curbside, dirty: true, optimized: false });
+      }
     },
     exit() { setDraft(null); },
     toggle(key: string) {
@@ -194,7 +199,7 @@ export function RouteList({ r, board, events, etaWindow, onEta, onMapPick, onSto
   const stops = d.keys.map((k) => events.get(k)).filter((e): e is DEvent => !!e);
   const legs: (Leg | null)[] = d.keys.map((k) => p?.stops.find((s) => s.key === k)?.leg ?? null);
   const fresh = !!p && p.keys.join() === d.keys.join();
-  const line = useMemo(() => routeTimeline({ startTime: d.startTime, minutes: stops.map((e) => Math.round(eventHours(e) * 60)), legs: fresh ? legs : legs.map(() => null), endLeg: fresh ? p?.endLeg ?? null : null }), [d.startTime, stops, legs, fresh, p]);
+  const line = useMemo(() => routeTimeline({ day: board.day, startTime: d.startTime, minutes: stops.map((e) => Math.round(eventHours(e) * 60)), legs: fresh ? legs : legs.map(() => null), endLeg: fresh ? p?.endLeg ?? null : null }), [board.day, d.startTime, stops, legs, fresh, p]);
   const startText = d.start.kind === "none" ? "No start location" : p?.start?.label ?? board.start?.address ?? "Business address";
   const endText = d.end.kind === "none" ? "No end location" : p?.end?.label ?? board.end?.address ?? "Business address";
   const kindName = (k: PointChoice["kind"]) => ({ company: "Business address", crew: "Crew location", employee: "Employee location", custom: "Custom address", none: "" })[k];
@@ -209,6 +214,7 @@ export function RouteList({ r, board, events, etaWindow, onEta, onMapPick, onSto
             <strong>Start location</strong>
             {timing ? <input type="time" className="dx-input time" autoFocus defaultValue={d.startTime} onBlur={(e) => { if (/^\d\d:\d\d$/.test(e.target.value)) r.setStartTime(e.target.value); setTiming(false); }} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} aria-label="Route start time" />
               : <button type="button" className="dx-link plain" aria-label={`Route start time: ${time12(d.startTime)}. Click to edit`} onClick={() => setTiming(true)}>{time12(d.startTime)}</button>}
+            {(board.day?.loadMinutes ?? 0) > 0 && <span className="dx-muted">Leaves {clock12(line.leaveAt)}</span>}
           </div>
           <button type="button" className="dx-eta-pick" aria-label={`ETA window: ${ETA_WINDOW_LABELS[etaWindow]}`} onClick={(e) => setEta(anchorOf(e.currentTarget))}>{ETA_WINDOW_LABELS[etaWindow]} <Ico name="down" size={12} /></button>
           <div className="dx-order-where"><span className="dx-muted">{kindName(d.start.kind)}</span><span>{startText}</span></div>
@@ -240,6 +246,7 @@ export function RouteList({ r, board, events, etaWindow, onEta, onMapPick, onSto
                   <button type="button" className="dx-icon-btn" aria-label={`Stop ${i + 1} actions`} onClick={(ev) => setMenu({ key: e.key, at: anchorOf(ev.currentTarget) })}><Ico name="dots" /></button>
                 </span>
               </div>
+              {line.lunch?.after === i && <div className="dx-leg"><Ico name="clock" size={14} />Lunch at about {clock12(line.lunch.at)} · {line.lunch.minutes} min</div>}
             </div>
           );
         })}

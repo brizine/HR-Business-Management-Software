@@ -2,17 +2,20 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import {
-  MAP_AREAS_MAX, capacitySchema, dispatchAssignSchema, dispatchKeysSchema, dispatchNoteSchema, dispatchRescheduleSchema, dispatchSettingsSchema, dispatchToWaitlistSchema,
+  MAP_AREAS_MAX, capacitySchema, crewStartSchema, dispatchAssignSchema, dispatchKeysSchema, dispatchNoteSchema, dispatchRescheduleSchema, dispatchSettingsSchema, dispatchToWaitlistSchema,
   dispatchEditPreviewSchema, dispatchEditSchema, dispatchLockSchema, hasRole, laneOrderSchema, mapAreaSchema, rainDaySchema, routePreviewSchema, routeSaveSchema,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { dispatchRoutes, dispatchStops, employees, mapAreas } from "../db/schema";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
+import { crewStartsBetween, setCrewStart } from "../lib/crewDays";
 import {
   addDispatchNote, assignEvents, deleteEvents, dispatchList, dispatchPeople, dispatchSettings, duplicateEvents, editPreview, editWorkOrders, employeePoint, eventsBetween, futureWeeks, holidaysOn, locateAddress,
   lockStop, nextWorkingDay, previewRoute, rainDay, rescheduleEvents, routesBetween, saveDispatchSettings, saveRoute, setLane, toWaitlist, trucks, unroute, waitingCount,
 } from "../lib/dispatch";
 import { HttpError, notFound, parse } from "../lib/errors";
+import { planVsActual } from "../lib/planActual";
+import { addDaysYmd } from "../lib/tz";
 import { companyToday } from "../lib/payRates";
 import { crewList } from "./crews";
 
@@ -37,12 +40,12 @@ const routes: FastifyPluginAsync = async (app) => {
     const to = isDay(req.query.to) && req.query.to! >= from ? req.query.to! : from;
     if (daysApart(from, to) > 62) throw new HttpError(400, "Pick a range of two months or less");
     const settings = await dispatchSettings(companyId);
-    const [events, routeRows, crews, people, holidays, waiting] = await Promise.all([
-      eventsBetween(companyId, from, to, true), routesBetween(companyId, from, to), crewList(companyId, true), dispatchPeople(companyId), holidaysOn(companyId, from, to), waitingCount(companyId, today),
+    const [events, routeRows, crews, people, holidays, waiting, starts] = await Promise.all([
+      eventsBetween(companyId, from, to, true), routesBetween(companyId, from, to), crewList(companyId, true), dispatchPeople(companyId), holidaysOn(companyId, from, to), waitingCount(companyId, today), crewStartsBetween(companyId, from, to),
     ]);
     return {
-      today, from, to, events, routes: routeRows, holidays, waiting,
-      crews: crews.map((c) => ({ id: c.id, name: c.name, color: c.color, dailyHours: c.dailyHours, memberIds: c.memberIds, truck: c.assetName })),
+      today, from, to, events, routes: routeRows, holidays, waiting, starts, day: settings.day,
+      crews: crews.map((c) => ({ id: c.id, name: c.name, color: c.color, dailyHours: c.dailyHours, startTime: c.startTime, memberIds: c.memberIds, truck: c.assetName })),
       people,
       // The routing server's address is for admins only: a hosted one can carry a key.
       settings: { routing: settings.routing, curbside: settings.curbside, roadUrl: hasRole(roleIn(req, AREA), "admin") ? settings.roadUrl : null, startAddress: settings.start?.address ?? null, endAddress: settings.end?.address ?? null },
@@ -69,12 +72,12 @@ const routes: FastifyPluginAsync = async (app) => {
     const to = isDay(req.query.to) && req.query.to! >= from ? req.query.to! : from;
     if (daysApart(from, to) > 62) throw new HttpError(400, "Pick a range of two months or less");
     const settings = await dispatchSettings(companyId);
-    const [list, routeRows, crews, people, holidays, waiting] = await Promise.all([
-      dispatchList(companyId, from, to), routesBetween(companyId, from, to), crewList(companyId, true), dispatchPeople(companyId), holidaysOn(companyId, from, to), waitingCount(companyId, today),
+    const [list, routeRows, crews, people, holidays, waiting, starts] = await Promise.all([
+      dispatchList(companyId, from, to), routesBetween(companyId, from, to), crewList(companyId, true), dispatchPeople(companyId), holidaysOn(companyId, from, to), waitingCount(companyId, today), crewStartsBetween(companyId, from, to),
     ]);
     return {
-      ...list, from, to, routes: routeRows.filter((r) => r.crewId), holidays, waiting,
-      crews: crews.map((c) => ({ id: c.id, name: c.name, color: c.color, dailyHours: c.dailyHours, memberIds: c.memberIds, truck: c.assetName })),
+      ...list, from, to, routes: routeRows.filter((r) => r.crewId), holidays, waiting, starts, day: settings.day,
+      crews: crews.map((c) => ({ id: c.id, name: c.name, color: c.color, dailyHours: c.dailyHours, startTime: c.startTime, memberIds: c.memberIds, truck: c.assetName })),
       people: people.map((p) => ({ id: p.id, firstName: p.firstName, name: p.name, color: p.color })),
       routing: settings.routing, curbside: settings.curbside, start: settings.start ?? settings.depot,
     };
@@ -112,6 +115,19 @@ const routes: FastifyPluginAsync = async (app) => {
   /* ── The plan's board ── */
 
   app.post("/lane", async (req) => setLane(req.user.companyId, req.user.sub, parse(laneOrderSchema, req.body)));
+  /** Planned versus actual: how each crew's day went against its route's plan (arrivals, time at stops, time between them). */
+  app.get<{ Querystring: { from?: string; to?: string; days?: string; crewId?: string } }>("/plan-vs-actual", async (req) => {
+    const { companyId } = req.user;
+    const today = await companyToday(companyId);
+    const to = isDay(req.query.to) ? req.query.to! : today;
+    // No dates: the last `days` days (two weeks unless said).
+    const days = Math.min(Math.max(Math.round(Number(req.query.days)) || 14, 1), 92);
+    const from = isDay(req.query.from) && req.query.from! <= to ? req.query.from! : addDaysYmd(to, -(days - 1));
+    if (daysApart(from, to) > 92) throw new HttpError(400, "Pick a range of three months or less");
+    return { today, ...(await planVsActual(companyId, { from, to, crewId: req.query.crewId && /^[0-9a-f-]{36}$/i.test(req.query.crewId) ? req.query.crewId : null })) };
+  });
+  /** When a crew's day starts: its own time for that day, or (blank) back to the crew's usual start. */
+  app.put("/crew-start", async (req) => setCrewStart(req.user.companyId, parse(crewStartSchema, req.body)));
   app.post("/lock", async (req) => lockStop(req.user.companyId, parse(dispatchLockSchema, req.body)));
   app.post("/rain", async (req) => {
     const b = parse(rainDaySchema.extend({ toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), req.body);
@@ -171,7 +187,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.put("/settings", admin, async (req) => {
     const s = await saveDispatchSettings(req.user.companyId, parse(dispatchSettingsSchema, req.body));
-    return { routing: s.routing, curbside: s.curbside, roadUrl: s.roadUrl, startAddress: s.start?.address ?? null, endAddress: s.end?.address ?? null };
+    return { routing: s.routing, curbside: s.curbside, roadUrl: s.roadUrl, startAddress: s.start?.address ?? null, endAddress: s.end?.address ?? null, day: s.day };
   });
   /** Each person's daily (and weekly) budgeted-hour capacity, and who doesn't count toward a crew's. */
   app.put("/capacity", admin, async (req) => {

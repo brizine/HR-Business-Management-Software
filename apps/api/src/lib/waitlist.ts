@@ -4,10 +4,11 @@ import {
   type NotifyBefore, type Priority, type WaitBadge,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { crewMembers, crews, customerPaymentMethods, customers, dispatchRoutes, holidays, properties, serviceTypes, visitLines, visits } from "../db/schema";
+import { companies, crewMembers, crews, customerPaymentMethods, customers, dispatchRoutes, holidays, properties, serviceTypes, visitLines, visits } from "../db/schema";
 import { billingSettings } from "./invoices";
 import { companyToday } from "./payRates";
 import { notifyContactCounts } from "./propertyContacts";
+import { localParts, zonedTime } from "./tz";
 
 /**
  * The waiting list (Crewdesk plan): open work orders with no date yet, each with its window
@@ -25,8 +26,11 @@ export type EstSource = "set" | "history" | "size" | "none";
  * and made the crew's again for the people on the work order (or its crew's headcount; one tech when it has
  * neither). The lawn-size estimate is one tech's too. Typed hours are taken as they are. `oneTech` is the one-tech
  * figure (null for typed hours, which don't change with the crew).
+ *
+ * `before` (by work order): only visits finished before then count. Work on a day is planned with the times known
+ * when that day began (see dayStarts), so a stop's own time doesn't move the plan it's compared with.
  */
-export async function estimateMinutes(rows: { id: string; propertyId: string | null; budgetedHours: number | null }[]) {
+export async function estimateMinutes(rows: { id: string; propertyId: string | null; budgetedHours: number | null }[], before?: Map<string, Date>) {
   const out = new Map<string, { minutes: number | null; source: EstSource; used: number; leftOut: number; typed: number | null; techs: number; oneTech: number | null }>();
   if (!rows.length) return out;
   const sized = await sizeEstimates(rows);
@@ -46,7 +50,8 @@ export async function estimateMinutes(rows: { id: string; propertyId: string | n
     const { techs, twoTechPercent } = crewOf.get(r.id) ?? { techs: 1, twoTechPercent: DEFAULT_TWO_TECH_PERCENT };
     const share = crewFactor(techs, twoTechPercent);
     // Past visits that did the same services (a fertilizer-and-grub visit isn't timed by fertilizer-only ones), in one-tech minutes.
-    const durations = services ? past.filter((p) => p.propertyId === r.propertyId && p.services === services)
+    const until = before?.get(r.id);
+    const durations = services ? past.filter((p) => p.propertyId === r.propertyId && p.services === services && (!until || p.completedAt! < until))
       .map((p) => (p.timedMinutes ?? (p.completedAt!.getTime() - p.startedAt!.getTime()) / 60_000) / crewFactor(Number(p.techs), twoTechPercent)) : [];
     // The real times take over from the first timed visit, from the typed hours or the size estimate alike.
     const h = historyMinutes(durations);
@@ -55,6 +60,27 @@ export async function estimateMinutes(rows: { id: string; propertyId: string | n
     else out.set(r.id, { minutes: size != null ? Math.round(size * share) : null, source: size != null ? "size" : "none", used: 0, leftOut: 0, typed, techs, oneTech: size });
   }
   return out;
+}
+
+export async function companyZone(companyId: string) {
+  const [c] = await db.select({ tz: companies.timezone }).from(companies).where(eq(companies.id, companyId));
+  return c?.tz ?? "America/Chicago";
+}
+/** When each dated work order's day began, in its company's time zone (for estimateMinutes' `before`). */
+export function dayStarts(tz: string, rows: { id: string; date: string | null }[]) {
+  const out = new Map<string, Date>();
+  const at = new Map<string, Date>();
+  for (const r of rows) {
+    if (!r.date) continue;
+    if (!at.has(r.date)) at.set(r.date, zonedTime(r.date, "00:00", tz));
+    out.set(r.id, at.get(r.date)!);
+  }
+  return out;
+}
+/** An instant as minutes from midnight of a day, on the clock in the time zone (past 1440 on the next day). */
+export function minuteOfDay(at: Date, date: string, tz: string) {
+  const p = localParts(at, tz);
+  return p.minutes + Math.round((Date.parse(`${p.date}T12:00:00Z`) - Date.parse(`${date}T12:00:00Z`)) / 86_400_000) * 1440;
 }
 
 /** How many techs each work order is planned for (its people, else its crew's headcount, else one), and its company's two-tech share. */
@@ -162,7 +188,9 @@ export async function waitingList(companyId: string, o: { upcoming?: boolean; id
   const propIds = [...new Set(rows.map((r) => r.p.id))];
   const last = new Map((await db.select({ propertyId: visits.propertyId, on: sql<string>`max(coalesce(${visits.date}, (${visits.completedAt} at time zone 'UTC')::date))::text` })
     .from(visits).where(and(inArray(visits.propertyId, propIds), eq(visits.status, "completed"))).groupBy(visits.propertyId)).map((r) => [r.propertyId, r.on]));
-  const est = await estimateMinutes(rows.map((r) => ({ id: r.v.id, propertyId: r.v.propertyId, budgetedHours: r.v.budgetedHours })));
+  // Work that has a day (the Dispatch Board's rows) is planned with the times known when that day began.
+  const dated = rows.filter((r) => r.v.date).map((r) => ({ id: r.v.id, date: r.v.date }));
+  const est = await estimateMinutes(rows.map((r) => ({ id: r.v.id, propertyId: r.v.propertyId, budgetedHours: r.v.budgetedHours })), dated.length ? dayStarts(await companyZone(companyId), dated) : undefined);
   const carded = requireCard ? await customersWithCard([...new Set(rows.map((r) => r.c.id))], today) : new Set<string>();
   const contacts = await notifyContactCounts(companyId, propIds);
   const now = Date.now();
@@ -196,7 +224,7 @@ export async function workload(companyId: string, from: string, days: number) {
   const crewRows = await db.select({ id: crews.id, name: crews.name, color: crews.color, dailyHours: crews.dailyHours }).from(crews).where(and(eq(crews.companyId, companyId), eq(crews.active, true))).orderBy(crews.name);
   const booked = await db.select({ id: visits.id, date: visits.date, crewId: visits.crewId, propertyId: visits.propertyId, budgetedHours: visits.budgetedHours }).from(visits)
     .where(and(eq(visits.companyId, companyId), gte(visits.date, from), lte(visits.date, to), ne(visits.status, "skipped")));
-  const est = await estimateMinutes(booked.map((b) => ({ id: b.id, propertyId: b.propertyId, budgetedHours: b.budgetedHours })));
+  const est = await estimateMinutes(booked.map((b) => ({ id: b.id, propertyId: b.propertyId, budgetedHours: b.budgetedHours })), dayStarts(await companyZone(companyId), booked));
   const dates = Array.from({ length: days }, (_, i) => new Date(Date.parse(`${from}T12:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10));
   // The drive on each crew's route that day (from the shop, between stops and back).
   const drives = await db.select({ date: dispatchRoutes.date, crewId: dispatchRoutes.crewId, seconds: dispatchRoutes.totalDriveSeconds }).from(dispatchRoutes)

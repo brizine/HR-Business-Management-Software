@@ -2010,7 +2010,8 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   and whose (everyone with work that day, ticked to start) and opens a PDF with each tech's sheet on its own pages;
   printing everyone also adds a sheet of the work orders nobody is on. Anyone can print their own from **My Day →
   My route sheet**. Each stop, in the order of the tech's route on the dispatch board (else by time), shows:
-  - a box to tick, the time, the work order number, the Map Code and the budgeted hours;
+  - a box to tick, **about when you'll arrive** (when the stop is on a route), the time, the work order number,
+    the Map Code and the budgeted hours; the top of the sheet has the day in a line (start, lunch, back about);
   - the **property address**, the **customer** and any **tenants or residents**, with their **phone numbers**;
   - each **service** with its **sq ft** and treated area, and the service's notes for your team;
   - every **note**: notes for the tech (those in effect that day), the work order's notes, access notes, the gate
@@ -2169,8 +2170,10 @@ the list, then **Edit work orders** to schedule them.
 "Spray crew" or "Mowing 1".
 
 - **Add crew:** a **name**, a **color** (it shows on work orders), the **crew lead**, the **members** and the
-  **truck or equipment** they take (from Fleet), plus notes and **hours per day** (8 to start; the waiting list's
-  workload strip measures their day against it).
+  **truck or equipment** they take (from Fleet), plus notes, **hours per day** (8 to start; the waiting list's
+  workload strip measures their day against it) and the **usual start time** (8:00 AM to start). Arrival times on
+  the dispatch boards and route sheets count from the start time. Changing it moves the crew's coming routes to
+  the new time, except days that were given a time of their own.
 - **On work orders:** pick the crew on the work order form and its people are filled in. The crew shows on the
   work order, the Work orders list (with a **Crew** filter), the calendar (a **Crew** filter, and the crew's name on
   each card) and the crew's phones.
@@ -2200,6 +2203,35 @@ estimates for that route so one can always be built. The free public OpenStreetM
 enter another server's address; it is meant for light use, so a busy company may want its own. The same window
 sets where routes start and end (your company address unless you type another) and each person's daily hours.
 
+### Start Times, Arrival Times and the Day's Plan
+
+Both boards work out about when a crew reaches each stop and when it gets back: the **start time**, any
+**loading up**, the **drive** to each stop, the **minutes estimated at each stop**, and **lunch**.
+
+- **Start time:** each crew has a **usual start time** (Team → People → Crews). To change **one day**, on the
+  Dispatch Board click **starts 7:30 am** in the crew's heading and type the time; **Back to 7:30 am** returns to
+  the usual one. On New Dispatch, click the time under **Start location** while building a route (a new route for
+  one crew starts at that crew's time). A day's time can be set before the crew has any stops.
+- **Loading up and lunch** (admins): **Day plan** at the top of the Dispatch Board, or **View → Routing and
+  capacity…** on New Dispatch. **Loading up** is the minutes at the shop before the truck leaves. **Lunch** is how
+  long it is and the time it's due: it's put after the first stop that ends at or past that time. Both start at 0,
+  so nothing changes until you set them. They move arrival times and the time back; they don't count against a
+  crew's budgeted hours.
+- **Where the times show:** the **Arrives about** column and each crew's heading ("starts 7:30 am, leaves 7:45 am,
+  lunch 12:10 pm (30 min), back about 4:40 pm") on the Dispatch Board; the ETA column on New Dispatch; **route
+  sheets** and the phone app's **Route Sheet** and work order list ("Stop 3 of 12, about 9:15 AM", to the nearest
+  five minutes). Customers aren't sent these times.
+- **These are estimates.** Drive times don't know about traffic. A day is planned with the stop times known when
+  that day began, so a stop that ran long doesn't quietly change the plan it's compared with.
+- **Planned versus actual:** when a tech taps **Arrived**, the plan for that stop is kept. The Dispatch Board then
+  shows when they arrived beside when the route said they would, and the crew's heading says how the day is going
+  ("running 12 min behind"). **Planned vs actual** (top of the Dispatch Board, or Reports → Operations Reports)
+  shows, by crew and day: how late the first stop was reached, the average arrival, the share within 15 minutes,
+  the time at stops against the estimates, and the time between stops against the drive estimates. **What this
+  says** puts it in a sentence: whether to move the start time, whether stops run longer than estimated, or
+  whether the drives are the part that's off. **Show stops** lists each stop. A stop is compared when it was on
+  a saved route and its tech tapped Arrived.
+
 ### Dispatch Board (From the Crewdesk Plan)
 
 **Schedule → Dispatch** is the waiting list's page for the work that has a day. It's laid out the same way: the view
@@ -2224,7 +2256,8 @@ list, then **Edit work orders** to move them.
   crew's day) opens Edit work orders for that day.
 - **The list** is grouped by truck or crew, each crew's stops in route order with the stop number first. Each
   crew's heading shows its truck and people, stops, square feet, and its day, e.g. "5.9 h on site + 1.4 h drive
-  = 7.3 of 8 h" (red when over), when it leaves and gets back, and **To load** (the tank mix and products its
+  = 7.3 of 8 h" (red when over), when it starts, leaves and gets back (click **starts** to change that day's
+  start time), and **To load** (the tank mix and products its
   open stops need, from Chemical Tracking). The **totals row** adds up what's shown; the selection's hours,
   square feet and dollars show above the list. **Columns** picks and orders the columns (drag a name to move it; Property stays first);
   besides the waiting list's there are **Arrives about**, **Status**, **Notes**, **Drive (min)**, **Truck / crew**,

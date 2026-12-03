@@ -4,6 +4,7 @@ import { INACTIVE_STATUSES, crewPeople, crewSchema, type CrewInput } from "@crew
 import { db } from "../db";
 import { assets, crewMembers, crews, employees, visitAssignees, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
+import { crewStartChanged } from "../lib/crewDays";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 
@@ -51,7 +52,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const body = parse(crewSchema, req.body);
     const people = await checkPeople(req.user.companyId, body);
     const crew = await db.transaction(async (tx) => {
-      const [c] = await tx.insert(crews).values({ companyId: req.user.companyId, name: body.name, color: body.color, leadId: body.leadId ?? null, assetId: body.assetId ?? null, notes: body.notes ?? null, active: body.active, dailyHours: body.dailyHours }).returning();
+      const [c] = await tx.insert(crews).values({ companyId: req.user.companyId, name: body.name, color: body.color, leadId: body.leadId ?? null, assetId: body.assetId ?? null, notes: body.notes ?? null, active: body.active, dailyHours: body.dailyHours, ...(body.startTime ? { startTime: body.startTime } : {}) }).returning();
       if (people.length) await tx.insert(crewMembers).values(people.map((employeeId) => ({ crewId: c.id, employeeId })));
       return c;
     });
@@ -66,7 +67,9 @@ const routes: FastifyPluginAsync = async (app) => {
     const people = await checkPeople(companyId, body);
     let updated = 0;
     await db.transaction(async (tx) => {
-      await tx.update(crews).set({ name: body.name, color: body.color, leadId: body.leadId ?? null, assetId: body.assetId ?? null, notes: body.notes ?? null, active: body.active, dailyHours: body.dailyHours }).where(eq(crews.id, crew.id));
+      await tx.update(crews).set({ name: body.name, color: body.color, leadId: body.leadId ?? null, assetId: body.assetId ?? null, notes: body.notes ?? null, active: body.active, dailyHours: body.dailyHours, ...(body.startTime ? { startTime: body.startTime } : {}) }).where(eq(crews.id, crew.id));
+      // Its routes from today on start at the new time (days with a time of their own keep it).
+      if (body.startTime && body.startTime !== crew.startTime) await crewStartChanged(tx, companyId, crew.id, { from: crew.startTime, to: body.startTime, today: await companyToday(companyId) });
       await tx.delete(crewMembers).where(eq(crewMembers.crewId, crew.id));
       if (people.length) await tx.insert(crewMembers).values(people.map((employeeId) => ({ crewId: crew.id, employeeId })));
       if (body.updateOpenWorkOrders) {

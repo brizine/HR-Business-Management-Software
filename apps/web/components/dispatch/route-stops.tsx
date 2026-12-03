@@ -1,11 +1,11 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DISPATCH_ROUTE_MAX, clock12, clockText, milesText, routeTimeline } from "@crewdesk/shared";
+import { DISPATCH_ROUTE_MAX, clock12, clockText, dayText, milesText, routeTimeline, type DayPlan } from "@crewdesk/shared";
 import { Grip, useDragOrder } from "@/components/drag-order";
 import { Icon } from "@/components/icons";
 import { useAction } from "@/lib/hooks";
 import { dayLabel } from "@/components/waitlist";
-import { dispatchApi, type DPoint, type DRoute, type Preview } from "./data";
+import { crewStartOn, dispatchApi, type DPoint, type DRoute, type DayStart, type Preview } from "./data";
 import { Ico } from "./beta-parts";
 
 /**
@@ -21,14 +21,14 @@ export type StopRow = {
   service: { name: string }; customer: { name: string }; property: { street: string; city: string | null; lat: number | null };
   route: { locked: boolean } | null;
 };
-export type StopLane = { key: string; date: string; crew: { id: string; name: string; color: string } | null; all: StopRow[]; route: DRoute | undefined };
+export type StopLane = { key: string; date: string; crew: { id: string; name: string; color: string; startTime?: string } | null; all: StopRow[]; route: DRoute | undefined };
 
 const key = (id: string) => `v:${id}`;
 const minutesOf = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
 /** A saved route's own start or end (someone's home, a picked spot); otherwise the company's. */
 const endOf = (p: DPoint | undefined) => (!p || p.kind === "company" ? { kind: "company" as const } : p.kind === "none" ? { kind: "none" as const } : { kind: p.kind, label: p.label, lat: p.lat, lng: p.lng });
 
-export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, onClose, onSaved }: {
+export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, day, starts, onClose, onSaved }: {
   /** The day's crews with work on them. */
   lanes: StopLane[];
   /** The crew to open on (the one whose stops are selected, or whose lane the button was in). */
@@ -38,6 +38,8 @@ export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, on
   routing: "estimate" | "road";
   /** The company's choice for a crew that has no route yet. */
   curbsideDefault: boolean;
+  /** Loading up and lunch, and the crew days with a start time of their own. */
+  day: DayPlan; starts: DayStart[];
   onClose: () => void;
   onSaved: (text: string) => void;
 }) {
@@ -88,8 +90,8 @@ export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, on
   }, [shape]);
 
   const fits = !!preview && preview.keys.length === order.length && preview.keys.every((k, i) => k === key(order[i]));
-  const startTime = lane?.route?.startTime ?? "08:00";
-  const timeline = fits ? routeTimeline({ startTime, minutes: order.map((id) => rows.get(id)?.estMinutes ?? 0), legs: preview!.stops.map((s) => s.leg), endLeg: preview!.endLeg }) : null;
+  const startTime = lane?.route?.startTime ?? crewStartOn(starts, lane?.crew, lane?.date ?? "");
+  const timeline = fits ? routeTimeline({ day, startTime, minutes: order.map((id) => rows.get(id)?.estMinutes ?? 0), legs: preview!.stops.map((s) => s.leg), endLeg: preview!.endLeg }) : null;
   const locked = order.filter((id) => rows.get(id)?.route?.locked);
   const mine = picked.filter((id) => rows.has(id));
 
@@ -132,7 +134,7 @@ export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, on
               {crewLanes.map((l) => <option key={l.key} value={l.key}>{l.crew!.name} ({l.all.length})</option>)}
             </select>
           </label>
-          <span className="muted">{dayLabel(lane.date, { weekday: "long", month: "long", day: "numeric" })} · leaves at {clock12(minutesOf(startTime))}</span>
+          <span className="muted">{dayLabel(lane.date, { weekday: "long", month: "long", day: "numeric" })} · {timeline ? dayText(timeline, startTime) : `starts ${clock12(minutesOf(startTime))}`}</span>
         </div>
         <div className="row rs-tools">
           <button type="button" className="btn" disabled={act.busy || order.length < 2 || optimized || tooMany} onClick={optimize}

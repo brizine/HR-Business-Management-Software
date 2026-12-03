@@ -165,6 +165,9 @@ export function SettingsDialog({ board, isAdmin, onClose, onSaved }: { board: Bo
   const [curbside, setCurbside] = useState(board.settings.curbside);
   const [start, setStart] = useState(board.settings.startAddress ?? "");
   const [end, setEnd] = useState(board.settings.endAddress ?? "");
+  const [load, setLoad] = useState(String(board.day?.loadMinutes ?? 0));
+  const [lunch, setLunch] = useState(String(board.day?.lunchMinutes ?? 0));
+  const [lunchAt, setLunchAt] = useState(board.day?.lunchAt ?? "12:00");
   const [people, setPeople] = useState(board.people.map((p) => ({ id: p.id, name: p.name, dailyHours: String(p.dailyHours), weeklyHours: p.weeklyHours == null ? "" : String(p.weeklyHours), excluded: p.excluded })));
   const { busy, error, run } = useAction();
   const set = (id: string, patch: Partial<(typeof people)[number]>) => setPeople(people.map((p) => (p.id === id ? { ...p, ...patch } : p)));
@@ -172,7 +175,7 @@ export function SettingsDialog({ board, isAdmin, onClose, onSaved }: { board: Bo
     <Dialog title="Routing and Capacity" onClose={onClose} wide footer={<>
       <button type="button" className="dx-btn" onClick={onClose}>{isAdmin ? "Cancel" : "Close"}</button>
       {isAdmin && <button type="button" className="dx-btn dark" disabled={busy} onClick={() => run(async () => {
-        await api("/dispatch/settings", { method: "PUT", body: { routing, roadUrl: roadUrl.trim() || null, curbside, startAddress: start.trim(), endAddress: end.trim() } });
+        await api("/dispatch/settings", { method: "PUT", body: { routing, roadUrl: roadUrl.trim() || null, curbside, startAddress: start.trim(), endAddress: end.trim(), loadMinutes: load.trim() || 0, lunchMinutes: lunch.trim() || 0, lunchAt: lunchAt || "12:00" } });
         await api("/dispatch/capacity", { method: "PUT", body: { employees: people.map((p) => ({ id: p.id, dailyHours: Number(p.dailyHours) || 0, weeklyHours: p.weeklyHours.trim() === "" ? null : Number(p.weeklyHours), excluded: p.excluded })) } });
         onSaved(); onClose();
       })}>{busy ? "Saving…" : "Save"}</button>}
@@ -196,6 +199,15 @@ export function SettingsDialog({ board, isAdmin, onClose, onSaved }: { board: Bo
           <label className="dx-field col">End address<input className="dx-input" value={end} onChange={(e) => setEnd(e.target.value)} placeholder={board.depot?.address ?? "Business address"} /></label>
         </div>
         {!board.depot && <p className="dx-note warn">The business address isn't on the map yet. Check it under Settings → Company.</p>}
+      </fieldset>
+      <fieldset className="dx-set" disabled={!isAdmin}>
+        <legend>The crew&apos;s day</legend>
+        <p className="dx-muted">Time in the day that isn&apos;t a stop or a drive. It moves the arrival times and when the crew is back; it doesn&apos;t count against a crew&apos;s budgeted hours. Each crew&apos;s usual start time is on the <Link className="dx-link" href="/crews">Crews</Link> page, and any one day&apos;s can be changed on the board. <Link className="dx-link" href="/dispatch/plan-vs-actual">Planned vs actual arrivals</Link> shows how the plan compares with what happened.</p>
+        <div className="dx-two-col">
+          <label className="dx-field col">Loading up before leaving (minutes)<input className="dx-input narrow" inputMode="numeric" value={load} onChange={(e) => setLoad(e.target.value)} aria-label="Loading up before leaving, in minutes" /></label>
+          <label className="dx-field col">Lunch (minutes; 0 for none)<input className="dx-input narrow" inputMode="numeric" value={lunch} onChange={(e) => setLunch(e.target.value)} aria-label="Lunch, in minutes" /></label>
+          <label className="dx-field col">Lunch is taken after the stop that ends at or past<input className="dx-input time" type="time" value={lunchAt} onChange={(e) => setLunchAt(e.target.value)} aria-label="Lunch time" /></label>
+        </div>
       </fieldset>
       <fieldset className="dx-set" disabled={!isAdmin}>
         <legend>Capacity</legend>

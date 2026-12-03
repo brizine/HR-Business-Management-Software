@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { DISPATCH_PALETTE, EVENT_TYPE_COLORS, WEEKDAY_COLORS, laneKeyOf, type EventKind, type Leg } from "@crewdesk/shared";
+import { DEFAULT_START_TIME, DISPATCH_PALETTE, EVENT_TYPE_COLORS, WEEKDAY_COLORS, laneKeyOf, type DayPlan, type EventKind, type Leg } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 
 /* What both dispatch boards read and do (the server side is routes/dispatch.ts). */
@@ -21,6 +21,8 @@ export type DEvent = {
   levelBilling?: string | null;
   trackedSeconds: number; runningSince: string | null; onSite: boolean;
   finishedAt: string | null; skipReason: string | null;
+  /** When the crew tapped Arrived, and the plan kept then: minutes from midnight of its day. */
+  arrived?: number | null; planned?: Planned | null;
   frequency: string | null; seriesId: string | null;
   services: { id: string | null; name: string; quantity: number }[];
   notes: string | null; propertyNotes: string | null;
@@ -29,18 +31,27 @@ export type DEvent = {
   custom: Record<string, unknown>;
   route: { id: string; order: number; locked: boolean } | null;
 };
+/** The plan kept when the crew arrived: when the route said they would, its stop number and the minutes planned there. */
+export type Planned = { arrive: number; stop: number | null; minutes: number | null };
+/** A crew's day with a start time of its own (other days start at the crew's usual time). */
+export type DayStart = { crewId: string; date: string; startTime: string };
 export type DPoint = { kind: string; label: string | null; lat: number | null; lng: number | null };
 export type DRoute = {
   id: string; date: string; crewId: string | null; startTime: string; pinnedFirst: boolean; /** Planned for curbside arrival. */ curbside: boolean; start: DPoint; end: DPoint;
   totalMeters: number; totalDriveSeconds: number; endLeg: Leg | null; measured: "road" | "estimate"; geometry: [number, number][] | null;
   stops: { key: string; order: number; leg: Leg | null; locked: boolean }[];
 };
-export type DCrew = { id: string; name: string; color: string; dailyHours: number; memberIds: string[]; truck: string | null };
+export type DCrew = { id: string; name: string; color: string; dailyHours: number; /** The crew's usual start ("07:30"). */ startTime: string; memberIds: string[]; truck: string | null };
+/** When a crew's day starts: the day's own time, else the crew's usual start. */
+export const crewStartOn = (starts: DayStart[] | undefined, crew: { id: string; startTime?: string } | null | undefined, date: string) =>
+  (crew && starts?.find((s) => s.crewId === crew.id && s.date === date)?.startTime) || crew?.startTime || DEFAULT_START_TIME;
 export type DPerson = { id: string; firstName: string; lastName: string; name: string; color: string; dailyHours: number; weeklyHours: number | null; excluded: boolean; hasAddress: boolean; status: string };
 export type Place = { address: string; lat: number; lng: number };
 export type Board = {
   today: string; from: string; to: string; events: DEvent[]; routes: DRoute[]; holidays: Record<string, string>; waiting: number;
   crews: DCrew[]; people: DPerson[];
+  /** Crew days with a start time of their own, and the day's load-up and lunch. */
+  starts: DayStart[]; day: DayPlan;
   settings: { routing: "estimate" | "road"; /** New routes start out planned for curbside arrival. */ curbside: boolean; roadUrl: string | null; startAddress: string | null; endAddress: string | null };
   start: Place | null; end: Place | null; depot: Place | null;
 };
@@ -304,6 +315,8 @@ export const dispatchApi = {
   saveRoute: (body: Record<string, unknown>) => post<{ id: string; stops: number; future: { days: number; stops: number } | null }>("/routes", body),
   future: (body: Record<string, unknown>) => post<{ days: { date: string; stops: number; different: number }[]; repeating: number }>("/routes/future", body),
   lock: (key: string, locked: boolean) => post<{ key: string; locked: boolean }>("/lock", { key, locked }),
+  /** A crew's day gets its own start time (null: back to the crew's usual). */
+  crewStart: (date: string, crewId: string, startTime: string | null) => api<{ crewId: string; date: string; startTime: string; own: boolean }>("/dispatch/crew-start", { method: "PUT", body: { date, crewId, startTime } }),
   lane: (date: string, crewId: string | null, keys: string[], curbside?: boolean) => post<{ stops: number; totalDriveSeconds?: number; totalMeters?: number }>("/lane", { date, crewId, keys, ...(curbside === undefined ? {} : { curbside }) }),
   rain: (body: Record<string, unknown>) => post<{ moved: number; to: string | null; texted: number; notTexted: number; emailed: number; notEmailed: number; toCall: string[] }>("/rain", body),
   note: (key: string, body: string) => post<{ key: string; dispatchNotes: DEvent["dispatchNotes"] }>("/notes", { key, body }),

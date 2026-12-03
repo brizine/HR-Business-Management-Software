@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
-  BACK_REASON_LABELS, DEFAULT_TWO_TECH_PERCENT, DISPATCH_ROUTE_MAX, END, START, crewFactor, customerName, eventKey, formatAddress, holidaysBetween, laneKeyOf, optimizeOrder, parseEventKey, personColor, routeTimeline,
+  BACK_REASON_LABELS, DEFAULT_TWO_TECH_PERCENT, DISPATCH_ROUTE_MAX, END, NO_DAY_PLAN, START, crewFactor, customerName, eventKey, formatAddress, holidaysBetween, laneKeyOf, optimizeOrder, parseEventKey, personColor, routeTimeline,
   type DispatchEditInput, type DispatchSettings, type DispatchSettingsInput, type EventKind, type Leg, type Pt, type RouteOrder, type RoutePointInput, type RouteSaveInput,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -8,6 +8,7 @@ import {
   companies, crewMembers, crews, customers, dispatchRoutes, dispatchStops, employees, holidays, invoices, properties, todoAssignees, todoFiles, todoNotes, todos,
   visitAssignees, visitDispatchNotes, visitFiles, visitLines, visits,
 } from "../db/schema";
+import { crewStart, rememberRouteStart } from "./crewDays";
 import type { Tx } from "./crm";
 import { HttpError } from "./errors";
 import { geocode } from "./geocode";
@@ -16,7 +17,7 @@ import { nobodyTold, visitTeller, type VisitNotice } from "./visitNotices";
 import { billingSettings } from "./invoices";
 import { agreementsById, isCovered } from "./levelBilling";
 import { companyToday } from "./payRates";
-import { estimateMinutes, waitingList, type WaitRow } from "./waitlist";
+import { companyZone, dayStarts, estimateMinutes, minuteOfDay, waitingList, type WaitRow } from "./waitlist";
 
 /**
  * Dispatch, for both boards: the day's (or week's) work orders and to-dos as "events", the routes
@@ -61,7 +62,8 @@ export async function dispatchSettings(companyId: string): Promise<DispatchSetti
     await db.update(companies).set({ dispatchSettings: { ...s, depot, depotTried: address } as Partial<DispatchSettings> }).where(eq(companies.id, companyId));
   }
   const start = startsWith();
-  return { routing: s.routing === "road" || s.routing === "estimate" ? s.routing : start.routing, roadUrl: s.roadUrl ?? null, curbside: s.curbside ?? start.curbside, start: s.start ?? null, end: s.end ?? null, depot };
+  const day = { loadMinutes: s.day?.loadMinutes ?? NO_DAY_PLAN.loadMinutes, lunchMinutes: s.day?.lunchMinutes ?? NO_DAY_PLAN.lunchMinutes, lunchAt: s.day?.lunchAt ?? NO_DAY_PLAN.lunchAt };
+  return { routing: s.routing === "road" || s.routing === "estimate" ? s.routing : start.routing, roadUrl: s.roadUrl ?? null, curbside: s.curbside ?? start.curbside, day, start: s.start ?? null, end: s.end ?? null, depot };
 }
 
 export async function saveDispatchSettings(companyId: string, b: DispatchSettingsInput) {
@@ -77,7 +79,8 @@ export async function saveDispatchSettings(companyId: string, b: DispatchSetting
   };
   // Whatever isn't said stays as it is; a first save writes down what the company started with.
   const first = startsWith();
-  const next = { ...s, routing: b.routing ?? s.routing ?? first.routing, roadUrl: b.roadUrl ?? null, curbside: b.curbside ?? s.curbside ?? first.curbside, start: await place(b.startAddress, s.start ?? null, "start"), end: await place(b.endAddress, s.end ?? null, "end") };
+  const day = { loadMinutes: b.loadMinutes ?? s.day?.loadMinutes ?? NO_DAY_PLAN.loadMinutes, lunchMinutes: b.lunchMinutes ?? s.day?.lunchMinutes ?? NO_DAY_PLAN.lunchMinutes, lunchAt: b.lunchAt ?? s.day?.lunchAt ?? NO_DAY_PLAN.lunchAt };
+  const next = { ...s, routing: b.routing ?? s.routing ?? first.routing, roadUrl: b.roadUrl === undefined ? s.roadUrl ?? null : b.roadUrl, curbside: b.curbside ?? s.curbside ?? first.curbside, day, start: await place(b.startAddress, s.start ?? null, "start"), end: await place(b.endAddress, s.end ?? null, "end") };
   await db.update(companies).set({ dispatchSettings: next }).where(eq(companies.id, companyId));
   return dispatchSettings(companyId);
 }
@@ -103,6 +106,8 @@ export type DispatchEvent = {
   levelBilling: string | null;
   trackedSeconds: number; runningSince: string | null; onSite: boolean;
   finishedAt: string | null; skipReason: string | null;
+  /** When the crew tapped Arrived, and the plan kept then (when the route said they'd arrive, its stop number and minutes there): minutes from midnight of its day. */
+  arrived: number | null; planned: { arrive: number; stop: number | null; minutes: number | null } | null;
   /** "Every 6 weeks…" for a repeating one; null for a single visit. */
   frequency: string | null; seriesId: string | null;
   services: { id: string | null; name: string; quantity: number }[];
@@ -119,7 +124,7 @@ const within = (from: string, to: string, date: typeof visits.date | typeof todo
 /** Which route each event is on and where in it: stops are numbered 1…n in their saved order. */
 /** Where an event sits on a route: which one, its stop number, and whether it's locked in place. */
 type RouteSpot = { id: string; order: number; locked: boolean };
-async function routeLookup(companyId: string, o: { visitIds?: string[]; todoIds?: string[]; from?: string; to?: string }) {
+export async function routeLookup(companyId: string, o: { visitIds?: string[]; todoIds?: string[]; from?: string; to?: string }) {
   const where = [eq(dispatchRoutes.companyId, companyId)];
   if (o.from && o.to) where.push(gte(dispatchRoutes.date, o.from), lte(dispatchRoutes.date, o.to));
   else {
@@ -173,7 +178,9 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
     const people = await db.select().from(visitAssignees).where(inArray(visitAssignees.visitId, visitIds));
     const invIds = [...new Set(visitRows.map((v) => v.invoiceId).filter((x): x is string => !!x))];
     const invs = new Map((invIds.length ? await db.select({ id: invoices.id, number: invoices.number, status: invoices.status }).from(invoices).where(inArray(invoices.id, invIds)) : []).map((i) => [i.id, i]));
-    const est = await estimateMinutes(visitRows.map((v) => ({ id: v.id, propertyId: v.propertyId, budgetedHours: v.budgetedHours })));
+    // A day's work is planned with the times known when the day began.
+    const tz = await companyZone(visitRows[0].companyId);
+    const est = await estimateMinutes(visitRows.map((v) => ({ id: v.id, propertyId: v.propertyId, budgetedHours: v.budgetedHours })), dayStarts(tz, visitRows));
     const levels = await agreementsById(visitRows.map((v) => (v.billing === "level" ? v.levelAgreementId : null)));
     const last = new Map((propIds.length ? await db.select({ propertyId: visits.propertyId, on: sql<string>`max(coalesce(${visits.date}, (${visits.completedAt} at time zone 'UTC')::date))::text` })
       .from(visits).where(and(inArray(visits.propertyId, propIds), eq(visits.status, "completed"))).groupBy(visits.propertyId) : []).map((r) => [r.propertyId, r.on]));
@@ -201,6 +208,8 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         levelBilling: v.billing === "level" && v.levelAgreementId && levels.has(v.levelAgreementId) ? `LB-${levels.get(v.levelAgreementId)!.number}` : null,
         trackedSeconds: tracked, runningSince: v.status === "on_site" && v.startedAt ? v.startedAt.toISOString() : null, onSite: v.status === "on_site",
         finishedAt: (v.completedAt ?? v.skippedAt)?.toISOString() ?? null, skipReason: v.skipReason,
+        arrived: v.startedAt && v.date ? minuteOfDay(v.startedAt, v.date, tz) : null,
+        planned: v.plannedArriveAt && v.date ? { arrive: minuteOfDay(v.plannedArriveAt, v.date, tz), stop: v.plannedStop, minutes: v.plannedMinutes } : null,
         frequency: v.seriesId ? v.repeatLabel ?? "Repeats" : null, seriesId: v.seriesId,
         services: lines.filter((l) => l.visitId === v.id).map((l) => ({ id: l.serviceTypeId, name: l.description, quantity: l.quantity })),
         notes: v.notes, propertyNotes: [p?.gateCode ? `Gate code: ${p.gateCode}` : null, p?.accessNotes, p?.notes].filter(Boolean).join("\n") || null,
@@ -234,7 +243,7 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         totalCents: o.showPrices ? 0 : null, invoiceable: false, invoice: null, levelBilling: null,
         trackedSeconds: t.trackedSeconds + (t.startedAt ? Math.max(0, Math.round((now - t.startedAt.getTime()) / 1000)) : 0),
         runningSince: t.startedAt?.toISOString() ?? null, onSite: !!t.startedAt && !t.doneAt,
-        finishedAt: t.doneAt?.toISOString() ?? null, skipReason: null,
+        finishedAt: t.doneAt?.toISOString() ?? null, skipReason: null, arrived: null, planned: null,
         frequency: t.seriesId ? "Repeats" : null, seriesId: t.seriesId,
         services: [], notes: t.notes, propertyNotes: [p?.gateCode ? `Gate code: ${p.gateCode}` : null, p?.accessNotes, p?.notes].filter(Boolean).join("\n") || null,
         dispatchNotes: notes.filter((n) => n.n.todoId === t.id).map((n) => ({ id: n.n.id, body: n.n.body, by: n.firstName ? `${n.firstName} ${n.lastName}` : null, at: n.n.createdAt.toISOString() })),
@@ -530,7 +539,7 @@ export async function duplicateEvents(companyId: string, by: string, keys: strin
   await db.transaction(async (tx) => {
     let [{ n }] = await tx.select({ n: sql<number>`coalesce(max(${visits.number}), 1000)` }).from(visits).where(eq(visits.companyId, companyId));
     for (const v of r.visitRows) {
-      const { id: _id, number: _n, createdAt: _c, updatedAt: _u, status: _s, startedAt: _st, completedAt: _co, completedLat: _la, completedLng: _ln, completedAccuracy: _ac, skippedAt: _sk, finishedById: _f, skipReason: _sr, completionNotes: _cn, invoiceId: _i, seriesId: _se, repeatLabel: _r, earlyReason: _er, earlyById: _eb, earlyAt: _ea, waitingSince: _w, backReason: _b, ...copy } = v;
+      const { id: _id, number: _n, createdAt: _c, updatedAt: _u, status: _s, startedAt: _st, completedAt: _co, completedLat: _la, completedLng: _ln, completedAccuracy: _ac, skippedAt: _sk, finishedById: _f, skipReason: _sr, completionNotes: _cn, invoiceId: _i, seriesId: _se, repeatLabel: _r, earlyReason: _er, earlyById: _eb, earlyAt: _ea, waitingSince: _w, backReason: _b, timedMinutes: _tm, plannedArriveAt: _pa, plannedStop: _ps, plannedMinutes: _pm, plannedDriveSeconds: _pd, ...copy } = v;
       const [row] = await tx.insert(visits).values({ ...copy, number: ++n, createdById: by }).returning({ id: visits.id });
       const lines = await tx.select().from(visitLines).where(eq(visitLines.visitId, v.id));
       if (lines.length) await tx.insert(visitLines).values(lines.map(({ id: _l, ...l }) => ({ ...l, visitId: row.id })));
@@ -642,6 +651,8 @@ export async function saveRoute(companyId: string, by: string, b: RouteSaveInput
     });
   });
   await refreshRoutes(companyId, saved.elsewhere);
+  // The crew's day starts when its route does.
+  await rememberRouteStart(companyId, to ? to.crewId : commonCrew(p.events), b.date, b.startTime);
   const future = b.future ? await applyToFutureWeeks(companyId, by, { routeId: saved.id, everyWeeks: b.future.everyWeeks, assignments: b.future.assignments }) : null;
   return { id: saved.id, stops: p.keys.length, future };
 }
@@ -701,6 +712,7 @@ async function applyToFutureWeeks(companyId: string, by: string, o: { routeId: s
       keys: p.keys, legs: p.stops.map((s) => s.leg), endLeg: p.endLeg, totalMeters: p.totalMeters, totalDriveSeconds: p.totalDriveSeconds, geometry: p.geometry, measured: p.measured,
     }));
     await refreshRoutes(companyId, res.elsewhere, { estimateOnly: true });
+    await rememberRouteStart(companyId, commonCrew(again), day.date, route.startTime);
     stopsSaved += p.keys.length;
   }
   return { days: plan.days.length, stops: stopsSaved };
@@ -747,10 +759,12 @@ export async function setLane(companyId: string, by: string, b: { date: string; 
   const end = keep && keep.endKind !== "company" ? { kind: keep.endKind as "custom", label: keep.endLabel, lat: keep.endLat, lng: keep.endLng } : { kind: "company" as const };
   // Curbside arrival: what was chosen now; else what the crew's route had; else the company's choice for new routes.
   const p = await previewRoute(companyId, { date: b.date, keys: b.keys, start, end, curbside: b.curbside ?? keep?.curbside });
+  // A new route starts when the crew's day does.
+  const startsAt = await crewStart(companyId, b.crewId, b.date);
   const saved = await db.transaction(async (tx) => {
     if (existing.length > 1) await tx.delete(dispatchRoutes).where(inArray(dispatchRoutes.id, existing.slice(1).map((x) => x.id)));
     return writeRoute(tx, {
-      companyId, by, id: keep?.id, date: b.date, crewId: b.crewId, start: p.start, end: p.end, startKind: start.kind, endKind: end.kind, startTime: keep?.startTime ?? "08:00", pinnedFirst: keep?.pinnedFirst ?? false, curbside: p.curbside,
+      companyId, by, id: keep?.id, date: b.date, crewId: b.crewId, start: p.start, end: p.end, startKind: start.kind, endKind: end.kind, startTime: keep?.startTime ?? startsAt, pinnedFirst: keep?.pinnedFirst ?? false, curbside: p.curbside,
       keys: p.keys, legs: p.stops.map((s) => s.leg), endLeg: p.endLeg, totalMeters: p.totalMeters, totalDriveSeconds: p.totalDriveSeconds, geometry: p.geometry, measured: p.measured,
     });
   });
@@ -807,6 +821,7 @@ export async function rainDay(companyId: string, by: string, b: { date: string; 
 export type BoardRow = Omit<WaitRow, "status"> & {
   status: DispatchEvent["status"]; assigneeIds: string[]; route: RouteSpot | null; startTime: string | null;
   finishedAt: string | null; skipReason: string | null; notes: DispatchEvent["dispatchNotes"];
+  arrived: number | null; planned: DispatchEvent["planned"];
 };
 
 /** The work orders scheduled on the days given (every status), in the waiting list's shape so both pages share their columns, filters and totals. */
@@ -819,7 +834,7 @@ export async function dispatchList(companyId: string, from: string, to: string):
     today: base.today, requireCard: base.requireCard,
     rows: base.rows.map((r) => {
       const e = events.get(r.id);
-      return { ...r, status: e?.status ?? (r.status as BoardRow["status"]), assigneeIds: e?.assigneeIds ?? [], route: e?.route ?? null, startTime: e?.startTime ?? null, finishedAt: e?.finishedAt ?? null, skipReason: e?.skipReason ?? null, notes: e?.dispatchNotes ?? [] };
+      return { ...r, status: e?.status ?? (r.status as BoardRow["status"]), assigneeIds: e?.assigneeIds ?? [], route: e?.route ?? null, startTime: e?.startTime ?? null, finishedAt: e?.finishedAt ?? null, skipReason: e?.skipReason ?? null, notes: e?.dispatchNotes ?? [], arrived: e?.arrived ?? null, planned: e?.planned ?? null };
     }),
   };
 }
@@ -875,7 +890,8 @@ export async function editPreview(companyId: string, b: { visitIds: string[]; da
   const driveAfter = w.preview ? w.preview.totalDriveSeconds : driveBefore;
   const late: { name: string; at: number; windowEnd: string }[] = [];
   if (w.preview) {
-    const t = routeTimeline({ startTime: w.route?.startTime ?? "08:00", minutes: w.preview.events.map((e) => (joiningKeys.has(e.key) ? asJoining(e) : e)).map((e) => e.estMinutes ?? Math.round((e.budgetedHours ?? 0) * 60)), legs: w.preview.stops.map((s) => s.leg), endLeg: w.preview.endLeg });
+    const day = (await dispatchSettings(companyId)).day;
+    const t = routeTimeline({ day, startTime: w.route?.startTime ?? (await crewStart(companyId, crew.id, b.date)), minutes: w.preview.events.map((e) => (joiningKeys.has(e.key) ? asJoining(e) : e)).map((e) => e.estMinutes ?? Math.round((e.budgetedHours ?? 0) * 60)), legs: w.preview.stops.map((s) => s.leg), endLeg: w.preview.endLeg });
     w.preview.events.forEach((e, i) => {
       if (e.status !== "open" || !e.windowEnd) return;
       const [h, m] = e.windowEnd.split(":").map(Number);

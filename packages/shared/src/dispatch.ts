@@ -195,15 +195,38 @@ function optimizeAround(n: number, cost: (from: number, to: number) => number, o
 
 const toMinutes = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
 
+/** When a crew's day starts unless the crew (or the day) says otherwise. */
+export const DEFAULT_START_TIME = "08:00";
+/** The parts of a crew's day that aren't stops or drives: loading up before the truck leaves, and lunch. */
+export type DayPlan = {
+  /** Minutes at the shop between the day's start and the truck leaving. */
+  loadMinutes: number;
+  /** Minutes for lunch (0: none planned), taken after the first stop that finishes at or past `lunchAt` ("HH:MM"). */
+  lunchMinutes: number; lunchAt: string;
+};
+export const NO_DAY_PLAN: DayPlan = { loadMinutes: 0, lunchMinutes: 0, lunchAt: "12:00" };
+
 export type RouteTimeline = {
   /** Minutes from midnight (can pass 1440: the next day). */
   arrive: number[]; depart: number[]; endAt: number;
+  /** When the truck leaves: the start time plus loading up. */
+  leaveAt: number;
+  /** Lunch, when one falls in the day: after which stop (its place in the list) and when it starts. */
+  lunch: { after: number; at: number; minutes: number } | null;
   driveSeconds: number; driveMeters: number; onSiteMinutes: number; totalMinutes: number;
 };
-/** When each stop is reached: the start time, plus each drive, plus each stop's own time. */
-export function routeTimeline(o: { startTime: string; minutes: (number | null)[]; legs: (Leg | null)[]; endLeg: Leg | null }): RouteTimeline {
-  let clock = toMinutes(o.startTime);
+/**
+ * When each stop is reached: the start time, loading up, then each drive and each stop's own time. Lunch comes after
+ * the first stop that finishes at or past lunch time, when the day started before it and more stops follow.
+ */
+export function routeTimeline(o: { startTime: string; minutes: (number | null)[]; legs: (Leg | null)[]; endLeg: Leg | null; day?: DayPlan | null }): RouteTimeline {
+  const day = o.day ?? NO_DAY_PLAN;
+  const start = toMinutes(o.startTime);
+  const lunchAt = toMinutes(day.lunchAt);
+  let clock = start + Math.max(0, day.loadMinutes);
+  const leaveAt = clock;
   let driveSeconds = 0, driveMeters = 0, onSite = 0;
+  let lunch: RouteTimeline["lunch"] = null;
   const arrive: number[] = [], depart: number[] = [];
   o.minutes.forEach((min, i) => {
     const leg = o.legs[i];
@@ -212,9 +235,20 @@ export function routeTimeline(o: { startTime: string; minutes: (number | null)[]
     clock += min ?? 0;
     onSite += min ?? 0;
     depart.push(clock);
+    if (!lunch && day.lunchMinutes > 0 && start < lunchAt && clock >= lunchAt && i < o.minutes.length - 1) {
+      lunch = { after: i, at: clock, minutes: day.lunchMinutes };
+      clock += day.lunchMinutes;
+    }
   });
   if (o.endLeg) { clock += o.endLeg.seconds / 60; driveSeconds += o.endLeg.seconds; driveMeters += o.endLeg.meters; }
-  return { arrive, depart, endAt: clock, driveSeconds, driveMeters, onSiteMinutes: onSite, totalMinutes: clock - toMinutes(o.startTime) };
+  return { arrive, depart, endAt: clock, leaveAt, lunch, driveSeconds, driveMeters, onSiteMinutes: onSite, totalMinutes: clock - start };
+}
+/** "starts 7:30 am, leaves 7:45 am" (just "leaves 8:00 am" with no loading up), then lunch when one falls in the day. */
+export function dayText(t: RouteTimeline, startTime: string): string {
+  const start = toMinutes(startTime);
+  const parts = [t.leaveAt > start ? `starts ${clock12(start)}, leaves ${clock12(t.leaveAt)}` : `leaves ${clock12(start)}`];
+  if (t.lunch) parts.push(`lunch ${clock12(t.lunch.at)} (${t.lunch.minutes} min)`);
+  return parts.join(", ");
 }
 
 /** How arrival times are shown: to the minute, in a window, or just morning / afternoon. */
@@ -336,6 +370,9 @@ export const routeSaveSchema = z.object({
 });
 export type RouteSaveInput = z.infer<typeof routeSaveSchema>;
 
+/** A crew's start time on one day. Blank: back to the crew's usual start. */
+export const crewStartSchema = z.object({ date: isoDate, crewId: uuid, startTime: z.preprocess(blankToNull, hhmm.nullable()) });
+
 /** The plan's board: a lane (a crew's day, or No crew yet) in the order given. */
 export const laneOrderSchema = z.object({
   date: isoDate, crewId: z.preprocess(blankToNull, uuid.nullable()), keys: z.array(key).max(200),
@@ -419,12 +456,18 @@ export const dispatchSettingsSchema = z.object({
   endAddress: z.preprocess(blankToNull, z.string().trim().max(300).nullable()).optional(),
   /** New routes start out planned for curbside arrival (each route can still be changed). Left out: stays as it is. */
   curbside: z.boolean().optional(),
+  /** The crew's day: minutes loading up before the truck leaves, and lunch (0 minutes: none). Left out: stay as they are. */
+  loadMinutes: z.coerce.number().int("Enter whole minutes").min(0, "Enter 0 to 180 minutes").max(180, "Enter 0 to 180 minutes").optional(),
+  lunchMinutes: z.coerce.number().int("Enter whole minutes").min(0, "Enter 0 to 120 minutes").max(120, "Enter 0 to 120 minutes").optional(),
+  lunchAt: hhmm.optional(),
 });
 export type DispatchSettingsInput = z.infer<typeof dispatchSettingsSchema>;
 export type DispatchSettings = {
   routing: DispatchRouting; roadUrl: string | null;
   /** Whether new routes start out planned for curbside arrival. */
   curbside: boolean;
+  /** Loading up and lunch in every crew's day. */
+  day: DayPlan;
   start: { address: string; lat: number; lng: number } | null;
   end: { address: string; lat: number; lng: number } | null;
   /** The business address, located once and remembered. */
