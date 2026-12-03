@@ -144,7 +144,8 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
 ## Roles and Access
 
 - **Roles:** Owner, Admin, Manager, Employee. Owners can do everything. Admins manage people, pay
-  and settings. Managers run schedules, approve time and time off, and manage the fleet. Employees
+  and settings, including the time clock (timesheets and attendance). Managers run schedules, approve time
+  off, and manage the fleet. Employees
   see their own information and do their own tasks.
 - **Settings → Permissions** (owners, and anyone given "manages permissions") sets, area by area,
   what each person can do: no access, view, manage, or admin. **Settings → Layout Editor → Role
@@ -2666,13 +2667,15 @@ The **Shifts** page (Team side of the menu) is the work schedule.
 ## Time Clock
 
 - Clock in and out on the website, the employee page's Clock in box, or the phone app (with GPS).
-- Managers see who's on the clock now and weekly timesheets with overtime, can fix or add punches,
-  and approve time. Under **Timesheets**, **Entries** lists someone's punches for the week: **Edit** changes
-  the times (with a reason) and **Delete** (owners and admins) removes one made by mistake (its hours come off
-  the timesheet). To add a missed punch or delete a whole day, such as a no-show, use the Attendance calendar.
-- **Who can delete:** deleting time entries and punches, and deleting days from attendance, takes **admin**
-  in **Time clock** (Settings → Permissions, or for a whole role in the Layout Editor). Managers can still
-  edit times, add missed punches and approve time.
+- Owners and admins see who's on the clock now and weekly timesheets with overtime, can fix, add or delete
+  punches, and approve time. Under **Timesheets**, **Entries** lists someone's punches for the week: **Edit**
+  changes the times (with a reason) and **Delete** removes one made by mistake (its hours come off the
+  timesheet). To add a missed punch or delete a whole day, such as a no-show, use the Attendance calendar.
+- **Who manages time:** everything beyond your own punches (everyone's timesheets and attendance, fixing,
+  adding and deleting punches, approving time, location trails, job sites and the time clock alerts) takes
+  **admin** in **Time clock**. Owners and admins have it; to give it to someone else, such as a crew lead, set
+  Time clock to Admin for them on Settings → Permissions (or for a whole role in the Layout Editor).
+  Everyone else sees only their own time and attendance.
 - **Job sites & location rules:** set separately for clocking in and clocking out: Optional,
   Required, Required and flag if away from a job site, or Required at a job site. To add a job
   site, type the address and click **Find on map** (or paste a Google/Apple Maps link, type
@@ -2682,7 +2685,7 @@ The **Shifts** page (Team side of the menu) is the work schedule.
   (choose **While Using the App**). The app records where the phone is when clocking in and out, and
   every 5 minutes while the person is clocked in with the app open. Nothing is recorded off the
   clock or while the app is closed. Points are kept for 180 days.
-- **Location trail** (managers): on **Time Clock**, click **trail** next to someone in **On the
+- **Location trail** (owners and admins): on **Time Clock**, click **trail** next to someone in **On the
   Clock Now**, or **Location trail** on one of their entries. A map shows the day's route: green =
   clocked in, blue = every few minutes, red = clocked out (hover a dot for the time); change the
   **Day** to look at another date, and open the list for exact times and links to Google Maps.
@@ -2695,8 +2698,8 @@ The **Shifts** page (Team side of the menu) is the work schedule.
 - **Calendar** (opens first): each day coloured: green worked as scheduled, yellow late or left
   early, red no-show, blue called in sick, grey excused/time off; ⏰ means clocked in earlier than
   allowed; ✎ means changed by an owner/admin. Pick the person in the Filters box.
-- **Click a day** to see its punches. Managers can **Fix times** or **+ Add a missed punch**, and owners and
-  admins can also **Remove** a punch; the day's colour and points update and the timesheet changes too.
+- **Click a day** to see its punches. Owners and admins can **Fix times**, **Remove** a punch, or
+  **+ Add a missed punch**; the day's colour and points update and the timesheet changes too.
   Owners and admins can **Change status or points** (for example mark called in sick) with a note.
 - **Delete day** (owners and admins): takes a day off someone's attendance, such as a no-show for a shift
   that was cancelled, or a day entered by mistake. It shows no status and carries no points, and its
@@ -2710,7 +2713,8 @@ The **Shifts** page (Team side of the menu) is the work schedule.
   time and alerts; clock-in early buffer (just note it, add points, or don't allow clocking in that
   early); attendance points for late, left early, no-show and sick; bigger points for very late or
   leaving very early; whether late and left early on the same day both count; how long points last;
-  and point levels (for example 3 = verbal warning) that alert managers.
+  and point levels (for example 3 = verbal warning) that alert the owners and admins (anyone with admin in
+  Time clock).
 
 ## Time Off
 

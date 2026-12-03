@@ -37,11 +37,13 @@ beforeAll(async () => {
   app = await buildApp({ logger: false });
   const signup = await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Attend Co", firstName: "Ann", lastName: "Owner", email: email("owner"), password: "password123" } });
   T.owner = signup.json().token;
-  for (const [who, role] of [["lead", "manager"], ["crew", "employee"], ["other", "employee"]]) {
+  // lead: a manager (no Time clock access beyond their own); keeper: a manager given admin in Time clock.
+  for (const [who, role] of [["lead", "manager"], ["keeper", "manager"], ["crew", "employee"], ["other", "employee"]]) {
     const e = await call("POST", "/employees", "owner", { firstName: who, lastName: "Person", email: email(who), password: "password123", role });
     ID[who] = e.body.id;
     T[who] = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: email(who), password: "password123" } })).json().token;
   }
+  expect((await call("PUT", `/permissions/${ID.keeper}`, "owner", { areas: { time: "admin" } })).status).toBe(200);
   // Mon–Fri Oct 12–16: on time, late, no-show, sick (approved sick time), left early.
   for (const d of ["2026-10-12", "2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16"]) await shift(d);
   await call("POST", "/shifts/publish", "owner", { from: "2026-10-12T00:00:00.000Z", to: "2026-10-19T00:00:00.000Z" });
@@ -62,7 +64,7 @@ afterAll(async () => {
 
 describe("attendance", () => {
   it("compares the schedule with punches and time off", async () => {
-    const r = await call("GET", "/attendance?from=2026-10-12&to=2026-10-16", "lead");
+    const r = await call("GET", "/attendance?from=2026-10-12&to=2026-10-16", "keeper");
     expect(r.status).toBe(200);
     const crew = r.body.people.find((p: any) => p.employee.id === ID.crew);
     expect(crew.days.map((d: any) => [d.date, d.status, d.points])).toEqual([
@@ -75,7 +77,7 @@ describe("attendance", () => {
     expect(crew.days[1].shifts[0].minutesLate).toBe(20);
     expect(crew.summary).toMatchObject({ scheduledDays: 5, onTime: 1, tardy: 1, noShow: 1, sick: 1, earlyLeave: 1, onTimeRate: 25, minutesLate: 20 });
     expect(crew.points.total).toBe(2);
-    expect(r.body.canEdit).toBe(false); // managers see it; owners/admins edit
+    expect(r.body.canEdit).toBe(true); // admin in Time clock: sees and changes everyone's
   });
 
   it("employees see only their own; only owners/admins change days and rules", async () => {
@@ -84,6 +86,21 @@ describe("attendance", () => {
     expect((await call("GET", `/attendance?from=2026-10-12&to=2026-10-16&employeeId=${ID.crew}`, "other")).body.people.map((p: any) => p.employee.id)).toEqual([ID.other]);
     expect((await call("PUT", "/attendance/override", "lead", { employeeId: ID.crew, date: "2026-10-14", status: "sick" })).status).toBe(403);
     expect((await call("PUT", "/attendance/rules", "lead", {})).status).toBe(403);
+  });
+
+  it("everything beyond your own time takes admin in Time clock: a plain manager gets only their own", async () => {
+    const lead = await call("GET", "/attendance?from=2026-10-12&to=2026-10-16", "lead");
+    expect(lead.body.people.map((p: any) => p.employee.id)).toEqual([ID.lead]);
+    expect(lead.body.canEdit).toBe(false);
+    expect((await call("GET", "/time/timesheets?from=2026-10-12&to=2026-10-19", "lead")).status).toBe(403);
+    expect((await call("GET", "/time/who-is-in", "lead")).status).toBe(403);
+    expect((await call("POST", "/time/entries/approve", "lead", { ids: [] })).status).toBe(403);
+    expect((await call("POST", "/job-sites", "lead", { name: "Yard", lat: 35.2, lng: -97.4 })).status).toBe(403);
+    expect(((await call("GET", `/time/entries?employeeId=${ID.crew}`, "lead")).body as any[]).every((e) => e.employeeId === ID.lead)).toBe(true);
+    // The manager given admin in Time clock gets all of it.
+    expect((await call("GET", "/time/timesheets?from=2026-10-12&to=2026-10-19", "keeper")).status).toBe(200);
+    expect((await call("GET", "/time/who-is-in", "keeper")).status).toBe(200);
+    expect(((await call("GET", `/time/entries?employeeId=${ID.crew}`, "keeper")).body as any[]).length).toBeGreaterThan(0);
   });
 
   it("owners and admins change a day (e.g. called in sick), with a note, and can put it back", async () => {
@@ -110,19 +127,21 @@ describe("attendance", () => {
     await call("PUT", "/attendance/rules", "owner", rules);
   });
 
-  it("alerts managers and the employee once when someone hasn't clocked in", async () => {
+  it("alerts Time clock admins and the employee once when someone hasn't clocked in", async () => {
     await call("POST", "/shifts", "owner", { employeeId: ID.other, startsAt: at("2026-10-19", 8), endsAt: at("2026-10-19", 16) });
     await call("POST", "/shifts/publish", "owner", { from: "2026-10-19T00:00:00.000Z", to: "2026-10-20T00:00:00.000Z" });
     // 20 minutes in: not yet (alert at 30).
     await runScheduledChecks(new Date(at("2026-10-19", 8, 20)));
     await flushNotifications();
-    expect((await inbox("lead")).some((n) => n.title.includes("hasn't clocked in"))).toBe(false);
+    expect((await inbox("keeper")).some((n) => n.title.includes("hasn't clocked in"))).toBe(false);
     await runScheduledChecks(new Date(at("2026-10-19", 8, 35)));
     await runScheduledChecks(new Date(at("2026-10-19", 8, 50)));
     await flushNotifications();
-    const lead = (await inbox("lead")).filter((n) => n.title === "other Person hasn't clocked in");
-    expect(lead).toHaveLength(1);
-    expect(lead[0].link).toEqual({ screen: "attendance", employeeId: ID.other });
+    const keeper = (await inbox("keeper")).filter((n) => n.title === "other Person hasn't clocked in");
+    expect(keeper).toHaveLength(1);
+    expect(keeper[0].link).toEqual({ screen: "attendance", employeeId: ID.other });
+    // A plain manager doesn't get time clock alerts.
+    expect((await inbox("lead")).some((n) => n.title.includes("hasn't clocked in"))).toBe(false);
     expect((await inbox("other")).filter((n) => n.title === "You haven't clocked in")).toHaveLength(1);
     // Someone who clocked in isn't flagged.
     await shift("2026-10-20");
@@ -130,10 +149,10 @@ describe("attendance", () => {
     await punch("2026-10-20", 8, 1, 16, 0);
     await runScheduledChecks(new Date(at("2026-10-20", 8, 45)));
     await flushNotifications();
-    expect((await inbox("lead")).some((n) => n.title === "crew Person hasn't clocked in" && n.body.includes("8:00"))).toBe(false);
+    expect((await inbox("keeper")).some((n) => n.title === "crew Person hasn't clocked in" && n.body.includes("8:00"))).toBe(false);
   });
 
-  it("alerts managers when someone reaches a point level", async () => {
+  it("alerts Time clock admins when someone reaches a point level", async () => {
     await call("PUT", "/attendance/rules", "owner", { ...(await call("GET", "/attendance/rules", "owner")).body, thresholds: [{ points: 2, label: "Verbal warning" }] });
     // crew: late (0.5) + early (0.5) + another no-show below = 2.
     await shift("2026-10-21");
@@ -141,7 +160,8 @@ describe("attendance", () => {
     await runScheduledChecks(new Date(at("2026-10-22", 9)));
     await runScheduledChecks(new Date(at("2026-10-22", 11)));
     await flushNotifications();
-    const n = (await inbox("lead")).filter((x) => x.title === "crew Person reached 2 attendance points");
+    const n = (await inbox("keeper")).filter((x) => x.title === "crew Person reached 2 attendance points");
+    expect((await inbox("lead")).some((x) => x.title === "crew Person reached 2 attendance points")).toBe(false);
     expect(n).toHaveLength(1);
     expect(n[0].body).toContain("Verbal warning");
   });
@@ -151,21 +171,22 @@ describe("fixing attendance and flexible rules", () => {
   const week = "/attendance?from=2026-10-12&to=2026-10-16";
   const crewDays = async () => (await call("GET", week, "owner")).body.people.find((p: any) => p.employee.id === ID.crew).days as any[];
 
-  it("each day lists its punches, and managers add or remove one to fix the day", async () => {
+  it("each day lists its punches, and Time clock admins add or remove one to fix the day", async () => {
     const days = await crewDays();
     expect(days.find((d) => d.date === "2026-10-13").punches).toHaveLength(1);
     expect(days.find((d) => d.date === "2026-10-14").punches).toEqual([]);
     // The no-show actually worked: a manager adds the missed punch.
     expect((await call("POST", "/time/entries", "crew", { employeeId: ID.crew, clockIn: at("2026-10-14", 8), clockOut: at("2026-10-14", 16) })).status).toBe(403);
-    const added = await call("POST", "/time/entries", "lead", { employeeId: ID.crew, clockIn: at("2026-10-14", 8), clockOut: at("2026-10-14", 16) });
+    expect((await call("POST", "/time/entries", "lead", { employeeId: ID.crew, clockIn: at("2026-10-14", 8), clockOut: at("2026-10-14", 16) })).status).toBe(403);
+    const added = await call("POST", "/time/entries", "keeper", { employeeId: ID.crew, clockIn: at("2026-10-14", 8), clockOut: at("2026-10-14", 16) });
     expect(added.status).toBe(200);
     // (An owner marked that day sick earlier, so look at what the punches now show.)
     expect((await crewDays()).find((d) => d.date === "2026-10-14").auto).toBe("on_time");
     // Overlapping an existing punch is refused.
-    expect((await call("POST", "/time/entries", "lead", { employeeId: ID.crew, clockIn: at("2026-10-14", 9), clockOut: at("2026-10-14", 10) })).status).toBe(409);
-    // Removing it puts the day back (owners and admins only: managers can't delete punches).
+    expect((await call("POST", "/time/entries", "keeper", { employeeId: ID.crew, clockIn: at("2026-10-14", 9), clockOut: at("2026-10-14", 10) })).status).toBe(409);
+    // Removing it puts the day back.
     expect((await call("DELETE", `/time/entries/${added.body.id}`, "lead")).status).toBe(403);
-    expect((await call("DELETE", `/time/entries/${added.body.id}`, "owner")).status).toBe(200);
+    expect((await call("DELETE", `/time/entries/${added.body.id}`, "keeper")).status).toBe(200);
     expect((await crewDays()).find((d) => d.date === "2026-10-14").auto).toBe("no_show");
   });
 
@@ -179,7 +200,7 @@ describe("fixing attendance and flexible rules", () => {
     expect(days.find((d) => d.date === "2026-10-16").points).toBe(2);
     // Mon 10/12: make it late (8:30, very late) and early (3:30 pm, not very early); with both counting it earns 1 + 0.5.
     const mon = days.find((d) => d.date === "2026-10-12").punches[0];
-    await call("PATCH", `/time/entries/${mon.id}`, "lead", { clockIn: at("2026-10-12", 8, 30), clockOut: at("2026-10-12", 15, 30) });
+    await call("PATCH", `/time/entries/${mon.id}`, "keeper", { clockIn: at("2026-10-12", 8, 30), clockOut: at("2026-10-12", 15, 30) });
     expect((await crewDays()).find((d) => d.date === "2026-10-12").points).toBe(1);
     await call("PUT", "/attendance/rules", "owner", { ...(await call("GET", "/attendance/rules", "owner")).body, countLateAndEarly: true });
     days = await crewDays();
@@ -196,7 +217,7 @@ describe("clock-in early buffer", () => {
     // Fri 10/16 punch moved to start at 7:30 for an 8:00 shift (and still leaves at 2pm: left early).
     const days = (await call("GET", "/attendance?from=2026-10-12&to=2026-10-16", "owner")).body.people.find((p: any) => p.employee.id === ID.crew).days as any[];
     const fri = days.find((d) => d.date === "2026-10-16");
-    await call("PATCH", `/time/entries/${fri.punches[0].id}`, "lead", { clockIn: at("2026-10-16", 7, 30), clockOut: at("2026-10-16", 14) });
+    await call("PATCH", `/time/entries/${fri.punches[0].id}`, "keeper", { clockIn: at("2026-10-16", 7, 30), clockOut: at("2026-10-16", 14) });
     const after = (await call("GET", "/attendance?from=2026-10-12&to=2026-10-16", "owner")).body.people.find((p: any) => p.employee.id === ID.crew);
     const day = after.days.find((d: any) => d.date === "2026-10-16");
     expect(day).toMatchObject({ earlyIn: true, status: "early_leave" });
@@ -231,7 +252,7 @@ describe("deleting days from attendance", () => {
     for (const d of ["2026-11-02", "2026-11-03"]) await shift(d);
     await call("POST", "/shifts/publish", "owner", { from: "2026-11-02T00:00:00.000Z", to: "2026-11-07T00:00:00.000Z" });
     await punch("2026-11-03", 8, 30, 16, 0);
-    const extra = await call("POST", "/time/entries", "lead", { employeeId: ID.crew, clockIn: at("2026-11-04", 9), clockOut: at("2026-11-04", 12) });
+    const extra = await call("POST", "/time/entries", "keeper", { employeeId: ID.crew, clockIn: at("2026-11-04", 9), clockOut: at("2026-11-04", 12) });
     expect(extra.status).toBe(200);
     let p = await days();
     expect(p.days.map((d: any) => [d.date, d.status])).toEqual([["2026-11-02", "no_show"], ["2026-11-03", "tardy"], ["2026-11-04", "unscheduled"]]);
@@ -249,14 +270,14 @@ describe("deleting days from attendance", () => {
     expect(p.summary.noShow).toBe(0);
     expect(p.points.total).toBe(pointsBefore - 1);
     expect(p.deletedDays).toEqual([{ date: "2026-11-02", note: "Shift was cancelled", by: "Ann Owner", at: expect.any(String) }]);
-    // Managers and the employee don't see deleted days.
-    expect((await days("lead")).deletedDays).toEqual([]);
+    // The employee doesn't see deleted days (and a plain manager sees only their own attendance).
+    expect((await days("lead")).employee.id).toBe(ID.lead);
     expect((await days("crew")).days.map((d: any) => d.date)).toEqual(["2026-11-03", "2026-11-04"]);
 
     // The late day: its punch is deleted too (the hours come off the timesheet).
     const late = await call("POST", "/attendance/delete-day", "owner", { employeeId: ID.crew, date: "2026-11-03" });
     expect(late.body).toEqual({ deletedPunches: 1, restorable: true });
-    const entries = (await call("GET", `/time/entries?employeeId=${ID.crew}`, "lead")).body as any[];
+    const entries = (await call("GET", `/time/entries?employeeId=${ID.crew}`, "keeper")).body as any[];
     expect(entries.some((e) => e.clockIn === at("2026-11-03", 8, 30))).toBe(false);
 
     // A day with no shift: its punches go and nothing is left to restore.

@@ -243,10 +243,10 @@ async function staffAccess(companyId: string, area?: PermissionArea) {
  * there) plus anyone given approval access in that area on the Permissions page; with neither,
  * the area's admins.
  */
-export async function approversFor(companyId: string, employeeId: string, area?: PermissionArea) {
+export async function approversFor(companyId: string, employeeId: string, area?: PermissionArea, min: Role = "manager") {
   const [emp] = await db.select().from(employees).where(eq(employees.id, employeeId));
   const staff = (await staffAccess(companyId, area)).filter((s) => s.id !== employeeId);
-  const canApprove = (s: { level: Role }) => hasRole(s.level, "manager");
+  const canApprove = (s: { level: Role }) => hasRole(s.level, min);
   const manager = staff.find((s) => s.id === emp?.managerId && canApprove(s));
   const granted = staff.filter((s) => s.custom && canApprove(s)).map((s) => s.id);
   if (manager || granted.length) return [...new Set([...(manager ? [manager.id] : []), ...granted])];

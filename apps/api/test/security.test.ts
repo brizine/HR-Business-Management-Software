@@ -219,13 +219,13 @@ describe("sessions", () => {
   it("making someone inactive and role changes take effect immediately", async () => {
     const id = await hire("leaver", "manager");
     const token = (await login("leaver")).body.token;
-    expect((await call("GET", "/time/timesheets", token)).status).toBe(200);
+    expect((await call("GET", "/dashboard", token)).status).toBe(200);
 
     // Demoted: the old session is ended, and a new one has employee rights.
     await call("PATCH", `/employees/${id}`, ownerToken, { role: "employee" });
-    expect((await call("GET", "/time/timesheets", token)).status).toBe(401);
+    expect((await call("GET", "/dashboard", token)).status).toBe(401);
     const newToken = (await login("leaver")).body.token;
-    expect((await call("GET", "/time/timesheets", newToken)).status).toBe(403);
+    expect((await call("GET", "/dashboard", newToken)).status).toBe(403);
 
     const updated = await call("PATCH", `/employees/${id}`, ownerToken, { status: "inactive" });
     expect(updated.body.status).toBe("inactive");

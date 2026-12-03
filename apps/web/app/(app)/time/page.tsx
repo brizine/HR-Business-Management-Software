@@ -25,8 +25,6 @@ function PunchPlace({ site, flag, distance, lat, lng }: { site: string | null; f
 }
 
 function ManagerView() {
-  const { can } = useAuth();
-  const canDelete = can("admin", "time");
   const [week, setWeek] = useState(0);
   const from = weekStart(week);
   const to = weekStart(week + 1);
@@ -124,10 +122,10 @@ function ManagerView() {
                 <td>{e.approvedAt ? <Badge value="approved" /> : <Badge value="pending" />}</td>
                 <td className="row" style={{ gap: 4 }}>
                   <button className="btn sm" onClick={() => setEditing(e.id)}>Edit</button>
-                  {canDelete && <button className="btn sm danger" onClick={() => {
+                  <button className="btn sm danger" onClick={() => {
                     if (!confirm(`Delete this time entry (in ${fmtDateTime(e.clockIn)}${e.clockOut ? `, out ${fmtDateTime(e.clockOut)}` : ", still clocked in"})? Its hours come off the timesheet. This can't be undone.`)) return;
                     api(`/time/entries/${e.id}`, { method: "DELETE" }).then(() => { entries.reload(); sheets.reload(); }, (err) => alert(err.message));
-                  }}>Delete</button>}
+                  }}>Delete</button>
                   <button className="btn sm" onClick={() => showTrail({ employeeId: selected!, name: sheets.data?.find((s) => s.employeeId === selected)?.name ?? "", date: new Intl.DateTimeFormat("en-CA").format(new Date(e.clockIn)) })}>Location trail</button>
                 </td>
               </tr>
@@ -142,7 +140,7 @@ function ManagerView() {
 function MyEntries() {
   const { me } = useAuth();
   const from = weekStart(-1).toISOString();
-  // Your own punches (managers would otherwise get everyone's).
+  // Your own punches (Time clock admins would otherwise get everyone's).
   const { data } = useApi<any[]>(me ? `/time/entries?employeeId=${me.user.id}&from=${from}` : null);
   return (
     <div className="card">
@@ -169,10 +167,10 @@ export default function Time() {
   return (
     <>
       <PageHead title="Time Clock" sub="Clock in and out, review timesheets, fix missed punches">
-        {can("manager", "time") && <Link className="btn" href="/job-sites">Job sites & location rules</Link>}
+        {can("admin", "time") && <Link className="btn" href="/job-sites">Job sites & location rules</Link>}
       </PageHead>
       <ClockCard />
-      {can("manager", "time") ? <ManagerView /> : <MyEntries />}
+      {can("admin", "time") ? <ManagerView /> : <MyEntries />}
     </>
   );
 }

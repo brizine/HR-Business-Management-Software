@@ -20,20 +20,20 @@ const routes: FastifyPluginAsync = async (app) => {
   );
 
   /** Turns an address, a maps link (including short share links) or "lat, lng" into coordinates. */
-  app.post("/geocode", { preHandler: requireRole("manager", AREA) }, async (req) => {
+  app.post("/geocode", { preHandler: requireRole("admin", AREA) }, async (req) => {
     const { query } = parse(z.object({ query: z.string().trim().min(1, "Type an address or paste a map link").max(1000) }), req.body);
     const found = await geocode(query);
     if (!found) throw new HttpError(404, "Couldn't find that place. Check the address (street, city and state), or paste a Google Maps link or \"latitude, longitude\".");
     return found;
   });
 
-  app.post("/", { preHandler: requireRole("manager", AREA) }, async (req) => {
+  app.post("/", { preHandler: requireRole("admin", AREA) }, async (req) => {
     const body = parse(jobSiteSchema, req.body);
     const [row] = await db.insert(jobSites).values({ ...body, companyId: req.user.companyId }).returning();
     return row;
   });
 
-  app.patch<{ Params: { id: string } }>("/:id", { preHandler: requireRole("manager", AREA) }, async (req) => {
+  app.patch<{ Params: { id: string } }>("/:id", { preHandler: requireRole("admin", AREA) }, async (req) => {
     const body = parse(jobSiteSchema.partial(), req.body);
     const [row] = await db
       .update(jobSites)
@@ -44,7 +44,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return row;
   });
 
-  app.delete<{ Params: { id: string } }>("/:id", { preHandler: requireRole("manager", AREA) }, async (req) => {
+  app.delete<{ Params: { id: string } }>("/:id", { preHandler: requireRole("admin", AREA) }, async (req) => {
     const [row] = await db
       .delete(jobSites)
       .where(and(eq(jobSites.id, req.params.id), eq(jobSites.companyId, req.user.companyId)))

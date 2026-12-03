@@ -1,10 +1,10 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, or } from "drizzle-orm";
-import { clockInSchema, locationPingsSchema, periodContaining, type PayFrequency, effectivePto, entryHours, formatDistance, locationPolicySchema, summarizeHours, timeEntryEditSchema, yearsOfService } from "@crewdesk/shared";
+import { clockInSchema, hasRole, locationPingsSchema, periodContaining, type PayFrequency, effectivePto, entryHours, formatDistance, locationPolicySchema, summarizeHours, timeEntryEditSchema, yearsOfService } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
 import { companies, employees, jobSites, locationPings, ptoLedger, ptoPolicies, shifts, timeEntries } from "../db/schema";
-import { authenticate, isManager, requireRole } from "../lib/auth";
+import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { activeSites, checkPunch, locationPolicies, type PunchCheck } from "../lib/geofence";
 import { approversFor, except, notify } from "../lib/notify";
@@ -13,6 +13,8 @@ import { attendanceRulesFor } from "../lib/attendance";
 
 /** Which area of the Permissions page controls access here. */
 const AREA = "time" as const;
+/** Everything beyond your own punches (everyone's timesheets, fixing punches, location trails) takes admin in Time clock. */
+const timeAdmin = (req: FastifyRequest) => hasRole(roleIn(req, AREA), "admin");
 
 const rangeQuery = z.object({
   employeeId: z.string().uuid().optional(),
@@ -64,11 +66,11 @@ const routes: FastifyPluginAsync = async (app) => {
     return body;
   });
 
-  /** Tells the employee's manager about a punch flagged as away from every job site. */
+  /** Tells the Time clock admins (the employee's manager, if they're one) about a punch flagged as away from every job site. */
   async function reportOffSite(req: FastifyRequest, action: "in" | "out", check: PunchCheck) {
     if (!check.flag) return;
     const [me] = await db.select().from(employees).where(eq(employees.id, req.user.sub));
-    notify(req.user.companyId, except(await approversFor(req.user.companyId, req.user.sub, AREA), req.user.sub), {
+    notify(req.user.companyId, except(await approversFor(req.user.companyId, req.user.sub, AREA, "admin"), req.user.sub), {
       category: "time",
       title: `${me.firstName} ${me.lastName} clocked ${action} away from a job site`,
       body: check.distance !== null ? `${formatDistance(check.distance)} from the nearest job site. Review it on the timesheet.` : "Review it on the timesheet.",
@@ -178,7 +180,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const employeeId = req.query.employeeId ?? req.user.sub;
     const date = req.query.date;
     if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, "Pick a day");
-    if (employeeId !== req.user.sub && !isManager(req, AREA)) throw new HttpError(403, "You can only see your own locations");
+    if (employeeId !== req.user.sub && !timeAdmin(req)) throw new HttpError(403, "You can only see your own locations");
     const [emp] = await db.select({ id: employees.id }).from(employees).where(and(eq(employees.id, employeeId), eq(employees.companyId, req.user.companyId)));
     if (!emp) notFound("Employee");
     const [c] = await db.select({ tz: companies.timezone }).from(companies).where(eq(companies.id, req.user.companyId));
@@ -234,7 +236,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get("/entries", async (req) => {
     const q = parse(rangeQuery, req.query);
     const filters = [eq(timeEntries.companyId, req.user.companyId)];
-    const employeeId = isManager(req, AREA) ? q.employeeId : req.user.sub;
+    const employeeId = timeAdmin(req) ? q.employeeId : req.user.sub;
     if (employeeId) filters.push(eq(timeEntries.employeeId, employeeId));
     if (q.from) filters.push(gte(timeEntries.clockIn, new Date(q.from)));
     if (q.to) filters.push(lt(timeEntries.clockIn, new Date(q.to)));
@@ -255,7 +257,7 @@ const routes: FastifyPluginAsync = async (app) => {
   }
 
   /** Per-employee regular/overtime totals for a range (timesheet view). */
-  app.get("/timesheets", { preHandler: requireRole("manager", AREA) }, async (req) => {
+  app.get("/timesheets", { preHandler: requireRole("admin", AREA) }, async (req) => {
     const q = parse(rangeQuery, req.query);
     const filters = [eq(timeEntries.companyId, req.user.companyId)];
     if (q.from) filters.push(gte(timeEntries.clockIn, new Date(q.from)));
@@ -288,7 +290,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /** Managers correct missed punches. Editing clears prior approval. */
-  app.patch<{ Params: { id: string } }>("/entries/:id", { preHandler: requireRole("manager", AREA) }, async (req) => {
+  app.patch<{ Params: { id: string } }>("/entries/:id", { preHandler: requireRole("admin", AREA) }, async (req) => {
     const body = parse(timeEntryEditSchema, req.body);
     if (body.clockOut && new Date(body.clockOut) <= new Date(body.clockIn)) {
       throw new HttpError(400, "Clock-out must be after clock-in");
@@ -309,7 +311,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /** A manager adds a punch someone missed (e.g. forgot to clock in), from the timesheet or attendance calendar. */
-  app.post("/entries", { preHandler: requireRole("manager", AREA) }, async (req) => {
+  app.post("/entries", { preHandler: requireRole("admin", AREA) }, async (req) => {
     const body = parse(timeEntryEditSchema.extend({ employeeId: z.string().uuid() }), req.body);
     if (body.clockOut && new Date(body.clockOut) <= new Date(body.clockIn)) throw new HttpError(400, "Clock-out must be after clock-in");
     const [who] = await db.select({ id: employees.id }).from(employees).where(and(eq(employees.id, body.employeeId), eq(employees.companyId, req.user.companyId)));
@@ -325,14 +327,14 @@ const routes: FastifyPluginAsync = async (app) => {
     return row;
   });
 
-  /** Owners and admins delete a punch made by mistake (e.g. a duplicate). Managers fix the times instead. */
+  /** Owners and admins delete a punch made by mistake (e.g. a duplicate). */
   app.delete<{ Params: { id: string } }>("/entries/:id", { preHandler: requireRole("admin", AREA) }, async (req) => {
     const [row] = await db.delete(timeEntries).where(and(eq(timeEntries.id, req.params.id), eq(timeEntries.companyId, req.user.companyId))).returning();
     if (!row) notFound("Time entry");
     return { ok: true };
   });
 
-  app.post("/entries/approve", { preHandler: requireRole("manager", AREA) }, async (req) => {
+  app.post("/entries/approve", { preHandler: requireRole("admin", AREA) }, async (req) => {
     const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).min(1) }), req.body);
     const rows = await db
       .update(timeEntries)
@@ -343,7 +345,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /** Who is on the clock right now. */
-  app.get("/who-is-in", { preHandler: requireRole("manager", AREA) }, async (req) => {
+  app.get("/who-is-in", { preHandler: requireRole("admin", AREA) }, async (req) => {
     return db
       .select({
         entryId: timeEntries.id,

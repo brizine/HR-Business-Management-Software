@@ -128,7 +128,7 @@ export default function Person({ params }: { params: Promise<{ id: string }> }) 
       )}
       <div className="grid cols-2">
         {/* Your own page: clock in or out. Someone else's (time clock managers): whether they're on the clock. */}
-        {!isInactive(e.status) && (e.id === me?.user.id ? <ClockCard title="Clock In" /> : can("manager", "time") && <ClockStatusBox employeeId={e.id} firstName={e.firstName} />)}
+        {!isInactive(e.status) && (e.id === me?.user.id ? <ClockCard title="Clock In" /> : can("admin", "time") && <ClockStatusBox employeeId={e.id} firstName={e.firstName} />)}
         {balances.data && (
           <div className="card">
             <h2>Accrued Time Off</h2>
@@ -174,11 +174,11 @@ export default function Person({ params }: { params: Promise<{ id: string }> }) 
           </div>
         )}
       </div>
-      {(can("manager", "time") || e.id === me?.user.id) && (
+      {(can("admin", "time") || e.id === me?.user.id) && (
         <div className="card stack">
           <div className="row" style={{ justifyContent: "space-between" }}>
             <h2 style={{ margin: 0 }}>Attendance</h2>
-            <a className="muted" style={{ fontSize: 13 }} href={can("manager", "time") ? `/attendance?employee=${e.id}` : "/attendance"}>Full attendance →</a>
+            <a className="muted" style={{ fontSize: 13 }} href={can("admin", "time") ? `/attendance?employee=${e.id}` : "/attendance"}>Full attendance →</a>
           </div>
           <AttendanceCalendar employeeId={e.id} compact />
         </div>

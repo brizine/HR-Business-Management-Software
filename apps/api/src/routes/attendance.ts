@@ -4,7 +4,7 @@ import { z } from "zod";
 import { DELETED_DAY, INACTIVE_STATUSES, attendanceDeleteDaySchema, attendanceOverrideSchema, attendanceRulesSchema, hasRole } from "@crewdesk/shared";
 import { db } from "../db";
 import { attendanceOverrides, companies, employees, timeEntries } from "../db/schema";
-import { authenticate, isManager, requireRole, roleIn } from "../lib/auth";
+import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { attendanceRulesFor, computeAttendance } from "../lib/attendance";
 
@@ -25,13 +25,13 @@ const routes: FastifyPluginAsync = async (app) => {
     return rules;
   });
 
-  /** Day-by-day attendance and a summary for each person. Managers: everyone (or one person); others: themselves. */
+  /** Day-by-day attendance and a summary for each person. Time clock admins: everyone (or one person); others: themselves. */
   app.get<{ Querystring: { from?: string; to?: string; employeeId?: string } }>("/", async (req) => {
     const q = parse(z.object({ from: isoDate, to: isoDate, employeeId: z.string().uuid().optional() }), req.query);
     if (q.to < q.from) throw new HttpError(400, "The end date is before the start date");
     if (Date.parse(q.to) - Date.parse(q.from) > 400 * 86_400_000) throw new HttpError(400, "Pick a range of up to about a year");
     let ids: string[] | null;
-    if (!isManager(req, AREA)) ids = [req.user.sub];
+    if (!hasRole(roleIn(req, AREA), "admin")) ids = [req.user.sub];
     else if (q.employeeId) ids = [q.employeeId];
     else {
       // Everyone active (former staff only if asked for by id).

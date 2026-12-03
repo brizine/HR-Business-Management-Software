@@ -22,7 +22,7 @@ import { assignCourse, autoAssignees, companyToday, describeEnrollments, latestE
 import { taskOwners } from "../routes/onboarding";
 import { extendTodoSeries } from "../routes/todos";
 import { fmtTime, localParts } from "./tz";
-import { notify, staffWithRole } from "./notify";
+import { approversFor, notify, staffWithRole } from "./notify";
 import { reviewSchedule } from "./reviewProgram";
 import { packageRenewalReminders } from "./packageRenewal";
 
@@ -143,7 +143,7 @@ export async function runScheduledChecks(now = new Date()) {
   // Recurring work orders with no end date are made a year ahead; this tops them up too.
   await topUpVisitSeries().catch((e) => console.error("work order series top-up failed", e));
 
-  // Forgotten clock-outs: remind the employee and let their manager know.
+  // Forgotten clock-outs: remind the employee and let the Time clock admins (their manager, if they're one) know.
   const stale = await db
     .select({ entry: timeEntries, employee: employees })
     .from(timeEntries)
@@ -154,10 +154,10 @@ export async function runScheduledChecks(now = new Date()) {
     notify(entry.companyId, [employee.id], {
       category: "time",
       title: "Still clocked in?",
-      body: `You've been on the clock for over ${FORGOT_CLOCK_OUT_HOURS} hours. Clock out, or ask your manager to fix your time.`,
+      body: `You've been on the clock for over ${FORGOT_CLOCK_OUT_HOURS} hours. Clock out, or ask an admin to fix your time.`,
       link: { screen: "time" },
     });
-    notify(entry.companyId, [employee.managerId], {
+    notify(entry.companyId, await approversFor(entry.companyId, employee.id, "time", "admin"), {
       category: "time",
       title: `${employee.firstName} ${employee.lastName} may have forgotten to clock out`,
       body: `Clocked in for over ${FORGOT_CLOCK_OUT_HOURS} hours.`,
@@ -405,7 +405,7 @@ async function attendanceAlerts(now: Date) {
         if (marked.length) continue;
         if (!(await firstTime(c.id, `noshow:${shift.id}:${shift.startsAt.toISOString()}`))) continue;
         const when = fmtTime(shift.startsAt, c.timezone);
-        notify(c.id, (await staffWithRole(c.id, "manager", "time")).filter((id) => id !== employee.id), {
+        notify(c.id, (await staffWithRole(c.id, "admin", "time")).filter((id) => id !== employee.id), {
           category: "time",
           title: `${employee.firstName} ${employee.lastName} hasn't clocked in`,
           body: `Their shift started at ${when}. Call them, or mark the day on the attendance calendar (e.g. called in sick).`,
@@ -430,7 +430,7 @@ async function attendanceAlerts(now: Date) {
         if (!p.employee.active) continue;
         for (const level of p.points.reached) {
           if (!(await firstTime(c.id, `points:${p.employee.id}:${level.points}:${level.crossedOn}`))) continue;
-          notify(c.id, (await staffWithRole(c.id, "manager", "time")).filter((id) => id !== p.employee.id), {
+          notify(c.id, (await staffWithRole(c.id, "admin", "time")).filter((id) => id !== p.employee.id), {
             category: "time",
             title: `${p.employee.firstName} ${p.employee.lastName} reached ${level.points} attendance points`,
             body: `That's the "${level.label}" level (${p.points.total} points now). Consider a write-up in Reviews & discipline.`,

@@ -9,7 +9,7 @@ import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
 const HELP: Record<LocationPolicy, string> = {
   optional: "Location is recorded if the phone shares it. Nobody is blocked.",
   required: "Location must be turned on. Any place is fine.",
-  geofence_flag: "Location must be on. Punches away from every job site go through but are flagged, and the manager is notified.",
+  geofence_flag: "Location must be on. Punches away from every job site go through but are flagged, and the Time clock admins are notified.",
   geofence_block: "Location must be on, and the punch is refused unless the person is at a job site.",
 };
 
@@ -50,7 +50,7 @@ function Rules({ siteCount }: { siteCount: number }) {
       <p className="muted" style={{ margin: 0, fontSize: 13 }}>
         {can("admin", "time") ? "" : "Only admins can change these. "}Location is only recorded at the moment of each punch, never in between.
         Some states require telling employees in writing that you record location; check your state&apos;s rules.
-        Managers can always fix or add time on the timesheet for someone who couldn&apos;t punch.
+        Time clock admins can always fix or add time on the timesheet for someone who couldn&apos;t punch.
       </p>
     </div>
   );
@@ -147,7 +147,7 @@ export default function JobSites() {
               <tr key={s.id}>
                 <td><strong>{s.name}</strong><div className="muted">{s.address ? `${s.address} · ` : ""}<a href={`https://www.openstreetmap.org/?mlat=${s.lat}&mlon=${s.lng}#map=17/${s.lat}/${s.lng}`} target="_blank" rel="noreferrer">map</a></div></td>
                 <td>
-                  {can("manager", "time") ? (
+                  {can("admin", "time") ? (
                     <select aria-label={`Radius for ${s.name}`} value={s.radiusMeters} onChange={(e) => api(`/job-sites/${s.id}`, { method: "PATCH", body: { radiusMeters: Number(e.target.value) } }).then(sites.reload)} style={{ width: 120 }}>
                       {[...new Set([50, 100, 150, 250, 500, 1000, 2000, s.radiusMeters])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{formatDistance(m)}</option>)}
                     </select>
@@ -155,8 +155,8 @@ export default function JobSites() {
                 </td>
                 <td>{s.active ? <Badge value="active" /> : <span className="badge">inactive</span>}</td>
                 <td className="row">
-                  {can("manager", "time") && <button className="btn sm" onClick={() => api(`/job-sites/${s.id}`, { method: "PATCH", body: { active: !s.active } }).then(sites.reload)}>{s.active ? "Deactivate" : "Activate"}</button>}
-                  {can("manager", "time") && <button className="btn sm danger" onClick={() => confirm(`Delete ${s.name}?`) && api(`/job-sites/${s.id}`, { method: "DELETE" }).then(sites.reload)}>Delete</button>}
+                  {can("admin", "time") && <button className="btn sm" onClick={() => api(`/job-sites/${s.id}`, { method: "PATCH", body: { active: !s.active } }).then(sites.reload)}>{s.active ? "Deactivate" : "Activate"}</button>}
+                  {can("admin", "time") && <button className="btn sm danger" onClick={() => confirm(`Delete ${s.name}?`) && api(`/job-sites/${s.id}`, { method: "DELETE" }).then(sites.reload)}>Delete</button>}
                 </td>
               </tr>
             ))}</tbody>
@@ -164,7 +164,7 @@ export default function JobSites() {
         ) : <Empty>No job sites yet.</Empty>}
         <p className="muted" style={{ fontSize: 13 }}>Deactivate a seasonal client site instead of deleting it. A punch counts as on site within the radius, plus up to about 330 ft for the phone&apos;s GPS uncertainty.</p>
       </div>
-      {can("manager", "time") && <SiteForm onSaved={sites.reload} />}
+      {can("admin", "time") && <SiteForm onSaved={sites.reload} />}
     </>
   );
 }

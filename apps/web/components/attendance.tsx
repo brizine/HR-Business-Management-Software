@@ -95,10 +95,10 @@ function DayEditor({ employeeId, date, day, onSaved, onClose }: { employeeId: st
 }
 
 /**
- * Managers: fix the punches behind a day (wrong time, forgot to clock in or out); owners and admins
- * can also remove one (a duplicate). The day's colour and points follow automatically.
+ * Time clock admins: fix the punches behind a day (wrong time, forgot to clock in or out, a duplicate).
+ * The day's colour and points follow automatically.
  */
-function PunchFixer({ employeeId, date, day, canDelete, onSaved }: { employeeId: string; date: string; day: AttendanceDay | undefined; canDelete: boolean; onSaved: () => void }) {
+function PunchFixer({ employeeId, date, day, onSaved }: { employeeId: string; date: string; day: AttendanceDay | undefined; onSaved: () => void }) {
   const { busy, error, run } = useAction();
   const [editing, setEditing] = useState<string | null>(null); // a punch id, or "new"
   const [inAt, setInAt] = useState("");
@@ -126,7 +126,7 @@ function PunchFixer({ employeeId, date, day, canDelete, onSaved }: { employeeId:
         <div key={p.id} className="row" style={{ gap: 8, fontSize: 13 }}>
           <span>In {time(Date.parse(p.clockIn))} · Out {p.clockOut ? time(Date.parse(p.clockOut)) : "— (still clocked in or forgot)"}</span>
           <button type="button" className="btn primary sm" onClick={() => open(p)}>Fix times</button>
-          {canDelete && <button type="button" className="btn sm danger" disabled={busy} onClick={() => confirm("Remove this punch? Use this for a duplicate or a mistake.") && run(async () => { await api(`/time/entries/${p.id}`, { method: "DELETE" }); onSaved(); })}>Remove</button>}
+          <button type="button" className="btn sm danger" disabled={busy} onClick={() => confirm("Remove this punch? Use this for a duplicate or a mistake.") && run(async () => { await api(`/time/entries/${p.id}`, { method: "DELETE" }); onSaved(); })}>Remove</button>
         </div>
       ))}
       {editing && (
@@ -174,7 +174,7 @@ function DeleteDay({ employeeId, date, day, onDone, onClose }: { employeeId: str
 /** A month of one person's attendance: each day coloured; owners/admins click a day to change it. */
 export function AttendanceCalendar({ employeeId, compact = false, highlight = "" }: { employeeId: string; compact?: boolean; highlight?: string }) {
   const { can } = useAuth();
-  const canFixPunches = can("manager", "time");
+  const canFixPunches = can("admin", "time");
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [picked, setPicked] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -268,7 +268,7 @@ export function AttendanceCalendar({ employeeId, compact = false, highlight = ""
                   ))}
                 </>
               ) : <div className="muted">Nothing scheduled or recorded.</div>}
-              {canFixPunches && <PunchFixer employeeId={employeeId} date={picked} day={pickedDay} canDelete={can("admin", "time")} onSaved={data.reload} />}
+              {canFixPunches && <PunchFixer employeeId={employeeId} date={picked} day={pickedDay} onSaved={data.reload} />}
             </>
           )}
         </div>

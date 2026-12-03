@@ -11,7 +11,10 @@ export const PERMISSION_AREAS = [
     key: "people", label: "Team & employee records", max: "admin",
     levels: { manager: "See pay, home addresses, emergency contacts and time-off reasons", admin: "Add and edit employees, send invites, sign people out, reset two-factor" },
   },
-  { key: "time", label: "Time clock", levels: { manager: "See and approve everyone's timesheets, fix punches", admin: "Set clock-in location rules and job sites; delete time entries and attendance days" } },
+  {
+    key: "time", label: "Time clock",
+    levels: { admin: "See and approve everyone's timesheets and attendance; fix, add and delete punches; change and delete attendance days; get time clock alerts; set job sites and clock-in location rules" },
+  },
   { key: "schedule", label: "Schedule", levels: { manager: "Create, publish and change shifts and templates; see availability" } },
   { key: "todos", label: "To-dos", levels: { manager: "See everyone's to-dos and give to-dos to anyone" } },
   { key: "timeoff", label: "Time off", levels: { manager: "Approve or deny requests, request for others, see balances", admin: "Edit policies and adjust balances" } },

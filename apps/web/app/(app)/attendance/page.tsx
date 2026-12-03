@@ -11,7 +11,7 @@ type Tab = "calendar" | "report" | "settings";
 
 function Attendance() {
   const { me, can } = useAuth();
-  const manager = can("manager", "time");
+  const manager = can("admin", "time"); // Time clock admins see everyone
   const params = useSearchParams();
   const staff = useApi<any[]>(manager ? "/employees" : null);
   const [tab, setTab] = useState<Tab>(manager && params.get("tab") === "report" ? "report" : "calendar");
