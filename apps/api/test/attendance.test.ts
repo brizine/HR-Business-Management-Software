@@ -163,8 +163,9 @@ describe("fixing attendance and flexible rules", () => {
     expect((await crewDays()).find((d) => d.date === "2026-10-14").auto).toBe("on_time");
     // Overlapping an existing punch is refused.
     expect((await call("POST", "/time/entries", "lead", { employeeId: ID.crew, clockIn: at("2026-10-14", 9), clockOut: at("2026-10-14", 10) })).status).toBe(409);
-    // Removing it puts the day back.
-    expect((await call("DELETE", `/time/entries/${added.body.id}`, "lead")).status).toBe(200);
+    // Removing it puts the day back (owners and admins only: managers can't delete punches).
+    expect((await call("DELETE", `/time/entries/${added.body.id}`, "lead")).status).toBe(403);
+    expect((await call("DELETE", `/time/entries/${added.body.id}`, "owner")).status).toBe(200);
     expect((await crewDays()).find((d) => d.date === "2026-10-14").auto).toBe("no_show");
   });
 

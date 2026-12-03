@@ -325,8 +325,8 @@ const routes: FastifyPluginAsync = async (app) => {
     return row;
   });
 
-  /** A manager removes a punch made by mistake (e.g. a duplicate). */
-  app.delete<{ Params: { id: string } }>("/entries/:id", { preHandler: requireRole("manager", AREA) }, async (req) => {
+  /** Owners and admins delete a punch made by mistake (e.g. a duplicate). Managers fix the times instead. */
+  app.delete<{ Params: { id: string } }>("/entries/:id", { preHandler: requireRole("admin", AREA) }, async (req) => {
     const [row] = await db.delete(timeEntries).where(and(eq(timeEntries.id, req.params.id), eq(timeEntries.companyId, req.user.companyId))).returning();
     if (!row) notFound("Time entry");
     return { ok: true };

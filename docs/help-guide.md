@@ -2668,8 +2668,11 @@ The **Shifts** page (Team side of the menu) is the work schedule.
 - Clock in and out on the website, the employee page's Clock in box, or the phone app (with GPS).
 - Managers see who's on the clock now and weekly timesheets with overtime, can fix or add punches,
   and approve time. Under **Timesheets**, **Entries** lists someone's punches for the week: **Edit** changes
-  the times (with a reason) and **Delete** removes one made by mistake (its hours come off the timesheet).
-  To add a missed punch or delete a whole day, such as a no-show, use the Attendance calendar.
+  the times (with a reason) and **Delete** (owners and admins) removes one made by mistake (its hours come off
+  the timesheet). To add a missed punch or delete a whole day, such as a no-show, use the Attendance calendar.
+- **Who can delete:** deleting time entries and punches, and deleting days from attendance, takes **admin**
+  in **Time clock** (Settings → Permissions, or for a whole role in the Layout Editor). Managers can still
+  edit times, add missed punches and approve time.
 - **Job sites & location rules:** set separately for clocking in and clocking out: Optional,
   Required, Required and flag if away from a job site, or Required at a job site. To add a job
   site, type the address and click **Find on map** (or paste a Google/Apple Maps link, type
@@ -2692,8 +2695,8 @@ The **Shifts** page (Team side of the menu) is the work schedule.
 - **Calendar** (opens first): each day coloured: green worked as scheduled, yellow late or left
   early, red no-show, blue called in sick, grey excused/time off; ⏰ means clocked in earlier than
   allowed; ✎ means changed by an owner/admin. Pick the person in the Filters box.
-- **Click a day** to see its punches. Managers can **Fix times**, **Remove** a punch, or
-  **+ Add a missed punch**; the day's colour and points update and the timesheet changes too.
+- **Click a day** to see its punches. Managers can **Fix times** or **+ Add a missed punch**, and owners and
+  admins can also **Remove** a punch; the day's colour and points update and the timesheet changes too.
   Owners and admins can **Change status or points** (for example mark called in sick) with a note.
 - **Delete day** (owners and admins): takes a day off someone's attendance, such as a no-show for a shift
   that was cancelled, or a day entered by mistake. It shows no status and carries no points, and its
