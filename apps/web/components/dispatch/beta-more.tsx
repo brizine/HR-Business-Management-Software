@@ -2,11 +2,11 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { DEFAULT_ROAD_URL, DISPATCH_PALETTE, MAP_AREAS_MAX, clockText, legText, milesText } from "@crewdesk/shared";
+import { DEFAULT_ROAD_URL, DISPATCH_PALETTE, MAP_AREAS_MAX, TRAFFIC_DEFAULT_CAP, TRAFFIC_PROVIDERS, TRAFFIC_PROVIDER_NAMES, clockText, legText, milesText, usesRoads, type TrafficProvider } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Badges, windowText, type WaitData, type WaitRow } from "@/components/waitlist";
-import { assignmentText, dateLabel, eventHours, monthDay, trim1, type Area, type Board, type DEvent, type DRoute, type Preview } from "./data";
+import { assignmentText, dateLabel, eventHours, monthDay, trafficNote, trim1, type Area, type Board, type DEvent, type DRoute, type Preview } from "./data";
 import { Check, Dialog, Ico, MenuItem, Pop, anchorOf } from "./beta-parts";
 import { pad2 } from "./beta-dialogs";
 
@@ -162,6 +162,22 @@ export function WaitlistPanel({ date, today, oneDay, onClose, onAdded, toast }: 
 export function SettingsDialog({ board, isAdmin, onClose, onSaved }: { board: Board; isAdmin: boolean; onClose: () => void; onSaved: () => void }) {
   const [routing, setRouting] = useState(board.settings.routing);
   const [roadUrl, setRoadUrl] = useState(board.settings.roadUrl ?? "");
+  const saved = board.settings.traffic;
+  const [provider, setProvider] = useState<TrafficProvider>(saved?.provider ?? "here");
+  const [trafficKey, setTrafficKey] = useState("");
+  const [cap, setCap] = useState(String(saved?.cap ?? TRAFFIC_DEFAULT_CAP));
+  const [tried, setTried] = useState<{ ok: boolean; message: string } | null>(null);
+  const [trying, setTrying] = useState(false);
+  // A key belongs to one service: the saved one counts only while that service is still picked.
+  const keySaved = !!saved?.hasKey && saved.provider === provider;
+  const service = TRAFFIC_PROVIDER_NAMES[provider];
+  const roads = usesRoads(routing);
+  const tryKey = async () => {
+    setTrying(true); setTried(null);
+    try { setTried(await api<{ ok: boolean; message: string }>("/dispatch/settings/traffic-test", { method: "POST", body: { provider, ...(trafficKey.trim() ? { key: trafficKey.trim() } : {}) } })); }
+    catch (e) { setTried({ ok: false, message: (e as Error).message }); }
+    setTrying(false);
+  };
   const [curbside, setCurbside] = useState(board.settings.curbside);
   const [start, setStart] = useState(board.settings.startAddress ?? "");
   const [end, setEnd] = useState(board.settings.endAddress ?? "");
@@ -175,7 +191,7 @@ export function SettingsDialog({ board, isAdmin, onClose, onSaved }: { board: Bo
     <Dialog title="Routing and Capacity" onClose={onClose} wide footer={<>
       <button type="button" className="dx-btn" onClick={onClose}>{isAdmin ? "Cancel" : "Close"}</button>
       {isAdmin && <button type="button" className="dx-btn dark" disabled={busy} onClick={() => run(async () => {
-        await api("/dispatch/settings", { method: "PUT", body: { routing, roadUrl: roadUrl.trim() || null, curbside, startAddress: start.trim(), endAddress: end.trim(), loadMinutes: load.trim() || 0, lunchMinutes: lunch.trim() || 0, lunchAt: lunchAt || "12:00" } });
+        await api("/dispatch/settings", { method: "PUT", body: { routing, roadUrl: roadUrl.trim() || null, curbside, startAddress: start.trim(), endAddress: end.trim(), loadMinutes: load.trim() || 0, lunchMinutes: lunch.trim() || 0, lunchAt: lunchAt || "12:00", trafficProvider: provider, trafficCap: cap.trim() || TRAFFIC_DEFAULT_CAP, ...(trafficKey.trim() ? { trafficKey: trafficKey.trim() } : {}) } });
         await api("/dispatch/capacity", { method: "PUT", body: { employees: people.map((p) => ({ id: p.id, dailyHours: Number(p.dailyHours) || 0, weeklyHours: p.weeklyHours.trim() === "" ? null : Number(p.weeklyHours), excluded: p.excluded })) } });
         onSaved(); onClose();
       })}>{busy ? "Saving…" : "Save"}</button>}
@@ -185,10 +201,31 @@ export function SettingsDialog({ board, isAdmin, onClose, onSaved }: { board: Bo
         <legend>Drive times</legend>
         <label className="dx-radio"><input type="radio" checked={routing === "estimate"} onChange={() => setRouting("estimate")} /> <span><strong>Estimates</strong>: the straight line stretched to road length, at in-town speeds. Nothing leaves Crewdesk.</span></label>
         <label className="dx-radio"><input type="radio" checked={routing === "road"} onChange={() => setRouting("road")} /> <span><strong>Real roads</strong>: a routing server works out the drive, the line along the streets and turn-by-turn directions. Only map coordinates are sent to it, never names or addresses.</span></label>
-        {routing === "road" && <label className="dx-field col">Routing server (OSRM-compatible)<input className="dx-input" value={roadUrl} onChange={(e) => setRoadUrl(e.target.value)} placeholder={DEFAULT_ROAD_URL} /><small className="dx-muted">Left empty, the public OpenStreetMap routing server is used. It's free and meant for light use; if it's down, Crewdesk falls back to estimates.</small></label>}
-        <label className={`dx-check-line${routing === "road" ? "" : " dx-muted"}`}>
-          <Check checked={curbside} disabled={!isAdmin || routing !== "road"} label="New routes arrive curbside" onChange={setCurbside} />
-          <span><strong>Curbside arrival</strong> on new routes: the drive is planned so the truck pulls up on each stop&apos;s own side of the street. It can add a little driving. Any one route can still be switched while you order it.{routing !== "road" && " Needs Real roads: estimates don't know which side of the street a stop is on."}</span>
+        <label className="dx-radio"><input type="radio" checked={routing === "traffic"} onChange={() => setRouting("traffic")} /> <span><strong>Real roads with traffic</strong>: the same real roads, and each drive is timed for the hour the crew makes it (the route&apos;s day, when the truck leaves, how long each stop takes), so a 4:45 pm drive home counts as one. It uses your own account with a traffic service. Only map coordinates and times are sent to it, never names or addresses.</span></label>
+        {routing === "traffic" && (
+          <div className="dx-traffic">
+            <div className="dx-two-col">
+              <label className="dx-field col">Traffic service<select className="dx-input" value={provider} onChange={(e) => { setProvider(e.target.value as TrafficProvider); setTried(null); }} aria-label="Traffic service">{TRAFFIC_PROVIDERS.map((p) => <option key={p} value={p}>{TRAFFIC_PROVIDER_NAMES[p]}</option>)}</select></label>
+              <label className="dx-field col">Most lookups a month<input className="dx-input narrow" inputMode="numeric" value={cap} onChange={(e) => setCap(e.target.value)} aria-label="Most traffic lookups a month" /></label>
+            </div>
+            <label className="dx-field col">{service} API key
+              <span className="dx-traffic-key">
+                <input className="dx-input" type="password" autoComplete="off" value={trafficKey} onChange={(e) => { setTrafficKey(e.target.value); setTried(null); }} placeholder={keySaved ? "A key is saved. Type a new one to replace it." : `Paste your ${service} key`} aria-label={`${service} API key`} />
+                <button type="button" className="dx-btn" disabled={trying || (!trafficKey.trim() && !keySaved)} onClick={tryKey}>{trying ? "Testing…" : "Test"}</button>
+              </span>
+              <small className="dx-muted">The key is stored encrypted and is never shown again. Test makes one small request between two public places in Oklahoma City and says what {service} answered.</small>
+            </label>
+            {tried && <p className={`dx-note${tried.ok ? " good" : " warn"}`} role="status">{tried.message}</p>}
+            <p className="dx-muted">
+              {saved?.used != null && saved.provider === provider && <>{saved.used.toLocaleString()} of {(saved.cap ?? TRAFFIC_DEFAULT_CAP).toLocaleString()} lookups used this month. </>}
+              {provider === "here" ? "HERE counts one lookup for a whole route." : "TomTom counts one lookup for each drive between stops, so a 10-stop route is about 11."} A route is looked up when it&apos;s saved or its start time changes, not while you build it. At the monthly limit Crewdesk stops asking and shows road times until next month, so a busy month can&apos;t run up a bill: set it to what your {service} plan includes. If {service} can&apos;t be reached, the route keeps its road times and says so.
+            </p>
+          </div>
+        )}
+        {roads && <label className="dx-field col">Routing server (OSRM-compatible)<input className="dx-input" value={roadUrl} onChange={(e) => setRoadUrl(e.target.value)} placeholder={DEFAULT_ROAD_URL} /><small className="dx-muted">Left empty, the public OpenStreetMap routing server is used. It's free and meant for light use; if it's down, Crewdesk falls back to estimates.</small></label>}
+        <label className={`dx-check-line${roads ? "" : " dx-muted"}`}>
+          <Check checked={curbside} disabled={!isAdmin || !roads} label="New routes arrive curbside" onChange={setCurbside} />
+          <span><strong>Curbside arrival</strong> on new routes: the drive is planned so the truck pulls up on each stop&apos;s own side of the street. It can add a little driving. Any one route can still be switched while you order it.{!roads && " Needs Real roads: estimates don't know which side of the street a stop is on."}</span>
         </label>
       </fieldset>
       <fieldset className="dx-set" disabled={!isAdmin}>
@@ -224,7 +261,7 @@ export function SettingsDialog({ board, isAdmin, onClose, onSaved }: { board: Bo
           ))}
         </div>
       </fieldset>
-      {error && <p className="dx-error">{error}</p>}
+      {error && <p className="dx-error" role="alert" ref={(el) => el?.scrollIntoView({ block: "nearest" })}>{error}</p>}
     </Dialog>
   );
 }
@@ -286,7 +323,7 @@ export function PrintDialog({ what, board, events, onClose }: { what: PrintKind;
               ); })}
             </tbody>
           </table>
-          <p className="dx-sheet-total">{totalsLine(r)}{r.measured === "estimate" ? " (estimated)" : ""}</p>
+          <p className="dx-sheet-total">{totalsLine(r)}{r.measured === "estimate" ? " (estimated)" : trafficNote(r)}</p>
         </section>
       ))}
     </div>

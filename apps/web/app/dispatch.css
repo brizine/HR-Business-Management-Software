@@ -385,6 +385,10 @@ textarea.dx-input { height: auto; padding: 8px 10px; resize: vertical; }
 .dx-drawer { width: min(560px, 100%); height: 100%; overflow: auto; padding: 16px; background: var(--bg); color: var(--text); font-family: inherit; }
 .dx-note { padding: 8px 10px; border-radius: 8px; background: var(--dx-soft); font-size: 13px; }
 .dx-note.warn { background: #fffbeb; color: #78350f; border: 1px solid #fde68a; }
+.dx-note.good { background: color-mix(in srgb, #16a34a 12%, var(--dx-card)); border: 1px solid color-mix(in srgb, #16a34a 40%, var(--dx-card)); }
+.dx-traffic { margin: 4px 0 12px 24px; padding: 2px 0 2px 12px; border-left: 3px solid var(--dx-line); }
+.dx-traffic-key { display: flex; gap: 8px; align-items: center; }
+.dx-traffic-key .dx-btn { height: 36px; border-radius: 8px; flex: none; }
 .dx-radio { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; cursor: pointer; }
 .dx-radio input { margin-top: 4px; width: auto; flex: none; }
 .dx-check-line { display: flex; gap: 8px; align-items: center; margin: 8px 0; cursor: pointer; }

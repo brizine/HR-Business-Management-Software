@@ -615,6 +615,15 @@ export function BetaDispatch() {
       <Pop at={menu?.what === "view" ? menu.at : null} onClose={() => setMenu(null)} width={250} align="right">
         <MenuItem icon="swap" disabled={routing} hint={routing ? "Save or leave the route first" : undefined} onClick={() => router.push("/dispatch")}>Switch to the Dispatch board</MenuItem>
         <MenuItem icon="gear" onClick={() => { setMenu(null); setDialog({ kind: "settings", keys: [] }); }}>Routing and capacity…</MenuItem>
+        {b && b.routes.length > 0 && <MenuItem icon="route" disabled={routing || !oneDay} hint={routing ? "Save or leave the route first" : !oneDay ? "Works on one day at a time" : undefined} onClick={async () => {
+          setMenu(null);
+          try {
+            const r = await dispatchApi.retime(range.from);
+            const missed = b.settings.routing === "traffic" && !r.traffic;
+            toast(r.traffic ? `Drive times updated: ${r.traffic} of ${r.routes} route${r.routes === 1 ? "" : "s"} timed with traffic` : missed ? `Drive times updated, but ${b.settings.traffic?.capped ? "this month's traffic lookups are used up" : "the traffic service didn't give traffic times just now"}, so they are road times` : `Drive times updated for ${r.routes} route${r.routes === 1 ? "" : "s"}`, missed);
+          } catch (e) { toast((e as Error).message, true); }
+          reload();
+        }}>Update drive times</MenuItem>}
         <div className="dx-pop-label">Map</div>
         <label className="dx-mi"><Check checked={prefs.showTrucks} label="Show trucks" onChange={(v) => setPrefs({ showTrucks: v })} /> Show trucks</label>
         <label className="dx-mi"><Check checked={prefs.showOrder} label="Show route order" onChange={(v) => setPrefs({ showOrder: v })} /> Show route order</label>

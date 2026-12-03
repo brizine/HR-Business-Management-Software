@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DISPATCH_ROUTE_MAX, ETA_WINDOWS, ETA_WINDOW_LABELS, clock12, clockText, etaText, legText, milesText, routeTimeline, type EtaWindow, type Leg } from "@crewdesk/shared";
+import { DISPATCH_ROUTE_MAX, ETA_WINDOWS, ETA_WINDOW_LABELS, clock12, clockText, etaText, legText, milesText, routeTimeline, usesRoads, type EtaWindow, type Leg } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { assignmentText, crewStartOn, dateLabel, dispatchApi, eventHours, hoursBoth, monthDay, plusDays, time12, trim1, type Board, type DEvent, type DRoute, type Preview } from "./data";
@@ -120,12 +120,13 @@ export function RouteBanner({ r, board, onExit, onAssignAll, onFuture }: { r: Ro
   const [save, setSave] = useState<ReturnType<typeof anchorOf> | null>(null);
   const d = r.draft!;
   const n = d.keys.length;
-  const roads = board.settings.routing === "road";
+  const roads = usesRoads(board.settings.routing);
   return (
     <div className="dx-bar dx-routebar">
       <button type="button" className="dx-icon-btn" aria-label="Exit order mode" onClick={onExit}><Ico name="x" /></button>
       <strong>{d.id ? "Edit route" : "Route"} {n} stop{n === 1 ? "" : "s"}</strong>
       {board.settings.routing === "estimate" && <span className="dx-muted dx-routebar-note" title="Turn on road routing under View → Routing and capacity for real road times and the line along the streets.">Drive times are estimates</span>}
+      {board.settings.routing === "traffic" && <span className="dx-muted dx-routebar-note" title="While you build a route, its drives are the road server's times. When you save, each drive is timed for the hour the crew makes it.">Traffic is worked in when you save</span>}
       <span style={{ flex: 1 }} />
       <label className={`dx-curb${roads ? "" : " off"}`} title={roads
         ? "Plan the drive so the truck pulls up on each stop's own side of the street, so nobody crosses the road. It can add a little driving."

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BACK_REASONS, BACK_REASON_LABELS, NO_DAY_PLAN, clock12, clockText, formatMoney, milesText, routeTimeline, type DayPlan, type Leg } from "@crewdesk/shared";
+import { BACK_REASONS, BACK_REASON_LABELS, NO_DAY_PLAN, TRAFFIC_PROVIDER_NAMES, clock12, clockText, formatMoney, milesText, routeTimeline, type DayPlan, type DispatchRouting, type Leg } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
@@ -16,7 +16,7 @@ import {
   type Crew, type Filter, type MapLine, type SavedView, type WCol, type WaitData, type WaitRow, type WaitView,
   toldParts,
 } from "@/components/waitlist";
-import { crewStartOn, dispatchApi, type DRoute, type DayStart, type Planned, type Preview } from "./data";
+import { crewStartOn, dispatchApi, trafficNote, type DRoute, type DayStart, type Planned, type Preview, type TrafficInfo } from "./data";
 import { Ico } from "./beta-parts";
 import { RouteStops } from "./route-stops";
 
@@ -34,7 +34,7 @@ type BoardRow = WaitRow & { assigneeIds: string[]; route: { id: string; order: n
 type BCrew = Crew & { memberIds: string[]; truck: string | null; /** The crew's usual start. */ startTime: string };
 type BoardData = {
   today: string; from: string; to: string; requireCard: boolean; rows: BoardRow[]; routes: DRoute[]; holidays: Record<string, string>; waiting: number;
-  crews: BCrew[]; people: { id: string; firstName: string; name: string; color: string }[]; routing: "estimate" | "road"; /** New routes start out planned for curbside arrival. */ curbside: boolean; start: { address: string; lat: number; lng: number } | null;
+  crews: BCrew[]; people: { id: string; firstName: string; name: string; color: string }[]; routing: DispatchRouting; /** Traffic timing: the service, and whether this month's limit is used up. */ traffic?: TrafficInfo; /** New routes start out planned for curbside arrival. */ curbside: boolean; start: { address: string; lat: number; lng: number } | null;
   /** Crew days with a start time of their own, and the day's load-up and lunch. */
   starts: DayStart[]; day: DayPlan;
 };
@@ -409,6 +409,17 @@ export function DispatchBoard() {
     } catch (e) { say((e as Error).message, true); }
     await data.reload();
   };
+  /** Measures a crew's route for the day again: real roads, and (with traffic on) each drive timed for its hour. */
+  const retime = async (l: Lane) => {
+    if (!l.crew) return;
+    try {
+      const r = await dispatchApi.retime(l.date, l.crew.id);
+      say(r.traffic ? `${l.crew.name}: drive times updated with traffic for ${dayLabel(l.date)}.`
+        : d?.routing === "traffic" ? `${l.crew.name}: drive times updated, but ${d.traffic?.capped ? "this month's traffic lookups are used up" : `${TRAFFIC_PROVIDER_NAMES[d.traffic?.provider ?? "here"]} didn't give traffic times just now`}, so these are road times.`
+          : `${l.crew.name}: drive times updated for ${dayLabel(l.date)}.`, d?.routing === "traffic" && !r.traffic);
+    } catch (e) { say((e as Error).message, true); }
+    await data.reload();
+  };
   const lock = async (rows: BoardRow[], locked: boolean) => {
     try { for (const r of rows.filter((x) => x.route && x.route.locked !== locked)) await dispatchApi.lock(`v:${r.id}`, locked); } catch (e) { say((e as Error).message, true); }
     await data.reload();
@@ -528,7 +539,7 @@ export function DispatchBoard() {
                   {late.length > 0 && <> · after their window: {late.map((x) => `${x.r!.customer.name} (about ${clock12(x.at)})`).join("; ")}</>}
                 </span>
               ) : l.all.length ? (
-                <span className={full ? "bad-text" : undefined} title={l.route && d?.routing === "estimate" ? "Drive times are estimates" : undefined}>{h1(onSite)} h on site{l.route ? ` + ${h1(driving)} h drive` : ""} = <strong>{h1(used)} of {h1(capacity)} h</strong>{full ? ` · over by ${h1(used - capacity)} h` : ""}</span>
+                <span className={full ? "bad-text" : undefined} title={l.route && d?.routing === "estimate" ? "Drive times are estimates" : l.route?.measured === "traffic" ? "Each drive is timed for the hour the crew makes it" : undefined}>{h1(onSite)} h on site{l.route ? ` + ${h1(driving)} h drive${trafficNote(l.route)}` : ""} = <strong>{h1(used)} of {h1(capacity)} h</strong>{full ? ` · over by ${h1(used - capacity)} h` : ""}</span>
               ) : <span className="muted">{h1(capacity)} h free · drag work orders here</span>
             ) : l.all.length ? <span className="muted">{h1(onSite)} h waiting for a crew</span> : <span className="muted">Everything has a crew</span>}
             {l.crew && !joining && (
@@ -540,6 +551,11 @@ export function DispatchBoard() {
             {pace != null && !joining && <span className={pace > 10 ? "bad-text" : "muted"} title={`Stop ${reached!.planned!.stop ?? ""}: planned ${clock12(reached!.planned!.arrive)}, arrived ${clock12(reached!.arrived!)}`.replace("Stop :", "Latest stop:")}>{Math.abs(pace) < 5 ? (stillOut ? "running on time" : "last stop reached on time") : stillOut ? `running ${paceText(pace)}` : `last stop reached ${paceText(pace)}`}</span>}
             {lateNow > 0 && !joining && <span className="bad-text">{lateNow} after {lateNow === 1 ? "its" : "their"} window</span>}
             {unordered && !joining && <span className="db-warn">Some have no place in the route yet</span>}
+            {d?.routing === "traffic" && l.route && l.route.measured !== "traffic" && !joining && (
+              <span className="db-warn" title={d.traffic?.capped ? "This month's traffic lookups are used up (an admin can raise the limit in New Dispatch, under View, Routing and capacity). Until then drives are timed without traffic." : "This route hasn't been timed with traffic: it was copied from another week, or the traffic service didn't answer when it was saved."}>
+                {l.route.measured === "estimate" ? "Estimated drive times" : "Road times, no traffic"}{d.traffic?.capped ? " (monthly limit reached)" : <> · <button type="button" className="linkbtn" disabled={!!busy} onClick={() => retime(l)}>Update drive times</button></>}
+              </span>
+            )}
             <span className="db-group-acts">
               {needs && (needs.products.length > 0 || needs.spray.length > 0) && <ToLoad needs={needs} date={l.date} />}
               {l.crew && l.all.length > 0 && <button type="button" className="linkbtn" disabled={!!busy} title="Put this crew's stops in order by hand (drag them) or optimize them, with curbside arrival" onClick={() => setRouting({ date: l.date, crewId: l.crew!.id })}>Route stops</button>}

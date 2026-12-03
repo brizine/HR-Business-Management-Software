@@ -6,6 +6,8 @@ import { DEFAULT_ROAD_URL, estimateLeg, type DispatchSettings, type Leg, type Pt
  *     Needs nothing outside Crewdesk.
  *   - "road": an OSRM-compatible routing server works out the real roads, the line to draw and
  *     turn-by-turn steps. Only coordinates are sent to it, never names or addresses.
+ *   - "traffic": the same real roads, and then each drive is timed for the hour the crew makes it
+ *     (lib/traffic). Everything here treats it as "road".
  * Anything that goes wrong with the routing server falls back to the estimate, so a route can
  * always be built.
  *
@@ -54,8 +56,8 @@ const byEstimate = (pts: Pt[]): Measured => ({ legs: pts.slice(1).map((p, i) => 
 
 /** The drives along `pts` in order: n points give n-1 legs. `curb` says which points to arrive at curbside. */
 export async function measureLegs(how: How, pts: Pt[], o: { steps?: boolean; curb?: boolean[] } = {}): Promise<Measured> {
-  if (pts.length < 2) return { legs: [], geometry: null, measured: how.routing === "road" ? "road" : "estimate", steps: null, curbside: false };
-  if (how.routing !== "road") return byEstimate(pts);
+  if (pts.length < 2) return { legs: [], geometry: null, measured: how.routing === "estimate" ? "estimate" : "road", steps: null, curbside: false };
+  if (how.routing === "estimate") return byEstimate(pts);
   const side = approaches(o.curb, pts.length);
   try {
     return await byRoad(how, pts, o, side);
@@ -81,7 +83,7 @@ async function byRoad(how: How, pts: Pt[], o: { steps?: boolean }, side: string)
 /** Seconds from every point to every other (for ordering stops). `curb` says which points to arrive at curbside. */
 export async function driveMatrix(how: How, pts: Pt[], curb?: boolean[]): Promise<number[][]> {
   const estimate = () => pts.map((a) => pts.map((b) => (a === b ? 0 : estimateLeg(a, b).seconds)));
-  if (how.routing !== "road" || pts.length < 2 || pts.length > 100) return estimate();
+  if (how.routing === "estimate" || pts.length < 2 || pts.length > 100) return estimate();
   const table = async (side: string) => {
     const r = await ask(`${base(how)}/table/v1/driving/${coords(pts)}?annotations=duration${side}`);
     const d = r.durations as (number | null)[][] | undefined;

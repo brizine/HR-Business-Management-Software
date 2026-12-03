@@ -789,7 +789,7 @@ export function WorkloadStrip({ today, selectedMinutes, onPick, reloadKey, day, 
 
 /* ───────────── Edit work orders ───────────── */
 
-type EditPreview = { crew: string; capacityHours: number; addsMinutes: number; addsDriveSeconds: number; beforeMinutes: number; afterMinutes: number; driveSeconds: number; stops: number; measured: "road" | "estimate"; late: { name: string; at: number; windowEnd: string }[] };
+type EditPreview = { crew: string; capacityHours: number; addsMinutes: number; addsDriveSeconds: number; beforeMinutes: number; afterMinutes: number; driveSeconds: number; stops: number; measured: "road" | "estimate" | "traffic"; late: { name: string; at: number; windowEnd: string }[] };
 const KEEP = "keep";
 
 /**

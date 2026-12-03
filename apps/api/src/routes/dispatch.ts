@@ -3,7 +3,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import {
   MAP_AREAS_MAX, capacitySchema, crewStartSchema, dispatchAssignSchema, dispatchKeysSchema, dispatchNoteSchema, dispatchRescheduleSchema, dispatchSettingsSchema, dispatchToWaitlistSchema,
-  dispatchEditPreviewSchema, dispatchEditSchema, dispatchLockSchema, hasRole, laneOrderSchema, mapAreaSchema, rainDaySchema, routePreviewSchema, routeSaveSchema,
+  TRAFFIC_PROVIDERS, dispatchEditPreviewSchema, dispatchEditSchema, dispatchLockSchema, hasRole, laneOrderSchema, mapAreaSchema, rainDaySchema, routePreviewSchema, routeSaveSchema, type DispatchSettings,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { dispatchRoutes, dispatchStops, employees, mapAreas } from "../db/schema";
@@ -11,8 +11,9 @@ import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { crewStartsBetween, setCrewStart } from "../lib/crewDays";
 import {
   addDispatchNote, assignEvents, deleteEvents, dispatchList, dispatchPeople, dispatchSettings, duplicateEvents, editPreview, editWorkOrders, employeePoint, eventsBetween, futureWeeks, holidaysOn, locateAddress,
-  lockStop, nextWorkingDay, previewRoute, rainDay, rescheduleEvents, routesBetween, saveDispatchSettings, saveRoute, setLane, toWaitlist, trucks, unroute, waitingCount,
+  lockStop, nextWorkingDay, previewRoute, rainDay, rescheduleEvents, retimeRoutes, routesBetween, saveDispatchSettings, saveRoute, setLane, toWaitlist, trucks, unroute, waitingCount,
 } from "../lib/dispatch";
+import { hasTrafficKey, testTraffic, trafficUsed } from "../lib/traffic";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { planVsActual } from "../lib/planActual";
 import { addDaysYmd } from "../lib/tz";
@@ -23,6 +24,17 @@ const AREA = "customers" as const;
 const isDay = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const daysApart = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000);
 const uuidParam = (id: string) => { if (!/^[0-9a-f-]{36}$/i.test(id)) notFound(); return id; };
+
+/**
+ * What the boards know of traffic timing: the service, and whether this month's limit is used up (so a board can
+ * say why a route shows road times). An admin also sees the limit, the count and whether a key is saved; never the key.
+ */
+async function trafficInfo(companyId: string, s: DispatchSettings, admin: boolean) {
+  if (s.routing !== "traffic" && !admin) return { provider: s.traffic.provider, capped: false };
+  const used = await trafficUsed(companyId);
+  const all = { provider: s.traffic.provider, capped: used >= s.traffic.cap };
+  return admin ? { ...all, cap: s.traffic.cap, used, hasKey: await hasTrafficKey(companyId) } : all;
+}
 
 /**
  * Dispatch (both boards): the work orders and to-dos on a day or a range of days, their routes, and
@@ -48,7 +60,7 @@ const routes: FastifyPluginAsync = async (app) => {
       crews: crews.map((c) => ({ id: c.id, name: c.name, color: c.color, dailyHours: c.dailyHours, startTime: c.startTime, memberIds: c.memberIds, truck: c.assetName })),
       people,
       // The routing server's address is for admins only: a hosted one can carry a key.
-      settings: { routing: settings.routing, curbside: settings.curbside, roadUrl: hasRole(roleIn(req, AREA), "admin") ? settings.roadUrl : null, startAddress: settings.start?.address ?? null, endAddress: settings.end?.address ?? null },
+      settings: { routing: settings.routing, curbside: settings.curbside, roadUrl: hasRole(roleIn(req, AREA), "admin") ? settings.roadUrl : null, startAddress: settings.start?.address ?? null, endAddress: settings.end?.address ?? null, traffic: await trafficInfo(companyId, settings, hasRole(roleIn(req, AREA), "admin")) },
       start: settings.start ?? settings.depot, end: settings.end ?? settings.depot, depot: settings.depot,
     };
   });
@@ -79,7 +91,7 @@ const routes: FastifyPluginAsync = async (app) => {
       ...list, from, to, routes: routeRows.filter((r) => r.crewId), holidays, waiting, starts, day: settings.day,
       crews: crews.map((c) => ({ id: c.id, name: c.name, color: c.color, dailyHours: c.dailyHours, startTime: c.startTime, memberIds: c.memberIds, truck: c.assetName })),
       people: people.map((p) => ({ id: p.id, firstName: p.firstName, name: p.name, color: p.color })),
-      routing: settings.routing, curbside: settings.curbside, start: settings.start ?? settings.depot,
+      routing: settings.routing, curbside: settings.curbside, start: settings.start ?? settings.depot, traffic: await trafficInfo(companyId, settings, false),
     };
   });
   /** Edit work orders: onto a day (crew, window, place in the route), or back to the waiting list. */
@@ -90,7 +102,8 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** A route before it's saved: each drive, the totals and the line (and the best order, when asked). */
   app.post("/routes/preview", async (req) => {
-    const { events: _events, ...p } = await previewRoute(req.user.companyId, parse(routePreviewSchema, req.body));
+    // A route being built is measured again with every change: its drives stay at road times, and traffic is worked in when it's saved.
+    const { events: _events, ...p } = await previewRoute(req.user.companyId, parse(routePreviewSchema, req.body), { noTraffic: true });
     return p;
   });
   app.post("/routes", async (req) => saveRoute(req.user.companyId, req.user.sub, parse(routeSaveSchema, req.body)));
@@ -107,7 +120,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const stops = await db.select().from(dispatchStops).where(eq(dispatchStops.routeId, r.id)).orderBy(asc(dispatchStops.stopOrder));
     const point = (kind: string, label: string | null, lat: number | null, lng: number | null) => (kind === "none" ? { kind: "none" as const } : lat != null && lng != null ? { kind: "custom" as const, label, lat, lng } : { kind: "company" as const });
     const { events: _events, ...p } = await previewRoute(req.user.companyId, {
-      date: r.date, keys: stops.map((s) => (s.visitId ? `v:${s.visitId}` : `t:${s.todoId}`)), start: point(r.startKind, r.startLabel, r.startLat, r.startLng), end: point(r.endKind, r.endLabel, r.endLat, r.endLng), steps: true, curbside: r.curbside,
+      date: r.date, keys: stops.map((s) => (s.visitId ? `v:${s.visitId}` : `t:${s.todoId}`)), start: point(r.startKind, r.startLabel, r.startLat, r.startLng), end: point(r.endKind, r.endLabel, r.endLat, r.endLng), steps: true, curbside: r.curbside, startTime: r.startTime,
     });
     return p;
   });
@@ -127,7 +140,18 @@ const routes: FastifyPluginAsync = async (app) => {
     return { today, ...(await planVsActual(companyId, { from, to, crewId: req.query.crewId && /^[0-9a-f-]{36}$/i.test(req.query.crewId) ? req.query.crewId : null })) };
   });
   /** When a crew's day starts: its own time for that day, or (blank) back to the crew's usual start. */
-  app.put("/crew-start", async (req) => setCrewStart(req.user.companyId, parse(crewStartSchema, req.body)));
+  app.put("/crew-start", async (req) => {
+    const b = parse(crewStartSchema, req.body);
+    const done = await setCrewStart(req.user.companyId, b);
+    // With traffic on, the same drives take a different time at a different hour.
+    await retimeRoutes(req.user.companyId, { from: b.date, to: b.date, crewId: b.crewId, onlyTraffic: true });
+    return done;
+  });
+  /** Measures a day's saved routes again: real roads for ones copied from another week on estimates, and traffic for the hours they're now planned at. */
+  app.post("/retime", async (req) => {
+    const b = parse(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), crewId: z.string().uuid().optional() }), req.body);
+    return retimeRoutes(req.user.companyId, { from: b.date, to: b.date, crewId: b.crewId });
+  });
   app.post("/lock", async (req) => lockStop(req.user.companyId, parse(dispatchLockSchema, req.body)));
   app.post("/rain", async (req) => {
     const b = parse(rainDaySchema.extend({ toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), req.body);
@@ -187,7 +211,12 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.put("/settings", admin, async (req) => {
     const s = await saveDispatchSettings(req.user.companyId, parse(dispatchSettingsSchema, req.body));
-    return { routing: s.routing, curbside: s.curbside, roadUrl: s.roadUrl, startAddress: s.start?.address ?? null, endAddress: s.end?.address ?? null, day: s.day };
+    return { routing: s.routing, curbside: s.curbside, roadUrl: s.roadUrl, startAddress: s.start?.address ?? null, endAddress: s.end?.address ?? null, day: s.day, traffic: await trafficInfo(req.user.companyId, s, true) };
+  });
+  /** Tries a traffic key (the one typed, or the one saved) with one small request between two public places, and says what came back. */
+  app.post("/settings/traffic-test", admin, async (req) => {
+    const b = parse(z.object({ provider: z.enum(TRAFFIC_PROVIDERS), key: z.string().trim().max(300).optional() }), req.body);
+    return testTraffic(req.user.companyId, { ...b, saved: (await dispatchSettings(req.user.companyId)).traffic.provider });
   });
   /** Each person's daily (and weekly) budgeted-hour capacity, and who doesn't count toward a crew's. */
   app.put("/capacity", admin, async (req) => {

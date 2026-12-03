@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { DEFAULT_START_TIME, DISPATCH_PALETTE, EVENT_TYPE_COLORS, WEEKDAY_COLORS, laneKeyOf, type DayPlan, type EventKind, type Leg } from "@crewdesk/shared";
+import { DEFAULT_START_TIME, DISPATCH_PALETTE, EVENT_TYPE_COLORS, WEEKDAY_COLORS, laneKeyOf, type DayPlan, type DispatchRouting, type EventKind, type Leg, type Measured, type TrafficProvider } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 
 /* What both dispatch boards read and do (the server side is routes/dispatch.ts). */
@@ -38,9 +38,15 @@ export type DayStart = { crewId: string; date: string; startTime: string };
 export type DPoint = { kind: string; label: string | null; lat: number | null; lng: number | null };
 export type DRoute = {
   id: string; date: string; crewId: string | null; startTime: string; pinnedFirst: boolean; /** Planned for curbside arrival. */ curbside: boolean; start: DPoint; end: DPoint;
-  totalMeters: number; totalDriveSeconds: number; endLeg: Leg | null; measured: "road" | "estimate"; geometry: [number, number][] | null;
+  totalMeters: number; totalDriveSeconds: number; endLeg: Leg | null; measured: Measured; /** How much of the drive is traffic, on a route timed with traffic. */ trafficSeconds?: number | null; geometry: [number, number][] | null;
   stops: { key: string; order: number; leg: Leg | null; locked: boolean }[];
 };
+/** Traffic timing as a board knows it: the service and whether this month's limit is used up. An admin also gets the limit, the count and whether a key is saved (never the key). */
+export type TrafficInfo = { provider: TrafficProvider; capped: boolean; cap?: number; used?: number; hasKey?: boolean };
+/** " (12 min of it traffic)" for a route timed with traffic; "" otherwise. */
+export const trafficNote = (r: { measured: Measured; trafficSeconds?: number | null } | null | undefined) =>
+  (r?.measured === "traffic" ? (r.trafficSeconds != null && r.trafficSeconds >= 60 ? ` (${spanOf(Math.round(r.trafficSeconds / 60))} of it traffic)` : " (with traffic)") : "");
+const spanOf = (m: number) => (m >= 90 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`);
 export type DCrew = { id: string; name: string; color: string; dailyHours: number; /** The crew's usual start ("07:30"). */ startTime: string; memberIds: string[]; truck: string | null };
 /** When a crew's day starts: the day's own time, else the crew's usual start. */
 export const crewStartOn = (starts: DayStart[] | undefined, crew: { id: string; startTime?: string } | null | undefined, date: string) =>
@@ -52,13 +58,13 @@ export type Board = {
   crews: DCrew[]; people: DPerson[];
   /** Crew days with a start time of their own, and the day's load-up and lunch. */
   starts: DayStart[]; day: DayPlan;
-  settings: { routing: "estimate" | "road"; /** New routes start out planned for curbside arrival. */ curbside: boolean; roadUrl: string | null; startAddress: string | null; endAddress: string | null };
+  settings: { routing: DispatchRouting; /** New routes start out planned for curbside arrival. */ curbside: boolean; roadUrl: string | null; startAddress: string | null; endAddress: string | null; traffic?: TrafficInfo };
   start: Place | null; end: Place | null; depot: Place | null;
 };
 export type Preview = {
   date: string; keys: string[]; start: (DPoint & { lat: number; lng: number }) | null; end: (DPoint & { lat: number; lng: number }) | null;
   stops: { key: string; leg: Leg | null; minutes: number | null; located: boolean; steps: { text: string; meters: number }[] | null }[];
-  endLeg: Leg | null; endSteps: { text: string; meters: number }[] | null; totalMeters: number; totalDriveSeconds: number; geometry: [number, number][] | null; measured: "road" | "estimate"; optimized: boolean;
+  endLeg: Leg | null; endSteps: { text: string; meters: number }[] | null; totalMeters: number; totalDriveSeconds: number; geometry: [number, number][] | null; measured: Measured; optimized: boolean;
   /** Curbside arrival was asked for, and whether the drives really arrive that way (never on estimates). */
   curbside: boolean; curbsideMeasured: boolean;
 };
@@ -317,7 +323,9 @@ export const dispatchApi = {
   lock: (key: string, locked: boolean) => post<{ key: string; locked: boolean }>("/lock", { key, locked }),
   /** A crew's day gets its own start time (null: back to the crew's usual). */
   crewStart: (date: string, crewId: string, startTime: string | null) => api<{ crewId: string; date: string; startTime: string; own: boolean }>("/dispatch/crew-start", { method: "PUT", body: { date, crewId, startTime } }),
-  lane: (date: string, crewId: string | null, keys: string[], curbside?: boolean) => post<{ stops: number; totalDriveSeconds?: number; totalMeters?: number }>("/lane", { date, crewId, keys, ...(curbside === undefined ? {} : { curbside }) }),
+  /** Measures a day's saved routes again (one crew's, or everyone's): real roads, and traffic for the hours they're planned at. */
+  retime: (date: string, crewId?: string) => post<{ routes: number; traffic: number }>("/retime", { date, ...(crewId ? { crewId } : {}) }),
+  lane: (date: string, crewId: string | null, keys: string[], curbside?: boolean) => post<{ stops: number; totalDriveSeconds?: number; totalMeters?: number; measured?: Measured }>("/lane", { date, crewId, keys, ...(curbside === undefined ? {} : { curbside }) }),
   rain: (body: Record<string, unknown>) => post<{ moved: number; to: string | null; texted: number; notTexted: number; emailed: number; notEmailed: number; toCall: string[] }>("/rain", body),
   note: (key: string, body: string) => post<{ key: string; dispatchNotes: DEvent["dispatchNotes"] }>("/notes", { key, body }),
   /** Open, Complete or Skipped, one event at a time, through each record's own rules. */

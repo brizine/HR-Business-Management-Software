@@ -443,8 +443,18 @@ export const mapAreaSchema = z.object({
   points: z.array(z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)])).min(3, "An area needs at least 3 corners").max(500),
 });
 
-export const DISPATCH_ROUTING = ["estimate", "road"] as const;
+export const DISPATCH_ROUTING = ["estimate", "road", "traffic"] as const;
 export type DispatchRouting = (typeof DISPATCH_ROUTING)[number];
+/** Real roads are measured for both "road" and "traffic" ("traffic" then times each drive for its hour of the day). */
+export const usesRoads = (routing: DispatchRouting) => routing !== "estimate";
+/** How a route's drives were measured: "traffic" is real roads timed for the route's own day and hours. */
+export type Measured = "estimate" | "road" | "traffic";
+/** The services that can time a drive for the hour it is made. Each needs the company's own account and key. */
+export const TRAFFIC_PROVIDERS = ["here", "tomtom"] as const;
+export type TrafficProvider = (typeof TRAFFIC_PROVIDERS)[number];
+export const TRAFFIC_PROVIDER_NAMES: Record<TrafficProvider, string> = { here: "HERE", tomtom: "TomTom" };
+/** Lookups a month before Crewdesk stops asking and uses road times (an admin can change it). */
+export const TRAFFIC_DEFAULT_CAP = 5000;
 export const DEFAULT_ROAD_URL = "https://router.project-osrm.org";
 export const dispatchSettingsSchema = z.object({
   /** "estimate": straight-line estimates. "road": ask a routing server for real roads. Left out: stays as it is. */
@@ -460,6 +470,10 @@ export const dispatchSettingsSchema = z.object({
   loadMinutes: z.coerce.number().int("Enter whole minutes").min(0, "Enter 0 to 180 minutes").max(180, "Enter 0 to 180 minutes").optional(),
   lunchMinutes: z.coerce.number().int("Enter whole minutes").min(0, "Enter 0 to 120 minutes").max(120, "Enter 0 to 120 minutes").optional(),
   lunchAt: hhmm.optional(),
+  /** Traffic: which service times the drives, its key (never sent back; left out: stays as it is), and the most lookups a month. */
+  trafficProvider: z.enum(TRAFFIC_PROVIDERS).optional(),
+  trafficKey: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), z.string().trim().min(8, "That key looks too short. Copy the whole key.").max(300).optional()),
+  trafficCap: z.coerce.number().int("Enter a whole number").min(1, "Enter 1 to 1,000,000 lookups").max(1000000, "Enter 1 to 1,000,000 lookups").optional(),
 });
 export type DispatchSettingsInput = z.infer<typeof dispatchSettingsSchema>;
 export type DispatchSettings = {
@@ -468,6 +482,8 @@ export type DispatchSettings = {
   curbside: boolean;
   /** Loading up and lunch in every crew's day. */
   day: DayPlan;
+  /** Traffic timing: the service and the most lookups a month. The key is kept apart, encrypted. */
+  traffic: { provider: TrafficProvider; cap: number };
   start: { address: string; lat: number; lng: number } | null;
   end: { address: string; lat: number; lng: number } | null;
   /** The business address, located once and remembered. */

@@ -5,8 +5,10 @@ import { db } from "../db";
 import { assets, crewMembers, crews, employees, visitAssignees, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { crewStartChanged } from "../lib/crewDays";
+import { retimeRoutes } from "../lib/dispatch";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
+import { addDaysYmd } from "../lib/tz";
 
 const AREA = "customers" as const;
 
@@ -85,6 +87,11 @@ const routes: FastifyPluginAsync = async (app) => {
         updated = ids.length;
       }
     });
+    // With traffic on, the same drives take a different time at a different hour: the next two weeks' routes are timed again.
+    if (body.startTime && body.startTime !== crew.startTime) {
+      const today = await companyToday(companyId);
+      await retimeRoutes(companyId, { from: today, to: addDaysYmd(today, 14), crewId: crew.id, onlyTraffic: true });
+    }
     return { ...(await crewList(companyId)).find((c) => c.id === crew.id), workOrdersUpdated: updated };
   });
 

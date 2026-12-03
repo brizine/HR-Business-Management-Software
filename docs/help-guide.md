@@ -2202,6 +2202,8 @@ are estimated, and curbside arrival is greyed out). If the routing service can't
 estimates for that route so one can always be built. The free public OpenStreetMap service is used unless you
 enter another server's address; it is meant for light use, so a busy company may want its own. The same window
 sets where routes start and end (your company address unless you type another) and each person's daily hours.
+A third choice, **Real roads with traffic**, also times each drive for the hour the crew makes it. It is off until
+an admin turns it on: see **Drive Times With Traffic** below.
 
 ### Start Times, Arrival Times and the Day's Plan
 
@@ -2221,8 +2223,9 @@ Both boards work out about when a crew reaches each stop and when it gets back: 
   lunch 12:10 pm (30 min), back about 4:40 pm") on the Dispatch Board; the ETA column on New Dispatch; **route
   sheets** and the phone app's **Route Sheet** and work order list ("Stop 3 of 12, about 9:15 AM", to the nearest
   five minutes). Customers aren't sent these times.
-- **These are estimates.** Drive times don't know about traffic. A day is planned with the stop times known when
-  that day began, so a stop that ran long doesn't quietly change the plan it's compared with.
+- **These are estimates.** Drive times don't know about traffic unless **Real roads with traffic** is on (see
+  **Drive Times With Traffic** below). A day is planned with the stop times known when that day began, so a stop
+  that ran long doesn't quietly change the plan it's compared with.
 - **Planned versus actual:** when a tech taps **Arrived**, the plan for that stop is kept. The Dispatch Board then
   shows when they arrived beside when the route said they would, and the crew's heading says how the day is going
   ("running 12 min behind"). **Planned vs actual** (top of the Dispatch Board, or Reports → Operations Reports)
@@ -2231,6 +2234,42 @@ Both boards work out about when a crew reaches each stop and when it gets back: 
   says** puts it in a sentence: whether to move the start time, whether stops run longer than estimated, or
   whether the drives are the part that's off. **Show stops** lists each stop. A stop is compared when it was on
   a saved route and its tech tapped Arrived.
+
+### Drive Times With Traffic
+
+**Real roads with traffic** is a third choice under Drive times. Each drive is timed for the hour the crew makes
+it: a 4:45 pm drive back to the shop is timed as a 4:45 pm drive, and a route that starts at 7:00 is timed
+differently from one that starts at 9:30. It is off until an admin turns it on.
+
+- **What it needs:** your own account with a traffic service, **HERE** or **TomTom**, and its API key. Crewdesk
+  doesn't come with one. Before you sign up, check that the plan allows routing for field crews and how many
+  requests it includes each month.
+- **Turning it on (admins):** New Dispatch → **View → Routing and capacity…** → **Real roads with traffic**. Pick
+  the service, paste its key and press **Test**. Test makes one small request between two public places in
+  Oklahoma City and shows what the service answered, so a wrong key shows right away. Then **Save**. The key is
+  stored encrypted and is never shown again; to replace it, type a new one. Each service has its own key, so
+  changing the service needs that service's key.
+- **What is sent:** map coordinates, the route's date, when the truck leaves and how long each stop takes. Never
+  names or addresses.
+- **What changes:** the drive times, and with them the arrival times and the time back, on both boards, route
+  sheets and the phone app. A crew's heading shows how much is traffic: "+ 1.4 h drive (12 min of it traffic)".
+  The line on the map, the miles, printed directions and the stop order from **Optimize** still come from the
+  road server. For a day ahead, the service uses its usual traffic for that weekday and hour.
+- **When a route is looked up:** when it's saved (a drag on the Dispatch Board, **Save order**, scheduling a work
+  order onto a crew's day) and when its start time changes. While you build or reorder a route the times are road
+  times, and the window says traffic is worked in when you save.
+- **Update drive times:** some routes have no traffic times: ones copied to future weeks (those are saved on
+  estimates), and ones saved while the service couldn't be reached. The crew's heading on the Dispatch Board then
+  says **Road times, no traffic** with **Update drive times** beside it; on New Dispatch it's under **View**, one
+  day at a time. Use it also after changing **loading up** or **lunch**, which don't re-time saved routes by
+  themselves. Changing a crew's usual start time re-times its routes for the next two weeks.
+- **The monthly limit:** **Most lookups a month** starts at 5,000. HERE counts one lookup for a whole route;
+  TomTom counts one for each drive between stops, so a 10-stop route is about 11. At the limit Crewdesk stops
+  asking until next month and shows road times, and the crew's heading says the limit was reached, so a busy
+  month can't run up a bill. Set it to what your plan includes. The settings window shows this month's count.
+- **If the service can't be reached,** or its answer doesn't fit the route, the route keeps its road times and
+  nothing fails.
+- **Switching back:** pick **Real roads** and save. Nothing more is sent. The key stays saved for next time.
 
 ### Dispatch Board (From the Crewdesk Plan)
 

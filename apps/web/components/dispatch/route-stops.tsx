@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DISPATCH_ROUTE_MAX, clock12, clockText, dayText, milesText, routeTimeline, type DayPlan } from "@crewdesk/shared";
+import { DISPATCH_ROUTE_MAX, clock12, clockText, dayText, milesText, routeTimeline, usesRoads, type DayPlan, type DispatchRouting } from "@crewdesk/shared";
 import { Grip, useDragOrder } from "@/components/drag-order";
 import { Icon } from "@/components/icons";
 import { useAction } from "@/lib/hooks";
@@ -35,7 +35,7 @@ export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, da
   crewId?: string | null;
   /** The stops ticked on the board, in the order they were ticked. */
   picked: string[];
-  routing: "estimate" | "road";
+  routing: DispatchRouting;
   /** The company's choice for a crew that has no route yet. */
   curbsideDefault: boolean;
   /** Loading up and lunch, and the crew days with a start time of their own. */
@@ -54,7 +54,7 @@ export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, da
   const [measuring, setMeasuring] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const act = useAction();
-  const roads = routing === "road";
+  const roads = usesRoads(routing);
   const rows = useMemo(() => new Map((lane?.all ?? []).map((r) => [r.id, r])), [lane]);
   const tooMany = order.length > DISPATCH_ROUTE_MAX;
   const ends = useMemo(() => ({ start: endOf(lane?.route?.start), end: endOf(lane?.route?.end) }), [lane]);
@@ -107,7 +107,7 @@ export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, da
     if (!lane) return;
     const r = await dispatchApi.lane(lane.date, lane.crew!.id, order.map(key), curbside);
     const drive = r.totalDriveSeconds ?? 0, meters = r.totalMeters ?? 0;
-    onSaved(`${lane.crew!.name}: route saved in the order you set, ${order.length} stop${order.length === 1 ? "" : "s"}, ${clockText(drive)} of driving, ${milesText(meters)} mi${roads ? "" : " (estimated)"}${curbside && roads ? ", arriving curbside" : ""}.`);
+    onSaved(`${lane.crew!.name}: route saved in the order you set, ${order.length} stop${order.length === 1 ? "" : "s"}, ${clockText(drive)} of driving${r.measured === "traffic" ? " with traffic" : ""}, ${milesText(meters)} mi${roads ? "" : " (estimated)"}${curbside && roads ? ", arriving curbside" : ""}.`);
   });
   const close = () => { if (!dirty || confirm("Close without saving this order?")) onClose(); };
 
@@ -191,6 +191,7 @@ export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, da
               <strong>{clockText(preview!.totalDriveSeconds)}</strong> of driving · <strong>{milesText(preview!.totalMeters)} mi</strong>{preview!.measured === "estimate" ? " (estimated)" : ""}
               {preview!.end ? <> · back about <strong>{clock12(timeline.endAt)}</strong></> : null}
               {curbside && roads && (preview!.curbsideMeasured ? " · arriving curbside" : preview!.measured === "road" ? " · curbside wasn't possible at every stop, so this is the ordinary drive" : "")}
+              {routing === "traffic" && preview!.measured === "road" ? " · road times for now; traffic is worked in when you save" : ""}
             </>
           ) : ""}
         </div>

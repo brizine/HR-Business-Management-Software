@@ -89,6 +89,8 @@ export const companies = pgTable("companies", {
   textingOptions: jsonb("texting_options").$type<import("@crewdesk/shared").TextingOptions>(),
   /** Dispatch: how drive times are measured, where routes start and end, and the business address located (lib/dispatch). */
   dispatchSettings: jsonb("dispatch_settings").$type<Partial<import("@crewdesk/shared").DispatchSettings>>(),
+  /** The key for the service that times drives with traffic (HERE or TomTom), encrypted. Which service is in dispatchSettings. */
+  trafficKey: text("traffic_key"),
   /**
    * Automatic map codes: on, a property's Map Code comes from the outline its pin is in (map_codes). Off
    * (while the outlines are still being drawn), properties keep the codes typed on them.
@@ -3776,8 +3778,10 @@ export const dispatchRoutes = pgTable(
     /** The drive from the last stop back to the end. */
     endMeters: doublePrecision("end_meters"),
     endSeconds: integer("end_seconds"),
-    /** "road" (from a routing server) or "estimate". */
+    /** "road" (from a routing server), "traffic" (real roads timed for the route's day and hours) or "estimate". */
     measured: text("measured"),
+    /** How much of the drive time is traffic, for a route timed with traffic (null otherwise). */
+    trafficSeconds: integer("traffic_seconds"),
     /** The line to draw, as [lat, lng] points (road routes only). */
     geometry: jsonb("geometry").$type<[number, number][]>(),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
@@ -3800,6 +3804,19 @@ export const crewDayStarts = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("crew_day_starts_crew_date_idx").on(t.crewId, t.date), index("crew_day_starts_company_date_idx").on(t.companyId, t.date)],
+);
+
+/** How many times a company asked its traffic service in a month ("YYYY-MM"), to hold it under the limit it set. */
+export const trafficUsage = pgTable(
+  "traffic_usage",
+  {
+    id: id(),
+    companyId: companyId(),
+    month: text("month").notNull(),
+    lookups: integer("lookups").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("traffic_usage_company_month_idx").on(t.companyId, t.month)],
 );
 
 /** One stop on a route: a work order or a to-do (each can be on one route). `stopOrder` only sorts; stops are numbered 1…n when shown. */

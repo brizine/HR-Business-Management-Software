@@ -1,7 +1,7 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
-  BACK_REASON_LABELS, DEFAULT_TWO_TECH_PERCENT, DISPATCH_ROUTE_MAX, END, NO_DAY_PLAN, START, crewFactor, customerName, eventKey, formatAddress, holidaysBetween, laneKeyOf, optimizeOrder, parseEventKey, personColor, routeTimeline,
-  type DispatchEditInput, type DispatchSettings, type DispatchSettingsInput, type EventKind, type Leg, type Pt, type RouteOrder, type RoutePointInput, type RouteSaveInput,
+  BACK_REASON_LABELS, DEFAULT_START_TIME, DEFAULT_TWO_TECH_PERCENT, DISPATCH_ROUTE_MAX, DISPATCH_ROUTING, END, NO_DAY_PLAN, START, TRAFFIC_DEFAULT_CAP, TRAFFIC_PROVIDERS, TRAFFIC_PROVIDER_NAMES, crewFactor, customerName, eventKey, formatAddress, holidaysBetween, laneKeyOf, optimizeOrder, parseEventKey, personColor, routeTimeline,
+  type DayPlan, type DispatchEditInput, type DispatchRouting, type DispatchSettings, type DispatchSettingsInput, type EventKind, type Leg, type Measured, type Pt, type RouteOrder, type RoutePointInput, type RouteSaveInput, type TrafficProvider,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import {
@@ -13,6 +13,7 @@ import type { Tx } from "./crm";
 import { HttpError } from "./errors";
 import { geocode } from "./geocode";
 import { driveMatrix, measureLegs, type Step } from "./routing";
+import { clearTrafficCache, sealTrafficKey, trafficTimes, type Drive } from "./traffic";
 import { nobodyTold, visitTeller, type VisitNotice } from "./visitNotices";
 import { billingSettings } from "./invoices";
 import { agreementsById, isCovered } from "./levelBilling";
@@ -63,11 +64,12 @@ export async function dispatchSettings(companyId: string): Promise<DispatchSetti
   }
   const start = startsWith();
   const day = { loadMinutes: s.day?.loadMinutes ?? NO_DAY_PLAN.loadMinutes, lunchMinutes: s.day?.lunchMinutes ?? NO_DAY_PLAN.lunchMinutes, lunchAt: s.day?.lunchAt ?? NO_DAY_PLAN.lunchAt };
-  return { routing: s.routing === "road" || s.routing === "estimate" ? s.routing : start.routing, roadUrl: s.roadUrl ?? null, curbside: s.curbside ?? start.curbside, day, start: s.start ?? null, end: s.end ?? null, depot };
+  const traffic = { provider: TRAFFIC_PROVIDERS.includes(s.traffic?.provider as TrafficProvider) ? s.traffic!.provider : "here" as const, cap: s.traffic?.cap ?? TRAFFIC_DEFAULT_CAP };
+  return { routing: DISPATCH_ROUTING.includes(s.routing as DispatchRouting) ? s.routing! : start.routing, roadUrl: s.roadUrl ?? null, curbside: s.curbside ?? start.curbside, day, traffic, start: s.start ?? null, end: s.end ?? null, depot };
 }
 
 export async function saveDispatchSettings(companyId: string, b: DispatchSettingsInput) {
-  const [co] = await db.select({ s: companies.dispatchSettings }).from(companies).where(eq(companies.id, companyId));
+  const [co] = await db.select({ s: companies.dispatchSettings, k: companies.trafficKey }).from(companies).where(eq(companies.id, companyId));
   const s = (co?.s ?? {}) as Partial<DispatchSettings>;
   const place = async (address: string | null | undefined, current: DispatchSettings["start"], what: string) => {
     if (address === undefined) return current ?? null;
@@ -80,8 +82,15 @@ export async function saveDispatchSettings(companyId: string, b: DispatchSetting
   // Whatever isn't said stays as it is; a first save writes down what the company started with.
   const first = startsWith();
   const day = { loadMinutes: b.loadMinutes ?? s.day?.loadMinutes ?? NO_DAY_PLAN.loadMinutes, lunchMinutes: b.lunchMinutes ?? s.day?.lunchMinutes ?? NO_DAY_PLAN.lunchMinutes, lunchAt: b.lunchAt ?? s.day?.lunchAt ?? NO_DAY_PLAN.lunchAt };
-  const next = { ...s, routing: b.routing ?? s.routing ?? first.routing, roadUrl: b.roadUrl === undefined ? s.roadUrl ?? null : b.roadUrl, curbside: b.curbside ?? s.curbside ?? first.curbside, day, start: await place(b.startAddress, s.start ?? null, "start"), end: await place(b.endAddress, s.end ?? null, "end") };
-  await db.update(companies).set({ dispatchSettings: next }).where(eq(companies.id, companyId));
+  // Traffic: a key belongs to one service, so changing the service without a new key drops the old one.
+  const was = s.traffic?.provider ?? "here";
+  const traffic = { provider: b.trafficProvider ?? was, cap: b.trafficCap ?? s.traffic?.cap ?? TRAFFIC_DEFAULT_CAP };
+  const keyGone = traffic.provider !== was && !b.trafficKey;
+  const routing = b.routing ?? s.routing ?? first.routing;
+  if (routing === "traffic" && (keyGone || (!b.trafficKey && !co?.k))) throw new HttpError(400, `Enter your ${TRAFFIC_PROVIDER_NAMES[traffic.provider]} key to use traffic. Until then, pick Real roads.`);
+  const next = { ...s, routing, roadUrl: b.roadUrl === undefined ? s.roadUrl ?? null : b.roadUrl, curbside: b.curbside ?? s.curbside ?? first.curbside, day, traffic, start: await place(b.startAddress, s.start ?? null, "start"), end: await place(b.endAddress, s.end ?? null, "end") };
+  await db.update(companies).set({ dispatchSettings: next, ...(b.trafficKey ? { trafficKey: sealTrafficKey(b.trafficKey) } : keyGone ? { trafficKey: null } : {}) }).where(eq(companies.id, companyId));
+  if (b.trafficKey || keyGone) clearTrafficCache();
   return dispatchSettings(companyId);
 }
 
@@ -158,7 +167,7 @@ export async function routesBetween(companyId: string, from: string, to: string)
     end: { kind: r.endKind, label: r.endLabel, lat: r.endLat, lng: r.endLng },
     totalMeters: r.totalMeters ?? 0, totalDriveSeconds: r.totalDriveSeconds ?? 0,
     endLeg: r.endSeconds != null && r.endMeters != null ? { meters: r.endMeters, seconds: r.endSeconds } : null,
-    measured: r.measured ?? "estimate", geometry: r.geometry ?? null, stops: r.stops,
+    measured: (r.measured ?? "estimate") as Measured, trafficSeconds: r.trafficSeconds ?? null, geometry: r.geometry ?? null, stops: r.stops,
   }));
 }
 
@@ -310,7 +319,12 @@ async function resolvePoint(settings: DispatchSettings, p: RoutePointInput, whic
  * With `curbside`, each stop is reached on its own side of the street (the start and end, the shop
  * or a home, from either side).
  */
-async function measure(settings: Pick<DispatchSettings, "routing" | "roadUrl">, start: Pt | null, stops: (Pt | null)[], end: Pt | null, o: { steps?: boolean; curbside?: boolean } = {}) {
+/** What traffic timing needs to know of a route: its day, when it starts, and how long each stop takes. */
+type When = { companyId: string; date: string; startTime: string; minutes: (number | null)[]; day: DayPlan };
+type How = Pick<DispatchSettings, "routing" | "roadUrl"> & { traffic?: DispatchSettings["traffic"] };
+const BY_ESTIMATE: How = { routing: "estimate", roadUrl: null };
+
+async function measure(settings: How, start: Pt | null, stops: (Pt | null)[], end: Pt | null, o: { steps?: boolean; curbside?: boolean; when?: When | null } = {}) {
   const located = stops.map((p, i) => ({ p, i })).filter((x): x is { p: Pt; i: number } => !!x.p);
   const closes = !!end && located.length > 0;
   const chain: Pt[] = [...(start ? [start] : []), ...located.map((x) => x.p), ...(closes ? [end!] : [])];
@@ -322,24 +336,53 @@ async function measure(settings: Pick<DispatchSettings, "routing" | "roadUrl">, 
     const at = n + (start ? 1 : 0);
     if (at > 0) { legs[x.i] = m.legs[at - 1] ?? null; steps[x.i] = m.steps?.[at - 1] ?? null; }
   });
-  const endLeg = end && located.length ? m.legs[m.legs.length - 1] ?? null : null;
+  let endLeg = end && located.length ? m.legs[m.legs.length - 1] ?? null : null;
+  // With traffic on, each drive is timed again for the hour the crew makes it. The line, the miles and the turns stay the road server's.
+  let measured: Measured = m.measured, trafficSeconds: number | null = null;
+  if (settings.routing === "traffic" && settings.traffic && o.when) {
+    const t = routeTimeline({ startTime: o.when.startTime, minutes: o.when.minutes, legs, endLeg, day: o.when.day });
+    const drives: Drive[] = [], into: (number | "end")[] = [];
+    let from = start;
+    stops.forEach((p, i) => {
+      if (!p) return;
+      const leg = legs[i];
+      if (leg && from) { drives.push({ from, to: p, depart: t.arrive[i] - leg.seconds / 60, seconds: leg.seconds }); into.push(i); }
+      from = p;
+    });
+    if (endLeg && from && end) { drives.push({ from, to: end, depart: t.endAt - endLeg.seconds / 60, seconds: endLeg.seconds }); into.push("end"); }
+    const timed = await trafficTimes(o.when.companyId, { routing: settings.routing, traffic: settings.traffic }, { date: o.when.date, drives, tz: await companyZone(o.when.companyId) });
+    if (timed) {
+      timed.forEach((d, k) => {
+        const i = into[k];
+        if (i === "end") endLeg = { meters: endLeg!.meters, seconds: d.seconds };
+        else legs[i] = { meters: legs[i]!.meters, seconds: d.seconds };
+      });
+      measured = "traffic";
+      trafficSeconds = timed.some((d) => d.free != null) ? timed.reduce((sum, d) => sum + (d.free == null ? 0 : Math.max(0, d.seconds - d.free)), 0) : null;
+    }
+  }
   const all = [...legs.filter((l): l is Leg => !!l), ...(endLeg ? [endLeg] : [])];
   return {
     legs, endLeg, steps, endSteps: end && located.length ? m.steps?.[m.legs.length - 1] ?? null : null,
     totalMeters: all.reduce((s, l) => s + l.meters, 0), totalDriveSeconds: all.reduce((s, l) => s + l.seconds, 0),
     // With no stop on the map there is no drive to bring in curbside, so nothing was refused.
-    geometry: m.geometry, measured: m.measured, curbside: m.curbside || (!!o.curbside && located.length === 0 && m.measured === "road"),
+    geometry: m.geometry, measured, trafficSeconds, curbside: m.curbside || (!!o.curbside && located.length === 0 && m.measured === "road"),
   };
 }
 
 const onDay = (e: { date: string; endDate: string | null }, date: string) => e.date <= date && (e.endDate ?? e.date) >= date;
 
 /** A route before it's saved: the order (optimized when asked), each drive, the totals and the line to draw. */
-export async function previewRoute(companyId: string, b: { date: string; keys: string[]; start: RoutePointInput; end: RoutePointInput; optimize?: boolean; pinnedFirst?: boolean; locked?: string[]; steps?: boolean; curbside?: boolean }, o: { estimateOnly?: boolean; anyDay?: boolean } = {}) {
+/**
+ * `startTime` is when the route starts, for drive times that follow the hour of the day (left out: the crew's start).
+ * `noTraffic` leaves the drives at the road server's times: a route still being built is measured over and over, and
+ * the traffic service is asked once, when it is saved.
+ */
+export async function previewRoute(companyId: string, b: { date: string; keys: string[]; start: RoutePointInput; end: RoutePointInput; optimize?: boolean; pinnedFirst?: boolean; locked?: string[]; steps?: boolean; curbside?: boolean; startTime?: string }, o: { estimateOnly?: boolean; anyDay?: boolean; noTraffic?: boolean } = {}) {
   const settings = await dispatchSettings(companyId);
   // Left unsaid, the company's own choice for new routes.
   const curbside = b.curbside ?? settings.curbside;
-  const how = o.estimateOnly ? { routing: "estimate" as const, roadUrl: null } : settings;
+  const how: How = o.estimateOnly ? BY_ESTIMATE : settings;
   const events = await eventsFor(companyId, b.keys);
   // "What if these went on that day": work orders still on the waiting list or another day are fine to measure.
   const missing = o.anyDay ? undefined : events.find((e) => !onDay(e, b.date));
@@ -365,13 +408,16 @@ export async function previewRoute(companyId: string, b: { date: string; keys: s
     });
     order = seq.map((i) => events[i]);
   }
-  const m = await measure(how, start, order.map(at), end, { steps: b.steps, curbside });
+  const crew = commonCrew(order);
+  const when: When | null = how.routing === "traffic" && !o.noTraffic
+    ? { companyId, date: b.date, startTime: b.startTime ?? (crew ? await crewStart(companyId, crew, b.date) : DEFAULT_START_TIME), minutes: order.map((e) => e.estMinutes), day: settings.day } : null;
+  const m = await measure(how, start, order.map(at), end, { steps: b.steps, curbside, when });
   return {
     date: b.date, keys: order.map((e) => e.key), start, end,
     // What was asked for, and whether the drives really arrive that way (not on estimates, or where the server couldn't).
     curbside, curbsideMeasured: m.curbside,
     stops: order.map((e, i) => ({ key: e.key, leg: m.legs[i], minutes: e.estMinutes, located: !!at(e), steps: m.steps[i] })),
-    endLeg: m.endLeg, endSteps: m.endSteps, totalMeters: m.totalMeters, totalDriveSeconds: m.totalDriveSeconds, geometry: m.geometry, measured: m.measured,
+    endLeg: m.endLeg, endSteps: m.endSteps, totalMeters: m.totalMeters, totalDriveSeconds: m.totalDriveSeconds, geometry: m.geometry, measured: m.measured, trafficSeconds: m.trafficSeconds,
     optimized: !!b.optimize, events: order,
   };
 }
@@ -398,7 +444,7 @@ async function unrouteIn(tx: Tx, o: { visitIds?: string[]; todoIds?: string[] })
 export async function refreshRoutes(companyId: string, routeIds: string[], o: { estimateOnly?: boolean } = {}) {
   if (!routeIds.length) return;
   const settings = await dispatchSettings(companyId);
-  const how = o.estimateOnly ? { routing: "estimate" as const, roadUrl: null } : settings;
+  const how: How = o.estimateOnly ? BY_ESTIMATE : settings;
   const routes = await db.select().from(dispatchRoutes).where(and(eq(dispatchRoutes.companyId, companyId), inArray(dispatchRoutes.id, routeIds)));
   for (const r of routes) {
     const stops = await db.select().from(dispatchStops).where(eq(dispatchStops.routeId, r.id)).orderBy(asc(dispatchStops.stopOrder));
@@ -410,12 +456,32 @@ export async function refreshRoutes(companyId: string, routeIds: string[], o: { 
     if (tIds.length) for (const x of await db.select({ id: todos.id, lat: properties.lat, lng: properties.lng }).from(todos).leftJoin(properties, eq(properties.id, todos.propertyId)).where(inArray(todos.id, tIds))) where.set(x.id, x.lat != null && x.lng != null ? { lat: x.lat, lng: x.lng } : null);
     const start = r.startKind !== "none" && r.startLat != null && r.startLng != null ? { lat: r.startLat, lng: r.startLng } : null;
     const end = r.endKind !== "none" && r.endLat != null && r.endLng != null ? { lat: r.endLat, lng: r.endLng } : null;
-    const m = await measure(how, start, stops.map((s) => where.get((s.visitId ?? s.todoId)!) ?? null), end, { curbside: r.curbside });
+    // Timing with traffic needs how long each stop takes.
+    let when: When | null = null;
+    if (how.routing === "traffic") {
+      const est = new Map((await eventsFor(companyId, stops.map((s) => (s.visitId ? eventKey("visit", s.visitId) : eventKey("todo", s.todoId!))), false)).map((e) => [e.id, e.estMinutes]));
+      when = { companyId, date: r.date, startTime: r.startTime, minutes: stops.map((s) => est.get((s.visitId ?? s.todoId)!) ?? null), day: settings.day };
+    }
+    const m = await measure(how, start, stops.map((s) => where.get((s.visitId ?? s.todoId)!) ?? null), end, { curbside: r.curbside, when });
     await db.transaction(async (tx) => {
       for (const [i, s] of stops.entries()) await tx.update(dispatchStops).set({ stopOrder: i + 1, driveSeconds: m.legs[i]?.seconds ?? null, driveMeters: m.legs[i]?.meters ?? null }).where(eq(dispatchStops.id, s.id));
-      await tx.update(dispatchRoutes).set({ totalMeters: m.totalMeters, totalDriveSeconds: m.totalDriveSeconds, endMeters: m.endLeg?.meters ?? null, endSeconds: m.endLeg?.seconds ?? null, geometry: m.geometry, measured: m.measured, updatedAt: new Date() }).where(eq(dispatchRoutes.id, r.id));
+      await tx.update(dispatchRoutes).set({ totalMeters: m.totalMeters, totalDriveSeconds: m.totalDriveSeconds, endMeters: m.endLeg?.meters ?? null, endSeconds: m.endLeg?.seconds ?? null, geometry: m.geometry, measured: m.measured, trafficSeconds: m.trafficSeconds, updatedAt: new Date() }).where(eq(dispatchRoutes.id, r.id));
     });
   }
+}
+
+/**
+ * Measures a day's saved routes again (one crew's, or everyone's): after a start time changes, or when a dispatcher
+ * asks. Routes copied to later weeks are saved on estimates; this is what gives them real roads (and traffic).
+ */
+export async function retimeRoutes(companyId: string, o: { from: string; to: string; crewId?: string | null; onlyTraffic?: boolean }) {
+  if (o.onlyTraffic && (await dispatchSettings(companyId)).routing !== "traffic") return { routes: 0, traffic: 0 };
+  const where = and(eq(dispatchRoutes.companyId, companyId), gte(dispatchRoutes.date, o.from), lte(dispatchRoutes.date, o.to), o.crewId ? eq(dispatchRoutes.crewId, o.crewId) : undefined);
+  const ids = (await db.select({ id: dispatchRoutes.id }).from(dispatchRoutes).where(where)).map((r) => r.id);
+  if (!ids.length) return { routes: 0, traffic: 0 };
+  await refreshRoutes(companyId, ids);
+  const after = await db.select({ measured: dispatchRoutes.measured }).from(dispatchRoutes).where(inArray(dispatchRoutes.id, ids));
+  return { routes: after.length, traffic: after.filter((r) => r.measured === "traffic").length };
 }
 
 /** Locks a routed stop in place (or frees it): Optimize orders the other stops around the locked ones. */
@@ -578,7 +644,7 @@ export async function deleteEvents(companyId: string, keys: string[]) {
 
 async function writeRoute(tx: Tx, o: {
   companyId: string; by: string | null; id?: string; date: string; crewId: string | null; start: Point | null; end: Point | null; startKind: string; endKind: string;
-  startTime: string; pinnedFirst: boolean; curbside: boolean; keys: string[]; legs: (Leg | null)[]; endLeg: Leg | null; totalMeters: number; totalDriveSeconds: number; geometry: [number, number][] | null; measured: string;
+  startTime: string; pinnedFirst: boolean; curbside: boolean; keys: string[]; legs: (Leg | null)[]; endLeg: Leg | null; totalMeters: number; totalDriveSeconds: number; geometry: [number, number][] | null; measured: string; trafficSeconds: number | null;
 }) {
   const parsed = o.keys.map(parseEventKey);
   // Stops that were on other routes leave them.
@@ -586,7 +652,7 @@ async function writeRoute(tx: Tx, o: {
   const values = {
     date: o.date, crewId: o.crewId, startKind: o.startKind, startLabel: o.start?.label ?? null, startLat: o.start?.lat ?? null, startLng: o.start?.lng ?? null,
     endKind: o.endKind, endLabel: o.end?.label ?? null, endLat: o.end?.lat ?? null, endLng: o.end?.lng ?? null, startTime: o.startTime, pinnedFirst: o.pinnedFirst, curbside: o.curbside,
-    totalMeters: o.totalMeters, totalDriveSeconds: o.totalDriveSeconds, endMeters: o.endLeg?.meters ?? null, endSeconds: o.endLeg?.seconds ?? null, geometry: o.geometry, measured: o.measured, updatedAt: new Date(),
+    totalMeters: o.totalMeters, totalDriveSeconds: o.totalDriveSeconds, endMeters: o.endLeg?.meters ?? null, endSeconds: o.endLeg?.seconds ?? null, geometry: o.geometry, measured: o.measured, trafficSeconds: o.trafficSeconds, updatedAt: new Date(),
   };
   let id = o.id;
   // Stops that were locked on this route stay locked through a reorder.
@@ -640,14 +706,14 @@ export async function saveRoute(companyId: string, by: string, b: RouteSaveInput
     curbside ??= r.curbside;
   }
   const to = b.assign ? await checkAssignment(companyId, { crewId: b.assign.crewId, employeeIds: b.assign.employeeIds }) : null;
-  const p = await previewRoute(companyId, { date: b.date, keys: b.keys, start: b.start, end: b.end, curbside });
+  const p = await previewRoute(companyId, { date: b.date, keys: b.keys, start: b.start, end: b.end, curbside, startTime: b.startTime });
   const rows = await rowsFor(companyId, b.keys);
   const saved = await db.transaction(async (tx) => {
     if (to) await assignIn(tx, rows, to);
     return writeRoute(tx, {
       companyId, by, id: b.id, date: b.date, crewId: to ? to.crewId : commonCrew(p.events), start: p.start, end: p.end, startKind: b.start.kind, endKind: b.end.kind,
       startTime: b.startTime, pinnedFirst: b.pinnedFirst, curbside: p.curbside, keys: p.keys, legs: p.stops.map((s) => s.leg), endLeg: p.endLeg,
-      totalMeters: p.totalMeters, totalDriveSeconds: p.totalDriveSeconds, geometry: p.geometry, measured: p.measured,
+      totalMeters: p.totalMeters, totalDriveSeconds: p.totalDriveSeconds, geometry: p.geometry, measured: p.measured, trafficSeconds: p.trafficSeconds,
     });
   });
   await refreshRoutes(companyId, saved.elsewhere);
@@ -709,7 +775,7 @@ async function applyToFutureWeeks(companyId: string, by: string, o: { routeId: s
     const again = await eventsFor(companyId, day.keys, false);
     const res = await db.transaction((tx) => writeRoute(tx, {
       companyId, by, date: day.date, crewId: commonCrew(again), start: p.start, end: p.end, startKind: route.startKind, endKind: route.endKind, startTime: route.startTime, pinnedFirst: route.pinnedFirst, curbside: route.curbside,
-      keys: p.keys, legs: p.stops.map((s) => s.leg), endLeg: p.endLeg, totalMeters: p.totalMeters, totalDriveSeconds: p.totalDriveSeconds, geometry: p.geometry, measured: p.measured,
+      keys: p.keys, legs: p.stops.map((s) => s.leg), endLeg: p.endLeg, totalMeters: p.totalMeters, totalDriveSeconds: p.totalDriveSeconds, geometry: p.geometry, measured: p.measured, trafficSeconds: p.trafficSeconds,
     }));
     await refreshRoutes(companyId, res.elsewhere, { estimateOnly: true });
     await rememberRouteStart(companyId, commonCrew(again), day.date, route.startTime);
@@ -758,18 +824,18 @@ export async function setLane(companyId: string, by: string, b: { date: string; 
   const start = keep && keep.startKind !== "company" ? { kind: keep.startKind as "custom", label: keep.startLabel, lat: keep.startLat, lng: keep.startLng } : { kind: "company" as const };
   const end = keep && keep.endKind !== "company" ? { kind: keep.endKind as "custom", label: keep.endLabel, lat: keep.endLat, lng: keep.endLng } : { kind: "company" as const };
   // Curbside arrival: what was chosen now; else what the crew's route had; else the company's choice for new routes.
-  const p = await previewRoute(companyId, { date: b.date, keys: b.keys, start, end, curbside: b.curbside ?? keep?.curbside });
   // A new route starts when the crew's day does.
   const startsAt = await crewStart(companyId, b.crewId, b.date);
+  const p = await previewRoute(companyId, { date: b.date, keys: b.keys, start, end, curbside: b.curbside ?? keep?.curbside, startTime: keep?.startTime ?? startsAt });
   const saved = await db.transaction(async (tx) => {
     if (existing.length > 1) await tx.delete(dispatchRoutes).where(inArray(dispatchRoutes.id, existing.slice(1).map((x) => x.id)));
     return writeRoute(tx, {
       companyId, by, id: keep?.id, date: b.date, crewId: b.crewId, start: p.start, end: p.end, startKind: start.kind, endKind: end.kind, startTime: keep?.startTime ?? startsAt, pinnedFirst: keep?.pinnedFirst ?? false, curbside: p.curbside,
-      keys: p.keys, legs: p.stops.map((s) => s.leg), endLeg: p.endLeg, totalMeters: p.totalMeters, totalDriveSeconds: p.totalDriveSeconds, geometry: p.geometry, measured: p.measured,
+      keys: p.keys, legs: p.stops.map((s) => s.leg), endLeg: p.endLeg, totalMeters: p.totalMeters, totalDriveSeconds: p.totalDriveSeconds, geometry: p.geometry, measured: p.measured, trafficSeconds: p.trafficSeconds,
     });
   });
   await refreshRoutes(companyId, saved.elsewhere);
-  return { stops: p.keys.length, routeId: saved.id, totalDriveSeconds: p.totalDriveSeconds, totalMeters: p.totalMeters, curbside: p.curbside, curbsideMeasured: p.curbsideMeasured };
+  return { stops: p.keys.length, routeId: saved.id, totalDriveSeconds: p.totalDriveSeconds, totalMeters: p.totalMeters, measured: p.measured, curbside: p.curbside, curbsideMeasured: p.curbsideMeasured };
 }
 
 /** The next day that's a weekday and not one of the company's holidays. */
@@ -854,7 +920,8 @@ const laneRoute = async (companyId: string, date: string, crewId: string) =>
   (await db.select().from(dispatchRoutes).where(and(eq(dispatchRoutes.companyId, companyId), eq(dispatchRoutes.date, date), eq(dispatchRoutes.crewId, crewId))).orderBy(asc(dispatchRoutes.createdAt)))[0];
 
 /** The order a crew's day would have with these work orders put in: optimized around the locked stops, added to the end, or left as it is. */
-async function orderWith(companyId: string, o: { date: string; crewId: string; keys: string[]; routeOrder: RouteOrder }) {
+/** `noTraffic`: only the order is wanted (the save that follows times the route), so the traffic service isn't asked twice. */
+async function orderWith(companyId: string, o: { date: string; crewId: string; keys: string[]; routeOrder: RouteOrder; noTraffic?: boolean }) {
   const lane = await laneEvents(companyId, o.date, o.crewId);
   const route = await laneRoute(companyId, o.date, o.crewId);
   const picked = new Set(o.keys);
@@ -866,7 +933,7 @@ async function orderWith(companyId: string, o: { date: string; crewId: string; k
   // optimized); "Add to the end" moves the picked ones behind the others. Newcomers start at the end either way.
   const keys = o.routeOrder === "end" ? [...laneKeys.filter((k) => !picked.has(k)), ...laneKeys.filter((k) => picked.has(k)), ...joining] : [...laneKeys, ...joining];
   if (keys.length > DISPATCH_ROUTE_MAX) throw new HttpError(400, `A route is limited to ${DISPATCH_ROUTE_MAX} stops. Split the day between crews.`);
-  const preview = await previewRoute(companyId, { date: o.date, keys, ...laneEnds(route), optimize: o.routeOrder === "optimize", locked: lane.filter((e) => e.route?.locked).map((e) => e.key), curbside: route?.curbside }, { anyDay: true });
+  const preview = await previewRoute(companyId, { date: o.date, keys, ...laneEnds(route), optimize: o.routeOrder === "optimize", locked: lane.filter((e) => e.route?.locked).map((e) => e.key), curbside: route?.curbside, startTime: route?.startTime ?? (await crewStart(companyId, o.crewId, o.date)) }, { anyDay: true, noTraffic: o.noTraffic });
   return { keys: preview.keys, lane, route, preview };
 }
 
@@ -979,7 +1046,7 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
     const byCrew = new Map<string, string[]>();
     for (const r of rows) { const c = crewAfter(r); if (c) byCrew.set(c, [...(byCrew.get(c) ?? []), eventKey("visit", r.id)]); }
     for (const [crewId, keys] of byCrew) {
-      const w = await orderWith(companyId, { date, crewId, keys, routeOrder: b.routeOrder });
+      const w = await orderWith(companyId, { date, crewId, keys, routeOrder: b.routeOrder, noTraffic: true });
       await setLane(companyId, by, { date, crewId, keys: w.keys });
     }
   }
