@@ -25,6 +25,7 @@ import { fmtTime, localParts } from "./tz";
 import { approversFor, notify, staffWithRole } from "./notify";
 import { reviewSchedule } from "./reviewProgram";
 import { packageRenewalReminders } from "./packageRenewal";
+import { runDriveLearning } from "./dispatch";
 
 /** Hours on the clock after which we assume someone forgot to clock out. */
 export const FORGOT_CLOCK_OUT_HOURS = 12;
@@ -64,6 +65,8 @@ export async function runScheduledChecks(now = new Date()) {
   await refreshContacts().catch((err) => console.error("copying customers to the texting service failed", err));
   await runAutomations(now).catch((err) => console.error("automations failed", err));
   await pruneEmailLog(now).catch((err) => console.error("email log prune failed", err));
+  // What the crews' own drives show, worked out again each night for the companies that correct drive times with it.
+  await runDriveLearning(now).catch((err) => console.error("drive learning failed", err));
   // Weather for chemical applications whose station hadn't reported yet.
   await runWeather(now).catch((err) => console.error("weather lookups failed", err));
 

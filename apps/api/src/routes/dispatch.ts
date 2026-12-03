@@ -11,7 +11,7 @@ import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { crewStartsBetween, setCrewStart } from "../lib/crewDays";
 import {
   addDispatchNote, assignEvents, deleteEvents, dispatchList, dispatchPeople, dispatchSettings, duplicateEvents, editPreview, editWorkOrders, employeePoint, eventsBetween, futureWeeks, holidaysOn, locateAddress,
-  lockStop, nextWorkingDay, previewRoute, rainDay, rescheduleEvents, retimeRoutes, routesBetween, saveDispatchSettings, saveRoute, setLane, toWaitlist, trucks, unroute, waitingCount,
+  learningInfo, lockStop, nextWorkingDay, previewRoute, rainDay, relearn, rescheduleEvents, retimeRoutes, routesBetween, saveDispatchSettings, saveRoute, setLane, toWaitlist, trucks, unroute, waitingCount,
 } from "../lib/dispatch";
 import { hasTrafficKey, testTraffic, trafficUsed } from "../lib/traffic";
 import { HttpError, notFound, parse } from "../lib/errors";
@@ -60,7 +60,7 @@ const routes: FastifyPluginAsync = async (app) => {
       crews: crews.map((c) => ({ id: c.id, name: c.name, color: c.color, dailyHours: c.dailyHours, startTime: c.startTime, memberIds: c.memberIds, truck: c.assetName })),
       people,
       // The routing server's address is for admins only: a hosted one can carry a key.
-      settings: { routing: settings.routing, curbside: settings.curbside, roadUrl: hasRole(roleIn(req, AREA), "admin") ? settings.roadUrl : null, startAddress: settings.start?.address ?? null, endAddress: settings.end?.address ?? null, traffic: await trafficInfo(companyId, settings, hasRole(roleIn(req, AREA), "admin")) },
+      settings: { routing: settings.routing, curbside: settings.curbside, roadUrl: hasRole(roleIn(req, AREA), "admin") ? settings.roadUrl : null, startAddress: settings.start?.address ?? null, endAddress: settings.end?.address ?? null, traffic: await trafficInfo(companyId, settings, hasRole(roleIn(req, AREA), "admin")), learning: await learningInfo(companyId, settings, hasRole(roleIn(req, AREA), "admin")) },
       start: settings.start ?? settings.depot, end: settings.end ?? settings.depot, depot: settings.depot,
     };
   });
@@ -91,7 +91,7 @@ const routes: FastifyPluginAsync = async (app) => {
       ...list, from, to, routes: routeRows.filter((r) => r.crewId), holidays, waiting, starts, day: settings.day,
       crews: crews.map((c) => ({ id: c.id, name: c.name, color: c.color, dailyHours: c.dailyHours, startTime: c.startTime, memberIds: c.memberIds, truck: c.assetName })),
       people: people.map((p) => ({ id: p.id, firstName: p.firstName, name: p.name, color: p.color })),
-      routing: settings.routing, curbside: settings.curbside, start: settings.start ?? settings.depot, traffic: await trafficInfo(companyId, settings, false),
+      routing: settings.routing, curbside: settings.curbside, start: settings.start ?? settings.depot, traffic: await trafficInfo(companyId, settings, false), learning: await learningInfo(companyId, settings, hasRole(roleIn(req, AREA), "admin")),
     };
   });
   /** Edit work orders: onto a day (crew, window, place in the route), or back to the waiting list. */
@@ -137,7 +137,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const days = Math.min(Math.max(Math.round(Number(req.query.days)) || 14, 1), 92);
     const from = isDay(req.query.from) && req.query.from! <= to ? req.query.from! : addDaysYmd(to, -(days - 1));
     if (daysApart(from, to) > 92) throw new HttpError(400, "Pick a range of three months or less");
-    return { today, ...(await planVsActual(companyId, { from, to, crewId: req.query.crewId && /^[0-9a-f-]{36}$/i.test(req.query.crewId) ? req.query.crewId : null })) };
+    return { today, learning: await learningInfo(companyId, await dispatchSettings(companyId), hasRole(roleIn(req, AREA), "admin")), ...(await planVsActual(companyId, { from, to, crewId: req.query.crewId && /^[0-9a-f-]{36}$/i.test(req.query.crewId) ? req.query.crewId : null })) };
   });
   /** When a crew's day starts: its own time for that day, or (blank) back to the crew's usual start. */
   app.put("/crew-start", async (req) => {
@@ -211,7 +211,12 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.put("/settings", admin, async (req) => {
     const s = await saveDispatchSettings(req.user.companyId, parse(dispatchSettingsSchema, req.body));
-    return { routing: s.routing, curbside: s.curbside, roadUrl: s.roadUrl, startAddress: s.start?.address ?? null, endAddress: s.end?.address ?? null, day: s.day, traffic: await trafficInfo(req.user.companyId, s, true) };
+    return { routing: s.routing, curbside: s.curbside, roadUrl: s.roadUrl, startAddress: s.start?.address ?? null, endAddress: s.end?.address ?? null, day: s.day, traffic: await trafficInfo(req.user.companyId, s, true), learning: await learningInfo(req.user.companyId, s, true) };
+  });
+  /** Works out again, now, what the crews' own drives show (it is otherwise done each night), and brings the coming routes in line. */
+  app.post("/settings/learn", admin, async (req) => {
+    const fit = await relearn(req.user.companyId);
+    return { routes: fit.routes, learning: await learningInfo(req.user.companyId, await dispatchSettings(req.user.companyId), true) };
   });
   /** Tries a traffic key (the one typed, or the one saved) with one small request between two public places, and says what came back. */
   app.post("/settings/traffic-test", admin, async (req) => {

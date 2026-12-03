@@ -474,6 +474,8 @@ export const dispatchSettingsSchema = z.object({
   trafficProvider: z.enum(TRAFFIC_PROVIDERS).optional(),
   trafficKey: z.preprocess((v) => (typeof v === "string" && !v.trim() ? undefined : v), z.string().trim().min(8, "That key looks too short. Copy the whole key.").max(300).optional()),
   trafficCap: z.coerce.number().int("Enter a whole number").min(1, "Enter 1 to 1,000,000 lookups").max(1000000, "Enter 1 to 1,000,000 lookups").optional(),
+  /** Correct drive times from what the crews' own Arrived and Completed taps have shown. Left out: stays as it is. */
+  learn: z.boolean().optional(),
 });
 export type DispatchSettingsInput = z.infer<typeof dispatchSettingsSchema>;
 export type DispatchSettings = {
@@ -484,11 +486,69 @@ export type DispatchSettings = {
   day: DayPlan;
   /** Traffic timing: the service and the most lookups a month. The key is kept apart, encrypted. */
   traffic: { provider: TrafficProvider; cap: number };
+  /** Drive times corrected from the crews' own drives (once there is enough history). */
+  learn: boolean;
   start: { address: string; lat: number; lng: number } | null;
   end: { address: string; lat: number; lng: number } | null;
   /** The business address, located once and remembered. */
   depot: { address: string; lat: number; lng: number } | null;
 };
+
+/* ───────────── Learning from the crews' own drives ───────────── */
+
+/** How many days of Arrived and Completed taps the learning looks back over. */
+export const LEARN_DAYS = 56;
+/** What it takes before anything is corrected: this many usable drives between stops, on this many different days. */
+export const LEARN_MIN_DRIVES = 30;
+export const LEARN_MIN_DAYS = 5;
+/** The parts of the day a drive is sorted into, by when it begins. */
+export const LEARN_BANDS = ["Before 8 am", "8 to 10 am", "10 am to noon", "Noon to 2 pm", "2 to 4 pm", "4 to 6 pm", "After 6 pm"] as const;
+/** Which part of the day a time falls in (minutes from midnight; past midnight wraps). */
+export function learnBand(minute: number): number {
+  const m = ((Math.floor(minute) % 1440) + 1440) % 1440;
+  return m < 480 ? 0 : m < 1080 ? 1 + Math.floor((m - 480) / 120) : 6;
+}
+/**
+ * What a company's own drives have shown, for one way of measuring: getting from one stop to the next takes
+ * `overhead` seconds (packing up, parking) plus the measured drive times `factor`, and the factor by time of day
+ * and by weekday. Parts of the week with few drives lean on the whole.
+ */
+export type DriveModel = {
+  method: Measured;
+  /** The days looked at. */
+  from: string; to: string;
+  /** Drives between stops that were used, the days they came from, and how many were left out (a break on the way, taps out of order). */
+  drives: number; days: number; leftOut: number;
+  /** Enough history to correct with. */
+  ready: boolean;
+  overhead: number;
+  factor: number;
+  /** By time of day (LEARN_BANDS), every weekday together. */
+  bands: { drives: number; factor: number }[];
+  /** By weekday (Sunday first), then time of day. */
+  cells: number[][];
+  /** How far off a drive between stops was on average, in seconds, on the drives learned from: by the plan alone, and with the correction. */
+  errorBefore: number; errorAfter: number;
+};
+
+/** A drive as the crews really make it: the measured seconds, corrected. `between`: from one stop to another (not from or to the shop). */
+export function learnedDrive(model: DriveModel, o: { weekday: number; minute: number; seconds: number; between: boolean }): number {
+  if (!model.ready || o.seconds <= 0) return o.seconds;
+  const factor = model.cells[o.weekday]?.[learnBand(o.minute)] ?? model.factor;
+  return Math.max(0, Math.round((o.between ? model.overhead : 0) + factor * o.seconds));
+}
+
+/** What the boards know of the learning. Admins also get what was learned. */
+export type LearningInfo = { on: boolean; ready: boolean; model?: DriveModel | null; fittedAt?: string | null };
+
+/** What was learned, in a sentence or two. */
+export function learnedText(m: DriveModel): string {
+  const pct = Math.round((m.factor - 1) * 100);
+  const mins = Math.round(m.overhead / 6) / 10;
+  const drive = pct === 0 ? "the drive itself takes about what the map says" : `the drive itself takes ${Math.abs(pct)}% ${pct > 0 ? "longer" : "less"} than the map says`;
+  const extra = m.overhead >= 30 ? `getting from one stop to the next takes about ${mins} min beyond the drive (packing up, parking), and ` : "";
+  return `From ${m.drives} drives between stops on ${m.days} days: ${extra}${drive}.`;
+}
 
 export const capacitySchema = z.object({
   employees: z.array(z.object({

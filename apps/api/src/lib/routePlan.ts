@@ -17,6 +17,8 @@ export type PlannedStop = {
   arrive: number; arriveAt: Date;
   /** Minutes planned at the stop, and the drive to it. */
   minutes: number; leg: Leg | null;
+  /** That drive as it was measured (before anything learned from the crews' own drives was added), and how the route was measured. */
+  base: number | null; measured: string | null;
 };
 export type PlannedRoute = { id: string; crewId: string | null; date: string; startTime: string; leaveAt: number; endAt: number; /** It ends somewhere (the shop, a home), not at its last stop. */ returns: boolean; lunch: { after: number; at: number; minutes: number } | null; keys: string[] };
 
@@ -63,6 +65,7 @@ export async function routePlans(companyId: string, o: { visitIds?: string[]; to
     r.stops.forEach((s, i) => stops.set(s.key, {
       routeId: r.id, crewId: r.crewId, date: r.date, stop: i + 1, of: r.stops.length,
       arrive: t.arrive[i], arriveAt: zonedTime(r.date, clock(t.arrive[i]), tz), minutes: minutes[i], leg: s.leg,
+      base: s.leg ? s.base ?? s.leg.seconds : null, measured: r.measured,
     }));
   }
   return { stops, routes: plans };

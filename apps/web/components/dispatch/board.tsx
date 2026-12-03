@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BACK_REASONS, BACK_REASON_LABELS, NO_DAY_PLAN, TRAFFIC_PROVIDER_NAMES, clock12, clockText, formatMoney, milesText, routeTimeline, type DayPlan, type DispatchRouting, type Leg } from "@crewdesk/shared";
+import { BACK_REASONS, BACK_REASON_LABELS, NO_DAY_PLAN, TRAFFIC_PROVIDER_NAMES, clock12, clockText, formatMoney, milesText, routeTimeline, type DayPlan, type DispatchRouting, type LearningInfo, type Leg } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
@@ -16,9 +16,10 @@ import {
   type Crew, type Filter, type MapLine, type SavedView, type WCol, type WaitData, type WaitRow, type WaitView,
   toldParts,
 } from "@/components/waitlist";
-import { crewStartOn, dispatchApi, trafficNote, type DRoute, type DayStart, type Planned, type Preview, type TrafficInfo } from "./data";
+import { crewStartOn, dispatchApi, driveNote, type DRoute, type DayStart, type Planned, type Preview, type TrafficInfo } from "./data";
 import { Ico } from "./beta-parts";
 import { RouteStops } from "./route-stops";
+import { LearnBox } from "./learn";
 
 /**
  * The Dispatch board from the Crewdesk plan. It is the same page as the waiting list, for the work
@@ -34,7 +35,7 @@ type BoardRow = WaitRow & { assigneeIds: string[]; route: { id: string; order: n
 type BCrew = Crew & { memberIds: string[]; truck: string | null; /** The crew's usual start. */ startTime: string };
 type BoardData = {
   today: string; from: string; to: string; requireCard: boolean; rows: BoardRow[]; routes: DRoute[]; holidays: Record<string, string>; waiting: number;
-  crews: BCrew[]; people: { id: string; firstName: string; name: string; color: string }[]; routing: DispatchRouting; /** Traffic timing: the service, and whether this month's limit is used up. */ traffic?: TrafficInfo; /** New routes start out planned for curbside arrival. */ curbside: boolean; start: { address: string; lat: number; lng: number } | null;
+  crews: BCrew[]; people: { id: string; firstName: string; name: string; color: string }[]; routing: DispatchRouting; /** Traffic timing: the service, and whether this month's limit is used up. */ traffic?: TrafficInfo; /** Drive times corrected from the crews' own drives. */ learning?: LearningInfo; /** New routes start out planned for curbside arrival. */ curbside: boolean; start: { address: string; lat: number; lng: number } | null;
   /** Crew days with a start time of their own, and the day's load-up and lunch. */
   starts: DayStart[]; day: DayPlan;
 };
@@ -109,7 +110,7 @@ function StartTime({ value, usual, disabled, onSave }: { value: string; usual: s
 }
 
 /** Loading up and lunch: the parts of every crew's day that aren't stops or drives. */
-function DayPlanBox({ day, isAdmin, onSaved }: { day: DayPlan; isAdmin: boolean; onSaved: (text: string) => void }) {
+function DayPlanBox({ day, isAdmin, learning, routing, onSaved }: { day: DayPlan; isAdmin: boolean; learning?: LearningInfo; routing: DispatchRouting; onSaved: (text: string) => void }) {
   const [open, setOpen] = useState(false);
   const [load, setLoad] = useState(String(day.loadMinutes));
   const [lunch, setLunch] = useState(String(day.lunchMinutes));
@@ -117,7 +118,7 @@ function DayPlanBox({ day, isAdmin, onSaved }: { day: DayPlan; isAdmin: boolean;
   const act = useAction();
   useEffect(() => { if (open) { setLoad(String(day.loadMinutes)); setLunch(String(day.lunchMinutes)); setLunchAt(day.lunchAt); } }, [open, day]);
   return (
-    <Popover open={open} setOpen={setOpen} label="Day plan" align="right" className="cl-pop-wide" title="Loading up and lunch, for arrival times">
+    <Popover open={open} setOpen={setOpen} label="Day plan" align="right" className="cl-pop-wide" title="Loading up and lunch, and learning from the crews' own drives, for arrival times">
       <form className="stack" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); act.run(async () => {
         await api("/dispatch/settings", { method: "PUT", body: { loadMinutes: load.trim() || 0, lunchMinutes: lunch.trim() || 0, lunchAt: lunchAt || "12:00" } });
         setOpen(false); onSaved("Day plan saved. Arrival times now count it.");
@@ -129,6 +130,12 @@ function DayPlanBox({ day, isAdmin, onSaved }: { day: DayPlan; isAdmin: boolean;
         <ErrorBox error={act.error} />
         {isAdmin ? <div className="row"><button className="btn primary sm" disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</button></div> : <p className="muted" style={{ margin: 0 }}>Only an admin can change these.</p>}
       </form>
+      {learning && (
+        <div className="stack" style={{ gap: 6, marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--line, #e5e7eb)" }}>
+          <strong>Learn from our crews</strong>
+          <LearnBox info={learning} routing={routing} isAdmin={isAdmin} onChanged={onSaved} />
+        </div>
+      )}
     </Popover>
   );
 }
@@ -539,7 +546,7 @@ export function DispatchBoard() {
                   {late.length > 0 && <> · after their window: {late.map((x) => `${x.r!.customer.name} (about ${clock12(x.at)})`).join("; ")}</>}
                 </span>
               ) : l.all.length ? (
-                <span className={full ? "bad-text" : undefined} title={l.route && d?.routing === "estimate" ? "Drive times are estimates" : l.route?.measured === "traffic" ? "Each drive is timed for the hour the crew makes it" : undefined}>{h1(onSite)} h on site{l.route ? ` + ${h1(driving)} h drive${trafficNote(l.route)}` : ""} = <strong>{h1(used)} of {h1(capacity)} h</strong>{full ? ` · over by ${h1(used - capacity)} h` : ""}</span>
+                <span className={full ? "bad-text" : undefined} title={l.route && d?.routing === "estimate" ? "Drive times are estimates" : [l.route?.measured === "traffic" ? "Each drive is timed for the hour the crew makes it." : "", l.route?.learnedSeconds ? "Drive times are corrected from your crews' own drives (Day plan)." : ""].filter(Boolean).join(" ") || undefined}>{h1(onSite)} h on site{l.route ? ` + ${h1(driving)} h drive${driveNote(l.route)}` : ""} = <strong>{h1(used)} of {h1(capacity)} h</strong>{full ? ` · over by ${h1(used - capacity)} h` : ""}</span>
               ) : <span className="muted">{h1(capacity)} h free · drag work orders here</span>
             ) : l.all.length ? <span className="muted">{h1(onSite)} h waiting for a crew</span> : <span className="muted">Everything has a crew</span>}
             {l.crew && !joining && (
@@ -575,7 +582,7 @@ export function DispatchBoard() {
         <Popover open={legendOpen} setOpen={setLegendOpen} label="Badges" align="right" className="cl-pop-wide">
           <div className="wl-legend-list">{badgeLegend()}</div>
         </Popover>
-        {d && <DayPlanBox day={d.day ?? NO_DAY_PLAN} isAdmin={isAdmin} onSaved={done} />}
+        {d && <DayPlanBox day={d.day ?? NO_DAY_PLAN} isAdmin={isAdmin} learning={d.learning} routing={d.routing} onSaved={done} />}
         <Link className="btn" href="/dispatch/plan-vs-actual" title="How each crew's day went against its route's plan">Planned vs actual</Link>
         {day && <RouteSheetsButton date={day} />}
         <Link className="btn" href="/dispatch-beta" title="The other dispatch board, a copy of Homeworks' New Dispatch">New Dispatch <span className="nav-badge">Beta</span></Link>

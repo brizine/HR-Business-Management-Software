@@ -6,9 +6,10 @@ import { DEFAULT_ROAD_URL, DISPATCH_PALETTE, MAP_AREAS_MAX, TRAFFIC_DEFAULT_CAP,
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Badges, windowText, type WaitData, type WaitRow } from "@/components/waitlist";
-import { assignmentText, dateLabel, eventHours, monthDay, trafficNote, trim1, type Area, type Board, type DEvent, type DRoute, type Preview } from "./data";
+import { assignmentText, dateLabel, eventHours, monthDay, driveNote, trim1, type Area, type Board, type DEvent, type DRoute, type Preview } from "./data";
 import { Check, Dialog, Ico, MenuItem, Pop, anchorOf } from "./beta-parts";
 import { pad2 } from "./beta-dialogs";
+import { LearnBox } from "./learn";
 
 /* More of the beta board: areas drawn on the map, the waitlist panel, routing and capacity settings, and printing. */
 
@@ -246,6 +247,10 @@ export function SettingsDialog({ board, isAdmin, onClose, onSaved }: { board: Bo
           <label className="dx-field col">Lunch is taken after the stop that ends at or past<input className="dx-input time" type="time" value={lunchAt} onChange={(e) => setLunchAt(e.target.value)} aria-label="Lunch time" /></label>
         </div>
       </fieldset>
+      <fieldset className="dx-set">
+        <legend>Learn from our crews</legend>
+        <LearnBox dx info={board.settings.learning} routing={board.settings.routing} isAdmin={isAdmin} onChanged={() => onSaved()} />
+      </fieldset>
       <fieldset className="dx-set" disabled={!isAdmin}>
         <legend>Capacity</legend>
         <p className="dx-muted">Budgeted hours each person can take. A crew's lane uses the crew's own hours a day (set on the <Link className="dx-link" href="/crews">Crews</Link> page). An empty weekly cap means none; 0 means no capacity that week.</p>
@@ -323,7 +328,7 @@ export function PrintDialog({ what, board, events, onClose }: { what: PrintKind;
               ); })}
             </tbody>
           </table>
-          <p className="dx-sheet-total">{totalsLine(r)}{r.measured === "estimate" ? " (estimated)" : trafficNote(r)}</p>
+          <p className="dx-sheet-total">{totalsLine(r)}{r.measured === "estimate" ? " (estimated)" : ""}{driveNote(r)}</p>
         </section>
       ))}
     </div>

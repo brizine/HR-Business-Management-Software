@@ -5,7 +5,7 @@ import { Grip, useDragOrder } from "@/components/drag-order";
 import { Icon } from "@/components/icons";
 import { useAction } from "@/lib/hooks";
 import { dayLabel } from "@/components/waitlist";
-import { crewStartOn, dispatchApi, type DPoint, type DRoute, type DayStart, type Preview } from "./data";
+import { crewStartOn, dispatchApi, spanOf, type DPoint, type DRoute, type DayStart, type Preview } from "./data";
 import { Ico } from "./beta-parts";
 
 /**
@@ -192,6 +192,7 @@ export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, da
               {preview!.end ? <> · back about <strong>{clock12(timeline.endAt)}</strong></> : null}
               {curbside && roads && (preview!.curbsideMeasured ? " · arriving curbside" : preview!.measured === "road" ? " · curbside wasn't possible at every stop, so this is the ordinary drive" : "")}
               {routing === "traffic" && preview!.measured === "road" ? " · road times for now; traffic is worked in when you save" : ""}
+              {preview!.learnedSeconds != null && Math.abs(preview!.learnedSeconds) >= 60 ? ` · ${spanOf(Math.round(Math.abs(preview!.learnedSeconds) / 60))} ${preview!.learnedSeconds > 0 ? "added" : "taken off"} from crew history` : ""}
             </>
           ) : ""}
         </div>

@@ -452,7 +452,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /** The plan kept at Arrived goes when the arrival does. */
-  const NO_PLAN = { plannedArriveAt: null, plannedStop: null, plannedMinutes: null, plannedDriveSeconds: null };
+  const NO_PLAN = { plannedArriveAt: null, plannedStop: null, plannedMinutes: null, plannedDriveSeconds: null, plannedBaseSeconds: null, plannedMeasured: null };
   /** The crew: arrived (on site), finished, or skipped it; or undo that. */
   const crewAction = async (req: FastifyRequest, id: string) => {
     const v = await findVisit(req, id);
@@ -469,6 +469,8 @@ const routes: FastifyPluginAsync = async (app) => {
     await db.update(visits).set({
       status: "on_site", startedAt: new Date(), updatedAt: new Date(),
       plannedArriveAt: plan?.arriveAt ?? null, plannedStop: plan?.stop ?? null, plannedMinutes: plan?.minutes ?? null, plannedDriveSeconds: plan?.leg ? Math.round(plan.leg.seconds) : null,
+      // The drive as measured, and how: what the learning from the crews' own drives compares the real drive with.
+      plannedBaseSeconds: plan?.base != null ? Math.round(plan.base) : null, plannedMeasured: plan?.leg ? plan.measured : null,
     }).where(eq(visits.id, v.id));
     return reply(req, v.id);
   });

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Fragment, useState } from "react";
-import { clock12 } from "@crewdesk/shared";
+import { LEARN_MIN_DRIVES, clock12, learnedText, type LearningInfo } from "@crewdesk/shared";
 import { useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead, Stat } from "@/components/ui";
 
@@ -19,7 +19,7 @@ type Stop = {
   planned: number; arrived: number; off: number; plannedMinutes: number | null; actualMinutes: number | null; betweenPlanned: number | null; betweenActual: number | null;
 };
 type Day = Summary & { date: string; crewId: string | null; crew: string; color: string | null; rows: Stop[] };
-type Report = { today: string; from: string; to: string; crews: { id: string; name: string }[]; totals: Summary; days: Day[] };
+type Report = { today: string; /** Drive times corrected from the crews' own drives: on, in use, and (for admins) what was learned. */ learning?: LearningInfo; from: string; to: string; crews: { id: string; name: string }[]; totals: Summary; days: Day[] };
 
 const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const dayText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
@@ -30,6 +30,24 @@ const offTone = (n: number | null) => (n == null ? undefined : n > 15 ? "bad" as
 const pct = (planned: number, actual: number) => (planned > 0 ? Math.round(((actual - planned) / planned) * 100) : null);
 const overText = (planned: number, actual: number) => { const p = pct(planned, actual); return p == null ? "" : p === 0 ? "as planned" : `${Math.abs(p)}% ${p > 0 ? "over" : "under"}`; };
 const hm = (min: number) => (min >= 90 ? `${(Math.round(min / 6) / 10).toString()} h` : `${Math.round(min)} min`);
+
+/** Where the learning from the crews' own drives stands, and where it is switched. */
+function LearningNote({ info }: { info: LearningInfo }) {
+  const m = info.model;
+  const soFar = m ? ` (${m.drives} so far)` : "";
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Learning from our crews</h2>
+      <p style={{ margin: 0 }}>
+        {info.on && info.ready ? <>Drive times are being corrected from your crews&apos; own drives. {m ? learnedText(m) : ""} </>
+          : info.on ? <>Learning from your crews is on. It starts correcting drive times once there are {LEARN_MIN_DRIVES} drives between stops to go on{soFar}. </>
+            : info.ready ? <>There is enough history to correct drive times from your crews&apos; own drives, and it isn&apos;t in use yet. {m ? learnedText(m) : ""} </>
+              : <>Crewdesk can correct drive times from your crews&apos; own drives once there are {LEARN_MIN_DRIVES} drives between stops to go on{soFar}. </>}
+        It&apos;s switched under <strong>Day plan</strong> on the <Link href="/dispatch">Dispatch Board</Link>.
+      </p>
+    </div>
+  );
+}
 
 /** What the numbers say, in sentences: which part of the plan to fix first. */
 function findings(t: Summary): string[] {
@@ -46,7 +64,7 @@ function findings(t: Summary): string[] {
   if (legs != null && t.between.legs >= 10 && Math.abs(legs) >= 10) {
     const each = Math.round((t.between.actual - t.between.planned) / t.between.legs);
     out.push(legs > 0
-      ? `The time between stops runs ${legs}% over the plan, about ${each} minute${each === 1 ? "" : "s"} a leg. This is the part traffic-aware drive times would improve; it also holds fuel stops and breaks the plan doesn't know about.`
+      ? `The time between stops runs ${legs}% over the plan, about ${each} minute${each === 1 ? "" : "s"} a leg. This is the part that Real roads with traffic and Learn from our crews improve; it also holds fuel stops and breaks the plan doesn't know about.`
       : `The time between stops runs ${-legs}% under the plan: the drive estimates are on the slow side.`);
   }
   if (!out.length) out.push("The plan is holding: the day's start, the time at stops and the time between them are all within 10% of what happened.");
@@ -97,6 +115,7 @@ export default function PlanVsActualPage() {
               <ul className="pva-list">{findings(t).map((f) => <li key={f}>{f}</li>)}</ul>
             </div>
           )}
+          {d?.learning && <LearningNote info={d.learning} />}
         </>
       )}
       {d && !d.days.length && (

@@ -2224,7 +2224,8 @@ Both boards work out about when a crew reaches each stop and when it gets back: 
   sheets** and the phone app's **Route Sheet** and work order list ("Stop 3 of 12, about 9:15 AM", to the nearest
   five minutes). Customers aren't sent these times.
 - **These are estimates.** Drive times don't know about traffic unless **Real roads with traffic** is on (see
-  **Drive Times With Traffic** below). A day is planned with the stop times known when that day began, so a stop
+  **Drive Times With Traffic** below), and they can be corrected from your own crews' drives (see **Learn From
+  Our Crews** below). A day is planned with the stop times known when that day began, so a stop
   that ran long doesn't quietly change the plan it's compared with.
 - **Planned versus actual:** when a tech taps **Arrived**, the plan for that stop is kept. The Dispatch Board then
   shows when they arrived beside when the route said they would, and the crew's heading says how the day is going
@@ -2270,6 +2271,51 @@ differently from one that starts at 9:30. It is off until an admin turns it on.
 - **If the service can't be reached,** or its answer doesn't fit the route, the route keeps its road times and
   nothing fails.
 - **Switching back:** pick **Real roads** and save. Nothing more is sent. The key stays saved for next time.
+
+### Learn From Our Crews
+
+Crewdesk can correct its drive times from your own crews' drives. It is off until an admin turns it on, and it
+changes nothing until there is enough history.
+
+- **What it learns from:** each time a tech taps **Completed** at one stop and **Arrived** at the next stop on
+  the route, the real time between the two taps is set beside the drive the route had planned. It needs saved
+  routes (stops ordered on a dispatch board) and techs tapping at the stops, not at the end of the day.
+- **What it works out:** two things. How long getting from one stop to the next takes **beyond the drive itself**
+  (packing up, walking back to the truck, parking), in minutes; and how the **drive itself** runs against the
+  map, as a percentage, for each weekday and part of the day (before 8 am, two-hour blocks to 6 pm, after 6 pm).
+  A weekday or time of day with few drives of its own leans on the rest. Where a crew's drives between stops are
+  all about the same length, the extra time is taken as packing up and parking, not as slow driving, so short
+  hops can't stretch the long drive from the shop.
+- **How much history:** at least **30 drives between stops, on 5 different days**, from the **last 8 weeks**.
+  Until then the settings say how far it has got ("12 of 30 drives between stops, on 2 of 5 days") and nothing
+  is corrected. Older drives drop out, so it follows the season.
+- **What is left out:** a drive with lunch in the plan between the two stops; stops reached out of route order;
+  a route that was re-planned between the two taps; a gap of more than 4 hours; and drives far off the rest (a
+  long break or an errand on the way, or a tap made late). Two work orders at one address aren't a drive. The
+  settings say how many were left out.
+- **Turning it on (admins):** Dispatch Board → **Day plan** → **Learn from our crews**, or New Dispatch →
+  **View → Routing and capacity…** → **Learn from our crews**. It shows what has been learned in a sentence
+  ("getting from one stop to the next takes about 2 min beyond the drive, and the drive itself takes 20% longer
+  than the map says"), how far off the plan was on those drives with and without the correction, and the drive
+  by time of day. Press **Correct drive times from our crews**. Turned on before there is enough history, it
+  starts by itself once there is.
+- **What changes:** drive times, and with them arrival times and the time back, on both boards, route sheets
+  and the phone app. Routes already saved for today and later are corrected at once; new ones as they're saved.
+  A crew's heading says how much: "+ 1.4 h drive (18 min added from crew history)". The minutes for packing up
+  and parking go on drives between stops only, not the drive from the shop or back to it. Miles, the map line
+  and the stop order from **Optimize** don't change. Days already worked keep the plan they were worked to.
+- **It works with every way of timing drives** (Estimates, Real roads, Real roads with traffic), and each is
+  learned on its own: after changing how drives are timed, it needs history made that way before it corrects
+  again. With traffic on, the traffic service's time is corrected, so what's learned is what the service misses.
+- **Limits:** the minutes added for packing up and parking are never more than 10 a drive, and the drive itself
+  is never scaled below 60% or above twice what was measured. A few odd days can't run away with the plan.
+- **Kept up to date:** it's worked out again every night. **Learn again now** does it on the spot. Crewdesk
+  always learns from the drive as it was measured, never from its own corrected time, so it doesn't drift.
+- **Nothing leaves Crewdesk.** It uses only your own crews' taps and your own routes.
+- **Turning it off:** **Stop correcting drive times** in the same place. Saved routes for today and later go
+  back to the drives as measured. What was learned is kept, and it keeps counting drives.
+- **Planned vs actual** has a **Learning from our crews** line that says whether it's in use and what was
+  learned. If **Time between stops** on that report runs well over plan, this is the setting that fixes it.
 
 ### Dispatch Board (From the Crewdesk Plan)
 

@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { AutomationAction, AutomationDef, CustomValues, InvoiceLayout, FormAnswers, FormChange, FormDef, FormSignature, FormSignatures, LateFeeRule, SendSchedule, TodoRule, BillingSettings, Bracket, Tier, AccountingSettings, AttendanceRules, HolidayRule, HolidayRules, NotificationLink, PtoTier, QuizQuestion, RoleAccess, FleetSettings, ReviewProgram, LawnArea, ServiceLawnArea, PropertyBuiltin, MeasureShape, MeasureImagerySettings, WeatherSettings, ChemicalNoticeSettings, TemplateDefaults } from "@crewdesk/shared";
+import type { AutomationAction, AutomationDef, CustomValues, InvoiceLayout, FormAnswers, FormChange, FormDef, FormSignature, FormSignatures, LateFeeRule, SendSchedule, TodoRule, BillingSettings, Bracket, Tier, AccountingSettings, AttendanceRules, HolidayRule, HolidayRules, NotificationLink, PtoTier, QuizQuestion, RoleAccess, FleetSettings, ReviewProgram, LawnArea, ServiceLawnArea, PropertyBuiltin, MeasureShape, MeasureImagerySettings, WeatherSettings, ChemicalNoticeSettings, TemplateDefaults, DriveModel } from "@crewdesk/shared";
 import {
   type AnyPgColumn,
   boolean,
@@ -2688,6 +2688,12 @@ export const visits = pgTable(
     plannedStop: integer("planned_stop"),
     plannedMinutes: integer("planned_minutes"),
     plannedDriveSeconds: integer("planned_drive_seconds"),
+    /**
+     * The same drive as it was measured, before anything learned from the crews' own drives was added (null: nothing
+     * was), and how it was measured ("estimate", "road", "traffic"). What the learning compares the real drive with.
+     */
+    plannedBaseSeconds: integer("planned_base_seconds"),
+    plannedMeasured: text("planned_measured"),
     /** Where the phone was when it was marked completed (when location was allowed). */
     completedLat: doublePrecision("completed_lat"),
     completedLng: doublePrecision("completed_lng"),
@@ -3782,6 +3788,10 @@ export const dispatchRoutes = pgTable(
     measured: text("measured"),
     /** How much of the drive time is traffic, for a route timed with traffic (null otherwise). */
     trafficSeconds: integer("traffic_seconds"),
+    /** How much of the drive time was added (or taken off) from what the crews' own drives have shown (null: nothing was). */
+    learnedSeconds: integer("learned_seconds"),
+    /** The drive back to the end as it was measured, before that correction (null: nothing was added). */
+    endBaseSeconds: integer("end_base_seconds"),
     /** The line to draw, as [lat, lng] points (road routes only). */
     geometry: jsonb("geometry").$type<[number, number][]>(),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
@@ -3819,6 +3829,23 @@ export const trafficUsage = pgTable(
   (t) => [uniqueIndex("traffic_usage_company_month_idx").on(t.companyId, t.month)],
 );
 
+/**
+ * What a company's own drives have shown, for one way of measuring ("estimate", "road", "traffic"): how much longer
+ * getting from one stop to the next takes than the measured drive, by weekday and time of day. Worked out again
+ * each night from the last weeks of Arrived and Completed taps (lib/driveLearning.ts).
+ */
+export const driveLearning = pgTable(
+  "drive_learning",
+  {
+    id: id(),
+    companyId: companyId(),
+    method: text("method").notNull(),
+    model: jsonb("model").$type<DriveModel>().notNull(),
+    fittedAt: timestamp("fitted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("drive_learning_company_method_idx").on(t.companyId, t.method)],
+);
+
 /** One stop on a route: a work order or a to-do (each can be on one route). `stopOrder` only sorts; stops are numbered 1…n when shown. */
 export const dispatchStops = pgTable(
   "dispatch_stops",
@@ -3831,6 +3858,8 @@ export const dispatchStops = pgTable(
     /** The drive into this stop (null for a stop with no location, or the first stop of a route with no start). */
     driveSeconds: integer("drive_seconds"),
     driveMeters: doublePrecision("drive_meters"),
+    /** The drive as it was measured, before anything learned from the crews' own drives was added (null: nothing was). */
+    baseSeconds: integer("base_seconds"),
     /** A locked stop keeps its place when the route is optimized. */
     locked: boolean("locked").notNull().default(false),
   },
