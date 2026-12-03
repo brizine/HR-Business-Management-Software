@@ -196,8 +196,9 @@ address and mobile number on file, never to one Claude was told):
   delivery choices unless you say otherwise. It's then marked as sent, as from the estimate's Send button.
 - **An invoice**, by email (to the customer and contacts marked to get invoices, with the PDF and a pay link), onto
   the print queue to be mailed (Invoices → To mail), or both. Exactly as the invoice's Send button does: a draft
-  gets its number, credit or a prepayment on the account is used first, a text goes too when the customer gets
-  invoices by text, and **autopay then charges the card or bank account on file**. The preview says when it will.
+  gets its number, credit or a prepayment on the account is used first, a text with the pay link goes too when the
+  customer gets invoices by text, and **autopay then charges the card or bank account on file**. The preview says
+  when it will.
 - **A text** to a customer, in your words, from the business's texting number (it shows in their texts in Crewdesk).
   Customers who replied STOP can't be texted.
 - **An email** to a customer, in your words, inside your letterhead with the footer and an unsubscribe link. It's
@@ -250,9 +251,9 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
   - **read invoices, payments and estimates**;
   - **make draft invoices**, with lines you give or from finished work orders (one per customer and property);
     they aren't sent;
-  - **send invoices**: exactly as the invoice's Send button (by email and/or the print queue; a draft gets its
-    number, credit and prepayments are used first, and **autopay then charges the card on file**). Give this only
-    to programs you trust to send to customers;
+  - **send invoices**: exactly as the invoice's Send button (by email and/or the print queue, and a text when the
+    customer gets invoices by text; a draft gets its number, credit and prepayments are used first, and **autopay
+    then charges the card on file**). Give this only to programs you trust to send to customers;
   - **read the KPI Cockpit**;
   - **add and remove webhooks**.
 - A key acts as the admin who made it, within what it's allowed. It stops working when it's **revoked**, when it
@@ -487,8 +488,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
 
 - **Customers** (Operations → Customers), laid out like Homeworks' Customers page but compact:
   - **Header row:** the **Customers | Properties** tabs, **Export** (a spreadsheet of every matching customer, with
-    the columns you show, in your order), **Print**, **⋯** (sample customers, the test company, custom fields)
-    and **+ New** (customer, lead or property).
+    the columns you show, in your order), **Print** and **+ New** (customer, lead or property). Custom fields are
+    in Settings → Custom Fields, the test company is in the menu under your name, and sample customers are in
+    Settings → Customers & billing.
   - **Status tabs with counts:** **Customers**, **Leads**, **Inactive**, **All**. They replace Homeworks' big
     boxes, and the counts follow your search and filters.
   - **Quick search:** name, phone, email, service address or customer number.
@@ -577,8 +579,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     - **Customer Info** (it used to be called Main Info): type, name, **Cell Phone**, email, billing address, tags and
       **Preferred payment** (how they usually pay: **Autopay credit card** to start, **Autopay ACH (bank account)**,
       **Credit card on file** or **ACH on file** (charged by the office), online from the invoice, check, cash or
-      other; it carries down to their properties unless a property picks its own), **Invoice delivery** (tick email,
-      paper or text; at least one), **Pre Visit Notification** (no notice, text, email or call ahead), the **Don't
+      other; it carries down to their properties unless a property picks its own), **Invoice delivery** (tick text,
+      email or paper; at least one. A new customer starts on **Text**: the form ticks Text while there's a cell phone,
+      Email when there's only an email, Paper when there's only a billing address, until you tick a box yourself),
+      **Pre Visit Notification** (no notice, text, email or call ahead), the **Don't
       require a card on file for this customer** switch, your **custom fields** for customers, and **Other contacts** (a
       spouse, property manager or accounts payable, with their email and phone; **gets invoices** marks one copied on
       their invoices). **Show more** adds
@@ -727,7 +731,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   or removed is recorded with who did it and when.
 - **Reasons for going inactive** (Settings → Customers, admins): add, rename, reorder (drag one by its handle, the six dots), mark as the customer's or
   your decision, require a comment, or make a reason inactive so it's no longer offered.
-- **Sample customers** (admins, top of the Customers page): **Load sample customers** adds 10 made-up accounts
+- **Sample customers** (admins, Settings → Customers & billing): **Load sample customers** adds 10 made-up accounts
   plus 2 tenants, tagged Sample, covering the tricky cases (paper invoices, a landlord with tenants, a property
   manager, a PO-number account, an HOA, two properties, a prepay customer and a lead outside the service area).
   Their emails use example.com, so nothing reaches a real person. **Remove sample customers** deletes them all.
@@ -964,9 +968,14 @@ billing; admins change prices).
   blank to use your usual terms.
 - **Drafts and numbers:** an invoice is a draft until it's sent; it gets its number the first time it's sent, so
   drafts never use up numbers. Drafts can be deleted.
-- **Send:** choose **Email** (the PDF goes to the customer's email, or another address you type, and to any contacts
-  marked "copy on invoices"; replies go to the company email in Company Info) and/or **Paper** (adds it to the **To
-  mail** list). Text delivery comes in Phase 2. **Send again** re-sends a corrected or lost invoice.
+- **Send:** **Text** is the default: it starts ticked whenever the customer can get a text (a mobile number on file,
+  texting connected in Settings → Integrations, and they haven't replied STOP), and texts them the pay link; you can
+  type another number. **Email** sends the PDF to the customer's email, or another address you type, and to any
+  contacts marked "copy on invoices" (replies go to the company email in Company Info); it starts ticked when a text
+  can't go, when the customer is set to get both, or when contacts get copies. **Paper** adds it to the **To mail**
+  list; it starts ticked when the customer is set to paper or nothing else can go. Tick any mix. The text's wording
+  is the invoice text in Resources → Templates (Crewdesk's own unless you pick another); if the text doesn't go, the
+  invoice still counts as sent and the page says why. **Send again** re-sends a corrected or lost invoice.
 - **Paper invoices:** Billing → Invoices → **To mail** lists what's waiting, in ZIP order. **Print selected (PDF)**
   makes one PDF with a cover sheet; each invoice is laid out for a #10 double-window envelope (your return address in
   the top window, the customer's billing address in the bottom one) with a tear-off stub to send back with a check.
@@ -1165,8 +1174,8 @@ Late fees are **off** until an admin turns them on in **Settings → Customers &
 - **Rules are set at sending.** An invoice gets the steps in force on the day it's first sent. Changing the steps
   later only affects invoices sent after that. Invoices sent before late fees were turned on never get them.
 - **Paid invoices** get no fee. A bank payment that's still clearing counts as paid.
-- **Email.** With **Email the customer** ticked, a customer who gets invoices by email is told when a fee is added,
-  with the new balance and a pay link. The office gets a notification listing the fees added.
+- **Email.** With **Email the customer** ticked, a customer who gets invoices by email or by text (and has an email
+  on file) is told by email when a fee is added, with the new balance and a pay link. The office gets a notification listing the fees added.
 - **Per customer.** On a customer's page, open **Invoice settings → Change late fees or auto-send**. Choose the
   company default, **No late fees**, or the customer's own steps.
 - **Waive.** The invoice page has a **Late fees** box with the steps it got and their dates, plus any fees added.
@@ -1180,13 +1189,14 @@ Auto-send is **off** until an admin turns it on in **Settings → Customers & bi
 - **Schedule.** Choose daily (every day, or weekdays only), weekly (pick the days), or monthly (a date such as the 1st
   or the last day, or a weekday such as the first Monday). Also choose the hour it runs.
 - **What it does.** On a send day, each customer's **draft** invoices are sent the way that customer gets invoices.
-  Customers with an email get them by email with a pay link. Customers set to paper, or with no email, go on the
-  **To mail** list. Drafts with a $0 total are skipped.
+  Customers set to text get a text with the pay link (when they have a mobile number and haven't replied STOP).
+  Customers set to email get them by email with a pay link. Customers set to paper, or with no way to text or email
+  them, go on the **To mail** list. Drafts with a $0 total are skipped.
 - **Finished work orders.** With **First make invoices for their finished work orders** ticked, completed work
   orders that aren't on an invoice yet become invoices and go out in the same run.
 - **Once a day.** Each company's run happens once a day. A draft made after the run waits for the next send day.
 - **Summary.** The office gets a notification listing what went out and anything that couldn't, such as a missing
-  PO number.
+  PO number or a text that didn't go.
 - **Per customer.** On the customer's page, choose the company default, **Don't send automatically**, or their own
   schedule. An invoice that went out this way shows **Sent automatically** under Delivery.
 
@@ -1293,8 +1303,9 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   - The totals show the subtotal, discount, tax and total, and (for the office only) the amount per visit, budgeted
     hours, our cost and the estimated profit and margin. Add **Terms**, **Notes for the customer** and **Internal
     notes**.
-- **Send:** tick **Email**, **Text** or both. They start ticked the way the customer gets things (their delivery
-  choices), and you can type another email address or mobile number. The email has the PDF and a link. The text has
+- **Send:** tick **Text**, **Email** or both. **Text** is the default: it starts ticked whenever the customer can get
+  a text (a mobile number, texting connected, no STOP). **Email** starts ticked when a text can't go, or when the
+  customer is set to get both. You can type another mobile number or email address. The email has the PDF and a link. The text has
   the link and each service's **price per application** (for example "Fertilizer & weed control $65.00 per
   application (7 applications); Grub control $85.00 (optional)"), not the package total. A customer with no email can
   be sent it by text alone. Texting needs Talkroute connected (Settings → Integrations); a customer who replied STOP
@@ -1539,8 +1550,9 @@ Invoice Layout under Invoices).
 - **Text Templates:** plain text (emoji are fine), with the list on the left and a preview that shows how many
   texts one send takes: 160 characters fit in one, or 70 once there's an emoji or special character.
 - **Defaults:** which template goes out when you **Send** an invoice or estimate, and when a customer pays
-  online; whether the PDF is attached; and your **review link** for `{{REVIEW_PAGE}}`. The text goes to customers
-  whose invoices are set to go **by text**, once texting is connected (admins).
+  online; whether the PDF is attached; and your **review link** for `{{REVIEW_PAGE}}`. An invoice or estimate text
+  goes when **Text** is ticked in its Send box (it starts ticked whenever the customer can get a text), and on
+  auto-send to customers whose invoices are set to go **by text** (admins).
 
 ### Texting Customers
 

@@ -215,31 +215,28 @@ function DepositBox({ e, onChange }: { e: any; onChange: (msg: string) => void }
 }
 
 function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) => void; onClose: () => void }) {
-  const st = e.sendTo ?? { email: e.customer.email, mobile: null, delivery: ["email"], textOptOut: false, texting: false };
+  const st = e.sendTo ?? { email: e.customer.email, mobile: null, delivery: [], textOptOut: false, texting: false };
   const canText = st.texting && !st.textOptOut;
-  // Ticked the way the customer likes to get things (email when they have an address; text when they want texts and have a mobile).
-  const [byEmail, setByEmail] = useState<boolean>(!!st.email || !(canText && st.mobile));
-  const [byText, setByText] = useState<boolean>(canText && !!st.mobile && (st.delivery.includes("text") || !st.email));
+  // Text is the default whenever they can get one; email when a text can't go, or when they asked for both.
+  const textable = canText && !!st.mobile;
+  const [byText, setByText] = useState<boolean>(textable);
+  const [byEmail, setByEmail] = useState<boolean>(!textable || (!!st.email && st.delivery.includes("email") && st.delivery.includes("text")));
   const [to, setTo] = useState("");
   const [phone, setPhone] = useState("");
   const [message, setMessage] = useState("");
   const { busy, error, run } = useAction();
-  const via = [...(byEmail ? ["email"] : []), ...(byText ? ["text"] : [])];
+  const via = [...(byText ? ["text"] : []), ...(byEmail ? ["email"] : [])];
   return (
     <form className="card stack" onSubmit={(ev) => {
       ev.preventDefault();
       run(async () => {
         const r = await api<{ textError: string | null }>(`/estimates/${e.id}/send`, { body: { via, emailTo: byEmail ? to || undefined : undefined, textTo: byText ? phone || undefined : undefined, message: message || undefined } });
-        onDone(r.textError ? `Sent by email, but the text didn't go: ${r.textError}` : undefined);
+        onDone(r.textError ? (byEmail ? `Sent by email, but the text didn't go: ${r.textError}` : `The text didn't go: ${r.textError}. Send it again, or by email.`) : undefined);
       });
     }}>
       <h2 style={{ fontSize: 16, margin: 0 }}>{e.sentAt ? "Send Again" : "Send"} Estimate {e.number}</h2>
-      <p className="muted" style={{ margin: 0 }}>The email has the PDF and a link; the text has the link and each service&apos;s price per application. On the link they can see it, choose any add-ons and accept, decline or ask for changes. You&apos;ll get a notification when they answer.</p>
+      <p className="muted" style={{ margin: 0 }}>The text has the link and each service&apos;s price per application; the email has the PDF and the link. On the link they can see it, choose any add-ons and accept, decline or ask for changes. You&apos;ll get a notification when they answer.</p>
       <div className="formgrid">
-        <div className="stack" style={{ gap: 6 }}>
-          <label className="check"><input type="checkbox" checked={byEmail} onChange={(ev) => setByEmail(ev.target.checked)} /> Email</label>
-          {byEmail && <label>To<input type="email" placeholder={st.email ?? "Their email address"} value={to} onChange={(ev) => setTo(ev.target.value)} required={!st.email} /><span className="muted" style={{ fontSize: 12 }}>{st.email ? `Blank: ${st.email}` : "This customer has no email on file"}</span></label>}
-        </div>
         <div className="stack" style={{ gap: 6 }}>
           <label className="check" title={!st.texting ? "Connect texting in Settings → Integrations" : st.textOptOut ? "They replied STOP to texts" : undefined}>
             <input type="checkbox" checked={byText} disabled={!canText} onChange={(ev) => setByText(ev.target.checked)} /> Text
@@ -248,11 +245,15 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
           {st.texting && st.textOptOut && <span className="muted" style={{ fontSize: 12 }}>They replied STOP to texts.</span>}
           {byText && <label>Mobile<input type="tel" placeholder={st.mobile ? formatPhone(st.mobile) : "Their mobile number"} value={phone} onChange={(ev) => setPhone(ev.target.value)} required={!st.mobile} /><span className="muted" style={{ fontSize: 12 }}>{st.mobile ? `Blank: ${formatPhone(st.mobile)}` : "This customer has no mobile number on file"}</span></label>}
         </div>
+        <div className="stack" style={{ gap: 6 }}>
+          <label className="check"><input type="checkbox" checked={byEmail} onChange={(ev) => setByEmail(ev.target.checked)} /> Email</label>
+          {byEmail && <label>To<input type="email" placeholder={st.email ?? "Their email address"} value={to} onChange={(ev) => setTo(ev.target.value)} required={!st.email} /><span className="muted" style={{ fontSize: 12 }}>{st.email ? `Blank: ${st.email}` : "This customer has no email on file"}</span></label>}
+        </div>
       </div>
       {byEmail && <label>Message in the email (optional)<textarea rows={3} value={message} onChange={(ev) => setMessage(ev.target.value)} placeholder="Thanks for having us out today. Here's the estimate we talked about." /></label>}
       <ErrorBox error={error} />
       <div className="row">
-        <button className="btn primary" disabled={busy || !via.length}>{busy ? "Sending…" : via.length === 2 ? "Send by Email and Text" : via[0] === "text" ? "Send by Text" : "Send by Email"}</button>
+        <button className="btn primary" disabled={busy || !via.length}>{busy ? "Sending…" : via.length === 2 ? "Send by Text and Email" : via[0] === "text" ? "Send by Text" : "Send by Email"}</button>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
       </div>
     </form>

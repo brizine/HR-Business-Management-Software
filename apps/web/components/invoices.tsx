@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  INCOME_ACCOUNTS, INVOICE_STATUS_LABELS, formatMoney, invoiceTotals, lineAmount, lineTaxRate, priceFor, taxRateFor, type EstimateDepositSettings, type InvoiceStatus, lineTextFor, rewordForArea, withAreaNote,
+  INCOME_ACCOUNTS, INVOICE_STATUS_LABELS, formatMoney, formatPhone, formatPhoneTyping, invoiceTotals, lineAmount, lineTaxRate, priceFor, taxRateFor, type EstimateDepositSettings, type InvoiceStatus, lineTextFor, rewordForArea, withAreaNote,
 } from "@crewdesk/shared";
 import Link from "next/link";
 import { api, fmtDate, today } from "@/lib/api";
@@ -230,36 +230,54 @@ export function InvoiceFields({ value, onChange, lockCustomer, fresh }: { value:
   );
 }
 
-/** Choose how to send: email (to the customer, or another address) and/or paper (print queue). */
-export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: () => void; onClose: () => void }) {
-  const pref: string[] = invoice.customer.delivery ?? ["email"];
-  const [email, setEmail] = useState(pref.includes("email") && !!invoice.customer.email);
-  const [paper, setPaper] = useState(pref.includes("paper") || !invoice.customer.email);
+/**
+ * Choose how to send: a text with the pay link (ticked whenever the customer can get one), email (to the customer, or
+ * another address) and/or paper (print queue). Email is ticked when a text can't go, when they asked for both, or when
+ * contacts get copies; paper when they asked for it or nothing else can go.
+ */
+export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: (msg?: string) => void; onClose: () => void }) {
+  const cust = invoice.customer;
+  const pref: string[] = cust.delivery ?? [];
+  const canText = !!invoice.texting && !cust.textOptOut;
+  const textable = canText && !!cust.mobile;
+  const [text, setText] = useState(textable);
+  const [email, setEmail] = useState(!!cust.email && (!textable || (pref.includes("email") && pref.includes("text")) || !!cust.copies?.length));
+  const [paper, setPaper] = useState(pref.includes("paper") || (!textable && !cust.email));
+  const [phone, setPhone] = useState("");
   const [to, setTo] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const resend = !!invoice.number;
+  const why = !invoice.texting ? "texting isn't connected (Settings → Integrations)" : cust.textOptOut ? "they replied STOP to texts" : null;
   return (
     <form className="card stack" onSubmit={async (e) => {
       e.preventDefault();
-      const via = [email && "email", paper && "paper"].filter(Boolean);
-      if (!via.length) return setError("Choose email, paper or both");
+      const via = [text && "text", email && "email", paper && "paper"].filter(Boolean) as string[];
+      if (!via.length) return setError("Choose text, email or paper");
       setBusy(true); setError(null);
-      try { await api(`/invoices/${invoice.id}/send`, { body: { via, emailTo: to || undefined, message: message || undefined } }); onDone(); }
-      catch (err) { setError((err as Error).message); } finally { setBusy(false); }
+      try {
+        const r = await api<{ textError?: string | null }>(`/invoices/${invoice.id}/send`, { body: { via, textTo: text ? phone || undefined : undefined, emailTo: email ? to || undefined : undefined, message: message || undefined } });
+        const went = [text && !r.textError && "texted", email && "emailed", paper && "added to the print queue"].filter(Boolean);
+        onDone(r.textError ? `${went.length ? `Sent (${went.join(" and ")}), but the` : "Sent, but the"} text didn't go: ${r.textError}` : `Sent: ${went.join(" and ")}.`);
+      } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
     }}>
       <h2 style={{ fontSize: 16, margin: 0 }}>{resend ? "Send Again" : "Send Invoice"}</h2>
       {!resend && <p className="muted" style={{ margin: 0 }}>Sending gives the invoice its number.</p>}
-      <label className="check"><input type="checkbox" checked={email} onChange={(e) => setEmail(e.target.checked)} /> Email the PDF to {invoice.customer.email ?? <em>no email on file</em>}{invoice.customer.copies?.length ? `, copying ${invoice.customer.copies.map((c: any) => c.email).join(", ")}` : ""}</label>
+      <label className="check"><input type="checkbox" checked={text} disabled={!canText} onChange={(e) => setText(e.target.checked)} /> Text the pay link to {cust.mobile ? formatPhone(cust.mobile) : <em>no mobile number on file</em>}{why && <span className="muted"> (not now: {why})</span>}</label>
+      {text && (
+        <div className="formgrid">
+          <label>Text a different number instead (optional)<input type="tel" value={phone} onChange={(e) => setPhone(formatPhoneTyping(e.target.value))} placeholder={cust.mobile ? formatPhone(cust.mobile) : "Mobile number"} /></label>
+        </div>
+      )}
+      <label className="check"><input type="checkbox" checked={email} onChange={(e) => setEmail(e.target.checked)} /> Email the PDF to {cust.email ?? <em>no email on file</em>}{cust.copies?.length ? `, copying ${cust.copies.map((c: any) => c.email).join(", ")}` : ""}</label>
       {email && (
         <div className="formgrid">
-          <label>Send to a different address instead (optional)<input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder={invoice.customer.email ?? ""} /></label>
+          <label>Send to a different address instead (optional)<input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder={cust.email ?? ""} /></label>
           <label>Message (optional)<textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} /></label>
         </div>
       )}
       <label className="check"><input type="checkbox" checked={paper} onChange={(e) => setPaper(e.target.checked)} /> Paper: add it to the print queue to mail</label>
-      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Text messages arrive in Phase 2.</p>
       <ErrorBox error={error} />
       <div className="row"><button className="btn primary" disabled={busy}>{resend ? "Send again" : "Send"}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
     </form>

@@ -12,7 +12,6 @@ import { useCustomFields } from "@/components/custom-fields";
 import {
   BUILT_IN_VIEWS, Cell, ColumnPicker, CrmTabs, FilterChips, FilterEditor, Popover, allColumns, cellText, readLocal, writeLocal, type Col, type ListView,
 } from "@/components/customer-list";
-import { openTestCompany, useTestCompany } from "@/components/test-company";
 import { CopyPhones, EmailComposer } from "@/components/customer-messages";
 import { BulkText } from "@/components/texting";
 import { DocumentSender } from "@/components/marketing-docs";
@@ -29,10 +28,10 @@ type ListResponse = { total: number; rows: any[]; counts: { active: number; lead
  * Everything chosen is kept in the address, so Back, refresh and sharing a link keep the view.
  */
 function Customers() {
-  const { me, can } = useAuth();
+  const { me } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
-  const { tags, reload: reloadTags } = useTags();
+  const { tags } = useTags();
   const custom = useCustomFields("customer").data ?? [];
   const services = (useApi<{ id: string; name: string; active: boolean }[]>("/service-types").data ?? []).map((x) => ({ id: x.id, name: x.name }));
   const uid = me?.user.id ?? "anon";
@@ -169,11 +168,7 @@ function Customers() {
   });
 
   const [adding, setAdding] = useState<null | "active" | "lead">(null);
-  const [samples, setSamples] = useState(false);
   useNewForm(() => setAdding("active"));
-  const testCo = useTestCompany();
-  const test = testCo.data && !testCo.data.isTest && testCo.data.exists && testCo.data.canOpen ? testCo.data : null;
-  const switching = useAction();
   const total = list.data?.total ?? 0;
   const from = total ? (page - 1) * size + 1 : 0;
   const to = Math.min(page * size, total);
@@ -195,15 +190,6 @@ function Customers() {
         </Popover>
         <button className="btn no-print" disabled={exporting.busy} onClick={() => exportCsv()}><Icon name="download" size={14} /> Export</button>
         <button className="btn no-print" onClick={() => window.print()}><Icon name="print" size={14} /> Print</button>
-        {(test || can("admin", "customers")) && (
-          <Popover label={<Icon name="more" size={16} />} title="More" open={open === "more"} setOpen={toggle("more")} align="right" buttonClass="btn no-print">
-            <div className="cl-menu">
-              {can("admin", "customers") && <button type="button" onClick={() => { setSamples(true); setOpen(null); }}>Sample customers…</button>}
-              {test && <button type="button" disabled={switching.busy} onClick={() => switching.run(openTestCompany)}>Open test company</button>}
-              <Link href="/custom-fields">Custom fields…</Link>
-            </div>
-          </Popover>
-        )}
         <Popover label={<><Icon name="plus" size={14} /> New ▾</>} open={open === "new"} setOpen={toggle("new")} align="right" buttonClass="btn primary no-print">
           <div className="cl-menu">
             <button type="button" onClick={() => { setAdding("active"); setOpen(null); }}>Customer</button>
@@ -212,8 +198,7 @@ function Customers() {
           </div>
         </Popover>
       </PageHead>
-      <ErrorBox error={switching.error ?? exporting.error} />
-      {samples && <SampleCustomersCard onChange={() => { list.reload(); reloadTags(); }} onClose={() => setSamples(false)} />}
+      <ErrorBox error={exporting.error} />
       {adding && <AddCustomer key={adding} tags={tags} lead={adding === "lead"} onCancel={() => setAdding(null)} onSaved={(id) => router.push(`/customers/${id}`)} />}
       {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}
       {sending === "email" && (
@@ -338,7 +323,7 @@ function Customers() {
               </tr>
             ))}</tbody>
           </table>
-        ) : list.loading ? <Empty>Loading…</Empty> : <Empty>{filters.length || params.get("q") ? "No customers match. Change or clear the filters." : status === "lead" ? "No leads." : "No customers yet. Add one, or load the sample customers to try things out."}</Empty>}
+        ) : list.loading ? <Empty>Loading…</Empty> : <Empty>{filters.length || params.get("q") ? "No customers match. Change or clear the filters." : status === "lead" ? "No leads." : "No customers yet. Add one with New."}</Empty>}
         {total > 0 && (
           <div className="cl-pager no-print">
             <span className="muted">{from.toLocaleString()}–{to.toLocaleString()} of {total.toLocaleString()}</span>
@@ -386,32 +371,6 @@ function AddCustomer({ tags, lead, onCancel, onSaved }: { tags: any[]; lead?: bo
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
       </div>
     </form>
-  );
-}
-
-/** Admins: load or remove the 10 sample customers used for testing. */
-function SampleCustomersCard({ onChange, onClose }: { onChange: () => void; onClose: () => void }) {
-  const samples = useApi<{ count: number }>("/crm/sample-customers");
-  const { busy, error, run } = useAction();
-  if (!samples.data) return null;
-  const count = samples.data.count;
-  return (
-    <div className="card row" style={{ justifyContent: "space-between" }}>
-      <div>
-        <strong>Sample customers</strong>
-        <div className="muted">
-          {count ? `${count} sample customers are loaded (tagged Sample). Remove them before real customers move over.`
-            : "Load 10 made-up accounts (plus 2 tenants) that cover the tricky cases: paper invoices, a landlord with tenants, a property manager, a PO-number account, an HOA and more."}
-        </div>
-        <ErrorBox error={error} />
-      </div>
-      {count ? (
-        <button className="btn danger" disabled={busy} onClick={() => confirm("Remove all sample customers and their properties?") && run(async () => { await api("/crm/sample-customers", { method: "DELETE" }); samples.reload(); onChange(); })}>Remove sample customers</button>
-      ) : (
-        <button className="btn" disabled={busy} onClick={() => run(async () => { await api("/crm/sample-customers", { method: "POST" }); samples.reload(); onChange(); })}>Load sample customers</button>
-      )}
-      <button type="button" className="btn" aria-label="Close" onClick={onClose}><Icon name="close" size={14} /></button>
-    </div>
   );
 }
 

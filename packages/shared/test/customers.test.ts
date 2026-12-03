@@ -11,7 +11,11 @@ describe("customers", () => {
 
   it("needs a name and an address for each delivery method", () => {
     const ok = customerSchema.safeParse({ firstName: "Jane", lastName: "Example", email: "Jane@Example.com", phone: "4055550100" });
-    expect(ok.success && ok.data).toMatchObject({ email: "jane@example.com", phone: "(405) 555-0100", delivery: ["email"], billingState: "OK", status: "active" });
+    expect(ok.success && ok.data).toMatchObject({ email: "jane@example.com", phone: "(405) 555-0100", delivery: ["text"], billingState: "OK", status: "active" });
+    // Text is the default; without a cell phone, email; without either, paper to the billing address.
+    expect(customerSchema.parse({ lastName: "Doe", email: "a@b.co" }).delivery).toEqual(["email"]);
+    expect(customerSchema.parse({ lastName: "Doe", billingStreet: "1 Main St" }).delivery).toEqual(["paper"]);
+    expect(customerSchema.parse({ lastName: "Doe", email: "a@b.co", delivery: ["email", "text"], phone: "4055550100" }).delivery).toEqual(["email", "text"]);
     const issues = (input: object) => { const r = customerSchema.safeParse(input); return r.success ? [] : r.error.issues.map((i) => i.path.join(".")); };
     expect(issues({ delivery: ["email"] })).toEqual(expect.arrayContaining(["lastName", "email"]));
     expect(issues({ lastName: "Doe", delivery: ["paper", "text"] })).toEqual(expect.arrayContaining(["billingStreet", "phone"]));

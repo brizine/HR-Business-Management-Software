@@ -3,7 +3,7 @@ import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql, typ
 import { z } from "zod";
 import {
   DEFAULT_BILLING_SETTINGS, autoSendSettingsSchema, billingSettingsSchema, customerName, effectiveLateFeeRules, lateFeeSettingsSchema, estimateDepositSettingsSchema, estimateReminderSettingsSchema, formatAddress, formatMoney, invoiceSchema, invoiceTotals, isOverdue, lineAmount, paymentSchema, taxBreakdown,
-  invoiceBalance, sendInvoiceSchema, systemTemplate, termsLabel, voidSchema, type InvoiceInput, type InvoiceLayout,
+  invoiceBalance, sendInvoiceSchema, systemTemplate, termsLabel, toE164, voidSchema, type InvoiceInput, type InvoiceLayout, type InvoiceSendVia,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { newRecordCustom, updatedCustom } from "../lib/customFields";
@@ -20,6 +20,7 @@ import { batchPdf, billToLines, invoicePdf, type PdfCompany, type PdfInvoice } f
 import { invoiceLayoutFor, layoutExtras } from "../lib/invoiceLayouts";
 import { emailTransport } from "../lib/channels";
 import { messageTemplates, sendTemplateEmail, sendTemplateText } from "../lib/templates";
+import { textNumberFor, textingConfig } from "../lib/texting";
 import { randomToken } from "../lib/crypto";
 import { storage } from "../lib/storage";
 import { queueBillingSync, syncCredit, syncInvoice, syncInvoiceAndPayments, syncPayment, syncStatus } from "../lib/billingSync";
@@ -96,10 +97,10 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&
 
 /**
  * Sends an invoice: numbers a draft (and gives it the late fee rules in force), uses any credit and
- * prepayment, emails the PDF with a pay link and/or puts it in the print queue, then autopay. Used
+ * prepayment, texts the pay link, emails the PDF with a pay link and/or puts it in the print queue, then autopay. Used
  * by "Send" and by the auto-send schedule (`by` is null then).
  */
-export async function sendInvoice(companyId: string, invoiceId: string, body: { via: ("email" | "paper")[]; emailTo?: string; message?: string }, by: string | null, opts: { auto?: boolean } = {}) {
+export async function sendInvoice(companyId: string, invoiceId: string, body: { via: InvoiceSendVia[]; emailTo?: string; textTo?: string | null; message?: string }, by: string | null, opts: { auto?: boolean } = {}) {
   const [first] = await db.select().from(invoices).where(and(eq(invoices.id, invoiceId), eq(invoices.companyId, companyId)));
   if (!first) throw new HttpError(404, "Invoice not found");
   if (first.status === "void") throw new HttpError(400, "A void invoice can't be sent");
@@ -109,7 +110,15 @@ export async function sendInvoice(companyId: string, invoiceId: string, body: { 
   const to = body.emailTo ?? cust.email;
   if (wantsEmail && !to) throw new HttpError(400, "This customer has no email address. Add one, or send it by paper");
   const transport = emailTransport();
-  if (wantsEmail && !transport) throw new HttpError(400, "Email isn't set up on this server yet, so it can't be emailed. Send it by paper for now");
+  if (wantsEmail && !transport) throw new HttpError(400, "Email isn't set up on this server yet, so it can't be emailed. Send it by text or paper for now");
+  // A text with the pay link: checked before anything goes, like an estimate's.
+  const wantsText = body.via.includes("text");
+  const phone = wantsText ? (body.textTo ? toE164(body.textTo) : textNumberFor(cust)) : null;
+  if (wantsText) {
+    if (!(await textingConfig(companyId))) throw new HttpError(400, "Texting isn't connected (Settings → Integrations). Send it by email or paper");
+    if (cust.textOptOutAt) throw new HttpError(400, `${customerName(cust)} replied STOP to texts, so they can't be texted until they reply START. Send it by email or paper`);
+    if (!phone) throw new HttpError(400, body.textTo ? `${body.textTo} isn't a phone number that can get texts` : "This customer has no mobile number. Add one, enter where to text it, or send it by email or paper");
+  }
 
   // Number it (if it's a draft) before building the PDF, so the PDF shows the number.
   const inv = await db.transaction(async (tx) => {
@@ -152,9 +161,14 @@ export async function sendInvoice(companyId: string, invoiceId: string, body: { 
     await db.update(invoices).set({ emailedAt: new Date(), emailedTo: [to, ...copies].join(", ") }).where(eq(invoices.id, inv.id));
   }
   if (body.via.includes("paper")) await db.update(invoices).set({ needsMailing: true }).where(eq(invoices.id, inv.id));
-  if ((cust.delivery ?? []).includes("text")) {
+  // The invoice text chosen in Resources → Templates (Crewdesk's own unless another was picked). A text that doesn't go is reported back.
+  let textError: string | null = null;
+  if (wantsText) {
     const chosen = await messageTemplates(companyId, "invoice");
-    if (chosen.text) await sendTemplateText({ companyId, template: chosen.text, ctx: { invoiceId: inv.id }, by }).catch((e) => console.error("invoice text failed", (e as Error).message));
+    const tpl = chosen.text ?? { body: systemTemplate("invoice_text")!.body };
+    const r = await sendTemplateText({ companyId, template: tpl, ctx: { invoiceId: inv.id }, by, to: phone })
+      .catch((err) => ({ sent: false, error: (err as Error).message, skipped: undefined as string | undefined }));
+    if (!r.sent) textError = r.error || r.skipped || "The text didn't go";
   }
   queueBillingSync(() => syncInvoice(companyId, inv.id, by));
   for (const paymentId of prepaid.paymentIds) queueBillingSync(() => syncPayment(companyId, paymentId, by));
@@ -164,7 +178,7 @@ export async function sendInvoice(companyId: string, invoiceId: string, body: { 
   const autopay = await autopayInvoice(companyId, inv.id);
   const [out] = await db.select().from(invoices).where(eq(invoices.id, inv.id));
   const now = autopay?.ok ? await refreshInvoice(db, inv.id) : fresh;
-  return { ...out, status: now?.status ?? out.status, autopay };
+  return { ...out, status: now?.status ?? out.status, autopay, textError };
   }
 
 /**
@@ -406,7 +420,8 @@ const routes: FastifyPluginAsync = async (app) => {
       openCredits: inv.status === "sent" || inv.status === "partial" ? openCredits.filter((c) => !c.propertyId || c.propertyId === inv.propertyId).map((c) => ({ id: c.id, number: c.number, description: c.description, leftCents: c.leftCents })) : [],
       payLink: payLinkFor(inv), onlinePayments: !!(await stripeConfig(companyId)),
       customer: { id: cust.id, number: cust.number, name: customerName(cust), email: cust.email, delivery: cust.delivery, poRequired: cust.poRequired, status: cust.status,
-        billTo: billToLines(cust, prop), copies },
+        billTo: billToLines(cust, prop), copies, mobile: textNumberFor(cust), textOptOut: !!cust.textOptOutAt },
+      texting: !!(await textingConfig(companyId)),
       property: prop ? { id: prop.id, street: prop.street, name: prop.name, address: formatAddress(prop), lawnSqFt: prop.lawnSqFt, frontSqFt: prop.frontSqFt, backSqFt: prop.backSqFt, otherSqFt: prop.otherSqFt, custom: prop.custom } : null,
     };
   });
@@ -456,8 +471,8 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /**
-   * Sends the invoice: by email (PDF attached, to the customer and any contacts marked "copy on
-   * invoices") and/or onto the print queue for mailing. A draft gets its number now.
+   * Sends the invoice: by text (the pay link), by email (PDF attached, to the customer and any contacts
+   * marked "copy on invoices") and/or onto the print queue for mailing. A draft gets its number now.
    */
   app.post<{ Params: { id: string } }>("/:id/send", async (req) => {
     const body = parse(sendInvoiceSchema, req.body);

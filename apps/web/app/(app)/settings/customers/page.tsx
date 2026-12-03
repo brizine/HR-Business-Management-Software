@@ -18,8 +18,8 @@ export default function CustomerSettings() {
   return (
     <>
       <SettingsTabs />
-      <PageHead title="Customers & Billing" sub="Invoice numbering and terms, late fees, auto-sending, estimate deposits and reminders, card on file, two techs on one stop, tags and reasons for going inactive." />
-      {can("admin", "customers") ? <><BillingCard /><LateFeesCard /><AutoSendCard /><EstimateDepositCard /><EstimateSettingsCard /><CardRule /><TwoTechCard /><TagsCard /><ReasonsCard /></> : <p className="muted">Only admins in Customers &amp; billing can change these.</p>}
+      <PageHead title="Customers & Billing" sub="Invoice numbering and terms, late fees, auto-sending, estimate deposits and reminders, card on file, two techs on one stop, tags, reasons for going inactive and sample customers." />
+      {can("admin", "customers") ? <><BillingCard /><LateFeesCard /><AutoSendCard /><EstimateDepositCard /><EstimateSettingsCard /><CardRule /><TwoTechCard /><TagsCard /><ReasonsCard /><SampleCustomersCard /></> : <p className="muted">Only admins in Customers &amp; billing can change these.</p>}
     </>
   );
 }
@@ -220,5 +220,30 @@ function BillingCard() {
       <ErrorBox error={error} />
       <div className="row"><button className="btn primary" disabled={busy}>Save</button>{done && <span className="muted">Saved.</span>}</div>
     </form>
+  );
+}
+
+/** Admins: load or remove the 10 made-up sample customers used for trying things out (the test company has its own). */
+function SampleCustomersCard() {
+  const samples = useApi<{ count: number }>("/crm/sample-customers");
+  const { busy, error, run } = useAction();
+  if (!samples.data) return null;
+  const count = samples.data.count;
+  return (
+    <div className="card row" style={{ justifyContent: "space-between" }}>
+      <div>
+        <h2 style={{ fontSize: 16, margin: 0 }}>Sample Customers</h2>
+        <div className="muted">
+          {count ? `${count} sample customers are loaded (tagged Sample). Remove them before real customers move over.`
+            : "Load 10 made-up accounts (plus 2 tenants) that cover the tricky cases: paper invoices, a landlord with tenants, a property manager, a PO-number account, an HOA and more. The test company has its own."}
+        </div>
+        <ErrorBox error={error} />
+      </div>
+      {count ? (
+        <button className="btn danger" disabled={busy} onClick={() => confirm("Remove all sample customers and their properties?") && run(async () => { await api("/crm/sample-customers", { method: "DELETE" }); samples.reload(); })}>Remove sample customers</button>
+      ) : (
+        <button className="btn" disabled={busy} onClick={() => run(async () => { await api("/crm/sample-customers", { method: "POST" }); samples.reload(); })}>Load sample customers</button>
+      )}
+    </div>
   );
 }

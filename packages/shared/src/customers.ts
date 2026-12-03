@@ -23,7 +23,7 @@ export const CUSTOMER_STATUS_LABELS: Record<CustomerStatus, string> = { lead: "L
 export const statusWord = (status: string | null | undefined) => (status === "cancelled" ? "inactive" : (status ?? "").replace(/_/g, " "));
 
 /** How invoices and estimates reach the customer (any of them). */
-export const DELIVERY_METHODS = ["email", "paper", "text"] as const;
+export const DELIVERY_METHODS = ["text", "email", "paper"] as const;
 export type DeliveryMethod = (typeof DELIVERY_METHODS)[number];
 export const DELIVERY_LABELS: Record<DeliveryMethod, string> = { email: "Email", paper: "Paper (mail)", text: "Text" };
 
@@ -84,7 +84,8 @@ const customerFields = z.object({
   billingCity: optText(100),
   billingState: state,
   billingZip: zip,
-  delivery: z.array(z.enum(DELIVERY_METHODS)).min(1, "Choose how invoices are sent").max(3).default(["email"]),
+  /** Left out: defaultDelivery (text when there's a cell phone). */
+  delivery: z.array(z.enum(DELIVERY_METHODS)).min(1, "Choose how invoices are sent").max(3).default(["text"]),
   /** How they heard about ProSpray. */
   source: optText(100),
   /** Commercial accounts that need a PO number on every invoice. */
@@ -106,6 +107,17 @@ const customerFields = z.object({
   tagIds: z.array(z.string().uuid()).max(50).default([]),
   contacts: z.array(customerContactSchema).max(20).default([]),
 });
+
+/**
+ * How a customer gets invoices and estimates unless someone chooses: by text when they have a cell
+ * phone (text is the default), else by email, else on paper mailed to their billing address.
+ */
+export function defaultDelivery(c: { phone?: unknown; email?: unknown; billingStreet?: unknown }): DeliveryMethod[] {
+  const has = (v: unknown) => typeof v === "string" && !!v.trim();
+  return has(c.phone) ? ["text"] : has(c.email) ? ["email"] : has(c.billingStreet) ? ["paper"] : ["text"];
+}
+const withDelivery = (v: unknown) =>
+  v && typeof v === "object" && !Array.isArray(v) && (v as { delivery?: unknown }).delivery === undefined ? { ...v, delivery: defaultDelivery(v) } : v;
 
 /** A customer needs a name, and whatever delivery methods are chosen need an address to send to. */
 function checkCustomer(c: z.infer<typeof customerFields>, ctx: z.RefinementCtx) {
@@ -146,9 +158,9 @@ export const propertySchema = propertyFields;
 export type PropertyInput = z.infer<typeof propertySchema>;
 
 /** A new customer, optionally with their first service address (assigned to them as bill-to). */
-export const customerSchema = customerFields.extend({ property: propertyFields.optional() }).superRefine(checkCustomer);
+export const customerSchema = z.preprocess(withDelivery, customerFields.extend({ property: propertyFields.optional() }).superRefine(checkCustomer));
 export type CustomerInput = z.infer<typeof customerSchema>;
-export const customerUpdateSchema = customerFields.superRefine(checkCustomer);
+export const customerUpdateSchema = z.preprocess(withDelivery, customerFields.superRefine(checkCustomer));
 export type CustomerUpdateInput = z.infer<typeof customerUpdateSchema>;
 
 /** A new property, optionally assigned straight away to a bill-to customer and residents. */

@@ -50,7 +50,7 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
         {(inv.status === "sent" || inv.status === "partial") && inv.paidCents === 0 && <button className="btn danger" onClick={() => setPanel(panel === "void" ? null : "void")}>Void</button>}
       </PageHead>
       <ErrorBox error={action.error} />
-      {panel === "send" && <SendPanel invoice={inv} onDone={done} onClose={() => setPanel(null)} />}
+      {panel === "send" && <SendPanel invoice={inv} onDone={(msg) => { done(); if (msg) setCharged(msg); }} onClose={() => setPanel(null)} />}
       {panel === "pay" && <AddPaymentModal start={{ customerId: inv.customer.id, propertyId: inv.propertyId ?? null, invoiceId: inv.id }} onClose={() => setPanel(null)} onDone={(msg) => { setPanel(null); setCharged(msg); invoice.reload(); }} />}
       {panel === "void" && <VoidForm id={id} onDone={done} onClose={() => setPanel(null)} />}
       {charged && <div className="notice" role="status">{charged} <button type="button" className="linkbtn" onClick={() => setCharged(null)}>OK</button></div>}

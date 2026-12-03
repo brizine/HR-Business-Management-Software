@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
-  CUSTOMER_KIND_LABELS, CUSTOMER_KINDS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES, TAG_COLORS, customDefault, followPropertyTotal, formatPhoneTyping,
+  CUSTOMER_KIND_LABELS, CUSTOMER_KINDS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES, TAG_COLORS, customDefault, defaultDelivery, followPropertyTotal, formatPhoneTyping,
   type CustomerContactInput, type CustomValues,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -91,6 +91,8 @@ export interface CustomerFormValue {
   billingStreet: string; billingCity: string; billingState: string; billingZip: string; delivery: string[]; source: string;
   poRequired: boolean; notes: string; status: string; tagIds: string[]; contacts: CustomerContactInput[];
   custom: CustomValues; newRecord: boolean;
+  /** A new customer's delivery follows what's entered (text with a cell phone, else email, else paper) until someone ticks a box. */
+  deliveryAuto: boolean;
   taxExempt: boolean; taxExemptNumber: string; taxRate: string;
   title: string; county: string; discountPercent: string; termsDays: string; invoiceNotes: string;
 }
@@ -99,10 +101,10 @@ export function customerFormValue(c?: any): CustomerFormValue {
   return {
     kind: c?.kind ?? "residential", firstName: blank(c?.firstName), lastName: blank(c?.lastName), companyName: blank(c?.companyName),
     email: blank(c?.email), phone: blank(c?.phone), altPhone: blank(c?.altPhone), billingStreet: blank(c?.billingStreet),
-    billingCity: blank(c?.billingCity), billingState: c?.billingState ?? "OK", billingZip: blank(c?.billingZip), delivery: c?.delivery ?? ["email"],
+    billingCity: blank(c?.billingCity), billingState: c?.billingState ?? "OK", billingZip: blank(c?.billingZip), delivery: c?.delivery ?? defaultDelivery({}),
     source: blank(c?.source), poRequired: !!c?.poRequired, notes: blank(c?.notes), status: c?.status === "lead" ? "lead" : "active",
     tagIds: c?.tagIds ?? [], contacts: (c?.contacts ?? []).map((k: any) => ({ name: k.name, relation: k.relation ?? "", email: k.email ?? "", phone: k.phone ?? "", getsInvoices: !!k.getsInvoices })),
-    custom: c?.custom ?? {}, newRecord: !c,
+    custom: c?.custom ?? {}, newRecord: !c, deliveryAuto: !c,
     taxExempt: !!c?.taxExempt, taxExemptNumber: blank(c?.taxExemptNumber), taxRate: c?.taxRate != null ? String(c.taxRate) : "",
     title: blank(c?.title), county: blank(c?.county), discountPercent: c?.discountPercent ? String(c.discountPercent) : "",
     termsDays: c?.termsDays != null ? String(c.termsDays) : "", invoiceNotes: blank(c?.invoiceNotes),
@@ -111,7 +113,10 @@ export function customerFormValue(c?: any): CustomerFormValue {
 
 /** Name, contact details, billing address, delivery, source, tags and extra contacts. */
 export function CustomerFields({ value, onChange, tags, showStatus }: { value: CustomerFormValue; onChange: (v: CustomerFormValue) => void; tags: Tag[]; showStatus?: boolean }) {
-  const set = (patch: Partial<CustomerFormValue>) => onChange({ ...value, ...patch });
+  const set = (patch: Partial<CustomerFormValue>) => {
+    const next = { ...value, ...patch };
+    onChange(next.deliveryAuto && !patch.delivery ? { ...next, delivery: defaultDelivery(next) } : next);
+  };
   const text = (key: keyof CustomerFormValue, label: string, props: Record<string, unknown> = {}) => (
     <label>{label}<input value={value[key] as string} onChange={(e) => set({ [key]: e.target.value } as Partial<CustomerFormValue>)} {...props} /></label>
   );
@@ -161,7 +166,7 @@ export function CustomerFields({ value, onChange, tags, showStatus }: { value: C
         <legend>Send invoices and estimates by</legend>
         {DELIVERY_METHODS.map((m) => (
           <label key={m} className="check">
-            <input type="checkbox" checked={value.delivery.includes(m)} onChange={(e) => set({ delivery: e.target.checked ? [...value.delivery, m] : value.delivery.filter((x) => x !== m) })} />
+            <input type="checkbox" checked={value.delivery.includes(m)} onChange={(e) => set({ delivery: e.target.checked ? [...value.delivery, m] : value.delivery.filter((x) => x !== m), deliveryAuto: false })} />
             {DELIVERY_LABELS[m]}
           </label>
         ))}
@@ -211,7 +216,7 @@ export function CustomerFields({ value, onChange, tags, showStatus }: { value: C
 export function customerBody(v: CustomerFormValue) {
   const strip = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== ""));
   return {
-    ...strip({ ...v, contacts: undefined, newRecord: undefined, taxRate: undefined, taxExemptNumber: undefined, discountPercent: undefined, termsDays: undefined }), contacts: v.contacts.map((k) => strip(k as Record<string, unknown>)),
+    ...strip({ ...v, contacts: undefined, newRecord: undefined, deliveryAuto: undefined, taxRate: undefined, taxExemptNumber: undefined, discountPercent: undefined, termsDays: undefined }), contacts: v.contacts.map((k) => strip(k as Record<string, unknown>)),
     discountPercent: Number(v.discountPercent) || 0, termsDays: v.termsDays.trim() === "" ? null : Number(v.termsDays),
     // Blank clears these.
     taxRate: v.taxRate.trim() === "" ? null : Number(v.taxRate), taxExemptNumber: v.taxExempt && v.taxExemptNumber.trim() ? v.taxExemptNumber.trim() : null,

@@ -190,18 +190,22 @@ describe("Claude sending to customers", () => {
     await db.insert(customerPaymentMethods).values({ companyId: (await db.select().from(customers).where(eq(customers.id, ID.amy)))[0].companyId, customerId: ID.amy, stripePaymentMethodId: `pm_visa_${suffix}`, type: "card", brand: "visa", last4: "4242", expMonth: 4, expYear: 2031, isDefault: true, addedBy: "office" });
     await db.update(customers).set({ stripeCustomerId: `cus_${suffix}` }).where(eq(customers.id, ID.amy));
     ID.inv = (await call("POST", "/invoices", "owner", { customerId: ID.amy, propertyId: ID.amyProp, lines: [{ description: "Fertilizer", quantity: 1, unitPriceCents: 5000 }] })).body.id;
-    const before = { mails: mails.length, charges: charges.length };
+    const before = { mails: mails.length, charges: charges.length, texts: texts.length };
     const p = await tool(T.ownerAccess, "send_invoice", { invoice: ID.inv, via: "email" });
     expect(p.text).toContain("Send the draft invoice ($50.00) to Amy Aster:");
     expect(p.text).toContain("• It's a draft: it gets its invoice number now.");
     expect(p.text).toContain(`• Email to ${email("amy")}, with the invoice's PDF attached.`);
     expect(p.text).toContain("• Then autopay charges what's still owed (up to $50.00) to Visa ·· 4242, as it does when the invoice is sent from Crewdesk.");
-    expect({ mails: mails.length, charges: charges.length }).toEqual(before);
+    // Amy gets invoices by text too: Crewdesk's own invoice text (no invoice text is picked in Templates here).
+    expect(p.text).toMatch(/• And a text to \(405\) 555-0101 \(they get invoices by text\):\n {4}"Hi Amy, your invoice \[its new number\] from .+ for \$50\.00 is ready: /);
+    expect({ mails: mails.length, charges: charges.length, texts: texts.length }).toEqual(before);
     expect((await db.select().from(invoices).where(eq(invoices.id, ID.inv)))[0]).toMatchObject({ status: "draft", number: null });
     const done = await tool(T.ownerAccess, "send_invoice", { invoice: ID.inv, via: "email", confirm: p.code });
     const inv = (await db.select().from(invoices).where(eq(invoices.id, ID.inv)))[0];
-    expect(done.data.done).toBe(`Sent invoice #${inv.number} to Amy Aster, emailed to ${email("amy")}; autopay charged the card or account on file`);
+    expect(done.data.done).toBe(`Sent invoice #${inv.number} to Amy Aster, texted to (405) 555-0101 and emailed to ${email("amy")}; autopay charged the card or account on file`);
     expect(mails.slice(before.mails).map((m) => m.to)).toContain(email("amy"));
+    // The invoice text, then (after autopay) the payment receipt text.
+    expect(texts.slice(before.texts).map((t) => t.body)).toEqual([expect.stringContaining(`your invoice ${inv.number} from`), expect.stringContaining("We received your payment of $50.00")]);
     expect(charges.slice(before.charges)).toEqual([{ amount: 5000, pm: `pm_visa_${suffix}` }]);
     expect(done.data.autopay).toMatchObject({ ok: true, amountCents: 5000 });
     expect(inv).toMatchObject({ status: "paid", paidCents: 5000 });

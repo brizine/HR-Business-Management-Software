@@ -81,7 +81,8 @@ export async function applyLateFees(now = new Date()) {
     const [cust] = await db.select().from(customers).where(eq(customers.id, inv.customerId));
     (added[inv.companyId] ??= []).push({ invoiceId: inv.id, number: inv.number, cents: addedHere, customer: customerName(cust) });
     const settings = await billingSettings(inv.companyId);
-    if ((settings.lateFees ?? DEFAULT_BILLING_SETTINGS.lateFees!).emailCustomer && cust.email && cust.delivery.includes("email")) {
+    // Told by email when they get invoices by email or by text (text is the default) and have an email on file.
+    if ((settings.lateFees ?? DEFAULT_BILLING_SETTINGS.lateFees!).emailCustomer && cust.email && (cust.delivery.includes("email") || cust.delivery.includes("text"))) {
       await emailLateFee(inv.id, addedHere).catch((e) => console.error("Late fee email failed:", (e as Error).message));
     }
   }
@@ -143,7 +144,7 @@ export async function waiveLateFee(companyId: string, invoiceId: string, feeId: 
 /**
  * Once a day per company, from the hour it picked: for each customer whose schedule says today,
  * turn their finished work orders into invoices (if the company wants that) and send their draft
- * invoices the way they get invoices (email and/or paper). The office gets a summary.
+ * invoices the way they get invoices (text, email and/or paper). The office gets a summary.
  */
 export async function runAutoSend(now = new Date()) {
   const rows = await db.select({ id: companies.id, tz: companies.timezone, billing: companies.billing, testOf: companies.testOfCompanyId }).from(companies)
@@ -179,14 +180,21 @@ async function sendFor(companyId: string, due: (typeof customers.$inferSelect)[]
     }
   }
   const drafts = await db.select().from(invoices).where(and(eq(invoices.companyId, companyId), inArray(invoices.customerId, ids), eq(invoices.status, "draft"))).orderBy(asc(invoices.createdAt));
+  const { textNumberFor, textingConfig } = await import("./texting");
+  const texting = drafts.length ? !!(await textingConfig(companyId)) : false;
   let sent = 0, cents = 0;
+  const untexted: string[] = [];
   for (const inv of drafts) {
     const c = due.find((x) => x.id === inv.customerId)!;
     if (inv.totalCents <= 0) continue;
-    const email = c.delivery.includes("email") && !!c.email;
-    const via = [...(email ? ["email" as const] : []), ...(c.delivery.includes("paper") || !email ? ["paper" as const] : [])];
+    // The way they get invoices: a text when they can get one, email when they have an address (also when a text
+    // can't go and they have an email), paper otherwise.
+    const text = c.delivery.includes("text") && texting && !c.textOptOutAt && !!textNumberFor(c);
+    const email = !!c.email && (c.delivery.includes("email") || (c.delivery.includes("text") && !text && !c.delivery.includes("paper")));
+    const via = [...(text ? ["text" as const] : []), ...(email ? ["email" as const] : []), ...(c.delivery.includes("paper") || (!email && !text) ? ["paper" as const] : [])];
     try {
-      await sendInvoice(companyId, inv.id, { via }, null, { auto: true });
+      const r = await sendInvoice(companyId, inv.id, { via }, null, { auto: true });
+      if (r.textError) untexted.push(`${customerName(c)} (invoice ${r.number}): ${r.textError}`);
       sent++; cents += inv.totalCents;
     } catch (e) {
       problems.push(`${customerName(c)}: ${(e as Error).message}`);
@@ -196,7 +204,8 @@ async function sendFor(companyId: string, due: (typeof customers.$inferSelect)[]
     notify(companyId, await staffWithRole(companyId, "manager", "customers"), {
       category: "billing",
       title: sent ? `Sent ${sent} invoice${sent === 1 ? "" : "s"} automatically (${formatMoney(cents)})` : "Some invoices couldn't be sent automatically",
-      body: problems.length ? `Not sent: ${problems.slice(0, 5).join("; ")}${problems.length > 5 ? "; …" : ""}` : "On their customers' auto-send schedules.",
+      body: [problems.length ? `Not sent: ${problems.slice(0, 5).join("; ")}${problems.length > 5 ? "; …" : ""}` : "On their customers' auto-send schedules.",
+        untexted.length ? `Sent, but the text didn't go: ${untexted.slice(0, 5).join("; ")}${untexted.length > 5 ? "; …" : ""}` : ""].filter(Boolean).join(" "),
       link: { screen: "invoices" },
     });
   }
