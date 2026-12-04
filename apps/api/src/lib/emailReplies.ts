@@ -23,6 +23,8 @@ import { storage } from "./storage";
  *
  * The office can answer from Crewdesk (Reply). The answer goes to whoever wrote, threaded under their email, with a
  * reply address of its own so what they write next comes back too; it is kept beside theirs ("out") on the timeline.
+ * A new email to a customer starts here as well ("New email" in the inbox): one person writing to one customer, sent
+ * and kept the same way.
  *
  * Emails customers write to the office address on their own come in too, once the office mailbox forwards its mail
  * to "office-<secret>@<the reply domain>". Of that mail only what a customer sent is kept (by the sender's address): the
@@ -491,6 +493,8 @@ export async function emailsForTimeline(customerId: string, limit: number) {
   return rows.map(({ e, by }) => ({
     id: e.id, at: e.receivedAt, out: e.direction === "out", from: e.fromName || e.fromEmail, to: e.toName || e.toAddress, by, subject: e.subject, said: preview(e),
     files: counts.find((c) => c.id === e.id)?.n ?? 0, answers: e.answersSubject, unread: !e.readAt, how: howItCame(e, by),
+    // Out: a new email the office started, not an answer to one of theirs.
+    started: e.direction === "out" && !e.inReplyToId,
   }));
 }
 
@@ -625,6 +629,8 @@ export async function inboxThread(companyId: string, key: string, o: { filter: I
         id: e.id, at: e.receivedAt, out: e.direction === "out", status: e.status, subject: e.subject,
         from: e.direction === "out" ? by ?? e.fromName ?? "The office" : e.fromName || e.fromEmail, fromEmail: e.direction === "out" ? null : e.fromEmail,
         to: e.direction === "out" ? e.toName || e.toAddress : null,
+        // Out: a new email the office started, not an answer to one of theirs.
+        started: e.direction === "out" && !e.inReplyToId,
         said: said.length > SAID_MAX ? `${said.slice(0, SAID_MAX).trimEnd()}…` : said,
         // "Show full email" has more to show: the quoted thread, or the message as it was formatted.
         more: !!e.html || (e.text ?? "").trim().length > said.length || said.length > SAID_MAX,
@@ -761,6 +767,7 @@ export async function readEmail(companyId: string, id: string, employeeId?: stri
     replies: sent.map(({ e: r, by: who }) => ({ id: r.id, at: r.receivedAt, by: who ?? r.fromName, said: preview(r, 2000), files: counts.find((x) => x.id === r.id)?.n ?? 0 })),
     compose,
     sentBy: out ? by?.n ?? e.fromName : null,
+    started: out && !e.inReplyToId,
     inReplyTo: parent ? { id: parent.id, from: parent.fromName || parent.fromEmail, at: parent.receivedAt } : null,
   };
 }
@@ -790,68 +797,186 @@ function whyNotSent(err: unknown): string {
   return (e.message || "the mail service gave an error").slice(0, 200);
 }
 
-/**
- * The office answers an email from Crewdesk. It goes to whoever wrote (not the customer's address on file: the
- * person who wrote is the one being answered), under their subject, with their words quoted beneath, and is kept
- * on the timeline once it has gone. One that doesn't go isn't kept: the office is told, and can send it again.
- */
-export async function sendReply(companyId: string, id: string, employeeId: string, o: { body: string; files?: { name: string; contentType: string; data: Buffer }[] }) {
-  const e = await emailInCompany(companyId, id);
-  const why = cantReply(e);
-  if (why) throw new HttpError(400, why);
+type Sendable = { name: string; contentType: string; data: Buffer };
+/** What the office wrote and the files with it, checked before anything is sent. */
+function checked(o: { body: string; files?: Sendable[] }, what: "reply" | "email") {
   const body = o.body.replace(/\r\n?/g, "\n").trim();
-  if (!body) throw new HttpError(400, "Write your reply first");
+  if (!body) throw new HttpError(400, `Write your ${what} first`);
   if (body.length > REPLY_MAX) throw new HttpError(400, `That's too long for one email (${REPLY_MAX.toLocaleString("en-US")} characters at most)`);
   const files = (o.files ?? []).filter((f) => f.data.length > 0);
-  if (files.length > REPLY_FILES) throw new HttpError(400, `Up to ${REPLY_FILES} files can go with a reply`);
+  if (files.length > REPLY_FILES) throw new HttpError(400, `Up to ${REPLY_FILES} files can go with ${what === "reply" ? "a reply" : "an email"}`);
   if (files.reduce((n, f) => n + f.data.length, 0) > REPLY_FILES_TOTAL) throw new HttpError(400, "Those files are over 15 MB together");
   const bad = files.find((f) => NOT_SENDABLE.test(f.name));
   if (bad) throw new HttpError(400, `${bad.name} is a kind of file that can't be emailed`);
+  return { body, files };
+}
+
+/**
+ * Sends an email the office wrote from Crewdesk and keeps it ("out") once it has gone. One that doesn't go isn't
+ * kept: the office is told, and can send it again. `body` is what they typed; `text` and `html` are what goes.
+ */
+async function sendAndKeep(co: typeof companies.$inferSelect, m: {
+  customerId: string | null; byId: string; byName: string | null; inReplyToId: string | null; to: string; toName: string | null;
+  subject: string; body: string; text: string; html: string; headers?: Record<string, string>; files: Sendable[];
+}) {
+  // The office inbox keeps its copy of the conversation: the email goes there too, unseen by the customer.
+  const copy = officeCopy(co.email, settingsOf(co.emailReplies), m.to);
+  const [row] = await db.insert(customerEmails).values({
+    companyId: co.id, customerId: m.customerId, direction: "out", status: "sending", byId: m.byId, inReplyToId: m.inReplyToId,
+    fromEmail: co.email?.trim().toLowerCase() ?? "", fromName: m.byName, toAddress: m.to, toName: m.toName, subject: m.subject, reply: m.body, text: m.text, readAt: new Date(),
+  }).returning();
+  try {
+    await emailTransport()!.send({
+      to: m.to, subject: m.subject, text: m.text, html: m.html, fromName: co.name, replyTo: co.email ?? undefined, bcc: copy ? [copy] : undefined,
+      headers: m.headers,
+      attachments: m.files.length ? m.files.map((f) => ({ filename: f.name, content: f.data, contentType: f.contentType })) : undefined,
+      // Tracked for the customer: it gets a reply address of its own, so their answer comes back as well.
+      track: { companyId: co.id, customerId: m.customerId, keepBody: true },
+    });
+  } catch (err) {
+    await db.delete(customerEmails).where(eq(customerEmails.id, row.id));
+    throw new HttpError(502, `The email didn't go: ${whyNotSent(err)}`);
+  }
+  for (const f of m.files) {
+    try {
+      const fileId = randomUUID();
+      const key = `email-out/${co.id}/${row.id}/${fileId}`;
+      await storage.put(key, f.data);
+      await db.insert(customerEmailFiles).values({ id: fileId, companyId: co.id, emailId: row.id, fileName: f.name, contentType: f.contentType, sizeBytes: f.data.length, storageKey: key });
+    } catch (err) { console.error("A sent email's file couldn't be kept:", (err as Error).message); }
+  }
+  await db.update(customerEmails).set({ status: "sent", receivedAt: new Date(), forwardedAt: copy ? new Date() : null }).where(eq(customerEmails.id, row.id));
+  return row.id;
+}
+const WRITTEN = "font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.5;color:#1c2330";
+
+/**
+ * The office answers an email from Crewdesk. It goes to whoever wrote (not the customer's address on file: the
+ * person who wrote is the one being answered), under their subject, with their words quoted beneath, and is kept
+ * on the timeline once it has gone.
+ */
+export async function sendReply(companyId: string, id: string, employeeId: string, o: { body: string; files?: Sendable[] }) {
+  const e = await emailInCompany(companyId, id);
+  const why = cantReply(e);
+  if (why) throw new HttpError(400, why);
+  const { body, files } = checked(o, "reply");
 
   const [co] = await db.select().from(companies).where(eq(companies.id, companyId));
   const [me] = await db.select({ n: staffName }).from(employees).where(and(eq(employees.id, employeeId), eq(employees.companyId, companyId)));
-  const settings = settingsOf(co.emailReplies);
   const subject = subjectFor(e, co.name);
   const them = e.fromName || e.fromEmail;
   const theirs = (e.reply ?? e.text ?? "").trim().slice(0, 8000);
   const on = e.receivedAt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: co.timezone || "America/Chicago" });
   const intro = `On ${on}, ${them} wrote:`;
   const text = theirs ? `${body}\n\n${intro}\n${theirs.split("\n").map((l) => `> ${l}`).join("\n")}` : body;
-  const html = `<div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.5;color:#1c2330"><div style="white-space:pre-wrap">${esc(body)}</div>`
+  const html = `<div style="${WRITTEN}"><div style="white-space:pre-wrap">${esc(body)}</div>`
     + (theirs ? `<br><div style="color:#667085">${esc(intro)}</div><blockquote style="margin:6px 0 0 4px;padding-left:10px;border-left:3px solid #d0d5dd;color:#667085;white-space:pre-wrap">${esc(theirs)}</blockquote>` : "") + "</div>";
   // Threaded under their email in their mail app.
   const mid = MESSAGE_ID.test(e.messageId ?? "") ? e.messageId! : null;
   const refs = [...new Set([...(e.refs ?? "").split(/\s+/).filter((r) => MESSAGE_ID.test(r)).slice(-20), ...(mid ? [mid] : [])])];
-  // The office inbox keeps its copy of the conversation: the answer goes there too, unseen by the customer.
-  const copy = officeCopy(co.email, settings, e.fromEmail);
-
-  const [row] = await db.insert(customerEmails).values({
-    companyId, customerId: e.customerId, direction: "out", status: "sending", byId: employeeId, inReplyToId: e.id,
-    fromEmail: co.email?.trim().toLowerCase() ?? "", fromName: me?.n ?? null, toAddress: e.fromEmail, toName: e.fromName, subject, reply: body, text, readAt: new Date(),
-  }).returning();
-  try {
-    await emailTransport()!.send({
-      to: e.fromEmail, subject, text, html, fromName: co.name, replyTo: co.email ?? undefined, bcc: copy ? [copy] : undefined,
-      headers: mid ? { "In-Reply-To": mid, References: refs.join(" ") } : undefined,
-      attachments: files.length ? files.map((f) => ({ filename: f.name, content: f.data, contentType: f.contentType })) : undefined,
-      // Tracked for the customer: it gets a reply address of its own, so their next answer comes back as well.
-      track: { companyId, customerId: e.customerId, keepBody: true },
-    });
-  } catch (err) {
-    await db.delete(customerEmails).where(eq(customerEmails.id, row.id));
-    throw new HttpError(502, `The email didn't go: ${whyNotSent(err)}`);
-  }
-  for (const f of files) {
-    try {
-      const fileId = randomUUID();
-      const key = `email-out/${companyId}/${row.id}/${fileId}`;
-      await storage.put(key, f.data);
-      await db.insert(customerEmailFiles).values({ id: fileId, companyId, emailId: row.id, fileName: f.name, contentType: f.contentType, sizeBytes: f.data.length, storageKey: key });
-    } catch (err) { console.error("A sent reply's file couldn't be kept:", (err as Error).message); }
-  }
-  await db.update(customerEmails).set({ status: "sent", receivedAt: new Date(), forwardedAt: copy ? new Date() : null }).where(eq(customerEmails.id, row.id));
+  const sentId = await sendAndKeep(co, {
+    customerId: e.customerId, byId: employeeId, byName: me?.n ?? null, inReplyToId: e.id, to: e.fromEmail, toName: e.fromName, subject, body, text, html,
+    headers: mid ? { "In-Reply-To": mid, References: refs.join(" ") } : undefined, files,
+  });
   if (!e.readAt) await db.update(customerEmails).set({ readAt: new Date() }).where(eq(customerEmails.id, e.id));
-  return { id: row.id, to: e.fromEmail };
+  return { id: sentId, to: e.fromEmail };
+}
+
+/* ── Starting a new email ── */
+
+const ADDRESS_OK = /^[^\s@<>"',;:()]+@[^\s@<>"',;:()]+\.[a-z]{2,24}$/i;
+const SUBJECT_MAX = 300;
+type Customer = typeof customers.$inferSelect;
+
+/**
+ * The addresses a new email to a customer can go to: the ones on their file (their own, their bill to email, their
+ * contacts', and those of the properties they're on now), then any others they've written in from. These are the
+ * same addresses whose emails land on this customer's timeline, so nothing goes to an address the office hasn't seen.
+ */
+async function addressesOf(co: { id: string; email: string | null }, c: Customer) {
+  const list: { email: string; name: string | null; what: string; onFile: boolean }[] = [];
+  const ours = [co.email?.trim().toLowerCase(), sendingAddress()];
+  const add = (email: string | null | undefined, name: string | null, what: string, onFile = true) => {
+    const e = email?.trim().toLowerCase();
+    if (!e || e.length > 320 || !ADDRESS_OK.test(e) || isUndeliverable(e) || ours.includes(e) || list.some((a) => a.email === e)) return;
+    list.push({ email: e, name: name?.replace(/\s+/g, " ").trim() || null, what, onFile });
+  };
+  const name = customerName(c);
+  add(c.email, name, "Email");
+  add(c.billingEmail, name, "Bill to email");
+  for (const k of await db.select().from(customerContacts).where(and(eq(customerContacts.companyId, co.id), eq(customerContacts.customerId, c.id))).orderBy(asc(customerContacts.sortOrder), asc(customerContacts.name))) {
+    add(k.email, k.name, k.relation?.trim() ? `Contact, ${k.relation.trim()}` : "Contact");
+  }
+  const places = await db.select({ id: properties.id, name: properties.name, street: properties.street, billingEmail: properties.billingEmail }).from(propertyAssignments)
+    .innerJoin(properties, eq(properties.id, propertyAssignments.propertyId))
+    .where(and(eq(propertyAssignments.companyId, co.id), eq(propertyAssignments.customerId, c.id), isNull(propertyAssignments.endDate))).orderBy(asc(properties.street));
+  const at = (p: { name: string | null; street: string }) => p.name?.trim() || p.street;
+  for (const p of places) add(p.billingEmail, name, `Bill to email for ${at(p)}`);
+  if (places.length) {
+    for (const k of await db.select().from(propertyContacts).where(and(eq(propertyContacts.companyId, co.id), inArray(propertyContacts.propertyId, places.map((p) => p.id)))).orderBy(asc(propertyContacts.name))) {
+      add(k.email, k.name, `${k.relation?.trim() || "Contact"} at ${at(places.find((p) => p.id === k.propertyId)!)}`);
+    }
+  }
+  const wrote = await db.select({ email: customerEmails.fromEmail, name: sql<string | null>`max(${customerEmails.fromName})`, last: sql<Date>`max(${customerEmails.receivedAt})` }).from(customerEmails)
+    .where(and(eq(customerEmails.companyId, co.id), eq(customerEmails.customerId, c.id), eq(customerEmails.direction, "in"), eq(customerEmails.status, "received")))
+    .groupBy(customerEmails.fromEmail).orderBy(desc(sql`max(${customerEmails.receivedAt})`)).limit(20);
+  for (const w of wrote) add(w.email, w.name, "They wrote in from it", false);
+  return list;
+}
+
+/** Why a new email can't be written to this customer from Crewdesk, or null when it can. */
+function cantWrite(c: Customer, co: { testOfCompanyId: string | null }, addresses: unknown[]): string | null {
+  if (c.sample && !co.testOfCompanyId) return "That's a sample customer, and sample customers aren't emailed";
+  if (!addresses.length) return `${customerName(c)} has no email address on file: add one on their page first`;
+  if (!emailTransport()) return "Email isn't set up on this server";
+  return null;
+}
+
+/** What a new email to a customer starts from: who it can go to, the writer's signature, and where their answer will land. */
+export async function newEmailFor(companyId: string, customerId: string, employeeId: string) {
+  const [c] = await db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  if (!c) throw new HttpError(404, "That customer wasn't found");
+  const [co] = await db.select().from(companies).where(eq(companies.id, companyId));
+  const [me] = await db.select({ n: staffName }).from(employees).where(and(eq(employees.id, employeeId), eq(employees.companyId, companyId)));
+  const settings = settingsOf(co.emailReplies);
+  const addresses = await addressesOf(co, c);
+  const why = cantWrite(c, co, addresses);
+  return {
+    customer: { id: c.id, name: customerName(c) }, can: !why, why, addresses,
+    signature: [me?.n, co.name, co.phone].filter(Boolean).join("\n"),
+    // Whether what they write back comes into Crewdesk, or goes to the office address.
+    comesBack: settings.on || settings.office,
+    // Whether the office inbox gets its copy.
+    copied: !!addresses.length && !!officeCopy(co.email, settings, addresses[0].email),
+    // They left the mailings (emails sent to many customers). A personal email still goes: the office is reminded.
+    unsubscribedAt: c.emailOptOutAt,
+  };
+}
+
+/**
+ * The office starts a new email to a customer from Crewdesk: one person writing to one customer, at an address the
+ * office already has for them. It goes out like an answer does (from the company, with a reply address of its own
+ * so what they write back comes in), and is kept in their conversation and on their timeline once it has gone.
+ */
+export async function sendNewEmail(companyId: string, employeeId: string, o: { customerId: string; to: string; subject: string; body: string; files?: Sendable[] }) {
+  const [c] = await db.select().from(customers).where(and(eq(customers.id, o.customerId), eq(customers.companyId, companyId)));
+  if (!c) throw new HttpError(404, "That customer wasn't found");
+  const [co] = await db.select().from(companies).where(eq(companies.id, companyId));
+  const addresses = await addressesOf(co, c);
+  const why = cantWrite(c, co, addresses);
+  if (why) throw new HttpError(400, why);
+  const to = addresses.find((a) => a.email === o.to.trim().toLowerCase());
+  if (!to) throw new HttpError(400, `That isn't one of the addresses Crewdesk has for ${customerName(c)}: add it on their page first`);
+  const subject = o.subject.replace(/\s+/g, " ").trim();
+  if (!subject) throw new HttpError(400, "Give the email a subject");
+  if (subject.length > SUBJECT_MAX) throw new HttpError(400, `That subject is too long (${SUBJECT_MAX} characters at most)`);
+  const { body, files } = checked(o, "email");
+  const [me] = await db.select({ n: staffName }).from(employees).where(and(eq(employees.id, employeeId), eq(employees.companyId, companyId)));
+  const id = await sendAndKeep(co, {
+    customerId: c.id, byId: employeeId, byName: me?.n ?? null, inReplyToId: null, to: to.email, toName: to.name, subject, body, text: body,
+    html: `<div style="${WRITTEN};white-space:pre-wrap">${esc(body)}</div>`, files,
+  });
+  return { id, to: to.email, key: `c:${c.id}` };
 }
 
 export async function emailFile(companyId: string, id: string, fileId: string) {

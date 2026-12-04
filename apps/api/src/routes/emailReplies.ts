@@ -2,7 +2,7 @@ import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { hasRole } from "@crewdesk/shared";
-import { assignConversation, assignEmail, emailFile, inboxCounts, inboxList, inboxThread, knownHook, markUnread, officeLeftOut, readEmail, receiveEmail, replySettings, saveReplySettings, sendReply, setEmailStatus, type InboxFilter, type Incoming } from "../lib/emailReplies";
+import { assignConversation, assignEmail, emailFile, inboxCounts, inboxList, inboxThread, knownHook, markUnread, newEmailFor, officeLeftOut, readEmail, receiveEmail, replySettings, saveReplySettings, sendNewEmail, sendReply, setEmailStatus, type InboxFilter, type Incoming } from "../lib/emailReplies";
 import { parse } from "../lib/errors";
 
 const AREA = "customers" as const;
@@ -61,21 +61,30 @@ const routes: FastifyPluginAsync = async (app) => {
   /** For the envelope in the top bar: conversations with something unread, and emails waiting for a customer. */
   app.get("/count", async (req) => inboxCounts(req.user.companyId));
 
+  /** Files sent along with an email written here: base64, 15 MB together at most. */
+  const sentFiles = z.array(z.object({ name: z.string().trim().min(1).max(200), contentType: z.string().trim().max(120).optional(), content: z.string() })).max(10).optional();
+  const filesOf = (files: z.infer<typeof sentFiles>) => files?.map((f) => ({
+    name: f.name.replace(/[\\/\u0000-\u001f"]/g, "_"),
+    contentType: /^[\w.+-]+\/[\w.+-]+$/.test(f.contentType ?? "") ? f.contentType!.toLowerCase() : "application/octet-stream",
+    data: Buffer.from(f.content, "base64"),
+  }));
+  const sending = { bodyLimit: 22 * 1024 * 1024, config: { rateLimit: { max: 30, timeWindow: "1 minute" } } };
+
+  /** A new email to a customer: what it starts from (who it can go to, the signature), and sending it. */
+  app.get<{ Querystring: { customerId?: string } }>("/new", async (req) => {
+    const { customerId } = parse(z.object({ customerId: z.string().uuid() }), req.query);
+    return newEmailFor(req.user.companyId, customerId, req.user.sub);
+  });
+  app.post("/new", sending, async (req) => {
+    const body = parse(z.object({ customerId: z.string().uuid(), to: z.string().trim().min(3).max(320), subject: z.string().max(1000), body: z.string().max(40_000), files: sentFiles }), req.body);
+    return sendNewEmail(req.user.companyId, req.user.sub, { customerId: body.customerId, to: body.to, subject: body.subject, body: body.body, files: filesOf(body.files) });
+  });
+
   app.get<{ Params: { id: string } }>("/:id", async (req) => readEmail(req.user.companyId, req.params.id, req.user.sub));
-  /** The office's answer, sent from Crewdesk to whoever wrote. Files come along as base64 (15 MB together at most). */
-  app.post<{ Params: { id: string } }>("/:id/reply", { bodyLimit: 22 * 1024 * 1024, config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => {
-    const body = parse(z.object({
-      body: z.string().max(40_000),
-      files: z.array(z.object({ name: z.string().trim().min(1).max(200), contentType: z.string().trim().max(120).optional(), content: z.string() })).max(10).optional(),
-    }), req.body);
-    return sendReply(req.user.companyId, req.params.id, req.user.sub, {
-      body: body.body,
-      files: body.files?.map((f) => ({
-        name: f.name.replace(/[\\/\u0000-\u001f"]/g, "_"),
-        contentType: /^[\w.+-]+\/[\w.+-]+$/.test(f.contentType ?? "") ? f.contentType!.toLowerCase() : "application/octet-stream",
-        data: Buffer.from(f.content, "base64"),
-      })),
-    });
+  /** The office's answer, sent from Crewdesk to whoever wrote. */
+  app.post<{ Params: { id: string } }>("/:id/reply", sending, async (req) => {
+    const body = parse(z.object({ body: z.string().max(40_000), files: sentFiles }), req.body);
+    return sendReply(req.user.companyId, req.params.id, req.user.sub, { body: body.body, files: filesOf(body.files) });
   });
   app.get<{ Params: { id: string; fileId: string }; Querystring: { download?: string } }>("/:id/files/:fileId", async (req, reply) => {
     const f = await emailFile(req.user.companyId, req.params.id, req.params.fileId);

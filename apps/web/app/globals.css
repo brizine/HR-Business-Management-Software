@@ -3240,6 +3240,12 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .em-compose textarea { width: 100%; min-height: 150px; font: inherit; font-size: 15px; line-height: 1.5; resize: vertical; }
 .em-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; max-width: 100%; overflow-wrap: anywhere; }
 .em-chip button { background: none; border: 0; padding: 0 2px; font: inherit; color: var(--muted); cursor: pointer; }
+.em-new-fields { display: grid; gap: 8px; font-size: 14px; overflow-wrap: anywhere; }
+.em-new-fields label { display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
+.em-new-fields input, .em-new-fields select { width: 100%; }
+.em-new-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.em-new-pick { max-width: 560px; }
+.em-thread > .em-compose { flex: none; }
 /* The Email inbox: the Text page's frame (.txt-pane), with emails in it. */
 .em-inbox.txt-pane { grid-template-columns: 340px minmax(0, 1fr); }
 .em-inbox .txt-seg button { flex: 1 1 auto; }

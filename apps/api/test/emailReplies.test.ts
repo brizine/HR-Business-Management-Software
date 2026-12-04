@@ -1008,3 +1008,208 @@ describe("Emails written to the office address", () => {
     expect((await call("GET", "/email-replies/office/left-out", "tech")).status).toBe(403);
   });
 });
+
+describe("Starting a new email", () => {
+  const pdf = Buffer.from("%PDF-1.4 a spring schedule, made up");
+  const draft = (b: Record<string, unknown> = {}) => ({ customerId: ID.gus, to: email("gus"), subject: "Your spring schedule", body: "Hi Gus,\n\nWe start the week of March 9.\n\noffice Person\nReplies Co", ...b });
+  let first = "";   // the first new email to Gus
+
+  beforeAll(async () => {
+    await call("PUT", "/email-replies/settings", "owner", { on: true, forward: true, domain: "reply.replies.test" });
+    const mk = await call("POST", "/customers", "office", { firstName: "Gus", lastName: "Green", email: email("gus"), delivery: ["email"] });
+    expect(mk.status, JSON.stringify(mk.body)).toBe(200);
+    ID.gus = mk.body.id;
+    await pool.query("update customers set billing_email = $1 where id = $2", [email("gus-books"), ID.gus]);
+    await pool.query("insert into customer_contacts (company_id, customer_id, name, relation, email, sort_order) values ($1, $2, 'Gail Green', 'Wife', $3, 1), ($1, $2, 'No Address', null, null, 2), ($1, $2, 'Gus Again', null, $4, 3)", [ID.company, ID.gus, email("gail"), email("GUS").replace("GUS", "Gus")]);
+    // A rental he's billed for, with its own bill to email and a tenant; and one he was on until last year.
+    const place = async (street: string, ended: string | null) => {
+      const p = (await pool.query("insert into properties (company_id, street) values ($1, $2) returning id", [ID.company, street])).rows[0].id as string;
+      await pool.query("insert into property_assignments (company_id, property_id, customer_id, role, start_date, end_date) values ($1, $2, $3, 'bill_to', '2024-01-01', $4)", [ID.company, p, ID.gus, ended]);
+      return p;
+    };
+    const now = await place("12 Oak St", null), then = await place("9 Elm St", "2025-12-31");
+    await pool.query("update properties set billing_email = $1 where id = $2", [email("oak-books"), now]);
+    await pool.query("insert into property_contacts (company_id, property_id, name, relation, email) values ($1, $2, 'Tia Tenant', 'Tenant', $3), ($1, $4, 'Old Tenant', 'Tenant', $5)", [ID.company, now, email("tia"), then, email("old-tenant")]);
+  });
+
+  it("offers the addresses Crewdesk has for the customer, and nobody else's", async () => {
+    const d = (await call("GET", `/email-replies/new?customerId=${ID.gus}`, "office")).body;
+    expect(d).toMatchObject({ customer: { id: ID.gus, name: "Gus Green" }, can: true, why: null, signature: "office Person\nReplies Co", comesBack: true, copied: true, unsubscribedAt: null });
+    expect(d.addresses).toEqual([
+      { email: email("gus"), name: "Gus Green", what: "Email", onFile: true },
+      { email: email("gus-books"), name: "Gus Green", what: "Bill to email", onFile: true },
+      { email: email("gail"), name: "Gail Green", what: "Contact, Wife", onFile: true },
+      { email: email("oak-books"), name: "Gus Green", what: "Bill to email for 12 Oak St", onFile: true },
+      { email: email("tia"), name: "Tia Tenant", what: "Tenant at 12 Oak St", onFile: true },
+    ]);
+    // Someone who wrote in for him from an address that isn't on his file can be written to as well, marked as such.
+    const mid = `gus-son-${suffix}`;
+    await post({ MessageID: mid, From: `"Gabe Green" <${email("gabe")}>`, FromFull: { Email: email("gabe"), Name: "Gabe Green" }, Subject: "Dad's lawn", TextBody: "Writing for my dad." });
+    await call("POST", `/email-replies/${(await rowFor(mid)).id}/assign`, "office", { customerId: ID.gus });
+    const after = (await call("GET", `/email-replies/new?customerId=${ID.gus}`, "office")).body.addresses;
+    expect(after).toHaveLength(6);
+    expect(after[5]).toEqual({ email: email("gabe"), name: "Gabe Green", what: "They wrote in from it", onFile: false });
+
+    expect((await call("GET", `/email-replies/new?customerId=${ID.gus}`, "tech")).status).toBe(403);
+    expect((await call("GET", `/email-replies/new?customerId=${ID.gus}`, "other")).status).toBe(404);
+    expect((await call("GET", "/email-replies/new?customerId=nope", "office")).status).toBe(400);
+  });
+
+  it("sends it to them alone, from the company, with a reply address of its own", async () => {
+    sent.length = 0;
+    const r = await call("POST", "/email-replies/new", "office", draft({ to: ` ${email("gus").toUpperCase()} `, subject: "  Your   spring schedule ", body: "Hi Gus,\r\n\r\nWe start the week of March 9 <rain or shine>.\r\n\r\noffice Person\r\nReplies Co" }));
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ to: email("gus"), key: `c:${ID.gus}` });
+    first = r.body.id;
+    expect(sent).toHaveLength(1);
+    const m = sent[0];
+    expect(m.to).toBe(email("gus"));
+    expect(m.subject).toBe("Your spring schedule");
+    expect(m.fromName).toBe("Replies Co");
+    // Only what was written: nothing quoted, no unsubscribe footer, nothing threaded under an earlier email.
+    expect(m.text).toBe("Hi Gus,\n\nWe start the week of March 9 <rain or shine>.\n\noffice Person\nReplies Co");
+    expect(m.html).toContain("We start the week of March 9 &lt;rain or shine&gt;.");
+    expect(m.html).not.toContain("<blockquote");
+    expect(m.html).not.toMatch(/unsubscribe/i);
+    expect(m.headers).toBeUndefined();
+    expect(m.cc).toBeUndefined();
+    expect(m.bcc).toEqual([email("frontdesk")]);
+    expect(m.replyTo).toMatch(/^"Replies Co" <reply\+[0-9a-f]{32}@reply\.replies\.test>$/);
+    ID.gusCode = codeIn(m.replyTo);
+  });
+
+  it("keeps it in their conversation and on their timeline, as an email the office started", async () => {
+    const row = (await pool.query("select * from customer_emails where id = $1", [first])).rows[0];
+    expect(row).toMatchObject({ direction: "out", status: "sent", customer_id: ID.gus, in_reply_to_id: null, to_address: email("gus"), to_name: "Gus Green", from_name: "office Person", subject: "Your spring schedule" });
+    expect(row.forwarded_at).toBeTruthy();
+    const items = await timeline("gus");
+    expect(items[0]).toMatchObject({ kind: "email", title: "Email sent to Gus Green", by: "office Person", emailId: first });
+    expect(items[0].body).toMatch(/^Your spring schedule\nHi Gus,/);
+    expect(items[0].canReply).toBeUndefined();
+    // Opened in full: sent by whom, answering nothing.
+    const e = (await call("GET", `/email-replies/${first}`, "office")).body;
+    expect(e).toMatchObject({ direction: "out", started: true, sentBy: "office Person", inReplyTo: null, compose: null, toAddress: email("gus") });
+    // The inbox has the conversation, though he'd never written before this one.
+    const list = (await call("GET", `/email-replies/inbox?q=${encodeURIComponent("spring schedule")}`, "office")).body.threads;
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ key: `c:${ID.gus}`, name: "Gus Green" });
+    expect(list[0].last).toMatchObject({ id: first, out: true, subject: "Your spring schedule" });
+    const t = (await call("GET", `/email-replies/inbox/thread?key=${encodeURIComponent(`c:${ID.gus}`)}`, "office")).body;
+    const mine = t.emails.find((x: any) => x.id === first);
+    expect(mine).toMatchObject({ out: true, started: true, from: "office Person", to: "Gus Green", canReply: false });
+    // An answer is still told apart from it.
+    expect((await call("GET", `/email-replies/inbox/thread?key=${encodeURIComponent(`c:${ID.ann}`)}`, "office")).body.emails.filter((x: any) => x.out).every((x: any) => x.started === false)).toBe(true);
+    expect((await timeline("ann")).some((i) => /^Reply sent to /.test(i.title))).toBe(true);
+  });
+
+  it("brings what they write back into the same conversation, and it can be answered", async () => {
+    const mid = `gus-back-${suffix}`;
+    await post({ MessageID: mid, From: email("gus"), MailboxHash: ID.gusCode, Subject: "Re: Your spring schedule", StrippedTextReply: "March 9 works.", TextBody: "March 9 works.\n\n> We start the week of March 9." });
+    const back = await rowFor(mid);
+    expect(back).toMatchObject({ customer_id: ID.gus, matched_by: "code", status: "received", answers_subject: "Your spring schedule" });
+    const t = (await call("GET", `/email-replies/inbox/thread?key=${encodeURIComponent(`c:${ID.gus}`)}&peek=1`, "office")).body;
+    expect(t.emails.at(-1)).toMatchObject({ id: back.id, out: false, canReply: true, answers: { subject: "Your spring schedule" } });
+    expect(t.emails.findIndex((x: any) => x.id === first)).toBeLessThan(t.emails.length - 1);
+  });
+
+  it("goes to another of their addresses when asked, and to no address Crewdesk doesn't have for them", async () => {
+    sent.length = 0;
+    const tenant = await call("POST", "/email-replies/new", "office", draft({ to: email("tia"), subject: "Gate code" }));
+    expect(tenant.status, JSON.stringify(tenant.body)).toBe(200);
+    expect(sent[0].to).toBe(email("tia"));
+    expect((await pool.query("select to_name, customer_id from customer_emails where id = $1", [tenant.body.id])).rows[0]).toEqual({ to_name: "Tia Tenant", customer_id: ID.gus });
+    expect((await timeline("gus"))[0].title).toBe("Email sent to Tia Tenant");
+
+    sent.length = 0;
+    for (const to of [email("stranger"), email("ann"), email("old-tenant"), "not an address"]) {
+      const r = await call("POST", "/email-replies/new", "office", draft({ to }));
+      expect(r.status, to).toBe(400);
+      expect(r.body.error).toMatch(/isn't one of the addresses Crewdesk has for Gus Green/);
+    }
+    expect(sent).toHaveLength(0);
+  });
+
+  it("needs a subject and something written, and takes files like a reply does", async () => {
+    sent.length = 0;
+    expect((await call("POST", "/email-replies/new", "office", draft({ subject: "   " }))).body.error).toBe("Give the email a subject");
+    expect((await call("POST", "/email-replies/new", "office", draft({ subject: "x".repeat(301) }))).body.error).toMatch(/subject is too long/);
+    expect((await call("POST", "/email-replies/new", "office", draft({ body: " \n " }))).body.error).toBe("Write your email first");
+    expect((await call("POST", "/email-replies/new", "office", draft({ body: "x".repeat(20_001) }))).body.error).toMatch(/too long for one email/);
+    const exe = await call("POST", "/email-replies/new", "office", draft({ files: [{ name: "setup.exe", content: "AAAA" }] }));
+    expect(exe.body.error).toMatch(/can't be emailed/);
+    const many = await call("POST", "/email-replies/new", "office", draft({ files: Array.from({ length: 6 }, (_, i) => ({ name: `p${i}.pdf`, content: "AAAA" })) }));
+    expect(many.body.error).toBe("Up to 5 files can go with an email");
+    expect(sent).toHaveLength(0);
+
+    const r = await call("POST", "/email-replies/new", "office", draft({ subject: "Schedule attached", files: [{ name: "spring schedule.pdf", contentType: "application/pdf", content: pdf.toString("base64") }] }));
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(sent[0].attachments).toHaveLength(1);
+    expect(sent[0].attachments![0]).toMatchObject({ filename: "spring schedule.pdf", contentType: "application/pdf" });
+    const out = (await call("GET", `/email-replies/${r.body.id}`, "office")).body;
+    expect(out.files.map((f: any) => f.name)).toEqual(["spring schedule.pdf"]);
+    const got = await app.inject({ method: "GET", url: `/email-replies/${r.body.id}/files/${out.files[0].id}`, headers: { authorization: `Bearer ${T.office}` } });
+    expect(Buffer.compare(got.rawPayload, pdf)).toBe(0);
+    expect((await timeline("gus"))[0].body).toContain("📎 1 file");
+  });
+
+  it("keeps nothing when the email doesn't go, and says why", async () => {
+    const count = async () => (await pool.query("select count(*)::int as n from customer_emails where customer_id = $1", [ID.gus])).rows[0].n;
+    const before = await count();
+    setEmailTransport({ send: async () => { throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:25"), { code: "ECONNREFUSED" }); } });
+    const r = await call("POST", "/email-replies/new", "office", draft({ subject: "Did this go?" }));
+    setEmailTransport({ send: async (m) => { sent.push(m); } });
+    expect(r.status).toBe(502);
+    expect(r.body.error).toBe("The email didn't go: the mail service couldn't be reached. Nothing was sent: try again in a minute.");
+    expect(await count()).toBe(before);
+    expect((await timeline("gus")).some((i) => /Did this go/.test(i.body))).toBe(false);
+  });
+
+  it("says so when it can't be written: no address, a sample customer, another company's customer", async () => {
+    const made = await call("POST", "/customers", "office", { firstName: "Nora", lastName: "Noemail", email: email("nora") });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const bare = made.body.id;
+    await pool.query("update customers set email = null where id = $1", [bare]);
+    const none = (await call("GET", `/email-replies/new?customerId=${bare}`, "office")).body;
+    expect(none).toMatchObject({ can: false, addresses: [] });
+    expect(none.why).toBe("Nora Noemail has no email address on file: add one on their page first");
+    expect((await call("POST", "/email-replies/new", "office", draft({ customerId: bare }))).status).toBe(400);
+    // An address that can never get mail isn't offered.
+    await pool.query("update customers set email = 'nora@demo.invalid' where id = $1", [bare]);
+    expect((await call("GET", `/email-replies/new?customerId=${bare}`, "office")).body.can).toBe(false);
+
+    await pool.query("update customers set sample = true where id = $1", [ID.gus]);
+    const sample = (await call("GET", `/email-replies/new?customerId=${ID.gus}`, "office")).body;
+    expect(sample).toMatchObject({ can: false, why: "That's a sample customer, and sample customers aren't emailed" });
+    sent.length = 0;
+    expect((await call("POST", "/email-replies/new", "office", draft())).status).toBe(400);
+    expect(sent).toHaveLength(0);
+    await pool.query("update customers set sample = false where id = $1", [ID.gus]);
+
+    expect((await call("POST", "/email-replies/new", "other", draft())).status).toBe(404);
+    expect((await call("POST", "/email-replies/new", "tech", draft())).status).toBe(403);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("still writes to someone who left the mailings, and tells the office they did; the office's own address is never offered", async () => {
+    await pool.query("update customers set email_opt_out_at = now() where id = $1", [ID.gus]);
+    const d = (await call("GET", `/email-replies/new?customerId=${ID.gus}`, "office")).body;
+    expect(d.can).toBe(true);
+    expect(d.unsubscribedAt).toBeTruthy();
+    await pool.query("update customers set email_opt_out_at = null where id = $1", [ID.gus]);
+
+    // Replies off and nothing forwarded in: their answer will go to the office address, and the box says so.
+    await call("PUT", "/email-replies/settings", "owner", { on: false, office: false, forward: false });
+    const off = (await call("GET", `/email-replies/new?customerId=${ID.gus}`, "office")).body;
+    expect(off).toMatchObject({ can: true, comesBack: false, copied: false });
+    sent.length = 0;
+    const r = await call("POST", "/email-replies/new", "office", draft({ subject: "While replies are off" }));
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(sent[0].replyTo).toBe(email("frontdesk"));
+    expect(sent[0].bcc).toBeUndefined();
+    expect((await pool.query("select forwarded_at from customer_emails where id = $1", [r.body.id])).rows[0].forwarded_at).toBeNull();
+    await call("PUT", "/email-replies/settings", "owner", { on: true, forward: true });
+
+    await pool.query("update customers set billing_email = $1 where id = $2", [email("frontdesk"), ID.gus]);
+    expect((await call("GET", `/email-replies/new?customerId=${ID.gus}`, "office")).body.addresses.map((a: any) => a.email)).not.toContain(email("frontdesk"));
+  });
+});

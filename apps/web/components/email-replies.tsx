@@ -14,7 +14,7 @@ import { Icon } from "./icons";
  * Emails customers send back. Each one is kept whole: what they wrote, the full text with the thread quoted under
  * it, the message as their mail app formatted it, and its files. On a timeline the new part shows; the rest is a
  * click away. The office answers from the same place (Reply), and its answers are kept beside theirs. The Emails
- * page gathers them into conversations, one per customer.
+ * page gathers them into conversations, one per customer, and a new email to a customer starts there (New email).
  */
 
 type Who = { id: string; name: string };
@@ -28,8 +28,15 @@ export type EmailFull = {
   /** In: the answers sent to it from Crewdesk, and whether (and how) a new one can be written. */
   replies: { id: string; at: string; by: string | null; said: string; files: number }[];
   compose: { can: boolean; why: string | null; to: string; subject: string; signature: string; comesBack: boolean; copied: boolean; onFile: boolean } | null;
-  /** Out: who sent it, and the email it answers. */
-  sentBy: string | null; inReplyTo: { id: string; from: string; at: string } | null;
+  /** Out: who sent it, the email it answers, and whether it's a new email the office started (not an answer). */
+  sentBy: string | null; inReplyTo: { id: string; from: string; at: string } | null; started: boolean;
+};
+/** What a new email to a customer starts from. */
+type NewEmail = {
+  customer: Who; can: boolean; why: string | null;
+  /** Where it can go: the addresses on their file, then any others they've written in from. */
+  addresses: { email: string; name: string | null; what: string; onFile: boolean }[];
+  signature: string; comesBack: boolean; copied: boolean; /** When they left the mailings, if they did. */ unsubscribedAt: string | null;
 };
 type Settings = {
   on: boolean; domain: string | null; forward: boolean; lastAt: string | null; officeEmail: string | null; /** Only admins are shown it. */ hookAddress: string | null; emailReady: boolean; unmatched: number;
@@ -70,6 +77,33 @@ const readFile = (f: File) => new Promise<Picked>((done, fail) => {
   r.readAsDataURL(f);
 });
 
+/** Attach files, and the ones picked so far. `what`: "a reply" or "an email", for the words when there are too many. */
+function AttachRow({ files, onFiles, onError, busy, what }: { files: Picked[]; onFiles: (f: Picked[]) => void; onError: (e: string | null) => void; busy: boolean; what: string }) {
+  const pick = useRef<HTMLInputElement>(null);
+  const add = async (list: FileList | null) => {
+    onError(null);
+    try {
+      const next = [...files, ...(await Promise.all([...(list ?? [])].map(readFile)))];
+      if (next.length > REPLY_FILES) return onError(`Up to ${REPLY_FILES} files can go with ${what}.`);
+      if (next.reduce((n, f) => n + f.size, 0) > REPLY_FILES_TOTAL) return onError("Those files are over 15 MB together.");
+      onFiles(next);
+    } catch (e) { onError((e as Error).message); }
+    finally { if (pick.current) pick.current.value = ""; }
+  };
+  return (
+    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+      <input ref={pick} type="file" multiple hidden aria-label="Files to attach" onChange={(e) => add(e.target.files)} />
+      <button type="button" className="btn" disabled={busy} onClick={() => pick.current?.click()}>Attach files</button>
+      {files.map((f, i) => (
+        <span key={`${f.name}-${i}`} className="em-chip">📎 {f.name} <span className="muted">{size(f.size)}</span>
+          <button type="button" aria-label={`Remove ${f.name}`} onClick={() => onFiles(files.filter((_, n) => n !== i))}>✕</button>
+        </span>
+      ))}
+    </div>
+  );
+}
+const sendable = (files: Picked[]) => files.map(({ name, contentType, content }) => ({ name, contentType, content }));
+
 /**
  * The box an answer is written in. It starts with the writer's name and the company under two blank lines, the
  * cursor above them. `onDirty` tells the dialog whether there's something typed that closing would lose.
@@ -82,20 +116,9 @@ function ReplyBox({ email, onSent, onCancel, onDirty }: { email: EmailFull; onSe
   const [fileError, setFileError] = useState<string | null>(null);
   const { busy, error, run } = useAction();
   const box = useRef<HTMLTextAreaElement>(null);
-  const pick = useRef<HTMLInputElement>(null);
   useEffect(() => { box.current?.focus(); box.current?.setSelectionRange(0, 0); }, []);
   const typed = text.trim() !== start.trim() && text.trim() !== "";
   useEffect(() => { onDirty(typed || files.length > 0); }, [typed, files.length, onDirty]);
-  const add = async (list: FileList | null) => {
-    setFileError(null);
-    try {
-      const next = [...files, ...(await Promise.all([...(list ?? [])].map(readFile)))];
-      if (next.length > REPLY_FILES) return setFileError(`Up to ${REPLY_FILES} files can go with a reply.`);
-      if (next.reduce((n, f) => n + f.size, 0) > REPLY_FILES_TOTAL) return setFileError("Those files are over 15 MB together.");
-      setFiles(next);
-    } catch (e) { setFileError((e as Error).message); }
-    finally { if (pick.current) pick.current.value = ""; }
-  };
   return (
     <div className="em-compose" role="group" aria-label="Your reply">
       <div className="em-compose-head">
@@ -106,24 +129,79 @@ function ReplyBox({ email, onSent, onCancel, onDirty }: { email: EmailFull; onSe
         <p className="notice warn" style={{ margin: 0 }}>{email.fromEmail} isn&apos;t an address on {email.customer.name}&apos;s file. Make sure it&apos;s them before sending anything about their account.</p>
       )}
       <textarea ref={box} aria-label="Your reply" rows={8} value={text} maxLength={20000} onChange={(e) => setText(e.target.value)} />
-      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-        <input ref={pick} type="file" multiple hidden aria-label="Files to attach" onChange={(e) => add(e.target.files)} />
-        <button type="button" className="btn" disabled={busy} onClick={() => pick.current?.click()}>Attach files</button>
-        {files.map((f, i) => (
-          <span key={`${f.name}-${i}`} className="em-chip">📎 {f.name} <span className="muted">{size(f.size)}</span>
-            <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, n) => n !== i))}>✕</button>
-          </span>
-        ))}
-      </div>
+      <AttachRow files={files} onFiles={setFiles} onError={setFileError} busy={busy} what="a reply" />
       <ErrorBox error={fileError ?? error} />
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
         <button type="button" className="btn primary" disabled={busy || !typed} onClick={() => run(async () => {
-          const r = await api<{ to: string }>(`/email-replies/${email.id}/reply`, { body: { body: text, files: files.map(({ name, contentType, content }) => ({ name, contentType, content })) } });
+          const r = await api<{ to: string }>(`/email-replies/${email.id}/reply`, { body: { body: text, files: sendable(files) } });
           onSent(r.to);
         })}>{busy ? "Sending…" : "Send reply"}</button>
         <button type="button" className="btn" disabled={busy} onClick={onCancel}>Cancel</button>
         <span className="muted" style={{ fontSize: 13 }}>
           What they wrote is quoted under your words. {c.comesBack ? "Their answer comes back to this timeline." : "Email replies are turned off, so their answer will go to your office address."}{c.copied ? " The office inbox gets a copy." : ""}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The box a new email to a customer is written in: who it goes to (a choice when Crewdesk has more than one address
+ * for them), its subject and the message, which starts with the writer's name and the company like a reply does.
+ */
+function NewEmailBox({ customerId, onSent, onCancel, onDirty }: { customerId: string; onSent: (to: string) => void; onCancel: () => void; onDirty: (dirty: boolean) => void }) {
+  const { data, error } = useApi<NewEmail>(`/email-replies/new?customerId=${customerId}`);
+  if (error) return <div className="stack"><ErrorBox error={error} /><div><button type="button" className="btn" onClick={onCancel}>Close</button></div></div>;
+  if (!data) return <p className="muted" style={{ margin: 0 }}>Getting the email ready…</p>;
+  if (!data.can) return <p className="notice warn" style={{ margin: 0 }}>{data.why}. <Link href={`/customers/${data.customer.id}`}>Open their page</Link> · <button type="button" className="linkbtn" onClick={onCancel}>Close</button></p>;
+  return <NewEmailForm d={data} onSent={onSent} onCancel={onCancel} onDirty={onDirty} />;
+}
+
+function NewEmailForm({ d, onSent, onCancel, onDirty }: { d: NewEmail; onSent: (to: string) => void; onCancel: () => void; onDirty: (dirty: boolean) => void }) {
+  const start = d.signature ? `\n\n${d.signature}` : "";
+  const [to, setTo] = useState(d.addresses[0].email);
+  const [subject, setSubject] = useState("");
+  const [text, setText] = useState(start);
+  const [files, setFiles] = useState<Picked[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => { first.current?.focus(); }, []);
+  const typed = text.trim() !== start.trim() && text.trim() !== "";
+  useEffect(() => { onDirty(typed || !!subject.trim() || files.length > 0); }, [typed, subject, files.length, onDirty]);
+  const going = d.addresses.find((a) => a.email === to) ?? d.addresses[0];
+  const missing = !subject.trim() ? "Give it a subject first." : !typed ? "Write your email first." : null;
+  return (
+    <div className="em-compose em-new" role="group" aria-label={`New email to ${d.customer.name}`}>
+      <div className="em-new-fields">
+        {d.addresses.length > 1 ? (
+          <label>To
+            <select value={to} onChange={(e) => setTo(e.target.value)}>
+              {d.addresses.map((a) => <option key={a.email} value={a.email}>{a.name ? `${a.name} <${a.email}>` : a.email} · {a.what}</option>)}
+            </select>
+          </label>
+        ) : (
+          <div><span className="muted">To</span> <strong>{going.name || going.email}</strong>{going.name ? <span className="muted"> &lt;{going.email}&gt;</span> : null}<span className="muted"> · {going.what}</span></div>
+        )}
+        <label>Subject<input ref={first} type="text" value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} /></label>
+      </div>
+      {!going.onFile && (
+        <p className="notice warn" style={{ margin: 0 }}>{going.email} isn&apos;t an address on {d.customer.name}&apos;s file: they wrote in from it. Make sure it&apos;s them before sending anything about their account.</p>
+      )}
+      {d.unsubscribedAt && (
+        <p className="notice" style={{ margin: 0 }}>{d.customer.name} unsubscribed from emails sent to many customers on {day(d.unsubscribedAt)}. An email written just to them still goes: keep it to their service or account.</p>
+      )}
+      <textarea aria-label="Your email" rows={8} value={text} maxLength={20000} onChange={(e) => setText(e.target.value)} />
+      <AttachRow files={files} onFiles={setFiles} onError={setFileError} busy={busy} what="an email" />
+      <ErrorBox error={fileError ?? error} />
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <button type="button" className="btn primary" disabled={busy || !!missing} title={missing ?? undefined} onClick={() => run(async () => {
+          const r = await api<{ to: string }>("/email-replies/new", { body: { customerId: d.customer.id, to, subject, body: text, files: sendable(files) } });
+          onSent(r.to);
+        })}>{busy ? "Sending…" : "Send email"}</button>
+        <button type="button" className="btn" disabled={busy} onClick={onCancel}>Cancel</button>
+        <span className="muted" style={{ fontSize: 13 }}>
+          It goes to them alone, from your company, and is kept here and on their timeline. {d.comesBack ? "Their answer comes back to this conversation." : "Email replies are turned off, so their answer will go to your office address."}{d.copied ? " The office inbox gets a copy." : ""}
         </span>
       </div>
     </div>
@@ -170,7 +248,7 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
   const who = e ? (out ? e.toName || e.toAddress || "" : e.fromName || e.fromEmail) : "";
   return (
     <div className="cal-modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) close(); }}>
-      <div className="cal-modal card stack em-dialog" role="dialog" aria-modal="true" aria-label={e ? `${out ? "Reply sent to" : "Email from"} ${who}` : "Email"}>
+      <div className="cal-modal card stack em-dialog" role="dialog" aria-modal="true" aria-label={e ? `${out ? (e.started ? "Email sent to" : "Reply sent to") : "Email from"} ${who}` : "Email"}>
         <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
           <div style={{ minWidth: 0 }}>
             <h2 style={{ margin: 0, overflowWrap: "anywhere" }}>{e ? e.subject || "(no subject)" : "Loading…"}</h2>
@@ -294,7 +372,7 @@ type ThreadRow = {
 };
 type InboxList = { total: number; page: number; pageSize: number; unread: number; unmatched: number; on: boolean; threads: ThreadRow[] };
 type ThreadEmail = {
-  id: string; at: string; out: boolean; status: string; subject: string; from: string; fromEmail: string | null; to: string | null; said: string; more: boolean;
+  id: string; at: string; out: boolean; /** Out: a new email the office started, not an answer. */ started: boolean; status: string; subject: string; from: string; fromEmail: string | null; to: string | null; said: string; more: boolean;
   answers: { subject: string; sentAt: string | null } | null; how: string | null; files: EmailFull["files"]; unread: boolean; answered: boolean; canReply: boolean; why: string | null;
 };
 type Thread = { key: string; customer: Who | null; name: string; address: string | null; earlier: boolean; emails: ThreadEmail[] };
@@ -327,6 +405,9 @@ export function EmailInbox() {
   // An email a link asked for (a notification, or the copy in the office inbox): its conversation opens at it.
   const [focus, setFocus] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
+  // A new email being started from the list: who it's to comes first.
+  const [writing, setWriting] = useState(false);
+  const [sentNote, setSentNote] = useState<string | null>(null);
   const dirty = useRef(false);
   const list = useApi<InboxList>(`/email-replies/inbox?filter=${filter}&page=${page}${search ? `&q=${encodeURIComponent(search)}` : ""}`);
   const reloadList = list.reload;
@@ -352,9 +433,11 @@ export function EmailInbox() {
     return () => { gone = true; };
   }, [asked, router]);
 
-  // A reply that's been started isn't thrown away by picking something else.
-  const leave = useCallback((then: () => void) => { if (!dirty.current || confirm("Throw away the reply you started?")) { dirty.current = false; then(); } }, []);
-  const pick = (key: string | null, f: InboxFilter = filter) => leave(() => { setOpen(key); setFocus(null); if (f !== filter) { setFilter(f); setPage(1); } router.replace(inboxUrl(key, f), { scroll: false }); });
+  // An email that's been started isn't thrown away by picking something else.
+  const leave = useCallback((then: () => void) => { if (!dirty.current || confirm("Throw away the email you started?")) { dirty.current = false; then(); } }, []);
+  const show = (key: string | null, f: InboxFilter, note: string | null = null) => { setWriting(false); setSentNote(note); setOpen(key); setFocus(null); if (f !== filter) { setFilter(f); setPage(1); } router.replace(inboxUrl(key, f), { scroll: false }); };
+  const pick = (key: string | null, f: InboxFilter = filter) => leave(() => show(key, f));
+  const setDirty = useCallback((v: boolean) => { dirty.current = v; }, []);
   const changed = useCallback(() => { void reloadList(); emailsChanged(); }, [reloadList]);
   const d = list.data;
   const first = d && d.total ? (d.page - 1) * d.pageSize + 1 : 0, last = d ? Math.min(d.page * d.pageSize, d.total) : 0;
@@ -366,7 +449,8 @@ export function EmailInbox() {
       {d && !d.on && <p className="notice" style={{ margin: 0 }}>Replies aren&apos;t coming into Crewdesk yet. It&apos;s set up under <Link href="/settings/integrations#email-replies">Settings → Integrations → Email replies</Link>.</p>}
       <ErrorBox error={linkError} />
       <div className="card txt-pane em-inbox" data-lkeep="">
-        <aside className={`txt-list${open ? " has-open" : ""}`} aria-label="Conversations">
+        <aside className={`txt-list${open || writing ? " has-open" : ""}`} aria-label="Conversations">
+          <button type="button" className="btn primary em-new-btn" aria-pressed={writing} onClick={() => leave(() => { setOpen(null); setFocus(null); setSentNote(null); setWriting(true); router.replace(inboxUrl(null, filter), { scroll: false }); })}><Icon name="mail" size={16} /> New email</button>
           <div className="txt-seg" role="tablist" aria-label="Show">
             {FILTERS.map(([k, label]) => (
               <button key={k} type="button" role="tab" aria-selected={filter === k} className={filter === k ? "on" : ""} onClick={() => pick(null, k)}>
@@ -410,12 +494,41 @@ export function EmailInbox() {
           )}
           {!kept && <div className="em-also muted">Kept off timelines: {KEPT.map(([k, label], i) => <span key={k}>{i ? " · " : ""}<button type="button" className="linkbtn" onClick={() => pick(null, k)}>{label}</button></span>)}</div>}
         </aside>
-        <section className={`txt-thread${open ? " is-open" : ""}`} aria-label="Conversation">
-          {open
-            ? <EmailConversation key={`${filter === "unread" ? "all" : filter}|${open}`} threadKey={open} filter={filter} focus={focus} version={row ? `${row.at}|${row.count}` : undefined} dirty={dirty} leave={leave}
+        <section className={`txt-thread${open || writing ? " is-open" : ""}`} aria-label={writing ? "New email" : "Conversation"}>
+          {writing
+            ? <NewEmailPane onDirty={setDirty} leave={leave} onBack={() => pick(null)} onSent={(customerId, to) => { dirty.current = false; changed(); show(`c:${customerId}`, "all", `Sent to ${to}.`); }} />
+            : open
+            ? <EmailConversation key={`${filter === "unread" ? "all" : filter}|${open}`} threadKey={open} filter={filter} focus={focus} version={row ? `${row.at}|${row.count}` : undefined} dirty={dirty} leave={leave} startNote={sentNote}
                 onBack={() => pick(null)} onChanged={changed} onMoved={(key) => { changed(); pick(key, filter === "unmatched" ? "all" : filter); }} />
             : <div className="txt-hello"><span className="txt-avatar big" aria-hidden="true"><Icon name="mail" size={26} /></span><strong>Select a conversation to read it.</strong><span className="muted">A customer&apos;s emails and the answers sent from Crewdesk are kept together.</span></div>}
         </section>
+      </div>
+    </>
+  );
+}
+
+/** A new email started from the list: the customer is picked first, then it's written. Sent, it opens their conversation. */
+function NewEmailPane({ onDirty, leave, onBack, onSent }: { onDirty: (dirty: boolean) => void; leave: (then: () => void) => void; onBack: () => void; onSent: (customerId: string, to: string) => void }) {
+  const [who, setWho] = useState<Who | null>(null);
+  return (
+    <>
+      <header className="txt-head">
+        <button type="button" className="txt-back" onClick={onBack} aria-label="Back to conversations"><Icon name="left" size={18} /></button>
+        <span className="txt-avatar" aria-hidden="true"><Icon name="mail" size={18} /></span>
+        <div className="txt-head-who">
+          <strong>New email</strong>
+          <span className="muted">{who ? <>To <Link href={`/customers/${who.id}`}>{who.name}</Link> · <button type="button" className="linkbtn" onClick={() => leave(() => setWho(null))}>Change</button></> : "One email, to one customer"}</span>
+        </div>
+      </header>
+      <div className="em-thread">
+        {who
+          ? <NewEmailBox key={who.id} customerId={who.id} onDirty={onDirty} onCancel={onBack} onSent={(to) => onSent(who.id, to)} />
+          : (
+            <div className="em-new-pick">
+              <CustomerPicker label="Who is it to?" onPick={setWho} />
+              <p className="muted" style={{ margin: "8px 0 0", fontSize: 13 }}>It goes to an address Crewdesk has for them, and is kept in their conversation and on their timeline. To send the same email to many customers, use the Customers page.</p>
+            </div>
+          )}
       </div>
     </>
   );
@@ -435,10 +548,10 @@ function EmailCard({ e, fresh, focused, busy, onReply, onOpen, onAside, onRestor
   const [all, setAll] = useState(false);
   const long = e.said.length > 1500 || e.said.split("\n").length > 16;
   return (
-    <article className={`em-msg${e.out ? " out" : ""}${fresh ? " unread" : ""}${focused ? " focus" : ""}`} data-email={e.id} aria-label={e.out ? `Reply sent to ${e.to ?? "them"}` : `Email from ${e.from}`}>
+    <article className={`em-msg${e.out ? " out" : ""}${fresh ? " unread" : ""}${focused ? " focus" : ""}`} data-email={e.id} aria-label={e.out ? `${e.started ? "Email" : "Reply"} sent to ${e.to ?? "them"}` : `Email from ${e.from}`}>
       <div className="em-msg-head">
         {e.out
-          ? <span><strong>{e.from}</strong> <span className="muted">replied to {e.to}</span></span>
+          ? <span><strong>{e.from}</strong> <span className="muted">{e.started ? "wrote to" : "replied to"} {e.to}</span></span>
           : <span><strong>{e.from}</strong>{e.fromEmail && e.fromEmail !== e.from ? <span className="muted"> &lt;{e.fromEmail}&gt;</span> : null}</span>}
         <span className="muted">{when(e.at)}</span>
         {fresh && <span className="badge">New</span>}
@@ -473,17 +586,20 @@ function EmailCard({ e, fresh, focused, busy, onReply, onOpen, onAside, onRestor
   );
 }
 
-function EmailConversation({ threadKey, filter, focus, version, dirty, leave, onBack, onChanged, onMoved }: {
+function EmailConversation({ threadKey, filter, focus, version, dirty, leave, startNote, onBack, onChanged, onMoved }: {
   threadKey: string; filter: InboxFilter; /** The email to open at. */ focus: string | null; /** Changes when the list shows something new in this conversation. */ version?: string;
+  /** Said under the conversation as it opens ("Sent to …", after a new email). */ startNote?: string | null;
   dirty: { current: boolean }; leave: (then: () => void) => void; onBack: () => void; onChanged: () => void; onMoved: (key: string) => void;
 }) {
   const path = `/email-replies/inbox/thread?key=${encodeURIComponent(threadKey)}&filter=${filter}`;
   const [state, setState] = useState<{ t: Thread; emails: ThreadEmail[]; earlier: boolean } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<string | null>(null);
+  // A new email to this conversation's customer, written under it.
+  const [starting, setStarting] = useState(false);
   const [dialog, setDialog] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(startNote ?? null);
   const { busy, error, run } = useAction();
   const body = useRef<HTMLDivElement>(null);
   // The ones that were unread when the conversation was opened stay marked New while it's open.
@@ -535,6 +651,8 @@ function EmailConversation({ threadKey, filter, focus, version, dirty, leave, on
   const latest = theirs.find((e) => e.canReply);
   const lastIn = theirs.find((e) => e.status === "received");
   const waiting = !t.customer && (filter === "all" || filter === "unread" || filter === "unmatched");
+  // A new email can be started for the conversation's customer (not from the lists of what's kept off timelines).
+  const canStart = !!t.customer && filter !== "auto" && filter !== "discarded";
   const after = async (id?: string) => {
     if (id) setState((s) => (s ? { ...s, emails: s.emails.filter((e) => e.id !== id) } : s));
     await load();
@@ -577,7 +695,7 @@ function EmailConversation({ threadKey, filter, focus, version, dirty, leave, on
         {!emails.length && <p className="muted" style={{ margin: "auto", textAlign: "center" }}>Nothing is left here. <button type="button" className="linkbtn" onClick={onBack}>Back to the list</button></p>}
         {emails.map((e) => (
           <EmailCard key={e.id} e={e} fresh={fresh.current.has(e.id)} focused={focus === e.id} busy={busy}
-            onReply={() => leave(() => { setNote(null); setReplyTo(e.id); })} onOpen={() => setDialog(e.id)}
+            onReply={() => leave(() => { setNote(null); setStarting(false); setReplyTo(e.id); })} onOpen={() => setDialog(e.id)}
             onAside={() => run(async () => { await api(`/email-replies/${e.id}/discard`, { method: "POST" }); await after(e.id); })}
             onRestore={() => run(async () => { await api(`/email-replies/${e.id}/restore`, { method: "POST" }); await after(e.id); })} />
         ))}
@@ -588,9 +706,18 @@ function EmailConversation({ threadKey, filter, focus, version, dirty, leave, on
         {replyTo
           ? <ReplyTo key={replyTo} id={replyTo} onDirty={setDirty} onCancel={() => leave(() => setReplyTo(null))}
               onSent={async (to) => { dirty.current = false; setReplyTo(null); setNote(`Sent to ${to}.`); toEnd.current = true; await after(); }} />
-          : latest
-            ? <div className="row" style={{ gap: 10, flexWrap: "wrap" }}><button type="button" className="btn primary" onClick={() => { setNote(null); setReplyTo(latest.id); }}>Reply</button><span className="muted" style={{ fontSize: 13, overflowWrap: "anywhere" }}>to {latest.from}, about “{latest.subject || "(no subject)"}”</span></div>
-            : <span className="muted" style={{ fontSize: 13 }}>{filter === "auto" || filter === "discarded" ? "Bring an email back to answer it from here." : waiting ? "Pick the customer to answer from here, so your answer and what they write back land on their timeline." : theirs[0]?.why ? `${theirs[0].why}.` : "Nothing here to answer."}</span>}
+          : starting && t.customer
+            ? <NewEmailBox customerId={t.customer.id} onDirty={setDirty} onCancel={() => leave(() => setStarting(false))}
+                onSent={async (to) => { dirty.current = false; setStarting(false); setNote(`Sent to ${to}.`); toEnd.current = true; await after(); }} />
+            : (
+              <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+                {latest && <button type="button" className="btn primary" onClick={() => { setNote(null); setReplyTo(latest.id); }}>Reply</button>}
+                {canStart && <button type="button" className={`btn${latest ? "" : " primary"}`} title="A new email to this customer, under a subject of its own." onClick={() => { setNote(null); setStarting(true); }}>New email</button>}
+                {latest
+                  ? <span className="muted" style={{ fontSize: 13, overflowWrap: "anywhere" }}>Reply goes to {latest.from}, about “{latest.subject || "(no subject)"}”</span>
+                  : <span className="muted" style={{ fontSize: 13 }}>{filter === "auto" || filter === "discarded" ? "Bring an email back to answer it from here." : waiting ? "Pick the customer to answer from here, so your answer and what they write back land on their timeline." : theirs[0]?.why ? `${theirs[0].why}.` : "Nothing here to answer."}</span>}
+              </div>
+            )}
       </footer>
       {dialog && <EmailDialog id={dialog} onClose={() => setDialog(null)} onChanged={() => { void after(); }} />}
     </>

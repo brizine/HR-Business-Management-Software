@@ -1737,9 +1737,9 @@ below). Both are **off until you turn them on**; until then replies go to your o
   emails are on; the number
   on the envelope is how many conversations have something unread): every customer's emails in one place, laid
   out like Text.
-  - **Down the left, the conversations**, latest on top: one per customer, holding their emails and the answers
-    sent from Crewdesk. Each row shows who, the latest subject, its first words (**You:** when the latest is your
-    answer), 📎 when it has files, and a red number for what's unread.
+  - **Down the left, the conversations**, latest on top: one per customer, holding their emails, the answers
+    sent from Crewdesk and the emails you started from here. Each row shows who, the latest subject, its first
+    words (**You:** when the latest is yours), 📎 when it has files, and a red number for what's unread.
   - **All**, **Unread** and **Needs a customer** choose what's listed. **Search** looks in names, addresses,
     subjects and what was written (the customer's and yours).
   - **Click a conversation** to read it: the emails in order, oldest first, each with what was written (without
@@ -1747,6 +1747,29 @@ below). Both are **off until you turn them on**; until then replies go to your o
     at the first unread email, marked **New**. Reading a conversation marks it read for everyone.
   - **Reply** at the bottom answers their latest email; **Reply** on an email answers that one. The box and what
     happens to the answer are the same as on the timeline.
+  - **New email** starts an email of your own to one customer, under a subject you choose. The button above the
+    list asks **who it's to** first (type a name or an email); **New email** at the bottom of a conversation
+    writes to that conversation's customer.
+    - **To** is the customer's email. When Crewdesk has more than one address for them, pick one: their email,
+      their bill to email, a contact's, a property's (its bill to email, or a tenant or other contact there), or
+      an address they've written in from. One that isn't on their file comes with a yellow caution. An address
+      Crewdesk doesn't have can't be typed in: add it to the customer first (as a contact, for a spouse).
+    - Give it a **Subject**, write the message (it starts with your name and the company, like a reply), and
+      **Attach files** if you need to (up to 5, 15 MB together). **Send email** waits for a subject and something
+      written.
+    - It goes to that one person, from your company, as an ordinary email: no unsubscribe line and nothing quoted.
+      It's kept in their conversation (**(your name) wrote to (them)**) and on their timeline as **Email sent to
+      (name)**, with who sent it, its subject and its files. A customer who never wrote before gets a
+      conversation from it.
+    - **What they answer comes back** into the same conversation and onto their timeline while email replies
+      are on, and can be answered with **Reply**. With replies off, their answer goes to your office address.
+      While copies to the office inbox are on, the office inbox gets a copy of what you sent.
+    - A customer with **no email address** on file can't be written to; the box says so and links to their page.
+      Someone who **unsubscribed** from emails sent to many customers can still be written to one-to-one; the box
+      reminds you, so keep it to their service or account. If the email doesn't go, Crewdesk says why and keeps
+      what you typed.
+    - It's for **one email to one customer**. The same email to many customers, with templates and fill-in
+      fields, is still sent from the Customers page; the envelope on a customer's page opens that same box.
   - **Show full email** on an email opens it whole (the quoted thread, the formatting, **Move to another
     customer**, **Answer in your mail app**). **Set aside** takes it off the timeline and out of the inbox.
   - **Mark unread** leaves the conversation in Unread, for later or for someone else.
@@ -1771,8 +1794,10 @@ below). Both are **off until you turn them on**; until then replies go to your o
      emails already sent still come in.
 - **Good to know:**
   - It keeps your customers' emails; it isn't your mailbox. Answers you send from your own email program aren't
-    kept, and mail from anyone who isn't a customer stays in the office inbox. A new email to a customer is still
-    written from their page (the envelope beside their name); what they answer to it comes in here.
+    kept, and mail from anyone who isn't a customer stays in the office inbox. A new email to a customer is
+    started with **New email** in the inbox; one sent from their page (the envelope beside their name, which
+    uses the templates) shows on their timeline as **Email sent** but not in the inbox conversation. What they
+    answer to either comes in here.
   - With office-address emails on and reply addresses off, a customer's reply goes to your office address and
     comes in from there, but only when it's sent from an address on their file. With reply addresses on, a reply
     lands on the right customer whoever answers it.
