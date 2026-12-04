@@ -95,7 +95,13 @@ export const companies = pgTable("companies", {
    * Customer replies to Crewdesk's emails, brought in through the mail service's inbound side (lib/emailReplies):
    * whether it's on, the domain the reply addresses are on, and whether the office inbox gets a copy.
    */
-  emailReplies: jsonb("email_replies").$type<{ on?: boolean; domain?: string | null; forward?: boolean; lastAt?: string | null }>(),
+  emailReplies: jsonb("email_replies").$type<{
+    on?: boolean; domain?: string | null; forward?: boolean; lastAt?: string | null;
+    /** Emails written to the office address: whether the office mailbox's forwarded mail is taken in, and what happens to senders no customer has. */
+    office?: boolean; officeUnknown?: "leave" | "hold"; officeLastAt?: string | null;
+    /** The office mailbox's provider asking to confirm the forwarding (Gmail sends a code): shown on the settings screen until cleared. */
+    officeNote?: { at: string; from: string; subject: string; text: string } | null;
+  }>(),
   /** The unguessable part of the address the mail service calls with a received email. */
   emailRepliesToken: text("email_replies_token").unique(),
   /**
@@ -3373,6 +3379,11 @@ export const customerEmails = pgTable(
     status: text("status").notNull().default("received"),
     /** How the customer was found: "code" (the reply address), "sender" (their address) or "office" (picked by hand). */
     matchedBy: text("matched_by"),
+    /**
+     * In, how it reached Crewdesk when not through a reply address: "office" (written to the office address, whose
+     * mailbox forwards its mail here) or "forward" (passed on by hand by the office or a staff member: byId says who).
+     */
+    via: text("via"),
     /** The mail service's id for it: the same email delivered twice is kept once. */
     providerId: text("provider_id"),
     readAt: timestamp("read_at", { withTimezone: true }),
@@ -3386,7 +3397,27 @@ export const customerEmails = pgTable(
     index("customer_emails_company_idx").on(t.companyId, t.status, t.receivedAt),
     uniqueIndex("customer_emails_provider_idx").on(t.companyId, t.providerId),
     index("customer_emails_reply_idx").on(t.inReplyToId),
+    index("customer_emails_message_idx").on(t.companyId, t.messageId),
   ],
+);
+
+/**
+ * Mail the office mailbox forwarded that wasn't taken in (no customer has the sender's address, or it was a mailing):
+ * who sent it and its subject only, kept a month, so the office can see why an email didn't show up.
+ */
+export const officeMailLeftOut = pgTable(
+  "office_mail_left_out",
+  {
+    id: id(),
+    companyId: companyId(),
+    fromEmail: text("from_email").notNull(),
+    fromName: text("from_name"),
+    subject: text("subject").notNull().default(""),
+    /** "unknown" (no customer has that address), "list" (a mailing or an automatic message) or "spam". */
+    why: text("why").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("office_mail_left_out_idx").on(t.companyId, t.at)],
 );
 
 /** A file that came with a customer's email (encrypted in storage like every upload). Pictures set inside the message carry a contentId. */

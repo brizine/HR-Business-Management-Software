@@ -3221,6 +3221,18 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .em-h { font-size: 14px; margin: 0 0 6px; }
 .em-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
 .em-steps { margin: 0; padding-left: 20px; display: grid; gap: 12px; font-size: 14px; }
+/* Emails written to the office address: the second half of the Email replies card. */
+.em-office { border-top: 1px solid var(--border); padding-top: 16px; }
+.em-how { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; }
+.em-note { display: grid; gap: 6px; margin: 0; }
+.em-code { font-family: ui-monospace, monospace; font-size: 17px; letter-spacing: 0.04em; user-select: all; }
+.em-note-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 13px; }
+.em-choice { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 0; display: grid; gap: 8px; font-size: 14px; }
+.em-choice legend { font-weight: 600; padding: 0 4px; }
+.em-left { overflow-x: auto; }
+.em-left-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.em-left-table th, .em-left-table td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.em-left-table td:first-child { white-space: nowrap; }
 .em-answers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .em-answer { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 12px; margin-top: 2px; border-left: 3px solid var(--ok); background: var(--surface); font-size: 14px; max-height: 220px; overflow-y: auto; }
 .em-compose { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--primary); border-radius: 10px; }

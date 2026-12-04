@@ -2,7 +2,7 @@ import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { hasRole } from "@crewdesk/shared";
-import { assignConversation, assignEmail, emailFile, inboxCounts, inboxList, inboxThread, knownHook, markUnread, readEmail, receiveEmail, replySettings, saveReplySettings, sendReply, setEmailStatus, type InboxFilter, type Incoming } from "../lib/emailReplies";
+import { assignConversation, assignEmail, emailFile, inboxCounts, inboxList, inboxThread, knownHook, markUnread, officeLeftOut, readEmail, receiveEmail, replySettings, saveReplySettings, sendReply, setEmailStatus, type InboxFilter, type Incoming } from "../lib/emailReplies";
 import { parse } from "../lib/errors";
 
 const AREA = "customers" as const;
@@ -32,13 +32,19 @@ const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", requireRole("manager", AREA));
   const admin = { preHandler: requireRole("admin", AREA) };
 
-  // The receiving address works like a password, so only the admins who set this up are shown it.
-  const shown = (req: FastifyRequest, s: Awaited<ReturnType<typeof replySettings>>) => (hasRole(roleIn(req, AREA), "admin") ? s : { ...s, hookAddress: null });
+  // The receiving address works like a password, so only the admins who set this up are shown it. The same goes for
+  // the address the office mailbox forwards to, and its provider's confirmation message, whose link switches forwarding on.
+  const shown = (req: FastifyRequest, s: Awaited<ReturnType<typeof replySettings>>) => (hasRole(roleIn(req, AREA), "admin") ? s : { ...s, hookAddress: null, officeAddress: null, officeNote: null });
   app.get("/settings", async (req) => shown(req, await replySettings(req.user.companyId)));
   app.put("/settings", admin, async (req) => {
-    const body = parse(z.object({ on: z.boolean().optional(), domain: z.string().trim().max(253).nullable().optional(), forward: z.boolean().optional() }), req.body);
+    const body = parse(z.object({
+      on: z.boolean().optional(), domain: z.string().trim().max(253).nullable().optional(), forward: z.boolean().optional(),
+      office: z.boolean().optional(), officeUnknown: z.enum(["leave", "hold"]).optional(), clearOfficeNote: z.boolean().optional(),
+    }), req.body);
     return shown(req, await saveReplySettings(req.user.companyId, body));
   });
+  /** Mail the office mailbox forwarded that wasn't taken in: who it was from and its subject. */
+  app.get("/office/left-out", admin, async (req) => officeLeftOut(req.user.companyId));
 
   /** The inbox: conversations (a customer's emails, or one sender's while no customer is picked), a page at a time. */
   const filterOf = (f?: string): InboxFilter => (f === "unread" || f === "unmatched" || f === "auto" || f === "discarded" ? f : "all");

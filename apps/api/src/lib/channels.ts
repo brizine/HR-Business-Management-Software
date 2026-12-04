@@ -57,6 +57,12 @@ export function bulkEmailSetup(env: Record<string, string | undefined> = process
   return { ok: true, stream };
 }
 
+const configuredFrom = () => process.env.EMAIL_FROM ?? "Crewdesk <no-reply@example.com>";
+/** The address every email from this server is sent from (EMAIL_FROM's), lower case. */
+export const sendingAddress = () => { const c = configuredFrom(); return (c.match(/<([^>]+)>/)?.[1] ?? c).trim().toLowerCase(); };
+/** On every email this server sends, so one that finds its way back in (an office mailbox forwarding its mail here) is known as our own. */
+export const OWN_MAIL_HEADER = "X-Crewdesk-Mail";
+
 /** Any SMTP provider (Postmark, SendGrid, SES, Mailgun, Google Workspace…) via SMTP_URL. */
 class SmtpEmail implements EmailTransport {
   private transporter = nodemailer.createTransport(process.env.SMTP_URL);
@@ -65,11 +71,11 @@ class SmtpEmail implements EmailTransport {
     // Test-company sign-ins use ".invalid" addresses, which can never receive mail; don't try.
     if (isUndeliverable(msg.to)) return;
     const { fromName, cc, bcc, bulk, ...rest } = msg;
-    const configured = process.env.EMAIL_FROM ?? "Crewdesk <no-reply@example.com>";
+    const configured = configuredFrom();
     const address = configured.match(/<([^>]+)>/)?.[1] ?? configured;
     const from = fromName ? { name: fromName, address } : configured;
     let transporter = this.transporter;
-    let headers = rest.headers;
+    let headers: Record<string, string> = { ...rest.headers, [OWN_MAIL_HEADER]: "1" };
     if (bulk) {
       const setup = bulkEmailSetup();
       if (!setup.ok) throw new Error(setup.why);

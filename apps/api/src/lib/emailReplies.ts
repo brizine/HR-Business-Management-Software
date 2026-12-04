@@ -1,10 +1,10 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import sanitizeHtml from "sanitize-html";
 import { customerName } from "@crewdesk/shared";
 import { db } from "../db";
-import { companies, customerContacts, customerEmailFiles, customerEmails, customers, emailLog, employees, properties, propertyAssignments, propertyContacts } from "../db/schema";
-import { emailTransport, isUndeliverable, PUBLIC_API_URL, WEB_URL } from "./channels";
+import { companies, customerContacts, customerEmailFiles, customerEmails, customers, emailLog, employees, officeMailLeftOut, properties, propertyAssignments, propertyContacts } from "../db/schema";
+import { emailTransport, isUndeliverable, OWN_MAIL_HEADER, PUBLIC_API_URL, sendingAddress, WEB_URL } from "./channels";
 import { HttpError } from "./errors";
 import { notify, staffWithRole } from "./notify";
 import { storage } from "./storage";
@@ -23,9 +23,21 @@ import { storage } from "./storage";
  *
  * The office can answer from Crewdesk (Reply). The answer goes to whoever wrote, threaded under their email, with a
  * reply address of its own so what they write next comes back too; it is kept beside theirs ("out") on the timeline.
+ *
+ * Emails customers write to the office address on their own come in too, once the office mailbox forwards its mail
+ * to "office-<secret>@<the reply domain>". Of that mail only what a customer sent is kept (by the sender's address): the
+ * rest stays in the office mailbox alone, with a line here saying who it was from. Crewdesk's own emails coming back
+ * round are dropped, and an email the office or a staff member passes on by hand is filed under whoever wrote it.
  */
 
-export type ReplySettings = { on: boolean; domain: string | null; forward: boolean; lastAt: string | null };
+export type ReplySettings = {
+  on: boolean; domain: string | null; forward: boolean; lastAt: string | null;
+  /** Mail forwarded from the office mailbox is taken in; what happens to senders no customer has; when any last came. */
+  office: boolean; officeUnknown: "leave" | "hold"; officeLastAt: string | null;
+};
+/** The mailbox name, on the reply domain, that the office mailbox forwards to. */
+const OFFICE_BOX = "office";
+const LEFT_OUT_DAYS = 30;
 type Stored = NonNullable<typeof companies.$inferSelect.emailReplies>;
 
 const DOMAIN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
@@ -38,7 +50,17 @@ const MAX_FILES = 25;
 /** Pictures set inside the message are shown with it up to this much; past it they're listed as files only. */
 const MAX_INLINE = 4 * 1024 * 1024;
 
-const settingsOf = (s: Stored | null | undefined): ReplySettings => ({ on: !!s?.on && !!s?.domain, domain: s?.domain ?? null, forward: s?.forward !== false, lastAt: s?.lastAt ?? null });
+const settingsOf = (s: Stored | null | undefined): ReplySettings => ({
+  on: !!s?.on && !!s?.domain, domain: s?.domain ?? null, forward: s?.forward !== false, lastAt: s?.lastAt ?? null,
+  office: !!s?.office && !!s?.domain, officeUnknown: s?.officeUnknown === "hold" ? "hold" : "leave", officeLastAt: s?.officeLastAt ?? null,
+});
+/**
+ * The address the office mailbox forwards its mail to. Its middle part comes from the company's secret receiving
+ * address, so nobody outside can write to it: the reply domain is on every customer email, and what arrives here is
+ * trusted as having passed through the office mailbox (and its spam filter) first.
+ */
+const officeAddressOf = (domain: string | null, token: string | null | undefined) => (domain && token
+  ? `${OFFICE_BOX}-${createHash("sha256").update(`office-mail:${token}`).digest("hex").slice(0, 10)}@${domain}` : null);
 
 /** The address the mail service posts received email to. */
 export const hookAddress = (token: string) => `${PUBLIC_API_URL}/email-in/postmark/${token}`;
@@ -77,10 +99,25 @@ export async function replySettings(companyId: string) {
     token = (await db.select({ token: companies.emailRepliesToken }).from(companies).where(eq(companies.id, companyId)))[0]?.token ?? null;
   }
   const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(customerEmails).where(and(eq(customerEmails.companyId, companyId), eq(customerEmails.status, "received"), isNull(customerEmails.customerId)));
-  return { ...settingsOf(c.r), officeEmail: c.email?.trim() || null, hookAddress: hookAddress(token!), emailReady: !!emailTransport(), unmatched: n?.n ?? 0 };
+  const s = settingsOf(c.r);
+  // The week's forwarded mail: how much was taken in, and how much was left in the office mailbox alone.
+  const week = new Date(Date.now() - 7 * 86_400_000);
+  const [taken] = await db.select({ n: sql<number>`count(*)::int` }).from(customerEmails).where(and(eq(customerEmails.companyId, companyId), isNotNull(customerEmails.via), gte(customerEmails.createdAt, week)));
+  const [left] = await db.select({ n: sql<number>`count(*)::int` }).from(officeMailLeftOut).where(and(eq(officeMailLeftOut.companyId, companyId), gte(officeMailLeftOut.at, week)));
+  return {
+    ...s, officeEmail: c.email?.trim() || null, hookAddress: hookAddress(token!), emailReady: !!emailTransport(), unmatched: n?.n ?? 0,
+    officeAddress: officeAddressOf(s.domain, token), officeNote: c.r?.officeNote ?? null, officeWeek: { taken: taken?.n ?? 0, leftOut: left?.n ?? 0 },
+  };
 }
 
-export async function saveReplySettings(companyId: string, patch: { on?: boolean; domain?: string | null; forward?: boolean }) {
+/** Forwarded mail that wasn't taken in, newest first: who it was from and its subject (the email itself is in the office mailbox). */
+export async function officeLeftOut(companyId: string) {
+  const rows = await db.select().from(officeMailLeftOut).where(and(eq(officeMailLeftOut.companyId, companyId), gte(officeMailLeftOut.at, new Date(Date.now() - LEFT_OUT_DAYS * 86_400_000))))
+    .orderBy(desc(officeMailLeftOut.at)).limit(50);
+  return rows.map((r) => ({ id: r.id, at: r.at, from: r.fromEmail, name: r.fromName, subject: r.subject, why: r.why }));
+}
+
+export async function saveReplySettings(companyId: string, patch: { on?: boolean; domain?: string | null; forward?: boolean; office?: boolean; officeUnknown?: "leave" | "hold"; clearOfficeNote?: boolean }) {
   const [c] = await db.select({ r: companies.emailReplies }).from(companies).where(eq(companies.id, companyId));
   const now = settingsOf(c?.r);
   let domain = now.domain;
@@ -92,8 +129,13 @@ export async function saveReplySettings(companyId: string, patch: { on?: boolean
     }
   }
   const on = patch.on ?? (c?.r?.on ?? false);
-  if (on && !domain) throw new HttpError(400, "Enter the reply domain before turning this on");
-  const next: Stored = { ...(c?.r ?? {}), on: on && !!domain, domain, forward: patch.forward ?? now.forward };
+  const office = patch.office ?? (c?.r?.office ?? false);
+  if ((patch.on || patch.office) && !domain) throw new HttpError(400, "Enter the reply domain before turning this on");
+  const next: Stored = {
+    ...(c?.r ?? {}), on: on && !!domain, domain, forward: patch.forward ?? now.forward,
+    office: office && !!domain, officeUnknown: patch.officeUnknown ?? now.officeUnknown,
+    ...(patch.clearOfficeNote ? { officeNote: null } : {}),
+  };
   await db.update(companies).set({ emailReplies: next }).where(eq(companies.id, companyId));
   kept.delete(companyId);
   return replySettings(companyId);
@@ -116,7 +158,7 @@ export async function replyAddressFor(companyId: string, logId: string, name?: s
 /** A received email as the mail service posts it (Postmark's inbound JSON): the parts used here. */
 export type Incoming = {
   From?: string; FromName?: string; FromFull?: { Email?: string; Name?: string };
-  To?: string; ToFull?: { Email?: string; MailboxHash?: string }[]; CcFull?: { Email?: string; MailboxHash?: string }[];
+  To?: string; ToFull?: { Email?: string; MailboxHash?: string }[]; CcFull?: { Email?: string; MailboxHash?: string }[]; BccFull?: { Email?: string; MailboxHash?: string }[];
   OriginalRecipient?: string; MailboxHash?: string;
   Subject?: string; MessageID?: string; Date?: string;
   TextBody?: string; HtmlBody?: string; StrippedTextReply?: string;
@@ -138,21 +180,29 @@ function codeOf(m: Incoming): string | null {
 }
 const uuidOf = (code: string) => `${code.slice(0, 8)}-${code.slice(8, 12)}-${code.slice(12, 16)}-${code.slice(16, 20)}-${code.slice(20)}`;
 
-/** An answer no person wrote: an out-of-office, a "couldn't be delivered", a list mailing. */
-export function isAutomatic(m: Incoming, from: string): boolean {
+/**
+ * An answer no person wrote: an out-of-office, a "couldn't be delivered", a list mailing. `forwarded`: it came by
+ * way of a mailbox that forwards its mail, which may say so with the same header an automatic answer uses.
+ */
+export function isAutomatic(m: Incoming, from: string, forwarded = false): boolean {
   const auto = header(m, "auto-submitted").toLowerCase();
-  if (auto && !auto.startsWith("no")) return true;
+  if (auto && !auto.startsWith("no") && !(forwarded && auto.startsWith("auto-forwarded"))) return true;
   if (header(m, "x-autoreply") || header(m, "x-autorespond") || header(m, "x-failed-recipients")) return true;
   if (/^(bulk|junk|auto_reply|list)$/i.test(header(m, "precedence").trim())) return true;
   if (/^(mailer-daemon|postmaster|no-?reply|do-?not-?reply|bounces?)([+.-][^@]*)?@/i.test(from)) return true;
   if (/multipart\/report/i.test(header(m, "content-type"))) return true;
   return /^\s*(auto(matic)?[ -]?(reply|response)|out of (the )?office|undeliverable|delivery (status notification|failure)|mail delivery (failed|subsystem)|returned mail|failure notice)\b/i.test(str(m.Subject));
 }
-/** The mail service's checks said so: its spam filter, or the sender's own domain disowning the message. */
-function looksLikeSpam(m: Incoming): boolean {
+/** A mailing sent to many (a newsletter, a store's offers): it says how to get off its list. */
+const isMailing = (m: Incoming) => !!(header(m, "list-unsubscribe") || header(m, "list-id"));
+/**
+ * The mail service's checks said so: its spam filter, or the sender's own domain disowning the message.
+ * `forwarded`: a mailbox passed it on, so the server it came from was never going to be the sender's own.
+ */
+function looksLikeSpam(m: Incoming, forwarded = false): boolean {
   if (/^\s*yes\b/i.test(header(m, "x-spam-status"))) return true;
   // "Fail" (not "softfail"): the domain in the sender's address says this server may not send for it.
-  if (/^\s*fail\b/i.test(header(m, "received-spf"))) return true;
+  if (!forwarded && /^\s*fail\b/i.test(header(m, "received-spf"))) return true;
   const score = Number(header(m, "x-spam-score"));
   return Number.isFinite(score) && score >= 5 && header(m, "x-spam-score") !== "";
 }
@@ -180,49 +230,173 @@ const plainFromHtml = (html: string) => sanitizeHtml(html.replace(/<(br|\/p|\/di
 
 export type Received = { id: string; status: string; customerId: string | null; matchedBy: string | null };
 
+/* ── Mail the office mailbox forwards ── */
+
+/** Whether it was sent (or forwarded) to the office mailbox's address on the reply domain. */
+function sentToOffice(m: Incoming, domain: string | null, token: string): boolean {
+  const office = officeAddressOf(domain, token);
+  if (!office) return false;
+  return [str(m.OriginalRecipient), ...[...(m.ToFull ?? []), ...(m.CcFull ?? []), ...(m.BccFull ?? [])].map((t) => str(t?.Email)), ...str(m.To).split(",")].some((a) => addressIn(a) === office);
+}
+
+/** The office mailbox's provider asking for the forwarding to be confirmed (Gmail emails a code and a link to the address being forwarded to). */
+const GMAIL_CHECK = "forwarding-noreply@google.com";
+const looksLikeForwardingCheck = (subject: string) => /forward/i.test(subject) && /\b(confirm|verif)/i.test(subject);
+
+/** One of this server's own emails coming back round: its mark is still on it, or it's the office's copy of a reply (which links back here). */
+function carriesOurMark(m: Incoming, text: string): boolean {
+  if (header(m, OWN_MAIL_HEADER.toLowerCase())) return true;
+  return text.includes(`${WEB_URL}/email-replies?open=`) || (text.includes(`${WEB_URL}/customers/`) && text.includes("?email="));
+}
+
+const FWD_SUBJECT = /^\s*(?:fwd?|fw)\s*:\s*/i;
+const FWD_MARK = /^\s*(?:-{2,}\s*(?:forwarded message|original message)\s*-{2,}|begin forwarded message:?|_{10,})\s*$/i;
+const ADDRESS = /[^\s<>"'()[\],;:]+@[^\s<>"'()[\],;:]+\.[a-z]{2,24}/i;
+
+/**
+ * An email someone passed on ("Fwd:"), opened up: who wrote the one inside, its subject, and what it said. Mail
+ * apps set the original under a few header lines ("From: … / Date: … / Subject: … / To: …"); the first such block
+ * that isn't quoted is the email that was passed on. Null when this isn't a forward, or the block names no address.
+ */
+export function unwrapForward(subject: string, text: string): { from: string; name: string | null; subject: string | null; body: string } | null {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const tidy = (l: string) => l.replace(/\*/g, "").trim();
+  for (let i = 0; i < lines.length && i < 600; i++) {
+    const first = tidy(lines[i]).match(/^From:\s*(.+)$/i);
+    if (!first) continue;
+    // A forward says so: in its subject, or on a line just above the block.
+    if (!FWD_SUBJECT.test(subject) && !lines.slice(Math.max(0, i - 3), i).some((l) => FWD_MARK.test(l))) continue;
+    const block: string[] = [];
+    let end = i + 1;
+    while (end < lines.length && tidy(lines[end]) !== "" && end - i < 12) block.push(tidy(lines[end++]));
+    if (!block.some((l) => /^(sent|date|subject|to):/i.test(l))) continue;
+    const from = (first[1].match(/<([^<>\s]+@[^<>\s]+)>/)?.[1] ?? first[1].match(/\[mailto:([^\]\s]+@[^\]\s]+)\]/i)?.[1] ?? first[1].match(ADDRESS)?.[0] ?? "").toLowerCase();
+    if (!from) return null;
+    const name = first[1].replace(/<[^>]*>|\[mailto:[^\]]*\]/gi, "").replace(/["']/g, "").trim();
+    const inner = block.find((l) => /^subject:/i.test(l))?.replace(/^subject:\s*/i, "").trim();
+    return { from: from.slice(0, 320), name: name && name.toLowerCase() !== from ? name.slice(0, 200) : null, subject: inner ? inner.slice(0, 300) : null, body: lines.slice(end).join("\n").trim() };
+  }
+  return null;
+}
+
+/** Notes a forwarded email that wasn't taken in: who sent it and its subject, nothing else. */
+async function leaveOut(companyId: string, why: "unknown" | "list" | "spam", from: string, fromName: string | null, subject: string) {
+  await db.insert(officeMailLeftOut).values({ companyId, fromEmail: from || "unknown", fromName, subject, why });
+  await db.delete(officeMailLeftOut).where(and(eq(officeMailLeftOut.companyId, companyId), lt(officeMailLeftOut.at, new Date(Date.now() - LEFT_OUT_DAYS * 86_400_000))));
+}
+
 /**
  * Takes in one received email for the company whose address was called. "unknown": no company has that address.
- * "duplicate": the same email was already taken in.
+ * "duplicate": the same email was already taken in. "left-out": mail the office mailbox forwarded that isn't a
+ * customer's (or is Crewdesk's own, coming back round), so nothing of it is kept.
  */
-export async function receiveEmail(token: string, m: Incoming): Promise<"unknown" | "duplicate" | Received> {
+export async function receiveEmail(token: string, m: Incoming): Promise<"unknown" | "duplicate" | "left-out" | Received> {
   const [co] = token ? await db.select({ id: companies.id, name: companies.name, email: companies.email, r: companies.emailReplies }).from(companies).where(eq(companies.emailRepliesToken, token)) : [];
   if (!co) return "unknown";
-  const from = addressIn(str(m.FromFull?.Email) || str(m.From)).slice(0, 320);
-  const fromName = (str(m.FromFull?.Name) || str(m.FromName)).trim().slice(0, 200) || null;
-  const subject = str(m.Subject).trim().slice(0, 300);
+  const settings = settingsOf(co.r);
+  let from = addressIn(str(m.FromFull?.Email) || str(m.From)).slice(0, 320);
+  let fromName = (str(m.FromFull?.Name) || str(m.FromName)).trim().slice(0, 200) || null;
+  let subject = str(m.Subject).trim().slice(0, 300);
   const providerId = str(m.MessageID).trim().slice(0, 200) || null;
+  const html = str(m.HtmlBody);
+  const text = (str(m.TextBody).trim() ? str(m.TextBody) : html ? plainFromHtml(html.slice(0, MAX_HTML)) : "").slice(0, MAX_TEXT);
+  let reply = str(m.StrippedTextReply).trim().slice(0, MAX_TEXT) || null;
 
   // Which of our emails it answers, from the code in the address it was sent to.
   const code = codeOf(m);
   const [answers] = code ? await db.select().from(emailLog).where(and(eq(emailLog.id, uuidOf(code)), eq(emailLog.companyId, co.id))) : [];
 
+  // Mail the office mailbox forwards: everything that mailbox gets, so most of it isn't a customer's.
+  let via: "office" | "forward" | null = null;
+  let passedOnBy: string | null = null;
+  if (!answers && sentToOffice(m, settings.domain, token)) {
+    via = "office";
+    const office = co.email?.trim().toLowerCase() || "";
+    const [staff] = from && from !== office
+      ? await db.select({ id: employees.id }).from(employees).where(and(eq(employees.companyId, co.id), eq(employees.status, "active"), sql`lower(${employees.email}) = ${from}`))
+      : [];
+    // The mailbox's provider asking to confirm the forwarding: kept for the settings screen, where the admin acts on it.
+    // Gmail's is known by its sender. Another provider's is known only by its subject, so it's believed only before
+    // any mail has been forwarded: once forwarding works there is nothing left to confirm, and an email that merely
+    // says "confirm your forwarding" mustn't be shown on the settings screen as if the mailbox had sent it.
+    if (from === GMAIL_CHECK || (!settings.officeLastAt && looksLikeForwardingCheck(subject) && from !== office && !staff && !(await customersWithEmail(co.id, from)).length)) {
+      const note = { at: new Date().toISOString(), from: fromName ? `${fromName} <${from}>` : from, subject, text: text.slice(0, 6000) };
+      await db.update(companies).set({ emailReplies: sql`coalesce(${companies.emailReplies}, '{}'::jsonb) || ${JSON.stringify({ officeNote: note })}::jsonb` }).where(eq(companies.id, co.id));
+      kept.delete(co.id);
+      return "left-out";
+    }
+    if (!settings.office) return "left-out";
+    // The settings screen says when the mailbox last forwarded anything: the sign that the forwarding works.
+    await db.update(companies).set({ emailReplies: sql`coalesce(${companies.emailReplies}, '{}'::jsonb) || ${JSON.stringify({ officeLastAt: new Date().toISOString() })}::jsonb` }).where(eq(companies.id, co.id));
+    kept.delete(co.id);
+    if (carriesOurMark(m, text)) return "left-out";
+    // Passed on by hand (or by a mailbox rule that wraps what it forwards): it's filed under whoever wrote the email inside.
+    const inner = from === office || staff ? unwrapForward(subject, text) : null;
+    if (inner) {
+      via = "forward";
+      passedOnBy = staff?.id ?? null;
+      from = inner.from;
+      fromName = inner.name;
+      subject = inner.subject ?? subject.replace(FWD_SUBJECT, "");
+      reply = inner.body.slice(0, MAX_TEXT) || null;
+    } else if (from === office || from === sendingAddress()) {
+      // The office's own mail, or one of Crewdesk's that lost its mark on the way.
+      return "left-out";
+    }
+  }
+
   let customerId: string | null = null;
   let matchedBy: string | null = null;
+  let withAddress = 0;
   if (answers?.customerId) {
     const [c] = await db.select({ id: customers.id }).from(customers).where(and(eq(customers.id, answers.customerId), eq(customers.companyId, co.id)));
     if (c) { customerId = c.id; matchedBy = "code"; }
   }
   if (!customerId && from) {
     const found = await customersWithEmail(co.id, from);
+    withAddress = found.length;
     if (found.length === 1) { customerId = found[0]; matchedBy = "sender"; }
   }
-  const status = !from ? "spam" : isAutomatic(m, from) ? "auto" : looksLikeSpam(m) && matchedBy !== "code" ? "spam" : "received";
+  const automatic = !!from && isAutomatic(m, from, !!via);
+  if (via && !withAddress) {
+    // Nobody's customer by this address. Mailings and junk never come in; a person's email does only if the office asked for that.
+    const why = !from || automatic || isMailing(m) ? "list" : looksLikeSpam(m, true) ? "spam" : "unknown";
+    if (why !== "unknown" || settings.officeUnknown !== "hold") {
+      await leaveOut(co.id, why, from, fromName, subject);
+      return "left-out";
+    }
+  }
+  // The office mailbox has its own spam filter, and what it lets through and forwards isn't judged again here.
+  const status = !from ? "spam" : automatic ? "auto" : !via && looksLikeSpam(m) && matchedBy !== "code" ? "spam" : "received";
 
-  const html = str(m.HtmlBody);
-  const text = (str(m.TextBody).trim() ? str(m.TextBody) : html ? plainFromHtml(html.slice(0, MAX_HTML)) : "").slice(0, MAX_TEXT);
-  const reply = str(m.StrippedTextReply).trim().slice(0, MAX_TEXT) || null;
+  // The email's own id: one that reaches Crewdesk two ways (answered to a reply address with the office copied in) is kept once.
+  const messageId = via === "forward" ? null : header(m, "message-id").trim().slice(0, 500) || null;
+  if (messageId) {
+    const [same] = await db.select().from(customerEmails).where(and(eq(customerEmails.companyId, co.id), eq(customerEmails.messageId, messageId), eq(customerEmails.direction, "in"))).limit(1);
+    if (same) {
+      // The reply address says more than the sender's address does: which email it answers, and whose it is for certain.
+      if (answers && !same.answersLogId) {
+        await db.update(customerEmails).set({
+          answersLogId: answers.id, answersSubject: answers.subject, answersSentAt: answers.createdAt,
+          ...(matchedBy === "code" && same.matchedBy !== "office" ? { customerId, matchedBy } : {}),
+        }).where(eq(customerEmails.id, same.id));
+      }
+      return "duplicate";
+    }
+  }
+
   // When it came in. The email's own date is the sender's clock, so it's believed only when it's about now
   // (a delivery tried again a few hours later keeps its place on the timeline).
   const stamped = m.Date ? Date.parse(m.Date) : NaN;
   const received = stamped <= Date.now() && stamped > Date.now() - 36 * 3_600_000 ? new Date(stamped) : new Date();
 
   const [row] = await db.insert(customerEmails).values({
-    companyId: co.id, customerId, matchedBy,
+    companyId: co.id, customerId, matchedBy, via, byId: passedOnBy,
     answersLogId: answers?.id ?? null, answersSubject: answers?.subject ?? null, answersSentAt: answers?.createdAt ?? null,
     fromEmail: from || "unknown", fromName, toAddress: addressIn(str(m.OriginalRecipient) || str(m.ToFull?.[0]?.Email) || str(m.To)).slice(0, 320) || null,
     subject, reply, text: text || null, html: html && html.length <= MAX_HTML ? html : null,
     status, providerId, receivedAt: received,
-    messageId: header(m, "message-id").trim().slice(0, 500) || null, refs: header(m, "references").trim().slice(0, 4000) || null,
+    messageId, refs: via === "forward" ? null : header(m, "references").trim().slice(0, 4000) || null,
   }).onConflictDoNothing().returning();
   if (!row) return "duplicate";
 
@@ -252,7 +426,8 @@ export async function receiveEmail(token: string, m: Incoming): Promise<"unknown
     const who = cust ? customerName(cust) : fromName || from;
     const said = (reply ?? text).replace(/\s+/g, " ").trim();
     let copied = false;
-    if (settingsOf(co.r).forward) {
+    // What the office mailbox forwarded (or the office passed on) is in the office's hands already: no copy goes back.
+    if (settings.forward && !via) {
       copied = await forwardToOffice(co, row, who, cust?.id ?? null, files).catch((e) => { console.error("A reply's copy to the office didn't go:", (e as Error).message); return false; });
     }
     notify(co.id, await staffWithRole(co.id, "manager", "customers"), {
@@ -261,7 +436,7 @@ export async function receiveEmail(token: string, m: Incoming): Promise<"unknown
       body: [subject, said].filter(Boolean).join(": ").slice(0, 200) || "(no words)",
       link: cust ? { screen: "customer", id: cust.id } : { screen: "email-replies", id: row.id },
       // Whoever reads the office inbox has the whole email there already.
-    }, { emailedAlready: copied ? co.email : null });
+    }, { emailedAlready: copied || via === "office" ? co.email : null });
   }
   return { id: row.id, status, customerId, matchedBy };
 }
@@ -304,6 +479,10 @@ const fileCounts = async (ids: string[]) => (ids.length
   ? await db.select({ id: customerEmailFiles.emailId, n: sql<number>`count(*) filter (where ${customerEmailFiles.contentId} is null)::int` }).from(customerEmailFiles).where(inArray(customerEmailFiles.emailId, ids)).groupBy(customerEmailFiles.emailId)
   : []);
 
+/** How an email they wrote reached Crewdesk, when it wasn't an answer to a reply address. */
+const howItCame = (e: Pick<Row, "direction" | "via">, by: string | null) => (e.direction !== "in" ? null
+  : e.via === "office" ? "Written to the office address" : e.via === "forward" ? `Passed on by ${by ?? "the office"}` : null);
+
 /** A customer's emails for their timeline: what they sent, and the answers sent from Crewdesk. */
 export async function emailsForTimeline(customerId: string, limit: number) {
   const rows = await db.select({ e: customerEmails, by: staffName }).from(customerEmails).leftJoin(employees, eq(employees.id, customerEmails.byId))
@@ -311,7 +490,7 @@ export async function emailsForTimeline(customerId: string, limit: number) {
   const counts = await fileCounts(rows.map((r) => r.e.id));
   return rows.map(({ e, by }) => ({
     id: e.id, at: e.receivedAt, out: e.direction === "out", from: e.fromName || e.fromEmail, to: e.toName || e.toAddress, by, subject: e.subject, said: preview(e),
-    files: counts.find((c) => c.id === e.id)?.n ?? 0, answers: e.answersSubject, unread: !e.readAt,
+    files: counts.find((c) => c.id === e.id)?.n ?? 0, answers: e.answersSubject, unread: !e.readAt, how: howItCame(e, by),
   }));
 }
 
@@ -342,7 +521,8 @@ export async function inboxCounts(companyId: string) {
            count(*)::int as n
     from customer_emails e where e.company_id = ${companyId}`);
   const r = rows[0] as { unread: number; unmatched: number; n: number } | undefined;
-  return { unread: r?.unread ?? 0, unmatched: r?.unmatched ?? 0, any: (r?.n ?? 0) > 0, on: (await cachedSettings(companyId)).on };
+  const s = await cachedSettings(companyId);
+  return { unread: r?.unread ?? 0, unmatched: r?.unmatched ?? 0, any: (r?.n ?? 0) > 0, on: s.on || s.office };
 }
 
 /** The inbox's list: conversations, newest first, a page at a time. `q` looks in names, addresses, subjects and what was written. */
@@ -448,7 +628,7 @@ export async function inboxThread(companyId: string, key: string, o: { filter: I
         said: said.length > SAID_MAX ? `${said.slice(0, SAID_MAX).trimEnd()}…` : said,
         // "Show full email" has more to show: the quoted thread, or the message as it was formatted.
         more: !!e.html || (e.text ?? "").trim().length > said.length || said.length > SAID_MAX,
-        answers: e.answersSubject ? { subject: e.answersSubject, sentAt: e.answersSentAt } : null,
+        answers: e.answersSubject ? { subject: e.answersSubject, sentAt: e.answersSentAt } : null, how: howItCame(e, by),
         // Pictures set inside the message aren't listed as files.
         files: files.filter((f) => f.emailId === e.id && !(f.contentId && /^image\//.test(f.contentType) && e.html?.toLowerCase().includes(`cid:${f.contentId.toLowerCase()}`)))
           .map((f) => ({ id: f.id, name: f.fileName, contentType: f.contentType, sizeBytes: f.sizeBytes })),
@@ -561,19 +741,20 @@ export async function readEmail(companyId: string, id: string, employeeId?: stri
       can: !why, why, to: e.fromEmail, subject: subjectFor(e, co?.name ?? ""),
       signature: [me?.n, co?.name, co?.phone].filter(Boolean).join("\n"),
       // Whether what they write back comes into Crewdesk, or goes to the office address.
-      comesBack: (await cachedSettings(companyId)).on,
+      comesBack: settingsOf(co?.r).on || settingsOf(co?.r).office,
       // Whether the office inbox gets its copy of the answer.
       copied: !!officeCopy(co?.email ?? null, settingsOf(co?.r), e.fromEmail),
       // Whether the address that wrote is one on this customer's file (anyone can answer an email passed on to them).
       onFile: !!e.customerId && (await customersWithEmail(companyId, e.fromEmail)).includes(e.customerId),
     };
   }
-  // An answer the office sent: who sent it, and the email it answers.
-  const [by] = out && e.byId ? await db.select({ n: staffName }).from(employees).where(eq(employees.id, e.byId)) : [];
+  // An answer the office sent: who sent it, and the email it answers. One of theirs that was passed on: who by.
+  const [by] = e.byId ? await db.select({ n: staffName }).from(employees).where(eq(employees.id, e.byId)) : [];
   const [parent] = out && e.inReplyToId ? await db.select().from(customerEmails).where(and(eq(customerEmails.id, e.inReplyToId), eq(customerEmails.companyId, companyId))) : [];
   return {
     id: e.id, at: e.receivedAt, direction: e.direction as "in" | "out", fromEmail: e.fromEmail, fromName: e.fromName, toAddress: e.toAddress, toName: e.toName, subject: e.subject, status: e.status, matchedBy: e.matchedBy,
     reply: e.reply, text: e.text, html, answers: e.answersSubject ? { subject: e.answersSubject, sentAt: e.answersSentAt } : null, forwardedAt: e.forwardedAt,
+    how: howItCame(e, by?.n ?? null),
     customer: c ? { id: c.id, name: customerName(c) } : null,
     // Pictures shown inside the message aren't listed again.
     files: files.filter((f) => !(f.contentId && html?.includes("data:") && /^image\//.test(f.contentType) && f.sizeBytes <= MAX_INLINE)).map((f) => ({ id: f.id, name: f.fileName, contentType: f.contentType, sizeBytes: f.sizeBytes })),

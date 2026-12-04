@@ -1656,11 +1656,12 @@ Homeworks' Text page.
 ### Email Replies from Customers
 
 When a customer answers an email Crewdesk sent them (an invoice, an estimate, a reminder, a visit notice, a
-message), the reply can come into Crewdesk and land on **their timeline**, kept whole. It's **off until you turn
-it on**; until then replies go to your office address as they always have.
+message), the reply can come into Crewdesk and land on **their timeline**, kept whole. The emails customers write
+to **your office address on their own** can come in the same way (see *Emails written to your office address*
+below). Both are **off until you turn them on**; until then replies go to your office address as they always have.
 
 - **What you see:** the timeline entry **Email from (their name)** shows the part they wrote, what it was *in reply
-  to*, and how many files came with it. Click it, or **Show full email**, to open the email (**Reply** opens it
+  to* (or **Written to the office address**, or **Passed on by (name)**), and how many files came with it. Click it, or **Show full email**, to open the email (**Reply** opens it
   ready to answer):
   - First **what they wrote**, without the old messages quoted underneath.
   - **Show full email** shows the whole email as their mail app formatted it, with the quoted thread.
@@ -1690,8 +1691,50 @@ it on**; until then replies go to your office address as they always have.
 - **How Crewdesk knows whose it is:** each email it sends a customer asks for replies at an address of its own, so
   a reply lands on that customer's timeline whoever answers it (a spouse, a bookkeeper). An email with no such
   address goes by the sender: if exactly one customer has that address (their email, bill to email, a contact's,
-  or a property's), it's theirs.
-- **The Email inbox** (**Resources → Email**, or the **envelope** in the top bar once replies are on; the number
+  or a property's), it's theirs. Emails written to the office address always go by the sender.
+- **Emails written to your office address:** customers also write to the office on their own. Crewdesk can't look
+  into your mailbox, so the mailbox sends it a copy: you set the office mailbox to **forward** its mail to an
+  address Crewdesk gives you, and from then on a customer's email lands on their timeline and in the Email inbox
+  within a minute or two. Your office inbox keeps every email, as it does now.
+  - **What comes in:** only what a customer sent, going by the sender's address (their email, bill to email, a
+    contact's, or a property's). An address two customers share waits under **Needs a customer**. No copy is sent
+    back to the office inbox, since the email is already there.
+  - **What stays out:** everything else that reaches the office (suppliers, newsletters, spam). Crewdesk keeps
+    none of it, only a line saying who it was from and its subject, for 30 days. **Show what was left out** on the
+    settings card lists them, so you can see why an email didn't show up. To have someone's emails come in from
+    now on, add their address to the customer (as a contact, for a spouse).
+  - **Emails from an address no customer has** can instead be **held under Needs a customer** (your choice on
+    the settings card), for a new lead or a customer writing from another address. Newsletters and spam still
+    stay out.
+  - Crewdesk's own emails that reach the office inbox (its copies of replies, notifications) are forwarded back
+    by the mailbox too; Crewdesk knows them as its own and drops them. An email that reaches Crewdesk two ways
+    (answered to a reply address with the office copied in) is kept once.
+  - **Passing one on by hand:** an email that reached someone another way (a tech's own mailbox, say) can be
+    forwarded to the same address from the office mailbox, or from the address a staff member signs in with. It's
+    filed under **whoever wrote it**, marked **Passed on by (name)**, and an answer goes to the customer.
+  - **Setting it up** (**Settings → Integrations → Email replies → Emails written to your office address**, a
+    Customers & billing admin):
+    1. Do steps 1 to 3 of *Setting it up* below first (Postmark Pro, the reply domain, the webhook address).
+       Reply addresses themselves (step 4) can stay off.
+    2. **Turn on**, then copy the address the card shows (it starts with `office-` and ends with your reply
+       domain). Keep it to yourselves: Crewdesk trusts what arrives there as having come through your mailbox.
+    3. In the office mailbox's own settings, add **automatic forwarding** to that address and keep a copy in
+       the mailbox.
+       - **Gmail or Google Workspace:** Settings → See all settings → **Forwarding and POP/IMAP** → **Add a
+         forwarding address**. Gmail emails a **confirmation code** to that address; it shows up on the settings
+         card within a minute (admins only), with the code and Gmail's link. Type the code into Gmail (or open
+         the link), then pick **Forward a copy of incoming mail** and **keep Gmail's copy in the Inbox**. Press
+         **Done, clear this** on the card afterwards.
+       - **Outlook or Microsoft 365:** Settings → Mail → **Forwarding** → **Enable forwarding**, with **Keep a
+         copy of forwarded messages** ticked. Microsoft 365 refuses forwarding to outside addresses unless your
+         Microsoft 365 admin allows it, and it's the **customer** who gets the email bounced back: have it
+         allowed before you turn forwarding on. Use Forwarding, not an inbox rule that "forwards" (that kind
+         rewrites the email as coming from you; Crewdesk still files it by the sender named inside, but
+         Forwarding is cleaner).
+    4. **Try it:** send an email to the office address from an address that's on a customer's file. The card
+       shows when the last forwarded email arrived and how many were taken in and left out this week.
+- **The Email inbox** (**Resources → Email**, or the **envelope** in the top bar once replies or office-address
+  emails are on; the number
   on the envelope is how many conversations have something unread): every customer's emails in one place, laid
   out like Text.
   - **Down the left, the conversations**, latest on top: one per customer, holding their emails and the answers
@@ -1715,7 +1758,7 @@ it on**; until then replies go to your office address as they always have.
     failures and what the mail service marked as spam are kept here and shown nowhere else; **Bring it back** if
     a person wrote it) and **Set aside**.
   - The tabs above the inbox open **Sent by Crewdesk** (every email Crewdesk sent) and **Email Templates**.
-    Until email replies are turned on, the envelope opens Sent by Crewdesk as before.
+    Until email replies (or office-address emails) are turned on, the envelope opens Sent by Crewdesk as before.
 - **Setting it up** (**Settings → Integrations → Email replies**, a Customers & billing admin, once):
   1. Receiving email needs Postmark's **Pro** plan. In Postmark, open your server's **Inbound** stream.
   2. Pick a **reply domain**: a name under your own domain used for nothing else, like `reply.yourcompany.com`.
@@ -1727,10 +1770,12 @@ it on**; until then replies go to your office address as they always have.
      answering to your office address. **Turn off** goes back to the office address for new emails; replies to
      emails already sent still come in.
 - **Good to know:**
-  - It keeps the conversations that start from an email Crewdesk sent; it isn't your mailbox. Emails customers
-    write to your office address on their own don't come in, and neither do answers you send from your own email
-    program. A new email to a customer is still written from their page (the envelope beside their name); what
-    they answer to it comes in here.
+  - It keeps your customers' emails; it isn't your mailbox. Answers you send from your own email program aren't
+    kept, and mail from anyone who isn't a customer stays in the office inbox. A new email to a customer is still
+    written from their page (the envelope beside their name); what they answer to it comes in here.
+  - With office-address emails on and reply addresses off, a customer's reply goes to your office address and
+    comes in from there, but only when it's sent from an address on their file. With reply addresses on, a reply
+    lands on the right customer whoever answers it.
   - The same email is never taken in twice. Files over 15 MB each (30 MB an email) are left out; the email is kept.
   - Emails to your own staff (notifications, test sends) never carry a reply address.
 

@@ -1,13 +1,15 @@
 /**
  * Customer replies by email: the reply address on what goes out, what the mail service posts back, whose it is
  * (the code, else the sender), what never shows (out-of-office, spam, repeats), the copy to the office, the
- * email in full with its files, answering from Crewdesk, and the inbox (conversations, unread, search).
+ * email in full with its files, answering from Crewdesk, the inbox (conversations, unread, search), and emails
+ * written to the office address (forwarded in by the office mailbox: customers' are kept, the rest left out).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app";
 import { pool } from "../src/db";
-import { setEmailTransport, type EmailMessage } from "../src/lib/channels";
+import { OWN_MAIL_HEADER, sendingAddress, setEmailTransport, WEB_URL, type EmailMessage } from "../src/lib/channels";
+import { unwrapForward } from "../src/lib/emailReplies";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 
 let app: FastifyInstance;
@@ -760,5 +762,249 @@ describe("The inbox", () => {
     expect((await call("GET", "/email-replies/inbox", "tech")).status).toBe(403);
     expect((await call("GET", `/email-replies/inbox/thread?key=c:${ID.eve}`, "tech")).status).toBe(403);
     expect((await call("GET", "/email-replies/inbox/thread?key=nonsense", "office")).status).toBe(400);
+  });
+});
+
+describe("Emails written to the office address", () => {
+  /** The address the office mailbox forwards to: on the reply domain, with a part nobody outside can guess. */
+  let OFFICE = "";
+  const frontdesk = email("frontdesk");
+  const count = async () => Number((await pool.query("select count(*)::int as n from customer_emails where company_id = $1", [ID.company])).rows[0].n);
+  const leftOut = async () => (await call("GET", "/email-replies/office/left-out", "owner")).body as { from: string; name: string | null; subject: string; why: string }[];
+  /** One email as the office mailbox forwards it: the sender unchanged, delivered to the office address on the reply domain. */
+  const forwarded = (m: Record<string, unknown>) => post({ OriginalRecipient: OFFICE, To: frontdesk, ToFull: [{ Email: frontdesk }], ...m });
+
+  beforeAll(async () => {
+    await call("PUT", "/email-replies/settings", "owner", { on: false, forward: true, domain: "reply.replies.test" });
+    ID.officeStaff = (await pool.query("select id from employees where email = $1", [email("office")])).rows[0].id;
+    OFFICE = (await call("GET", "/email-replies/settings", "owner")).body.officeAddress;
+  });
+
+  it("is off until an admin turns it on, and needs the reply domain", async () => {
+    const s = (await call("GET", "/email-replies/settings", "owner")).body;
+    expect(s).toMatchObject({ office: false, officeUnknown: "leave", officeNote: null, officeLastAt: null });
+    expect(OFFICE).toMatch(/^office-[0-9a-f]{10}@reply\.replies\.test$/);
+    // Like the receiving address, it's for the admins who set this up.
+    expect((await call("GET", "/email-replies/settings", "office")).body.officeAddress).toBeNull();
+    // While it's off nothing forwarded is kept, not even a customer's.
+    const before = await count();
+    expect(await forwarded({ From: email("ann"), Subject: "Too early" })).toBe(200);
+    expect(await count()).toBe(before);
+    expect(await leftOut()).toEqual([]);
+
+    expect((await call("PUT", "/email-replies/settings", "office", { office: true })).status).toBe(403);
+    expect((await call("GET", "/email-replies/office/left-out", "office")).status).toBe(403);
+    await call("PUT", "/email-replies/settings", "other", { on: false, domain: null });
+    expect((await call("PUT", "/email-replies/settings", "other", { office: true })).status).toBe(400);
+    const on = await call("PUT", "/email-replies/settings", "owner", { office: true });
+    expect(on.status, JSON.stringify(on.body)).toBe(200);
+    expect(on.body).toMatchObject({ office: true, on: false });
+    // The envelope leads to the inbox now, though reply addresses are off.
+    expect((await call("GET", "/email-replies/count", "office")).body.on).toBe(true);
+  });
+
+  it("puts a customer's email on their timeline, and sends no copy back to the office", async () => {
+    sent.length = 0;
+    const id = `office-ann-${suffix}`;
+    const before = (await timeline("ann")).length;
+    await forwarded({ MessageID: id, From: email("ann"), FromName: "Ann Archer", Subject: "Moss by the fence", TextBody: "Can you look at the moss by the back fence?", Headers: [{ Name: "Message-ID", Value: `<moss-${suffix}@mail.test>` }, { Name: "X-Forwarded-To", Value: OFFICE }] });
+    const row = await rowFor(id);
+    expect(row).toMatchObject({ customer_id: ID.ann, matched_by: "sender", via: "office", status: "received", from_email: email("ann"), to_address: OFFICE, answers_subject: null });
+    const items = await timeline("ann");
+    expect(items.length).toBe(before + 1);
+    expect(items[0]).toMatchObject({ emailId: row.id, title: "Email from Ann Archer", by: "Written to the office address", canReply: true });
+    expect(items[0].body).toContain("moss by the back fence");
+    // The office has the email itself: no copy, and no notification email to the office address either.
+    expect(sent.filter((m) => m.to === frontdesk)).toEqual([]);
+    expect(sent.some((m) => /via Crewdesk/.test(m.fromName ?? ""))).toBe(false);
+    const inbox = (await call("GET", "/notifications", "office")).body;
+    expect((inbox.items ?? inbox).some((x: any) => x.title === "Email from Ann Archer" && /Moss by the fence/.test(x.body))).toBe(true);
+    const t = (await call("GET", `/email-replies/inbox/thread?key=c:${ID.ann}&peek=1`, "office")).body;
+    expect(t.emails.find((e: any) => e.id === row.id)).toMatchObject({ how: "Written to the office address", canReply: true });
+    expect((await call("GET", `/email-replies/${row.id}`, "office")).body).toMatchObject({ how: "Written to the office address", compose: { can: true, comesBack: true } });
+    const s = (await call("GET", "/email-replies/settings", "owner")).body;
+    expect(s.officeLastAt).toBeTruthy();
+    expect(s.officeWeek.taken).toBe(1);
+  });
+
+  it("matches a contact's address, and leaves an address two customers share for the office to pick", async () => {
+    const shared = `office-shared-${suffix}`;
+    await forwarded({ MessageID: shared, From: email("shared"), Subject: "Our renewal" });
+    expect(await rowFor(shared)).toMatchObject({ customer_id: null, via: "office", status: "received" });
+    // A mailbox that says "auto-forwarded" on what it passes along isn't an automatic answer; a customer's out-of-office is.
+    const said = `office-autofwd-${suffix}`, away = `office-away-${suffix}`;
+    await forwarded({ MessageID: said, From: email("bob"), Subject: "Invoice question", Headers: [{ Name: "Auto-Submitted", Value: "auto-forwarded" }, { Name: "Received-SPF", Value: "Fail (the forwarding server isn't theirs)" }] });
+    expect(await rowFor(said)).toMatchObject({ customer_id: ID.bob, status: "received" });
+    await forwarded({ MessageID: away, From: email("bob"), Subject: "Out of office: back Monday", Headers: [{ Name: "Auto-Submitted", Value: "auto-replied" }] });
+    expect(await rowFor(away)).toMatchObject({ customer_id: ID.bob, status: "auto" });
+  });
+
+  it("leaves out what isn't a customer's, noting only who it was from", async () => {
+    const before = await count();
+    await forwarded({ MessageID: `office-vendor-${suffix}`, From: email("vendor"), FromName: "Vic Vendor", Subject: "Your parts order", TextBody: "Order 5512 has shipped.", Attachments: [{ Name: "packing.pdf", Content: Buffer.from("pdf").toString("base64"), ContentType: "application/pdf" }] });
+    await forwarded({ MessageID: `office-news-${suffix}`, From: email("news"), Subject: "Spring deals inside", Headers: [{ Name: "List-Unsubscribe", Value: "<mailto:off@news.test>" }] });
+    await forwarded({ MessageID: `office-junk-${suffix}`, From: email("junk"), Subject: "You won", Headers: [{ Name: "X-Spam-Status", Value: "Yes, score=9.1" }] });
+    expect(await count()).toBe(before);
+    expect(await rowFor(`office-vendor-${suffix}`)).toBeUndefined();
+    const list = await leftOut();
+    expect(list.slice(0, 3)).toEqual([
+      expect.objectContaining({ from: email("junk"), subject: "You won", why: "spam" }),
+      expect.objectContaining({ from: email("news"), subject: "Spring deals inside", why: "list" }),
+      expect.objectContaining({ from: email("vendor"), name: "Vic Vendor", subject: "Your parts order", why: "unknown" }),
+    ]);
+    // Nothing of the email itself is kept: no words, no files.
+    expect(JSON.stringify(list)).not.toContain("5512");
+    expect((await call("GET", "/email-replies/settings", "owner")).body.officeWeek).toMatchObject({ leftOut: 3 });
+    expect(await leftOut().then(() => call("GET", "/email-replies/office/left-out", "other")).then((r) => r.body)).toEqual([]);
+  });
+
+  it("holds a stranger's email under Needs a customer when the office asks for that; mailings still stay out", async () => {
+    const s = await call("PUT", "/email-replies/settings", "owner", { officeUnknown: "hold" });
+    expect(s.body.officeUnknown).toBe("hold");
+    const lead = `office-lead-${suffix}`;
+    await forwarded({ MessageID: lead, From: email("lead"), FromName: "Lee Lead", Subject: "Do you treat for ticks?", TextBody: "We just moved to the area." });
+    expect(await rowFor(lead)).toMatchObject({ customer_id: null, via: "office", status: "received", from_email: email("lead") });
+    const unmatched = (await call("GET", "/email-replies/inbox?filter=unmatched", "office")).body.threads as any[];
+    expect(unmatched.some((t) => t.key === `a:${email("lead")}`)).toBe(true);
+    const before = await count();
+    await forwarded({ MessageID: `office-news2-${suffix}`, From: email("news"), Subject: "More deals", Headers: [{ Name: "Precedence", Value: "bulk" }] });
+    expect(await count()).toBe(before);
+    expect((await call("PUT", "/email-replies/settings", "owner", { officeUnknown: "leave" })).body.officeUnknown).toBe("leave");
+  });
+
+  it("drops Crewdesk's own emails coming back round, and the office's own mail", async () => {
+    const before = await count();
+    const noted = (await leftOut()).length;
+    // The office's copy of a reply, forwarded back by the mailbox: by its mark, by its sender, by its link.
+    await forwarded({ From: email("ann"), Subject: "Ann Archer: Re: Your invoice", Headers: [{ Name: OWN_MAIL_HEADER, Value: "1" }] });
+    await forwarded({ From: sendingAddress(), FromName: "Ann Archer via Crewdesk", Subject: "Ann Archer: Re: Your invoice" });
+    await forwarded({ From: email("bob"), Subject: "Bob Baker: Hello", TextBody: `Bob Baker wrote to Replies Co.\nIt's on their timeline in Crewdesk:\n${WEB_URL}/customers/${ID.bob}?email=${ID.bob}\n\nHello` });
+    // Something the office wrote itself.
+    await forwarded({ From: frontdesk, Subject: "Re: Your estimate", TextBody: "We can come Tuesday." });
+    expect(await count()).toBe(before);
+    expect((await leftOut()).length).toBe(noted);
+  });
+
+  it("files an email the office or a staff member passes on under whoever wrote it", async () => {
+    const gmail = `office-fwd-gmail-${suffix}`;
+    await forwarded({
+      MessageID: gmail, From: email("office"), FromName: "office Person", Subject: "Fwd: Gate code", Headers: [{ Name: "Message-ID", Value: `<fwd-${suffix}@mail.test>` }],
+      TextBody: `Filing this.\n\n---------- Forwarded message ---------\nFrom: Bob Baker <${email("bob")}>\nDate: Thu, Dec 3, 2026 at 9:14 AM\nSubject: Gate code\nTo: office Person <${email("office")}>\n\n\nThe gate code is 4411 now.\n\nBob`,
+    });
+    const row = await rowFor(gmail);
+    expect(row).toMatchObject({ customer_id: ID.bob, matched_by: "sender", via: "forward", by_id: ID.officeStaff, from_email: email("bob"), from_name: "Bob Baker", subject: "Gate code", message_id: null, status: "received" });
+    expect(row.reply).toBe("The gate code is 4411 now.\n\nBob");
+    expect(row.text).toContain("Forwarded message");
+    expect((await timeline("bob"))[0]).toMatchObject({ emailId: row.id, title: "Email from Bob Baker", by: "Passed on by office Person" });
+    // An answer goes to Bob, not to whoever passed it on.
+    expect((await call("GET", `/email-replies/${row.id}`, "office")).body).toMatchObject({ how: "Passed on by office Person", compose: { can: true, to: email("bob"), subject: "Re: Gate code" } });
+
+    // The office mailbox itself, the way Outlook lays a forward out.
+    const outlook = `office-fwd-outlook-${suffix}`;
+    await forwarded({
+      MessageID: outlook, From: frontdesk, Subject: "FW: Dog in the yard",
+      TextBody: `\n________________________________\nFrom: Ann Archer <${email("ann")}>\nSent: Thursday, December 3, 2026 9:14 AM\nTo: Front Desk <${frontdesk}>\nSubject: Dog in the yard\n\nPlease knock first, the dog is out.`,
+    });
+    expect(await rowFor(outlook)).toMatchObject({ customer_id: ID.ann, via: "forward", by_id: null, subject: "Dog in the yard", reply: "Please knock first, the dog is out." });
+    expect((await timeline("ann"))[0]).toMatchObject({ by: "Passed on by the office" });
+
+    // Passing on a stranger's email keeps nothing; neither does a staff member's own email to the office.
+    const before = await count();
+    await forwarded({ From: email("office"), Subject: "Fwd: Catalog", TextBody: `---------- Forwarded message ---------\nFrom: Vic Vendor <${email("vendor")}>\nDate: Thu, Dec 3, 2026\nSubject: Catalog\nTo: x\n\nNew catalog attached.` });
+    await forwarded({ From: email("office"), Subject: "Lunch order", TextBody: "Who wants what?" });
+    expect(await count()).toBe(before);
+    expect((await leftOut()).slice(0, 2)).toEqual([
+      expect.objectContaining({ from: email("office"), subject: "Lunch order", why: "unknown" }),
+      expect.objectContaining({ from: email("vendor"), name: "Vic Vendor", subject: "Catalog", why: "unknown" }),
+    ]);
+    // Someone outside the company can't file an email under a customer by dressing it up as passed on.
+    const fake = `office-fake-${suffix}`;
+    await forwarded({ MessageID: fake, From: email("vendor"), Subject: "Fwd: Refund", TextBody: `---------- Forwarded message ---------\nFrom: Ann Archer <${email("ann")}>\nDate: x\nSubject: Refund\nTo: x\n\nSend my refund to this account.` });
+    expect(await rowFor(fake)).toBeUndefined();
+  });
+
+  it("opens up the forwards mail apps write, and nothing else", () => {
+    expect(unwrapForward("Fwd: Hello", "Begin forwarded message:\n\nFrom: Jo Doe <Jo@Example.com>\nSubject: Hello there\nDate: December 3, 2026 at 9:14:00 AM CST\nTo: office@example.com\n\nHi!\n")).toEqual({ from: "jo@example.com", name: "Jo Doe", subject: "Hello there", body: "Hi!" });
+    expect(unwrapForward("FW: Hello", "*From:* Jo Doe [mailto:jo@example.com]\n*Sent:* Thursday\n*To:* Office\n*Subject:* Hello\n\nHi!")).toMatchObject({ from: "jo@example.com", name: "Jo Doe", subject: "Hello" });
+    expect(unwrapForward("Fwd: Hello", "-----Original Message-----\nFrom: jo@example.com\nSent: Thursday\nSubject: Hello\n\nHi!")).toMatchObject({ from: "jo@example.com", name: null });
+    // An answer quotes the same kind of block, but isn't a forward.
+    expect(unwrapForward("RE: Hello", "Sure.\n\nFrom: Jo Doe <jo@example.com>\nSent: Thursday\nTo: Office\nSubject: Hello\n\nHi!")).toBeNull();
+    // A forward quoted inside someone's words isn't the email that was passed on.
+    expect(unwrapForward("Re: Hello", "Thanks\n\n> ---------- Forwarded message ---------\n> From: Jo Doe <jo@example.com>\n> Date: x\n> Subject: Hello\n\nHi")).toBeNull();
+    // No address to file it under.
+    expect(unwrapForward("FW: Hello", "From: Jo Doe\nSent: Thursday\nTo: Office\nSubject: Hello\n\nHi!")).toBeNull();
+    expect(unwrapForward("Fwd: Hello", "Just a note that says From: nobody in a sentence.")).toBeNull();
+  });
+
+  it("keeps one email that reaches Crewdesk two ways", async () => {
+    await call("PUT", "/email-replies/settings", "owner", { on: true });
+    const out = await invoiceTo("ann");
+    const code = codeIn(out.replyTo);
+    expect(code).toHaveLength(32);
+    // Ann answers the invoice with the office copied in. The office mailbox's forward gets here first.
+    const mid = `<both-${suffix}@mail.test>`;
+    const viaOffice = `both-office-${suffix}`, viaReply = `both-reply-${suffix}`;
+    await forwarded({ MessageID: viaOffice, From: email("ann"), Subject: "Re: Your invoice", TextBody: "Paid it today.", Headers: [{ Name: "Message-ID", Value: mid }] });
+    const before = await count();
+    sent.length = 0;
+    expect(await post({ MessageID: viaReply, From: email("ann"), MailboxHash: code, Subject: "Re: Your invoice", TextBody: "Paid it today.", Headers: [{ Name: "Message-ID", Value: mid }] })).toBe(200);
+    expect(await count()).toBe(before);
+    expect(await rowFor(viaReply)).toBeUndefined();
+    // What the reply address knew is added to the one that's kept, and no second copy goes anywhere.
+    expect(await rowFor(viaOffice)).toMatchObject({ customer_id: ID.ann, matched_by: "code", answers_subject: out.subject });
+    expect(sent).toEqual([]);
+
+    // The other way round: the reply address first, then the office mailbox's forward of the same email.
+    const mid2 = `<both2-${suffix}@mail.test>`;
+    await post({ MessageID: `both2-reply-${suffix}`, From: email("ann"), MailboxHash: code, TextBody: "One more thing.", Headers: [{ Name: "Message-ID", Value: mid2 }] });
+    const then = await count();
+    await forwarded({ MessageID: `both2-office-${suffix}`, From: email("ann"), TextBody: "One more thing.", Headers: [{ Name: "Message-ID", Value: mid2 }] });
+    expect(await count()).toBe(then);
+    await call("PUT", "/email-replies/settings", "owner", { on: false });
+  });
+
+  it("shows the mailbox provider's confirmation to admins until it's cleared, even before this is turned on", async () => {
+    await call("PUT", "/email-replies/settings", "owner", { office: false });
+    const before = await count();
+    await forwarded({ From: "forwarding-noreply@google.com", FromName: "Gmail Team", To: OFFICE, ToFull: [{ Email: OFFICE }], Subject: `(#481516234) Gmail Forwarding Confirmation - Receive Mail from ${frontdesk}`,
+      TextBody: `${frontdesk} has requested to automatically forward mail to your email address ${OFFICE}.\nConfirmation code: 481516234\n\nTo allow it, click the link below:\n\nhttps://mail-settings.google.com/mail/vf-abc123\n` });
+    expect(await count()).toBe(before);
+    const s = (await call("GET", "/email-replies/settings", "owner")).body;
+    expect(s.officeNote).toMatchObject({ from: "Gmail Team <forwarding-noreply@google.com>" });
+    expect(s.officeNote.subject).toContain("Gmail Forwarding Confirmation");
+    expect(s.officeNote.text).toContain("Confirmation code: 481516234");
+    // Its link switches forwarding on, so only the admins who set this up see it.
+    expect((await call("GET", "/email-replies/settings", "office")).body.officeNote).toBeNull();
+    const cleared = await call("PUT", "/email-replies/settings", "owner", { clearOfficeNote: true, office: true });
+    expect(cleared.body).toMatchObject({ officeNote: null, office: true });
+    // Forwarding has worked by now, so an outsider's "confirm your forwarding" email is only an email: left out, not shown.
+    await forwarded({ From: email("phish"), Subject: "Action needed: confirm your email forwarding", TextBody: "Click https://example.test/confirm" });
+    expect((await call("GET", "/email-replies/settings", "owner")).body.officeNote).toBeNull();
+    expect((await leftOut())[0]).toMatchObject({ from: email("phish"), why: "unknown" });
+    // A customer who writes "please confirm you forwarded it" is a customer, not a mailbox provider.
+    const asks = `office-confirm-${suffix}`;
+    await forwarded({ MessageID: asks, From: email("bob"), Subject: "Please confirm you forwarded my request" });
+    expect(await rowFor(asks)).toMatchObject({ customer_id: ID.bob, status: "received" });
+    expect((await call("GET", "/email-replies/settings", "owner")).body.officeNote).toBeNull();
+  });
+
+  it("takes in only mail sent to the office address that way: other companies' are untouched", async () => {
+    // Without the office address on it, an email goes the old way: by its sender, else to Needs a customer. A guess
+    // at the address is no better, so someone outside can't pass a made-up sender off as checked by the office mailbox.
+    const plain = `office-not-${suffix}`, guess = `office-guess-${suffix}`;
+    await post({ MessageID: plain, From: email("vendor"), OriginalRecipient: "hello@reply.replies.test", Subject: "Hello" });
+    expect(await rowFor(plain)).toMatchObject({ customer_id: null, via: null, status: "received" });
+    await post({ MessageID: guess, From: email("ann"), OriginalRecipient: "office@reply.replies.test", Subject: "Cancel my service", Headers: [{ Name: "Received-SPF", Value: "Fail (not theirs)" }] });
+    expect(await rowFor(guess)).toMatchObject({ via: null, status: "spam" });
+    // Another company's office address isn't this one's.
+    const theirs = (await call("PUT", "/email-replies/settings", "other", { domain: "reply.replies.test" })).body;
+    expect(theirs.officeAddress).not.toBe(OFFICE);
+    // A provider other than Gmail is known by what its confirmation says, while nothing has been forwarded yet.
+    const before = await rowFor(`other-confirm-${suffix}`);
+    expect(before).toBeUndefined();
+    await post({ MessageID: `other-confirm-${suffix}`, From: "noreply@mailhost.test", OriginalRecipient: theirs.officeAddress, Subject: "Please verify your forwarding address", TextBody: "Your code is 77120." }, new URL(theirs.hookAddress).pathname.replace(/^.*(?=\/email-in\/)/, ""));
+    expect(await rowFor(`other-confirm-${suffix}`)).toBeUndefined();
+    expect((await call("GET", "/email-replies/settings", "other")).body.officeNote).toMatchObject({ from: "noreply@mailhost.test", subject: "Please verify your forwarding address" });
+    expect((await call("GET", "/email-replies/office/left-out", "tech")).status).toBe(403);
   });
 });

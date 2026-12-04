@@ -22,6 +22,8 @@ export type EmailFull = {
   id: string; at: string; /** "in": they wrote it. "out": an answer the office sent from Crewdesk. */ direction: "in" | "out";
   fromEmail: string; fromName: string | null; toAddress: string | null; toName: string | null; subject: string; status: string; matchedBy: string | null;
   reply: string | null; text: string | null; html: string | null; answers: { subject: string; sentAt: string | null } | null; forwardedAt: string | null;
+  /** In, when it didn't come through a reply address: "Written to the office address", "Passed on by …". */
+  how: string | null;
   customer: Who | null; files: { id: string; name: string; contentType: string; sizeBytes: number }[];
   /** In: the answers sent to it from Crewdesk, and whether (and how) a new one can be written. */
   replies: { id: string; at: string; by: string | null; said: string; files: number }[];
@@ -29,7 +31,16 @@ export type EmailFull = {
   /** Out: who sent it, and the email it answers. */
   sentBy: string | null; inReplyTo: { id: string; from: string; at: string } | null;
 };
-type Settings = { on: boolean; domain: string | null; forward: boolean; lastAt: string | null; officeEmail: string | null; /** Only admins are shown it. */ hookAddress: string | null; emailReady: boolean; unmatched: number };
+type Settings = {
+  on: boolean; domain: string | null; forward: boolean; lastAt: string | null; officeEmail: string | null; /** Only admins are shown it. */ hookAddress: string | null; emailReady: boolean; unmatched: number;
+  /** Emails written to the office address, forwarded in by its mailbox. */
+  office: boolean; officeUnknown: "leave" | "hold"; officeLastAt: string | null; officeWeek: { taken: number; leftOut: number };
+  /** The address the mailbox forwards to (its middle part is a secret), and the mailbox provider asking to confirm the forwarding. Only admins are shown them. */
+  officeAddress: string | null;
+  officeNote: { at: string; from: string; subject: string; text: string } | null;
+};
+type LeftOut = { id: string; at: string; from: string; name: string | null; subject: string; why: string };
+const WHY_LEFT: Record<string, string> = { unknown: "No customer has this address", list: "A mailing or an automatic message", spam: "Marked as spam" };
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -182,6 +193,7 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
           <>
             <div className="em-facts">
               {e.answers && <div><span className="muted">In reply to</span> “{e.answers.subject}”{e.answers.sentAt ? <span className="muted">, sent {day(e.answers.sentAt)}</span> : null}</div>}
+              {!e.answers && e.how && <div className="muted">{e.how}</div>}
               {out && e.inReplyTo && <div><span className="muted">In reply to</span> <button type="button" className="linkbtn" onClick={() => go(e.inReplyTo!.id)}>the email from {e.inReplyTo.from}</button><span className="muted">, {day(e.inReplyTo.at)}</span></div>}
               <div>
                 <span className="muted">Customer</span>{" "}
@@ -283,7 +295,7 @@ type ThreadRow = {
 type InboxList = { total: number; page: number; pageSize: number; unread: number; unmatched: number; on: boolean; threads: ThreadRow[] };
 type ThreadEmail = {
   id: string; at: string; out: boolean; status: string; subject: string; from: string; fromEmail: string | null; to: string | null; said: string; more: boolean;
-  answers: { subject: string; sentAt: string | null } | null; files: EmailFull["files"]; unread: boolean; answered: boolean; canReply: boolean; why: string | null;
+  answers: { subject: string; sentAt: string | null } | null; how: string | null; files: EmailFull["files"]; unread: boolean; answered: boolean; canReply: boolean; why: string | null;
 };
 type Thread = { key: string; customer: Who | null; name: string; address: string | null; earlier: boolean; emails: ThreadEmail[] };
 
@@ -437,6 +449,7 @@ function EmailCard({ e, fresh, focused, busy, onReply, onOpen, onAside, onRestor
       </div>
       <div className="em-msg-subject">{e.subject || "(no subject)"}</div>
       {e.answers && <div className="muted" style={{ fontSize: 13 }}>In reply to “{e.answers.subject}”{e.answers.sentAt ? `, sent ${day(e.answers.sentAt)}` : ""}</div>}
+      {!e.answers && e.how && <div className="muted" style={{ fontSize: 13 }}>{e.how}</div>}
       <div className={`em-msg-said${long && !all ? " clamp" : ""}`}>{e.said || <span className="muted">(no words)</span>}</div>
       {long && <div><button type="button" className="linkbtn" onClick={() => setAll(!all)}>{all ? "Show less" : "Show all of it"}</button></div>}
       {e.files.length > 0 && (
@@ -584,7 +597,10 @@ function EmailConversation({ threadKey, filter, focus, version, dirty, leave, on
   );
 }
 
-/** Settings → Integrations → Email replies: the switch, the reply domain, the copy to the office, and what to give the mail service. */
+/**
+ * Settings → Integrations → Email replies: the switch, the reply domain, the copy to the office, what to give the
+ * mail service, and (under them) taking in the emails customers write to the office address.
+ */
 export function EmailRepliesCard() {
   const { can } = useAuth();
   const admin = can("admin", "customers");
@@ -595,7 +611,7 @@ export function EmailRepliesCard() {
   const { busy, error, run } = useAction();
   const d = s.data;
   const typed = domain ?? d?.domain ?? "";
-  const save = (body: Partial<Pick<Settings, "on" | "domain" | "forward">>, said?: string) => run(async () => {
+  const save = (body: Partial<Pick<Settings, "on" | "domain" | "forward" | "office" | "officeUnknown">> & { clearOfficeNote?: boolean }, said?: string) => run(async () => {
     s.setData(await api<Settings>("/email-replies/settings", { method: "PUT", body }));
     setDomain(null);
     setNote(said ?? null);
@@ -615,7 +631,7 @@ export function EmailRepliesCard() {
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
             <span className={`badge ${d.on ? "ok" : ""}`}>{d.on ? "On" : "Off"}</span>
             <span className="muted" style={{ fontSize: 13 }}>
-              {d.on ? `Customer emails go out with a reply address at ${d.domain}.` : "Replies go to your office address, as they always have. Nothing comes into Crewdesk."}
+              {d.on ? `Customer emails go out with a reply address at ${d.domain}.` : d.office ? "Replies go to your office address, as they always have, and come in from there with the rest of its mail (below)." : "Replies go to your office address, as they always have. Nothing comes into Crewdesk."}
               {d.lastAt ? ` Last email received ${when(d.lastAt)}.` : d.on ? " Nothing has been received yet." : ""}
             </span>
           </div>
@@ -666,6 +682,123 @@ export function EmailRepliesCard() {
               {!d.emailReady && <p className="notice" style={{ margin: 0 }}>Email isn&apos;t set up on this server, so no copies can be sent.</p>}
             </>
           ) : <p className="muted" style={{ margin: 0 }}>A Customers &amp; billing admin sets this up.</p>}
+          <OfficeMail d={d} admin={admin} busy={busy} save={save} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** A mailbox provider's message with its web addresses made into links (it's plain text: nothing in it runs). */
+function Linked({ text }: { text: string }) {
+  return <>{text.split(/(https:\/\/[^\s<>"]+)/g).map((part, i) => (/^https:\/\//.test(part) ? <a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part))}</>;
+}
+
+/**
+ * Emails customers write to the office address on their own. The office mailbox forwards a copy of its mail to an
+ * address on the reply domain; what a customer sent lands on their timeline, and the rest stays in the mailbox only.
+ */
+function OfficeMail({ d, admin, busy, save }: {
+  d: Settings; admin: boolean; busy: boolean;
+  save: (body: { office?: boolean; officeUnknown?: "leave" | "hold"; clearOfficeNote?: boolean }, said?: string) => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [showLeft, setShowLeft] = useState(false);
+  const left = useApi<LeftOut[]>(admin && showLeft ? "/email-replies/office/left-out" : null);
+  const office = d.officeEmail ?? "your office address";
+  const code = d.officeNote?.text.match(/confirmation code:?\s*(\d{5,12})/i)?.[1] ?? d.officeNote?.subject.match(/#(\d{5,12})/)?.[1];
+  const gmail = /(^|<)forwarding-noreply@google\.com>?$/i.test(d.officeNote?.from ?? "");
+  const week = d.officeWeek;
+  return (
+    <div className="stack em-office" id="office-email">
+      <div>
+        <h3 className="em-h" style={{ fontSize: 16 }}>Emails written to your office address</h3>
+        <p className="muted" style={{ margin: 0 }}>
+          Customers also write to {office} on their own. Have that mailbox forward a copy of its mail to Crewdesk, and the emails your customers send land on their timelines and in the Email inbox, like replies do.
+          Your office inbox keeps everything, as it does now. Mail from anyone who isn&apos;t a customer stays there only.
+        </p>
+      </div>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <span className={`badge ${d.office ? "ok" : ""}`} aria-label={`Office address emails: ${d.office ? "on" : "off"}`}>{d.office ? "On" : "Off"}</span>
+        <span className="muted" style={{ fontSize: 13 }}>
+          {d.office
+            ? <>{d.officeLastAt ? `Last forwarded email arrived ${when(d.officeLastAt)}.` : "Nothing has been forwarded yet."} In the last 7 days: {week.taken} taken in, {week.leftOut} left in the office inbox only.</>
+            : "Emails written to the office address stay in the office inbox only."}
+        </span>
+      </div>
+      {admin && d.officeNote && (
+        <div className="notice em-note" role="status">
+          <strong>{gmail ? "Gmail is asking you to confirm the forwarding." : "This looks like your mailbox asking you to confirm the forwarding."}</strong>
+          {!gmail && <div>Check that it&apos;s from your mail provider before you open a link in it.</div>}
+          {code && <div>Confirmation code: <strong className="em-code">{code}</strong> <span className="muted">(type it where the mailbox&apos;s settings ask, or open the link below)</span></div>}
+          <div className="muted" style={{ fontSize: 13 }}>{d.officeNote.subject} · from {d.officeNote.from} · {when(d.officeNote.at)}</div>
+          <div className="em-note-text"><Linked text={d.officeNote.text} /></div>
+          <div><button type="button" className="btn" disabled={busy} onClick={() => save({ clearOfficeNote: true })}>Done, clear this</button></div>
+        </div>
+      )}
+      {admin && (
+        <>
+          <ol className="em-steps">
+            <li>
+              <strong>Turn it on.</strong> This uses the reply domain from the steps above: Postmark&apos;s Pro plan, the MX record and the webhook address have to be in place. Reply addresses themselves can stay off.
+              <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+                {d.office
+                  ? <button type="button" className="btn" disabled={busy} onClick={() => confirm("Stop taking in emails written to the office address? They'll stay in the office inbox only. Also remove the forwarding in the mailbox's settings.") && save({ office: false })}>Turn off</button>
+                  : <button type="button" className="btn primary" disabled={busy || !d.domain} title={d.domain ? undefined : "Save the reply domain first"} onClick={() => save({ office: true }, "On. Now set the office mailbox to forward to the address in the next step.")}>Turn on</button>}
+              </div>
+            </li>
+            <li>
+              <strong>Forward the office mailbox.</strong> In the settings of the {office} mailbox, add automatic forwarding to this address, and choose to keep a copy in the mailbox.
+              Keep the address to yourselves: Crewdesk trusts what arrives at it as having come through your mailbox.
+              <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+                <input aria-label="Address to forward the office mailbox to" readOnly value={d.officeAddress ?? ""} placeholder="Save the reply domain first" onFocus={(e) => e.currentTarget.select()} style={{ flex: "1 1 260px", maxWidth: 380, fontFamily: "ui-monospace, monospace", fontSize: 13 }} />
+                <button type="button" className="btn" disabled={!d.officeAddress} onClick={() => { navigator.clipboard?.writeText(d.officeAddress ?? "").then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => {}); }}>{copied ? "Copied" : "Copy"}</button>
+              </div>
+              <ul className="em-how muted">
+                <li><strong>Gmail or Google Workspace:</strong> Settings → See all settings → Forwarding and POP/IMAP → Add a forwarding address. Gmail emails a confirmation code to that address: it shows up on this card within a minute. Then choose &quot;Forward a copy of incoming mail&quot; and &quot;keep Gmail&apos;s copy in the Inbox&quot;.</li>
+                <li><strong>Outlook or Microsoft 365:</strong> Settings → Mail → Forwarding → Enable forwarding, with &quot;Keep a copy of forwarded messages&quot; ticked. Microsoft 365 turns forwarding to outside addresses away unless your Microsoft 365 admin allows it, and the customer gets their email bounced back: have it allowed first.</li>
+              </ul>
+            </li>
+            <li>
+              <strong>Try it.</strong> Send an email to {office} from an address that is on a customer&apos;s file. It should be on their timeline within a minute or two.
+            </li>
+          </ol>
+          <fieldset className="em-choice">
+            <legend>Emails from an address no customer has</legend>
+            <label className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+              <input type="radio" name="office-unknown" checked={d.officeUnknown === "leave"} disabled={busy} onChange={() => save({ officeUnknown: "leave" })} style={{ width: "auto", marginTop: 3 }} />
+              <span>Leave them in the office inbox only<span className="muted" style={{ display: "block", fontSize: 13 }}>Suppliers, newsletters and everyone else. Crewdesk notes who each was from and its subject, nothing more.</span></span>
+            </label>
+            <label className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+              <input type="radio" name="office-unknown" checked={d.officeUnknown === "hold"} disabled={busy} onChange={() => save({ officeUnknown: "hold" })} style={{ width: "auto", marginTop: 3 }} />
+              <span>Hold them under Needs a customer<span className="muted" style={{ display: "block", fontSize: 13 }}>An email a person wrote waits in the Email inbox for you to pick the customer or set it aside. Newsletters and spam still stay out.</span></span>
+            </label>
+          </fieldset>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+            An email that reached someone another way can be passed on by hand: forward it to the address above from the office mailbox, or from the address a staff member signs in with, and it&apos;s filed under whoever wrote it.
+          </p>
+          <div>
+            <button type="button" className="linkbtn" aria-expanded={showLeft} onClick={() => setShowLeft(!showLeft)}>{showLeft ? "Hide what was left out" : "Show what was left out (last 30 days)"}</button>
+            {showLeft && (
+              <div className="em-left">
+                <ErrorBox error={left.error} />
+                {left.data && !left.data.length && <p className="muted" style={{ margin: "6px 0 0" }}>Nothing was left out.</p>}
+                {left.data && left.data.length > 0 && (
+                  <>
+                    <p className="muted" style={{ margin: "6px 0", fontSize: 13 }}>These are in the office inbox. To have someone&apos;s emails come in from now on, add their address to the customer: their email, their bill to email, or a contact&apos;s.</p>
+                    <table className="em-left-table">
+                      <thead><tr><th>When</th><th>From</th><th>Subject</th><th>Why</th></tr></thead>
+                      <tbody>
+                        {left.data.map((l) => (
+                          <tr key={l.id}><td>{when(l.at)}</td><td>{l.name ? `${l.name} <${l.from}>` : l.from}</td><td>{l.subject || "(no subject)"}</td><td>{WHY_LEFT[l.why] ?? l.why}</td></tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </>
       )}
     </div>

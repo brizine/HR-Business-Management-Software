@@ -215,12 +215,12 @@ const routes: FastifyPluginAsync = async (app) => {
         .innerJoin(customerMessages, eq(customerMessages.id, customerMessageRecipients.messageId)).leftJoin(employees, eq(employees.id, customerMessages.byId))
         .where(and(eq(customerMessageRecipients.customerId, c.id), inArray(customerMessageRecipients.status, ["sent", "failed"]))).orderBy(desc(customerMessageRecipients.createdAt)).limit(limit);
       for (const { r, subject, by } of msgs) items.push({ kind: "email", id: `msg-${r.id}`, at: iso(r.sentAt ?? r.createdAt), title: r.status === "sent" ? "Email sent" : "Email didn't go", body: `${subject}${r.error ? ` (${r.error})` : ""}`, by, href: `/customers/messages/${r.messageId}`, tone: r.status === "failed" ? "bad" : null });
-      // What the customer wrote back (when replies come into Crewdesk) and what the office answered from here: the
-      // new part of each, the whole email a click away.
+      // What the customer wrote (answers to Crewdesk's emails, and emails to the office address once its mailbox
+      // forwards them in) and what the office answered from here: the new part of each, the whole email a click away.
       for (const e of await emailsForTimeline(c.id, limit)) {
         const files = e.files ? `\n📎 ${e.files} file${e.files === 1 ? "" : "s"}` : "";
         if (e.out) items.push({ kind: "email", id: `out-${e.id}`, emailId: e.id, at: iso(e.at), title: `Reply sent to ${e.to}`, by: e.by, body: `${e.said || "(no words)"}${files}` });
-        else items.push({ kind: "email", id: `in-${e.id}`, emailId: e.id, canReply: true, at: iso(e.at), title: `Email from ${e.from}`, by: e.answers ? `In reply to "${e.answers}"` : null,
+        else items.push({ kind: "email", id: `in-${e.id}`, emailId: e.id, canReply: true, at: iso(e.at), title: `Email from ${e.from}`, by: e.answers ? `In reply to "${e.answers}"` : e.how,
           body: [e.subject && !/^re:/i.test(e.subject) ? `${e.subject}\n` : "", e.said || "(no words)", files].join(""), tone: "ok" });
       }
     }
