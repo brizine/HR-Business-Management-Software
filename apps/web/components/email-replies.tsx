@@ -1,16 +1,20 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { textInitials } from "@crewdesk/shared";
 import { api, API_URL } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
-import { Empty, ErrorBox } from "@/components/ui";
+import { ErrorBox } from "@/components/ui";
 import { CustomerPicker } from "@/components/customers";
+import { Icon } from "./icons";
 
 /**
  * Emails customers send back. Each one is kept whole: what they wrote, the full text with the thread quoted under
  * it, the message as their mail app formatted it, and its files. On a timeline the new part shows; the rest is a
- * click away. The office answers from the same place (Reply), and its answers are kept beside theirs.
+ * click away. The office answers from the same place (Reply), and its answers are kept beside theirs. The Emails
+ * page gathers them into conversations, one per customer.
  */
 
 type Who = { id: string; name: string };
@@ -25,7 +29,6 @@ export type EmailFull = {
   /** Out: who sent it, and the email it answers. */
   sentBy: string | null; inReplyTo: { id: string; from: string; at: string } | null;
 };
-type Row = { id: string; at: string; fromEmail: string; fromName: string | null; subject: string; said: string; status: string; matchedBy: string | null; answers: string | null; unread: boolean; answered: boolean; customer: Who | null };
 type Settings = { on: boolean; domain: string | null; forward: boolean; lastAt: string | null; officeEmail: string | null; /** Only admins are shown it. */ hookAddress: string | null; emailReady: boolean; unmatched: number };
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
@@ -270,66 +273,314 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
   );
 }
 
-const LISTS = [["unmatched", "Needs a customer"], ["all", "All received"], ["auto", "Automatic replies & spam"], ["discarded", "Set aside"]] as const;
+/* ───────────── The inbox: every customer's emails, a conversation each ───────────── */
 
-/** The list for the office: emails Crewdesk couldn't place by itself, and (other tabs) everything else that came in. */
-export function EmailRepliesList({ open: openFirst }: { open?: string | null }) {
-  const [which, setWhich] = useState<(typeof LISTS)[number][0]>("unmatched");
-  const [open, setOpen] = useState<string | null>(openFirst ?? null);
-  const [picking, setPicking] = useState<string | null>(null);
-  const list = useApi<Row[]>(`/email-replies?which=${which}`);
-  const settings = useApi<Settings>("/email-replies/settings");
-  const { busy, error, run } = useAction();
-  const rows = list.data ?? [];
-  const reload = async () => { await Promise.all([list.reload(), settings.reload()]); };
+type InboxFilter = "all" | "unread" | "unmatched" | "auto" | "discarded";
+type ThreadRow = {
+  /** "c:<customer id>", or "a:<address>" while no customer is picked. */ key: string; at: string; count: number; unread: number; customer: Who | null; name: string; address: string | null;
+  last: { id: string; out: boolean; from: string; subject: string; said: string; status: string; files: boolean };
+};
+type InboxList = { total: number; page: number; pageSize: number; unread: number; unmatched: number; on: boolean; threads: ThreadRow[] };
+type ThreadEmail = {
+  id: string; at: string; out: boolean; status: string; subject: string; from: string; fromEmail: string | null; to: string | null; said: string; more: boolean;
+  answers: { subject: string; sentAt: string | null } | null; files: EmailFull["files"]; unread: boolean; answered: boolean; canReply: boolean; why: string | null;
+};
+type Thread = { key: string; customer: Who | null; name: string; address: string | null; earlier: boolean; emails: ThreadEmail[] };
+
+const FILTERS: [InboxFilter, string][] = [["all", "All"], ["unread", "Unread"], ["unmatched", "Needs a customer"]];
+/** Emails kept off the timelines have lists of their own, a click away under the main one. */
+const KEPT: [InboxFilter, string][] = [["auto", "Automatic replies & spam"], ["discarded", "Set aside"]];
+const asFilter = (s: string | null): InboxFilter => (s === "unread" || s === "unmatched" || s === "auto" || s === "discarded" ? s : "all");
+const shortWhen = (iso: string) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
+const inboxUrl = (key: string | null, filter: InboxFilter) => {
+  const q = [filter !== "all" ? `show=${filter}` : "", key ? `c=${encodeURIComponent(key)}` : ""].filter(Boolean).join("&");
+  return `/email-replies${q ? `?${q}` : ""}`;
+};
+/** Tells the envelope in the top bar that what's unread may have changed. */
+const emailsChanged = () => window.dispatchEvent(new Event("crewdesk:emails"));
+
+/**
+ * The Emails page, laid out like Text: conversations down the left (a customer's emails together, or one sender's
+ * while no customer is picked), the open one beside them. Reading a conversation marks it read; answers are written
+ * under it.
+ */
+export function EmailInbox() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const [filter, setFilter] = useState<InboxFilter>(asFilter(params.get("show")));
+  const [q, setQ] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [open, setOpen] = useState<string | null>(params.get("c"));
+  // An email a link asked for (a notification, or the copy in the office inbox): its conversation opens at it.
+  const [focus, setFocus] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const dirty = useRef(false);
+  const list = useApi<InboxList>(`/email-replies/inbox?filter=${filter}&page=${page}${search ? `&q=${encodeURIComponent(search)}` : ""}`);
+  const reloadList = list.reload;
+  // New emails show up without a refresh.
+  useEffect(() => {
+    const again = () => { if (!document.hidden) void reloadList(); };
+    const t = setInterval(again, 30_000);
+    window.addEventListener("focus", again);
+    return () => { clearInterval(t); window.removeEventListener("focus", again); };
+  }, [reloadList]);
+  useEffect(() => { const c = params.get("c"); if (c) setOpen(c); const s = params.get("show"); if (s) setFilter(asFilter(s)); }, [params]);
+  const asked = params.get("open");
+  useEffect(() => {
+    if (!asked) return;
+    let gone = false;
+    api<EmailFull>(`/email-replies/${asked}`).then((e) => {
+      if (gone) return;
+      const f: InboxFilter = e.status === "auto" || e.status === "spam" ? "auto" : e.status === "discarded" ? "discarded" : "all";
+      const key = e.customer ? `c:${e.customer.id}` : `a:${e.fromEmail}`;
+      setFilter(f); setPage(1); setOpen(key); setFocus(e.id);
+      router.replace(inboxUrl(key, f), { scroll: false });
+    }, (err) => { if (!gone) setLinkError((err as Error).message); });
+    return () => { gone = true; };
+  }, [asked, router]);
+
+  // A reply that's been started isn't thrown away by picking something else.
+  const leave = useCallback((then: () => void) => { if (!dirty.current || confirm("Throw away the reply you started?")) { dirty.current = false; then(); } }, []);
+  const pick = (key: string | null, f: InboxFilter = filter) => leave(() => { setOpen(key); setFocus(null); if (f !== filter) { setFilter(f); setPage(1); } router.replace(inboxUrl(key, f), { scroll: false }); });
+  const changed = useCallback(() => { void reloadList(); emailsChanged(); }, [reloadList]);
+  const d = list.data;
+  const first = d && d.total ? (d.page - 1) * d.pageSize + 1 : 0, last = d ? Math.min(d.page * d.pageSize, d.total) : 0;
+  const pages = d ? Math.max(1, Math.ceil(d.total / d.pageSize)) : 1;
+  const row = d?.threads.find((t) => t.key === open);
+  const kept = KEPT.find(([k]) => k === filter);
   return (
-    <div className="stack">
-      <nav className="em-pills" aria-label="Which emails">
-        {LISTS.map(([k, label]) => (
-          <button key={k} type="button" className={which === k ? "active" : ""} aria-current={which === k ? "page" : undefined} onClick={() => setWhich(k)}>
-            {label}{k === "unmatched" && settings.data?.unmatched ? ` (${settings.data.unmatched})` : ""}
-          </button>
-        ))}
-      </nav>
-      <ErrorBox error={list.error ?? error} />
-      {settings.data && !settings.data.on && <p className="notice" style={{ margin: 0 }}>Replies aren&apos;t coming into Crewdesk yet. It&apos;s set up under <Link href="/settings/integrations#email-replies">Settings → Integrations → Email replies</Link>.</p>}
-      {rows.length ? (
-        <ul className="em-list">
-          {rows.map((r) => (
-            <li key={r.id} className={`card${r.unread ? " unread" : ""}`}>
-              <div className="row" style={{ justifyContent: "space-between", gap: 12, alignItems: "flex-start" }}>
-                <button type="button" className="em-row" onClick={() => setOpen(r.id)}>
-                  <span className="em-row-head">
-                    <strong>{r.fromName || r.fromEmail}</strong>
-                    {r.fromName && <span className="muted">{r.fromEmail}</span>}
-                    <span className="muted">{when(r.at)}</span>
-                    {r.answered && <span className="badge ok">Answered</span>}
-                    {r.status === "auto" && <span className="badge">Automatic reply</span>}
-                    {r.status === "spam" && <span className="badge warn">Spam</span>}
+    <>
+      {d && !d.on && <p className="notice" style={{ margin: 0 }}>Replies aren&apos;t coming into Crewdesk yet. It&apos;s set up under <Link href="/settings/integrations#email-replies">Settings → Integrations → Email replies</Link>.</p>}
+      <ErrorBox error={linkError} />
+      <div className="card txt-pane em-inbox" data-lkeep="">
+        <aside className={`txt-list${open ? " has-open" : ""}`} aria-label="Conversations">
+          <div className="txt-seg" role="tablist" aria-label="Show">
+            {FILTERS.map(([k, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={filter === k} className={filter === k ? "on" : ""} onClick={() => pick(null, k)}>
+                {label}{k === "unread" && d && d.unread > 0 ? <span className="txt-dot">{d.unread}</span> : null}{k === "unmatched" && d && d.unmatched > 0 ? <span className="txt-dot">{d.unmatched}</span> : null}
+              </button>
+            ))}
+          </div>
+          <form className="txt-search" role="search" onSubmit={(e) => { e.preventDefault(); setSearch(q.trim()); setPage(1); }}>
+            <input type="search" placeholder="Search names, subjects and emails..." aria-label="Search names, subjects and emails" value={q} onChange={(e) => { setQ(e.target.value); if (!e.target.value) { setSearch(""); setPage(1); } }} />
+            <button type="submit" aria-label="Search"><Icon name="search" size={16} /></button>
+          </form>
+          {kept && <div className="em-kept"><strong>{kept[1]}</strong> <button type="button" className="linkbtn" onClick={() => pick(null, "all")}>Back to the inbox</button></div>}
+          <ErrorBox error={list.error} />
+          <ul className="txt-rows">
+            {(d?.threads ?? []).map((t) => (
+              <li key={t.key}>
+                <button type="button" className={`${open === t.key ? "on" : ""}${t.unread ? " unread" : ""}`} onClick={() => pick(t.key)} aria-current={open === t.key ? "true" : undefined}>
+                  <span className="txt-avatar" aria-hidden="true">{textInitials(t.name.includes("@") ? t.name.split("@")[0] : t.name)}</span>
+                  <span className="txt-row-main">
+                    <span className="txt-row-top"><strong>{t.name}{t.count > 1 ? <span className="em-conv-count" title={`${t.count} emails`}> ({t.count})</span> : null}</strong><span className="txt-row-when">{shortWhen(t.at)}</span></span>
+                    <span className="em-conv-subject">{t.last.files ? "📎 " : ""}{t.last.subject || "(no subject)"}</span>
+                    <span className="txt-row-preview">{t.last.out ? "You: " : ""}{t.last.said || "(no words)"}</span>
+                    {!t.customer && filter !== "unmatched" && <span className="em-conv-tag">Needs a customer</span>}
                   </span>
-                  <span className="em-row-subject">{r.subject || "(no subject)"}</span>
-                  <span className="em-row-said muted">{r.said || "(no words)"}</span>
+                  {t.unread > 0 && <span className="txt-dot" aria-label={`${t.unread} unread`}>{t.unread}</span>}
                 </button>
-                <div className="row" style={{ gap: 6, flexWrap: "wrap", justifyContent: "flex-end", flexShrink: 0 }}>
-                  {r.customer ? <Link className="btn" href={`/customers/${r.customer.id}`}>{r.customer.name}</Link> : <button type="button" className="btn primary" onClick={() => setPicking(picking === r.id ? null : r.id)}>Pick the customer</button>}
-                  {r.status === "received"
-                    ? <button type="button" className="btn" disabled={busy} onClick={() => run(async () => { await api(`/email-replies/${r.id}/discard`, { method: "POST" }); await reload(); })}>Set aside</button>
-                    : <button type="button" className="btn" disabled={busy} onClick={() => run(async () => { await api(`/email-replies/${r.id}/restore`, { method: "POST" }); await reload(); })}>Bring it back</button>}
-                </div>
+              </li>
+            ))}
+          </ul>
+          {d && !d.threads.length && <p className="muted txt-empty">{search ? "No conversations match." : filter === "unread" ? "Nothing unread." : filter === "unmatched" ? "Nothing is waiting. Every email that came in is with its customer." : filter === "auto" ? "No automatic replies or spam." : filter === "discarded" ? "Nothing has been set aside." : "No emails yet."}</p>}
+          {!d && list.loading && <p className="muted txt-empty">Loading…</p>}
+          {d && d.total > d.pageSize && (
+            <div className="txt-pager">
+              <div className="txt-pager-btns">
+                <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+                <span aria-current="page">{page}</span>
+                <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
               </div>
-              {picking === r.id && (
-                <div style={{ marginTop: 10 }}>
-                  <CustomerPicker label={`Whose email is this? (${r.fromEmail})`} onPick={(c) => run(async () => { await api(`/email-replies/${r.id}/assign`, { body: { customerId: c.id } }); setPicking(null); await reload(); })} />
-                </div>
-              )}
+              <span className="muted">{first}-{last} of {d.total}</span>
+            </div>
+          )}
+          {!kept && <div className="em-also muted">Kept off timelines: {KEPT.map(([k, label], i) => <span key={k}>{i ? " · " : ""}<button type="button" className="linkbtn" onClick={() => pick(null, k)}>{label}</button></span>)}</div>}
+        </aside>
+        <section className={`txt-thread${open ? " is-open" : ""}`} aria-label="Conversation">
+          {open
+            ? <EmailConversation key={`${filter === "unread" ? "all" : filter}|${open}`} threadKey={open} filter={filter} focus={focus} version={row ? `${row.at}|${row.count}` : undefined} dirty={dirty} leave={leave}
+                onBack={() => pick(null)} onChanged={changed} onMoved={(key) => { changed(); pick(key, filter === "unmatched" ? "all" : filter); }} />
+            : <div className="txt-hello"><span className="txt-avatar big" aria-hidden="true"><Icon name="mail" size={26} /></span><strong>Select a conversation to read it.</strong><span className="muted">A customer&apos;s emails and the answers sent from Crewdesk are kept together.</span></div>}
+        </section>
+      </div>
+    </>
+  );
+}
+
+/** The box a reply is written in, for one of the emails in the open conversation. */
+function ReplyTo({ id, onDirty, onCancel, onSent }: { id: string; onDirty: (dirty: boolean) => void; onCancel: () => void; onSent: (to: string) => void }) {
+  const { data, error } = useApi<EmailFull>(`/email-replies/${id}`);
+  if (error) return <ErrorBox error={error} />;
+  if (!data) return <p className="muted" style={{ margin: 0 }}>Getting the reply ready…</p>;
+  if (!data.compose?.can) return <p className="notice warn" style={{ margin: 0 }}>{data.compose?.why ?? "That email can't be answered from here"}. <button type="button" className="linkbtn" onClick={onCancel}>Close</button></p>;
+  return <ReplyBox email={data} onDirty={onDirty} onCancel={onCancel} onSent={onSent} />;
+}
+
+/** One email in a conversation: who, when, what was written (without the quoted thread), its files, and what can be done with it. */
+function EmailCard({ e, fresh, focused, busy, onReply, onOpen, onAside, onRestore }: { e: ThreadEmail; fresh: boolean; focused: boolean; busy: boolean; onReply: () => void; onOpen: () => void; onAside: () => void; onRestore: () => void }) {
+  const [all, setAll] = useState(false);
+  const long = e.said.length > 1500 || e.said.split("\n").length > 16;
+  return (
+    <article className={`em-msg${e.out ? " out" : ""}${fresh ? " unread" : ""}${focused ? " focus" : ""}`} data-email={e.id} aria-label={e.out ? `Reply sent to ${e.to ?? "them"}` : `Email from ${e.from}`}>
+      <div className="em-msg-head">
+        {e.out
+          ? <span><strong>{e.from}</strong> <span className="muted">replied to {e.to}</span></span>
+          : <span><strong>{e.from}</strong>{e.fromEmail && e.fromEmail !== e.from ? <span className="muted"> &lt;{e.fromEmail}&gt;</span> : null}</span>}
+        <span className="muted">{when(e.at)}</span>
+        {fresh && <span className="badge">New</span>}
+        {e.answered && <span className="badge ok">Answered</span>}
+        {e.status === "auto" && <span className="badge">Automatic reply</span>}
+        {e.status === "spam" && <span className="badge warn">Spam</span>}
+        {e.status === "discarded" && <span className="badge">Set aside</span>}
+      </div>
+      <div className="em-msg-subject">{e.subject || "(no subject)"}</div>
+      {e.answers && <div className="muted" style={{ fontSize: 13 }}>In reply to “{e.answers.subject}”{e.answers.sentAt ? `, sent ${day(e.answers.sentAt)}` : ""}</div>}
+      <div className={`em-msg-said${long && !all ? " clamp" : ""}`}>{e.said || <span className="muted">(no words)</span>}</div>
+      {long && <div><button type="button" className="linkbtn" onClick={() => setAll(!all)}>{all ? "Show less" : "Show all of it"}</button></div>}
+      {e.files.length > 0 && (
+        <ul className="em-files">
+          {e.files.map((f) => (
+            <li key={f.id}>
+              <a href={`${API_URL}/email-replies/${e.id}/files/${f.id}`} target="_blank" rel="noopener noreferrer">📎 {f.name}</a>
+              <span className="muted"> · {size(f.sizeBytes)} · </span>
+              <a href={`${API_URL}/email-replies/${e.id}/files/${f.id}?download=1`}>Save</a>
             </li>
           ))}
         </ul>
-      ) : list.loading ? <p className="muted">Loading…</p> : (
-        <Empty>{which === "unmatched" ? "Nothing is waiting. Every email that came in is on its customer's timeline." : which === "all" ? "No emails have come in yet." : which === "auto" ? "No automatic replies or spam." : "Nothing has been set aside."}</Empty>
       )}
-      {open && <EmailDialog id={open} onClose={() => setOpen(null)} onChanged={reload} />}
-    </div>
+      <div className="em-msg-tools">
+        {!e.out && e.canReply && <button type="button" className="linkbtn" onClick={onReply}>Reply</button>}
+        <button type="button" className="linkbtn" title="The whole email with the quoted thread, as their mail app formatted it. Moving it to another customer is there too." onClick={onOpen}>Show full email</button>
+        {!e.out && e.status === "received" && <button type="button" className="linkbtn" disabled={busy} title="Takes it off the timeline and out of the inbox. It's kept, and can be brought back." onClick={onAside}>Set aside</button>}
+        {!e.out && e.status !== "received" && <button type="button" className="linkbtn" disabled={busy} onClick={onRestore}>Bring it back</button>}
+      </div>
+    </article>
+  );
+}
+
+function EmailConversation({ threadKey, filter, focus, version, dirty, leave, onBack, onChanged, onMoved }: {
+  threadKey: string; filter: InboxFilter; /** The email to open at. */ focus: string | null; /** Changes when the list shows something new in this conversation. */ version?: string;
+  dirty: { current: boolean }; leave: (then: () => void) => void; onBack: () => void; onChanged: () => void; onMoved: (key: string) => void;
+}) {
+  const path = `/email-replies/inbox/thread?key=${encodeURIComponent(threadKey)}&filter=${filter}`;
+  const [state, setState] = useState<{ t: Thread; emails: ThreadEmail[]; earlier: boolean } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
+  const body = useRef<HTMLDivElement>(null);
+  // The ones that were unread when the conversation was opened stay marked New while it's open.
+  const fresh = useRef(new Set<string>());
+  const placed = useRef(false);
+  const toEnd = useRef(false);
+  const keepFrom = useRef<number | null>(null);
+  const told = useRef(onChanged);
+  told.current = onChanged;
+  const setDirty = useCallback((v: boolean) => { dirty.current = v; }, [dirty]);
+
+  const load = useCallback(async () => {
+    try {
+      // Nothing is marked read while nobody is looking at the page.
+      const t = await api<Thread>(`${path}${document.hidden ? "&peek=1" : ""}`);
+      const had = t.emails.some((e) => e.unread);
+      for (const e of t.emails) if (e.unread) fresh.current.add(e.id);
+      setState((prev) => {
+        // Emails already on screen from further back stay, so nothing jumps away when a new one comes in.
+        const firstAt = t.emails[0]?.at;
+        const before = prev && firstAt ? prev.emails.filter((x) => x.at < firstAt && !t.emails.some((e) => e.id === x.id)) : [];
+        return { t, emails: [...before, ...t.emails], earlier: before.length ? prev!.earlier : t.earlier };
+      });
+      setLoadError(null);
+      if (had && !document.hidden) told.current();
+    } catch (e) { setLoadError((e as Error).message); }
+  }, [path]);
+  useEffect(() => { void load(); }, [load]);
+  const seen = useRef(version);
+  useEffect(() => { if (version && seen.current && version !== seen.current) void load(); if (version) seen.current = version; }, [version, load]);
+
+  const emails = state?.emails ?? [];
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el || !emails.length) return;
+    if (keepFrom.current != null) { el.scrollTop = el.scrollHeight - keepFrom.current; keepFrom.current = null; return; }
+    if (placed.current && !toEnd.current) return;
+    // Opens at the email a link asked for, else at the first unread one, else at the latest.
+    const at = toEnd.current ? null : focus ?? emails.find((e) => fresh.current.has(e.id))?.id ?? null;
+    const card = at ? el.querySelector<HTMLElement>(`[data-email="${at}"]`) : null;
+    el.scrollTop = card ? Math.max(0, card.offsetTop - 8) : el.scrollHeight;
+    placed.current = true; toEnd.current = false;
+  }, [emails, focus]);
+
+  if (loadError && !state) return <div className="txt-hello"><ErrorBox error={loadError} /><button type="button" className="btn" onClick={onBack}>Back</button></div>;
+  if (!state) return <div className="txt-hello"><span className="muted">Loading…</span></div>;
+  const t = state.t;
+  const theirs = [...emails].reverse().filter((e) => !e.out);
+  const latest = theirs.find((e) => e.canReply);
+  const lastIn = theirs.find((e) => e.status === "received");
+  const waiting = !t.customer && (filter === "all" || filter === "unread" || filter === "unmatched");
+  const after = async (id?: string) => {
+    if (id) setState((s) => (s ? { ...s, emails: s.emails.filter((e) => e.id !== id) } : s));
+    await load();
+    told.current();
+  };
+  const earlier = () => run(async () => {
+    const el = body.current;
+    const more = await api<Thread>(`${path}&peek=1&before=${encodeURIComponent(emails[0].at)}`);
+    if (el) keepFrom.current = el.scrollHeight - el.scrollTop;
+    setState((s) => (s ? { ...s, emails: [...more.emails.filter((m) => !s.emails.some((e) => e.id === m.id)), ...s.emails], earlier: more.earlier } : s));
+  });
+  return (
+    <>
+      <header className="txt-head">
+        <button type="button" className="txt-back" onClick={onBack} aria-label="Back to conversations"><Icon name="left" size={18} /></button>
+        <span className="txt-avatar" aria-hidden="true">{textInitials(t.name.includes("@") ? t.name.split("@")[0] : t.name)}</span>
+        <div className="txt-head-who">
+          {t.customer ? <Link href={`/customers/${t.customer.id}`}>{t.customer.name}</Link> : <strong>{t.name}</strong>}
+          <span className="muted">{t.customer ? `${emails.length}${state.earlier ? "+" : ""} email${emails.length === 1 ? "" : "s"}` : `${t.address ?? ""} · no customer picked yet`}</span>
+        </div>
+        <div className="txt-head-tools">
+          {waiting && <button type="button" className="btn sm primary" aria-expanded={picking} onClick={() => setPicking(!picking)}>Pick the customer</button>}
+          {lastIn && filter !== "auto" && filter !== "discarded" && (
+            <button type="button" className="btn sm" disabled={busy} title="Leaves it in Unread, for later or for someone else."
+              onClick={() => leave(() => run(async () => { await api(`/email-replies/${lastIn.id}/unread`, { method: "POST" }); told.current(); onBack(); }))}>Mark unread</button>
+          )}
+        </div>
+      </header>
+      {picking && waiting && (
+        <div className="em-pick">
+          <CustomerPicker label={`Whose emails are these? (${t.address})`} onPick={(c) => run(async () => {
+            const r = await api<{ key: string }>("/email-replies/inbox/assign", { body: { key: threadKey, customerId: c.id } });
+            onMoved(r.key);
+          })} />
+          <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Everything waiting from this address goes on that customer&apos;s timeline.</p>
+        </div>
+      )}
+      <div className="em-thread" ref={body}>
+        {state.earlier && <div style={{ textAlign: "center" }}><button type="button" className="btn sm" disabled={busy} onClick={earlier}>Show earlier emails</button></div>}
+        {!emails.length && <p className="muted" style={{ margin: "auto", textAlign: "center" }}>Nothing is left here. <button type="button" className="linkbtn" onClick={onBack}>Back to the list</button></p>}
+        {emails.map((e) => (
+          <EmailCard key={e.id} e={e} fresh={fresh.current.has(e.id)} focused={focus === e.id} busy={busy}
+            onReply={() => leave(() => { setNote(null); setReplyTo(e.id); })} onOpen={() => setDialog(e.id)}
+            onAside={() => run(async () => { await api(`/email-replies/${e.id}/discard`, { method: "POST" }); await after(e.id); })}
+            onRestore={() => run(async () => { await api(`/email-replies/${e.id}/restore`, { method: "POST" }); await after(e.id); })} />
+        ))}
+      </div>
+      <footer className="em-foot">
+        <ErrorBox error={error ?? (state ? loadError : null)} />
+        {note && <p className="notice" style={{ margin: "0 0 8px" }} role="status">{note}</p>}
+        {replyTo
+          ? <ReplyTo key={replyTo} id={replyTo} onDirty={setDirty} onCancel={() => leave(() => setReplyTo(null))}
+              onSent={async (to) => { dirty.current = false; setReplyTo(null); setNote(`Sent to ${to}.`); toEnd.current = true; await after(); }} />
+          : latest
+            ? <div className="row" style={{ gap: 10, flexWrap: "wrap" }}><button type="button" className="btn primary" onClick={() => { setNote(null); setReplyTo(latest.id); }}>Reply</button><span className="muted" style={{ fontSize: 13, overflowWrap: "anywhere" }}>to {latest.from}, about “{latest.subject || "(no subject)"}”</span></div>
+            : <span className="muted" style={{ fontSize: 13 }}>{filter === "auto" || filter === "discarded" ? "Bring an email back to answer it from here." : waiting ? "Pick the customer to answer from here, so your answer and what they write back land on their timeline." : theirs[0]?.why ? `${theirs[0].why}.` : "Nothing here to answer."}</span>}
+      </footer>
+      {dialog && <EmailDialog id={dialog} onClose={() => setDialog(null)} onChanged={() => { void after(); }} />}
+    </>
   );
 }
 
@@ -368,8 +619,8 @@ export function EmailRepliesCard() {
               {d.lastAt ? ` Last email received ${when(d.lastAt)}.` : d.on ? " Nothing has been received yet." : ""}
             </span>
           </div>
-          {d.unmatched > 0 && <p className="notice" style={{ margin: 0 }}><Link href="/email-replies">{d.unmatched} email{d.unmatched === 1 ? "" : "s"} need{d.unmatched === 1 ? "s" : ""} a customer picked</Link>.</p>}
-          {!d.unmatched && <p style={{ margin: 0 }}><Link href="/email-replies">See the emails that came in</Link></p>}
+          {d.unmatched > 0 && <p className="notice" style={{ margin: 0 }}><Link href="/email-replies?show=unmatched">{d.unmatched} email{d.unmatched === 1 ? "" : "s"} need{d.unmatched === 1 ? "s" : ""} a customer picked</Link>.</p>}
+          {!d.unmatched && <p style={{ margin: 0 }}><Link href="/email-replies">Open the email inbox</Link></p>}
           {note && <p className="notice" style={{ margin: 0 }}>{note}</p>}
 
           {admin ? (

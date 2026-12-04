@@ -3220,18 +3220,7 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .em-frame { width: 100%; max-height: 60vh; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
 .em-h { font-size: 14px; margin: 0 0 6px; }
 .em-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
-.em-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.em-list li.card { margin: 0; }
-.em-list li.unread { border-left: 3px solid var(--primary); }
-.em-row { display: grid; gap: 2px; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; min-width: 0; flex: 1 1 auto; }
-.em-row-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 14px; }
-.em-row-subject { font-weight: 600; overflow-wrap: anywhere; }
-.em-row-said { font-size: 14px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .em-steps { margin: 0; padding-left: 20px; display: grid; gap: 12px; font-size: 14px; }
-.em-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-.em-pills button { padding: 6px 14px; border: 1px solid var(--border); border-radius: 999px; font: inherit; font-size: 14px; color: var(--text); background: var(--surface); white-space: nowrap; cursor: pointer; }
-.em-pills button:hover { background: var(--info-bg); }
-.em-pills button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
 .em-answers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .em-answer { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 12px; margin-top: 2px; border-left: 3px solid var(--ok); background: var(--surface); font-size: 14px; max-height: 220px; overflow-y: auto; }
 .em-compose { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--primary); border-radius: 10px; }
@@ -3239,5 +3228,30 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .em-compose textarea { width: 100%; min-height: 150px; font: inherit; font-size: 15px; line-height: 1.5; resize: vertical; }
 .em-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; max-width: 100%; overflow-wrap: anywhere; }
 .em-chip button { background: none; border: 0; padding: 0 2px; font: inherit; color: var(--muted); cursor: pointer; }
+/* The Email inbox: the Text page's frame (.txt-pane), with emails in it. */
+.em-inbox.txt-pane { grid-template-columns: 340px minmax(0, 1fr); }
+.em-inbox .txt-seg button { flex: 1 1 auto; }
+.em-inbox .txt-rows button { align-items: flex-start; }
+.em-conv-subject { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.txt-rows button.unread .em-conv-subject { font-weight: 600; }
+.em-conv-count { font-weight: 400; color: var(--muted); }
+.em-conv-tag { justify-self: start; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); }
+.em-kept { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 13px; padding: 0 4px; }
+.em-also { font-size: 12px; padding: 0 4px; }
+.em-pick { padding: 12px 16px; border-bottom: 1px solid var(--hw-line, var(--border)); }
+.em-thread { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.em-msg { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); grid-template-columns: minmax(0, 1fr); flex: none; }
+.em-msg.out { border-left: 3px solid var(--ok); background: color-mix(in srgb, var(--ok) 5%, var(--surface)); }
+.em-msg.unread { border-left: 3px solid var(--primary); }
+.em-msg.focus { box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 45%, transparent); }
+.em-msg-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 14px; overflow-wrap: anywhere; }
+.em-msg-subject { font-weight: 600; overflow-wrap: anywhere; }
+.em-msg-said { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; }
+.em-msg-said.clamp { max-height: 15em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 72%, transparent); mask-image: linear-gradient(#000 72%, transparent); }
+.em-msg-tools { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; }
+.em-foot { border-top: 1px solid var(--hw-line, var(--border)); padding: 12px 16px; max-height: 64%; overflow-y: auto; flex: none; }
+.em-foot .em-compose textarea { min-height: 110px; }
+/* On a narrow screen the list and the open conversation take turns, as on Text. */
+@media (max-width: 900px) { .em-inbox.txt-pane { grid-template-columns: minmax(0, 1fr); } }
 .cp-tl-open { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); cursor: pointer; text-align: left; }
 .cp-tl-open:hover { text-decoration: underline; }

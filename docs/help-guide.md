@@ -1691,12 +1691,31 @@ it on**; until then replies go to your office address as they always have.
   a reply lands on that customer's timeline whoever answers it (a spouse, a bookkeeper). An email with no such
   address goes by the sender: if exactly one customer has that address (their email, bill to email, a contact's,
   or a property's), it's theirs.
-- **Emails from customers** (My Day shows **"emails from customers need a customer picked"** when there are any;
-  also linked from Settings → Integrations): the ones Crewdesk couldn't place, because nobody or more than one
-  customer has the sender's address. **Pick the customer** puts it on their timeline; **Set aside** drops it from
-  the list. The other tabs show **All received** (with **Answered** on the ones answered from Crewdesk),
-  **Automatic replies & spam** (out-of-office replies, delivery failures and what the mail service marked as spam
-  are kept here and shown nowhere else; **Bring it back** if a person wrote it) and **Set aside**.
+- **The Email inbox** (**Resources → Email**, or the **envelope** in the top bar once replies are on; the number
+  on the envelope is how many conversations have something unread): every customer's emails in one place, laid
+  out like Text.
+  - **Down the left, the conversations**, latest on top: one per customer, holding their emails and the answers
+    sent from Crewdesk. Each row shows who, the latest subject, its first words (**You:** when the latest is your
+    answer), 📎 when it has files, and a red number for what's unread.
+  - **All**, **Unread** and **Needs a customer** choose what's listed. **Search** looks in names, addresses,
+    subjects and what was written (the customer's and yours).
+  - **Click a conversation** to read it: the emails in order, oldest first, each with what was written (without
+    the old messages quoted underneath), its files, and **Answered** when it was answered from Crewdesk. It opens
+    at the first unread email, marked **New**. Reading a conversation marks it read for everyone.
+  - **Reply** at the bottom answers their latest email; **Reply** on an email answers that one. The box and what
+    happens to the answer are the same as on the timeline.
+  - **Show full email** on an email opens it whole (the quoted thread, the formatting, **Move to another
+    customer**, **Answer in your mail app**). **Set aside** takes it off the timeline and out of the inbox.
+  - **Mark unread** leaves the conversation in Unread, for later or for someone else.
+  - **Needs a customer** holds the emails Crewdesk couldn't place, because nobody or more than one customer has
+    the sender's address (My Day shows **"emails from customers need a customer picked"** when there are any).
+    Everything from one address is one conversation. **Pick the customer** puts all of it on that customer's
+    timeline; after that it can be answered.
+  - **Kept off timelines** (under the list): **Automatic replies & spam** (out-of-office replies, delivery
+    failures and what the mail service marked as spam are kept here and shown nowhere else; **Bring it back** if
+    a person wrote it) and **Set aside**.
+  - The tabs above the inbox open **Sent by Crewdesk** (every email Crewdesk sent) and **Email Templates**.
+    Until email replies are turned on, the envelope opens Sent by Crewdesk as before.
 - **Setting it up** (**Settings → Integrations → Email replies**, a Customers & billing admin, once):
   1. Receiving email needs Postmark's **Pro** plan. In Postmark, open your server's **Inbound** stream.
   2. Pick a **reply domain**: a name under your own domain used for nothing else, like `reply.yourcompany.com`.
@@ -1708,8 +1727,10 @@ it on**; until then replies go to your office address as they always have.
      answering to your office address. **Turn off** goes back to the office address for new emails; replies to
      emails already sent still come in.
 - **Good to know:**
-  - It keeps the conversation; it isn't a mailbox. Emails customers write to your office address on their own
-    don't come in, and neither do answers you send from your own email program.
+  - It keeps the conversations that start from an email Crewdesk sent; it isn't your mailbox. Emails customers
+    write to your office address on their own don't come in, and neither do answers you send from your own email
+    program. A new email to a customer is still written from their page (the envelope beside their name); what
+    they answer to it comes in here.
   - The same email is never taken in twice. Files over 15 MB each (30 MB an email) are left out; the email is kept.
   - Emails to your own staff (notifications, test sends) never carry a reply address.
 

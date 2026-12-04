@@ -315,23 +315,166 @@ export async function emailsForTimeline(customerId: string, limit: number) {
   }));
 }
 
-/** The list for the office: the ones with no customer yet, or all the recent ones. */
-export async function listEmails(companyId: string, o: { which: "unmatched" | "all" | "auto" | "discarded"; before?: Date | null; limit?: number }) {
-  const where = [eq(customerEmails.companyId, companyId), eq(customerEmails.direction, "in")];
-  if (o.which === "unmatched") where.push(eq(customerEmails.status, "received"), isNull(customerEmails.customerId));
-  else if (o.which === "all") where.push(eq(customerEmails.status, "received"));
-  else if (o.which === "auto") where.push(inArray(customerEmails.status, ["auto", "spam"]));
-  else where.push(eq(customerEmails.status, "discarded"));
+/* ── The inbox: emails gathered into conversations ── */
+
+export type InboxFilter = "all" | "unread" | "unmatched" | "auto" | "discarded";
+const INBOX_PAGE = 30;
+const THREAD_PAGE = 40;
+const SAID_MAX = 20_000;
+
+/**
+ * A conversation is one customer's emails (theirs and the answers sent from Crewdesk), or, while no customer is
+ * picked, everything one address sent. Its key says which: "c:<customer id>" or "a:<address>".
+ */
+const keyOf = sql`coalesce('c:' || e.customer_id::text, 'a:' || e.from_email)`;
+/** The emails a filter is about: the ones on timelines, the ones waiting for a customer, or the ones kept off them. */
+const covered = (f: InboxFilter) => (f === "auto" ? sql`e.status in ('auto', 'spam')`
+  : f === "discarded" ? sql`e.status = 'discarded'`
+  : f === "unmatched" ? sql`e.status = 'received' and e.customer_id is null`
+  : sql`e.status in ('received', 'sent')`);
+const oneLine = (t: string, n: number) => { const l = t.replace(/\s+/g, " ").trim(); return l.length > n ? `${l.slice(0, n).trimEnd()}…` : l; };
+
+/** What the top bar and the menu show: conversations with something unread, and emails waiting for a customer. */
+export async function inboxCounts(companyId: string) {
+  const { rows } = await db.execute(sql`
+    select (count(distinct ${keyOf}) filter (where e.status = 'received' and e.direction = 'in' and e.read_at is null))::int as unread,
+           (count(*) filter (where e.status = 'received' and e.direction = 'in' and e.customer_id is null))::int as unmatched,
+           count(*)::int as n
+    from customer_emails e where e.company_id = ${companyId}`);
+  const r = rows[0] as { unread: number; unmatched: number; n: number } | undefined;
+  return { unread: r?.unread ?? 0, unmatched: r?.unmatched ?? 0, any: (r?.n ?? 0) > 0, on: (await cachedSettings(companyId)).on };
+}
+
+/** The inbox's list: conversations, newest first, a page at a time. `q` looks in names, addresses, subjects and what was written. */
+export async function inboxList(companyId: string, o: { filter: InboxFilter; q?: string; page?: number }) {
+  const page = Math.max(1, Math.floor(o.page ?? 1));
+  const q = (o.q ?? "").trim().slice(0, 200);
+  const like = q ? `%${q.replace(/[\\%_]/g, "\\$&")}%` : null;
+  const hit = like
+    ? sql`(e.subject ilike ${like} or e.from_email ilike ${like} or e.from_name ilike ${like} or e.to_name ilike ${like} or coalesce(e.reply, e.text, '') ilike ${like}
+        or exists (select 1 from customers c where c.id = e.customer_id and (coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '') ilike ${like} or c.company_name ilike ${like})))`
+    : sql`true`;
+  const { rows } = await db.execute(sql`
+    with m as (
+      select e.id, e.customer_id, e.from_email, e.from_name, e.to_name, e.to_address, e.subject, e.direction, e.status, e.read_at, e.received_at,
+             left(coalesce(e.reply, e.text, ''), 600) as said, ${keyOf} as k, ${hit} as hit
+      from customer_emails e where e.company_id = ${companyId} and ${covered(o.filter)}
+    ), g as (
+      select k, max(received_at) as last_at, count(*)::int as n, bool_or(hit) as hit,
+             (count(*) filter (where direction = 'in' and status = 'received' and read_at is null))::int as unread
+      from m group by k
+    )
+    select g.k, g.last_at, g.n, g.unread, (count(*) over ())::int as total,
+           l.id, l.customer_id, l.from_email, l.from_name, l.to_name, l.to_address, l.subject, l.direction, l.status, l.said,
+           exists (select 1 from customer_email_files f where f.email_id = l.id and f.content_id is null) as files,
+           w.from_email as their_email, w.from_name as their_name,
+           c.kind, c.first_name, c.last_name, c.company_name
+    from g
+    join lateral (select * from m where m.k = g.k order by m.received_at desc, m.id desc limit 1) l on true
+    left join lateral (select from_email, from_name from m where m.k = g.k and m.direction = 'in' order by m.received_at desc limit 1) w on true
+    left join customers c on c.id = l.customer_id
+    where g.hit ${o.filter === "unread" ? sql`and g.unread > 0` : sql``}
+    order by g.last_at desc, g.k
+    limit ${INBOX_PAGE} offset ${(page - 1) * INBOX_PAGE}`);
+  type R = {
+    k: string; last_at: Date | string; n: number; unread: number; total: number; id: string; customer_id: string | null; from_email: string; from_name: string | null;
+    to_name: string | null; to_address: string | null; subject: string; direction: string; status: string; said: string; files: boolean; their_email: string | null; their_name: string | null;
+    kind: string | null; first_name: string | null; last_name: string | null; company_name: string | null;
+  };
+  const list = rows as R[];
+  const counts = await inboxCounts(companyId);
+  return {
+    total: list[0]?.total ?? 0, page, pageSize: INBOX_PAGE, unread: counts.unread, unmatched: counts.unmatched, on: counts.on,
+    threads: list.map((r) => {
+      const customer = r.customer_id ? { id: r.customer_id, name: customerName({ kind: r.kind, firstName: r.first_name, lastName: r.last_name, companyName: r.company_name }) } : null;
+      return {
+        key: r.k, at: new Date(r.last_at), count: r.n, unread: r.unread, customer,
+        // Who the conversation is with: the customer, or (none picked yet) whoever wrote.
+        name: customer?.name ?? (r.their_name || r.their_email || r.from_name || r.from_email),
+        address: customer ? null : r.their_email ?? r.from_email,
+        last: { id: r.id, out: r.direction === "out", from: r.from_name || r.from_email, subject: r.subject, said: oneLine(r.said, 160), status: r.status, files: r.files },
+      };
+    }),
+  };
+}
+
+/** The emails `key` stands for. Throws when it isn't a conversation's key. */
+function inConversation(key: string) {
+  const c = key.match(/^c:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i)?.[1];
+  if (c) return eq(customerEmails.customerId, c);
+  const a = key.startsWith("a:") ? key.slice(2).trim().toLowerCase() : "";
+  if (!a || a.length > 320) throw new HttpError(400, "That conversation wasn't found");
+  return and(isNull(customerEmails.customerId), eq(customerEmails.fromEmail, a))!;
+}
+const statusesOf = (f: InboxFilter) => (f === "auto" ? ["auto", "spam"] : f === "discarded" ? ["discarded"] : f === "unmatched" ? ["received"] : ["received", "sent"]);
+
+/**
+ * One conversation: its emails, oldest first (the newest page; `before` asks for the ones ahead of it). What they
+ * wrote comes without the quoted thread; the whole email is one click away (readEmail). Opening it marks what was
+ * unread as read, unless `peek`.
+ */
+export async function inboxThread(companyId: string, key: string, o: { filter: InboxFilter; before?: Date | null; peek?: boolean }) {
+  const where = [eq(customerEmails.companyId, companyId), inConversation(key), inArray(customerEmails.status, statusesOf(o.filter))];
   if (o.before) where.push(lt(customerEmails.receivedAt, o.before));
-  const rows = await db.select({ e: customerEmails, c: customers }).from(customerEmails).leftJoin(customers, eq(customers.id, customerEmails.customerId))
-    .where(and(...where)).orderBy(desc(customerEmails.receivedAt)).limit(Math.min(o.limit ?? 50, 100));
-  const answered = new Set(rows.length
-    ? (await db.select({ id: customerEmails.inReplyToId }).from(customerEmails).where(and(inArray(customerEmails.inReplyToId, rows.map((r) => r.e.id)), eq(customerEmails.status, "sent")))).map((r) => r.id)
+  const got = await db.select({ e: customerEmails, by: staffName }).from(customerEmails).leftJoin(employees, eq(employees.id, customerEmails.byId))
+    .where(and(...where)).orderBy(desc(customerEmails.receivedAt), desc(customerEmails.id)).limit(THREAD_PAGE + 1);
+  const rows = got.slice(0, THREAD_PAGE).reverse();
+  const ids = rows.map((r) => r.e.id);
+  const files = ids.length ? await db.select().from(customerEmailFiles).where(inArray(customerEmailFiles.emailId, ids)) : [];
+  const answered = new Set(ids.length
+    ? (await db.select({ id: customerEmails.inReplyToId }).from(customerEmails).where(and(inArray(customerEmails.inReplyToId, ids), eq(customerEmails.status, "sent")))).map((r) => r.id)
     : []);
-  return rows.map(({ e, c }) => ({
-    id: e.id, at: e.receivedAt, fromEmail: e.fromEmail, fromName: e.fromName, subject: e.subject, said: preview(e, 240), status: e.status, matchedBy: e.matchedBy,
-    answers: e.answersSubject, unread: !e.readAt, answered: answered.has(e.id), customer: c ? { id: c.id, name: customerName(c) } : null,
-  }));
+  const customerId = key.startsWith("c:") ? key.slice(2) : null;
+  const [c] = customerId ? await db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId))) : [];
+  const theirs = [...rows].reverse().find((r) => r.e.direction === "in")?.e;
+  const fresh = rows.filter((r) => r.e.direction === "in" && r.e.status === "received" && !r.e.readAt).map((r) => r.e.id);
+  // The whole conversation is read once it's opened, the emails further back than this page too.
+  if (!o.peek && !o.before && o.filter !== "auto" && o.filter !== "discarded") {
+    await db.update(customerEmails).set({ readAt: new Date() })
+      .where(and(eq(customerEmails.companyId, companyId), inConversation(key), eq(customerEmails.direction, "in"), eq(customerEmails.status, "received"), isNull(customerEmails.readAt)));
+  }
+  return {
+    key, customer: c ? { id: c.id, name: customerName(c) } : null,
+    name: c ? customerName(c) : theirs?.fromName || theirs?.fromEmail || key.slice(2),
+    address: c ? null : key.slice(2),
+    earlier: got.length > THREAD_PAGE,
+    emails: rows.map(({ e, by }) => {
+      const said = (e.reply ?? e.text ?? "").trim();
+      const why = e.direction === "in" ? cantReply(e) : null;
+      return {
+        id: e.id, at: e.receivedAt, out: e.direction === "out", status: e.status, subject: e.subject,
+        from: e.direction === "out" ? by ?? e.fromName ?? "The office" : e.fromName || e.fromEmail, fromEmail: e.direction === "out" ? null : e.fromEmail,
+        to: e.direction === "out" ? e.toName || e.toAddress : null,
+        said: said.length > SAID_MAX ? `${said.slice(0, SAID_MAX).trimEnd()}…` : said,
+        // "Show full email" has more to show: the quoted thread, or the message as it was formatted.
+        more: !!e.html || (e.text ?? "").trim().length > said.length || said.length > SAID_MAX,
+        answers: e.answersSubject ? { subject: e.answersSubject, sentAt: e.answersSentAt } : null,
+        // Pictures set inside the message aren't listed as files.
+        files: files.filter((f) => f.emailId === e.id && !(f.contentId && /^image\//.test(f.contentType) && e.html?.toLowerCase().includes(`cid:${f.contentId.toLowerCase()}`)))
+          .map((f) => ({ id: f.id, name: f.fileName, contentType: f.contentType, sizeBytes: f.sizeBytes })),
+        unread: fresh.includes(e.id), answered: answered.has(e.id), canReply: e.direction === "in" && !why, why,
+      };
+    }),
+  };
+}
+
+/** Marks an email they sent as not read yet, so it stays in Unread for later (or for someone else). */
+export async function markUnread(companyId: string, id: string) {
+  const e = await emailInCompany(companyId, id);
+  if (e.direction !== "in") throw new HttpError(400, "That's an email the office sent");
+  await db.update(customerEmails).set({ readAt: null }).where(eq(customerEmails.id, e.id));
+  return { id: e.id };
+}
+
+/** The office says whose a sender's waiting emails are: all of them go to that customer's timeline. */
+export async function assignConversation(companyId: string, key: string, customerId: string) {
+  if (!key.startsWith("a:")) throw new HttpError(400, "That conversation already has a customer: move its emails one at a time");
+  const [c] = await db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  if (!c) throw new HttpError(400, "That customer wasn't found");
+  const moved = await db.update(customerEmails).set({ customerId: c.id, matchedBy: "office" })
+    .where(and(eq(customerEmails.companyId, companyId), inConversation(key), eq(customerEmails.status, "received"), eq(customerEmails.direction, "in"))).returning({ id: customerEmails.id });
+  if (!moved.length) throw new HttpError(404, "That conversation wasn't found");
+  return { key: `c:${c.id}`, moved: moved.length, customer: { id: c.id, name: customerName(c) } };
 }
 
 async function emailInCompany(companyId: string, id: string) {

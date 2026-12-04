@@ -1,21 +1,29 @@
 "use client";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { PageHead } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
-import { EmailRepliesList } from "@/components/email-replies";
+import { EmailInbox } from "@/components/email-replies";
+
+/** What's sent and the templates live under Resources → Templates; they're a click away from here, as on Text. */
+const TABS = [
+  ["inbox", "Inbox", "/email-replies"],
+  ["history", "Sent by Crewdesk", "/templates?tab=history"],
+  ["templates", "Email Templates", "/templates?tab=email"],
+] as const;
 
 /**
- * Emails from customers that Crewdesk couldn't put on a timeline by itself (nobody, or more than one customer, has
- * the sender's address): the office picks the customer or sets the email aside. Other tabs show everything received.
+ * Resources → Email, laid out like Text: every customer's emails gathered into conversations (theirs and the answers
+ * sent from Crewdesk), with unread marks and search. Emails Crewdesk couldn't place wait under Needs a customer.
  */
-export default function EmailReplies() {
-  const params = useSearchParams();
+export default function Emails() {
   const { can } = useAuth();
   return (
-    <>
-      <PageHead title="Emails from customers" sub={<>Replies to the emails Crewdesk sends land on the customer&apos;s timeline. The ones here need a customer picked first. Set up under <Link href="/settings/integrations#email-replies">Settings → Integrations</Link>.</>} />
-      {can("manager", "customers") ? <EmailRepliesList open={params.get("open")} /> : <p className="muted">Only Customers &amp; billing managers can see customers&apos; emails.</p>}
-    </>
+    <div className="hw txt" data-lkeep="">
+      <PageHead title="Email" />
+      <nav className="hw-pills" aria-label="Email">
+        {TABS.map(([k, label, href]) => <Link key={k} href={href} className={k === "inbox" ? "active" : ""} aria-current={k === "inbox" ? "page" : undefined}>{label}</Link>)}
+      </nav>
+      {can("manager", "customers") ? <EmailInbox /> : <p className="muted">Only Customers &amp; billing managers can see customers&apos; emails.</p>}
+    </div>
   );
 }

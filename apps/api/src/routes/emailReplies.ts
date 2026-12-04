@@ -2,7 +2,7 @@ import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { hasRole } from "@crewdesk/shared";
-import { assignEmail, emailFile, knownHook, listEmails, readEmail, receiveEmail, replySettings, saveReplySettings, sendReply, setEmailStatus, type Incoming } from "../lib/emailReplies";
+import { assignConversation, assignEmail, emailFile, inboxCounts, inboxList, inboxThread, knownHook, markUnread, readEmail, receiveEmail, replySettings, saveReplySettings, sendReply, setEmailStatus, type InboxFilter, type Incoming } from "../lib/emailReplies";
 import { parse } from "../lib/errors";
 
 const AREA = "customers" as const;
@@ -26,7 +26,7 @@ export const emailInRoutes: FastifyPluginAsync = async (app) => {
   });
 };
 
-/** Emails customers sent back: the settings, the list waiting for a customer to be picked, and one email in full. */
+/** Emails customers sent back: the settings, the inbox (conversations and the emails in one), and one email in full. */
 const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
   app.addHook("preHandler", requireRole("manager", AREA));
@@ -40,13 +40,20 @@ const routes: FastifyPluginAsync = async (app) => {
     return shown(req, await saveReplySettings(req.user.companyId, body));
   });
 
-  app.get<{ Querystring: { which?: string; before?: string } }>("/", async (req) => {
-    const which = req.query.which === "all" || req.query.which === "auto" || req.query.which === "discarded" ? req.query.which : "unmatched";
+  /** The inbox: conversations (a customer's emails, or one sender's while no customer is picked), a page at a time. */
+  const filterOf = (f?: string): InboxFilter => (f === "unread" || f === "unmatched" || f === "auto" || f === "discarded" ? f : "all");
+  app.get<{ Querystring: { filter?: string; q?: string; page?: string } }>("/inbox", async (req) =>
+    inboxList(req.user.companyId, { filter: filterOf(req.query.filter), q: req.query.q, page: Number(req.query.page) || 1 }));
+  app.get<{ Querystring: { key?: string; filter?: string; before?: string; peek?: string } }>("/inbox/thread", async (req) => {
     const before = req.query.before && !Number.isNaN(Date.parse(req.query.before)) ? new Date(req.query.before) : null;
-    return listEmails(req.user.companyId, { which, before });
+    return inboxThread(req.user.companyId, req.query.key ?? "", { filter: filterOf(req.query.filter), before, peek: req.query.peek === "1" });
   });
-  /** How many wait for a customer to be picked (the number beside the menu entry). */
-  app.get("/count", async (req) => ({ unmatched: (await replySettings(req.user.companyId)).unmatched }));
+  app.post("/inbox/assign", async (req) => {
+    const { key, customerId } = parse(z.object({ key: z.string().min(3).max(330), customerId: z.string().uuid() }), req.body);
+    return assignConversation(req.user.companyId, key, customerId);
+  });
+  /** For the envelope in the top bar: conversations with something unread, and emails waiting for a customer. */
+  app.get("/count", async (req) => inboxCounts(req.user.companyId));
 
   app.get<{ Params: { id: string } }>("/:id", async (req) => readEmail(req.user.companyId, req.params.id, req.user.sub));
   /** The office's answer, sent from Crewdesk to whoever wrote. Files come along as base64 (15 MB together at most). */
@@ -79,6 +86,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { customerId } = parse(z.object({ customerId: z.string().uuid() }), req.body);
     return assignEmail(req.user.companyId, req.params.id, customerId);
   });
+  app.post<{ Params: { id: string } }>("/:id/unread", async (req) => markUnread(req.user.companyId, req.params.id));
   app.post<{ Params: { id: string } }>("/:id/discard", async (req) => setEmailStatus(req.user.companyId, req.params.id, "discarded"));
   app.post<{ Params: { id: string } }>("/:id/restore", async (req) => setEmailStatus(req.user.companyId, req.params.id, "received"));
 };

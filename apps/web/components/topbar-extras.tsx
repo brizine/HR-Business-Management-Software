@@ -303,7 +303,30 @@ function CallerBox({ call: c, onClose }: { call: Incoming; onClose: () => void }
 
 /* ───────────────────────── Email ───────────────────────── */
 
-/** The envelope, right of the search box: the emails Crewdesk has sent, with the email templates a tab away. */
+/**
+ * The envelope, right of the search box. Once customers' emails come into Crewdesk it opens the Email inbox and
+ * counts the conversations with something unread; until then it opens what Crewdesk has sent, with the email
+ * templates a tab away.
+ */
 export function EmailButton() {
-  return <Link href="/templates?tab=history" className="topbar-icon topbar-email" aria-label="Email" title="Email: what's been sent, and your templates"><Icon name="mail" /></Link>;
+  const { can } = useAuth();
+  const allowed = can("manager", "customers");
+  const [c, setC] = useState<{ unread: number; on: boolean; any: boolean } | null>(null);
+  const load = useCallback(() => { if (allowed) api<{ unread: number; on: boolean; any: boolean }>("/email-replies/count").then(setC, () => {}); }, [allowed]);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 60_000);
+    window.addEventListener("crewdesk:emails", load);
+    window.addEventListener("focus", load);
+    return () => { clearInterval(t); window.removeEventListener("crewdesk:emails", load); window.removeEventListener("focus", load); };
+  }, [load]);
+  const inbox = !!c && (c.on || c.any);
+  const unread = inbox ? c.unread : 0;
+  return (
+    <Link href={inbox ? "/email-replies" : "/templates?tab=history"} className="topbar-icon topbar-email" aria-label={inbox ? `Email, ${unread} unread` : "Email"}
+      title={inbox ? "Email: customers' emails and your answers" : "Email: what's been sent, and your templates"}>
+      <Icon name="mail" />
+      {unread > 0 && <span className="topbar-count" aria-hidden="true">{unread > 99 ? "99+" : unread}</span>}
+    </Link>
+  );
 }

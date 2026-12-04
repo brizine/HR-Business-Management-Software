@@ -66,6 +66,8 @@ export const NAV: Record<Side, NavGroup[]> = {
         { href: "/visit-forms", label: "Visit Forms", min: "manager", area: "customers" },
         // Customers & billing managers, and anyone picked to answer texts.
         { href: "/texts", label: "Text", gate: "texting" },
+        // Customers' emails and the answers sent from Crewdesk, a conversation per customer.
+        { href: "/email-replies", label: "Email", min: "manager", area: "customers" },
       ],
     },
     {

@@ -191,7 +191,7 @@ export default function MyDay() {
             </div>
             <div className="myday-col">
               {d.unreadTexts > 0 && <Link href="/texts" className="card myday-alert">💬 {d.unreadTexts} unread text{d.unreadTexts === 1 ? "" : "s"} from customers</Link>}
-              {!!d.unmatchedEmails && <Link href="/email-replies" className="card myday-alert">✉️ {d.unmatchedEmails} email{d.unmatchedEmails === 1 ? "" : "s"} from customers need{d.unmatchedEmails === 1 ? "s" : ""} a customer picked</Link>}
+              {!!d.unmatchedEmails && <Link href="/email-replies?show=unmatched" className="card myday-alert">✉️ {d.unmatchedEmails} email{d.unmatchedEmails === 1 ? "" : "s"} from customers need{d.unmatchedEmails === 1 ? "s" : ""} a customer picked</Link>}
               <Box title="Recent Payments" more={["/invoices?status=paid", "See paid invoices"]}>
                 {d.payments.map((p) => (
                   <li key={p.id}>

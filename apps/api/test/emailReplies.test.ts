@@ -1,7 +1,7 @@
 /**
  * Customer replies by email: the reply address on what goes out, what the mail service posts back, whose it is
- * (the code, else the sender), what never shows (out-of-office, spam, repeats), the copy to the office, and the
- * email in full with its files.
+ * (the code, else the sender), what never shows (out-of-office, spam, repeats), the copy to the office, the
+ * email in full with its files, answering from Crewdesk, and the inbox (conversations, unread, search).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
@@ -190,9 +190,9 @@ describe("Receiving", () => {
     const row = await rowFor(stranger);
     expect(row).toMatchObject({ customer_id: null, status: "received" });
 
-    const list = (await call("GET", "/email-replies", "office")).body as any[];
-    expect(list.map((e) => e.id)).toEqual(expect.arrayContaining([row.id, (await rowFor(shared)).id]));
-    expect(list.every((e) => e.customer === null)).toBe(true);
+    const list = (await call("GET", "/email-replies/inbox?filter=unmatched", "office")).body.threads as any[];
+    expect(list.map((t) => t.last.id)).toEqual(expect.arrayContaining([row.id, (await rowFor(shared)).id]));
+    expect(list.every((t) => t.customer === null)).toBe(true);
     expect((await call("GET", "/email-replies/count", "office")).body.unmatched).toBe(2);
     const inbox = (await call("GET", "/notifications", "office")).body;
     const note = (inbox.items ?? inbox).find((x: any) => /^Email from Sam Stranger/.test(x.title));
@@ -231,8 +231,8 @@ describe("Receiving", () => {
     await post({ MessageID: person, From: email("ann"), Headers: [{ Name: "Auto-Submitted", Value: "no" }] });
     expect(await rowFor(person)).toMatchObject({ status: "received" });
     // The office can look through what was set aside.
-    const auto = (await call("GET", "/email-replies?which=auto", "office")).body as any[];
-    expect(auto.map((e) => e.status)).toEqual(expect.arrayContaining(["auto"]));
+    const auto = (await call("GET", "/email-replies/inbox?filter=auto", "office")).body.threads as any[];
+    expect(auto.map((t) => t.last.status)).toEqual(expect.arrayContaining(["auto"]));
   });
 
   it("sets spam aside unless it answers one of our emails", async () => {
@@ -381,7 +381,7 @@ describe("The email in full", () => {
     const before = (await timeline("ann")).length;
     expect((await call("POST", `/email-replies/${id}/discard`, "office")).body.status).toBe("discarded");
     expect((await timeline("ann")).length).toBe(before - 1);
-    expect(((await call("GET", "/email-replies?which=discarded", "office")).body as any[]).map((e) => e.id)).toContain(id);
+    expect(((await call("GET", "/email-replies/inbox?filter=discarded", "office")).body.threads as any[]).map((t) => t.last.id)).toContain(id);
     expect((await call("POST", `/email-replies/${id}/restore`, "office")).body.status).toBe("received");
     expect((await timeline("ann")).length).toBe(before);
   });
@@ -483,11 +483,11 @@ describe("Answering from Crewdesk", () => {
     expect(out.inReplyTo).toMatchObject({ id: theirs, from: "Al Archer" });
     expect(out.text).toContain("> Can you skip the back yard?");
 
-    // The list of what came in says it was answered, and never lists the answer itself.
-    const all = (await call("GET", "/email-replies?which=all", "office")).body as any[];
-    expect(all.find((x) => x.id === theirs)).toMatchObject({ answered: true });
-    expect(all.find((x) => x.id === answer)).toBeUndefined();
-    expect(all.some((x) => x.answered === false)).toBe(true);
+    // The conversation says which of theirs was answered, and holds the answer itself.
+    const conv = (await call("GET", `/email-replies/inbox/thread?key=c:${ID.ann}&peek=1`, "office")).body.emails as any[];
+    expect(conv.find((x) => x.id === theirs)).toMatchObject({ answered: true, out: false });
+    expect(conv.find((x) => x.id === answer)).toMatchObject({ out: true, to: "Al Archer", from: "office Person" });
+    expect(conv.some((x) => !x.out && x.answered === false)).toBe(true);
     // It's in Sent / History with its words.
     const log = (await pool.query("select customer_id, body from email_log where replace(id::text, '-', '') = $1", [ID.answerCode])).rows[0];
     expect(log.customer_id).toBe(ID.ann);
@@ -590,5 +590,175 @@ describe("Answering from Crewdesk", () => {
     expect((await call("POST", `/email-replies/${answer}/assign`, "office", { customerId: ID.bob })).status).toBe(400);
     // The answer stays on the timeline even while the email it answers is set aside.
     expect((await timeline("ann")).some((i) => i.emailId === answer)).toBe(true);
+  });
+});
+
+describe("The inbox", () => {
+  const inbox = async (filter = "all", more = "", who = "office") => (await call("GET", `/email-replies/inbox?filter=${filter}${more}`, who)).body;
+  const thread = async (key: string, more = "", who = "office") => (await call("GET", `/email-replies/inbox/thread?key=${encodeURIComponent(key)}${more}`, who)).body;
+  const zed = email("zed");
+  let first = "", second = "";
+
+  beforeAll(async () => {
+    await call("PUT", "/email-replies/settings", "owner", { on: true });
+    for (const [k, name] of [["eve", "Eve"], ["flo", "Flo"]] as const) {
+      const r = await call("POST", "/customers", "office", { firstName: name, lastName: "Inbox", email: email(k), delivery: ["email"] });
+      ID[k] = r.body.id;
+    }
+  });
+
+  it("gathers a customer's emails into one conversation, the latest on top, with what's unread", async () => {
+    const before = await inbox();
+    await post({ MessageID: `eve1-${suffix}`, From: email("eve"), FromName: "Eve Inbox", Subject: "Grubs in the lawn", TextBody: "I found grubs near the oak." });
+    await post({ MessageID: `eve2-${suffix}`, From: email("eve"), FromName: "Eve Inbox", Subject: "Re: Grubs in the lawn", TextBody: "Also by the fence.\n\nSecond line.", Attachments: [{ Name: "fence.pdf", Content: Buffer.from("%PDF fence").toString("base64"), ContentType: "application/pdf" }] });
+    await post({ MessageID: `flo1-${suffix}`, From: email("flo"), Subject: "Mowing height", TextBody: "Can you cut it higher?" });
+    first = (await rowFor(`eve1-${suffix}`)).id; second = (await rowFor(`eve2-${suffix}`)).id;
+    const now = await inbox();
+    expect(now.unread).toBe(before.unread + 2);
+    expect(now.threads[0]).toMatchObject({ key: `c:${ID.flo}`, name: "Flo Inbox", count: 1, unread: 1, customer: { id: ID.flo }, address: null, last: { subject: "Mowing height", out: false, files: false } });
+    expect(now.threads[1]).toMatchObject({ key: `c:${ID.eve}`, name: "Eve Inbox", count: 2, unread: 2, last: { id: second, subject: "Re: Grubs in the lawn", said: "Also by the fence. Second line.", files: true } });
+    // Unread lists only conversations with something unread.
+    const unread = await inbox("unread");
+    expect(unread.threads.every((t: any) => t.unread > 0)).toBe(true);
+    expect(unread.threads.map((t: any) => t.key)).toEqual(expect.arrayContaining([`c:${ID.eve}`, `c:${ID.flo}`]));
+    expect((await call("GET", "/email-replies/count", "office")).body).toMatchObject({ unread: now.unread, any: true, on: true });
+  });
+
+  it("opens a conversation oldest first and marks it read; a peek leaves it unread", async () => {
+    const peek = await thread(`c:${ID.eve}`, "&peek=1");
+    expect(peek.emails.map((e: any) => e.id)).toEqual([first, second]);
+    expect(peek.emails.every((e: any) => e.unread)).toBe(true);
+    expect((await inbox("unread")).threads.some((t: any) => t.key === `c:${ID.eve}`)).toBe(true);
+    const before = (await inbox()).unread;
+    const t = await thread(`c:${ID.eve}`);
+    expect(t).toMatchObject({ key: `c:${ID.eve}`, name: "Eve Inbox", customer: { id: ID.eve }, address: null, earlier: false });
+    expect(t.emails[0]).toMatchObject({ id: first, out: false, from: "Eve Inbox", fromEmail: email("eve"), subject: "Grubs in the lawn", said: "I found grubs near the oak.", unread: true, canReply: true, why: null, answered: false, more: false, files: [] });
+    expect(t.emails[1].files).toMatchObject([{ name: "fence.pdf", contentType: "application/pdf" }]);
+    expect((await inbox()).unread).toBe(before - 1);
+    expect((await inbox("unread")).threads.some((x: any) => x.key === `c:${ID.eve}`)).toBe(false);
+    expect((await thread(`c:${ID.eve}`)).emails.every((e: any) => !e.unread)).toBe(true);
+  });
+
+  it("holds the answers sent from Crewdesk, and shows the latest one in the list", async () => {
+    sent.length = 0;
+    const r = await call("POST", `/email-replies/${second}/reply`, "office", { body: "We'll treat for grubs on Friday." });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const row = (await inbox()).threads.find((t: any) => t.key === `c:${ID.eve}`);
+    expect(row).toMatchObject({ count: 3, unread: 0, last: { id: r.body.id, out: true, from: "office Person", said: expect.stringContaining("We'll treat for grubs on Friday.") } });
+    const t = await thread(`c:${ID.eve}`);
+    expect(t.emails.map((e: any) => [e.out, e.answered])).toEqual([[false, false], [false, true], [true, false]]);
+    expect(t.emails[2]).toMatchObject({ out: true, from: "office Person", fromEmail: null, to: "Eve Inbox", canReply: false, status: "sent" });
+  });
+
+  it("can be marked unread again, for later or for someone else", async () => {
+    expect((await call("POST", `/email-replies/${second}/unread`, "office")).status).toBe(200);
+    expect((await inbox("unread")).threads.find((t: any) => t.key === `c:${ID.eve}`)).toMatchObject({ unread: 1 });
+    const answer = (await thread(`c:${ID.eve}`, "&peek=1")).emails[2].id;
+    expect((await call("POST", `/email-replies/${answer}/unread`, "office")).status).toBe(400);
+    expect((await call("POST", `/email-replies/${second}/unread`, "tech")).status).toBe(403);
+    await thread(`c:${ID.eve}`);
+  });
+
+  it("keeps a sender nobody was picked for as a conversation of its own; picking the customer moves all of it", async () => {
+    await post({ MessageID: `zed1-${suffix}`, From: zed, FromName: "Zed Stranger", Subject: "Quote please", TextBody: "How much for a quarter acre?" });
+    await post({ MessageID: `zed2-${suffix}`, From: zed, FromName: "Zed Stranger", Subject: "Quote again", TextBody: "Any news on the quote?" });
+    const waiting = (await inbox("unmatched")).threads.find((t: any) => t.key === `a:${zed}`);
+    expect(waiting).toMatchObject({ name: "Zed Stranger", address: zed, customer: null, count: 2, unread: 2, last: { subject: "Quote again" } });
+    // It's in the main list as well, so nothing that came in is out of sight.
+    expect((await inbox()).threads.some((t: any) => t.key === `a:${zed}`)).toBe(true);
+    const t = await thread(`a:${zed}`, "&filter=unmatched&peek=1");
+    expect(t).toMatchObject({ customer: null, name: "Zed Stranger", address: zed });
+    expect(t.emails).toHaveLength(2);
+    expect(t.emails[0]).toMatchObject({ canReply: false, why: expect.stringMatching(/^Pick the customer first/) });
+
+    expect((await call("POST", "/email-replies/inbox/assign", "office", { key: `c:${ID.eve}`, customerId: ID.flo })).status).toBe(400);
+    expect((await call("POST", "/email-replies/inbox/assign", "office", { key: `a:nobody-${suffix}@replies.test`, customerId: ID.flo })).status).toBe(404);
+    const theirs = (await call("POST", "/customers", "other", { firstName: "Not", lastName: "Ours" })).body.id;
+    expect((await call("POST", "/email-replies/inbox/assign", "office", { key: `a:${zed}`, customerId: theirs })).status).toBe(400);
+    const moved = await call("POST", "/email-replies/inbox/assign", "office", { key: `a:${zed}`, customerId: ID.flo });
+    expect(moved.body).toMatchObject({ key: `c:${ID.flo}`, moved: 2, customer: { id: ID.flo, name: "Flo Inbox" } });
+    expect((await thread(`a:${zed}`, "&peek=1")).emails).toEqual([]);
+    expect((await inbox("unmatched")).threads.some((x: any) => x.key === `a:${zed}`)).toBe(false);
+    const flo = await thread(`c:${ID.flo}`, "&peek=1");
+    expect(flo.emails.map((e: any) => e.subject)).toEqual(["Mowing height", "Quote please", "Quote again"]);
+    expect(flo.emails[2]).toMatchObject({ canReply: true, from: "Zed Stranger" });
+    expect((await timeline("flo")).length).toBe(3);
+    expect((await rowFor(`zed1-${suffix}`)).matched_by).toBe("office");
+  });
+
+  it("searches names, addresses, subjects and what was written", async () => {
+    const keys = async (q: string, filter = "all") => ((await inbox(filter, `&q=${encodeURIComponent(q)}`)).threads as any[]).map((t) => t.key);
+    expect(await keys("near the oak")).toEqual([`c:${ID.eve}`]);
+    expect(await keys("MOWING HEIGHT")).toEqual([`c:${ID.flo}`]);
+    expect(await keys(email("eve"))).toEqual([`c:${ID.eve}`]);
+    expect(await keys("zed stranger")).toEqual([`c:${ID.flo}`]);
+    // A customer's name finds their conversation, whatever their emails say.
+    expect(await keys("flo inbox")).toEqual([`c:${ID.flo}`]);
+    expect(await keys("Inbox")).toEqual(expect.arrayContaining([`c:${ID.eve}`, `c:${ID.flo}`]));
+    // What the office wrote back is found too.
+    expect(await keys("treat for grubs")).toEqual([`c:${ID.eve}`]);
+    // The signs a search could mean something else by are taken as typed.
+    expect(await keys("Ev_ Inbox")).toEqual([]);
+    expect(await keys(`%${suffix}zz`)).toEqual([]);
+    expect(await keys("near the oak", "unmatched")).toEqual([]);
+  });
+
+  it("keeps automatic replies and what was set aside in lists of their own", async () => {
+    const auto = `evauto-${suffix}`;
+    await post({ MessageID: auto, From: email("eve"), Subject: "Out of office", TextBody: "Back Monday.", Headers: [{ Name: "Auto-Submitted", Value: "auto-replied" }] });
+    const id = (await rowFor(auto)).id;
+    expect((await thread(`c:${ID.eve}`, "&peek=1")).emails.some((e: any) => e.id === id)).toBe(false);
+    const row = ((await inbox("auto")).threads as any[]).find((t) => t.last.id === id);
+    expect(row).toMatchObject({ unread: 0, last: { status: "auto", subject: "Out of office" } });
+    expect((await thread(row.key, "&filter=auto")).emails).toMatchObject([{ id, status: "auto", canReply: false }]);
+    // Looking through that list marks nothing read.
+    expect((await rowFor(auto)).read_at).toBeNull();
+
+    await call("POST", `/email-replies/${first}/discard`, "office");
+    expect((await thread(`c:${ID.eve}`, "&peek=1")).emails.some((e: any) => e.id === first)).toBe(false);
+    expect((await thread(`c:${ID.eve}`, "&filter=discarded")).emails).toMatchObject([{ id: first, status: "discarded" }]);
+    expect(((await inbox("discarded")).threads as any[]).find((t) => t.key === `c:${ID.eve}`)).toMatchObject({ count: 1, last: { id: first } });
+    await call("POST", `/email-replies/${first}/restore`, "office");
+    expect((await thread(`c:${ID.eve}`, "&peek=1")).emails[0].id).toBe(first);
+  });
+
+  it("pages through a long list and a long conversation", async () => {
+    await pool.query(`insert into customer_emails (company_id, from_email, subject, text, received_at)
+      select $1, 'p' || g || '-${suffix}@page.test', 'Page ' || g, 'paged', now() - (g || ' minutes')::interval from generate_series(1, 35) g`, [ID.company]);
+    await pool.query(`insert into customer_emails (company_id, from_email, subject, text, received_at)
+      select $1, 'long-${suffix}@page.test', 'Long ' || g, 'paged', now() - (g || ' hours')::interval from generate_series(1, 45) g`, [ID.company]);
+    try {
+      const one = await inbox("unmatched", "&q=paged");
+      expect(one).toMatchObject({ total: 36, page: 1, pageSize: 30 });
+      expect(one.threads).toHaveLength(30);
+      const two = await inbox("unmatched", "&q=paged&page=2");
+      expect(two.threads).toHaveLength(6);
+      expect(new Set([...one.threads, ...two.threads].map((t: any) => t.key)).size).toBe(36);
+
+      const t = await thread(`a:long-${suffix}@page.test`, "&peek=1");
+      expect(t.emails).toHaveLength(40);
+      expect(t.earlier).toBe(true);
+      expect(t.emails.at(-1).subject).toBe("Long 1");
+      const more = await thread(`a:long-${suffix}@page.test`, `&peek=1&before=${encodeURIComponent(t.emails[0].at)}`);
+      expect(more.emails.map((e: any) => e.subject)).toEqual(["Long 45", "Long 44", "Long 43", "Long 42", "Long 41"]);
+      expect(more.earlier).toBe(false);
+      // Opening it reads all of it, the ones further back than the page too.
+      await thread(`a:long-${suffix}@page.test`);
+      expect((await pool.query("select count(*)::int as n from customer_emails where from_email = $1 and read_at is null", [`long-${suffix}@page.test`])).rows[0].n).toBe(0);
+    } finally {
+      await pool.query("delete from customer_emails where company_id = $1 and from_email like $2", [ID.company, `%-${suffix}@page.test`]);
+    }
+  });
+
+  it("is the company's alone, and for the people who manage customers", async () => {
+    // The other company has the one email posted to its own address earlier, and nothing of this company's.
+    const theirs = await inbox("all", "", "other");
+    expect(theirs.threads.map((t: any) => t.key)).toEqual([`a:${email("nobody")}`]);
+    expect((await call("GET", "/email-replies/count", "other")).body).toMatchObject({ unread: 1, unmatched: 1, any: true });
+    expect((await call("GET", "/email-replies/count", "tech")).status).toBe(403);
+    expect((await thread(`c:${ID.eve}`, "", "other")).emails).toEqual([]);
+    expect((await call("GET", "/email-replies/inbox", "tech")).status).toBe(403);
+    expect((await call("GET", `/email-replies/inbox/thread?key=c:${ID.eve}`, "tech")).status).toBe(403);
+    expect((await call("GET", "/email-replies/inbox/thread?key=nonsense", "office")).status).toBe(400);
   });
 });
