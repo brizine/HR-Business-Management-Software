@@ -5,8 +5,9 @@ import { SettingsTabs } from "@/components/settings-tabs";
 import { AccountingCard } from "@/components/accounting";
 import { StripeCard } from "@/components/stripe-settings";
 import { TextingCard } from "@/components/texting";
+import { EmailRepliesCard } from "@/components/email-replies";
 
-/** Integrations: connections to other systems: Bigcapital (accounting), Stripe (online payments) and Talkroute (texting). */
+/** Integrations: connections to other systems: Bigcapital (accounting), Stripe (online payments), Talkroute (texting) and the mail service (customers' email replies). */
 export default function Integrations() {
   const { can, me } = useAuth();
   return (
@@ -20,6 +21,8 @@ export default function Integrations() {
       {can("admin", "customers") ? <StripeCard /> : <p className="muted">Only Customers &amp; billing admins can see payment settings.</p>}
       <h2 style={{ fontSize: 16, margin: "20px 0 8px" }}>Texting (Talkroute)</h2>
       {can("manager", "customers") || me?.access?.texting ? <TextingCard /> : <p className="muted">Only Customers &amp; billing managers can see texting.</p>}
+      <h2 style={{ fontSize: 16, margin: "20px 0 8px" }}>Email replies (Postmark)</h2>
+      {can("manager", "customers") ? <EmailRepliesCard /> : <p className="muted">Only Customers &amp; billing managers can see email replies.</p>}
     </>
   );
 }

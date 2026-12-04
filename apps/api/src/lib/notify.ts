@@ -88,10 +88,13 @@ const pending = new Set<Promise<void>>();
  * inbox + push, email, and/or text. Runs in the background so API responses never wait on Expo;
  * failures are logged, never thrown to the caller.
  */
-export function notify(companyId: string, employeeIds: Iterable<string | null | undefined>, n: NotificationInput, o: { /** People in their quiet hours: it waits in their inbox, with no push, email or text. */ inboxOnly?: Iterable<string> } = {}) {
+export function notify(companyId: string, employeeIds: Iterable<string | null | undefined>, n: NotificationInput, o: {
+  /** People in their quiet hours: it waits in their inbox, with no push, email or text. */ inboxOnly?: Iterable<string>;
+  /** An address that's already getting this by email another way (the office's copy of a customer's reply): no second email there. */ emailedAlready?: string | null;
+} = {}) {
   const ids = [...new Set([...employeeIds].filter((x): x is string => !!x))];
   if (!ids.length) return;
-  const p = deliver(companyId, ids, n, new Set(o.inboxOnly ?? []))
+  const p = deliver(companyId, ids, n, new Set(o.inboxOnly ?? []), o.emailedAlready?.trim().toLowerCase() || null)
     .catch((err) => console.error("notify failed", err))
     .finally(() => pending.delete(p));
   pending.add(p);
@@ -102,7 +105,7 @@ export async function flushNotifications() {
   while (pending.size) await Promise.all([...pending]);
 }
 
-async function deliver(companyId: string, employeeIds: string[], n: NotificationInput, quiet: Set<string>) {
+async function deliver(companyId: string, employeeIds: string[], n: NotificationInput, quiet: Set<string>, emailedAlready: string | null = null) {
   // Only notify active staff in this company.
   const people = await db
     .select()
@@ -124,7 +127,7 @@ async function deliver(companyId: string, employeeIds: string[], n: Notification
   const wants = (mode: DeliveryMode, id: string) => mode === "always" || (mode === "no_app" && !hasApp(id));
 
   const inApp = people.filter((p) => pref(p.id).app);
-  const byEmail = emailTransport() ? people.filter((p) => !quiet.has(p.id) && p.email && wants(pref(p.id).email, p.id)) : [];
+  const byEmail = emailTransport() ? people.filter((p) => !quiet.has(p.id) && p.email && p.email.trim().toLowerCase() !== emailedAlready && wants(pref(p.id).email, p.id)) : [];
   const bySms =
     smsTransport() && company.smsEnabled
       ? people.filter((p) => !quiet.has(p.id) && p.smsOptInAt && toE164(p.phone) && wants(pref(p.id).sms, p.id))

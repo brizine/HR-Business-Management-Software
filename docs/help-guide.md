@@ -614,7 +614,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **Right column:**
     - **Call notes:** call or note; tick **Notify someone** to send them a notification, and **Create a
       follow-up to-do** to make a to-do for a day and person. Then the **Timeline** of everything that
-      happened with them, newest first.
+      happened with them, newest first. An email they sent back shows what they wrote, and **Show full email**
+      opens the whole thing (see *Email Replies from Customers*).
     - **Cards & bank accounts on file**, **Invoice settings** (days to pay, discount, notes on their invoices,
       PO, sales tax, autopay; **Change** edits them), **Customer portal** (the emails that can sign in, and
       **View as customer**), when it was made inactive and why, and photos and documents.
@@ -1651,6 +1652,50 @@ Homeworks' Text page.
 - **Talkroute contacts** (Settings → Integrations): **Copy customers to Talkroute** puts every customer with a
   phone number into Talkroute's contacts, so their names show in Talkroute's apps. Ones already copied are left
   alone (a later name change in Crewdesk isn't pushed), and new customers are copied overnight from then on.
+
+### Email Replies from Customers
+
+When a customer answers an email Crewdesk sent them (an invoice, an estimate, a reminder, a visit notice, a
+message), the reply can come into Crewdesk and land on **their timeline**, kept whole. It's **off until you turn
+it on**; until then replies go to your office address as they always have.
+
+- **What you see:** the timeline entry **Email from (their name)** shows the part they wrote, what it was *in reply
+  to*, and how many files came with it. Click it, or **Show full email**, to open the email:
+  - First **what they wrote**, without the old messages quoted underneath.
+  - **Show full email** shows the whole email as their mail app formatted it, with the quoted thread.
+    **Show it as plain text** shows the same thing as plain words. Pictures set inside the message show; pictures
+    that would load from the web are left out, so the sender isn't told the email was opened.
+  - **Files** they attached: click to open (pictures and PDFs) or **Save**.
+  - **Answer in your mail app** starts a reply to them in your own email. **Move to another customer** puts the
+    email on someone else's timeline. **Set aside** takes it off the timeline (it's kept, and can be brought back).
+- **Who is told:** everyone who manages customers gets a notification (the bell, and the phone app). A **copy
+  goes to your office inbox** (the company's email on Settings → Company Info), with the files, so it can be
+  answered from there as always: answering the copy writes straight to the customer. The copy can be turned off.
+- **How Crewdesk knows whose it is:** each email it sends a customer asks for replies at an address of its own, so
+  a reply lands on that customer's timeline whoever answers it (a spouse, a bookkeeper). An email with no such
+  address goes by the sender: if exactly one customer has that address (their email, bill to email, a contact's,
+  or a property's), it's theirs.
+- **Emails from customers** (My Day shows **"emails from customers need a customer picked"** when there are any;
+  also linked from Settings → Integrations): the ones Crewdesk couldn't place, because nobody or more than one
+  customer has the sender's address. **Pick the customer** puts it on their timeline; **Set aside** drops it from
+  the list. The other tabs show **All received**, **Automatic replies & spam** (out-of-office replies, delivery
+  failures and what the mail service marked as spam are kept here and shown nowhere else; **Bring it back** if a
+  person wrote it) and **Set aside**.
+- **Setting it up** (**Settings → Integrations → Email replies**, a Customers & billing admin, once):
+  1. Receiving email needs Postmark's **Pro** plan. In Postmark, open your server's **Inbound** stream.
+  2. Pick a **reply domain**: a name under your own domain used for nothing else, like `reply.yourcompany.com`.
+     Whoever looks after your domain adds the **MX record** Postmark shows for it, and you enter the same name in
+     Postmark as the inbound domain. Type it into Crewdesk and **Save**.
+  3. Copy the **webhook address** Crewdesk shows and paste it into the Inbound stream's settings in Postmark.
+     Treat it like a password.
+  4. **Turn on.** From then on each customer email carries its own reply address. Emails sent before that keep
+     answering to your office address. **Turn off** goes back to the office address for new emails; replies to
+     emails already sent still come in.
+- **Good to know:**
+  - It records replies; it isn't a mailbox. Emails customers write to your office address on their own don't come
+    in, and you answer from your own email (a Reply button in Crewdesk isn't built yet).
+  - The same email is never taken in twice. Files over 15 MB each (30 MB an email) are left out; the email is kept.
+  - Emails to your own staff (notifications, test sends) never carry a reply address.
 
 ### Automations
 

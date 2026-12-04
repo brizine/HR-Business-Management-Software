@@ -92,6 +92,13 @@ export const companies = pgTable("companies", {
   /** The key for the service that times drives with traffic (HERE or TomTom), encrypted. Which service is in dispatchSettings. */
   trafficKey: text("traffic_key"),
   /**
+   * Customer replies to Crewdesk's emails, brought in through the mail service's inbound side (lib/emailReplies):
+   * whether it's on, the domain the reply addresses are on, and whether the office inbox gets a copy.
+   */
+  emailReplies: jsonb("email_replies").$type<{ on?: boolean; domain?: string | null; forward?: boolean; lastAt?: string | null }>(),
+  /** The unguessable part of the address the mail service calls with a received email. */
+  emailRepliesToken: text("email_replies_token").unique(),
+  /**
    * Automatic map codes: on, a property's Map Code comes from the outline its pin is in (map_codes). Off
    * (while the outlines are still being drawn), properties keep the codes typed on them.
    */
@@ -3319,6 +3326,67 @@ export const emailLog = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("email_log_to_idx").on(t.to, t.createdAt), index("email_log_created_idx").on(t.createdAt), index("email_log_company_idx").on(t.companyId, t.createdAt)],
+);
+
+/**
+ * An email a customer sent back: a reply to one of Crewdesk's emails (its reply address carries a code that says
+ * which), or anything else written to a reply address. Kept whole: the part they wrote, the full text with the
+ * quoted thread, the message as formatted, and its files (customer_email_files).
+ */
+export const customerEmails = pgTable(
+  "customer_emails",
+  {
+    id: id(),
+    companyId: companyId(),
+    /** Null until it's known whose it is: no code in the address, and the sender matched nobody (or several). */
+    customerId: uuid("customer_id").references(() => customers.id, { onDelete: "set null" }),
+    /** The email it answers, with what that was kept beside it (the log line itself is cleared after six months). */
+    answersLogId: uuid("answers_log_id"),
+    answersSubject: text("answers_subject"),
+    answersSentAt: timestamp("answers_sent_at", { withTimezone: true }),
+    /** Lower-cased sender. */
+    fromEmail: text("from_email").notNull(),
+    fromName: text("from_name"),
+    toAddress: text("to_address"),
+    subject: text("subject").notNull().default(""),
+    /** Just what they wrote, when the mail service could tell it from the quoted thread. */
+    reply: text("reply"),
+    /** The whole message: as plain text, and as formatted (shown only after cleaning, in a closed frame). */
+    text: text("text"),
+    html: text("html"),
+    /** "received", "auto" (an out-of-office or a bounce: kept, never shown on a timeline), "spam", or "discarded" (by the office). */
+    status: text("status").notNull().default("received"),
+    /** How the customer was found: "code" (the reply address), "sender" (their address) or "office" (picked by hand). */
+    matchedBy: text("matched_by"),
+    /** The mail service's id for it: the same email delivered twice is kept once. */
+    providerId: text("provider_id"),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    /** When a copy went to the office inbox. */
+    forwardedAt: timestamp("forwarded_at", { withTimezone: true }),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("customer_emails_customer_idx").on(t.customerId, t.receivedAt),
+    index("customer_emails_company_idx").on(t.companyId, t.status, t.receivedAt),
+    uniqueIndex("customer_emails_provider_idx").on(t.companyId, t.providerId),
+  ],
+);
+
+/** A file that came with a customer's email (encrypted in storage like every upload). Pictures set inside the message carry a contentId. */
+export const customerEmailFiles = pgTable(
+  "customer_email_files",
+  {
+    id: id(),
+    companyId: companyId(),
+    emailId: uuid("email_id").notNull().references(() => customerEmails.id, { onDelete: "cascade" }),
+    fileName: text("file_name").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    contentId: text("content_id"),
+    storageKey: text("storage_key").notNull(),
+  },
+  (t) => [index("customer_email_files_email_idx").on(t.emailId)],
 );
 
 /** Saved views of a list (filters, columns, sort): shared with everyone, or one person's. */

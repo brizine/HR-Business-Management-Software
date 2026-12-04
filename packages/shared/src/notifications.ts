@@ -27,7 +27,9 @@ export type NotificationLink =
   | { screen: "invoices" }
   | { screen: "texts"; threadId?: string }
   | { screen: "automations" }
-  | { screen: "packages"; id?: string };
+  | { screen: "packages"; id?: string }
+  /** Emails customers sent that still need a customer picked. */
+  | { screen: "email-replies"; id?: string };
 
 export const NOTIFICATION_CATEGORIES = ["pto", "time", "schedule", "fleet", "documents", "onboarding", "hiring", "payroll", "wiki", "reviews", "training", "todos", "workorders", "estimates", "customers", "texts", "billing", "packages"] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
@@ -49,7 +51,7 @@ export const NOTIFICATION_CATEGORY_INFO: Record<NotificationCategory, { label: s
   workorders: { label: "Work orders", description: "Work orders given to you, and a reminder the morning they're scheduled" },
   todos: { label: "To-dos", description: "To-dos given to you, and a reminder the morning they're due" },
   estimates: { label: "Estimates", description: "Customers accepting or declining an estimate, or asking for changes" },
-  customers: { label: "Customer notes", description: "Call notes and notes on a customer that someone flags for you" },
+  customers: { label: "Customer notes & emails", description: "Call notes and notes on a customer that someone flags for you, and emails customers send back (when replies come into Crewdesk)" },
   texts: { label: "Text messages", description: "Texts that come in to the company's number (for the people picked under Settings → Integrations → Texting)" },
   billing: { label: "Billing", description: "Invoices sent automatically, and late fees added" },
   packages: { label: "Package renewals", description: "Packages coming up for renewal (30 days ahead), and renewal dates that pass before they're renewed" },
@@ -103,6 +105,7 @@ export function webPathFor(link: NotificationLink | null | undefined): string | 
     case "texts": return link.threadId ? `/texts?thread=${link.threadId}` : "/texts";
     case "automations": return "/automations";
     case "packages": return link.id ? `/price-list?renew=${link.id}#packages` : "/price-list#packages";
+    case "email-replies": return link.id ? `/email-replies?open=${link.id}` : "/email-replies";
     default: return null;
   }
 }

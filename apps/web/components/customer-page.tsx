@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatMoney, formatPhone, isInactive, visitNumber } from "@crewdesk/shared";
 import { api, fmtDate, today as localToday } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
@@ -13,6 +13,7 @@ import { CustomerBillingRules, describeCustomerRules } from "@/components/billin
 import { AddPaymentButton } from "@/components/add-payment";
 import { CreditsSection } from "@/components/credits";
 import { Icon } from "@/components/icons";
+import { EmailDialog } from "@/components/email-replies";
 
 /**
  * Boxes on a customer's page, laid out like Homeworks': the account summary with a revenue
@@ -190,7 +191,7 @@ export function CallNotes({ customerId, customerName, onSaved }: { customerId: s
   );
 }
 
-type TimelineItem = { id: string; kind: string; at: string; title: string; body?: string | null; by?: string | null; href?: string | null; tone?: "ok" | "bad" | "warn" | null };
+type TimelineItem = { id: string; kind: string; at: string; title: string; body?: string | null; by?: string | null; href?: string | null; tone?: "ok" | "bad" | "warn" | null; /** An email they sent: opens in full. */ emailId?: string };
 export const TIMELINE_KINDS = [["", "Everything"], ["note", "Notes & calls"], ["email", "Emails"], ["estimate", "Estimates"], ["payment", "Payments"], ["work", "Work orders"], ["account", "Account"]] as const;
 
 /** Everything that happened with the customer, newest first (like Homeworks' Timeline). */
@@ -199,6 +200,12 @@ export function Timeline({ customerId, version, kinds, title = "Timeline", filte
   const [pick, setPick] = useState(kinds ?? "");
   const data = useApi<TimelineItem[]>(`/customers/${customerId}/timeline?limit=${limit + 1}${pick ? `&kinds=${pick}` : ""}&v=${version}`);
   const items = data.data ?? [];
+  // An email they sent, open in full. The office's copy of a reply links here with ?email=<its id>.
+  const [email, setEmail] = useState<string | null>(null);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("email");
+    if (id && /^[0-9a-f-]{36}$/i.test(id)) setEmail(id);
+  }, [customerId]);
   return (
     <div className="card">
       <div className="row" style={{ justifyContent: "space-between" }}>
@@ -215,15 +222,18 @@ export function Timeline({ customerId, version, kinds, title = "Timeline", filte
             <li key={i.id} className={i.tone ?? ""}>
               <div className="cp-tl-head">
                 <span className={`badge ${i.tone ?? ""}`}>{TIMELINE_KINDS.find(([k]) => k === i.kind)?.[1].replace(/ &.*/, "") ?? i.kind}</span>
-                {i.href ? <Link href={i.href}><strong>{i.title}</strong></Link> : <strong>{i.title}</strong>}
+                {i.emailId ? <button type="button" className="cp-tl-open" onClick={() => setEmail(i.emailId!)}><strong>{i.title}</strong></button>
+                  : i.href ? <Link href={i.href}><strong>{i.title}</strong></Link> : <strong>{i.title}</strong>}
                 <span className="muted">{new Date(i.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}{i.by ? ` · ${i.by}` : ""}</span>
               </div>
               {i.body && <div className="cp-tl-body">{i.body}</div>}
+              {i.emailId && <button type="button" className="linkbtn" style={{ fontSize: 13 }} onClick={() => setEmail(i.emailId!)}>Show full email</button>}
             </li>
           ))}
         </ol>
       ) : data.loading ? <p className="muted">Loading…</p> : <Empty>Nothing yet.</Empty>}
       {items.length > limit && <button type="button" className="linkbtn" onClick={() => setLimit(limit + 20)}>Show more</button>}
+      {email && <EmailDialog id={email} onClose={() => setEmail(null)} onChanged={data.reload} />}
     </div>
   );
 }

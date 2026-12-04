@@ -6,7 +6,7 @@ import { seriesEndingSoon } from "../lib/visitSeries";
 import { packagesToRenew } from "../lib/packageRenewal";
 import { db } from "../db";
 import {
-  automationSteps, automations, crews, customerCredits, customerTexts, customers, employees, estimates, invoicePayments, invoices, prepayments, todoAssignees, todos, visits,
+  automationSteps, automations, crews, customerCredits, customerEmails, customerTexts, customers, employees, estimates, invoicePayments, invoices, prepayments, todoAssignees, todos, visits,
 } from "../db/schema";
 import { authenticate, requireRole, isManager } from "../lib/auth";
 import { parse } from "../lib/errors";
@@ -89,6 +89,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const [{ unreadTexts }] = await db.select({ unreadTexts: sql<number>`count(*)::int` }).from(customerTexts)
       .where(and(eq(customerTexts.companyId, companyId), eq(customerTexts.direction, "in"), isNull(customerTexts.readAt)));
 
+    // Emails from customers that still need a customer picked (when replies come into Crewdesk).
+    const [{ unmatchedEmails }] = isManager(req, "customers")
+      ? await db.select({ unmatchedEmails: sql<number>`count(*)::int` }).from(customerEmails).where(and(eq(customerEmails.companyId, companyId), eq(customerEmails.status, "received"), isNull(customerEmails.customerId)))
+      : [{ unmatchedEmails: 0 }];
+
     const endingSeries = isManager(req, "customers") ? await seriesEndingSoon(companyId).catch(() => []) : [];
     const renewing = isManager(req, "customers") ? await packagesToRenew(companyId).catch(() => []) : [];
     return {
@@ -110,7 +115,7 @@ const routes: FastifyPluginAsync = async (app) => {
         rows: waitRows.map((e) => ({ id: e.id, number: e.number, title: e.title, status: e.status, totalCents: e.totalCents, validUntil: e.validUntil, sentAt: e.sentAt, seen: !!e.viewedAt,
           daysLeft: e.validUntil ? Math.round((Date.parse(`${e.validUntil}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000) : null, customer: e.c?.id ? { id: e.c.id, name: name(e.c) } : null })),
       },
-      unreadTexts,
+      unreadTexts, unmatchedEmails,
     };
   });
 

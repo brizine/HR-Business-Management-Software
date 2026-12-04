@@ -3211,3 +3211,26 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 /* A product's targets: tick boxes in columns. */
 .target-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 14px; }
 .target-ticks .check { margin: 0; }
+
+/* Emails customers send back: one in full, the list for the office, the setup steps. */
+.em-dialog { width: min(820px, 100%); }
+.em-facts { display: grid; gap: 4px; font-size: 14px; }
+.em-said { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px 14px; border-radius: 10px; background: var(--info-bg); font-size: 15px; line-height: 1.5; }
+.em-said.em-whole { background: none; border: 1px solid var(--border); max-height: 60vh; overflow-y: auto; font-size: 14px; }
+.em-frame { width: 100%; max-height: 60vh; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+.em-h { font-size: 14px; margin: 0 0 6px; }
+.em-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+.em-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.em-list li.card { margin: 0; }
+.em-list li.unread { border-left: 3px solid var(--primary); }
+.em-row { display: grid; gap: 2px; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; min-width: 0; flex: 1 1 auto; }
+.em-row-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 14px; }
+.em-row-subject { font-weight: 600; overflow-wrap: anywhere; }
+.em-row-said { font-size: 14px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.em-steps { margin: 0; padding-left: 20px; display: grid; gap: 12px; font-size: 14px; }
+.em-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.em-pills button { padding: 6px 14px; border: 1px solid var(--border); border-radius: 999px; font: inherit; font-size: 14px; color: var(--text); background: var(--surface); white-space: nowrap; cursor: pointer; }
+.em-pills button:hover { background: var(--info-bg); }
+.em-pills button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.cp-tl-open { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); cursor: pointer; text-align: left; }
+.cp-tl-open:hover { text-decoration: underline; }

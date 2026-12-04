@@ -1,0 +1,71 @@
+import type { FastifyPluginAsync, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { authenticate, requireRole, roleIn } from "../lib/auth";
+import { hasRole } from "@crewdesk/shared";
+import { assignEmail, emailFile, knownHook, listEmails, readEmail, receiveEmail, replySettings, saveReplySettings, setEmailStatus, type Incoming } from "../lib/emailReplies";
+import { parse } from "../lib/errors";
+
+const AREA = "customers" as const;
+/** Kinds of file a browser can show without running anything; the rest are saved to disk. */
+const SHOWN = /^(image\/(png|jpe?g|gif|webp)|application\/pdf)$/;
+
+/**
+ * The mail service calling with an email a customer sent (no sign-in: the address itself is the secret, made for
+ * the company and shown only on its settings screen).
+ */
+export const emailInRoutes: FastifyPluginAsync = async (app) => {
+  app.post<{ Params: { token: string } }>("/postmark/:token", {
+    // An email with its files can be large, so the address is checked before any of it is read.
+    bodyLimit: 50 * 1024 * 1024, config: { rateLimit: { max: 300, timeWindow: "1 minute" } },
+    // 403 is the answer that tells the mail service not to try this one again.
+    onRequest: async (req, reply) => { if (!(await knownHook((req.params as { token: string }).token))) return reply.status(403).send({ error: "Not found" }); },
+  }, async (req, reply) => {
+    const r = await receiveEmail(req.params.token, (req.body && typeof req.body === "object" ? req.body : {}) as Incoming);
+    if (r === "unknown") return reply.status(403).send({ error: "Not found" });
+    return { ok: true };
+  });
+};
+
+/** Emails customers sent back: the settings, the list waiting for a customer to be picked, and one email in full. */
+const routes: FastifyPluginAsync = async (app) => {
+  app.addHook("preHandler", authenticate);
+  app.addHook("preHandler", requireRole("manager", AREA));
+  const admin = { preHandler: requireRole("admin", AREA) };
+
+  // The receiving address works like a password, so only the admins who set this up are shown it.
+  const shown = (req: FastifyRequest, s: Awaited<ReturnType<typeof replySettings>>) => (hasRole(roleIn(req, AREA), "admin") ? s : { ...s, hookAddress: null });
+  app.get("/settings", async (req) => shown(req, await replySettings(req.user.companyId)));
+  app.put("/settings", admin, async (req) => {
+    const body = parse(z.object({ on: z.boolean().optional(), domain: z.string().trim().max(253).nullable().optional(), forward: z.boolean().optional() }), req.body);
+    return shown(req, await saveReplySettings(req.user.companyId, body));
+  });
+
+  app.get<{ Querystring: { which?: string; before?: string } }>("/", async (req) => {
+    const which = req.query.which === "all" || req.query.which === "auto" || req.query.which === "discarded" ? req.query.which : "unmatched";
+    const before = req.query.before && !Number.isNaN(Date.parse(req.query.before)) ? new Date(req.query.before) : null;
+    return listEmails(req.user.companyId, { which, before });
+  });
+  /** How many wait for a customer to be picked (the number beside the menu entry). */
+  app.get("/count", async (req) => ({ unmatched: (await replySettings(req.user.companyId)).unmatched }));
+
+  app.get<{ Params: { id: string } }>("/:id", async (req) => readEmail(req.user.companyId, req.params.id));
+  app.get<{ Params: { id: string; fileId: string }; Querystring: { download?: string } }>("/:id/files/:fileId", async (req, reply) => {
+    const f = await emailFile(req.user.companyId, req.params.id, req.params.fileId);
+    const show = !req.query.download && SHOWN.test(f.contentType);
+    reply.header("Content-Type", show ? f.contentType : "application/octet-stream");
+    reply.header("Content-Disposition", `${show ? "inline" : "attachment"}; filename="${f.name.replace(/[^\x20-\x7e]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+    reply.header("Cache-Control", "private, max-age=3600");
+    reply.header("X-Content-Type-Options", "nosniff");
+    // A picture is shown on a page that can do nothing else (a PDF opens in the browser's own viewer, which needs none of this).
+    if (!show || f.contentType.startsWith("image/")) reply.header("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'");
+    return reply.send(f.data);
+  });
+  app.post<{ Params: { id: string } }>("/:id/assign", async (req) => {
+    const { customerId } = parse(z.object({ customerId: z.string().uuid() }), req.body);
+    return assignEmail(req.user.companyId, req.params.id, customerId);
+  });
+  app.post<{ Params: { id: string } }>("/:id/discard", async (req) => setEmailStatus(req.user.companyId, req.params.id, "discarded"));
+  app.post<{ Params: { id: string } }>("/:id/restore", async (req) => setEmailStatus(req.user.companyId, req.params.id, "received"));
+};
+
+export default routes;

@@ -500,7 +500,7 @@ async function sendRefundEmail(companyId: string, p: typeof invoicePayments.$inf
     p.method === "ach" ? "Bank refunds usually arrive within 5 business days." : "Card refunds usually show up within 5 to 10 business days, depending on your bank.",
     "", `Questions? Just reply to this email${co.phone ? ` or call ${co.phone}` : ""}.`, "", co.name];
   await transport.send({
-    to, subject: `Refund of ${formatMoney(amountCents)} from ${co.name}`, text: lines.join("\n"), fromName: co.name, replyTo: co.email ?? undefined,
+    to, subject: `Refund of ${formatMoney(amountCents)} from ${co.name}`, text: lines.join("\n"), fromName: co.name, replyTo: co.email ?? undefined, track: { companyId, customerId: cust.id },
     html: lines.map((l) => (l ? `<p>${l.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]!)}</p>` : "")).join(""),
   });
 }
@@ -668,6 +668,6 @@ async function sendPrepayEmail(companyId: string, prepaymentId: string, kind: "r
   const kept = lines.filter((l, i) => l !== "" || lines[i - 1] !== "");
   await transport.send({
     to, subject: kind === "receipt" ? `Prepayment received: ${formatMoney(p.amountCents)} for ${p.description}` : `Refund of ${formatMoney(refundCents)} from ${co.name}`,
-    text: kept.join("\n"), fromName: co.name, replyTo: co.email ?? undefined, html: kept.map((l) => (l ? `<p>${escHtml(l)}</p>` : "")).join(""),
+    text: kept.join("\n"), fromName: co.name, replyTo: co.email ?? undefined, track: { companyId: co.id, customerId: cust.id }, html: kept.map((l) => (l ? `<p>${escHtml(l)}</p>` : "")).join(""),
   });
 }

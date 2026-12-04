@@ -53,7 +53,7 @@ export async function sendPrepayLink(companyId: string, p: Row, to: string) {
   const html = `<p>Hello ${esc(customerName(cust))},</p><p>You can prepay <strong>${esc(p.description)}</strong>: <strong>${formatMoney(p.amountCents)}</strong>${esc(saved)}.</p>`
     + `<p><a href="${esc(url)}" style="display:inline-block;background:#1f7a3a;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:600">Prepay ${formatMoney(p.amountCents)}</a></p>`
     + `<p style="color:#667085;font-size:13px">Card or bank account. This link works for ${PREPAY_LINK_DAYS} days.</p><p>Thank you,<br>${esc(co.name)}</p>`;
-  await transport.send({ to, subject: `Prepay ${p.description}: ${formatMoney(p.amountCents)} from ${co.name}`, text, html, fromName: co.name, replyTo: co.email ?? undefined });
+  await transport.send({ to, subject: `Prepay ${p.description}: ${formatMoney(p.amountCents)} from ${co.name}`, text, html, fromName: co.name, replyTo: co.email ?? undefined, track: { companyId, customerId: cust.id } });
 }
 
 /** Prepayments (staff): take one, send a pay link, take back its discount, refund the rest, void. */

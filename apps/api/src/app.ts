@@ -53,6 +53,7 @@ import paymentMethodRoutes from "./routes/paymentMethods";
 import customerPageRoutes from "./routes/customerPage";
 import estimateRoutes, { publicEstimateRoutes } from "./routes/estimates";
 import textingRoutes, { textingHookRoutes } from "./routes/texting";
+import emailReplyRoutes, { emailInRoutes } from "./routes/emailReplies";
 import automationRoutes from "./routes/automations";
 import myDayRoutes from "./routes/myDay";
 import waitlistRoutes from "./routes/waitlist";
@@ -190,6 +191,8 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(estimateRoutes, { prefix: "/estimates" });
   await app.register(textingHookRoutes, { prefix: "/texting/hooks" });
   await app.register(textingRoutes, { prefix: "/texting" });
+  await app.register(emailInRoutes, { prefix: "/email-in" });
+  await app.register(emailReplyRoutes, { prefix: "/email-replies" });
   await app.register(automationRoutes, { prefix: "/automations" });
   await app.register(myDayRoutes, { prefix: "/my-day" });
   await app.register(waitlistRoutes, { prefix: "/waitlist" });

@@ -103,7 +103,16 @@ function logged(t: EmailTransport): EmailTransport {
       if (isUndeliverable(msg.to)) return t.send(plain);
       const id = randomUUID();
       const pixel = `<img src="${openPixelUrl(id)}" width="1" height="1" alt="" style="display:block;border:0">`;
-      const out = track?.opens ? { ...plain, html: plain.html.includes("</body>") ? plain.html.replace("</body>", `${pixel}</body>`) : `${plain.html}${pixel}` } : plain;
+      let out = track?.opens ? { ...plain, html: plain.html.includes("</body>") ? plain.html.replace("</body>", `${pixel}</body>`) : `${plain.html}${pixel}` } : plain;
+      // A customer's email, for a company that brings replies into Crewdesk: answers come back to an address of
+      // this email's own, which says whose timeline they belong on. A hiccup here never stops the send.
+      if (track?.companyId && track.customerId) {
+        try {
+          const { replyAddressFor } = await import("./emailReplies");
+          const replyTo = await replyAddressFor(track.companyId, id, msg.fromName);
+          if (replyTo) out = { ...out, replyTo };
+        } catch { /* replies go where they went before */ }
+      }
       try { await t.send(out); } catch (e) { await logEmail(id, msg, e); throw e; }
       await logEmail(id, msg, null);
     },

@@ -54,6 +54,7 @@ type Data = {
   invoices: { id: string; number: number | null; status: keyof typeof INVOICE_STATUS_LABELS; totalCents: number; balanceCents: number; dueDate: string; overdue: boolean; customer: Who }[];
   estimates: { id: string; number: number; title: string | null; status: keyof typeof ESTIMATE_STATUS_LABELS; totalCents: number; expired: boolean; customer: Who }[];
   unreadTexts: number;
+  unmatchedEmails?: number;
   /** Recurring work order series ending within 30 days that make no more (managers only). */
   seriesEnding?: { id: string; label: string; title: string; end: string; lastDate: string | null; left: number; next: { id: string; number: number; date: string } | null; customer: Who }[];
   packagesToRenew?: { id: string; name: string; renewalDate: string | null; daysLeft: number | null; due: boolean; properties: number; toCall: number }[];
@@ -190,6 +191,7 @@ export default function MyDay() {
             </div>
             <div className="myday-col">
               {d.unreadTexts > 0 && <Link href="/texts" className="card myday-alert">💬 {d.unreadTexts} unread text{d.unreadTexts === 1 ? "" : "s"} from customers</Link>}
+              {!!d.unmatchedEmails && <Link href="/email-replies" className="card myday-alert">✉️ {d.unmatchedEmails} email{d.unmatchedEmails === 1 ? "" : "s"} from customers need{d.unmatchedEmails === 1 ? "s" : ""} a customer picked</Link>}
               <Box title="Recent Payments" more={["/invoices?status=paid", "See paid invoices"]}>
                 {d.payments.map((p) => (
                   <li key={p.id}>

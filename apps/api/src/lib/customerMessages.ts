@@ -199,7 +199,7 @@ async function drain() {
         } else {
           const vars = r.customerId ? (await messageVars(r.companyId, [r.customerId], company)).get(r.customerId) ?? {} : {};
           const email = renderCustomerEmail({ company, subject: m.subject, body: m.body, vars, customerId: r.customerId ?? undefined });
-          await transport.send({ to: r.email!, ...email, fromName: company.name, replyTo: company.email ?? undefined });
+          await transport.send({ to: r.email!, ...email, fromName: company.name, replyTo: company.email ?? undefined, track: { companyId: r.companyId, customerId: r.customerId } });
         }
         await db.update(customerMessageRecipients).set({ status: "sent", sentAt: new Date(), error: null }).where(eq(customerMessageRecipients.id, r.id));
       } catch (err) {

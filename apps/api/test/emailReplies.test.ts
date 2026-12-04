@@ -1,0 +1,404 @@
+/**
+ * Customer replies by email: the reply address on what goes out, what the mail service posts back, whose it is
+ * (the code, else the sender), what never shows (out-of-office, spam, repeats), the copy to the office, and the
+ * email in full with its files.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { FastifyInstance } from "fastify";
+import { buildApp } from "../src/app";
+import { pool } from "../src/db";
+import { setEmailTransport, type EmailMessage } from "../src/lib/channels";
+import { flushNotifications, setPushTransport } from "../src/lib/notify";
+
+let app: FastifyInstance;
+const suffix = Date.now();
+const email = (n: string) => `${n}-${suffix}@replies.test`;
+const T: Record<string, string> = {};
+const ID: Record<string, string> = {};
+const sent: EmailMessage[] = [];
+let hook = "";
+let n = 0;
+
+async function call(method: string, url: string, who: string, payload?: unknown) {
+  const res = await app.inject({ method: method as never, url, payload: payload as never, headers: { authorization: `Bearer ${T[who]}` } });
+  let body: any = null;
+  try { body = res.json(); } catch { body = res.rawPayload; }
+  return { status: res.statusCode, body, headers: res.headers };
+}
+/** The mail service calling with one email. */
+async function post(m: Record<string, unknown>, to = hook) {
+  const res = await app.inject({ method: "POST", url: to, payload: { MessageID: `m-${suffix}-${++n}`, Subject: "Re: Your invoice", TextBody: "Thanks!", ...m } });
+  await flushNotifications();
+  return res.statusCode;
+}
+const rowFor = async (messageId: string) => (await pool.query("select * from customer_emails where provider_id = $1", [messageId])).rows[0];
+const last = async () => (await pool.query("select * from customer_emails where company_id = $1 order by created_at desc limit 1", [ID.company])).rows[0];
+const timeline = async (who: string) => ((await call("GET", `/customers/${ID[who]}/timeline?kinds=email`, "office")).body as any[]).filter((i) => i.emailId);
+/** Sends an invoice to a customer by email; gives back the message as it went out. */
+async function invoiceTo(who: string) {
+  const made = await call("POST", "/invoices", "office", { customerId: ID[who], lines: [{ description: "Fertilizer round", quantity: 1, unitPriceCents: 4500 }] });
+  expect(made.status, JSON.stringify(made.body)).toBe(200);
+  sent.length = 0;
+  const r = await call("POST", `/invoices/${made.body.id}/send`, "office", { via: ["email"] });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  expect(sent).toHaveLength(1);
+  return sent[0];
+}
+const codeIn = (replyTo: string | undefined) => replyTo?.match(/reply\+([0-9a-f]{32})@/)?.[1] ?? "";
+
+beforeAll(async () => {
+  setPushTransport({ send: async (m) => m.map(() => ({ status: "ok" as const, id: "x" })) });
+  setEmailTransport({ send: async (m) => { sent.push(m); } });
+  app = await buildApp({ logger: false });
+  T.owner = (await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Replies Co", firstName: "Ro", lastName: "Owner", email: email("owner"), password: "password123" } })).json().token;
+  await call("PUT", "/auth/policy", "owner", { twoFactorRequiredFor: "none" });
+  for (const [who, role] of [["office", "manager"], ["tech", "employee"]] as const) {
+    await call("POST", "/employees", "owner", { firstName: who, lastName: "Person", email: email(who), password: "password123", role });
+    T[who] = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: email(who), password: "password123" } })).json().token;
+  }
+  ID.company = (await pool.query("select company_id from employees where email = $1", [email("owner")])).rows[0].company_id;
+  await pool.query("update companies set email = $1 where id = $2", [email("frontdesk"), ID.company]);
+  const mk = async (b: Record<string, unknown>) => { const r = await call("POST", "/customers", "office", b); expect(r.status, JSON.stringify(r.body)).toBe(200); return r.body.id as string; };
+  ID.ann = await mk({ firstName: "Ann", lastName: "Archer", email: email("ann"), delivery: ["email"] });
+  ID.bob = await mk({ firstName: "Bob", lastName: "Baker", email: email("bob"), delivery: ["email"] });
+  // Two customers who share one address (a couple with an account each).
+  ID.cy = await mk({ firstName: "Cy", lastName: "Shared", email: email("shared") });
+  ID.di = await mk({ firstName: "Di", lastName: "Shared", email: email("shared") });
+
+  // Somebody else's company, to be sure nothing crosses over.
+  T.other = (await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Other Co", firstName: "Ot", lastName: "Her", email: email("other"), password: "password123" } })).json().token;
+  await call("PUT", "/auth/policy", "other", { twoFactorRequiredFor: "none" });
+});
+
+afterAll(async () => {
+  await flushNotifications();
+  setEmailTransport(null);
+  await app.close();
+});
+
+describe("Settings", () => {
+  it("starts off, with the address the mail service is to call", async () => {
+    const s = (await call("GET", "/email-replies/settings", "owner")).body;
+    expect(s.on).toBe(false);
+    expect(s.forward).toBe(true);
+    expect(s.hookAddress).toMatch(/\/email-in\/postmark\/[\w-]{20,}$/);
+    hook = new URL(s.hookAddress).pathname.replace(/^.*(?=\/email-in\/)/, "");
+    // The same address every time it's asked for. It works like a password, so a manager isn't shown it.
+    expect((await call("GET", "/email-replies/settings", "owner")).body.hookAddress).toBe(s.hookAddress);
+    const office = (await call("GET", "/email-replies/settings", "office")).body;
+    expect(office).toMatchObject({ on: false, hookAddress: null });
+  });
+
+  it("needs a reply domain before it turns on, and only an admin changes it", async () => {
+    expect((await call("PUT", "/email-replies/settings", "owner", { on: true })).status).toBe(400);
+    expect((await call("PUT", "/email-replies/settings", "owner", { domain: "not a domain" })).status).toBe(400);
+    expect((await call("PUT", "/email-replies/settings", "office", { domain: "reply.replies.test" })).status).toBe(403);
+    expect((await call("GET", "/email-replies/settings", "tech")).status).toBe(403);
+  });
+
+  it("while it's off, replies go to the company's own address as before", async () => {
+    const m = await invoiceTo("ann");
+    expect(m.replyTo).toBe(email("frontdesk"));
+  });
+
+  it("turned on: each customer email carries a reply address of its own", async () => {
+    const s = await call("PUT", "/email-replies/settings", "owner", { on: true, domain: " Reply.Replies.TEST " });
+    expect(s.status, JSON.stringify(s.body)).toBe(200);
+    expect(s.body).toMatchObject({ on: true, domain: "reply.replies.test" });
+    const a = await invoiceTo("ann");
+    const b = await invoiceTo("bob");
+    expect(a.replyTo).toMatch(/^"Replies Co" <reply\+[0-9a-f]{32}@reply\.replies\.test>$/);
+    expect(codeIn(a.replyTo)).not.toBe(codeIn(b.replyTo));
+    ID.annCode = codeIn(a.replyTo);
+    ID.bobCode = codeIn(b.replyTo);
+    // The code is that email's line in the log.
+    const log = (await pool.query("select customer_id from email_log where replace(id::text, '-', '') = $1", [ID.annCode])).rows[0];
+    expect(log.customer_id).toBe(ID.ann);
+  });
+});
+
+describe("Receiving", () => {
+  it("refuses an address nobody has", async () => {
+    expect(await post({ From: email("ann") }, "/email-in/postmark/not-a-real-one")).toBe(403);
+  });
+
+  it("puts a reply on the timeline of the customer the email was sent to, whoever answers it", async () => {
+    sent.length = 0;
+    const id = `code-${suffix}`;
+    // Ann's husband answers from his own address: the code says whose it is.
+    expect(await post({
+      MessageID: id, From: `"Al Archer" <${email("al")}>`, FromFull: { Email: email("al"), Name: "Al Archer" }, MailboxHash: ID.annCode,
+      OriginalRecipient: `reply+${ID.annCode}@reply.replies.test`, Subject: "Re: Invoice from Replies Co",
+      StrippedTextReply: "Please skip the back yard next time.", TextBody: "Please skip the back yard next time.\n\nOn Tue, Replies Co wrote:\n> Your invoice is ready.",
+    })).toBe(200);
+    const row = await rowFor(id);
+    expect(row).toMatchObject({ customer_id: ID.ann, matched_by: "code", status: "received", from_email: email("al"), from_name: "Al Archer", reply: "Please skip the back yard next time." });
+    expect(row.text).toContain("> Your invoice is ready.");
+    expect(row.answers_subject).toMatch(/invoice/i);
+
+    const items = await timeline("ann");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: "email", title: "Email from Al Archer", emailId: row.id });
+    expect(items[0].body).toContain("Please skip the back yard next time.");
+    expect(items[0].body).not.toContain("Your invoice is ready");
+    expect(items[0].by).toMatch(/^In reply to "/);
+
+    // The office is told, and gets a copy it can answer straight to the sender.
+    const inbox = (await call("GET", "/notifications", "office")).body;
+    const note = (inbox.items ?? inbox).find((x: any) => x.title === "Email from Ann Archer");
+    expect(note, JSON.stringify(inbox).slice(0, 400)).toBeTruthy();
+    expect(note.link).toEqual({ screen: "customer", id: ID.ann });
+    const copy = sent.find((m) => m.to === email("frontdesk"));
+    expect(copy, JSON.stringify(sent.map((m) => [m.to, m.subject]))).toBeTruthy();
+    expect(copy!.replyTo).toBe(email("al"));
+    expect(copy!.subject).toBe("Ann Archer: Re: Invoice from Replies Co");
+    expect(copy!.text).toContain("Please skip the back yard next time.");
+    expect(copy!.text).toContain(`/customers/${ID.ann}?email=${row.id}`);
+    expect((await rowFor(id)).forwarded_at).toBeTruthy();
+    expect((await call("GET", "/email-replies/settings", "office")).body.lastAt).toBeTruthy();
+  });
+
+  it("reads the code from the address when the mail service doesn't spell it out", async () => {
+    const id = `to-${suffix}`;
+    await post({ MessageID: id, From: email("someone-else"), ToFull: [{ Email: `Reply+${ID.bobCode.toUpperCase()}@reply.replies.test` }] });
+    expect(await rowFor(id)).toMatchObject({ customer_id: ID.bob, matched_by: "code" });
+  });
+
+  it("with no code, goes by the sender's address when one customer has it", async () => {
+    const id = `sender-${suffix}`;
+    await post({ MessageID: id, From: `Bob <${email("bob").toUpperCase()}>`, Subject: "Question about my lawn", TextBody: "Can you come Friday?" });
+    expect(await rowFor(id)).toMatchObject({ customer_id: ID.bob, matched_by: "sender", status: "received", answers_log_id: null });
+    const items = await timeline("bob");
+    expect(items[0].body).toContain("Question about my lawn");
+    expect(items[0].body).toContain("Can you come Friday?");
+  });
+
+  it("matches a contact's or a bill to address too", async () => {
+    await pool.query("update customers set billing_email = $1 where id = $2", [email("ann-books"), ID.ann]);
+    const id = `billto-${suffix}`;
+    await post({ MessageID: id, From: email("ann-books") });
+    expect(await rowFor(id)).toMatchObject({ customer_id: ID.ann, matched_by: "sender" });
+  });
+
+  it("leaves it for the office when it can't tell: an address two customers share, or one nobody has", async () => {
+    sent.length = 0;
+    const shared = `shared-${suffix}`;
+    const stranger = `stranger-${suffix}`;
+    await post({ MessageID: shared, From: email("shared") });
+    await post({ MessageID: stranger, From: email("stranger"), FromName: "Sam Stranger", Subject: "Quote please", TextBody: "How much for a quarter acre?" });
+    expect(await rowFor(shared)).toMatchObject({ customer_id: null, matched_by: null, status: "received" });
+    const row = await rowFor(stranger);
+    expect(row).toMatchObject({ customer_id: null, status: "received" });
+
+    const list = (await call("GET", "/email-replies", "office")).body as any[];
+    expect(list.map((e) => e.id)).toEqual(expect.arrayContaining([row.id, (await rowFor(shared)).id]));
+    expect(list.every((e) => e.customer === null)).toBe(true);
+    expect((await call("GET", "/email-replies/count", "office")).body.unmatched).toBe(2);
+    const inbox = (await call("GET", "/notifications", "office")).body;
+    const note = (inbox.items ?? inbox).find((x: any) => /^Email from Sam Stranger/.test(x.title));
+    expect(note.link).toEqual({ screen: "email-replies", id: row.id });
+    // The copy says nobody was picked, and where to pick.
+    const copy = sent.find((m) => m.subject === "Sam Stranger: Quote please");
+    expect(copy!.text).toContain(`/email-replies?open=${row.id}`);
+
+    // The office says whose it is: now it's on that customer's timeline.
+    const before = (await timeline("cy")).length;
+    const a = await call("POST", `/email-replies/${row.id}/assign`, "office", { customerId: ID.cy });
+    expect(a.status, JSON.stringify(a.body)).toBe(200);
+    expect(await rowFor(stranger)).toMatchObject({ customer_id: ID.cy, matched_by: "office" });
+    expect((await timeline("cy")).length).toBe(before + 1);
+    expect((await call("GET", "/email-replies/count", "office")).body.unmatched).toBe(1);
+    // Not a customer of another company.
+    const theirs = (await call("POST", "/customers", "other", { firstName: "Zed", lastName: "Zane", email: email("zed") })).body.id;
+    expect((await call("POST", `/email-replies/${row.id}/assign`, "office", { customerId: theirs })).status).toBe(400);
+  });
+
+  it("keeps an out-of-office or a bounce, but shows it nowhere and forwards nothing", async () => {
+    sent.length = 0;
+    const before = (await timeline("ann")).length;
+    const ooo = `ooo-${suffix}`;
+    const bounce = `bounce-${suffix}`;
+    const subject = `oo-subject-${suffix}`;
+    await post({ MessageID: ooo, From: email("ann"), MailboxHash: ID.annCode, Subject: "Re: Invoice", Headers: [{ Name: "Auto-Submitted", Value: "auto-replied" }] });
+    await post({ MessageID: bounce, From: "MAILER-DAEMON@mail.replies.test", MailboxHash: ID.annCode, Subject: "Undeliverable: Invoice" });
+    await post({ MessageID: subject, From: email("ann"), Subject: "Automatic reply: Invoice from Replies Co" });
+    for (const id of [ooo, bounce, subject]) expect(await rowFor(id)).toMatchObject({ status: "auto" });
+    expect((await timeline("ann")).length).toBe(before);
+    // No copy, and nobody is told.
+    expect(sent).toHaveLength(0);
+    // A person who writes "Auto-Submitted: no" is a person.
+    const person = `person-${suffix}`;
+    await post({ MessageID: person, From: email("ann"), Headers: [{ Name: "Auto-Submitted", Value: "no" }] });
+    expect(await rowFor(person)).toMatchObject({ status: "received" });
+    // The office can look through what was set aside.
+    const auto = (await call("GET", "/email-replies?which=auto", "office")).body as any[];
+    expect(auto.map((e) => e.status)).toEqual(expect.arrayContaining(["auto"]));
+  });
+
+  it("sets spam aside unless it answers one of our emails", async () => {
+    const spam = `spam-${suffix}`;
+    const scored = `scored-${suffix}`;
+    const real = `real-${suffix}`;
+    await post({ MessageID: spam, From: email("spammer"), Headers: [{ Name: "X-Spam-Status", Value: "Yes" }] });
+    await post({ MessageID: scored, From: email("bob"), Headers: [{ Name: "X-Spam-Score", Value: "7.2" }] });
+    await post({ MessageID: real, From: email("bob"), MailboxHash: ID.bobCode, Headers: [{ Name: "X-Spam-Status", Value: "Yes" }, { Name: "X-Spam-Score", Value: "6.0" }] });
+    expect(await rowFor(spam)).toMatchObject({ status: "spam" });
+    expect(await rowFor(scored)).toMatchObject({ status: "spam" });
+    expect(await rowFor(real)).toMatchObject({ status: "received", matched_by: "code" });
+    // A message the sender's own domain disowns isn't taken for the customer's; one it only doubts is.
+    const forged = `forged-${suffix}`;
+    const soft = `soft-${suffix}`;
+    await post({ MessageID: forged, From: email("bob"), Headers: [{ Name: "Received-SPF", Value: "Fail (sender SPF not authorized) identity=mailfrom" }] });
+    await post({ MessageID: soft, From: email("bob"), Headers: [{ Name: "Received-SPF", Value: "Softfail (domain owner discourages use of this host)" }] });
+    expect(await rowFor(forged)).toMatchObject({ status: "spam" });
+    expect(await rowFor(soft)).toMatchObject({ status: "received", matched_by: "sender" });
+  });
+
+  it("refuses a wrong address before reading what was sent", async () => {
+    // Far over the size limit: a known address would answer "too large"; an unknown one is turned away first.
+    const res = await app.inject({ method: "POST", url: "/email-in/postmark/not-a-real-one-not-a-real-one", headers: { "content-type": "application/json", "content-length": String(60 * 1024 * 1024) }, payload: "{}" });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it("takes the same email in once, however often it's sent", async () => {
+    const id = `twice-${suffix}`;
+    sent.length = 0;
+    expect(await post({ MessageID: id, From: email("bob") })).toBe(200);
+    expect(await post({ MessageID: id, From: email("bob") })).toBe(200);
+    expect((await pool.query("select count(*)::int as n from customer_emails where provider_id = $1", [id])).rows[0].n).toBe(1);
+    expect(sent.filter((m) => m.to === email("frontdesk"))).toHaveLength(1);
+  });
+
+  it("doesn't take another company's code as its own", async () => {
+    // The other company turns replies on and gets Ann's code posted to its address.
+    const theirs = (await call("PUT", "/email-replies/settings", "other", { on: true, domain: "reply.other.test" })).body;
+    const id = `cross-${suffix}`;
+    await post({ MessageID: id, From: email("nobody"), MailboxHash: ID.annCode }, new URL(theirs.hookAddress).pathname.replace(/^.*(?=\/email-in\/)/, ""));
+    const row = await rowFor(id);
+    expect(row.company_id).not.toBe(ID.company);
+    expect(row).toMatchObject({ customer_id: null, answers_log_id: null });
+  });
+
+  it("stops handing out reply addresses when turned off, yet still takes replies to earlier emails", async () => {
+    await call("PUT", "/email-replies/settings", "owner", { on: false });
+    expect((await invoiceTo("ann")).replyTo).toBe(email("frontdesk"));
+    const id = `late-${suffix}`;
+    expect(await post({ MessageID: id, From: email("ann"), MailboxHash: ID.annCode })).toBe(200);
+    expect(await rowFor(id)).toMatchObject({ customer_id: ID.ann, matched_by: "code" });
+    await call("PUT", "/email-replies/settings", "owner", { on: true });
+  });
+
+  it("forwards nothing when the office turned the copy off", async () => {
+    await call("PUT", "/email-replies/settings", "owner", { forward: false });
+    sent.length = 0;
+    await post({ From: email("ann"), MailboxHash: ID.annCode });
+    expect(sent.filter((m) => m.to === email("frontdesk"))).toHaveLength(0);
+    expect((await last()).forwarded_at).toBeNull();
+    await call("PUT", "/email-replies/settings", "owner", { forward: true });
+  });
+
+  it("doesn't email the same inbox twice: the copy is enough for someone whose address is the office's", async () => {
+    // Managers with no phone app hear by email. The owner's address is also the office's here.
+    await pool.query("update companies set email = $1 where id = $2", [email("owner").toUpperCase(), ID.company]);
+    sent.length = 0;
+    await post({ From: email("ann"), MailboxHash: ID.annCode, Subject: "Re: one inbox" });
+    const toOwner = sent.filter((m) => m.to.toLowerCase() === email("owner"));
+    expect(toOwner.map((m) => m.subject)).toEqual(["Ann Archer: Re: one inbox"]);
+    expect(sent.filter((m) => m.to === email("office")).map((m) => m.subject)).toEqual(["Email from Ann Archer"]);
+    await pool.query("update companies set email = $1 where id = $2", [email("frontdesk"), ID.company]);
+  });
+});
+
+describe("The email in full", () => {
+  const pdf = Buffer.from("%PDF-1.4 made up for a test");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  let id = "";
+
+  it("keeps the message as formatted and its files, and shows them safely", async () => {
+    sent.length = 0;
+    const mid = `full-${suffix}`;
+    await post({
+      MessageID: mid, From: email("ann"), MailboxHash: ID.annCode, Subject: "Re: Invoice", StrippedTextReply: "Photo attached.",
+      TextBody: "Photo attached.\n\n> Your invoice is ready.",
+      HtmlBody: `<div onclick="steal()">Photo <b>attached</b>.<script>alert(1)</script><img src="cid:pic1@mail" alt="weeds"><img src="https://tracker.example/open.gif" alt="logo">
+        <a href="https://example.com/x">a link</a><a href="javascript:alert(1)">bad</a><iframe src="https://example.com"></iframe><form action="https://example.com"><input name="x"></form>
+        <blockquote style="color:#555;position:fixed">Your invoice is ready.</blockquote></div>`,
+      Attachments: [
+        { Name: "estimate.pdf", Content: pdf.toString("base64"), ContentType: "application/pdf", ContentLength: pdf.length },
+        { Name: "weeds.png", Content: png.toString("base64"), ContentType: "image/png", ContentLength: png.length, ContentID: "<pic1@mail>" },
+        { Name: "page.html", Content: Buffer.from("<script>alert(1)</script>").toString("base64"), ContentType: "text/html", ContentLength: 25 },
+      ],
+    });
+    id = (await rowFor(mid)).id;
+    const items = await timeline("ann");
+    expect(items[0].body).toContain("📎 2 files");
+
+    const e = (await call("GET", `/email-replies/${id}`, "office")).body;
+    expect(e).toMatchObject({ reply: "Photo attached.", subject: "Re: Invoice", customer: { id: ID.ann, name: "Ann Archer" } });
+    expect(e.text).toContain("> Your invoice is ready.");
+    expect(e.answers.subject).toMatch(/invoice/i);
+    // Nothing that runs, nothing fetched from outside, and the picture set inside it shown from its file.
+    expect(e.html).toContain("<b>attached</b>");
+    expect(e.html).toContain(`src="data:image/png;base64,${png.toString("base64")}"`);
+    expect(e.html).toContain("[picture: logo]");
+    expect(e.html).toContain('target="_blank"');
+    expect(e.html).toContain("color:#555");
+    for (const bad of ["<script", "onclick", "tracker.example", "javascript:", "<iframe", "<form", "<input", "position"]) expect(e.html, bad).not.toContain(bad);
+    // The picture shown inside isn't listed again.
+    expect(e.files.map((f: any) => f.name).sort()).toEqual(["estimate.pdf", "page.html"]);
+
+    // The copy to the office carries the files.
+    const copy = sent.find((m) => m.to === email("frontdesk"));
+    expect(copy!.attachments?.map((a) => a.filename).sort()).toEqual(["estimate.pdf", "page.html", "weeds.png"]);
+  });
+
+  it("gives a file back whole; a kind that could run is only ever saved, never opened", async () => {
+    const e = (await call("GET", `/email-replies/${id}`, "office")).body;
+    const file = (name: string) => e.files.find((f: any) => f.name === name).id;
+    const got = await app.inject({ method: "GET", url: `/email-replies/${id}/files/${file("estimate.pdf")}`, headers: { authorization: `Bearer ${T.office}` } });
+    expect(got.statusCode).toBe(200);
+    expect(got.headers["content-type"]).toBe("application/pdf");
+    expect(String(got.headers["content-disposition"])).toMatch(/^inline/);
+    expect(Buffer.compare(got.rawPayload, pdf)).toBe(0);
+    const page = await app.inject({ method: "GET", url: `/email-replies/${id}/files/${file("page.html")}`, headers: { authorization: `Bearer ${T.office}` } });
+    expect(page.headers["content-type"]).toBe("application/octet-stream");
+    expect(String(page.headers["content-disposition"])).toMatch(/^attachment/);
+    expect(page.headers["x-content-type-options"]).toBe("nosniff");
+  });
+
+  it("marks it read when opened", async () => {
+    expect((await pool.query("select read_at from customer_emails where id = $1", [id])).rows[0].read_at).toBeTruthy();
+    expect((await timeline("ann")).find((i) => i.emailId === id)).toBeTruthy();
+  });
+
+  it("is the company's alone", async () => {
+    expect((await call("GET", `/email-replies/${id}`, "other")).status).toBe(404);
+    expect((await call("GET", `/email-replies/${id}`, "tech")).status).toBe(403);
+    expect((await call("POST", `/email-replies/${id}/discard`, "other")).status).toBe(404);
+  });
+
+  it("can be set aside and brought back", async () => {
+    const before = (await timeline("ann")).length;
+    expect((await call("POST", `/email-replies/${id}/discard`, "office")).body.status).toBe("discarded");
+    expect((await timeline("ann")).length).toBe(before - 1);
+    expect(((await call("GET", "/email-replies?which=discarded", "office")).body as any[]).map((e) => e.id)).toContain(id);
+    expect((await call("POST", `/email-replies/${id}/restore`, "office")).body.status).toBe("received");
+    expect((await timeline("ann")).length).toBe(before);
+  });
+
+  it("makes plain words from a message that came only as formatted", async () => {
+    const mid = `htmlonly-${suffix}`;
+    await post({ MessageID: mid, From: email("bob"), TextBody: "", HtmlBody: "<p>Hello there</p><p>Second &amp; last line</p>" });
+    const row = await rowFor(mid);
+    expect(row.text).toBe("Hello there\nSecond & last line");
+    expect((await timeline("bob"))[0].body).toContain("Hello there");
+  });
+
+  it("skips a file that's too big, and still keeps the email", async () => {
+    const mid = `big-${suffix}`;
+    const big = Buffer.alloc(16 * 1024 * 1024, 1).toString("base64");
+    expect(await post({ MessageID: mid, From: email("bob"), Attachments: [{ Name: "huge.bin", Content: big, ContentType: "application/octet-stream" }, { Name: "ok.pdf", Content: pdf.toString("base64"), ContentType: "application/pdf" }] })).toBe(200);
+    const e = (await call("GET", `/email-replies/${(await rowFor(mid)).id}`, "office")).body;
+    expect(e.files.map((f: any) => f.name)).toEqual(["ok.pdf"]);
+  });
+});
