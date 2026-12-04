@@ -15,7 +15,7 @@ export type Draft = { id?: string; date: string; keys: string[]; start: PointCho
 const asChoice = (p: DRoute["start"]): PointChoice => (p.kind === "none" ? { kind: "none" } : p.kind === "company" ? { kind: "company" } : { kind: p.kind as PointChoice["kind"], label: p.label, lat: p.lat, lng: p.lng });
 
 /** The route being built: its stops in order, its ends, and each drive measured as it changes. */
-export function useRouteDraft(o: { board: Board | null; toast: (text: string, bad?: boolean) => void; defaults: { start: PointChoice; end: PointChoice; startTime: string }; onDefaults: (d: { start: PointChoice; end: PointChoice; startTime: string }) => void }) {
+export function useRouteDraft(o: { board: Board | null; toast: (text: string, bad?: boolean) => void; defaults: { start: PointChoice; end: PointChoice; startTime: string }; onDefaults: (d: { start: PointChoice; end: PointChoice; startTime: string }) => void ; /** The map in its own window: the board measures the drives and says them, so this side never asks. */ passive?: boolean }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [measuring, setMeasuring] = useState(false);
@@ -27,6 +27,7 @@ export function useRouteDraft(o: { board: Board | null; toast: (text: string, ba
   useEffect(() => {
     if (!draft) { setPreview(null); return; }
     if (!draft.keys.length) { setPreview(null); return; }
+    if (latest.current.passive) return;
     let off = false;
     setMeasuring(true);
     const timer = setTimeout(async () => {
@@ -46,12 +47,15 @@ export function useRouteDraft(o: { board: Board | null; toast: (text: string, ba
   const change = useCallback((patch: Partial<Draft>, keepOptimized = false) => setDraft((d) => (d ? { ...d, ...patch, dirty: true, optimized: keepOptimized ? d.optimized : false } : d)), []);
   const api2 = {
     draft, preview, measuring, working,
+    /** The route as the other window has it (the map in its own window, and the board it belongs to). */
+    load(d: Draft | null) { setDraft(d); },
+    loadPreview(p: Preview | null) { setPreview(p); },
     /** A new route from the selection (stops already routed keep their saved order first), or a saved route reopened whole. */
-    begin(keys: string[], date: string, route?: DRoute, curbside = false) {
+    begin(keys: string[], date: string, route?: DRoute, curbside = false, board: Board | null = null) {
       if (route) setDraft({ id: route.id, date: route.date, keys: route.stops.map((s) => s.key), start: asChoice(route.start), end: asChoice(route.end), startTime: route.startTime, pinnedFirst: route.pinnedFirst, curbside: route.curbside, dirty: false, optimized: false });
       // A new route starts from the company's choice for curbside arrival, and when its crew's day starts (stops of one crew).
       else {
-        const b = latest.current.board;
+        const b = board ?? latest.current.board;
         const crewIds = new Set(keys.map((k) => b?.events.find((e) => e.key === k)?.crewId ?? null));
         const crew = crewIds.size === 1 ? b?.crews.find((c) => c.id === [...crewIds][0]) : undefined;
         setDraft({ date, keys: keys.slice(0, DISPATCH_ROUTE_MAX), ...latest.current.defaults, ...(crew ? { startTime: crewStartOn(b?.starts, crew, date) } : {}), pinnedFirst: false, curbside, dirty: true, optimized: false });

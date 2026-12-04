@@ -2422,9 +2422,27 @@ map. It shows work orders and to-dos.
 - **Map Codes** (the map button left of Custom areas, once some are drawn): shades each map code's area under the
   pins and routes, dashed in its colour with its code in the middle. Click it to switch them off or on; your browser
   remembers the choice. The first dispatch board's map has the same **Map Codes** switch in its bar.
+- **Pop the map out** (the last button at the top right of the map, also under **View**): the map opens in a
+  window of its own, for a second monitor, with all its tools: address search, Map Codes, custom areas, the lasso,
+  zoom, **Color events by**, and a **Map settings** button for trucks, route order and satellite view. The board
+  gives the room to the list and shows a slim panel, **The map is open in its own window**.
+  - **The two windows stay in step.** The day, filters, search and colors are the same in both. Tick rows on the
+    board and their pins light up; click or lasso pins in the map window and the rows are picked on the board.
+    **Zoom to location** on a row moves the map window.
+  - **Building a route** works across both: start it on the board, and the map window shows the numbered stops and
+    the route line. Click a pin there to add or remove a stop. Right-click a pin for its menu; **View** opens the
+    work order panel in the map window.
+  - **To get the map back:** **Bring it back here** on the board, the last button at the top right of the map
+    window, closing the map window, or choosing **Map** on the board. In **Table** layout the board shows a note in
+    the top row instead of the panel. **Show it** brings the map window to the front.
+  - The board finds its map window again after a reload. If the board is closed or goes to another page, the map
+    window says **No dispatch board is open with this map** and offers to open one. The window's size and place
+    are remembered.
+  - If nothing opens, the browser blocked the pop-up: allow pop-ups for the site and press the button again.
+    Printing the map needs the map on the board, so bring it back first.
 - **Waitlist panel:** the waiting list beside the day; add one to the day you're looking at.
 - **Print:** the route map, turn-by-turn directions (with real roads on), or the list of stops.
-- Not in this copy yet: opening the map in its own window, traffic, and custom-field columns.
+- Not in this copy yet: custom-field columns.
 
 ## Calendar
 

@@ -56,7 +56,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   // The browser tab shows the company's name (re-applied on navigation in case Next resets it).
   const companyName = me?.company.name;
   useEffect(() => {
-    if (companyName) document.title = companyName;
+    if (companyName) document.title = pathMatches(path, "/dispatch-beta/map") ? `Dispatch map · ${companyName}` : companyName;
   }, [companyName, path]);
 
   useEffect(() => {
@@ -108,6 +108,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     });
   };
   const fullPage = pathMatches(path, "/dispatch-beta");
+  // New Dispatch's map in a window of its own: the map alone, with no menus around it.
+  if (pathMatches(path, "/dispatch-beta/map")) return <HelpProvider><main className="main main-full main-window">{children}</main><Tips /></HelpProvider>;
   const renderItem = (i: NavItem, onPick: () => void) => {
     const active = itemMatches(path, i) || (i.href === "/payroll" && (path.startsWith("/pay-periods") || path.startsWith("/tax-forms")));
     if (i.href === "/accounting" && booksUrl) {

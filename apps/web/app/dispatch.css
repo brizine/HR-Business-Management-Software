@@ -38,6 +38,16 @@
 /* The page fills the window under the top bar. */
 .main.main-full { padding: 0; display: flex; flex-direction: column; min-height: 0; }
 .dx-page { display: flex; flex-direction: column; gap: 16px; height: calc(100vh - 56px); padding: 16px 24px; background: var(--dx-bg); min-height: 0; position: relative; }
+/* The map in a window of its own: no top bar above it, so it takes the whole window. */
+.dx-page.dx-mapwin { height: 100vh; padding: 8px 12px 12px; gap: 8px; }
+.dx-mapwin-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 32px; font-size: 14px; }
+.dx-mapwin .dx-work { top: 0; }
+.dx-mapgone { flex: 0 0 248px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; text-align: center; font-size: 14px; color: var(--dx-muted); background: var(--dx-card); border: 1px solid var(--dx-line); border-radius: 12px; }
+.dx-mapgone span { max-width: 170px; line-height: 1.4; }
+.dx-mapgone .dx-btn { width: 100%; justify-content: center; color: var(--dx-text); }
+.dx-chip.mapout { height: 28px; gap: 8px; padding: 0 10px; border: 1px solid var(--dx-line); background: var(--dx-card); font-size: 13px; }
+.dx-chip.warn { height: 26px; padding: 0 10px; background: #fef3c7; color: #78350f; font-size: 13px; }
+.dx-chip.warn a { color: inherit; text-decoration: underline; margin-left: 4px; }
 
 /* Buttons */
 .dx-btn { height: 28px; padding: 0 12px; border: 1px solid var(--dx-line); border-radius: 6px; background: var(--dx-card); color: var(--dx-text); font-weight: 600; font-size: 14px; line-height: 16px; display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; text-decoration: none; }
@@ -464,6 +474,11 @@ textarea.dx-input { height: auto; padding: 8px 10px; resize: vertical; }
   .dx-page { height: auto; min-height: calc(100vh - 56px); padding: 12px; gap: 12px; }
   .dx-body { flex-direction: column; }
   .dx-mapwrap { order: -1; flex: none; height: 44vh; }
+  .dx-mapgone { order: -1; flex: none; flex-direction: row; flex-wrap: wrap; padding: 10px 12px; gap: 10px; }
+  .dx-mapgone span { max-width: none; }
+  .dx-mapgone .dx-btn { width: auto; }
+  .dx-page.dx-mapwin { height: 100vh; min-height: 0; padding: 8px; }
+  .dx-page.dx-mapwin .dx-mapwrap { flex: 1 1 0; height: auto; }
   .dx-list { flex: none; max-height: 70vh; }
   .dx-waitlist { flex: none; max-height: 60vh; }
   .dx-head-left, .dx-head-right { flex: none; }

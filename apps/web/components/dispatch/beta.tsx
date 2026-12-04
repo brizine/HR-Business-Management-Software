@@ -13,14 +13,15 @@ import { BulkText } from "@/components/texting";
 import {
   COLOR_MODES, COLOR_MODE_LABELS, FILTER_DEFS, SELECTED_COLOR, applyFilters, assignmentText, buildLanes, dateLabel, dispatchApi, dollars, endOfMonth, eventColor,
   eventHours, eventHref, filterOptions, hiddenCounts, hoursBoth, monthDay, plusDays, relativeDay, startOfMonth, startOfWeek, time12, trim1, useBoard, wholeDollars,
-  type Area, type Board, type ColorMode, type DEvent, type DRoute, type Filters, type Lane, type Truck,
+  type Area, type Board, type ColorMode, type DEvent, type DRoute, type Filters, type Lane, type Preview, type Truck,
 } from "./data";
 import { DispatchMap, type MapFlag, type MapHandle, type MapLine, type MapPin } from "./map";
+import { useMapWindow, useShared, type LinkMessage, type WindowRole } from "./map-window";
 import { Check, Dialog, Ico, MenuItem, MiniCal, Pop, Seg, Toasts, anchorOf, useToasts } from "./beta-parts";
 import {
   AssignDialog, ConfirmDialog, EventMenu, NotesButton, RescheduleDialog, SkipDialog, StatusPill, TypeIcon, WaitlistDialog, WorkView, pad2, type EventAction,
 } from "./beta-dialogs";
-import { FutureDialog, RouteBanner, RouteFooter, RouteList, useRouteDraft, type PointChoice } from "./beta-route";
+import { FutureDialog, RouteBanner, RouteFooter, RouteList, useRouteDraft, type Draft, type PointChoice } from "./beta-route";
 import { AreasPanel, PrintDialog, SettingsDialog, WaitlistPanel, type PrintKind } from "./beta-more";
 
 /**
@@ -71,6 +72,11 @@ const DEFAULT_PREFS: Prefs = {
   color: "routing", showOrder: true, showTrucks: false, satellite: false, areas: [], mapCodes: true, eta: 0, route: { start: { kind: "company" }, end: { kind: "company" }, startTime: "08:00" }, skipUnrouteAsk: false,
 };
 
+/** What the board and the map in its own window keep the same. The list's own choices (columns, table or board) stay with the board. */
+const SHARED_PREFS = ["mode", "date", "customTo", "filters", "card", "color", "showOrder", "showTrucks", "satellite", "areas", "mapCodes", "eta", "route", "skipUnrouteAsk"] as const satisfies readonly (keyof Prefs)[];
+const sharedPrefs = (p: Prefs): Partial<Prefs> => Object.fromEntries(SHARED_PREFS.map((k) => [k, p[k]]));
+type Shared = { prefs: Partial<Prefs>; search: string; selected: string[]; draft: Draft | null; preview: Preview | null; picking: "start" | "end" | null };
+
 const sortValue = (e: DEvent, key: string, board: Board): string | number => {
   switch (key) {
     case "stop": return e.route ? e.route.order : 9999;
@@ -85,7 +91,9 @@ const sortValue = (e: DEvent, key: string, board: Board): string | number => {
   }
 };
 
-export function BetaDispatch() {
+export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
+  /** This is the map in a window of its own: the map and its tools, kept in step with the board it came from. */
+  const inMap = role === "map";
   const router = useRouter();
   const { me, can } = useAuth();
   const isAdmin = can("admin", "customers");
@@ -93,7 +101,8 @@ export function BetaDispatch() {
   const [prefs, setPrefsState] = useState<Prefs>(DEFAULT_PREFS);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => { const saved = readLocal<Partial<Prefs>>("dx-prefs", {}); setPrefsState({ ...DEFAULT_PREFS, ...saved, order: [...(saved.order ?? []).filter((k) => COLUMNS.some((c) => c.key === k)), ...COLUMNS.map((c) => c.key).filter((k) => !(saved.order ?? []).includes(k))] }); setLoaded(true); }, []);
-  const setPrefs = (patch: Partial<Prefs>) => setPrefsState((p) => { const next = { ...p, ...patch }; writeLocal("dx-prefs", next); return next; });
+  // Only what changed is written, over what is kept: the board and the map window each keep parts the other doesn't show.
+  const setPrefs = (patch: Partial<Prefs>) => { setPrefsState((p) => ({ ...p, ...patch })); writeLocal("dx-prefs", { ...readLocal<Partial<Prefs>>("dx-prefs", {}), ...patch }); };
 
   const { toasts, toast } = useToasts();
   const [todayGuess] = useState(() => new Date().toLocaleDateString("en-CA"));
@@ -105,7 +114,7 @@ export function BetaDispatch() {
     return { from: anchor, to: anchor };
   }, [prefs.mode, anchor, prefs.customTo]);
   const oneDay = range.from === range.to;
-  const route = useRouteDraft({ board: null, toast, defaults: prefs.route, onDefaults: (r) => setPrefs({ route: r }) });
+  const route = useRouteDraft({ board: null, toast, defaults: prefs.route, onDefaults: (r) => setPrefs({ route: r }), passive: inMap });
   const routing = !!route.draft;
   const board = useBoard(loaded ? range.from : null, loaded ? range.to : null, routing);
   const b = board.data;
@@ -178,7 +187,58 @@ export function BetaDispatch() {
   const codeOutlines = useApi<{ codes: { code: string; color: string; outline: [number, number][][][] }[] }>(hasCodes && prefs.mapCodes ? "/map-codes" : null);
   const shownCodes = useMemo(() => (hasCodes && prefs.mapCodes ? codeOutlines.data?.codes ?? [] : []), [hasCodes, prefs.mapCodes, codeOutlines.data]);
 
-  const reload = () => board.reload(true);
+  /* ── The map in a window of its own ── */
+  const onLink = useRef<(m: LinkMessage<Shared>) => void>(() => {});
+  const link = useMapWindow<Shared>({ role, onMessage: (m) => onLink.current(m) });
+  const { share, heard, speaking } = useShared<Shared>(link.send, !inMap);
+  /** The board, while its map is out in the other window: the list takes the whole board. */
+  const out = !inMap && link.linked;
+  const layout: Prefs["layout"] = inMap ? "map" : out ? "list" : prefs.layout;
+  /** Split, with the map out: a slim panel stands where the map was. */
+  const gone = out && prefs.layout !== "list";
+  const take = (patch: Partial<Shared>) => {
+    heard(patch);
+    if (patch.prefs) setPrefsState((p) => ({ ...p, ...patch.prefs }));
+    if (patch.search !== undefined) setSearch(patch.search);
+    if (patch.selected) setSelected(new Set(patch.selected));
+    if (patch.draft !== undefined) route.load(patch.draft);
+    if (patch.preview !== undefined) route.loadPreview(patch.preview);
+    if (patch.picking !== undefined) setPicking(patch.picking);
+  };
+  onLink.current = (m) => {
+    if (inMap) {
+      // A map window first hears what its board shows; from then on each says what it changes.
+      if (m.t === "state") { take(m.state); speaking.current = true; }
+      else if (m.t === "patch") take(m.patch);
+      else if (m.t === "fly") mapRef.current?.flyTo(m.lat, m.lng, m.zoom);
+    } else if (m.t === "hello" || m.t === "here") {
+      link.send({ t: "state", state: { prefs: sharedPrefs(prefs), search, selected: [...selected].sort(), draft: route.draft, preview: route.preview, picking } });
+    } else if (m.t === "patch") {
+      // The drives are measured here, so the map window's word on them isn't taken.
+      const { preview: _measuredHere, ...rest } = m.patch;
+      take(rest);
+    }
+    if (m.t === "changed") { if (m.what === "areas") areas.reload(); else board.reload(true); }
+  };
+  useEffect(() => { if (loaded) share("prefs", sharedPrefs(prefs)); }, [loaded, prefs, share]);
+  useEffect(() => share("search", search), [search, share]);
+  useEffect(() => share("selected", [...selected].sort()), [selected, share]);
+  useEffect(() => share("draft", route.draft), [route.draft, share]);
+  useEffect(() => { if (!inMap) share("preview", route.preview); }, [inMap, route.preview, share]);
+  useEffect(() => share("picking", picking), [picking, share]);
+  const popOut = () => {
+    if (!link.open()) { toast("Your browser blocked the new window. Allow pop-ups for this site, then press the button again.", true); return; }
+    // From the map-only layout the board keeps its list, so there is something to work with here.
+    if (prefs.layout === "map") setPrefs({ layout: "split" });
+  };
+  /** The map window closes itself; opened by its address instead of from a board, it goes to the board. */
+  const dock = () => { window.close(); setTimeout(() => { if (!window.closed) window.location.href = "/dispatch-beta"; }, 200); };
+  // A map window that no board answers says so, once it has had time to ask.
+  const [asked, setAsked] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setAsked(true), 1500); return () => clearTimeout(timer); }, []);
+
+  // What is saved in one window is read again in the other.
+  const reload = () => { link.send({ t: "changed", what: "events" }); return board.reload(true); };
   const act = async (fn: () => Promise<unknown>, ok?: string) => {
     try { await fn(); if (ok) toast(ok); await reload(); return true; } catch (e) { toast((e as Error).message, true); await reload(); return false; }
   };
@@ -212,12 +272,17 @@ export function BetaDispatch() {
     setDialog({ kind: how, customerIds: ids, audience: ids.length === 1 ? events.find((e) => e.customer)!.customer!.name : `Customers (${ids.length})` });
   };
   const onAction = (e: DEvent, a: EventAction) => {
-    if (a === "view") { if (prefs.list === "board" || routing) setViewing(e.key); else router.push(eventHref(e)); }
-    else if (a === "zoom") { if (e.location?.lat != null && e.location.lng != null) { if (prefs.layout === "list") setPrefs({ layout: "split" }); setTimeout(() => mapRef.current?.flyTo(e.location!.lat!, e.location!.lng!), 60); } }
+    if (a === "view") { if (inMap || prefs.list === "board" || routing) setViewing(e.key); else router.push(eventHref(e)); }
+    else if (a === "zoom") {
+      if (e.location?.lat == null || e.location.lng == null) return;
+      if (out) { link.send({ t: "fly", lat: e.location.lat, lng: e.location.lng }); link.focus(); return; }
+      if (prefs.layout === "list") setPrefs({ layout: "split" });
+      setTimeout(() => mapRef.current?.flyTo(e.location!.lat!, e.location!.lng!), 60);
+    }
     else if (a === "open" || a === "skipped" || a === "completed") askStatus([e], a);
     else if (a === "assign" || a === "reschedule" || a === "delete") setDialog({ kind: a, keys: [e.key] });
     else if (a === "duplicate") void act(() => dispatchApi.duplicate([e.key]), "Event duplicated");
-    else if (a === "edit") window.open(eventHref(e, true), routing ? "_blank" : "_self");
+    else if (a === "edit") window.open(eventHref(e, true), routing || inMap ? "_blank" : "_self");
     else if (a === "text" || a === "email") contact([e], a);
     else if (a === "unroute") void act(() => dispatchApi.unroute([e.key]), "Removed from its route");
   };
@@ -229,18 +294,19 @@ export function BetaDispatch() {
     if (oneRoute && picked.every((e) => e.route?.id === oneRoute.id)) return route.begin([], range.from, oneRoute);
     // Stops already on a route come first, in their saved order.
     const ordered = [...picked].sort((a, c) => (a.route && c.route ? a.route.id.localeCompare(c.route.id) || a.route.order - c.route.order : a.route ? -1 : c.route ? 1 : 0));
-    route.begin(ordered.map((e) => e.key), range.from, undefined, !!b?.settings.curbside);
+    route.begin(ordered.map((e) => e.key), range.from, undefined, !!b?.settings.curbside, b);
     setViewing(null);
   };
   const exitRoute = () => (route.draft?.dirty && (route.draft.id || route.draft.keys.length) ? setDialog({ kind: "discard", keys: [] }) : route.exit());
   const wasRouting = useRef(false);
   useEffect(() => { if (wasRouting.current && !routing) { clear(); reload(); setPicking(null); } wasRouting.current = routing; /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [routing]);
   useEffect(() => {
-    if (!routing) return;
+    // Closing the map window loses nothing: the route being built stays with the board.
+    if (!routing || inMap) return;
     const warn = (e: BeforeUnloadEvent) => { if (route.draft?.dirty) e.preventDefault(); };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [routing, route.draft?.dirty]);
+  }, [routing, inMap, route.draft?.dirty]);
 
   /* ── The map's pins and lines ── */
   const colorOf = (e: DEvent) => (b ? eventColor(e, prefs.color, b) : { colors: ["#78716c"], label: "" });
@@ -461,140 +527,56 @@ export function BetaDispatch() {
     { label: "Move to waitlist", icon: "hourglass", onClick: () => setDialog({ kind: "waitlist", keys: picked.map((e) => e.key) }) },
     { label: "Delete", icon: "trash", danger: true, onClick: () => setDialog({ kind: "delete", keys: picked.map((e) => e.key) }) },
   ];
-  const wide = prefs.layout === "list";
+  const wide = layout === "list";
 
-  return (
-    <div className={`dx dx-page layout-${prefs.layout}${routing ? " routing" : ""}${waitlist ? " with-waitlist" : ""}`}>
-      {/* ── Header ── */}
-      <div className="dx-head">
-        <div className="dx-head-left">
-          <div className="dx-group">
-            <button type="button" className="dx-group-btn" aria-label={`Change view, currently ${prefs.mode[0].toUpperCase()}${prefs.mode.slice(1)}`} disabled={routing} onClick={(e) => setMenu({ what: "mode", at: anchorOf(e.currentTarget) })}><Ico name="calendar" /><strong>{prefs.mode[0].toUpperCase() + prefs.mode.slice(1)}</strong><Ico name="down" size={14} /></button>
-            <button type="button" className="dx-group-btn date" aria-label="Pick a date to jump to" disabled={routing} onClick={(e) => setMenu({ what: "date", at: anchorOf(e.currentTarget) })}>{rangeLabel}</button>
-          </div>
-          <button type="button" className="dx-sq" aria-label={`Previous ${unit}`} disabled={routing} onClick={() => move(-1)}><Ico name="left" /></button>
-          <button type="button" className="dx-sq text" disabled={routing} onClick={() => setPrefs({ date: null, ...(prefs.mode === "custom" ? { mode: "day" as Mode } : {}) })}>Today</button>
-          <button type="button" className="dx-sq" aria-label={`Next ${unit}`} disabled={routing} onClick={() => move(1)}><Ico name="right" /></button>
+  /* ── The map and its tools: in the board, or alone in a window of its own ── */
+  const mapView = (
+    <div className="dx-mapwrap">
+      <DispatchMap ref={mapRef} pins={pins} lines={lines} flags={flags} areas={shownAreas} codes={shownCodes} trucks={trucks} addressPin={address} showNumbers={prefs.showOrder} satellite={prefs.satellite}
+        fitKey={`${range.from}|${range.to}|${JSON.stringify(prefs.filters)}|${b ? 1 : 0}|${routing ? `${route.draft!.id ?? "new"}${route.preview ? 1 : 0}` : ""}`}
+        lasso={lasso && !routing} onLasso={(keys) => { setSelected(new Set([...selected, ...keys])); setLasso(false); if (keys.length) toast(`${keys.length} added to the selection`); }}
+        onPin={(keys, o) => { if (routing) { for (const k of keys) route.toggle(k); } else if (keys.length === 1 && !o.additive) pick(keys[0]); else { const n = new Set(selected); const allOn = keys.every((k) => n.has(k)); for (const k of keys) if (allOn) n.delete(k); else n.add(k); setSelected(n); } }}
+        onPinMenu={(key, x, y) => { if (!routing) setEventMenu({ key, at: { x, y }, withView: true }); else if (route.draft!.keys.includes(key)) setEventMenu({ key, at: { x, y } }); }}
+        drawing={drawing} onDrawPoint={(pt) => setDrawing((d) => (d ? [...d, pt] : d))}
+        picking={!!picking} onPick={(pt) => { const p: PointChoice = { kind: "custom", label: `${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}`, lat: pt.lat, lng: pt.lng }; if (picking === "end") route.setEnd(p); else route.setStart(p); setPicking(null); }}>
+        <div className="dx-map-tools tl">
+          <button type="button" className={`dx-map-btn${addressOpen ? " on" : ""}`} aria-label="Search for an address" title="Search for an address" onClick={() => setAddressOpen(!addressOpen)}><Ico name="pin" /></button>
+          {addressOpen && (
+            <form className="dx-address" onSubmit={async (e) => { e.preventDefault(); if (addressText.trim().length < 3) return; setAddressError(null); try { const r = await api<{ lat: number; lng: number; label: string }>(`/dispatch/locate?q=${encodeURIComponent(addressText.trim())}`); setAddress(r); mapRef.current?.flyTo(r.lat, r.lng, 16); } catch { setAddressError("Couldn't find that address."); } }}>
+              <input value={addressText} onChange={(e) => setAddressText(e.target.value)} placeholder="Search an address…" aria-label="Search an address" autoFocus />
+              {(address || addressText) && <button type="button" aria-label="Clear" onClick={() => { setAddress(null); setAddressText(""); setAddressError(null); }}><Ico name="x" size={14} /></button>}
+              {addressError && <span className="dx-address-error">{addressError}</span>}
+            </form>
+          )}
         </div>
-        <div className="dx-head-mid">
-          <Seg value={prefs.layout} onChange={(v) => setPrefs({ layout: v })} options={[{ value: "list", label: listLabel, icon: prefs.list === "table" ? "table" : "board" }, { value: "split", label: "Split", icon: "split" }, { value: "map", label: "Map", icon: "map" }]} />
-          <button type="button" className={`dx-sq text waitbtn${waitlist ? " on" : ""}`} aria-label="Waitlist" onClick={() => setWaitlist(!waitlist)}><Ico name="hourglass" />Waitlist{!!b?.waiting && <span className="dx-count">{b.waiting}</span>}</button>
+        <div className="dx-map-tools tr">
+          {hasCodes && <button type="button" className={`dx-map-btn${prefs.mapCodes ? " on" : ""}`} aria-label="Map Codes" aria-pressed={prefs.mapCodes} title={prefs.mapCodes ? "Map Codes: shown. Click to hide the map code areas" : "Map Codes: hidden. Click to shade the map code areas"} onClick={() => setPrefs({ mapCodes: !prefs.mapCodes })}><Ico name="map" /></button>}
+          <button type="button" className={`dx-map-btn${areasOpen ? " on" : ""}`} aria-label="Custom areas" title="Custom areas" onClick={() => setAreasOpen(!areasOpen)}><Ico name="shapes" /></button>
+          <button type="button" className={`dx-map-btn${lasso ? " on" : ""}`} aria-label="Lasso select" title={routing ? "The lasso isn't available while you build a route" : "Lasso select: drag a loop around pins"} disabled={routing} onClick={() => setLasso(!lasso)}><Ico name="lasso" /></button>
+          {inMap
+            ? <button type="button" className="dx-map-btn" aria-label="Put the map back in the board" title="Close this window and put the map back in the board" onClick={dock}><Ico name="dock" /></button>
+            : <button type="button" className="dx-map-btn" aria-label="Pop the map out" title="Pop the map out: open it in its own window, for a second monitor" onClick={popOut}><Ico name="popout" /></button>}
         </div>
-        <div className="dx-head-right">
-          <button type="button" className="dx-icon-btn" aria-label="Print" title={routing ? "Save or leave the route first" : oneDay ? "Print" : "Printing works on one day at a time"} disabled={routing || !oneDay} onClick={(e) => setMenu({ what: "print", at: anchorOf(e.currentTarget) })}><Ico name="print" size={18} /></button>
-          <Link className={`dx-icon-btn${routing ? " disabled" : ""}`} aria-label="Dispatch board" title="Open the other dispatch board (from the Crewdesk plan)" href="/dispatch"><Ico name="swap" size={18} /></Link>
-          <button type="button" className="dx-icon-btn" aria-label="View" title="View" onClick={(e) => setMenu({ what: "view", at: anchorOf(e.currentTarget) })}><Ico name="sliders" size={18} /></button>
+        {areasOpen && <AreasPanel areas={areas.data?.areas ?? []} shown={prefs.areas} onShown={(ids) => setPrefs({ areas: ids })} drawing={drawing} setDrawing={setDrawing} onChanged={() => { areas.reload(); link.send({ t: "changed", what: "areas" }); }} onClose={() => { setAreasOpen(false); setDrawing(null); }} toast={toast} />}
+        <div className="dx-map-tools br">
+          <button type="button" className="dx-map-btn" aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()}><Ico name="plus" /></button>
+          <button type="button" className="dx-map-btn" aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut()}><Ico name="minus" /></button>
+          <button type="button" className="dx-map-btn" aria-label="Fit map to stops" title="Fit map to stops" onClick={() => mapRef.current?.fit()}><Ico name="fit" /></button>
         </div>
-      </div>
-
-      {/* ── Toolbar (or the route bar) ── */}
-      {routing && b ? (
-        <RouteBanner r={route} board={b} onExit={exitRoute} onAssignAll={() => setDialog({ kind: "assignAll", keys: route.draft!.keys })} onFuture={() => setDialog({ kind: "future", keys: [] })} />
-      ) : (
-        <div className="dx-bar">
-          <Seg small value={prefs.list} onChange={(v) => setPrefs({ list: v })} options={[{ value: "table", label: "Table", icon: "table" }, { value: "board", label: "Board", icon: "board" }]} />
-          <div className="dx-filters">
-            <button type="button" className="dx-filter-add" onClick={(e) => setMenu({ what: "filter", at: anchorOf(e.currentTarget) })}><Ico name="plus" size={14} />Filter</button>
-            {b && FILTER_DEFS.filter((f) => prefs.filters[f.key]?.length).map((f) => {
-              const opts = filterOptions(f.key, all, b, tags);
-              const names = prefs.filters[f.key].map((v) => opts.find((o) => o.value === v)?.label ?? v);
-              return <span key={f.key} className="dx-chip filter"><b>{f.label}:</b> {names.slice(0, 2).join(", ")}{names.length > 2 ? ` +${names.length - 2}` : ""}<button type="button" aria-label={`Remove the ${f.label} filter`} onClick={() => { const { [f.key]: _gone, ...rest } = prefs.filters; setPrefs({ filters: rest }); }}><Ico name="x" size={12} /></button></span>;
-            })}
-            {filterCount > 1 && <button type="button" className="dx-link" onClick={() => setPrefs({ filters: {} })}>Clear all</button>}
-            {searching || search ? (
-              <label className="dx-search"><Ico name="search" /><input autoFocus value={search} placeholder="Search events" onChange={(e) => setSearch(e.target.value)} onBlur={() => { if (!search) setSearching(false); }} aria-label="Search events" />{search && <button type="button" aria-label="Clear the search" onClick={() => { setSearch(""); setSearching(false); }}><Ico name="x" size={12} /></button>}</label>
-            ) : <button type="button" className="dx-icon-btn" aria-label="Search events" onClick={() => setSearching(true)}><Ico name="search" /></button>}
-          </div>
-          <div className="dx-bar-right">
-            {picked.length > 0 && <button type="button" className="dx-btn ghost" onClick={clear}>Clear selection</button>}
-            {mixed && <span className="dx-muted dx-bar-note">Mixed selection</span>}
-            {oneRoute && <span className="dx-muted dx-bar-note">{picked.length === oneRoute.stops.length ? "Route selected" : "Partial route selected"}</span>}
-            <button type="button" className="dx-btn" disabled={!picked.length} onClick={() => setDialog({ kind: "assign", keys: picked.map((e) => e.key) })}><Ico name="users" />Assign</button>
-            {oneRoute && <button type="button" className="dx-btn" onClick={() => (prefs.skipUnrouteAsk ? void act(() => dispatchApi.unroute(picked.map((e) => e.key)), `${picked.length} stop${picked.length === 1 ? "" : "s"} taken off the route`).then(clear) : setDialog({ kind: "unroute", keys: picked.map((e) => e.key) }))}>{picked.length === oneRoute.stops.length ? "Unroute all stops" : `Unroute ${picked.length} stop${picked.length === 1 ? "" : "s"}`}</button>}
-            <button type="button" className="dx-btn dark" disabled={!picked.length || !oneDay} title={!oneDay ? "Routing is available for a single day." : undefined} onClick={startRoute}><Ico name="route" />{oneRoute ? "Edit route" : picked.length ? `Route ${picked.length} stop${picked.length === 1 ? "" : "s"}` : "Route stops"}</button>
-          </div>
+        <div className="dx-map-tools bl">
+          <button type="button" className="dx-colorby" role="combobox" aria-label="Color events by" aria-expanded={menu?.what === "color"} onClick={(e) => setMenu({ what: "color", at: anchorOf(e.currentTarget) })}><Ico name="palette" />{COLOR_MODE_LABELS[prefs.color]}<Ico name="down" size={14} /></button>
+          <button type="button" className="dx-icon-btn" aria-label={legend ? "Hide legend" : "Show legend"} onClick={() => setLegend(!legend)}><Ico name="info" /></button>
         </div>
-      )}
-
-      {board.error && <div className="dx-banner bad">{board.error}</div>}
-
-      {/* ── The list, the map, the waitlist ── */}
-      <div className="dx-body">
-        {prefs.layout !== "map" && (
-          <div className="dx-list">
-            {routing && b ? <RouteList r={route} board={b} events={byKey} etaWindow={prefs.eta} onEta={(eta) => setPrefs({ eta })} onMapPick={(w) => { setPicking(w); if (prefs.layout === "list") setPrefs({ layout: "split" }); }}
-              onStopAction={(e, a) => (a === "reschedule" ? setDialog({ kind: "reschedule", keys: [e.key] }) : onAction(e, a))} />
-              : prefs.list === "table" ? table : boardView}
-          </div>
-        )}
-        {prefs.layout !== "list" && (
-          <div className="dx-mapwrap">
-            <DispatchMap ref={mapRef} pins={pins} lines={lines} flags={flags} areas={shownAreas} codes={shownCodes} trucks={trucks} addressPin={address} showNumbers={prefs.showOrder} satellite={prefs.satellite}
-              fitKey={`${range.from}|${range.to}|${JSON.stringify(prefs.filters)}|${b ? 1 : 0}|${routing ? `${route.draft!.id ?? "new"}${route.preview ? 1 : 0}` : ""}`}
-              lasso={lasso && !routing} onLasso={(keys) => { setSelected(new Set([...selected, ...keys])); setLasso(false); if (keys.length) toast(`${keys.length} added to the selection`); }}
-              onPin={(keys, o) => { if (routing) { for (const k of keys) route.toggle(k); } else if (keys.length === 1 && !o.additive) pick(keys[0]); else { const n = new Set(selected); const allOn = keys.every((k) => n.has(k)); for (const k of keys) if (allOn) n.delete(k); else n.add(k); setSelected(n); } }}
-              onPinMenu={(key, x, y) => { if (!routing) setEventMenu({ key, at: { x, y }, withView: true }); else if (route.draft!.keys.includes(key)) setEventMenu({ key, at: { x, y } }); }}
-              drawing={drawing} onDrawPoint={(pt) => setDrawing((d) => (d ? [...d, pt] : d))}
-              picking={!!picking} onPick={(pt) => { const p: PointChoice = { kind: "custom", label: `${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}`, lat: pt.lat, lng: pt.lng }; if (picking === "end") route.setEnd(p); else route.setStart(p); setPicking(null); }}>
-              <div className="dx-map-tools tl">
-                <button type="button" className={`dx-map-btn${addressOpen ? " on" : ""}`} aria-label="Search for an address" title="Search for an address" onClick={() => setAddressOpen(!addressOpen)}><Ico name="pin" /></button>
-                {addressOpen && (
-                  <form className="dx-address" onSubmit={async (e) => { e.preventDefault(); if (addressText.trim().length < 3) return; setAddressError(null); try { const r = await api<{ lat: number; lng: number; label: string }>(`/dispatch/locate?q=${encodeURIComponent(addressText.trim())}`); setAddress(r); mapRef.current?.flyTo(r.lat, r.lng, 16); } catch { setAddressError("Couldn't find that address."); } }}>
-                    <input value={addressText} onChange={(e) => setAddressText(e.target.value)} placeholder="Search an address…" aria-label="Search an address" autoFocus />
-                    {(address || addressText) && <button type="button" aria-label="Clear" onClick={() => { setAddress(null); setAddressText(""); setAddressError(null); }}><Ico name="x" size={14} /></button>}
-                    {addressError && <span className="dx-address-error">{addressError}</span>}
-                  </form>
-                )}
-              </div>
-              <div className="dx-map-tools tr">
-                {hasCodes && <button type="button" className={`dx-map-btn${prefs.mapCodes ? " on" : ""}`} aria-label="Map Codes" aria-pressed={prefs.mapCodes} title={prefs.mapCodes ? "Map Codes: shown. Click to hide the map code areas" : "Map Codes: hidden. Click to shade the map code areas"} onClick={() => setPrefs({ mapCodes: !prefs.mapCodes })}><Ico name="map" /></button>}
-                <button type="button" className={`dx-map-btn${areasOpen ? " on" : ""}`} aria-label="Custom areas" title="Custom areas" onClick={() => setAreasOpen(!areasOpen)}><Ico name="shapes" /></button>
-                <button type="button" className={`dx-map-btn${lasso ? " on" : ""}`} aria-label="Lasso select" title={routing ? "The lasso isn't available while you build a route" : "Lasso select: drag a loop around pins"} disabled={routing} onClick={() => setLasso(!lasso)}><Ico name="lasso" /></button>
-              </div>
-              {areasOpen && <AreasPanel areas={areas.data?.areas ?? []} shown={prefs.areas} onShown={(ids) => setPrefs({ areas: ids })} drawing={drawing} setDrawing={setDrawing} onChanged={() => areas.reload()} onClose={() => { setAreasOpen(false); setDrawing(null); }} toast={toast} />}
-              <div className="dx-map-tools br">
-                <button type="button" className="dx-map-btn" aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()}><Ico name="plus" /></button>
-                <button type="button" className="dx-map-btn" aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut()}><Ico name="minus" /></button>
-                <button type="button" className="dx-map-btn" aria-label="Fit map to stops" title="Fit map to stops" onClick={() => mapRef.current?.fit()}><Ico name="fit" /></button>
-              </div>
-              <div className="dx-map-tools bl">
-                <button type="button" className="dx-colorby" role="combobox" aria-label="Color events by" aria-expanded={menu?.what === "color"} onClick={(e) => setMenu({ what: "color", at: anchorOf(e.currentTarget) })}><Ico name="palette" />{COLOR_MODE_LABELS[prefs.color]}<Ico name="down" size={14} /></button>
-                <button type="button" className="dx-icon-btn" aria-label={legend ? "Hide legend" : "Show legend"} onClick={() => setLegend(!legend)}><Ico name="info" /></button>
-              </div>
-              {legend && prefs.color !== "routing" && legendItems.length > 0 && <div className="dx-legend">{legendItems.map(([label, color]) => <span key={label}><i style={{ background: color }} />{label}</span>)}</div>}
-              {unplaced > 0 && !drawing && <div className="dx-map-note">{unplaced} event{unplaced === 1 ? "" : "s"} without a location {unplaced === 1 ? "is" : "are"} not shown</div>}
-              {picking && <div className="dx-map-hint">Click the map where the route {picking === "start" ? "starts" : "ends"} <button type="button" className="dx-link" onClick={() => setPicking(null)}>Cancel</button></div>}
-              {routing && !picking && <div className="dx-map-hintbar"><Ico name="info" size={14} /><kbd>Click</kbd> add or remove a stop <kbd>Right-click</kbd> stop controls</div>}
-            </DispatchMap>
-          </div>
-        )}
-        {waitlist && b && <WaitlistPanel date={range.from} today={today} oneDay={oneDay} onClose={() => setWaitlist(false)} onAdded={(n) => { toast(`Added ${n} event${n === 1 ? "" : "s"} to the schedule.`); reload(); }} toast={toast} />}
-        {viewing && byKey.get(viewing) && b && (
-          <WorkView e={byKey.get(viewing)!} board={b} today={today} tags={tags} canText={canText} onClose={() => setViewing(null)}
-            onStep={(by) => { const keys = shown.map((e) => e.key); const i = keys.indexOf(viewing); const next = keys[i + by]; if (next) setViewing(next); }}
-            onStatus={(s) => askStatus([byKey.get(viewing)!], s)} onAction={(a) => (a === "view" ? router.push(eventHref(byKey.get(viewing)!)) : onAction(byKey.get(viewing)!, a))} onNotes={() => reload()} />
-        )}
-      </div>
-
-      {/* ── Footer: totals, or what to do with the selection ── */}
-      {routing ? <RouteFooter r={route} events={byKey} /> : (
-        <div className="dx-foot">
-          {picked.length ? (
-            <div className="dx-foot-sel">
-              <span>{picked.length} of {shown.length} selected</span>
-              <button type="button" className="dx-icon-btn" aria-label="Clear selection" onClick={clear}><Ico name="x" /></button>
-              <button type="button" className="dx-btn" onClick={(e) => setMenu({ what: "status", at: anchorOf(e.currentTarget) })}><Ico name="circleCheck" />Set status<Ico name="up" size={14} /></button>
-              {wide && bulk.map((x) => <button key={x.label} type="button" className={`dx-btn${x.danger ? " danger-text" : ""}`} disabled={x.disabled} title={x.hint} onClick={x.onClick}><Ico name={x.icon} />{x.label}</button>)}
-              {!wide && <button type="button" className="dx-btn" onClick={(e) => setMenu({ what: "more", at: anchorOf(e.currentTarget) })}>More<Ico name="dots" /></button>}
-            </div>
-          ) : <span><span className="dx-muted">Events</span> <strong>{shown.length}</strong></span>}
-          <span style={{ flex: 1 }} />
-          <span><span className="dx-muted">Tracked time</span> <strong>{hoursBoth(foot.tracked)}</strong></span>
-          <span><span className="dx-muted">BH</span> <strong>{hoursBoth(foot.hours * 3600)}</strong></span>
-          {foot.priced && <span><span className="dx-muted">Total</span> <strong>{dollars(foot.cents)}</strong></span>}
-        </div>
-      )}
-
+        {legend && prefs.color !== "routing" && legendItems.length > 0 && <div className="dx-legend">{legendItems.map(([label, color]) => <span key={label}><i style={{ background: color }} />{label}</span>)}</div>}
+        {unplaced > 0 && !drawing && <div className="dx-map-note">{unplaced} event{unplaced === 1 ? "" : "s"} without a location {unplaced === 1 ? "is" : "are"} not shown</div>}
+        {picking && <div className="dx-map-hint">Click the map where the route {picking === "start" ? "starts" : "ends"} <button type="button" className="dx-link" onClick={() => setPicking(null)}>Cancel</button></div>}
+        {routing && !picking && <div className="dx-map-hintbar"><Ico name="info" size={14} /><kbd>Click</kbd> add or remove a stop <kbd>Right-click</kbd> stop controls</div>}
+      </DispatchMap>
+    </div>
+  );
+  /* ── Menus and windows: the same in the board and in the map window ── */
+  const overlays = (
+    <>
       {/* ── Menus ── */}
       <Pop at={menu?.what === "mode" ? menu.at : null} onClose={() => setMenu(null)} width={150}>
         {(["day", "week", "month", "custom"] as Mode[]).map((m) => <MenuItem key={m} checked={prefs.mode === m} onClick={() => { setPrefs({ mode: m, ...(m === "custom" ? { date: range.from, customTo: range.to } : {}) }); setMenu(null); }}>{m[0].toUpperCase() + m.slice(1)}</MenuItem>)}
@@ -613,9 +595,9 @@ export function BetaDispatch() {
         <ColumnsMenu order={prefs.order} hidden={prefs.hidden} inline={prefs.inlineNotes} onChange={(order, hiddenCols, inlineNotes) => setPrefs({ order, hidden: hiddenCols, inlineNotes })} />
       </Pop>
       <Pop at={menu?.what === "view" ? menu.at : null} onClose={() => setMenu(null)} width={250} align="right">
-        <MenuItem icon="swap" disabled={routing} hint={routing ? "Save or leave the route first" : undefined} onClick={() => router.push("/dispatch")}>Switch to the Dispatch board</MenuItem>
-        <MenuItem icon="gear" onClick={() => { setMenu(null); setDialog({ kind: "settings", keys: [] }); }}>Routing and capacity…</MenuItem>
-        {b && b.routes.length > 0 && <MenuItem icon="route" disabled={routing || !oneDay} hint={routing ? "Save or leave the route first" : !oneDay ? "Works on one day at a time" : undefined} onClick={async () => {
+        {!inMap && <MenuItem icon="swap" disabled={routing} hint={routing ? "Save or leave the route first" : undefined} onClick={() => router.push("/dispatch")}>Switch to the Dispatch board</MenuItem>}
+        {!inMap && <MenuItem icon="gear" onClick={() => { setMenu(null); setDialog({ kind: "settings", keys: [] }); }}>Routing and capacity…</MenuItem>}
+        {!inMap && b && b.routes.length > 0 && <MenuItem icon="route" disabled={routing || !oneDay} hint={routing ? "Save or leave the route first" : !oneDay ? "Works on one day at a time" : undefined} onClick={async () => {
           setMenu(null);
           try {
             const r = await dispatchApi.retime(range.from);
@@ -625,6 +607,7 @@ export function BetaDispatch() {
           reload();
         }}>Update drive times</MenuItem>}
         <div className="dx-pop-label">Map</div>
+        {!inMap && <MenuItem icon="popout" disabled={out} hint={out ? "It's open in its own window" : "Open it in its own window, for a second monitor"} onClick={() => { setMenu(null); popOut(); }}>Pop the map out</MenuItem>}
         <label className="dx-mi"><Check checked={prefs.showTrucks} label="Show trucks" onChange={(v) => setPrefs({ showTrucks: v })} /> Show trucks</label>
         <label className="dx-mi"><Check checked={prefs.showOrder} label="Show route order" onChange={(v) => setPrefs({ showOrder: v })} /> Show route order</label>
         <label className="dx-mi"><Check checked={prefs.satellite} label="Show satellite view" onChange={(v) => setPrefs({ satellite: v })} /> Show satellite view</label>
@@ -651,7 +634,7 @@ export function BetaDispatch() {
       </Pop>
       <Pop at={menu?.what === "print" ? menu.at : null} onClose={() => setMenu(null)} width={230} align="right">
         <div className="dx-pop-label">Print routes</div>
-        <MenuItem icon="map" disabled={prefs.layout === "list"} hint={prefs.layout === "list" ? "Map hidden: switch to Split or Map" : undefined} onClick={() => { setMenu(null); setDialog({ kind: "print", what: "map" }); }}>Map{prefs.layout === "list" ? " (map hidden)" : ""}</MenuItem>
+        <MenuItem icon="map" disabled={layout === "list"} hint={out ? "The map is in its own window: bring it back to print it" : layout === "list" ? "Map hidden: switch to Split or Map" : undefined} onClick={() => { setMenu(null); setDialog({ kind: "print", what: "map" }); }}>Map{out ? " (in its own window)" : layout === "list" ? " (map hidden)" : ""}</MenuItem>
         <MenuItem icon="route" disabled={!routes.length} onClick={() => { setMenu(null); setDialog({ kind: "print", what: "directions" }); }}>Directions</MenuItem>
         <MenuItem icon="table" disabled={!routes.length} onClick={() => { setMenu(null); setDialog({ kind: "print", what: "stops" }); }}>Stops list</MenuItem>
         {!routes.length && <div className="dx-pop-hint">No saved route for this day</div>}
@@ -715,6 +698,135 @@ export function BetaDispatch() {
         </div>
       )}
       <Toasts toasts={toasts} />
+    </>
+  );
+  if (inMap) return (
+    <div className={`dx dx-page dx-mapwin layout-map${routing ? " routing" : ""}`}>
+      <div className="dx-mapwin-head">
+        <Ico name="map" size={18} />
+        <strong>{rangeLabel}</strong>
+        <span className="dx-muted">{shown.length} event{shown.length === 1 ? "" : "s"}</span>
+        {routing ? <span className="dx-chip">Building a route: {route.draft!.keys.length} stop{route.draft!.keys.length === 1 ? "" : "s"}</span>
+          : picked.length > 0 && <><span>{picked.length} selected</span><button type="button" className="dx-btn ghost" onClick={clear}>Clear selection</button></>}
+        <span style={{ flex: 1 }} />
+        {asked && !link.linked && <span className="dx-chip warn" role="status">No dispatch board is open with this map. <a href={`/dispatch-beta?link=${encodeURIComponent(link.id ?? "")}`} target="_blank" rel="noreferrer">Open New Dispatch</a></span>}
+        <button type="button" className="dx-icon-btn" aria-label="Map settings" title="Map settings" onClick={(e) => setMenu({ what: "view", at: anchorOf(e.currentTarget) })}><Ico name="sliders" size={18} /></button>
+      </div>
+      {board.error && <div className="dx-banner bad">{board.error}</div>}
+      <div className="dx-body">
+        {mapView}
+        {viewing && byKey.get(viewing) && b && (
+          <WorkView e={byKey.get(viewing)!} board={b} today={today} tags={tags} canText={canText} onClose={() => setViewing(null)}
+            onStep={(by) => { const keys = shown.map((e) => e.key); const i = keys.indexOf(viewing); const next = keys[i + by]; if (next) setViewing(next); }}
+            onStatus={(s) => askStatus([byKey.get(viewing)!], s)} onAction={(a) => (a === "view" ? void window.open(eventHref(byKey.get(viewing)!), "_blank") : onAction(byKey.get(viewing)!, a))} onNotes={() => reload()} />
+        )}
+      </div>
+      {overlays}
+    </div>
+  );
+
+  return (
+    <div className={`dx dx-page layout-${layout}${routing ? " routing" : ""}${waitlist ? " with-waitlist" : ""}`}>
+      {/* ── Header ── */}
+      <div className="dx-head">
+        <div className="dx-head-left">
+          <div className="dx-group">
+            <button type="button" className="dx-group-btn" aria-label={`Change view, currently ${prefs.mode[0].toUpperCase()}${prefs.mode.slice(1)}`} disabled={routing} onClick={(e) => setMenu({ what: "mode", at: anchorOf(e.currentTarget) })}><Ico name="calendar" /><strong>{prefs.mode[0].toUpperCase() + prefs.mode.slice(1)}</strong><Ico name="down" size={14} /></button>
+            <button type="button" className="dx-group-btn date" aria-label="Pick a date to jump to" disabled={routing} onClick={(e) => setMenu({ what: "date", at: anchorOf(e.currentTarget) })}>{rangeLabel}</button>
+          </div>
+          <button type="button" className="dx-sq" aria-label={`Previous ${unit}`} disabled={routing} onClick={() => move(-1)}><Ico name="left" /></button>
+          <button type="button" className="dx-sq text" disabled={routing} onClick={() => setPrefs({ date: null, ...(prefs.mode === "custom" ? { mode: "day" as Mode } : {}) })}>Today</button>
+          <button type="button" className="dx-sq" aria-label={`Next ${unit}`} disabled={routing} onClick={() => move(1)}><Ico name="right" /></button>
+        </div>
+        <div className="dx-head-mid">
+          <Seg value={prefs.layout} onChange={(v) => { setPrefs({ layout: v }); if (out && v === "map") link.close(); }} options={[{ value: "list", label: listLabel, icon: prefs.list === "table" ? "table" : "board" }, { value: "split", label: "Split", icon: "split" }, { value: "map", label: "Map", icon: "map" }]} />
+          <button type="button" className={`dx-sq text waitbtn${waitlist ? " on" : ""}`} aria-label="Waitlist" onClick={() => setWaitlist(!waitlist)}><Ico name="hourglass" />Waitlist{!!b?.waiting && <span className="dx-count">{b.waiting}</span>}</button>
+          {out && !gone && <span className="dx-chip mapout" role="status"><Ico name="popout" size={14} />The map is open in its own window<button type="button" className="dx-link" onClick={() => link.focus()}>Show it</button><button type="button" className="dx-link" onClick={() => link.close()}>Bring it back here</button></span>}
+        </div>
+        <div className="dx-head-right">
+          <button type="button" className="dx-icon-btn" aria-label="Print" title={routing ? "Save or leave the route first" : oneDay ? "Print" : "Printing works on one day at a time"} disabled={routing || !oneDay} onClick={(e) => setMenu({ what: "print", at: anchorOf(e.currentTarget) })}><Ico name="print" size={18} /></button>
+          <Link className={`dx-icon-btn${routing ? " disabled" : ""}`} aria-label="Dispatch board" title="Open the other dispatch board (from the Crewdesk plan)" href="/dispatch"><Ico name="swap" size={18} /></Link>
+          <button type="button" className="dx-icon-btn" aria-label="View" title="View" onClick={(e) => setMenu({ what: "view", at: anchorOf(e.currentTarget) })}><Ico name="sliders" size={18} /></button>
+        </div>
+      </div>
+
+      {/* ── Toolbar (or the route bar) ── */}
+      {routing && b ? (
+        <RouteBanner r={route} board={b} onExit={exitRoute} onAssignAll={() => setDialog({ kind: "assignAll", keys: route.draft!.keys })} onFuture={() => setDialog({ kind: "future", keys: [] })} />
+      ) : (
+        <div className="dx-bar">
+          <Seg small value={prefs.list} onChange={(v) => setPrefs({ list: v })} options={[{ value: "table", label: "Table", icon: "table" }, { value: "board", label: "Board", icon: "board" }]} />
+          <div className="dx-filters">
+            <button type="button" className="dx-filter-add" onClick={(e) => setMenu({ what: "filter", at: anchorOf(e.currentTarget) })}><Ico name="plus" size={14} />Filter</button>
+            {b && FILTER_DEFS.filter((f) => prefs.filters[f.key]?.length).map((f) => {
+              const opts = filterOptions(f.key, all, b, tags);
+              const names = prefs.filters[f.key].map((v) => opts.find((o) => o.value === v)?.label ?? v);
+              return <span key={f.key} className="dx-chip filter"><b>{f.label}:</b> {names.slice(0, 2).join(", ")}{names.length > 2 ? ` +${names.length - 2}` : ""}<button type="button" aria-label={`Remove the ${f.label} filter`} onClick={() => { const { [f.key]: _gone, ...rest } = prefs.filters; setPrefs({ filters: rest }); }}><Ico name="x" size={12} /></button></span>;
+            })}
+            {filterCount > 1 && <button type="button" className="dx-link" onClick={() => setPrefs({ filters: {} })}>Clear all</button>}
+            {searching || search ? (
+              <label className="dx-search"><Ico name="search" /><input autoFocus value={search} placeholder="Search events" onChange={(e) => setSearch(e.target.value)} onBlur={() => { if (!search) setSearching(false); }} aria-label="Search events" />{search && <button type="button" aria-label="Clear the search" onClick={() => { setSearch(""); setSearching(false); }}><Ico name="x" size={12} /></button>}</label>
+            ) : <button type="button" className="dx-icon-btn" aria-label="Search events" onClick={() => setSearching(true)}><Ico name="search" /></button>}
+          </div>
+          <div className="dx-bar-right">
+            {picked.length > 0 && <button type="button" className="dx-btn ghost" onClick={clear}>Clear selection</button>}
+            {mixed && <span className="dx-muted dx-bar-note">Mixed selection</span>}
+            {oneRoute && <span className="dx-muted dx-bar-note">{picked.length === oneRoute.stops.length ? "Route selected" : "Partial route selected"}</span>}
+            <button type="button" className="dx-btn" disabled={!picked.length} onClick={() => setDialog({ kind: "assign", keys: picked.map((e) => e.key) })}><Ico name="users" />Assign</button>
+            {oneRoute && <button type="button" className="dx-btn" onClick={() => (prefs.skipUnrouteAsk ? void act(() => dispatchApi.unroute(picked.map((e) => e.key)), `${picked.length} stop${picked.length === 1 ? "" : "s"} taken off the route`).then(clear) : setDialog({ kind: "unroute", keys: picked.map((e) => e.key) }))}>{picked.length === oneRoute.stops.length ? "Unroute all stops" : `Unroute ${picked.length} stop${picked.length === 1 ? "" : "s"}`}</button>}
+            <button type="button" className="dx-btn dark" disabled={!picked.length || !oneDay} title={!oneDay ? "Routing is available for a single day." : undefined} onClick={startRoute}><Ico name="route" />{oneRoute ? "Edit route" : picked.length ? `Route ${picked.length} stop${picked.length === 1 ? "" : "s"}` : "Route stops"}</button>
+          </div>
+        </div>
+      )}
+
+      {board.error && <div className="dx-banner bad">{board.error}</div>}
+
+      {/* ── The list, the map, the waitlist ── */}
+      <div className="dx-body">
+        {layout !== "map" && (
+          <div className="dx-list">
+            {routing && b ? <RouteList r={route} board={b} events={byKey} etaWindow={prefs.eta} onEta={(eta) => setPrefs({ eta })} onMapPick={(w) => { setPicking(w); if (out) link.focus(); else if (prefs.layout === "list") setPrefs({ layout: "split" }); }}
+              onStopAction={(e, a) => (a === "reschedule" ? setDialog({ kind: "reschedule", keys: [e.key] }) : onAction(e, a))} />
+              : prefs.list === "table" ? table : boardView}
+          </div>
+        )}
+        {layout !== "list" && mapView}
+        {gone && (
+          <div className="dx-mapgone" role="status">
+            <Ico name="popout" size={22} />
+            <span>The map is open in its own window.</span>
+            <button type="button" className="dx-btn" onClick={() => link.close()}>Bring it back here</button>
+            <button type="button" className="dx-link" onClick={() => link.focus()}>Show it</button>
+          </div>
+        )}
+        {waitlist && b && <WaitlistPanel date={range.from} today={today} oneDay={oneDay} onClose={() => setWaitlist(false)} onAdded={(n) => { toast(`Added ${n} event${n === 1 ? "" : "s"} to the schedule.`); reload(); }} toast={toast} />}
+        {viewing && byKey.get(viewing) && b && (
+          <WorkView e={byKey.get(viewing)!} board={b} today={today} tags={tags} canText={canText} onClose={() => setViewing(null)}
+            onStep={(by) => { const keys = shown.map((e) => e.key); const i = keys.indexOf(viewing); const next = keys[i + by]; if (next) setViewing(next); }}
+            onStatus={(s) => askStatus([byKey.get(viewing)!], s)} onAction={(a) => (a === "view" ? router.push(eventHref(byKey.get(viewing)!)) : onAction(byKey.get(viewing)!, a))} onNotes={() => reload()} />
+        )}
+      </div>
+
+      {/* ── Footer: totals, or what to do with the selection ── */}
+      {routing ? <RouteFooter r={route} events={byKey} /> : (
+        <div className="dx-foot">
+          {picked.length ? (
+            <div className="dx-foot-sel">
+              <span>{picked.length} of {shown.length} selected</span>
+              <button type="button" className="dx-icon-btn" aria-label="Clear selection" onClick={clear}><Ico name="x" /></button>
+              <button type="button" className="dx-btn" onClick={(e) => setMenu({ what: "status", at: anchorOf(e.currentTarget) })}><Ico name="circleCheck" />Set status<Ico name="up" size={14} /></button>
+              {wide && bulk.map((x) => <button key={x.label} type="button" className={`dx-btn${x.danger ? " danger-text" : ""}`} disabled={x.disabled} title={x.hint} onClick={x.onClick}><Ico name={x.icon} />{x.label}</button>)}
+              {!wide && <button type="button" className="dx-btn" onClick={(e) => setMenu({ what: "more", at: anchorOf(e.currentTarget) })}>More<Ico name="dots" /></button>}
+            </div>
+          ) : <span><span className="dx-muted">Events</span> <strong>{shown.length}</strong></span>}
+          <span style={{ flex: 1 }} />
+          <span><span className="dx-muted">Tracked time</span> <strong>{hoursBoth(foot.tracked)}</strong></span>
+          <span><span className="dx-muted">BH</span> <strong>{hoursBoth(foot.hours * 3600)}</strong></span>
+          {foot.priced && <span><span className="dx-muted">Total</span> <strong>{dollars(foot.cents)}</strong></span>}
+        </div>
+      )}
+
+      {overlays}
     </div>
   );
 }

@@ -98,7 +98,12 @@ export const DispatchMap = forwardRef<MapHandle, {
       observer.observe(el.current);
       setReady(true);
     });
-    return () => { cancelled = true; observer?.disconnect(); map.current?.remove(); map.current = null; setReady(false); };
+    return () => {
+      cancelled = true; observer?.disconnect(); setReady(false);
+      // A zoom still gliding finishes on its own timer: the map is taken apart after it, not under it.
+      const m = map.current; map.current = null;
+      if (m) { m.stop(); setTimeout(() => { try { m.remove(); } catch { /* already gone */ } }, 400); }
+    };
   }, []);
 
   // Streets or satellite.
