@@ -1037,6 +1037,13 @@
       "when": 1796407009724,
       "tag": "0147_mail_app_answers",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1796411889506,
+      "tag": "0148_page_emails_in_inbox",
+      "breakpoints": true
     }
   ]
 }

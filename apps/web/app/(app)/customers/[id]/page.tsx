@@ -121,7 +121,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
       {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}
       {panel === "email" && (
         <EmailComposer selection={{ ids: [id] }} audience={c.name} onClose={() => setPanel(null)}
-          onSent={() => { setPanel(null); setNotice(`Emailing ${c.name}. It shows on the timeline once it's gone.`); setTimeout(reload, 3000); }} />
+          onSent={() => { setPanel(null); setNotice(`Emailing ${c.name}. It shows on the timeline and in their Email conversation once it's gone.`); setTimeout(reload, 3000); }} />
       )}
       {panel === "text" && <CopyPhones selection={{ ids: [id] }} onClose={() => setPanel(null)} />}
       {crediting && (

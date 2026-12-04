@@ -1,0 +1,1 @@
+ALTER TABLE "customer_message_recipients" ADD COLUMN "email_id" uuid;

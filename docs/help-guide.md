@@ -551,7 +551,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **Bulk emails** (the tab next to Properties) lists every email sent this way, with how many were sent, didn't
     go (and why) or were skipped. Open one to see each customer, or **Stop sending** while it's still going.
     A customer's page shows the emails they were sent and whether they've unsubscribed (with **Resubscribe** if
-    they ask to be put back on). The **Unsubscribed from emails** filter and **Unsubscribed** column find them.
+    they ask to be put back on). An email sent to **one customer** this way (the envelope on their page) is also
+    kept in their conversation in the Email inbox (see *Email Replies from Customers*). The **Unsubscribed from emails** filter and **Unsubscribed** column find them.
   - The address in the browser keeps the tab, search, filters, sort and page, so **Back**, refreshing and sharing
     the link all bring the same list up.
 - **Add customer:** Residential, Commercial or HOA (commercial and HOA accounts are listed by company name),
@@ -565,7 +566,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     the phone calls their cell (or other) phone in Talkroute, your computer's calling app (grey when there's no
     number); the text icon opens their texts on the Communication tab (or, without texting connected, shows their
     number to copy); the envelope writes them an email with fill-in fields and a preview (grey with no email on
-    file). Then **Edit**; **Create ▾** (work order, payment, estimate, invoice, to-do, property, **credit**); and
+    file). What you send them there is kept in their conversation in the Email inbox and on their timeline. Then **Edit**; **Create ▾** (work order, payment, estimate, invoice, to-do, property, **credit**); and
     **⋯** (print the page, view as customer, make inactive or reactivate, delete).
   - **Tabs:** **Customer details**; **Communication** (call notes and the timeline, which you can narrow to
     notes and calls, emails, estimates, payments, work orders or account changes, plus emails sent to many
@@ -1788,8 +1789,8 @@ three are **off until you turn them on**; until then replies go to your office a
   on the envelope is how many conversations have something unread): every customer's emails in one place, laid
   out like Text.
   - **Down the left, the conversations**, latest on top: one per customer, holding their emails, the answers
-    sent from Crewdesk, the emails you started from here, and what the office sent from its mail app when copies
-    of that come in. Each row shows who, the latest subject, its first
+    sent from Crewdesk, the emails you started from here or sent from their page, and what the office sent from
+    its mail app when copies of that come in. Each row shows who, the latest subject, its first
     words (**You:** when the latest is yours), 📎 when it has files, and a red number for what's unread.
   - **All**, **Unread** and **Needs a customer** choose what's listed. **Search** looks in names, addresses,
     subjects and what was written (the customer's and yours).
@@ -1822,6 +1823,20 @@ three are **off until you turn them on**; until then replies go to your office a
       what you typed.
     - It's for **one email to one customer**. The same email to many customers, with templates and fill-in
       fields, is still sent from the Customers page; the envelope on a customer's page opens that same box.
+  - **Emails sent from a customer's page** (the envelope beside their name, which opens **Email Customers** for
+    that one customer: a typed message with fill-in fields, or a template) are kept in their conversation too.
+    - It shows as **(your name) wrote to (them)**, marked **Sent with Email Customers**, with the subject and
+      what it said, and on their timeline once as **Email sent to (name)**. A customer who never wrote gets a
+      conversation from it, and what they answer comes back under it while email replies are on.
+    - **Show full email** shows it **as the customer got it**: the design, the pictures, your company details
+      at the bottom. The **Unsubscribe** link is taken out of the kept copy (it's theirs to press: pressed from
+      here it would take them off your list). **See it under Bulk Emails** opens its record there.
+    - A **document** emailed to one customer (Resources → Documents) is kept the same way, with its PDF.
+    - It's kept whether or not email replies are turned on, starting with emails sent from now on. Ones sent
+      earlier stay on the timeline as **Email sent**, linking to Bulk Emails.
+    - An email to **more than one customer** isn't put in the inbox (a mailing to your whole list would bury
+      it): it's on each customer's timeline as **Email sent** and under **Bulk Emails**, as before. One that
+      **didn't go** isn't kept either; the timeline says **Email didn't go** and why.
   - **Show full email** on an email opens it whole (the quoted thread, the formatting, **Move to another
     customer**, **Answer in your mail app**). **Set aside** takes it off the timeline and out of the inbox.
   - **Mark unread** leaves the conversation in Unread, for later or for someone else.
@@ -1833,7 +1848,8 @@ three are **off until you turn them on**; until then replies go to your office a
     failures and what the mail service marked as spam are kept here and shown nowhere else; **Bring it back** if
     a person wrote it) and **Set aside**.
   - The tabs above the inbox open **Sent by Crewdesk** (every email Crewdesk sent) and **Email Templates**.
-    Until email replies (or office-address emails) are turned on, the envelope opens Sent by Crewdesk as before.
+    Until email replies (or office-address emails) are turned on, or there's an email to show (one you sent a
+    customer from their page), the envelope opens Sent by Crewdesk as before.
 - **Setting it up** (**Settings → Integrations → Email replies**, a Customers & billing admin, once):
   1. Receiving email needs Postmark's **Pro** plan. In Postmark, open your server's **Inbound** stream.
   2. Pick a **reply domain**: a name under your own domain used for nothing else, like `reply.yourcompany.com`.
@@ -1848,9 +1864,10 @@ three are **off until you turn them on**; until then replies go to your office a
   - It keeps your customers' emails; it isn't your mailbox. Answers you send from your own email program are
     kept only when Crewdesk's copy address is in Bcc (*Answers sent from your mail app*), and mail from or to
     anyone who isn't a customer stays in the office mailbox. A new email to a customer is
-    started with **New email** in the inbox; one sent from their page (the envelope beside their name, which
-    uses the templates) shows on their timeline as **Email sent** but not in the inbox conversation. What they
-    answer to either comes in here.
+    started with **New email** in the inbox, or from their page (the envelope beside their name, which has the
+    templates and fill-in fields). Both are kept in their conversation, and what they answer to either comes in
+    here. Invoices, estimates, reminders and other emails Crewdesk sends by itself are under **Sent by
+    Crewdesk**, not in the conversation.
   - With office-address emails on and reply addresses off, a customer's reply goes to your office address and
     comes in from there, but only when it's sent from an address on their file. With reply addresses on, a reply
     lands on the right customer whoever answers it.
@@ -1964,6 +1981,7 @@ out like Homeworks' Documents: the form on the left, the list on the right, and 
 - **How emails go out:** one at a time in the background, so you can keep working. **See how it's going** (and
   Customers → **Bulk emails**) shows who it was sent to, who was skipped and anything that didn't go, with **Stop
   sending** while it's still going. Each email is also on the customer's own page and in Templates → Sent / History.
+  A document emailed to one customer is kept in their conversation in the Email inbox as well, with its PDF.
 - **History** shows who created and changed a document and each time it was emailed (how many were sent, failed
   or skipped, with a link to **who got it**) or printed.
 

@@ -172,6 +172,8 @@ async function drain() {
     .where(and(eq(customerMessageRecipients.status, "sending"), sql`${customerMessageRecipients.createdAt} < now() - interval '15 minutes'`));
   const companiesSeen = new Map<string, CompanyInfo>();
   const messagesSeen = new Map<string, typeof customerMessages.$inferSelect>();
+  // Whether a message went to one customer alone (from their page, say): that one is kept with their emails.
+  const alone = new Map<string, boolean>();
   for (;;) {
     // Claim a few at a time.
     const batch = await db.execute<{ id: string }>(sql`
@@ -190,20 +192,36 @@ async function drain() {
       if (!m) { [m] = await db.select().from(customerMessages).where(eq(customerMessages.id, r.messageId)); messagesSeen.set(m.id, m); }
       let company = companiesSeen.get(r.companyId);
       if (!company) { company = await companyInfo(r.companyId); companiesSeen.set(r.companyId, company); }
+      let went: { subject: string; text: string; html: string; files?: { name: string; contentType: string; data: Buffer }[] } | null = null;
       try {
         if (!transport) throw new Error("Email isn't set up on this server");
         if (m.format === "template") {
           // A document (Resources → Documents): the templates' tags and letterhead, and the PDF when asked for.
           const { sendDocMessage } = await import("./docs");
-          await sendDocMessage(m, { customerId: r.customerId, email: r.email! });
+          const d = await sendDocMessage(m, { customerId: r.customerId, email: r.email! });
+          went = { subject: d.email.subject, text: d.email.text, html: d.email.html, files: d.attachments?.map((a) => ({ name: a.filename, contentType: a.contentType, data: a.content })) };
         } else {
           const vars = r.customerId ? (await messageVars(r.companyId, [r.customerId], company)).get(r.customerId) ?? {} : {};
           const email = renderCustomerEmail({ company, subject: m.subject, body: m.body, vars, customerId: r.customerId ?? undefined });
           await transport.send({ to: r.email!, ...email, fromName: company.name, replyTo: company.email ?? undefined, track: { companyId: r.companyId, customerId: r.customerId } });
+          went = email;
         }
         await db.update(customerMessageRecipients).set({ status: "sent", sentAt: new Date(), error: null }).where(eq(customerMessageRecipients.id, r.id));
       } catch (err) {
+        went = null;
         await db.update(customerMessageRecipients).set({ status: "failed", error: (err as Error).message.slice(0, 300) }).where(eq(customerMessageRecipients.id, r.id));
+      }
+      // One email to one customer is kept with their emails, so it shows in their conversation in the Email inbox.
+      // An email to a list isn't: it's on each timeline and under Bulk Emails. Keeping it never fails the send.
+      if (went && r.customerId) {
+        try {
+          if (!alone.has(m.id)) alone.set(m.id, (await db.select({ n: sql<number>`count(*)::int` }).from(customerMessageRecipients).where(eq(customerMessageRecipients.messageId, m.id)))[0]?.n === 1);
+          if (alone.get(m.id)) {
+            const { keepPageEmail } = await import("./emailReplies");
+            const emailId = await keepPageEmail({ companyId: r.companyId, customerId: r.customerId, byId: m.byId, to: r.email!, toName: r.name, ...went, files: went.files ?? [] });
+            await db.update(customerMessageRecipients).set({ emailId }).where(eq(customerMessageRecipients.id, r.id));
+          }
+        } catch (err) { console.error("An email to one customer couldn't be kept with their emails:", (err as Error).message); }
       }
       await pause(gapMs);
     }

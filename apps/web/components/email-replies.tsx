@@ -30,6 +30,8 @@ export type EmailFull = {
   compose: { can: boolean; why: string | null; to: string; subject: string; signature: string; comesBack: boolean; copied: boolean; onFile: boolean } | null;
   /** In, while answers sent from the mail app are kept: the address "Answer in your mail app" puts in Bcc. */
   mailAppBcc?: string | null;
+  /** Out, sent with Email Customers: the email is Crewdesk's own (shown as sent), and its record under Bulk Emails. */
+  ours?: boolean; messageId?: string | null;
   /** Out: who sent it, the email it answers, and whether it's a new email the office started (not an answer). */
   sentBy: string | null; inReplyTo: { id: string; from: string; at: string } | null; started: boolean;
 };
@@ -70,12 +72,12 @@ const HOW: Record<string, string> = { code: "It answers an email Crewdesk sent t
  * The message as the sender's mail app formatted it. The server has already taken out anything that runs or loads
  * from outside; it's drawn in a closed frame all the same, so nothing in it can reach this page.
  */
-function Formatted({ html, text }: { html: string; text: string }) {
+function Formatted({ html, text, ours }: { html: string; text: string; /** Crewdesk made it: its pictures are its own, and load. */ ours?: boolean }) {
   // The frame is closed to this page, so its height can't be measured: it's sized from how much there is to read.
   const lines = text.split("\n").reduce((n, l) => n + 1 + Math.floor(l.length / 95), 0) + (html.match(/<img\b/gi)?.length ?? 0) * 8;
   const height = Math.min(Math.max(lines * 23 + 60, 140), 560);
-  const doc = useMemo(() => `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><base target="_blank"><style>body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c2330;background:#fff;margin:12px;overflow-wrap:anywhere}img{max-width:100%;height:auto}blockquote{margin:8px 0 8px 4px;padding-left:10px;border-left:3px solid #d0d5dd;color:#555}table{max-width:100%}</style></head><body>${html}</body></html>`, [html]);
-  return <iframe className="em-frame" title="The email as it was formatted" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={doc} style={{ height }} />;
+  const doc = useMemo(() => `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:${ours ? " https: http:" : ""}; style-src 'unsafe-inline'"><base target="_blank"><style>body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c2330;background:#fff;margin:12px;overflow-wrap:anywhere}img{max-width:100%;height:auto}blockquote{margin:8px 0 8px 4px;padding-left:10px;border-left:3px solid #d0d5dd;color:#555}table{max-width:100%}</style></head><body>${html}</body></html>`, [html, ours]);
+  return <iframe className="em-frame" title={ours ? "The email as it was sent" : "The email as it was formatted"} sandbox="allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={doc} style={{ height }} />;
 }
 
 /** A file picked to go with a reply, read into memory. */
@@ -283,7 +285,7 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
           <>
             <div className="em-facts">
               {e.answers && <div><span className="muted">In reply to</span> “{e.answers.subject}”{e.answers.sentAt ? <span className="muted">, sent {day(e.answers.sentAt)}</span> : null}</div>}
-              {!e.answers && e.how && <div className="muted">{e.how}</div>}
+              {!e.answers && e.how && <div className="muted">{e.how}{e.messageId ? <> · <Link href={`/customers/messages/${e.messageId}`}>See it under Bulk Emails</Link></> : null}</div>}
               {out && e.inReplyTo && <div><span className="muted">In reply to</span> <button type="button" className="linkbtn" onClick={() => go(e.inReplyTo!.id)}>the email from {e.inReplyTo.from}</button><span className="muted">, {day(e.inReplyTo.at)}</span></div>}
               <div>
                 <span className="muted">Customer</span>{" "}
@@ -317,8 +319,8 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
                   <button type="button" className="btn" onClick={() => setFull(false)}>{out ? "Show only what was written" : "Show only what they wrote"}</button>
                   {e.html && e.text && <button type="button" className="linkbtn" onClick={() => setPlain(!plain)}>{plain ? "Show it as formatted" : "Show it as plain text"}</button>}
                 </div>
-                {e.html && !plain ? <Formatted html={e.html} text={e.text ?? ""} /> : <div className="em-said em-whole">{(e.text ?? "").trim() || <span className="muted">(no words)</span>}</div>}
-                {e.html && !plain && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Pictures that would load from the web are left out, so the sender isn&apos;t told the email was opened.</p>}
+                {e.html && !plain ? <Formatted html={e.html} text={e.text ?? ""} ours={e.ours} /> : <div className="em-said em-whole">{(e.text ?? "").trim() || <span className="muted">(no words)</span>}</div>}
+                {e.html && !plain && !e.ours && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Pictures that would load from the web are left out, so the sender isn&apos;t told the email was opened.</p>}
               </>
             )}
 

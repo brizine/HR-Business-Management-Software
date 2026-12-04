@@ -2,13 +2,15 @@
  * Customer replies by email: the reply address on what goes out, what the mail service posts back, whose it is
  * (the code, else the sender), what never shows (out-of-office, spam, repeats), the copy to the office, the
  * email in full with its files, answering from Crewdesk, the inbox (conversations, unread, search), and emails
- * written to the office address (forwarded in by the office mailbox: customers' are kept, the rest left out).
+ * written to the office address (forwarded in by the office mailbox: customers' are kept, the rest left out),
+ * answers the office sends from its own mail app, and emails sent to one customer with Email Customers.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app";
 import { pool } from "../src/db";
 import { OWN_MAIL_HEADER, sendingAddress, setEmailTransport, WEB_URL, type EmailMessage } from "../src/lib/channels";
+import { drainCustomerMessages, setMessageGap, setMessageQueueScope } from "../src/lib/customerMessages";
 import { unwrapForward } from "../src/lib/emailReplies";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 
@@ -1463,5 +1465,184 @@ describe("Answers sent from the office's mail app", () => {
     expect(theirs.sentAddress).not.toBe(SENT);
     await copy({ MessageID: `sent-theirs-${suffix}`, Subject: "Winter hours", TextBody: "Wrong company." }, [{ Email: email("hal") }], theirs.sentAddress);
     expect(await rowFor(`sent-theirs-${suffix}`)).toBeUndefined();
+  });
+});
+
+describe("Emails sent to one customer with Email Customers (the envelope on their page)", () => {
+  const thread = async (who: string) => (await call("GET", `/email-replies/inbox/thread?key=${encodeURIComponent(`c:${ID[who]}`)}&peek=1`, "office")).body.emails as any[];
+  const kept = async (who: string) => (await pool.query("select * from customer_emails where customer_id = $1 and direction = 'out' order by created_at", [ID[who]])).rows;
+  const whole = async (who: string) => (await call("GET", `/customers/${ID[who]}/timeline?kinds=email`, "office")).body as any[];
+  /** Sends with the box, and waits for the queue to have sent it. */
+  const emailTo = async (who: string[], payload: Record<string, unknown>) => {
+    sent.length = 0;
+    const r = await call("POST", "/customer-messages", "office", { ids: who.map((w) => ID[w]), ...payload });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    await drainCustomerMessages();
+    return r.body.id as string;
+  };
+  let first = "";    // the email kept for Ivy
+  let message = "";  // its record under Bulk Emails
+
+  beforeAll(async () => {
+    setMessageGap(0);
+    // Other test files use the same email queue: this one sends only its own companies' emails.
+    setMessageQueueScope((await pool.query("select distinct company_id from employees where email = any($1)", [[email("owner"), email("other")]])).rows.map((r) => r.company_id));
+    await call("PUT", "/email-replies/settings", "owner", { on: true, forward: true, office: false, sent: false, domain: "reply.replies.test" });
+    for (const [key, firstName, lastName] of [["ivy", "Ivy", "Irons"], ["jon", "Jon", "Jett"], ["kit", "Kit", "Kane"]] as const) {
+      const mk = await call("POST", "/customers", "office", { firstName, lastName, email: email(key), delivery: ["email"] });
+      expect(mk.status, JSON.stringify(mk.body)).toBe(200);
+      ID[key] = mk.body.id;
+    }
+    ID.officeStaff = (await pool.query("select id from employees where email = $1", [email("office")])).rows[0].id;
+  });
+
+  it("keeps it with the customer's emails: in their conversation, as it was sent", async () => {
+    message = await emailTo(["ivy"], { subject: "About your gate, {first_name}", body: "Hi {first_name},\n\nPlease leave the gate unlocked on Thursday.\n\nThanks,\n{company}", audience: "Ivy Irons" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: email("ivy"), subject: "About your gate, Ivy" });
+    const rows = await kept("ivy");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ direction: "out", status: "sent", via: "page", by_id: ID.officeStaff, in_reply_to_id: null, to_address: email("ivy"), to_name: "Ivy Irons", from_email: email("frontdesk"), from_name: "Replies Co",
+      subject: "About your gate, Ivy", reply: "Hi Ivy,\n\nPlease leave the gate unlocked on Thursday.\n\nThanks,\nReplies Co" });
+    expect(rows[0].read_at).toBeTruthy();
+    first = rows[0].id;
+    // The whole email is kept, with the company's details under it.
+    expect(rows[0].text).toContain("--\nReplies Co");
+    expect(rows[0].html).toContain("Please leave the gate unlocked on Thursday.");
+    // The customer's copy has their unsubscribe link; the kept one doesn't (pressed from here, it would take them off the list).
+    expect(sent[0].html).toContain("/unsubscribe?customer=");
+    expect(sent[0].text).toContain("/unsubscribe?customer=");
+    expect(rows[0].html).not.toContain("unsubscribe?customer=");
+    expect(rows[0].html).toContain("Unsubscribe");
+    expect(rows[0].text).not.toContain("unsubscribe?customer=");
+    expect((await pool.query("select email_id, status from customer_message_recipients where message_id = $1", [message])).rows).toEqual([{ email_id: first, status: "sent" }]);
+
+    // A customer who never wrote has a conversation from it.
+    const t = await thread("ivy");
+    expect(t).toHaveLength(1);
+    expect(t[0]).toMatchObject({ id: first, out: true, started: true, from: "office Person", to: "Ivy Irons", subject: "About your gate, Ivy", how: "Sent with Email Customers", canReply: false,
+      said: "Hi Ivy,\n\nPlease leave the gate unlocked on Thursday.\n\nThanks,\nReplies Co" });
+    const list = (await call("GET", `/email-replies/inbox?q=${encodeURIComponent("gate unlocked")}`, "office")).body.threads;
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ key: `c:${ID.ivy}`, unread: 0 });
+    expect(list[0].last).toMatchObject({ id: first, out: true });
+  });
+
+  it("shows it once on their timeline, and opens as the customer got it", async () => {
+    const items = await whole("ivy");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: "email", id: `out-${first}`, emailId: first, title: "Email sent to Ivy Irons", by: "office Person · Sent with Email Customers" });
+    expect(items[0].body).toMatch(/^About your gate, Ivy\nHi Ivy,\n\nPlease leave the gate unlocked on Thursday\./);
+    const e = (await call("GET", `/email-replies/${first}`, "office")).body;
+    expect(e).toMatchObject({ direction: "out", started: true, how: "Sent with Email Customers", sentBy: "office Person", ours: true, messageId: message, toAddress: email("ivy"), toName: "Ivy Irons", compose: null });
+    // Crewdesk's own email is shown as it was made (an email from outside is cleaned first).
+    expect(e.html).toBe((await kept("ivy"))[0].html);
+    expect((await call("GET", `/email-replies/${(await timeline("ann")).find((i) => !i.title.includes("sent to")).emailId}`, "office")).body.ours).toBe(false);
+    // Their page's list of emails from the box still has it, and so does Bulk Emails.
+    expect((await call("GET", `/customer-messages/customer/${ID.ivy}`, "office")).body.messages.map((m: any) => m.id)).toEqual([message]);
+    expect((await call("GET", `/customer-messages/${message}`, "office")).body.recipients).toHaveLength(1);
+    // Nobody else's.
+    expect((await call("GET", `/email-replies/${first}`, "other")).status).toBe(404);
+    expect((await call("GET", `/email-replies/${first}`, "tech")).status).toBe(403);
+  });
+
+  it("puts what they answer under it", async () => {
+    const code = codeIn(sent[0].replyTo);
+    expect(code).toHaveLength(32);
+    const mid = `ivy-answers-${suffix}`;
+    await post({ MessageID: mid, From: `"Ivy Irons" <${email("ivy")}>`, FromFull: { Email: email("ivy"), Name: "Ivy Irons" }, MailboxHash: code, Subject: "Re: About your gate, Ivy", TextBody: "Will do. The dog will be inside." });
+    expect(await rowFor(mid)).toMatchObject({ customer_id: ID.ivy, matched_by: "code", answers_subject: "About your gate, Ivy" });
+    const t = await thread("ivy");
+    expect(t.map((x) => x.out)).toEqual([true, false]);
+    expect(t[1]).toMatchObject({ from: "Ivy Irons", canReply: true, answers: { subject: "About your gate, Ivy" } });
+    expect((await whole("ivy")).map((i) => i.title)).toEqual(["Email from Ivy Irons", "Email sent to Ivy Irons"]);
+  });
+
+  it("keeps a template as designed, and a document with its PDF", async () => {
+    const design = { v: 1, p: { width: 600 }, rows: [{ id: "r", p: {}, columns: [{ id: "c", span: 12, p: {}, blocks: [
+      { id: "t", type: "title", p: { html: "Spring is here, {{CUSTOMER_FIRST_NAME}}" } },
+      { id: "b", type: "button", p: { text: "See your account", href: "{{CLIENT_PORTAL_LINK}}" } },
+    ] }] }] };
+    const tpl = await call("POST", "/templates", "office", { channel: "email", name: "Spring news", subject: "Spring news for {{CUSTOMER_FIRST_NAME}}", design });
+    expect(tpl.status, JSON.stringify(tpl.body)).toBe(200);
+    const id = await emailTo(["jon"], { templateId: tpl.body.id, audience: "Jon Jett" });
+    expect(sent).toHaveLength(1);
+    const [row] = await kept("jon");
+    expect(row).toMatchObject({ via: "page", subject: "Spring news for Jon", to_name: "Jon Jett", by_id: ID.officeStaff });
+    expect(row.reply).toContain("Spring is here, Jon");
+    expect(row.reply).not.toContain("Unsubscribe");
+    expect(row.html).toContain("<style>");
+    expect(row.html).toContain("Spring is here, Jon");
+    expect(row.html).not.toContain("unsubscribe?customer=");
+    expect(sent[0].html).toContain("unsubscribe?customer=");
+    expect((await thread("jon"))[0]).toMatchObject({ out: true, started: true, how: "Sent with Email Customers", subject: "Spring news for Jon" });
+    expect((await call("GET", `/email-replies/${row.id}`, "office")).body).toMatchObject({ ours: true, messageId: id });
+
+    // A document from Resources → Documents, emailed to one customer with the PDF.
+    const doc = await call("POST", "/docs", "owner", { name: "Welcome letter", content: "<p>Dear {{CUSTOMER_NAME}},</p><p>Welcome aboard.</p>" });
+    expect(doc.status, JSON.stringify(doc.body)).toBe(200);
+    sent.length = 0;
+    const went = await call("POST", `/docs/${doc.body.id}/email`, "owner", { customerIds: [ID.jon], attachPdf: true });
+    expect(went.status, JSON.stringify(went.body)).toBe(200);
+    await drainCustomerMessages();
+    expect(sent).toHaveLength(1);
+    const letter = (await kept("jon"))[1];
+    expect(letter).toMatchObject({ via: "page", subject: "Welcome letter", to_name: "Jon Jett" });
+    expect(letter.reply).toContain("Welcome aboard.");
+    const e = (await call("GET", `/email-replies/${letter.id}`, "office")).body;
+    expect(e.files).toHaveLength(1);
+    expect(e.files[0]).toMatchObject({ contentType: "application/pdf" });
+    expect(e.files[0].name).toMatch(/Welcome letter.*\.pdf$/);
+    const got = await app.inject({ method: "GET", url: `/email-replies/${letter.id}/files/${e.files[0].id}`, headers: { authorization: `Bearer ${T.office}` } });
+    expect(got.rawPayload.subarray(0, 5).toString()).toBe("%PDF-");
+    expect((await thread("jon")).at(-1)).toMatchObject({ id: letter.id, out: true });
+    expect((await thread("jon")).at(-1).files.map((f: any) => f.name)).toEqual([e.files[0].name]);
+  });
+
+  it("leaves an email to a list where it was: on each timeline and under Bulk Emails", async () => {
+    const before = (await kept("ivy")).length + (await kept("kit")).length;
+    const id = await emailTo(["ivy", "kit"], { subject: "Holiday hours", body: "We're closed on the 25th.", audience: "2 picked customers" });
+    expect(sent).toHaveLength(2);
+    expect((await kept("ivy")).length + (await kept("kit")).length).toBe(before);
+    expect((await pool.query("select count(*)::int as n from customer_message_recipients where message_id = $1 and email_id is not null", [id])).rows[0].n).toBe(0);
+    // Kit has no conversation; the timeline has the email, with a link to the message.
+    expect(await thread("kit")).toHaveLength(0);
+    expect(await whole("kit")).toEqual([expect.objectContaining({ title: "Email sent", body: "Holiday hours", href: `/customers/messages/${id}` })]);
+    expect((await whole("ivy")).map((i) => i.title)).toEqual(["Email sent", "Email from Ivy Irons", "Email sent to Ivy Irons"]);
+    // Two picked with only one who can get it is still an email to a list.
+    await pool.query("update customers set email_opt_out_at = now() where id = $1", [ID.ivy]);
+    const two = await emailTo(["ivy", "kit"], { subject: "Holiday hours again", body: "Still closed on the 25th.", audience: "2 picked customers" });
+    expect(sent).toHaveLength(1);
+    expect(await kept("kit")).toHaveLength(0);
+    // And one picked who can't get it has nothing kept.
+    const none = await emailTo(["ivy"], { subject: "Just you", body: "Hello.", audience: "Ivy Irons" });
+    expect(sent).toHaveLength(0);
+    expect((await pool.query("select status, email_id from customer_message_recipients where message_id = $1", [none])).rows).toEqual([{ status: "skipped", email_id: null }]);
+    await pool.query("update customers set email_opt_out_at = null where id = $1", [ID.ivy]);
+    expect(two).toBeTruthy();
+  });
+
+  it("keeps nothing of one that didn't go", async () => {
+    setEmailTransport({ send: async () => { throw new Error("Mailbox full"); } });
+    const id = await emailTo(["kit"], { subject: "Your estimate", body: "It's attached.", audience: "Kit Kane" });
+    setEmailTransport({ send: async (m) => { sent.push(m); } });
+    expect((await pool.query("select status, error, email_id from customer_message_recipients where message_id = $1", [id])).rows).toEqual([{ status: "failed", error: "Mailbox full", email_id: null }]);
+    expect(await kept("kit")).toHaveLength(0);
+    expect((await whole("kit"))[0]).toMatchObject({ title: "Email didn't go", body: "Your estimate (Mailbox full)", tone: "bad", href: `/customers/messages/${id}` });
+    // The next one goes, and is kept.
+    await emailTo(["kit"], { subject: "Your estimate", body: "It's attached.", audience: "Kit Kane" });
+    expect(await kept("kit")).toHaveLength(1);
+    expect((await thread("kit"))[0]).toMatchObject({ out: true, started: true, to: "Kit Kane", how: "Sent with Email Customers" });
+  });
+
+  it("is kept whether or not replies come into Crewdesk", async () => {
+    await call("PUT", "/email-replies/settings", "owner", { on: false, office: false, sent: false });
+    const n = (await kept("kit")).length;
+    await emailTo(["kit"], { subject: "One more thing", body: "The crew comes Friday.", audience: "Kit Kane" });
+    expect(sent[0].replyTo).toBe(email("frontdesk"));
+    expect(await kept("kit")).toHaveLength(n + 1);
+    // With emails to show, the inbox is there.
+    expect((await call("GET", "/email-replies/count", "office")).body).toMatchObject({ on: false, any: true });
+    await call("PUT", "/email-replies/settings", "owner", { on: true });
   });
 });

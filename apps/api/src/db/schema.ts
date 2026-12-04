@@ -2004,6 +2004,11 @@ export const customerMessageRecipients = pgTable(
     skipReason: text("skip_reason"),
     error: text("error"),
     sentAt: timestamp("sent_at", { withTimezone: true }),
+    /**
+     * The email as this customer got it, kept with their other emails (customer_emails), when the message went to
+     * them alone: it shows in their conversation in the Email inbox, and once on their timeline.
+     */
+    emailId: uuid("email_id"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -3388,7 +3393,9 @@ export const customerEmails = pgTable(
     /**
      * In, how it reached Crewdesk when not through a reply address: "office" (written to the office address, whose
      * mailbox forwards its mail here) or "forward" (passed on by hand by the office or a staff member: byId says who).
-     * Out: "mailapp" when the office sent it from its own mail app and a copy reached Crewdesk (null: sent from Crewdesk).
+     * Out: "mailapp" when the office sent it from its own mail app and a copy reached Crewdesk; "page" when it was sent
+     * to this one customer with Email Customers (the envelope on their page), whose html is the email as Crewdesk made
+     * it (null: written in Crewdesk with Reply or New email).
      */
     via: text("via"),
     /** The mail service's id for it: the same email delivered twice is kept once. */

@@ -89,7 +89,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
       <ErrorBox error={action.error} />
       {panel === "email" && billTo && (
         <EmailComposer selection={{ ids: [billTo.customerId] }} audience={billTo.name} onClose={() => setPanel(null)}
-          onSent={() => { setPanel(null); setCreditNote(`Emailing ${billTo.name}. It shows on their timeline once it's gone.`); }} />
+          onSent={() => { setPanel(null); setCreditNote(`Emailing ${billTo.name}. It shows on their timeline and in their Email conversation once it's gone.`); }} />
       )}
       {panel === "text" && billTo && <CopyPhones selection={{ ids: [billTo.customerId] }} onClose={() => setPanel(null)} />}
       {paying && billTo && <AddPaymentModal start={{ customerId: billTo.customerId, propertyId: id }} onClose={() => setPaying(false)} onDone={(m) => { setPaying(false); setCreditNote(m); setAcctVersion((v) => v + 1); }} />}

@@ -151,7 +151,8 @@ export async function sendDocMessage(m: typeof customerMessages.$inferSelect, r:
       content: Buffer.from(await lettersPdf(await letterCompany(m.companyId), await docLetters(m.companyId, m.docContent, [r.customerId]), { title: m.docName ?? m.subject })),
     }]
     : undefined;
-  await sendTemplateEmail({ companyId: m.companyId, to: r.email, ctx: { customerId: r.customerId }, attachments, template: { id: m.emailTemplateId, subject: m.subject, body: m.body } });
+  const email = await sendTemplateEmail({ companyId: m.companyId, to: r.email, ctx: { customerId: r.customerId }, attachments, template: { id: m.emailTemplateId, subject: m.subject, body: m.body } });
+  return { email, attachments };
 }
 
 /* ───────────── Preview ───────────── */

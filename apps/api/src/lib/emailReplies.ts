@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from "dr
 import sanitizeHtml from "sanitize-html";
 import { customerName } from "@crewdesk/shared";
 import { db } from "../db";
-import { companies, customerContacts, customerEmailFiles, customerEmails, customers, emailLog, employees, officeMailLeftOut, properties, propertyAssignments, propertyContacts } from "../db/schema";
+import { companies, customerContacts, customerEmailFiles, customerEmails, customerMessageRecipients, customers, emailLog, employees, officeMailLeftOut, properties, propertyAssignments, propertyContacts } from "../db/schema";
 import { emailTransport, isUndeliverable, OWN_MAIL_HEADER, PUBLIC_API_URL, sendingAddress, WEB_URL } from "./channels";
 import { HttpError } from "./errors";
 import { notify, staffWithRole } from "./notify";
@@ -649,8 +649,11 @@ const fileCounts = async (ids: string[]) => (ids.length
   ? await db.select({ id: customerEmailFiles.emailId, n: sql<number>`count(*) filter (where ${customerEmailFiles.contentId} is null)::int` }).from(customerEmailFiles).where(inArray(customerEmailFiles.emailId, ids)).groupBy(customerEmailFiles.emailId)
   : []);
 
-/** How an email reached Crewdesk: one they wrote that wasn't an answer to a reply address, or one the office sent from its own mail app. */
-const howItCame = (e: Pick<Row, "direction" | "via">, by: string | null) => (e.direction !== "in" ? (e.via === "mailapp" ? "Sent from the mail app" : null)
+/**
+ * How an email reached Crewdesk: one they wrote that wasn't an answer to a reply address, or one the office sent
+ * some other way than Reply or New email (from its own mail app, or with Email Customers on the customer's page).
+ */
+const howItCame = (e: Pick<Row, "direction" | "via">, by: string | null) => (e.direction !== "in" ? (e.via === "mailapp" ? "Sent from the mail app" : e.via === "page" ? "Sent with Email Customers" : null)
   : e.via === "office" ? "Written to the office address" : e.via === "forward" ? `Passed on by ${by ?? "the office"}` : null);
 
 /** A customer's emails for their timeline: what they sent, and the answers sent from Crewdesk. */
@@ -890,7 +893,11 @@ export async function readEmail(companyId: string, id: string, employeeId?: stri
   const files = await db.select().from(customerEmailFiles).where(eq(customerEmailFiles.emailId, e.id));
   const [c] = e.customerId ? await db.select().from(customers).where(eq(customers.id, e.customerId)) : [];
   let html: string | null = null;
-  if (e.html) {
+  // One Crewdesk made itself (sent with Email Customers) is shown as it was sent, pictures and all: nothing in it is
+  // anyone else's. The page still draws it in a closed frame.
+  const ours = e.direction === "out" && e.via === "page";
+  if (ours) html = e.html;
+  else if (e.html) {
     const inline = new Map<string, string>();
     let used = 0;
     for (const f of files) {
@@ -928,6 +935,8 @@ export async function readEmail(companyId: string, id: string, employeeId?: stri
   // An answer the office sent: who sent it, and the email it answers. One of theirs that was passed on: who by.
   const [by] = e.byId ? await db.select({ n: staffName }).from(employees).where(eq(employees.id, e.byId)) : [];
   const [parent] = out && e.inReplyToId ? await db.select().from(customerEmails).where(and(eq(customerEmails.id, e.inReplyToId), eq(customerEmails.companyId, companyId))) : [];
+  // Sent with Email Customers: its record under Bulk Emails (the template or document used, and whether it went).
+  const [listed] = ours ? await db.select({ id: customerMessageRecipients.messageId }).from(customerMessageRecipients).where(and(eq(customerMessageRecipients.emailId, e.id), eq(customerMessageRecipients.companyId, companyId))).limit(1) : [];
   return {
     id: e.id, at: e.receivedAt, direction: e.direction as "in" | "out", fromEmail: e.fromEmail, fromName: e.fromName, toAddress: e.toAddress, toName: e.toName, subject: e.subject, status: e.status, matchedBy: e.matchedBy,
     reply: e.reply, text: e.text, html, answers: e.answersSubject ? { subject: e.answersSubject, sentAt: e.answersSentAt } : null, forwardedAt: e.forwardedAt,
@@ -937,6 +946,7 @@ export async function readEmail(companyId: string, id: string, employeeId?: stri
     files: files.filter((f) => !(f.contentId && html?.includes("data:") && /^image\//.test(f.contentType) && f.sizeBytes <= MAX_INLINE)).map((f) => ({ id: f.id, name: f.fileName, contentType: f.contentType, sizeBytes: f.sizeBytes })),
     replies: sent.map(({ e: r, by: who }) => ({ id: r.id, at: r.receivedAt, by: who ?? r.fromName, said: preview(r, 2000), files: counts.find((x) => x.id === r.id)?.n ?? 0, how: howItCame(r, who) })),
     compose, mailAppBcc,
+    ours, messageId: listed?.id ?? null,
     sentBy: out ? by?.n ?? e.fromName : null,
     started: out && !e.inReplyToId,
     inReplyTo: parent ? { id: parent.id, from: parent.fromName || parent.fromEmail, at: parent.receivedAt } : null,
@@ -1017,6 +1027,38 @@ async function sendAndKeep(co: typeof companies.$inferSelect, m: {
     } catch (err) { console.error("A sent email's file couldn't be kept:", (err as Error).message); }
   }
   await db.update(customerEmails).set({ status: "sent", receivedAt: new Date(), forwardedAt: copy ? new Date() : null }).where(eq(customerEmails.id, row.id));
+  return row.id;
+}
+
+/**
+ * An email sent to one customer with Email Customers (the envelope on their page: a typed message or a template,
+ * or a document from Resources → Documents), kept with their emails after it went. It's the email as Crewdesk made
+ * it, so it's shown as sent. The unsubscribe link is taken out of the kept copy: it's the customer's to press, and
+ * pressed from here it would take them off the list.
+ */
+export async function keepPageEmail(o: {
+  companyId: string; customerId: string; byId: string | null; to: string; toName: string | null;
+  subject: string; text: string; html: string; files: Sendable[];
+}): Promise<string> {
+  const [co] = await db.select({ name: companies.name, email: companies.email }).from(companies).where(eq(companies.id, o.companyId));
+  const text = o.text.replace(/(Unsubscribe:)\s*\S*\/unsubscribe\?customer=\S+/g, "$1 (link taken out of this copy)").trim().slice(0, MAX_TEXT);
+  const html = o.html.replace(/<a\b[^>]*href="[^"]*\/unsubscribe\?customer=[^"]*"[^>]*>([^<]*)<\/a>/g, "$1");
+  // What was written, without the company's details and the unsubscribe line under it.
+  const foot = text.lastIndexOf("\n\n--\n");
+  const [row] = await db.insert(customerEmails).values({
+    companyId: o.companyId, customerId: o.customerId, direction: "out", status: "sent", via: "page", byId: o.byId,
+    fromEmail: co?.email?.trim().toLowerCase() ?? "", fromName: co?.name ?? null, toAddress: o.to.trim().toLowerCase().slice(0, 320), toName: o.toName,
+    subject: o.subject.slice(0, 300), reply: (foot > 0 ? text.slice(0, foot) : text).trim() || null, text: text || null, html: html.length <= MAX_HTML ? html : null,
+    readAt: new Date(),
+  }).returning({ id: customerEmails.id });
+  for (const f of o.files.slice(0, MAX_FILES)) {
+    try {
+      const fileId = randomUUID();
+      const key = `email-out/${o.companyId}/${row.id}/${fileId}`;
+      await storage.put(key, f.data);
+      await db.insert(customerEmailFiles).values({ id: fileId, companyId: o.companyId, emailId: row.id, fileName: f.name.slice(0, 200), contentType: f.contentType, sizeBytes: f.data.length, storageKey: key });
+    } catch (err) { console.error("A sent email's file couldn't be kept:", (err as Error).message); }
+  }
   return row.id;
 }
 const WRITTEN = "font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.5;color:#1c2330";

@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { customerBillingRulesSchema, customerNoteSchema, formatMoney, hasRole, visitNumber } from "@crewdesk/shared";
 import { db } from "../db";
@@ -213,7 +213,8 @@ const routes: FastifyPluginAsync = async (app) => {
       for (const r of sentInv) items.push({ kind: "email", id: `inv-${r.id}`, at: iso(r.at), title: `Invoice ${r.number} emailed`, body: `${formatMoney(r.total)} to ${r.to}`, href: `/invoices/${r.id}` });
       const msgs = await db.select({ r: customerMessageRecipients, subject: customerMessages.subject, by: name }).from(customerMessageRecipients)
         .innerJoin(customerMessages, eq(customerMessages.id, customerMessageRecipients.messageId)).leftJoin(employees, eq(employees.id, customerMessages.byId))
-        .where(and(eq(customerMessageRecipients.customerId, c.id), inArray(customerMessageRecipients.status, ["sent", "failed"]))).orderBy(desc(customerMessageRecipients.createdAt)).limit(limit);
+        // One sent to this customer alone is kept with their emails, and is listed from there (below) with what it said.
+        .where(and(eq(customerMessageRecipients.customerId, c.id), inArray(customerMessageRecipients.status, ["sent", "failed"]), isNull(customerMessageRecipients.emailId))).orderBy(desc(customerMessageRecipients.createdAt)).limit(limit);
       for (const { r, subject, by } of msgs) items.push({ kind: "email", id: `msg-${r.id}`, at: iso(r.sentAt ?? r.createdAt), title: r.status === "sent" ? "Email sent" : "Email didn't go", body: `${subject}${r.error ? ` (${r.error})` : ""}`, by, href: `/customers/messages/${r.messageId}`, tone: r.status === "failed" ? "bad" : null });
       // What the customer wrote (answers to Crewdesk's emails, and emails to the office address once its mailbox
       // forwards them in) and what the office answered from here: the new part of each, the whole email a click away.
