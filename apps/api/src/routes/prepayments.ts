@@ -42,7 +42,7 @@ export async function prepaymentsFor(companyId: string, customerId: string) {
   return { prepayments: list, prepaidCents: list.reduce((s, p) => s + p.cashLeftCents, 0) };
 }
 
-export async function sendPrepayLink(companyId: string, p: Row, to: string) {
+export async function sendPrepayLink(companyId: string, p: Row, to: string, by: string | null = null) {
   const transport = emailTransport();
   if (!transport) throw new HttpError(400, "Email isn't set up on this server yet. Copy the link and send it yourself");
   const [co] = await db.select().from(companies).where(eq(companies.id, companyId));
@@ -53,7 +53,8 @@ export async function sendPrepayLink(companyId: string, p: Row, to: string) {
   const html = `<p>Hello ${esc(customerName(cust))},</p><p>You can prepay <strong>${esc(p.description)}</strong>: <strong>${formatMoney(p.amountCents)}</strong>${esc(saved)}.</p>`
     + `<p><a href="${esc(url)}" style="display:inline-block;background:#1f7a3a;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:600">Prepay ${formatMoney(p.amountCents)}</a></p>`
     + `<p style="color:#667085;font-size:13px">Card or bank account. This link works for ${PREPAY_LINK_DAYS} days.</p><p>Thank you,<br>${esc(co.name)}</p>`;
-  await transport.send({ to, subject: `Prepay ${p.description}: ${formatMoney(p.amountCents)} from ${co.name}`, text, html, fromName: co.name, replyTo: co.email ?? undefined, track: { companyId, customerId: cust.id } });
+  await transport.send({ to, subject: `Prepay ${p.description}: ${formatMoney(p.amountCents)} from ${co.name}`, text, html, fromName: co.name, replyTo: co.email ?? undefined,
+    track: { companyId, customerId: cust.id, keep: { kind: "prepay-link", byId: by, label: `Prepayment PP-${p.number}` } } });
 }
 
 /** Prepayments (staff): take one, send a pay link, take back its discount, refund the rest, void. */
@@ -103,7 +104,7 @@ const routes: FastifyPluginAsync = async (app) => {
     for (const id of made.paymentIds) queueBillingSync(() => syncPayment(companyId, id, sub));
     for (const id of made.creditIds) queueBillingSync(() => syncCredit(companyId, id, sub));
     let emailed: string | null = null;
-    if (online && to) { try { await sendPrepayLink(companyId, p, to); emailed = to; } catch { /* the link can be copied */ } }
+    if (online && to) { try { await sendPrepayLink(companyId, p, to, sub); emailed = to; } catch { /* the link can be copied */ } }
     const out = (await prepaymentsFor(companyId, body.customerId)).prepayments.find((x) => x.id === p.id);
     return { ...out, emailedTo: emailed };
   });
@@ -118,7 +119,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const [cust] = await db.select({ email: customers.email, billingEmail: customers.billingEmail }).from(customers).where(eq(customers.id, p.customerId));
     const to = emailTo ?? billToEmail(cust);
     if (!to) throw new HttpError(400, "This customer has no email address. Copy the link and send it yourself");
-    await sendPrepayLink(req.user.companyId, p, to);
+    await sendPrepayLink(req.user.companyId, p, to, req.user.sub);
     return { ok: true, emailedTo: to, payLink: payLink(p) };
   });
 

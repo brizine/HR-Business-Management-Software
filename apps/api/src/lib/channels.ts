@@ -29,8 +29,9 @@ export interface EmailMessage {
   track?: {
     companyId: string; customerId?: string | null; templateId?: string | null; keepBody?: boolean; opens?: boolean;
     /**
-     * An email about the customer's own account (an invoice, an estimate, a reminder): once it has gone it's kept
-     * with their emails, so it shows in their conversation in the Email inbox. Never for one of many alike (`bulk`).
+     * An email about the customer's own account (an invoice, an estimate, a reminder, a receipt, a notice): once it
+     * has gone it's kept with their emails, so it shows in their conversation in the Email inbox. Never for one of
+     * many alike (`bulk`).
      */
     keep?: SentEmailKeep;
   };
@@ -43,10 +44,11 @@ export interface EmailMessage {
 
 /** What a kept email is: its kind, who pressed Send (nobody: it went on its own), and what it's about. */
 export type SentEmailKeep = {
-  kind: "invoice" | "estimate" | "estimate-reminder" | "automation" | "visit";
+  kind: "invoice" | "estimate" | "estimate-reminder" | "automation" | "visit" | "receipt" | "refund" | "late-fee" | "prepay-link" | "application" | "visit-form";
   byId?: string | null;
-  about?: { type: "invoice" | "estimate"; id: string } | null;
-  /** What to call it: "Invoice 1042", an automation's name. */
+  /** The invoice, estimate or work order to open from it. */
+  about?: { type: "invoice" | "estimate" | "visit"; id: string } | null;
+  /** What it's called, or what it's for: "Invoice 1042", an automation's name, "Prepayment PP-12", a visit form's name. */
   label?: string | null;
 };
 

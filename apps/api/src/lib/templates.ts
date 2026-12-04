@@ -369,8 +369,8 @@ export async function sendTemplateEmail(o: {
   /** One of many alike (a prepay offer): sent the bulk way (see EmailMessage.bulk), with the unsubscribe link. */
   bulk?: boolean;
   /**
-   * Kept with the customer's emails once it has gone (see EmailMessage.track.keep). What it's about, and what to
-   * call it, come from the invoice or estimate in `ctx` unless `label` says.
+   * Kept with the customer's emails once it has gone (see EmailMessage.track.keep). What it's about (the invoice,
+   * estimate or work order in `ctx`), and what to call it, come from `ctx` unless `label` says.
    */
   keep?: { kind: SentEmailKeep["kind"]; byId?: string | null; label?: string | null };
 }) {
@@ -385,7 +385,7 @@ export async function sendTemplateEmail(o: {
       companyId: o.companyId, customerId: o.internal ? null : customerId, templateId: o.template.id ?? null, keepBody: true, opens: !o.internal,
       keep: o.keep && !o.internal ? {
         ...o.keep,
-        about: o.ctx.invoiceId ? { type: "invoice", id: o.ctx.invoiceId } : o.ctx.estimateId ? { type: "estimate", id: o.ctx.estimateId } : null,
+        about: o.ctx.invoiceId ? { type: "invoice", id: o.ctx.invoiceId } : o.ctx.estimateId ? { type: "estimate", id: o.ctx.estimateId } : o.ctx.visitId ? { type: "visit", id: o.ctx.visitId } : null,
         label: o.keep.label ?? (o.ctx.invoiceId && vars.INVOICE_NUMBER ? `Invoice ${vars.INVOICE_NUMBER}` : o.ctx.estimateId && vars.ESTIMATE_NUMBER ? `Estimate ${vars.ESTIMATE_NUMBER}` : null),
       } : undefined,
     },

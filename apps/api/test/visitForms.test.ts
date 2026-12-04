@@ -314,6 +314,10 @@ describe("visit forms", () => {
     const after = (await call("GET", `/visits/${ID.annWo}/forms/${ID.annEntry}`, "office")).body;
     expect(after.emailedTo).toBe(email("ann"));
     expect(after.history.at(-1)).toMatchObject({ action: "emailed", by: "office Person", detail: `Emailed to ${email("ann")}` });
+    // The email is kept with Ann's emails: which form, who sent it, the work order a click away, the PDF by name (it's on the work order).
+    const keptForms = async () => (await pool.query("select ce.about_type, ce.about_id, ce.about_label, ce.attached, e.email as by from customer_emails ce left join employees e on e.id = ce.by_id where ce.to_address = $1 and ce.via = 'visit-form' order by ce.created_at, ce.received_at", [email("ann")])).rows;
+    expect(await keptForms()).toEqual([{ about_type: "visit", about_id: ID.annWo, about_label: "Condition check", attached: mail()[0].attachments![0].filename, by: email("office") }]);
+    expect((await pool.query("select count(*)::int as n from customer_email_files f join customer_emails ce on ce.id = f.email_id where ce.to_address = $1", [email("ann")])).rows[0].n).toBe(0);
     // Set to email a copy: it goes when the work order is completed, once.
     sent.length = 0;
     const def = { signature: false, emailCopy: true, sections: [{ id: "s", name: "", fields: [{ id: "n", type: "text", label: "What we did", options: [] }] }] };
@@ -326,6 +330,8 @@ describe("visit forms", () => {
     await call("POST", `/visits/${wo.id}/complete`, "tech", {});
     await flushFormEmails();
     expect(mail().map((m) => [m.to, m.subject])).toEqual([[email("ann"), "Service summary from Forms Co"]]);
+    // One that went on its own has nobody's name on it.
+    expect((await keptForms()).at(-1)).toMatchObject({ about_id: wo.id, about_label: "Service summary", by: null });
     await call("PUT", `/visits/${wo.id}/forms/${wo.forms[0].id}`, "tech", { answers: { n: "Mowed, edged and blew off" } });
     await flushFormEmails();
     expect(mail()).toHaveLength(1);

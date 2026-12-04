@@ -147,6 +147,9 @@ describe("customer notices", () => {
     expect(notices()[0].text).toContain("Sample Pre-Emergent: Water in within 3 days.");
     expect(notices()[0].text).toContain("for 12 hours");
     expect(notices()[0].text).not.toMatch(/\{[a-z_]+\}/);
+    // Kept with Amy's emails, with the work order a click away and who sent it.
+    expect((await pool.query("select ce.about_type, ce.about_id, ce.subject, e.email as by from customer_emails ce left join employees e on e.id = ce.by_id where ce.to_address = $1 and ce.via = 'application'", [email("amy")])).rows)
+      .toEqual([{ about_type: "visit", about_id: ID.woAmy, subject: notices()[0].subject, by: email("owner") }]);
   });
 
   it("texts or queues to print, the way each property chose, when a work order is completed", async () => {

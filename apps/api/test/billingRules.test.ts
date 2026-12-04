@@ -100,6 +100,9 @@ describe("late fees", () => {
     const mail = sent.find((m) => m.to === email("ann"))!;
     expect(mail.subject).toMatch(/Late fee added: invoice \d+ from Rules Co/);
     expect(mail.text).toContain("The balance is now $198.60");
+    // The notice is kept with Ann's emails (her conversation in the Email inbox), with the invoice a click away.
+    expect((await pool.query("select about_type, about_id, about_label, by_id from customer_emails where to_address = $1 and via = 'late-fee'", [email("ann")])).rows)
+      .toEqual([{ about_type: "invoice", about_id: ID.annInv, about_label: expect.stringMatching(/^Invoice \d+$/), by_id: null }]);
     await flushNotifications();
     const items = (await call("GET", "/notifications", "office")).body;
     expect((items.items ?? items)[0].title).toMatch(/Late fees added to 2 invoices \(\$23\.60\)/);

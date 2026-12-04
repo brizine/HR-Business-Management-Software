@@ -32,8 +32,8 @@ import { storage } from "./storage";
  * rest stays in the office mailbox alone, with a line here saying who it was from. Crewdesk's own emails coming back
  * round are dropped, and an email the office or a staff member passes on by hand is filed under whoever wrote it.
  *
- * The emails Crewdesk makes and sends about a customer's account (an invoice, an estimate, a reminder: SENT_KINDS)
- * are kept in the conversation too, as they went, so both sides are in one place. They don't list a conversation or
+ * The emails Crewdesk makes and sends about a customer's account (an invoice, an estimate, a reminder, a receipt, a
+ * notice: SENT_KINDS) are kept in the conversation too, as they went, so both sides are in one place. They don't list a conversation or
  * move it up on their own (see inboxList).
  */
 
@@ -663,30 +663,43 @@ const howItCame = (e: Pick<Row, "direction" | "via">, by: string | null) => (e.d
 /**
  * Emails Crewdesk makes and sends about a customer's own account, kept with their emails once they've gone (the
  * sender asks for it: EmailMessage.track.keep). Invoices, estimates, reminders about an estimate nobody answered,
- * emails an automation sends, and notices about a visit.
+ * emails an automation sends, and notices about a visit; receipts for a payment or a prepayment, notices of a refund
+ * or a late fee, the link to pay a prepayment, the notice after a chemical application, and a copy of a visit form.
  */
-export const SENT_KINDS = ["invoice", "estimate", "estimate-reminder", "automation", "visit"] as const;
+export const SENT_KINDS = ["invoice", "estimate", "estimate-reminder", "automation", "visit", "receipt", "refund", "late-fee", "prepay-link", "application", "visit-form"] as const;
 type SentKind = (typeof SENT_KINDS)[number];
 const isSentKind = (via: string | null): via is SentKind => !!via && (SENT_KINDS as readonly string[]).includes(via);
 /** For SQL over `customer_emails e`: whether a row is one of them. */
 const SENT_SQL = sql.raw(`(e.direction = 'out' and coalesce(e.via, '') in (${SENT_KINDS.map((k) => `'${k}'`).join(", ")}))`);
 /**
  * What one of them is, for the screens: what to call it, whether it went on its own (nobody pressed Send), the
- * invoice or estimate to open, and the files that went with it (by name: they aren't kept again).
+ * invoice, estimate or work order to open, and the files that went with it (by name: they aren't kept again).
  */
+const SENT_WHAT: Record<SentKind, (label: string | null) => string> = {
+  invoice: (l) => l ?? "Invoice",
+  estimate: (l) => l ?? "Estimate",
+  "estimate-reminder": (l) => `Reminder about ${l ?? "an estimate"}`,
+  automation: (l) => l ?? "Automation email",
+  visit: () => "Visit notice",
+  receipt: (l) => `Receipt for ${l ?? "a payment"}`,
+  refund: (l) => (l ? `Refund notice for ${l}` : "Refund notice"),
+  "late-fee": (l) => (l ? `Late fee notice for ${l}` : "Late fee notice"),
+  "prepay-link": (l) => `Pay link for ${l ?? "a prepayment"}`,
+  application: () => "Application notice",
+  "visit-form": (l) => (l ? `Visit form (${l})` : "Visit form"),
+};
 function sentInfo(e: Pick<Row, "direction" | "via" | "aboutType" | "aboutId" | "aboutLabel" | "byId" | "attached">) {
   if (e.direction !== "out" || !isSentKind(e.via)) return null;
-  const what = e.via === "invoice" ? e.aboutLabel ?? "Invoice" : e.via === "estimate" ? e.aboutLabel ?? "Estimate"
-    : e.via === "estimate-reminder" ? `Reminder about ${e.aboutLabel ?? "an estimate"}` : e.via === "automation" ? e.aboutLabel ?? "Automation email" : "Visit notice";
   return {
-    kind: e.via, what, auto: !e.byId,
+    kind: e.via, what: SENT_WHAT[e.via](e.aboutLabel), auto: !e.byId,
     link: e.aboutId && e.aboutType === "invoice" ? { href: `/invoices/${e.aboutId}`, label: "Open the invoice" }
-      : e.aboutId && e.aboutType === "estimate" ? { href: `/estimates/${e.aboutId}`, label: "Open the estimate" } : null,
+      : e.aboutId && e.aboutType === "estimate" ? { href: `/estimates/${e.aboutId}`, label: "Open the estimate" }
+      : e.aboutId && e.aboutType === "visit" ? { href: `/visits/${e.aboutId}`, label: "Open the work order" } : null,
     attached: e.attached ? e.attached.split("\n").filter(Boolean) : [],
   };
 }
 
-/** A customer's emails for their timeline: what they sent, and what was sent to them (answers, new emails, invoices and reminders). */
+/** A customer's emails for their timeline: what they sent, and what was sent to them (answers, new emails, invoices, receipts and notices). */
 export async function emailsForTimeline(customerId: string, limit: number) {
   const rows = await db.select({ e: customerEmails, by: staffName }).from(customerEmails).leftJoin(employees, eq(employees.id, customerEmails.byId))
     .where(and(eq(customerEmails.customerId, customerId), inArray(customerEmails.status, ["received", "sent"]))).orderBy(desc(customerEmails.receivedAt)).limit(limit);
@@ -742,9 +755,9 @@ export async function inboxCounts(companyId: string) {
 /**
  * The inbox's list: conversations, newest first, a page at a time. `q` looks in names, addresses, subjects and what was written.
  *
- * Invoices, estimates and reminders Crewdesk sent (SENT_KINDS) are in a conversation but don't make one: a customer
- * who only ever got those isn't listed, and one who was just invoiced doesn't jump to the top, or invoice day would
- * bury what customers wrote. A search finds them all the same, and `filter: "sent"` lists them: every customer who
+ * Invoices, estimates, receipts and notices Crewdesk sent (SENT_KINDS) are in a conversation but don't make one: a
+ * customer who only ever got those isn't listed, and one who was just invoiced doesn't jump to the top, or invoice
+ * day would bury what customers wrote. A search finds them all the same, and `filter: "sent"` lists them: every customer who
  * was sent one, by when the last one went.
  */
 export async function inboxList(companyId: string, o: { filter: InboxFilter; q?: string; page?: number }) {
@@ -1100,13 +1113,14 @@ export async function keepPageEmail(o: {
 }
 
 /**
- * An invoice, an estimate or a reminder Crewdesk sent a customer (SENT_KINDS), kept with their emails after it went.
- * Every link in the kept copy is switched off: they're the customer's own (pay, accept, unsubscribe), and pressed
- * from here they'd count as the customer's doing (an estimate would show as viewed). The files that went with it
- * are noted by name only: an invoice's PDF is on the invoice, and a copy with every email would add up fast.
+ * An invoice, an estimate, a receipt or a notice Crewdesk sent a customer (SENT_KINDS), kept with their emails after
+ * it went. Every link in the kept copy is switched off: they're the customer's own (pay, accept, unsubscribe), and
+ * pressed from here they'd count as the customer's doing (an estimate would show as viewed). The files that went
+ * with it are noted by name only: an invoice's PDF is on the invoice (a visit form's on the work order), and a copy
+ * with every email would add up fast.
  */
 export async function keepSentEmail(o: {
-  companyId: string; customerId: string; kind: SentKind; byId?: string | null; about?: { type: "invoice" | "estimate"; id: string } | null; label?: string | null;
+  companyId: string; customerId: string; kind: SentKind; byId?: string | null; about?: { type: "invoice" | "estimate" | "visit"; id: string } | null; label?: string | null;
   to: string; cc: string[]; subject: string; text: string; html: string; attached: string[];
 }): Promise<string> {
   const [c] = await db.select().from(customers).where(and(eq(customers.id, o.customerId), eq(customers.companyId, o.companyId)));

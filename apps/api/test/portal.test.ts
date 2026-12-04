@@ -85,6 +85,9 @@ function addRefund(piId: string, amount: number, o: { reason?: string | null; me
 let app: FastifyInstance;
 const suffix = Date.now();
 const email = (x: string) => `${x}-${suffix}@portal.test`;
+/** What's kept with a customer's emails of one kind (a receipt, a refund notice), newest first. */
+const keptEmails = async (to: string, via: string) => (await pool.query(
+  "select ce.about_type, ce.about_id, ce.about_label, ce.text, ce.html, e.email as by from customer_emails ce left join employees e on e.id = ce.by_id where ce.to_address = $1 and ce.via = $2 order by ce.created_at desc, ce.received_at desc", [to, via])).rows;
 const T: Record<string, string> = {};
 const ID: Record<string, string> = {};
 const sent: EmailMessage[] = [];
@@ -235,6 +238,8 @@ describe("Pay links and payments", () => {
     const done = await call("POST", `/pay/${token}/confirm`, null, { paymentIntentId: pi.id });
     expect(done.body).toMatchObject({ status: "completed", invoice: { status: "paid", balanceCents: 0 } });
     expect(sent.find((m) => m.to === email("pat"))?.subject).toMatch(/^Payment received: invoice \d+/);
+    // The receipt is kept with Pat's emails, by its invoice.
+    expect((await keptEmails(email("pat"), "receipt"))[0]).toMatchObject({ about_type: "invoice", about_id: ID.inv1, about_label: expect.stringMatching(/^Invoice \d+$/), by: null });
     // The webhook says the same thing later: still one payment.
     expect(await webhook("payment_intent.succeeded", pi.id)).toBe(200);
     const staff = await call("GET", `/invoices/${ID.inv1}`, "office");
@@ -384,6 +389,8 @@ describe("Pay links and payments", () => {
     expect(receipts).toHaveLength(1);
     expect(receipts[0].subject).toBe(`Payment received: invoice ${na} and ${nb} from Portal Co`);
     expect(receipts[0].text).toContain("$175.00");
+    // Kept once with Una's emails, naming both.
+    expect(await keptEmails(email("una"), "receipt")).toMatchObject([{ about_type: "invoice", about_label: `Invoices ${na} and ${nb}`, by: null }]);
     // The webhook, and asking again, record nothing more.
     expect(await webhook("payment_intent.succeeded", pi.id)).toBe(200);
     await call("POST", `/pay/${token}/account/confirm`, null, { paymentIntentId: pi.id });
@@ -635,6 +642,7 @@ describe("Refunds", () => {
     expect(sent.filter((m) => m.to === email("pat"))).toHaveLength(1);
     expect(sent[0].subject).toBe("Refund of $30.00 from Portal Co");
     expect(sent[0].text).toContain("to your Visa ·· 4242 for invoice");
+    expect((await keptEmails(email("pat"), "refund"))[0]).toMatchObject({ about_type: "invoice", about_id: id, about_label: expect.stringMatching(/^Invoice \d+$/), by: null });
     let inv = (await call("GET", `/invoices/${id}`, "office")).body;
     expect(inv.payments[0]).toMatchObject({ refundedCents: 3000, status: "completed" });
     expect(inv.payments[0].refunds).toHaveLength(1);
@@ -739,6 +747,11 @@ describe("Prepayments online", () => {
     expect(r.body).toMatchObject({ status: "requested", amountCents: 38000, emailedTo: email("olive") });
     const token = r.body.payLink.split("/prepay/")[1];
     expect(sent.find((m) => m.to === email("olive"))!.text).toContain(`/prepay/${token}`);
+    // The link is kept with Olive's emails, with who sent it. The kept copy doesn't carry the link itself: it's hers to pay with.
+    const [link] = await keptEmails(email("olive"), "prepay-link");
+    expect(link).toMatchObject({ about_type: null, about_label: expect.stringMatching(/^Prepayment PP-\d+$/), by: email("office") });
+    expect(link.text).not.toContain(token);
+    expect(link.html).not.toContain(token);
     const view = await call("GET", `/prepay/${token}`, null);
     expect(view.body.prepayment).toMatchObject({ amountCents: 38000, discountCents: 2000, status: "requested", customer: { name: "Olive Other" } });
     const start = await call("POST", `/prepay/${token}/pay`, null);
@@ -750,6 +763,7 @@ describe("Prepayments online", () => {
     const done = await call("POST", `/prepay/${token}/confirm`, null, { paymentIntentId: pi.id });
     expect(done.body).toMatchObject({ status: "completed", prepayment: { status: "open", methodDetail: "Visa ·· 4242", cashLeftCents: 38000 } });
     expect(sent.find((m) => m.to === email("olive"))!.subject).toMatch(/^Prepayment received: \$380\.00/);
+    expect(await keptEmails(email("olive"), "receipt")).toMatchObject([{ about_type: null, about_label: link.about_label, by: null }]);
     // The webhook says the same: nothing changes.
     expect(await webhook("payment_intent.succeeded", pi.id)).toBe(200);
     const inv = await sentInvoice(ID.other, 10000, ["paper"]);

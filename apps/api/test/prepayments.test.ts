@@ -169,6 +169,8 @@ describe("Prepayments", () => {
     expect(refund.body).toMatchObject({ status: "closed", refundedCents: 2500 });
     expect(await pp(ID.pp1)).toMatchObject({ cashLeftCents: 0, status: "closed" });
     expect(sent[0]?.subject).toMatch(/^Refund of \$25\.00/);
+    expect((await pool.query("select about_type, about_label, by_id from customer_emails where to_address = $1 and via = 'refund'", [String(sent[0].to)])).rows)
+      .toEqual([{ about_type: null, about_label: expect.stringMatching(/^Prepayment PP-\d+$/), by_id: null }]);
     await flushBillingSync();
     const back = calls.find((c) => c.method === "POST" && c.path === "/manual-journals")!;
     expect(back.body.entries).toEqual([expect.objectContaining({ accountId: 1026, debit: 25 }), expect.objectContaining({ accountId: 1002, credit: 25 })]);

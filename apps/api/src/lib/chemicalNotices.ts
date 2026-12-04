@@ -74,7 +74,8 @@ export async function deliverNotice(recordId: string, channel: Exclude<NoticeCha
   if (skip) return row;
   const msg = renderCustomerEmail({ company: n.company, subject: n.subject, body: n.body, vars: n.vars });
   try {
-    await emailTransport()!.send({ to: email!, subject: msg.subject, text: msg.text, html: msg.html, fromName: n.company.name, replyTo: n.company.email ?? undefined, track: { companyId: r.companyId, customerId: cust!.id } });
+    await emailTransport()!.send({ to: email!, subject: msg.subject, text: msg.text, html: msg.html, fromName: n.company.name, replyTo: n.company.email ?? undefined,
+      track: { companyId: r.companyId, customerId: cust!.id, keep: { kind: "application", byId: by, about: r.visitId ? { type: "visit", id: r.visitId } : null } } });
     return (await db.update(chemicalNotices).set({ status: "sent", sentAt: new Date() }).where(eq(chemicalNotices.id, row.id)).returning())[0];
   } catch (e) {
     return (await db.update(chemicalNotices).set({ status: "failed", detail: (e as Error).message.slice(0, 500) }).where(eq(chemicalNotices.id, row.id)).returning())[0];

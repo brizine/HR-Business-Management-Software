@@ -189,6 +189,8 @@ describe("estimate deposits", () => {
     expect(link.status).toBe(200);
     expect(link.body.emailedTo).toBe(email("rob"));
     expect(sent.find((m) => m.to === email("rob"))!.text).toMatch(/\/prepay\/[A-Za-z0-9_-]+/);
+    expect((await pool.query("select ce.about_label, e.email as by from customer_emails ce left join employees e on e.id = ce.by_id where ce.to_address = $1 and ce.via = 'prepay-link'", [email("rob")])).rows)
+      .toEqual([{ about_label: expect.stringMatching(/^Prepayment PP-\d+$/), by: email("office") }]);
     const [pp] = await db.select().from(prepayments).where(eq(prepayments.id, link.body.prepaymentId));
     expect(pp).toMatchObject({ status: "requested", amountCents: 10000, estimateId: own.id });
 

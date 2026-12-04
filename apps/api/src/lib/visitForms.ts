@@ -213,6 +213,7 @@ export async function emailEntry(entryId: string, byId: string | null): Promise<
   const { pdf, fileName } = await entryPdf(e);
   await sendTemplateEmail({
     companyId: e.companyId, template: tpl, to: email!, ctx: { customerId: cust.id, visitId: v.id }, transactional: true, vars: { VISIT_FORM_NAME: e.name },
+    keep: { kind: "visit-form", byId, label: e.name },
     attachments: [{ filename: fileName, content: Buffer.from(pdf), contentType: "application/pdf" }],
   });
   await db.transaction(async (tx) => {

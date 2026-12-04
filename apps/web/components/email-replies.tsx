@@ -19,8 +19,9 @@ import { Icon } from "./icons";
 
 type Who = { id: string; name: string };
 /**
- * An email Crewdesk made and sent about the customer's account (an invoice, an estimate, a reminder): what to call
- * it, whether it went on its own, the invoice or estimate to open, and the files that went with it (by name).
+ * An email Crewdesk made and sent about the customer's account (an invoice, an estimate, a reminder, a receipt, a
+ * notice): what to call it, whether it went on its own, the invoice, estimate or work order to open, and the files
+ * that went with it (by name).
  */
 type SentInfo = { kind: string; what: string; auto: boolean; link: { href: string; label: string } | null; attached: string[] };
 export type EmailFull = {
@@ -37,7 +38,7 @@ export type EmailFull = {
   mailAppBcc?: string | null;
   /** Out, sent with Email Customers: the email is Crewdesk's own (shown as sent), and its record under Bulk Emails. */
   ours?: boolean; messageId?: string | null;
-  /** Out, an invoice, an estimate or a reminder Crewdesk sent: what it is (its links are off in this copy), and who got a copy. */
+  /** Out, an invoice, an estimate, a receipt or a notice Crewdesk sent: what it is (its links are off in this copy), and who got a copy. */
   sent?: SentInfo | null; cc?: string[];
   /** Out: who sent it, the email it answers, and whether it's a new email the office started (not an answer). */
   sentBy: string | null; inReplyTo: { id: string; from: string; at: string } | null; started: boolean;
@@ -394,13 +395,13 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
 type InboxFilter = "all" | "unread" | "unmatched" | "auto" | "discarded" | "sent";
 type ThreadRow = {
   /** "c:<customer id>", or "a:<address>" while no customer is picked. */ key: string; at: string; count: number; unread: number; customer: Who | null; name: string; address: string | null;
-  last: { id: string; out: boolean; from: string; subject: string; said: string; status: string; files: boolean; /** An invoice or a reminder Crewdesk sent: what it is. */ sent?: string | null };
+  last: { id: string; out: boolean; from: string; subject: string; said: string; status: string; files: boolean; /** An invoice, a receipt or a notice Crewdesk sent: what it is. */ sent?: string | null };
 };
 type InboxList = { total: number; page: number; pageSize: number; unread: number; unmatched: number; on: boolean; threads: ThreadRow[] };
 type ThreadEmail = {
   id: string; at: string; out: boolean; /** Out: a new email the office started, not an answer. */ started: boolean; status: string; subject: string; from: string; fromEmail: string | null; to: string | null; said: string; more: boolean;
   answers: { subject: string; sentAt: string | null } | null; how: string | null; files: EmailFull["files"]; unread: boolean; answered: boolean; canReply: boolean; why: string | null;
-  /** An invoice, an estimate or a reminder Crewdesk sent, and who pressed Send (nobody: it went on its own). */
+  /** An invoice, an estimate, a receipt or a notice Crewdesk sent, and who pressed Send (nobody: it went on its own). */
   sent?: SentInfo | null; by?: string | null;
 };
 type Thread = { key: string; customer: Who | null; name: string; address: string | null; earlier: boolean; emails: ThreadEmail[] };
@@ -409,7 +410,7 @@ const FILTERS: [InboxFilter, string][] = [["all", "All"], ["unread", "Unread"], 
 /** Emails kept off the timelines have lists of their own, a click away under the main one. */
 const KEPT: [InboxFilter, string][] = [["auto", "Automatic replies & spam"], ["discarded", "Set aside"]];
 /** What Crewdesk sent on the office's behalf has a list of its own too: it's in each conversation, but doesn't fill the main list. */
-const SENT: [InboxFilter, string] = ["sent", "Invoices, estimates & reminders sent"];
+const SENT: [InboxFilter, string] = ["sent", "Invoices, estimates, receipts & notices sent"];
 const asFilter = (s: string | null): InboxFilter => (s === "unread" || s === "unmatched" || s === "auto" || s === "discarded" || s === "sent" ? s : "all");
 const shortWhen = (iso: string) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
 const inboxUrl = (key: string | null, filter: InboxFilter) => {
@@ -510,7 +511,7 @@ export function EmailInbox() {
               </li>
             ))}
           </ul>
-          {d && !d.threads.length && <p className="muted txt-empty">{search ? "No conversations match." : filter === "unread" ? "Nothing unread." : filter === "unmatched" ? "Nothing is waiting. Every email that came in is with its customer." : filter === "auto" ? "No automatic replies or spam." : filter === "discarded" ? "Nothing has been set aside." : filter === "sent" ? "No invoice, estimate or reminder has been emailed yet." : "Nothing from customers yet. The invoices, estimates and reminders Crewdesk emailed are under “Invoices, estimates & reminders sent”, below."}</p>}
+          {d && !d.threads.length && <p className="muted txt-empty">{search ? "No conversations match." : filter === "unread" ? "Nothing unread." : filter === "unmatched" ? "Nothing is waiting. Every email that came in is with its customer." : filter === "auto" ? "No automatic replies or spam." : filter === "discarded" ? "Nothing has been set aside." : filter === "sent" ? "No invoice, estimate, receipt or notice has been emailed yet." : `Nothing from customers yet. The invoices, estimates, receipts and notices Crewdesk emailed are under “${SENT[1]}”, below.`}</p>}
           {!d && list.loading && <p className="muted txt-empty">Loading…</p>}
           {d && d.total > d.pageSize && (
             <div className="txt-pager">

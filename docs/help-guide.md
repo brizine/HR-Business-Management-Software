@@ -1790,7 +1790,7 @@ three are **off until you turn them on**; until then replies go to your office a
   out like Text.
   - **Down the left, the conversations**, latest on top: one per customer, holding their emails, the answers
     sent from Crewdesk, the emails you started from here or sent from their page, what the office sent from
-    its mail app when copies of that come in, and the invoices, estimates and reminders Crewdesk emailed them
+    its mail app when copies of that come in, and the invoices, estimates, receipts and notices Crewdesk emailed them
     (those are inside the conversation, but don't list it or move it up: see below). Each row shows who, the latest subject, its first
     words (**You:** when the latest is yours), 📎 when it has files, and a red number for what's unread.
   - **All**, **Unread** and **Needs a customer** choose what's listed. **Search** looks in names, addresses,
@@ -1838,12 +1838,21 @@ three are **off until you turn them on**; until then replies go to your office a
     - An email to **more than one customer** isn't put in the inbox (a mailing to your whole list would bury
       it): it's on each customer's timeline as **Email sent** and under **Bulk Emails**, as before. One that
       **didn't go** isn't kept either; the timeline says **Email didn't go** and why.
-  - **Invoices, estimates and reminders** Crewdesk emails a customer are kept in their conversation too, so
-    what you sent and what they wrote back are in one place.
+  - **Invoices, estimates, receipts and notices** Crewdesk emails a customer are kept in their conversation
+    too, so what you sent and what they wrote back are in one place.
     - What's kept: an **invoice** email (sent by a person or by the automatic send), an **estimate** email, a
       **reminder about an estimate** nobody answered, an email sent by one of your **automations** (a
       day-before reminder, a past-due notice), and a **visit notice** sent by email when work is scheduled or
       moved.
+    - **Receipts and notices** are kept the same way: a **payment receipt** (one receipt for a payment that
+      covered several invoices names them all), a **refund notice**, a **late fee notice**, a prepayment's
+      **pay link**, its **receipt** and its **refund notice**, the **notice after a chemical application**, and
+      the **copy of a visit form**. They read **Receipt for Invoice 1042**, **Refund notice for Invoice 1042**,
+      **Late fee notice for Invoice 1042**, **Pay link for Prepayment PP-12**, **Receipt for Prepayment
+      PP-12**, **Application notice** and **Visit form (the form's name)**. The ones about an invoice have
+      **Open the invoice**; an application notice and a visit form have **Open the work order**. Most go on
+      their own, so they say **automatically**; a pay link, an application notice or a form copy that someone
+      sent by hand has their name.
     - In the conversation it reads **Invoice 1042 emailed to (them) by (who pressed Send)**, or
       **automatically** when Crewdesk sent it on its own, with the subject, what the email said, the file
       that went with it by name, and **Open the invoice** (or **Open the estimate**). These cards are grey, to
@@ -1852,21 +1861,23 @@ three are **off until you turn them on**; until then replies go to your office a
       off (pay, accept, unsubscribe): they're the customer's own, and pressed from here they would count as the
       customer's doing (an estimate would show as viewed). Looking at the copy doesn't count as the customer
       opening the email either. The **PDF isn't kept a second time** with each email: it's on the invoice or
-      estimate, one click away.
+      estimate (a visit form's is on the work order), one click away.
     - **They don't fill the inbox.** A customer who was only ever sent invoices isn't in the list, and sending
       someone an invoice doesn't move their conversation to the top or add to **Unread**; otherwise invoice
-      day would bury the emails customers wrote. **Search** finds them all the same, and **Invoices, estimates
-      & reminders sent** (under the list, beside **Also kept**) lists every customer who was sent one, by when
-      the last one went.
+      day would bury the emails customers wrote. **Search** finds them all the same, and **Invoices, estimates,
+      receipts & notices sent** (under the list, beside **Also kept**) lists every customer who was sent one,
+      by when the last one went.
     - **When they answer one**, their email comes in under it as usual (while email replies are on), and the
       conversation is in the list from then on.
-    - On their **timeline** each one shows once, as **Invoice 1042 emailed to (name)**, with who sent it (or
-      **Sent automatically**) and what it said.
+    - On their **timeline** each one shows once, as **Invoice 1042 emailed to (name)** (or **Receipt for
+      Invoice 1042 emailed to (name)**, and so on), with who sent it (or **Sent automatically**) and what it
+      said.
     - Kept whether or not email replies are turned on, starting with emails sent from now on. An estimate that
       goes out as part of a **prepay offer** to many customers isn't kept this way, and neither is an email
       that didn't go.
-    - **Not kept in conversations:** payment receipts, refund and late fee notices, the notices sent
-      after a chemical application, and emails sent with visit forms. They're under **Sent by Crewdesk** (the tab above), as before.
+    - **Not kept in conversations:** a notice sent to one of a property's **contacts** (a tenant, say: they
+      aren't the customer), anything sent by **text** (those are under **Text**), and receipts and notices
+      emailed before this was added. **Sent by Crewdesk** (the tab above) still logs every email, as before.
   - **Show full email** on an email opens it whole (the quoted thread, the formatting, **Move to another
     customer**, **Answer in your mail app**). **Set aside** takes it off the timeline and out of the inbox.
   - **Mark unread** leaves the conversation in Unread, for later or for someone else.
@@ -1896,8 +1907,8 @@ three are **off until you turn them on**; until then replies go to your office a
     anyone who isn't a customer stays in the office mailbox. A new email to a customer is
     started with **New email** in the inbox, or from their page (the envelope beside their name, which has the
     templates and fill-in fields). Both are kept in their conversation, and what they answer to either comes in
-    here. Invoices, estimates, reminders and other emails Crewdesk sends by itself are under **Sent by
-    Crewdesk**, not in the conversation.
+    here. The invoices, estimates, receipts and notices Crewdesk sends are kept in the conversation too (see
+    above), and every email is logged under **Sent by Crewdesk**.
   - With office-address emails on and reply addresses off, a customer's reply goes to your office address and
     comes in from there, but only when it's sent from an address on their file. With reply addresses on, a reply
     lands on the right customer whoever answers it.

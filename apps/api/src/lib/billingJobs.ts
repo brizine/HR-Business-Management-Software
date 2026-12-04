@@ -120,7 +120,8 @@ async function emailLateFee(invoiceId: string, cents: number) {
   const html = `<p>Hello ${esc(customerName(cust))},</p><p>A late fee of <strong>${formatMoney(cents)}</strong> was added to invoice ${inv.number}, which is past due. The balance is now <strong>${balance}</strong>.</p>
 ${payUrl ? `<p><a href="${esc(payUrl)}" style="display:inline-block;background:#1f7a3a;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:600">Pay online</a></p>` : `<p>See and pay your invoices at <a href="${esc(portalUrl(inv.companyId))}">${esc(portalUrl(inv.companyId))}</a>.</p>`}
 <p>Already paid? Thank you, and please ignore this. Questions? Just reply${co.phone ? ` or call ${esc(co.phone)}` : ""}.</p><p>${esc(co.name)}</p>`;
-  await transport.send({ to, subject: `Late fee added: invoice ${inv.number} from ${co.name}`, text, html, fromName: co.name, replyTo: co.email ?? undefined, track: { companyId: inv.companyId, customerId: cust.id } });
+  await transport.send({ to, subject: `Late fee added: invoice ${inv.number} from ${co.name}`, text, html, fromName: co.name, replyTo: co.email ?? undefined,
+    track: { companyId: inv.companyId, customerId: cust.id, keep: { kind: "late-fee", about: { type: "invoice", id: inv.id }, label: inv.number ? `Invoice ${inv.number}` : null } } });
 }
 
 /** The office takes a late fee off (the line goes; it won't be added again). */

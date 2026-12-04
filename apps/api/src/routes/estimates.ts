@@ -411,7 +411,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const to = emailTo ?? cust.email;
     if (!to) throw new HttpError(400, "This customer has no email address. Add one, or take the deposit as a check or cash prepayment");
     const pp = await startDepositLink(e, need.cents, sub, PREPAY_LINK_DAYS);
-    await sendPrepayLink(companyId, pp, to);
+    await sendPrepayLink(companyId, pp, to, sub);
     return { ok: true, emailedTo: to, prepaymentId: pp.id };
   });
 

@@ -336,7 +336,9 @@ async function sendReceipt(companyId: string, invoiceId: string, paymentId: stri
         attachments.push({ filename: `Invoice-${data.number}.pdf`, content: Buffer.from(await invoicePdf(company, data)), contentType: "application/pdf" });
       }
     }
-    await sendTemplateEmail({ companyId, template: tpl, to, ctx: { invoiceId, paymentId }, transactional: true, attachments, vars: o.vars });
+    // Kept with the customer's emails. One payment for several invoices names them all.
+    const several = (o.invoiceIds?.length ?? 0) > 1 && o.vars?.INVOICE_NUMBER ? `Invoices ${o.vars.INVOICE_NUMBER}` : null;
+    await sendTemplateEmail({ companyId, template: tpl, to, ctx: { invoiceId, paymentId }, transactional: true, attachments, vars: o.vars, keep: { kind: "receipt", label: several } });
   }
   // The text keeps to the first invoice's own wording (a text has no room for a list).
   if ((row.cust.delivery ?? []).includes("text") && chosen.text) await sendTemplateText({ companyId, template: chosen.text, ctx: { invoiceId, paymentId }, by: null });
@@ -500,7 +502,8 @@ async function sendRefundEmail(companyId: string, p: typeof invoicePayments.$inf
     p.method === "ach" ? "Bank refunds usually arrive within 5 business days." : "Card refunds usually show up within 5 to 10 business days, depending on your bank.",
     "", `Questions? Just reply to this email${co.phone ? ` or call ${co.phone}` : ""}.`, "", co.name];
   await transport.send({
-    to, subject: `Refund of ${formatMoney(amountCents)} from ${co.name}`, text: lines.join("\n"), fromName: co.name, replyTo: co.email ?? undefined, track: { companyId, customerId: cust.id },
+    to, subject: `Refund of ${formatMoney(amountCents)} from ${co.name}`, text: lines.join("\n"), fromName: co.name, replyTo: co.email ?? undefined,
+    track: { companyId, customerId: cust.id, keep: { kind: "refund", about: { type: "invoice", id: inv.id }, label: inv.number ? `Invoice ${inv.number}` : null } },
     html: lines.map((l) => (l ? `<p>${l.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]!)}</p>` : "")).join(""),
   });
 }
@@ -668,6 +671,7 @@ async function sendPrepayEmail(companyId: string, prepaymentId: string, kind: "r
   const kept = lines.filter((l, i) => l !== "" || lines[i - 1] !== "");
   await transport.send({
     to, subject: kind === "receipt" ? `Prepayment received: ${formatMoney(p.amountCents)} for ${p.description}` : `Refund of ${formatMoney(refundCents)} from ${co.name}`,
-    text: kept.join("\n"), fromName: co.name, replyTo: co.email ?? undefined, track: { companyId: co.id, customerId: cust.id }, html: kept.map((l) => (l ? `<p>${escHtml(l)}</p>` : "")).join(""),
+    text: kept.join("\n"), fromName: co.name, replyTo: co.email ?? undefined, html: kept.map((l) => (l ? `<p>${escHtml(l)}</p>` : "")).join(""),
+    track: { companyId: co.id, customerId: cust.id, keep: { kind, label: `Prepayment PP-${p.number}` } },
   });
 }
