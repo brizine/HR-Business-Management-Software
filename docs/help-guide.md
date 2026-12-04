@@ -1658,7 +1658,8 @@ Homeworks' Text page.
 When a customer answers an email Crewdesk sent them (an invoice, an estimate, a reminder, a visit notice, a
 message), the reply can come into Crewdesk and land on **their timeline**, kept whole. The emails customers write
 to **your office address on their own** can come in the same way (see *Emails written to your office address*
-below). Both are **off until you turn them on**; until then replies go to your office address as they always have.
+below), and so can **the answers you send from your own mail app** (see *Answers sent from your mail app*). All
+three are **off until you turn them on**; until then replies go to your office address as they always have.
 
 - **What you see:** the timeline entry **Email from (their name)** shows the part they wrote, what it was *in reply
   to* (or **Written to the office address**, or **Passed on by (name)**), and how many files came with it. Click it, or **Show full email**, to open the email (**Reply** opens it
@@ -1682,7 +1683,8 @@ below). Both are **off until you turn them on**; until then replies go to your o
     - If the email doesn't go, Crewdesk says why and keeps what you typed, so you can send it again.
     - An email with no customer picked can't be answered from here until you pick the customer.
   - **Answer in your mail app** starts a reply in your own email program instead. An answer sent that way isn't
-    kept in Crewdesk.
+    kept in Crewdesk, unless *Answers sent from your mail app* is on: then the button puts Crewdesk's copy address
+    in **Bcc** for you. Leave it there, and the answer is kept under the email it answers.
   - **Move to another customer** puts the email (and the answers sent to it) on someone else's timeline. **Set
     aside** takes it off the timeline (it's kept, and can be brought back).
 - **Who is told:** everyone who manages customers gets a notification (the bell, and the phone app). A **copy
@@ -1733,17 +1735,67 @@ below). Both are **off until you turn them on**; until then replies go to your o
          Forwarding is cleaner).
     4. **Try it:** send an email to the office address from an address that's on a customer's file. The card
        shows when the last forwarded email arrived and how many were taken in and left out this week.
+- **Answers sent from your mail app:** an answer written in Crewdesk (**Reply**, **New email**) is kept as it's
+  sent. One written in the office's own mail app (Gmail, Outlook) is kept when a **copy** of it comes to Crewdesk:
+  you put an address Crewdesk gives you in **Bcc**, and what you sent the customer lands on their timeline and in
+  their conversation in the Email inbox, with its files, marked **Sent from the mail app**.
+  - **What you see:** an answer shows as **Reply sent to (name)**, under the email it answers (which is marked
+    **Answered** and read). An email you started shows as **Email sent to (name)**. Either says who sent it: the
+    staff member whose sign-in address it came from, or the name on the office mailbox. Nobody is notified and no
+    copy goes to the office inbox: the office wrote it.
+  - **What's kept:** only email sent **from the office address** (the company's email on Settings → Company
+    Info) **or from the address a staff member signs in to Crewdesk with**, to an address that belongs to **one
+    customer**: one on their file (their email, bill to email, a contact's, a property's) or one they've written
+    in from.
+  - **How it's tied to their email:** by the thread, like a mail app does. An answer to the office inbox's copy
+    of a reply is tied by the link in the copy quoted under your answer. An answer started with **Answer in your
+    mail app** is tied by its **Re:** subject. An address two customers share is settled the same way: the
+    answer goes to whoever's email it answers.
+  - **What isn't kept:** email to anyone who isn't a customer (a supplier, a note to your own staff), a new
+    email to an address two customers share, the mailbox's automatic replies (an out-of-office), and anything
+    not sent from the office address or a staff sign-in address. **Show what was left out** on the settings card
+    lists these for 30 days with who each went to, its subject and why: nothing else of them is kept. To have
+    one kept next time, add the address to the customer.
+  - The same email reaching Crewdesk twice is kept once. Emails Crewdesk itself sent are never taken for yours.
+  - **Always Bcc, never To or Cc.** In Bcc the customer doesn't see the address and their answer can't go to
+    it. If it does end up in To or Cc, the email is still kept, and the settings card warns the admins with who
+    it went to: **Change the address** makes a new one (the old one stops working at once, so put the new one in
+    your mail app straight away), or **Keep it, clear this** if you'd rather not.
+  - **Setting it up** (**Settings → Integrations → Email replies → Answers sent from your mail app**, a
+    Customers & billing admin):
+    1. Do steps 1 to 3 of *Setting it up* below first (Postmark Pro, the reply domain, the webhook address).
+       Reply addresses and the office mailbox's forwarding can both stay off.
+    2. **Turn on**, then copy the address the card shows (it starts with `sent-` and ends with your reply
+       domain).
+    3. Get it into Bcc on what the office sends:
+       - **By hand:** add it to Bcc when you write to a customer or answer one. Saving it in your mail app's
+         contacts under a name like "Crewdesk copy" makes it quick to pick.
+       - **From Crewdesk:** **Answer in your mail app** on an email fills it in.
+       - **Microsoft 365, on its own:** whoever looks after your Microsoft 365 can add a **mail flow rule**
+         (Exchange admin center → Mail flow → Rules) that Bccs what the office mailbox sends to the address. A
+         new rule can take half an hour to start working. Everything the mailbox sends then comes to Crewdesk;
+         what isn't to a customer is left out as above.
+       - **Google Workspace:** ask whoever looks after it whether a Gmail routing rule can copy the mailbox's
+         sent mail to the address. An ordinary Gmail account has no automatic Bcc, so there it's by hand.
+    4. **Try it:** answer a customer's email from your mail app with the address in Bcc. It should be in their
+       conversation within a minute or two. The card shows when the last copy arrived and how many were kept
+       and left out this week.
+  - A copy counts **only at this address**. What the office mailbox forwards in is never taken as something
+    the office sent, whatever it says it's from (anyone can send your mailbox an email that claims to be from
+    you), so forwarding the mailbox doesn't do this job: the Bcc does.
 - **The Email inbox** (**Resources → Email**, or the **envelope** in the top bar once replies or office-address
   emails are on; the number
   on the envelope is how many conversations have something unread): every customer's emails in one place, laid
   out like Text.
   - **Down the left, the conversations**, latest on top: one per customer, holding their emails, the answers
-    sent from Crewdesk and the emails you started from here. Each row shows who, the latest subject, its first
+    sent from Crewdesk, the emails you started from here, and what the office sent from its mail app when copies
+    of that come in. Each row shows who, the latest subject, its first
     words (**You:** when the latest is yours), 📎 when it has files, and a red number for what's unread.
   - **All**, **Unread** and **Needs a customer** choose what's listed. **Search** looks in names, addresses,
     subjects and what was written (the customer's and yours).
   - **Click a conversation** to read it: the emails in order, oldest first, each with what was written (without
-    the old messages quoted underneath), its files, and **Answered** when it was answered from Crewdesk. It opens
+    the old messages quoted underneath), its files, and **Answered** when it was answered from Crewdesk (or from
+    the mail app, with a copy). It opens
     at the first unread email, marked **New**. Reading a conversation marks it read for everyone.
   - **Reply** at the bottom answers their latest email; **Reply** on an email answers that one. The box and what
     happens to the answer are the same as on the timeline.
@@ -1793,8 +1845,9 @@ below). Both are **off until you turn them on**; until then replies go to your o
      answering to your office address. **Turn off** goes back to the office address for new emails; replies to
      emails already sent still come in.
 - **Good to know:**
-  - It keeps your customers' emails; it isn't your mailbox. Answers you send from your own email program aren't
-    kept, and mail from anyone who isn't a customer stays in the office inbox. A new email to a customer is
+  - It keeps your customers' emails; it isn't your mailbox. Answers you send from your own email program are
+    kept only when Crewdesk's copy address is in Bcc (*Answers sent from your mail app*), and mail from or to
+    anyone who isn't a customer stays in the office mailbox. A new email to a customer is
     started with **New email** in the inbox; one sent from their page (the envelope beside their name, which
     uses the templates) shows on their timeline as **Email sent** but not in the inbox conversation. What they
     answer to either comes in here.

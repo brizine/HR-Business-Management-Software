@@ -33,13 +33,15 @@ const routes: FastifyPluginAsync = async (app) => {
   const admin = { preHandler: requireRole("admin", AREA) };
 
   // The receiving address works like a password, so only the admins who set this up are shown it. The same goes for
-  // the address the office mailbox forwards to, and its provider's confirmation message, whose link switches forwarding on.
-  const shown = (req: FastifyRequest, s: Awaited<ReturnType<typeof replySettings>>) => (hasRole(roleIn(req, AREA), "admin") ? s : { ...s, hookAddress: null, officeAddress: null, officeNote: null });
+  // the address the office mailbox forwards to, its provider's confirmation message (whose link switches forwarding
+  // on), and the address a copy of the office's own answers goes to.
+  const shown = (req: FastifyRequest, s: Awaited<ReturnType<typeof replySettings>>) => (hasRole(roleIn(req, AREA), "admin") ? s : { ...s, hookAddress: null, officeAddress: null, officeNote: null, sentAddress: null, sentShown: null });
   app.get("/settings", async (req) => shown(req, await replySettings(req.user.companyId)));
   app.put("/settings", admin, async (req) => {
     const body = parse(z.object({
       on: z.boolean().optional(), domain: z.string().trim().max(253).nullable().optional(), forward: z.boolean().optional(),
       office: z.boolean().optional(), officeUnknown: z.enum(["leave", "hold"]).optional(), clearOfficeNote: z.boolean().optional(),
+      sent: z.boolean().optional(), newSentAddress: z.boolean().optional(), clearSentShown: z.boolean().optional(),
     }), req.body);
     return shown(req, await saveReplySettings(req.user.companyId, body));
   });

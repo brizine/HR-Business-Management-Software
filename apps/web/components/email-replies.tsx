@@ -25,9 +25,11 @@ export type EmailFull = {
   /** In, when it didn't come through a reply address: "Written to the office address", "Passed on by …". */
   how: string | null;
   customer: Who | null; files: { id: string; name: string; contentType: string; sizeBytes: number }[];
-  /** In: the answers sent to it from Crewdesk, and whether (and how) a new one can be written. */
-  replies: { id: string; at: string; by: string | null; said: string; files: number }[];
+  /** In: the answers sent to it (from Crewdesk, or from the office's mail app: `how` says so), and whether (and how) a new one can be written. */
+  replies: { id: string; at: string; by: string | null; said: string; files: number; how?: string | null }[];
   compose: { can: boolean; why: string | null; to: string; subject: string; signature: string; comesBack: boolean; copied: boolean; onFile: boolean } | null;
+  /** In, while answers sent from the mail app are kept: the address "Answer in your mail app" puts in Bcc. */
+  mailAppBcc?: string | null;
   /** Out: who sent it, the email it answers, and whether it's a new email the office started (not an answer). */
   sentBy: string | null; inReplyTo: { id: string; from: string; at: string } | null; started: boolean;
 };
@@ -41,13 +43,23 @@ type NewEmail = {
 type Settings = {
   on: boolean; domain: string | null; forward: boolean; lastAt: string | null; officeEmail: string | null; /** Only admins are shown it. */ hookAddress: string | null; emailReady: boolean; unmatched: number;
   /** Emails written to the office address, forwarded in by its mailbox. */
-  office: boolean; officeUnknown: "leave" | "hold"; officeLastAt: string | null; officeWeek: { taken: number; leftOut: number };
+  office: boolean; officeUnknown: "leave" | "hold"; officeLastAt: string | null; officeWeek: { taken: number; sent: number; leftOut: number; sentLeftOut: number };
   /** The address the mailbox forwards to (its middle part is a secret), and the mailbox provider asking to confirm the forwarding. Only admins are shown them. */
   officeAddress: string | null;
   officeNote: { at: string; from: string; subject: string; text: string } | null;
+  /** Answers the office writes in its own mail app: a copy of each comes in by Bcc. */
+  sent: boolean; sentLastAt: string | null;
+  /** The address the copies go to (its middle part is a secret), and when it was last put where a customer could see it. Only admins are shown them. */
+  sentAddress: string | null;
+  sentShown: { at: string; to: string } | null;
 };
-type LeftOut = { id: string; at: string; from: string; name: string | null; subject: string; why: string };
-const WHY_LEFT: Record<string, string> = { unknown: "No customer has this address", list: "A mailing or an automatic message", spam: "Marked as spam" };
+type SaveSettings = Partial<Pick<Settings, "on" | "domain" | "forward" | "office" | "officeUnknown" | "sent">> & { clearOfficeNote?: boolean; newSentAddress?: boolean; clearSentShown?: boolean };
+type LeftOut = { id: string; at: string; from: string; name: string | null; /** For one the office sent: who it went to. */ to: string | null; subject: string; why: string };
+const WHY_LEFT: Record<string, string> = {
+  unknown: "No customer has this address", list: "A mailing or an automatic message", spam: "Marked as spam",
+  sent: "The office sent it, to an address no customer has", "sent-many": "The office sent it, to an address more than one customer has",
+  sender: "Not from the office address or a staff sign-in address",
+};
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -327,11 +339,11 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
 
             {!out && e.replies.length > 0 && (
               <div>
-                <h3 className="em-h">{e.replies.length === 1 ? "Answered from Crewdesk" : `Answered from Crewdesk (${e.replies.length})`}</h3>
+                <h3 className="em-h">{e.replies.every((r) => !r.how) ? "Answered from Crewdesk" : "Answered"}{e.replies.length > 1 ? ` (${e.replies.length})` : ""}</h3>
                 <ul className="em-answers">
                   {e.replies.map((r) => (
                     <li key={r.id}>
-                      <div className="muted" style={{ fontSize: 13 }}><strong style={{ color: "var(--text)" }}>{r.by ?? "The office"}</strong> · {when(r.at)}{r.files ? ` · 📎 ${r.files} file${r.files === 1 ? "" : "s"}` : ""} · <button type="button" className="linkbtn" onClick={() => leave(() => go(r.id))}>Open</button></div>
+                      <div className="muted" style={{ fontSize: 13 }}><strong style={{ color: "var(--text)" }}>{r.by ?? "The office"}</strong> · {when(r.at)}{r.how ? ` · ${r.how}` : ""}{r.files ? ` · 📎 ${r.files} file${r.files === 1 ? "" : "s"}` : ""} · <button type="button" className="linkbtn" onClick={() => leave(() => go(r.id))}>Open</button></div>
                       <div className="em-answer">{r.said}</div>
                     </li>
                   ))}
@@ -347,7 +359,8 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
               {!out ? (
                 <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                   {!writing && <button type="button" className="btn primary" disabled={!e.compose?.can} title={e.compose?.can ? "Write your answer here. It goes to them by email and is kept on the timeline." : e.compose?.why ?? undefined} onClick={() => { setNote(null); setWriting(true); }}>Reply</button>}
-                  <a className="btn" href={`mailto:${e.fromEmail}?subject=${encodeURIComponent(/^re:/i.test(e.subject) ? e.subject : `Re: ${e.subject}`)}`} title="Opens your own email program. An answer sent that way isn't kept in Crewdesk.">Answer in your mail app</a>
+                  <a className="btn" href={`mailto:${e.fromEmail}?subject=${encodeURIComponent(/^re:/i.test(e.subject) ? e.subject : `Re: ${e.subject}`)}${e.mailAppBcc ? `&bcc=${encodeURIComponent(e.mailAppBcc)}` : ""}`}
+                    title={e.mailAppBcc ? "Opens your own email program with Crewdesk's copy address in Bcc. Leave it there and your answer is kept here too." : "Opens your own email program. An answer sent that way isn't kept in Crewdesk."}>Answer in your mail app</a>
                   {e.status === "received"
                     ? <button type="button" className="btn" disabled={busy} title="Takes it off the timeline and out of the list. It's kept, and can be brought back." onClick={() => run(async () => { await api(`/email-replies/${e.id}/discard`, { method: "POST" }); await changed(); })}>Set aside</button>
                     : <button type="button" className="btn" disabled={busy} onClick={() => run(async () => { await api(`/email-replies/${e.id}/restore`, { method: "POST" }); await changed(); })}>Bring it back</button>}
@@ -726,7 +739,8 @@ function EmailConversation({ threadKey, filter, focus, version, dirty, leave, st
 
 /**
  * Settings → Integrations → Email replies: the switch, the reply domain, the copy to the office, what to give the
- * mail service, and (under them) taking in the emails customers write to the office address.
+ * mail service, and (under them) taking in the emails customers write to the office address and keeping the answers
+ * the office sends from its own mail app.
  */
 export function EmailRepliesCard() {
   const { can } = useAuth();
@@ -738,7 +752,7 @@ export function EmailRepliesCard() {
   const { busy, error, run } = useAction();
   const d = s.data;
   const typed = domain ?? d?.domain ?? "";
-  const save = (body: Partial<Pick<Settings, "on" | "domain" | "forward" | "office" | "officeUnknown">> & { clearOfficeNote?: boolean }, said?: string) => run(async () => {
+  const save = (body: SaveSettings, said?: string) => run(async () => {
     s.setData(await api<Settings>("/email-replies/settings", { method: "PUT", body }));
     setDomain(null);
     setNote(said ?? null);
@@ -810,6 +824,8 @@ export function EmailRepliesCard() {
             </>
           ) : <p className="muted" style={{ margin: 0 }}>A Customers &amp; billing admin sets this up.</p>}
           <OfficeMail d={d} admin={admin} busy={busy} save={save} />
+          <SentMail d={d} admin={admin} busy={busy} save={save} />
+          {admin && <LeftOutList />}
         </>
       )}
     </div>
@@ -826,12 +842,9 @@ function Linked({ text }: { text: string }) {
  * address on the reply domain; what a customer sent lands on their timeline, and the rest stays in the mailbox only.
  */
 function OfficeMail({ d, admin, busy, save }: {
-  d: Settings; admin: boolean; busy: boolean;
-  save: (body: { office?: boolean; officeUnknown?: "leave" | "hold"; clearOfficeNote?: boolean }, said?: string) => void;
+  d: Settings; admin: boolean; busy: boolean; save: (body: SaveSettings, said?: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const [showLeft, setShowLeft] = useState(false);
-  const left = useApi<LeftOut[]>(admin && showLeft ? "/email-replies/office/left-out" : null);
   const office = d.officeEmail ?? "your office address";
   const code = d.officeNote?.text.match(/confirmation code:?\s*(\d{5,12})/i)?.[1] ?? d.officeNote?.subject.match(/#(\d{5,12})/)?.[1];
   const gmail = /(^|<)forwarding-noreply@google\.com>?$/i.test(d.officeNote?.from ?? "");
@@ -904,29 +917,111 @@ function OfficeMail({ d, admin, busy, save }: {
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>
             An email that reached someone another way can be passed on by hand: forward it to the address above from the office mailbox, or from the address a staff member signs in with, and it&apos;s filed under whoever wrote it.
           </p>
-          <div>
-            <button type="button" className="linkbtn" aria-expanded={showLeft} onClick={() => setShowLeft(!showLeft)}>{showLeft ? "Hide what was left out" : "Show what was left out (last 30 days)"}</button>
-            {showLeft && (
-              <div className="em-left">
-                <ErrorBox error={left.error} />
-                {left.data && !left.data.length && <p className="muted" style={{ margin: "6px 0 0" }}>Nothing was left out.</p>}
-                {left.data && left.data.length > 0 && (
-                  <>
-                    <p className="muted" style={{ margin: "6px 0", fontSize: 13 }}>These are in the office inbox. To have someone&apos;s emails come in from now on, add their address to the customer: their email, their bill to email, or a contact&apos;s.</p>
-                    <table className="em-left-table">
-                      <thead><tr><th>When</th><th>From</th><th>Subject</th><th>Why</th></tr></thead>
-                      <tbody>
-                        {left.data.map((l) => (
-                          <tr key={l.id}><td>{when(l.at)}</td><td>{l.name ? `${l.name} <${l.from}>` : l.from}</td><td>{l.subject || "(no subject)"}</td><td>{WHY_LEFT[l.why] ?? l.why}</td></tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
         </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Answers the office writes in its own mail app, not from Crewdesk. A copy of each goes (by Bcc) to an address on the
+ * reply domain made for this, and what went to a customer is kept beside their emails.
+ */
+function SentMail({ d, admin, busy, save }: { d: Settings; admin: boolean; busy: boolean; save: (body: SaveSettings, said?: string) => void }) {
+  const [copied, setCopied] = useState(false);
+  const office = d.officeEmail ?? "your office address";
+  return (
+    <div className="stack em-office" id="sent-email">
+      <div>
+        <h3 className="em-h" style={{ fontSize: 16 }}>Answers sent from your mail app</h3>
+        <p className="muted" style={{ margin: 0 }}>
+          An answer written in Crewdesk (Reply, New email) is kept as it&apos;s sent. One written in the office&apos;s own mail app isn&apos;t, unless a copy comes here: put the address below in <strong>Bcc</strong>,
+          and what you sent the customer is kept on their timeline and in their conversation in the Email inbox, with its files, marked &quot;Sent from the mail app&quot;.
+        </p>
+      </div>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <span className={`badge ${d.sent ? "ok" : ""}`} aria-label={`Mail app answers: ${d.sent ? "on" : "off"}`}>{d.sent ? "On" : "Off"}</span>
+        <span className="muted" style={{ fontSize: 13 }}>
+          {d.sent
+            ? <>{d.sentLastAt ? `Last copy arrived ${when(d.sentLastAt)}.` : "No copy has arrived yet."} In the last 7 days: {d.officeWeek.sent} kept{d.officeWeek.sentLeftOut ? `, ${d.officeWeek.sentLeftOut} left out` : ""}.</>
+            : "Answers sent from the mail app stay in its Sent folder only."}
+        </span>
+      </div>
+      {admin && d.sentShown && (
+        <div className="notice warn em-note" role="status">
+          <strong>The Bcc address was put where a customer could see it.</strong>
+          <div>On {when(d.sentShown.at)} it was in To or Cc of an email to {d.sentShown.to}, not in Bcc. The email was kept. Someone who has the address could send Crewdesk an email made to look like yours and have it kept as one you sent, so it&apos;s safest to change it.</div>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn" disabled={busy} onClick={() => confirm("Give this a new address? The one in use now stops working at once, so put the new one in your mail app (and in any rule that adds it) straight away.") && save({ newSentAddress: true }, "New address made. Put it in your mail app in place of the old one.")}>Change the address</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => save({ clearSentShown: true })}>Keep it, clear this</button>
+          </div>
+        </div>
+      )}
+      {admin && (
+        <ol className="em-steps">
+          <li>
+            <strong>Turn it on.</strong> This uses the reply domain from the steps at the top: Postmark&apos;s Pro plan, the MX record and the webhook address have to be in place. Reply addresses and the office mailbox&apos;s forwarding can stay off.
+            <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+              {d.sent
+                ? <button type="button" className="btn" disabled={busy} onClick={() => confirm("Stop keeping answers sent from the mail app? Copies sent to the address will be dropped. What's already kept stays.") && save({ sent: false })}>Turn off</button>
+                : <button type="button" className="btn primary" disabled={busy || !d.domain} title={d.domain ? undefined : "Save the reply domain first"} onClick={() => save({ sent: true }, "On. Put the address in the next step in Bcc when you write to a customer from your mail app.")}>Turn on</button>}
+            </div>
+          </li>
+          <li>
+            <strong>Bcc this address.</strong> Always Bcc, never To or Cc: in Bcc the customer doesn&apos;t see it, and their answer can&apos;t go to it.
+            <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+              <input aria-label="Address to Bcc from the mail app" readOnly value={d.sentAddress ?? ""} placeholder="Save the reply domain first" onFocus={(e) => e.currentTarget.select()} style={{ flex: "1 1 260px", maxWidth: 380, fontFamily: "ui-monospace, monospace", fontSize: 13 }} />
+              <button type="button" className="btn" disabled={!d.sentAddress} onClick={() => { navigator.clipboard?.writeText(d.sentAddress ?? "").then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => {}); }}>{copied ? "Copied" : "Copy"}</button>
+              {!d.sentShown && <button type="button" className="linkbtn" disabled={busy || !d.sentAddress} onClick={() => confirm("Give this a new address? The one in use now stops working at once, so put the new one in your mail app (and in any rule that adds it) straight away.") && save({ newSentAddress: true }, "New address made. Put it in your mail app in place of the old one.")}>Change the address</button>}
+            </div>
+            <ul className="em-how muted">
+              <li><strong>By hand:</strong> add it to Bcc when you write to a customer or answer one. Saving it in the mail app&apos;s contacts under a name like &quot;Crewdesk copy&quot; makes it quick to pick.</li>
+              <li><strong>From Crewdesk:</strong> <em>Answer in your mail app</em> on an email fills it in for you.</li>
+              <li><strong>Microsoft 365, on its own:</strong> whoever looks after your Microsoft 365 can add a mail flow rule (Exchange admin center → Mail flow → Rules) that Bccs what the office mailbox sends to this address. A new rule can take half an hour to start working.</li>
+              <li><strong>Google Workspace:</strong> ask whoever looks after it whether a Gmail routing rule can copy the mailbox&apos;s sent mail to this address. An ordinary Gmail account has no automatic Bcc, so there it&apos;s by hand.</li>
+            </ul>
+          </li>
+          <li>
+            <strong>What&apos;s kept.</strong> Only email sent from {office}, or from the address a staff member signs in to Crewdesk with, to an address that belongs to one customer: on their file, or one they&apos;ve written in from.
+            An answer is tied to the email it answers. Anything else the copy brings (a note to a supplier, say) isn&apos;t kept: it&apos;s listed under what was left out, with who it went to and its subject.
+          </li>
+          <li>
+            <strong>Try it.</strong> From your mail app, answer a customer&apos;s email with the address in Bcc. It should be in their conversation within a minute or two.
+          </li>
+        </ol>
+      )}
+    </div>
+  );
+}
+
+/** Emails that reached Crewdesk and weren't taken in: who each was from (and, for one the office sent, who it went to) and its subject. */
+function LeftOutList() {
+  const [showLeft, setShowLeft] = useState(false);
+  const left = useApi<LeftOut[]>(showLeft ? "/email-replies/office/left-out" : null);
+  const sentTo = !!left.data?.some((l) => l.to);
+  return (
+    <div className="em-office" id="left-out">
+      <button type="button" className="linkbtn" aria-expanded={showLeft} onClick={() => setShowLeft(!showLeft)}>{showLeft ? "Hide what was left out" : "Show what was left out (last 30 days)"}</button>
+      {showLeft && (
+        <div className="em-left">
+          <ErrorBox error={left.error} />
+          {left.data && !left.data.length && <p className="muted" style={{ margin: "6px 0 0" }}>Nothing was left out.</p>}
+          {left.data && left.data.length > 0 && (
+            <>
+              <p className="muted" style={{ margin: "6px 0", fontSize: 13 }}>
+                These are in the office mailbox (what the office sent, in its Sent folder). To have someone&apos;s emails come in from now on, add their address to the customer: their email, their bill to email, or a contact&apos;s.
+              </p>
+              <table className="em-left-table">
+                <thead><tr><th>When</th><th>From</th>{sentTo && <th>To</th>}<th>Subject</th><th>Why</th></tr></thead>
+                <tbody>
+                  {left.data.map((l) => (
+                    <tr key={l.id}><td>{when(l.at)}</td><td>{l.name ? `${l.name} <${l.from}>` : l.from}</td>{sentTo && <td>{l.to ?? ""}</td>}<td>{l.subject || "(no subject)"}</td><td>{WHY_LEFT[l.why] ?? l.why}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </div>
       )}
     </div>
   );

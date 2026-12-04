@@ -1,0 +1,1 @@
+ALTER TABLE "office_mail_left_out" ADD COLUMN "to_email" text;

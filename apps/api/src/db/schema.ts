@@ -101,6 +101,12 @@ export const companies = pgTable("companies", {
     office?: boolean; officeUnknown?: "leave" | "hold"; officeLastAt?: string | null;
     /** The office mailbox's provider asking to confirm the forwarding (Gmail sends a code): shown on the settings screen until cleared. */
     officeNote?: { at: string; from: string; subject: string; text: string } | null;
+    /**
+     * Answers the office sends from its own mail app: kept when a copy reaches the "sent" address (a Bcc). `sentSalt`
+     * makes a new address when the old one got out; `sentShown` notes an email that carried the address where its
+     * recipient could see it (To or Cc instead of Bcc), for the settings screen.
+     */
+    sent?: boolean; sentSalt?: string | null; sentLastAt?: string | null; sentShown?: { at: string; to: string } | null;
   }>(),
   /** The unguessable part of the address the mail service calls with a received email. */
   emailRepliesToken: text("email_replies_token").unique(),
@@ -3382,6 +3388,7 @@ export const customerEmails = pgTable(
     /**
      * In, how it reached Crewdesk when not through a reply address: "office" (written to the office address, whose
      * mailbox forwards its mail here) or "forward" (passed on by hand by the office or a staff member: byId says who).
+     * Out: "mailapp" when the office sent it from its own mail app and a copy reached Crewdesk (null: sent from Crewdesk).
      */
     via: text("via"),
     /** The mail service's id for it: the same email delivered twice is kept once. */
@@ -3413,8 +3420,14 @@ export const officeMailLeftOut = pgTable(
     fromEmail: text("from_email").notNull(),
     fromName: text("from_name"),
     subject: text("subject").notNull().default(""),
-    /** "unknown" (no customer has that address), "list" (a mailing or an automatic message) or "spam". */
+    /**
+     * "unknown" (no customer has that address), "list" (a mailing or an automatic message) or "spam". For mail the
+     * office itself sent (a copy for keeping): "sent" (it went to nobody's customer), "sent-many" (to more than one
+     * customer's address) or "sender" (the copy came from an address that isn't the office's or a staff member's).
+     */
     why: text("why").notNull(),
+    /** For mail the office sent: who it went to. */
+    toEmail: text("to_email"),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("office_mail_left_out_idx").on(t.companyId, t.at)],

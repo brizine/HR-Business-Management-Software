@@ -220,7 +220,7 @@ const routes: FastifyPluginAsync = async (app) => {
       for (const e of await emailsForTimeline(c.id, limit)) {
         const files = e.files ? `\n📎 ${e.files} file${e.files === 1 ? "" : "s"}` : "";
         // Sent from Crewdesk: an answer to one of theirs, or a new email the office started (its subject leads).
-        if (e.out) items.push({ kind: "email", id: `out-${e.id}`, emailId: e.id, at: iso(e.at), title: `${e.started ? "Email" : "Reply"} sent to ${e.to}`, by: e.by, body: `${e.started && e.subject ? `${e.subject}\n` : ""}${e.said || "(no words)"}${files}` });
+        if (e.out) items.push({ kind: "email", id: `out-${e.id}`, emailId: e.id, at: iso(e.at), title: `${e.started ? "Email" : "Reply"} sent to ${e.to}`, by: e.how ? `${e.by ?? e.from} · ${e.how}` : e.by, body: `${e.started && e.subject ? `${e.subject}\n` : ""}${e.said || "(no words)"}${files}` });
         else items.push({ kind: "email", id: `in-${e.id}`, emailId: e.id, canReply: true, at: iso(e.at), title: `Email from ${e.from}`, by: e.answers ? `In reply to "${e.answers}"` : e.how,
           body: [e.subject && !/^re:/i.test(e.subject) ? `${e.subject}\n` : "", e.said || "(no words)", files].join(""), tone: "ok" });
       }
