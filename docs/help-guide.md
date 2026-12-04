@@ -1660,14 +1660,30 @@ message), the reply can come into Crewdesk and land on **their timeline**, kept 
 it on**; until then replies go to your office address as they always have.
 
 - **What you see:** the timeline entry **Email from (their name)** shows the part they wrote, what it was *in reply
-  to*, and how many files came with it. Click it, or **Show full email**, to open the email:
+  to*, and how many files came with it. Click it, or **Show full email**, to open the email (**Reply** opens it
+  ready to answer):
   - First **what they wrote**, without the old messages quoted underneath.
   - **Show full email** shows the whole email as their mail app formatted it, with the quoted thread.
     **Show it as plain text** shows the same thing as plain words. Pictures set inside the message show; pictures
     that would load from the web are left out, so the sender isn't told the email was opened.
   - **Files** they attached: click to open (pictures and PDFs) or **Save**.
-  - **Answer in your mail app** starts a reply to them in your own email. **Move to another customer** puts the
-    email on someone else's timeline. **Set aside** takes it off the timeline (it's kept, and can be brought back).
+  - **Reply** opens a box to write your answer right there. It starts with your name and the company, the
+    cursor above them. **Attach files** adds up to 5 files (15 MB together). **Send reply** emails it to whoever
+    wrote (if a spouse answered, the spouse gets it, not the address on file), under their subject, with their
+    words quoted beneath yours.
+    - The answer is kept on the timeline as **Reply sent to (name)**, with who sent it, and is listed under the
+      email it answers (**Answered from Crewdesk**). Either opens it in full, files included.
+    - What they write back lands on the timeline too.
+    - While copies to the office inbox are on, the office inbox gets a copy of your answer as well (the customer
+      doesn't see that), so the inbox shows the email was answered.
+    - When the address that wrote isn't one on the customer's file (a spouse, or someone the email was passed
+      on to), the box says so in yellow. Make sure it's them before sending anything about the account.
+    - If the email doesn't go, Crewdesk says why and keeps what you typed, so you can send it again.
+    - An email with no customer picked can't be answered from here until you pick the customer.
+  - **Answer in your mail app** starts a reply in your own email program instead. An answer sent that way isn't
+    kept in Crewdesk.
+  - **Move to another customer** puts the email (and the answers sent to it) on someone else's timeline. **Set
+    aside** takes it off the timeline (it's kept, and can be brought back).
 - **Who is told:** everyone who manages customers gets a notification (the bell, and the phone app). A **copy
   goes to your office inbox** (the company's email on Settings → Company Info), with the files, so it can be
   answered from there as always: answering the copy writes straight to the customer. The copy can be turned off.
@@ -1678,9 +1694,9 @@ it on**; until then replies go to your office address as they always have.
 - **Emails from customers** (My Day shows **"emails from customers need a customer picked"** when there are any;
   also linked from Settings → Integrations): the ones Crewdesk couldn't place, because nobody or more than one
   customer has the sender's address. **Pick the customer** puts it on their timeline; **Set aside** drops it from
-  the list. The other tabs show **All received**, **Automatic replies & spam** (out-of-office replies, delivery
-  failures and what the mail service marked as spam are kept here and shown nowhere else; **Bring it back** if a
-  person wrote it) and **Set aside**.
+  the list. The other tabs show **All received** (with **Answered** on the ones answered from Crewdesk),
+  **Automatic replies & spam** (out-of-office replies, delivery failures and what the mail service marked as spam
+  are kept here and shown nowhere else; **Bring it back** if a person wrote it) and **Set aside**.
 - **Setting it up** (**Settings → Integrations → Email replies**, a Customers & billing admin, once):
   1. Receiving email needs Postmark's **Pro** plan. In Postmark, open your server's **Inbound** stream.
   2. Pick a **reply domain**: a name under your own domain used for nothing else, like `reply.yourcompany.com`.
@@ -1692,8 +1708,8 @@ it on**; until then replies go to your office address as they always have.
      answering to your office address. **Turn off** goes back to the office address for new emails; replies to
      emails already sent still come in.
 - **Good to know:**
-  - It records replies; it isn't a mailbox. Emails customers write to your office address on their own don't come
-    in, and you answer from your own email (a Reply button in Crewdesk isn't built yet).
+  - It keeps the conversation; it isn't a mailbox. Emails customers write to your office address on their own
+    don't come in, and neither do answers you send from your own email program.
   - The same email is never taken in twice. Files over 15 MB each (30 MB an email) are left out; the email is kept.
   - Emails to your own staff (notifications, test sends) never carry a reply address.
 

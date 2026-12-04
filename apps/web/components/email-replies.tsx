@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, API_URL } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
@@ -10,16 +10,22 @@ import { CustomerPicker } from "@/components/customers";
 /**
  * Emails customers send back. Each one is kept whole: what they wrote, the full text with the thread quoted under
  * it, the message as their mail app formatted it, and its files. On a timeline the new part shows; the rest is a
- * click away.
+ * click away. The office answers from the same place (Reply), and its answers are kept beside theirs.
  */
 
 type Who = { id: string; name: string };
 export type EmailFull = {
-  id: string; at: string; fromEmail: string; fromName: string | null; toAddress: string | null; subject: string; status: string; matchedBy: string | null;
+  id: string; at: string; /** "in": they wrote it. "out": an answer the office sent from Crewdesk. */ direction: "in" | "out";
+  fromEmail: string; fromName: string | null; toAddress: string | null; toName: string | null; subject: string; status: string; matchedBy: string | null;
   reply: string | null; text: string | null; html: string | null; answers: { subject: string; sentAt: string | null } | null; forwardedAt: string | null;
   customer: Who | null; files: { id: string; name: string; contentType: string; sizeBytes: number }[];
+  /** In: the answers sent to it from Crewdesk, and whether (and how) a new one can be written. */
+  replies: { id: string; at: string; by: string | null; said: string; files: number }[];
+  compose: { can: boolean; why: string | null; to: string; subject: string; signature: string; comesBack: boolean; copied: boolean; onFile: boolean } | null;
+  /** Out: who sent it, and the email it answers. */
+  sentBy: string | null; inReplyTo: { id: string; from: string; at: string } | null;
 };
-type Row = { id: string; at: string; fromEmail: string; fromName: string | null; subject: string; said: string; status: string; matchedBy: string | null; answers: string | null; unread: boolean; customer: Who | null };
+type Row = { id: string; at: string; fromEmail: string; fromName: string | null; subject: string; said: string; status: string; matchedBy: string | null; answers: string | null; unread: boolean; answered: boolean; customer: Who | null };
 type Settings = { on: boolean; domain: string | null; forward: boolean; lastAt: string | null; officeEmail: string | null; /** Only admins are shown it. */ hookAddress: string | null; emailReady: boolean; unmatched: number };
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
@@ -39,38 +45,133 @@ function Formatted({ html, text }: { html: string; text: string }) {
   return <iframe className="em-frame" title="The email as it was formatted" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={doc} style={{ height }} />;
 }
 
-/** One email in full: who, when, what it answers, what they wrote, the whole email, its files; and whose it is. */
-export function EmailDialog({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged?: () => void }) {
+/** A file picked to go with a reply, read into memory. */
+type Picked = { name: string; contentType: string; size: number; content: string };
+const REPLY_FILES = 5;
+const REPLY_FILES_TOTAL = 15 * 1024 * 1024;
+const readFile = (f: File) => new Promise<Picked>((done, fail) => {
+  const r = new FileReader();
+  r.onload = () => done({ name: f.name, contentType: f.type || "application/octet-stream", size: f.size, content: String(r.result).split(",")[1] ?? "" });
+  r.onerror = () => fail(new Error(`${f.name} couldn't be read`));
+  r.readAsDataURL(f);
+});
+
+/**
+ * The box an answer is written in. It starts with the writer's name and the company under two blank lines, the
+ * cursor above them. `onDirty` tells the dialog whether there's something typed that closing would lose.
+ */
+function ReplyBox({ email, onSent, onCancel, onDirty }: { email: EmailFull; onSent: (to: string) => void; onCancel: () => void; onDirty: (dirty: boolean) => void }) {
+  const c = email.compose!;
+  const start = c.signature ? `\n\n${c.signature}` : "";
+  const [text, setText] = useState(start);
+  const [files, setFiles] = useState<Picked[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
+  const box = useRef<HTMLTextAreaElement>(null);
+  const pick = useRef<HTMLInputElement>(null);
+  useEffect(() => { box.current?.focus(); box.current?.setSelectionRange(0, 0); }, []);
+  const typed = text.trim() !== start.trim() && text.trim() !== "";
+  useEffect(() => { onDirty(typed || files.length > 0); }, [typed, files.length, onDirty]);
+  const add = async (list: FileList | null) => {
+    setFileError(null);
+    try {
+      const next = [...files, ...(await Promise.all([...(list ?? [])].map(readFile)))];
+      if (next.length > REPLY_FILES) return setFileError(`Up to ${REPLY_FILES} files can go with a reply.`);
+      if (next.reduce((n, f) => n + f.size, 0) > REPLY_FILES_TOTAL) return setFileError("Those files are over 15 MB together.");
+      setFiles(next);
+    } catch (e) { setFileError((e as Error).message); }
+    finally { if (pick.current) pick.current.value = ""; }
+  };
+  return (
+    <div className="em-compose" role="group" aria-label="Your reply">
+      <div className="em-compose-head">
+        <span><span className="muted">To</span> <strong>{email.fromName || email.fromEmail}</strong>{email.fromName ? <span className="muted"> &lt;{email.fromEmail}&gt;</span> : null}</span>
+        <span><span className="muted">Subject</span> {c.subject}</span>
+      </div>
+      {!c.onFile && email.customer && (
+        <p className="notice warn" style={{ margin: 0 }}>{email.fromEmail} isn&apos;t an address on {email.customer.name}&apos;s file. Make sure it&apos;s them before sending anything about their account.</p>
+      )}
+      <textarea ref={box} aria-label="Your reply" rows={8} value={text} maxLength={20000} onChange={(e) => setText(e.target.value)} />
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <input ref={pick} type="file" multiple hidden aria-label="Files to attach" onChange={(e) => add(e.target.files)} />
+        <button type="button" className="btn" disabled={busy} onClick={() => pick.current?.click()}>Attach files</button>
+        {files.map((f, i) => (
+          <span key={`${f.name}-${i}`} className="em-chip">📎 {f.name} <span className="muted">{size(f.size)}</span>
+            <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, n) => n !== i))}>✕</button>
+          </span>
+        ))}
+      </div>
+      <ErrorBox error={fileError ?? error} />
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <button type="button" className="btn primary" disabled={busy || !typed} onClick={() => run(async () => {
+          const r = await api<{ to: string }>(`/email-replies/${email.id}/reply`, { body: { body: text, files: files.map(({ name, contentType, content }) => ({ name, contentType, content })) } });
+          onSent(r.to);
+        })}>{busy ? "Sending…" : "Send reply"}</button>
+        <button type="button" className="btn" disabled={busy} onClick={onCancel}>Cancel</button>
+        <span className="muted" style={{ fontSize: 13 }}>
+          What they wrote is quoted under your words. {c.comesBack ? "Their answer comes back to this timeline." : "Email replies are turned off, so their answer will go to your office address."}{c.copied ? " The office inbox gets a copy." : ""}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One email in full: who, when, what it answers, what was written, the whole email, its files, and whose it is.
+ * An email a customer sent can be answered here (Reply); the answers sent are listed under it and open the same way.
+ */
+export function EmailDialog({ id, replying, onClose, onChanged }: { id: string; /** Open with the reply box ready. */ replying?: boolean; onClose: () => void; onChanged?: () => void }) {
+  // Which email is showing: the one asked for, or one reached from it (an answer, or the email an answer is to).
+  const [cur, setCur] = useState(id);
+  useEffect(() => setCur(id), [id]);
+  return <EmailView key={cur} id={cur} replying={replying && cur === id} go={setCur} onClose={onClose} onChanged={onChanged} />;
+}
+
+function EmailView({ id, replying, go, onClose, onChanged }: { id: string; replying?: boolean; go: (id: string) => void; onClose: () => void; onChanged?: () => void }) {
   const { data, error, loading, reload } = useApi<EmailFull>(`/email-replies/${id}`);
   const [full, setFull] = useState(false);
   const [plain, setPlain] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [writing, setWriting] = useState(!!replying);
+  const [note, setNote] = useState<string | null>(null);
+  const dirty = useRef(false);
+  const setDirty = useCallback((d: boolean) => { dirty.current = d; }, []);
   const { busy, error: actError, run } = useAction();
   const closeRef = useRef<HTMLButtonElement>(null);
+  // A reply that's been started isn't thrown away by a stray click or Escape.
+  const leave = useCallback((then: () => void) => { if (!dirty.current || confirm("Throw away the reply you started?")) { dirty.current = false; then(); } }, []);
+  const close = useCallback(() => leave(onClose), [leave, onClose]);
   useEffect(() => {
-    closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    if (!replying) closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [close, replying]);
   const e = data;
+  const out = e?.direction === "out";
   const said = (e?.reply ?? e?.text ?? "").trim();
   // "Show full email" is there when the email holds more than the new part: the quoted thread, or its formatting.
   const more = !!e && (!!e.html || (e.text ?? "").trim().length > said.length);
   const changed = async () => { await reload(); onChanged?.(); };
+  const who = e ? (out ? e.toName || e.toAddress || "" : e.fromName || e.fromEmail) : "";
   return (
-    <div className="cal-modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) onClose(); }}>
-      <div className="cal-modal card stack em-dialog" role="dialog" aria-modal="true" aria-label={e ? `Email from ${e.fromName || e.fromEmail}` : "Email"}>
+    <div className="cal-modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) close(); }}>
+      <div className="cal-modal card stack em-dialog" role="dialog" aria-modal="true" aria-label={e ? `${out ? "Reply sent to" : "Email from"} ${who}` : "Email"}>
         <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
           <div style={{ minWidth: 0 }}>
             <h2 style={{ margin: 0, overflowWrap: "anywhere" }}>{e ? e.subject || "(no subject)" : "Loading…"}</h2>
-            {e && (
+            {e && !out && (
               <div className="muted" style={{ marginTop: 2 }}>
                 From <strong style={{ color: "var(--text)" }}>{e.fromName || e.fromEmail}</strong>{e.fromName ? ` <${e.fromEmail}>` : ""} · {when(e.at)}
               </div>
             )}
+            {e && out && (
+              <div className="muted" style={{ marginTop: 2 }}>
+                To <strong style={{ color: "var(--text)" }}>{who}</strong>{e.toName && e.toAddress ? ` <${e.toAddress}>` : ""} · sent {when(e.at)}{e.sentBy ? ` by ${e.sentBy}` : ""}
+              </div>
+            )}
           </div>
-          <button ref={closeRef} type="button" className="btn" onClick={onClose} aria-label="Close">✕</button>
+          <button ref={closeRef} type="button" className="btn" onClick={close} aria-label="Close">✕</button>
         </div>
         <ErrorBox error={error ?? actError} />
         {loading && !e && <p className="muted">Opening the email…</p>}
@@ -78,12 +179,13 @@ export function EmailDialog({ id, onClose, onChanged }: { id: string; onClose: (
           <>
             <div className="em-facts">
               {e.answers && <div><span className="muted">In reply to</span> “{e.answers.subject}”{e.answers.sentAt ? <span className="muted">, sent {day(e.answers.sentAt)}</span> : null}</div>}
+              {out && e.inReplyTo && <div><span className="muted">In reply to</span> <button type="button" className="linkbtn" onClick={() => go(e.inReplyTo!.id)}>the email from {e.inReplyTo.from}</button><span className="muted">, {day(e.inReplyTo.at)}</span></div>}
               <div>
                 <span className="muted">Customer</span>{" "}
                 {e.customer
                   ? <><Link href={`/customers/${e.customer.id}`}>{e.customer.name}</Link>{e.matchedBy && HOW[e.matchedBy] ? <span className="muted"> · {HOW[e.matchedBy]}</span> : null}</>
                   : <strong>Not picked yet</strong>}
-                {" "}<button type="button" className="linkbtn" onClick={() => setPicking(!picking)}>{e.customer ? "Move to another customer" : "Pick the customer"}</button>
+                {!out && <>{" "}<button type="button" className="linkbtn" onClick={() => setPicking(!picking)}>{e.customer ? "Move to another customer" : "Pick the customer"}</button></>}
               </div>
               {e.status === "auto" && <div className="notice" style={{ margin: 0 }}>Crewdesk took this for an automatic reply (an out-of-office or a delivery notice), so it isn&apos;t on a timeline. If a person wrote it, bring it back.</div>}
               {e.status === "spam" && <div className="notice" style={{ margin: 0 }}>The mail service marked this as spam, so it isn&apos;t on a timeline. If it&apos;s real, bring it back.</div>}
@@ -107,7 +209,7 @@ export function EmailDialog({ id, onClose, onChanged }: { id: string; onClose: (
             ) : (
               <>
                 <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
-                  <button type="button" className="btn" onClick={() => setFull(false)}>Show only what they wrote</button>
+                  <button type="button" className="btn" onClick={() => setFull(false)}>{out ? "Show only what was written" : "Show only what they wrote"}</button>
                   {e.html && e.text && <button type="button" className="linkbtn" onClick={() => setPlain(!plain)}>{plain ? "Show it as formatted" : "Show it as plain text"}</button>}
                 </div>
                 {e.html && !plain ? <Formatted html={e.html} text={e.text ?? ""} /> : <div className="em-said em-whole">{(e.text ?? "").trim() || <span className="muted">(no words)</span>}</div>}
@@ -130,15 +232,37 @@ export function EmailDialog({ id, onClose, onChanged }: { id: string; onClose: (
               </div>
             )}
 
-            <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "space-between" }}>
-              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                <a className="btn" href={`mailto:${e.fromEmail}?subject=${encodeURIComponent(/^re:/i.test(e.subject) ? e.subject : `Re: ${e.subject}`)}`}>Answer in your mail app</a>
-                {e.status === "received"
-                  ? <button type="button" className="btn" disabled={busy} title="Takes it off the timeline and out of the list. It's kept, and can be brought back." onClick={() => run(async () => { await api(`/email-replies/${e.id}/discard`, { method: "POST" }); await changed(); })}>Set aside</button>
-                  : <button type="button" className="btn" disabled={busy} onClick={() => run(async () => { await api(`/email-replies/${e.id}/restore`, { method: "POST" }); await changed(); })}>Bring it back</button>}
+            {!out && e.replies.length > 0 && (
+              <div>
+                <h3 className="em-h">{e.replies.length === 1 ? "Answered from Crewdesk" : `Answered from Crewdesk (${e.replies.length})`}</h3>
+                <ul className="em-answers">
+                  {e.replies.map((r) => (
+                    <li key={r.id}>
+                      <div className="muted" style={{ fontSize: 13 }}><strong style={{ color: "var(--text)" }}>{r.by ?? "The office"}</strong> · {when(r.at)}{r.files ? ` · 📎 ${r.files} file${r.files === 1 ? "" : "s"}` : ""} · <button type="button" className="linkbtn" onClick={() => leave(() => go(r.id))}>Open</button></div>
+                      <div className="em-answer">{r.said}</div>
+                    </li>
+                  ))}
+                </ul>
               </div>
+            )}
+
+            {note && <p className="notice" style={{ margin: 0 }} role="status">{note}</p>}
+            {writing && e.compose?.can && <ReplyBox email={e} onDirty={setDirty} onCancel={() => leave(() => setWriting(false))} onSent={async (to) => { dirty.current = false; setWriting(false); setNote(`Sent to ${to}.`); await changed(); }} />}
+            {writing && e.compose && !e.compose.can && <p className="notice warn" style={{ margin: 0 }}>{e.compose.why}.</p>}
+
+            <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "space-between" }}>
+              {!out ? (
+                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                  {!writing && <button type="button" className="btn primary" disabled={!e.compose?.can} title={e.compose?.can ? "Write your answer here. It goes to them by email and is kept on the timeline." : e.compose?.why ?? undefined} onClick={() => { setNote(null); setWriting(true); }}>Reply</button>}
+                  <a className="btn" href={`mailto:${e.fromEmail}?subject=${encodeURIComponent(/^re:/i.test(e.subject) ? e.subject : `Re: ${e.subject}`)}`} title="Opens your own email program. An answer sent that way isn't kept in Crewdesk.">Answer in your mail app</a>
+                  {e.status === "received"
+                    ? <button type="button" className="btn" disabled={busy} title="Takes it off the timeline and out of the list. It's kept, and can be brought back." onClick={() => run(async () => { await api(`/email-replies/${e.id}/discard`, { method: "POST" }); await changed(); })}>Set aside</button>
+                    : <button type="button" className="btn" disabled={busy} onClick={() => run(async () => { await api(`/email-replies/${e.id}/restore`, { method: "POST" }); await changed(); })}>Bring it back</button>}
+                </div>
+              ) : <span />}
               {e.forwardedAt && <span className="muted" style={{ fontSize: 13 }}>A copy went to the office inbox.</span>}
             </div>
+            {!out && !writing && e.compose && !e.compose.can && e.status === "received" && <p className="muted" style={{ margin: 0, fontSize: 13 }}>To reply from here: {e.compose.why!.charAt(0).toLowerCase() + e.compose.why!.slice(1)}.</p>}
           </>
         )}
       </div>
@@ -179,6 +303,7 @@ export function EmailRepliesList({ open: openFirst }: { open?: string | null }) 
                     <strong>{r.fromName || r.fromEmail}</strong>
                     {r.fromName && <span className="muted">{r.fromEmail}</span>}
                     <span className="muted">{when(r.at)}</span>
+                    {r.answered && <span className="badge ok">Answered</span>}
                     {r.status === "auto" && <span className="badge">Automatic reply</span>}
                     {r.status === "spam" && <span className="badge warn">Spam</span>}
                   </span>

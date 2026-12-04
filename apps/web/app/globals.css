@@ -3232,5 +3232,12 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .em-pills button { padding: 6px 14px; border: 1px solid var(--border); border-radius: 999px; font: inherit; font-size: 14px; color: var(--text); background: var(--surface); white-space: nowrap; cursor: pointer; }
 .em-pills button:hover { background: var(--info-bg); }
 .em-pills button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.em-answers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.em-answer { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 12px; margin-top: 2px; border-left: 3px solid var(--ok); background: var(--surface); font-size: 14px; max-height: 220px; overflow-y: auto; }
+.em-compose { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--primary); border-radius: 10px; }
+.em-compose-head { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; overflow-wrap: anywhere; }
+.em-compose textarea { width: 100%; min-height: 150px; font: inherit; font-size: 15px; line-height: 1.5; resize: vertical; }
+.em-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; max-width: 100%; overflow-wrap: anywhere; }
+.em-chip button { background: none; border: 0; padding: 0 2px; font: inherit; color: var(--muted); cursor: pointer; }
 .cp-tl-open { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); cursor: pointer; text-align: left; }
 .cp-tl-open:hover { text-decoration: underline; }

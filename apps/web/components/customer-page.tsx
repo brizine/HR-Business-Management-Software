@@ -191,7 +191,7 @@ export function CallNotes({ customerId, customerName, onSaved }: { customerId: s
   );
 }
 
-type TimelineItem = { id: string; kind: string; at: string; title: string; body?: string | null; by?: string | null; href?: string | null; tone?: "ok" | "bad" | "warn" | null; /** An email they sent: opens in full. */ emailId?: string };
+type TimelineItem = { id: string; kind: string; at: string; title: string; body?: string | null; by?: string | null; href?: string | null; tone?: "ok" | "bad" | "warn" | null; /** An email (theirs, or an answer sent from here): opens in full. */ emailId?: string; /** Theirs: it can be answered. */ canReply?: boolean };
 export const TIMELINE_KINDS = [["", "Everything"], ["note", "Notes & calls"], ["email", "Emails"], ["estimate", "Estimates"], ["payment", "Payments"], ["work", "Work orders"], ["account", "Account"]] as const;
 
 /** Everything that happened with the customer, newest first (like Homeworks' Timeline). */
@@ -201,10 +201,10 @@ export function Timeline({ customerId, version, kinds, title = "Timeline", filte
   const data = useApi<TimelineItem[]>(`/customers/${customerId}/timeline?limit=${limit + 1}${pick ? `&kinds=${pick}` : ""}&v=${version}`);
   const items = data.data ?? [];
   // An email they sent, open in full. The office's copy of a reply links here with ?email=<its id>.
-  const [email, setEmail] = useState<string | null>(null);
+  const [email, setEmail] = useState<{ id: string; replying?: boolean } | null>(null);
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("email");
-    if (id && /^[0-9a-f-]{36}$/i.test(id)) setEmail(id);
+    if (id && /^[0-9a-f-]{36}$/i.test(id)) setEmail({ id });
   }, [customerId]);
   return (
     <div className="card">
@@ -222,18 +222,23 @@ export function Timeline({ customerId, version, kinds, title = "Timeline", filte
             <li key={i.id} className={i.tone ?? ""}>
               <div className="cp-tl-head">
                 <span className={`badge ${i.tone ?? ""}`}>{TIMELINE_KINDS.find(([k]) => k === i.kind)?.[1].replace(/ &.*/, "") ?? i.kind}</span>
-                {i.emailId ? <button type="button" className="cp-tl-open" onClick={() => setEmail(i.emailId!)}><strong>{i.title}</strong></button>
+                {i.emailId ? <button type="button" className="cp-tl-open" onClick={() => setEmail({ id: i.emailId! })}><strong>{i.title}</strong></button>
                   : i.href ? <Link href={i.href}><strong>{i.title}</strong></Link> : <strong>{i.title}</strong>}
                 <span className="muted">{new Date(i.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}{i.by ? ` · ${i.by}` : ""}</span>
               </div>
               {i.body && <div className="cp-tl-body">{i.body}</div>}
-              {i.emailId && <button type="button" className="linkbtn" style={{ fontSize: 13 }} onClick={() => setEmail(i.emailId!)}>Show full email</button>}
+              {i.emailId && (
+                <div className="row" style={{ gap: 14, fontSize: 13 }}>
+                  {i.canReply && <button type="button" className="linkbtn" onClick={() => setEmail({ id: i.emailId!, replying: true })}>Reply</button>}
+                  <button type="button" className="linkbtn" onClick={() => setEmail({ id: i.emailId! })}>Show full email</button>
+                </div>
+              )}
             </li>
           ))}
         </ol>
       ) : data.loading ? <p className="muted">Loading…</p> : <Empty>Nothing yet.</Empty>}
       {items.length > limit && <button type="button" className="linkbtn" onClick={() => setLimit(limit + 20)}>Show more</button>}
-      {email && <EmailDialog id={email} onClose={() => setEmail(null)} onChanged={data.reload} />}
+      {email && <EmailDialog key={`${email.id}-${email.replying ? "r" : "v"}`} id={email.id} replying={email.replying} onClose={() => setEmail(null)} onChanged={data.reload} />}
     </div>
   );
 }

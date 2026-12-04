@@ -20,6 +20,8 @@ export interface EmailMessage {
   /** Shown as the sender's name, e.g. the company name (the address stays EMAIL_FROM's). */
   fromName?: string;
   cc?: string[];
+  /** Copied without the other recipients seeing it (the office inbox's copy of an answer sent from Crewdesk). */
+  bcc?: string[];
   /**
    * A customer email: logged with the company, customer and template (Resources → Templates → Sent / History).
    * `keepBody` saves the plain-text message too; `opens` adds a tracking image to count opens.
@@ -62,7 +64,7 @@ class SmtpEmail implements EmailTransport {
   async send(msg: EmailMessage) {
     // Test-company sign-ins use ".invalid" addresses, which can never receive mail; don't try.
     if (isUndeliverable(msg.to)) return;
-    const { fromName, cc, bulk, ...rest } = msg;
+    const { fromName, cc, bcc, bulk, ...rest } = msg;
     const configured = process.env.EMAIL_FROM ?? "Crewdesk <no-reply@example.com>";
     const address = configured.match(/<([^>]+)>/)?.[1] ?? configured;
     const from = fromName ? { name: fromName, address } : configured;
@@ -74,7 +76,7 @@ class SmtpEmail implements EmailTransport {
       if (process.env.SMTP_BULK_URL) transporter = this.bulkTransporter ??= nodemailer.createTransport(process.env.SMTP_BULK_URL);
       if (setup.stream) headers = { ...headers, "X-PM-Message-Stream": setup.stream };
     }
-    await transporter.sendMail({ ...rest, headers, from, ...(cc?.length ? { cc: cc.filter((a) => !isUndeliverable(a)) } : {}) });
+    await transporter.sendMail({ ...rest, headers, from, ...(cc?.length ? { cc: cc.filter((a) => !isUndeliverable(a)) } : {}), ...(bcc?.length ? { bcc: bcc.filter((a) => !isUndeliverable(a)) } : {}) });
   }
 }
 

@@ -3354,7 +3354,22 @@ export const customerEmails = pgTable(
     /** The whole message: as plain text, and as formatted (shown only after cleaning, in a closed frame). */
     text: text("text"),
     html: text("html"),
-    /** "received", "auto" (an out-of-office or a bounce: kept, never shown on a timeline), "spam", or "discarded" (by the office). */
+    /**
+     * "in": the customer wrote it. "out": an answer the office sent from Crewdesk (Reply), kept the same way so both
+     * sides of the conversation are on the timeline.
+     */
+    direction: text("direction").notNull().default("in"),
+    /** Out: who it went to by name, who sent it, and the email it answers. */
+    toName: text("to_name"),
+    byId: uuid("by_id").references(() => employees.id, { onDelete: "set null" }),
+    inReplyToId: uuid("in_reply_to_id").references((): AnyPgColumn => customerEmails.id, { onDelete: "set null" }),
+    /** In: the email's own Message-ID and References headers, so an answer threads under it in the customer's mail app. */
+    messageId: text("message_id"),
+    refs: text("refs"),
+    /**
+     * In: "received", "auto" (an out-of-office or a bounce: kept, never shown on a timeline), "spam", or "discarded"
+     * (by the office). Out: "sending", then "sent" (one that didn't go isn't kept).
+     */
     status: text("status").notNull().default("received"),
     /** How the customer was found: "code" (the reply address), "sender" (their address) or "office" (picked by hand). */
     matchedBy: text("matched_by"),
@@ -3370,6 +3385,7 @@ export const customerEmails = pgTable(
     index("customer_emails_customer_idx").on(t.customerId, t.receivedAt),
     index("customer_emails_company_idx").on(t.companyId, t.status, t.receivedAt),
     uniqueIndex("customer_emails_provider_idx").on(t.companyId, t.providerId),
+    index("customer_emails_reply_idx").on(t.inReplyToId),
   ],
 );
 

@@ -2,7 +2,7 @@ import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { hasRole } from "@crewdesk/shared";
-import { assignEmail, emailFile, knownHook, listEmails, readEmail, receiveEmail, replySettings, saveReplySettings, setEmailStatus, type Incoming } from "../lib/emailReplies";
+import { assignEmail, emailFile, knownHook, listEmails, readEmail, receiveEmail, replySettings, saveReplySettings, sendReply, setEmailStatus, type Incoming } from "../lib/emailReplies";
 import { parse } from "../lib/errors";
 
 const AREA = "customers" as const;
@@ -48,7 +48,22 @@ const routes: FastifyPluginAsync = async (app) => {
   /** How many wait for a customer to be picked (the number beside the menu entry). */
   app.get("/count", async (req) => ({ unmatched: (await replySettings(req.user.companyId)).unmatched }));
 
-  app.get<{ Params: { id: string } }>("/:id", async (req) => readEmail(req.user.companyId, req.params.id));
+  app.get<{ Params: { id: string } }>("/:id", async (req) => readEmail(req.user.companyId, req.params.id, req.user.sub));
+  /** The office's answer, sent from Crewdesk to whoever wrote. Files come along as base64 (15 MB together at most). */
+  app.post<{ Params: { id: string } }>("/:id/reply", { bodyLimit: 22 * 1024 * 1024, config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => {
+    const body = parse(z.object({
+      body: z.string().max(40_000),
+      files: z.array(z.object({ name: z.string().trim().min(1).max(200), contentType: z.string().trim().max(120).optional(), content: z.string() })).max(10).optional(),
+    }), req.body);
+    return sendReply(req.user.companyId, req.params.id, req.user.sub, {
+      body: body.body,
+      files: body.files?.map((f) => ({
+        name: f.name.replace(/[\\/\u0000-\u001f"]/g, "_"),
+        contentType: /^[\w.+-]+\/[\w.+-]+$/.test(f.contentType ?? "") ? f.contentType!.toLowerCase() : "application/octet-stream",
+        data: Buffer.from(f.content, "base64"),
+      })),
+    });
+  });
   app.get<{ Params: { id: string; fileId: string }; Querystring: { download?: string } }>("/:id/files/:fileId", async (req, reply) => {
     const f = await emailFile(req.user.companyId, req.params.id, req.params.fileId);
     const show = !req.query.download && SHOWN.test(f.contentType);
