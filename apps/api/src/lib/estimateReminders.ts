@@ -41,7 +41,7 @@ export async function runEstimateReminders(now = new Date()) {
       if (!first) continue;
       let went = false;
       if (byEmail) {
-        try { await sendTemplateEmail({ companyId: co.id, template: emailTpl, to: e.emailedTo!, ctx: { estimateId: e.id }, transactional: true }); went = true; }
+        try { await sendTemplateEmail({ companyId: co.id, template: emailTpl, to: e.emailedTo!, ctx: { estimateId: e.id }, transactional: true, keep: { kind: "estimate-reminder" } }); went = true; }
         catch (err) { problems.push(`${estimateNumber(e.number)}: ${(err as Error).message}`); }
       }
       if (byText) {

@@ -191,7 +191,7 @@ export function CallNotes({ customerId, customerName, onSaved }: { customerId: s
   );
 }
 
-type TimelineItem = { id: string; kind: string; at: string; title: string; body?: string | null; by?: string | null; href?: string | null; tone?: "ok" | "bad" | "warn" | null; /** An email (theirs, or an answer sent from here): opens in full. */ emailId?: string; /** Theirs: it can be answered. */ canReply?: boolean };
+type TimelineItem = { id: string; kind: string; at: string; title: string; body?: string | null; by?: string | null; href?: string | null; /** With an email: what `href` opens ("Open the invoice"). */ hrefLabel?: string | null; tone?: "ok" | "bad" | "warn" | null; /** An email (theirs, or an answer sent from here): opens in full. */ emailId?: string; /** Theirs: it can be answered. */ canReply?: boolean };
 export const TIMELINE_KINDS = [["", "Everything"], ["note", "Notes & calls"], ["email", "Emails"], ["estimate", "Estimates"], ["payment", "Payments"], ["work", "Work orders"], ["account", "Account"]] as const;
 
 /** Everything that happened with the customer, newest first (like Homeworks' Timeline). */
@@ -231,6 +231,7 @@ export function Timeline({ customerId, version, kinds, title = "Timeline", filte
                 <div className="row" style={{ gap: 14, fontSize: 13 }}>
                   {i.canReply && <button type="button" className="linkbtn" onClick={() => setEmail({ id: i.emailId!, replying: true })}>Reply</button>}
                   <button type="button" className="linkbtn" onClick={() => setEmail({ id: i.emailId! })}>Show full email</button>
+                  {i.href && <Link href={i.href}>{i.hrefLabel ?? "Open it"}</Link>}
                 </div>
               )}
             </li>

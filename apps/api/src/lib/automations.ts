@@ -499,7 +499,7 @@ export async function doAction(a: Automation, run: Run, act: AutomationAction, c
         if (!to) return { status: "skipped", detail: `${customerName(cust)} has no email address` };
         if (cust.emailOptOutAt) return { status: "skipped", detail: `${customerName(cust)} unsubscribed from emails` };
         if (!emailTransport()) return { status: "failed", detail: "Email isn't set up on this server" };
-        const m = await sendTemplateEmail({ companyId: a.companyId, template: tpl, to, ctx });
+        const m = await sendTemplateEmail({ companyId: a.companyId, template: tpl, to, ctx, keep: { kind: "automation", label: a.name } });
         return { status: "done", detail: `Message sent to ${customerName(cust)} at ${to} successfully ("${m.subject}")` };
       }
       case "text_customer": {

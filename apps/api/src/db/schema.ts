@@ -3395,9 +3395,21 @@ export const customerEmails = pgTable(
      * mailbox forwards its mail here) or "forward" (passed on by hand by the office or a staff member: byId says who).
      * Out: "mailapp" when the office sent it from its own mail app and a copy reached Crewdesk; "page" when it was sent
      * to this one customer with Email Customers (the envelope on their page), whose html is the email as Crewdesk made
-     * it (null: written in Crewdesk with Reply or New email).
+     * it (null: written in Crewdesk with Reply or New email). "invoice", "estimate", "estimate-reminder", "automation"
+     * or "visit": an email Crewdesk made and sent about their account (see SENT_KINDS in lib/emailReplies), kept as
+     * it went with its links switched off.
      */
     via: text("via"),
+    /**
+     * Out, one Crewdesk made and sent about their account: the invoice or estimate it's about (for a link to it),
+     * what to call it ("Invoice 1042", an automation's name), who else got a copy, and the files that went with it,
+     * by name (an invoice's PDF isn't kept a second time with every email: it's on the invoice).
+     */
+    aboutType: text("about_type"),
+    aboutId: uuid("about_id"),
+    aboutLabel: text("about_label"),
+    cc: text("cc"),
+    attached: text("attached"),
     /** The mail service's id for it: the same email delivered twice is kept once. */
     providerId: text("provider_id"),
     readAt: timestamp("read_at", { withTimezone: true }),

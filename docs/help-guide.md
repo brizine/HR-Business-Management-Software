@@ -1789,8 +1789,9 @@ three are **off until you turn them on**; until then replies go to your office a
   on the envelope is how many conversations have something unread): every customer's emails in one place, laid
   out like Text.
   - **Down the left, the conversations**, latest on top: one per customer, holding their emails, the answers
-    sent from Crewdesk, the emails you started from here or sent from their page, and what the office sent from
-    its mail app when copies of that come in. Each row shows who, the latest subject, its first
+    sent from Crewdesk, the emails you started from here or sent from their page, what the office sent from
+    its mail app when copies of that come in, and the invoices, estimates and reminders Crewdesk emailed them
+    (those are inside the conversation, but don't list it or move it up: see below). Each row shows who, the latest subject, its first
     words (**You:** when the latest is yours), 📎 when it has files, and a red number for what's unread.
   - **All**, **Unread** and **Needs a customer** choose what's listed. **Search** looks in names, addresses,
     subjects and what was written (the customer's and yours).
@@ -1837,6 +1838,35 @@ three are **off until you turn them on**; until then replies go to your office a
     - An email to **more than one customer** isn't put in the inbox (a mailing to your whole list would bury
       it): it's on each customer's timeline as **Email sent** and under **Bulk Emails**, as before. One that
       **didn't go** isn't kept either; the timeline says **Email didn't go** and why.
+  - **Invoices, estimates and reminders** Crewdesk emails a customer are kept in their conversation too, so
+    what you sent and what they wrote back are in one place.
+    - What's kept: an **invoice** email (sent by a person or by the automatic send), an **estimate** email, a
+      **reminder about an estimate** nobody answered, an email sent by one of your **automations** (a
+      day-before reminder, a past-due notice), and a **visit notice** sent by email when work is scheduled or
+      moved.
+    - In the conversation it reads **Invoice 1042 emailed to (them) by (who pressed Send)**, or
+      **automatically** when Crewdesk sent it on its own, with the subject, what the email said, the file
+      that went with it by name, and **Open the invoice** (or **Open the estimate**). These cards are grey, to
+      tell them from what people wrote.
+    - **Show full email** shows it **as the customer got it**. Every link and button in that copy is switched
+      off (pay, accept, unsubscribe): they're the customer's own, and pressed from here they would count as the
+      customer's doing (an estimate would show as viewed). Looking at the copy doesn't count as the customer
+      opening the email either. The **PDF isn't kept a second time** with each email: it's on the invoice or
+      estimate, one click away.
+    - **They don't fill the inbox.** A customer who was only ever sent invoices isn't in the list, and sending
+      someone an invoice doesn't move their conversation to the top or add to **Unread**; otherwise invoice
+      day would bury the emails customers wrote. **Search** finds them all the same, and **Invoices, estimates
+      & reminders sent** (under the list, beside **Also kept**) lists every customer who was sent one, by when
+      the last one went.
+    - **When they answer one**, their email comes in under it as usual (while email replies are on), and the
+      conversation is in the list from then on.
+    - On their **timeline** each one shows once, as **Invoice 1042 emailed to (name)**, with who sent it (or
+      **Sent automatically**) and what it said.
+    - Kept whether or not email replies are turned on, starting with emails sent from now on. An estimate that
+      goes out as part of a **prepay offer** to many customers isn't kept this way, and neither is an email
+      that didn't go.
+    - **Not kept in conversations:** payment receipts, refund and late fee notices, the notices sent
+      after a chemical application, and emails sent with visit forms. They're under **Sent by Crewdesk** (the tab above), as before.
   - **Show full email** on an email opens it whole (the quoted thread, the formatting, **Move to another
     customer**, **Answer in your mail app**). **Set aside** takes it off the timeline and out of the inbox.
   - **Mark unread** leaves the conversation in Unread, for later or for someone else.

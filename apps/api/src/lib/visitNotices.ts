@@ -43,7 +43,7 @@ export function visitTeller(companyId: string, by: string | null, o: { once?: bo
     if (!vars) return false;
     const m = renderCustomerEmail({ company: c, subject: `${c.name}: ${n.subject}`, body: `Hello {first_name},\n\n${capital(n.sentence)}\n\nThank you,\n${c.name}`, vars });
     try {
-      await emailTransport()!.send({ to, subject: m.subject, text: m.text, html: m.html, fromName: c.name, replyTo: c.email ?? undefined, track: { companyId, customerId: cust.id, keepBody: true } });
+      await emailTransport()!.send({ to, subject: m.subject, text: m.text, html: m.html, fromName: c.name, replyTo: c.email ?? undefined, track: { companyId, customerId: cust.id, keepBody: true, keep: { kind: "visit", byId: by } } });
       return true;
     } catch {
       return false;

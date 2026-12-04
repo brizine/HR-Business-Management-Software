@@ -18,6 +18,11 @@ import { Icon } from "./icons";
  */
 
 type Who = { id: string; name: string };
+/**
+ * An email Crewdesk made and sent about the customer's account (an invoice, an estimate, a reminder): what to call
+ * it, whether it went on its own, the invoice or estimate to open, and the files that went with it (by name).
+ */
+type SentInfo = { kind: string; what: string; auto: boolean; link: { href: string; label: string } | null; attached: string[] };
 export type EmailFull = {
   id: string; at: string; /** "in": they wrote it. "out": an answer the office sent from Crewdesk. */ direction: "in" | "out";
   fromEmail: string; fromName: string | null; toAddress: string | null; toName: string | null; subject: string; status: string; matchedBy: string | null;
@@ -32,6 +37,8 @@ export type EmailFull = {
   mailAppBcc?: string | null;
   /** Out, sent with Email Customers: the email is Crewdesk's own (shown as sent), and its record under Bulk Emails. */
   ours?: boolean; messageId?: string | null;
+  /** Out, an invoice, an estimate or a reminder Crewdesk sent: what it is (its links are off in this copy), and who got a copy. */
+  sent?: SentInfo | null; cc?: string[];
   /** Out: who sent it, the email it answers, and whether it's a new email the office started (not an answer). */
   sentBy: string | null; inReplyTo: { id: string; from: string; at: string } | null; started: boolean;
 };
@@ -262,7 +269,7 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
   const who = e ? (out ? e.toName || e.toAddress || "" : e.fromName || e.fromEmail) : "";
   return (
     <div className="cal-modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) close(); }}>
-      <div className="cal-modal card stack em-dialog" role="dialog" aria-modal="true" aria-label={e ? `${out ? (e.started ? "Email sent to" : "Reply sent to") : "Email from"} ${who}` : "Email"}>
+      <div className="cal-modal card stack em-dialog" role="dialog" aria-modal="true" aria-label={e ? `${e.sent ? `${e.sent.what} emailed to` : out ? (e.started ? "Email sent to" : "Reply sent to") : "Email from"} ${who}` : "Email"}>
         <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
           <div style={{ minWidth: 0 }}>
             <h2 style={{ margin: 0, overflowWrap: "anywhere" }}>{e ? e.subject || "(no subject)" : "Loading…"}</h2>
@@ -273,7 +280,7 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
             )}
             {e && out && (
               <div className="muted" style={{ marginTop: 2 }}>
-                To <strong style={{ color: "var(--text)" }}>{who}</strong>{e.toName && e.toAddress ? ` <${e.toAddress}>` : ""} · sent {when(e.at)}{e.sentBy ? ` by ${e.sentBy}` : ""}
+                To <strong style={{ color: "var(--text)" }}>{who}</strong>{e.toName && e.toAddress ? ` <${e.toAddress}>` : ""} · sent {when(e.at)}{e.sent?.auto ? " automatically" : e.sentBy ? ` by ${e.sentBy}` : ""}
               </div>
             )}
           </div>
@@ -286,6 +293,9 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
             <div className="em-facts">
               {e.answers && <div><span className="muted">In reply to</span> “{e.answers.subject}”{e.answers.sentAt ? <span className="muted">, sent {day(e.answers.sentAt)}</span> : null}</div>}
               {!e.answers && e.how && <div className="muted">{e.how}{e.messageId ? <> · <Link href={`/customers/messages/${e.messageId}`}>See it under Bulk Emails</Link></> : null}</div>}
+              {e.sent && <div><strong>{e.sent.what}</strong>{e.sent.link ? <> · <Link href={e.sent.link.href}>{e.sent.link.label}</Link></> : null}</div>}
+              {e.sent && (e.cc?.length ?? 0) > 0 && <div><span className="muted">Copies to</span> {e.cc!.join(", ")}</div>}
+              {e.sent && e.sent.attached.length > 0 && <div><span className="muted">Went with</span> 📎 {e.sent.attached.join(", ")}{e.sent.link ? <span className="muted"> (not kept again here: it&apos;s on the {e.sent.link.label.replace(/^Open the /, "")})</span> : null}</div>}
               {out && e.inReplyTo && <div><span className="muted">In reply to</span> <button type="button" className="linkbtn" onClick={() => go(e.inReplyTo!.id)}>the email from {e.inReplyTo.from}</button><span className="muted">, {day(e.inReplyTo.at)}</span></div>}
               <div>
                 <span className="muted">Customer</span>{" "}
@@ -321,6 +331,7 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
                 </div>
                 {e.html && !plain ? <Formatted html={e.html} text={e.text ?? ""} ours={e.ours} /> : <div className="em-said em-whole">{(e.text ?? "").trim() || <span className="muted">(no words)</span>}</div>}
                 {e.html && !plain && !e.ours && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Pictures that would load from the web are left out, so the sender isn&apos;t told the email was opened.</p>}
+                {e.html && !plain && e.sent && <p className="muted" style={{ margin: 0, fontSize: 13 }}>This is the email as the customer got it. Its links and buttons are switched off in this copy: they&apos;re the customer&apos;s own, and pressed here they would count as the customer&apos;s doing.</p>}
               </>
             )}
 
@@ -380,22 +391,26 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
 
 /* ───────────── The inbox: every customer's emails, a conversation each ───────────── */
 
-type InboxFilter = "all" | "unread" | "unmatched" | "auto" | "discarded";
+type InboxFilter = "all" | "unread" | "unmatched" | "auto" | "discarded" | "sent";
 type ThreadRow = {
   /** "c:<customer id>", or "a:<address>" while no customer is picked. */ key: string; at: string; count: number; unread: number; customer: Who | null; name: string; address: string | null;
-  last: { id: string; out: boolean; from: string; subject: string; said: string; status: string; files: boolean };
+  last: { id: string; out: boolean; from: string; subject: string; said: string; status: string; files: boolean; /** An invoice or a reminder Crewdesk sent: what it is. */ sent?: string | null };
 };
 type InboxList = { total: number; page: number; pageSize: number; unread: number; unmatched: number; on: boolean; threads: ThreadRow[] };
 type ThreadEmail = {
   id: string; at: string; out: boolean; /** Out: a new email the office started, not an answer. */ started: boolean; status: string; subject: string; from: string; fromEmail: string | null; to: string | null; said: string; more: boolean;
   answers: { subject: string; sentAt: string | null } | null; how: string | null; files: EmailFull["files"]; unread: boolean; answered: boolean; canReply: boolean; why: string | null;
+  /** An invoice, an estimate or a reminder Crewdesk sent, and who pressed Send (nobody: it went on its own). */
+  sent?: SentInfo | null; by?: string | null;
 };
 type Thread = { key: string; customer: Who | null; name: string; address: string | null; earlier: boolean; emails: ThreadEmail[] };
 
 const FILTERS: [InboxFilter, string][] = [["all", "All"], ["unread", "Unread"], ["unmatched", "Needs a customer"]];
 /** Emails kept off the timelines have lists of their own, a click away under the main one. */
 const KEPT: [InboxFilter, string][] = [["auto", "Automatic replies & spam"], ["discarded", "Set aside"]];
-const asFilter = (s: string | null): InboxFilter => (s === "unread" || s === "unmatched" || s === "auto" || s === "discarded" ? s : "all");
+/** What Crewdesk sent on the office's behalf has a list of its own too: it's in each conversation, but doesn't fill the main list. */
+const SENT: [InboxFilter, string] = ["sent", "Invoices, estimates & reminders sent"];
+const asFilter = (s: string | null): InboxFilter => (s === "unread" || s === "unmatched" || s === "auto" || s === "discarded" || s === "sent" ? s : "all");
 const shortWhen = (iso: string) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
 const inboxUrl = (key: string | null, filter: InboxFilter) => {
   const q = [filter !== "all" ? `show=${filter}` : "", key ? `c=${encodeURIComponent(key)}` : ""].filter(Boolean).join("&");
@@ -458,7 +473,7 @@ export function EmailInbox() {
   const first = d && d.total ? (d.page - 1) * d.pageSize + 1 : 0, last = d ? Math.min(d.page * d.pageSize, d.total) : 0;
   const pages = d ? Math.max(1, Math.ceil(d.total / d.pageSize)) : 1;
   const row = d?.threads.find((t) => t.key === open);
-  const kept = KEPT.find(([k]) => k === filter);
+  const kept = [...KEPT, SENT].find(([k]) => k === filter);
   return (
     <>
       {d && !d.on && <p className="notice" style={{ margin: 0 }}>Replies aren&apos;t coming into Crewdesk yet. It&apos;s set up under <Link href="/settings/integrations#email-replies">Settings → Integrations → Email replies</Link>.</p>}
@@ -487,7 +502,7 @@ export function EmailInbox() {
                   <span className="txt-row-main">
                     <span className="txt-row-top"><strong>{t.name}{t.count > 1 ? <span className="em-conv-count" title={`${t.count} emails`}> ({t.count})</span> : null}</strong><span className="txt-row-when">{shortWhen(t.at)}</span></span>
                     <span className="em-conv-subject">{t.last.files ? "📎 " : ""}{t.last.subject || "(no subject)"}</span>
-                    <span className="txt-row-preview">{t.last.out ? "You: " : ""}{t.last.said || "(no words)"}</span>
+                    <span className="txt-row-preview">{t.last.sent ? `${t.last.sent}: ` : t.last.out ? "You: " : ""}{t.last.said || "(no words)"}</span>
                     {!t.customer && filter !== "unmatched" && <span className="em-conv-tag">Needs a customer</span>}
                   </span>
                   {t.unread > 0 && <span className="txt-dot" aria-label={`${t.unread} unread`}>{t.unread}</span>}
@@ -495,7 +510,7 @@ export function EmailInbox() {
               </li>
             ))}
           </ul>
-          {d && !d.threads.length && <p className="muted txt-empty">{search ? "No conversations match." : filter === "unread" ? "Nothing unread." : filter === "unmatched" ? "Nothing is waiting. Every email that came in is with its customer." : filter === "auto" ? "No automatic replies or spam." : filter === "discarded" ? "Nothing has been set aside." : "No emails yet."}</p>}
+          {d && !d.threads.length && <p className="muted txt-empty">{search ? "No conversations match." : filter === "unread" ? "Nothing unread." : filter === "unmatched" ? "Nothing is waiting. Every email that came in is with its customer." : filter === "auto" ? "No automatic replies or spam." : filter === "discarded" ? "Nothing has been set aside." : filter === "sent" ? "No invoice, estimate or reminder has been emailed yet." : "Nothing from customers yet. The invoices, estimates and reminders Crewdesk emailed are under “Invoices, estimates & reminders sent”, below."}</p>}
           {!d && list.loading && <p className="muted txt-empty">Loading…</p>}
           {d && d.total > d.pageSize && (
             <div className="txt-pager">
@@ -507,6 +522,7 @@ export function EmailInbox() {
               <span className="muted">{first}-{last} of {d.total}</span>
             </div>
           )}
+          {!kept && <div className="em-also muted">Also kept: <button type="button" className="linkbtn" onClick={() => pick(null, SENT[0])}>{SENT[1]}</button></div>}
           {!kept && <div className="em-also muted">Kept off timelines: {KEPT.map(([k, label], i) => <span key={k}>{i ? " · " : ""}<button type="button" className="linkbtn" onClick={() => pick(null, k)}>{label}</button></span>)}</div>}
         </aside>
         <section className={`txt-thread${open || writing ? " is-open" : ""}`} aria-label={writing ? "New email" : "Conversation"}>
@@ -563,9 +579,11 @@ function EmailCard({ e, fresh, focused, busy, onReply, onOpen, onAside, onRestor
   const [all, setAll] = useState(false);
   const long = e.said.length > 1500 || e.said.split("\n").length > 16;
   return (
-    <article className={`em-msg${e.out ? " out" : ""}${fresh ? " unread" : ""}${focused ? " focus" : ""}`} data-email={e.id} aria-label={e.out ? `${e.started ? "Email" : "Reply"} sent to ${e.to ?? "them"}` : `Email from ${e.from}`}>
+    <article className={`em-msg${e.out ? " out" : ""}${e.sent ? " sent" : ""}${fresh ? " unread" : ""}${focused ? " focus" : ""}`} data-email={e.id} aria-label={e.sent ? `${e.sent.what} emailed to ${e.to ?? "them"}` : e.out ? `${e.started ? "Email" : "Reply"} sent to ${e.to ?? "them"}` : `Email from ${e.from}`}>
       <div className="em-msg-head">
-        {e.out
+        {e.sent
+          ? <span><strong>{e.sent.what}</strong> <span className="muted">emailed to {e.to}{e.by ? ` by ${e.by}` : e.sent.auto ? " automatically" : ""}</span></span>
+          : e.out
           ? <span><strong>{e.from}</strong> <span className="muted">{e.started ? "wrote to" : "replied to"} {e.to}</span></span>
           : <span><strong>{e.from}</strong>{e.fromEmail && e.fromEmail !== e.from ? <span className="muted"> &lt;{e.fromEmail}&gt;</span> : null}</span>}
         <span className="muted">{when(e.at)}</span>
@@ -591,9 +609,11 @@ function EmailCard({ e, fresh, focused, busy, onReply, onOpen, onAside, onRestor
           ))}
         </ul>
       )}
+      {e.sent && e.sent.attached.length > 0 && <div className="muted" style={{ fontSize: 13 }}>📎 Went with {e.sent.attached.join(", ")}</div>}
       <div className="em-msg-tools">
         {!e.out && e.canReply && <button type="button" className="linkbtn" onClick={onReply}>Reply</button>}
-        <button type="button" className="linkbtn" title="The whole email with the quoted thread, as their mail app formatted it. Moving it to another customer is there too." onClick={onOpen}>Show full email</button>
+        <button type="button" className="linkbtn" title={e.sent ? "The email as the customer got it." : "The whole email with the quoted thread, as their mail app formatted it. Moving it to another customer is there too."} onClick={onOpen}>Show full email</button>
+        {e.sent?.link && <Link href={e.sent.link.href}>{e.sent.link.label}</Link>}
         {!e.out && e.status === "received" && <button type="button" className="linkbtn" disabled={busy} title="Takes it off the timeline and out of the inbox. It's kept, and can be brought back." onClick={onAside}>Set aside</button>}
         {!e.out && e.status !== "received" && <button type="button" className="linkbtn" disabled={busy} onClick={onRestore}>Bring it back</button>}
       </div>

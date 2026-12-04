@@ -3260,6 +3260,8 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .em-thread { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
 .em-msg { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); grid-template-columns: minmax(0, 1fr); flex: none; }
 .em-msg.out { border-left: 3px solid var(--ok); background: color-mix(in srgb, var(--ok) 5%, var(--surface)); }
+.em-msg.sent { border-left: 3px solid var(--border); background: var(--bg); }
+.em-msg.sent .em-msg-said { font-size: 14px; color: var(--muted); }
 .em-msg.unread { border-left: 3px solid var(--primary); }
 .em-msg.focus { box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 45%, transparent); }
 .em-msg-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 14px; overflow-wrap: anywhere; }

@@ -49,7 +49,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get("/office/left-out", admin, async (req) => officeLeftOut(req.user.companyId));
 
   /** The inbox: conversations (a customer's emails, or one sender's while no customer is picked), a page at a time. */
-  const filterOf = (f?: string): InboxFilter => (f === "unread" || f === "unmatched" || f === "auto" || f === "discarded" ? f : "all");
+  const filterOf = (f?: string): InboxFilter => (f === "unread" || f === "unmatched" || f === "auto" || f === "discarded" || f === "sent" ? f : "all");
   app.get<{ Querystring: { filter?: string; q?: string; page?: string } }>("/inbox", async (req) =>
     inboxList(req.user.companyId, { filter: filterOf(req.query.filter), q: req.query.q, page: Number(req.query.page) || 1 }));
   app.get<{ Querystring: { key?: string; filter?: string; before?: string; peek?: string } }>("/inbox/thread", async (req) => {

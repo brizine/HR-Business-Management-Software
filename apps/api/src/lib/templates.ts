@@ -7,7 +7,7 @@ import {
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { assets, companies, customerNotes, customers, emailSavedRows, employees, estimateLines, estimates, invoicePayments, serviceTypes, invoices, properties, propertyAssignments, templates, todos, visitAssignees, visits, workOrders } from "../db/schema";
-import { PUBLIC_API_URL, WEB_URL, emailTransport, type EmailMessage } from "./channels";
+import { PUBLIC_API_URL, WEB_URL, emailTransport, type EmailMessage, type SentEmailKeep } from "./channels";
 import { customerUnsubscribeToken } from "./customerMessages";
 import { payLinkFor, portalUrl } from "./invoices";
 import { stripeConfig } from "./stripe";
@@ -368,6 +368,11 @@ export async function sendTemplateEmail(o: {
   vars?: TemplateVars;
   /** One of many alike (a prepay offer): sent the bulk way (see EmailMessage.bulk), with the unsubscribe link. */
   bulk?: boolean;
+  /**
+   * Kept with the customer's emails once it has gone (see EmailMessage.track.keep). What it's about, and what to
+   * call it, come from the invoice or estimate in `ctx` unless `label` says.
+   */
+  keep?: { kind: SentEmailKeep["kind"]; byId?: string | null; label?: string | null };
 }) {
   const transport = emailTransport();
   if (!transport) throw new Error("Email isn't set up on this server yet");
@@ -376,7 +381,14 @@ export async function sendTemplateEmail(o: {
   const m = await renderTemplateEmail(o.companyId, o.template, vars, { unsubscribeCustomerId: (o.transactional && !o.bulk) || o.internal ? null : customerId });
   await transport.send({
     to: o.to, cc: o.cc, subject: m.subject, text: m.text, html: m.html, headers: m.headers, fromName: m.fromName, replyTo: m.replyTo, attachments: o.attachments, bulk: o.bulk,
-    track: { companyId: o.companyId, customerId: o.internal ? null : customerId, templateId: o.template.id ?? null, keepBody: true, opens: !o.internal },
+    track: {
+      companyId: o.companyId, customerId: o.internal ? null : customerId, templateId: o.template.id ?? null, keepBody: true, opens: !o.internal,
+      keep: o.keep && !o.internal ? {
+        ...o.keep,
+        about: o.ctx.invoiceId ? { type: "invoice", id: o.ctx.invoiceId } : o.ctx.estimateId ? { type: "estimate", id: o.ctx.estimateId } : null,
+        label: o.keep.label ?? (o.ctx.invoiceId && vars.INVOICE_NUMBER ? `Invoice ${vars.INVOICE_NUMBER}` : o.ctx.estimateId && vars.ESTIMATE_NUMBER ? `Estimate ${vars.ESTIMATE_NUMBER}` : null),
+      } : undefined,
+    },
   });
   return m;
 }

@@ -11,7 +11,7 @@ import { authenticate, requireRole } from "../lib/auth";
 import { fileView, sendStored, storeUpload } from "../lib/attachments";
 import { customerInCompany } from "../lib/crm";
 import { billableValueSql } from "../lib/levelBilling";
-import { emailsForTimeline } from "../lib/emailReplies";
+import { emailsForTimeline, invoicesWithKeptEmail } from "../lib/emailReplies";
 import { HttpError, parse } from "../lib/errors";
 import { notify } from "../lib/notify";
 import { companyToday } from "../lib/payRates";
@@ -199,7 +199,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const limit = Math.min(Math.max(Number(req.query.limit) || 30, 1), 300);
     const kinds = new Set((req.query.kinds ?? "").split(",").filter(Boolean));
     const want = (k: string) => !kinds.size || kinds.has(k);
-    type Item = { kind: string; at: string; title: string; body?: string | null; by?: string | null; href?: string | null; tone?: "ok" | "bad" | "warn" | null; id: string; /** An email (theirs, or an answer sent from here): opens in full. */ emailId?: string; /** Theirs: it can be answered. */ canReply?: boolean };
+    type Item = { kind: string; at: string; title: string; body?: string | null; by?: string | null; href?: string | null; tone?: "ok" | "bad" | "warn" | null; id: string; /** An email (theirs, or an answer sent from here): opens in full. */ emailId?: string; /** With an email: what `href` opens ("Open the invoice"). */ hrefLabel?: string | null; /** Theirs: it can be answered. */ canReply?: boolean };
     const items: Item[] = [];
     const iso = (d: Date | string | null) => (d instanceof Date ? d.toISOString() : d ? `${d}T12:00:00.000Z` : "");
     if (want("note")) {
@@ -210,7 +210,9 @@ const routes: FastifyPluginAsync = async (app) => {
     if (want("email")) {
       const sentInv = await db.select({ id: invoices.id, number: invoices.number, at: invoices.emailedAt, to: invoices.emailedTo, total: invoices.totalCents }).from(invoices)
         .where(and(eq(invoices.customerId, c.id), sql`${invoices.emailedAt} is not null`)).orderBy(desc(invoices.emailedAt)).limit(limit);
-      for (const r of sentInv) items.push({ kind: "email", id: `inv-${r.id}`, at: iso(r.at), title: `Invoice ${r.number} emailed`, body: `${formatMoney(r.total)} to ${r.to}`, href: `/invoices/${r.id}` });
+      // An invoice whose email is kept with their emails is listed from there (below), with what the email said.
+      const keptInv = await invoicesWithKeptEmail(c.id, sentInv.map((r) => r.id));
+      for (const r of sentInv.filter((r) => !keptInv.has(r.id))) items.push({ kind: "email", id: `inv-${r.id}`, at: iso(r.at), title: `Invoice ${r.number} emailed`, body: `${formatMoney(r.total)} to ${r.to}`, href: `/invoices/${r.id}` });
       const msgs = await db.select({ r: customerMessageRecipients, subject: customerMessages.subject, by: name }).from(customerMessageRecipients)
         .innerJoin(customerMessages, eq(customerMessages.id, customerMessageRecipients.messageId)).leftJoin(employees, eq(employees.id, customerMessages.byId))
         // One sent to this customer alone is kept with their emails, and is listed from there (below) with what it said.
@@ -220,8 +222,11 @@ const routes: FastifyPluginAsync = async (app) => {
       // forwards them in) and what the office answered from here: the new part of each, the whole email a click away.
       for (const e of await emailsForTimeline(c.id, limit)) {
         const files = e.files ? `\n📎 ${e.files} file${e.files === 1 ? "" : "s"}` : "";
+        // An invoice, an estimate or a reminder Crewdesk sent: what it is, who pressed Send (or that nobody did), and what it said.
+        if (e.out && e.sent) items.push({ kind: "email", id: `out-${e.id}`, emailId: e.id, at: iso(e.at), title: `${e.sent.what} emailed to ${e.to}`, by: e.by ?? "Sent automatically",
+          body: `${e.subject ? `${e.subject}\n` : ""}${e.said || "(no words)"}${e.sent.attached.length ? `\n📎 ${e.sent.attached.join(", ")}` : ""}`, href: e.sent.link?.href ?? null, hrefLabel: e.sent.link?.label ?? null });
         // Sent from Crewdesk: an answer to one of theirs, or a new email the office started (its subject leads).
-        if (e.out) items.push({ kind: "email", id: `out-${e.id}`, emailId: e.id, at: iso(e.at), title: `${e.started ? "Email" : "Reply"} sent to ${e.to}`, by: e.how ? `${e.by ?? e.from} · ${e.how}` : e.by, body: `${e.started && e.subject ? `${e.subject}\n` : ""}${e.said || "(no words)"}${files}` });
+        else if (e.out) items.push({ kind: "email", id: `out-${e.id}`, emailId: e.id, at: iso(e.at), title: `${e.started ? "Email" : "Reply"} sent to ${e.to}`, by: e.how ? `${e.by ?? e.from} · ${e.how}` : e.by, body: `${e.started && e.subject ? `${e.subject}\n` : ""}${e.said || "(no words)"}${files}` });
         else items.push({ kind: "email", id: `in-${e.id}`, emailId: e.id, canReply: true, at: iso(e.at), title: `Email from ${e.from}`, by: e.answers ? `In reply to "${e.answers}"` : e.how,
           body: [e.subject && !/^re:/i.test(e.subject) ? `${e.subject}\n` : "", e.said || "(no words)", files].join(""), tone: "ok" });
       }

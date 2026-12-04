@@ -1044,6 +1044,13 @@
       "when": 1796411889506,
       "tag": "0148_page_emails_in_inbox",
       "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1796414961206,
+      "tag": "0149_sent_emails_in_inbox",
+      "breakpoints": true
     }
   ]
 }

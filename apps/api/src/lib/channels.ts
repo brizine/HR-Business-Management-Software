@@ -26,13 +26,29 @@ export interface EmailMessage {
    * A customer email: logged with the company, customer and template (Resources → Templates → Sent / History).
    * `keepBody` saves the plain-text message too; `opens` adds a tracking image to count opens.
    */
-  track?: { companyId: string; customerId?: string | null; templateId?: string | null; keepBody?: boolean; opens?: boolean };
+  track?: {
+    companyId: string; customerId?: string | null; templateId?: string | null; keepBody?: boolean; opens?: boolean;
+    /**
+     * An email about the customer's own account (an invoice, an estimate, a reminder): once it has gone it's kept
+     * with their emails, so it shows in their conversation in the Email inbox. Never for one of many alike (`bulk`).
+     */
+    keep?: SentEmailKeep;
+  };
   /**
    * The same message to many customers at once (a prepay offer): sent the email service's bulk way, which for
    * Postmark is a Broadcast stream (promotional mail on its transactional stream gets sending paused).
    */
   bulk?: boolean;
 }
+
+/** What a kept email is: its kind, who pressed Send (nobody: it went on its own), and what it's about. */
+export type SentEmailKeep = {
+  kind: "invoice" | "estimate" | "estimate-reminder" | "automation" | "visit";
+  byId?: string | null;
+  about?: { type: "invoice" | "estimate"; id: string } | null;
+  /** What to call it: "Invoice 1042", an automation's name. */
+  label?: string | null;
+};
 
 export interface EmailTransport {
   send(msg: EmailMessage): Promise<void>;
@@ -123,6 +139,16 @@ function logged(t: EmailTransport): EmailTransport {
       }
       try { await t.send(out); } catch (e) { await logEmail(id, msg, e); throw e; }
       await logEmail(id, msg, null);
+      // Kept with the customer's emails as it went (without the tracking image). Keeping it never fails the send.
+      if (track?.keep && track.companyId && track.customerId && !msg.bulk) {
+        try {
+          const { keepSentEmail } = await import("./emailReplies");
+          await keepSentEmail({
+            companyId: track.companyId, customerId: track.customerId, ...track.keep, to: msg.to, cc: msg.cc ?? [],
+            subject: msg.subject, text: msg.text, html: plain.html, attached: (msg.attachments ?? []).map((a) => a.filename),
+          });
+        } catch (e) { console.error("A sent email couldn't be kept with the customer's emails:", (e as Error).message); }
+      }
     },
   };
 }

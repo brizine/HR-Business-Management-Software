@@ -207,7 +207,7 @@ export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: s
     const tpl = wording ? wording.email
       : chosen.email ?? { id: null, subject: systemTemplate("estimate_email")!.subject!, body: systemTemplate("estimate_email")!.body };
     await sendTemplateEmail({
-      companyId, template: tpl, to: to!, ctx: { estimateId: u.id, message: body.message }, transactional: true, bulk: o.bulk,
+      companyId, template: tpl, to: to!, ctx: { estimateId: u.id, message: body.message }, transactional: true, bulk: o.bulk, keep: { kind: "estimate", byId: by },
       attachments: chosen.attachPdf || !chosen.email ? [{ filename: `Estimate-${u.number}.pdf`, content: Buffer.from(pdf), contentType: "application/pdf" }] : [],
     });
   }

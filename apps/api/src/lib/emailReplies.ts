@@ -31,6 +31,10 @@ import { storage } from "./storage";
  * to "office-<secret>@<the reply domain>". Of that mail only what a customer sent is kept (by the sender's address): the
  * rest stays in the office mailbox alone, with a line here saying who it was from. Crewdesk's own emails coming back
  * round are dropped, and an email the office or a staff member passes on by hand is filed under whoever wrote it.
+ *
+ * The emails Crewdesk makes and sends about a customer's account (an invoice, an estimate, a reminder: SENT_KINDS)
+ * are kept in the conversation too, as they went, so both sides are in one place. They don't list a conversation or
+ * move it up on their own (see inboxList).
  */
 
 export type ReplySettings = {
@@ -656,7 +660,33 @@ const fileCounts = async (ids: string[]) => (ids.length
 const howItCame = (e: Pick<Row, "direction" | "via">, by: string | null) => (e.direction !== "in" ? (e.via === "mailapp" ? "Sent from the mail app" : e.via === "page" ? "Sent with Email Customers" : null)
   : e.via === "office" ? "Written to the office address" : e.via === "forward" ? `Passed on by ${by ?? "the office"}` : null);
 
-/** A customer's emails for their timeline: what they sent, and the answers sent from Crewdesk. */
+/**
+ * Emails Crewdesk makes and sends about a customer's own account, kept with their emails once they've gone (the
+ * sender asks for it: EmailMessage.track.keep). Invoices, estimates, reminders about an estimate nobody answered,
+ * emails an automation sends, and notices about a visit.
+ */
+export const SENT_KINDS = ["invoice", "estimate", "estimate-reminder", "automation", "visit"] as const;
+type SentKind = (typeof SENT_KINDS)[number];
+const isSentKind = (via: string | null): via is SentKind => !!via && (SENT_KINDS as readonly string[]).includes(via);
+/** For SQL over `customer_emails e`: whether a row is one of them. */
+const SENT_SQL = sql.raw(`(e.direction = 'out' and coalesce(e.via, '') in (${SENT_KINDS.map((k) => `'${k}'`).join(", ")}))`);
+/**
+ * What one of them is, for the screens: what to call it, whether it went on its own (nobody pressed Send), the
+ * invoice or estimate to open, and the files that went with it (by name: they aren't kept again).
+ */
+function sentInfo(e: Pick<Row, "direction" | "via" | "aboutType" | "aboutId" | "aboutLabel" | "byId" | "attached">) {
+  if (e.direction !== "out" || !isSentKind(e.via)) return null;
+  const what = e.via === "invoice" ? e.aboutLabel ?? "Invoice" : e.via === "estimate" ? e.aboutLabel ?? "Estimate"
+    : e.via === "estimate-reminder" ? `Reminder about ${e.aboutLabel ?? "an estimate"}` : e.via === "automation" ? e.aboutLabel ?? "Automation email" : "Visit notice";
+  return {
+    kind: e.via, what, auto: !e.byId,
+    link: e.aboutId && e.aboutType === "invoice" ? { href: `/invoices/${e.aboutId}`, label: "Open the invoice" }
+      : e.aboutId && e.aboutType === "estimate" ? { href: `/estimates/${e.aboutId}`, label: "Open the estimate" } : null,
+    attached: e.attached ? e.attached.split("\n").filter(Boolean) : [],
+  };
+}
+
+/** A customer's emails for their timeline: what they sent, and what was sent to them (answers, new emails, invoices and reminders). */
 export async function emailsForTimeline(customerId: string, limit: number) {
   const rows = await db.select({ e: customerEmails, by: staffName }).from(customerEmails).leftJoin(employees, eq(employees.id, customerEmails.byId))
     .where(and(eq(customerEmails.customerId, customerId), inArray(customerEmails.status, ["received", "sent"]))).orderBy(desc(customerEmails.receivedAt)).limit(limit);
@@ -666,12 +696,21 @@ export async function emailsForTimeline(customerId: string, limit: number) {
     files: counts.find((c) => c.id === e.id)?.n ?? 0, answers: e.answersSubject, unread: !e.readAt, how: howItCame(e, by),
     // Out: a new email the office started, not an answer to one of theirs.
     started: e.direction === "out" && !e.inReplyToId,
+    sent: sentInfo(e),
   }));
+}
+
+/** The invoices (of these) whose email is kept with the customer's emails: the timeline shows that, not a second line. */
+export async function invoicesWithKeptEmail(customerId: string, invoiceIds: string[]): Promise<Set<string>> {
+  if (!invoiceIds.length) return new Set();
+  const rows = await db.selectDistinct({ id: customerEmails.aboutId }).from(customerEmails)
+    .where(and(eq(customerEmails.customerId, customerId), eq(customerEmails.via, "invoice"), eq(customerEmails.status, "sent"), inArray(customerEmails.aboutId, invoiceIds)));
+  return new Set(rows.map((r) => r.id!));
 }
 
 /* ── The inbox: emails gathered into conversations ── */
 
-export type InboxFilter = "all" | "unread" | "unmatched" | "auto" | "discarded";
+export type InboxFilter = "all" | "unread" | "unmatched" | "auto" | "discarded" | "sent";
 const INBOX_PAGE = 30;
 const THREAD_PAGE = 40;
 const SAID_MAX = 20_000;
@@ -700,7 +739,14 @@ export async function inboxCounts(companyId: string) {
   return { unread: r?.unread ?? 0, unmatched: r?.unmatched ?? 0, any: (r?.n ?? 0) > 0, on: s.on || s.office || s.sent };
 }
 
-/** The inbox's list: conversations, newest first, a page at a time. `q` looks in names, addresses, subjects and what was written. */
+/**
+ * The inbox's list: conversations, newest first, a page at a time. `q` looks in names, addresses, subjects and what was written.
+ *
+ * Invoices, estimates and reminders Crewdesk sent (SENT_KINDS) are in a conversation but don't make one: a customer
+ * who only ever got those isn't listed, and one who was just invoiced doesn't jump to the top, or invoice day would
+ * bury what customers wrote. A search finds them all the same, and `filter: "sent"` lists them: every customer who
+ * was sent one, by when the last one went.
+ */
 export async function inboxList(companyId: string, o: { filter: InboxFilter; q?: string; page?: number }) {
   const page = Math.max(1, Math.floor(o.page ?? 1));
   const q = (o.q ?? "").trim().slice(0, 200);
@@ -711,30 +757,32 @@ export async function inboxList(companyId: string, o: { filter: InboxFilter; q?:
     : sql`true`;
   const { rows } = await db.execute(sql`
     with m as (
-      select e.id, e.customer_id, e.from_email, e.from_name, e.to_name, e.to_address, e.subject, e.direction, e.status, e.read_at, e.received_at,
-             left(coalesce(e.reply, e.text, ''), 600) as said, ${keyOf} as k, ${hit} as hit
+      select e.id, e.customer_id, e.from_email, e.from_name, e.to_name, e.to_address, e.subject, e.direction, e.status, e.read_at, e.received_at, e.via, e.about_label,
+             left(coalesce(e.reply, e.text, ''), 600) as said, ${keyOf} as k, ${hit} as hit, ${SENT_SQL} as sys
       from customer_emails e where e.company_id = ${companyId} and ${covered(o.filter)}
-    ), g as (
-      select k, max(received_at) as last_at, count(*)::int as n, bool_or(hit) as hit,
+    ), g0 as (
+      select k, max(received_at) filter (where not sys) as said_at, max(received_at) filter (where sys) as sys_at, count(*)::int as n, bool_or(hit) as hit,
              (count(*) filter (where direction = 'in' and status = 'received' and read_at is null))::int as unread
       from m group by k
+    ), g as (
+      select g0.*, ${o.filter === "sent" ? sql`sys_at` : sql`coalesce(said_at, sys_at)`} as last_at from g0
     )
     select g.k, g.last_at, g.n, g.unread, (count(*) over ())::int as total,
-           l.id, l.customer_id, l.from_email, l.from_name, l.to_name, l.to_address, l.subject, l.direction, l.status, l.said,
+           l.id, l.customer_id, l.from_email, l.from_name, l.to_name, l.to_address, l.subject, l.direction, l.status, l.said, l.sys, l.via, l.about_label,
            exists (select 1 from customer_email_files f where f.email_id = l.id and f.content_id is null) as files,
            w.from_email as their_email, w.from_name as their_name,
            c.kind, c.first_name, c.last_name, c.company_name
     from g
-    join lateral (select * from m where m.k = g.k order by m.received_at desc, m.id desc limit 1) l on true
+    join lateral (select * from m where m.k = g.k and ${o.filter === "sent" ? sql`m.sys` : sql`(g.said_at is null or not m.sys)`} order by m.received_at desc, m.id desc limit 1) l on true
     left join lateral (select from_email, from_name from m where m.k = g.k and m.direction = 'in' order by m.received_at desc limit 1) w on true
     left join customers c on c.id = l.customer_id
-    where g.hit ${o.filter === "unread" ? sql`and g.unread > 0` : sql``}
+    where g.hit ${o.filter === "unread" ? sql`and g.unread > 0` : sql``} ${o.filter === "sent" ? sql`and g.sys_at is not null` : like ? sql`` : sql`and g.said_at is not null`}
     order by g.last_at desc, g.k
     limit ${INBOX_PAGE} offset ${(page - 1) * INBOX_PAGE}`);
   type R = {
     k: string; last_at: Date | string; n: number; unread: number; total: number; id: string; customer_id: string | null; from_email: string; from_name: string | null;
     to_name: string | null; to_address: string | null; subject: string; direction: string; status: string; said: string; files: boolean; their_email: string | null; their_name: string | null;
-    kind: string | null; first_name: string | null; last_name: string | null; company_name: string | null;
+    kind: string | null; first_name: string | null; last_name: string | null; company_name: string | null; sys: boolean; via: string | null; about_label: string | null;
   };
   const list = rows as R[];
   const counts = await inboxCounts(companyId);
@@ -747,7 +795,11 @@ export async function inboxList(companyId: string, o: { filter: InboxFilter; q?:
         // Who the conversation is with: the customer, or (none picked yet) whoever wrote.
         name: customer?.name ?? (r.their_name || r.their_email || r.from_name || r.from_email),
         address: customer ? null : r.their_email ?? r.from_email,
-        last: { id: r.id, out: r.direction === "out", from: r.from_name || r.from_email, subject: r.subject, said: oneLine(r.said, 160), status: r.status, files: r.files },
+        last: {
+          id: r.id, out: r.direction === "out", from: r.from_name || r.from_email, subject: r.subject, said: oneLine(r.said, 160), status: r.status, files: r.files,
+          // One Crewdesk sent (an invoice, a reminder): what it is, to say so in place of "You:".
+          sent: r.sys ? sentInfo({ direction: "out", via: r.via, aboutType: null, aboutId: null, aboutLabel: r.about_label, byId: null, attached: null })?.what ?? null : null,
+        },
       };
     }),
   };
@@ -806,6 +858,8 @@ export async function inboxThread(companyId: string, key: string, o: { filter: I
         // "Show full email" has more to show: the quoted thread, or the message as it was formatted.
         more: !!e.html || (e.text ?? "").trim().length > said.length || said.length > SAID_MAX,
         answers: e.answersSubject ? { subject: e.answersSubject, sentAt: e.answersSentAt } : null, how: howItCame(e, by),
+        // An invoice, an estimate or a reminder Crewdesk sent: what it is, and who pressed Send (nobody: on its own).
+        sent: sentInfo(e), by: e.direction === "out" ? by : null,
         // Pictures set inside the message aren't listed as files.
         files: files.filter((f) => f.emailId === e.id && !(f.contentId && /^image\//.test(f.contentType) && e.html?.toLowerCase().includes(`cid:${f.contentId.toLowerCase()}`)))
           .map((f) => ({ id: f.id, name: f.fileName, contentType: f.contentType, sizeBytes: f.sizeBytes })),
@@ -893,9 +947,9 @@ export async function readEmail(companyId: string, id: string, employeeId?: stri
   const files = await db.select().from(customerEmailFiles).where(eq(customerEmailFiles.emailId, e.id));
   const [c] = e.customerId ? await db.select().from(customers).where(eq(customers.id, e.customerId)) : [];
   let html: string | null = null;
-  // One Crewdesk made itself (sent with Email Customers) is shown as it was sent, pictures and all: nothing in it is
-  // anyone else's. The page still draws it in a closed frame.
-  const ours = e.direction === "out" && e.via === "page";
+  // One Crewdesk made itself (sent with Email Customers, or an invoice, an estimate or a reminder) is shown as it
+  // was sent, pictures and all: nothing in it is anyone else's. The page still draws it in a closed frame.
+  const ours = e.direction === "out" && (e.via === "page" || isSentKind(e.via));
   if (ours) html = e.html;
   else if (e.html) {
     const inline = new Map<string, string>();
@@ -936,7 +990,7 @@ export async function readEmail(companyId: string, id: string, employeeId?: stri
   const [by] = e.byId ? await db.select({ n: staffName }).from(employees).where(eq(employees.id, e.byId)) : [];
   const [parent] = out && e.inReplyToId ? await db.select().from(customerEmails).where(and(eq(customerEmails.id, e.inReplyToId), eq(customerEmails.companyId, companyId))) : [];
   // Sent with Email Customers: its record under Bulk Emails (the template or document used, and whether it went).
-  const [listed] = ours ? await db.select({ id: customerMessageRecipients.messageId }).from(customerMessageRecipients).where(and(eq(customerMessageRecipients.emailId, e.id), eq(customerMessageRecipients.companyId, companyId))).limit(1) : [];
+  const [listed] = ours && e.via === "page" ? await db.select({ id: customerMessageRecipients.messageId }).from(customerMessageRecipients).where(and(eq(customerMessageRecipients.emailId, e.id), eq(customerMessageRecipients.companyId, companyId))).limit(1) : [];
   return {
     id: e.id, at: e.receivedAt, direction: e.direction as "in" | "out", fromEmail: e.fromEmail, fromName: e.fromName, toAddress: e.toAddress, toName: e.toName, subject: e.subject, status: e.status, matchedBy: e.matchedBy,
     reply: e.reply, text: e.text, html, answers: e.answersSubject ? { subject: e.answersSubject, sentAt: e.answersSentAt } : null, forwardedAt: e.forwardedAt,
@@ -947,6 +1001,8 @@ export async function readEmail(companyId: string, id: string, employeeId?: stri
     replies: sent.map(({ e: r, by: who }) => ({ id: r.id, at: r.receivedAt, by: who ?? r.fromName, said: preview(r, 2000), files: counts.find((x) => x.id === r.id)?.n ?? 0, how: howItCame(r, who) })),
     compose, mailAppBcc,
     ours, messageId: listed?.id ?? null,
+    // An invoice, an estimate or a reminder Crewdesk sent: what it is, and who else got a copy. Its links are off.
+    sent: sentInfo(e), cc: e.cc ? e.cc.split(", ").filter(Boolean) : [],
     sentBy: out ? by?.n ?? e.fromName : null,
     started: out && !e.inReplyToId,
     inReplyTo: parent ? { id: parent.id, from: parent.fromName || parent.fromEmail, at: parent.receivedAt } : null,
@@ -1040,15 +1096,49 @@ export async function keepPageEmail(o: {
   companyId: string; customerId: string; byId: string | null; to: string; toName: string | null;
   subject: string; text: string; html: string; files: Sendable[];
 }): Promise<string> {
+  return keepOurs({ ...o, via: "page", html: o.html.replace(/<a\b[^>]*href="[^"]*\/unsubscribe\?customer=[^"]*"[^>]*>([^<]*)<\/a>/g, "$1") });
+}
+
+/**
+ * An invoice, an estimate or a reminder Crewdesk sent a customer (SENT_KINDS), kept with their emails after it went.
+ * Every link in the kept copy is switched off: they're the customer's own (pay, accept, unsubscribe), and pressed
+ * from here they'd count as the customer's doing (an estimate would show as viewed). The files that went with it
+ * are noted by name only: an invoice's PDF is on the invoice, and a copy with every email would add up fast.
+ */
+export async function keepSentEmail(o: {
+  companyId: string; customerId: string; kind: SentKind; byId?: string | null; about?: { type: "invoice" | "estimate"; id: string } | null; label?: string | null;
+  to: string; cc: string[]; subject: string; text: string; html: string; attached: string[];
+}): Promise<string> {
+  const [c] = await db.select().from(customers).where(and(eq(customers.id, o.customerId), eq(customers.companyId, o.companyId)));
+  if (!c) throw new Error("That customer isn't this company's");
+  // Whoever pressed Send, when that was a person on the staff (not an API key, say).
+  const [by] = o.byId ? await db.select({ id: employees.id }).from(employees).where(and(eq(employees.id, o.byId), eq(employees.companyId, o.companyId))) : [];
+  // The plain-text side spells its links out. They go the same way: the customer's own pages are theirs to open.
+  const own = [WEB_URL, PUBLIC_API_URL].map((u) => u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const text = o.text.replace(/(Unsubscribe:)\s*\S*\/unsubscribe\?customer=\S+/g, "$1 (link taken out of this copy)").replace(new RegExp(`(?:${own})/[^\\s<>"')]*`, "g"), "(link)");
+  return keepOurs({
+    companyId: o.companyId, customerId: c.id, via: o.kind, byId: by?.id ?? null, to: o.to, toName: customerName(c), subject: o.subject, text,
+    html: o.html.replace(/(<a\b[^>]*?)\s+href\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "$1"), files: [],
+    about: o.about ?? null, label: o.label?.trim().slice(0, 200) || null, cc: o.cc.map((a) => a.trim().toLowerCase()).filter(Boolean).join(", ").slice(0, 2000) || null,
+    attached: o.attached.map((n) => n.replace(/\s+/g, " ").trim().slice(0, 200)).filter(Boolean).slice(0, MAX_FILES).join("\n") || null,
+  });
+}
+
+/** Keeps an email Crewdesk made, as an email the office sent the customer. */
+async function keepOurs(o: {
+  companyId: string; customerId: string; via: string; byId: string | null; to: string; toName: string | null; subject: string; text: string; html: string; files: Sendable[];
+  about?: { type: string; id: string } | null; label?: string | null; cc?: string | null; attached?: string | null;
+}): Promise<string> {
   const [co] = await db.select({ name: companies.name, email: companies.email }).from(companies).where(eq(companies.id, o.companyId));
   const text = o.text.replace(/(Unsubscribe:)\s*\S*\/unsubscribe\?customer=\S+/g, "$1 (link taken out of this copy)").trim().slice(0, MAX_TEXT);
-  const html = o.html.replace(/<a\b[^>]*href="[^"]*\/unsubscribe\?customer=[^"]*"[^>]*>([^<]*)<\/a>/g, "$1");
+  const html = o.html;
   // What was written, without the company's details and the unsubscribe line under it.
   const foot = text.lastIndexOf("\n\n--\n");
   const [row] = await db.insert(customerEmails).values({
-    companyId: o.companyId, customerId: o.customerId, direction: "out", status: "sent", via: "page", byId: o.byId,
+    companyId: o.companyId, customerId: o.customerId, direction: "out", status: "sent", via: o.via, byId: o.byId,
     fromEmail: co?.email?.trim().toLowerCase() ?? "", fromName: co?.name ?? null, toAddress: o.to.trim().toLowerCase().slice(0, 320), toName: o.toName,
     subject: o.subject.slice(0, 300), reply: (foot > 0 ? text.slice(0, foot) : text).trim() || null, text: text || null, html: html.length <= MAX_HTML ? html : null,
+    aboutType: o.about?.type ?? null, aboutId: o.about?.id ?? null, aboutLabel: o.label ?? null, cc: o.cc ?? null, attached: o.attached ?? null,
     readAt: new Date(),
   }).returning({ id: customerEmails.id });
   for (const f of o.files.slice(0, MAX_FILES)) {

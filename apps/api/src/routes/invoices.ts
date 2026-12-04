@@ -157,7 +157,7 @@ export async function sendInvoice(companyId: string, invoiceId: string, body: { 
     const chosen = await messageTemplates(companyId, "invoice");
     const tpl = chosen.email ?? { id: null, subject: systemTemplate("invoice_email")!.subject!, body: systemTemplate("invoice_email")!.body };
     await sendTemplateEmail({
-      companyId, template: tpl, to, cc: copies, ctx: { invoiceId: inv.id, message: body.message }, transactional: true,
+      companyId, template: tpl, to, cc: copies, ctx: { invoiceId: inv.id, message: body.message }, transactional: true, keep: { kind: "invoice", byId: by },
       attachments: chosen.attachPdf || !chosen.email ? [{ filename: `Invoice-${inv.number}.pdf`, content: Buffer.from(pdf), contentType: "application/pdf" }] : [],
     });
     await db.update(invoices).set({ emailedAt: new Date(), emailedTo: [to, ...copies].join(", ") }).where(eq(invoices.id, inv.id));
