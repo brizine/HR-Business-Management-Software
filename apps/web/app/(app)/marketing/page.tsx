@@ -1,23 +1,37 @@
 "use client";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
-import { PageHead } from "@/components/ui";
+import { useApi } from "@/lib/hooks";
+import { ErrorBox, PageHead } from "@/components/ui";
+import { SiteFacts, SiteRequests, SiteSwitches, type SiteHome } from "@/components/website";
 
 /**
- * Marketing: kept in the menu for what's coming (the website and the like). Nothing lives here yet;
- * its old pages (Templates, Automations, Documents, Visit Forms, Text) are under Resources, and
- * this page says so to anyone who comes looking.
+ * Marketing → Website: the requests the company's public website sends in, the switch its buttons follow
+ * (taking new customers, or a waiting list) and the facts it shows. Marketing's old pages (Templates,
+ * Automations, Documents, Visit Forms, Text) are under Resources; the note at the bottom says so.
  */
-export default function MarketingPage() {
+export default function WebsitePage() {
   const { me, can } = useAuth();
   const office = can("manager", "customers");
+  const home = useApi<SiteHome>(office ? "/website" : null);
   const moved: [string, string][] = [
     ...(office ? [["/templates", "Templates"], ["/automations", "Automations"], ["/docs", "Documents"], ["/visit-forms", "Visit Forms"]] as [string, string][] : []),
     ...(me?.access?.texting ? [["/texts", "Text"]] as [string, string][] : []),
   ];
+  const d = home.data;
   return (
     <>
-      <PageHead title="Marketing" sub="Nothing here yet. This is where your website and other marketing tools will go." />
+      <PageHead title="Website" sub="Requests from your website, whether it is taking new customers, and the facts it shows.">
+        <a className="btn" href="/site-preview/" target="_blank" rel="noreferrer">See the website preview</a>
+      </PageHead>
+      <ErrorBox error={home.error} />
+      {d && (
+        <>
+          <SiteSwitches home={d} onSaved={home.reload} />
+          <SiteRequests home={d} onChanged={home.reload} />
+          <SiteFacts home={d} onSaved={home.reload} />
+        </>
+      )}
       {moved.length > 0 && (
         <div className="card stack">
           <strong>Looking for something that used to be here?</strong>

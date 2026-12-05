@@ -147,6 +147,8 @@ export const companies = pgTable("companies", {
   phone: text("phone"),
   email: text("email"),
   website: text("website"),
+  /** The public website (Marketing → Website): requests on or off, open or waiting list, hours, towns served. See shared/website. */
+  websiteSettings: jsonb("website_settings").$type<Partial<import("@crewdesk/shared").WebsiteSettings>>(),
   /** Collect W-4, I-9 and direct deposit in Crewdesk (off when a payroll provider collects them). */
   taxFormsInCrewdesk: boolean("tax_forms_in_crewdesk").notNull().default(true),
   /** Lowest role that can create wiki pages ("employee" = everyone). */
@@ -4273,3 +4275,59 @@ export const webhookScans = pgTable("webhook_scans", {
   companyId: uuid("company_id").primaryKey().references(() => companies.id, { onDelete: "cascade" }),
   scannedThrough: timestamp("scanned_through", { withTimezone: true }).notNull(),
 });
+
+/**
+ * A request sent from the company's public website: saved at step one of the form (name, address, phone),
+ * with step two (email, services, yard, anything else) added to the same row. A request makes a lead with
+ * its property, or is attached to the customer whose phone it came from. One that looks like a program's
+ * work is held ("spam") with no customer made, until someone in the office lets it through or deletes it.
+ */
+export const websiteRequests = pgTable(
+  "website_requests",
+  {
+    id: id(),
+    companyId: companyId(),
+    /** "estimate", or "waitlist" when the site was on its waiting list. */
+    kind: text("kind").notNull().default("estimate"),
+    name: text("name").notNull(),
+    phone: text("phone").notNull(),
+    email: text("email"),
+    street: text("street").notNull(),
+    city: text("city"),
+    zip: text("zip"),
+    services: text("services").array().notNull().default(sql`ARRAY[]::text[]`),
+    /** "front" or "whole". */
+    yard: text("yard"),
+    message: text("message"),
+    /** They agreed to texts about the request: when, and the words beside the box they ticked. */
+    textConsent: boolean("text_consent").notNull().default(false),
+    textConsentAt: timestamp("text_consent_at", { withTimezone: true }),
+    textConsentWording: text("text_consent_wording"),
+    /** The page it was sent from, the site that brought them, and an ad's campaign tags. */
+    page: text("page"),
+    referrer: text("referrer"),
+    campaign: text("campaign"),
+    /** "new", "answered" or "spam" (held: no customer was made). */
+    status: text("status").notNull().default("new"),
+    spamReason: text("spam_reason"),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    answeredById: uuid("answered_by_id").references(() => employees.id, { onDelete: "set null" }),
+    customerId: uuid("customer_id").references(() => customers.id, { onDelete: "set null" }),
+    propertyId: uuid("property_id").references(() => properties.id, { onDelete: "set null" }),
+    /** The phone was already a customer's, so the request went to them and no lead was made. */
+    matchedExisting: boolean("matched_existing").notNull().default(false),
+    /** Another customer who already has the email given at step two (the office may want to merge them by hand). */
+    emailMatchCustomerId: uuid("email_match_customer_id").references(() => customers.id, { onDelete: "set null" }),
+    /** The note on the customer's timeline that says what they asked for. */
+    noteId: uuid("note_id").references(() => customerNotes.id, { onDelete: "set null" }),
+    /** When step two arrived. */
+    detailsAt: timestamp("details_at", { withTimezone: true }),
+    /** What step two has to show (kept hashed). */
+    tokenHash: text("token_hash").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("website_requests_company_idx").on(t.companyId, t.createdAt),
+    index("website_requests_phone_idx").on(t.companyId, t.phone),
+  ],
+);

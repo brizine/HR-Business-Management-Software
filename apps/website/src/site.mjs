@@ -1,0 +1,139 @@
+/**
+ * What the whole site knows about the company. The facts that change (phone, hours, towns, open or waiting
+ * list, the login link) are kept in Crewdesk under Marketing → Website and read from there when the site is
+ * built; the values below are what the site says when Crewdesk has not been asked or cannot be reached.
+ * They are the facts on the company's current website.
+ */
+import { readFileSync } from "node:fs";
+
+export const SITE = {
+  /** Where the finished site lives. Addresses in the sitemap and the page headers are built from this. */
+  url: "https://www.prospray.net",
+  name: "Pro Spray Lawn & Pest",
+  short: "Pro Spray",
+  /** Crewdesk's public address, which the forms send to. */
+  api: "https://management.prospray.net/api",
+  facebook: "https://www.facebook.com/Pro-Spray-Lawn-Pest-LLC-486655664868363/",
+  /** Google Analytics measurement ID ("G-…"). Empty: no analytics script is loaded. */
+  analyticsId: "",
+};
+
+const WEEKDAY = { open: "08:00", close: "17:00" };
+export const FALLBACK = {
+  accepting: "waitlist",
+  phone: "(405) 447-4390",
+  email: "info@prospraylawns.com",
+  addressLine1: "1601 Deskin Dr",
+  addressLine2: null,
+  city: "Norman",
+  state: "OK",
+  zip: "73069",
+  licenseNo: null,
+  hours: { mon: WEEKDAY, tue: WEEKDAY, wed: WEEKDAY, thu: WEEKDAY, fri: WEEKDAY, sat: null, sun: null },
+  areas: [{ name: "Norman", zips: [] }, { name: "Moore", zips: [] }, { name: "South Oklahoma City", zips: [] }],
+  loginUrl: "https://prospraylawns.manageandpaymyaccount.com/",
+  reviewUrl: null,
+  textNumber: null,
+};
+
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const DAY_NAMES = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
+const SCHEMA_DAYS = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
+
+/** "8 am", "4:30 pm". */
+export function clockWords(hhmm) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
+}
+
+/** Hours in words, days with the same times grouped: "Monday to Friday, 8 am to 5 pm". */
+export function hoursLines(hours) {
+  const out = [];
+  let i = 0;
+  while (i < DAYS.length) {
+    const h = hours[DAYS[i]];
+    if (!h) { i++; continue; }
+    let j = i;
+    while (j + 1 < DAYS.length && hours[DAYS[j + 1]] && hours[DAYS[j + 1]].open === h.open && hours[DAYS[j + 1]].close === h.close) j++;
+    out.push(`${i === j ? DAY_NAMES[DAYS[i]] : `${DAY_NAMES[DAYS[i]]} to ${DAY_NAMES[DAYS[j]]}`}, ${clockWords(h.open)} to ${clockWords(h.close)}`);
+    i = j + 1;
+  }
+  return out;
+}
+
+/** Opening hours the way Google reads them. */
+export function hoursSchema(hours) {
+  const groups = new Map();
+  for (const d of DAYS) {
+    const h = hours[d];
+    if (!h) continue;
+    const key = `${h.open}-${h.close}`;
+    groups.set(key, [...(groups.get(key) ?? []), SCHEMA_DAYS[d]]);
+  }
+  return [...groups].map(([key, days]) => ({ "@type": "OpeningHoursSpecification", dayOfWeek: days, opens: key.split("-")[0], closes: key.split("-")[1] }));
+}
+
+const digits = (p) => String(p ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+/** "+14054474390", for tel: and sms: links. */
+export const e164 = (p) => (digits(p).length === 10 ? `+1${digits(p)}` : "");
+/** "405-447-4390": how the number is written on the page. */
+export const phoneWords = (p) => (digits(p).length === 10 ? `${digits(p).slice(0, 3)}-${digits(p).slice(3, 6)}-${digits(p).slice(6)}` : String(p ?? ""));
+
+/** "Norman, Moore and South Oklahoma City". */
+export const listWords = (names) => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
+const filled = (v) => (typeof v === "string" ? v.trim() !== "" : v != null);
+
+/**
+ * The company facts for this build: Crewdesk's where it has them, the fallback where it has none.
+ * `source` says where they came from, for the build's own report.
+ */
+export async function loadFacts({ api, company, off, file, timeoutMs = 4000 } = {}) {
+  let live = null, source = "the site's own copy (Crewdesk was not asked)";
+  if (file) {
+    // Crewdesk building the preview itself hands the facts over in a file, so nothing is asked over the network.
+    const body = JSON.parse(readFileSync(file, "utf8")).info;
+    if (body?.enabled) { live = body; source = "Crewdesk"; }
+    else source = "the site's own copy (the website is switched off in Crewdesk)";
+  } else if (!off && api) {
+    try {
+      const res = await fetch(`${api.replace(/\/$/, "")}/public/website/info${company ? `?company=${company}` : ""}`, { signal: AbortSignal.timeout(timeoutMs) });
+      const body = res.ok ? await res.json() : null;
+      if (body?.enabled) { live = body; source = "Crewdesk"; }
+      else source = res.ok ? "the site's own copy (the website is switched off in Crewdesk)" : `the site's own copy (Crewdesk answered ${res.status})`;
+    } catch (e) {
+      source = `the site's own copy (Crewdesk could not be reached: ${e.name})`;
+    }
+  }
+  const c = live?.company ?? {};
+  const pick = (a, b) => (filled(a) ? a : b);
+  const facts = {
+    accepting: live?.accepting === "open" ? "open" : live ? "waitlist" : FALLBACK.accepting,
+    phone: pick(c.phone, FALLBACK.phone),
+    email: pick(c.email, FALLBACK.email),
+    // An address comes over whole or not at all: half of Crewdesk's and half of the fallback is nobody's address.
+    ...(filled(c.addressLine1) && filled(c.city) && filled(c.zip)
+      ? { addressLine1: c.addressLine1, addressLine2: c.addressLine2 || null, city: c.city, state: c.state || FALLBACK.state, zip: c.zip }
+      : { addressLine1: FALLBACK.addressLine1, addressLine2: FALLBACK.addressLine2, city: FALLBACK.city, state: FALLBACK.state, zip: FALLBACK.zip }),
+    licenseNo: pick(c.licenseNo, FALLBACK.licenseNo),
+    hours: live?.hours ?? FALLBACK.hours,
+    areas: live?.areas?.length ? live.areas : FALLBACK.areas,
+    loginUrl: live ? live.loginUrl : FALLBACK.loginUrl,
+    reviewUrl: live?.reviewUrl ?? FALLBACK.reviewUrl,
+    textNumber: live?.textNumber ?? FALLBACK.textNumber,
+    companyId: company ?? (file ? c.id : null) ?? null,
+  };
+  return { facts, source };
+}
+
+/** Open jobs from Crewdesk's Hiring board, for the Careers page (none when it can't be asked). */
+export async function loadJobs({ api, company, off, file, timeoutMs = 4000 } = {}) {
+  if (file) return JSON.parse(readFileSync(file, "utf8")).jobs ?? [];
+  if (off || !api) return [];
+  try {
+    const res = await fetch(`${api.replace(/\/$/, "")}/public/website/jobs${company ? `?company=${company}` : ""}`, { signal: AbortSignal.timeout(timeoutMs) });
+    return res.ok ? (await res.json()).jobs ?? [] : [];
+  } catch {
+    return [];
+  }
+}

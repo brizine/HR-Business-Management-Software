@@ -29,7 +29,9 @@ export type NotificationLink =
   | { screen: "automations" }
   | { screen: "packages"; id?: string }
   /** Emails customers sent that still need a customer picked. */
-  | { screen: "email-replies"; id?: string };
+  | { screen: "email-replies"; id?: string }
+  /** Requests sent from the company's website (Marketing → Website). */
+  | { screen: "website-requests" };
 
 export const NOTIFICATION_CATEGORIES = ["pto", "time", "schedule", "fleet", "documents", "onboarding", "hiring", "payroll", "wiki", "reviews", "training", "todos", "workorders", "estimates", "customers", "texts", "billing", "packages"] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
@@ -106,6 +108,7 @@ export function webPathFor(link: NotificationLink | null | undefined): string | 
     case "automations": return "/automations";
     case "packages": return link.id ? `/price-list?renew=${link.id}#packages` : "/price-list#packages";
     case "email-replies": return link.id ? `/email-replies?open=${link.id}` : "/email-replies";
+    case "website-requests": return "/marketing";
     default: return null;
   }
 }

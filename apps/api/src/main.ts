@@ -15,6 +15,8 @@ import { db, pool } from "./db";
 import { startScheduler } from "./lib/jobs";
 import { flushNotifications } from "./lib/notify";
 import { folderPath } from "./lib/paths";
+import { setUpSitePreview } from "./lib/sitePreview";
+import { previewFacts } from "./routes/website";
 
 const apiDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const webDir = resolve(apiDir, "../web");
@@ -47,6 +49,11 @@ if (!existsSync(resolve(webDir, ".next/BUILD_ID"))) {
 const web = next({ dev: false, dir: webDir });
 await web.prepare();
 const handle = web.getRequestHandler();
+
+// The new public website's preview, at /site-preview/ (see lib/sitePreview.ts). Its address is more exact than
+// the catch-all below, so these pages never reach Next.js.
+const sitePreview = setUpSitePreview({ facts: previewFacts });
+await app.register(sitePreview.routes);
 
 await app.register(async (site: FastifyInstance) => {
   // Hand Next.js the raw, unread request body.
@@ -81,6 +88,8 @@ console.log(process.env.S3_BUCKET ? `Uploaded documents are stored in the "${pro
 console.log(`\n✔ Crewdesk is running on ${socketPath ? `socket ${socketPath}` : `port ${port}`}.${process.env.CODESPACES ? " Open the Ports tab and click the globe next to port " + port + "." : ""}\n`);
 
 const timer = process.env.DISABLE_SCHEDULER === "true" ? null : startScheduler();
+// The deploy built the preview with the site's own copy of the facts; build it again with this company's.
+void sitePreview.rebuild();
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, async () => {

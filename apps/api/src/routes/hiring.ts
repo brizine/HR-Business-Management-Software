@@ -26,6 +26,7 @@ const routes: FastifyPluginAsync = async (app) => {
         location: jobs.location,
         description: jobs.description,
         payRange: jobs.payRange,
+        postedAt: jobs.createdAt,
       })
       .from(jobs)
       .where(and(eq(jobs.companyId, company.id), eq(jobs.status, "open")));

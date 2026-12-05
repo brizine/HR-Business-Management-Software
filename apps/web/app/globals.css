@@ -3277,3 +3277,27 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 @media (max-width: 900px) { .em-inbox.txt-pane { grid-template-columns: minmax(0, 1fr); } }
 .cp-tl-open { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); cursor: pointer; text-align: left; }
 .cp-tl-open:hover { text-decoration: underline; }
+
+/* Marketing → Website: the switches, the requests the site sent in, and the facts it shows. */
+.site-switch { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.site-switch > div:first-child { flex: 1 1 320px; }
+.site-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.site-seg button { border: 0; background: var(--surface); color: var(--text); padding: 8px 14px; font: inherit; cursor: pointer; }
+.site-seg button + button { border-left: 1px solid var(--border); }
+.site-seg button.on { background: var(--primary); color: var(--primary-ink); font-weight: 600; }
+.site-seg button:disabled { cursor: default; opacity: .7; }
+.site-req-head { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; margin-bottom: 10px; }
+.site-req-facts { display: grid; gap: 6px; margin: 0; }
+.site-req-facts > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; }
+.site-req-facts dt { color: var(--muted); font-size: 12px; padding-top: 2px; }
+.site-req-facts dd { margin: 0; overflow-wrap: anywhere; }
+.site-req-who { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.site-hours { display: grid; gap: 6px; margin: 8px 0; }
+.site-hours-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.site-hours-row label.check { width: 120px; }
+.site-hours-row input[type="time"] { width: auto; }
+.site-area-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 8px; align-items: end; margin-bottom: 8px; }
+@media (max-width: 700px) {
+  .site-req-facts > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .site-area-row { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,0 +1,354 @@
+import { createHash, randomBytes } from "node:crypto";
+import type { FastifyPluginAsync } from "fastify";
+import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicantSchema, areaForZip, customerName, hoursLines, splitName,
+  websiteGuardSchema, websiteRequestDetailsSchema, websiteRequestSchema, websiteServiceLabel, websiteSettings, websiteSettingsSchema,
+  websiteSpamReason, websiteYardLabel, type WebsiteRequestStatus, type WebsiteSettings,
+} from "@crewdesk/shared";
+import { db } from "../db";
+import { applicants, companies, crmTags, customerNotes, customers, jobs, properties, propertyAssignments, websiteRequests } from "../db/schema";
+import { authenticate, requireRole } from "../lib/auth";
+import { assignCustomer, nextCustomerNumber, recordTagChanges, type Tx } from "../lib/crm";
+import { HttpError, notFound, parse } from "../lib/errors";
+import { placeProperty } from "../lib/mapCodes";
+import { notify, staffWithRole } from "../lib/notify";
+import { companyToday } from "../lib/payRates";
+import { refreshSitePreview, type SiteFacts } from "../lib/sitePreview";
+
+const AREA = "customers" as const;
+type Company = typeof companies.$inferSelect;
+type Request = typeof websiteRequests.$inferSelect;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
+/** How long after step one the same visitor can still add step two. */
+const DETAILS_WINDOW_MS = 2 * 60 * 60 * 1000;
+/** Continue tapped twice, or the form sent again after an error: the same request, not a second one. */
+const SAME_REQUEST_MS = 30 * 60 * 1000;
+
+/**
+ * The company a visit to the website is for. A Crewdesk that serves one real company needs nothing in
+ * the address; one that serves several is told which (`?company=`).
+ */
+async function siteCompany(id?: string | null): Promise<Company | null> {
+  if (id) {
+    if (!UUID.test(id)) return null;
+    const [c] = await db.select().from(companies).where(eq(companies.id, id));
+    return c ?? null;
+  }
+  const real = await db.select().from(companies).where(isNull(companies.testOfCompanyId));
+  const on = real.filter((c) => websiteSettings(c.websiteSettings).enabled);
+  if (on.length === 1) return on[0];
+  return !on.length && real.length === 1 ? real[0] : null;
+}
+
+/** What the site may show: the company facts kept in Crewdesk. Nothing here is private. */
+function publicFacts(c: Company, s: WebsiteSettings) {
+  return {
+    enabled: true as const,
+    company: {
+      id: c.id, name: c.name, phone: c.phone, email: c.email,
+      addressLine1: c.addressLine1, addressLine2: c.addressLine2, city: c.city, state: c.state, zip: c.zip,
+      licenseNo: c.pesticideLicenseNo,
+    },
+    accepting: s.accepting,
+    hours: s.hours,
+    hoursLines: hoursLines(s.hours),
+    areas: s.areas,
+    loginUrl: s.loginUrl,
+    reviewUrl: c.templateDefaults?.reviewUrl ?? null,
+    /** The number the site's Text button opens: only when the company texts from Crewdesk. */
+    textNumber: c.texting?.fromNumber ?? null,
+  };
+}
+
+const openJobs = (companyId: string) => db.select({ id: jobs.id, title: jobs.title, department: jobs.department, location: jobs.location, description: jobs.description, payRange: jobs.payRange, postedAt: jobs.createdAt })
+  .from(jobs).where(and(eq(jobs.companyId, companyId), eq(jobs.status, "open"))).orderBy(desc(jobs.createdAt));
+
+/**
+ * The facts and open jobs for the preview Crewdesk builds itself. The preview is for the owner's eyes, so it
+ * shows what is set here even while requests from the public site are still switched off.
+ */
+export async function previewFacts(): Promise<SiteFacts | null> {
+  const c = await siteCompany();
+  if (!c) return null;
+  return { info: publicFacts(c, websiteSettings(c.websiteSettings)), jobs: await openJobs(c.id) };
+}
+
+/** What the request says, for the customer's timeline. */
+function requestNote(r: Pick<Request, "kind" | "street" | "zip" | "phone" | "email" | "services" | "yard" | "message" | "textConsent" | "page" | "referrer" | "campaign">) {
+  const lines = [r.kind === "waitlist" ? "Website request: wants a spot on the waiting list." : "Website request: wants a free estimate."];
+  const wants = [r.services.map(websiteServiceLabel).join(", "), websiteYardLabel(r.yard)].filter(Boolean).join(". ");
+  if (wants) lines.push(`Asked about: ${wants}.`);
+  if (r.message) lines.push(`"${r.message}"`);
+  lines.push(`Address: ${[r.street, r.zip].filter(Boolean).join(", ")}. Phone: ${r.phone}.${r.email ? ` Email: ${r.email}.` : ""}`);
+  lines.push(r.textConsent ? "Agreed to texts about this request." : "Did not agree to texts.");
+  const from = [r.page ? `page ${r.page}` : "", r.referrer ? `came from ${r.referrer}` : "", r.campaign ? `ad tags ${r.campaign}` : ""].filter(Boolean).join("; ");
+  if (from) lines.push(`Sent from ${from}.`);
+  return lines.join("\n");
+}
+
+const sameStreet = (a: string, b: string) => a.trim().toLowerCase().replace(/[.,]/g, "").replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/[.,]/g, "").replace(/\s+/g, " ");
+
+/** The "Wants a spot" tag, made the first time it's needed. */
+async function wantsASpotTag(tx: Tx, companyId: string) {
+  const [have] = await tx.select().from(crmTags).where(and(eq(crmTags.companyId, companyId), sql`lower(${crmTags.name}) = ${WANTS_A_SPOT_TAG.toLowerCase()}`));
+  if (have) return have.id;
+  const [made] = await tx.insert(crmTags).values({ companyId, name: WANTS_A_SPOT_TAG, color: "orange", description: "Asked on the website for a place when the routes have room" }).returning();
+  return made.id;
+}
+
+/**
+ * Files a request: the customer whose phone it came from, or a new lead (source "Website") with the property
+ * at the address. A waiting-list request tags them "Wants a spot". The note on their timeline says what
+ * they asked for. Returns what to remember on the request.
+ */
+async function fileRequest(tx: Tx, company: Company, r: Request) {
+  const companyId = company.id;
+  const s = websiteSettings(company.websiteSettings);
+  const [known] = await tx.select().from(customers)
+    .where(and(eq(customers.companyId, companyId), or(eq(customers.phone, r.phone), eq(customers.altPhone, r.phone))))
+    .orderBy(sql`case ${customers.status} when 'active' then 0 when 'lead' then 1 else 2 end`, desc(customers.createdAt)).limit(1);
+  let customer = known;
+  let propertyId: string | null = null;
+  if (known) {
+    const theirs = await tx.select({ id: properties.id, street: properties.street }).from(propertyAssignments)
+      .innerJoin(properties, eq(properties.id, propertyAssignments.propertyId))
+      .where(and(eq(propertyAssignments.customerId, known.id), isNull(propertyAssignments.endDate)));
+    propertyId = theirs.find((p) => sameStreet(p.street, r.street))?.id ?? null;
+  } else {
+    const { firstName, lastName } = splitName(r.name);
+    const city = areaForZip(s.areas, r.zip)?.city ?? null;
+    const state = company.state?.trim().toUpperCase().slice(0, 2) || "OK";
+    const number = await nextCustomerNumber(tx, companyId);
+    [customer] = await tx.insert(customers).values({
+      companyId, number, firstName, lastName, phone: r.phone, email: r.email, source: "Website", status: "lead",
+      billingStreet: r.street, billingCity: city, billingState: state, billingZip: r.zip,
+      // Texts only where they agreed to them.
+      delivery: r.textConsent ? ["text"] : ["email"],
+    }).returning();
+    const [prop] = await tx.insert(properties).values({ companyId, street: r.street, city, state, zip: r.zip }).returning();
+    await assignCustomer(tx, { companyId, propertyId: prop.id, customerId: customer.id, role: "bill_to", startDate: await companyToday(companyId) });
+    propertyId = prop.id;
+  }
+  if (r.kind === "waitlist") {
+    const tagId = await wantsASpotTag(tx, companyId);
+    if (!customer.tagIds.includes(tagId)) {
+      const after = [...customer.tagIds, tagId];
+      await tx.update(customers).set({ tagIds: after, updatedAt: new Date() }).where(eq(customers.id, customer.id));
+      await recordTagChanges(tx, { companyId, before: customer.tagIds, after, customerId: customer.id, source: "website", byId: null });
+    }
+  }
+  const [note] = await tx.insert(customerNotes).values({ companyId, customerId: customer.id, kind: "note", body: requestNote(r) }).returning();
+  return { customerId: customer.id, propertyId, matchedExisting: !!known, noteId: note.id, madeProperty: !known ? propertyId : null };
+}
+
+/** The public side: what the website reads and what its forms send. No sign-in; every company fact here is already public. */
+export const publicWebsiteRoutes: FastifyPluginAsync = async (app) => {
+  const perTenMinutes = (max: number) => ({ config: { rateLimit: { max, timeWindow: "10 minutes" } } });
+  const requestLimit = Number(process.env.WEBSITE_RATE_LIMIT ?? 10);
+
+  /** The facts the site shows (and whether it is taking new customers or keeping a waiting list). */
+  app.get<{ Querystring: { company?: string } }>("/info", async (req, reply) => {
+    const c = await siteCompany(req.query.company);
+    if (!c) return reply.code(404).send({ error: "No website is set up here" });
+    const s = websiteSettings(c.websiteSettings);
+    // The same for every visitor, so a minute's copy is fine; the switch still shows within the minute.
+    reply.header("Cache-Control", "public, max-age=60");
+    return s.enabled ? publicFacts(c, s) : { enabled: false as const };
+  });
+
+  /** Step one of the request form. Saved straight away; the answer carries what step two needs. */
+  app.post("/requests", perTenMinutes(requestLimit), async (req) => {
+    const body = parse(websiteRequestSchema, req.body);
+    const c = await siteCompany(body.company);
+    const s = websiteSettings(c?.websiteSettings);
+    if (!c || !s.enabled) throw new HttpError(503, "Requests from the website are not switched on", "website_off");
+    if (body.elapsedMs != null && body.elapsedMs < WEBSITE_MIN_FILL_MS && !body.trap?.trim()) throw new HttpError(400, "Please send that once more", "too_fast");
+    const token = randomBytes(24).toString("hex");
+    const spamReason = websiteSpamReason({ trap: body.trap, elapsedMs: body.elapsedMs, texts: [body.name, body.street] });
+    const kind = s.accepting === "waitlist" ? "waitlist" : "estimate";
+
+    // The same phone and street a moment ago: that request again, with a fresh pass for step two.
+    const [again] = await db.select().from(websiteRequests)
+      .where(and(eq(websiteRequests.companyId, c.id), eq(websiteRequests.phone, body.phone), gt(websiteRequests.createdAt, new Date(Date.now() - SAME_REQUEST_MS))))
+      .orderBy(desc(websiteRequests.createdAt)).limit(1);
+    if (again && sameStreet(again.street, body.street)) {
+      await db.update(websiteRequests).set({ tokenHash: hashToken(token) }).where(eq(websiteRequests.id, again.id));
+      return { id: again.id, token, kind: again.kind };
+    }
+
+    const filed = await db.transaction(async (tx) => {
+      const [r] = await tx.insert(websiteRequests).values({
+        companyId: c.id, kind, name: body.name, phone: body.phone, street: body.street, zip: body.zip ?? null,
+        city: areaForZip(s.areas, body.zip)?.city ?? null,
+        services: body.service ? [body.service] : [],
+        textConsent: body.textConsent, textConsentAt: body.textConsent ? new Date() : null, textConsentWording: body.textConsent ? body.consentWording ?? null : null,
+        page: body.page ?? null, referrer: body.referrer ?? null, campaign: body.campaign ?? null,
+        status: spamReason ? "spam" : "new", spamReason, tokenHash: hashToken(token),
+      }).returning();
+      if (spamReason) return { r, madeProperty: null as string | null };
+      const { madeProperty, ...link } = await fileRequest(tx, c, r);
+      await tx.update(websiteRequests).set(link).where(eq(websiteRequests.id, r.id));
+      return { r, madeProperty };
+    });
+    if (!spamReason) {
+      // The pin and map code are found after the visitor has their answer.
+      if (filed.madeProperty) void placeProperty(c.id, filed.madeProperty);
+      notify(c.id, await staffWithRole(c.id, "manager", AREA), {
+        category: "customers",
+        title: kind === "waitlist" ? "Website: someone wants a spot" : "Website: someone wants an estimate",
+        body: `${body.name}, ${[body.street, body.zip].filter(Boolean).join(", ")}. ${body.phone}`,
+        link: { screen: "website-requests" },
+      });
+    }
+    return { id: filed.r.id, token, kind };
+  });
+
+  /** Step two: email, services, front or whole yard, anything else. Added to the request step one saved. */
+  app.post<{ Params: { id: string } }>("/requests/:id/details", perTenMinutes(requestLimit * 3), async (req) => {
+    const body = parse(websiteRequestDetailsSchema, req.body);
+    if (!UUID.test(req.params.id)) notFound("Request");
+    const [r] = await db.select().from(websiteRequests).where(eq(websiteRequests.id, req.params.id));
+    if (!r || r.tokenHash !== hashToken(body.token) || Date.now() - r.createdAt.getTime() > DETAILS_WINDOW_MS) notFound("Request");
+    await db.transaction(async (tx) => {
+      const set: Partial<Request> = {
+        email: body.email ?? r.email, services: body.services.length ? body.services : r.services,
+        yard: body.yard ?? r.yard, message: body.message || r.message, detailsAt: new Date(),
+      };
+      if (r.customerId && body.email) {
+        const [mine] = await tx.select().from(customers).where(eq(customers.id, r.customerId));
+        // A lead this request made takes the email; a customer already on file keeps what the office has for them.
+        if (mine && !r.matchedExisting && !mine.email) await tx.update(customers).set({ email: body.email, updatedAt: new Date() }).where(eq(customers.id, mine.id));
+        const [other] = await tx.select({ id: customers.id }).from(customers)
+          .where(and(eq(customers.companyId, r.companyId), ne(customers.id, r.customerId), or(sql`lower(${customers.email}) = ${body.email}`, sql`lower(${customers.billingEmail}) = ${body.email}`))).limit(1);
+        set.emailMatchCustomerId = other?.id ?? null;
+      }
+      await tx.update(websiteRequests).set(set).where(eq(websiteRequests.id, r.id));
+      if (r.noteId) await tx.update(customerNotes).set({ body: requestNote({ ...r, ...set } as Request) }).where(eq(customerNotes.id, r.noteId));
+    });
+    return { ok: true };
+  });
+
+  /** Open jobs for the site's Careers page, each with the day it was posted. */
+  app.get<{ Querystring: { company?: string } }>("/jobs", async (req, reply) => {
+    const c = await siteCompany(req.query.company);
+    if (!c || !websiteSettings(c.websiteSettings).enabled) return reply.code(404).send({ error: "No website is set up here" });
+    reply.header("Cache-Control", "public, max-age=60");
+    return { jobs: await openJobs(c.id) };
+  });
+
+  /** A job application from the site: onto the Hiring board, behind the same checks as the request form. */
+  app.post<{ Params: { jobId: string } }>("/jobs/:jobId/apply", perTenMinutes(requestLimit), async (req) => {
+    const body = parse(applicantSchema, req.body);
+    const guard = parse(websiteGuardSchema, req.body);
+    if (!UUID.test(req.params.jobId)) notFound("Job");
+    const [job] = await db.select().from(jobs).where(and(eq(jobs.id, req.params.jobId), eq(jobs.status, "open")));
+    if (!job) notFound("Job");
+    const [c] = await db.select().from(companies).where(eq(companies.id, job.companyId));
+    if (!c || !websiteSettings(c.websiteSettings).enabled) notFound("Job");
+    // A program's application gets the same answer as a person's and goes nowhere.
+    if (websiteSpamReason({ trap: guard.trap, elapsedMs: guard.elapsedMs, texts: [body.firstName, body.lastName] })) return { ok: true };
+    if (guard.elapsedMs! < WEBSITE_MIN_FILL_MS) throw new HttpError(400, "Please send that once more", "too_fast");
+    await db.insert(applicants).values({ ...body, jobId: job.id, companyId: job.companyId });
+    notify(job.companyId, await staffWithRole(job.companyId, "manager", "hiring"), {
+      category: "hiring", title: `New applicant: ${job.title}`, body: `${body.firstName} ${body.lastName} applied on the website.`, link: { screen: "hiring" },
+    });
+    return { ok: true };
+  });
+};
+
+/** The office's side (Marketing → Website): the settings the site reads, and the requests it sends. */
+const routes: FastifyPluginAsync = async (app) => {
+  app.addHook("preHandler", authenticate);
+  app.addHook("preHandler", requireRole("manager", AREA));
+
+  const company = async (id: string) => (await db.select().from(companies).where(eq(companies.id, id)))[0];
+
+  app.get("/", async (req) => {
+    const c = await company(req.user.companyId);
+    const s = websiteSettings(c.websiteSettings);
+    const counts = await db.select({ status: websiteRequests.status, n: sql<number>`count(*)::int` }).from(websiteRequests)
+      .where(eq(websiteRequests.companyId, c.id)).groupBy(websiteRequests.status);
+    const count = (k: WebsiteRequestStatus) => counts.find((r) => r.status === k)?.n ?? 0;
+    // The usual wait for an answer: the middle one of the last 90 days' answered requests.
+    const [{ typical }] = await db.select({
+      typical: sql<number | null>`percentile_cont(0.5) within group (order by extract(epoch from (${websiteRequests.answeredAt} - ${websiteRequests.createdAt})) / 60)`,
+    }).from(websiteRequests).where(and(eq(websiteRequests.companyId, c.id), eq(websiteRequests.status, "answered"), gt(websiteRequests.createdAt, sql`now() - interval '90 days'`)));
+    const [tag] = await db.select({ id: crmTags.id }).from(crmTags).where(and(eq(crmTags.companyId, c.id), sql`lower(${crmTags.name}) = ${WANTS_A_SPOT_TAG.toLowerCase()}`));
+    return {
+      settings: s,
+      facts: publicFacts(c, s),
+      counts: { new: count("new"), answered: count("answered"), spam: count("spam") },
+      typicalAnswerMinutes: typical == null ? null : Math.round(Number(typical)),
+      wantsASpotTagId: tag?.id ?? null,
+    };
+  });
+
+  app.put("/settings", async (req) => {
+    const patch = parse(websiteSettingsSchema, req.body);
+    const c = await company(req.user.companyId);
+    const next = websiteSettings({ ...websiteSettings(c.websiteSettings), ...patch } as Partial<WebsiteSettings>);
+    await db.update(companies).set({ websiteSettings: next }).where(eq(companies.id, c.id));
+    // The preview shows the change by the time the office opens it.
+    refreshSitePreview();
+    return next;
+  });
+
+  app.get<{ Querystring: { status?: string; limit?: string } }>("/requests", async (req) => {
+    const { companyId } = req.user;
+    const status = WEBSITE_REQUEST_STATUSES.find((k) => k === req.query.status) ?? "new";
+    const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 300);
+    const rows = await db.select().from(websiteRequests)
+      .where(and(eq(websiteRequests.companyId, companyId), eq(websiteRequests.status, status)))
+      .orderBy(desc(websiteRequests.createdAt)).limit(limit);
+    const ids = [...new Set(rows.flatMap((r) => [r.customerId, r.emailMatchCustomerId]).filter((x): x is string => !!x))];
+    const people = ids.length ? await db.select().from(customers).where(and(eq(customers.companyId, companyId), inArray(customers.id, ids))) : [];
+    const who = (id: string | null) => {
+      const p = people.find((x) => x.id === id);
+      return p ? { id: p.id, number: p.number, name: customerName(p), status: p.status } : null;
+    };
+    return rows.map(({ tokenHash: _t, ...r }) => ({ ...r, customer: who(r.customerId), emailMatch: who(r.emailMatchCustomerId) }));
+  });
+
+  const mine = async (companyId: string, id: string) => {
+    const [r] = UUID.test(id) ? await db.select().from(websiteRequests).where(and(eq(websiteRequests.id, id), eq(websiteRequests.companyId, companyId))) : [];
+    if (!r) notFound("Request");
+    return r;
+  };
+
+  /** Answered (someone called, texted or sent the estimate), or back to waiting for an answer. */
+  app.post<{ Params: { id: string }; Body: { answered?: boolean } }>("/requests/:id/answered", async (req) => {
+    const r = await mine(req.user.companyId, req.params.id);
+    if (r.status === "spam") throw new HttpError(400, "Let it through first");
+    const answered = req.body?.answered !== false;
+    await db.update(websiteRequests).set(answered ? { status: "answered", answeredAt: new Date(), answeredById: req.user.sub } : { status: "new", answeredAt: null, answeredById: null })
+      .where(eq(websiteRequests.id, r.id));
+    return { ok: true };
+  });
+
+  /** A held request was a real person after all: file it like any other. */
+  app.post<{ Params: { id: string } }>("/requests/:id/not-spam", async (req) => {
+    const r = await mine(req.user.companyId, req.params.id);
+    if (r.status !== "spam") throw new HttpError(400, "That request isn't being held");
+    const c = await company(req.user.companyId);
+    const made = await db.transaction(async (tx) => {
+      const { madeProperty, ...link } = await fileRequest(tx, c, r);
+      await tx.update(websiteRequests).set({ ...link, status: "new", spamReason: null }).where(eq(websiteRequests.id, r.id));
+      return madeProperty;
+    });
+    if (made) await placeProperty(c.id, made);
+    return { ok: true };
+  });
+
+  /** Throws a held request away. Filed requests stay: they are the record of what was asked. */
+  app.delete<{ Params: { id: string } }>("/requests/:id", async (req) => {
+    const r = await mine(req.user.companyId, req.params.id);
+    if (r.status !== "spam") throw new HttpError(400, "Only held requests can be deleted");
+    await db.delete(websiteRequests).where(eq(websiteRequests.id, r.id));
+    return { ok: true };
+  });
+};
+
+export default routes;

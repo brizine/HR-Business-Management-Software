@@ -1,0 +1,123 @@
+/**
+ * The website preview. The new public site is plain pages built by apps/website; until it has an address of
+ * its own, Crewdesk serves that build at /site-preview/ (hidden from search engines) so the owner can read
+ * it on any phone. Crewdesk also builds it again with its own facts, so a change on Marketing → Website
+ * shows in the preview without a deploy.
+ */
+import { execFile } from "node:child_process";
+import { createReadStream, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, extname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { FastifyPluginAsync } from "fastify";
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+  ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml", ".ico": "image/x-icon",
+};
+
+/** What the builder is handed: the facts as the site's own request for them would answer, and the open jobs. */
+export type SiteFacts = { info: unknown; jobs: unknown[] };
+
+export type SitePreviewOptions = {
+  /** The folder holding the website project (the one with build.mjs). Found beside the API when not given. */
+  websiteDir?: string;
+  /** Where the built preview is kept. Defaults to dist-preview inside the website project. */
+  dir?: string;
+  /** Crewdesk's facts for the site. Without it the preview is only ever what the deploy built. */
+  facts?: () => Promise<SiteFacts | null>;
+  /** A view of a page older than this starts a fresh build behind it. */
+  staleMs?: number;
+  log?: (message: string) => void;
+};
+
+/** apps/website, found by walking up from this file (it sits in apps/api/src/lib, or bundled in apps/api/dist). */
+export function findWebsiteDir(from = dirname(fileURLToPath(import.meta.url))): string | null {
+  for (let dir = from, i = 0; i < 6; i++, dir = dirname(dir)) {
+    const here = join(dir, "website");
+    if (existsSync(join(here, "build.mjs"))) return here;
+  }
+  return null;
+}
+
+export function createSitePreview(opts: SitePreviewOptions = {}) {
+  const websiteDir = opts.websiteDir ?? process.env.WEBSITE_DIR ?? findWebsiteDir();
+  const dir = resolve(opts.dir ?? (websiteDir ? join(websiteDir, "dist-preview") : "dist-preview"));
+  const staleMs = opts.staleMs ?? 60_000;
+  const log = opts.log ?? ((m: string) => console.log(m));
+  let builtAt = Date.now();
+  let running: Promise<boolean> | null = null;
+  let again = false;
+
+  /** Builds the preview with Crewdesk's facts as they are now. One build at a time; a request made meanwhile runs after it. */
+  function rebuild(): Promise<boolean> {
+    if (!websiteDir || !opts.facts) return Promise.resolve(false);
+    if (running) { again = true; return running; }
+    const facts = opts.facts;
+    running = (async () => {
+      const scratch = mkdtempSync(join(tmpdir(), "site-facts-"));
+      try {
+        const file = join(scratch, "facts.json");
+        writeFileSync(file, JSON.stringify((await facts()) ?? { info: { enabled: false }, jobs: [] }));
+        await new Promise<void>((done, fail) => {
+          execFile(process.execPath, [join(websiteDir, "build.mjs"), "--preview", "--out", dir], { env: { ...process.env, SITE_FACTS_FILE: file, SITE_API: "/api", SITE_COMPANY_ID: "" }, timeout: 60_000 },
+            (err, _out, stderr) => (err ? fail(new Error(stderr.trim() || err.message)) : done()));
+        });
+        return true;
+      } catch (e) {
+        // The pages already built stay up; the next view tries again.
+        log(`The website preview could not be rebuilt: ${(e as Error).message}`);
+        return false;
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
+        builtAt = Date.now();
+        running = null;
+        if (again) { again = false; void rebuild(); }
+      }
+    })();
+    return running;
+  }
+
+  const routes: FastifyPluginAsync = async (app) => {
+    app.get("/site-preview", async (_req, reply) => reply.redirect("/site-preview/"));
+    app.route<{ Params: { "*": string } }>({ method: ["GET", "HEAD"], url: "/site-preview/*", handler: async (req, reply) => {
+      // Never for search engines, whatever a page's own marks say.
+      reply.header("X-Robots-Tag", "noindex, nofollow");
+      const asked = req.params["*"] ?? "";
+      let file = resolve(dir, asked);
+      const inside = file === dir || file.startsWith(dir + sep);
+      if (inside && existsSync(file) && statSync(file).isDirectory()) {
+        if (asked !== "" && !asked.endsWith("/")) return reply.redirect(`/site-preview/${asked}/`);
+        file = join(file, "index.html");
+      }
+      if (!inside || asked.includes("\0") || !existsSync(file) || !statSync(file).isFile()) {
+        const missing = join(dir, "404.html");
+        reply.code(404).header("Cache-Control", "no-store");
+        if (!existsSync(missing)) return reply.type("text/plain; charset=utf-8").send("The website preview has not been built yet. It is built with each Crewdesk update.");
+        return reply.type(TYPES[".html"]).send(req.method === "HEAD" ? "" : createReadStream(missing));
+      }
+      const ext = extname(file).toLowerCase();
+      // A page is always asked for again, so a change shows at once; the script's name changes when it does, so it can be kept.
+      reply.header("Cache-Control", ext === ".html" ? "no-cache" : /^app\.[0-9a-f]+\.js$/.test(asked) ? "public, max-age=31536000, immutable" : "public, max-age=3600");
+      reply.type(TYPES[ext] ?? "application/octet-stream").header("Content-Length", statSync(file).size);
+      if (ext === ".html" && Date.now() - builtAt > staleMs) void rebuild();
+      return reply.send(req.method === "HEAD" ? "" : createReadStream(file));
+    } });
+  };
+
+  return { dir, websiteDir, routes, rebuild };
+}
+
+let current: ReturnType<typeof createSitePreview> | null = null;
+
+/** Sets up the preview Crewdesk serves (the production server does this once, at start). */
+export function setUpSitePreview(opts: SitePreviewOptions = {}) {
+  current = createSitePreview(opts);
+  return current;
+}
+
+/** Called when something the site shows has changed: builds the preview again, if this Crewdesk serves one. */
+export function refreshSitePreview(): void {
+  void current?.rebuild();
+}

@@ -1,0 +1,13 @@
+{
+  "name": "@crewdesk/website",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The company's public website: plain pages built ahead of time, with no packages to install.",
+  "scripts": {
+    "build:live": "node build.mjs",
+    "build:preview": "node build.mjs --preview",
+    "test": "node check.mjs",
+    "dev": "node build.mjs --preview --serve"
+  }
+}

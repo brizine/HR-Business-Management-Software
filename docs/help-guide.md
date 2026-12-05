@@ -113,10 +113,10 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   Estimates, Sales tax report), **Resources** (Products & services, Chemical Tracking, Custom fields, Tags, Templates, Automations, Documents, Visit Forms, Text), **Field**
   (Property Measure, Spray Mix Calculator, Product Labels), **Fleet** (Assets, Repair Orders, Inspections), **Reports**
   (managers) and, last, **Marketing**.
-- **Marketing** (the megaphone, under Reports) is being kept for what's coming: your website and other marketing
-  tools. It has nothing of its own yet. Templates, Automations, Documents, Visit Forms and Text used to be here
-  and are under **Resources** now, working exactly as before; the Marketing page has a button to each in case
-  you go looking.
+- **Marketing** (the megaphone, under Reports) holds **Website**: the requests your website sends in, the
+  switch between taking new customers and a waiting list, and the facts the site shows. See
+  [Website](#website). Templates, Automations, Documents, Visit Forms and Text used to be here and are under
+  **Resources** now, working exactly as before; the page has a button to each in case you go looking.
 - **Team:** **Dashboard** (managers), **People** (Team, Shifts, Crews, Time Clock, Attendance, Time Off, Reviews &
   Discipline, Training, Documents, Onboarding, Hiring), **Pay** (Payroll, Accounting, Pay & Tax Forms) and
   **Reports** (managers).
@@ -3008,6 +3008,67 @@ recognize) by WMS address and layer name, or a tile address with {z}/{x}/{y}.
 Photos are from OKMaps (Oklahoma Office of Geographic Information), Esri World Imagery Wayback, and USDA
 NAIP (summer photos, for comparison). Measurements are typically within a few percent, depending on the
 photo and how carefully the edges are traced.
+
+## Website
+
+**Marketing → Website** (managers, and anyone with the Customers permission) is where your public website and
+Crewdesk meet. The website itself is plain pages that load fast on a phone; this page decides what its forms
+do and what facts it shows.
+
+**See the website preview** (top right) opens the new site at `/site-preview/` on your Crewdesk address. The
+preview is hidden from search engines. Words highlighted in yellow are facts waiting for your yes, striped
+boxes are photos still to come, and the link in the yellow bar lists every one of them, page by page.
+
+### The two switches
+
+- **New customers: Taking new customers / Waiting list.** Decides what the site's buttons say: "Get my free
+  estimate", or "Join the waiting list" with a line saying your routes are full. The site picks the change
+  up within five minutes, with nothing to rebuild.
+- **Requests from the website: On / Off.** Off, the site's forms tell visitors to call and nothing is saved.
+  On, each request lands here.
+
+### What happens to a request
+
+A visitor types their name, street address, ZIP code and phone number and taps the button. That first step
+is saved at once. A second step asks for their email, which services, front yard or whole yard, and
+anything else; they can skip it.
+
+- If the phone number belongs to a customer you already have, the request goes on **their** timeline.
+- If not, Crewdesk adds a **lead** (source "Website") with a property at that address, and puts the request
+  on the timeline as a note.
+- While the switch says Waiting list, the customer is tagged **Wants a spot**, so you can list everyone
+  waiting from the Customers page.
+- The note records whether they agreed to be texted, with the exact words they agreed to.
+- Managers get a notification: "Website: someone wants an estimate" or "…wants a spot".
+
+**To answer** lists requests nobody has dealt with, newest first, with what they asked for, the page they
+were on and where they came from. Call, text or email them the way you do today, then click **Mark
+answered**. **Answered** keeps them (click **Not answered yet** to move one back). **Usual wait for an
+answer** is the middle value over the last 90 days.
+
+**Held** is where Crewdesk puts a request that looks like it came from a program: one that filled in a box
+people cannot see, or put a web link where a name or street belongs. Nothing is added to your customers for
+a held request. **It's a real request** files it properly; **Delete** removes it.
+
+### What the website shows
+
+The site reads your name, phone, email, address, license number and Google reviews link from where you
+already keep them (Settings → Company info, Chemical Tracking → Applicators, Templates). This page adds what
+only the website needs:
+
+- **Office hours**, shown in the footer and on the contact page, and given to Google.
+- **Towns served.** The names appear across the site. ZIP codes are optional: with them, a request's ZIP
+  fills in the town on the new lead. "Town for the mail" is only for a name the post office does not use,
+  such as South Oklahoma City (Oklahoma City).
+- **Customer login link**: where the site's "Customer login" button goes. Leave it empty to hide the button.
+
+The **Text** button on the site appears only when texting is connected in Crewdesk. Saving a change here
+rebuilds the preview, so it is there when you next open it.
+
+### Jobs
+
+The site's Careers page lists the jobs that are **open** under Team → People → Hiring, with a page for each,
+and its application form puts the applicant on that job's board.
 
 ## Team
 

@@ -177,7 +177,8 @@ describe("KPI Cockpit", () => {
     // More than a week's capacity booked next week: full through its Saturday.
     await visit("pat", "patProp", plus(next, 1), { hours: 70 });
     k = await kpi();
-    expect(k.bookedOut.weeks[0].hours).toBe(70);
+    // On a Saturday, tomorrow's 2.5-hour visit (booked in an earlier test) is already in next week.
+    expect(k.bookedOut.weeks[0].hours).toBe(weekday === 6 ? 72.5 : 70);
     expect(k.bookedOut.weeks[0].capacity).toBeLessThanOrEqual(65);
     expect(k.bookedOut.weeks[1].hours).toBe(0);
     expect(k.bookedOut.fullThrough).toBe(plus(next, 6));
@@ -280,7 +281,8 @@ describe("KPI Cockpit", () => {
     expect(d.link?.href).toBe(`/calendar?v=day&d=${today}`);
     expect((await detail("metric=capacity")).rows).toHaveLength(2);
     expect((await detail("metric=attrition")).rows.map((r) => r.cells.name)).toEqual(["Tree program"]);
-    expect((await detail("metric=bookedOut")).rows.map((r) => r.cells.hours)).toEqual([70]);
+    // On a Saturday, tomorrow's visit starts next week's list.
+    expect((await detail("metric=bookedOut")).rows.map((r) => r.cells.hours)).toEqual(new Date(`${today}T12:00:00Z`).getUTCDay() === 6 ? [2.5, 70] : [70]);
     expect((await detail("metric=laborEfficiency")).rows).toHaveLength(2);
     expect((await detail("metric=lifetimeValueRecurring")).rows.map((r) => [r.cells.customer, r.cells.cents])).toEqual([["Rae Recurring", 15500]]);
     expect((await detail("metric=effectiveRate")).rows.map((r) => [r.cells.name, r.cells.hours])).toEqual([["Tess Staff", 4]]);

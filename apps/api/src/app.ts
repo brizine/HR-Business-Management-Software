@@ -89,6 +89,7 @@ import estimateLayoutRoutes from "./routes/estimateLayouts";
 import prepayOfferRoutes from "./routes/prepayOffers";
 import { stripeSettingsRoutes, stripeWebhookRoutes } from "./routes/stripe";
 import { payLinkRoutes, portalRoutes } from "./routes/portal";
+import websiteRoutes, { publicWebsiteRoutes } from "./routes/website";
 
 export interface AppOptions {
   logger?: boolean;
@@ -109,11 +110,20 @@ export async function buildApp(opts: AppOptions = {}) {
   const secret = process.env.JWT_SECRET;
   if (!secret && process.env.NODE_ENV === "production") throw new Error("JWT_SECRET must be set in production");
 
+  const origins = (process.env.CORS_ORIGINS ?? "http://localhost:3000").split(",");
+  const publicSite = `${opts.prefix ?? ""}/public/website/`;
   await app.register(cors, {
-    origin: (process.env.CORS_ORIGINS ?? "http://localhost:3000").split(","),
-    // @fastify/cors only allows GET/HEAD/POST by default; the web app also edits and deletes.
-    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
-    credentials: true,
+    delegator: (req, cb) => {
+      // The company's public website lives at another address and sends its forms from there. Nothing under
+      // /public/website uses a sign-in, so any site may call it, and never with the session cookie.
+      if (req.url.startsWith(publicSite)) return cb(null, { origin: "*", methods: ["GET", "HEAD", "POST"], credentials: false, maxAge: 86400 });
+      cb(null, {
+        origin: origins,
+        // @fastify/cors only allows GET/HEAD/POST by default; the web app also edits and deletes.
+        methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+        credentials: true,
+      });
+    },
   });
   await app.register(cookie);
   // The website's session lives in an HttpOnly cookie; the phone app sends a bearer token.
@@ -182,6 +192,8 @@ async function apiRoutes(app: FastifyInstance) {
   // Public (the secret link is the key): calendar subscriptions.
   await app.register(calendarRoutes, { prefix: "/calendar" });
   await app.register(publicCompanyRoutes, { prefix: "/public/company" });
+  await app.register(publicWebsiteRoutes, { prefix: "/public/website" });
+  await app.register(websiteRoutes, { prefix: "/website" });
   await app.register(sprayMixRoutes, { prefix: "/spray-mixes" });
   await app.register(measurementRoutes, { prefix: "/measurements" });
   await app.register(customerRoutes, { prefix: "/customers" });

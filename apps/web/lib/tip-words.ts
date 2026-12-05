@@ -222,7 +222,8 @@ export const TIPS_NAV: Record<string, string> = {
   settings: "Your account, the company's details and how Crewdesk is set up",
   notifications: "Your alerts, and which ones reach you by phone or email",
   schedule: "Calendar, dispatch, work orders, the waiting list and to-dos",
-  marketing: "Kept for what's coming: your website and other marketing tools",
+  marketing: "Your website: the requests it sends in and what it shows",
+  website: "Requests from your website, the open or waiting-list switch and the facts the site shows",
   billing: "Invoices, estimates and the sales tax report",
   resources: "The price list, chemical tracking, custom fields, tags, templates, automations, documents, visit forms and texting",
   field: "Property Measure and the Spray Mix Calculator",
@@ -506,8 +507,17 @@ export const TIPS_BY_PAGE: Record<string, Record<string, string>> = {
   },
   attendance: { calendar: "See everyone's days on a calendar, colored by how each one went", report: "Lates, absences and points for everyone, for a range of dates", "rules & settings": "What counts as late or absent, and how many points each is worth" },
   onboarding: { task: "Add a step to this checklist" },
-  // The Marketing page only points to where its old pages went.
-  marketing: { templates: TIPS_NAV.templates, automations: TIPS_NAV.automations, documents: TIPS_NAV.documents, "visit forms": TIPS_NAV["visit forms"], text: TIPS_NAV.text },
+  // Marketing → Website; the note at the bottom points to where Marketing's old pages went.
+  marketing: {
+    templates: TIPS_NAV.templates, automations: TIPS_NAV.automations, documents: TIPS_NAV.documents, "visit forms": TIPS_NAV["visit forms"], text: TIPS_NAV.text,
+    "see the website preview": "Open the website as visitors will see it, in a new tab",
+    "taking new customers": "The website's buttons offer a free estimate",
+    "waiting list": "The website's buttons offer a place on the waiting list, and each request is tagged Wants a spot",
+    "to answer": "Requests nobody has marked answered yet", answered: "Requests someone has called, texted or sent an estimate for", held: "Requests kept back because they look like a program's work",
+    "mark answered": "Say this request has been answered, which stops its clock", "not answered yet": "Put this request back with the ones to answer",
+    "it's a real request": "Make the lead and the property, and move this to the requests to answer",
+    "add a town": "Add a town or part of town you serve",
+  },
   todos: {
     "categories and off-seasons · add new ones from the to-do form": "Show or hide your to-do categories and off-seasons, to rename or remove them",
     return: "Go back to where you came from",

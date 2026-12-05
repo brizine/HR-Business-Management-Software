@@ -13,3 +13,8 @@ backups
 *.dump
 *.dump.enc
 crewdesk-startup.log
+
+# The public website builds into these (apps/website)
+apps/website/dist-preview
+apps/website/dist-preview.*
+apps/website/dist.*
