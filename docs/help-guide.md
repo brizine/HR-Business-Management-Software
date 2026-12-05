@@ -551,7 +551,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **Bulk emails** (the tab next to Properties) lists every email sent this way, with how many were sent, didn't
     go (and why) or were skipped. Open one to see each customer, or **Stop sending** while it's still going.
     A customer's page shows the emails they were sent and whether they've unsubscribed (with **Resubscribe** if
-    they ask to be put back on). An email sent to **one customer** this way (the envelope on their page) is also
+    they ask to be put back on). An email sent to **one customer** this way (from their page: the envelope, then
+    **use Email Customers**) is also
     kept in their conversation in the Email inbox (see *Email Replies from Customers*). The **Unsubscribed from emails** filter and **Unsubscribed** column find them.
   - The address in the browser keeps the tab, search, filters, sort and page, so **Back**, refreshing and sharing
     the link all bring the same list up.
@@ -565,8 +566,11 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **At the top right**, in this order: the **phone**, **text** and **email** icons (the same as on the top bar):
     the phone calls their cell (or other) phone in Talkroute, your computer's calling app (grey when there's no
     number); the text icon opens their texts on the Communication tab (or, without texting connected, shows their
-    number to copy); the envelope writes them an email with fill-in fields and a preview (grey with no email on
-    file). What you send them there is kept in their conversation in the Email inbox and on their timeline. Then **Edit**; **Create ▾** (work order, payment, estimate, invoice, to-do, property, **credit**); and
+    number to copy); the envelope opens **Email (their name)**: one email written to them, the same box as
+    **New email** in the Email inbox (who it goes to when they have more than one address, a subject, your
+    message with your name under it, and files). It's grey when there's no email address on their file. For a
+    **template**, **fill-in fields** or a **preview** first, press **use Email Customers** in that box. What you
+    send them either way is kept in their conversation in the Email inbox and on their timeline. Then **Edit**; **Create ▾** (work order, payment, estimate, invoice, to-do, property, **credit**); and
     **⋯** (print the page, view as customer, make inactive or reactivate, delete).
   - **Tabs:** **Customer details**; **Communication** (call notes and the timeline, which you can narrow to
     notes and calls, emails, estimates, payments, work orders or account changes, plus emails sent to many
@@ -1823,9 +1827,12 @@ three are **off until you turn them on**; until then replies go to your office a
       reminds you, so keep it to their service or account. If the email doesn't go, Crewdesk says why and keeps
       what you typed.
     - It's for **one email to one customer**. The same email to many customers, with templates and fill-in
-      fields, is still sent from the Customers page; the envelope on a customer's page opens that same box.
-  - **Emails sent from a customer's page** (the envelope beside their name, which opens **Email Customers** for
-    that one customer: a typed message with fill-in fields, or a template) are kept in their conversation too.
+      fields, is still sent from the Customers page.
+    - **The envelope on a customer's page** (and on a property's page, for its bill-to) opens this same box,
+      already set to that customer. **use Email Customers** in it opens the box with the templates, fill-in
+      fields and preview instead.
+  - **Emails sent with Email Customers from a customer's page** (the envelope beside their name, then **use Email
+    Customers**: a typed message with fill-in fields, or a template) are kept in their conversation too.
     - It shows as **(your name) wrote to (them)**, marked **Sent with Email Customers**, with the subject and
       what it said, and on their timeline once as **Email sent to (name)**. A customer who never wrote gets a
       conversation from it, and what they answer comes back under it while email replies are on.
@@ -1905,8 +1912,8 @@ three are **off until you turn them on**; until then replies go to your office a
   - It keeps your customers' emails; it isn't your mailbox. Answers you send from your own email program are
     kept only when Crewdesk's copy address is in Bcc (*Answers sent from your mail app*), and mail from or to
     anyone who isn't a customer stays in the office mailbox. A new email to a customer is
-    started with **New email** in the inbox, or from their page (the envelope beside their name, which has the
-    templates and fill-in fields). Both are kept in their conversation, and what they answer to either comes in
+    started with **New email** in the inbox, or from their page (the envelope beside their name opens the same
+    box; **use Email Customers** there has the templates and fill-in fields). All are kept in their conversation, and what they answer to either comes in
     here. The invoices, estimates, receipts and notices Crewdesk sends are kept in the conversation too (see
     above), and every email is logged under **Sent by Crewdesk**.
   - With office-address emails on and reply addresses off, a customer's reply goes to your office address and

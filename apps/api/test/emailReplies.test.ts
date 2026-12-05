@@ -1477,7 +1477,7 @@ describe("Answers sent from the office's mail app", () => {
   });
 });
 
-describe("Emails sent to one customer with Email Customers (the envelope on their page)", () => {
+describe("Emails sent to one customer with Email Customers (from their page)", () => {
   const thread = async (who: string) => (await call("GET", `/email-replies/inbox/thread?key=${encodeURIComponent(`c:${ID[who]}`)}&peek=1`, "office")).body.emails as any[];
   const kept = async (who: string) => (await pool.query("select * from customer_emails where customer_id = $1 and direction = 'out' order by created_at", [ID[who]])).rows;
   const whole = async (who: string) => (await call("GET", `/customers/${ID[who]}/timeline?kinds=email`, "office")).body as any[];

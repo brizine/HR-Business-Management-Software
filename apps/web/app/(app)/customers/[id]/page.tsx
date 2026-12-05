@@ -18,6 +18,7 @@ import { CustomerLevelBilling } from "@/components/level-billing";
 import { CancelForm, CustomerFields, PropertyFields, TagChips, TagPicker, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { FieldInput, NewFieldModal, fieldsChanged, useCustomFields } from "@/components/custom-fields";
 import { CopyPhones, CustomerEmails, EmailComposer } from "@/components/customer-messages";
+import { NewEmailCard } from "@/components/email-replies";
 import { PaymentMethodsCard, PreferredPaymentSelect } from "@/components/payment-methods";
 import { AddPaymentModal } from "@/components/add-payment";
 import { LinkedEstimates } from "@/components/estimates";
@@ -51,7 +52,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   const [showPast, setShowPast] = useState(false);
   const [creditVersion, setCreditVersion] = useState(0);
   const [tab, setTab] = useState<"details" | "communication" | "files" | "automations">("details");
-  const [panel, setPanel] = useState<null | "email" | "text">(null);
+  const [panel, setPanel] = useState<null | "email" | "template" | "text">(null);
   const [paying, setPaying] = useState(false);
   const [crediting, setCrediting] = useState(false);
   const texting = useApi<{ connected: boolean }>("/texting/settings");
@@ -89,7 +90,8 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
     <>
       <PageHead title={c.name} before={<Link className="btn no-print" href="/customers" aria-label="Back to customers">←</Link>}
         sub={<>#{c.number} · {CUSTOMER_KIND_LABELS[c.kind as CustomerKind]} · <Badge value={c.status} text={statusWord(c.status)} />{c.sample && <> · <span className="tag tag-gray">Sample</span></>}</>}>
-        <ReachButtons name={c.name} phone={c.phone || c.altPhone} email={c.email}
+        {/* The envelope writes to any address on their file (the email box offers them all). */}
+        <ReachButtons name={c.name} phone={c.phone || c.altPhone} email={c.email || c.billingEmail || c.contacts?.find((k: any) => k.email)?.email}
           onText={() => { if (texting.data?.connected) { setTab("communication"); setTextFocus((n) => n + 1); } else setPanel("text"); }}
           onEmail={() => setPanel("email")} />
         {c.status !== "cancelled" && <button className="btn no-print" onClick={() => { setEditing(!editing); setTab("details"); }}>Edit</button>}
@@ -120,6 +122,10 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
       <ErrorBox error={action.error} />
       {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}
       {panel === "email" && (
+        <NewEmailCard key={id} customerId={id} name={c.name} here onClose={() => setPanel(null)} onTemplate={() => setPanel("template")}
+          onSent={(to) => { setPanel(null); setNotice(`Email sent to ${to}. It's on the timeline and in their Email conversation.`); reload(); }} />
+      )}
+      {panel === "template" && (
         <EmailComposer selection={{ ids: [id] }} audience={c.name} onClose={() => setPanel(null)}
           onSent={() => { setPanel(null); setNotice(`Emailing ${c.name}. It shows on the timeline and in their Email conversation once it's gone.`); setTimeout(reload, 3000); }} />
       )}

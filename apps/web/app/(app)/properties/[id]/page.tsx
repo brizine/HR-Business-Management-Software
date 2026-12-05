@@ -17,6 +17,7 @@ import { Popover } from "@/components/customer-list";
 import { Icon } from "@/components/icons";
 import { AddPaymentModal } from "@/components/add-payment";
 import { CopyPhones, EmailComposer } from "@/components/customer-messages";
+import { NewEmailCard } from "@/components/email-replies";
 import { ContactForm, ContactRow, PastContact, type PropertyContact } from "@/components/property-contacts";
 
 export default function PropertyDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -33,7 +34,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
   const [crediting, setCrediting] = useState(false);
   const [creditNote, setCreditNote] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [panel, setPanel] = useState<null | "email" | "text">(null);
+  const [panel, setPanel] = useState<null | "email" | "template" | "text">(null);
   const [paying, setPaying] = useState(false);
   // Bumped after a payment or credit from the top, so the account panel shows it.
   const [acctVersion, setAcctVersion] = useState(0);
@@ -88,6 +89,10 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
       </PageHead>
       <ErrorBox error={action.error} />
       {panel === "email" && billTo && (
+        <NewEmailCard key={billTo.customerId} customerId={billTo.customerId} name={billTo.name} onClose={() => setPanel(null)} onTemplate={() => setPanel("template")}
+          onSent={(to) => { setPanel(null); setCreditNote(`Email sent to ${to}. It's on their timeline and in their Email conversation.`); }} />
+      )}
+      {panel === "template" && billTo && (
         <EmailComposer selection={{ ids: [billTo.customerId] }} audience={billTo.name} onClose={() => setPanel(null)}
           onSent={() => { setPanel(null); setCreditNote(`Emailing ${billTo.name}. It shows on their timeline and in their Email conversation once it's gone.`); }} />
       )}

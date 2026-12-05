@@ -3245,6 +3245,8 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .em-new-fields input, .em-new-fields select { width: 100%; }
 .em-new-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .em-new-pick { max-width: 560px; }
+/* The same box on a customer's page (the envelope): the card is its frame. */
+.em-page-new .em-compose { border: 0; padding: 0; max-width: 760px; }
 .em-thread > .em-compose { flex: none; }
 /* The Email inbox: the Text page's frame (.txt-pane), with emails in it. */
 .em-inbox.txt-pane { grid-template-columns: 340px minmax(0, 1fr); }

@@ -1100,7 +1100,7 @@ async function sendAndKeep(co: typeof companies.$inferSelect, m: {
 }
 
 /**
- * An email sent to one customer with Email Customers (the envelope on their page: a typed message or a template,
+ * An email sent to one customer with Email Customers (from their page: a typed message or a template,
  * or a document from Resources → Documents), kept with their emails after it went. It's the email as Crewdesk made
  * it, so it's shown as sent. The unsubscribe link is taken out of the kept copy: it's the customer's to press, and
  * pressed from here it would take them off the list.

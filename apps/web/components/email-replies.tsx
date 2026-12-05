@@ -171,15 +171,45 @@ function ReplyBox({ email, onSent, onCancel, onDirty }: { email: EmailFull; onSe
  * The box a new email to a customer is written in: who it goes to (a choice when Crewdesk has more than one address
  * for them), its subject and the message, which starts with the writer's name and the company like a reply does.
  */
-function NewEmailBox({ customerId, onSent, onCancel, onDirty }: { customerId: string; onSent: (to: string) => void; onCancel: () => void; onDirty: (dirty: boolean) => void }) {
+function NewEmailBox({ customerId, page, here, onSent, onCancel, onDirty }: {
+  customerId: string; /** Not in the inbox: on a customer's or a property's page. */ page?: boolean; /** Already on the customer's own page: no link to it. */ here?: boolean;
+  onSent: (to: string) => void; onCancel: () => void; onDirty: (dirty: boolean) => void;
+}) {
   const { data, error } = useApi<NewEmail>(`/email-replies/new?customerId=${customerId}`);
   if (error) return <div className="stack"><ErrorBox error={error} /><div><button type="button" className="btn" onClick={onCancel}>Close</button></div></div>;
   if (!data) return <p className="muted" style={{ margin: 0 }}>Getting the email ready…</p>;
-  if (!data.can) return <p className="notice warn" style={{ margin: 0 }}>{data.why}. <Link href={`/customers/${data.customer.id}`}>Open their page</Link> · <button type="button" className="linkbtn" onClick={onCancel}>Close</button></p>;
-  return <NewEmailForm d={data} onSent={onSent} onCancel={onCancel} onDirty={onDirty} />;
+  if (!data.can) return <p className="notice warn" style={{ margin: 0 }}>{data.why}. {!here && <><Link href={`/customers/${data.customer.id}`}>Open their page</Link> · </>}<button type="button" className="linkbtn" onClick={onCancel}>Close</button></p>;
+  return <NewEmailForm d={data} page={page} onSent={onSent} onCancel={onCancel} onDirty={onDirty} />;
 }
 
-function NewEmailForm({ d, onSent, onCancel, onDirty }: { d: NewEmail; onSent: (to: string) => void; onCancel: () => void; onDirty: (dirty: boolean) => void }) {
+/**
+ * A new email to one customer, written from their page (the envelope beside their name) or from one of their
+ * properties': the same box as New email in the inbox, sent to them alone and kept in their conversation. Email
+ * Customers, which has the templates, the fill-in fields and a preview, is a click away.
+ */
+export function NewEmailCard({ customerId, name, here, onClose, onSent, onTemplate }: {
+  customerId: string; name: string; /** On the customer's own page. */ here?: boolean; onClose: () => void; onSent: (to: string) => void;
+  /** Email Customers for this customer instead. */
+  onTemplate: () => void;
+}) {
+  const dirty = useRef(false);
+  const onDirty = useCallback((d: boolean) => { dirty.current = d; }, []);
+  const leave = (then: () => void) => { if (!dirty.current || confirm("Throw away the email you started?")) { dirty.current = false; then(); } };
+  return (
+    <section className="card stack em-page-new" aria-label={`Email ${name}`}>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <h2 style={{ fontSize: 16, margin: 0 }}>Email {name}</h2>
+        <button type="button" className="btn" onClick={() => leave(onClose)} aria-label="Close">✕</button>
+      </div>
+      <p className="muted" style={{ margin: 0, fontSize: 14 }}>
+        One email, written to them. For a template, fill-in fields or a preview first, <button type="button" className="linkbtn" onClick={() => leave(onTemplate)}>use Email Customers</button>.
+      </p>
+      <NewEmailBox customerId={customerId} page here={here} onDirty={onDirty} onCancel={() => leave(onClose)} onSent={onSent} />
+    </section>
+  );
+}
+
+function NewEmailForm({ d, page, onSent, onCancel, onDirty }: { d: NewEmail; page?: boolean; onSent: (to: string) => void; onCancel: () => void; onDirty: (dirty: boolean) => void }) {
   const start = d.signature ? `\n\n${d.signature}` : "";
   const [to, setTo] = useState(d.addresses[0].email);
   const [subject, setSubject] = useState("");
@@ -223,7 +253,7 @@ function NewEmailForm({ d, onSent, onCancel, onDirty }: { d: NewEmail; onSent: (
         })}>{busy ? "Sending…" : "Send email"}</button>
         <button type="button" className="btn" disabled={busy} onClick={onCancel}>Cancel</button>
         <span className="muted" style={{ fontSize: 13 }}>
-          It goes to them alone, from your company, and is kept here and on their timeline. {d.comesBack ? "Their answer comes back to this conversation." : "Email replies are turned off, so their answer will go to your office address."}{d.copied ? " The office inbox gets a copy." : ""}
+          It goes to them alone, from your company, and is kept {page ? "in their Email conversation" : "here"} and on their timeline. {d.comesBack ? `Their answer comes back to ${page ? "that" : "this"} conversation.` : "Email replies are turned off, so their answer will go to your office address."}{d.copied ? " The office inbox gets a copy." : ""}
         </span>
       </div>
     </div>
