@@ -200,7 +200,8 @@ try {
       if (page.includes("<Seasonal>")) bad("job page", "lets a job title break the page");
       if (!page.includes('data-job="00000000-0000-4000-8000-000000000002"')) bad("job page", "its application does not know which job it is for");
     }
-    if (readFileSync(join(factsDir, "customers/index.html"), "utf8").includes("Log in to your account</a></p>")) bad("customers page", "shows a login button with no login link set");
+    // No login link set in Crewdesk: the button goes where the company's customers log in today.
+    if (!readFileSync(join(factsDir, "customers/index.html"), "utf8").includes('href="https://prospraylawns.manageandpaymyaccount.com/"')) bad("customers page", "has no login button when Crewdesk has no link of its own");
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true });

@@ -118,7 +118,8 @@ export async function loadFacts({ api, company, off, file, timeoutMs = 4000 } = 
     licenseNo: pick(c.licenseNo, FALLBACK.licenseNo),
     hours: live?.hours ?? FALLBACK.hours,
     areas: live?.areas?.length ? live.areas : FALLBACK.areas,
-    loginUrl: live ? live.loginUrl : FALLBACK.loginUrl,
+    // Crewdesk's link when it has one; otherwise the login the company's customers use today.
+    loginUrl: live?.loginUrl || FALLBACK.loginUrl,
     reviewUrl: live?.reviewUrl ?? FALLBACK.reviewUrl,
     textNumber: live?.textNumber ?? FALLBACK.textNumber,
     companyId: company ?? (file ? c.id : null) ?? null,

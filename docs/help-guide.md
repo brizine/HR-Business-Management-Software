@@ -3060,7 +3060,8 @@ only the website needs:
 - **Towns served.** The names appear across the site. ZIP codes are optional: with them, a request's ZIP
   fills in the town on the new lead. "Town for the mail" is only for a name the post office does not use,
   such as South Oklahoma City (Oklahoma City).
-- **Customer login link**: where the site's "Customer login" button goes. Leave it empty to hide the button.
+- **Customer login link**: where the site's "Customer login" button goes. Leave it empty and the website
+  keeps the login link it was built with (today, the Service Autopilot login).
 
 The **Text** button on the site appears only when texting is connected in Crewdesk. Saving a change here
 rebuilds the preview, so it is there when you next open it.

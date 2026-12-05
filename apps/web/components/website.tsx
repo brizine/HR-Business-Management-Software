@@ -230,7 +230,7 @@ export function SiteFacts({ home, onSaved }: { home: SiteHome; onSaved: () => vo
       <label>
         Customer login link
         <input type="url" value={loginUrl} onChange={(e) => { setSaved(false); setLoginUrl(e.target.value); }} placeholder="https://" />
-        <span className="muted field-hint">Where the website's “Customer login” button goes. Leave it empty to hide the button.</span>
+        <span className="muted field-hint">Where the website's “Customer login” button goes. Leave it empty and the website keeps the login link it was built with.</span>
       </label>
 
       <ErrorBox error={act.error} />
