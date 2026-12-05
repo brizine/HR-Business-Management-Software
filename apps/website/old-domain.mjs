@@ -9,23 +9,26 @@
 import { pathToFileURL } from "node:url";
 import { SITE } from "./src/site.mjs";
 
-/** [address on prospraylawns.com, address on the new site]. Every page in the old site's own page list is here. */
+/**
+ * [address on prospraylawns.com, address on the new site]. Every page in the old site's own page list is here.
+ * Most pages keep the address they have always had, so most of these only change the domain.
+ */
 export const REDIRECTS = [
-  ["/eco-lawn-service/", "/lawn-care/"],
+  ["/eco-lawn-service/", "/eco-lawn-service/"],
   ["/services/", "/services/"],
   ["/grub-control/", "/grub-control/"],
   ["/flea-tick-control/", "/flea-tick-control/"],
   ["/mole-cricket-control/", "/mole-cricket-control/"],
   ["/core-aeration/", "/core-aeration/"],
-  ["/soil-test/", "/soil-testing/"],
+  ["/soil-test/", "/soil-test/"],
   ["/about-3/", "/about/"],
   ["/about/", "/about/"],
   ["/contact/", "/contact/"],
-  ["/my-account/", "/customers/"],
-  ["/start-service/", "/free-estimate/"],
-  ["/employment/", "/careers/"],
-  ["/employment-application-form-page/", "/careers/"],
-  ["/employment-application-accepted/", "/careers/"],
+  ["/my-account/", "/my-account/"],
+  ["/start-service/", "/start-service/"],
+  ["/employment/", "/employment/"],
+  ["/employment-application-form-page/", "/employment/"],
+  ["/employment-application-accepted/", "/employment/"],
   ["/privacy-policy/", "/privacy/"],
   ["/terms-amp-conditions/", "/terms/"],
   ["/thank-you/", "/"],

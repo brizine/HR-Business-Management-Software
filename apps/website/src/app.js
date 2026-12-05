@@ -1,4 +1,4 @@
-// The site's one script: the phone menu, the live "open or waiting list" state, the request form and the job application.
+// The site's one script: the phone menu, the live "open or waiting list" state, the customer quotes, the forms and the job application.
 // Every page works without it except the forms, which then ask the visitor to call.
 (() => {
   const root = document.documentElement;
@@ -55,39 +55,80 @@
     }).catch(() => { /* the page keeps what it was built with */ });
   }
 
-  // ---- Shared by both forms ----
-  const setError = (input, message) => {
-    const p = document.getElementById(`${input.id}-err`);
-    if (message) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
+  // ---- What our customers say: one quote at a time, moved by the dots, a swipe, or by itself ----
+  document.querySelectorAll("[data-quotes]").forEach((box) => {
+    const track = box.querySelector("ul");
+    const dots = [...box.querySelectorAll(".dots button")];
+    if (!track || dots.length < 2) return;
+    let at = 0;
+    const show = (i, smooth) => {
+      at = (i + dots.length) % dots.length;
+      track.scrollTo({ left: track.clientWidth * at, behavior: smooth ? "smooth" : "auto" });
+      dots.forEach((d, n) => d.setAttribute("aria-current", String(n === at)));
+    };
+    dots.forEach((d, n) => d.addEventListener("click", () => { stop(); show(n, true); }));
+    track.addEventListener("scroll", () => {
+      const n = Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+      if (n !== at && n >= 0 && n < dots.length) { at = n; dots.forEach((d, k) => d.setAttribute("aria-current", String(k === at))); }
+    }, { passive: true });
+    let timer = null;
+    const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+    const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!calm) {
+      timer = setInterval(() => show(at + 1, true), 6000);
+      ["pointerdown", "focusin", "mouseenter"].forEach((ev) => box.addEventListener(ev, stop));
+    }
+  });
+
+  // ---- Shared by every form ----
+  const setError = (input, message, where) => {
+    const p = where || document.getElementById(`${input.id}-err`);
+    if (input) { if (message) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid"); }
     if (p) { p.textContent = message || ""; p.hidden = !message; }
   };
   const tenDigits = (v) => { const d = v.replace(/\D/g, ""); return d.length === 10 || (d.length === 11 && d[0] === "1"); };
   const emailOk = (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
-  /** Checks the named boxes, shows what's wrong beside each, and puts the cursor in the first one. */
-  const checkAll = (form, rules, names) => {
+  const RULES = {
+    firstName: (v) => (v ? "" : "Enter your first name"),
+    lastName: (v) => (v ? "" : "Enter your last name"),
+    street: (v) => (v.length >= 4 ? "" : "Enter your street address"),
+    zip: (v) => (/^\d{5}$/.test(v) ? "" : "Enter a 5-digit ZIP code"),
+    phone: (v) => (tenDigits(v) ? "" : "Enter a 10-digit phone number"),
+    email: (v) => (emailOk(v) ? "" : "Enter a valid email address"),
+    message: (v) => (v ? "" : "Tell us how we can help"),
+  };
+  /** What is wrong with a box, if anything: an empty box that may be left empty is fine. */
+  const problem = (input) => {
+    const v = input.value.trim();
+    if (!v && !input.required) return "";
+    return RULES[input.name] ? RULES[input.name](v) : "";
+  };
+  /** Checks the form's boxes, shows what's wrong beside each, and puts the cursor in the first one. */
+  const checkAll = (form) => {
     let first = null;
-    for (const n of names) {
-      const input = form.elements[n];
-      const message = rules[n](input.value.trim());
+    for (const name of Object.keys(RULES)) {
+      const input = form.elements[name];
+      if (!input || !input.id) continue;
+      const message = problem(input);
       setError(input, message);
       if (message && !first) first = input;
     }
-    if (first) first.focus();
-    return !first;
+    return first;
   };
-  const watch = (form, rules) => {
-    for (const n of Object.keys(rules)) {
-      const input = form.elements[n];
-      if (!input) continue;
-      input.addEventListener("blur", () => { if (input.value.trim()) setError(input, rules[n](input.value.trim())); });
-      input.addEventListener("input", () => { if (input.hasAttribute("aria-invalid") && !rules[n](input.value.trim())) setError(input, ""); });
+  const watch = (form) => {
+    for (const name of Object.keys(RULES)) {
+      const input = form.elements[name];
+      if (!input || !input.id) continue;
+      input.addEventListener("blur", () => { if (input.value.trim()) setError(input, problem(input)); });
+      input.addEventListener("input", () => { if (input.hasAttribute("aria-invalid") && !problem(input)) setError(input, ""); });
     }
   };
   /** What Crewdesk said was wrong, beside the box it's about. Returns whether any of it could be shown. */
   const showIssues = (form, issues) => {
     let shown = false;
     for (const issue of issues || []) {
-      const input = form.elements[issue.path && issue.path[0]];
+      const key = issue.path && issue.path[0];
+      const input = form.elements[key === "name" ? "firstName" : key];
       if (input && input.id) { setError(input, issue.message); if (!shown) input.focus(); shown = true; }
     }
     return shown;
@@ -100,70 +141,53 @@
     return r;
   };
 
-  // ---- The request form: step one is saved the moment it's sent; step two adds to it ----
-  const form = document.querySelector("[data-estimate-form]");
-  if (form) {
+  // ---- The site's forms: a free estimate, a message, an online account, starting service ----
+  document.querySelectorAll("form[data-form]").forEach((form) => {
     const shownAt = Date.now();
-    const one = form.querySelector("[data-step='1']");
-    const two = form.querySelector("[data-step='2']");
+    const kind = form.dataset.kind || "estimate";
     const fail = form.querySelector("[data-fail]");
-    const rules = {
-      name: (v) => (v.length >= 2 ? "" : "Enter your name"),
-      street: (v) => (v.length >= 4 ? "" : "Enter your street address"),
-      zip: (v) => (/^\d{5}$/.test(v) ? "" : "Enter a 5-digit ZIP code"),
-      phone: (v) => (tenDigits(v) ? "" : "Enter a 10-digit phone number"),
-      email: (v) => (!v || emailOk(v) ? "" : "Enter a valid email address"),
-    };
-    watch(form, rules);
-    let saved = null;
+    const f = form.elements;
+    const value = (name) => (f[name] && typeof f[name].value === "string" ? f[name].value.trim() : "");
+    watch(form);
 
-    const stepOne = async () => {
-      if (!checkAll(form, rules, ["name", "street", "zip", "phone"])) return;
+    const send = async () => {
+      let first = checkAll(form);
+      const boxes = [...form.querySelectorAll("input[name=services]")];
+      const ticked = boxes.filter((b) => b.checked).map((b) => b.value);
+      if (boxes.length) {
+        const where = form.querySelector("[id$='-services-err']");
+        const message = ticked.length ? "" : "Choose at least one service";
+        setError(null, message, where);
+        if (message && !first) first = boxes[0];
+      }
+      if (f.agree) {
+        const message = f.agree.checked ? "" : "Please tick the box to agree";
+        setError(f.agree, message);
+        if (message && !first) first = f.agree;
+      }
+      if (first) { first.focus(); return; }
       busy(form, true);
       fail.hidden = true;
       const from = store.get("ps-from") || {};
-      const consent = form.elements.textConsent;
+      const consent = f.textConsent;
       try {
         const r = await sendPatiently(`${API}/public/website/requests`, {
-          company: COMPANY,
-          name: form.elements.name.value.trim(), street: form.elements.street.value.trim(), zip: form.elements.zip.value.trim(), phone: form.elements.phone.value.trim(),
-          textConsent: consent.checked, consentWording: consent.closest("label").textContent.replace(/\s+/g, " ").trim(),
-          service: form.dataset.service || undefined, page: location.pathname.slice(BASE.length) || "/", referrer: from.ref || undefined, campaign: from.tags || undefined,
-          trap: form.elements.lawn_code.value,
+          company: COMPANY, kind,
+          name: `${value("firstName")} ${value("lastName")}`.trim(),
+          street: value("street") || undefined, zip: value("zip") || undefined, phone: value("phone"), email: value("email") || undefined,
+          yard: f.yard ? f.yard.value : undefined, message: value("message") || undefined,
+          textConsent: !!(consent && consent.checked),
+          consentWording: consent ? consent.closest("label").textContent.replace(/\s+/g, " ").trim() : undefined,
+          service: form.dataset.service || undefined, services: ticked.length ? ticked : undefined,
+          page: location.pathname.slice(BASE.length) || "/", referrer: from.ref || undefined, campaign: from.tags || undefined,
+          trap: f.lawn_code.value,
         }, shownAt);
         if (!r.ok) {
           if (r.status === 400 && showIssues(form, r.data && r.data.issues)) { busy(form, false); return; }
           throw new Error("not saved");
         }
-        saved = { id: r.data.id, token: r.data.token, kind: r.data.kind };
-        store.set("ps-req", { kind: saved.kind });
-        if (window.gtag) window.gtag("event", "generate_lead", { request_kind: saved.kind, page_path: location.pathname });
-        one.hidden = true;
-        two.hidden = false;
-        const got = two.querySelector("[data-got]");
-        got.tabIndex = -1;
-        got.focus();
-      } catch {
-        fail.hidden = false;
-        fail.focus();
-      }
-      busy(form, false);
-    };
-
-    const stepTwo = async () => {
-      if (!checkAll(form, rules, ["email"])) return;
-      busy(form, true);
-      fail.hidden = true;
-      try {
-        const yard = form.querySelector("input[name=yard]:checked");
-        const r = await post(`${API}/public/website/requests/${saved.id}/details`, {
-          token: saved.token, email: form.elements.email.value.trim(),
-          services: [...form.querySelectorAll("input[name=services]:checked")].map((b) => b.value),
-          yard: yard ? yard.value : null, message: form.elements.message.value.trim(),
-        });
-        if (!r.ok && r.status === 400 && showIssues(form, r.data && r.data.issues)) { busy(form, false); return; }
-        // A 404 means the two hours for adding details have passed; the request itself is saved, so carry on.
-        if (!r.ok && r.status !== 404) throw new Error("not saved");
+        store.set("ps-req", { kind: r.data.kind });
+        if (window.gtag) window.gtag("event", "generate_lead", { request_kind: r.data.kind, page_path: location.pathname });
         location.href = `${BASE}/thank-you/`;
       } catch {
         fail.hidden = false;
@@ -172,17 +196,23 @@
       }
     };
 
-    form.addEventListener("submit", (e) => { e.preventDefault(); (two.hidden ? stepOne : stepTwo)(); });
+    form.addEventListener("submit", (e) => { e.preventDefault(); send(); });
     form.querySelector("[data-retry]").addEventListener("click", () => form.requestSubmit());
-  }
+  });
 
-  // ---- The thank-you page says what was asked for (an estimate, or a place on the list) ----
-  if (document.querySelector("[data-thanks]")) {
+  // ---- The thank-you page adds a line for someone who joined the waiting list ----
+  const thanks = document.querySelector("[data-thanks]");
+  if (thanks) {
     const req = store.get("ps-req");
-    if (req) { root.classList.toggle("wait", req.kind === "waitlist"); store.drop("ps-req"); }
+    if (req) {
+      root.classList.toggle("wait", req.kind === "waitlist");
+      const line = thanks.querySelector("[data-thanks-wait]");
+      if (line) line.hidden = req.kind !== "waitlist";
+      store.drop("ps-req");
+    }
   }
 
-  // ---- Careers: the open jobs as they are now, and the application ----
+  // ---- Employment: the open jobs as they are now, and the application ----
   const jobsBox = document.querySelector("[data-jobs]");
   const applyForm = document.querySelector("[data-apply-form]");
   const chooseJob = (id, title) => {
@@ -205,14 +235,18 @@
       jobsBox.querySelectorAll("[data-job]").forEach((el) => { if (live.has(el.dataset.job)) live.delete(el.dataset.job); else el.remove(); });
       for (const j of live.values()) {
         const card = document.createElement("article");
-        card.className = "plain job";
+        card.className = "job";
         card.dataset.job = j.id;
         const h = document.createElement("h3");
         h.textContent = j.title;
-        const meta = document.createElement("p");
-        meta.className = "mute";
-        meta.textContent = [j.location, j.payRange].filter(Boolean).join(" · ");
-        card.append(h, meta);
+        card.append(h);
+        const about = [j.location, j.payRange].filter(Boolean).join(" · ");
+        if (about) {
+          const meta = document.createElement("p");
+          meta.className = "mute";
+          meta.textContent = about;
+          card.append(meta);
+        }
         for (const para of String(j.description || "").split(/\n\s*\n/).filter((t) => t.trim())) {
           const p = document.createElement("p");
           p.textContent = para.trim();
@@ -220,10 +254,10 @@
         }
         const b = document.createElement("button");
         b.type = "button";
-        b.className = "btn btn-primary";
+        b.className = "btn btn-lime";
         b.dataset.apply = j.id;
         b.dataset.title = j.title;
-        b.textContent = "Apply for this job";
+        b.textContent = "Apply Now!";
         card.append(b);
         jobsBox.append(card);
       }
@@ -233,16 +267,11 @@
   if (applyForm) {
     const shownAt = Date.now();
     const fail = applyForm.querySelector("[data-fail]");
-    const rules = {
-      firstName: (v) => (v ? "" : "Enter your first name"),
-      lastName: (v) => (v ? "" : "Enter your last name"),
-      email: (v) => (emailOk(v) ? "" : "Enter a valid email address"),
-      phone: (v) => (!v || tenDigits(v) ? "" : "Enter a 10-digit phone number"),
-    };
-    watch(applyForm, rules);
+    watch(applyForm);
     applyForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      if (!checkAll(applyForm, rules, ["firstName", "lastName", "email", "phone"])) return;
+      const first = checkAll(applyForm);
+      if (first) { first.focus(); return; }
       busy(applyForm, true);
       fail.hidden = true;
       try {

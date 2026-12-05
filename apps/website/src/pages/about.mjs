@@ -1,34 +1,40 @@
 import { html } from "../html.mjs";
-import { confirm, estimateBlock, guarantee, opener, photo, towns } from "../parts.mjs";
+import { GUARANTEE, band, confirm, estimateBand, pic, servedStrip } from "../parts.mjs";
 
 export default {
   path: "/about/",
-  title: "About Pro Spray Lawn & Pest | Norman, OK Lawn Care",
-  description: "Pro Spray Lawn & Pest is a family-owned lawn care company in Norman, Oklahoma, serving Norman, Moore and South Oklahoma City with state-certified technicians.",
-  h1: "About Pro Spray Lawn & Pest",
+  title: "About Pro Spray Lawn & Pest | Family Owned in Norman, OK",
+  description: "Pro Spray Lawn & Pest is a family business, locally owned and operated, serving the Norman and Moore area. Our technicians are certified by the State of Oklahoma.",
+  h1: "Pro Spray Lawn & Pest",
   crumb: "About",
   business: true,
   body: (ctx) => html`
-${opener(ctx, {
-  h1: "About Pro Spray Lawn & Pest",
-  lead: html`A family business, locally owned and run, treating lawns in ${towns(ctx)} for ${confirm(ctx, "over 24 years", "The current site says 24 years. What year did Pro Spray start?")}.`,
-  aside: photo(ctx, { file: "about-family.jpg", w: 1200, h: 900, eager: true, alt: "The family that owns Pro Spray Lawn & Pest, outside the Norman office", want: "The owners (and family, if they are part of the business) outside the office on Deskin Drive" }),
-})}
-<div class="sec"><div class="wrap narrow">
-  <h2>Your lawn is in our neighborhood</h2>
-  <p>Your lawn is not one more stop on a national route. You are part of the neighborhood we live in, and we want it to look its best.</p>
-  <p>Call Pro Spray and you reach our office in Norman, and a person who works here.</p>
-  <h2>Who treats your lawn</h2>
-  <p>Every technician is certified by the State of Oklahoma and keeps training after that. ${confirm(ctx, "Names and photos of the crew go here.", "Who should be named and pictured on this page?")}</p>
-  ${photo(ctx, { file: "about-crew.jpg", w: 1200, h: 800, alt: "Pro Spray technicians beside their trucks", want: "The technicians together beside the trucks, faces clear" })}
-  <h2>How we treat it</h2>
-  <ul>
-    <li>${confirm(ctx, "Fertilizer blended with organics, and low-rate herbicides.", "From the current site. Still how Pro Spray describes its products?")}</li>
-    <li>${confirm(ctx, "Trucks that run on clean-burning natural gas.", "From the current site. Still true of the fleet?")}</li>
-    <li>Six visits a year, timed for central Oklahoma.</li>
-  </ul>
-  <h2>Our guarantee</h2>
-  <p>${guarantee}</p>
+${band(ctx, { title: "Pro Spray Lawn & Pest", sub: html`Family Owned &amp; Operated for ${confirm(ctx, "25 Years", "The current site says 24 years in some places and 25 in others. Which is right today?")}`, hills: true })}
+<div class="about"><div class="wrap">
+  <div class="about-row">
+    ${pic(ctx, "house")}
+    <div>
+      <h2>About Us</h2>
+      <p>With ${confirm(ctx, "over 25 years", "The same number as in the band above.")} of experience, Pro Spray Lawn &amp; Pest serves the Norman, Moore and South Oklahoma City area. Our technicians receive continuing education and are certified by the State of Oklahoma.</p>
+      <p>We are a family business that is locally owned and operated. Our eco friendly business model starts with blending organics into our fertilizer and continues through to the clean burning natural gas that powers our trucks.</p>
+    </div>
+  </div>
+  <div class="about-row flip">
+    ${pic(ctx, "family")}
+    <div>
+      <h2>Local Advantage</h2>
+      <p>Here at Pro Spray Lawn &amp; Pest your lawn is not just another lawn to us. You are part of our local neighborhood and we want our neighborhood to look its best.</p>
+      <p>When you contact Pro Spray Lawn &amp; Pest, you get one of our friendly local employees, not a call center located in some distant land.</p>
+    </div>
+  </div>
+  <div class="about-row">
+    ${pic(ctx, "guarantee", { cls: "badge" })}
+    <div>
+      <h2>Our Guarantee</h2>
+      <p>All program applications are guaranteed. ${GUARANTEE}</p>
+    </div>
+  </div>
 </div></div>
-${estimateBlock(ctx)}`,
+${servedStrip(ctx)}
+${estimateBand(ctx)}`,
 };

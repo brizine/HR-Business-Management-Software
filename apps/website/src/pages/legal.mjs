@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { html, raw } from "../html.mjs";
-import { confirm, opener, todo } from "../parts.mjs";
+import { band, confirm, todo } from "../parts.mjs";
 
 const text = (name) => raw(readFileSync(new URL(`../legal/${name}.html`, import.meta.url), "utf8"));
 
@@ -8,10 +8,10 @@ const privacy = {
   path: "/privacy/",
   title: "Privacy Policy | Pro Spray Lawn & Pest",
   description: "How Pro Spray Lawn & Pest collects, uses and protects the information you give us on this website.",
-  h1: "Privacy policy",
-  crumb: "Privacy",
+  h1: "Privacy Policy",
+  crumb: "Privacy Policy",
   body: (ctx) => html`
-${opener(ctx, { h1: "Privacy policy", button: false })}
+${band(ctx, { title: "Privacy Policy" })}
 <div class="sec"><div class="wrap narrow legal-text">
   ${todo(ctx, "This policy is the current site's, with the web address changed. The owner or a lawyer should read it before launch.")}
   <h2>Text messages</h2>
@@ -24,10 +24,10 @@ const terms = {
   path: "/terms/",
   title: "Terms & Conditions | Pro Spray Lawn & Pest",
   description: "The terms that apply when you use the Pro Spray Lawn & Pest website.",
-  h1: "Terms and conditions",
-  crumb: "Terms",
+  h1: "Terms & Conditions",
+  crumb: "Terms & Conditions",
   body: (ctx) => html`
-${opener(ctx, { h1: "Terms and conditions", button: false })}
+${band(ctx, { title: "Terms & Conditions" })}
 <div class="sec"><div class="wrap narrow legal-text">
   ${todo(ctx, "These terms are the current site's, with the web address changed. The owner or a lawyer should read them before launch.")}
   ${text("terms")}

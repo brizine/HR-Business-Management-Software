@@ -1,34 +1,31 @@
 import { html } from "../html.mjs";
-import { confirm, estimateBlock, opener, phoneLink, photo, towns } from "../parts.mjs";
+import { confirm, figure, phoneLink, servicePage, towns } from "../parts.mjs";
 
 const ABOUT = {
-  Norman: "Pro Spray's home. The office is on Deskin Drive, and our routes cover Norman from end to end.",
-  Moore: "Our routes run through Moore every week of the season.",
-  "South Oklahoma City": "We treat lawns in the south part of Oklahoma City, next to Moore.",
+  Norman: "Norman is home. Our office is on Deskin Drive, and our technicians care for lawns in neighborhoods all across town.",
+  Moore: "Just up the road from our office, Moore has long been part of the Pro Spray neighborhood.",
+  "South Oklahoma City": "We are proud to serve homes in South Oklahoma City as well.",
 };
 
 export default {
   path: "/service-area/",
   title: "Lawn Care Service Area: Norman, Moore & South OKC",
-  description: "Pro Spray Lawn & Pest treats lawns in Norman, Moore and South Oklahoma City. Send your address and we will tell you whether a route reaches your street.",
-  h1: "Where we work: Norman, Moore and South Oklahoma City",
-  crumb: "Service area",
+  description: "Pro Spray Lawn & Pest proudly serves Norman, Moore and South Oklahoma City with weed control, fertilization and lawn pest services. See if we service your neighborhood.",
+  h1: "Service Area",
+  crumb: "Service Area",
   business: true,
-  body: (ctx) => html`
-${opener(ctx, { h1: `Where we work: ${towns(ctx)}`, lead: "Your lawn is treated by a crew that works your part of town every week of the season. Send your address and we will tell you whether a route reaches your street." })}
-<div class="sec"><div class="wrap narrow">
-  <h2>The towns we serve</h2>
+  body: (ctx) => servicePage(ctx, {
+    title: "Service Area",
+    copy: html`
+  <h2>Proudly Serving ${towns(ctx)}</h2>
+  <p>Pro Spray Lawn &amp; Pest is a family business that is locally owned and operated. With ${confirm(ctx, "over 25 years", "The current site says 24 years in some places and 25 in others. Which is right today?")} of experience caring for lawns in this area, we know the turf, the soil and the weather our customers’ lawns live with.</p>
+  ${figure(ctx, "family", "right")}
   ${ctx.facts.areas.map((a) => html`
-    <h3>${a.name}</h3>
-    <p>${ABOUT[a.name] ?? `We treat lawns in ${a.name}.`}${a.zips?.length ? ` ZIP codes: ${a.zips.join(", ")}.` : ""}</p>`)}
-  <p>${confirm(ctx, "The edge of the South Oklahoma City area is not drawn here yet.", "Which streets or ZIP codes mark the edge of the area served, in South Oklahoma City and elsewhere?")} If you are near it, ask: send your address, or call ${phoneLink(ctx)}.</p>
-  <h2>Why a local route matters</h2>
-  <ul>
-    <li>The same crew learns your lawn, your gate and your dog's name.</li>
-    <li>A re-treatment is a short drive, so it happens within days.</li>
-    <li>The program is timed for central Oklahoma weather and for bermudagrass, the lawn grass most of our customers have.</li>
-  </ul>
-  ${photo(ctx, { file: "service-area-truck.jpg", w: 1200, h: 800, alt: "A Pro Spray truck on a residential street in Moore", want: "A Pro Spray truck on a residential street in Moore or South Oklahoma City" })}
-</div></div>
-${estimateBlock(ctx)}`,
+  <h3>${a.name}</h3>
+  <p>${ABOUT[a.name] ?? `We are proud to serve homes in ${a.name}.`}${a.zips?.length ? ` Zip codes served: ${a.zips.join(", ")}.` : ""}</p>`)}
+  <h3>Not Sure If We Service Your Neighborhood?</h3>
+  <p>Just ask. Fill out the form on this page, or call us at ${phoneLink(ctx)}, and one of our friendly local employees will let you know.</p>
+  <h3>The Local Advantage</h3>
+  <p>Here at Pro Spray Lawn &amp; Pest your lawn is not just another lawn to us. You are part of our local neighborhood and we want our neighborhood to look its best. When you contact Pro Spray Lawn &amp; Pest, you get one of our friendly local employees, not a call center located in some distant land.</p>`,
+  }),
 };

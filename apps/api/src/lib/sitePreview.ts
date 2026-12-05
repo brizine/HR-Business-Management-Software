@@ -15,6 +15,7 @@ const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
   ".xml": "application/xml; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
   ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml", ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
 };
 
 /** What the builder is handed: the facts as the site's own request for them would answer, and the open jobs. */
@@ -99,7 +100,8 @@ export function createSitePreview(opts: SitePreviewOptions = {}) {
       }
       const ext = extname(file).toLowerCase();
       // A page is always asked for again, so a change shows at once; the script's name changes when it does, so it can be kept.
-      reply.header("Cache-Control", ext === ".html" ? "no-cache" : /^app\.[0-9a-f]+\.js$/.test(asked) ? "public, max-age=31536000, immutable" : "public, max-age=3600");
+      // The typefaces do not change either; a week saves every later page fetching them again.
+      reply.header("Cache-Control", ext === ".html" ? "no-cache" : /^app\.[0-9a-f]+\.js$/.test(asked) ? "public, max-age=31536000, immutable" : ext === ".woff2" ? "public, max-age=604800" : "public, max-age=3600");
       reply.type(TYPES[ext] ?? "application/octet-stream").header("Content-Length", statSync(file).size);
       if (ext === ".html" && Date.now() - builtAt > staleMs) void rebuild();
       return reply.send(req.method === "HEAD" ? "" : createReadStream(file));

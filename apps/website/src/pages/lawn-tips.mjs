@@ -1,127 +1,116 @@
 import { html } from "../html.mjs";
-import { cards, confirm, estimateBlock, opener, towns } from "../parts.mjs";
-import { visitTable } from "./00-home.mjs";
+import { GUARANTEE, band, estimateBand, servicePage, todo, towns } from "../parts.mjs";
 
 const TIPS = [
-  ["/lawn-tips/six-visit-lawn-program/", "What a six-visit lawn program does, visit by visit", "Why the visits fall when they do, and what each one leaves behind."],
-  ["/lawn-tips/when-to-apply-pre-emergent-oklahoma/", "When weed prevention has to go down in central Oklahoma", "Weed prevention only works on seeds that have not sprouted yet. Here is how the timing is set."],
-  ["/lawn-tips/grub-damage-or-drought/", "How to tell grub damage from drought", "Both leave brown patches in late summer. Three checks you can do in your own yard."],
+  ["/lawn-tips/six-step-lawn-program/", "What Each Round of a Six Step Lawn Program Does", "Six timely treatments a year, each with a job to do. Here is what your lawn is getting, round by round."],
+  ["/lawn-tips/when-to-apply-pre-emergent-oklahoma/", "When Should Pre Emergent Go Down in Central Oklahoma?", "Pre emergent stops the weeds you have not seen yet, which makes timing everything."],
+  ["/lawn-tips/grub-damage-or-drought/", "Is It Grub Damage or Drought?", "Brown patches in late summer can mean two very different things. A few simple checks will tell you which."],
 ];
-const trail = [["/lawn-tips/", "Lawn tips"]];
+const trail = [["/lawn-tips/", "Lawn Tips"]];
 const more = (ctx, path) => html`
-<div class="sec soft"><div class="wrap">
-  <h2>More lawn tips</h2>
-  ${cards(ctx, TIPS.filter(([p]) => p !== path))}
-</div></div>`;
+<div class="more">
+  <h3>More Lawn Tips</h3>
+  <ul>${TIPS.filter(([p]) => p !== path).map(([p, name]) => html`<li><a href="${ctx.href(p)}">${name}</a></li>`)}</ul>
+</div>`;
+const tip = ({ path, title, description, name, key, copy }) => ({
+  path, title, description, h1: "Lawn Tips", crumb: name, trail,
+  body: (ctx) => servicePage(ctx, { title: "Lawn Tips", service: key, copy: html`${copy(ctx)}${more(ctx, path)}` }),
+});
 
 const index = {
   path: "/lawn-tips/",
-  title: "Lawn Tips for Central Oklahoma | Pro Spray",
-  description: "Plain answers about lawns in Norman, Moore and South Oklahoma City: when weed prevention goes down, what a six-visit program does, and how to tell grub damage from drought.",
-  h1: "Lawn tips for central Oklahoma",
-  crumb: "Lawn tips",
+  title: "Lawn Tips for Central Oklahoma | Pro Spray Lawn & Pest",
+  description: "Helpful lawn care tips for Norman, Moore and South Oklahoma City: what each round of a lawn program does, when pre emergent goes down, and how to spot grub damage.",
+  h1: "Lawn Tips",
+  crumb: "Lawn Tips",
   body: (ctx) => html`
-${opener(ctx, { h1: "Lawn tips for central Oklahoma", lead: `Plain answers to the questions customers in ${towns(ctx)} ask us most.`, button: false })}
-<div class="sec"><div class="wrap">
-  ${cards(ctx, TIPS)}
-</div></div>
-${estimateBlock(ctx)}`,
+${band(ctx, { title: "Lawn Tips" })}
+<section class="sec"><div class="wrap narrow copy">
+  <h2>Helpful Tips from Your Local Lawn Experts</h2>
+  <p>We specialize in turf specific to our local area. Here are answers to some of the questions we hear most from our neighbors in ${towns(ctx)}.</p>
+  ${TIPS.map(([p, name, line]) => html`
+  <h3><a href="${ctx.href(p)}">${name}</a></h3>
+  <p>${line}</p>`)}
+</div></section>
+${estimateBand(ctx)}`,
 };
 
-const program = {
-  path: "/lawn-tips/six-visit-lawn-program/",
-  title: "What a Six-Visit Lawn Program Does, Visit by Visit",
-  description: "A lawn care program is a calendar. Here is what each of Pro Spray's six visits does for a central Oklahoma lawn, and why it comes when it does.",
-  h1: "What a six-visit lawn program does, visit by visit",
-  crumb: "The six-visit program",
-  trail,
-  body: (ctx) => html`
-${opener(ctx, { trail, h1: "What a six-visit lawn program does, visit by visit", lead: "A lawn care program is a calendar. Each visit does a job that only works at that time of year. Here is what the six visits do, and why they come when they do." })}
-<div class="sec"><div class="wrap narrow">
-  <h2>The six visits</h2>
-  ${visitTable(ctx)}
-  <h2>Why weed control comes first and last</h2>
-  <p>Most lawn weeds grow from seed, and each kind sprouts in its own season. Summer weeds such as crabgrass sprout as the soil warms in spring. Winter weeds such as henbit and annual bluegrass sprout as it cools in fall.</p>
-  <p>A weed-prevention treatment only works on seeds that have not sprouted yet. So it has to be on the lawn before each season of sprouting: ahead of spring, and again ahead of fall. Those are visits 1, 2 and 6. <a href="${ctx.href("/lawn-tips/when-to-apply-pre-emergent-oklahoma/")}">More on that timing</a>.</p>
-  <p>Each of those visits also treats the weeds that are already up, because prevention does nothing to a weed that is growing.</p>
-  <h2>Why fertilizer comes in the middle</h2>
-  <p>${confirm(ctx, "Bermudagrass, the grass in most lawns here, grows in the warm months and goes brown and dormant in winter.", "Is bermudagrass right as the main lawn grass for Pro Spray's customers? Which others should be named?")} Grass can only use fertilizer while it is growing. Feed it then and it thickens. A thick lawn shades the soil, and that leaves fewer places for weeds to start.</p>
-  <p>That is why visits 3, 4 and 5 are the fertilizer visits. Weeds that are up get treated on the same visit.</p>
-  <h2>What stays with you between visits</h2>
+const program = tip({
+  path: "/lawn-tips/six-step-lawn-program/",
+  title: "What Each Round of a Six Step Lawn Program Does",
+  description: "Pro Spray's Eco Lawn Service is six timely scheduled treatments a year. Here is what each round does for a central Oklahoma lawn, and why it comes when it does.",
+  name: "The Six Step Lawn Program",
+  key: "lawn-care-program",
+  copy: (ctx) => html`
+  <h2>What Each Round of Our Six Step Program Does</h2>
+  <p>Our <a href="${ctx.href("/eco-lawn-service/")}">Eco Lawn Service</a> is built around six timely scheduled treatments a year. Each round has a job to do, and each is scheduled for the time of year when it does your lawn the most good. Here is a look at what your lawn is getting, round by round.</p>
+  <h3>Rounds 1 and 2: Getting Ahead of Summer Weeds</h3>
+  <p>Most lawn weeds grow from seed, and each kind sprouts in its own season. Summer weeds such as crabgrass sprout as the soil warms in spring. A pre emergent treatment stops those weeds as they sprout, but it has to be in place before they do, and it slowly wears off over time. That is why the year begins with two rounds of pre emergent weed control.</p>
+  <p>Each of these rounds also includes post emergent weed control for the weeds that are already up and growing, such as henbit and dandelion.</p>
+  <h3>Rounds 3, 4 and 5: Feeding the Lawn</h3>
+  <p>Grass can only use fertilizer while it is actively growing. Rounds 3, 4 and 5 deliver our organic biosolids blended fertilizer during the growing season, when your lawn can put it to work. A well fed lawn grows in thick, and a thick lawn is the best weed control there is.</p>
+  <p>Our technicians treat weeds as needed on each of these visits, and in rounds 4 and 5 they check your lawn for pest damage as well.</p>
+  <h3>Round 6: Getting Ahead of Winter Weeds</h3>
+  <p>Round 6 closes out the year with pre and post emergent weed control. It gets ahead of the cool season weeds, such as henbit and annual bluegrass, that would otherwise show up in your lawn over the winter and greet you first thing in the spring.</p>
+  <h3>What You Can Do Between Rounds</h3>
   <ul>
-    <li><strong>Mowing.</strong> Mow often enough that you never cut more than a third of the blade at once.</li>
-    <li><strong>Watering.</strong> Water deeply and less often, not a little every day.</li>
-    <li><strong>Telling us.</strong> If weeds are still standing a few weeks after a visit, tell us within 30 days and we re-treat at no charge.</li>
+    <li><strong>Mow regularly.</strong> Try not to remove more than one third of the grass blade at a time.</li>
+    <li><strong>Water deeply.</strong> A good soaking a couple of times a week does more for your lawn than a little water every day.</li>
+    <li><strong>Let us know.</strong> ${GUARANTEE}</li>
   </ul>
-  <p>See the <a href="${ctx.href("/lawn-care/")}">lawn care program</a> for what is included and what it costs.</p>
-</div></div>
-${more(ctx, "/lawn-tips/six-visit-lawn-program/")}
-${estimateBlock(ctx, { service: "lawn-care-program" })}`,
-};
+  ${todo(ctx, "The seasons given for each round on this page are the usual ones for central Oklahoma. Please confirm they match Pro Spray's schedule.")}`,
+});
 
-const preEmergent = {
+const preEmergent = tip({
   path: "/lawn-tips/when-to-apply-pre-emergent-oklahoma/",
-  title: "When to Apply Pre-Emergent in Central Oklahoma",
-  description: "Pre-emergent weed control only works if it is down before weed seeds sprout. How the timing is set for lawns in Norman, Moore and South Oklahoma City.",
-  h1: "When weed prevention has to go down in central Oklahoma",
-  crumb: "When to apply pre-emergent",
-  trail,
-  body: (ctx) => html`
-${opener(ctx, { trail, h1: "When weed prevention has to go down in central Oklahoma", lead: "Weed prevention, called pre-emergent, has to be on the lawn before the weed seeds sprout. Put down late, it does nothing to the weeds that are already growing." })}
-<div class="sec"><div class="wrap narrow">
-  <h2>What pre-emergent does</h2>
-  <p>A pre-emergent treatment sits in the top of the soil. A seed that sprouts into it dies before it reaches the surface. You never see the weed.</p>
-  <p>It does nothing to a weed that is already up. Those need a different treatment, sprayed on the leaves.</p>
-  <h2>Spring: ahead of crabgrass</h2>
-  <p>Crabgrass and the other summer weeds sprout when the soil warms in spring, not on a set date. A warm, early spring brings them on sooner.</p>
-  <p>${confirm(ctx, "In central Oklahoma the first treatment goes down in late winter, while the soil is still cold.", "When does Pro Spray start and finish round 1, and round 2?")} That leaves time for rain or watering to carry it into the soil before the seeds wake.</p>
-  <h2>Why spring takes two treatments</h2>
-  <p>The treatment wears away over the weeks after it goes down. Summer weeds keep sprouting for months. A second treatment later in spring keeps the protection in place into summer.</p>
-  <h2>Fall: ahead of winter weeds</h2>
-  <p>Henbit, chickweed and annual bluegrass sprout as the soil cools in fall. They grow slowly through winter, and by early spring they are the green patches in a brown lawn.</p>
-  <p>${confirm(ctx, "The fall treatment goes down before the soil cools, at the end of summer or in early fall.", "When does Pro Spray run round 6?")}</p>
-  <h2>What can spoil it</h2>
+  title: "When to Apply Pre Emergent in Central Oklahoma",
+  description: "Pre emergent weed control only works if it is down before weed seeds sprout. How the timing works for lawns in Norman, Moore and South Oklahoma City.",
+  name: "When to Apply Pre Emergent",
+  key: "weed-control",
+  copy: (ctx) => html`
+  <h2>When Should Pre Emergent Go Down in Central Oklahoma?</h2>
+  <p>Pre emergent weed control is one of the most valuable treatments a lawn can receive, and one of the most misunderstood. It does not kill the weeds you can see. It stops the ones you have not seen yet. That makes timing everything.</p>
+  <h3>How Pre Emergent Works</h3>
+  <p>A pre emergent treatment forms a barrier at the surface of the soil. As weed seeds sprout into that barrier, the young weeds are stopped before they ever reach the surface. A weed that is already up and growing is not affected, which is why those weeds are treated separately with a post emergent.</p>
+  <h3>Spring: Ahead of Crabgrass</h3>
+  <p>Crabgrass and other summer weeds do not sprout on a date on the calendar. They sprout when the soil warms up in spring, and a warm, early spring brings them on sooner. For lawns in ${towns(ctx)}, that means the first pre emergent treatment needs to go down while the soil is still cool, well ahead of the first warm stretch.</p>
+  <h3>Why Two Rounds in Spring?</h3>
+  <p>No pre emergent barrier lasts forever. It slowly breaks down over the weeks after it is applied, while summer weeds keep on sprouting for months. A second round keeps the barrier in place into the summer.</p>
+  <h3>Fall: Ahead of Winter Weeds</h3>
+  <p>Henbit, chickweed and annual bluegrass sprout as the soil cools down in the fall. They grow slowly through the winter, and by early spring they are the green patches in an otherwise dormant lawn. A fall pre emergent treatment stops them before they start.</p>
+  <h3>Getting the Most from Your Treatment</h3>
   <ul>
-    <li><strong>No water.</strong> ${confirm(ctx, "The treatment needs rain or watering in the days after it goes down to carry it into the soil.", "What watering advice does Pro Spray give after a pre-emergent visit?")}</li>
-    <li><strong>Digging or heavy raking.</strong> Breaking up the soil surface opens gaps where seeds can sprout.</li>
-    <li><strong>Seeding.</strong> Pre-emergent stops grass seed as well as weed seed. Tell us before you seed any part of the lawn.</li>
-    <li><strong>A late start.</strong> Weeds that sprouted before the treatment have to be treated one by one.</li>
+    <li><strong>Water it in.</strong> Rain or irrigation after the treatment carries the product into the soil, where it does its work.</li>
+    <li><strong>Leave the soil undisturbed.</strong> Digging or heavy raking can break the barrier and open a door for weeds.</li>
+    <li><strong>Planning to seed? Tell us first.</strong> A pre emergent stops grass seed from sprouting just as it stops weed seed.</li>
   </ul>
-  <p>Weed prevention is three of the six visits in our <a href="${ctx.href("/lawn-care/")}">lawn care program</a>. See <a href="${ctx.href("/weed-control/")}">weed control</a> for what it treats.</p>
-</div></div>
-${more(ctx, "/lawn-tips/when-to-apply-pre-emergent-oklahoma/")}
-${estimateBlock(ctx, { service: "weed-control" })}`,
-};
+  <p>Pre emergent weed control is part of rounds 1, 2 and 6 of our <a href="${ctx.href("/eco-lawn-service/")}">Eco Lawn Service</a>. Read more about our <a href="${ctx.href("/weed-control/")}">weed control</a>.</p>
+  ${todo(ctx, "The timing described on this page is the usual timing for central Oklahoma. Please confirm it matches Pro Spray's schedule.")}`,
+});
 
-const grubs = {
+const grubs = tip({
   path: "/lawn-tips/grub-damage-or-drought/",
   title: "Grub Damage or Drought? How to Tell in Your Lawn",
-  description: "Brown patches in late summer can be grubs or dry soil. Three checks you can do in your own yard, and what to do about each.",
-  h1: "How to tell grub damage from drought",
-  crumb: "Grub damage or drought",
-  trail,
-  body: (ctx) => html`
-${opener(ctx, { trail, h1: "How to tell grub damage from drought", lead: "Brown patches in late summer can be white grubs eating the roots, or a lawn that is short of water. Three checks in your own yard tell you which." })}
-<div class="sec"><div class="wrap narrow">
-  <h2>1. Pull on the grass</h2>
-  <p>Take a handful of brown grass and pull. A dry lawn holds on: the roots are still there. A lawn with grubs lifts like a loose rug, because the roots have been eaten.</p>
-  <h2>2. Look under it</h2>
-  <p>Cut three sides of a square about a foot across, two to three inches deep, and fold the grass back. Grubs are white and curl into a C, with a brown head.</p>
-  <p>Count them. ${confirm(ctx, "Fewer than ten in a square foot rarely needs treating.", "From the current Grub Control page. Still the number Pro Spray uses?")} Press the grass back down and water it.</p>
-  <h2>3. Water it</h2>
-  <p>Water the patch deeply. A dry lawn starts to green up within a week or two. A lawn with grubs does not, because it has no roots to drink with.</p>
-  <h2>Other signs of grubs</h2>
+  description: "Brown patches in late summer can be white grubs or dry soil. A few simple checks you can do in your own yard, and what to do about each.",
+  name: "Grub Damage or Drought?",
+  key: "grub-control",
+  copy: (ctx) => html`
+  <h2>Is It Grub Damage or Drought?</h2>
+  <p>Brown patches in the heat of late summer can mean two very different things. Your lawn may simply be thirsty, or white grubs may be feeding on its roots. The good news is that a few simple checks in your own yard will usually tell you which.</p>
+  <h3>Give the Grass a Tug</h3>
+  <p>Take hold of a handful of brown grass and pull. A dry lawn holds on, because its roots are still in place. A lawn with grub damage lifts up like a loose piece of carpet, because the roots have been eaten away.</p>
+  <h3>Take a Look Underneath</h3>
+  <p>With a sharp shovel, cut three sides of a square about a foot across and peel the turf back. Grubs are white to grayish with brown heads, and they curl into a C shape when disturbed. If fewer than ten grubs are present per square foot, it is unlikely that control is required. Some grubs can be found in the healthiest of lawns. Fold the turf back into place and water it well.</p>
+  <h3>Give It a Good Drink</h3>
+  <p>Water the area deeply and watch it over the next week or two. A lawn that was only dry will begin to green up. A lawn with grub damage will not, because it has no roots left to take up the water.</p>
+  <h3>Other Signs of Grubs</h3>
   <ul>
-    <li>Skunks, armadillos or birds digging in the lawn. They are after the grubs.</li>
-    <li>${confirm(ctx, "Damage that shows from the middle of August through September.", "From the current Grub Control page.")}</li>
-    <li>Patches that feel spongy underfoot.</li>
+    <li>Skunks, raccoons or birds tearing up the lawn. White grubs are one of their favorite foods.</li>
+    <li>Large numbers of beetles drawn to your lights at night in early summer.</li>
+    <li>Damage that shows up from the middle of August through September, even when the soil has plenty of moisture.</li>
   </ul>
-  <h2>What to do</h2>
-  <p><strong>If it is drought:</strong> water deeply and less often, early in the morning.</p>
-  <p><strong>If it is grubs:</strong> call us. ${confirm(ctx, "The treatment that prevents grubs goes down in early spring.", "From the current Grub Control page: one preventive application in early spring. Does Pro Spray also treat grubs found in late summer?")} See <a href="${ctx.href("/grub-control/")}">grub control</a>.</p>
-</div></div>
-${more(ctx, "/lawn-tips/grub-damage-or-drought/")}
-${estimateBlock(ctx, { service: "grub-control" })}`,
-};
+  <h3>What to Do Next</h3>
+  <p>If it is drought, deep watering early in the morning will bring your lawn back. If it is grubs, give us a call. One preventive <a href="${ctx.href("/grub-control/")}">grub control</a> application in the early spring can provide season long control of grubs.</p>`,
+});
 
 export default [index, program, preEmergent, grubs];

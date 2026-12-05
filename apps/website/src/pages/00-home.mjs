@@ -1,76 +1,87 @@
 import { html } from "../html.mjs";
-import { cards, confirm, ctaWords, estimateBlock, guarantee, photo, towns } from "../parts.mjs";
-import { SERVICE_CARDS } from "../service.mjs";
+import { GUARANTEE, confirm, estimateBand, personIcon, pic, requestForm, servedStrip, servicesTiles, todo, towns } from "../parts.mjs";
 
-/** The six visits, as the home page and the program page both tell them. */
-export const visits = (ctx) => [
-  ["1", confirm(ctx, "Late winter", "The current site lists the rounds without dates. When does each round run?"), "Weed control: stops spring and summer weeds as their seeds sprout, and treats the winter weeds already up."],
-  ["2", confirm(ctx, "Spring"), "Weed control again, so the protection lasts into summer."],
-  ["3", confirm(ctx, "Late spring"), "Fertilizer blended with organic biosolids. Weeds treated as needed."],
-  ["4", confirm(ctx, "Early summer"), "Fertilizer. Weeds treated as needed. A check for pest damage."],
-  ["5", confirm(ctx, "Late summer"), "Fertilizer. Weeds treated as needed. A check for pest damage."],
-  ["6", confirm(ctx, "Fall"), "Weed control: stops winter weeds as their seeds sprout, and treats what is up."],
+/** The customer quotes on the company's site: the words, who said them, and what they were praising. */
+const QUOTES = [
+  ["It's refreshing to have a company that is providing organic services for my lawn.", "Sarah Waltman", "Eco Friendly"],
+  ["Nice to have a company like you that we can always depend on.", "Issac Nelson", "Dependable"],
+  ["Very professional & courteous. You always make sure my lawn is weed free.", "Marc Brockhaus", "Professional"],
+  ["Oh my goodness, I am so humbled by your kindness of repairing my gate.", "Evon Siegel", "Going Beyond"],
 ];
-
-export const visitTable = (ctx) => html`
-<table class="tbl">
-  <thead><tr><th scope="col">Visit</th><th scope="col">When</th><th scope="col">What it does for your lawn</th></tr></thead>
-  <tbody>${visits(ctx).map(([n, when, what]) => html`<tr><td>${n}</td><td>${when}</td><td>${what}</td></tr>`)}</tbody>
-</table>`;
 
 export default {
   path: "/",
   title: "Weed Control & Lawn Fertilization in Norman, OK | Pro Spray",
-  description: "Six lawn treatments a year for weed control and fertilization in Norman, Moore and South Oklahoma City. Local and family owned. Every program treatment is guaranteed.",
-  h1: "Weed control and fertilization for Norman, Moore and South OKC lawns",
+  description: "Pro Spray's six step Eco Lawn Service brings superior weed control and fertilization to lawns in Norman, Moore and South Oklahoma City. Every treatment is guaranteed.",
+  h1: "Eco Friendly Lawn Service",
   business: true,
   body: (ctx) => html`
-<div class="hero">
-  <div class="wrap hero-in">
+<section class="hero has-bg">
+  ${pic(ctx, "hero", { cls: "bg", eager: true })}
+  <div class="hero-in">
     <div>
-      <h1>Weed control and fertilization for Norman, Moore and South OKC lawns</h1>
-      <p class="lead">Six visits a year from a local, family-owned crew serving ${towns(ctx)}. Fewer weeds and thicker grass, and every program treatment is guaranteed.</p>
-      <ul class="proof">
-        <li>Family owned and local for ${confirm(ctx, "over 24 years", "The current site says 24 years. What year did Pro Spray start?")}</li>
-        <li>Technicians certified by the State of Oklahoma</li>
-        <li>Re-treated free if a treatment does not do its job</li>
-      </ul>
-      <p><a class="btn btn-primary btn-big" href="#estimate">${ctaWords}</a></p>
+      <h1>Eco Friendly Lawn Service</h1>
+      <p>Pro Spray’s six step Eco Lawn Service provides superior weed control and fertilization by utilizing reduced pesticides and organic blended fertilizer, as compared to our competitors’ 7, 8 or 9 step programs. This is accomplished by using low use rate herbicides and blending long lasting organics into our fertilizer. This all adds up to a beautiful thick green lawn. To learn more, click the button below.</p>
+      <p class="towns">Proudly serving ${towns(ctx)}.</p>
+      <a class="btn" href="${ctx.href("/eco-lawn-service/")}">Learn More</a>
     </div>
-    ${photo(ctx, { file: "home-crew.jpg", w: 1200, h: 900, eager: true, alt: "The Pro Spray crew beside a spray truck on a Norman street", want: "The crew beside a Pro Spray truck on a Norman street, logo on the truck readable" })}
+    <div>
+      <h2><span class="when-open">Get An Estimate!</span><span class="when-wait">Join Our Waiting List</span></h2>
+      ${requestForm(ctx, { look: "glass", service: "lawn-care-program" })}
+    </div>
   </div>
-</div>
+</section>
 
-<div class="sec"><div class="wrap">
-  <h2>Lawn care, one service at a time</h2>
-  <p class="lead">Your lawn needs different things in different months. Most customers start with our <a href="${ctx.href("/lawn-care/")}">lawn spray service</a>, six visits a year, and add what their lawn calls for.</p>
-  ${cards(ctx, ["lawn-care", "weed-control", "lawn-fertilization", "grub-control", "flea-tick-control", "core-aeration"].map((k) => SERVICE_CARDS[k]))}
-  <p style="margin-top:1em">Also: <a href="${ctx.href("/soil-testing/")}">soil testing</a> and <a href="${ctx.href("/mole-cricket-control/")}">mole cricket control</a>. For a whole year of <a href="${ctx.href("/services/")}">turf management</a>, see every lawn service on one page.</p>
-</div></div>
+<section class="why" aria-labelledby="why-h">
+  <div class="wrap">
+    <h2 class="caps" id="why-h">Why Choose Us</h2>
+    <p class="why-lead">To have your lawn look its best, trust Pro Spray Lawn &amp; Pest to get the job done right. We take great pride in the quality of our work and we understand the value of great service.</p>
+    <div class="why-grid">
+      <div class="why-left">
+        <div class="why-item">
+          <h3>Eco Friendly</h3>
+          <p>From our Eco Lawn Service with organic blended fertilizer to the clean burning natural gas that powers our trucks, Pro Spray Lawn &amp; Pest does its part to leave an eco friendly footprint in your neighborhood.</p>
+        </div>
+        <div class="why-item">
+          <h3>Expert Experience</h3>
+          <p>Our technicians receive continuing education and are certified by the State of Oklahoma. With ${confirm(ctx, "over 25 years", "The current site says 24 years in some places and 25 in others. Which is right today?")} of experience, Pro Spray Lawn &amp; Pest has what it takes to get the job done.</p>
+        </div>
+      </div>
+      <div class="why-right">
+        <div class="why-item">
+          <h3>Local Advantage</h3>
+          <p>We are a locally owned and operated business. The money spent with us stays right here supporting our local economy. We specialize in turf specific to our local area.</p>
+        </div>
+        <div class="why-item">
+          <h3>Our Guarantee</h3>
+          <p>All program applications are guaranteed. ${GUARANTEE}</p>
+        </div>
+      </div>
+      <div class="why-photo">${pic(ctx, "technician")}</div>
+    </div>
+  </div>
+</section>
 
-<div class="sec soft"><div class="wrap narrow">
-  <h2>What the six visits do</h2>
-  <p>Weed control comes first and last, when weeds sprout. Fertilization comes in between, when the grass is growing and can use it.</p>
-  ${visitTable(ctx)}
-  <p><a href="${ctx.href("/lawn-care/")}">More about the lawn care program</a></p>
-</div></div>
-
-<div class="sec"><div class="wrap cols">
-  <div>
-    <h2>Why your neighbors use Pro Spray</h2>
-    <ul>
-      <li><strong>A local office.</strong> Call and you reach our office in Norman, not a call center.</li>
-      <li><strong>Certified technicians.</strong> Every technician is certified by the State of Oklahoma and keeps training.</li>
-      <li><strong>Six visits, not nine.</strong> ${confirm(ctx, "Low-rate herbicides and fertilizer blended with long-lasting organics do the work in six visits, where other programs take seven to nine.", "From the current site. Still how Pro Spray describes the program?")}</li>
-      <li><strong>Trucks that run on natural gas.</strong> ${confirm(ctx, "Our spray trucks burn compressed natural gas.", "From the current site. Still true of the fleet?")}</li>
+<section class="say" aria-labelledby="say-h">
+  <div class="say-top has-bg">
+    ${pic(ctx, "blades", { cls: "bg" })}
+    <h2 class="caps" id="say-h">What Our Customers Say</h2>
+    <hr class="rule">
+  </div>
+  <div class="quotes" data-quotes>
+    <ul tabindex="0" aria-label="What our customers say">
+      ${QUOTES.map(([words, who, about]) => html`
+      <li>
+        <blockquote><p>“${words}”</p></blockquote>
+        <div class="who">${personIcon}<div><cite>${who}</cite><span>${about}</span></div></div>
+      </li>`)}
     </ul>
+    <div class="dots">${QUOTES.map(([, who], i) => html`<button type="button" aria-label="Show what ${who} said" aria-current="${i === 0 ? "true" : "false"}"></button>`)}</div>
   </div>
-  <div>
-    <h2>Our guarantee</h2>
-    <p>${guarantee}</p>
-    <h2>Where we work</h2>
-    <p>${towns(ctx)}. <a href="${ctx.href("/service-area/")}">See the service area</a>, or send your address and we will tell you if a route reaches your street.</p>
-  </div>
-</div></div>
-${estimateBlock(ctx, { service: "lawn-care-program" })}`,
+  <div class="wrap narrow">${todo(ctx, "These four quotes and the customers' names are carried over from the current site. Please confirm each customer is still happy to be quoted.")}</div>
+</section>
+
+${servicesTiles(ctx)}
+${servedStrip(ctx)}
+${estimateBand(ctx, { service: "lawn-care-program" })}`,
 };

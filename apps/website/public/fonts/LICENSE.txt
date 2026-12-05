@@ -1,0 +1,9 @@
+The typefaces in this folder are the ones the company's website has always used. Each is published under
+the SIL Open Font License, Version 1.1 (https://openfontlicense.org), which allows them to be used and
+passed on with a site. These are the Latin sets as packaged by Fontsource (https://fontsource.org).
+
+  fauna-one.woff2          Copyright 2013 The Fauna One Project Authors, Reserved Font Name "Fauna"
+  montserrat.woff2         Copyright 2011 The Montserrat Project Authors
+  open-sans.woff2          Copyright 2020 The Open Sans Project Authors
+  raleway.woff2            Copyright 2010 The Raleway Project Authors, Reserved Font Name "Raleway"
+  playfair-display.woff2   Copyright 2017 The Playfair Display Project Authors, Reserved Font Name "Playfair Display"

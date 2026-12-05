@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SITE } from "./src/site.mjs";
+import { OLD_UPLOADS } from "./src/photos.mjs";
 import { FORM_SERVICES } from "./src/services.mjs";
 import { REDIRECTS, htaccess } from "./old-domain.mjs";
 
@@ -86,14 +87,23 @@ function checkSite(dir, { preview }) {
       else if (!existsSync(join(dir, path))) bad(where, `links to ${path}, which is not a file`);
     }
 
-    // Pictures say how big they are (so the page does not jump) and what they show.
+    // Pictures say how big they are (so the page does not jump) and what they show. A picture is the site's
+    // own, or one of the current website's photos that has not been brought over yet (the build counts those,
+    // and the live site is not built while any are left).
+    // The weight is what a phone fetches before anything is scrolled: the page, its script, the typefaces and
+    // the pictures at the top. Pictures further down wait until they are scrolled to.
     let bytes = statSync(file).size;
     for (const src of scripts.filter((s) => s.startsWith(`${base}/`))) files.add(src.slice(base.length));
+    for (const font of new Set(page.match(/fonts\/[a-z-]+\.woff2/g) ?? [])) files.add(`/${font}`);
+    const later = new Set();
     for (const t of tags(page, "img")) {
       for (const need of ["width", "height", "alt"]) if (attr(t, need) == null) bad(where, `a picture has no ${need}: ${t}`);
       const src = attr(t, "src") ?? "";
-      if (src.startsWith(`${base}/`)) files.add(src.slice(base.length)); else bad(where, `a picture comes from somewhere else: ${src}`);
+      const lazy = attr(t, "loading") === "lazy";
+      if (src.startsWith(`${base}/`)) (lazy ? later : files).add(src.slice(base.length));
+      else if (!src.startsWith(OLD_UPLOADS)) bad(where, `a picture comes from somewhere else: ${src}`);
     }
+    for (const f of later) if (!existsSync(join(dir, f))) bad(where, `uses ${f}, which is not there`);
     for (const f of files) {
       if (!existsSync(join(dir, f))) bad(where, `uses ${f}, which is not there`);
       else bytes += statSync(join(dir, f)).size;
@@ -107,13 +117,24 @@ function checkSite(dir, { preview }) {
       const id = attr(t, "id");
       if (!id || !labelled.has(id)) bad(where, `a form box has no label: ${t}`);
     }
-    for (const [name, fill] of [["name", "name"], ["street", "address-line1"], ["zip", "postal-code"], ["phone", "tel"], ["email", "email"]]) {
-      const t = tags(page, "input").find((x) => attr(x, "name") === name);
-      if (t && attr(t, "autocomplete") !== fill) bad(where, `the ${name} box should say autocomplete="${fill}"`);
+    for (const [name, fill] of [["firstName", "given-name"], ["lastName", "family-name"], ["street", "address-line1"], ["zip", "postal-code"], ["phone", "tel"], ["email", "email"]]) {
+      for (const t of tags(page, "input").filter((x) => attr(x, "name") === name)) {
+        if (attr(t, "autocomplete") !== fill) bad(where, `a ${name} box should say autocomplete="${fill}"`);
+      }
     }
-    if (/data-estimate-form/.test(page)) {
-      const offered = tags(page, "input").filter((t) => attr(t, "name") === "services").map((t) => attr(t, "value"));
-      if (offered.join() !== FORM_SERVICES.map((s) => s.key).join()) bad(where, "the form's services are not the list in src/services.mjs");
+    // A page may carry several forms: no two things on it share an id, and every form says what it is for.
+    const ids = (page.match(/\sid="[^"]+"/g) ?? []).map((m) => m.slice(5, -1));
+    for (const id of new Set(ids.filter((x, i) => ids.indexOf(x) !== i))) bad(where, `two things on the page share the id ${id}`);
+    const known = new Set(FORM_SERVICES.map((s) => s.key));
+    for (const t of tags(page, "form")) {
+      const request = /\sdata-form\b/.test(t);
+      if (!request && !/\sdata-apply-form\b/.test(t)) bad(where, `a form does not say where it sends: ${t}`);
+      if (request && !["estimate", "message", "account", "start"].includes(attr(t, "data-kind"))) bad(where, `a form is of a kind Crewdesk does not take: ${t}`);
+      const service = attr(t, "data-service");
+      if (service && !known.has(service)) bad(where, `a form is about ${service}, which is not in src/services.mjs`);
+    }
+    for (const t of tags(page, "input").filter((x) => attr(x, "name") === "services")) {
+      if (!known.has(attr(t, "value"))) bad(where, `the form offers ${attr(t, "value")}, which is not in src/services.mjs`);
     }
 
     // What Google is told in its own format has to parse.
@@ -146,9 +167,18 @@ try {
   if (r.status !== 0) bad("preview", `did not build:\n${r.stderr || r.stdout}`);
   else {
     const info = checkSite(previewDir, { preview: true });
-    for (const path of ["/", "/lawn-care/", "/weed-control/", "/lawn-fertilization/", "/grub-control/", "/flea-tick-control/", "/core-aeration/", "/soil-testing/", "/mole-cricket-control/", "/services/", "/service-area/", "/free-estimate/", "/customers/", "/about/", "/careers/", "/contact/", "/lawn-tips/", "/privacy/", "/terms/", "/thank-you/", "/404/"]) {
+    for (const path of ["/", "/about/", "/services/", "/eco-lawn-service/", "/grub-control/", "/flea-tick-control/", "/mole-cricket-control/", "/core-aeration/", "/soil-test/", "/my-account/", "/contact/", "/employment/", "/start-service/", "/weed-control/", "/lawn-fertilization/", "/service-area/", "/free-estimate/", "/lawn-tips/", "/privacy/", "/terms/", "/thank-you/", "/404/"]) {
       if (!info.pages.some((p) => p.path === path)) bad("preview", `the launch page ${path} is missing`);
     }
+    // The home page follows the company's own: its menu, and its services in its order.
+    const home = readFileSync(join(previewDir, "index.html"), "utf8");
+    const order = (list) => list.map((text) => home.indexOf(text));
+    const menu = order([">About</a>", ">Services</a>", ">My Account</a>", ">Contact Us</a>", ">Employment</a>", ">Account Log In</a>"]);
+    if (menu.some((at, i) => at < 0 || (i && at < menu[i - 1]))) bad("preview /", "the menu is not About, Services, My Account, Contact Us, Employment, Account Log In");
+    const tiles = order(["<span>Lawn Service</span>", "<span>Grub</span>", "<span>Flea &amp; Tick</span>", "<span>Mole Cricket</span>", "<span>Core Aeration</span>", "<span>Soil Test</span>"]);
+    if (tiles.some((at, i) => at < 0 || (i && at < tiles[i - 1]))) bad("preview /", "Our Services is not in the order Lawn Service, Grub, Flea & Tick, Mole Cricket, Core Aeration, Soil Test");
+    if ((home.match(/<form\b[^>]*data-kind="estimate"/g) ?? []).length !== 2) bad("preview /", "the home page should carry the estimate form twice: on the photo and at the foot");
+
     // Every address on the old site goes to a page this site has, each old address once.
     const seen = new Set();
     for (const [from, to] of REDIRECTS) {
@@ -157,7 +187,7 @@ try {
       if (!info.pages.some((p) => p.path === to && !p.noindex)) bad("old-domain redirects", `${from} goes to ${to}, which is not a page`);
     }
     const rules = htaccess();
-    if (!rules.includes(`RewriteRule ^eco-lawn-service/?$ ${SITE.url}/lawn-care/ [R=301,L]`) || !rules.includes(`RewriteRule ^/?$ ${SITE.url}/ [R=301,L]`)) bad("old-domain redirects", "the rules file is not in the shape the old web space needs");
+    if (!rules.includes(`RewriteRule ^about-3/?$ ${SITE.url}/about/ [R=301,L]`) || !rules.includes(`RewriteRule ^/?$ ${SITE.url}/ [R=301,L]`)) bad("old-domain redirects", "the rules file is not in the shape the old web space needs");
   }
 
   // 2. The live site is not built while facts or photos are outstanding…
@@ -192,7 +222,7 @@ try {
     const want = [['<html lang="en" class="has-text"', "open for new customers, with a number to text"], ["405-555-0100", "Crewdesk's phone number"], ["1 Example St", "Crewdesk's address"], ["Norman and Noble", "Crewdesk's towns"], ["Oklahoma license 1234", "the license number"], ["7:30 am", "Crewdesk's hours"], ["https://example.com/reviews", "the reviews link"]];
     for (const [text, what] of want) if (!home.includes(text)) bad("preview with Crewdesk's facts", `the home page does not show ${what}`);
     if (home.includes("447-4390")) bad("preview with Crewdesk's facts", "the home page still shows the site's own phone number");
-    const job = join(factsDir, "careers/lawn-technician-seasonal/index.html");
+    const job = join(factsDir, "employment/lawn-technician-seasonal/index.html");
     if (!existsSync(job)) bad("preview with Crewdesk's facts", "the open job has no page of its own");
     else {
       const page = readFileSync(job, "utf8");
@@ -201,7 +231,7 @@ try {
       if (!page.includes('data-job="00000000-0000-4000-8000-000000000002"')) bad("job page", "its application does not know which job it is for");
     }
     // No login link set in Crewdesk: the button goes where the company's customers log in today.
-    if (!readFileSync(join(factsDir, "customers/index.html"), "utf8").includes('href="https://prospraylawns.manageandpaymyaccount.com/"')) bad("customers page", "has no login button when Crewdesk has no link of its own");
+    if (!readFileSync(join(factsDir, "my-account/index.html"), "utf8").includes('href="https://prospraylawns.manageandpaymyaccount.com/"')) bad("My Account page", "has no login button when Crewdesk has no link of its own");
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true });

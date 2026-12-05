@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
-  WEBSITE_DAYS, WEBSITE_DAY_NAMES, formatPhone, hoursLines, websiteServiceLabel, websiteYardLabel,
+  WEBSITE_DAYS, WEBSITE_DAY_NAMES, formatPhone, hoursLines, websiteKindWords, websiteServiceLabel, websiteYardLabel,
   type WebsiteArea, type WebsiteDay, type WebsiteHours, type WebsiteRequestStatus, type WebsiteSettings,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -11,7 +11,7 @@ import { Empty, ErrorBox } from "@/components/ui";
 
 type Person = { id: string; number: number; name: string; status: string } | null;
 export type SiteRequest = {
-  id: string; kind: "estimate" | "waitlist"; name: string; phone: string; email: string | null; street: string; city: string | null; zip: string | null;
+  id: string; kind: string; name: string; phone: string; email: string | null; street: string; city: string | null; zip: string | null;
   services: string[]; yard: string | null; message: string | null; textConsent: boolean; page: string | null; referrer: string | null; campaign: string | null;
   status: WebsiteRequestStatus; spamReason: string | null; answeredAt: string | null; matchedExisting: boolean; detailsAt: string | null; createdAt: string;
   customer: Person; emailMatch: Person;
@@ -48,8 +48,8 @@ export function SiteSwitches({ home, onSaved }: { home: SiteHome; onSaved: () =>
           <strong>New customers</strong>
           <p className="muted" style={{ margin: "2px 0 0" }}>
             {s.accepting === "open"
-              ? "The website's buttons say “Get my free estimate”."
-              : "The website's buttons say “Join the waiting list”, and each request tags its customer “Wants a spot”."}
+              ? "The website's estimate forms say “Get My Free Estimate!”."
+              : "The website's estimate forms say “Join the Waiting List”, and each of those requests tags its customer “Wants a spot”."}
           </p>
         </div>
         <div className="site-seg" role="group" aria-label="New customers">
@@ -105,7 +105,7 @@ export function SiteRequests({ home, onChanged }: { home: SiteHome; onChanged: (
           <div className="site-req-head">
             <div>
               <strong>{r.name}</strong>{" "}
-              <span className={`badge ${r.kind === "waitlist" ? "warn" : "ok"}`}>{r.kind === "waitlist" ? "Wants a spot" : "Wants an estimate"}</span>
+              <span className={`badge ${r.kind === "waitlist" ? "warn" : "ok"}`}>{websiteKindWords(r.kind).badge}</span>
               <div className="muted">{sentAt(r.createdAt)}{r.status === "new" ? ` · ${waitingFor(r.createdAt)}` : ""}{r.answeredAt ? ` · answered ${sentAt(r.answeredAt)}` : ""}</div>
             </div>
             <div className="row">
@@ -119,7 +119,7 @@ export function SiteRequests({ home, onChanged }: { home: SiteHome; onChanged: (
           </div>
           <dl className="site-req-facts">
             <div><dt>Phone</dt><dd><a href={`tel:${r.phone.replace(/\D/g, "")}`}>{formatPhone(r.phone)}</a> <span className="muted">· {r.textConsent ? "OK to text" : "did not agree to texts"}</span></dd></div>
-            <div><dt>Address</dt><dd>{[r.street, r.city, r.zip].filter(Boolean).join(", ")}</dd></div>
+            {r.street && <div><dt>Address</dt><dd>{[r.street, r.city, r.zip].filter(Boolean).join(", ")}</dd></div>}
             {r.email && <div><dt>Email</dt><dd><a href={`mailto:${r.email}`}>{r.email}</a></dd></div>}
             {(r.services.length > 0 || r.yard) && <div><dt>Asked about</dt><dd>{[r.services.map(websiteServiceLabel).join(", "), websiteYardLabel(r.yard)].filter(Boolean).join(" · ")}</dd></div>}
             {r.message && <div><dt>They wrote</dt><dd style={{ whiteSpace: "pre-wrap" }}>{r.message}</dd></div>}
@@ -230,7 +230,7 @@ export function SiteFacts({ home, onSaved }: { home: SiteHome; onSaved: () => vo
       <label>
         Customer login link
         <input type="url" value={loginUrl} onChange={(e) => { setSaved(false); setLoginUrl(e.target.value); }} placeholder="https://" />
-        <span className="muted field-hint">Where the website's “Customer login” button goes. Leave it empty and the website keeps the login link it was built with.</span>
+        <span className="muted field-hint">Where the website's “Account Log In” buttons go. Leave it empty and the website keeps the login link it was built with.</span>
       </label>
 
       <ErrorBox error={act.error} />

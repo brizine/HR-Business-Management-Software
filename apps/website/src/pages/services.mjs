@@ -1,38 +1,20 @@
 import { html } from "../html.mjs";
-import { cards, confirm, estimateBlock, opener, towns } from "../parts.mjs";
-import { SERVICE_CARDS } from "../service.mjs";
-
-const YEAR = (ctx) => [
-  [confirm(ctx, "Late winter", "When does each service run through the year?"), "Visit 1 of the lawn care program: weed control before spring weeds sprout."],
-  [confirm(ctx, "Spring"), "Visit 2: weed control again. Grub control goes down. Flea and tick treatments start."],
-  [confirm(ctx, "Late spring and summer"), "Visits 3, 4 and 5: fertilization, with weeds treated as needed. Core aeration. Mole cricket control. Flea and tick treatments continue every 5 to 7 weeks."],
-  [confirm(ctx, "Fall"), "Visit 6: weed control before winter weeds sprout. The last flea and tick treatment."],
-  ["Any time", "Soil testing, when a lawn is not responding."],
-];
+import { estimateBand, servedStrip, servicesTiles } from "../parts.mjs";
 
 export default {
   path: "/services/",
-  title: "Turf Management & Lawn Services in Norman, OK | Pro Spray",
-  description: "Every Pro Spray lawn service in one place: weed control, fertilization, grub control, flea and tick, core aeration, soil testing and mole cricket control, and when each happens.",
-  h1: "Turf management: every lawn service, through the year",
+  title: "Lawn Services in Norman, OK | Pro Spray Lawn & Pest",
+  description: "Lawn service, grub control, flea & tick control, mole cricket control, core aeration and soil testing from Pro Spray Lawn & Pest in Norman, Moore and South Oklahoma City.",
+  h1: "Our Services",
   crumb: "Services",
   body: (ctx) => html`
-${opener(ctx, { h1: "Turf management: every lawn service, through the year", lead: `Turf management means looking after the grass itself: feeding it, keeping weeds and pests out of it, and fixing the soil under it. These are the services Pro Spray offers in ${towns(ctx)}, and when each one happens.` })}
-<div class="sec"><div class="wrap">
-  <h2>The services</h2>
-  ${cards(ctx, Object.values(SERVICE_CARDS))}
-</div></div>
-<div class="sec soft"><div class="wrap narrow">
-  <h2>The year on your lawn</h2>
-  <table class="tbl">
-    <thead><tr><th scope="col">When</th><th scope="col">What happens</th></tr></thead>
-    <tbody>${YEAR(ctx).map(([when, what]) => html`<tr><td>${when}</td><td>${what}</td></tr>`)}</tbody>
-  </table>
-</div></div>
-<div class="sec"><div class="wrap narrow">
-  <h2>Home lawns, and more</h2>
-  <p>Most of our work is home lawns. ${confirm(ctx, "For a business property, a rental or a shared green space, call us and we will tell you what we can do.", "Does Pro Spray take commercial and HOA work?")}</p>
-  <p>Pro Spray treats lawns. ${confirm(ctx, "We do not mow, and we do not treat inside homes.", "Confirm what Pro Spray does not do.")}</p>
-</div></div>
-${estimateBlock(ctx)}`,
+${servicesTiles(ctx, { main: true })}
+${servedStrip(ctx)}
+<section class="sec"><div class="wrap narrow copy">
+  <h2>Complete Care for Your Lawn</h2>
+  <p>Everything starts with our <a href="${ctx.href("/eco-lawn-service/")}">Eco Lawn Service</a>: six timely scheduled treatments a year that combine <a href="${ctx.href("/weed-control/")}">weed control</a> and <a href="${ctx.href("/lawn-fertilization/")}">organic blended fertilizer</a> to make your lawn lush, green and weed free.</p>
+  <p>From there, add the treatments your lawn calls for. <a href="${ctx.href("/grub-control/")}">Grub control</a> protects the roots of your grass. Our <a href="${ctx.href("/flea-tick-control/")}">flea &amp; tick program</a> lets your family and pets enjoy the yard. <a href="${ctx.href("/mole-cricket-control/")}">Mole cricket control</a> stops a destructive pest before the damage gets out of hand. <a href="${ctx.href("/core-aeration/")}">Core aeration</a> relieves compacted soil, and a <a href="${ctx.href("/soil-test/")}">soil test</a> tells us exactly what your lawn needs.</p>
+  <p>All program applications are guaranteed.</p>
+</div></section>
+${estimateBand(ctx)}`,
 };

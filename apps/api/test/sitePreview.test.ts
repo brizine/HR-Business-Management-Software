@@ -20,6 +20,8 @@ beforeAll(async () => {
   writeFileSync(join(dir, "404.html"), "<h1>That page is not here</h1>");
   writeFileSync(join(dir, "app.0123abcdef.js"), "console.log(1)");
   writeFileSync(join(dir, "logo.png"), "png");
+  mkdirSync(join(dir, "fonts"), { recursive: true });
+  writeFileSync(join(dir, "fonts/raleway.woff2"), "font");
   writeFileSync(join(scratch, "secret.txt"), "outside the preview");
   app = Fastify();
   await app.register(createSitePreview({ dir, websiteDir }).routes);
@@ -55,10 +57,13 @@ describe("serving the preview", () => {
     expect(js.headers["content-type"]).toContain("text/javascript");
     expect(js.headers["cache-control"]).toContain("immutable");
     expect((await get("/site-preview/logo.png")).headers["content-type"]).toBe("image/png");
+    const font = await get("/site-preview/fonts/raleway.woff2");
+    expect(font.headers["content-type"]).toBe("font/woff2");
+    expect(font.headers["cache-control"]).toContain("max-age=604800");
   });
 
   it("answers a page that isn't there with the site's own not-found page", async () => {
-    const res = await get("/site-preview/eco-lawn-service/");
+    const res = await get("/site-preview/no-such-page/");
     expect(res.statusCode).toBe(404);
     expect(res.body).toContain("That page is not here");
     expect(res.headers["x-robots-tag"]).toBe("noindex, nofollow");
@@ -117,7 +122,7 @@ describe("building the preview with Crewdesk's facts", () => {
     expect(home).toContain('content="noindex, nofollow"');
     // Open for new customers: the page is built without the waiting-list mark.
     expect(home).toMatch(/<html lang="en" class=""/);
-    expect(readFileSync(join(dir, "careers/route-technician/index.html"), "utf8")).toContain("Route Technician");
+    expect(readFileSync(join(dir, "employment/route-technician/index.html"), "utf8")).toContain("Route Technician");
     expect(JSON.parse(readFileSync(join(dir, "build.json"), "utf8")).factsFrom).toBe("Crewdesk");
   }, 30_000);
 

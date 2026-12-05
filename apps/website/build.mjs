@@ -43,7 +43,7 @@ const { facts, source } = await loadFacts({ api: factsUrl, company, off, file })
 const jobs = await loadJobs({ api: factsUrl, company, off, file });
 
 // The style sheet goes inside every page; the script gets a name that changes when it does, so browsers can keep it for good.
-const css = readFileSync(join(here, "src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").replace(/\s*([{};,])\s*/g, "$1").replace(/;}/g, "}").trim();
+const css = readFileSync(join(here, "src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").replace(/\s*([{};,])\s*/g, "$1").replace(/;}/g, "}").replaceAll("__BASE__", base).trim();
 const js = readFileSync(join(here, "src/app.js"), "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).map((l) => l.replace(/^\s+/, "")).filter(Boolean).join("\n");
 const script = `app.${createHash("sha256").update(js).digest("hex").slice(0, 10)}.js`;
 
@@ -131,7 +131,7 @@ renameSync(out, dest);
 rmSync(`${dest}.old`, { recursive: true, force: true });
 
 if (args.has("--serve")) {
-  const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".xml": "application/xml", ".txt": "text/plain; charset=utf-8", ".json": "application/json" };
+  const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".xml": "application/xml", ".txt": "text/plain; charset=utf-8", ".json": "application/json" };
   createServer((req, res) => {
     let path = decodeURIComponent(new URL(req.url, "http://x").pathname);
     if (base && !path.startsWith(`${base}/`)) { res.writeHead(302, { Location: `${base}/` }); return res.end(); }

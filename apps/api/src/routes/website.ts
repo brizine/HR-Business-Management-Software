@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
   WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicantSchema, areaForZip, customerName, hoursLines, splitName,
-  websiteGuardSchema, websiteRequestDetailsSchema, websiteRequestSchema, websiteServiceLabel, websiteSettings, websiteSettingsSchema,
+  websiteGuardSchema, websiteKindWords, websiteRequestDetailsSchema, websiteRequestSchema, websiteServiceLabel, websiteSettings, websiteSettingsSchema,
   websiteSpamReason, websiteYardLabel, type WebsiteRequestStatus, type WebsiteSettings,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -78,11 +78,12 @@ export async function previewFacts(): Promise<SiteFacts | null> {
 
 /** What the request says, for the customer's timeline. */
 function requestNote(r: Pick<Request, "kind" | "street" | "zip" | "phone" | "email" | "services" | "yard" | "message" | "textConsent" | "page" | "referrer" | "campaign">) {
-  const lines = [r.kind === "waitlist" ? "Website request: wants a spot on the waiting list." : "Website request: wants a free estimate."];
+  const lines = [websiteKindWords(r.kind).note];
   const wants = [r.services.map(websiteServiceLabel).join(", "), websiteYardLabel(r.yard)].filter(Boolean).join(". ");
   if (wants) lines.push(`Asked about: ${wants}.`);
   if (r.message) lines.push(`"${r.message}"`);
-  lines.push(`Address: ${[r.street, r.zip].filter(Boolean).join(", ")}. Phone: ${r.phone}.${r.email ? ` Email: ${r.email}.` : ""}`);
+  const address = [r.street, r.zip].filter(Boolean).join(", ");
+  lines.push(`${address ? `Address: ${address}. ` : ""}Phone: ${r.phone}.${r.email ? ` Email: ${r.email}.` : ""}`);
   lines.push(r.textConsent ? "Agreed to texts about this request." : "Did not agree to texts.");
   const from = [r.page ? `page ${r.page}` : "", r.referrer ? `came from ${r.referrer}` : "", r.campaign ? `ad tags ${r.campaign}` : ""].filter(Boolean).join("; ");
   if (from) lines.push(`Sent from ${from}.`);
@@ -116,7 +117,7 @@ async function fileRequest(tx: Tx, company: Company, r: Request) {
     const theirs = await tx.select({ id: properties.id, street: properties.street }).from(propertyAssignments)
       .innerJoin(properties, eq(properties.id, propertyAssignments.propertyId))
       .where(and(eq(propertyAssignments.customerId, known.id), isNull(propertyAssignments.endDate)));
-    propertyId = theirs.find((p) => sameStreet(p.street, r.street))?.id ?? null;
+    propertyId = (r.street && theirs.find((p) => sameStreet(p.street, r.street))?.id) || null;
   } else {
     const { firstName, lastName } = splitName(r.name);
     const city = areaForZip(s.areas, r.zip)?.city ?? null;
@@ -124,13 +125,16 @@ async function fileRequest(tx: Tx, company: Company, r: Request) {
     const number = await nextCustomerNumber(tx, companyId);
     [customer] = await tx.insert(customers).values({
       companyId, number, firstName, lastName, phone: r.phone, email: r.email, source: "Website", status: "lead",
-      billingStreet: r.street, billingCity: city, billingState: state, billingZip: r.zip,
+      billingStreet: r.street || null, billingCity: city, billingState: state, billingZip: r.zip,
       // Texts only where they agreed to them.
       delivery: r.textConsent ? ["text"] : ["email"],
     }).returning();
-    const [prop] = await tx.insert(properties).values({ companyId, street: r.street, city, state, zip: r.zip }).returning();
-    await assignCustomer(tx, { companyId, propertyId: prop.id, customerId: customer.id, role: "bill_to", startDate: await companyToday(companyId) });
-    propertyId = prop.id;
+    // A message from the Contact Us page may come without an address: a lead, and no property.
+    if (r.street) {
+      const [prop] = await tx.insert(properties).values({ companyId, street: r.street, city, state, zip: r.zip }).returning();
+      await assignCustomer(tx, { companyId, propertyId: prop.id, customerId: customer.id, role: "bill_to", startDate: await companyToday(companyId) });
+      propertyId = prop.id;
+    }
   }
   if (r.kind === "waitlist") {
     const tagId = await wantsASpotTag(tx, companyId);
@@ -141,7 +145,17 @@ async function fileRequest(tx: Tx, company: Company, r: Request) {
     }
   }
   const [note] = await tx.insert(customerNotes).values({ companyId, customerId: customer.id, kind: "note", body: requestNote(r) }).returning();
-  return { customerId: customer.id, propertyId, matchedExisting: !!known, noteId: note.id, madeProperty: !known ? propertyId : null };
+  return {
+    customerId: customer.id, propertyId, matchedExisting: !!known, noteId: note.id, madeProperty: !known ? propertyId : null,
+    emailMatchCustomerId: r.email ? await otherCustomerWithEmail(tx, companyId, customer.id, r.email) : null,
+  };
+}
+
+/** Another customer who already has this email (the office is told, so one person is not kept twice). */
+async function otherCustomerWithEmail(tx: Tx, companyId: string, customerId: string, email: string) {
+  const [other] = await tx.select({ id: customers.id }).from(customers)
+    .where(and(eq(customers.companyId, companyId), ne(customers.id, customerId), or(sql`lower(${customers.email}) = ${email}`, sql`lower(${customers.billingEmail}) = ${email}`))).limit(1);
+  return other?.id ?? null;
 }
 
 /** The public side: what the website reads and what its forms send. No sign-in; every company fact here is already public. */
@@ -167,23 +181,26 @@ export const publicWebsiteRoutes: FastifyPluginAsync = async (app) => {
     if (!c || !s.enabled) throw new HttpError(503, "Requests from the website are not switched on", "website_off");
     if (body.elapsedMs != null && body.elapsedMs < WEBSITE_MIN_FILL_MS && !body.trap?.trim()) throw new HttpError(400, "Please send that once more", "too_fast");
     const token = randomBytes(24).toString("hex");
-    const spamReason = websiteSpamReason({ trap: body.trap, elapsedMs: body.elapsedMs, texts: [body.name, body.street] });
-    const kind = s.accepting === "waitlist" ? "waitlist" : "estimate";
+    const street = body.street ?? "";
+    const spamReason = websiteSpamReason({ trap: body.trap, elapsedMs: body.elapsedMs, texts: [body.name, street] });
+    // An estimate asked for while the routes are full is a place on the waiting list; the other forms are what they say.
+    const kind = body.kind !== "estimate" ? body.kind : s.accepting === "waitlist" ? "waitlist" : "estimate";
+    const services = body.services?.length ? body.services : body.service ? [body.service] : [];
 
     // The same phone and street a moment ago: that request again, with a fresh pass for step two.
     const [again] = await db.select().from(websiteRequests)
       .where(and(eq(websiteRequests.companyId, c.id), eq(websiteRequests.phone, body.phone), gt(websiteRequests.createdAt, new Date(Date.now() - SAME_REQUEST_MS))))
       .orderBy(desc(websiteRequests.createdAt)).limit(1);
-    if (again && sameStreet(again.street, body.street)) {
+    if (again && again.kind === kind && sameStreet(again.street, street)) {
       await db.update(websiteRequests).set({ tokenHash: hashToken(token) }).where(eq(websiteRequests.id, again.id));
       return { id: again.id, token, kind: again.kind };
     }
 
     const filed = await db.transaction(async (tx) => {
       const [r] = await tx.insert(websiteRequests).values({
-        companyId: c.id, kind, name: body.name, phone: body.phone, street: body.street, zip: body.zip ?? null,
+        companyId: c.id, kind, name: body.name, phone: body.phone, street, zip: body.zip ?? null,
         city: areaForZip(s.areas, body.zip)?.city ?? null,
-        services: body.service ? [body.service] : [],
+        email: body.email ?? null, yard: body.yard ?? null, message: body.message || null, services,
         textConsent: body.textConsent, textConsentAt: body.textConsent ? new Date() : null, textConsentWording: body.textConsent ? body.consentWording ?? null : null,
         page: body.page ?? null, referrer: body.referrer ?? null, campaign: body.campaign ?? null,
         status: spamReason ? "spam" : "new", spamReason, tokenHash: hashToken(token),
@@ -198,8 +215,8 @@ export const publicWebsiteRoutes: FastifyPluginAsync = async (app) => {
       if (filed.madeProperty) void placeProperty(c.id, filed.madeProperty);
       notify(c.id, await staffWithRole(c.id, "manager", AREA), {
         category: "customers",
-        title: kind === "waitlist" ? "Website: someone wants a spot" : "Website: someone wants an estimate",
-        body: `${body.name}, ${[body.street, body.zip].filter(Boolean).join(", ")}. ${body.phone}`,
+        title: websiteKindWords(kind).notice,
+        body: `${[body.name, [street, body.zip].filter(Boolean).join(", ")].filter(Boolean).join(", ")}. ${body.phone}`,
         link: { screen: "website-requests" },
       });
     }
@@ -221,9 +238,7 @@ export const publicWebsiteRoutes: FastifyPluginAsync = async (app) => {
         const [mine] = await tx.select().from(customers).where(eq(customers.id, r.customerId));
         // A lead this request made takes the email; a customer already on file keeps what the office has for them.
         if (mine && !r.matchedExisting && !mine.email) await tx.update(customers).set({ email: body.email, updatedAt: new Date() }).where(eq(customers.id, mine.id));
-        const [other] = await tx.select({ id: customers.id }).from(customers)
-          .where(and(eq(customers.companyId, r.companyId), ne(customers.id, r.customerId), or(sql`lower(${customers.email}) = ${body.email}`, sql`lower(${customers.billingEmail}) = ${body.email}`))).limit(1);
-        set.emailMatchCustomerId = other?.id ?? null;
+        set.emailMatchCustomerId = await otherCustomerWithEmail(tx, r.companyId, r.customerId, body.email);
       }
       await tx.update(websiteRequests).set(set).where(eq(websiteRequests.id, r.id));
       if (r.noteId) await tx.update(customerNotes).set({ body: requestNote({ ...r, ...set } as Request) }).where(eq(customerNotes.id, r.noteId));

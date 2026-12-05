@@ -18,3 +18,6 @@ crewdesk-startup.log
 apps/website/dist-preview
 apps/website/dist-preview.*
 apps/website/dist.*
+
+# The company photos are brought over at build time (apps/website/fetch-photos.mjs), never kept here
+apps/website/public/photos

@@ -163,7 +163,7 @@ describe("a request from the website", () => {
     const tl = (await call("GET", `/customers/${ID.dana}/timeline?kinds=note`, "office")).body;
     const note = (tl.items ?? tl).find((i: any) => i.kind === "note");
     expect(note.body).toContain("wants a spot on the waiting list");
-    expect(note.body).toContain("Asked about: Weed control.");
+    expect(note.body).toContain("Asked about: Weed Control.");
     expect(note.body).toContain("Agreed to texts");
     expect(note.body).toContain("page /weed-control/");
   });
@@ -180,7 +180,7 @@ describe("a request from the website", () => {
     const tl = (await call("GET", `/customers/${ID.dana}/timeline?kinds=note`, "office")).body;
     const notes = (tl.items ?? tl).filter((i: any) => i.kind === "note");
     expect(notes).toHaveLength(1);
-    expect(notes[0].body).toContain("Asked about: Weed control, Fertilization. Whole yard.");
+    expect(notes[0].body).toContain("Asked about: Weed Control, Fertilization. Front and back yard.");
     expect(notes[0].body).toContain('"Gate on the left side."');
   });
 
@@ -228,6 +228,66 @@ describe("a request from the website", () => {
     const row = (await list()).find((x) => x.id === r.body.id);
     expect(row.emailMatch).toMatchObject({ id: ID.dana, name: "Dana Whitfield" });
     expect(row.customer.id).not.toBe(ID.dana);
+  });
+});
+
+describe("the site's other forms", () => {
+  it("takes the whole estimate form in one step: email, yard and a note with the name and address", async () => {
+    const r = await ask({ name: "Olin Marsh", street: "77 Birch Ct", phone: phone(41), email: "Olin@Example.com", yard: "front", message: "Dog in the back yard.", service: "grub-control" });
+    expect(r.status).toBe(200);
+    const row = (await list()).find((x) => x.id === r.body.id);
+    expect(row).toMatchObject({ kind: "estimate", email: "olin@example.com", yard: "front", message: "Dog in the back yard.", services: ["grub-control"], emailMatch: null });
+    const c = await customer(row.customer.id);
+    expect(c).toMatchObject({ email: "olin@example.com", status: "lead", billingStreet: "77 Birch Ct" });
+    const tl = (await call("GET", `/customers/${row.customer.id}/timeline?kinds=note`, "office")).body;
+    const note = (tl.items ?? tl).find((i: any) => i.kind === "note");
+    expect(note.body).toContain("wants a free estimate");
+    expect(note.body).toContain("Asked about: Grub Control. Front yard only.");
+    expect(note.body).toContain("Email: olin@example.com.");
+  });
+
+  it("says when the email sent with the form is already another customer's", async () => {
+    const r = await ask({ name: "Olin Marsh Jr", street: "78 Birch Ct", phone: phone(42), email: "olin@example.com" });
+    const row = (await list()).find((x) => x.id === r.body.id);
+    expect(row.emailMatch).toMatchObject({ name: "Olin Marsh" });
+  });
+
+  it("files a message from the Contact Us page with no address: a lead, no property, no tag", async () => {
+    expect((await ask({ kind: "message", name: "Rosa Lind", street: undefined, zip: undefined, phone: phone(43), email: "rosa@example.com" })).status).toBe(400);
+    const r = await ask({ kind: "message", name: "Rosa Lind", street: undefined, zip: undefined, phone: phone(43), email: "rosa@example.com", message: "Do you treat for armyworms?" });
+    expect(r.status).toBe(200);
+    expect(r.body.kind).toBe("message");
+    const row = (await list()).find((x) => x.id === r.body.id);
+    expect(row).toMatchObject({ kind: "message", street: "", propertyId: null, message: "Do you treat for armyworms?" });
+    const c = await customer(row.customer.id);
+    expect(c).toMatchObject({ firstName: "Rosa", lastName: "Lind", status: "lead", source: "Website", billingStreet: null, tagIds: [] });
+    expect((await pool.query("select 1 from property_assignments where customer_id = $1", [row.customer.id])).rowCount).toBe(0);
+    const tl = (await call("GET", `/customers/${row.customer.id}/timeline?kinds=note`, "office")).body;
+    const note = (tl.items ?? tl).find((i: any) => i.kind === "note");
+    expect(note.body).toContain("Website message from the Contact Us page.");
+    expect(note.body).toContain('"Do you treat for armyworms?"');
+    expect(note.body).not.toContain("Address:");
+    await flushNotifications();
+    const items = (await call("GET", "/notifications", "office")).body.items as any[];
+    expect(items.find((i) => i.title === "Website: someone sent a message").body).toContain("Rosa Lind. ");
+  });
+
+  it("keeps a request for an online account, and one to start service with the services ticked, as what they are", async () => {
+    await call("PUT", "/website/settings", "office", { accepting: "waitlist" });
+    const account = await ask({ kind: "account", name: "Pat Rowe", street: "9 Cedar Ln", phone: phone(44), email: "pat@example.com" });
+    const start = await ask({ kind: "start", name: "Sam Yoder", street: "10 Cedar Ln", phone: phone(45), email: "sam@example.com", services: ["lawn-care-program", "core-aeration"] });
+    await call("PUT", "/website/settings", "office", { accepting: "open" });
+    expect((await ask({ kind: "start", name: "Sam Yoder", street: "", phone: phone(46) })).status).toBe(400);
+    const rows = await list();
+    const a = rows.find((x) => x.id === account.body.id), b = rows.find((x) => x.id === start.body.id);
+    // Not a place on the waiting list, even while the company is full.
+    expect(a).toMatchObject({ kind: "account", street: "9 Cedar Ln" });
+    expect(b).toMatchObject({ kind: "start", services: ["lawn-care-program", "core-aeration"] });
+    expect((await customer(a.customer.id)).tagIds).toEqual([]);
+    const tl = (await call("GET", `/customers/${b.customer.id}/timeline?kinds=note`, "office")).body;
+    const note = (tl.items ?? tl).find((i: any) => i.kind === "note");
+    expect(note.body).toContain("wants to start service");
+    expect(note.body).toContain("Asked about: Eco Lawn Service, Core Aeration.");
   });
 });
 

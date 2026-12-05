@@ -13,16 +13,19 @@ export type WebsiteAccepting = (typeof WEBSITE_ACCEPTING)[number];
 /** The tag a waiting-list request puts on its customer. Not "Waiting list": that already means work orders with no date. */
 export const WANTS_A_SPOT_TAG = "Wants a spot";
 
-/** What a visitor can tick on the request form. */
+/**
+ * The services a request can be about, named and ordered as the company's website shows them. The two
+ * at the end have pages of their own on the site but are part of the Eco Lawn Service.
+ */
 export const WEBSITE_SERVICES = [
-  { key: "lawn-care-program", label: "Six-visit lawn care program" },
-  { key: "weed-control", label: "Weed control" },
+  { key: "lawn-care-program", label: "Eco Lawn Service" },
+  { key: "grub-control", label: "Grub Control" },
+  { key: "flea-tick", label: "Flea & Tick Control" },
+  { key: "mole-cricket", label: "Mole Cricket Control" },
+  { key: "core-aeration", label: "Core Aeration" },
+  { key: "soil-testing", label: "Soil Test" },
+  { key: "weed-control", label: "Weed Control" },
   { key: "fertilization", label: "Fertilization" },
-  { key: "grub-control", label: "Grub control" },
-  { key: "flea-tick", label: "Flea and tick" },
-  { key: "core-aeration", label: "Core aeration" },
-  { key: "soil-testing", label: "Soil testing" },
-  { key: "mole-cricket", label: "Mole cricket control" },
 ] as const;
 export type WebsiteServiceKey = (typeof WEBSITE_SERVICES)[number]["key"];
 const SERVICE_KEYS = WEBSITE_SERVICES.map((s) => s.key) as [WebsiteServiceKey, ...WebsiteServiceKey[]];
@@ -30,7 +33,7 @@ export const websiteServiceLabel = (key: string) => WEBSITE_SERVICES.find((s) =>
 
 export const WEBSITE_YARDS = [
   { key: "front", label: "Front yard only" },
-  { key: "whole", label: "Whole yard" },
+  { key: "whole", label: "Front and back yard" },
 ] as const;
 export type WebsiteYard = (typeof WEBSITE_YARDS)[number]["key"];
 export const websiteYardLabel = (key: string | null | undefined) => WEBSITE_YARDS.find((y) => y.key === key)?.label ?? "";
@@ -141,21 +144,46 @@ const tenDigits = (v: string) => {
 };
 
 /**
- * Step one of the site's request form: enough to call or text back. It is saved the moment the visitor taps
- * Continue, so a request is never lost to a second screen.
+ * What a form on the site can be for. "estimate" is the estimate form on every page (saved as "waitlist"
+ * while the company is full); the others are the site's Contact, Request Online Account and Start Service forms.
+ */
+export const WEBSITE_FORM_KINDS = ["estimate", "message", "account", "start"] as const;
+export type WebsiteFormKind = (typeof WEBSITE_FORM_KINDS)[number];
+/** What a saved request is: what the form was for, with "waitlist" for an estimate asked while full. */
+export const WEBSITE_REQUEST_KINDS = ["estimate", "waitlist", "message", "account", "start"] as const;
+export type WebsiteRequestKind = (typeof WEBSITE_REQUEST_KINDS)[number];
+const KIND_WORDS: Record<WebsiteRequestKind, { badge: string; note: string; notice: string }> = {
+  estimate: { badge: "Wants an estimate", note: "Website request: wants a free estimate.", notice: "Website: someone wants an estimate" },
+  waitlist: { badge: "Wants a spot", note: "Website request: wants a spot on the waiting list.", notice: "Website: someone wants a spot" },
+  message: { badge: "Sent a message", note: "Website message from the Contact Us page.", notice: "Website: someone sent a message" },
+  account: { badge: "Wants an online account", note: "Website request: wants an online account.", notice: "Website: someone wants an online account" },
+  start: { badge: "Wants to start service", note: "Website request: wants to start service.", notice: "Website: someone wants to start service" },
+};
+/** The words for a request's kind: the badge on the office's list, the first line of the timeline note, the notification. */
+export const websiteKindWords = (kind: string) => KIND_WORDS[(WEBSITE_REQUEST_KINDS as readonly string[]).includes(kind) ? (kind as WebsiteRequestKind) : "estimate"];
+
+/**
+ * A form sent from the site. The estimate form's first boxes are enough to call or text back, and the rest
+ * (email, yard, a note) can come with them or be added a moment later (see the details schema below).
+ * Only a message from the Contact Us page may come without a street address.
  */
 export const websiteRequestSchema = z.object({
   /** Which company, where one Crewdesk serves several. */
   company: z.string().uuid().optional(),
+  kind: z.enum(WEBSITE_FORM_KINDS).default("estimate"),
   name: z.string().trim().min(2, "Enter your name").max(120),
-  street: z.string().trim().min(4, "Enter your street address").max(200),
+  street: z.string().trim().max(200).optional(),
   zip: z.string().trim().regex(/^\d{5}(-\d{4})?$/, "Enter a 5-digit ZIP").optional().or(z.literal("").transform(() => undefined)),
   phone: z.string().trim().max(40).refine(tenDigits, "Enter a 10-digit phone number").transform((v) => normalizePhone(v)),
+  email: z.string().trim().toLowerCase().max(254).email("Enter a valid email").optional().or(z.literal("").transform(() => undefined)),
+  yard: z.enum(["front", "whole"]).nullable().optional(),
+  message: z.string().trim().max(2000).optional(),
   /** They ticked "text me about my estimate", and the words they agreed to. */
   textConsent: z.boolean().default(false),
   consentWording: z.string().trim().max(600).optional(),
-  /** The service the page they were on is about, ticked for them on step two. */
+  /** The service the page they were on is about, or the ones they ticked on the Start Service form. */
   service: z.enum(SERVICE_KEYS).optional(),
+  services: z.array(z.enum(SERVICE_KEYS)).max(SERVICE_KEYS.length).optional(),
   /** Where the request came from: the page, the site that sent them, and an ad's campaign tags. */
   page: z.string().trim().max(300).optional(),
   referrer: z.string().trim().max(500).optional(),
@@ -164,6 +192,9 @@ export const websiteRequestSchema = z.object({
   elapsedMs: z.number().int().nonnegative().max(86_400_000 * 7).optional(),
   /** A box people never see; only programs fill it in. */
   trap: z.string().max(300).optional(),
+}).superRefine((v, ctx) => {
+  if (v.kind !== "message" && (v.street ?? "").length < 4) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["street"], message: "Enter your street address" });
+  if (v.kind === "message" && !(v.message ?? "").trim()) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["message"], message: "Tell us how we can help" });
 });
 export type WebsiteRequestInput = z.infer<typeof websiteRequestSchema>;
 

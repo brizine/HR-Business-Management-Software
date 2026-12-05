@@ -1,37 +1,26 @@
 import { html } from "../html.mjs";
-import { confirm } from "../parts.mjs";
-import { priceWords, servicePage } from "../service.mjs";
+import { GUARANTEE, figure } from "../parts.mjs";
+import { service } from "../service.mjs";
 
-export default servicePage({
+export default service({
   path: "/lawn-fertilization/",
   title: "Lawn Fertilization in Norman, Moore & South OKC | Pro Spray",
-  description: "Lawn fertilization in Norman, Moore and South Oklahoma City: three feedings through the growing season with fertilizer blended with organics. Part of a six-visit program.",
-  h1: "Lawn fertilization in Norman, Moore and South Oklahoma City",
-  crumb: "Lawn fertilization",
-  trail: [["/lawn-care/", "Lawn care"]],
-  formKey: "fertilization",
-  answer: () => "Fertilization feeds your lawn three times through the growing season, on visits 3, 4 and 5 of the six-visit program. The fertilizer is blended with organic biosolids, which release slowly and keep the grass fed between visits.",
-  included: (ctx) => html`
-    <ul>
-      <li><strong>Three feedings, late spring to late summer.</strong> That is when bermudagrass is growing and can use them.</li>
-      <li><strong>Fertilizer blended with organic biosolids.</strong> The organic part breaks down slowly, so the lawn is fed for weeks.</li>
-      <li><strong>Weeds treated on the same visit,</strong> as needed, and a check for pest damage on visits 4 and 5.</li>
-    </ul>
-    <p>If a lawn does not respond, a <a href="${ctx.href("/soil-testing/")}">soil test</a> shows what is missing.</p>`,
-  see: (ctx) => html`
-    <ul>
-      <li>Greener grass in ${confirm(ctx, "about two weeks", "Right for the fertilizer used?")}, given rain or watering.</li>
-      <li>Thicker turf by late summer. Thick grass shades the soil and leaves weeds less room.</li>
-      <li>Steady color between visits, without the surge of growth that quick-release fertilizer brings.</li>
-    </ul>`,
-  price: (ctx) => priceWords(ctx, html`<p>${confirm(ctx, "Fertilization is sold as part of the six-visit program, so the feeding and the weed control work together.", "Is fertilization sold on its own, or only in the program?")}</p>`),
-  questions: (ctx) => [
-    ["Why only three feedings?", html`${confirm(ctx, "Bermudagrass grows from late spring to early fall and uses fertilizer then. Fed in winter, the fertilizer goes to the weeds.", "Is this how Pro Spray explains the schedule?")}`],
-    ["What are organic biosolids?", html`${confirm(ctx, "An organic fertilizer made from solids recovered at water treatment plants, treated and dried into granules. It releases nutrients slowly and adds organic matter to the soil.", "How does Pro Spray describe biosolids to customers?")}`],
-    ["Do I need to water it in?", html`${confirm(ctx, "The note left after each visit says whether to water and when.", "Is watering advice left with each visit?")}`],
-    ["Will fertilizer burn my lawn in summer?", html`${confirm(ctx, "Slow-release fertilizer applied at label rates feeds over weeks and is far less likely to burn than quick-release fertilizer.", "Comfortable with this wording?")}`],
-    ["What if the lawn does not green up?", "Tell us within 30 days and we re-treat at no charge. If it still lags, a soil test usually shows why."],
-  ],
-  related: ["lawn-care", "weed-control", "soil-testing", "core-aeration"],
-  photo: { file: "fertilization-spreader.jpg", w: 1200, h: 800, alt: "A Pro Spray technician spreading fertilizer on a lawn in Moore", want: "A technician with a spreader on a lawn in summer, green grass in the frame" },
+  description: "Custom fertilizer blended with long lasting organics for a thick, green lawn. Lawn fertilization from Pro Spray Lawn & Pest in Norman, Moore and South Oklahoma City.",
+  name: "Lawn Fertilization",
+  key: "fertilization",
+  copy: (ctx) => html`
+  <h2>Lawn Fertilization</h2>
+  <p>A beautiful, thick, green lawn starts with proper feeding. Three of the six treatments in our <a href="${ctx.href("/eco-lawn-service/")}">Eco Lawn Service</a> are fertilizer treatments, scheduled for the months when your lawn is actively growing and can put every bit of that nutrition to work.</p>
+  ${figure(ctx, "house", "right")}
+  <h3>Organic Blended Fertilizer</h3>
+  <p>We blend long lasting organic biosolids into our custom fertilizer. The organics release their nutrients slowly, so your lawn is fed steadily over the weeks between treatments instead of all at once. The result is rich, even color and healthy growth that lasts.</p>
+  <h3>Made for Local Turf</h3>
+  <p>We are a locally owned and operated business, and we specialize in turf specific to our local area. Our fertilizer blends are chosen for the lawns and soils of Norman, Moore and South Oklahoma City, not for a national program written somewhere else.</p>
+  <h3>More Than Fertilizer</h3>
+  <p>Each fertilizer treatment includes <a href="${ctx.href("/weed-control/")}">weed control</a> as needed. During rounds 4 and 5, our technicians also check your lawn for pest damage, so a problem such as <a href="${ctx.href("/grub-control/")}">grubs</a> can be caught early.</p>
+  <h3>When a Lawn Needs More</h3>
+  <p>If a lawn is not responding the way it should, a <a href="${ctx.href("/soil-test/")}">soil test</a> can show exactly what the soil is missing. <a href="${ctx.href("/core-aeration/")}">Core aeration</a> can also help by allowing air, water and nutrients to reach the grass roots.</p>
+  <h3>Our Guarantee</h3>
+  <p>All program treatments are guaranteed. ${GUARANTEE}</p>
+  <p><a href="${ctx.href("/contact/")}">Contact us</a> today to get started on a thicker, greener lawn.</p>`,
 });

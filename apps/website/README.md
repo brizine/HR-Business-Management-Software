@@ -1,7 +1,9 @@
 # The public website
 
-Plain pages for www.prospray.net, built ahead of time by one Node script. There is nothing to install:
-no framework and no packages, so a page is one file with its style sheet inside it and one small script.
+Plain pages for www.prospray.net, built ahead of time by one Node script. The site keeps the look, the
+menu, the order of services and the wording of the company's current website (www.prospraylawns.com), with
+the improvements underneath: no page builder, one style sheet inside each page, one small script, and
+forms that save into Crewdesk. There is nothing to install.
 
 ```bash
 node build.mjs --preview --serve   # build, then open http://localhost:4321/site-preview/
@@ -9,6 +11,10 @@ node build.mjs --preview --serve   # build, then open http://localhost:4321/site
 
 ```bash
 node check.mjs                     # the checks CI runs (pnpm test)
+```
+
+```bash
+node fetch-photos.mjs --from <a copy of the current site's wp-content/uploads folder>
 ```
 
 ```bash
@@ -20,33 +26,68 @@ node old-domain.mjs                # the redirect rules for prospraylawns.com, f
 | | |
 |---|---|
 | `src/pages/*.mjs` | One file per page (or group of pages). The wording lives here. |
+| `src/services.mjs` | The six services in the company's order, and the names Crewdesk knows them by. |
 | `src/service.mjs` | The shape every service page shares. |
-| `src/parts.mjs` | The request form, photos, questions, cards. |
+| `src/parts.mjs` | The forms, the page bands, the services tiles, the contact card. |
+| `src/photos.mjs` | The photos: where each is on the current site and the name it is saved under. |
 | `src/layout.mjs` | Header, menu, footer, bottom bar, and what Google is told about the business. |
 | `src/styles.css`, `src/app.js` | The one style sheet and the one script. |
 | `src/site.mjs` | The company facts used when Crewdesk has not been asked. |
 | `src/legal/` | The privacy policy and terms. |
-| `public/` | Logo and icons. Photos go in `public/photos/`. |
+| `public/` | Logo, icons and the five typefaces (`public/fonts`, with their license). |
+
+## The look
+
+The design is the current site's: its typefaces (Raleway, Open Sans, Montserrat, Fauna One and Playfair
+Display, served from the site itself), its greens, lime and coral, the photo behind the home page's
+estimate form, the Why Choose Us columns, the customer quotes, the six service tiles and the dark footer.
+The menu is About, Services (opening to the six), My Account, Contact Us, Employment and Account Log In.
+
+## The forms
+
+Every form on the site is one step and posts to Crewdesk (`/public/website/requests`), which files it on
+the customer's timeline and lists it under Marketing → Website. A form says what it is with `data-kind`:
+
+| `data-kind` | The form | Where |
+|---|---|---|
+| `estimate` | Get An Estimate! (saved as a waiting-list request while the company is full) | Home, every service page, `/free-estimate/` |
+| `message` | Contact Us | `/contact/` |
+| `account` | Request Online Account | `/my-account/` |
+| `start` | Start Service | `/start-service/` |
+
+The Employment page lists the jobs open under Hiring in Crewdesk; its application posts to that job.
 
 ## Facts come from Crewdesk
 
-Phone, address, hours, towns served, the customer login link, the open-or-waiting-list switch and the open
+Phone, address, hours, towns served, the Account Log In link, the open-or-waiting-list switch and the open
 jobs are kept in Crewdesk (Marketing → Website, Company info, Hiring). The build asks Crewdesk for them, and
 each page asks again for the switch, the Text button and the jobs, so those change without a rebuild.
+
+## Photos
+
+The photos are the current site's. They are not kept in this repository (`public/photos` is ignored).
+Until they are saved there, each page shows them from the current site's address, which is fine for the
+preview and must not go live: those addresses stop working when the old domain is redirected.
+
+`node fetch-photos.mjs` saves them into `public/photos` under the names in `src/photos.mjs`, no wider than
+the page shows them and compressed for the web (about half the weight). The current site's host answers
+some programs with a "checking your browser" page instead of the picture; the script refuses that and
+says so. The dependable way is `--from` with a copy of the current site's `wp-content/uploads` folder.
 
 ## The preview
 
 Crewdesk serves the preview build at `/site-preview/`, hidden from search engines, and rebuilds it with its
 own facts when the Website settings are saved (`apps/api/src/lib/sitePreview.ts`).
 
-In the preview, a fact that came from the old site or was newly written is highlighted (`confirm()` in a
-page), and a photo that has not arrived is a striped box (`photo()`). `/site-preview/review/` lists them all.
+In the preview, a fact that came from the old site and needs the owner's yes is highlighted (`confirm()` in
+a page), and a note to the owner sits in a yellow box (`todo()`). `/site-preview/review/` lists them all,
+with every photo still shown from the current site.
 
 ## Going live
 
 `node build.mjs` builds the live site into `dist/`. It stops while any fact or photo is still outstanding:
 
 - a fact is settled by taking `confirm(ctx, …)` off the sentence once the owner has agreed it (or changed it);
-- a photo is settled by saving it as `public/photos/<the file name on the review page>`, at the size listed.
+- the photos are settled by running `fetch-photos.mjs` where the site is built.
 
 The address of the site (`SITE.url`) and the analytics ID are in `src/site.mjs`.
