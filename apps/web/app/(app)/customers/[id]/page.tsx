@@ -66,6 +66,8 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   useEffect(() => {
     const url = new URL(window.location.href);
     if (url.searchParams.get("tab") === "communication") { setTab("communication"); if (url.searchParams.get("texts")) setTextFocus((n) => n + 1); window.history.replaceState(window.history.state, "", url.pathname); }
+    // From a property's Automations card: open at the customer's own switches.
+    if (url.searchParams.get("tab") === "automations") { setTab("automations"); window.history.replaceState(window.history.state, "", url.pathname); }
   }, []);
   const [open, setOpen] = useState<string | null>(null);
   // The Customer Info box's Show more / Show less, as it was last left (on this browser), for every customer.

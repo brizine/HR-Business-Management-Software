@@ -1513,6 +1513,8 @@ export const properties = pgTable(
     /** "active" or "cancelled". */
     status: text("status").notNull().default("active"),
     tagIds: uuid("tag_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
+    /** Automations turned off for this property (its page → Automations): ones about a work order, estimate, invoice, payment or to-do here. */
+    automationOffIds: uuid("automation_off_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
     sample: boolean("sample").notNull().default(false),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

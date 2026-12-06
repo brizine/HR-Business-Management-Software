@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  RUN_TIMES, SEQUENCE_TRIGGER_ORDER, SIMPLE_TRIGGER_ORDER, SUB_DELAYS, TRIGGERS, actionLabel, automationProblems, automationSchema, cannotTurnOn, deadBlocks, describeRunTime,
-  describeWait, failedPaymentAutomation, homeworksDelay, isTextAction, mayText, parseRunTime, runTimeFits, runTimeOptions, runTimeValue, splitWait, triggerKeyFor, triggerLabel, triggerWorksAs, triggersFor, waitText,
+  RUN_TIMES, SEQUENCE_TRIGGER_ORDER, SIMPLE_TRIGGER_ORDER, SUB_DELAYS, TRIGGERS, actionLabel, automationHasProperty, automationProblems, automationSchema, cannotTurnOn, deadBlocks, describeRunTime,
+  describeWait, failedPaymentAutomation, homeworksDelay, isTextAction, mayText, parseRunTime, propertyTriggers, runTimeFits, runTimeOptions, runTimeValue, splitWait, triggerHasProperty, triggerKeyFor, triggerLabel, triggerWorksAs, triggersFor, waitText,
   type SequenceInput, type SimpleAutomationInput,
 } from "../src/automations";
 
@@ -127,6 +127,22 @@ describe("automation problems", () => {
     // Another group of conditions that can be true keeps the block alive.
     expect(deadBlocks(sequence({ blocks: [blk("payment_to_account", [["tip_added"], ["customer_inactive"]])] }))).toEqual([]);
     expect(cannotTurnOn(sequence({ blocks: [blk("meeting_created"), blk("complete_meeting")] }))).toMatch(/^Can't run: "Meeting is Added"/);
+  });
+  it("which ones a property's own On / Off can leave out: those about a work order, estimate, invoice, payment or to-do", () => {
+    for (const k of ["add_visit", "before_visit", "estimate_sent", "invoice_past_due", "customer_payment_declined", "payment_to_account", "todo_created"]) expect(triggerHasProperty(k), k).toBe(true);
+    // About the customer as a whole, about equipment, or about nothing at all.
+    for (const k of ["customer_added", "tag_added", "customer_added_a_credit_card", "add_maintenance", "certain_time", "nonsense"]) expect(triggerHasProperty(k), k).toBe(false);
+    expect(automationHasProperty(simple())).toBe(true);
+    expect(automationHasProperty(simple({ trigger: cond("customer_added"), daysBefore: null, action: act("email_customer", { templateId: T }) }))).toBe(false);
+    const blk = (key: string) => ({ trigger: cond(key), when: [], actions: [act("email_admin", { templateId: T })] });
+    // A sequence counts when any of its blocks does; only those blocks are named.
+    const mixed = sequence({ blocks: [blk("customer_added"), blk("invoice_sent")] });
+    expect(automationHasProperty(mixed)).toBe(true);
+    expect(propertyTriggers(mixed).map((c) => c.key)).toEqual(["invoice_sent"]);
+    // What a block stops on doesn't make it about a property; nor does a trigger Crewdesk can't run.
+    expect(automationHasProperty(sequence({ blocks: [blk("customer_added")], stops: [cond("invoice_paid_in_full")] }))).toBe(false);
+    expect(automationHasProperty(sequence({ blocks: [blk("tip_added")] }))).toBe(false);
+    expect(automationHasProperty(failedPaymentAutomation({ emailTemplateId: T, textTemplateId: E, employeeIds: [E] }) as never)).toBe(true);
   });
 });
 

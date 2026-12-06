@@ -1,12 +1,12 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import {
-  AUTOMATION_ACTIONS, BEFORE_HOUR, NOT_ANSWERED_DAYS, TEXT_HOURS, TODO_DUE_TIME, actionDef, contactWays, customerName, fillTags, isInactive, isTextAction, pickWays, triggerDef, triggerLabel,
+  AUTOMATION_ACTIONS, BEFORE_HOUR, NOT_ANSWERED_DAYS, PROPERTY_SUBJECTS, TEXT_HOURS, TODO_DUE_TIME, actionDef, contactWays, customerName, fillTags, isInactive, isTextAction, pickWays, triggerDef, triggerLabel,
   type ActionDef, type AutomationAction, type AutomationCond, type AutomationDef, type AutomationSubject, type TriggerKey,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import {
   automationEvents, automationRuns, automationSteps, automations, cancellations, companies, customerPaymentMethods, customers, employees, estimateLines, estimates,
-  crewMembers, invoicePayments, invoices, tagEvents, templates, todoAssignees, todos, visitAssignees, visits, workOrders,
+  crewMembers, invoicePayments, invoices, properties, tagEvents, templates, todoAssignees, todos, visitAssignees, visits, workOrders,
 } from "../db/schema";
 import { billToEmailFor } from "./billTo";
 import { emailTransport } from "./channels";
@@ -247,6 +247,37 @@ async function subjectRow(s: Subject) {
   return {};
 }
 
+/**
+ * The property a run is about: its work order's, estimate's, to-do's, invoice's (or its payment's
+ * invoice's). None when it's about the customer as a whole, or the record has no property on it.
+ */
+export async function subjectPropertyId(s: Subject): Promise<string | null> {
+  if (!s.subjectId || !(PROPERTY_SUBJECTS as readonly string[]).includes(s.subjectType)) return null;
+  const sub = await subjectRow(s);
+  return (sub.visit ?? sub.estimate ?? sub.todo ?? sub.invoice)?.propertyId ?? null;
+}
+
+/** Whether an automation is turned off for the property a run is about (the property's page → Automations). */
+async function offForProperty(automationId: string, s: Subject): Promise<boolean> {
+  const propertyId = await subjectPropertyId(s);
+  if (!propertyId) return false;
+  const [p] = await db.select({ off: properties.automationOffIds }).from(properties).where(eq(properties.id, propertyId));
+  return !!p?.off.includes(automationId);
+}
+
+/** An automation's runs still going that are about something at one property. */
+export function runningAtProperty(automationId: string, propertyId: string) {
+  const about = (type: AutomationSubject) => eq(automationRuns.subjectType, type);
+  const its = automationRuns.subjectId;
+  return db.select().from(automationRuns).where(and(eq(automationRuns.automationId, automationId), eq(automationRuns.status, "running"), or(
+    and(about("visit"), inArray(its, db.select({ id: visits.id }).from(visits).where(eq(visits.propertyId, propertyId)))),
+    and(about("estimate"), inArray(its, db.select({ id: estimates.id }).from(estimates).where(eq(estimates.propertyId, propertyId)))),
+    and(about("todo"), inArray(its, db.select({ id: todos.id }).from(todos).where(eq(todos.propertyId, propertyId)))),
+    and(about("invoice"), inArray(its, db.select({ id: invoices.id }).from(invoices).where(eq(invoices.propertyId, propertyId)))),
+    and(about("payment"), inArray(its, db.select({ id: invoicePayments.id }).from(invoicePayments).innerJoin(invoices, eq(invoices.id, invoicePayments.invoiceId)).where(eq(invoices.propertyId, propertyId)))),
+  )));
+}
+
 const hasMethod = async (customerId: string, type?: "card" | "ach") =>
   (await db.select({ id: customerPaymentMethods.id }).from(customerPaymentMethods).where(and(eq(customerPaymentMethods.customerId, customerId), type ? eq(customerPaymentMethods.type, type) : undefined)).limit(1)).length > 0;
 
@@ -393,6 +424,8 @@ async function startRuns(a: Automation, co: Co, now: Date) {
   if (!fresh.length) return 0;
   const ids = [...new Set(fresh.map((f) => f.customerId).filter((x): x is string => !!x))];
   const custs = new Map(ids.length ? (await db.select({ id: customers.id, sample: customers.sample, off: customers.automationOffIds }).from(customers).where(inArray(customers.id, ids))).map((c) => [c.id, c]) : []);
+  // Only looked into when some property has this one turned off (few do).
+  const [anyOff] = await db.select({ id: properties.id }).from(properties).where(and(eq(properties.companyId, co.id), sql`${a.id}::uuid = any(${properties.automationOffIds})`)).limit(1);
   let started = 0;
   for (const f of fresh) {
     const c = f.customerId ? custs.get(f.customerId) : null;
@@ -402,6 +435,7 @@ async function startRuns(a: Automation, co: Co, now: Date) {
     let blockIndex: number | null = null;
     let reason: string | null = null;
     if (c?.off.includes(a.id)) reason = "Turned off for this customer";
+    else if (anyOff && (await offForProperty(a.id, f))) reason = "Turned off for this property";
     // A second decline on the same invoice (the office trying the card again, say) while this is still working on the first: one is enough.
     else if (f.trigger === "customer_payment_declined" && f.subjectId && (await db.select({ id: automationRuns.id }).from(automationRuns)
       .where(and(eq(automationRuns.automationId, a.id), eq(automationRuns.subjectId, f.subjectId), eq(automationRuns.status, "running"))).limit(1)).length) reason = "Already running for this invoice";
@@ -539,6 +573,7 @@ export async function doAction(a: Automation, run: Run, act: AutomationAction, c
   const [cust] = run.customerId ? await db.select().from(customers).where(eq(customers.id, run.customerId)) : [];
   if (def.to === "customer" && !cust) return { status: "skipped", detail: "No customer" };
   if (cust?.automationOffIds.includes(a.id)) return { status: "skipped", detail: "Turned off for this customer" };
+  if (await offForProperty(a.id, run)) return { status: "skipped", detail: "Turned off for this property" };
   try {
     switch (act.action) {
       case "email_customer": {

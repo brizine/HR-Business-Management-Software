@@ -1,17 +1,18 @@
 import type { FastifyPluginAsync } from "fastify";
 import bcrypt from "bcryptjs";
-import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   ACTION_KEYS, AUTOMATION_ACTIONS, actionLabel, allActions, allConds, automationImportSchema, automationProblems, automationSchema, cannotTurnOn, customerName, deadBlocks,
-  homeworksDelay, triggerDef, triggerKeyFor,
+  automationHasProperty, formatAddress, homeworksDelay, propertyTriggers, triggerDef, triggerKeyFor, triggerLabel,
   type ActionDef, type ActionKey, type AutomationAction, type AutomationCond, type AutomationDef, type AutomationImport, type AutomationInput, type SubAction,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { automationRuns, automationSteps, automations, crmTags, customers, employees, serviceTypes, templates, todoCategories } from "../db/schema";
+import { automationRuns, automationSteps, automations, crmTags, customers, employees, properties, propertyAssignments, serviceTypes, templates, todoCategories } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
-import { previewStep, reviewCount, reviewStep, stopRun } from "../lib/automations";
+import { previewStep, reviewCount, reviewStep, runningAtProperty, stopRun } from "../lib/automations";
 import { HttpError, parse } from "../lib/errors";
+import { billToOf } from "../lib/paymentMethods";
 import { ensureSystemAutomations } from "../lib/systemAutomations";
 import { importTemplates } from "../lib/templates";
 
@@ -345,7 +346,12 @@ const routes: FastifyPluginAsync = async (app) => {
     const { companyId } = req.user;
     const c = await customerOf(companyId, req.params.customerId);
     const list = await db.select().from(automations).where(eq(automations.companyId, companyId)).orderBy(...LIST_ORDER);
-    return { automations: list.map((a) => ({ ...view(a), off: c.automationOffIds.includes(a.id) })) };
+    // The properties they're billed for that have something turned off of their own (the property's page → Automations).
+    const own = await db.select({ id: properties.id, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip, off: properties.automationOffIds })
+      .from(propertyAssignments).innerJoin(properties, eq(properties.id, propertyAssignments.propertyId))
+      .where(and(eq(propertyAssignments.companyId, companyId), eq(propertyAssignments.customerId, c.id), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate), sql`cardinality(${properties.automationOffIds}) > 0`))
+      .orderBy(asc(properties.street));
+    return { automations: list.map((a) => ({ ...view(a), off: c.automationOffIds.includes(a.id), offProperties: own.filter((p) => p.off.includes(a.id)).map((p) => ({ id: p.id, address: formatAddress(p) })) })) };
   });
 
   app.put<{ Params: { customerId: string; automationId: string } }>("/customer/:customerId/:automationId", async (req) => {
@@ -362,6 +368,58 @@ const routes: FastifyPluginAsync = async (app) => {
       for (const r of running) await stopRun(a, r, "Turned off for this customer", now, { stopActions: false });
     }
     return { ok: true, off: !on };
+  });
+
+  /* ── A property's automations (its page → Automations) ── */
+
+  const propertyOf = async (companyId: string, id: string) => {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(404, "Property not found");
+    const [p] = await db.select().from(properties).where(and(eq(properties.id, id), eq(properties.companyId, companyId)));
+    if (!p) throw new HttpError(404, "Property not found");
+    return p;
+  };
+
+  /**
+   * The automations that can be about this property (a work order, estimate, invoice, payment or to-do
+   * here), each with its own On / Off for the property. One runs here only when it's on in all three
+   * places: for everyone (`enabled`), for the bill-to customer (`customerOff`) and for the property (`off`).
+   */
+  app.get<{ Params: { propertyId: string } }>("/property/:propertyId", async (req) => {
+    const { companyId } = req.user;
+    const p = await propertyOf(companyId, req.params.propertyId);
+    // Crewdesk's own Failed payment sequence is listed here even before anyone has opened Resources → Automations.
+    await ensureSystemAutomations(companyId);
+    const billToId = await billToOf(companyId, p.id);
+    const [c] = billToId ? await db.select().from(customers).where(eq(customers.id, billToId)) : [];
+    const list = await db.select().from(automations).where(eq(automations.companyId, companyId)).orderBy(desc(automations.enabled), ...LIST_ORDER);
+    const about = list.filter((a) => automationHasProperty(a.def));
+    return {
+      billTo: c ? { id: c.id, name: customerName(c) } : null,
+      automations: about.map((a) => ({
+        id: a.id, number: a.number, kind: a.kind, name: a.name, description: a.description, enabled: a.enabled,
+        startsWhen: [...new Set(propertyTriggers(a.def).map((t) => triggerLabel(t.key, a.kind === "simple" ? "simple" : "if")))],
+        off: p.automationOffIds.includes(a.id), customerOff: !!c?.automationOffIds.includes(a.id),
+      })),
+      // Ones about the customer as a whole (a new customer, a tag, a saved card): turned off on the customer's page.
+      others: list.length - about.length,
+    };
+  });
+
+  app.put<{ Params: { propertyId: string; automationId: string } }>("/property/:propertyId/:automationId", async (req) => {
+    const { on } = parse(z.object({ on: z.boolean() }), req.body);
+    const { companyId } = req.user;
+    const p = await propertyOf(companyId, req.params.propertyId);
+    const a = await find(companyId, req.params.automationId);
+    if (!on && !automationHasProperty(a.def)) throw new HttpError(400, `"${a.name}" is about the customer as a whole, not one property. Turn it off on the customer's page (Automations) instead`);
+    // In one statement, so two people at once can't undo each other.
+    await db.update(properties).set({ automationOffIds: on ? sql`array_remove(${properties.automationOffIds}, ${a.id}::uuid)` : sql`array_append(array_remove(${properties.automationOffIds}, ${a.id}::uuid), ${a.id}::uuid)` }).where(eq(properties.id, p.id));
+    let stopped = 0;
+    if (!on) {
+      // What's still waiting about this property won't happen.
+      const now = new Date();
+      for (const r of await runningAtProperty(a.id, p.id)) { await stopRun(a, r, "Turned off for this property", now, { stopActions: false }); stopped++; }
+    }
+    return { ok: true, off: !on, stopped };
   });
 
   /* ── Homeworks import ── */

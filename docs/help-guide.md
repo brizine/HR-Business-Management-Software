@@ -2289,7 +2289,24 @@ Customers & billing set them up; managers can see them and work Review Sequence.
   Executed (PENDING until it runs); click those three headings to sort.
 - **For one customer:** their page's **Automations** tab has the same filters and table, where On / Off is for that
   customer only (one that's off for everyone has to be turned on in Resources → Automations first). Sequences are
-  listed under it, then what has run for them, with **Stop** for something still waiting.
+  listed under it, then what has run for them, with **Stop** for something still waiting. Under an automation's
+  name it says when one of their properties has it turned off on its own.
+- **For one property:** the property's page has an **Automations** card (managers and up) with an On / Off for
+  that property only. It lists the automations and sequences that are about something at a property: a **work
+  order**, an **estimate**, an **invoice**, a **payment** or a **to-do** there. Turn one **Off** and nothing it
+  would do about that property happens (no message, no payment retry, no to-do for the office), while the
+  customer's other properties carry on as before. What was still waiting for that property is stopped, and the
+  customer's history shows it as "Turned off for this property". Turning it back **On** works for what happens
+  from then on; what was stopped stays stopped.
+  - The switch is the property's own, so a property can be left out **before** an automation is turned on for
+    everyone. Ones that are off for everyone are folded under **Show … more that are off for everyone**; Crewdesk's
+    **Failed payment** sequence is there.
+  - One runs at a property only when it's on in all three places: for everyone (Resources → Automations), for the
+    bill-to customer (their Automations tab) and for the property. The card says under the name when one of the
+    other two is off.
+  - Automations about the customer as a whole (a new customer, a tag, a saved card) aren't listed: turn those off
+    on the customer's page. An invoice or to-do with no property on it follows the customer's switch only.
+  - A declined payment still shows under **Billing → Payments → Needs attention**, whatever is turned off.
 - **Leaves things alone:** emails skip customers who unsubscribed, texts skip ones who replied STOP, sample
   customers are only used in the test company, and an action about a voided invoice, a work order that's no longer
   coming up or an estimate already answered is skipped.

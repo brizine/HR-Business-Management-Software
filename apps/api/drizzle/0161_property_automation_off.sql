@@ -1,0 +1,1 @@
+ALTER TABLE "properties" ADD COLUMN "automation_off_ids" uuid[] DEFAULT ARRAY[]::uuid[] NOT NULL;

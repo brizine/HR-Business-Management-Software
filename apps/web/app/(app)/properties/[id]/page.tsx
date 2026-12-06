@@ -20,6 +20,7 @@ import { AddPaymentModal } from "@/components/add-payment";
 import { CopyPhones, EmailComposer } from "@/components/customer-messages";
 import { NewEmailCard } from "@/components/email-replies";
 import { ContactForm, ContactRow, PastContact, type PropertyContact } from "@/components/property-contacts";
+import { PropertyAutomations } from "@/components/automations";
 
 export default function PropertyDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -200,6 +201,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
               </>
             )}
           </div>
+          {can("manager", "customers") && <PropertyAutomations propertyId={id} />}
         </div>
         </>
       )}

@@ -167,6 +167,10 @@ export const triggerKeyFor = (k: string): TriggerKey | null => (k in TRIGGERS ? 
 
 /** Triggers with nobody to message (the owner, employees, pushes and to-dos still work). */
 export const triggerHasCustomer = (k: string) => { const s = triggerDef(k)?.subject; return !!s && s !== "none" && s !== "maintenance"; };
+/** What a run can be about that sits at one property. (A new customer, a tag or a saved card is about the customer as a whole.) */
+export const PROPERTY_SUBJECTS: readonly AutomationSubject[] = ["visit", "todo", "estimate", "invoice", "payment"];
+/** Triggers about something at one property, so the property's own On / Off (its page → Automations) can leave it out. */
+export const triggerHasProperty = (k: string) => { const s = triggerDef(k)?.subject; return !!s && PROPERTY_SUBJECTS.includes(s); };
 
 /* ───────────── Actions ───────────── */
 
@@ -386,6 +390,13 @@ export function allConds(def: AutomationDef): { cond: AutomationCond; use: Trigg
     ...def.stops.map((cond) => ({ cond, use: "stop" as const })),
   ];
 }
+
+/** What starts it: an automation's trigger, or the trigger of each of a sequence's blocks. */
+export const startTriggers = (def: AutomationDef): AutomationCond[] => (def.kind === "simple" ? [def.trigger] : def.blocks.map((b) => b.trigger));
+/** Its triggers that are about something at one property (and that Crewdesk can run). */
+export const propertyTriggers = (def: AutomationDef) => startTriggers(def).filter((c) => triggerHasProperty(c.key) && !triggerDef(c.key)?.na);
+/** Whether it can be about one property, so that property's own On / Off (its page → Automations) can leave it out. */
+export const automationHasProperty = (def: AutomationDef) => propertyTriggers(def).length > 0;
 
 const USE_WORDS: Record<TriggerUse, string> = { simple: "as an automation's trigger", if: "as a sequence trigger (use it as a Condition)", and: "as a Condition (use it as a trigger)", stop: "as a Stop When" };
 

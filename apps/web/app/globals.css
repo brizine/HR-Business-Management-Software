@@ -2146,6 +2146,11 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .hw-form-foot .btn.hw-soft { background: color-mix(in srgb, var(--text) 16%, var(--surface)); border-color: transparent; }
 .hw-two textarea { min-height: 36px; height: 36px; }
 .hw-row-note.inline { display: inline; margin-left: 6px; }
+/* A property's Automations card (its page). */
+.prop-auto { align-content: start; gap: 12px; }
+.prop-auto-list li { display: flex; gap: 12px; align-items: flex-start; }
+.prop-auto-list .hw-toggle { flex: none; }
+.prop-auto-when { font-size: 13px; }
 .hw-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
 .hw-password { min-height: 40px; align-items: center; }
 

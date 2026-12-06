@@ -503,7 +503,7 @@ const CUSTOMER_COLUMNS = COLUMNS.filter((c) => c !== "Actions");
  */
 export function CustomerAutomations({ customerId, name }: { customerId: string; name: string }) {
   const { can } = useAuth();
-  const list = useApi<{ automations: (Automation & { off: boolean })[] }>(`/automations/customer/${customerId}`);
+  const list = useApi<{ automations: (Automation & { off: boolean; offProperties?: { id: string; address: string }[] })[] }>(`/automations/customer/${customerId}`);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [page, setPage] = useState(1);
   const history = useApi<HistoryData>(`/automations/history?customerId=${customerId}&show=all&page=${page}`);
@@ -519,13 +519,18 @@ export function CustomerAutomations({ customerId, name }: { customerId: string; 
     if (on && !a.enabled) { setRefused((r) => ({ ...r, [a.id]: "It's off for everyone. Turn it on in Resources → Automations first." })); return; }
     run(async () => { await api(`/automations/customer/${customerId}/${a.id}`, { method: "PUT", body: { on } }); setRefused(({ [a.id]: _gone, ...rest }) => rest); list.reload(); history.reload(); });
   };
+  // One of their properties has it turned off on its own page.
+  const offAt = (a: Automation) => {
+    const ps = all.find((x) => x.id === a.id)?.offProperties ?? [];
+    return ps.length ? `Off for ${ps.map((p) => p.address).join("; ")} (the property's page → Automations).` : null;
+  };
   const rows = history.data?.rows ?? [];
   return (
     <div className="hw" data-lkeep="">
       <FilterCard inline onFilter={setFilters} newHref={can("admin", "customers") ? "/automations?tab=automations&new=1" : null} />
       <ErrorBox error={list.error ?? error} />
       <AutomationTable rows={simple} all={CUSTOMER_COLUMNS} storeKey="crewdesk.automations.customer-columns" canEdit busy={busy} isOn={isOn} onToggle={toggle}
-        note={(a) => refused[a.id] ?? null} />
+        note={(a) => refused[a.id] ?? offAt(a)} />
       {sequences.length > 0 && (
         <div className="card hw-table-card">
           <strong className="hw-card-title">Sequence Automations</strong>
@@ -536,7 +541,7 @@ export function CustomerAutomations({ customerId, name }: { customerId: string; 
                 <tr key={a.id}>
                   <td>{a.number}</td>
                   <td><HwToggle on={isOn(a)} disabled={busy} label={`${a.name}: on or off for ${name}`} onChange={(on) => toggle(a, on)} /></td>
-                  <td className="c-name">{a.name}{refused[a.id] && <div className="hw-row-note">{refused[a.id]}</div>}</td>
+                  <td className="c-name">{a.name}{(refused[a.id] ?? offAt(a)) && <div className="hw-row-note">{refused[a.id] ?? offAt(a)}</div>}</td>
                   <td className="c-notes">{a.description}</td>
                 </tr>
               ))}</tbody>
@@ -567,6 +572,78 @@ export function CustomerAutomations({ customerId, name }: { customerId: string; 
         </div>
       </div>
       {rows.length > 0 && (history.data?.pages ?? 1) > 1 && <Pager page={history.data?.page ?? 1} pages={history.data?.pages ?? 1} onPage={setPage} />}
+    </div>
+  );
+}
+
+/* ───────────── A property's Automations card ───────────── */
+
+type PropertyAutomation = { id: string; number: number; kind: "simple" | "sequence"; name: string; description: string | null; enabled: boolean; startsWhen: string[]; off: boolean; customerOff: boolean };
+
+/**
+ * A property's own On / Off (its page), for the automations about a work order, estimate, invoice,
+ * payment or to-do there. The switch is the property's own setting, so a property can be left out
+ * before an automation is turned on for everyone; a line under the name says when it's also off
+ * for everyone, or for the bill-to customer. Ones that are off for everyone are folded away.
+ */
+export function PropertyAutomations({ propertyId }: { propertyId: string }) {
+  const list = useApi<{ billTo: { id: string; name: string } | null; automations: PropertyAutomation[]; others: number }>(`/automations/property/${propertyId}`);
+  const { busy, error, run } = useAction();
+  const [showAll, setShowAll] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const all = list.data?.automations ?? [];
+  const rest = all.filter((a) => !a.enabled && !a.off);
+  const shown = showAll ? all : all.filter((a) => a.enabled || a.off);
+  const billTo = list.data?.billTo ?? null;
+  const others = list.data?.others ?? 0;
+  const toggle = (a: PropertyAutomation, on: boolean) => run(async () => {
+    const r = await api<{ stopped: number }>(`/automations/property/${propertyId}/${a.id}`, { method: "PUT", body: { on } });
+    setNote(on ? `"${a.name}" is on for this property again. It runs for what happens from now on.`
+      : `"${a.name}" is off for this property.${r.stopped ? ` What was still waiting here was stopped (${r.stopped} ${r.stopped === 1 ? "run" : "runs"}).` : ""}`);
+    list.reload();
+  });
+  // What else decides whether it runs here: the switch for everyone, and the bill-to's own.
+  const also = (a: PropertyAutomation) => {
+    if (!a.enabled) return a.off ? "Off for everyone right now too. This property stays left out when it's turned on." : "Off for everyone right now (Resources → Automations). Turn it off here to leave this property out once it's on.";
+    if (a.customerOff && billTo) return a.off ? <>Also off for <Link href={`/customers/${billTo.id}?tab=automations`}>{billTo.name}</Link> on their page.</> : <>Off for <Link href={`/customers/${billTo.id}?tab=automations`}>{billTo.name}</Link> on their page, so it doesn&apos;t run here.</>;
+    return null;
+  };
+  return (
+    <div className="card hw prop-auto" data-property-automations="">
+      <div>
+        <h2 style={{ fontSize: 16, margin: 0 }}>Automations</h2>
+        <p className="muted" style={{ margin: "4px 0 0" }}>On / Off for this property only: what an automation does about a work order, estimate, invoice, payment or to-do here (messages, payment retries, to-dos for the office).</p>
+      </div>
+      <ErrorBox error={list.error ?? error} />
+      {note && <p className="notice" role="status" style={{ margin: 0 }}>{note}</p>}
+      {shown.length > 0 && (
+        <ul className="plain-list prop-auto-list">
+          {shown.map((a) => {
+            const more = also(a);
+            return (
+              <li key={a.id} data-automation={a.name}>
+                <HwToggle on={!a.off} disabled={busy} label={`${a.name}: on or off for this property`} onChange={(on) => toggle(a, on)} />
+                <div>
+                  <strong>{a.name}</strong>
+                  <div className="muted prop-auto-when">{a.kind === "sequence" ? "Sequence" : "Automation"} · {a.startsWhen.join("; ")}</div>
+                  {more && <div className="hw-row-note">{more}</div>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {!list.loading && list.data && shown.length === 0 && (
+        <p className="muted" style={{ margin: 0 }}>{all.length ? "None of these is on for everyone right now." : "No automation is about a property's work orders, estimates, invoices or to-dos yet."}</p>
+      )}
+      {rest.length > 0 && (
+        <div><button type="button" className="linkbtn" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "Hide the ones that are off for everyone" : `Show ${rest.length} more that ${rest.length === 1 ? "is" : "are"} off for everyone`}</button></div>
+      )}
+      {others > 0 && (
+        <p className="muted" style={{ margin: 0 }}>
+          {others} other {others === 1 ? "automation is" : "automations are"} about the customer as a whole (a new customer, a tag, a saved card), not one property. {billTo ? <>Turn those off on <Link href={`/customers/${billTo.id}?tab=automations`}>{billTo.name}</Link>&apos;s page.</> : "Those are turned off on the customer's page."}
+        </p>
+      )}
     </div>
   );
 }
