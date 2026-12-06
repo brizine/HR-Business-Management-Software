@@ -355,6 +355,10 @@ Homeworks' My Day.
 - **Estimates waiting on an answer:** how many are sent (or have changes asked for) and not yet answered or expired,
   what they come to, how many run out this week and how many haven't been opened. The list shows the ones that run
   out soonest first, with days left.
+- **Payments That Need Attention** (when there are any): unpaid invoices whose last charge to a card or bank
+  account failed, newest first, each with why and what happens next ("Next try 12/14", "Needs the customer", "All
+  4 retries used"), and how many saved cards run out within 30 days. **Handled** takes one off the list once
+  you've dealt with it. **See all** opens Billing → Payments → **Needs attention**.
 - **Packages to Renew** (Customers & billing managers, when there are any): packages whose renewal date is within 30
   days (or has passed) and packages with properties waiting on a call to renew. Each opens its renewal on the
   Packages list (see Products & services → Packages → **Renewing a package**).
@@ -1024,6 +1028,39 @@ billing; admins change prices).
   paid: each invoice (with **Void** for cash, checks and other payments entered by mistake, which puts the amount back
   as owed; card and bank payments are refunded on the invoice) and any prepayment, with its actions (below).
   An invoice paid in full before it was mailed comes off the **To mail** list.
+- **Billing → Payments → Needs attention** (the second tab; its red number is failed payments plus cards about to
+  run out):
+  - **Failed payments:** every unpaid invoice whose last charge to a saved card or bank account didn't go through,
+    whoever asked for it (autopay, **Charge** in the office, an automation's retry) and every bank payment that came
+    back. Each row has what's owed, why it failed in plain words ("Declined: not enough funds", "Returned by the
+    bank: the account is closed"), the card or bank account, and **What's next**: the date of the next retry, "Needs
+    the customer: won't be tried again" (the bank said not to), "All 4 retries used", or "No retry set". A row
+    leaves the list when the invoice is paid, when a bank payment for it is on its way, or when you click
+    **Handled** (it comes back if another payment on that invoice fails). A customer's own declined try on the pay
+    page isn't listed: they see it and can try another card there.
+  - **On the invoice:** a red **Payment failed** box has the latest failure and the earlier ones, with **Handled**
+    (or **Put it back on the list**).
+  - **Cards to watch**, for customers who are still active: cards that **run out in the next 30 days**, cards that
+    **have run out**, and cards and bank accounts **whose last charge failed**. Stripe asks the card networks for a
+    replacement by itself, so the ones listed haven't been replaced. **Send a link…** emails or texts that customer
+    their own link to add a new card or bank account (see **Set up autopay** under Online Payments). A failed one
+    doesn't count as a card on file until a charge to it goes through, it's replaced, or you click **Works again**
+    (the customer sorted it out with their bank).
+  - **Nothing is retried by itself** until an automation with **Retry the Payment** is switched on. Crewdesk's
+    ready-made **Failed payment** sequence does it and starts switched off (see Automations).
+- **Statements:** on a customer's page, **Statement** (in the account panel) opens everything they still owe on
+  one page: each sent invoice that isn't fully paid, oldest first, with its date, due date and days past due, the
+  property, the amount, what's been paid or credited, and what's still owed; the **total due**; any bank payments
+  on their way; and how late the money is (**Not yet due**, **1 to 30**, **31 to 60**, **61 to 90** and **Over 90
+  days late**). Unused credit and prepaid money are noted under it. Drafts and paid invoices aren't on it.
+  - **Open the PDF** prints it: laid out like your invoices (the same logo, type and colors, from the Invoice
+    Layout), with the address placed for a window envelope. A long one runs onto more pages.
+  - **Email it…** sends the PDF to the customer's bill-to email (or another address you type), with copies to
+    contacts who get invoices, an optional note, and a link: where they can pay everything on it at once when
+    online payments are set up, else to their portal. The wording is the **Statement (Crewdesk)** template in
+    Resources → Templates. It's kept on their timeline and in their Email conversation. A statement goes out only
+    when you click **Send**; nothing sends them on a schedule.
+  - **In the portal**, a customer with unpaid invoices has a **Statement (PDF)** button for their own.
 - **Editing and voiding:** a draft, or a sent invoice with no payments, can be edited (send it again afterwards).
   **Void** keeps a sent invoice on record with a reason and stops it counting as owed; void its payments first.
 - **Statuses:** Draft, Unpaid, Overdue (past the due date), Partly paid, Paid, Void. The tabs (Open, Overdue, Drafts,
@@ -1340,7 +1377,9 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   payments are set up, and the customer and property aren't exempt, the page asks them to add one right after
   accepting. Until one is on file, their work waits on the waiting list as **Needs card**. Exempt a customer or a
   property on their page. The card step has the automatic-payments box and its words beside it; their choice goes
-  on the customer's **Autopay record**.
+  on the customer's **Autopay record**. It goes by the estimate's **property**: a property that pays with its own
+  card, or whose invoices go to its own bill to email, needs a card of its own, and the card saved from its
+  estimate becomes that property's card.
 - **Record their answer** if they tell you by phone; **Undo answer** puts a mistake back to pending.
 - **After it's accepted:** **Make a work order** opens a new work order filled in with its title, address and the
   lines they chose (set the dates, crew and any repeat there); **Make an invoice** makes a draft invoice of those
@@ -1993,6 +2032,21 @@ Customers & billing set them up; managers can see them and work Review Sequence.
     its own waiting period.
   - **Review Before Execution**, and **protect the Sequence with a password**: after that, changing or deleting it
     asks for the password (the owner is never asked, and can take the password off).
+- **Retry the Payment** (an Action, for the **Payment declined** trigger): charges what's still owed on that
+  invoice to the card or bank account on file for its property at that moment (so a card the customer replaced in
+  the meantime is the one charged). Whatever the automation says, Crewdesk keeps to these limits: an invoice is
+  retried at most **once a day** and **4 times** in all; a bank account at most **twice**, and only after "not
+  enough funds" (the banks' own rule for returned payments); never the same card again when its bank said not to
+  try it (lost, stolen, closed, payments stopped by the customer); and not while a bank payment for the invoice is
+  on its way. A retry that's declined on the spot doesn't start the automation over. A bank retry that comes back
+  days later does count as a new decline, so the sequence starts again for it; the limits above still end it.
+- **Failed payment (Crewdesk):** a ready-made sequence on the Sequence Automations tab (marked **Made by
+  Crewdesk**), **switched off** until you turn it on. When a payment is declined it emails the customer right away (the **Failed payment
+  (Crewdesk)** template: what failed, the balance, a link to pay, and their own link to change the card on file),
+  retries the payment after **3 days** and again after **7 days**, then makes the office a **to-do**. It stops for
+  that invoice as soon as it's paid or written off. Every step can be changed (the waits, the template, who gets the to-do), and
+  you can add a text step with **Failed payment text (Crewdesk)**. It can be turned off but not deleted. The email
+  has two tags of its own: **Card or bank account that failed** and **Why the payment failed**.
 - **Texts** only go out **9 AM to 6 PM**; one due at night waits until 9 AM.
 - **Once each, from when it's on:** each runs once per thing that happened (an estimate, an invoice, a work
   order, a tag change…), and only for things that happen after it's turned on. A recurring work order counts once.
@@ -2162,6 +2216,13 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   together in **one payment** (up to 10 at a time; one ticked invoice is an ordinary payment for it). **View**
   shows any of the invoices underneath.
   On the invoice page, **Copy pay link** gives you the link to text or read to a customer.
+  - **Paying with what's on file:** when the customer has a card or bank account saved, the pay page (and the
+    portal) offers it first, by its label ("Visa ·· 4242 · on file"), with **Another card or bank account** for
+    Stripe's form. A saved card is charged at once (if its bank wants the customer to approve it, their bank's step
+    opens); a saved bank account takes about 4 business days. Which ones are offered follows the property: a
+    property that pays with its own card offers only that one; a property whose invoices go to its own bill to
+    email offers none of the customer's; other properties offer the customer's cards that aren't a property's own.
+    Expired cards are left out, and with several invoices ticked only the ones every invoice can use are offered.
   - **In the portal too:** a signed-in customer with more than one invoice to pay sees the same tick boxes on
     their **Invoices to pay** list, with one **Pay** button for the ticked ones.
   - **What you see for a combined payment:** the customer's card or bank account is charged once. Each invoice it
@@ -2206,9 +2267,46 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     from the customer's default method. A property with its own preferred payment (e.g. Check) isn't autopaid. If it
     doesn't go through, the invoice says why and stays owed (charge it again once fixed). Autopay turns off by itself
     (to card on file, or ACH on file) if the last card, or the last bank account, is removed.
+  - **Set up autopay** (the button beside **Add a card** on the customer's page): sends the customer their own
+    link, by **text**, **email** or both, or **Copy the link** to send yourself. They open it on their phone or
+    computer with **no sign-in**, add a card or bank account in Stripe's form, and press **Save and pay
+    automatically** (the words they agree to are shown above the button) or **Save without automatic payments**.
+    Nothing is pre-ticked, and nothing changes on their account until they save. If a card that still works is
+    already on file, the page offers **Pay automatically with Visa ·· 4242** first, so they don't have to type it
+    again. What they save becomes their default, and autopay follows it (card or ACH). If autopay was already on,
+    it carries on with the new one. The link works for **30 days**; sending again reuses the same link. The page
+    shows only your company's name, the customer's name and the label of what's on file.
+    - **Only add a card or bank account** (the second choice in the box) sends the same page without the question
+      about automatic payments, e.g. for a card that's about to run out. One exception: if the customer's preferred
+      payment is already an **Autopay** one and nothing is on file, saving a card would start automatic payments, so
+      the page asks them all the same.
+    - **Nobody is put on autopay without saying so.** If a customer whose preferred payment is Autopay (new
+      customers start on it) presses **Save without automatic payments**, their preferred payment changes to
+      **Credit card on file** (or ACH on file): the card is there for you to charge when they ask, and it is never
+      charged by itself. Their answer goes on the Autopay record.
+    - **Whose card it is:** a property that pays with its own card, or has its own bill to email, can be sent a
+      link of its own; the card saved through it becomes that property's card and the customer's default is left
+      alone. Automatic payments agreed to on that link are set on the **property** (its own preferred payment),
+      not on the customer's whole account.
+    - **A tenant's card stays the tenant's.** On a property with its own **bill to email**, the card saved through
+      its link pays for that property only: it is never the customer's default, never pays for the customer's
+      other properties, doesn't count as the customer's own card on file, and isn't shown on the customer's own
+      link. When the tenant saves a different card, the old one is taken off file.
+    - Every time automatic payments are turned on (or declined) this way it goes on the **Autopay record** as "by
+      the customer, from a link we sent them", with the words agreed to and their device.
+    - The wording is the **Set up autopay (Crewdesk)** and **Add a card on file (Crewdesk)** email and text
+      templates in Resources → Templates. In any email or text to one customer (an automation's, too), the tags
+      **Set up autopay link** and **Add a card or bank account link** become that customer's own link; in an
+      email to a whole list they stay the portal's address.
+    - A bank account typed in by hand has to be confirmed first (Stripe makes a small deposit and emails them how);
+      the page says so. It goes on file when they confirm it, with nothing more to do: if they pressed **Save and
+      pay automatically**, automatic payments start then (what they agreed to is on the Autopay record from the
+      moment they pressed it, as "A bank account, once it's confirmed"). If automatic payments were already on, they
+      stay on the card that's on file until the bank account is confirmed.
   - **The Autopay record:** under the autopay tick on the customer's page, **Autopay record** opens the list of
     every time automatic payments were turned on or off: the date and time, who did it (the customer in the portal,
-    on an estimate or on a pay link; someone in the office, by name; or Crewdesk, when the last card was removed),
+    on an estimate, on a pay link or from a set up autopay link; someone in the office, by name; or Crewdesk, when
+    the last card was removed),
     the card or bank account, and, when the customer did it themselves, the exact words they agreed to and the
     device they did it from (its internet address and browser). It's what you show if a customer or their bank
     questions a charge. Entries are only ever added, never changed. Wherever a customer saves a card (the portal,
@@ -2471,11 +2569,21 @@ the list, then **Edit work orders** to schedule them.
 - **More (on a selection):** set the **priority**, **Skip** (with why), or **Delete** (admins; ones on an invoice stay).
 - **Back to waiting list:** on a scheduled work order, choose why (rain, wind, no access, customer asked, other) with
   a note. It goes back with its date cleared, and the reason shows on the list.
-- **Card on file** (Settings → Customers & billing, off to start): when it's on, work orders for customers with no
-  card or bank account on file (expired cards don't count) show **Needs card** and can't be scheduled. Turn it off
+- **Card on file** (Settings → Customers & billing, off to start): when it's on, work orders for a property with no
+  card or bank account on file show **Needs card** and can't be scheduled. Turn it off
   for one customer (in their **Customer Info** box) or one property (in its **Property Info** box): switch on **Don't require a card on
   file for this customer** (or **property**), and a box opens for the reason (net 30, pays by check). It takes
   effect when you save the reason; switch it off to require a card again.
+  - **It goes by the property.** A property that pays with its **own card** needs that card to still be good. A
+    property whose invoices go to its **own bill to email** (a tenant or a property manager pays) needs a card of
+    its own: the customer's doesn't cover it. Any other property is covered by any card or bank account of its
+    customer's.
+  - **What counts:** a card that has run out doesn't, and neither does one whose last charge failed, until a
+    charge to it goes through, it's replaced, or you click **Works again** on Billing → Payments → Needs attention.
+  - **Needs card on file** shows on the property's page (hover for why), in its Property Info box, and beside the
+    property on the customer's page, whenever the requirement is on and that property isn't covered. To fix it,
+    add a card on the customer's page, pick one under **Pays with**, or use **Set up autopay…** to send the
+    customer a link.
 - **Scheduling preferences:** in the **Customer Info** box on a customer's page, **Pre Visit Notification**: no notice, text ahead, email
   ahead or call ahead. On a property's page, its **preferred crew** and its own notification (or the same as the
   customer's). When you schedule work, move it to another day or send it back to the waiting list with **Notify

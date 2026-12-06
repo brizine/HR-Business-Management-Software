@@ -12,6 +12,7 @@ import { automationRuns, automationSteps, automations, crmTags, customers, emplo
 import { authenticate, requireRole } from "../lib/auth";
 import { previewStep, reviewCount, reviewStep, stopRun } from "../lib/automations";
 import { HttpError, parse } from "../lib/errors";
+import { ensureSystemAutomations } from "../lib/systemAutomations";
 import { importTemplates } from "../lib/templates";
 
 const AREA = "customers" as const;
@@ -95,7 +96,7 @@ async function checked(companyId: string, body: unknown, selfId?: string) {
 type Counts = { running: number; review: number; done: number; skipped: number; lastAt: Date | null };
 const view = (a: Row, counts?: Counts) => ({
   id: a.id, number: a.number, kind: a.kind, name: a.name, description: a.description, labels: a.labels, enabled: a.enabled, enabledAt: a.enabledAt, review: a.review, def: a.def,
-  imported: a.importedFrom?.split(":")[0] ?? null, wasOn: a.importedOn, locked: !!a.passwordHash, createdAt: a.createdAt, updatedAt: a.updatedAt,
+  imported: a.importedFrom?.split(":")[0] ?? null, wasOn: a.importedOn, locked: !!a.passwordHash, system: !!a.systemKey, createdAt: a.createdAt, updatedAt: a.updatedAt,
   problems: automationProblems(a.def), cannotTurnOn: cannotTurnOn(a.def), deadBlocks: deadBlocks(a.def),
   counts: counts ?? { running: 0, review: 0, done: 0, skipped: 0, lastAt: null },
 });
@@ -138,6 +139,8 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.get("/", async (req) => {
     const { companyId } = req.user;
+    // Crewdesk's own ready-made ones (switched off until someone turns them on).
+    await ensureSystemAutomations(companyId);
     // Homeworks lists them by their Tags box (none first), then by name.
     const list = await db.select().from(automations).where(eq(automations.companyId, companyId)).orderBy(...LIST_ORDER);
     const runs = await db.select({ id: automationRuns.automationId, status: automationRuns.status, n: sql<number>`count(*)::int`, last: sql<Date | null>`max(${automationRuns.createdAt})` }).from(automationRuns)
@@ -239,6 +242,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { companyId } = req.user;
     const a = await find(companyId, req.params.id);
     await unlock(a, req);
+    if (a.systemKey) throw new HttpError(400, "This is Crewdesk's own automation, so it can't be deleted. Turn it off instead; its steps can be changed");
     const callers = (await db.select({ name: automations.name, def: automations.def }).from(automations).where(eq(automations.companyId, companyId)))
       .filter((x) => x.def.kind === "simple" && x.def.subAction === "run_automation" && x.def.subAutomationId === a.id);
     if (callers.length) throw new HttpError(400, `${callers.map((c) => `"${c.name}"`).join(", ")} run${callers.length === 1 ? "s" : ""} it next. Change ${callers.length === 1 ? "that" : "those"} first`);

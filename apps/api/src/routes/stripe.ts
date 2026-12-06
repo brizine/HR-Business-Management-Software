@@ -5,6 +5,7 @@ import { authenticate, requireRole } from "../lib/auth";
 import { parse } from "../lib/errors";
 import { WEB_URL } from "../lib/channels";
 import { connectStripe, disconnectStripe, recordPaymentIntent, stripeConfig, syncRefunds, verifyWebhook } from "../lib/stripe";
+import { cardLinkSetupConfirmed } from "../lib/cardLinks";
 import { finishSetup, methodDetached, methodUpdated } from "../lib/paymentMethods";
 
 const AREA = "customers" as const;
@@ -53,7 +54,9 @@ export const stripeWebhookRoutes: FastifyPluginAsync = async (app) => {
     } else if (event.type === "setup_intent.succeeded") {
       // A card or bank account saved in the portal (in case the browser didn't get back to say so).
       const si = event.data.object as { id: string; metadata?: Record<string, string> };
-      if (si.metadata?.crewdeskCustomerId) await finishSetup(req.params.companyId, si.id).catch(() => undefined);
+      // One from a "set up autopay" or "add a card" link is saved by that page, with the customer's answer.
+      if (si.metadata?.crewdeskCardLink) await cardLinkSetupConfirmed(req.params.companyId, si.id, si.metadata.crewdeskCardLink).catch(() => undefined);
+      else if (si.metadata?.crewdeskCustomerId) await finishSetup(req.params.companyId, si.id).catch(() => undefined);
     } else if (event.type === "payment_method.detached") {
       await methodDetached(req.params.companyId, (event.data.object as { id: string }).id);
     } else if (event.type === "payment_method.automatically_updated" || event.type === "payment_method.updated") {

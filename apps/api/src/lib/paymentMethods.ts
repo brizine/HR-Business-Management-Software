@@ -1,6 +1,6 @@
 import type Stripe from "stripe";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { autopayWording, isAutopayPreference, methodKindFor, pickMethod, PREFERRED_PAYMENTS, PREFERRED_PAYMENT_LABELS, cardExpired, customerName, invoiceBalance, paymentMethodLabel, type PreferredPayment } from "@crewdesk/shared";
+import { autopayWording, isAutopayPreference, methodKindFor, pickMethod, PREFERRED_PAYMENTS, PREFERRED_PAYMENT_LABELS, cardExpired, customerName, invoiceBalance, paymentMethodLabel, type PreferredPayment, noCardReason, type NoCardReason } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customerPaymentMethods, customers, invoicePayments, invoices, properties, propertyAssignments } from "../db/schema";
 import { recordConsent, type ConsentBy } from "./consents";
@@ -8,6 +8,7 @@ import { HttpError } from "./errors";
 import { companyToday } from "./payRates";
 import { applyPaymentIntent, stripeConfig, stripeCustomerId, stripeFor } from "./stripe";
 import { recordAutomationEvent } from "./automationEvents";
+import { chargeFailure, failureCount, recordPaymentFailure, type FailureSource, type FailureWhy } from "./paymentFailures";
 
 /**
  * Cards and bank accounts on file. Customers save them in the portal (a card or bank account, or
@@ -35,9 +36,79 @@ export const methodView = (r: Row, today?: string) => ({
   isDefault: r.isDefault, addedBy: r.addedBy, createdAt: r.createdAt, label: paymentMethodLabel(r), expired: today ? cardExpired(r, today) : false,
 });
 
+/** A saved card or bank account as the pay page names it: its label and kind, nothing more. */
+export const offeredView = (r: Row) => ({ id: r.id, label: paymentMethodLabel(r), type: r.type === "ach" ? ("ach" as const) : ("card" as const) });
+
+/**
+ * The saved cards and bank accounts a customer can pick on the pay page for these invoices (all one customer's).
+ * A property that pays from its own account offers that one only, and a property whose invoices go to someone else
+ * (its own bill to email) offers nothing unless it has its own: one payer never sees or charges another's card.
+ * The rest offer the customer's cards that aren't some property's own. Cards that have run out are left off.
+ */
+export async function offeredMethods(companyId: string, invs: { customerId: string; propertyId: string | null }[]) {
+  if (!invs.length || new Set(invs.map((i) => i.customerId)).size !== 1) return [];
+  const all = await methodsFor(invs[0].customerId);
+  if (!all.length) return [];
+  const today = await companyToday(companyId);
+  const usable = all.filter((m) => !cardExpired(m, today));
+  const owned = new Set((await db.select({ methodId: properties.paymentMethodId }).from(properties)
+    .where(and(eq(properties.companyId, companyId), inArray(properties.paymentMethodId, all.map((m) => m.id))))).map((p) => p.methodId));
+  const propIds = [...new Set(invs.map((i) => i.propertyId).filter((x): x is string => !!x))];
+  const props = propIds.length ? await db.select({ id: properties.id, methodId: properties.paymentMethodId, billingEmail: properties.billingEmail }).from(properties)
+    .where(and(eq(properties.companyId, companyId), inArray(properties.id, propIds))) : [];
+  let ids: string[] | null = null;
+  for (const inv of invs) {
+    const p = props.find((x) => x.id === inv.propertyId);
+    const mine = p?.methodId ? [p.methodId] : p?.billingEmail?.trim() ? [] : usable.filter((m) => !owned.has(m.id)).map((m) => m.id);
+    ids = ids ? ids.filter((x) => mine.includes(x)) : mine;
+  }
+  return usable.filter((m) => ids!.includes(m.id));
+}
+
+/**
+ * Card on file, property by property (see `noCardReason`): for these customers and properties, a lookup that says why
+ * a property has nothing on file that counts, or null when it's covered. A property that pays with its own card needs
+ * that one; one whose invoices go to someone else needs its own; a card that has run out or whose last charge failed
+ * doesn't count.
+ */
+export async function cardOnFileCheck(companyId: string, pairs: { customerId: string; propertyId: string | null }[], today?: string) {
+  const day = today ?? (await companyToday(companyId));
+  const customerIds = [...new Set(pairs.map((x) => x.customerId))];
+  const propertyIds = [...new Set(pairs.map((x) => x.propertyId).filter((x): x is string => !!x))];
+  const methods = customerIds.length ? await db.select().from(customerPaymentMethods).where(inArray(customerPaymentMethods.customerId, customerIds)) : [];
+  const props = new Map((propertyIds.length ? await db.select({ id: properties.id, paymentMethodId: properties.paymentMethodId, billingEmail: properties.billingEmail }).from(properties)
+    .where(and(eq(properties.companyId, companyId), inArray(properties.id, propertyIds))) : []).map((x) => [x.id, x]));
+  const byCustomer = new Map<string, Row[]>();
+  for (const m of methods) byCustomer.set(m.customerId, [...(byCustomer.get(m.customerId) ?? []), m]);
+  // Someone else's card (a tenant's, on a property with its own bill to email) covers that property only.
+  const others = await othersMethodIds(companyId, methods.map((m) => m.id));
+  return (customerId: string, propertyId: string | null): NoCardReason | null => {
+    const p = propertyId ? props.get(propertyId) ?? null : null;
+    return noCardReason((byCustomer.get(customerId) ?? []).filter((m) => !others.has(m.id) || m.id === p?.paymentMethodId), p, day);
+  };
+}
+
 export async function methodsFor(customerId: string) {
   return db.select().from(customerPaymentMethods).where(eq(customerPaymentMethods.customerId, customerId))
     .orderBy(desc(customerPaymentMethods.isDefault), asc(customerPaymentMethods.createdAt));
+}
+
+/**
+ * Saved methods that are someone else's: the own card or bank account of a property whose invoices go to another
+ * payer (its own bill to email), such as a tenant's. They pay for that property and nothing else of the customer's.
+ */
+export async function othersMethodIds(companyId: string, methodIds: string[]) {
+  if (!methodIds.length) return new Set<string>();
+  const rows = await db.select({ methodId: properties.paymentMethodId, billingEmail: properties.billingEmail }).from(properties)
+    .where(and(eq(properties.companyId, companyId), inArray(properties.paymentMethodId, methodIds)));
+  return new Set(rows.filter((r) => !!r.billingEmail?.trim()).map((r) => r.methodId!));
+}
+
+/** What a property (or, with none, the customer as a whole) can be charged on: the customer's, less what's someone else's. */
+export async function methodsOf(companyId: string, customerId: string, property?: { paymentMethodId?: string | null } | null) {
+  const all = await methodsFor(customerId);
+  const others = await othersMethodIds(companyId, all.map((m) => m.id));
+  return all.filter((m) => !others.has(m.id) || m.id === property?.paymentMethodId);
 }
 
 /** Saves (or refreshes) a method Stripe has attached to the customer; the first one becomes the default. */
@@ -125,7 +196,7 @@ export async function saveFromPayment(companyId: string, customerId: string, pi:
 }
 
 /** Starts saving a card (office) or a card or bank account (portal): Stripe's form, in "save" mode. */
-export async function startSetup(companyId: string, customerId: string, who: "customer" | "office") {
+export async function startSetup(companyId: string, customerId: string, who: "customer" | "office", more: Record<string, string> = {}) {
   const { cfg, stripe } = await stripeFor(companyId);
   const [c] = await db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
   if (!c) throw new HttpError(404, "Customer not found");
@@ -134,7 +205,7 @@ export async function startSetup(companyId: string, customerId: string, who: "cu
     // Bank accounts need the customer's own authorization, so only they can add one (in the portal).
     allowed_payment_method_types: who === "office" ? ["card"] : ["card", "us_bank_account"],
     description: `Saved for payments to ${cfg.companyName}`,
-    metadata: { crewdeskCompanyId: companyId, crewdeskCustomerId: c.id, addedBy: who },
+    metadata: { ...more, crewdeskCompanyId: companyId, crewdeskCustomerId: c.id, addedBy: who },
   });
   return { clientSecret: si.client_secret, publishableKey: cfg.publishableKey, setupIntentId: si.id };
 }
@@ -312,25 +383,18 @@ export async function payingFor(companyId: string, inv: { customerId: string; pr
   const [c] = await db.select({ pref: customers.preferredPayment }).from(customers).where(eq(customers.id, inv.customerId));
   const [p] = inv.propertyId ? await db.select({ pref: properties.preferredPayment, methodId: properties.paymentMethodId }).from(properties).where(and(eq(properties.id, inv.propertyId), eq(properties.companyId, companyId))) : [];
   const preferred = (p?.pref ?? c?.pref ?? "autopay") as PreferredPayment;
-  const method = pickMethod(await methodsFor(inv.customerId), { kind: methodKindFor(preferred), propertyMethodId: p?.methodId });
+  const method = pickMethod(await methodsOf(companyId, inv.customerId, { paymentMethodId: p?.methodId }), { kind: methodKindFor(preferred), propertyMethodId: p?.methodId });
   return { preferred, method };
-}
-
-/** Plain words for why Stripe turned a charge down. */
-function chargeError(e: unknown): string {
-  const err = e as { code?: string; decline_code?: string; message?: string };
-  if (err.code === "authentication_required") return "The card's bank wants the customer to approve this payment. Send them the invoice so they can pay it themselves";
-  if (err.code === "expired_card") return "The card has expired";
-  if (err.decline_code === "insufficient_funds") return "Declined: not enough funds";
-  if (err.code === "card_declined") return `Declined by the card's bank${err.decline_code && err.decline_code !== "generic_decline" ? ` (${err.decline_code.replace(/_/g, " ")})` : ""}`;
-  return err.message ?? "The charge didn't go through";
 }
 
 /**
  * Charges what's still owed on an invoice to a saved card or bank account (the default one unless
  * another is picked). Cards are paid at once; bank payments take about 4 business days to clear.
+ * One that doesn't go through is kept (see paymentFailures), whoever asked for it: autopay, the office,
+ * or an automation's retry.
  */
-export async function chargeInvoice(companyId: string, invoiceId: string, o: { methodId?: string; autopay?: boolean } = {}) {
+export async function chargeInvoice(companyId: string, invoiceId: string, o: { methodId?: string; autopay?: boolean; source?: FailureSource } = {}) {
+  const source: FailureSource = o.source ?? (o.autopay ? "autopay" : "office");
   const { cfg, stripe } = await stripeFor(companyId);
   const [row] = await db.select({ inv: invoices, cust: customers }).from(invoices).innerJoin(customers, eq(customers.id, invoices.customerId))
     .where(and(eq(invoices.id, invoiceId), eq(invoices.companyId, companyId)));
@@ -345,25 +409,35 @@ export async function chargeInvoice(companyId: string, invoiceId: string, o: { m
   const methods = await methodsFor(cust.id);
   const onFile = o.methodId ? methods.find((x) => x.id === o.methodId) : methods.find((x) => x.isDefault) ?? methods[0];
   if (!onFile) throw new HttpError(400, "There's no card or bank account on file for this customer");
+  const failed = async (m: Row, why: FailureWhy) => {
+    if (source === "autopay") await db.update(invoices).set({ autopayError: `${paymentMethodLabel(m)}: ${why.reason}`.slice(0, 300), autopayFailedAt: new Date() }).where(eq(invoices.id, inv.id));
+    await recordPaymentFailure({ companyId, invoiceId: inv.id, customerId: inv.customerId, method: m, methodType: m.type === "ach" ? "ach" : "card", source, amountCents: due, why });
+  };
   // A card past the date on file may have been replaced by its bank: Stripe is asked before it's refused.
-  const m = await usableMethod(companyId, onFile, await companyToday(companyId));
+  const today = await companyToday(companyId);
+  const m = cardExpired(onFile, today) ? await refreshMethod(companyId, onFile) : onFile;
+  if (cardExpired(m, today)) {
+    await failed(m, { reason: "The card has expired", code: "expired_card", retryable: true });
+    throw new HttpError(400, `${paymentMethodLabel(m)} has expired`);
+  }
+  const tag = source === "autopay" ? " (autopay)" : source === "retry" ? " (retry)" : "";
   try {
     const pi = await stripe.paymentIntents.create({
       amount: due, currency: "usd", customer: await stripeCustomerId(stripe, cust), payment_method: m.stripePaymentMethodId,
       allowed_payment_method_types: [m.type === "ach" ? "us_bank_account" : "card"], off_session: true, confirm: true,
-      description: `Invoice ${inv.number} from ${cfg.companyName}${o.autopay ? " (autopay)" : ""}`,
-      metadata: { crewdeskCompanyId: companyId, crewdeskInvoiceId: inv.id, invoiceNumber: String(inv.number), onFile: "1", ...(o.autopay ? { autopay: "1" } : {}) },
+      description: `Invoice ${inv.number} from ${cfg.companyName}${tag}`,
+      metadata: { crewdeskCompanyId: companyId, crewdeskInvoiceId: inv.id, invoiceNumber: String(inv.number), onFile: "1", ...(source === "autopay" ? { autopay: "1" } : source === "retry" ? { retry: "1" } : {}) },
       expand: ["payment_method", "latest_charge.balance_transaction"],
-    }, { idempotencyKey: `onfile-${inv.id}-${due}-${m.id}-${inv.updatedAt.getTime()}-${pending.length}` });
+      // A try after one that failed is a new charge (the same key would only hand back the old decline); a double click is not.
+    }, { idempotencyKey: `onfile-${inv.id}-${due}-${m.id}-${inv.updatedAt.getTime()}-${pending.length}-${await failureCount(inv.id)}` });
     const result = await applyPaymentIntent(companyId, pi);
-    if (o.autopay) await db.update(invoices).set({ autopayError: null, autopayFailedAt: null }).where(eq(invoices.id, inv.id));
-    return { ...result, amountCents: due, method: paymentMethodLabel(m), customer: customerName(cust) };
+    if (inv.autopayError) await db.update(invoices).set({ autopayError: null, autopayFailedAt: null }).where(eq(invoices.id, inv.id));
+    return { ...result, amountCents: due, method: paymentMethodLabel(m), methodType: m.type === "ach" ? ("ach" as const) : ("card" as const), customer: customerName(cust) };
   } catch (e) {
     if (e instanceof HttpError) throw e;
-    const why = chargeError(e);
-    if (o.autopay) await db.update(invoices).set({ autopayError: `${paymentMethodLabel(m)}: ${why}`.slice(0, 300), autopayFailedAt: new Date() }).where(eq(invoices.id, inv.id));
-    await recordAutomationEvent(companyId, inv.customerId, "payment_declined", { type: "invoice", id: inv.id });
-    throw new HttpError(400, `${paymentMethodLabel(m)}: ${why}`);
+    const why = chargeFailure(e);
+    await failed(m, why);
+    throw new HttpError(400, `${paymentMethodLabel(m)}: ${why.reason}`);
   }
 }
 

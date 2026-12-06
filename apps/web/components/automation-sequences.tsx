@@ -12,7 +12,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import {
-  CondParam, ConfirmDialog, Field, HwToggle, IconButton, PLEASE, PickOne, Req, TemplateSelect, TextHours, TriggerNote, TriggerSelect, actionOf, blankCond, useAutomationOptions,
+  CondParam, ConfirmDialog, Field, HwToggle, IconButton, PLEASE, PickOne, Req, RetryRules, TemplateSelect, TextHours, TriggerNote, TriggerSelect, actionOf, blankCond, useAutomationOptions,
   type Automation, type Options,
 } from "@/components/automation-bits";
 import { HomeworksNotice } from "@/components/automations";
@@ -76,7 +76,7 @@ export function SequencesTab({ edit, isNew }: { edit: string | null; isNew: bool
             <div key={a.id} className="card hw-seq-card">
               <div className="hw-seq-head">
                 <button type="button" className="hw-seq-title" aria-expanded={isOpen} onClick={() => toggleOpen(a.id)}>
-                  <span className="hw-seq-name">{a.name}</span>
+                  <span className="hw-seq-name">{a.name}{a.system && <span className="badge" style={{ marginLeft: 8, fontWeight: 400 }}>Made by Crewdesk</span>}</span>
                   <span className="hw-seq-desc">{a.description ? `${a.description} ` : ""}(ID: {a.number})</span>
                   <Icon name="chevron" size={16} className={`hw-seq-chevron ${isOpen ? "open" : ""}`} />
                 </button>
@@ -93,7 +93,9 @@ export function SequencesTab({ edit, isNew }: { edit: string | null; isNew: bool
                   <SequenceSummary def={a.def as Seq} dead={a.deadBlocks} />
                   {admin && (
                     <div className="hw-seq-actions">
-                      <button type="button" className="btn danger-solid" disabled={busy} onClick={() => run(async () => { const pw = await passwordFor(a); if (pw !== null) setDeleting({ a, password: pw }); })}>Delete</button>
+                      {a.system
+                        ? <span className="hw-help" style={{ marginRight: "auto" }}>Crewdesk&apos;s own: it can be changed and turned off, not deleted.</span>
+                        : <button type="button" className="btn danger-solid" disabled={busy} onClick={() => run(async () => { const pw = await passwordFor(a); if (pw !== null) setDeleting({ a, password: pw }); })}>Delete</button>}
                       <Link href={`/automations?tab=sequences&edit=${a.id}`} className="btn primary">Edit</Link>
                     </div>
                   )}
@@ -216,6 +218,7 @@ function ActionRow({ act, onChange, onRemove, o }: { act: ActF; onChange: (a: Ac
         {d?.channel === "text" && <Field label="Text Template" required><TemplateSelect channel="text" value={act.templateId} o={o} onChange={(templateId) => onChange({ ...act, templateId })} /></Field>}
         {d?.channel === "email" && <Field label="Email Template" required><TemplateSelect channel="email" value={act.templateId} o={o} onChange={(templateId) => onChange({ ...act, templateId })} /></Field>}
         {d?.needs === "tag" && <Field label="Tag" required><PickOne label="Tag" items={o.tags} value={act.tagId ?? ""} onChange={(id) => onChange({ ...act, tagId: id || null })} /></Field>}
+        {d?.needs === "invoice" && <RetryRules />}
         {d?.needs === "todo" && <Field label="Title" required><input value={act.todoTitle ?? ""} maxLength={200} onChange={(e) => onChange({ ...act, todoTitle: e.target.value })} aria-label="Title" /></Field>}
       </div>
       <div className="hw-action-trash"><IconButton icon="trash" label="Remove this action" danger onClick={onRemove} /></div>

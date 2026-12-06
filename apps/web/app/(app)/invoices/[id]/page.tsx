@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/auth";
 import { CreditForm, InvoiceCredits } from "@/components/credits";
 import { ErrorBox, PageHead } from "@/components/ui";
 import { AddPaymentModal } from "@/components/add-payment";
+import { InvoiceFailures } from "@/components/payment-attention";
 import { InvoiceFields, InvoiceStatus, SendPanel, invoiceBody, invoiceFormValue, useBillingSettings } from "@/components/invoices";
 import { CustomFieldsCard } from "@/components/custom-fields";
 
@@ -54,7 +55,7 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
       {panel === "pay" && <AddPaymentModal start={{ customerId: inv.customer.id, propertyId: inv.propertyId ?? null, invoiceId: inv.id }} onClose={() => setPanel(null)} onDone={(msg) => { setPanel(null); setCharged(msg); invoice.reload(); }} />}
       {panel === "void" && <VoidForm id={id} onDone={done} onClose={() => setPanel(null)} />}
       {charged && <div className="notice" role="status">{charged} <button type="button" className="linkbtn" onClick={() => setCharged(null)}>OK</button></div>}
-      {!panel && inv.autopayError && (inv.status === "sent" || inv.status === "partial") && <p className="bad-text">Autopay didn&apos;t go through: {inv.autopayError}</p>}
+      {!panel && (inv.status === "sent" || inv.status === "partial") && <InvoiceFailures invoiceId={inv.id} failures={inv.paymentFailures} open={!!inv.paymentFailureOpen} autopayError={inv.autopayError ?? null} onChanged={invoice.reload} />}
       {panel === "edit" ? <EditInvoice invoice={inv} onDone={done} /> : (
         <>
           <div className="card">

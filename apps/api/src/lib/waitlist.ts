@@ -4,7 +4,8 @@ import {
   type NotifyBefore, type Priority, type WaitBadge,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { companies, crewMembers, crews, customerPaymentMethods, customers, dispatchRoutes, holidays, properties, serviceTypes, visitLines, visits } from "../db/schema";
+import { cardOnFileCheck } from "./paymentMethods";
+import { companies, crewMembers, crews, customers, dispatchRoutes, holidays, properties, serviceTypes, visitLines, visits } from "../db/schema";
 import { billingSettings } from "./invoices";
 import { companyToday } from "./payRates";
 import { notifyContactCounts } from "./propertyContacts";
@@ -150,15 +151,6 @@ export async function sizeEstimates(rows: { id: string; propertyId: string | nul
   return out;
 }
 
-/** Customers with a usable card or bank account on file (cards not expired). */
-export async function customersWithCard(customerIds: string[], today: string) {
-  if (!customerIds.length) return new Set<string>();
-  const [y, m] = today.split("-").map(Number);
-  const rows = await db.select({ customerId: customerPaymentMethods.customerId, type: customerPaymentMethods.type, expMonth: customerPaymentMethods.expMonth, expYear: customerPaymentMethods.expYear })
-    .from(customerPaymentMethods).where(inArray(customerPaymentMethods.customerId, customerIds));
-  return new Set(rows.filter((r) => r.type !== "card" || !r.expYear || r.expYear > y || (r.expYear === y && (r.expMonth ?? 12) >= m)).map((r) => r.customerId));
-}
-
 export type WaitRow = {
   id: string; number: number; title: string; status: string; date: string | null; priority: Priority; releaseOn: string | null; dueBy: string | null; minDaysAfterLast: number | null;
   eligible: string | null; lastServiceOn: string | null; waitingDays: number; windowStart: string | null; windowEnd: string | null; backReason: string | null;
@@ -191,7 +183,8 @@ export async function waitingList(companyId: string, o: { upcoming?: boolean; id
   // Work that has a day (the Dispatch Board's rows) is planned with the times known when that day began.
   const dated = rows.filter((r) => r.v.date).map((r) => ({ id: r.v.id, date: r.v.date }));
   const est = await estimateMinutes(rows.map((r) => ({ id: r.v.id, propertyId: r.v.propertyId, budgetedHours: r.v.budgetedHours })), dated.length ? dayStarts(await companyZone(companyId), dated) : undefined);
-  const carded = requireCard ? await customersWithCard([...new Set(rows.map((r) => r.c.id))], today) : new Set<string>();
+  // Card on file is the property's own business: its own card when it has one (see cardOnFileCheck).
+  const noCard = requireCard ? await cardOnFileCheck(companyId, rows.map((r) => ({ customerId: r.c.id, propertyId: r.p.id })), today) : () => null;
   const contacts = await notifyContactCounts(companyId, propIds);
   const now = Date.now();
   return {
@@ -202,7 +195,7 @@ export async function waitingList(companyId: string, o: { upcoming?: boolean; id
       const lastOn = last.get(p.id) ?? null;
       const eligible = eligibleFrom({ releaseOn: v.releaseOn, minDaysAfterLast: v.minDaysAfterLast, lastServiceOn: lastOn });
       const notify = ((p.notifyBefore ?? c.notifyBefore) || "none") as NotifyBefore;
-      const needsCard = requireCard && !c.cardExemptAt && !p.cardExemptAt && !carded.has(c.id);
+      const needsCard = requireCard && !c.cardExemptAt && !p.cardExemptAt && !!noCard(c.id, p.id);
       const e = est.get(v.id)!;
       return {
         id: v.id, number: v.number, title: v.title, status: v.status, date: v.date, priority: (v.priority || "normal") as Priority, releaseOn: v.releaseOn, dueBy: v.dueBy, minDaysAfterLast: v.minDaysAfterLast,

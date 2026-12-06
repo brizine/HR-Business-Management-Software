@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { loadStripe, type Stripe, type StripeElements } from "@stripe/stripe-js";
 import { methodKindFor, pickMethod, PREFERRED_PAYMENTS, PREFERRED_PAYMENT_LABELS, cardExpiry, formatMoney, type ConsentView, type PreferredPayment } from "@crewdesk/shared";
+import { CardLinkModal } from "./card-link";
 import { ConsentRecord } from "./consent-record";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
@@ -133,7 +134,8 @@ export function useStripeSetup(o: { start: () => Promise<{ clientSecret: string;
 const expiryText = (m: SavedMethod) => (m.type === "card" ? `${m.expired ? "expired" : "expires"} ${cardExpiry(m)}` : "bank account");
 
 /** On a customer's page: their cards and bank accounts on file, autopay, and adding a card from the office. */
-export function PaymentMethodsCard({ customerId }: { customerId: string }) {
+export function PaymentMethodsCard({ customerId, customerName, onNotice }: { customerId: string; customerName?: string; onNotice?: (message: string) => void }) {
+  const [linking, setLinking] = useState(false);
   const data = useApi<{ autopay: boolean; stripe: { mode: string } | null; methods: SavedMethod[]; properties: { id: string; address: string; paymentMethodId: string | null }[]; consents?: ConsentView[] }>(`/customers/${customerId}/payment-methods`);
   const action = useAction();
   const [assigning, setAssigning] = useState<string | null>(null);
@@ -149,8 +151,14 @@ export function PaymentMethodsCard({ customerId }: { customerId: string }) {
     <div className="card">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2 style={{ fontSize: 16, margin: 0 }}>Cards &amp; Bank Accounts on File</h2>
-        {setup.phase === "idle" && <button className="btn" onClick={setup.begin}>Add a card</button>}
+        {setup.phase === "idle" && (
+          <span className="row" style={{ gap: 8 }}>
+            <button className="btn" data-tip="Send them a link to add a card or bank account and agree to automatic payments themselves" onClick={() => setLinking(true)}>Set up autopay…</button>
+            <button className="btn" onClick={setup.begin}>Add a card</button>
+          </span>
+        )}
       </div>
+      {linking && <CardLinkModal customerId={customerId} customerName={customerName ?? "this customer"} onClose={() => setLinking(false)} onSent={(m) => { setLinking(false); onNotice?.(m); }} />}
       {d.stripe.mode === "test" && <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Stripe test mode: use card 4242 4242 4242 4242, any future date and CVC.</p>}
       {d.methods.length ? (
         <ul className="plain-list" style={{ marginTop: 8 }}>

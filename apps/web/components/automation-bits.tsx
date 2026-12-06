@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  AUTOMATION_ACTIONS, actionLabel, triggerDef, triggerLabel, triggerListFor, triggerWorksAs,
+  AUTOMATION_ACTIONS, RETRY_RULES, actionLabel, triggerDef, triggerLabel, triggerListFor, triggerWorksAs,
   type ActionDef, type ActionKey, type AutomationAction, type AutomationCond, type AutomationDef, type TriggerUse,
 } from "@crewdesk/shared";
 import { useApi } from "@/lib/hooks";
@@ -11,7 +11,10 @@ import { Icon } from "@/components/icons";
 
 export type Automation = {
   id: string; number: number; kind: "simple" | "sequence"; name: string; description: string | null; labels: string[]; enabled: boolean; review: boolean;
-  def: AutomationDef; imported: string | null; wasOn: boolean | null; locked: boolean; problems: string[]; cannotTurnOn: string | null; deadBlocks: { index: number; why: string }[];
+  def: AutomationDef; imported: string | null; wasOn: boolean | null; locked: boolean;
+  /** Crewdesk's own ready-made one (Failed payment): it can be changed and turned off, not deleted. */
+  system?: boolean;
+  problems: string[]; cannotTurnOn: string | null; deadBlocks: { index: number; why: string }[];
   counts: { running: number; review: number; done: number; skipped: number; lastAt: string | null };
 };
 export type Options = {
@@ -132,6 +135,13 @@ export function TemplateSelect({ channel, value, onChange, o }: { channel: "emai
 }
 
 /** "TEXT will be sent only between 09:00 AM to 06:00 PM". */
+/** What "Retry the Payment" keeps to, whatever the automation says. */
+export const RetryRules = () => (
+  <div className="hw-alert" role="note">
+    Charges what&apos;s still owed on the invoice to the card or bank account on file for that property. Whatever is set here, an invoice is retried at most <b>once a day</b> and <b>{RETRY_RULES.total} times</b> in all
+    (a bank account <b>{RETRY_RULES.bank} times</b>, and only after &quot;not enough funds&quot;), and never on a card its bank said not to try again.
+  </div>
+);
 export const TextHours = () => <div className="hw-alert" role="note">TEXT will be sent only between <b>09:00 AM</b> to <b>06:00 PM</b></div>;
 
 /** Homeworks' Tags box on an automation ("add a tag"): words to find it by. */

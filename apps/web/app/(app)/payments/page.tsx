@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { AddPaymentButton } from "@/components/add-payment";
+import { PaymentsAttention } from "@/components/payment-attention";
 
 type Row = {
   key: string; receivedOn: string; customer: { id: string; name: string } | null; addresses: { id: string; address: string }[]; invoiceNumbers: number[];
@@ -34,10 +35,14 @@ export default function PaymentsPage() {
   const [limit, setLimit] = useState(100);
   const [open, setOpen] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const attention = params.get("view") === "attention";
+  // How many need someone: the badge on the tab.
+  const waiting = useApi<{ failed: number; expiring: number }>(can("manager", "customers") ? "/payments/attention/count" : null);
+  const waitingCount = (waiting.data?.failed ?? 0) + (waiting.data?.expiring ?? 0);
   // Typed filters wait a moment; picked ones apply at once.
   useEffect(() => { const t = setTimeout(() => setApplied(f), 300); return () => clearTimeout(t); }, [f]);
   const qs = new URLSearchParams({ ...Object.fromEntries(Object.entries(applied).filter(([, v]) => v)), limit: String(limit) });
-  const list = useApi<{ rows: Row[]; more: boolean; total: { count: number; amountCents: number } }>(can("manager", "customers") ? `/payments?${qs}` : null);
+  const list = useApi<{ rows: Row[]; more: boolean; total: { count: number; amountCents: number } }>(can("manager", "customers") && !attention ? `/payments?${qs}` : null);
   if (!can("manager", "customers")) return <><PageHead title="Payments" /><p className="muted">Payments need Customers &amp; billing access.</p></>;
   const set = (k: keyof typeof blank) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
   const any = FILTER_KEYS.some((k) => f[k]);
@@ -47,6 +52,11 @@ export default function PaymentsPage() {
         <AddPaymentButton className="btn primary" label="Add Payment" onDone={(m) => { setNotice(m); list.reload(); }} />
       </PageHead>
       {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}
+      <div className="tabs" role="tablist" aria-label="Payments" style={{ marginBottom: 16, flexWrap: "wrap" }}>
+        <Link role="tab" aria-selected={!attention} href="/payments" style={{ textDecoration: "none" }}>All payments</Link>
+        <Link role="tab" aria-selected={attention} href="/payments?view=attention" style={{ textDecoration: "none" }}>Needs attention{waitingCount ? <span className="badge bad" style={{ marginLeft: 6 }}>{waitingCount}</span> : null}</Link>
+      </div>
+      {attention ? <PaymentsAttention /> : <>
       <div className="card pay-filters">
         <input type="search" aria-label="Search payments" placeholder="Search customer, address, invoice #, check # or memo" value={f.q} onChange={set("q")} />
         <input aria-label="Invoice number" placeholder="Invoice #" inputMode="numeric" value={f.invoice} onChange={set("invoice")} />
@@ -86,6 +96,7 @@ export default function PaymentsPage() {
           </div>
         ) : list.data ? <Empty>{any ? "No payments match." : "No payments yet."}</Empty> : <p className="muted">Loading…</p>}
       </div>
+      </>}
     </>
   );
 }

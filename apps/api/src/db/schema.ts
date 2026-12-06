@@ -1662,6 +1662,9 @@ export const customerPaymentMethods = pgTable(
     isDefault: boolean("is_default").notNull().default(false),
     /** "customer" (portal) or "office". */
     addedBy: text("added_by").notNull().default("customer"),
+    /** Its last charge didn't go through (when, and why); cleared when a later one does. */
+    lastFailedAt: timestamp("last_failed_at", { withTimezone: true }),
+    lastFailReason: text("last_fail_reason"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -2167,6 +2170,13 @@ export const invoices = pgTable(
     /** Sent by the auto-send schedule rather than by hand. */
     autoSentAt: timestamp("auto_sent_at", { withTimezone: true }),
     autopayFailedAt: timestamp("autopay_failed_at", { withTimezone: true }),
+    /** "Retry the Payment" (automations): tries made so far, how many of them on a bank account, and the last one. */
+    payRetries: integer("pay_retries").notNull().default(0),
+    payBankRetries: integer("pay_bank_retries").notNull().default(0),
+    payRetryAt: timestamp("pay_retry_at", { withTimezone: true }),
+    /** The office marked its failed payment as dealt with: off the "needs attention" list until another one fails. */
+    payFailHandledAt: timestamp("pay_fail_handled_at", { withTimezone: true }),
+    payFailHandledById: uuid("pay_fail_handled_by_id").references(() => employees.id, { onDelete: "set null" }),
     mailedAt: timestamp("mailed_at", { withTimezone: true }),
     /** For the online pay link (Phase 1 portal). */
     payToken: text("pay_token"),
@@ -2219,6 +2229,69 @@ export const invoiceLines = pgTable(
 );
 
 /** Payments against an invoice: cash and checks recorded by hand now; card and bank through the portal. */
+/**
+ * Every charge to a saved card or bank account that didn't go through (autopay, the office's Charge, an
+ * automation's retry), and every bank payment that came back. The newest one on an unpaid invoice is what
+ * the "needs attention" list shows; `retryable` false means the bank said not to try that card or account again.
+ */
+export const paymentFailures = pgTable(
+  "payment_failures",
+  {
+    id: id(),
+    companyId: companyId(),
+    invoiceId: uuid("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
+    customerId: uuid("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+    /** The saved card or bank account (null: one typed in to pay online, or one removed since). */
+    paymentMethodId: uuid("payment_method_id").references(() => customerPaymentMethods.id, { onDelete: "set null" }),
+    /** "card" or "ach", and "Visa ·· 4242". */
+    methodType: text("method_type").notNull(),
+    methodLabel: text("method_label"),
+    /** "autopay", "office" (Charge on the invoice, or Add Payment), "retry" (an automation) or "online" (the customer paying by bank). */
+    source: text("source").notNull(),
+    amountCents: integer("amount_cents").notNull().default(0),
+    /** In plain words, and Stripe's own code for it. */
+    reason: text("reason").notNull(),
+    code: text("code"),
+    retryable: boolean("retryable").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("payment_failures_invoice_idx").on(t.invoiceId, t.createdAt),
+    index("payment_failures_company_idx").on(t.companyId, t.createdAt),
+    index("payment_failures_method_idx").on(t.paymentMethodId, t.createdAt),
+  ],
+);
+
+/**
+ * A link a customer opens, with no sign-in, to put a card or bank account on file: sent by the office from the
+ * customer's page ("Set up autopay"), or filled in for the "Add a card or bank account link" tag in an email or
+ * text to one customer. Good for 30 days; the page shows only the company's and the customer's name.
+ */
+export const paymentSetupLinks = pgTable(
+  "payment_setup_links",
+  {
+    id: id(),
+    companyId: companyId(),
+    customerId: uuid("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+    /** The property it's for, when it's for one: a card of its own is replaced by the new one. */
+    propertyId: uuid("property_id").references(() => properties.id, { onDelete: "cascade" }),
+    token: text("token").notNull().unique(),
+    /** "autopay": the page asks whether to pay automatically. "card": it only saves the card or bank account. */
+    purpose: text("purpose").notNull().default("autopay"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    /** The office person who made it (null: an automation's email or text did). */
+    createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
+    /** When a card or bank account was last saved through it. */
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    /** The Stripe setup this link last finished: each one's answer about automatic payments is applied once. */
+    lastSetupId: text("last_setup_id"),
+    /** For a bank account still to be confirmed: whether automatic payments use it once it is (what they pressed). */
+    autopayWhenConfirmed: boolean("autopay_when_confirmed"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("payment_setup_links_customer_idx").on(t.customerId, t.purpose)],
+);
+
 export const invoicePayments = pgTable(
   "invoice_payments",
   {
@@ -3264,6 +3337,8 @@ export const automations = pgTable(
     importedOn: boolean("imported_on"),
     /** Sequences: the hash of the password that protects it from being changed (null: not protected). */
     passwordHash: text("password_hash"),
+    /** Crewdesk's own ready-made automation ("failed_payment"): every company gets one, switched off; it can be changed but not deleted. */
+    systemKey: text("system_key"),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     updatedById: uuid("updated_by_id").references(() => employees.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -3273,6 +3348,7 @@ export const automations = pgTable(
     index("automations_company_idx").on(t.companyId, t.kind),
     uniqueIndex("automations_number_idx").on(t.companyId, t.number),
     uniqueIndex("automations_imported_idx").on(t.companyId, t.importedFrom),
+    uniqueIndex("automations_system_idx").on(t.companyId, t.systemKey),
   ],
 );
 
@@ -3350,7 +3426,7 @@ export const automationEvents = pgTable(
     id: id(),
     companyId: companyId(),
     customerId: uuid("customer_id").references(() => customers.id, { onDelete: "cascade" }),
-    /** "card_removed", "bank_removed", "receipt_sent" or "payment_declined". */
+    /** "card_removed", "bank_removed", "receipt_sent", "payment_declined" or "payment_retry_declined" (an automation's retry: it starts nothing). */
     kind: text("kind").notNull(),
     /** The payment or invoice it's about. */
     subjectType: text("subject_type"),
@@ -3437,7 +3513,7 @@ export const customerEmails = pgTable(
      * Out: "mailapp" when the office sent it from its own mail app and a copy reached Crewdesk; "page" when it was sent
      * to this one customer with Email Customers (the envelope on their page), whose html is the email as Crewdesk made
      * it (null: written in Crewdesk with Reply or New email). "invoice", "estimate", "estimate-reminder", "automation",
-     * "visit", "receipt", "refund", "late-fee", "prepay-link", "application" or "visit-form": an email Crewdesk made
+     * "visit", "receipt", "refund", "late-fee", "prepay-link", "application", "visit-form", "statement" or "card-link": an email Crewdesk made
      * and sent about their account (see SENT_KINDS in lib/emailReplies), kept as it went with its links switched off.
      */
     via: text("via"),

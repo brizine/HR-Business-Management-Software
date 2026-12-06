@@ -8,12 +8,13 @@ export const CONSENT_KINDS = ["autopay", "text_offers"] as const;
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
 
 /** Where an agreement was given or taken back. */
-export const CONSENT_SOURCES = ["portal", "estimate", "pay_link", "office", "text", "crewdesk"] as const;
+export const CONSENT_SOURCES = ["portal", "estimate", "pay_link", "card_link", "office", "text", "crewdesk"] as const;
 export type ConsentSource = (typeof CONSENT_SOURCES)[number];
 export const CONSENT_SOURCE_LABELS: Record<ConsentSource, string> = {
   portal: "by the customer, in the portal",
   estimate: "by the customer, on their estimate",
   pay_link: "by the customer, while paying an invoice online",
+  card_link: "by the customer, from a link we sent them",
   office: "by the office",
   text: "by the customer, by text",
   crewdesk: "by Crewdesk",

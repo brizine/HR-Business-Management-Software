@@ -34,7 +34,9 @@ export const TEMPLATE_TAGS: TemplateTag[] = [
   { tag: "CUSTOMER_ZIP", label: "ZIP", group: "Customer", example: "73069" },
   { tag: "CUSTOMER_ACCOUNT_BALANCE", label: "Account balance", group: "Customer", example: "$120.00" },
   { tag: "CLIENT_PORTAL_LINK", label: "Customer portal link", group: "Links", link: "Your customer portal", example: "Your customer portal" },
+  // In an email or text to one customer these two are that customer's own page, with no sign-in (see cardLinks on the server).
   { tag: "CLIENT_PORTAL_ADD_CREDIT_CARD_LINK", label: "Add a card or bank account link", group: "Links", link: "Add a card or bank account", example: "Add a card or bank account" },
+  { tag: "AUTOPAY_SETUP_LINK", label: "Set up autopay link", group: "Links", link: "Set up automatic payments", example: "Set up automatic payments" },
   { tag: "REVIEW_PAGE", label: "Review link", group: "Links", link: "Leave us a review", example: "Leave us a review" },
   { tag: "UNSUBSCRIBE", label: "Unsubscribe link", group: "Links", link: "Unsubscribe", example: "Unsubscribe" },
   { tag: "COMPANY_NAME", label: "Your company name", group: "Company", example: "Pro Spray Lawn & Pest" },
@@ -50,6 +52,8 @@ export const TEMPLATE_TAGS: TemplateTag[] = [
   { tag: "INVOICE_BALANCE", label: "Amount still due", group: "Invoice", needs: "invoice", example: "$85.00" },
   { tag: "INVOICE_DUE_DATE", label: "Due date", group: "Invoice", needs: "invoice", example: "December 10, 2026" },
   { tag: "INVOICES_LINKS", label: "View and pay link", group: "Invoice", needs: "invoice", link: "View and pay your invoice", example: "View and pay your invoice" },
+  { tag: "FAILED_PAYMENT_METHOD", label: "Card or bank account that failed", group: "Invoice", needs: "invoice", example: "Visa ·· 4242" },
+  { tag: "FAILED_PAYMENT_REASON", label: "Why the payment failed", group: "Invoice", needs: "invoice", example: "Declined by the card's bank" },
   { tag: "ESTIMATE_NUMBER", label: "Estimate #", group: "Estimate", needs: "estimate", example: "1007" },
   { tag: "ESTIMATE_TITLE", label: "Estimate title", group: "Estimate", needs: "estimate", example: "Core aeration and overseeding" },
   { tag: "ESTIMATE_TOTAL", label: "Estimate total", group: "Estimate", needs: "estimate", example: "$240.00" },
@@ -241,11 +245,21 @@ export const templateImportSchema = z.object({
  * Crewdesk's own templates for what it sends (one per kind and channel). Every company gets a
  * copy it can change; "Reset" puts this wording back.
  */
-export type SystemTemplate = { key: string; kind: MessageKind | "visitform" | "prepay_offer"; channel: TemplateChannel; name: string; subject?: string; body: string };
+export type SystemTemplate = { key: string; kind: MessageKind | "visitform" | "prepay_offer" | "payment_failed" | "statement" | "card_link"; channel: TemplateChannel; name: string; subject?: string; body: string };
 /** Crewdesk's own email and text for a prepay offer (Billing → Prepay Offers picks these unless others are chosen). */
 export const PREPAY_OFFER_TEMPLATE_KEYS = { email: "prepay_offer_email", text: "prepay_offer_text" } as const;
 /** The email that sends a customer a copy of a submitted visit form (when the form is set to). */
 export const VISIT_FORM_TEMPLATE_KEY = "visitform_email";
+/** The email a statement goes out with (a customer's page → Statement → Email it). */
+export const STATEMENT_TEMPLATE_KEY = "statement_email";
+/** What a "set up autopay" or "add a card" link goes out with (a customer's page → Set up autopay). */
+export const CARD_LINK_TEMPLATE_KEYS = {
+  autopay: { email: "autopay_setup_email", text: "autopay_setup_text" },
+  card: { email: "card_link_email", text: "card_link_text" },
+} as const;
+export type CardLinkPurpose = keyof typeof CARD_LINK_TEMPLATE_KEYS;
+/** How long one of those links works. */
+export const CARD_LINK_DAYS = 30;
 export const SYSTEM_TEMPLATES: SystemTemplate[] = [
   {
     key: "invoice_email", kind: "invoice", channel: "email", name: "Invoice (Crewdesk)",
@@ -308,6 +322,56 @@ export const SYSTEM_TEMPLATES: SystemTemplate[] = [
 <p>Questions? Just reply to this email or call {{COMPANY_PHONE}}.</p>
 <p>Thank you,<br>{{COMPANY_NAME}}</p>`,
   },
+  {
+    // What the ready-made "Failed payment" automation sends (Resources → Automations).
+    key: "payment_failed_email", kind: "payment_failed", channel: "email", name: "Failed payment (Crewdesk)",
+    subject: "Your payment to {{COMPANY_NAME}} didn't go through",
+    body: `<p>Hello {{CUSTOMER_NAME}},</p>
+<p>We tried to charge {{FAILED_PAYMENT_METHOD}} for invoice {{INVOICE_NUMBER}} and the payment didn't go through. The amount still due is <strong>{{INVOICE_BALANCE}}</strong>.</p>
+<p>{{INVOICES_LINKS}}</p>
+<p>You can pay there with another card or bank account. To change the one we keep on file: {{CLIENT_PORTAL_ADD_CREDIT_CARD_LINK}}.</p>
+<p>If nothing changes we'll try the payment again in a few days. Questions? Just reply to this email or call {{COMPANY_PHONE}}.</p>
+<p>Thank you,<br>{{COMPANY_NAME}}</p>`,
+  },
+  {
+    // What goes with a statement (the customer's unpaid invoices on one page, attached as a PDF).
+    key: STATEMENT_TEMPLATE_KEY, kind: "statement", channel: "email", name: "Statement (Crewdesk)",
+    subject: "Your statement from {{COMPANY_NAME}}",
+    body: `<p>Hello {{CUSTOMER_NAME}},</p>
+<p>{{MESSAGE}}</p>
+<p>Your statement from {{COMPANY_NAME}} is attached. It lists every invoice that is still unpaid.</p>
+<p>Amount due: <strong>{{CUSTOMER_ACCOUNT_BALANCE}}</strong></p>
+<p>{{INVOICES_LINKS}}</p>
+<p>Questions? Just reply to this email or call {{COMPANY_PHONE}}.</p>
+<p>Thank you,<br>{{COMPANY_NAME}}</p>`,
+  },
+  {
+    // The office's "Set up autopay" link: the customer adds a card or bank account and agrees to automatic payments.
+    key: CARD_LINK_TEMPLATE_KEYS.autopay.email, kind: "card_link", channel: "email", name: "Set up autopay (Crewdesk)",
+    subject: "Set up automatic payments with {{COMPANY_NAME}}",
+    body: `<p>Hello {{CUSTOMER_NAME}},</p>
+<p>{{MESSAGE}}</p>
+<p>You can have your invoices from {{COMPANY_NAME}} paid automatically, by card or from your bank account. It takes about a minute and there is nothing to sign in to.</p>
+<p>{{AUTOPAY_SETUP_LINK}}</p>
+<p>The link works for 30 days. Your card or bank details go straight to Stripe, the company that handles our payments.</p>
+<p>Questions? Just reply to this email or call {{COMPANY_PHONE}}.</p>
+<p>Thank you,<br>{{COMPANY_NAME}}</p>`,
+  },
+  { key: CARD_LINK_TEMPLATE_KEYS.autopay.text, kind: "card_link", channel: "text", name: "Set up autopay text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, here's the link to set up automatic payments with {{COMPANY_NAME}}. It takes about a minute: {{AUTOPAY_SETUP_LINK}}" },
+  {
+    // The same page without the question about automatic payments: it only puts a card or bank account on file.
+    key: CARD_LINK_TEMPLATE_KEYS.card.email, kind: "card_link", channel: "email", name: "Add a card on file (Crewdesk)",
+    subject: "Add a card or bank account for {{COMPANY_NAME}}",
+    body: `<p>Hello {{CUSTOMER_NAME}},</p>
+<p>{{MESSAGE}}</p>
+<p>Please add a card or bank account for your account with {{COMPANY_NAME}}. It takes about a minute and there is nothing to sign in to.</p>
+<p>{{CLIENT_PORTAL_ADD_CREDIT_CARD_LINK}}</p>
+<p>The link works for 30 days. Your card or bank details go straight to Stripe, the company that handles our payments.</p>
+<p>Questions? Just reply to this email or call {{COMPANY_PHONE}}.</p>
+<p>Thank you,<br>{{COMPANY_NAME}}</p>`,
+  },
+  { key: CARD_LINK_TEMPLATE_KEYS.card.text, kind: "card_link", channel: "text", name: "Add a card on file text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, here's the link to add a card or bank account for {{COMPANY_NAME}}. It takes about a minute: {{CLIENT_PORTAL_ADD_CREDIT_CARD_LINK}}" },
+  { key: "payment_failed_text", kind: "payment_failed", channel: "text", name: "Failed payment text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, your payment to {{COMPANY_NAME}} for invoice {{INVOICE_NUMBER}} ({{INVOICE_BALANCE}}) didn't go through. You can pay or update your card here: {{INVOICES_LINKS}}" },
 ];
 export const systemTemplate = (key: string) => SYSTEM_TEMPLATES.find((t) => t.key === key);
 

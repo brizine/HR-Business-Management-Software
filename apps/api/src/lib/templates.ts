@@ -2,14 +2,16 @@ import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from "drizzle
 import sanitizeHtml from "sanitize-html";
 import {
   DESIGN_CSS, EMPTY_TEMPLATE_DEFAULTS, estimatePrices, prepaySavingsText, MESSAGE_KINDS, PAYMENT_METHOD_LABELS, SYSTEM_TEMPLATES, beeToDesign, customerName, designHasContent, fillTags, formatAddress, formatMoney, formatPhone,
-  htmlToDesign, htmlToText, isDesignedBody, renderDesign, withSavedRows,
+  htmlToDesign, htmlToText, isDesignedBody, renderDesign, usedTags, withSavedRows,
   type EmailDesign, type MessageKind, type PaymentMethod, type Row, type SavedRow, type TemplateDefaults, type TemplateVars,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { assets, companies, customerNotes, customers, emailSavedRows, employees, estimateLines, estimates, invoicePayments, serviceTypes, invoices, properties, propertyAssignments, templates, todos, visitAssignees, visits, workOrders } from "../db/schema";
 import { PUBLIC_API_URL, WEB_URL, emailTransport, type EmailMessage, type SentEmailKeep } from "./channels";
 import { customerUnsubscribeToken } from "./customerMessages";
+import { cardLinkFor } from "./cardLinks";
 import { payLinkFor, portalUrl } from "./invoices";
+import { latestFailure } from "./paymentFailures";
 import { stripeConfig } from "./stripe";
 import { sendCustomerText } from "./texting";
 import { localParts } from "./tz";
@@ -184,7 +186,8 @@ function customerVars(companyId: string, c: typeof customers.$inferSelect, prop:
     CUSTOMER_NUMBER: String(c.number ?? ""), CUSTOMER_EMAIL: c.email ?? "", CUSTOMER_PHONE: c.phone ? formatPhone(c.phone) : "", CUSTOMER_CELL: c.altPhone ? formatPhone(c.altPhone) : c.phone ? formatPhone(c.phone) : "",
     CUSTOMER_ADDRESS: [street, [city, state].filter(Boolean).join(", ") + (zip ? ` ${zip}` : "")].filter((x) => x && x.trim()).join(", "),
     CUSTOMER_CITY: city, CUSTOMER_STATE: state, CUSTOMER_ZIP: zip, CUSTOMER_ACCOUNT_BALANCE: formatMoney(Math.max(0, balanceCents)),
-    CLIENT_PORTAL_LINK: portalUrl(companyId), CLIENT_PORTAL_ADD_CREDIT_CARD_LINK: portalUrl(companyId), CALL_NOTES: callNote ?? "",
+    // The two card links are the portal here; an email or text to one customer swaps in their own page (see ownCardLinks).
+    CLIENT_PORTAL_LINK: portalUrl(companyId), CLIENT_PORTAL_ADD_CREDIT_CARD_LINK: portalUrl(companyId), AUTOPAY_SETUP_LINK: portalUrl(companyId), CALL_NOTES: callNote ?? "",
     UNSUBSCRIBE: `${WEB_URL}/unsubscribe?customer=${encodeURIComponent(customerUnsubscribeToken(c.id))}`,
   };
 }
@@ -245,6 +248,9 @@ export async function templateVars(companyId: string, ctx: TemplateContext): Pro
       INVOICE_BALANCE: formatMoney(Math.max(0, inv.totalCents - inv.paidCents - inv.creditedCents)), INVOICE_DUE_DATE: longDate(inv.dueDate),
       INVOICES_LINKS: pay ?? portalUrl(companyId), RECEIPT_ADMIN_LINK: `${WEB_URL}/invoices/${inv.id}`,
     });
+    // The payment that last failed on it (for the failed-payment email and text).
+    const failed = await latestFailure(inv.id);
+    Object.assign(v, { FAILED_PAYMENT_METHOD: failed?.methodLabel ?? "the card or bank account on file", FAILED_PAYMENT_REASON: failed?.reason ?? "" });
   }
   if (est) {
     // Each service's price per application (a package's rounds put together; optional ones say so).
@@ -376,8 +382,8 @@ export async function sendTemplateEmail(o: {
 }) {
   const transport = emailTransport();
   if (!transport) throw new Error("Email isn't set up on this server yet");
-  const vars = { ...(await templateVars(o.companyId, o.ctx)), ...(o.vars ?? {}) };
   const customerId = await customerFor(o.companyId, o.ctx);
+  const vars = { ...(await templateVars(o.companyId, o.ctx)), ...(o.internal || o.bulk ? {} : await ownCardLinks(o.companyId, customerId, o.ctx, [o.template.subject, o.template.body], o.vars)), ...(o.vars ?? {}) };
   const m = await renderTemplateEmail(o.companyId, o.template, vars, { unsubscribeCustomerId: (o.transactional && !o.bulk) || o.internal ? null : customerId });
   await transport.send({
     to: o.to, cc: o.cc, subject: m.subject, text: m.text, html: m.html, headers: m.headers, fromName: m.fromName, replyTo: m.replyTo, attachments: o.attachments, bulk: o.bulk,
@@ -394,12 +400,30 @@ export async function sendTemplateEmail(o: {
 }
 
 /** Sends a template by text, when texting is connected and the customer can get texts. */
-export async function sendTemplateText(o: { companyId: string; template: Pick<TemplateRow, "body">; ctx: TemplateContext; by: string | null; source?: "office" | "automation"; to?: string | null }) {
+export async function sendTemplateText(o: { companyId: string; template: Pick<TemplateRow, "body">; ctx: TemplateContext; by: string | null; source?: "office" | "automation"; to?: string | null; vars?: TemplateVars }) {
   const customerId = await customerFor(o.companyId, o.ctx);
   if (!customerId) return { sent: false, skipped: "No customer" };
-  const body = fillTemplateText(o.template.body, await templateVars(o.companyId, { ...o.ctx, forText: true }));
+  const body = fillTemplateText(o.template.body, { ...(await templateVars(o.companyId, { ...o.ctx, forText: true })), ...(await ownCardLinks(o.companyId, customerId, o.ctx, [o.template.body], o.vars)), ...(o.vars ?? {}) });
   const r = await sendCustomerText(o.companyId, customerId, body, { by: o.by, source: o.source ?? "office", to: o.to });
   return { sent: !!r.text && r.text.status !== "failed", skipped: r.skipped, phone: r.text?.phone ?? null, error: r.text?.status === "failed" ? r.text.error ?? "Not sent" : null };
+}
+
+/**
+ * In an email or text to one customer, "Add a card or bank account link" and "Set up autopay link" are that
+ * customer's own page, with no sign-in (for the invoice's property, when the message is about an invoice). Only
+ * when the message uses one, and online payments are set up; otherwise they stay the portal.
+ */
+async function ownCardLinks(companyId: string, customerId: string | null, ctx: TemplateContext, texts: (string | null)[], given: TemplateVars = {}): Promise<TemplateVars> {
+  if (!customerId) return {};
+  const used = usedTags(...texts);
+  // One the sender already filled in (the office's own "Set up autopay" link) is left as it is.
+  const wants = { card: used.includes("CLIENT_PORTAL_ADD_CREDIT_CARD_LINK") && !given.CLIENT_PORTAL_ADD_CREDIT_CARD_LINK, autopay: used.includes("AUTOPAY_SETUP_LINK") && !given.AUTOPAY_SETUP_LINK };
+  if ((!wants.card && !wants.autopay) || !(await stripeConfig(companyId))) return {};
+  const [inv] = ctx.invoiceId ? await db.select({ propertyId: invoices.propertyId }).from(invoices).where(and(eq(invoices.id, ctx.invoiceId), eq(invoices.companyId, companyId))) : [];
+  const out: TemplateVars = {};
+  if (wants.card) out.CLIENT_PORTAL_ADD_CREDIT_CARD_LINK = (await cardLinkFor(companyId, customerId, { purpose: "card", propertyId: inv?.propertyId })).url;
+  if (wants.autopay) out.AUTOPAY_SETUP_LINK = (await cardLinkFor(companyId, customerId, { purpose: "autopay", propertyId: inv?.propertyId })).url;
+  return out;
 }
 
 /** A text template filled in (tidied blank lines). */

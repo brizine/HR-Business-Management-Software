@@ -386,6 +386,21 @@ export function termsLabel(days: number) {
 /** An unpaid invoice past its due date. */
 export const isOverdue = (i: { status: string; dueDate: string }, today: string) => (i.status === "sent" || i.status === "partial") && i.dueDate < today;
 
+/* ── Statements ── */
+
+/** How late what's owed is: the columns of a statement's aging line. */
+export const AGING_BUCKETS = [
+  { key: "current", label: "Not yet due" },
+  { key: "d30", label: "1 to 30 days late" },
+  { key: "d60", label: "31 to 60 days late" },
+  { key: "d90", label: "61 to 90 days late" },
+  { key: "over", label: "Over 90 days late" },
+] as const;
+export type AgingKey = (typeof AGING_BUCKETS)[number]["key"];
+/** Whole days past the due date (0 on the due date and before it). */
+export const daysPastDue = (dueDate: string, today: string) => Math.max(0, Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${dueDate}T12:00:00Z`)) / 86_400_000));
+export const agingBucket = (days: number): AgingKey => (days <= 0 ? "current" : days <= 30 ? "d30" : days <= 60 ? "d60" : days <= 90 ? "d90" : "over");
+
 /* ── Credits ── */
 
 /** Why a customer was given credit (goes on reports; the description is what the customer sees). */

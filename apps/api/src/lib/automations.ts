@@ -13,6 +13,7 @@ import { emailTransport } from "./channels";
 import { recordTagChanges } from "./crm";
 import { notify } from "./notify";
 import { sendTemplateEmail, sendTemplateText, templateVars, fillTemplateText, type TemplateContext } from "./templates";
+import { retryPayment } from "./paymentRetry";
 import { sendStaffText } from "./texting";
 import { localParts, zonedTime } from "./tz";
 
@@ -355,6 +356,14 @@ async function subjectProblem(run: Run): Promise<string | null> {
     case "before_maintenance": return sub.fix?.completedAt ? "The repair order is done" : null;
     case "before_invoice_past_due": case "invoice_past_due": return sub.invoice && ["sent", "partial"].includes(sub.invoice.status) ? null : `The invoice is ${sub.invoice?.status ?? "gone"}`;
     case "estimate_not_responded": return sub.estimate?.status === "sent" ? null : "The estimate was answered";
+    case "customer_payment_declined": {
+      // Nothing more to say or charge once it's paid, or while a bank payment for all of it is on its way.
+      if (!sub.invoice) return null;
+      if (!["sent", "partial"].includes(sub.invoice.status)) return `The invoice is ${sub.invoice.status}`;
+      const [{ pending }] = await db.select({ pending: sql<number>`coalesce(sum(${invoicePayments.amountCents}), 0)::int` }).from(invoicePayments)
+        .where(and(eq(invoicePayments.invoiceId, sub.invoice.id), eq(invoicePayments.status, "pending")));
+      return pending >= sub.invoice.totalCents - sub.invoice.paidCents - sub.invoice.creditedCents ? "A bank payment for this invoice is on its way" : null;
+    }
   }
   return null;
 }
@@ -393,6 +402,9 @@ async function startRuns(a: Automation, co: Co, now: Date) {
     let blockIndex: number | null = null;
     let reason: string | null = null;
     if (c?.off.includes(a.id)) reason = "Turned off for this customer";
+    // A second decline on the same invoice (the office trying the card again, say) while this is still working on the first: one is enough.
+    else if (f.trigger === "customer_payment_declined" && f.subjectId && (await db.select({ id: automationRuns.id }).from(automationRuns)
+      .where(and(eq(automationRuns.automationId, a.id), eq(automationRuns.subjectId, f.subjectId), eq(automationRuns.status, "running"))).limit(1)).length) reason = "Already running for this invoice";
     else if (def.kind === "sequence") {
       for (const [i, b] of def.blocks.entries()) {
         if (!f.via.has(condId(b.trigger))) continue;
@@ -548,6 +560,12 @@ export async function doAction(a: Automation, run: Run, act: AutomationAction, c
           await recordTagChanges(tx, { companyId: a.companyId, before: cust.tagIds, after, customerId: cust.id, source: "automation", byId: null });
         });
         return { status: "done", detail: act.action === "add_tag" ? "Tag added" : "Tag removed" };
+      }
+      case "retry_payment": {
+        // Its own rules decide whether a charge is made at all (see paymentRetry): the automation only says when.
+        const invoiceId = ctx.invoiceId ?? null;
+        if (!invoiceId) return { status: "skipped", detail: "There's no invoice to charge" };
+        return retryPayment(a.companyId, invoiceId, at);
       }
       case "create_assign_todo": {
         // Due 8 AM the day after its waiting period.

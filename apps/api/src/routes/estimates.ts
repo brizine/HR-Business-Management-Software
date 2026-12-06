@@ -11,7 +11,7 @@ import { companies, customers, employees, estimateLines, estimates, invoiceLines
 import { withTreatedAreas } from "../lib/treatedAreas";
 import { startFromEstimate, startedText } from "../lib/estimateStart";
 import { startPrepay } from "../lib/prepayOffers";
-import { autopayAgreement, finishSetup, methodsFor, setAutopay, startSetup } from "../lib/paymentMethods";
+import { autopayAgreement, cardOnFileCheck, finishSetup, setAutopay, startSetup } from "../lib/paymentMethods";
 import { deviceOf } from "../lib/consents";
 import { authenticate, requireRole } from "../lib/auth";
 import { WEB_URL, emailTransport } from "../lib/channels";
@@ -481,7 +481,8 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     const [cust] = await db.select({ exempt: customers.cardExemptAt }).from(customers).where(eq(customers.id, e.customerId));
     const [prop] = e.propertyId ? await db.select({ exempt: properties.cardExemptAt }).from(properties).where(eq(properties.id, e.propertyId)) : [];
     if (cust?.exempt || prop?.exempt) return { needed: false, onFile: false };
-    const onFile = (await methodsFor(e.customerId)).length > 0;
+    // The card that would pay for this property: its own when it has one, and one that still works.
+    const onFile = !(await cardOnFileCheck(e.companyId, [{ customerId: e.customerId, propertyId: e.propertyId }]))(e.customerId, e.propertyId);
     return { needed: !onFile, onFile };
   };
   /** The automatic payments box beside the card step: where it starts (on for new customers), and the words they agree to. */
@@ -512,6 +513,11 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     const e = await byToken(req.params.token);
     const { setupIntentId, autopay } = parse(z.object({ setupIntentId: z.string().regex(/^seti_[A-Za-z0-9]+$/), autopay: z.boolean().optional() }), req.body);
     const done = await finishSetup(e.companyId, setupIntentId, e.customerId);
+    // A property that needs a card of its own (its invoices go to someone else, or its own card stopped working)
+    // gets this one: it was added for the work on this estimate.
+    if (done.method && e.propertyId && (await cardOnFileCheck(e.companyId, [{ customerId: e.customerId, propertyId: e.propertyId }]))(e.customerId, e.propertyId)) {
+      await db.update(properties).set({ paymentMethodId: done.method.id, updatedAt: new Date() }).where(and(eq(properties.id, e.propertyId), eq(properties.companyId, e.companyId)));
+    }
     // The box beside Save: automatic payments on or off, as they left it, with their device on record.
     if (done.method && typeof autopay === "boolean") await setAutopay(e.companyId, e.customerId, autopay, { source: "estimate", ...deviceOf(req) });
     return out(e, viaOf(req));

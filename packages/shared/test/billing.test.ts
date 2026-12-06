@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type PricedService, PRICING_OFFERED, pricingChoices, describePricing, lineTextFor, tieredBreakdown, formatMoney, invoiceSchema, invoiceTotals, isOverdue, priceFor, serviceTypeSchema, invoiceBalance, creditSchema, billingSettingsSchema, prepayTotals, prepaySplit, prepaymentSchema, splitIncome } from "../src/billing";
+import { type PricedService, PRICING_OFFERED, pricingChoices, describePricing, lineTextFor, tieredBreakdown, formatMoney, invoiceSchema, invoiceTotals, isOverdue, agingBucket, daysPastDue, priceFor, serviceTypeSchema, invoiceBalance, creditSchema, billingSettingsSchema, prepayTotals, prepaySplit, prepaymentSchema, splitIncome } from "../src/billing";
 
 describe("price list", () => {
   it("prices flat, per 1,000 sq ft (with a minimum) and by lawn size", () => {
@@ -71,6 +71,15 @@ describe("invoices", () => {
     expect(invoiceSchema.safeParse({ ...ok, issueDate: "2026-03-10", dueDate: "2026-03-01" }).success).toBe(false);
     expect(isOverdue({ status: "sent", dueDate: "2026-03-01" }, "2026-03-02")).toBe(true);
     expect(isOverdue({ status: "paid", dueDate: "2026-03-01" }, "2026-03-02")).toBe(false);
+  });
+
+  it("puts what's owed in a statement's aging columns by how late it is", () => {
+    expect(daysPastDue("2026-03-10", "2026-03-10")).toBe(0);
+    expect(daysPastDue("2026-03-10", "2026-03-01")).toBe(0);
+    expect(daysPastDue("2026-03-10", "2026-03-11")).toBe(1);
+    // Across the clocks changing: still whole days.
+    expect(daysPastDue("2026-03-01", "2026-03-31")).toBe(30);
+    expect([0, 1, 30, 31, 60, 61, 90, 91, 400].map(agingBucket)).toEqual(["current", "d30", "d30", "d60", "d60", "d90", "d90", "over", "over"]);
   });
 });
 

@@ -84,13 +84,13 @@ export async function embedLogo(doc: PDFDocument, logo: Buffer | null | undefine
   return null;
 }
 
-const FONTS = {
+export const FONTS = {
   helvetica: [StandardFonts.Helvetica, StandardFonts.HelveticaBold],
   times: [StandardFonts.TimesRoman, StandardFonts.TimesRomanBold],
   courier: [StandardFonts.Courier, StandardFonts.CourierBold],
 } as const;
 const WHITE = rgb(1, 1, 1), STRIPE = rgb(0.955, 0.96, 0.968);
-const hexRgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
+export const hexRgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 /** The text, cut short with "..." when it's wider than its room. */
 function fit(text: string, font: PDFFont, size: number, width: number) {

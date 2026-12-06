@@ -12,7 +12,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import {
-  ConfirmDialog, CondParam, Field, HwToggle, IconButton, PLEASE, Pager, PickOne, TagBox, TemplateSelect, TextHours, TriggerNote, TriggerSelect, actionOf, blankCond, hwDate,
+  ConfirmDialog, CondParam, Field, HwToggle, IconButton, PLEASE, Pager, PickOne, RetryRules, TagBox, TemplateSelect, TextHours, TriggerNote, TriggerSelect, actionOf, blankCond, hwDate,
   useAutomationOptions, type Automation, type Options,
 } from "@/components/automation-bits";
 
@@ -154,7 +154,7 @@ function AutomationTable({ rows, all, storeKey, isOn, onToggle, onReview, onDele
                       {canEdit && (
                         <div className="hw-row-actions">
                           <IconButton icon="pencil" label={`Edit ${a.name}`} href={`/automations?tab=automations&edit=${a.id}`} />
-                          <IconButton icon="trash" label={`Delete ${a.name}`} danger disabled={busy} onClick={() => onDelete?.(a)} />
+                          {!a.system && <IconButton icon="trash" label={`Delete ${a.name}`} danger disabled={busy} onClick={() => onDelete?.(a)} />}
                         </div>
                       )}
                     </td>
@@ -300,6 +300,7 @@ function AutomationForm({ automation, o, onDone }: { automation: Automation | nu
       {ad?.channel === "text" && <Field label="Text Template" required><TemplateSelect channel="text" value={f.templateId} o={o} onChange={(templateId) => set({ templateId })} /></Field>}
       {ad?.channel === "email" && <Field label="Email Template" required><TemplateSelect channel="email" value={f.templateId} o={o} onChange={(templateId) => set({ templateId })} /></Field>}
       {f.action && isTextAction(f.action) && <TextHours />}
+      {ad?.needs === "invoice" && <RetryRules />}
       {ad?.needs === "tag" && (
         <>
           <Field label="Tags Type" required><select value="customers" onChange={() => undefined} aria-label="Tags Type for the action"><option value="customers">Used with Customers</option></select></Field>

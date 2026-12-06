@@ -178,7 +178,8 @@ export type ActionDef = {
   channel?: "email" | "text";
   /** Who it's for. "assigned": whoever the work order or to-do is given to (else the owner). */
   to: "customer" | "owner" | "employee" | "assigned";
-  needs?: "tag" | "todo";
+  /** What else it needs: a tag or a to-do title picked, or ("invoice") a trigger that's about an invoice. */
+  needs?: "tag" | "todo" | "invoice";
 };
 export const AUTOMATION_ACTIONS = {
   text_admin: { label: "Text Company Owner", channel: "text", to: "owner" },
@@ -191,6 +192,8 @@ export const AUTOMATION_ACTIONS = {
   add_tag: { label: "Add a Tag to Customer", simpleLabel: "Add a Tag", to: "customer", needs: "tag" },
   remove_tag: { label: "Remove a Tag from Customer", simpleLabel: "Remove a Tag", to: "customer", needs: "tag" },
   create_assign_todo: { label: "Create & Assigned To-do (Due 8AM Next Day From Waiting Period )", to: "employee", needs: "todo" },
+  /** Crewdesk's own (not in Homeworks): charges an invoice whose payment failed again, within RETRY_RULES. */
+  retry_payment: { label: "Retry the Payment", to: "customer", needs: "invoice" },
 } as const satisfies Record<string, ActionDef>;
 export type ActionKey = keyof typeof AUTOMATION_ACTIONS;
 export const ACTION_KEYS = Object.keys(AUTOMATION_ACTIONS) as ActionKey[];
@@ -198,6 +201,15 @@ export const ACTION_KEYS = Object.keys(AUTOMATION_ACTIONS) as ActionKey[];
 export const SIMPLE_ACTION_KEYS = ACTION_KEYS.filter((k) => k !== "create_assign_todo");
 export const actionDef = (k: string): ActionDef | undefined => (AUTOMATION_ACTIONS as Record<string, ActionDef>)[k];
 export const actionLabel = (k: string, simple = false) => { const d = actionDef(k); return d ? (simple && d.simpleLabel) || d.label : k; };
+/**
+ * What "Retry the Payment" always keeps to, whatever the automation says: an invoice is retried at most
+ * `total` times (a bank account at most `bank` times, the banks' own limit for a payment returned for
+ * insufficient funds), and never twice within `hoursApart` hours (once a day, with room for the clock).
+ */
+export const RETRY_RULES = { total: 4, bank: 2, hoursApart: 20 } as const;
+/** Triggers "Retry the Payment" can follow: ones about an invoice (a payment's invoice counts). */
+export const retryFollows = (triggerKey: string) => { const s = triggerDef(triggerKey)?.subject; return s === "invoice" || s === "payment"; };
+
 /** Whether an action sends a text (so it waits for 9 AM–6 PM). */
 export const isTextAction = (k: string) => actionDef(k)?.channel === "text";
 
@@ -403,6 +415,14 @@ export function automationProblems(a: AutomationInput | AutomationDef): string[]
     if (ad.needs === "todo" && !act.todoTitle) out.push(`${where}: enter the Title`);
     if (ad.to === "customer" && noCustomer) out.push(`${where}: this trigger has no customer, so it can only message the owner or employees`);
   }
+  // "Retry the Payment" needs an invoice to charge: only after a trigger that's about one, and not as a Stop Action.
+  const retries = (list: AutomationAction[]) => list.some((x) => x.action === "retry_payment");
+  if (a.kind === "simple") {
+    if (retries([a.action]) && !retryFollows(a.trigger.key)) out.push(`${actionLabel("retry_payment", true)}: choose a trigger about an invoice, such as "${triggerLabel("customer_payment_declined", "simple")}"`);
+  } else {
+    if (a.blocks.some((b) => retries(b.actions) && !retryFollows(b.trigger.key))) out.push(`${actionLabel("retry_payment")}: it can only follow a trigger about an invoice, such as "${triggerLabel("customer_payment_declined")}"`);
+    if (retries(a.stopActions)) out.push(`${actionLabel("retry_payment")} can't be a Stop Action`);
+  }
   return out;
 }
 
@@ -445,6 +465,37 @@ export function describeRunTime(def: AutomationDef): string {
   const known = runTimeOptions(def.trigger.key).find((o) => o.value === value);
   if (known) return known.label;
   return def.daysBefore != null ? `${days(def.daysBefore)} Before The Event Happens` : `${waitText(def.delayMinutes).replace(/\b[a-z]/g, (c) => c.toUpperCase())} After Trigger Condition`;
+}
+
+/* ───────────── Crewdesk's own automations ───────────── */
+
+/** The email (and the text, for whoever wants one) the ready-made "Failed payment" automation sends. */
+export const FAILED_PAYMENT_TEMPLATE_KEYS = { email: "payment_failed_email", text: "payment_failed_text" } as const;
+export const FAILED_PAYMENT_AUTOMATION_KEY = "failed_payment";
+
+/**
+ * The ready-made "Failed payment" sequence every company gets, switched off: when a payment is declined,
+ * email the customer a link, retry after 3 and after 7 days, then give the office a to-do. It stops as soon as
+ * the invoice is paid (or written off). Every step and wait can be changed in Resources → Automations.
+ */
+export function failedPaymentAutomation(o: { emailTemplateId: string; employeeIds: string[] }): SequenceInput {
+  const step = (waitDays: number, action: ActionKey, more: Partial<AutomationAction> = {}): AutomationAction =>
+    ({ waitMinutes: waitDays * 1440, action, templateId: null, employeeIds: [], tagId: null, todoTitle: null, ...more });
+  const cond = (key: TriggerKey): AutomationCond => ({ key, tagIds: [], categoryIds: [], serviceIds: [] });
+  return {
+    kind: "sequence", name: "Failed payment (Crewdesk)", labels: [], enabled: false, review: false,
+    description: "When a payment is declined: emails the customer a link to pay or update their card, tries the payment again after 3 days and after 7 days, then makes a to-do for the office. It stops when the invoice is paid.",
+    blocks: [{
+      trigger: cond("customer_payment_declined"), when: [],
+      actions: [
+        step(0, "email_customer", { templateId: o.emailTemplateId }),
+        step(3, "retry_payment"),
+        step(7, "retry_payment"),
+        step(7, "create_assign_todo", { employeeIds: o.employeeIds, todoTitle: "Call {{CUSTOMER_NAME}}: the payment for invoice {{INVOICE_NUMBER}} failed" }),
+      ],
+    }],
+    stops: [cond("invoice_paid_in_full"), cond("invoice_write_off")], stopActions: [],
+  };
 }
 
 /* ───────────── Homeworks import ───────────── */

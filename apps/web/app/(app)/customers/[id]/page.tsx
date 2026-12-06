@@ -209,7 +209,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
           <div className="cp-col">
             <CallNotes customerId={id} customerName={c.name} onSaved={() => setVersion((v) => v + 1)} />
             <Timeline customerId={id} version={version} />
-            <PaymentMethodsCard customerId={id} />
+            <PaymentMethodsCard customerId={id} customerName={c.name} onNotice={setNotice} />
             <InvoiceDefaultsBox customer={c} onEdit={() => setEditing(true)} onSaved={reload} />
             <PortalBox customer={c} busy={action.busy} onViewAs={viewAs} />
             <CustomerLevelBilling customerId={id} />
@@ -242,7 +242,8 @@ function PropertyTable({ rows, tags, past, autoCodes }: { rows: any[]; tags: any
         <thead><tr><th>Address</th><th>Role</th><th>Lawn</th><th>Last serviced</th><th>Next service</th><th>Tags</th><th>{past ? "Dates" : "Status"}</th></tr></thead>
         <tbody>{rows.map((p) => (
           <tr key={p.assignmentId}>
-            <td><Link href={`/properties/${p.id}`}><strong>{p.street}</strong></Link>{p.name && <div className="muted">{p.name}</div>}<div className="muted">{[p.city, p.zip].filter(Boolean).join(" ")}</div></td>
+            <td><Link href={`/properties/${p.id}`}><strong>{p.street}</strong></Link>{p.name && <div className="muted">{p.name}</div>}<div className="muted">{[p.city, p.zip].filter(Boolean).join(" ")}</div>
+              {p.needsCard && !past && <div><span className="badge warn" data-tip={`${p.needsCard}. Its work can't be scheduled until one is added, or the requirement is turned off for it.`}>Needs card on file</span></div>}</td>
             <td>{PROPERTY_ROLE_LABELS[p.role as PropertyRole]}</td>
             <td className="nowrap">{p.lawnSqFt ? `${Math.round(p.lawnSqFt).toLocaleString()} sq ft` : "—"}{p.mapCode ? <div className="muted">MC {p.mapCode}</div> : autoCodes && !past && p.status !== "cancelled" ? <div><span className="badge warn" title="Outside every map code's outline, or not on the map yet. Open the property to see which.">No MC</span></div> : null}</td>
             <td className="nowrap">{p.lastService ? fmtDate(p.lastService) : "—"}</td>

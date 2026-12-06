@@ -32,6 +32,8 @@ type Property = {
   gateCode: string | null; pets: string | null; accessNotes: string | null; notes: string | null;
   measurementId: string | null; preferredCrewId?: string | null; notifyBefore?: NotifyBefore | null; chemicalNotice?: string | null;
   cardExemptReason?: string | null; cardExemptAt?: string | null;
+  /** Why it has no card on file that counts (only when one is required and it isn't exempt). */
+  needsCard?: string | null;
   preferredPayment?: PreferredPayment | null; paymentMethodId?: string | null; billingEmail?: string | null;
   assignments?: { customerId: string; role: string; endDate: string | null; preferredPayment?: PreferredPayment; email?: string | null; billingEmail?: string | null }[];
 };
@@ -180,6 +182,12 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
           customerPreferred={billTo?.preferredPayment ?? null} paymentMethodId={p.paymentMethodId ?? null}
           billingEmail={p.billingEmail ?? null} customerBillEmail={billTo?.billingEmail?.trim() || billTo?.email?.trim() || null} onSaved={onSaved} />
         <div className="prop-item wide" aria-label="Card on file">
+          {/* The requirement is on and nothing on file covers this property: its work can't be scheduled yet. */}
+          {p.needsCard && (
+            <div className="notice warn" role="status" style={{ margin: "0 0 6px" }}>
+              <span className="badge warn">Needs card on file</span> {p.needsCard}. Add one under Payment methods on the customer&apos;s page, pick it as this property&apos;s card above, or turn the requirement off for this property below.
+            </div>
+          )}
           <CardExemptToggle what="property" on={!!p.cardExemptAt} reason={p.cardExemptReason ?? ""} placeholder="Why (e.g. commercial account, net 30)" busy={act.busy}
             exempting={exempting} setExempting={setExempting} draft={reason} setDraft={setReason} onSave={exempt} />
         </div>

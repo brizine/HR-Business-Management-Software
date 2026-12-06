@@ -4,9 +4,12 @@ import { PREFERRED_PAYMENTS, takePaymentSchema } from "@crewdesk/shared";
 import { db } from "../db";
 import { authenticate, requireRole } from "../lib/auth";
 import { customerInCompany } from "../lib/crm";
-import { parse } from "../lib/errors";
+import { HttpError, parse } from "../lib/errors";
 import { accountSummary, listPayments, payerContext, paymentDetail, searchPayers, startNewCard, takePayment } from "../lib/payments";
 import { setPropertyPayment } from "../lib/paymentMethods";
+import { methodWorksAgain, setFailureHandled } from "../lib/paymentFailures";
+import { retryAutomation } from "../lib/systemAutomations";
+import { failedPayments, methodsToWatch } from "../lib/paymentRetry";
 
 const AREA = "customers" as const;
 const id = z.string().uuid();
@@ -36,6 +39,39 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get<{ Querystring: { customerId?: string; propertyId?: string } }>("/summary", async (req) => {
     const q = parse(z.object({ customerId: id.optional(), propertyId: id.optional() }), req.query);
     return accountSummary(req.user.companyId, q);
+  });
+
+  /**
+   * "Needs attention": unpaid invoices whose last payment failed (why, and when an automation will try again),
+   * cards that run out within 30 days or already have, and cards and bank accounts whose last charge failed.
+   */
+  app.get<{ Querystring: { limit?: string } }>("/attention", async (req) => {
+    const { companyId } = req.user;
+    const [failed, methods, retry] = await Promise.all([failedPayments(companyId, { limit: Math.min(500, Number(req.query.limit) || 200) }), methodsToWatch(companyId), retryAutomation(companyId)]);
+    return { failed, methods, retry };
+  });
+
+  /** How many of each (the badge on the tab). */
+  app.get("/attention/count", async (req) => {
+    const { companyId } = req.user;
+    const [failed, methods] = await Promise.all([failedPayments(companyId, { limit: 1 }), methodsToWatch(companyId)]);
+    return { failed: failed.total, expiring: methods.expiring.length, expired: methods.expired.length, failedMethods: methods.failed.filter((m) => !m.expired).length };
+  });
+
+  /** Dealt with (called the customer, say): off the list until another payment on that invoice fails. `handled: false` puts it back. */
+  app.post<{ Params: { id: string } }>("/attention/:id/handled", async (req) => {
+    const { handled } = parse(z.object({ handled: z.boolean().default(true) }), req.body ?? {});
+    if (!z.string().uuid().safeParse(req.params.id).success || !(await setFailureHandled(req.user.companyId, req.params.id, req.user.sub, handled))) throw new HttpError(404, "Invoice not found");
+    return { ok: true };
+  });
+
+  /**
+   * A saved card or bank account whose last charge failed works again (the customer sorted it out with their bank):
+   * off the "last charge failed" list, and it counts as a card on file again.
+   */
+  app.post<{ Params: { id: string } }>("/attention/methods/:id/works", async (req) => {
+    if (!z.string().uuid().safeParse(req.params.id).success || !(await methodWorksAgain(req.user.companyId, req.params.id))) throw new HttpError(404, "Payment method not found");
+    return { ok: true };
   });
 
   /** One payment's parts. */

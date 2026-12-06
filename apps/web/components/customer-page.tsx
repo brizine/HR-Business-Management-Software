@@ -11,6 +11,7 @@ import { PackageRows, usePackagesOn } from "@/components/packages";
 import { CustomerSeriesList, type SeriesInfo } from "@/components/visit-series";
 import { CustomerBillingRules, describeCustomerRules } from "@/components/billing-rules";
 import { AddPaymentButton } from "@/components/add-payment";
+import { StatementModal } from "@/components/statement";
 import { CreditsSection } from "@/components/credits";
 import { Icon } from "@/components/icons";
 import { EmailDialog } from "@/components/email-replies";
@@ -61,6 +62,7 @@ export function AccountPanel({ customerId, propertyId, onChanged, onAddCredit }:
   const summary = useApi<Summary>(`/payments/summary?${propertyId ? `propertyId=${propertyId}` : `customerId=${customerId}`}`);
   const s = summary.data;
   const [showProjection, setShowProjection] = useState(false);
+  const [statement, setStatement] = useState(false);
   // What scheduled work will bring in: the customer's, or on a property's page that property's (asked for when shown).
   const stats = useApi<Stats>(showProjection && customerId ? `/customers/${customerId}/stats${propertyId ? `?propertyId=${propertyId}` : ""}` : null).data;
   const [period, setPeriod] = useState<"todayCents" | "weekCents" | "monthCents" | "yearCents">("monthCents");
@@ -83,8 +85,10 @@ export function AccountPanel({ customerId, propertyId, onChanged, onAddCredit }:
       <div className="acct-actions no-print">
         {payer && <AddPaymentButton start={{ customerId: payer, propertyId }} onDone={(m) => { summary.reload(); onChanged?.(m); }} />}
         {onAddCredit && <button type="button" className="btn" onClick={onAddCredit}>Add credit</button>}
+        {customerId && !propertyId && <button type="button" className="btn acct-wide" data-tip="Every invoice they still owe on, on one page: look at it, print it or email it" onClick={() => setStatement(true)}>Statement</button>}
         {customerId && <button type="button" className="btn acct-wide" aria-expanded={showProjection} onClick={() => setShowProjection(!showProjection)}>{showProjection ? "Hide" : "Show"} revenue projection</button>}
       </div>
+      {statement && customerId && <StatementModal customerId={customerId} onClose={() => setStatement(false)} onSent={(m) => { setStatement(false); onChanged?.(m); }} />}
       {showProjection && stats && (
         <div className="acct-projection">
           <div className="cal-seg" role="tablist" aria-label="Period">

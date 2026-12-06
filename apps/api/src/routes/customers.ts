@@ -1,13 +1,15 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { BULK_MAX, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
+import { BULK_MAX, NO_CARD_REASONS, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
 import { placeProperty } from "../lib/mapCodes";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, updatedCustom } from "../lib/customFields";
 import { filterSql, listColumns, sortSql } from "../lib/customerList";
 import { cancellationReasons, cancellations, customerContacts, customerCredits, customers, invoices, prepayments, properties, propertyAssignments, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
+import { billingSettings } from "../lib/invoices";
+import { cardOnFileCheck } from "../lib/paymentMethods";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { assignCustomer, checkTags, customerInCompany, nextCustomerNumber, recordTagChanges, type Tx } from "../lib/crm";
@@ -241,7 +243,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .select({
         assignmentId: propertyAssignments.id, role: propertyAssignments.role, startDate: propertyAssignments.startDate, endDate: propertyAssignments.endDate,
         id: properties.id, name: properties.name, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip,
-        mapCode: properties.mapCode, lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, custom: properties.custom, status: properties.status, tagIds: properties.tagIds, taxRate: properties.taxRate,
+        mapCode: properties.mapCode, lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, custom: properties.custom, status: properties.status, tagIds: properties.tagIds, taxRate: properties.taxRate, cardExemptAt: properties.cardExemptAt,
         lastService: sql<string | null>`(select max(v.date)::text from visits v where v.property_id = ${properties.id} and v.status = 'completed')`,
         nextService: sql<string | null>`(select min(v.date)::text from visits v where v.property_id = ${properties.id} and v.status in ('open', 'on_site') and v.date >= current_date)`,
       })
@@ -250,7 +252,12 @@ const routes: FastifyPluginAsync = async (app) => {
       .where(eq(propertyAssignments.customerId, c.id))
       .orderBy(sql`${propertyAssignments.endDate} is not null`, asc(propertyAssignments.role), asc(properties.street));
     const history = await db.select().from(cancellations).where(and(eq(cancellations.customerId, c.id), isNull(cancellations.propertyId))).orderBy(desc(cancellations.createdAt));
-    return { ...c, name: customerName(c), contacts, properties: props, cancellations: history };
+    // "Needs card on file" on the properties they pay for: the requirement is on, nobody turned it off, and nothing on file covers it.
+    const mine = props.filter((p) => p.role === "bill_to" && !p.endDate && p.status !== "cancelled" && !p.cardExemptAt);
+    const noCard = mine.length && !c.cardExemptAt && (await billingSettings(companyId)).requireCardOnFile
+      ? await cardOnFileCheck(companyId, mine.map((p) => ({ customerId: c.id, propertyId: p.id }))) : null;
+    const needs = (p: (typeof props)[number]) => { const why = noCard && mine.includes(p) ? noCard(c.id, p.id) : null; return why ? NO_CARD_REASONS[why] : null; };
+    return { ...c, name: customerName(c), contacts, properties: props.map((p) => ({ ...p, needsCard: needs(p) })), cancellations: history };
   });
 
   app.put<{ Params: { id: string } }>("/:id", async (req) => {

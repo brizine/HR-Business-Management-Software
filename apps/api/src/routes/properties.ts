@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { aliasedTable, and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
-import { NOTICE_CHANNELS, assignmentSchema, cancelSchema, customerName, endAssignmentSchema, formatAddress, lawnTotal, propertyContactSchema, propertyCreateSchema, propertySchema, splitPropertyValues, type CustomValues } from "@crewdesk/shared";
+import { NOTICE_CHANNELS, NO_CARD_REASONS, assignmentSchema, cancelSchema, customerName, endAssignmentSchema, formatAddress, lawnTotal, propertyContactSchema, propertyCreateSchema, propertySchema, splitPropertyValues, type CustomValues } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, propertyColumnChanges, updatedCustom } from "../lib/customFields";
@@ -11,6 +11,8 @@ import { cancellationReasons, cancellations, customers, measurements, properties
 import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
+import { billingSettings } from "../lib/invoices";
+import { cardOnFileCheck } from "../lib/paymentMethods";
 import { assignCustomer, checkTags, customerInCompany, propertyInCompany, recordTagChanges, type Tx } from "../lib/crm";
 import { idList } from "./customers";
 
@@ -148,8 +150,17 @@ const routes: FastifyPluginAsync = async (app) => {
     // Tenants and other contacts who aren't customers: the current ones first, then those who've moved out.
     const contacts = await db.select().from(propertyContacts).where(eq(propertyContacts.propertyId, p.id))
       .orderBy(sql`${propertyContacts.endDate} is not null`, asc(propertyContacts.sortOrder), asc(propertyContacts.createdAt));
+    // "Needs card on file": the requirement is on, nobody turned it off for them, and nothing on file covers this property.
+    const billTo = people.find((a) => a.role === "bill_to" && !a.endDate);
+    let needsCard: string | null = null;
+    if (billTo && p.status !== "cancelled" && !p.cardExemptAt && (await billingSettings(companyId)).requireCardOnFile) {
+      const [c] = await db.select({ exempt: customers.cardExemptAt }).from(customers).where(eq(customers.id, billTo.customerId));
+      const why = c?.exempt ? null : (await cardOnFileCheck(companyId, [{ customerId: billTo.customerId, propertyId: p.id }]))(billTo.customerId, p.id);
+      needsCard = why ? NO_CARD_REASONS[why] : null;
+    }
     return {
       ...p,
+      needsCard,
       contacts,
       assignments: people.map((a) => ({ ...a, name: customerName(a) })),
       measurement: measurement ?? null,

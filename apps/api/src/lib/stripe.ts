@@ -1,10 +1,11 @@
 import Stripe from "stripe";
 import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
-import { billToEmail, customerName, formatMoney, systemTemplate } from "@crewdesk/shared";
+import { billToEmail, customerName, formatMoney, paymentMethodLabel, systemTemplate } from "@crewdesk/shared";
 import { db } from "../db";
 import { recordAutomationEvent } from "./automationEvents";
-import { companies, customers, invoicePayments, invoices, paymentRefunds, prepayments } from "../db/schema";
+import { companies, customerPaymentMethods, customers, invoicePayments, invoices, paymentRefunds, prepayments } from "../db/schema";
+import { bankFailure, chargeFailure, methodWorked, recordPaymentFailure } from "./paymentFailures";
 import { billToEmailFor } from "./billTo";
 import { localDate } from "./tz";
 import { decrypt, encrypt } from "./crypto";
@@ -123,8 +124,47 @@ export async function stripeCustomerId(stripe: Stripe, c: typeof customers.$infe
  * device they chose it on. The choice rides along with the payment, so it's put on record when the card is saved
  * even if their browser never gets back to say the payment went through.
  */
-export type SaveChoice = { save?: boolean; autopay?: boolean; by?: ConsentBy };
+export type SaveChoice = {
+  save?: boolean; autopay?: boolean; by?: ConsentBy;
+  /** Pay with this saved card or bank account (one the pay page offered) instead of typing one in. */
+  methodId?: string;
+};
 const choiceKey = (o: SaveChoice) => `${o.save ? "-save" : ""}${o.save && o.autopay === true ? "-auto" : o.save && o.autopay === false ? "-noauto" : ""}`;
+
+/**
+ * Paying from the pay page with a card or bank account already on file. A card is charged with the customer
+ * there, so their bank can ask them to approve it (the page then shows that). A bank account goes by the
+ * agreement made when it was saved, and takes about 4 business days to clear.
+ */
+async function savedMethodFor(companyId: string, invs: { customerId: string; propertyId: string | null }[], methodId: string) {
+  const { offeredMethods } = await import("./paymentMethods");
+  const m = (await offeredMethods(companyId, invs)).find((x) => x.id === methodId);
+  if (!m) throw new HttpError(400, "That card or bank account can't be used here any more. Reload the page and try again");
+  const bank = m.type === "ach";
+  return {
+    label: paymentMethodLabel(m),
+    params: bank
+      ? { payment_method: m.stripePaymentMethodId, allowed_payment_method_types: ["us_bank_account"], confirm: true, off_session: true }
+      : { payment_method: m.stripePaymentMethodId, allowed_payment_method_types: ["card"], confirm: true, use_stripe_sdk: true },
+    // A try after a decline is a new charge (the same key would hand the old decline back); a double click is not.
+    key: `-m${m.id}-${Math.floor(Date.now() / 60_000)}`,
+  };
+}
+type StartedPayment = { clientSecret: string | null; publishableKey: string; amountCents: number; paymentIntentId: string; paid?: true; requiresAction?: true };
+
+/** Makes the charge on a saved card or bank account and says what the pay page does next: nothing (paid), or the bank's approval step. */
+async function chargeSaved(companyId: string, publishableKey: string, label: string, amountCents: number, create: () => Promise<Stripe.PaymentIntent>): Promise<StartedPayment> {
+  let pi: Stripe.PaymentIntent;
+  try { pi = await create(); } catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(400, `${label} didn't go through (${chargeFailure(e).reason}). You can pay with another card or bank account`);
+  }
+  const base = { clientSecret: pi.client_secret, publishableKey, amountCents, paymentIntentId: pi.id };
+  if (pi.status === "requires_action") return { ...base, requiresAction: true };
+  if (pi.status !== "succeeded" && pi.status !== "processing") throw new HttpError(400, `${label} didn't go through. You can pay with another card or bank account`);
+  await applyPaymentIntent(companyId, pi);
+  return { ...base, paid: true };
+}
 async function keepChoice(stripe: Stripe, paymentIntentId: string, o: SaveChoice) {
   if (!o.save || typeof o.autopay !== "boolean" || !o.by) return;
   await stripe.paymentIntents.update(paymentIntentId, { metadata: {
@@ -145,14 +185,24 @@ export async function startInvoicePayment(companyId: string, invoiceId: string, 
   const due = inv.totalCents - inv.paidCents - inv.creditedCents - pendingCents;
   if (due <= 0) throw new HttpError(400, pendingCents ? "A bank payment for this invoice is already on its way" : "This invoice is already paid. Thank you!");
   if (due < 50) throw new HttpError(400, "The amount left is too small to pay online; please call the office");
+  const description = `Invoice ${inv.number} from ${cfg.companyName}`;
+  const metadata = { crewdeskCompanyId: companyId, crewdeskInvoiceId: inv.id, invoiceNumber: String(inv.number) };
+  const keyBase = `inv-${inv.id}-${due}-${inv.updatedAt.getTime()}-${pending.length}`;
+  if (o.methodId) {
+    const saved = await savedMethodFor(companyId, [inv], o.methodId);
+    const customer = await stripeCustomerId(stripe, cust);
+    return chargeSaved(companyId, cfg.publishableKey, saved.label, due, () => stripe.paymentIntents.create({
+      amount: due, currency: "usd", customer, ...saved.params, description, metadata: { ...metadata, onFile: "1", byCustomer: "1" },
+      expand: ["payment_method", "latest_charge.balance_transaction"],
+    } as Stripe.PaymentIntentCreateParams, { idempotencyKey: `${keyBase}${saved.key}` }));
+  }
   const pi = await stripe.paymentIntents.create({
     amount: due, currency: "usd", customer: await stripeCustomerId(stripe, cust),
     allowed_payment_method_types: ["card", "us_bank_account"],
     // The statement shows the account's descriptor (e.g. PROSPRAY LAWN). Crewdesk emails its own receipt, so Stripe's isn't asked for.
-    description: `Invoice ${inv.number} from ${cfg.companyName}`,
-    metadata: { crewdeskCompanyId: companyId, crewdeskInvoiceId: inv.id, invoiceNumber: String(inv.number) },
+    description, metadata,
     ...(o.save ? { setup_future_usage: "off_session" as const } : {}),
-  }, { idempotencyKey: `inv-${inv.id}-${due}-${inv.updatedAt.getTime()}-${pending.length}${choiceKey(o)}` });
+  }, { idempotencyKey: `${keyBase}${choiceKey(o)}` });
   await keepChoice(stripe, pi.id, o);
   return { clientSecret: pi.client_secret, publishableKey: cfg.publishableKey, amountCents: due, paymentIntentId: pi.id };
 }
@@ -187,12 +237,21 @@ export async function startAccountPayment(companyId: string, invoiceIds: string[
   const [cust] = await db.select().from(customers).where(eq(customers.id, rows[0].customerId));
   const split = parts.map((p) => `${p.inv.id}:${p.due}`).join(",");
   const stamp = createHash("sha256").update(`${split}|${rows.map((r) => r.updatedAt.getTime()).join(",")}|${pending.length}`).digest("hex").slice(0, 40);
+  const description = `Invoices ${and2(parts.map((p) => p.inv.number ?? "?"))} from ${cfg.companyName}`.slice(0, 500);
+  // `crewdeskSplit` is how the charge divides: each invoice and the cents of it that are its.
+  const metadata = { crewdeskCompanyId: companyId, crewdeskInvoiceId: parts[0].inv.id, crewdeskSplit: split, invoiceNumber: parts.map((p) => p.inv.number).join(",") };
+  if (o.methodId) {
+    const saved = await savedMethodFor(companyId, rows, o.methodId);
+    const customer = await stripeCustomerId(stripe, cust);
+    return chargeSaved(companyId, cfg.publishableKey, saved.label, total, () => stripe.paymentIntents.create({
+      amount: total, currency: "usd", customer, ...saved.params, description, metadata: { ...metadata, onFile: "1", byCustomer: "1" },
+      expand: ["payment_method", "latest_charge.balance_transaction"],
+    } as Stripe.PaymentIntentCreateParams, { idempotencyKey: `acct-${stamp}${saved.key}` }));
+  }
   const pi = await stripe.paymentIntents.create({
     amount: total, currency: "usd", customer: await stripeCustomerId(stripe, cust),
     allowed_payment_method_types: ["card", "us_bank_account"],
-    description: `Invoices ${and2(parts.map((p) => p.inv.number ?? "?"))} from ${cfg.companyName}`.slice(0, 500),
-    // `crewdeskSplit` is how the charge divides: each invoice and the cents of it that are its.
-    metadata: { crewdeskCompanyId: companyId, crewdeskInvoiceId: parts[0].inv.id, crewdeskSplit: split, invoiceNumber: parts.map((p) => p.inv.number).join(",") },
+    description, metadata,
     ...(o.save ? { setup_future_usage: "off_session" as const } : {}),
   }, { idempotencyKey: `acct-${stamp}${choiceKey(o)}` });
   await keepChoice(stripe, pi.id, o);
@@ -222,12 +281,14 @@ async function applySplitIntent(companyId: string, pi: Stripe.PaymentIntent, spl
   if (total !== pi.amount) { console.error(`Stripe payment ${pi.id}: its invoices add up to ${total}, not the ${pi.amount} charged. Not recorded.`); return { ignored: true }; }
   const status = pi.status === "succeeded" ? "completed" : pi.status === "processing" ? "pending" : ["requires_payment_method", "canceled"].includes(pi.status) ? "failed" : null;
   if (!status) return { ignored: true };
-  const { method, detail } = describeMethod(pi.payment_method as Stripe.PaymentMethod);
+  const { method, detail } = describeMethod(methodOf(pi));
   const charge = typeof pi.latest_charge === "object" ? pi.latest_charge : null;
   const bt = charge && typeof charge.balance_transaction === "object" ? charge.balance_transaction : null;
   const numbers = and2(split.map((s) => invs.find((i) => i.id === s.invoiceId)!.number ?? "?"));
   const receivedOn = await companyToday(companyId);
   let feeLeft = bt?.fee ?? null;
+  let seenFailed = false;
+  let wasMethod: { method: string; detail: string | null } = { method, detail };
   const written = await db.transaction(async (tx) => {
     // The webhook and the customer coming back from paying can arrive together: one at a time per charge.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`stripe:${pi.id}`}))`);
@@ -235,11 +296,15 @@ async function applySplitIntent(companyId: string, pi: Stripe.PaymentIntent, spl
     if (existing.length === split.length && existing.every((e) => e.status === "completed" || e.status === "void")) return { done: true as const, ids: existing.map((e) => e.id) };
     if (status === "failed" && !existing.length) return { failed: true as const, ids: [] as string[] };
     const ids: string[] = [];
+    // Already recorded as failed: nothing new to tell anyone.
+    seenFailed = existing.length > 0 && existing.every((e) => e.status === "failed");
+    // A payment that has failed no longer carries its card or bank account: what was recorded for it stands.
+    if (!detail && existing[0]) wasMethod = { method: existing[0].method, detail: existing[0].methodDetail };
     for (const [i, part] of split.entries()) {
       // The fee follows the money: each invoice carries its share, and the last one takes what rounding left.
       const fee = feeLeft == null ? null : i === split.length - 1 ? feeLeft : Math.floor((bt!.fee * part.cents) / total);
       if (feeLeft != null && fee != null) feeLeft -= fee;
-      const values = { status, method, methodDetail: detail, amountCents: part.cents, feeCents: fee, receivedOn, stripePaymentId: pi.id, note: `Paid online with invoices ${numbers}, in one payment of ${formatMoney(total)}` };
+      const values = { status, method: wasMethod.method, methodDetail: wasMethod.detail, amountCents: part.cents, feeCents: fee, receivedOn, stripePaymentId: pi.id, note: `Paid online with invoices ${numbers}, in one payment of ${formatMoney(total)}` };
       const had = existing.find((e) => e.invoiceId === part.invoiceId);
       if (had) { if (had.status !== "completed" && had.status !== "void") await tx.update(invoicePayments).set(values).where(eq(invoicePayments.id, had.id)); ids.push(had.id); }
       else ids.push((await tx.insert(invoicePayments).values({ ...values, ...(pi.metadata?.crewdeskNote ? { note: pi.metadata.crewdeskNote } : {}), companyId, invoiceId: part.invoiceId, customerId: invs[0].customerId, batchId: batchOf(pi), recordedById: pi.metadata?.crewdeskBy || null }).returning({ id: invoicePayments.id }))[0].id);
@@ -250,7 +315,8 @@ async function applySplitIntent(companyId: string, pi: Stripe.PaymentIntent, spl
   if ("done" in written) return { status: "completed", paymentId: written.ids[0] };
   for (const part of split) await refreshInvoice(db, part.invoiceId);
   const customerId = invs[0].customerId;
-  if (status === "failed") await recordAutomationEvent(companyId, customerId, "payment_declined", { type: "invoice", id: split[0].invoiceId });
+  if (status === "failed" && !seenFailed) await paymentCameBack(companyId, pi, customerId, split, wasMethod);
+  if (status === "completed") await methodWorked(companyId, methodOf(pi)?.id);
   if (pi.setup_future_usage === "off_session" && pi.payment_method && typeof pi.payment_method === "object" && status !== "failed") {
     const { saveFromPayment } = await import("./paymentMethods");
     await saveFromPayment(companyId, customerId, pi).catch((e) => console.error("Saving the payment method failed:", (e as Error).message));
@@ -270,6 +336,29 @@ function describeMethod(pm: Stripe.PaymentMethod | string | null | undefined): {
   if (pm.type === "us_bank_account" && pm.us_bank_account) return { method: "ach", detail: `${pm.us_bank_account.bank_name ?? "Bank"} ${pm.us_bank_account.account_type ?? "account"} ·· ${pm.us_bank_account.last4}` };
   if (pm.card) return { method: "card", detail: `${pm.card.brand[0].toUpperCase()}${pm.card.brand.slice(1)} ·· ${pm.card.last4}` };
   return { method: "card", detail: null };
+}
+
+/** The card or bank account a payment was made with; once it has failed Stripe only keeps it with the error. */
+function methodOf(pi: Stripe.PaymentIntent): Stripe.PaymentMethod | null {
+  if (pi.payment_method && typeof pi.payment_method === "object") return pi.payment_method;
+  const failed = pi.last_payment_error?.payment_method;
+  return failed && typeof failed === "object" ? (failed as Stripe.PaymentMethod) : null;
+}
+
+/**
+ * A payment that had been recorded (a bank payment on its way, nearly always) came back: kept as a failed
+ * payment on each invoice it was for, so it shows on the "needs attention" list, and automations hear of it once.
+ */
+async function paymentCameBack(companyId: string, pi: Stripe.PaymentIntent, customerId: string, parts: { invoiceId: string; cents: number }[], was: { method: string; detail: string | null }) {
+  const pm = methodOf(pi);
+  const [saved] = pm?.id ? await db.select().from(customerPaymentMethods).where(and(eq(customerPaymentMethods.companyId, companyId), eq(customerPaymentMethods.stripePaymentMethodId, pm.id))) : [];
+  const bank = was.method === "ach" || pm?.type === "us_bank_account";
+  const why = bank ? bankFailure(pi) : chargeFailure(pi.last_payment_error ?? {});
+  // byCustomer: the customer paid from the pay page with what they have on file.
+  const source = pi.metadata?.retry === "1" ? "retry" as const : pi.metadata?.autopay === "1" ? "autopay" as const : pi.metadata?.onFile === "1" && pi.metadata?.byCustomer !== "1" ? "office" as const : "online" as const;
+  for (const [i, part] of parts.entries()) {
+    await recordPaymentFailure({ companyId, invoiceId: part.invoiceId, customerId, method: saved ?? null, methodType: bank ? "ach" : "card", methodLabel: was.detail, source, amountCents: part.cents, why, event: i === 0 ? "declined" : false });
+  }
 }
 
 /**
@@ -292,12 +381,14 @@ export async function applyPaymentIntent(companyId: string, pi: Stripe.PaymentIn
   if (!inv) return { ignored: true };
   const status = pi.status === "succeeded" ? "completed" : pi.status === "processing" ? "pending" : ["requires_payment_method", "canceled"].includes(pi.status) ? "failed" : null;
   if (!status) return { ignored: true };
-  const { method, detail } = describeMethod(pi.payment_method as Stripe.PaymentMethod);
   const charge = typeof pi.latest_charge === "object" ? pi.latest_charge : null;
   const bt = charge && typeof charge.balance_transaction === "object" ? charge.balance_transaction : null;
   const [existing] = await db.select().from(invoicePayments).where(eq(invoicePayments.stripePaymentId, pi.id));
   if (existing?.status === "completed" || existing?.status === "void") return { status: existing.status, paymentId: existing.id };
   if (status === "failed" && !existing) return { status: "failed" };
+  // A payment that has failed no longer carries its card or bank account: what was recorded for it stands.
+  const described = describeMethod(methodOf(pi));
+  const { method, detail } = existing && !described.detail ? { method: existing.method as "card" | "ach", detail: existing.methodDetail } : described;
   const amount = pi.amount_received || pi.amount;
   const values = {
     status, method, methodDetail: detail, amountCents: amount, feeCents: bt?.fee ?? null,
@@ -314,8 +405,10 @@ export async function applyPaymentIntent(companyId: string, pi: Stripe.PaymentIn
     if (!p) return recordAgain(companyId, pi.id);
     paymentId = p.id;
   }
-  const updated = await refreshInvoice(db, inv.id);
-  if (status === "failed") await recordAutomationEvent(companyId, inv.customerId, "payment_declined", { type: "invoice", id: inv.id });
+  await refreshInvoice(db, inv.id);
+  // Only the first time it's seen as failed (Stripe may say so more than once).
+  if (status === "failed" && existing?.status !== "failed") await paymentCameBack(companyId, pi, inv.customerId, [{ invoiceId: inv.id, cents: existing?.amountCents ?? amount }], { method, detail });
+  if (status === "completed") await methodWorked(companyId, methodOf(pi)?.id);
   // "Save for next time": keep the card or bank account on file.
   if (pi.setup_future_usage === "off_session" && pi.payment_method && typeof pi.payment_method === "object" && status !== "failed") {
     const { saveFromPayment } = await import("./paymentMethods");

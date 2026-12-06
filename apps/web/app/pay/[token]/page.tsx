@@ -3,11 +3,11 @@ import Link from "next/link";
 import { use, useEffect, useRef, useState } from "react";
 import { formatMoney } from "@crewdesk/shared";
 import { ApiError, API_URL, api } from "@/lib/api";
-import { InvoiceView, PayBox, PortalFrame, StripePay, longDate, type PortalCompany, type PortalInvoice, type PortalPayments } from "@/components/portal";
+import { InvoiceView, PayBox, PortalFrame, StripePay, longDate, type PortalCompany, type PortalInvoice, type PortalPayments, type OfferedMethod } from "@/components/portal";
 
 /** Everything the customer still owes, as far as the link shows it. */
-type AccountInvoice = { id: string; number: number | null; issueDate: string; dueDate: string; balanceCents: number; payableCents: number; overdue: boolean; linked: boolean };
-type Account = { totalDueCents: number; invoices: AccountInvoice[] };
+type AccountInvoice = { id: string; number: number | null; issueDate: string; dueDate: string; balanceCents: number; payableCents: number; overdue: boolean; linked: boolean; methodIds?: string[] };
+type Account = { totalDueCents: number; invoices: AccountInvoice[]; savedMethods?: OfferedMethod[] };
 type Data = { company: PortalCompany; payments: PortalPayments; invoice: PortalInvoice; account: Account };
 type Confirmed = { status?: string; ignored?: boolean; invoice: PortalInvoice; account: Account };
 
@@ -45,6 +45,8 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
   if (owing.length > 1 || owing.some((i) => i.id !== inv.id)) hadAccount.current = true;
   const picked = owing.filter((i) => i.payableCents > 0 && !skipped.includes(i.id));
   const pickedCents = picked.reduce((s, i) => s + i.payableCents, 0);
+  // Saved cards and bank accounts every ticked invoice can be paid with.
+  const savedForPicked = (account.savedMethods ?? []).filter((m) => picked.length > 0 && picked.every((i) => i.methodIds?.includes(m.id)));
   /** Shows another of their invoices in place of the one on screen. */
   const open = (id: string) => {
     setOpening(id); setOpenError(null);
@@ -89,7 +91,7 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
           )}
           {openError && <p className="pt-note bad">{openError}</p>}
           {/* One payment for the ticked invoices. Changing the ticks starts the payment box over. */}
-          <StripePay key={picked.map((i) => i.id).join(",")} payable={data.payments.enabled && pickedCents > 0} dueCents={pickedCents} payments={data.payments} canSave autopayOn={data.invoice.customer.autopay}
+          <StripePay key={picked.map((i) => i.id).join(",")} payable={data.payments.enabled && pickedCents > 0} dueCents={pickedCents} payments={data.payments} canSave autopayOn={data.invoice.customer.autopay} saved={savedForPicked}
             start={(o) => api(`/pay/${token}/account/pay`, { body: { invoiceIds: picked.map((i) => i.id), ...o } })}
             confirm={(paymentIntentId) => api<Confirmed>(`/pay/${token}/account/confirm`, { body: { paymentIntentId } })}
             onConfirmed={(r: Confirmed | undefined) => { if (r?.invoice) setData((cur) => (cur ? { ...cur, invoice: r.invoice, account: r.account } : cur)); }} />

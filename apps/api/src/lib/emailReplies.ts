@@ -664,9 +664,10 @@ const howItCame = (e: Pick<Row, "direction" | "via">, by: string | null) => (e.d
  * Emails Crewdesk makes and sends about a customer's own account, kept with their emails once they've gone (the
  * sender asks for it: EmailMessage.track.keep). Invoices, estimates, reminders about an estimate nobody answered,
  * emails an automation sends, and notices about a visit; receipts for a payment or a prepayment, notices of a refund
- * or a late fee, the link to pay a prepayment, the notice after a chemical application, and a copy of a visit form.
+ * or a late fee, the link to pay a prepayment, the notice after a chemical application, a copy of a visit form, and
+ * a statement.
  */
-export const SENT_KINDS = ["invoice", "estimate", "estimate-reminder", "automation", "visit", "receipt", "refund", "late-fee", "prepay-link", "application", "visit-form"] as const;
+export const SENT_KINDS = ["invoice", "estimate", "estimate-reminder", "automation", "visit", "receipt", "refund", "late-fee", "prepay-link", "application", "visit-form", "statement", "card-link"] as const;
 type SentKind = (typeof SENT_KINDS)[number];
 const isSentKind = (via: string | null): via is SentKind => !!via && (SENT_KINDS as readonly string[]).includes(via);
 /** For SQL over `customer_emails e`: whether a row is one of them. */
@@ -687,6 +688,8 @@ const SENT_WHAT: Record<SentKind, (label: string | null) => string> = {
   "prepay-link": (l) => `Pay link for ${l ?? "a prepayment"}`,
   application: () => "Application notice",
   "visit-form": (l) => (l ? `Visit form (${l})` : "Visit form"),
+  statement: (l) => l ?? "Statement",
+  "card-link": (l) => l ?? "Link to add a card",
 };
 function sentInfo(e: Pick<Row, "direction" | "via" | "aboutType" | "aboutId" | "aboutLabel" | "byId" | "attached">) {
   if (e.direction !== "out" || !isSentKind(e.via)) return null;

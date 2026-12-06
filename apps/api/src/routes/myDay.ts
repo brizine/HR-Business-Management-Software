@@ -12,6 +12,7 @@ import { authenticate, requireRole, isManager } from "../lib/auth";
 import { parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { emailHealth } from "../lib/emailHealth";
+import { failedPayments, methodsToWatch } from "../lib/paymentRetry";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const name = (c: { kind: string; firstName: string | null; lastName: string | null; companyName: string | null } | null) => (c ? customerName(c) : "—");
@@ -94,6 +95,9 @@ const routes: FastifyPluginAsync = async (app) => {
       ? await db.select({ unmatchedEmails: sql<number>`count(*)::int` }).from(customerEmails).where(and(eq(customerEmails.companyId, companyId), eq(customerEmails.status, "received"), isNull(customerEmails.customerId)))
       : [{ unmatchedEmails: 0 }];
 
+    // Payments that failed on invoices still unpaid (the newest six), and how many cards are running out or failing.
+    const failed = await failedPayments(companyId, { limit: 6 }).catch(() => ({ total: 0, rows: [] }));
+    const watch = await methodsToWatch(companyId).catch(() => null);
     const endingSeries = isManager(req, "customers") ? await seriesEndingSoon(companyId).catch(() => []) : [];
     const renewing = isManager(req, "customers") ? await packagesToRenew(companyId).catch(() => []) : [];
     return {
@@ -116,6 +120,8 @@ const routes: FastifyPluginAsync = async (app) => {
           daysLeft: e.validUntil ? Math.round((Date.parse(`${e.validUntil}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000) : null, customer: e.c?.id ? { id: e.c.id, name: name(e.c) } : null })),
       },
       unreadTexts, unmatchedEmails,
+      failedPayments: failed,
+      cardsToWatch: { expiring: watch?.expiring.length ?? 0, expired: watch?.expired.length ?? 0, failed: watch?.failed.length ?? 0 },
     };
   });
 

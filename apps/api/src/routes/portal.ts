@@ -6,7 +6,7 @@ import { autopayWording, customerName, formatAddress, formatPhone, invoiceBalanc
 import { db } from "../db";
 import { billingSettings } from "../lib/invoices";
 import { companies, creditApplications, customerContacts, customerCredits, customerPaymentMethods, customers, employees, estimates, invoiceLines, invoicePayments, invoices, paymentRefunds, portalCodes, prepayments, properties, propertyAssignments } from "../db/schema";
-import { finishSetup, makeDefault, methodView, removeMethod, setAutopay, startSetup } from "../lib/paymentMethods";
+import { finishSetup, makeDefault, methodView, offeredMethods, offeredView, removeMethod, setAutopay, startSetup } from "../lib/paymentMethods";
 import { authenticate, requireRole, WEB_CLIENT_HEADER, type AuthUser } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
 import { WEB_URL, sendSystemEmail } from "../lib/channels";
@@ -21,6 +21,7 @@ import { offersFollowNumber, setTextOffers, textNumberFor } from "../lib/texting
 import { cashLeft, nextPrepaymentNumber } from "../lib/prepayments";
 import { prepaymentView } from "./prepayments";
 import { companyForPdf, pdfInvoice, sendPdf } from "./invoices";
+import { statementFile } from "../lib/statements";
 
 /**
  * The customer portal: customers sign in with a code emailed to the address on their account (no
@@ -98,8 +99,10 @@ async function viewer(app: FastifyInstance, req: FastifyRequest): Promise<Viewer
 
 /** "Save for next time" on a pay form, with the automatic payments box beside it and the device it was ticked on. */
 function saveChoice(req: FastifyRequest, source: "portal" | "pay_link"): SaveChoice {
-  const b = (req.body ?? {}) as { save?: unknown; autopay?: unknown };
-  return { save: !!b.save, autopay: typeof b.autopay === "boolean" ? b.autopay : undefined, by: { source, ...deviceOf(req) } };
+  const b = (req.body ?? {}) as { save?: unknown; autopay?: unknown; methodId?: unknown };
+  // methodId: pay with a saved card or bank account the page offered (nothing new is saved then).
+  const methodId = typeof b.methodId === "string" && uuidRe.test(b.methodId) ? b.methodId : undefined;
+  return { save: !methodId && !!b.save, autopay: typeof b.autopay === "boolean" ? b.autopay : undefined, by: { source, ...deviceOf(req) }, methodId };
 }
 
 function noStaff(v: Viewer, what: string) {
@@ -161,7 +164,29 @@ async function invoiceDetail(companyId: string, inv: typeof invoices.$inferSelec
     lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents, amountCents: l.amountCents, taxRate: l.taxRate, serviceDate: l.serviceDate })),
     payments: pays.map((p) => ({ id: p.id, amountCents: p.amountCents, refundedCents: p.refundedCents, method: p.method, methodDetail: p.methodDetail, receivedOn: p.receivedOn, status: p.status })),
     refunds: refunds.map((r) => ({ id: r.id, paymentId: r.paymentId, amountCents: r.amountCents, refundedOn: r.refundedOn, status: r.status })),
+    // Cards and bank accounts on file they can pay this one with (label only).
+    savedMethods: inv.status === "void" || inv.status === "paid" ? [] : (await offeredMethods(companyId, [inv])).map(offeredView),
   };
+}
+
+/**
+ * For a list of one customer's invoices: the saved cards and bank accounts each can be paid with, and all of
+ * them by label (for the box that pays several at once, which offers the ones every ticked invoice shares).
+ */
+async function offeredFor(companyId: string, invs: (typeof invoices.$inferSelect)[]) {
+  const offered = new Map<string, string[]>();
+  const saved = new Map<string, ReturnType<typeof offeredView>>();
+  // Invoices of one property share an answer.
+  const byProp = new Map<string, Awaited<ReturnType<typeof offeredMethods>>>();
+  for (const i of invs) {
+    if (invoiceBalance(i) <= 0 || i.status === "void") continue;
+    const k = `${i.customerId}:${i.propertyId ?? ""}`;
+    if (!byProp.has(k)) byProp.set(k, await offeredMethods(companyId, [i]));
+    const ms = byProp.get(k)!;
+    offered.set(i.id, ms.map((m) => m.id));
+    for (const m of ms) saved.set(m.id, offeredView(m));
+  }
+  return { offered, saved: [...saved.values()] };
 }
 
 async function sendCode(company: typeof companies.$inferSelect, email: string) {
@@ -276,10 +301,13 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     const pays = await db.select({ p: invoicePayments, number: invoices.number }).from(invoicePayments).innerJoin(invoices, eq(invoices.id, invoicePayments.invoiceId))
       .where(and(inArray(invoicePayments.customerId, v.customerIds), inArray(invoicePayments.status, ["completed", "pending"])))
       .orderBy(desc(invoicePayments.receivedOn), desc(invoicePayments.createdAt)).limit(50);
+    const offer = info.payments.enabled ? await offeredFor(v.companyId, invs.filter((i) => i.status !== "paid")) : { offered: new Map<string, string[]>(), saved: [] };
     const list = invs.map((i) => ({
       id: i.id, number: i.number, customerId: i.customerId, status: i.status, issueDate: i.issueDate, dueDate: i.dueDate,
       totalCents: i.totalCents, paidCents: i.paidCents, creditedCents: i.creditedCents, balanceCents: invoiceBalance(i), pendingCents: pendingBy.get(i.id) ?? 0,
       overdue: isOverdue(i, today), serviceAddress: i.propertyId ? propAddr.get(i.propertyId) ?? null : null,
+      // The saved cards and bank accounts it can be paid with (by id; their labels are under `savedMethods`).
+      methodIds: offer.offered.get(i.id) ?? [],
     }));
     return {
       ...info,
@@ -301,6 +329,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
         };
       }),
       invoices: list,
+      savedMethods: offer.saved,
       estimates: ests.map((e) => ({ id: e.id, number: e.number, title: e.title, status: e.status, issueDate: e.issueDate, totalCents: e.totalCents, customerId: e.customerId, link: e.token ? `/estimate/${e.token}` : null })),
       // Level billing agreements: the plan and what's been done, never the running balance.
       levelBilling: await portalAgreements(v.customerIds),
@@ -313,6 +342,15 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     const v = await viewer(app, req);
     const inv = await viewerInvoice(v, req.params.id);
     return { ...(await companyInfo(v.companyId)), viewer: { email: v.email, staff: !!v.staff }, invoice: await invoiceDetail(v.companyId, inv) };
+  });
+
+  /** Their statement: every invoice that's still unpaid, on one page. */
+  app.get<{ Querystring: { customerId?: string } }>("/statement/pdf", async (req, reply) => {
+    const v = await viewer(app, req);
+    const id = req.query.customerId ?? v.customerIds[0];
+    if (!id || !v.customerIds.includes(id)) throw new HttpError(404, "Statement not found");
+    const f = await statementFile(v.companyId, id);
+    return sendPdf(reply, f.bytes, f.filename);
   });
 
   app.get<{ Params: { id: string } }>("/invoices/:id/pdf", async (req, reply) => {
@@ -343,7 +381,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   app.post("/pay", async (req) => {
     const v = await viewer(app, req);
     noStaff(v, "pay");
-    const { invoiceIds } = parse(z.object({ invoiceIds: z.array(z.string().uuid()).min(1, "Pick at least one invoice to pay").max(MAX_INVOICES_PER_PAYMENT, `Up to ${MAX_INVOICES_PER_PAYMENT} invoices can be paid at once`), save: z.boolean().optional(), autopay: z.boolean().optional() }), req.body);
+    const { invoiceIds } = parse(z.object({ invoiceIds: z.array(z.string().uuid()).min(1, "Pick at least one invoice to pay").max(MAX_INVOICES_PER_PAYMENT, `Up to ${MAX_INVOICES_PER_PAYMENT} invoices can be paid at once`), save: z.boolean().optional(), autopay: z.boolean().optional(), methodId: z.string().uuid().optional() }), req.body);
     for (const id of invoiceIds) await viewerInvoice(v, id);
     return startAccountPayment(v.companyId, invoiceIds, saveChoice(req, "portal"));
   });
@@ -473,13 +511,17 @@ const payLinkRoutes: FastifyPluginAsync = async (app) => {
     const pending = open.length ? await db.select({ invoiceId: invoicePayments.invoiceId, cents: invoicePayments.amountCents }).from(invoicePayments)
       .where(and(inArray(invoicePayments.invoiceId, open.map((i) => i.id)), eq(invoicePayments.status, "pending"))) : [];
     const onItsWay = (id: string) => pending.filter((p) => p.invoiceId === id).reduce((s, p) => s + p.cents, 0);
+    const { offered, saved } = await offeredFor(inv.companyId, open);
     return {
       totalDueCents: open.reduce((s, i) => s + Math.max(0, invoiceBalance(i)), 0),
       invoices: open.map((i) => ({
         id: i.id, number: i.number, issueDate: i.issueDate, dueDate: i.dueDate, balanceCents: Math.max(0, invoiceBalance(i)),
         /** What can be paid now: the balance, less any bank payment on its way. */
         payableCents: Math.max(0, invoiceBalance(i) - onItsWay(i.id)), overdue: isOverdue(i, today), linked: i.id === inv.id,
+        /** The saved cards and bank accounts this one can be paid with. */
+        methodIds: offered.get(i.id) ?? [],
       })),
+      savedMethods: saved,
     };
   }
   /** The link's own invoice, or another sent invoice of the same customer opened from it. */
@@ -500,7 +542,7 @@ const payLinkRoutes: FastifyPluginAsync = async (app) => {
   /** One payment for the invoices the customer ticked (any of theirs with a balance). */
   app.post<{ Params: { token: string } }>("/:token/account/pay", limited, async (req) => {
     const linked = await byToken(req.params.token);
-    const { invoiceIds } = parse(z.object({ invoiceIds: z.array(z.string().uuid()).min(1, "Pick at least one invoice to pay").max(MAX_INVOICES_PER_PAYMENT, `Up to ${MAX_INVOICES_PER_PAYMENT} invoices can be paid at once`), save: z.boolean().optional(), autopay: z.boolean().optional() }), req.body);
+    const { invoiceIds } = parse(z.object({ invoiceIds: z.array(z.string().uuid()).min(1, "Pick at least one invoice to pay").max(MAX_INVOICES_PER_PAYMENT, `Up to ${MAX_INVOICES_PER_PAYMENT} invoices can be paid at once`), save: z.boolean().optional(), autopay: z.boolean().optional(), methodId: z.string().uuid().optional() }), req.body);
     const open = new Set((await accountOf(linked)).invoices.filter((i) => i.payableCents > 0).map((i) => i.id));
     if (invoiceIds.some((id) => !open.has(id))) throw new HttpError(400, "One of those invoices can't be paid from this link any more. Reload the page and try again");
     return startAccountPayment(linked.companyId, invoiceIds, saveChoice(req, "pay_link"));

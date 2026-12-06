@@ -7,6 +7,7 @@ import { useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { ErrorBox, PageHead } from "@/components/ui";
 import { MyRouteSheetButton } from "@/components/route-sheets";
+import { nextStep, useHandled, type FailedRow } from "@/components/payment-attention";
 
 /** Date ranges like Homeworks' Job Stats picker (weeks start on Sunday). */
 const PRESETS = [
@@ -55,6 +56,9 @@ type Data = {
   estimates: { id: string; number: number; title: string | null; status: keyof typeof ESTIMATE_STATUS_LABELS; totalCents: number; expired: boolean; customer: Who }[];
   unreadTexts: number;
   unmatchedEmails?: number;
+  /** Unpaid invoices whose last payment failed (the newest few), and how many saved cards need a look. */
+  failedPayments?: { total: number; rows: FailedRow[] };
+  cardsToWatch?: { expiring: number; expired: number; failed: number };
   /** Recurring work order series ending within 30 days that make no more (managers only). */
   seriesEnding?: { id: string; label: string; title: string; end: string; lastDate: string | null; left: number; next: { id: string; number: number; date: string } | null; customer: Who }[];
   packagesToRenew?: { id: string; name: string; renewalDate: string | null; daysLeft: number | null; due: boolean; properties: number; toCall: number }[];
@@ -88,6 +92,8 @@ export default function MyDay() {
   const oneDay = from === to;
   const jobLink = (view: string) => (oneDay ? `/calendar?v=day&d=${from}` : `/visits?view=${view}`);
   const jobTip = oneDay ? "Open this day's work orders on the calendar" : "Open these work orders in the list";
+  const failed = useHandled(day.reload);
+  const cards = d?.cardsToWatch;
 
   return (
     <div className="myday">
@@ -192,6 +198,21 @@ export default function MyDay() {
             <div className="myday-col">
               {d.unreadTexts > 0 && <Link href="/texts" className="card myday-alert">💬 {d.unreadTexts} unread text{d.unreadTexts === 1 ? "" : "s"} from customers</Link>}
               {!!d.unmatchedEmails && <Link href="/email-replies?show=unmatched" className="card myday-alert">✉️ {d.unmatchedEmails} email{d.unmatchedEmails === 1 ? "" : "s"} from customers need{d.unmatchedEmails === 1 ? "s" : ""} a customer picked</Link>}
+              {(!!d.failedPayments?.total || !!cards?.expiring) && (
+                <Box title="Payments That Need Attention" more={["/payments?view=attention", "See all"]} count={d.failedPayments?.total}
+                  note={cards?.expiring ? <Link href="/payments?view=attention" className="warn-text">{cards.expiring} card{cards.expiring === 1 ? "" : "s"} run{cards.expiring === 1 ? "s" : ""} out within 30 days</Link> : null}>
+                  {(d.failedPayments?.rows ?? []).map((r) => (
+                    <li key={r.invoiceId}>
+                      <span><Link href={`/invoices/${r.invoiceId}`}><strong>Invoice {r.number}</strong></Link> · <Link href={`/customers/${r.customer.id}`}>{r.customer.name}</Link> · {formatMoney(r.balanceCents)}</span>
+                      <span className="muted">
+                        <span className="bad-text">{r.failure.reason}</span>{r.failure.method ? ` (${r.failure.method})` : ""} · {nextStep(r)}
+                        {" · "}<button type="button" className="linkbtn" disabled={failed.busy} title="You've dealt with it: takes it off this list until another payment on that invoice fails" onClick={() => failed.handled(r.invoiceId)}>Handled</button>
+                      </span>
+                    </li>
+                  ))}
+                  {!d.failedPayments?.total ? <li key="none"><span className="muted">No failed payments waiting on anyone.</span></li> : null}
+                </Box>
+              )}
               <Box title="Recent Payments" more={["/invoices?status=paid", "See paid invoices"]}>
                 {d.payments.map((p) => (
                   <li key={p.id}>

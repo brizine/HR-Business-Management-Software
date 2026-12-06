@@ -1050,6 +1050,10 @@ dl.facts.totals dd { min-width: 90px; font-variant-numeric: tabular-nums; }
 .pt-sub { font-size: 14px; }
 .pt-check { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: 14px; line-height: 1.4; cursor: pointer; }
 .pt-check input { margin-top: 2px; width: 18px; height: 18px; flex: none; accent-color: var(--pt-accent); }
+/* Pay with a saved card or bank account, or another one. */
+.pt-saved { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
+.pt-saved legend { padding: 0; font-weight: 600; font-size: 14px; }
+.pt-saved .pt-check { margin-top: 8px; }
 .pt-pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 650; white-space: nowrap; vertical-align: 1px; }
 .pt-pill.ok { background: var(--ok-bg); color: var(--ok); }
 .pt-pill.warn { background: var(--warn-bg); color: var(--warn); }
@@ -1662,6 +1666,12 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .acct-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .acct-actions > .btn { flex: 1 1 0; justify-content: center; text-align: center; white-space: nowrap; }
 .acct-actions > .btn.acct-wide { flex-basis: 100%; }
+/* A statement's aging line: what's owed by how late it is. */
+.stmt-aging { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.stmt-aging > div { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stmt-aging span { font-size: 12px; color: var(--muted); }
+.stmt-aging .late strong { color: var(--bad, #b42318); }
+@media (max-width: 640px) { .stmt-aging { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* The Payments & Credits box on a customer's page: a section each. */
 .pc-section { gap: 8px; }
 .pc-section + .pc-section { border-top: 1px solid var(--border); padding-top: 12px; }

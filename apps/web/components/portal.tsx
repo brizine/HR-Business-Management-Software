@@ -12,6 +12,8 @@ export type PortalCompany = { id: string; name: string; phone: string | null; em
 /** autopayWording: the words a customer agrees to for automatic payments, shown beside the box that turns them on. */
 export type PortalPayments = { enabled: false } | { enabled: true; publishableKey: string; testMode: boolean; autopayWording?: string };
 export type PortalPayment = { id: string; amountCents: number; refundedCents?: number; method: string; methodDetail: string | null; receivedOn: string; status: string; invoiceId?: string; invoiceNumber?: number | null };
+/** A card or bank account on file the customer can pay with, by its label ("Visa ·· 4242"). */
+export type OfferedMethod = { id: string; label: string; type: "card" | "ach" };
 export type PortalInvoice = {
   id: string; number: number; status: string; issueDate: string; dueDate: string; poNumber: string | null; notes: string | null;
   subtotalCents: number; discountCents: number; taxCents?: number; taxName?: string; totalCents: number; paidCents: number; balanceCents: number; pendingCents: number; overdue: boolean;
@@ -21,6 +23,8 @@ export type PortalInvoice = {
   refunds?: { id: string; paymentId: string; amountCents: number; refundedOn: string; status: string }[];
   creditedCents?: number;
   credits?: { id: string; number: number; description: string; amountCents: number }[];
+  /** The saved cards and bank accounts this invoice can be paid with. */
+  savedMethods?: OfferedMethod[];
 };
 
 export const longDate = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -113,7 +117,8 @@ export function InvoiceView({ inv, pdfHref, pay }: { inv: PortalInvoice; pdfHref
   );
 }
 
-type Started = { clientSecret: string; publishableKey: string; amountCents: number; paymentIntentId: string };
+/** `paid`: a saved card or bank account was charged, nothing more to do. `requiresAction`: its bank wants the customer to approve it first. */
+type Started = { clientSecret: string | null; publishableKey: string; amountCents: number; paymentIntentId: string; paid?: boolean; requiresAction?: boolean };
 type Confirmed = { status?: string; ignored?: boolean; invoice: PortalInvoice };
 
 const RESULT: Record<string, string> = {
@@ -131,22 +136,27 @@ export function PayBox({ inv, payments, start, confirm, onPaid }: {
   start: (o: SaveChoice) => Promise<Started>; confirm: (paymentIntentId: string) => Promise<Confirmed>; onPaid: (inv: PortalInvoice) => void;
 }) {
   const due = inv.balanceCents - inv.pendingCents;
-  return <StripePay payable={payments.enabled && inv.status !== "paid" && inv.status !== "void" && due > 0} dueCents={due} payments={payments} canSave autopayOn={inv.customer.autopay}
+  return <StripePay payable={payments.enabled && inv.status !== "paid" && inv.status !== "void" && due > 0} dueCents={due} payments={payments} canSave autopayOn={inv.customer.autopay} saved={inv.savedMethods}
     start={start} confirm={confirm} onConfirmed={(r) => r?.invoice && onPaid(r.invoice)} />;
 }
 
 /** What a pay form sends with the payment: keep the card, and (when it's kept) automatic payments on or off. */
-export type SaveChoice = { save: boolean; autopay?: boolean };
+export type SaveChoice = { save: boolean; autopay?: boolean; /** Pay with this saved card or bank account. */ methodId?: string };
 
 /** Stripe's card / bank form for any amount: `start` makes the payment, `confirm` tells Crewdesk how it went. */
-export function StripePay({ payable, dueCents, payments, start, confirm, onConfirmed, canSave, autopayOn }: {
+export function StripePay({ payable, dueCents, payments, start, confirm, onConfirmed, canSave, autopayOn, saved }: {
   payable: boolean; dueCents: number; payments: PortalPayments;
   start: (o: SaveChoice) => Promise<Started>; confirm: (paymentIntentId: string) => Promise<any>; onConfirmed: (result: any) => void;
   /** Offer "save this card or bank account for next time". */
   canSave?: boolean;
   /** Whether automatic payments are on for this customer now: where the box under "save" starts. */
   autopayOn?: boolean;
+  /** Cards and bank accounts on file they can pay with instead of typing one in (the first is picked to start). */
+  saved?: OfferedMethod[];
 }) {
+  /** The saved one picked, or "new" for Stripe's form. */
+  const [pick, setPick] = useState<string>(saved?.[0]?.id ?? "new");
+  const picked = saved?.find((m) => m.id === pick) ?? null;
   const [save, setSave] = useState(false);
   const [auto, setAuto] = useState(!!autopayOn);
   const wording = payments.enabled ? payments.autopayWording : undefined;
@@ -180,14 +190,37 @@ export function StripePay({ payable, dueCents, payments, start, confirm, onConfi
   // Nothing to pay (but keep the thank-you message showing once they've paid).
   if (phase !== "done" && !message && (!payments.enabled || !payable)) return null;
 
+  /** Pays with the saved card or bank account picked: charged at once, unless its bank wants the customer to approve it. */
+  const paySaved = async (m: OfferedMethod) => {
+    setError(null); setPhase("loading");
+    try {
+      const r = await start({ save: false, methodId: m.id });
+      setAmount(r.amountCents);
+      if (r.requiresAction && r.clientSecret) {
+        const stripe = await loadStripe(r.publishableKey);
+        if (!stripe) throw new Error("Couldn't load your bank's approval step. Check your connection and try again.");
+        const { error: err } = await stripe.handleNextAction({ clientSecret: r.clientSecret });
+        if (err) throw new Error(err.message ?? "The payment wasn't approved.");
+      }
+      let status = m.type === "ach" ? "pending" : "completed";
+      try { const done = await confirm(r.paymentIntentId); onConfirmed(done); if (done?.status) status = done.status; } catch { /* the webhook records it */ }
+      if (status === "failed") throw new Error(`${m.label} didn't go through. You can pay with another card or bank account.`);
+      setMessage(RESULT[status === "pending" ? "processing" : "succeeded"]);
+      setPhase("done");
+    } catch (e) {
+      setError((e as Error).message); setPhase("idle");
+    }
+  };
+
   const begin = async () => {
+    if (picked) return paySaved(picked);
     setError(null); setPhase("loading");
     try {
       const keep = !!canSave && save;
       const r = await start({ save: keep, ...(keep && wording ? { autopay: auto } : {}) });
       setAmount(r.amountCents);
       const stripe = await loadStripe(r.publishableKey);
-      if (!stripe) throw new Error("Couldn't load the payment form. Check your connection and try again.");
+      if (!stripe || !r.clientSecret) throw new Error("Couldn't load the payment form. Check your connection and try again.");
       const dark = isDark();
       const elements = stripe.elements({ clientSecret: r.clientSecret, appearance: { theme: dark ? "night" : "stripe", variables: { colorPrimary: "#1f7a3a", borderRadius: "8px" } } });
       pending.current = { stripe, elements };
@@ -223,14 +256,29 @@ export function StripePay({ payable, dueCents, payments, start, confirm, onConfi
         <>
           {phase === "idle" || phase === "loading" ? (
             <>
-              <button className="pt-btn primary big" disabled={phase === "loading"} onClick={begin}>{phase === "loading" ? "Loading…" : `Pay ${formatMoney(dueCents)}`}</button>
-              {canSave && (
+              {!!saved?.length && (
+                <fieldset className="pt-saved" disabled={phase === "loading"}>
+                  <legend>Pay with</legend>
+                  {saved.map((m) => (
+                    <label key={m.id} className="pt-check">
+                      <input type="radio" name="pt-method" checked={pick === m.id} onChange={() => setPick(m.id)} />
+                      <span><strong>{m.label}</strong> <span className="pt-muted">· on file{m.type === "ach" ? " · takes about 4 business days to clear" : ""}</span></span>
+                    </label>
+                  ))}
+                  <label className="pt-check">
+                    <input type="radio" name="pt-method" checked={pick === "new"} onChange={() => setPick("new")} />
+                    <span>Another card or bank account</span>
+                  </label>
+                </fieldset>
+              )}
+              <button className="pt-btn primary big" disabled={phase === "loading"} onClick={begin}>{phase === "loading" ? (picked ? "Paying…" : "Loading…") : `Pay ${formatMoney(dueCents)}${picked ? ` with ${picked.label}` : ""}`}</button>
+              {canSave && !picked && (
                 <label className="pt-check">
                   <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
                   <span>Save this card or bank account for next time</span>
                 </label>
               )}
-              {canSave && save && wording && (
+              {canSave && !picked && save && wording && (
                 <label className="pt-check">
                   <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
                   <span><strong>Pay future invoices automatically.</strong> {wording} We&apos;ll email you a receipt each time.</span>

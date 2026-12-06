@@ -4,7 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { customerPaymentMethods, customers, visits } from "../src/db/schema";
+import { customerPaymentMethods, customers, properties, visits } from "../src/db/schema";
 import { setPushTransport } from "../src/lib/notify";
 import { setEmailTransport, type EmailMessage } from "../src/lib/channels";
 import { retimeStops } from "../src/lib/stopTimes";
@@ -212,6 +212,38 @@ describe("waiting list", () => {
     expect((await row(ID.bobNext)).needsCard).toBe(true);
     await db.insert(customerPaymentMethods).values({ companyId, customerId: ID.bob, stripePaymentMethodId: "pm_new", type: "card", brand: "visa", last4: "4444", expMonth: 12, expYear: y + 2 });
     expect((await row(ID.bobNext)).needsCard).toBe(false);
+
+    // A property that pays with its own card needs that one: another of the customer's doesn't make up for it.
+    const cards = await db.select().from(customerPaymentMethods).where(eq(customerPaymentMethods.customerId, ID.bob));
+    const oldCard = cards.find((m) => m.stripePaymentMethodId === "pm_old")!.id, newCard = cards.find((m) => m.stripePaymentMethodId === "pm_new")!.id;
+    const propertyTag = async () => (await call("GET", `/properties/${ID.bobProp}`, "owner")).body.needsCard;
+    const customerTag = async () => (await call("GET", `/customers/${ID.bob}`, "owner")).body.properties.find((p: any) => p.id === ID.bobProp).needsCard;
+    expect(await propertyTag()).toBeNull();
+    await db.update(properties).set({ paymentMethodId: oldCard }).where(eq(properties.id, ID.bobProp));
+    expect((await row(ID.bobNext)).needsCard).toBe(true);
+    expect(await propertyTag()).toBe("The card this property pays with has run out");
+    expect(await customerTag()).toBe("The card this property pays with has run out");
+    await db.update(properties).set({ paymentMethodId: newCard }).where(eq(properties.id, ID.bobProp));
+    expect((await row(ID.bobNext)).needsCard).toBe(false);
+    expect(await propertyTag()).toBeNull();
+    expect(await customerTag()).toBeNull();
+
+    // One whose last charge failed doesn't count, until a charge goes through or the office says it works again.
+    await db.update(customerPaymentMethods).set({ lastFailedAt: new Date(), lastFailReason: "Declined: not enough funds" }).where(eq(customerPaymentMethods.id, newCard));
+    expect((await row(ID.bobNext)).needsCard).toBe(true);
+    expect(await propertyTag()).toBe("The last charge to the card or bank account this property pays with failed");
+    expect((await call("POST", `/payments/attention/methods/${newCard}/works`, "tech", {})).status).toBe(403);
+    expect((await call("POST", "/payments/attention/methods/00000000-0000-4000-8000-000000000000/works", "owner", {})).status).toBe(404);
+    expect((await call("POST", `/payments/attention/methods/${newCard}/works`, "owner", {})).status).toBe(200);
+    expect((await row(ID.bobNext)).needsCard).toBe(false);
+
+    // A property whose invoices go to someone else needs a card of its own: the customer's doesn't cover it.
+    await db.update(properties).set({ paymentMethodId: null, billingEmail: "tenant@example.com" }).where(eq(properties.id, ID.bobProp));
+    expect((await row(ID.bobNext)).needsCard).toBe(true);
+    expect(await propertyTag()).toMatch(/its own bill to email/);
+    await db.update(properties).set({ paymentMethodId: newCard }).where(eq(properties.id, ID.bobProp));
+    expect((await row(ID.bobNext)).needsCard).toBe(false);
+    await db.update(properties).set({ paymentMethodId: null, billingEmail: null }).where(eq(properties.id, ID.bobProp));
     await db.delete(customerPaymentMethods).where(eq(customerPaymentMethods.customerId, ID.bob));
 
     // Excused (with why), then back on.
@@ -220,8 +252,12 @@ describe("waiting list", () => {
     expect((await row(ID.bobNext)).needsCard).toBe(false);
     await call("PUT", "/waitlist/card-exempt", "owner", { customerId: ID.bob, exempt: false });
     expect((await row(ID.bobNext)).needsCard).toBe(true);
+    // The tag shows on the property only while a card is required of it.
+    expect(await propertyTag()).toBe("No card or bank account is on file");
     await call("PUT", "/waitlist/card-exempt", "owner", { propertyId: ID.bobProp, exempt: true, reason: "Commercial account" });
     expect((await row(ID.bobNext)).needsCard).toBe(false);
+    expect(await propertyTag()).toBeNull();
+    expect(await customerTag()).toBeNull();
     await call("PUT", "/waitlist/settings", "owner", { requireCardOnFile: false });
   });
 

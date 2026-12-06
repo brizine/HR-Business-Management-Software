@@ -25,6 +25,27 @@ const PMS: Record<string, PM> = {
   pm_renewed: { id: "pm_renewed", object: "payment_method", type: "card", card: { brand: "visa", last4: "1111", exp_month: 1, exp_year: 2031 } },
   pm_dee: { id: "pm_dee", object: "payment_method", type: "card", card: { brand: "visa", last4: "5556", exp_month: 3, exp_year: 2032 } },
   pm_dee2: { id: "pm_dee2", object: "payment_method", type: "card", card: { brand: "mastercard", last4: "4444", exp_month: 9, exp_year: 2032 } },
+  // Paying from the pay page with what's on file.
+  pm_pick_visa: { id: "pm_pick_visa", object: "payment_method", type: "card", card: { brand: "visa", last4: "7001", exp_month: 5, exp_year: 2033 } },
+  pm_pick_bank: { id: "pm_pick_bank", object: "payment_method", type: "us_bank_account", us_bank_account: { bank_name: "First Fidelity", account_type: "checking", last4: "2200" } },
+  pm_pick_3ds: { id: "pm_pick_3ds", object: "payment_method", type: "card", card: { brand: "visa", last4: "3184", exp_month: 5, exp_year: 2033 } },
+  pm_declines_pick: { id: "pm_declines_pick", object: "payment_method", type: "card", card: { brand: "mastercard", last4: "0342", exp_month: 5, exp_year: 2033 } },
+  pm_pick_other: { id: "pm_pick_other", object: "payment_method", type: "card", card: { brand: "visa", last4: "8808", exp_month: 5, exp_year: 2033 } },
+  pm_pick_rental: { id: "pm_pick_rental", object: "payment_method", type: "card", card: { brand: "amex", last4: "0005", exp_month: 5, exp_year: 2033 } },
+  // Saved through a "set up autopay" or "add a card" link.
+  pm_link_visa: { id: "pm_link_visa", object: "payment_method", type: "card", card: { brand: "visa", last4: "9101", exp_month: 6, exp_year: 2033 } },
+  pm_link_old: { id: "pm_link_old", object: "payment_method", type: "card", card: { brand: "mastercard", last4: "9102", exp_month: 6, exp_year: 2033 } },
+  pm_link_bank: { id: "pm_link_bank", object: "payment_method", type: "us_bank_account", us_bank_account: { bank_name: "BancFirst", account_type: "checking", last4: "9103" } },
+  pm_link_ola: { id: "pm_link_ola", object: "payment_method", type: "card", card: { brand: "visa", last4: "9109", exp_month: 6, exp_year: 2033 } },
+  pm_link_rae: { id: "pm_link_rae", object: "payment_method", type: "us_bank_account", us_bank_account: { bank_name: "MidFirst", account_type: "checking", last4: "9110" } },
+  pm_link_una: { id: "pm_link_una", object: "payment_method", type: "us_bank_account", us_bank_account: { bank_name: "MidFirst", account_type: "checking", last4: "9111" } },
+  pm_link_ten1: { id: "pm_link_ten1", object: "payment_method", type: "card", card: { brand: "visa", last4: "9112", exp_month: 6, exp_year: 2033 } },
+  pm_link_ten2: { id: "pm_link_ten2", object: "payment_method", type: "card", card: { brand: "mastercard", last4: "9113", exp_month: 6, exp_year: 2033 } },
+  pm_link_ned: { id: "pm_link_ned", object: "payment_method", type: "card", card: { brand: "visa", last4: "9104", exp_month: 6, exp_year: 2033 } },
+  pm_link_q1: { id: "pm_link_q1", object: "payment_method", type: "card", card: { brand: "visa", last4: "9105", exp_month: 6, exp_year: 2033 } },
+  pm_link_q2: { id: "pm_link_q2", object: "payment_method", type: "card", card: { brand: "discover", last4: "9106", exp_month: 6, exp_year: 2033 } },
+  pm_link_q3: { id: "pm_link_q3", object: "payment_method", type: "card", card: { brand: "amex", last4: "9107", exp_month: 6, exp_year: 2033 } },
+  pm_link_q4: { id: "pm_link_q4", object: "payment_method", type: "card", card: { brand: "visa", last4: "9108", exp_month: 6, exp_year: 2033 } },
 };
 const setups = new Map<string, { id: string; status: string; metadata: Record<string, string>; pm: string | null; customer: string; types: string[] }>();
 const intents = new Map<string, { id: string; amount: number; status: string; metadata: Record<string, string>; pm: string; setup_future_usage?: string }>();
@@ -72,8 +93,9 @@ function fakeStripe() {
         const pm = form.get("payment_method") ?? "pm_visa";
         const pi = { id: `pi_${suffix}x${++n}`, amount: Number(form.get("amount")), status: "requires_payment_method", metadata: meta(form), pm, setup_future_usage: form.get("setup_future_usage") ?? undefined };
         if (form.get("confirm") === "true") {
-          if (pm === "pm_declines") return send(402, { error: { type: "card_error", code: "card_declined", decline_code: "insufficient_funds", message: "Your card has insufficient funds.", payment_intent: { ...piBody({ ...pi, status: "requires_payment_method" }) } } });
-          pi.status = PMS[pm]?.type === "us_bank_account" ? "processing" : "succeeded";
+          if (pm.startsWith("pm_declines")) return send(402, { error: { type: "card_error", code: "card_declined", decline_code: "insufficient_funds", message: "Your card has insufficient funds.", payment_intent: { ...piBody({ ...pi, status: "requires_payment_method" }) } } });
+          // pm_pick_3ds: the card's bank wants the customer to approve it first.
+          pi.status = pm === "pm_pick_3ds" ? "requires_action" : PMS[pm]?.type === "us_bank_account" ? "processing" : "succeeded";
         }
         intents.set(pi.id, pi);
         return send(200, piBody(pi));
@@ -392,5 +414,441 @@ describe("cards and bank accounts on file", () => {
     expect((await record())[0].wording).toMatch(/Automatic payments stopped: .* was removed and no card was left on file\./);
     // Nobody else's record shows here: Cat's has only what the office did to hers.
     expect((await call("GET", `/customers/${ID.cat}/payment-methods`, "office")).body.consents.every((c: any) => c.source !== "portal" && c.method !== "Visa ·· 5556")).toBe(true);
+  });
+
+  it("the pay page offers what's on file: pay with a saved card or bank account, without typing one in", async () => {
+    ID.pia = (await call("POST", "/customers", "owner", { firstName: "Pia", lastName: "Pick", email: email("pia") })).body.id;
+    await call("PUT", `/customers/${ID.pia}/preferred-payment`, "owner", { preferredPayment: "card" });
+    const save = async (pm: string) => {
+      const st = await call("POST", `/customers/${ID.pia}/payment-methods/setup`, "office");
+      const si = setups.get(st.body.setupIntentId)!;
+      si.status = "succeeded"; si.pm = pm;
+      return (await call("POST", `/customers/${ID.pia}/payment-methods/finish`, "office", { setupIntentId: si.id })).body.method.id as string;
+    };
+    const visa = await save("pm_pick_visa");
+    const bank = await save("pm_pick_bank");
+    const tokenOf = async (id: string) => (await db.execute<{ t: string }>(sql`select pay_token as t from invoices where id = ${id}`)).rows[0].t;
+    const lastCharge = () => calls.filter((c) => c.method === "POST" && c.path === "/v1/payment_intents").at(-1)!.form;
+
+    // A card: charged at once, with the customer there (not "off session"), and nothing new is saved.
+    const one = await sentInvoice(ID.pia, 5000);
+    const t1 = await tokenOf(one.id);
+    let page = (await call("GET", `/pay/${t1}`, null)).body;
+    expect(page.invoice.savedMethods).toEqual([{ id: visa, label: "Visa ·· 7001", type: "card" }, { id: bank, label: "First Fidelity checking ·· 2200", type: "ach" }]);
+    expect(page.account.savedMethods).toHaveLength(2);
+    expect(page.account.invoices[0].methodIds).toEqual([visa, bank]);
+    const paid = await call("POST", `/pay/${t1}/pay`, null, { methodId: visa, save: true });
+    expect(paid.body).toMatchObject({ paid: true, amountCents: 5000 });
+    expect(lastCharge().get("payment_method")).toBe("pm_pick_visa");
+    expect(lastCharge().get("confirm")).toBe("true");
+    expect(lastCharge().get("off_session")).toBeNull();
+    expect(lastCharge().get("setup_future_usage")).toBeNull();
+    expect(lastCharge().get("metadata[byCustomer]")).toBe("1");
+    const done = await call("POST", `/pay/${t1}/confirm`, null, { paymentIntentId: paid.body.paymentIntentId });
+    expect(done.body).toMatchObject({ status: "completed", invoice: { status: "paid", savedMethods: [] } });
+    expect((await call("GET", `/invoices/${one.id}`, "office")).body.payments).toMatchObject([{ method: "card", methodDetail: "Visa ·· 7001", amountCents: 5000, status: "completed" }]);
+
+    // A bank account: on its way.
+    const two = await sentInvoice(ID.pia, 2000);
+    const t2 = await tokenOf(two.id);
+    const byBank = await call("POST", `/pay/${t2}/pay`, null, { methodId: bank });
+    expect(byBank.body).toMatchObject({ paid: true, amountCents: 2000 });
+    expect(lastCharge().get("off_session")).toBe("true");
+    expect((await call("POST", `/pay/${t2}/confirm`, null, { paymentIntentId: byBank.body.paymentIntentId })).body).toMatchObject({ status: "pending" });
+
+    // A card that's declined: said plainly, nothing recorded, and it isn't a "failed payment" for the office's list.
+    const low = await save("pm_declines_pick");
+    const three = await sentInvoice(ID.pia, 3000);
+    const t3 = await tokenOf(three.id);
+    const no = await call("POST", `/pay/${t3}/pay`, null, { methodId: low });
+    expect(no.status).toBe(400);
+    expect(no.body.error).toBe("Mastercard ·· 0342 didn't go through (Declined: not enough funds). You can pay with another card or bank account");
+    expect((await call("GET", `/invoices/${three.id}`, "office")).body).toMatchObject({ payments: [], paymentFailures: [] });
+    // Its bank wants the customer to approve it: the page is told, and it's paid once they have.
+    const sca = await save("pm_pick_3ds");
+    const asked = await call("POST", `/pay/${t3}/pay`, null, { methodId: sca });
+    expect(asked.body).toMatchObject({ requiresAction: true, amountCents: 3000 });
+    expect(asked.body.clientSecret).toMatch(/_secret$/);
+    expect(asked.body.paid).toBeUndefined();
+    expect((await call("GET", `/invoices/${three.id}`, "office")).body.status).toBe("sent");
+    intents.get(asked.body.paymentIntentId)!.status = "succeeded";
+    expect((await call("POST", `/pay/${t3}/confirm`, null, { paymentIntentId: asked.body.paymentIntentId })).body).toMatchObject({ status: "completed", invoice: { status: "paid" } });
+
+    // Someone else's card, or one that isn't offered, is refused.
+    const four = await sentInvoice(ID.pia, 1500);
+    const t4 = await tokenOf(four.id);
+    const st = await call("POST", `/customers/${ID.cat}/payment-methods/setup`, "office");
+    const si = setups.get(st.body.setupIntentId)!;
+    si.status = "succeeded"; si.pm = "pm_pick_other";
+    const catCard = (await call("POST", `/customers/${ID.cat}/payment-methods/finish`, "office", { setupIntentId: si.id })).body.method.id as string;
+    for (const methodId of [catCard, "7d0c1a52-6a55-4c0e-9d5b-0d6f4d1f2a10"]) expect((await call("POST", `/pay/${t4}/pay`, null, { methodId })).body.error).toMatch(/can't be used here any more/);
+
+    // Signed in to the portal: the same choice, on the invoice and on the box that pays several at once.
+    const cookie = await signInPortal(email("pia"));
+    const five = await sentInvoice(ID.pia, 2500);
+    const me = (await call("GET", "/portal/me", null, undefined, cookie)).body;
+    expect(me.savedMethods.map((m: any) => m.label)).toEqual(["Visa ·· 7001", "First Fidelity checking ·· 2200", "Mastercard ·· 0342", "Visa ·· 3184"]);
+    expect(me.invoices.find((i: any) => i.id === five.id).methodIds).toHaveLength(4);
+    const both = await call("POST", "/portal/pay", null, { invoiceIds: [four.id, five.id], methodId: visa }, cookie);
+    expect(both.body).toMatchObject({ paid: true, amountCents: 4000 });
+    expect((await call("POST", "/portal/pay/confirm", null, { paymentIntentId: both.body.paymentIntentId }, cookie)).body).toMatchObject({ status: "completed" });
+    for (const id of [four.id, five.id]) expect((await call("GET", `/invoices/${id}`, "office")).body.status).toBe("paid");
+  });
+
+  it("a property that pays from its own account offers only that one, and its card isn't offered anywhere else", async () => {
+    const prop = async (street: string) => (await call("POST", "/properties", "owner", { street, city: "Norman", zip: "73069", lawnSqFt: 5000, billToCustomerId: ID.pia })).body.id as string;
+    const home = await prop("1 Home Ln");
+    const rental = await prop("2 Rental Rd");
+    const st = await call("POST", `/customers/${ID.pia}/payment-methods/setup`, "office");
+    const si = setups.get(st.body.setupIntentId)!;
+    si.status = "succeeded"; si.pm = "pm_pick_rental";
+    const own = (await call("POST", `/customers/${ID.pia}/payment-methods/finish`, "office", { setupIntentId: si.id })).body.method.id as string;
+    expect((await call("PUT", `/customers/${ID.pia}/payment-methods/${own}/properties`, "office", { propertyIds: [rental] })).status).toBe(200);
+    const invoiceAt = async (propertyId: string) => {
+      const inv = await call("POST", "/invoices", "owner", { customerId: ID.pia, propertyId, lines: [{ description: "Lawn service", quantity: 1, unitPriceCents: 1000 }] });
+      await call("POST", `/invoices/${inv.body.id}/send`, "owner", { via: ["paper"] });
+      const t = (await db.execute<{ t: string }>(sql`select pay_token as t from invoices where id = ${inv.body.id}`)).rows[0].t;
+      return { id: inv.body.id as string, t };
+    };
+    const atRental = await invoiceAt(rental);
+    const atHome = await invoiceAt(home);
+    const labels = async (t: string) => (await call("GET", `/pay/${t}`, null)).body.invoice.savedMethods.map((m: any) => m.label);
+    expect(await labels(atRental.t)).toEqual(["Amex ·· 0005"]);
+    expect(await labels(atHome.t)).not.toContain("Amex ·· 0005");
+    expect(await labels(atHome.t)).toContain("Visa ·· 7001");
+    // The home's invoice can't be put on the rental's card, even by asking for it.
+    expect((await call("POST", `/pay/${atHome.t}/pay`, null, { methodId: own })).body.error).toMatch(/can't be used here any more/);
+    // Ticked together, they share no card: the box offers none, and Stripe's form is used.
+    const acct = (await call("GET", `/pay/${atHome.t}`, null)).body.account;
+    const mine = (id: string) => acct.invoices.find((i: any) => i.id === id).methodIds as string[];
+    expect(mine(atRental.id)).toEqual([own]);
+    expect(mine(atHome.id).filter((x) => mine(atRental.id).includes(x))).toEqual([]);
+    // A property whose invoices go to someone else (its own bill to email) offers nothing of the customer's.
+    await db.execute(sql`update properties set billing_email = 'tenant@pm.test' where id = ${home}`);
+    expect(await labels(atHome.t)).toEqual([]);
+  });
+
+  /** What a link's page would do: Stripe's form goes through with this card or bank account, then Save. */
+  const saveFromLink = async (token: string, pm: string, o: { autopay?: boolean; status?: string } = {}) => {
+    const st = await call("POST", `/public/card-links/${token}/setup`, null);
+    const si = setups.get(st.body.setupIntentId)!;
+    si.status = o.status ?? "succeeded"; si.pm = pm;
+    return { si, r: await call("POST", `/public/card-links/${token}/finish`, null, { setupIntentId: si.id, ...(o.autopay === undefined ? {} : { autopay: o.autopay }) }) };
+  };
+  const tokenOf = (url: string) => url.split("/card/")[1];
+  const officeCard = async (customerId: string, pm: string) => {
+    const st = await call("POST", `/customers/${customerId}/payment-methods/setup`, "office");
+    const si = setups.get(st.body.setupIntentId)!;
+    si.status = "succeeded"; si.pm = pm;
+    return (await call("POST", `/customers/${customerId}/payment-methods/finish`, "office", { setupIntentId: si.id })).body.method.id as string;
+  };
+
+  it("set up autopay: the office sends a link, and the customer adds a card and agrees themselves, with no sign-in", async () => {
+    ID.lia = (await call("POST", "/customers", "owner", { firstName: "Lia", lastName: "Lane", email: email("lia") })).body.id;
+    await call("PUT", `/customers/${ID.lia}/preferred-payment`, "owner", { preferredPayment: "check" });
+    // Managers in Customers & billing only; the box is told where it can go.
+    expect((await call("GET", `/customers/${ID.lia}/card-link`, null)).status).toBe(401);
+    expect((await call("GET", `/customers/${ID.lia}/card-link`, "office")).body).toEqual({ stripe: true, emailReady: true, texting: false, email: email("lia"), mobile: null, textOptOut: false, autopay: false, properties: [] });
+    expect((await call("POST", `/customers/${ID.lia}/card-link`, "office", { via: ["email"], emailTo: "not an address" })).status).toBe(400);
+
+    // Emailed: Crewdesk's own wording, with the customer's own link, and it's kept with their emails.
+    sent.length = 0;
+    const first = await call("POST", `/customers/${ID.lia}/card-link`, "office", { via: ["email"], message: "As we discussed on the phone." });
+    expect(first.body).toMatchObject({ emailed: email("lia"), texted: null, textError: null });
+    expect(first.body.url).toMatch(/\/card\/[A-Za-z0-9_-]{30,}$/);
+    const token = tokenOf(first.body.url);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: email("lia"), subject: "Set up automatic payments with Card Co" });
+    expect(sent[0].html).toContain(`href="${first.body.url}"`);
+    expect(sent[0].html).toContain("Set up automatic payments</a>");
+    expect(sent[0].html).toContain("As we discussed on the phone.");
+    expect(sent[0].text).toContain(first.body.url);
+    expect(sent[0].html).not.toContain("/portal?c=");
+    const kept = (await db.execute<{ via: string; about_label: string }>(sql`select via, about_label from customer_emails where customer_id = ${ID.lia} and direction = 'out'`)).rows;
+    expect(kept).toEqual([{ via: "card-link", about_label: "Link to set up autopay" }]);
+    expect(Date.parse(first.body.expiresAt) - Date.now()).toBeGreaterThan(29 * 86_400_000);
+    // Sent again, or copied: the same link, not a pile of them. A text that can't go is said, and the link is still there.
+    const again = await call("POST", `/customers/${ID.lia}/card-link`, "office", { via: ["text"] });
+    expect(again.body).toMatchObject({ url: first.body.url, emailed: null, texted: null });
+    expect(again.body.textError).toMatch(/Texting isn't connected/);
+    expect((await call("POST", `/customers/${ID.lia}/card-link`, "office", { via: [] })).body.url).toBe(first.body.url);
+    // An "add a card" link is a different one.
+    const plain = (await call("POST", `/customers/${ID.lia}/card-link`, "office", { purpose: "card", via: [] })).body.url as string;
+    expect(plain).not.toBe(first.body.url);
+
+    // The page: the company, their name, the words they'd agree to. Nothing else about the account.
+    const page = (await call("GET", `/public/card-links/${token}`, null)).body;
+    expect(page).toMatchObject({ purpose: "autopay", customerName: "Lia Lane", property: null, onFile: null, autopay: { on: false, ask: true, wording: autopayWording("Card Co") }, payments: { enabled: true }, company: { name: "Card Co" } });
+    expect(JSON.stringify(page)).not.toContain(email("lia"));
+    expect((await call("GET", "/public/card-links/not-a-real-link-0000000000000000", null)).status).toBe(404);
+    expect((await call("GET", "/public/card-links/x", null)).status).toBe(404);
+    // Nothing is on file yet, so there's nothing to turn on.
+    expect((await call("POST", `/public/card-links/${token}/autopay`, null, {})).body.error).toMatch(/Add a card or bank account first/);
+
+    // Stripe's form takes a card or a bank account, as the customer's own.
+    const { si, r } = await saveFromLink(token, "pm_link_visa", { autopay: true });
+    expect(si.types.sort()).toEqual(["card", "us_bank_account"]);
+    expect(si.metadata).toMatchObject({ crewdeskCustomerId: ID.lia, addedBy: "customer" });
+    expect(r.body).toMatchObject({ saved: true, onFile: { label: "Visa ·· 9101", type: "card", problem: null }, autopay: { on: true } });
+    // "Save and pay automatically": on, by card, and on the record with the words and their device.
+    const office = (await call("GET", `/customers/${ID.lia}/payment-methods`, "office")).body;
+    expect(office).toMatchObject({ autopay: true, preferredPayment: "autopay" });
+    expect(office.methods).toMatchObject([{ label: "Visa ·· 9101", isDefault: true, addedBy: "customer" }]);
+    // (The entry before it is the office moving them to Check.)
+    expect(office.consents).toHaveLength(2);
+    expect(office.consents[0]).toMatchObject({ kind: "autopay", granted: true, source: "card_link", byName: null, method: "Visa ·· 9101", wording: autopayWording("Card Co"), ip: "127.0.0.1" });
+    // And it works: the next invoice is charged by itself.
+    const inv = await sentInvoice(ID.lia, 3300);
+    expect((await call("GET", `/invoices/${inv.id}`, "owner")).body.status).toBe("paid");
+
+    // Someone else's setup can't be finished through this link, and an expired link is refused.
+    const other = await call("POST", `/customers/${ID.ann}/payment-methods/setup`, "office");
+    const osi = setups.get(other.body.setupIntentId)!;
+    osi.status = "succeeded"; osi.pm = "pm_link_q4";
+    expect((await call("POST", `/public/card-links/${token}/finish`, null, { setupIntentId: osi.id, autopay: true })).status).toBe(404);
+    await db.execute(sql`update payment_setup_links set expires_at = now() - interval '1 minute' where token = ${tokenOf(plain)}`);
+    const gone = await call("GET", `/public/card-links/${tokenOf(plain)}`, null);
+    expect(gone.status).toBe(410);
+    expect(gone.body.error).toMatch(/expired/);
+    expect((await call("POST", `/public/card-links/${tokenOf(plain)}/setup`, null)).status).toBe(410);
+  });
+
+  it("a link with a card already on file: pay automatically with it, or add another; saving without agreeing leaves autopay off", async () => {
+    ID.moe = (await call("POST", "/customers", "owner", { firstName: "Moe", lastName: "Mills", email: email("moe") })).body.id;
+    await call("PUT", `/customers/${ID.moe}/preferred-payment`, "owner", { preferredPayment: "card" });
+    await officeCard(ID.moe, "pm_link_old");
+    const url = (await call("POST", `/customers/${ID.moe}/card-link`, "office", { via: [] })).body.url as string;
+    const token = tokenOf(url);
+    expect((await call("GET", `/public/card-links/${token}`, null)).body).toMatchObject({ onFile: { label: "Mastercard ·· 9102", problem: null }, autopay: { on: false } });
+    // "Pay automatically with Mastercard ·· 9102": no new card needed.
+    expect((await call("POST", `/public/card-links/${token}/autopay`, null, {})).body).toMatchObject({ autopay: { on: true }, onFile: { label: "Mastercard ·· 9102" } });
+    let office = (await call("GET", `/customers/${ID.moe}/payment-methods`, "office")).body;
+    expect(office).toMatchObject({ autopay: true, preferredPayment: "autopay" });
+    expect(office.consents[0]).toMatchObject({ granted: true, source: "card_link", method: "Mastercard ·· 9102", wording: autopayWording("Card Co"), ip: "127.0.0.1" });
+    // Pressed twice: still one entry for it.
+    const entries = office.consents.length;
+    await call("POST", `/public/card-links/${token}/autopay`, null, {});
+    expect((await call("GET", `/customers/${ID.moe}/payment-methods`, "office")).body.consents).toHaveLength(entries);
+
+    // An "add a card" link has nothing to ask here (automatic payments are on already), and can't turn them on by itself.
+    const plain = tokenOf((await call("POST", `/customers/${ID.moe}/card-link`, "office", { purpose: "card", via: [] })).body.url);
+    expect((await call("GET", `/public/card-links/${plain}`, null)).body).toMatchObject({ purpose: "card", autopay: { on: true, ask: false } });
+    expect((await call("POST", `/public/card-links/${plain}/autopay`, null, {})).status).toBe(400);
+    // A bank account that still has to be confirmed isn't saved yet. Automatic payments stay on the card until it is;
+    // what they agreed to (they'll use the bank account from then on) is on the record now, with their device.
+    const waiting = await saveFromLink(plain, "pm_link_bank", { status: "requires_action" });
+    expect(waiting.r.body).toMatchObject({ saved: false, status: "requires_action", autopayWhenConfirmed: true, onFile: { label: "Mastercard ·· 9102" }, autopay: { on: true } });
+    office = (await call("GET", `/customers/${ID.moe}/payment-methods`, "office")).body;
+    expect(office).toMatchObject({ autopay: true, preferredPayment: "autopay" });
+    expect(office.methods).toHaveLength(1);
+    expect(office.consents).toHaveLength(entries + 1);
+    expect(office.consents[0]).toMatchObject({ granted: true, source: "card_link", method: "A bank account, once it's confirmed", wording: autopayWording("Card Co"), ip: "127.0.0.1" });
+    // Days later the bank confirms it and Stripe says so: it's the default now, and automatic payments carry on from it.
+    waiting.si.status = "succeeded";
+    expect(await webhook("setup_intent.succeeded", { id: waiting.si.id, object: "setup_intent", metadata: waiting.si.metadata })).toBe(200);
+    office = (await call("GET", `/customers/${ID.moe}/payment-methods`, "office")).body;
+    expect(office).toMatchObject({ autopay: true, preferredPayment: "autopay_ach" });
+    expect(office.methods.find((m: any) => m.isDefault)).toMatchObject({ type: "ach", last4: "9103" });
+    expect(office.consents).toHaveLength(entries + 1);
+    // Told twice, or the page asking again: nothing more happens.
+    expect(await webhook("setup_intent.succeeded", { id: waiting.si.id, object: "setup_intent", metadata: waiting.si.metadata })).toBe(200);
+    expect((await call("POST", `/public/card-links/${plain}/finish`, null, { setupIntentId: waiting.si.id, autopay: false })).body).toMatchObject({ saved: true, autopay: { on: true } });
+    office = (await call("GET", `/customers/${ID.moe}/payment-methods`, "office")).body;
+    expect(office).toMatchObject({ autopay: true, preferredPayment: "autopay_ach" });
+    expect(office.methods).toHaveLength(2);
+    expect(office.consents).toHaveLength(entries + 1);
+
+    // "Save without automatic payments": the card is on file, autopay stays off, and nothing goes on the autopay record.
+    ID.ned = (await call("POST", "/customers", "owner", { firstName: "Ned", lastName: "Nash", email: email("ned") })).body.id;
+    await call("PUT", `/customers/${ID.ned}/preferred-payment`, "owner", { preferredPayment: "check" });
+    const nedToken = tokenOf((await call("POST", `/customers/${ID.ned}/card-link`, "office", { via: [] })).body.url);
+    expect((await saveFromLink(nedToken, "pm_link_ned", { autopay: false })).r.body).toMatchObject({ saved: true, autopay: { on: false }, onFile: { label: "Visa ·· 9104" } });
+    const nedRecord = (await call("GET", `/customers/${ID.ned}/payment-methods`, "office")).body;
+    expect(nedRecord).toMatchObject({ autopay: false, preferredPayment: "check" });
+    expect(nedRecord.consents.filter((c: any) => c.source === "card_link")).toEqual([]);
+    // A card whose last charge failed can't be the one automatic payments start on.
+    await db.execute(sql`update customer_payment_methods set last_failed_at = now(), last_fail_reason = 'Declined' where customer_id = ${ID.ned}`);
+    expect((await call("GET", `/public/card-links/${nedToken}`, null)).body.onFile).toMatchObject({ label: "Visa ·· 9104", problem: "failed" });
+    expect((await call("POST", `/public/card-links/${nedToken}/autopay`, null, {})).body.error).toMatch(/didn't go through/);
+    await db.execute(sql`update customer_payment_methods set last_failed_at = null, last_fail_reason = null where customer_id = ${ID.ned}`);
+  });
+
+  it("an account set to Autopay with nothing on file: the page asks on any link, and \"save without\" is never charged by itself", async () => {
+    // A new customer starts on Autopay. Saving a card would start it, so even an "add a card" link asks first.
+    ID.ola = (await call("POST", "/customers", "owner", { firstName: "Ola", lastName: "Oaks", email: email("ola") })).body.id;
+    expect((await call("GET", `/customers/${ID.ola}/payment-methods`, "office")).body).toMatchObject({ preferredPayment: "autopay", methods: [] });
+    const plain = tokenOf((await call("POST", `/customers/${ID.ola}/card-link`, "office", { purpose: "card", via: [] })).body.url);
+    expect((await call("GET", `/public/card-links/${plain}`, null)).body).toMatchObject({ purpose: "card", onFile: null, autopay: { on: false, ask: true } });
+    // Stripe's own notice can arrive before the page gets back with the answer: nothing is saved behind its back.
+    const st = await call("POST", `/public/card-links/${plain}/setup`, null);
+    const si = setups.get(st.body.setupIntentId)!;
+    expect(si.metadata.crewdeskCardLink).toBeTruthy();
+    si.status = "succeeded"; si.pm = "pm_link_ola";
+    expect(await webhook("setup_intent.succeeded", { id: si.id, object: "setup_intent", metadata: si.metadata })).toBe(200);
+    expect((await call("GET", `/customers/${ID.ola}/payment-methods`, "office")).body.methods).toEqual([]);
+    // "Save without automatic payments": on file, off Autopay (charged only when asked), and their answer is on the record.
+    const r = await call("POST", `/public/card-links/${plain}/finish`, null, { setupIntentId: si.id, autopay: false });
+    expect(r.body).toMatchObject({ saved: true, onFile: { label: "Visa ·· 9109" }, autopay: { on: false } });
+    let office = (await call("GET", `/customers/${ID.ola}/payment-methods`, "office")).body;
+    expect(office).toMatchObject({ autopay: false, preferredPayment: "card" });
+    expect(office.methods).toMatchObject([{ label: "Visa ·· 9109", isDefault: true }]);
+    expect(office.consents[0]).toMatchObject({ kind: "autopay", granted: false, source: "card_link", method: "Visa ·· 9109", wording: null, ip: "127.0.0.1" });
+    const inv = await sentInvoice(ID.ola, 2100);
+    expect((await call("GET", `/invoices/${inv.id}`, "owner")).body.status).not.toBe("paid");
+    // The same save sent again, saying yes this time, changes nothing: each one is finished once.
+    const entries = office.consents.length;
+    expect((await call("POST", `/public/card-links/${plain}/finish`, null, { setupIntentId: si.id, autopay: true })).body).toMatchObject({ saved: true, autopay: { on: false } });
+    office = (await call("GET", `/customers/${ID.ola}/payment-methods`, "office")).body;
+    expect(office).toMatchObject({ autopay: false, preferredPayment: "card" });
+    expect(office.consents).toHaveLength(entries);
+
+    // A bank account that has to be confirmed first, with "Save and pay automatically": agreed now, on once it's confirmed.
+    ID.rae = (await call("POST", "/customers", "owner", { firstName: "Rae", lastName: "Reed", email: email("rae") })).body.id;
+    await call("PUT", `/customers/${ID.rae}/preferred-payment`, "owner", { preferredPayment: "check" });
+    const raeToken = tokenOf((await call("POST", `/customers/${ID.rae}/card-link`, "office", { via: [] })).body.url);
+    const rae = await saveFromLink(raeToken, "pm_link_rae", { autopay: true, status: "requires_action" });
+    expect(rae.r.body).toMatchObject({ saved: false, autopayWhenConfirmed: true, onFile: null, autopay: { on: false } });
+    office = (await call("GET", `/customers/${ID.rae}/payment-methods`, "office")).body;
+    expect(office).toMatchObject({ autopay: false, preferredPayment: "check", methods: [] });
+    expect(office.consents[0]).toMatchObject({ granted: true, source: "card_link", method: "A bank account, once it's confirmed", wording: autopayWording("Card Co") });
+    rae.si.status = "succeeded";
+    expect(await webhook("setup_intent.succeeded", { id: rae.si.id, object: "setup_intent", metadata: rae.si.metadata })).toBe(200);
+    office = (await call("GET", `/customers/${ID.rae}/payment-methods`, "office")).body;
+    expect(office).toMatchObject({ autopay: true, preferredPayment: "autopay_ach" });
+    expect(office.methods).toMatchObject([{ type: "ach", last4: "9110", isDefault: true }]);
+
+    // The same, on an account set to Autopay, with "Save without": off Autopay at once, so confirming it later starts nothing.
+    ID.una = (await call("POST", "/customers", "owner", { firstName: "Una", lastName: "Usher", email: email("una") })).body.id;
+    const unaToken = tokenOf((await call("POST", `/customers/${ID.una}/card-link`, "office", { via: [] })).body.url);
+    const una = await saveFromLink(unaToken, "pm_link_una", { autopay: false, status: "requires_action" });
+    expect(una.r.body).toMatchObject({ saved: false, autopayWhenConfirmed: false });
+    office = (await call("GET", `/customers/${ID.una}/payment-methods`, "office")).body;
+    expect(office).toMatchObject({ autopay: false, preferredPayment: "ach" });
+    expect(office.consents[0]).toMatchObject({ granted: false, source: "card_link" });
+    una.si.status = "succeeded";
+    expect(await webhook("setup_intent.succeeded", { id: una.si.id, object: "setup_intent", metadata: una.si.metadata })).toBe(200);
+    office = (await call("GET", `/customers/${ID.una}/payment-methods`, "office")).body;
+    expect(office).toMatchObject({ autopay: false, preferredPayment: "ach" });
+    expect(office.methods).toMatchObject([{ type: "ach", last4: "9111" }]);
+  });
+
+  it("a tenant's own link: the card and automatic payments are that property's alone, never the owner's", async () => {
+    ID.sol = (await call("POST", "/customers", "owner", { firstName: "Sol", lastName: "Stone", email: email("sol") })).body.id;
+    await call("PUT", `/customers/${ID.sol}/preferred-payment`, "owner", { preferredPayment: "check" });
+    const prop = async (street: string) => (await call("POST", "/properties", "owner", { street, city: "Norman", zip: "73069", lawnSqFt: 5000, billToCustomerId: ID.sol })).body.id as string;
+    const home = await prop("7 Owner Ave");
+    const rental = await prop("8 Tenant Trl");
+    await db.execute(sql`update properties set billing_email = 'tenant8@pm.test' where id = ${rental}`);
+    const invoiceFor = async (propertyId: string, cents: number) => {
+      const inv = await call("POST", "/invoices", "owner", { customerId: ID.sol, propertyId, lines: [{ description: "Lawn service", quantity: 1, unitPriceCents: cents }] });
+      await call("POST", `/invoices/${inv.body.id}/send`, "owner", { via: ["paper"] });
+      return (await call("GET", `/invoices/${inv.body.id}`, "owner")).body.status as string;
+    };
+    // The rental's invoices go to the tenant, so it can have a link of its own, sent to the tenant.
+    expect((await call("GET", `/customers/${ID.sol}/card-link`, "office")).body.properties).toMatchObject([{ id: rental, email: "tenant8@pm.test" }]);
+    const token = tokenOf((await call("POST", `/customers/${ID.sol}/card-link`, "office", { propertyId: rental, via: [] })).body.url);
+    const page = (await call("GET", `/public/card-links/${token}`, null)).body;
+    expect(page).toMatchObject({ onFile: null, autopay: { on: false, ask: true } });
+    expect(page.property).toContain("8 Tenant Trl");
+    // "Save and pay automatically": the rental pays by itself with the tenant's card. The owner's account is as it was.
+    expect((await saveFromLink(token, "pm_link_ten1", { autopay: true })).r.body).toMatchObject({ saved: true, onFile: { label: "Visa ·· 9112" }, autopay: { on: true } });
+    let office = (await call("GET", `/customers/${ID.sol}/payment-methods`, "office")).body;
+    expect(office).toMatchObject({ autopay: false, preferredPayment: "check" });
+    const tenantCard = office.methods.find((m: any) => m.label === "Visa ·· 9112");
+    expect(tenantCard).toMatchObject({ isDefault: false });
+    expect(office.properties.find((p: any) => p.id === rental).paymentMethodId).toBe(tenantCard.id);
+    expect((await db.execute<{ p: string | null }>(sql`select preferred_payment as p from properties where id = ${rental}`)).rows[0].p).toBe("autopay");
+    expect(office.consents[0]).toMatchObject({ granted: true, source: "card_link", method: "Visa ·· 9112", property: "8 Tenant Trl", wording: autopayWording("Card Co") });
+    expect(await invoiceFor(rental, 4100)).toBe("paid");
+    expect([...intents.values()].pop()).toMatchObject({ amount: 4100, pm: "pm_link_ten1" });
+    // The owner turns their own autopay on later: the tenant's card isn't theirs. It's not shown on the owner's link,
+    // doesn't pay for the owner's other property, and doesn't count as the owner's card on file.
+    await call("PUT", `/customers/${ID.sol}/preferred-payment`, "owner", { preferredPayment: "autopay" });
+    const owners = tokenOf((await call("POST", `/customers/${ID.sol}/card-link`, "office", { via: [] })).body.url);
+    expect((await call("GET", `/public/card-links/${owners}`, null)).body).toMatchObject({ property: null, onFile: null, autopay: { on: false, ask: true } });
+    expect((await call("POST", `/public/card-links/${owners}/autopay`, null, {})).body.error).toMatch(/Add a card or bank account first/);
+    const charges = intents.size;
+    expect(await invoiceFor(home, 5200)).not.toBe("paid");
+    expect(intents.size).toBe(charges);
+    const { cardOnFileCheck } = await import("../src/lib/paymentMethods");
+    const covered = await cardOnFileCheck(companyId, [{ customerId: ID.sol, propertyId: home }, { customerId: ID.sol, propertyId: rental }]);
+    expect(covered(ID.sol, home)).toBe("none");
+    expect(covered(ID.sol, rental)).toBeNull();
+    // The tenant changes their card: automatic payments carry on with the new one, and the old one is taken off file.
+    expect((await saveFromLink(token, "pm_link_ten2")).r.body).toMatchObject({ saved: true, onFile: { label: "Mastercard ·· 9113" }, autopay: { on: true } });
+    office = (await call("GET", `/customers/${ID.sol}/payment-methods`, "office")).body;
+    expect(office.methods.map((m: any) => m.label)).toEqual(["Mastercard ·· 9113"]);
+    expect(office.methods[0].isDefault).toBe(false);
+    expect(office.properties.find((p: any) => p.id === rental).paymentMethodId).toBe(office.methods[0].id);
+    expect(calls.some((c) => c.method === "POST" && c.path === "/v1/payment_methods/pm_link_ten1/detach")).toBe(true);
+    expect(await invoiceFor(rental, 4300)).toBe("paid");
+    expect([...intents.values()].pop()).toMatchObject({ amount: 4300, pm: "pm_link_ten2" });
+    // The owner is still on Autopay with nothing of their own on file.
+    expect((await call("GET", `/customers/${ID.sol}/payment-methods`, "office")).body).toMatchObject({ preferredPayment: "autopay" });
+  });
+
+  it("a property with its own card gets its own link; the card from it, or from that property's estimate, is that property's", async () => {
+    ID.quin = (await call("POST", "/customers", "owner", { firstName: "Quin", lastName: "Quay", email: email("quin") })).body.id;
+    await call("PUT", `/customers/${ID.quin}/preferred-payment`, "owner", { preferredPayment: "card" });
+    const prop = async (street: string) => (await call("POST", "/properties", "owner", { street, city: "Norman", zip: "73069", lawnSqFt: 5000, billToCustomerId: ID.quin })).body.id as string;
+    const home = await prop("5 Home Ct");
+    const rental = await prop("6 Rental Row");
+    const mine = await officeCard(ID.quin, "pm_link_q1");
+    const own = await officeCard(ID.quin, "pm_link_q2");
+    await call("PUT", `/customers/${ID.quin}/payment-methods/${own}/properties`, "office", { propertyIds: [rental] });
+    // Only the property that pays with its own card can have a link of its own.
+    const box = (await call("GET", `/customers/${ID.quin}/card-link`, "office")).body;
+    expect(box.properties).toMatchObject([{ id: rental, address: expect.stringContaining("6 Rental Row") }]);
+    // Somebody else's property can't be named.
+    const elsewhere = (await call("POST", "/properties", "owner", { street: "9 Other Way", city: "Norman", zip: "73069", lawnSqFt: 5000, billToCustomerId: ID.ann })).body.id;
+    expect((await call("POST", `/customers/${ID.quin}/card-link`, "office", { purpose: "card", propertyId: elsewhere, via: [] })).body.error).toMatch(/isn't billed to this customer/);
+
+    const url = (await call("POST", `/customers/${ID.quin}/card-link`, "office", { purpose: "card", propertyId: rental, via: [] })).body.url as string;
+    expect(url).not.toBe((await call("POST", `/customers/${ID.quin}/card-link`, "office", { purpose: "card", via: [] })).body.url);
+    const page = (await call("GET", `/public/card-links/${tokenOf(url)}`, null)).body;
+    expect(page.property).toContain("6 Rental Row");
+    expect(page.onFile).toMatchObject({ label: "Discover ·· 9106" });
+    // Saved: the rental pays with the new card; the customer's default is left alone.
+    expect((await saveFromLink(tokenOf(url), "pm_link_q3")).r.body).toMatchObject({ saved: true, onFile: { label: "Amex ·· 9107" } });
+    const methods = (await call("GET", `/customers/${ID.quin}/payment-methods`, "office")).body;
+    expect(methods.methods.find((m: any) => m.isDefault).id).toBe(mine);
+    expect(methods.properties.find((p: any) => p.id === rental).paymentMethodId).toBe(methods.methods.find((m: any) => m.label === "Amex ·· 9107").id);
+    expect(methods.properties.find((p: any) => p.id === home).paymentMethodId).toBeNull();
+
+    // An estimate for a property whose invoices go to someone else: the card saved from the estimate's page is that property's own.
+    await db.execute(sql`update properties set billing_email = 'tenant2@pm.test' where id = ${home}`);
+    await call("PUT", "/waitlist/settings", "owner", { requireCardOnFile: true });
+    const est = (await call("POST", "/estimates", "office", { customerId: ID.quin, propertyId: home, lines: [{ description: "Core aeration", quantity: 1, unitPriceCents: 9500 }] })).body;
+    const link = (await call("POST", `/estimates/${est.id}/link`, "office")).body.link as string;
+    const et = link.split("/estimate/")[1];
+    expect((await call("GET", `/public/estimates/${et}`, null)).body.card).toMatchObject({ needed: true, onFile: false });
+    const es = await call("POST", `/public/estimates/${et}/card/setup`, null);
+    const esi = setups.get(es.body.setupIntentId)!;
+    esi.status = "succeeded"; esi.pm = "pm_link_q4";
+    expect((await call("POST", `/public/estimates/${et}/card/finish`, null, { setupIntentId: esi.id })).body.card).toMatchObject({ onFile: true });
+    const after = (await call("GET", `/customers/${ID.quin}/payment-methods`, "office")).body;
+    expect(after.properties.find((p: any) => p.id === home).paymentMethodId).toBe(after.methods.find((m: any) => m.label === "Visa ·· 9108").id);
+    expect(after.methods.find((m: any) => m.isDefault).id).toBe(mine);
+    await call("PUT", "/waitlist/settings", "owner", { requireCardOnFile: false });
+  });
+
+  it("in an email to one customer, the add-a-card and autopay tags are that customer's own link", async () => {
+    const tpl = (await call("POST", "/templates", "owner", { channel: "email", name: "Card please", subject: "A card for {{COMPANY_NAME}}", body: "<p>{{CLIENT_PORTAL_ADD_CREDIT_CARD_LINK}}</p><p>{{AUTOPAY_SETUP_LINK}}</p><p>{{CLIENT_PORTAL_LINK}}</p>" })).body;
+    expect(tpl.id).toBeTruthy();
+    const { sendTemplateEmail } = await import("../src/lib/templates");
+    sent.length = 0;
+    await sendTemplateEmail({ companyId, template: tpl, to: email("lia"), ctx: { customerId: ID.lia } });
+    const hrefs = [...sent[0].html!.matchAll(/href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => ({ href: m[1], words: m[2] }));
+    const card = hrefs.find((h) => h.words === "Add a card or bank account")!, auto = hrefs.find((h) => h.words === "Set up automatic payments")!, portal = hrefs.find((h) => h.words === "Your customer portal")!;
+    expect(card.href).toMatch(/\/card\/[A-Za-z0-9_-]{30,}$/);
+    expect(auto.href).toMatch(/\/card\/[A-Za-z0-9_-]{30,}$/);
+    expect(auto.href).not.toBe(card.href);
+    expect(portal.href).toContain("/portal?c=");
+    expect((await call("GET", `/public/card-links/${tokenOf(card.href)}`, null)).body).toMatchObject({ purpose: "card", customerName: "Lia Lane" });
+    expect((await call("GET", `/public/card-links/${tokenOf(auto.href)}`, null)).body).toMatchObject({ purpose: "autopay", customerName: "Lia Lane" });
+    // To a whole list (the bulk way) they stay the portal: no personal links are minted for a mailing.
+    sent.length = 0;
+    await sendTemplateEmail({ companyId, template: tpl, to: email("lia"), ctx: { customerId: ID.lia }, bulk: true });
+    expect(sent[0].html).not.toContain("/card/");
   });
 });

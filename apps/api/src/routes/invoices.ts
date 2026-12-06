@@ -15,6 +15,7 @@ import { customerInCompany, type Tx } from "../lib/crm";
 import { billToEmailFor } from "../lib/billTo";
 import { addDays, billingSettings, PAY_LINK_DAYS, payLinkFor, portalUrl, refreshInvoice, takeInvoiceNumber } from "../lib/invoices";
 import { autopayInvoice, chargeInvoice } from "../lib/paymentMethods";
+import { invoiceFailures } from "../lib/paymentRetry";
 import { waiveLateFee } from "../lib/billingJobs";
 import { REFUND_REASONS, refundPayment, stripeConfig } from "../lib/stripe";
 import { batchPdf, billToLines, invoicePdf, type PdfCompany, type PdfInvoice } from "../lib/invoicePdf";
@@ -415,8 +416,12 @@ const routes: FastifyPluginAsync = async (app) => {
     const lateFees = await db.select().from(invoiceLateFees).where(eq(invoiceLateFees.invoiceId, inv.id)).orderBy(asc(invoiceLateFees.days));
     const [level] = inv.levelAgreementId ? await db.select({ id: levelBillingAgreements.id, number: levelBillingAgreements.number, name: levelBillingAgreements.name, invoiceCount: levelBillingAgreements.invoiceCount })
       .from(levelBillingAgreements).where(eq(levelBillingAgreements.id, inv.levelAgreementId)) : [];
+    // Payments that didn't go through, newest first; `needsAttention` while it's unpaid and nobody has marked the last one as dealt with.
+    const failures = await invoiceFailures(inv.id);
+    const owing = (inv.status === "sent" || inv.status === "partial") && invoiceBalance(inv) > 0;
     return {
       ...inv, payToken: undefined, lateFees,
+      paymentFailures: failures, paymentFailureOpen: owing && failures.length > 0 && (!inv.payFailHandledAt || inv.payFailHandledAt < new Date(failures[0].at)),
       levelBilling: level ? { id: level.id, label: `LB-${level.number}`, name: level.name, what: inv.levelIndex ? `${inv.levelIndex} of ${level.invoiceCount}` : "Settle-up" } : null, balanceCents: invoiceBalance(inv), overdue: isOverdue(inv, today), lines, payments, sync, credits: appliedCredits,
       availableCreditCents: inv.status === "sent" || inv.status === "partial" ? openCredits.filter((c) => !c.propertyId || c.propertyId === inv.propertyId).reduce((sum, c) => sum + c.leftCents, 0) : 0,
       openCredits: inv.status === "sent" || inv.status === "partial" ? openCredits.filter((c) => !c.propertyId || c.propertyId === inv.propertyId).map((c) => ({ id: c.id, number: c.number, description: c.description, leftCents: c.leftCents })) : [],

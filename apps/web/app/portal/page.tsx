@@ -3,9 +3,9 @@ import Link from "next/link";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { formatMoney } from "@crewdesk/shared";
-import { ApiError, api } from "@/lib/api";
+import { API_URL, ApiError, api } from "@/lib/api";
 import { PortalPaymentMethods, type SavedMethod } from "@/components/payment-methods";
-import { PortalFrame, SignOut, StaffBanner, StatusPill, StripePay, longDate, methodText, portalApi, type PortalCompany, type PortalPayment, type PortalPayments } from "@/components/portal";
+import { PortalFrame, SignOut, StaffBanner, StatusPill, StripePay, longDate, methodText, portalApi, type OfferedMethod, type PortalCompany, type PortalPayment, type PortalPayments } from "@/components/portal";
 
 type Me = {
   company: PortalCompany; payments: { enabled: boolean; testMode?: boolean; autopayWording?: string };
@@ -13,7 +13,9 @@ type Me = {
   texts?: { askOffers: boolean; offersWording: string };
   viewer: { email: string; staff: boolean };
   customers: { id: string; number: number; name: string; textOffers?: { on: boolean; number: string | null; stopped: boolean }; email: string | null; phone: string | null; billing: { street: string | null; city: string | null; state: string | null; zip: string | null }; balanceCents: number; overdueCents: number; creditCents: number; prepaidCents: number; properties: { id: string; address: string }[]; autopay: boolean; paymentMethods: SavedMethod[] }[];
-  invoices: { id: string; number: number; customerId: string; status: string; issueDate: string; dueDate: string; totalCents: number; paidCents: number; balanceCents: number; pendingCents: number; overdue: boolean; serviceAddress: string | null }[];
+  invoices: { id: string; number: number; customerId: string; status: string; issueDate: string; dueDate: string; totalCents: number; paidCents: number; balanceCents: number; pendingCents: number; overdue: boolean; serviceAddress: string | null; methodIds?: string[] }[];
+  /** Cards and bank accounts on file, by label: an invoice's `methodIds` says which it can be paid with. */
+  savedMethods?: OfferedMethod[];
   paymentHistory: PortalPayment[];
   estimates: { id: string; number: number; title: string | null; status: string; issueDate: string; totalCents: number; customerId: string; link: string | null }[];
   prepayments: { id: string; number: number; description: string; amountCents: number; discountCents: number; status: string; receivedOn: string | null; methodDetail: string | null; cashLeftCents: number; customer: { id: string } }[];
@@ -94,9 +96,11 @@ function Home({ me, reload }: { me: Me; reload: () => void }) {
                 {cust.creditCents > 0 && <div className="pt-sub pt-credit">{formatMoney(cust.creditCents)} credit on your account, used on your next invoice</div>}
                 {cust.prepaidCents > 0 && <div className="pt-sub pt-credit">{formatMoney(cust.prepaidCents)} prepaid, used on your next invoices</div>}
               </div>
+              {/* Everything still unpaid on one page, to print or keep. */}
+              {open.length > 0 && <a className="pt-btn" href={`${API_URL}/portal/statement/pdf?customerId=${cust.id}`} target="_blank" rel="noopener noreferrer">Statement (PDF)</a>}
             </div>
             <h2 className="pt-h2">{open.length ? "Invoices to Pay" : "No Open Invoices"}</h2>
-            <OpenInvoices open={open} payments={me.payments as PortalPayments} canPay={me.payments.enabled && !staff} autopay={cust.autopay} onPaid={reload} />
+            <OpenInvoices open={open} payments={me.payments as PortalPayments} canPay={me.payments.enabled && !staff} autopay={cust.autopay} saved={me.savedMethods ?? []} onPaid={reload} />
             {paid.length > 0 && (
               <>
                 <button className="pt-link" onClick={() => setShowPaid(!showPaid)}>{showPaid ? "Hide" : "Show"} paid invoices ({paid.length})</button>
@@ -155,7 +159,7 @@ function Home({ me, reload }: { me: Me; reload: () => void }) {
  * (all ticked to start) and one Pay button pays the ticked ones together, in one payment; a single
  * invoice keeps its own Pay button, which opens it.
  */
-function OpenInvoices({ open, payments, canPay, autopay, onPaid }: { open: Me["invoices"]; payments: PortalPayments; canPay: boolean; autopay: boolean; onPaid: () => void }) {
+function OpenInvoices({ open, payments, canPay, autopay, saved, onPaid }: { open: Me["invoices"]; payments: PortalPayments; canPay: boolean; autopay: boolean; saved: OfferedMethod[]; onPaid: () => void }) {
   /** The invoices left unticked. */
   const [skipped, setSkipped] = useState<string[]>([]);
   const payable = open.filter((i) => i.pendingCents < i.balanceCents);
@@ -165,6 +169,8 @@ function OpenInvoices({ open, payments, canPay, autopay, onPaid }: { open: Me["i
   useEffect(() => { if (together) setShown(true); }, [together]);
   const picked = payable.filter((i) => !skipped.includes(i.id));
   const pickedCents = picked.reduce((s, i) => s + i.balanceCents - i.pendingCents, 0);
+  // Saved cards and bank accounts every ticked invoice can be paid with.
+  const savedForPicked = saved.filter((m) => picked.length > 0 && picked.every((i) => i.methodIds?.includes(m.id)));
   return (
     <>
       {together && <p className="pt-muted" style={{ margin: "0 0 8px" }}>Tick the invoices you want to pay. They&apos;re paid together, in one payment.</p>}
@@ -190,7 +196,7 @@ function OpenInvoices({ open, payments, canPay, autopay, onPaid }: { open: Me["i
         </ul>
       )}
       {(together || shown) && (
-        <StripePay key={picked.map((i) => i.id).join(",")} payable={together && pickedCents > 0} dueCents={pickedCents} payments={payments} canSave autopayOn={autopay}
+        <StripePay key={picked.map((i) => i.id).join(",")} payable={together && pickedCents > 0} dueCents={pickedCents} payments={payments} canSave autopayOn={autopay} saved={savedForPicked}
           start={(o) => api("/portal/pay", { body: { invoiceIds: picked.map((i) => i.id), ...o } })}
           confirm={(paymentIntentId) => api("/portal/pay/confirm", { body: { paymentIntentId } })}
           onConfirmed={() => onPaid()} />

@@ -118,7 +118,7 @@ export async function findEvents(companyId: string, from: Date, to: Date, want: 
   if (want.has("payment.failed")) {
     for (const r of await rows<any>(sql`
       select e.*, c.first_name, c.last_name, c.company_name, c.kind from automation_events e left join customers c on c.id = e.customer_id
-      where e.company_id = ${companyId} and e.kind = 'payment_declined' and not coalesce(c.sample, false) and ${between("e.created_at")}`)) {
+      where e.company_id = ${companyId} and e.kind in ('payment_declined', 'payment_retry_declined') and not coalesce(c.sample, false) and ${between("e.created_at")}`)) {
       out.push({ type: "payment.failed", key: `automation-event:${r.id}`, at: new Date(r.created_at), data: { customerId: r.customer_id, customerName: r.customer_id ? name(r) : null, invoiceId: r.subject_type === "invoice" ? r.subject_id : null, at: iso(r.created_at) } });
     }
   }
