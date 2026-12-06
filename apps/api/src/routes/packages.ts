@@ -2,13 +2,13 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, max, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  TRIP_CHARGE_LABEL, areaNames, asTreatedArea, cancelSchema, customerName, daysToRenewal, formatAddress, isTreatedArea, lineAmount, lineTaxRate, nextSeasonDate, packageRenewSchema, packageSchema, packageToLines, propertyPackageSchema,
+  TRIP_CHARGE_LABEL, areaNames, asTreatedArea, cancelSchema, customerName, daysToRenewal, formatAddress, isTreatedArea, lineAmount, lineTaxRate, nextSeasonDate, packageRenewSchema, packageSchema, packageToLines, packagePricesSchema, propertyPackageSchema,
   propertyPackageUpdateSchema, roundMissed, taxRateFor, visitSetAside, withAreaNote, type PropertyPackageInput, type PackageInput, type PropertyPackageStatus,
 } from "@crewdesk/shared";
 import { tripChargeCents } from "../lib/mapCodes";
 import { liveAgreement } from "../lib/levelBilling";
 import { db } from "../db";
-import { cancellations, crewMembers, crews, customers, employees, packageLines, packages, properties, propertyAssignments, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitFormEntries, visitLines, visits } from "../db/schema";
+import { cancellations, crewMembers, crews, customers, employees, packageLines, packages, properties, propertyAssignments, propertyPackagePriceChanges, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitFormEntries, visitLines, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { cancelReasonFor, cancelVisits, holdVisits } from "../lib/cancelling";
 import { propertyInCompany, type Tx } from "../lib/crm";
@@ -28,6 +28,8 @@ type RoundSetting = typeof propertyPackageRounds.$inferSelect;
 
 /** A round as this property has it: the window of its own season (the package's dates move on when it's renewed). */
 export const inSeason = (round: Round, r: Pick<RoundSetting, "startDate" | "endDate">): Round => ({ ...round, startDate: r.startDate ?? round.startDate, endDate: r.endDate ?? round.endDate });
+/** What a round costs this season: its temporary price while it has one, else its regular price (what it renews at). */
+export const seasonPrice = (r: Pick<RoundSetting, "unitPriceCents" | "seasonPriceCents">) => r.seasonPriceCents ?? r.unitPriceCents;
 /** This season's: running or paused (not cancelled, and not a season that's over). */
 const CURRENT = ["active", "paused"] as const;
 
@@ -115,7 +117,7 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
     .innerJoin(packageLines, eq(packageLines.id, propertyPackageRounds.roundId)).leftJoin(serviceTypes, eq(serviceTypes.id, packageLines.serviceTypeId))
     .where(inArray(propertyPackageRounds.propertyPackageId, ids)).orderBy(asc(packageLines.sortOrder));
   const today = await companyToday(companyId);
-  const made = await db.select({ id: visits.id, number: visits.number, status: visits.status, date: visits.date, totalCents: visits.totalCents, propertyPackageId: visits.propertyPackageId, packageRoundId: visits.packageRoundId, createdAt: visits.createdAt })
+  const made = await db.select({ id: visits.id, number: visits.number, status: visits.status, date: visits.date, totalCents: visits.totalCents, invoiceId: visits.invoiceId, propertyPackageId: visits.propertyPackageId, packageRoundId: visits.packageRoundId, createdAt: visits.createdAt })
     .from(visits).where(inArray(visits.propertyPackageId, ids)).orderBy(desc(visits.createdAt));
   // Its renewal (next season's), if it has one.
   const next = await db.select({ id: propertyPackages.id, from: propertyPackages.renewedFromId }).from(propertyPackages).where(inArray(propertyPackages.renewedFromId, ids));
@@ -131,12 +133,14 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
       const live = !!v && !visitSetAside(v.status);
       // Waiting for the renewal: no dates until then.
       const w = e.status === "pending" ? { ...l, startDate: null, endDate: null } : inSeason(l, r);
+      const price = seasonPrice(r);
       return {
         roundId: l.id, name: l.description, service, serviceTypeId: l.serviceTypeId, startDate: w.startDate, endDate: w.endDate, minDays: l.minDays, included: r.included, quantity: r.quantity,
-        unitPriceCents: r.unitPriceCents, budgetedHours: r.budgetedHours, treatedArea: r.treatedArea,
+        // This season's price; the regular one (what it renews at) beside it, when the two differ.
+        unitPriceCents: price, regularPriceCents: r.unitPriceCents, budgetedHours: r.budgetedHours, treatedArea: r.treatedArea,
         // A round that was missed (its window ended with no work order) isn't part of this season's total.
-        amountCents: r.included && r.unitPriceCents != null && (live || !roundMissed(w, today)) ? lineAmount({ quantity: r.quantity, unitPriceCents: r.unitPriceCents }) : 0,
-        visit: v ? { id: v.id, number: v.number, status: v.status, date: v.date, totalCents: v.totalCents } : null,
+        amountCents: r.included && price != null && (live || !roundMissed(w, today)) ? lineAmount({ quantity: r.quantity, unitPriceCents: price }) : 0,
+        visit: v ? { id: v.id, number: v.number, status: v.status, date: v.date, totalCents: v.totalCents, invoiced: !!v.invoiceId } : null,
       };
     });
     // The season it covers, by its rounds' windows ("2027", or "2026–2027" for one that runs over the new year).
@@ -727,6 +731,69 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /**
+   * What the property pays for its rounds, changed once the package is on. "permanent": the regular price from now on
+   * (this season's rounds still to come, and every renewal). "temporary": this season only; it renews at the regular
+   * price. Either way a round's work order that isn't started, done or invoiced takes the new price. A round that's
+   * already done keeps what it was charged this season; a permanent change still sets what it renews at.
+   */
+  app.put<{ Params: { id: string } }>("/enrollments/:id/prices", async (req) => {
+    const body = parse(packagePricesSchema, req.body);
+    const { companyId, sub: me } = req.user;
+    const e = await findEnrollment(companyId, req.params.id);
+    if (e.status === "pending") throw new HttpError(400, "It hasn't started yet: its prices are the ones that were accepted. Change them once the package is renewed and it's running.");
+    if (e.status === "ended") throw new HttpError(400, "This package's season is over. Renew it, then change its prices.");
+    if (e.status === "cancelled") throw new HttpError(400, "This package is cancelled. Bring it back, then change its prices.");
+    const result = await db.transaction(async (tx) => {
+      const rounds = await tx.select({ r: propertyPackageRounds, round: packageLines }).from(propertyPackageRounds).innerJoin(packageLines, eq(packageLines.id, propertyPackageRounds.roundId))
+        .where(eq(propertyPackageRounds.propertyPackageId, e.id));
+      const mine = await tx.select({ id: visits.id, roundId: visits.packageRoundId, status: visits.status, invoiceId: visits.invoiceId }).from(visits)
+        .where(and(eq(visits.propertyPackageId, e.id), ne(visits.status, "cancelled")));
+      const out = { rounds: 0, workOrders: 0, leftAlone: 0 };
+      const now = new Date();
+      for (const want of body.rounds) {
+        const x = rounds.find((y) => y.round.id === want.roundId);
+        if (!x || !x.r.included) throw new HttpError(400, "One of those rounds isn't one this property gets");
+        const v = mine.find((m) => m.roundId === x.round.id);
+        // Still to come: no work order yet, or one that's waiting, scheduled or on hold, and not invoiced.
+        const open = !v || ((v.status === "open" || v.status === "held") && !v.invoiceId);
+        const regular = x.r.unitPriceCents, was = seasonPrice(x.r);
+        if (body.kind === "temporary" && !open && want.unitPriceCents !== was) throw new HttpError(400, `${x.round.description} is already started, done or invoiced this season, so a temporary price can't change it. Make it a permanent change to set what it renews at.`);
+        // A round already done keeps this season's price as what it was charged; only what it renews at changes.
+        const nowRegular = body.kind === "permanent" ? want.unitPriceCents : regular;
+        const nowSeason = open ? want.unitPriceCents : was;
+        if (nowRegular === regular && nowSeason === was) continue;
+        await tx.update(propertyPackageRounds).set({ unitPriceCents: nowRegular, seasonPriceCents: nowSeason === nowRegular ? null : nowSeason })
+          .where(and(eq(propertyPackageRounds.propertyPackageId, e.id), eq(propertyPackageRounds.roundId, x.round.id)));
+        await tx.insert(propertyPackagePriceChanges).values({ companyId, propertyPackageId: e.id, roundId: x.round.id, roundName: x.round.description, kind: body.kind, fromCents: was, toCents: nowSeason, regularFromCents: regular, regularToCents: nowRegular, byId: me });
+        out.rounds += 1;
+        if (!open) { out.leftAlone += 1; continue; }
+        if (!v || nowSeason == null) continue;
+        // Its work order: the round's own line takes the price (a trip charge or a line added by hand stays).
+        const lines = await tx.select().from(visitLines).where(eq(visitLines.visitId, v.id)).orderBy(asc(visitLines.sortOrder));
+        const line = lines.find((l) => l.serviceTypeId === x.round.serviceTypeId && l.description !== TRIP_CHARGE_LABEL) ?? lines.find((l) => l.description !== TRIP_CHARGE_LABEL);
+        if (!line || line.unitPriceCents === nowSeason) continue;
+        const amountCents = lineAmount({ quantity: line.quantity, unitPriceCents: nowSeason });
+        await tx.update(visitLines).set({ unitPriceCents: nowSeason, amountCents }).where(eq(visitLines.id, line.id));
+        await tx.update(visits).set({ totalCents: lines.reduce((s, l) => s + (l.id === line.id ? amountCents : l.amountCents), 0), updatedAt: now }).where(eq(visits.id, v.id));
+        out.workOrders += 1;
+      }
+      if (out.rounds) await tx.update(propertyPackages).set({ updatedAt: now }).where(eq(propertyPackages.id, e.id));
+      return out;
+    });
+    // `changed`: rounds whose price changed, the work orders that took it, and the rounds already done (left as charged).
+    return { ...(await enrollmentViews(companyId, { id: e.id }))[0], changed: result };
+  });
+
+  /** The price changes made on a property's package, newest first. */
+  app.get<{ Params: { id: string } }>("/enrollments/:id/price-changes", async (req) => {
+    const e = await findEnrollment(req.user.companyId, req.params.id);
+    const rows = await db.select({ x: propertyPackagePriceChanges, first: employees.firstName, last: employees.lastName }).from(propertyPackagePriceChanges)
+      .leftJoin(employees, eq(employees.id, propertyPackagePriceChanges.byId))
+      .where(eq(propertyPackagePriceChanges.propertyPackageId, e.id)).orderBy(desc(propertyPackagePriceChanges.createdAt), asc(propertyPackagePriceChanges.roundName)).limit(200);
+    return { items: rows.map(({ x, first, last }) => ({ id: x.id, round: x.roundName, kind: x.kind, fromCents: x.fromCents, toCents: x.toCents, regularFromCents: x.regularFromCents, regularToCents: x.regularToCents, by: first ? `${first} ${last ?? ""}`.trim() : null, at: x.createdAt })) };
+  });
+
+  /**
    * Pause or cancel: the rounds still on the waiting list are taken off it, and kept. A pause puts them on hold, to go
    * back on the list when it's resumed; a cancel marks them Cancelled (with any that were on hold), to come back if the
    * package is brought back. Work orders that already have a date (or are done, or invoiced) stay; `stillScheduled`
@@ -798,8 +865,8 @@ const routes: FastifyPluginAsync = async (app) => {
         restored++;
       }
       const have = new Set(mine.map((v) => v.roundId));
-      const items = rounds.map(({ r, round }) => ({ r, round: inSeason(round, r) })).filter(({ r, round }) => !have.has(round.id) && !roundMissed(round, today) && r.unitPriceCents != null)
-        .map(({ r, round }) => ({ round, quantity: r.quantity, unitPriceCents: r.unitPriceCents!, budgetedHours: r.budgetedHours, missed: false, treatedArea: r.treatedArea }));
+      const items = rounds.map(({ r, round }) => ({ r, round: inSeason(round, r) })).filter(({ r, round }) => !have.has(round.id) && !roundMissed(round, today) && seasonPrice(r) != null)
+        .map(({ r, round }) => ({ round, quantity: r.quantity, unitPriceCents: seasonPrice(r)!, budgetedHours: r.budgetedHours, missed: false, treatedArea: r.treatedArea }));
       const made = await makeRoundVisits(tx, { companyId, me, enrollment: { ...e, status: "active" }, items });
       return { created: restored + made, restored, stillHeld };
     });

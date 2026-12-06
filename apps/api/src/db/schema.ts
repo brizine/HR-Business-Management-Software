@@ -3072,7 +3072,10 @@ export const propertyPackageRounds = pgTable(
     roundId: uuid("round_id").notNull().references(() => packageLines.id, { onDelete: "cascade" }),
     included: boolean("included").notNull().default(true),
     quantity: doublePrecision("quantity").notNull().default(1),
+    /** The regular price: what the round costs here, and what it renews at. */
     unitPriceCents: integer("unit_price_cents"),
+    /** A temporary price for this season only (null: the regular price). It isn't carried into the renewal. */
+    seasonPriceCents: integer("season_price_cents"),
     budgetedHours: doublePrecision("budgeted_hours"),
     /** What the round treats at this property (null: its service's). */
     treatedArea: text("treated_area"),
@@ -3081,6 +3084,29 @@ export const propertyPackageRounds = pgTable(
     endDate: date("end_date"),
   },
   (t) => [primaryKey({ columns: [t.propertyPackageId, t.roundId] })],
+);
+
+/** Each change to a round's price on a property's package: for good ("permanent") or for this season ("temporary"). */
+export const propertyPackagePriceChanges = pgTable(
+  "property_package_price_changes",
+  {
+    id: id(),
+    companyId: companyId(),
+    propertyPackageId: uuid("property_package_id").notNull().references(() => propertyPackages.id, { onDelete: "cascade" }),
+    roundId: uuid("round_id").references(() => packageLines.id, { onDelete: "set null" }),
+    /** The round's name at the time. */
+    roundName: text("round_name").notNull(),
+    kind: text("kind").notNull(),
+    /** What this season's price was, and what it became. */
+    fromCents: integer("from_cents"),
+    toCents: integer("to_cents"),
+    /** The regular price (what it renews at) before and after; a temporary change leaves it as it was. */
+    regularFromCents: integer("regular_from_cents"),
+    regularToCents: integer("regular_to_cents"),
+    byId: uuid("by_id").references(() => employees.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("property_package_price_changes_idx").on(t.propertyPackageId, t.createdAt)],
 );
 
 /** Photos and documents on a work order; the bytes are in encrypted file storage (lib/storage). */

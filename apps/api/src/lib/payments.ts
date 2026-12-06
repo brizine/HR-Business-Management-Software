@@ -132,7 +132,7 @@ async function prepayOptions(companyId: string, customerId: string, props: Await
   const types = await db.select().from(serviceTypes).where(and(eq(serviceTypes.companyId, companyId), eq(serviceTypes.active, true))).orderBy(asc(serviceTypes.name));
   // With no open work orders yet (a package not released), a package is worth its included rounds at this property's prices.
   const ppIds = pkgs.map((p) => p.id);
-  const picks = ppIds.length ? await db.select({ ppId: propertyPackageRounds.propertyPackageId, quantity: propertyPackageRounds.quantity, price: propertyPackageRounds.unitPriceCents, linePrice: packageLines.unitPriceCents, serviceTypeId: packageLines.serviceTypeId })
+  const picks = ppIds.length ? await db.select({ ppId: propertyPackageRounds.propertyPackageId, quantity: propertyPackageRounds.quantity, price: sql<number | null>`coalesce(${propertyPackageRounds.seasonPriceCents}, ${propertyPackageRounds.unitPriceCents})`, linePrice: packageLines.unitPriceCents, serviceTypeId: packageLines.serviceTypeId })
     .from(propertyPackageRounds).innerJoin(packageLines, eq(packageLines.id, propertyPackageRounds.roundId))
     .where(and(inArray(propertyPackageRounds.propertyPackageId, ppIds), eq(propertyPackageRounds.included, true))) : [];
   const roundsValue = (pp: typeof pkgs[number]) => {

@@ -137,6 +137,22 @@ export const propertyPackageUpdateSchema = z.object({
   notes: z.preprocess(blankToNull, z.string().trim().max(2000).nullable()).optional(),
 });
 
+/**
+ * Changing what a property pays for its package's rounds, once the package is on. "permanent": the regular price from
+ * now on (this season's rounds still to come, and every renewal). "temporary": this season only; the package renews at
+ * the regular price.
+ */
+export const PACKAGE_PRICE_CHANGES = ["permanent", "temporary"] as const;
+export type PackagePriceChange = (typeof PACKAGE_PRICE_CHANGES)[number];
+export const packagePricesSchema = z.object({
+  kind: z.enum(PACKAGE_PRICE_CHANGES, { errorMap: () => ({ message: "Say whether the change is permanent or temporary" }) }),
+  rounds: z.array(z.object({
+    roundId: z.string().uuid(),
+    unitPriceCents: z.coerce.number({ invalid_type_error: "Check the prices" }).int("Check the prices").min(0, "Prices can't be negative").max(100_000_000),
+  })).min(1, "Change at least one round's price").max(PACKAGE_ROUNDS_MAX),
+});
+export type PackagePricesInput = z.infer<typeof packagePricesSchema>;
+
 /** A round is missed once its window has ended: it isn't made unless somebody asks for it. */
 export const roundMissed = (round: { endDate: string | null }, today: string) => !!round.endDate && round.endDate < today;
 

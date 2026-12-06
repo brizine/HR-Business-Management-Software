@@ -790,7 +790,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       it comes to. Nothing is ticked to begin with (**Select all** ticks everything). Tick what should come back,
       then **Reactivate and bring back**; **Reactivate only** brings nothing back, and what's left stays on the
       Cancelled list to bring back later. With nothing cancelled to offer, Reactivate works at once as before.
-    - **Prices:** each thing comes back at **the price it had**. When today's price for the same service and
+    - **Prices:** each thing comes back at **the price it had** (a package's temporary price for the season
+      included; choosing today's price ends it). When today's price for the same service and
       lawn is different, both are shown ("was $45.00, now $48.00") and, once it's ticked, you choose **Keep the
       old price** or **Use today's price**. A line with no service on it (a trip charge, a typed-in line) keeps
       its price either way.
@@ -1020,7 +1021,8 @@ billing; admins change prices).
     many, so you can decide about each. **Cancel always asks why:** a reason from your list (Settings → Customers →
     Reasons for going inactive), a date and a comment (required for some reasons). The reason shows on the
     cancelled package, and the customer and property stay active. **Edit** changes the renewal choice, crew (also on its waiting work
-    orders, and the ones on hold) and notes.
+    orders, and the ones on hold) and notes. **Edit prices** changes what the property pays for its rounds, for good
+    or for this season only (see *Changing a property's package prices* below).
   - **Pausing a package.** **Pause** keeps every round that's still on the waiting list as the work order it is,
     with its notes, its prices (a price you changed by hand included), its photos and its WO number. Each is
     marked **On hold** and leaves the waiting list, the dispatch boards and the crew's phones, and it can't be
@@ -1039,17 +1041,52 @@ billing; admins change prices).
       leaves them out, and so does the customer's portal.
     - **Cancelling a paused package** (or making its customer or property inactive) turns the ones on hold into
       Cancelled, so **Bring back…** can still start it again with the same work orders.
-    - A work order on hold can be deleted. Resume then makes a new work order for that round at the price saved
-      for the property's package.
+    - A work order on hold can be deleted. Resume then makes a new work order for that round at this season's
+      price for it on the property's package.
+    - **Edit prices** works on a paused package too: the work orders on hold take the new price.
     - Rounds that already had a date, were started, done or invoiced are left as they are when you pause, as
       before; the note after pausing says how many still have a date.
     - Packages paused before December 6, 2026 had their waiting rounds deleted at the time. Resume makes new
       work orders for those at the saved prices, as it always did.
+  - **Changing a property's package prices.** **Edit prices** on the package's row (on the property's page, or the
+    customer's **Packages** tab; managers in Customers & billing) lists every round the property gets with a price
+    box. First choose how long the change lasts:
+    - **Permanent:** the regular price from now on. This season's rounds still to come take it on their work
+      orders, and every renewal starts from it. Use it for a price increase.
+    - **Temporary:** this season only. The rounds still to come take it, and when the package renews it goes back
+      to the regular price. Use it for a one-season discount or a make-good.
+    - **Change every round by … %** and **Apply** fills in every box at once (a minus lowers them: `-10` is 10%
+      off); you can still change any box after. Or type a price into just the rounds you mean. Only the rounds whose
+      price you changed are touched.
+    - The line under the boxes shows what's **still to come this season** and what the package **renews at**,
+      before and after, so you can check it before saving. The button says how many prices will change and for how
+      long.
+    - **Which rounds take it now:** every round whose work order hasn't been started or invoiced: on the waiting
+      list, on hold, already scheduled for a day, or not made yet. The work order's own line for the round takes
+      the new price and its total is worked out again; a line you added by hand, and a trip charge, stay as they
+      are. A price you'd changed by hand on that round's work order is replaced, since you're setting the round's
+      price now. Work orders for rounds you didn't change are left alone.
+    - **A round already started, done or invoiced** keeps what it was charged this season. A temporary price
+      can't change it (its box is greyed). A permanent change sets what that round **renews at**, and this
+      season's amount stays as charged.
+    - The rounds list then shows both when they differ: *$40.00 this season (regular $45.00)*.
+    - **Ending a temporary price early:** Edit prices → **Temporary** → **Back to the regular prices** → save. A
+      permanent change to a round also replaces a temporary price on it.
+    - **Price changes so far** at the bottom of the box keeps every change: the date, who made it, the round, and
+      the price before and after.
+    - **Nothing is sent to the customer**, and invoices already made aren't changed. A prepayment already taken
+      stays as it was paid. A package billed by **level billing** keeps its monthly amount (the box says so):
+      use **Edit or Extend** on the agreement's page if the monthly amount should change.
+    - Not offered on a package that's cancelled (bring it back first), whose season is over (renew it first), or
+      that **starts at renewal** (its prices are the ones the customer accepted; change them once it's running).
+    - To change the price every property is quoted from now on, change the service's price or rate matrix in the
+      price list, or the round's rate on the package: that prices new sign-ups, and leaves properties already on
+      the package alone.
   - **Changing a package later:** saving it updates this season's work orders still on the waiting list (no date
     yet, not invoiced) to match each round's new dates, minimum days, name, service, crew notes and hours, with no
     separate step; the save says how many changed. Work orders already scheduled, done or invoiced are left alone,
     and so is anything changed by hand on a work order (its title, notes or hours, or a reworded line). Prices
-    already on properties stay as they are. A new service brings its own forms. Changing the service's products or
+    already on properties stay as they are (**Edit prices** on a property's package changes those). A new service brings its own forms. Changing the service's products or
     invoice description in the price list needs no save here: work orders use the service's current ones. A package with properties on
     it can't be deleted: make it **inactive** (it can't be added to more properties; the ones on it keep running).
   - **Renewing a package:** the same package carries on from year to year. **30 days before its renewal date**, the
@@ -1060,13 +1097,14 @@ billing; admins change prices).
        the **Next renewal date** (a year on), when you'll be reminded again.
     2. **Who's on it this season:** how many are on **Auto renew** (renewed now), **Call to renew** and paused (put on
        a list to call) and **Do not renew** (end with the season).
-    3. **Renew:** everyone on Auto renew is renewed at once with the **same rounds at the same prices** (quantities,
-       hours, crew, notes and treated areas too, and level billing if they have it). Each round goes on the waiting
+    3. **Renew:** everyone on Auto renew is renewed at once with the **same rounds at their regular prices** (quantities,
+       hours, crew, notes and treated areas too, and level billing if they have it). A **temporary** price from
+       Edit prices isn't carried over: the round goes back to its regular price. Each round goes on the waiting
        list in its new window. A round you added to the package since is included, priced for the lawn. If one can't
        be renewed (no bill-to customer, or a new round with no lawn size to price it), it goes on the list to call,
        with the reason.
     4. **To Call About Renewing:** the Call to renew and paused ones (with their phone numbers and what they paid
-       last season). After calling, **Renew** puts them on next season at last season's rounds and prices, or
+       last season). After calling, **Renew** puts them on next season at last season's rounds and their regular prices, or
        **Not renewing** takes them off the list (and sets them to Do not renew). The list stays on the package: its
        row shows **N to call about renewing** until it's done. Accepting a prepay offer, or putting the package on
        the property again by hand, also counts as renewing.

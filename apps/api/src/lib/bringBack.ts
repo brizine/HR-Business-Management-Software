@@ -194,8 +194,9 @@ async function packagePlans(ctx: Ctx, only?: string[]): Promise<PackagePlan[]> {
         const dup = (await seasonsOn(tx, e.propertyId, pkg.id)).find((x) => overlaps(x, span(own.map((o) => o.round))));
         if (dup) blocked = `This property is already on ${pkg.name}.`;
         // A round that kept its work order (it had a day, or it's done) carries on with that one.
+        // The price it had: this season's (a temporary price it was on is kept with it).
         back = left.filter((x) => !visitsOf(x.round.id).some((v) => v.status !== "cancelled"))
-          .map((x) => plan({ round: x.round, quantity: x.s.quantity, unit: x.s.unitPriceCents!, budgetedHours: x.s.budgetedHours, treatedArea: x.s.treatedArea }));
+          .map((x) => plan({ round: x.round, quantity: x.s.quantity, unit: (x.s.seasonPriceCents ?? x.s.unitPriceCents)!, budgetedHours: x.s.budgetedHours, treatedArea: x.s.treatedArea }));
         comes = back.length ? `${plural(back.length, "round")} back on the waiting list.` : "Runs again. Its rounds still to come already have work orders.";
         if (passed) comes += ` ${plural(passed, "round has", "rounds have")} passed and ${passed === 1 ? "stays" : "stay"} cancelled.`;
       } else {
@@ -264,7 +265,8 @@ async function restartPackage(ctx: Ctx, p: PackagePlan, prices: BringBackPrices,
     await tx.update(propertyPackages).set({ status: "active", pausedAt: null, cancelledAt: null, cancelledFrom: null, updatedAt: now }).where(eq(propertyPackages.id, e.id));
     const fresh: RoundPlan[] = [];
     for (const r of p.rounds) {
-      if (price(r) !== r.oldCents) await tx.update(propertyPackageRounds).set({ unitPriceCents: price(r) }).where(and(eq(propertyPackageRounds.propertyPackageId, e.id), eq(propertyPackageRounds.roundId, r.round.id)));
+      // Today's price is its regular price from now on (and ends a temporary one).
+      if (price(r) !== r.oldCents) await tx.update(propertyPackageRounds).set({ unitPriceCents: price(r), seasonPriceCents: null }).where(and(eq(propertyPackageRounds.propertyPackageId, e.id), eq(propertyPackageRounds.roundId, r.round.id)));
       if (!r.was) { fresh.push(r); continue; }
       // Its own work order comes back as it was, on the waiting list in the round's window.
       await tx.update(visits).set({ ...UNCANCEL, date: null, endDate: null, waitingSince: now, backReason: "Brought back", releaseOn: r.round.startDate, dueBy: r.round.endDate, updatedAt: now }).where(eq(visits.id, r.was.id));

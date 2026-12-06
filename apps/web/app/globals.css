@@ -1438,6 +1438,8 @@ label.check.switch input:focus-visible { outline: 2px solid var(--primary); outl
 .package-list > li:first-child { border-top: 0; }
 .package-lines { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
 .package-lines a { white-space: nowrap; }
+.price-rows { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 8px 14px; align-items: center; font-size: 14px; }
+.price-rows input { width: 100%; text-align: right; }
 /* Bring back: what was cancelled, each with a tick box, its notes and lines, and the price it had beside today's. */
 .bb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .bb-item { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }

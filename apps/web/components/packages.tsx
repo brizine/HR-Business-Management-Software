@@ -6,7 +6,7 @@ import {
   asTreatedArea, type TreatedArea,
   PACKAGE_RENEWALS, PACKAGE_RENEWAL_LABELS, PACKAGE_RENEW_WARNING_DAYS, PRICING_DEFINITIONS, PRICING_LABELS, PROPERTY_PACKAGE_STATUS_LABELS, formatAddress, formatMoney, formatPhone, lineAmount, packageToLines,
   roundMissed, tripChargeFor, visitNumber,
-  type PackageRenewal, type PricingKind, type PropertyPackageStatus,
+  type PackagePriceChange, type PackageRenewal, type PricingKind, type PropertyPackageStatus,
 } from "@crewdesk/shared";
 import { TreatedAreaPicker } from "./line-area";
 import { api, fmtDate } from "@/lib/api";
@@ -459,7 +459,7 @@ function PropertiesOnPackage({ packageId }: { packageId: string }) {
 // ---- A property's packages ----
 
 type PropertyOption = { id: string; address: string; mapCode?: string | null; lawnSqFt?: number | null; frontSqFt?: number | null; backSqFt?: number | null; otherSqFt?: number | null; custom?: Record<string, unknown> | null };
-type RoundOnProperty = { roundId: string; name: string; service: string | null; startDate: string | null; endDate: string | null; minDays: number | null; included: boolean; quantity: number; unitPriceCents: number | null; budgetedHours: number | null; amountCents: number; visit: { id: string; number: number; status: string; date: string | null } | null };
+type RoundOnProperty = { roundId: string; name: string; service: string | null; startDate: string | null; endDate: string | null; minDays: number | null; included: boolean; quantity: number; /** This season's price, and the regular one (what it renews at). */ unitPriceCents: number | null; regularPriceCents?: number | null; budgetedHours: number | null; amountCents: number; visit: { invoiced?: boolean; id: string; number: number; status: string; date: string | null } | null };
 type Enrollment = {
   id: string; propertyId: string; packageId: string | null; packageName: string; renewal: PackageRenewal; status: PropertyPackageStatus; notes: string | null; startedOn: string; crew: { id: string; name: string } | null;
   property: { id: string; address: string }; rounds: RoundOnProperty[]; totalCents: number; levelAgreementId?: string | null;
@@ -469,6 +469,11 @@ type Enrollment = {
   cancelled?: { reason: string; effectiveDate: string; comment: string | null; by: string | null } | null;
 };
 type Crew = { id: string; name: string; active: boolean };
+
+/** This season's price isn't the regular one: a temporary price, or a round done before a permanent change. */
+const offRegular = (r: RoundOnProperty) => r.regularPriceCents != null && r.unitPriceCents != null && r.regularPriceCents !== r.unitPriceCents;
+/** Its price can still change this season: no work order (or only a cancelled one), or one that's waiting, scheduled or on hold, and not invoiced. */
+const roundOpen = (r: RoundOnProperty) => !r.visit || r.visit.status === "cancelled" || ((r.visit.status === "open" || r.visit.status === "held") && !r.visit.invoiced);
 
 /** Where a round stands for this property, in a few words. */
 function roundStatus(e: Enrollment, r: RoundOnProperty, today: string) {
@@ -606,6 +611,7 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
   /** Pause or cancel: says what came off the waiting list, and what's left for the office to look at. */
   const [cancelling, setCancelling] = useState(false);
   const [bringing, setBringing] = useState(false);
+  const [pricing, setPricing] = useState(false);
   const stopped = (what: "pause" | "cancel", r: { removed: number; stillScheduled: number }) =>
     onChanged(`${e.packageName} ${what === "pause" ? "paused" : "cancelled"}: ${r.removed} round${r.removed === 1 ? "" : "s"} taken off the waiting list${!r.removed ? "" : what === "cancel" ? " and kept as Cancelled (Bring back, on the cancelled package, puts them back)" : " and put on hold, with their notes and prices (Resume puts them back)"}.${r.stillScheduled ? ` ${r.stillScheduled} work order${r.stillScheduled === 1 ? " already has" : "s already have"} a date and ${r.stillScheduled === 1 ? "was" : "were"} left alone: open ${r.stillScheduled === 1 ? "it" : "them"} below to decide.` : ""}`);
   const pause = () => action.run(async () => stopped("pause", await api(`/packages/enrollments/${e.id}/pause`, { method: "POST" })));
@@ -625,7 +631,7 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
       {e.rounds.map((r) => (
         <li key={r.roundId} className={r.included ? "" : "muted"}>
           <strong style={{ fontWeight: 600 }}>{r.name}</strong>
-          <span className="muted"> · {e.status === "pending" ? "next season" : `${fmtDate(r.startDate)} – ${fmtDate(r.endDate)}`}{r.included && r.amountCents ? ` · ${formatMoney(r.amountCents)}` : ""} · </span>
+          <span className="muted"> · {e.status === "pending" ? "next season" : `${fmtDate(r.startDate)} – ${fmtDate(r.endDate)}`}{r.included && r.amountCents ? ` · ${formatMoney(r.amountCents)}${offRegular(r) ? ` this season (regular ${formatMoney(lineAmount({ quantity: r.quantity, unitPriceCents: r.regularPriceCents! }))})` : ""}` : ""} · </span>
           {r.visit ? <Link href={`/visits/${r.visit.id}`}>{visitNumber(r.visit.number)} {roundStatus(e, r, today)}</Link> : <span className="muted">{roundStatus(e, r, today)}</span>}
         </li>
       ))}
@@ -647,7 +653,7 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
         </div>
         {ended && !e.renewedIntoId && (
           <span className="row">
-            <button className="btn primary" disabled={action.busy} title="Next season's rounds at last season's prices, on the waiting list" onClick={() => decide(true)}>Renew</button>
+            <button className="btn primary" disabled={action.busy} title="Next season's rounds at their regular prices, on the waiting list (a temporary price isn't carried over)" onClick={() => decide(true)}>Renew</button>
             {e.callToRenew && <button className="btn" disabled={action.busy} onClick={() => confirm(`Not renewing ${e.packageName} here? It comes off the list to call.`) && decide(false)}>Not renewing</button>}
           </span>
         )}
@@ -665,6 +671,7 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
         {e.status !== "cancelled" && !ended && e.status !== "pending" && (
           <span className="row">
             <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>
+            <button className="btn" title="Change what this property pays for its rounds: for good, or for this season only" onClick={() => setPricing(!pricing)}>Edit prices</button>
             {!e.levelAgreementId && e.totalCents > 0 && <Link className="btn" href={`/level-billing/new?propertyPackageId=${e.id}&propertyId=${e.propertyId}`} title="Bill this package the same amount every month instead of round by round">Bill with Level Billing</Link>}
             {e.status === "active"
               ? <button className="btn" disabled={action.busy} title="Takes its rounds off the waiting list and holds them, as they are, until you resume it" onClick={() => confirm(`Pause ${e.packageName}? Its rounds come off the waiting list and are held, with their notes and prices, until you resume it.`) && pause()}>Pause</button>
@@ -692,6 +699,7 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
           onSubmit={async (body) => stopped("cancel", await api(`/packages/enrollments/${e.id}/cancel`, { body }))} />
       )}
       {editing && <EditEnrollment e={e} onDone={(saved) => { setEditing(false); if (saved) onChanged(); }} />}
+      {pricing && <EditPrices e={e} today={today} onClose={() => setPricing(false)} onDone={(msg) => { setPricing(false); onChanged(msg); }} />}
       {fold ? <details className="package-fold"><summary>{roundsSummary(e)}</summary>{rounds}</details> : rounds}
     </li>
   );
@@ -721,6 +729,107 @@ function EditEnrollment({ e, onDone }: { e: Enrollment; onDone: (saved: boolean)
       </div>
       <ErrorBox error={save.error} />
       <div className="row"><button className="btn primary" disabled={save.busy}>{save.busy ? "Saving…" : "Save"}</button><button type="button" className="btn" onClick={() => onDone(false)}>Cancel</button></div>
+    </form>
+  );
+}
+
+type PriceChangeRow = { id: string; round: string; kind: PackagePriceChange; fromCents: number | null; toCents: number | null; regularFromCents: number | null; regularToCents: number | null; by: string | null; at: string };
+const money = (c: number | null) => (c == null ? "no price" : formatMoney(c));
+/** One past change, in a sentence. */
+function priceChangeText(c: PriceChangeRow) {
+  if (c.kind === "temporary") return c.toCents === c.regularToCents ? `back to the regular ${money(c.toCents)} (was ${money(c.fromCents)})` : `${money(c.fromCents)} to ${money(c.toCents)} for this season only (regular ${money(c.regularToCents)})`;
+  if (c.fromCents === c.toCents) return `renews at ${money(c.regularToCents)} from now on (was ${money(c.regularFromCents)}); this season stayed ${money(c.toCents)}`;
+  return `${money(c.fromCents)} to ${money(c.toCents)} from now on`;
+}
+
+/**
+ * What the property pays for its rounds, changed once the package is on. Permanent: the regular price from now on (the
+ * rounds still to come this season, and every renewal). Temporary: this season only; it renews at the regular price.
+ */
+function EditPrices({ e, today, onClose, onDone }: { e: Enrollment; today: string; onClose: () => void; onDone: (msg: string) => void }) {
+  const rounds = e.rounds.filter((r) => r.included && r.unitPriceCents != null);
+  const [kind, setKind] = useState<PackagePriceChange>("permanent");
+  // What each box starts on: the regular price for a permanent change, this season's for a temporary one.
+  const start = (r: RoundOnProperty, k: PackagePriceChange = kind) => (k === "permanent" ? r.regularPriceCents ?? r.unitPriceCents : r.unitPriceCents)!;
+  const fill = (k: PackagePriceChange, of: (r: RoundOnProperty) => number = (r) => start(r, k)) => Object.fromEntries(rounds.map((r) => [r.roundId, dollars(of(r))]));
+  const [prices, setPrices] = useState<Record<string, string>>(() => fill("permanent"));
+  const [pct, setPct] = useState("");
+  const save = useAction();
+  const history = useApi<{ items: PriceChangeRow[] }>(`/packages/enrollments/${e.id}/price-changes`);
+  // A round already started, done or invoiced can't take a temporary price: this season's is what it was charged.
+  const locked = (r: RoundOnProperty) => kind === "temporary" && !roundOpen(r);
+  const typed = (r: RoundOnProperty) => { const t = (prices[r.roundId] ?? "").trim(); return t === "" ? NaN : toCents(t); };
+  const changed = rounds.filter((r) => !locked(r) && typed(r) !== start(r));
+  const bad = changed.some((r) => !Number.isFinite(typed(r)) || typed(r) < 0);
+  const pick = (k: PackagePriceChange) => { setKind(k); setPrices(fill(k)); };
+  const byPercent = () => {
+    const n = Number(pct);
+    if (!pct.trim() || !Number.isFinite(n)) return;
+    setPrices(fill(kind, (r) => (locked(r) ? start(r) : Math.max(0, Math.round(start(r) * (1 + n / 100))))));
+  };
+  const temporary = rounds.filter((r) => offRegular(r) && roundOpen(r));
+  const amount = (r: RoundOnProperty, unit: number) => lineAmount({ quantity: r.quantity, unitPriceCents: unit });
+  const next = (r: RoundOnProperty) => (changed.includes(r) && Number.isFinite(typed(r)) ? typed(r) : null);
+  // Still to come this season (the rounds whose work orders take the price), and what it renews at.
+  const coming = rounds.filter((r) => roundOpen(r) && !(roundMissed(r, today) && !r.visit));
+  const comingWas = coming.reduce((s, r) => s + amount(r, r.unitPriceCents!), 0);
+  const comingNow = coming.reduce((s, r) => s + amount(r, next(r) ?? r.unitPriceCents!), 0);
+  const renewsWas = rounds.reduce((s, r) => s + amount(r, r.regularPriceCents ?? r.unitPriceCents!), 0);
+  const renewsNow = rounds.reduce((s, r) => s + amount(r, kind === "permanent" ? next(r) ?? r.regularPriceCents ?? r.unitPriceCents! : r.regularPriceCents ?? r.unitPriceCents!), 0);
+  const submit = () => save.run(async () => {
+    const r = await api<{ changed: { rounds: number; workOrders: number; leftAlone: number } }>(`/packages/enrollments/${e.id}/prices`, { method: "PUT", body: { kind, rounds: changed.map((x) => ({ roundId: x.roundId, unitPriceCents: typed(x) })) } });
+    const c = r.changed;
+    if (!c.rounds) { onDone(`${e.packageName}: no prices changed.`); return; }
+    const head = `${e.packageName}: ${c.rounds} round${c.rounds === 1 ? "" : "s"} changed ${kind === "permanent" ? "from now on" : "for this season only"}. ${c.workOrders} work order${c.workOrders === 1 ? "" : "s"} updated.`;
+    const done = c.leftAlone ? ` ${c.leftAlone} already started, done or invoiced ${c.leftAlone === 1 ? "keeps" : "keep"} what ${c.leftAlone === 1 ? "it was" : "they were"} charged this season.` : "";
+    onDone(`${head}${done} ${kind === "permanent" ? "It renews at the new prices." : "It renews at the regular prices."}`);
+  });
+  return (
+    <form className="stack todo-form" style={{ margin: "8px 0" }} data-edit-prices onSubmit={(ev) => { ev.preventDefault(); submit(); }}>
+      <strong>Edit prices: {e.packageName}</strong>
+      <div className="stack" role="radiogroup" aria-label="How long the change lasts" style={{ gap: 6 }}>
+        <label className="check"><input type="radio" name={`price-kind-${e.id}`} checked={kind === "permanent"} onChange={() => pick("permanent")} /> <span><strong>Permanent</strong>: the regular price from now on. This season&apos;s rounds still to come take it, and so does every renewal.</span></label>
+        <label className="check"><input type="radio" name={`price-kind-${e.id}`} checked={kind === "temporary"} onChange={() => pick("temporary")} /> <span><strong>Temporary</strong>: this season only. The rounds still to come take it; when the package renews it goes back to the regular price.</span></label>
+      </div>
+      {e.levelAgreementId && <p className="notice warn" style={{ margin: 0 }}>This package is billed by a level billing agreement, which bills the same amount every month. Changing prices here changes what the work is worth, not that monthly amount.</p>}
+      <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+        <label className="row" style={{ gap: 6 }}>Change every round by <input aria-label="Percent to change every round by" inputMode="decimal" placeholder="5" value={pct} onChange={(ev) => setPct(ev.target.value)} style={{ width: 70 }} /> %</label>
+        <button type="button" className="btn" disabled={!pct.trim() || !Number.isFinite(Number(pct))} onClick={byPercent} title="Fills in each price below; a minus lowers them">Apply</button>
+        {kind === "temporary" && temporary.length > 0 && <button type="button" className="btn" onClick={() => setPrices(fill(kind, (r) => (locked(r) ? start(r) : r.regularPriceCents ?? start(r))))} title="Ends the temporary prices on the rounds still to come">Back to the regular prices</button>}
+      </div>
+      <div className="price-rows">
+        {rounds.map((r) => (
+          <Fragment key={r.roundId}>
+            <div>
+              <strong style={{ fontWeight: 600 }}>{r.name}</strong>{r.quantity !== 1 ? <span className="muted"> × {r.quantity}</span> : null}
+              <span className="muted"> · {fmtDate(r.startDate)} – {fmtDate(r.endDate)} · {r.visit ? `${visitNumber(r.visit.number)} ` : ""}{roundStatus(e, r, today)}</span>
+              <div className="muted" style={{ fontSize: 13 }}>
+                Regular {formatMoney(r.regularPriceCents ?? r.unitPriceCents!)}{offRegular(r) ? ` · this season ${formatMoney(r.unitPriceCents!)}` : ""}
+                {locked(r) ? " · already started, done or invoiced: a temporary price can't change it" : kind === "permanent" && !roundOpen(r) ? " · already started, done or invoiced: this sets what it renews at" : ""}
+              </div>
+            </div>
+            <input aria-label={`${r.name} price`} inputMode="decimal" disabled={locked(r) || save.busy} value={prices[r.roundId] ?? ""} onChange={(ev) => setPrices((p) => ({ ...p, [r.roundId]: ev.target.value }))} />
+          </Fragment>
+        ))}
+      </div>
+      <div className="muted" style={{ fontSize: 13 }} data-price-preview>
+        Still to come this season: {formatMoney(comingWas)}{comingNow !== comingWas ? <> → <strong>{formatMoney(comingNow)}</strong></> : null}.{" "}
+        Renews at {formatMoney(renewsWas)}{renewsNow !== renewsWas ? <> → <strong>{formatMoney(renewsNow)}</strong></> : null} a season.
+        {" "}Nothing is sent to the customer.
+      </div>
+      <ErrorBox error={save.error ?? (bad ? "Check the prices: each needs an amount of 0 or more." : null)} />
+      <div className="row">
+        <button className="btn primary" disabled={save.busy || !changed.length || bad}>{save.busy ? "Saving…" : !changed.length ? "Change prices" : `Change ${changed.length} price${changed.length === 1 ? "" : "s"} ${kind === "permanent" ? "from now on" : "for this season"}`}</button>
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+      </div>
+      {(history.data?.items.length ?? 0) > 0 && (
+        <details className="package-fold" data-price-history>
+          <summary>Price changes so far ({history.data!.items.length})</summary>
+          <ul className="package-lines">
+            {history.data!.items.map((c) => <li key={c.id}><span className="muted">{fmtDate(String(c.at).slice(0, 10))}{c.by ? ` · ${c.by}` : ""} · </span><strong style={{ fontWeight: 600 }}>{c.round}</strong>: {priceChangeText(c)}</li>)}
+          </ul>
+        </details>
+      )}
     </form>
   );
 }
