@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { CUSTOMER_PAGE_SIZES, DEFAULT_CUSTOMER_COLUMNS, describeFilter, filterField, parseCustomerFilters, type CustomerFilter } from "@crewdesk/shared";
+import { CUSTOMER_PAGE_SIZES, DEFAULT_CUSTOMER_COLUMNS, cancelEffectsText, describeFilter, filterField, parseCustomerFilters, type CustomerFilter } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
@@ -258,9 +258,10 @@ function Customers() {
       <ErrorBox error={list.error ?? bulk.error} />
       {cancelling && selCount > 0 && (
         <CancelForm what={selCount === 1 ? "1 customer" : `${selCount.toLocaleString()} customers`}
-          note="Each one gets the same reason. Properties they're the current bill-to for are made inactive too; anyone already inactive is skipped. Reactivate customers one at a time from their page."
+          note="Each one gets the same reason and the Cancelled tag. Properties they're the current bill-to for are made inactive too; anyone already inactive is skipped. For each, the work orders still to come (dated after the effective date, or on the waiting list), their packages, repeating work orders, level billing and automatic payments end. Money paid ahead is not refunded: it's listed under Billing → Payments → Needs attention. Reactivate customers one at a time from their page."
           onSubmit={(cancel) => api("/customers/bulk", { body: { ...selection, cancel } }).then((r: any) => {
-            setNotice(`Made ${r.changed.toLocaleString()} customer${r.changed === 1 ? "" : "s"} inactive${r.skipped ? ` (${r.skipped.toLocaleString()} already inactive)` : ""}${r.propertiesCancelled ? `; ${r.propertiesCancelled.toLocaleString()} of their properties made inactive too` : ""}.`);
+            const { ended, notes } = r.effects ? cancelEffectsText(r.effects) : { ended: [], notes: [] };
+            setNotice([`Made ${r.changed.toLocaleString()} customer${r.changed === 1 ? "" : "s"} inactive${r.skipped ? ` (${r.skipped.toLocaleString()} already inactive)` : ""}${r.propertiesCancelled ? `; ${r.propertiesCancelled.toLocaleString()} of their properties made inactive too` : ""}.`, ended.length ? `Ended: ${ended.join("; ")}.` : "", ...notes].filter(Boolean).join(" "));
             clearSelection(); list.reload();
           })}
           onClose={() => setCancelling(false)} />

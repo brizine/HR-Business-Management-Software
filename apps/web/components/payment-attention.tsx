@@ -17,8 +17,11 @@ export type WatchedMethod = {
   id: string; label: string; type: "card" | "ach"; expMonth: number | null; expYear: number | null; expired: boolean; isDefault: boolean; autopay: boolean; properties: number;
   daysLeft: number | null; failedAt: string | null; failReason: string | null; customer: { id: string; name: string };
 };
+/** An inactive customer with money still on their account that nobody has decided about. */
+type CancelledWithMoney = { customerId: string; number: number; name: string; reason: string; effectiveDate: string; prepaidCents: number; creditCents: number };
 type Attention = {
   failed: { total: number; rows: FailedRow[] };
+  cancelled?: CancelledWithMoney[];
   methods: { today: string; days: number; expiring: WatchedMethod[]; expired: WatchedMethod[]; failed: WatchedMethod[] };
   retry: { on: boolean; own: { id: string; name: string; enabled: boolean } | null };
 };
@@ -94,6 +97,36 @@ export function PaymentsAttention() {
             {d.failed.total > d.failed.rows.length && <p className="muted">Showing the newest {d.failed.rows.length} of {d.failed.total}.</p>}
           </div>
         ) : <Empty>No failed payments waiting on anyone.</Empty>}
+      </section>
+
+      <section className="card" data-cancelled-money>
+        <h2 style={{ marginTop: 0 }}>Inactive customers with money on their account{d.cancelled?.length ? <span className="badge bad" style={{ marginLeft: 8 }}>{d.cancelled.length}</span> : null}</h2>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Customers made inactive who had paid ahead or had a credit. Crewdesk never refunds it by itself: open the customer to refund it, or leave it for when they come back. Then mark it Decided.
+        </p>
+        {d.cancelled?.length ? (
+          <div className="tablewrap">
+            <table>
+              <thead><tr><th>Customer</th><th>Made inactive</th><th className="num">Prepaid</th><th className="num">Credit</th><th /></tr></thead>
+              <tbody>
+                {d.cancelled.map((r) => (
+                  <tr key={r.customerId}>
+                    <td><Link href={`/customers/${r.customerId}`}>{r.name}</Link> <span className="muted">#{r.number}</span></td>
+                    <td>{r.reason}<div className="muted" style={{ fontSize: 12 }}>effective {fmtDate(r.effectiveDate)}</div></td>
+                    <td className="num">{r.prepaidCents ? formatMoney(r.prepaidCents) : ""}</td>
+                    <td className="num">{r.creditCents ? formatMoney(r.creditCents) : ""}</td>
+                    <td style={{ textAlign: "right" }}>
+                      <span className="row" style={{ gap: 6, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                        <Link className="btn" href={`/customers/${r.customerId}`} data-tip="Refunds are made from the payment or prepayment on their page">Open to refund…</Link>
+                        <button type="button" className="btn" disabled={h.busy} data-tip="You've refunded it or chosen to leave it on their account. Takes them off this list" onClick={() => h.run(async () => { await api(`/payments/attention/cancelled/${r.customerId}/handled`, { body: {} }); a.reload(); })}>Decided</button>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <Empty>No inactive customer has money waiting on a decision.</Empty>}
       </section>
 
       <section className="card">

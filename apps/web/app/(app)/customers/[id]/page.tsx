@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
 import {
   CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, customerName, statusWord, PROPERTY_ROLE_LABELS,
-  formatAddress, formatCustomValue, formatPhone, formatPhoneTyping, type ContactMethod, type CustomerKind, type DeliveryMethod, type NotifyBefore, type PropertyRole,
+  cancelEffectsText, formatAddress, formatCustomValue, formatPhone, formatPhoneTyping, type CancelEffects, type ContactMethod, type CustomerKind, type DeliveryMethod, type NotifyBefore, type PropertyRole,
 } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -15,7 +15,7 @@ import { Icon } from "@/components/icons";
 import { CustomerBilling } from "@/components/invoices";
 import { CreditForm } from "@/components/credits";
 import { CustomerLevelBilling } from "@/components/level-billing";
-import { CancelForm, CustomerFields, PropertyFields, TagChips, TagPicker, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
+import { CancelEffectsList, CancelForm, CustomerFields, PropertyFields, TagChips, TagPicker, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { FieldInput, NewFieldModal, fieldsChanged, useCustomFields } from "@/components/custom-fields";
 import { CopyPhones, CustomerEmails, EmailComposer } from "@/components/customer-messages";
 import { NewEmailCard } from "@/components/email-replies";
@@ -41,8 +41,10 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   const { id } = use(params);
   const { can } = useAuth();
   const router = useRouter();
-  const { tags } = useTags();
+  const { tags, reload: reloadTags } = useTags();
   const customer = useApi<any>(`/customers/${id}`);
+  // Made inactive or reactivated: their work orders, packages, autopay and tags changed with it, so those boxes are read again.
+  const [endedVersion, setEndedVersion] = useState(0);
   const [editing, setEditing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [addingProperty, setAddingProperty] = useState(false);
@@ -72,10 +74,12 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   const c = customer.data;
   if (customer.error) return <><PageHead title="Customer" /><ErrorBox error={customer.error} /></>;
   if (!c) return <PageHead title="Customer" sub="Loading…" />;
-  const current = c.properties.filter((p: any) => !p.endDate);
+  // On a property as both its bill-to and its resident: one row, saying both (the bill-to's comes first).
+  const current = c.properties.filter((p: any) => !p.endDate).reduce((list: any[], p: any) => { const had = list.find((x) => x.id === p.id); if (had) had.both = had.role !== p.role; else list.push({ ...p }); return list; }, []);
   const past = c.properties.filter((p: any) => p.endDate);
   const toggle = (k: string) => (o: boolean) => setOpen(o ? k : null);
   const reload = () => { customer.reload(); setVersion((v) => v + 1); };
+  const reloadAll = () => { reload(); reloadTags(); setEndedVersion((v) => v + 1); };
   const viewAs = () => {
     // Open the tab now (browsers block tabs opened after a wait), then point it at the portal.
     const w = window.open("about:blank", "_blank");
@@ -112,7 +116,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             <button type="button" disabled={action.busy} onClick={() => { setOpen(null); viewAs(); }}>View as customer</button>
             {c.status !== "cancelled"
               ? <button type="button" className="bad-text" onClick={() => { setCancelling(true); setOpen(null); }}>Make inactive…</button>
-              : <button type="button" disabled={action.busy} onClick={() => { setOpen(null); action.run(async () => { await api(`/customers/${id}/reactivate`, { method: "POST" }); reload(); }); }}>Reactivate</button>}
+              : <button type="button" disabled={action.busy} onClick={() => { setOpen(null); action.run(async () => { await api(`/customers/${id}/reactivate`, { method: "POST" }); reloadAll(); }); }}>Reactivate</button>}
             {can("admin", "customers") && (c.status === "lead" || c.sample || c.properties.length === 0) && (
               <button type="button" className="bad-text" disabled={action.busy} onClick={() => { setOpen(null); if (confirm(`Delete ${c.name}? This can't be undone.`)) action.run(async () => { await api(`/customers/${id}`, { method: "DELETE" }); router.push("/customers"); }); }}>Delete</button>
             )}
@@ -137,10 +141,14 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
       {paying && <AddPaymentModal start={{ customerId: id }} onClose={() => setPaying(false)} onDone={(m) => { setPaying(false); setNotice(m); setCreditVersion((v) => v + 1); }} />}
       {cancelling && (
         <>
-          {current.some((p: any) => p.role === "bill_to" && p.status === "active") && (
-            <p className="muted">Properties they&apos;re the bill-to for will be made inactive too. Properties where they&apos;re only a resident stay as they are.</p>
-          )}
-          <CancelForm what="customer" onClose={() => setCancelling(false)} onSubmit={async (body) => { await api(`/customers/${id}/cancel`, { body }); reload(); }} />
+          <CancelForm what="customer" preview={`/customers/${id}/cancel-preview`} onClose={() => setCancelling(false)}
+            note="Properties they're the bill-to for are made inactive too; properties where they're only a resident stay as they are. They get the Cancelled tag. Work orders already done, started, or dated on or before the effective date are left alone."
+            onSubmit={async (body) => {
+              const r = await api<{ effects: CancelEffects }>(`/customers/${id}/cancel`, { body });
+              const { ended, notes } = cancelEffectsText(r.effects);
+              setNotice([`${c.name} is inactive.`, ended.length ? `Ended: ${ended.join("; ")}.` : "", ...notes].filter(Boolean).join(" "));
+              reloadAll();
+            }} />
         </>
       )}
 
@@ -175,7 +183,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
         <div className="cp-grid" data-lcolumns="" data-lkey="detail columns">
           <div className="cp-col">
             <CustomerNotesBox key={`notes-${c.updatedAt}`} customer={c} onSaved={reload} />
-            <WorkOrdersBox customerId={id} />
+            <WorkOrdersBox key={`wo-${endedVersion}`} customerId={id} />
             <CustomerForms customerId={id} />
             <div className="card">
               <div className="row" style={{ justifyContent: "space-between" }}>
@@ -209,7 +217,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
           <div className="cp-col">
             <CallNotes customerId={id} customerName={c.name} onSaved={() => setVersion((v) => v + 1)} />
             <Timeline customerId={id} version={version} />
-            <PaymentMethodsCard customerId={id} customerName={c.name} onNotice={setNotice} />
+            <PaymentMethodsCard key={`pm-${endedVersion}`} customerId={id} customerName={c.name} onNotice={setNotice} />
             <InvoiceDefaultsBox customer={c} onEdit={() => setEditing(true)} onSaved={reload} />
             <PortalBox customer={c} busy={action.busy} onViewAs={viewAs} />
             <CustomerLevelBilling customerId={id} />
@@ -221,6 +229,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
                     <li key={x.id}>
                       <strong>{x.reasonLabel}</strong> <span className="muted">effective {fmtDate(x.effectiveDate)}{x.reactivatedAt ? ` · reactivated ${fmtDate(x.reactivatedAt)}` : ""}</span>
                       {x.comment && <div>{x.comment}</div>}
+                      <CancelEffectsList effects={x.effects} />
                     </li>
                   ))}
                 </ul>
@@ -244,7 +253,7 @@ function PropertyTable({ rows, tags, past, autoCodes }: { rows: any[]; tags: any
           <tr key={p.assignmentId}>
             <td><Link href={`/properties/${p.id}`}><strong>{p.street}</strong></Link>{p.name && <div className="muted">{p.name}</div>}<div className="muted">{[p.city, p.zip].filter(Boolean).join(" ")}</div>
               {p.needsCard && !past && <div><span className="badge warn" data-tip={`${p.needsCard}. Its work can't be scheduled until one is added, or the requirement is turned off for it.`}>Needs card on file</span></div>}</td>
-            <td>{PROPERTY_ROLE_LABELS[p.role as PropertyRole]}</td>
+            <td>{p.both ? "Bill-to and resident" : PROPERTY_ROLE_LABELS[p.role as PropertyRole]}</td>
             <td className="nowrap">{p.lawnSqFt ? `${Math.round(p.lawnSqFt).toLocaleString()} sq ft` : "—"}{p.mapCode ? <div className="muted">MC {p.mapCode}</div> : autoCodes && !past && p.status !== "cancelled" ? <div><span className="badge warn" title="Outside every map code's outline, or not on the map yet. Open the property to see which.">No MC</span></div> : null}</td>
             <td className="nowrap">{p.lastService ? fmtDate(p.lastService) : "—"}</td>
             <td className="nowrap">{p.nextService ? fmtDate(p.nextService) : "—"}</td>

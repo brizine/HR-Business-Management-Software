@@ -1,12 +1,13 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { BULK_MAX, NO_CARD_REASONS, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
+import { BULK_MAX, NO_CANCEL_EFFECTS, NO_CARD_REASONS, addCancelEffects, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
 import { placeProperty } from "../lib/mapCodes";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, updatedCustom } from "../lib/customFields";
 import { filterSql, listColumns, sortSql } from "../lib/customerList";
 import { cancellationReasons, cancellations, customerContacts, customerCredits, customers, invoices, prepayments, properties, propertyAssignments, visits } from "../db/schema";
+import { billedProperties, cancelCustomer, cancelPreview, cancelReasonFor, customerReactivated } from "../lib/cancelling";
 import { authenticate, requireRole } from "../lib/auth";
 import { billingSettings } from "../lib/invoices";
 import { cardOnFileCheck } from "../lib/paymentMethods";
@@ -77,31 +78,6 @@ export async function selectedIds(companyId: string, sel: CustomerSelection): Pr
     .orderBy(sortSql("name", cols)!, asc(customers.number)).limit(BULK_MAX + 1);
   if (rows.length > BULK_MAX) throw new HttpError(400, `That's more than ${BULK_MAX.toLocaleString()} customers; narrow the list first`);
   return rows.map((r) => r.id);
-}
-
-/** A cancel reason from this company's list (not retired), with its comment if it needs one. */
-async function cancelReason(tx: Tx, companyId: string, body: { reasonId: string; comment?: string | null }) {
-  const [reason] = await tx.select().from(cancellationReasons).where(and(eq(cancellationReasons.id, body.reasonId), eq(cancellationReasons.companyId, companyId)));
-  if (!reason || reason.retired) throw new HttpError(400, "Choose a reason from the list");
-  if (reason.commentRequired && !body.comment) throw new HttpError(400, `"${reason.label}" needs a comment`);
-  return reason;
-}
-
-/**
- * Cancels one customer with a reason, and the properties they're the current bill-to for (nobody
- * would be billed for them). Returns how many properties were cancelled.
- */
-async function cancelCustomer(tx: Tx, o: { companyId: string; byId: string; customerId: string; reason: { id: string; label: string }; effectiveDate: string; comment: string | null }) {
-  const base = { companyId: o.companyId, reasonId: o.reason.id, reasonLabel: o.reason.label, effectiveDate: o.effectiveDate, comment: o.comment, byId: o.byId };
-  await tx.insert(cancellations).values({ ...base, customerId: o.customerId });
-  await tx.update(customers).set({ status: "cancelled", updatedAt: new Date() }).where(eq(customers.id, o.customerId));
-  const billed = await tx.select({ id: properties.id }).from(propertyAssignments).innerJoin(properties, eq(properties.id, propertyAssignments.propertyId))
-    .where(and(eq(propertyAssignments.customerId, o.customerId), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate), eq(properties.status, "active")));
-  for (const p of billed) {
-    await tx.update(properties).set({ status: "cancelled", updatedAt: new Date() }).where(eq(properties.id, p.id));
-    await tx.insert(cancellations).values({ ...base, customerId: o.customerId, propertyId: p.id });
-  }
-  return billed.length;
 }
 
 /**
@@ -177,13 +153,16 @@ const routes: FastifyPluginAsync = async (app) => {
       const rows = await tx.select().from(customers).where(and(eq(customers.companyId, companyId), inArray(customers.id, ids)));
       let changed = 0, skipped = 0, propertiesCancelled = 0;
       if (body.cancel) {
-        const reason = await cancelReason(tx, companyId, body.cancel);
+        const reason = await cancelReasonFor(tx, companyId, body.cancel);
+        let effects = NO_CANCEL_EFFECTS;
         for (const c of rows) {
           if (c.status === "cancelled") { skipped++; continue; }
-          propertiesCancelled += await cancelCustomer(tx, { companyId, byId: sub, customerId: c.id, reason, effectiveDate: effectiveDate!, comment: body.cancel.comment ?? null });
+          const r = await cancelCustomer(tx, { companyId, byId: sub, customerId: c.id, reason, effectiveDate: effectiveDate!, comment: body.cancel.comment ?? null });
+          propertiesCancelled += r.properties;
+          effects = addCancelEffects(effects, r.effects);
           changed++;
         }
-        return { changed, skipped, missing: ids.length - rows.length, propertiesCancelled };
+        return { changed, skipped, missing: ids.length - rows.length, propertiesCancelled, effects };
       }
       const add = await checkTags(tx, companyId, body.addTagIds);
       for (const c of rows) {
@@ -232,7 +211,7 @@ const routes: FastifyPluginAsync = async (app) => {
     });
     // The property's pin (its address found on the map) and, from the pin, its map code.
     if (firstProperty) await placeProperty(companyId, firstProperty);
-    return { ...created, name: customerName(created) };
+    return { ...created, name: customerName(created), propertyId: firstProperty };
   });
 
   app.get<{ Params: { id: string } }>("/:id", async (req) => {
@@ -300,10 +279,19 @@ const routes: FastifyPluginAsync = async (app) => {
     return db.transaction(async (tx) => {
       const c = await customerInCompany(tx, companyId, req.params.id);
       if (c.status === "cancelled") throw new HttpError(400, "That customer is already inactive");
-      const reason = await cancelReason(tx, companyId, body);
-      const propertiesCancelled = await cancelCustomer(tx, { companyId, byId: sub, customerId: c.id, reason, effectiveDate, comment: body.comment ?? null });
-      return { ok: true, propertiesCancelled };
+      const reason = await cancelReasonFor(tx, companyId, body);
+      const r = await cancelCustomer(tx, { companyId, byId: sub, customerId: c.id, reason, effectiveDate, comment: body.comment ?? null });
+      return { ok: true, propertiesCancelled: r.properties, effects: r.effects };
     });
+  });
+
+  /** What making them inactive would end (shown before it's confirmed): nothing is changed. */
+  app.get<{ Params: { id: string }; Querystring: { effectiveDate?: string } }>("/:id/cancel-preview", async (req) => {
+    const { companyId } = req.user;
+    const c = await customerInCompany(db, companyId, req.params.id);
+    const effectiveDate = /^\d{4}-\d{2}-\d{2}$/.test(req.query.effectiveDate ?? "") ? req.query.effectiveDate! : await companyToday(companyId);
+    const propertyIds = await billedProperties(db, c.id);
+    return { effectiveDate, properties: propertyIds.length, effects: await cancelPreview(db, { companyId, customerId: c.id, propertyIds, effectiveDate }) };
   });
 
   /** Reactivates a cancelled customer; their properties are reactivated one by one from each property. */
@@ -315,6 +303,7 @@ const routes: FastifyPluginAsync = async (app) => {
       await tx.update(customers).set({ status: "active", updatedAt: new Date() }).where(eq(customers.id, c.id));
       await tx.update(cancellations).set({ reactivatedAt: new Date(), reactivatedById: sub })
         .where(and(eq(cancellations.customerId, c.id), isNull(cancellations.propertyId), isNull(cancellations.reactivatedAt)));
+      await customerReactivated(tx, { companyId, customerId: c.id, byId: sub });
       return { ok: true };
     });
   });

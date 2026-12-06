@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { AutomationAction, AutomationDef, CustomValues, InvoiceLayout, FormAnswers, FormChange, FormDef, FormSignature, FormSignatures, LateFeeRule, SendSchedule, TodoRule, BillingSettings, Bracket, Tier, AccountingSettings, AttendanceRules, HolidayRule, HolidayRules, NotificationLink, PtoTier, QuizQuestion, RoleAccess, FleetSettings, ReviewProgram, LawnArea, ServiceLawnArea, PropertyBuiltin, MeasureShape, MeasureImagerySettings, WeatherSettings, ChemicalNoticeSettings, TemplateDefaults, DriveModel } from "@crewdesk/shared";
+import type { AutomationAction, AutomationDef, CancelEffects, CustomValues, InvoiceLayout, FormAnswers, FormChange, FormDef, FormSignature, FormSignatures, LateFeeRule, SendSchedule, TodoRule, BillingSettings, Bracket, Tier, AccountingSettings, AttendanceRules, HolidayRule, HolidayRules, NotificationLink, PtoTier, QuizQuestion, RoleAccess, FleetSettings, ReviewProgram, LawnArea, ServiceLawnArea, PropertyBuiltin, MeasureShape, MeasureImagerySettings, WeatherSettings, ChemicalNoticeSettings, TemplateDefaults, DriveModel } from "@crewdesk/shared";
 import {
   type AnyPgColumn,
   boolean,
@@ -1637,9 +1637,16 @@ export const cancellations = pgTable(
     byId: uuid("by_id").references(() => employees.id, { onDelete: "set null" }),
     reactivatedAt: timestamp("reactivated_at", { withTimezone: true }),
     reactivatedById: uuid("reactivated_by_id").references(() => employees.id, { onDelete: "set null" }),
+    /** A package that was cancelled (on its own, or with its customer or property): the row is that package's reason. */
+    propertyPackageId: uuid("property_package_id").references((): AnyPgColumn => propertyPackages.id, { onDelete: "cascade" }),
+    /** What went with it (work orders, packages, autopay) and the money left on the account. Null on older rows and on a package's own. */
+    effects: jsonb("effects").$type<CancelEffects>(),
+    /** A cancelled customer's money left on the account: the office decided what to do with it (off the needs-attention list). */
+    moneyHandledAt: timestamp("money_handled_at", { withTimezone: true }),
+    moneyHandledById: uuid("money_handled_by_id").references(() => employees.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
-  (t) => [index("cancellations_company_idx").on(t.companyId, t.effectiveDate)],
+  (t) => [index("cancellations_company_idx").on(t.companyId, t.effectiveDate), index("cancellations_package_idx").on(t.propertyPackageId)],
 );
 
 /**
@@ -2527,6 +2534,11 @@ export const portalCodes = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     attempts: integer("attempts").notNull().default(0),
     usedAt: timestamp("used_at", { withTimezone: true }),
+    /**
+     * Set on a code that confirms a new email address (sent to `email`, the new one): the address the person was
+     * signed in with when they asked. Null on an ordinary sign-in code, and only those sign anyone in.
+     */
+    changeFrom: text("change_from"),
     createdAt: createdAt(),
   },
   (t) => [index("portal_codes_email_idx").on(t.companyId, t.email), uniqueIndex("portal_codes_link_idx").on(t.linkHash)],

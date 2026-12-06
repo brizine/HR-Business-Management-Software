@@ -32,7 +32,7 @@ const METHOD: Record<string, string> = { card: "Card", ach: "Bank account", cash
 export const methodText = (p: PortalPayment) => p.methodDetail ?? METHOD[p.method] ?? "Payment";
 
 /** The page frame: the company's logo and name, and how to reach them. `hideLogo`: the page shows the logo itself. */
-export function PortalFrame({ company, right, children, hideLogo }: { company: PortalCompany | null; right?: ReactNode; children: ReactNode; hideLogo?: boolean }) {
+export function PortalFrame({ company, right, children, hideLogo, question = "Questions about a bill?" }: { company: PortalCompany | null; right?: ReactNode; children: ReactNode; hideLogo?: boolean; /** What the footer asks before the phone number and email. */ question?: string }) {
   useEffect(() => { if (company) document.title = `${company.name}: your account`; }, [company]);
   return (
     <div className="pt-page">
@@ -47,7 +47,7 @@ export function PortalFrame({ company, right, children, hideLogo }: { company: P
       <main className="pt-main">{children}</main>
       {company && (company.phone || company.email) && (
         <footer className="pt-foot">
-          Questions about a bill? {company.phone && <>Call <a href={`tel:${company.phone.replace(/[^\d+]/g, "")}`}>{company.phone}</a></>}
+          {question} {company.phone && <>Call <a href={`tel:${company.phone.replace(/[^\d+]/g, "")}`}>{company.phone}</a></>}
           {company.phone && company.email && " or "}{company.email && <>email <a href={`mailto:${company.email}`}>{company.email}</a></>}.
         </footer>
       )}

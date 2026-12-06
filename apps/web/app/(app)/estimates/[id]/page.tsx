@@ -60,7 +60,7 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
       <ErrorBox error={action.error} />
       {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}
       {panel === "send" && <SendEstimate e={e} onDone={(msg) => done(msg ?? "Sent.")} onClose={() => setPanel(null)} />}
-      {panel === "answer" && <RecordAnswer e={e} onDone={() => done()} onClose={() => setPanel(null)} />}
+      {panel === "answer" && <RecordAnswer e={e} onDone={(msg) => done(msg)} onClose={() => setPanel(null)} />}
       {panel === "edit" ? <EstimateForm estimate={e} onCancel={() => setPanel(null)} onSaved={() => done("Saved.")} /> : (
         <>
           {e.respondedAt && (
@@ -97,7 +97,7 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
                   )}
                   <tr className={l.included ? undefined : "muted"}>
                     <td style={l.packageId ? { paddingLeft: 18 } : undefined}>
-                      {l.description}
+                      {l.description}{l.timing && <span className="muted" data-round-timing>, {l.timing}</span>}
                       {(l.optional || l.recommended || l.address) && (
                         <div style={{ fontSize: 12 }}>
                           {l.recommended && <span className="badge ok" style={{ marginRight: 4 }}>Recommended</span>}
@@ -261,7 +261,7 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
 }
 
 /** The customer answered by phone or in person: accept (with their choice of options), decline, or changes. */
-function RecordAnswer({ e, onDone, onClose }: { e: any; onDone: () => void; onClose: () => void }) {
+function RecordAnswer({ e, onDone, onClose }: { e: any; onDone: (msg?: string) => void; onClose: () => void }) {
   const [action, setAction] = useState<"accept" | "decline" | "changes">("accept");
   const [picked, setPicked] = useState<string[]>(e.lines.filter((l: any) => l.optional && l.selected).map((l: any) => l.id));
   const [comment, setComment] = useState("");
@@ -271,7 +271,10 @@ function RecordAnswer({ e, onDone, onClose }: { e: any; onDone: () => void; onCl
   const idsOf = (l: any) => (l.packageId ? e.lines.filter((x: any) => x.packageId === l.packageId).map((x: any) => x.id) : [l.id]);
   const amountOf = (l: any) => (l.packageId ? e.lines.filter((x: any) => x.packageId === l.packageId).reduce((s: number, x: any) => s + x.amountCents, 0) : l.amountCents);
   return (
-    <form className="card stack" onSubmit={(ev) => { ev.preventDefault(); run(async () => { await api(`/estimates/${e.id}/respond`, { body: { action, selectedLineIds: picked, comment: comment || undefined } }); onDone(); }); }}>
+    <form className="card stack" onSubmit={(ev) => { ev.preventDefault(); run(async () => {
+      const r = await api<{ becameCustomer?: boolean }>(`/estimates/${e.id}/respond`, { body: { action, selectedLineIds: picked, comment: comment || undefined } });
+      onDone(r.becameCustomer ? `${e.customer.name} was a lead: they're a customer now, tagged New customer.` : undefined);
+    }); }}>
       <h2 style={{ fontSize: 16, margin: 0 }}>Record Their Answer</h2>
       <div className="row">
         {([["accept", "Accepted"], ["decline", "Declined"], ["changes", "Wants changes"]] as const).map(([k, l]) => (

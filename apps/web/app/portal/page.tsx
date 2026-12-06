@@ -2,17 +2,21 @@
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { formatMoney } from "@crewdesk/shared";
+import { formatMoney, type NotifyBefore } from "@crewdesk/shared";
 import { API_URL, ApiError, api } from "@/lib/api";
 import { PortalPaymentMethods, type SavedMethod } from "@/components/payment-methods";
 import { PortalFrame, SignOut, StaffBanner, StatusPill, StripePay, longDate, methodText, portalApi, type OfferedMethod, type PortalCompany, type PortalPayment, type PortalPayments } from "@/components/portal";
+import { EmailChange, NextServiceCard, PortalNav, PropertyCards, RemindersCard, type PortalService } from "@/components/portal-services";
 
 type Me = {
   company: PortalCompany; payments: { enabled: boolean; testMode?: boolean; autopayWording?: string };
   /** Offers by text: whether the office wants customers asked here, and the words they agree to. */
   texts?: { askOffers: boolean; offersWording: string };
-  viewer: { email: string; staff: boolean };
-  customers: { id: string; number: number; name: string; textOffers?: { on: boolean; number: string | null; stopped: boolean }; email: string | null; phone: string | null; billing: { street: string | null; city: string | null; state: string | null; zip: string | null }; balanceCents: number; overdueCents: number; creditCents: number; prepaidCents: number; properties: { id: string; address: string }[]; autopay: boolean; paymentMethods: SavedMethod[] }[];
+  /** servicesOnly: a tenant's sign-in. Services, and nothing about money. */
+  viewer: { email: string; staff: boolean; servicesOnly?: boolean };
+  /** The next service across their properties. */
+  nextService?: (PortalService & { address: string }) | null;
+  customers: { id: string; number: number; name: string; servicesOnly?: boolean; notifyBefore?: NotifyBefore; textOffers?: { on: boolean; number: string | null; stopped: boolean }; email: string | null; phone: string | null; billing: { street: string | null; city: string | null; state: string | null; zip: string | null }; balanceCents: number; overdueCents: number; creditCents: number; prepaidCents: number; properties: { id: string; address: string; role?: "bill_to" | "resident"; paymentMethodId?: string | null }[]; autopay: boolean; paymentMethods: SavedMethod[] }[];
   invoices: { id: string; number: number; customerId: string; status: string; issueDate: string; dueDate: string; totalCents: number; paidCents: number; balanceCents: number; pendingCents: number; overdue: boolean; serviceAddress: string | null; methodIds?: string[] }[];
   /** Cards and bank accounts on file, by label: an invoice's `methodIds` says which it can be paid with. */
   savedMethods?: OfferedMethod[];
@@ -57,10 +61,10 @@ function SignIn({ company, onIn }: { company: PortalCompany; onIn: () => void })
 
   return (
     <div className="pt-card pt-signin">
-      <h1 className="pt-h1">See and Pay Your Bills</h1>
+      <h1 className="pt-h1">Your Account</h1>
       {step === "email" ? (
         <form onSubmit={(e) => { e.preventDefault(); go(async () => { await api("/portal/start", { body: { email, companyId: company.id } }); setStep("code"); }); }}>
-          <p className="pt-muted">Enter the email address {company.name} sends your invoices to. We&apos;ll email you a code; there&apos;s no password to remember.</p>
+          <p className="pt-muted">See your services and pay your bills. Enter the email address {company.name} has for you (the one your invoices or service notices go to). We&apos;ll email you a code; there&apos;s no password to remember.</p>
           <label className="pt-field">Email<input type="email" inputMode="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus /></label>
           <button className="pt-btn primary big" disabled={busy}>{busy ? "Sending…" : "Email me a code"}</button>
         </form>
@@ -81,11 +85,25 @@ function Home({ me, reload }: { me: Me; reload: () => void }) {
   const [showPaid, setShowPaid] = useState(false);
   const staff = me.viewer.staff;
   return (
-    <PortalFrame company={me.company} right={<div className="pt-who">{!staff && <span className="pt-muted">{me.viewer.email}</span>}<SignOut staff={staff} /></div>}>
+    <PortalFrame company={me.company} question={me.viewer.servicesOnly ? "Questions about a service?" : undefined} right={<div className="pt-who">{!staff && <span className="pt-muted">{me.viewer.email}</span>}<SignOut staff={staff} /></div>}>
       {staff && <StaffBanner name={me.customers[0]?.name ?? "this customer"} />}
+      <PortalNav here="home" />
+      <NextServiceCard next={me.nextService ?? null} />
       {me.customers.map((cust) => {
         const open = me.invoices.filter((i) => i.customerId === cust.id && i.status !== "paid");
         const paid = me.invoices.filter((i) => i.customerId === cust.id && i.status === "paid");
+        // A tenant: their details and reminders. Nothing about money (the server sends none, and takes none).
+        if (cust.servicesOnly) return (
+          <section key={cust.id} className="pt-section" data-services-only>
+            <div className="pt-card">
+              <div className="pt-label">{cust.name}</div>
+              <p className="pt-muted" style={{ margin: "4px 0 0" }}>This sign-in shows the services at your address. Billing is handled by whoever pays for the property.</p>
+            </div>
+            <RemindersCard cust={cust} staff={staff} onSaved={reload} />
+            <Details cust={cust} staff={staff} onSaved={reload} />
+            {me.texts?.askOffers && cust.textOffers && (cust.textOffers.number || cust.textOffers.on) && <TextOffers cust={cust} wording={me.texts.offersWording} staff={staff} onSaved={reload} />}
+          </section>
+        );
         return (
           <section key={cust.id} className="pt-section">
             <div className="pt-card pt-summary">
@@ -132,6 +150,8 @@ function Home({ me, reload }: { me: Me; reload: () => void }) {
             <LevelBilling me={me} customerId={cust.id} />
             <Prepayments me={me} customerId={cust.id} staff={staff} onPaid={reload} />
             {me.payments.enabled && <PortalPaymentMethods customerId={cust.id} methods={cust.paymentMethods} autopay={cust.autopay} wording={me.payments.autopayWording} staff={staff} testMode={me.payments.testMode} onChange={reload} />}
+            <PropertyCards customerId={cust.id} properties={cust.properties} methods={cust.paymentMethods} staff={staff} onSaved={reload} />
+            <RemindersCard cust={cust} staff={staff} onSaved={reload} />
             <Details cust={cust} staff={staff} onSaved={reload} />
             {me.texts?.askOffers && cust.textOffers && (cust.textOffers.number || cust.textOffers.on) && <TextOffers cust={cust} wording={me.texts.offersWording} staff={staff} onSaved={reload} />}
           </section>
@@ -144,7 +164,9 @@ function Home({ me, reload }: { me: Me; reload: () => void }) {
             {me.paymentHistory.map((p) => (
               <li key={p.id} className="pt-row static">
                 <span>{longDate(p.receivedOn)} · {methodText(p)}{p.invoiceNumber ? <span className="pt-muted"> · invoice {p.invoiceNumber}</span> : null}</span>
-                <span className="pt-right"><strong>{formatMoney(p.amountCents)}</strong>{p.status === "pending" && <span className="pt-muted block">clearing</span>}{(p.refundedCents ?? 0) > 0 && <span className="pt-muted block">{(p.refundedCents ?? 0) >= p.amountCents ? "refunded" : `${formatMoney(p.refundedCents!)} refunded`}</span>}</span>
+                <span className="pt-right"><strong>{formatMoney(p.amountCents)}</strong>{p.status === "pending" && <span className="pt-muted block">clearing</span>}{(p.refundedCents ?? 0) > 0 && <span className="pt-muted block">{(p.refundedCents ?? 0) >= p.amountCents ? "refunded" : `${formatMoney(p.refundedCents!)} refunded`}</span>}
+                  {/* Money that was already prepaid has its receipt from when it was paid. */}
+                  {p.method !== "prepaid" && <a className="pt-link block" href={`${API_URL}/portal/payments/${p.id}/receipt/pdf`} target="_blank" rel="noopener noreferrer">Receipt (PDF)</a>}</span>
               </li>
             ))}
           </ul>
@@ -311,6 +333,8 @@ function Details({ cust, staff, onSaved }: { cust: Me["customers"][number]; staf
   const [f, setF] = useState({ phone: cust.phone ?? "", billingStreet: cust.billing.street ?? "", billingCity: cust.billing.city ?? "", billingState: cust.billing.state ?? "OK", billingZip: cust.billing.zip ?? "" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [newEmail, setNewEmail] = useState(false);
+  const [emailNote, setEmailNote] = useState<string | null>(null);
   const addr = [cust.billing.street, [cust.billing.city, [cust.billing.state, cust.billing.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")].filter(Boolean).join(", ");
   return (
     <div className="pt-card">
@@ -332,16 +356,18 @@ function Details({ cust, staff, onSaved }: { cust: Me["customers"][number]; staf
           </div>
           <div className="pt-actions"><button className="pt-btn primary" disabled={busy}>Save</button><button type="button" className="pt-btn" onClick={() => setEditing(false)}>Cancel</button></div>
           {error && <p className="pt-note bad" role="alert">{error}</p>}
-          <p className="pt-muted small">To change your email address or service, call or email us.</p>
+          <p className="pt-muted small">Your email address has its own Change link under Your Details. To change your service, call or email us.</p>
         </form>
       ) : (
         <dl className="pt-facts">
-          <dt>Email</dt><dd>{cust.email ?? "—"}</dd>
+          <dt>Email</dt><dd>{cust.email ?? "—"}{!staff && cust.email && !newEmail && <> <button className="pt-link" onClick={() => { setNewEmail(true); setEmailNote(null); }}>Change</button></>}</dd>
           <dt>Phone</dt><dd>{cust.phone ?? "—"}</dd>
           <dt>Billing address</dt><dd>{addr || "Same as your service address"}</dd>
           {cust.properties.length > 0 && <><dt>{cust.properties.length === 1 ? "Service address" : "Service addresses"}</dt><dd>{cust.properties.map((p) => <div key={p.id}>{p.address}</div>)}</dd></>}
         </dl>
       )}
+      {newEmail && cust.email && <EmailChange current={cust.email} onCancel={() => setNewEmail(false)} onChanged={(e) => { setNewEmail(false); setEmailNote(`Your email address is now ${e}. Use it to sign in from now on.`); onSaved(); }} />}
+      {emailNote && <p className="pt-note" role="status">{emailNote}</p>}
     </div>
   );
 }

@@ -11,7 +11,7 @@ import { TreatedAreaPicker } from "./line-area";
 import { api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
-import { CustomerPicker } from "./customers";
+import { CancelForm, CustomerPicker } from "./customers";
 import { Icon } from "./icons";
 import { dollars, toCents, useServices } from "./invoices";
 import { Empty, ErrorBox } from "./ui";
@@ -464,6 +464,8 @@ type Enrollment = {
   property: { id: string; address: string }; rounds: RoundOnProperty[]; totalCents: number; levelAgreementId?: string | null;
   /** Renewal: its season (by its rounds' dates), waiting on a call, and the seasons before and after it. */
   season?: string | null; callToRenew?: boolean; renewedFromId?: string | null; renewedIntoId?: string | null;
+  /** Why it was cancelled (asked for every time since December 2026; older ones have none). */
+  cancelled?: { reason: string; effectiveDate: string; comment: string | null; by: string | null } | null;
 };
 type Crew = { id: string; name: string; active: boolean };
 
@@ -598,10 +600,10 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
   const [editing, setEditing] = useState(false);
   const action = useAction();
   /** Pause or cancel: says what came off the waiting list, and what's left for the office to look at. */
-  const stop = (what: "pause" | "cancel") => action.run(async () => {
-    const r = await api<{ removed: number; stillScheduled: number }>(`/packages/enrollments/${e.id}/${what}`, { method: "POST" });
+  const [cancelling, setCancelling] = useState(false);
+  const stopped = (what: "pause" | "cancel", r: { removed: number; stillScheduled: number }) =>
     onChanged(`${e.packageName} ${what === "pause" ? "paused" : "cancelled"}: ${r.removed} round${r.removed === 1 ? "" : "s"} taken off the waiting list.${r.stillScheduled ? ` ${r.stillScheduled} work order${r.stillScheduled === 1 ? " already has" : "s already have"} a date and ${r.stillScheduled === 1 ? "was" : "were"} left alone: open ${r.stillScheduled === 1 ? "it" : "them"} below to decide.` : ""}`);
-  });
+  const pause = () => action.run(async () => stopped("pause", await api(`/packages/enrollments/${e.id}/pause`, { method: "POST" })));
   const ended = e.status === "ended";
   /** A season that's over: renew it (last season's rounds and prices), or not. */
   const decide = (renew: boolean) => action.run(async () => {
@@ -647,7 +649,7 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
         {e.status === "pending" && (
           <span className="row">
             <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>
-            <button className="btn danger" disabled={action.busy} onClick={() => confirm(`Cancel next season's ${e.packageName} here? It won't start when the package is renewed.`) && stop("cancel")}>Cancel</button>
+            <button className="btn danger" disabled={action.busy} onClick={() => setCancelling(!cancelling)}>Cancel</button>
           </span>
         )}
         {e.status !== "cancelled" && !ended && e.status !== "pending" && (
@@ -655,13 +657,26 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
             <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>
             {!e.levelAgreementId && e.totalCents > 0 && <Link className="btn" href={`/level-billing/new?propertyPackageId=${e.id}&propertyId=${e.propertyId}`} title="Bill this package the same amount every month instead of round by round">Bill with Level Billing</Link>}
             {e.status === "active"
-              ? <button className="btn" disabled={action.busy} title="Takes its rounds off the waiting list until you resume it" onClick={() => confirm(`Pause ${e.packageName}? Its rounds come off the waiting list until you resume it.`) && stop("pause")}>Pause</button>
+              ? <button className="btn" disabled={action.busy} title="Takes its rounds off the waiting list until you resume it" onClick={() => confirm(`Pause ${e.packageName}? Its rounds come off the waiting list until you resume it.`) && pause()}>Pause</button>
               : <button className="btn primary" disabled={action.busy} onClick={() => action.run(async () => { const r = await api<{ created: number }>(`/packages/enrollments/${e.id}/resume`, { method: "POST" }); onChanged(`${e.packageName} resumed: ${r.created} round${r.created === 1 ? "" : "s"} back on the waiting list.`); })}>Resume</button>}
-            <button className="btn danger" disabled={action.busy} onClick={() => confirm(`Cancel ${e.packageName} here? Its rounds come off the waiting list. This can't be undone (the package can be added again).`) && stop("cancel")}>Cancel</button>
+            <button className="btn danger" disabled={action.busy} onClick={() => setCancelling(!cancelling)}>Cancel</button>
           </span>
         )}
       </div>
+      {e.status === "cancelled" && e.cancelled && (
+        <div style={{ fontSize: 13 }} data-cancel-reason>
+          <span className="muted">Cancelled:</span> {e.cancelled.reason} <span className="muted">· effective {fmtDate(e.cancelled.effectiveDate)}{e.cancelled.by ? ` · by ${e.cancelled.by}` : ""}</span>
+          {e.cancelled.comment && <div>{e.cancelled.comment}</div>}
+        </div>
+      )}
       <ErrorBox error={action.error} />
+      {cancelling && (
+        <CancelForm what="package" title={`Cancel ${e.packageName}${e.status === "pending" ? " (next season)" : ""}`} submitLabel="Cancel the package" keepLabel="Keep it" onClose={() => setCancelling(false)}
+          note={e.status === "pending"
+            ? "It won't start when the package is renewed. The reason is kept with the package."
+            : "Its rounds come off the waiting list; a work order that already has a date is left for you to decide. This can't be undone (the package can be added again). The reason is kept with the package."}
+          onSubmit={async (body) => stopped("cancel", await api(`/packages/enrollments/${e.id}/cancel`, { body }))} />
+      )}
       {editing && <EditEnrollment e={e} onDone={(saved) => { setEditing(false); if (saved) onChanged(); }} />}
       {fold ? <details className="package-fold"><summary>{roundsSummary(e)}</summary>{rounds}</details> : rounds}
     </li>

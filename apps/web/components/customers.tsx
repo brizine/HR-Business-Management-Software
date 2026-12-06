@@ -2,8 +2,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
-  CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KIND_LABELS, CUSTOMER_KINDS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES, TAG_COLORS, customDefault, defaultDelivery, followPropertyTotal, formatPhoneTyping,
-  type CustomerContactInput, type CustomValues,
+  CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KIND_LABELS, CUSTOMER_KINDS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES, TAG_COLORS, cancelEffectsText, customDefault, defaultDelivery, followPropertyTotal, formatPhoneTyping,
+  type CancelEffects, type CustomerContactInput, type CustomValues,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
@@ -411,8 +411,29 @@ export function CustomerPicker({ onPick, label = "Customer", exclude = [] }: { o
   );
 }
 
-/** Making a customer or property inactive asks for a reason from the list, an effective date and an optional comment. */
-export function CancelForm({ what, note, onSubmit, onClose }: { what: string; note?: ReactNode; onSubmit: (body: { reasonId: string; effectiveDate?: string; comment?: string }) => Promise<unknown>; onClose: () => void }) {
+/** What making someone inactive ended (or would end), in two short lists. Nothing is shown when there was nothing. */
+export function CancelEffectsList({ effects, would }: { effects: CancelEffects | null | undefined; would?: boolean }) {
+  if (!effects) return null;
+  const { ended, notes } = cancelEffectsText(effects);
+  if (!ended.length && !notes.length) return would ? <p className="muted" style={{ margin: 0 }}>Nothing else ends with this: no work orders to come, packages or automatic payments.</p> : null;
+  return (
+    <div className="cancel-effects" style={{ fontSize: 13 }}>
+      {ended.length > 0 && <div><span className="muted">{would ? "This also ends:" : "Ended with it:"}</span> {ended.join("; ")}.</div>}
+      {notes.map((n) => <div key={n} className={would ? "warn-text" : "muted"}>{n}</div>)}
+    </div>
+  );
+}
+
+/**
+ * Making a customer or property inactive (or cancelling a package) asks for a reason from the list, an effective date
+ * and an optional comment. With `preview`, it shows what ends with it before anyone confirms.
+ */
+export function CancelForm({ what, title, submitLabel = "Make inactive", keepLabel = "Keep active", note, preview, onSubmit, onClose }: {
+  what: string; title?: string; submitLabel?: string; keepLabel?: string; note?: ReactNode;
+  /** Where to ask what would end: /customers/:id/cancel-preview or /properties/:id/cancel-preview. */
+  preview?: string;
+  onSubmit: (body: { reasonId: string; effectiveDate?: string; comment?: string }) => Promise<unknown>; onClose: () => void;
+}) {
   const reasons = useApi<any[]>("/crm/cancel-reasons");
   const [reasonId, setReasonId] = useState("");
   const [date, setDate] = useState("");
@@ -420,6 +441,7 @@ export function CancelForm({ what, note, onSubmit, onClose }: { what: string; no
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const reason = reasons.data?.find((r) => r.id === reasonId);
+  const would = useApi<{ effectiveDate: string; properties?: number; effects: CancelEffects }>(preview ? `${preview}${date ? `?effectiveDate=${date}` : ""}` : null);
   return (
     <form className="card stack" onSubmit={async (e) => {
       e.preventDefault();
@@ -427,7 +449,7 @@ export function CancelForm({ what, note, onSubmit, onClose }: { what: string; no
       try { await onSubmit({ reasonId, ...(date ? { effectiveDate: date } : {}), ...(comment.trim() ? { comment } : {}) }); onClose(); }
       catch (err) { setError((err as Error).message); } finally { setBusy(false); }
     }}>
-      <h2 style={{ fontSize: 16, margin: 0 }}>Make {what} Inactive</h2>
+      <h2 style={{ fontSize: 16, margin: 0 }}>{title ?? `Make ${what} Inactive`}</h2>
       {note && <p className="muted" style={{ margin: 0 }}>{note}</p>}
       <div className="formgrid">
         <label>Reason
@@ -439,10 +461,16 @@ export function CancelForm({ what, note, onSubmit, onClose }: { what: string; no
         <label>Effective date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
       </div>
       <label>Comment{reason?.commentRequired ? " (required)" : ""}<textarea rows={2} required={!!reason?.commentRequired} value={comment} onChange={(e) => setComment(e.target.value)} /></label>
-      <ErrorBox error={error} />
+      {preview && (would.data
+        ? <div data-cancel-preview>
+            {!!would.data.properties && <div style={{ fontSize: 13 }}><span className="muted">Made inactive with them:</span> {would.data.properties} propert{would.data.properties === 1 ? "y" : "ies"} they&apos;re the bill-to for.</div>}
+            <CancelEffectsList effects={would.data.effects} would />
+          </div>
+        : !would.error && <p className="muted" style={{ margin: 0 }}>Checking what ends with this…</p>)}
+      <ErrorBox error={error ?? would.error} />
       <div className="row">
-        <button className="btn danger" disabled={busy}>Make inactive</button>
-        <button type="button" className="btn" onClick={onClose}>Keep active</button>
+        <button className="btn danger" disabled={busy}>{submitLabel}</button>
+        <button type="button" className="btn" onClick={onClose}>{keepLabel}</button>
       </div>
     </form>
   );

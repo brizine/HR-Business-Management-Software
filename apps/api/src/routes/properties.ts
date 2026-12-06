@@ -9,6 +9,7 @@ import { locateAddress } from "../lib/dispatch";
 import { assignMapCode, placeProperty } from "../lib/mapCodes";
 import { cancellationReasons, cancellations, customers, measurements, properties, propertyAssignments, propertyContacts } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
+import { cancelPreview, cancelProperty, cancelReasonFor } from "../lib/cancelling";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { billingSettings } from "../lib/invoices";
@@ -146,7 +147,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const [measurement] = p.measurementId
       ? await db.select({ id: measurements.id, name: measurements.name, netSqFt: measurements.netSqFt, updatedAt: measurements.updatedAt }).from(measurements).where(eq(measurements.id, p.measurementId))
       : [];
-    const history = await db.select().from(cancellations).where(eq(cancellations.propertyId, p.id)).orderBy(desc(cancellations.createdAt));
+    const history = await db.select().from(cancellations).where(and(eq(cancellations.propertyId, p.id), isNull(cancellations.propertyPackageId))).orderBy(desc(cancellations.createdAt));
     // Tenants and other contacts who aren't customers: the current ones first, then those who've moved out.
     const contacts = await db.select().from(propertyContacts).where(eq(propertyContacts.propertyId, p.id))
       .orderBy(sql`${propertyContacts.endDate} is not null`, asc(propertyContacts.sortOrder), asc(propertyContacts.createdAt));
@@ -341,16 +342,18 @@ const routes: FastifyPluginAsync = async (app) => {
     return db.transaction(async (tx) => {
       const p = await propertyInCompany(tx, companyId, req.params.id);
       if (p.status === "cancelled") throw new HttpError(400, "That property is already inactive");
-      const [reason] = await tx.select().from(cancellationReasons).where(and(eq(cancellationReasons.id, body.reasonId), eq(cancellationReasons.companyId, companyId)));
-      if (!reason || reason.retired) throw new HttpError(400, "Choose a reason from the list");
-      if (reason.commentRequired && !body.comment) throw new HttpError(400, `"${reason.label}" needs a comment`);
-      const [bill] = await tx.select({ customerId: propertyAssignments.customerId }).from(propertyAssignments).where(billToJoinFor(p.id));
-      await tx.insert(cancellations).values({
-        companyId, propertyId: p.id, customerId: bill?.customerId ?? null, reasonId: reason.id, reasonLabel: reason.label, effectiveDate, comment: body.comment ?? null, byId: sub,
-      });
-      await tx.update(properties).set({ status: "cancelled", updatedAt: new Date() }).where(eq(properties.id, p.id));
-      return { ok: true };
+      const reason = await cancelReasonFor(tx, companyId, body);
+      const r = await cancelProperty(tx, { companyId, byId: sub, propertyId: p.id, reason, effectiveDate, comment: body.comment ?? null });
+      return { ok: true, effects: r.effects };
     });
+  });
+
+  /** What making it inactive would end (shown before it's confirmed): nothing is changed. */
+  app.get<{ Params: { id: string }; Querystring: { effectiveDate?: string } }>("/:id/cancel-preview", async (req) => {
+    const { companyId } = req.user;
+    const p = await propertyInCompany(db, companyId, req.params.id);
+    const effectiveDate = /^\d{4}-\d{2}-\d{2}$/.test(req.query.effectiveDate ?? "") ? req.query.effectiveDate! : await companyToday(companyId);
+    return { effectiveDate, effects: await cancelPreview(db, { companyId, customerId: null, propertyIds: [p.id], effectiveDate }) };
   });
 
   app.post<{ Params: { id: string } }>("/:id/reactivate", async (req) => {
@@ -359,7 +362,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const p = await propertyInCompany(tx, companyId, req.params.id);
       if (p.status !== "cancelled") throw new HttpError(400, "That property isn't inactive");
       await tx.update(properties).set({ status: "active", updatedAt: new Date() }).where(eq(properties.id, p.id));
-      await tx.update(cancellations).set({ reactivatedAt: new Date(), reactivatedById: sub }).where(and(eq(cancellations.propertyId, p.id), isNull(cancellations.reactivatedAt)));
+      await tx.update(cancellations).set({ reactivatedAt: new Date(), reactivatedById: sub }).where(and(eq(cancellations.propertyId, p.id), isNull(cancellations.propertyPackageId), isNull(cancellations.reactivatedAt)));
       return { ok: true };
     });
   });

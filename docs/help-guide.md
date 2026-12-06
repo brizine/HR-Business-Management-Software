@@ -528,7 +528,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     - **Change status → Inactive…** asks for a reason (and a comment if the reason needs one) and an optional
       effective date, the same as making one customer inactive. Each one gets that reason, and properties
       they're the current bill-to for are made inactive too. Anyone already inactive is skipped. Reactivate
-      from the customer's page.
+      from the customer's page. Their scheduled and waiting work orders, packages and autopay end the same way
+      (see **Inactive customers and properties**), and the note afterwards adds up what ended.
   - **Pages:** 25, 50, 100 or 250 rows a page, with Previous and Next.
   - **Send ▾** (top right, or in the bar when customers are ticked) goes to the ticked customers, or, with nothing
     ticked, everyone the list shows (tab, search and filters).
@@ -684,6 +685,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     bill-to's time ends the day before, their past invoices stay with them, and the property's history stays
     with the property. Use it for a landlord, an owner or anyone you invoice. **Moved out** ends a resident's
     time.
+    - **The same person can be both.** An owner who lives in the house is its bill-to and its resident: click
+      **Also lives here** under the bill-to (or use **Add a customer** and pick them as Resident). They show as one
+      row with both badges, and their page lists the property once, as **Bill-to and resident**. **Doesn't live
+      here** takes the resident part off and leaves them the bill-to.
     - **A new bill-to starts clean.** The property's own **Bill to email**, **Pays with** (its card or bank
       account), **Preferred payment** and **Don't require a card on file for this property** switch belonged to
       the old bill-to, so they're cleared when the bill-to changes: the property's invoices go to the new
@@ -753,6 +758,25 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   their history; **Reactivate** brings them back (reactivate each property from its own page). Crewdesk says
   **Inactive** everywhere a record is no longer in use: customers, properties, services, packages, chemical
   products and vehicles or equipment.
+  - **What ends with them.** Before you confirm, the box lists what making them inactive will end, and the same
+    list is kept in their **Made Inactive** history afterwards:
+    - **Scheduled work orders** dated after the effective date are removed, so they leave the schedule and
+      Dispatch. **Work orders on the waiting list** (no date yet) are removed too.
+    - Open work orders that are **kept**: ones already started, ones dated on or before the effective date, and
+      ones on an invoice. The box says how many, so you can decide about each.
+    - Their **packages** are cancelled with the same reason, **repeating work orders** stop making more, and a
+      **level billing plan** is cancelled (no more invoices; it goes to settle up).
+    - **Autopay is turned off.** Their preferred payment goes back to card on file (or ACH on file), with a line on
+      their Autopay record saying why. Their cards stay on file.
+    - **Money on their account is never refunded automatically.** Prepaid money and credits stay where they are
+      and the customer is listed under **Billing → Payments → Needs attention** (below) for you to decide.
+    - They get the red **Cancelled** tag (made the first time it's needed; archive it under Settings → Customers
+      if you don't want it used). **Reactivate** takes the tag off.
+  - Making one **property** inactive does the same for that property only: its work orders, packages and its own
+    autopay. The customer and their other properties carry on.
+  - **Reactivating** brings the customer or property back; it does not bring back the work orders or packages
+    that were removed. Put them on again (a package from **Add work order → Package Work Order**).
+  - Nothing is sent to the customer when they're made inactive.
 - **Tags** (Settings → Customers, admins): add tags with a name, color and description, **Archive** ones no
   longer used (they stay where they are but can't be added), or **Merge** one tag into another. Every tag added
   or removed is recorded with who did it and when.
@@ -951,7 +975,9 @@ billing; admins change prices).
     (A property with no packages shows no Packages line at all. The customer's page lists the packages on all
     their properties under the **Packages** tab of its **Work orders** box.) **Pause** takes the rounds still on the waiting list off it until you **Resume**;
     **Cancel** takes them off for good. Work orders that already have a date are left alone and a note says how
-    many, so you can decide about each. **Edit** changes the renewal choice, crew (also on its waiting work
+    many, so you can decide about each. **Cancel always asks why:** a reason from your list (Settings → Customers →
+    Reasons for going inactive), a date and a comment (required for some reasons). The reason shows on the
+    cancelled package, and the customer and property stay active. **Edit** changes the renewal choice, crew (also on its waiting work
     orders) and notes.
   - **Changing a package later:** saving it updates this season's work orders still on the waiting list (no date
     yet, not invoiced) to match each round's new dates, minimum days, name, service, crew notes and hours, with no
@@ -1043,6 +1069,10 @@ billing; admins change prices).
     leaves the list when the invoice is paid, when a bank payment for it is on its way, or when you click
     **Handled** (it comes back if another payment on that invoice fails). A customer's own declined try on the pay
     page isn't listed: they see it and can try another card there.
+  - **Inactive customers with money on their account:** anyone made inactive who still has prepaid money or a
+    credit. Crewdesk never refunds it by itself. Each row shows the prepaid and credit amounts, the reason and effective
+    date, and **Open to refund…** (their page, where you refund a prepayment or leave it). **Decided**
+    takes them off the list once you've dealt with it, whichever way.
   - **On the invoice:** a red **Payment failed** box has the latest failure and the earlier ones, with **Handled**
     (or **Put it back on the list**).
   - **Cards to watch**, for customers who are still active: cards that **run out in the next 30 days**, cards that
@@ -1360,6 +1390,11 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   - **Add package** adds a line for each of a package's rounds, priced for the lawn. A package's rounds are always
     included: the customer can't untick them, and they show grouped under the package's name.
   - **Start from template** (a new estimate) fills it in from an estimate template, priced for the property's lawn.
+  - **Someone who isn't in Crewdesk yet:** under the customer box, **+ New lead** opens a short form right on the
+    estimate: their name (or company), a phone or an email, the service address and where they heard of you.
+    **Add the lead and carry on** adds them as a **lead** with that property and picks both for the estimate, so
+    you never leave the page. They're on the Customers list (Leads tab) from then on, even if the estimate is
+    never sent.
   - The totals show the subtotal, discount, tax and total, and (for the office only) the amount per visit, budgeted
     hours, our cost and the estimated profit and margin. Add **Terms**, **Notes for the customer** and **Internal
     notes**.
@@ -1373,7 +1408,10 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   price list). **Copy Link** copies the customer's link to paste into a message of your own; a draft counts as sent.
   The estimate shows where it was emailed and texted.
 - **The customer's link:** they see it (no sign-in). A package shows as one block with its rounds and season total;
-  the add-ons are listed under it to tick (the total updates). They **Accept** by typing their name, **Ask for
+  the add-ons are listed under it to tick (the total updates). Each round says **roughly when it is**, from the
+  round's dates on the package: "Early Spring, Feb to Mar". It's the months only, never a promised day. It shows on
+  the PDF and on your own view of the estimate too; a layout can leave it out (**Roughly when each application
+  is** on the Program and Add-ons blocks). Texts keep to the price per application. They **Accept** by typing their name, **Ask for
   changes** (saying what), or **Decline**. You get a notification (Settings → Notifications → **Estimates**), and the
   estimate shows when it was seen. Signed-in customers also see their estimates in the portal. An answer given
   online shows the name they typed, the date and time, and **online from** the internet address of the device it
@@ -1386,6 +1424,10 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   card, or whose invoices go to its own bill to email, needs a card of its own, and the card saved from its
   estimate becomes that property's card.
 - **Record their answer** if they tell you by phone; **Undo answer** puts a mistake back to pending.
+- **A lead who accepts becomes a customer.** Whether they accept online or you record it, a lead's status changes
+  to **Active** and they get the green **New customer** tag (made the first time it's needed; archive it under
+  Settings → Customers if you don't want it used). The notification says so. Someone who was already a customer is
+  left as they are, and a lead who declines or asks for changes stays a lead.
 - **After it's accepted:** **Make a work order** opens a new work order filled in with its title, address and the
   lines they chose (set the dates, crew and any repeat there); **Make an invoice** makes a draft invoice of those
   lines (multi-visit lines with the visits as the quantity). Both are linked from the estimate. To change an accepted
@@ -2263,6 +2305,33 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   invoices to pay, paid invoices and PDFs, and past payments. They can pay any open invoice and fix their phone number
   and billing address (changes go to Bigcapital too). There's no password. An address that isn't on an account gets
   no email, so the portal never reveals who your customers are.
+  - **Your next service** is at the top of the home page: the day when it's scheduled ("Tue, Dec 15"), or roughly
+    when ("Around Mar to Apr") while it's still waiting for a day, with what it is and the address.
+  - **Services** (the second tab) lists each property they're on: **Coming up** (scheduled visits with their day,
+    then ones still to be scheduled with their months), their **program** with every round (Done and the date,
+    Scheduled for a day, Coming up around its months, Not done, Skipped, or Next season), and **Services done**.
+    A round of their program that's still waiting for a day is said once, in the program's list, not again under
+    Coming up. It shows no prices and none of your notes. Rounds they didn't take aren't listed.
+  - **Before a Visit:** they choose how to hear a visit is coming: a text, an email, a call, or no notice. It's
+    the same setting as **Pre Visit Notification** on their page in the office. A text needs a mobile number on
+    file, a call a phone number and an email an email address. Notices still only go when the office schedules
+    with "Notify customers by their preference" ticked.
+  - **A new email address:** **Change** beside their email. A 6-digit code goes to the **new** address; entering
+    it makes the change. Their account (and their other accounts that used the old address) signs in with the new
+    one from then on, your emails go there, a note goes to the old address saying it was changed, and office
+    managers get a notification. Nothing changes until the code is entered.
+  - **Receipts:** every payment in their payment history has **Receipt (PDF)**: what was paid, when and how, and
+    the invoices it went to. Invoices paid together in one payment are one receipt. Money taken from a
+    prepayment has no receipt of its own.
+  - **What pays for each property:** with more than one card or bank account on file, they pick which one pays
+    for which of the properties they pay for (or leave it on their default). It's the same choice as **Pays
+    with** on the property in the office.
+  - **A resident who doesn't pay (a tenant):** a customer who is on a property as its **resident**, is the bill-to
+    of nothing and has no invoices, prepayments, credits or cards of their own, signs in the same way and sees
+    **services only**: the next service, the Services page from the day they moved in, how they'd like to be told
+    about visits, and their contact details. They see no balance, no invoices, no cards and no way to pay. The
+    bill-to (the landlord) sees everything. A resident who is also the bill-to, or who has paid for something of
+    their own, sees the full portal.
 - **What happens when they pay:** a card payment marks the invoice **Paid** right away and emails the customer a
   receipt. A bank payment shows as **clearing** for about 4 business days, then **Paid** (with a receipt); if the bank
   returns it, it shows **failed** and the invoice still owes the amount. Stripe reports each payment to Crewdesk, and
@@ -2479,6 +2548,13 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   **Show → Ready to invoice**, pick several and **Create invoices**: one draft per customer and property, each line
   with its work order's date in the **Service Date** column. Review and send them from Invoices as usual. Deleting a draft (or voiding an invoice) puts the work
   orders back in Ready to invoice.
+  - **Who gets the invoice:** whoever was the property's **bill-to on the service date**. When a property changes
+    hands, the work orders already made keep the old customer's name, but work done after the change is invoiced
+    to the new bill-to, and work done before it to the old one. The note says "One went to (name), the bill-to on
+    the service date", and the work order's Invoice line says who it was billed to. A work order made for someone
+    who was never the property's bill-to (a resident paying for an extra of their own) is invoiced to them. With
+    no bill-to on record for that day, the work order's own customer gets it. Check the customer on the draft
+    before sending, as always.
 - **Changing one:** **Edit** on the work order (a recurring one asks: just this one, or this and the later ones
   that aren't done; moving the date moves them all by as many days, and work orders the series makes later copy
   the change too). Put it **On the waitlist** to take its date off. **Delete** (one, or this and later; deleting

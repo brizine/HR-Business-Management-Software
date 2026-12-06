@@ -25,6 +25,7 @@ const HEAD: Field[] = [
 const PRICES: Field[] = [
   { t: "section", label: "PRICES" }, { t: "toggle", k: "roundPrices", label: "Each application's price" }, { t: "toggle", k: "seasonTotal", label: "A package's season total" },
   { t: "toggle", k: "lineDetails", label: "The small line under each service" },
+  { t: "toggle", k: "roundTiming", label: "Roughly when each application is (months)" },
 ];
 const FIELDS: Record<DocBlockType, Field[]> = {
   est_header: [

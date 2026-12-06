@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { sql } from "drizzle-orm";
+import { roundTiming } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
 import { setEmailTransport, type EmailMessage } from "../src/lib/channels";
@@ -121,6 +122,11 @@ describe("estimates by text, packages, templates and reminders", () => {
     const token = tokenOf(e.link);
     const page = (await call("GET", `/public/estimates/${token}`, null)).body;
     expect(page.estimate.packages[0]).toMatchObject({ name: "Eco Lawn", rounds: 3 });
+    // Each round says roughly when it is (months, from the round's window); a service that isn't a round says nothing.
+    const when = [roundTiming(today, plus(today, 40)), roundTiming(plus(today, 50), plus(today, 90)), roundTiming(plus(today, 100), plus(today, 140))];
+    expect(when.every((w) => /^[A-Z][a-z]{2}( to [A-Z][a-z]{2})?$/.test(w ?? ""))).toBe(true);
+    expect(page.estimate.lines.map((l: any) => l.timing)).toEqual([...when, null]);
+    expect(e.lines.map((l: any) => l.timing)).toEqual([...when, null]);
     // Choosing only the grub add-on still keeps the three rounds.
     const grub = e.lines[3].id;
     const r = await call("POST", `/public/estimates/${token}/respond`, null, { action: "accept", name: "Amy Aster", selectedLineIds: [grub] });

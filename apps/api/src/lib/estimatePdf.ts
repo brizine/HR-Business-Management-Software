@@ -14,6 +14,8 @@ export interface PdfEstimate {
   lines: {
     description: string; quantity: number; unitPriceCents: number; visits: number; taxRate: number; amountCents: number; optional: boolean; included: boolean; recommended: boolean;
     packageId?: string | null; packageName?: string | null;
+    /** A package round: roughly when it's done ("Feb to Mar"). */
+    timing?: string | null;
   }[];
   subtotalCents: number; discountCents: number; discountPercent: number; taxCents: number; totalCents: number; taxName: string;
   customerNotes: string | null; terms: string | null;
@@ -111,7 +113,7 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate): Promise<Uint8A
         const add = b.type === "est_addons";
         const lines = e.lines.filter((l) => (add ? l.optional : !l.optional));
         if (!lines.length) return [];
-        const roundPrices = p.roundPrices !== false, seasonTotal = p.seasonTotal !== false, details = p.lineDetails !== false;
+        const roundPrices = p.roundPrices !== false, seasonTotal = p.seasonTotal !== false, details = p.lineDetails !== false, timings = p.roundTiming !== false;
         const taxed = e.lines.some((l) => l.taxRate > 0);
         const R = width;
         const COL = taxed ? { qty: R - 215, price: R - 135, tax: R - 78, amount: R } : { qty: R - 170, price: R - 85, tax: 0, amount: R };
@@ -141,7 +143,7 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate): Promise<Uint8A
           }
           const tags = l.packageId || !details ? "" : [l.recommended ? "Recommended" : "", l.optional ? (l.included ? "Optional, included" : "Optional, not included") : "", l.visits > 1 ? `${l.visits} visits` : ""].filter(Boolean).join(" · ");
           const indent = l.packageId ? 12 : 0;
-          const desc = text(l.description, { size: 9.5, color: muted, w: COL.qty - 40 - indent, lh: 1.25 });
+          const desc = text(timings && l.timing ? `${l.description}, ${l.timing}` : l.description, { size: 9.5, color: muted, w: COL.qty - 40 - indent, lh: 1.25 });
           const dh = desc.reduce((s, x) => s + x.h, 0);
           out.push({ h: dh + (tags ? 11 : 0) + 5, draw: (page, x, y) => {
             let dy = y + 2;

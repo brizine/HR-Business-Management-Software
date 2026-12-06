@@ -36,6 +36,45 @@ export async function checkTags(tx: Tx, companyId: string, ids: string[], keep: 
   return unique;
 }
 
+/**
+ * One of Crewdesk's own tags by name ("Cancelled", "New customer"), made the first time it's needed. Null when the
+ * office archived it: that's how they say they don't want it put on anyone.
+ */
+export async function namedTag(tx: Tx, companyId: string, o: { name: string; color: string; description: string }): Promise<string | null> {
+  const find = () => tx.select({ id: crmTags.id, archived: crmTags.archived }).from(crmTags).where(and(eq(crmTags.companyId, companyId), sql`lower(${crmTags.name}) = ${o.name.toLowerCase()}`));
+  let [t] = await find();
+  if (!t) {
+    await tx.insert(crmTags).values({ companyId, name: o.name, color: o.color, description: o.description }).onConflictDoNothing();
+    [t] = await find();
+  }
+  return t && !t.archived ? t.id : null;
+}
+
+/** Puts a tag on a customer or takes it off, with its line in the tag history. True when something changed. */
+export async function tagCustomer(tx: Tx, o: { companyId: string; customerId: string; tagId: string; on: boolean; source: string; byId: string | null }) {
+  const [c] = await tx.select({ tagIds: customers.tagIds }).from(customers).where(and(eq(customers.id, o.customerId), eq(customers.companyId, o.companyId)));
+  if (!c || c.tagIds.includes(o.tagId) === o.on) return false;
+  const after = o.on ? [...c.tagIds, o.tagId] : c.tagIds.filter((t) => t !== o.tagId);
+  await tx.update(customers).set({ tagIds: after, updatedAt: new Date() }).where(eq(customers.id, o.customerId));
+  await recordTagChanges(tx, { companyId: o.companyId, before: c.tagIds, after, customerId: o.customerId, source: o.source, byId: o.byId });
+  return true;
+}
+
+export const NEW_CUSTOMER_TAG = { name: "New customer", color: "green", description: "Put on by Crewdesk when a lead accepts an estimate and becomes a customer. Take it off once they're settled in." };
+
+/**
+ * A lead who accepted an estimate is a customer now: active, and tagged "New customer" (unless the office archived
+ * that tag). True when they were a lead; someone who was already a customer is left as they are.
+ */
+export async function leadAccepted(tx: Tx, o: { companyId: string; customerId: string; byId: string | null }): Promise<boolean> {
+  const [c] = await tx.update(customers).set({ status: "active", updatedAt: new Date() })
+    .where(and(eq(customers.id, o.customerId), eq(customers.companyId, o.companyId), eq(customers.status, "lead"))).returning({ id: customers.id });
+  if (!c) return false;
+  const tagId = await namedTag(tx, o.companyId, NEW_CUSTOMER_TAG);
+  if (tagId) await tagCustomer(tx, { companyId: o.companyId, customerId: o.customerId, tagId, on: true, source: "accepted estimate", byId: o.byId });
+  return true;
+}
+
 /** Records each tag added or removed (the history automations will key on). */
 export async function recordTagChanges(
   tx: Tx,

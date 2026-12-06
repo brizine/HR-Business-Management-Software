@@ -12,6 +12,8 @@ export type Deposit = { rule: DepositRule | null; words: string | null; cents: n
 export type EstimateLine = {
   id: string; description: string; quantity: number; unitPriceCents: number; visits: number; taxRate: number; amountCents: number; optional: boolean; selected: boolean; recommended: boolean;
   included: boolean; address: string | null; packageId?: string | null; packageName?: string | null;
+  /** A package round: roughly when it's done ("Feb to Mar"). */
+  timing?: string | null;
 };
 /** A block as the server sends it: the email builder's come with their HTML already made and filled in. */
 export type ShownBlock = Block & { html?: string };
@@ -149,7 +151,7 @@ export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
         <>
           {head(p.heading)}
           {add && live && hasWords(p.sub) && <Rich as="p" className="pt-muted" style={{ margin: "-4px 0 8px" }} html={s(p.sub)} />}
-          <LineList lines={lines} c={c} opts={{ roundPrices: on(p.roundPrices), seasonTotal: on(p.seasonTotal), lineDetails: on(p.lineDetails) }} />
+          <LineList lines={lines} c={c} opts={{ roundPrices: on(p.roundPrices), seasonTotal: on(p.seasonTotal), lineDetails: on(p.lineDetails), roundTiming: on(p.roundTiming) }} />
         </>
       );
     }
@@ -201,7 +203,7 @@ function Notes({ c }: { c: Ctx }) {
  * Lines (the program, or the add-ons): each package under its name, ticked whole when it's an add-on; services one
  * by one. The block says whether each round's price, the season total and the small detail line show.
  */
-function LineList({ lines, c, opts }: { lines: EstimateLine[]; c: Ctx; opts: { roundPrices: boolean; seasonTotal: boolean; lineDetails: boolean } }) {
+function LineList({ lines, c, opts }: { lines: EstimateLine[]; c: Ctx; opts: { roundPrices: boolean; seasonTotal: boolean; lineDetails: boolean; roundTiming: boolean } }) {
   const { e, live, chosen, toggle } = c;
   const rec = <span className="pt-pill ok" style={{ marginLeft: 6 }}>Recommended</span>;
   return (
@@ -236,7 +238,7 @@ function LineList({ lines, c, opts }: { lines: EstimateLine[]; c: Ctx; opts: { r
                     <input type="checkbox" checked={chosen.has(l.id)} onChange={(ev) => toggle([l.id], ev.target.checked)} />
                     <span><strong>{l.description}</strong>{l.recommended && rec} <span className="pt-muted">(optional)</span></span>
                   </label>
-                ) : <><strong>{l.description}</strong>{!l.packageId && l.recommended && rec}{l.optional && !l.packageId && <span className="pt-muted"> (optional{inNow ? "" : ", not included"})</span>}</>}
+                ) : <><strong>{l.description}</strong>{opts.roundTiming && l.timing && <span className="pt-muted" data-round-timing>, {l.timing}</span>}{!l.packageId && l.recommended && rec}{l.optional && !l.packageId && <span className="pt-muted"> (optional{inNow ? "" : ", not included"})</span>}</>}
                 {opts.lineDetails && !(l.packageId && l.quantity === 1 && l.visits <= 1 && !l.taxRate && !l.address) && <span className="pt-muted block">{l.visits > 1 ? `${l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)} each visit · ` : ""}${visitsText(l)}` : l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)}` : formatMoney(l.unitPriceCents)}{l.taxRate ? ` · tax ${formatTaxRate(l.taxRate)}` : ""}{l.address ? ` · ${l.address}` : ""}</span>}
               </span>
               {(!l.packageId || opts.roundPrices) && <span className="pt-right"><strong>{formatMoney(l.amountCents)}</strong>{l.packageId && <span className="pt-muted block">per application</span>}</span>}
@@ -444,8 +446,8 @@ export function sampleEstimateData(company: PortalCompany, offer: boolean): Esti
   const line = (id: string, description: string, cents: number, more: Partial<EstimateLine> = {}): EstimateLine => ({
     id, description, quantity: 1, unitPriceCents: cents, visits: 1, taxRate: 0, amountCents: cents, optional: false, selected: true, recommended: false, included: true, address: null, ...more,
   });
-  const round = (id: string, d: string) => line(id, d, 5200, { packageId: "p1", packageName: "Eco Lawn Program" });
-  const shrub = (id: string, d: string) => line(id, d, 6500, { packageId: "p2", packageName: "Tree & Shrub Program", optional: true, selected: false, recommended: true, included: false });
+  const round = (id: string, d: string, timing: string) => line(id, d, 5200, { packageId: "p1", packageName: "Eco Lawn Program", timing });
+  const shrub = (id: string, d: string, timing: string) => line(id, d, 6500, { packageId: "p2", packageName: "Tree & Shrub Program", optional: true, selected: false, recommended: true, included: false, timing });
   return {
     company, taxName: "Sales tax", canRespond: true, payments: { enabled: true, publishableKey: "pk_preview", testMode: false },
     estimate: {
@@ -454,8 +456,8 @@ export function sampleEstimateData(company: PortalCompany, offer: boolean): Esti
       customerNotes: "Thank you for choosing us! Every application is guaranteed.", respondedAt: null, responseName: null, responseComment: null,
       subtotalCents: 20800, discountCents: 0, taxCents: 0, totalCents: 20800, deposit: null,
       lines: [
-        round("r1", "Early Spring"), round("r2", "Late Spring"), round("r3", "Summer"), round("r4", "Fall"),
-        shrub("s1", "Spring shrubs"), shrub("s2", "Summer shrubs"), shrub("s3", "Fall shrubs"),
+        round("r1", "Early Spring", "Feb to Mar"), round("r2", "Late Spring", "Apr to May"), round("r3", "Summer", "Jun to Jul"), round("r4", "Fall", "Sep to Oct"),
+        shrub("s1", "Spring shrubs", "Mar to Apr"), shrub("s2", "Summer shrubs", "Jun to Jul"), shrub("s3", "Fall shrubs", "Sep to Oct"),
         line("g", "Grub control", 8500, { optional: true, selected: false, included: false }), line("a", "Core aeration", 9500, { optional: true, selected: false, included: false }),
       ],
       packages: [{ id: "p1", name: "Eco Lawn Program", rounds: 4, totalCents: 20800 }, { id: "p2", name: "Tree & Shrub Program", rounds: 3, totalCents: 19500 }],

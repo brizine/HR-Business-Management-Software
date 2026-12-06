@@ -1093,6 +1093,20 @@
       "when": 1796564359688,
       "tag": "0155_preferred_contact",
       "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1796568585497,
+      "tag": "0156_stage2_cancelling",
+      "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1796569537892,
+      "tag": "0157_portal_email_change",
+      "breakpoints": true
     }
   ]
 }

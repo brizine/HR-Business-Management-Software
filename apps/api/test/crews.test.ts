@@ -144,13 +144,14 @@ describe("packages", () => {
 
     // A package with properties on it can't be deleted; a cancelled one doesn't count.
     expect((await call("DELETE", `/packages/${ID.pkg}`, "owner")).status).toBe(400);
-    expect((await call("POST", `/packages/enrollments/${ID.enr}/cancel`, "office")).body).toMatchObject({ status: "cancelled", removed: 1 });
+    const why = { reasonId: ((await call("GET", "/crm/cancel-reasons", "office")).body as { id: string; commentRequired: boolean }[]).find((x) => !x.commentRequired)!.id };
+    expect((await call("POST", `/packages/enrollments/${ID.enr}/cancel`, "office", why)).body).toMatchObject({ status: "cancelled", removed: 1 });
     expect((await call("POST", `/packages/enrollments/${ID.enr}/resume`, "office")).status).toBe(400);
     // A missed round can be caught up: it goes on the list with no window, due now.
     const again = await add([{ roundId: ID["Early Spring"], include: true, unitPriceCents: 4675, scheduleMissed: true }, { roundId: ID.Spring, include: false }, { roundId: ID.Summer, include: false }]);
     expect(again.body.created).toBe(1);
     expect((await call("GET", `/visits/${again.body.rounds[0].visit.id}`, "office")).body).toMatchObject({ releaseOn: null, dueBy: null, minDaysAfterLast: 35 });
-    await call("POST", `/packages/enrollments/${again.body.id}/cancel`, "office");
+    await call("POST", `/packages/enrollments/${again.body.id}/cancel`, "office", why);
     expect((await call("DELETE", `/packages/${ID.pkg}`, "owner")).status).toBe(200);
   });
 });

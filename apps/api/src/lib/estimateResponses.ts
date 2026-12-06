@@ -4,7 +4,7 @@ import {
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { customers, estimateLines, estimates, invoices, prepayments } from "../db/schema";
-import type { Tx } from "./crm";
+import { leadAccepted, type Tx } from "./crm";
 import { HttpError } from "./errors";
 import { billingSettings } from "./invoices";
 import { notify, staffWithRole } from "./notify";
@@ -81,6 +81,12 @@ export async function recordResponse(e: Estimate, r: EstimateResponse, by: { cus
     responseIp: "customer" in by ? by.ip ?? null : null, responseUserAgent: "customer" in by ? by.userAgent?.slice(0, 300) ?? null : null,
   }).where(eq(estimates.id, e.id)).returning();
   await updateTotals(db, u.id, lines, u.discountPercent, chosen ? new Set(chosen) : null);
+  // A lead who accepts is a customer from now on, tagged "New customer".
+  let becameCustomer = false;
+  if (status === "accepted") {
+    becameCustomer = await db.transaction((tx) => leadAccepted(tx, { companyId: e.companyId, customerId: e.customerId, byId: "employeeId" in by ? by.employeeId : null }))
+      .catch((err) => { console.error("making an accepted lead a customer failed", (err as Error).message); return false; });
+  }
   // A prepay offer prepaid: the customer gets the offer's tag (e.g. PrePay2027).
   if (status === "accepted" && o.depositPaid && e.prepayOfferId) {
     const { tagPrepaid } = await import("./prepayOffers");
@@ -106,6 +112,7 @@ export async function recordResponse(e: Estimate, r: EstimateResponse, by: { cus
     const managers = await staffWithRole(e.companyId, "manager", AREA);
     const body = [
       r.comment ? `"${r.comment.slice(0, 200)}"` : null,
+      becameCustomer ? "They were a lead: they're a customer now, tagged New customer." : null,
       o.depositDue ? `A ${formatMoney(o.depositDue)} deposit is due. Online payments aren't set up, so collect it (add a prepayment on their page).` : null,
       started ? `Started: ${started}.` : null,
       startError ? `Its package couldn't start (${startError}). Start it from the estimate.` : null,
@@ -117,7 +124,7 @@ export async function recordResponse(e: Estimate, r: EstimateResponse, by: { cus
       category: "estimates", title: `${who} ${words} estimate ${e.number}${deposit}`, body, link: { screen: "estimate", id: e.id },
     });
   }
-  return u;
+  return { ...u, becameCustomer };
 }
 
 /** The deposit the customer would pay to accept with these options (0: none needed). */

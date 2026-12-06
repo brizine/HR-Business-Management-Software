@@ -140,6 +140,18 @@ export const propertyPackageUpdateSchema = z.object({
 /** A round is missed once its window has ended: it isn't made unless somebody asks for it. */
 export const roundMissed = (round: { endDate: string | null }, today: string) => !!round.endDate && round.endDate < today;
 
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/**
+ * Roughly when a round is done, from its window: "Feb to Mar", or "Mar" when it starts and ends in the same month.
+ * Null with no dates. For customers (an estimate, their portal): the months, never a promised day.
+ */
+export function roundTiming(startDate: string | null | undefined, endDate: string | null | undefined): string | null {
+  const month = (d: string | null | undefined) => (d && /^\d{4}-\d{2}/.test(d) ? MONTH_NAMES[Number(d.slice(5, 7)) - 1] ?? null : null);
+  const a = month(startDate), b = month(endDate);
+  if (!a || !b || a === b) return a ?? b;
+  return `${a} to ${b}`;
+}
+
 /**
  * A package's rounds (or any saved lines) as work order line items for a lawn: a set price wins,
  * otherwise the service's price for that lawn (null when it can't be worked out, e.g. no lawn size

@@ -38,8 +38,8 @@ const heading = (text: string): Props => ({ heading: text, headingColor: ESTIMAT
 export const ESTIMATE_BLOCK_DEFAULTS: Record<DocBlockType, Props> = {
   est_header: { number: true, dates: true, address: true, company: true, amount: "total", titleSize: 26, titleColor: ESTIMATE_TEXT_COLOR, color: ESTIMATE_MUTED, align: "left", ...pad(10), hideOn: "" },
   est_offer: { heading: "", bg: "", color: "", radius: 10, ...pad(10), hideOn: "" },
-  est_program: { ...heading(""), roundPrices: true, seasonTotal: true, lineDetails: true, ...pad(10), hideOn: "" },
-  est_addons: { ...heading("Add-ons"), sub: "Tick any you'd like added.", roundPrices: true, seasonTotal: true, lineDetails: true, ...pad(10), hideOn: "" },
+  est_program: { ...heading(""), roundPrices: true, seasonTotal: true, lineDetails: true, roundTiming: true, ...pad(10), hideOn: "" },
+  est_addons: { ...heading("Add-ons"), sub: "Tick any you'd like added.", roundPrices: true, seasonTotal: true, lineDetails: true, roundTiming: true, ...pad(10), hideOn: "" },
   est_totals: { subtotal: true, ...pad(10), hideOn: "" },
   est_notes: { ...heading("Notes"), color: ESTIMATE_TEXT_COLOR, ...pad(10), hideOn: "" },
   est_terms: { ...heading("Terms"), color: ESTIMATE_MUTED, ...pad(10), hideOn: "" },

@@ -75,7 +75,8 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
     email: propertyContacts.email, formOfContact: propertyContacts.formOfContact, notes: propertyContacts.notes,
   })
     .from(propertyContacts).where(and(inArray(propertyContacts.propertyId, propIds), isNull(propertyContacts.endDate))).orderBy(asc(propertyContacts.sortOrder), asc(propertyContacts.createdAt)) : [];
-  const inv = invIds.length ? await db.select({ id: invoices.id, number: invoices.number, status: invoices.status }).from(invoices).where(inArray(invoices.id, invIds)) : [];
+  const inv = invIds.length ? await db.select({ id: invoices.id, number: invoices.number, status: invoices.status, customerId: invoices.customerId, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName })
+    .from(invoices).innerJoin(customers, eq(customers.id, invoices.customerId)).where(inArray(invoices.id, invIds)) : [];
   const es = people.length ? await db.select({ id: employees.id, firstName: employees.firstName, lastName: employees.lastName }).from(employees).where(inArray(employees.id, people)) : [];
   const tagIdsAll = [...new Set(rows.flatMap((v) => v.tagIds ?? []))];
   const tagRows = tagIdsAll.length ? await db.select({ id: crmTags.id, name: crmTags.name, color: crmTags.color }).from(crmTags).where(inArray(crmTags.id, tagIdsAll)) : [];
@@ -105,7 +106,8 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
       assignees: crew.filter((x) => x.visitId === v.id).map(({ id, firstName, lastName }) => ({ id, firstName, lastName })),
       customer: { id: c.id, name: customerName(c), phone: c.phone, tagIds: c.tagIds },
       property: p ? { id: p.id, name: p.name, address: formatAddress(p), gateCode: p.gateCode, pets: p.pets, accessNotes: p.accessNotes, lawnSqFt: p.lawnSqFt, frontSqFt: p.frontSqFt, backSqFt: p.backSqFt, otherSqFt: p.otherSqFt, lat: p.lat, lng: p.lng, custom: p.custom, contacts: contacts.filter((k) => k.propertyId === p.id).map(({ propertyId: _p, ...k }) => k) } : null,
-      invoice: i ? { id: i.id, number: i.number, status: i.status } : null,
+      // `billedTo`: who the invoice went to when that isn't the work order's customer (the bill-to on the service date).
+      invoice: i ? { id: i.id, number: i.number, status: i.status, billedTo: showPrices && i.status !== "void" && i.customerId !== v.customerId ? { id: i.customerId, name: customerName(i) } : null } : null,
       crew: cr.find((x) => x.id === v.crewId) ?? null,
       fileCount: fileCounts.find((x) => x.visitId === v.id)?.n ?? 0,
       /** Its visit forms, and whether each has been submitted. */
@@ -200,7 +202,36 @@ async function invoiceVisits(req: FastifyRequest, ids: string[]) {
   return invoiceVisitsFor(req.user.companyId, req.user.sub, ids);
 }
 
-/** Draft invoices for finished work orders: one per customer and property (the auto-send schedule uses this too, with no `sub`). */
+/** The day a work order's service was done (or is set for). */
+const serviceDay = (v: Visit) => v.date ?? (v.completedAt ? v.completedAt.toISOString().slice(0, 10) : null);
+
+/**
+ * Who each work order is billed to: whoever was the property's bill-to on the service date. A property's bill-to
+ * can change while work is open (a sale, a new landlord), and the work order keeps the customer it was made for, so
+ * the invoice follows the bill-to history instead. It only does that for a work order made for one of the property's
+ * bill-tos: one made for someone else (a resident paying for their own extra) stays theirs. With no bill-to on record
+ * for that day, the work order's own customer pays.
+ */
+export async function payersFor(companyId: string, rows: Visit[]): Promise<Map<string, string>> {
+  const propIds = [...new Set(rows.map((v) => v.propertyId).filter((x): x is string => !!x))];
+  const history = propIds.length ? await db.select().from(propertyAssignments)
+    .where(and(eq(propertyAssignments.companyId, companyId), inArray(propertyAssignments.propertyId, propIds), eq(propertyAssignments.role, "bill_to")))
+    .orderBy(desc(propertyAssignments.startDate)) : [];
+  const out = new Map<string, string>();
+  for (const v of rows) {
+    const day = serviceDay(v);
+    const theirs = history.filter((a) => a.propertyId === v.propertyId);
+    const on = day && theirs.some((a) => a.customerId === v.customerId) ? theirs.find((a) => a.startDate <= day && (!a.endDate || a.endDate >= day)) : undefined;
+    out.set(v.id, on?.customerId ?? v.customerId);
+  }
+  return out;
+}
+
+/**
+ * Draft invoices for finished work orders: one per payer and property (the auto-send schedule uses this too, with no
+ * `sub`). The payer is the property's bill-to on the service date (see payersFor); `billedTo` names them when that
+ * isn't the work order's own customer.
+ */
 export async function invoiceVisitsFor(companyId: string, sub: string | null, ids: string[]) {
   const rows = await db.select().from(visits).where(and(eq(visits.companyId, companyId), inArray(visits.id, ids)));
   if (rows.length !== ids.length) notFound("Work order");
@@ -225,13 +256,14 @@ export async function invoiceVisitsFor(companyId: string, sub: string | null, id
   const sizeNames = lines.some((x) => x.l.lawnArea.startsWith("cf:")) ? areaNames(await fieldsFor(companyId, "property")) : null;
   const today = await companyToday(companyId);
   const settings = await billingSettings(companyId);
+  const payers = await payersFor(companyId, rows);
   const groups = new Map<string, Visit[]>();
   for (const v of [...rows].sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""))) {
-    const key = `${v.customerId}:${v.propertyId ?? ""}`;
+    const key = `${payers.get(v.id)}:${v.propertyId ?? ""}`;
     groups.set(key, [...(groups.get(key) ?? []), v]);
   }
   return db.transaction(async (tx) => {
-    const made: { id: string; visits: number; totalCents: number }[] = [];
+    const made: { id: string; visits: number; totalCents: number; customerId: string; billedTo: string | null }[] = [];
     for (const group of groups.values()) {
       const several = group.length > 1;
       // A line still carrying the service's plain name (with its "back lawn only" note, if any) gets the service's invoice
@@ -240,23 +272,23 @@ export async function invoiceVisitsFor(companyId: string, sub: string | null, id
         (invoiceText?.trim() && name && [name.trim(), withAreaNote(name.trim(), l, sizeNames)].includes(l.description.trim()) ? withAreaNote(invoiceText.trim(), l, sizeNames) : l.description);
       // Each line carries its work order's date (the invoice's Service Date column).
       const items = group.flatMap((v) => lines.filter((x) => x.l.visitId === v.id).map(({ l, account, name, invoiceText }) => ({
-        serviceTypeId: l.serviceTypeId, description: worded(l, name, invoiceText), serviceDate: v.date ?? (v.completedAt ? v.completedAt.toISOString().slice(0, 10) : null),
+        serviceTypeId: l.serviceTypeId, description: worded(l, name, invoiceText), serviceDate: serviceDay(v),
         quantity: l.quantity, unitPriceCents: l.unitPriceCents, incomeAccountCode: account ?? "4000", taxRate: l.taxRate, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt,
       })));
-      const [payer] = await tx.select({ custom: customers.custom, discountPercent: customers.discountPercent, invoiceNotes: customers.invoiceNotes, termsDays: customers.termsDays })
-        .from(customers).where(eq(customers.id, group[0].customerId));
+      const payerId = payers.get(group[0].id)!;
+      const [payer] = await tx.select().from(customers).where(eq(customers.id, payerId));
       // The customer's own defaults (discount %, days to pay, notes on invoices), else the company's.
       const pct = payer?.discountPercent ?? 0;
       const totals = invoiceTotals(items, pct > 0 ? "percent" : "none", pct);
       const custom = await newRecordCustom(companyId, "invoice", undefined, [{ target: "workorder", values: group[0].custom }, { target: "customer", values: payer?.custom }]);
       const woNote = `Work order${several ? "s" : ""} ${group.map((v) => visitNumber(v.number)).join(", ")}`;
       const [inv] = await tx.insert(invoices).values({
-        custom, companyId, customerId: group[0].customerId, propertyId: group[0].propertyId, issueDate: today, dueDate: addDays(today, payer?.termsDays ?? settings.termsDays),
+        custom, companyId, customerId: payerId, propertyId: group[0].propertyId, issueDate: today, dueDate: addDays(today, payer?.termsDays ?? settings.termsDays),
         notes: payer?.invoiceNotes ? `${woNote}\n${payer.invoiceNotes}`.slice(0, 2000) : woNote, discountKind: pct > 0 ? "percent" : "none", discountValue: pct, ...totals, createdById: sub,
       }).returning();
       await tx.insert(invoiceLines).values(items.map((l, i) => ({ ...l, invoiceId: inv.id, amountCents: lineAmount(l), sortOrder: i })));
       await tx.update(visits).set({ invoiceId: inv.id, updatedAt: new Date() }).where(inArray(visits.id, group.map((v) => v.id)));
-      made.push({ id: inv.id, visits: group.length, totalCents: totals.totalCents });
+      made.push({ id: inv.id, visits: group.length, totalCents: totals.totalCents, customerId: payerId, billedTo: payer && group.some((v) => v.customerId !== payerId) ? customerName(payer) : null });
     }
     return made;
   });
@@ -714,14 +746,17 @@ const routes: FastifyPluginAsync = async (app) => {
     requireManager(req);
     await findVisit(req, req.params.id);
     const [inv] = await invoiceVisits(req, [req.params.id]);
-    return { invoiceId: inv.id, totalCents: inv.totalCents };
+    return { invoiceId: inv.id, totalCents: inv.totalCents, billedTo: inv.billedTo };
   });
   /** Draft invoices for several work orders at once: one per customer and property. */
   app.post("/invoice", async (req) => {
     requireManager(req);
     const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).min(1, "Pick the work orders to invoice").max(200) }), req.body);
     const made = await invoiceVisits(req, [...new Set(ids)]);
-    return { invoices: made, totalCents: made.reduce((s, i) => s + i.totalCents, 0), summary: `${made.length} draft invoice${made.length === 1 ? "" : "s"} for ${formatMoney(made.reduce((s, i) => s + i.totalCents, 0))}` };
+    // Said back when an invoice went to someone other than the work order's customer (the bill-to on the service date).
+    const moved = made.filter((i) => i.billedTo);
+    const note = moved.length ? `. ${moved.length === 1 ? `One went to ${moved[0].billedTo}` : `${moved.length} went to someone else`}, the bill-to on the service date` : "";
+    return { invoices: made, totalCents: made.reduce((s, i) => s + i.totalCents, 0), summary: `${made.length} draft invoice${made.length === 1 ? "" : "s"} for ${formatMoney(made.reduce((s, i) => s + i.totalCents, 0))}${note}` };
   });
 
   // ---- Photos and documents (like Homeworks'): the crew on it and managers add them; everyone who sees it sees them.

@@ -37,8 +37,8 @@ export default function PaymentsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const attention = params.get("view") === "attention";
   // How many need someone: the badge on the tab.
-  const waiting = useApi<{ failed: number; expiring: number }>(can("manager", "customers") ? "/payments/attention/count" : null);
-  const waitingCount = (waiting.data?.failed ?? 0) + (waiting.data?.expiring ?? 0);
+  const waiting = useApi<{ failed: number; expiring: number; cancelled?: number }>(can("manager", "customers") ? "/payments/attention/count" : null);
+  const waitingCount = (waiting.data?.failed ?? 0) + (waiting.data?.expiring ?? 0) + (waiting.data?.cancelled ?? 0);
   // Typed filters wait a moment; picked ones apply at once.
   useEffect(() => { const t = setTimeout(() => setApplied(f), 300); return () => clearTimeout(t); }, [f]);
   const qs = new URLSearchParams({ ...Object.fromEntries(Object.entries(applied).filter(([, v]) => v)), limit: String(limit) });

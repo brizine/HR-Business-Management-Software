@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   asTreatedArea, type TreatedArea,
-  ESTIMATE_STATUS_LABELS, INCOME_ACCOUNTS, depositCents, describeDepositRule, estimateLineAmount, estimateTotals, formatMoney, lineMaterialCents, lineTaxRate, priceFor, taxRateFor, type EstimateStatus as Status, lineTextFor, rewordForArea, withAreaNote,
+  ESTIMATE_STATUS_LABELS, INCOME_ACCOUNTS, LEAD_SOURCES, formatPhoneTyping, depositCents, describeDepositRule, estimateLineAmount, estimateTotals, formatMoney, lineMaterialCents, lineTaxRate, priceFor, taxRateFor, type EstimateStatus as Status, lineTextFor, rewordForArea, withAreaNote,
 } from "@crewdesk/shared";
 import { api, fmtDate, today } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
@@ -41,6 +41,57 @@ const fromLine = (l: any): Line => ({
   packageId: l.packageId ?? null, packageRoundId: l.packageRoundId ?? null, packageName: l.packageName ?? null,
 });
 
+/**
+ * A new lead, entered without leaving the estimate: their name, a phone number or an email, and the service address.
+ * Adding them makes the lead and the property (with them as its bill-to) and carries on with the estimate.
+ */
+function NewLead({ onAdded, onCancel }: { onAdded: (c: { id: string; name: string; propertyId: string | null }) => void; onCancel: () => void }) {
+  const [f, setF] = useState({ firstName: "", lastName: "", phone: "", email: "", street: "", city: "", state: "OK", zip: "", source: "" });
+  const add = useAction();
+  const field = (k: keyof typeof f, label: string, more: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <label>{label}<input value={f[k]} onChange={(e) => setF({ ...f, [k]: k === "phone" ? formatPhoneTyping(e.target.value) : e.target.value })} {...more} /></label>
+  );
+  const run = () => add.run(async () => {
+    if (!f.firstName.trim() && !f.lastName.trim()) throw new Error("Enter their name");
+    if (!f.phone.trim() && !f.email.trim()) throw new Error("Enter a phone number or an email, so the estimate can be sent");
+    if (!f.street.trim()) throw new Error("Enter the service address");
+    const c = await api<{ id: string; name: string; propertyId: string | null }>("/customers", {
+      body: {
+        status: "lead", firstName: f.firstName, lastName: f.lastName, phone: f.phone, email: f.email, source: f.source || undefined,
+        // A blank state is the usual one, as on the other property forms.
+        property: { street: f.street, city: f.city, state: f.state.trim() || "OK", zip: f.zip },
+      },
+    });
+    onAdded(c);
+  });
+  return (
+    <div className="card stack" data-new-lead style={{ background: "var(--panel-2, transparent)" }}>
+      <div><strong>New lead</strong> <span className="muted">· goes on the Customers list as a lead. They become a customer when they accept.</span></div>
+      <div className="formgrid">
+        {field("firstName", "First name", { maxLength: 100, autoFocus: true })}
+        {field("lastName", "Last name", { maxLength: 100 })}
+        {field("phone", "Cell phone", { inputMode: "tel", maxLength: 30 })}
+        {field("email", "Email", { type: "email", maxLength: 200 })}
+        {field("street", "Service address *", { maxLength: 200, autoComplete: "off" })}
+        {field("city", "City", { maxLength: 100 })}
+        {field("state", "State", { maxLength: 2 })}
+        {field("zip", "ZIP", { inputMode: "numeric", maxLength: 10 })}
+        <label>How they heard about us
+          <select value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })}>
+            <option value="">Not asked</option>
+            {LEAD_SOURCES.map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </label>
+      </div>
+      <ErrorBox error={add.error} />
+      <div className="row">
+        <button type="button" className="btn primary" disabled={add.busy} onClick={run}>Add the lead and carry on</button>
+        <button type="button" className="btn" onClick={onCancel}>Pick an existing customer instead</button>
+      </div>
+    </div>
+  );
+}
+
 /** New or changed estimate, laid out like Homeworks': details, lines (with visits, optional and recommended lines, cost and hours), totals with profit, terms and notes. */
 /** The company's deposit rule in words, for the form's "Company default (…)". */
 function companyDeposit(settings: any) {
@@ -57,6 +108,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
   const [customer, setCustomer] = useState<{ id: string; name: string } | null>(estimate ? { id: estimate.customer.id, name: estimate.customer.name } : preset?.customer ?? null);
   const [propertyId, setPropertyId] = useState<string>(estimate?.propertyId ?? preset?.propertyId ?? "");
   const [title, setTitle] = useState(estimate?.title ?? "");
+  const [newLead, setNewLead] = useState(false);
   const [issueDate, setIssueDate] = useState(estimate?.issueDate ?? today());
   const [validUntil, setValidUntil] = useState(estimate?.validUntil ?? "");
   const [poNumber, setPoNumber] = useState(estimate?.poNumber ?? "");
@@ -227,13 +279,19 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
         </div>
       )}
       <label>Estimate title or description (optional)<input maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="2027 lawn care program" /></label>
+      {!customer && newLead && <NewLead onCancel={() => setNewLead(false)} onAdded={(c) => { setCustomer({ id: c.id, name: c.name }); setPropertyId(c.propertyId ?? ""); setNewLead(false); }} />}
       <div className="formgrid">
         {customer ? (
           <div className="stack" style={{ gap: 4 }}>
             <span className="todo-label">Customer *</span>
             <div className="row"><strong>{customer.name}</strong>{!estimate && <button type="button" className="linkbtn" onClick={() => { setCustomer(null); setPropertyId(""); }}>Change</button>}</div>
           </div>
-        ) : <CustomerPicker label="Customer *" onPick={(c) => { setCustomer({ id: c.id, name: c.name }); setPropertyId(""); }} />}
+        ) : newLead ? null : (
+          <div className="stack" style={{ gap: 4 }}>
+            <CustomerPicker label="Customer *" onPick={(c) => { setCustomer({ id: c.id, name: c.name }); setPropertyId(""); }} />
+            <button type="button" className="linkbtn" style={{ alignSelf: "flex-start" }} onClick={() => setNewLead(true)}>+ New lead (someone who isn&apos;t in Crewdesk yet)</button>
+          </div>
+        )}
         {customer && (
           <label>Service address
             <select value={propertyId} onChange={(e) => setPropertyId(e.target.value)}>

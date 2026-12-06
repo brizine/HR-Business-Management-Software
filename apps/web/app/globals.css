@@ -1029,6 +1029,17 @@ dl.facts.totals dd { min-width: 90px; font-variant-numeric: tabular-nums; }
 .pt-logo { height: 36px; width: auto; max-width: 140px; object-fit: contain; }
 .pt-name { font-weight: 700; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pt-who { display: flex; align-items: center; gap: 12px; font-size: 14px; min-width: 0; }
+.pt-nav { display: flex; gap: 6px; margin: 0 0 12px; }
+.pt-nav a { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: inherit; text-decoration: none; font-size: 14px; font-weight: 600; }
+.pt-nav a[aria-current="page"] { background: var(--pt-accent); border-color: var(--pt-accent); color: #fff; }
+.pt-next { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pt-next-when { font-size: 24px; font-weight: 700; line-height: 1.2; margin: 2px 0; }
+.pt-h3 { font-size: 15px; margin: 14px 0 6px; }
+.pt-address { border-bottom: 1px solid var(--border); padding-bottom: 6px; margin-top: 24px; }
+.pt-rounds { list-style: none; padding: 0; margin: 10px 0 8px; }
+.pt-rounds li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 0; }
+.pt-rounds li + li { border-top: 1px solid var(--border); }
+.pt-field select { display: block; width: 100%; margin-top: 4px; }
 .pt-who .pt-muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
 .pt-test { background: var(--warn-bg); color: var(--warn); text-align: center; font-size: 13px; padding: 6px 16px; }
 .pt-staff { background: var(--info-bg); padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 14px; }

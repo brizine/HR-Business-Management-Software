@@ -2,14 +2,15 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, max, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  TRIP_CHARGE_LABEL, areaNames, asTreatedArea, customerName, daysToRenewal, formatAddress, isTreatedArea, lineAmount, lineTaxRate, nextSeasonDate, packageRenewSchema, packageSchema, packageToLines, propertyPackageSchema,
+  TRIP_CHARGE_LABEL, areaNames, asTreatedArea, cancelSchema, customerName, daysToRenewal, formatAddress, isTreatedArea, lineAmount, lineTaxRate, nextSeasonDate, packageRenewSchema, packageSchema, packageToLines, propertyPackageSchema,
   propertyPackageUpdateSchema, roundMissed, taxRateFor, withAreaNote, type PropertyPackageInput, type PackageInput, type PropertyPackageStatus,
 } from "@crewdesk/shared";
 import { tripChargeCents } from "../lib/mapCodes";
 import { liveAgreement } from "../lib/levelBilling";
 import { db } from "../db";
-import { crewMembers, crews, customers, packageLines, packages, properties, propertyAssignments, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitFormEntries, visitLines, visits } from "../db/schema";
+import { cancellations, crewMembers, crews, customers, employees, packageLines, packages, properties, propertyAssignments, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitFormEntries, visitLines, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
+import { cancelReasonFor } from "../lib/cancelling";
 import { propertyInCompany, type Tx } from "../lib/crm";
 import { fieldsFor, jobSources, newRecordCustom } from "../lib/customFields";
 import { HttpError, notFound, parse } from "../lib/errors";
@@ -93,7 +94,12 @@ async function checkCrew(companyId: string, crewId: string | null | undefined) {
 }
 
 /** A property's packages (or a customer's, or everyone on one package) with each round and the work order made for it. */
-async function enrollmentViews(companyId: string, by: { propertyId?: string; customerId?: string; packageId?: string; id?: string }) {
+/** A cancelled package's reason, as the screens show it. Null on one cancelled before reasons were asked. */
+function cancelledWhy(w?: { x: typeof cancellations.$inferSelect; first: string | null; last: string | null }) {
+  return w ? { reason: w.x.reasonLabel, effectiveDate: w.x.effectiveDate, comment: w.x.comment, by: [w.first, w.last].filter(Boolean).join(" ") || null } : null;
+}
+
+export async function enrollmentViews(companyId: string, by: { propertyId?: string; customerId?: string; packageId?: string; id?: string }) {
   const where = [eq(propertyPackages.companyId, companyId)];
   if (by.id) where.push(eq(propertyPackages.id, by.id));
   if (by.propertyId) where.push(eq(propertyPackages.propertyId, by.propertyId));
@@ -113,6 +119,9 @@ async function enrollmentViews(companyId: string, by: { propertyId?: string; cus
     .from(visits).where(inArray(visits.propertyPackageId, ids)).orderBy(desc(visits.createdAt));
   // Its renewal (next season's), if it has one.
   const next = await db.select({ id: propertyPackages.id, from: propertyPackages.renewedFromId }).from(propertyPackages).where(inArray(propertyPackages.renewedFromId, ids));
+  // Why a cancelled one was cancelled (its own reason, or its customer's or property's when it went with them).
+  const whys = await db.select({ x: cancellations, first: employees.firstName, last: employees.lastName }).from(cancellations).leftJoin(employees, eq(employees.id, cancellations.byId))
+    .where(inArray(cancellations.propertyPackageId, ids)).orderBy(desc(cancellations.createdAt));
   return rows.map(({ e, p, c, crewName, crewColor }) => {
     const mine = rounds.filter((x) => x.r.propertyPackageId === e.id).map(({ r, l, service }) => {
       const v = made.find((x) => x.propertyPackageId === e.id && x.packageRoundId === l.id);
@@ -131,7 +140,7 @@ async function enrollmentViews(companyId: string, by: { propertyId?: string; cus
     const season = years.length ? (years[0] === years[years.length - 1] ? years[0] : `${years[0]}–${years[years.length - 1]}`) : null;
     return {
       id: e.id, propertyId: e.propertyId, packageId: e.packageId, packageName: e.packageName, renewal: e.renewal, status: e.status as PropertyPackageStatus, notes: e.notes, startedOn: e.startedOn,
-      pausedAt: e.pausedAt, cancelledAt: e.cancelledAt, endedAt: e.endedAt, callToRenew: e.callToRenew, renewedFromId: e.renewedFromId, renewedIntoId: next.find((x) => x.from === e.id)?.id ?? null, season,
+      pausedAt: e.pausedAt, cancelledAt: e.cancelledAt, cancelled: e.status === "cancelled" ? cancelledWhy(whys.find((w) => w.x.propertyPackageId === e.id)) : null, endedAt: e.endedAt, callToRenew: e.callToRenew, renewedFromId: e.renewedFromId, renewedIntoId: next.find((x) => x.from === e.id)?.id ?? null, season,
       levelAgreementId: e.levelAgreementId, crew: e.crewId ? { id: e.crewId, name: crewName ?? "", color: crewColor ?? "#2563eb" } : null,
       property: { id: p.id, address: formatAddress(p), mapCode: p.mapCode }, customer: { id: c.id, name: customerName(c), phone: c.phone },
       rounds: mine, totalCents: mine.reduce((s, r) => s + r.amountCents, 0),
@@ -712,14 +721,23 @@ const routes: FastifyPluginAsync = async (app) => {
    * Pause or cancel: the rounds still on the waiting list are taken off it. Work orders that already
    * have a date (or are done, or invoiced) stay; `stillScheduled` says how many are left to look at.
    */
-  const stop = (status: "paused" | "cancelled") => async (req: { user: { companyId: string }; params: { id: string } }) => {
-    const { companyId } = req.user;
+  const stop = (status: "paused" | "cancelled") => async (req: { user: { companyId: string; sub: string }; params: { id: string }; body?: unknown }) => {
+    const { companyId, sub } = req.user;
     const e = await findEnrollment(companyId, req.params.id);
     if (e.status === "cancelled") throw new HttpError(400, "This package is already cancelled");
     if (e.status === "ended") throw new HttpError(400, "This package's season is over");
     if (e.status === "pending" && status === "paused") throw new HttpError(400, "It hasn't started: it goes on when the package is renewed. Cancel it instead if they're not coming back.");
     if (e.status === status) throw new HttpError(400, "This package is already paused");
+    // Cancelling always says why (the same reasons as making a customer inactive), from when, and anything to add.
+    const why = status === "cancelled" ? parse(cancelSchema, req.body ?? {}) : null;
+    const effectiveDate = why ? why.effectiveDate ?? (await companyToday(companyId)) : null;
     const removed = await db.transaction(async (tx) => {
+      if (why) {
+        const reason = await cancelReasonFor(tx, companyId, why);
+        await tx.insert(cancellations).values({
+          companyId, customerId: e.customerId, propertyId: e.propertyId, propertyPackageId: e.id, reasonId: reason.id, reasonLabel: reason.label, effectiveDate: effectiveDate!, comment: why.comment ?? null, byId: sub,
+        });
+      }
       await tx.update(propertyPackages).set({ status, ...(status === "paused" ? { pausedAt: new Date() } : { cancelledAt: new Date() }), updatedAt: new Date() }).where(eq(propertyPackages.id, e.id));
       return (await tx.delete(visits).where(waitingOnly(e.id)).returning({ id: visits.id })).length;
     });

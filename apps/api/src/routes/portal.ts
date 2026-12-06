@@ -2,11 +2,11 @@ import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest 
 import { randomInt } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { autopayWording, customerName, formatAddress, formatPhone, invoiceBalance, isAutopayPreference, isInactive, isOverdue, textOffersWording, textingChoices } from "@crewdesk/shared";
+import { NOTIFY_BEFORE, autopayWording, customerName, formatAddress, formatPhone, invoiceBalance, isAutopayPreference, isInactive, isOverdue, textOffersWording, textingChoices } from "@crewdesk/shared";
 import { db } from "../db";
 import { billingSettings } from "../lib/invoices";
 import { companies, creditApplications, customerContacts, customerCredits, customerPaymentMethods, customers, employees, estimates, invoiceLines, invoicePayments, invoices, paymentRefunds, portalCodes, prepayments, properties, propertyAssignments } from "../db/schema";
-import { finishSetup, makeDefault, methodView, offeredMethods, offeredView, removeMethod, setAutopay, startSetup } from "../lib/paymentMethods";
+import { billToOf, finishSetup, makeDefault, methodView, offeredMethods, offeredView, removeMethod, setAutopay, setPropertyPayment, startSetup } from "../lib/paymentMethods";
 import { authenticate, requireRole, WEB_CLIENT_HEADER, type AuthUser } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
 import { WEB_URL, sendSystemEmail } from "../lib/channels";
@@ -22,6 +22,9 @@ import { cashLeft, nextPrepaymentNumber } from "../lib/prepayments";
 import { prepaymentView } from "./prepayments";
 import { companyForPdf, pdfInvoice, sendPdf } from "./invoices";
 import { statementFile } from "../lib/statements";
+import { nextService, portalPlaces, portalServices, servicesOnly } from "../lib/portalServices";
+import { receiptFile } from "../lib/receiptPdf";
+import { notify, staffWithRole } from "../lib/notify";
 
 /**
  * The customer portal: customers sign in with a code emailed to the address on their account (no
@@ -109,6 +112,18 @@ function noStaff(v: Viewer, what: string) {
   if (v.staff) throw new HttpError(403, `You're viewing as the customer, so you can't ${what} here. The customer can, from their own sign-in.`);
 }
 
+/**
+ * A resident (a tenant) who pays for nothing is here for services only: no balance, card or payment is shown to
+ * them, and none is taken from them.
+ */
+async function payer(v: Viewer, customerId: string) {
+  if ((await servicesOnly(v.companyId, [customerId])).has(customerId)) throw new HttpError(403, "This sign-in shows the services at your address. Billing is handled by whoever pays for the property.");
+}
+
+const changeHash = (companyId: string, from: string, to: string, code: string) => sha256(`portal-email-change:${companyId}:${from}:${to}:${code}`);
+/** "j•••@example.com": enough to recognise an address without printing it in an email to another one. */
+const maskEmail = (e: string) => e.replace(/^(.).*(@.*)$/, "$1•••$2");
+
 /** A prepayment the viewer may see. */
 async function viewerPrepayment(v: Viewer, id: string) {
   if (!uuidRe.test(id)) throw new HttpError(404, "Prepayment not found");
@@ -192,9 +207,9 @@ async function offeredFor(companyId: string, invs: (typeof invoices.$inferSelect
 async function sendCode(company: typeof companies.$inferSelect, email: string) {
   // One code at a time, and no more than one email every 30 seconds.
   const [recent] = await db.select({ createdAt: portalCodes.createdAt }).from(portalCodes)
-    .where(and(eq(portalCodes.companyId, company.id), eq(portalCodes.email, email), gt(portalCodes.createdAt, new Date(Date.now() - 30_000))));
+    .where(and(eq(portalCodes.companyId, company.id), eq(portalCodes.email, email), isNull(portalCodes.changeFrom), gt(portalCodes.createdAt, new Date(Date.now() - 30_000))));
   if (recent) return;
-  await db.delete(portalCodes).where(and(eq(portalCodes.companyId, company.id), eq(portalCodes.email, email)));
+  await db.delete(portalCodes).where(and(eq(portalCodes.companyId, company.id), eq(portalCodes.email, email), isNull(portalCodes.changeFrom)));
   const code = String(randomInt(1_000_000)).padStart(6, "0");
   const link = randomToken(24);
   await db.insert(portalCodes).values({ companyId: company.id, email, codeHash: codeHash(company.id, email, code), linkHash: sha256(link), expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) });
@@ -231,7 +246,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     const body = parse(z.object({ email: emailSchema, code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code from the email"), companyId: z.string().optional().nullable() }), req.body);
     const company = await portalCompany(body.companyId);
     const [row] = await db.select().from(portalCodes)
-      .where(and(eq(portalCodes.companyId, company.id), eq(portalCodes.email, body.email), isNull(portalCodes.usedAt), gt(portalCodes.expiresAt, new Date())))
+      .where(and(eq(portalCodes.companyId, company.id), eq(portalCodes.email, body.email), isNull(portalCodes.changeFrom), isNull(portalCodes.usedAt), gt(portalCodes.expiresAt, new Date())))
       .orderBy(desc(portalCodes.createdAt)).limit(1);
     if (!row) throw new HttpError(400, "That code has expired. Ask for a new one");
     if (row.attempts >= MAX_TRIES) throw new HttpError(400, "Too many tries. Ask for a new code");
@@ -249,7 +264,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   app.post("/link", limited, async (req, reply) => {
     const { link } = parse(z.object({ link: z.string().min(10).max(200) }), req.body);
     const [used] = await db.update(portalCodes).set({ usedAt: new Date() })
-      .where(and(eq(portalCodes.linkHash, sha256(link)), isNull(portalCodes.usedAt), gt(portalCodes.expiresAt, new Date()))).returning();
+      .where(and(eq(portalCodes.linkHash, sha256(link)), isNull(portalCodes.changeFrom), isNull(portalCodes.usedAt), gt(portalCodes.expiresAt, new Date()))).returning();
     if (!used) throw new HttpError(400, "That sign-in link has expired or was already used. Ask for a new code");
     signIn(app, reply, used.companyId, used.email);
     return { ok: true };
@@ -276,11 +291,12 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     const info = await companyInfo(v.companyId);
     const today = await companyToday(v.companyId);
     const custs = await db.select().from(customers).where(inArray(customers.id, v.customerIds)).orderBy(asc(customers.number));
-    // Properties they're currently on (as bill-to or resident).
-    const props = (await db.select({ p: properties, customerId: propertyAssignments.customerId }).from(propertyAssignments)
-      .innerJoin(properties, eq(properties.id, propertyAssignments.propertyId))
-      .where(and(inArray(propertyAssignments.customerId, v.customerIds), isNull(propertyAssignments.endDate), eq(properties.status, "active"))))
-      .map((r) => ({ ...r.p, customerId: r.customerId }));
+    // Properties they're currently on (as bill-to or resident), and the card each one they pay for is set to use.
+    const places = await portalPlaces(v.companyId, v.customerIds);
+    const placeCards = places.length ? await db.select({ id: properties.id, paymentMethodId: properties.paymentMethodId }).from(properties).where(inArray(properties.id, places.map((p) => p.propertyId))) : [];
+    // Tenants: here for services only. Nothing about money is sent to their page.
+    const only = await servicesOnly(v.companyId, v.customerIds);
+    const services = await portalServices(v.companyId, v.customerIds, today);
     const invs = await db.select().from(invoices)
       .where(and(eq(invoices.companyId, v.companyId), inArray(invoices.customerId, v.customerIds), inArray(invoices.status, ["sent", "partial", "paid"])))
       .orderBy(desc(invoices.issueDate), desc(invoices.number)).limit(200);
@@ -311,21 +327,29 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     }));
     return {
       ...info,
-      viewer: { email: v.email, staff: !!v.staff },
+      viewer: { email: v.email, staff: !!v.staff, servicesOnly: custs.length > 0 && custs.every((c) => only.has(c.id)) },
+      // The next service across their properties, for the top of the page.
+      nextService: nextService(services),
       customers: custs.map((c) => {
         const open = list.filter((i) => i.customerId === c.id && i.status !== "paid");
         return {
           id: c.id, number: c.number, name: customerName(c), email: c.email, phone: c.phone,
+          servicesOnly: only.has(c.id),
+          // How they're told a visit is coming (the office can still choose per visit).
+          notifyBefore: c.notifyBefore,
           billing: { street: c.billingStreet, city: c.billingCity, state: c.billingState, zip: c.billingZip },
           balanceCents: open.reduce((s, i) => s + i.balanceCents, 0),
           overdueCents: open.filter((i) => i.overdue).reduce((s, i) => s + i.balanceCents, 0),
           creditCents: openCredit.filter((x) => x.customerId === c.id).reduce((s, x) => s + x.amountCents - x.appliedCents, 0),
           prepaidCents: pps.filter((x) => x.customerId === c.id).reduce((s, x) => s + cashLeft(x), 0),
-          properties: props.filter((p) => p.customerId === c.id).map((p) => ({ id: p.id, address: formatAddress(p) })),
+          properties: places.filter((p) => p.customerId === c.id).map((p) => ({
+            id: p.propertyId, address: p.address, role: p.role,
+            paymentMethodId: p.role === "bill_to" ? placeCards.find((x) => x.id === p.propertyId)?.paymentMethodId ?? null : null,
+          })),
           autopay: c.autopay,
           // Offers by text: whether they agreed, the number texts go to, and whether they replied STOP.
           textOffers: { on: !!c.textOffersAt, number: textNumberFor(c) ? formatPhone(textNumberFor(c)!) : null, stopped: !!c.textOptOutAt },
-          paymentMethods: savedMethods.filter((m) => m.customerId === c.id).map((m) => methodView(m, today)),
+          paymentMethods: only.has(c.id) ? [] : savedMethods.filter((m) => m.customerId === c.id).map((m) => methodView(m, today)),
         };
       }),
       invoices: list,
@@ -344,11 +368,32 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     return { ...(await companyInfo(v.companyId)), viewer: { email: v.email, staff: !!v.staff }, invoice: await invoiceDetail(v.companyId, inv) };
   });
 
+  /** The Services page: what's coming, what's been done and the program, at each property they're on. */
+  app.get("/services", async (req) => {
+    const v = await viewer(app, req);
+    const today = await companyToday(v.companyId);
+    const only = await servicesOnly(v.companyId, v.customerIds);
+    return {
+      ...(await companyInfo(v.companyId)),
+      viewer: { email: v.email, staff: !!v.staff, servicesOnly: v.customerIds.every((id) => only.has(id)) },
+      today, properties: await portalServices(v.companyId, v.customerIds, today),
+    };
+  });
+
+  /** A receipt for one of their payments (with the others made in the same charge), to keep. */
+  app.get<{ Params: { id: string } }>("/payments/:id/receipt/pdf", async (req, reply) => {
+    const v = await viewer(app, req);
+    if (!uuidRe.test(req.params.id)) throw new HttpError(404, "Receipt not found");
+    const f = await receiptFile(v.companyId, req.params.id, v.customerIds);
+    return sendPdf(reply, f.bytes, f.filename);
+  });
+
   /** Their statement: every invoice that's still unpaid, on one page. */
   app.get<{ Querystring: { customerId?: string } }>("/statement/pdf", async (req, reply) => {
     const v = await viewer(app, req);
     const id = req.query.customerId ?? v.customerIds[0];
     if (!id || !v.customerIds.includes(id)) throw new HttpError(404, "Statement not found");
+    await payer(v, id);
     const f = await statementFile(v.companyId, id);
     return sendPdf(reply, f.bytes, f.filename);
   });
@@ -414,6 +459,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     noStaff(v, "pay");
     const body = parse(z.object({ customerId: z.string().uuid(), amountCents: z.number().int().min(500, "The smallest prepayment is $5.00").max(5_000_000) }), req.body);
     if (!v.customerIds.includes(body.customerId)) throw new HttpError(404, "Not found");
+    await payer(v, body.customerId);
     if (!(await stripeConfig(v.companyId))) throw new HttpError(400, "Online payments aren't set up yet. Please call the office");
     const p = await db.transaction(async (tx) => {
       const [row] = await tx.insert(prepayments).values({
@@ -442,10 +488,12 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   });
 
   /* Cards and bank accounts on file, and autopay (for each customer account the person can see). */
-  const ownCustomer = async (req: FastifyRequest, customerId: string, what?: string) => {
+  const ownCustomer = async (req: FastifyRequest, customerId: string, what?: string, o: { money?: boolean } = { money: true }) => {
     const v = await viewer(app, req);
     if (what) noStaff(v, what);
     if (!v.customerIds.includes(customerId)) throw new HttpError(404, "Not found");
+    // Cards, bank accounts and autopay are the payer's: never a tenant's.
+    if (o.money) await payer(v, customerId);
     return v;
   };
   app.post<{ Params: { customerId: string } }>("/customers/:customerId/payment-methods/setup", async (req) => {
@@ -474,11 +522,113 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   });
   /** The customer agrees to offers and news by text, or takes that back. Their device and the wording are kept. */
   app.put<{ Params: { customerId: string } }>("/customers/:customerId/text-offers", async (req) => {
-    const v = await ownCustomer(req, req.params.customerId, "change this");
+    const v = await ownCustomer(req, req.params.customerId, "change this", { money: false });
     const { on } = parse(z.object({ on: z.boolean() }), req.body);
     if (on && !(await companyInfo(v.companyId)).texts.askOffers) throw new HttpError(400, "Please call the office to sign up for offers by text");
     const r = await setTextOffers(v.companyId, req.params.customerId, on, { source: "portal", ...deviceOf(req) });
     return { on: !!r.textOffersAt };
+  });
+
+  /** How they're told a visit is coming: a text, an email, a phone call, or not at all. */
+  app.put<{ Params: { customerId: string } }>("/customers/:customerId/reminders", async (req) => {
+    const v = await ownCustomer(req, req.params.customerId, "change this", { money: false });
+    const { notifyBefore } = parse(z.object({ notifyBefore: z.enum(NOTIFY_BEFORE) }), req.body);
+    const [c] = await db.select().from(customers).where(and(eq(customers.id, req.params.customerId), eq(customers.companyId, v.companyId)));
+    if (notifyBefore === "text" && !textNumberFor(c)) throw new HttpError(400, "Add a mobile number under Your details first, so there's a number to text");
+    if (notifyBefore === "call" && !c.phone && !c.altPhone) throw new HttpError(400, "Add a phone number under Your details first, so there's a number to call");
+    if (notifyBefore === "email" && !c.email) throw new HttpError(400, "There's no email address on this account. Please call the office");
+    await db.update(customers).set({ notifyBefore, updatedAt: new Date() }).where(eq(customers.id, c.id));
+    return { notifyBefore };
+  });
+
+  /** Which saved card or bank account pays for one of the properties they pay for (null: their default one). */
+  app.put<{ Params: { customerId: string; propertyId: string } }>("/customers/:customerId/properties/:propertyId/payment-method", async (req) => {
+    const v = await ownCustomer(req, req.params.customerId, "change which card pays for a property");
+    const { methodId } = parse(z.object({ methodId: z.string().uuid().nullable() }), req.body);
+    if (!uuidRe.test(req.params.propertyId) || (await billToOf(v.companyId, req.params.propertyId)) !== req.params.customerId) throw new HttpError(404, "Property not found");
+    if (methodId) {
+      const [m] = await db.select({ id: customerPaymentMethods.id }).from(customerPaymentMethods)
+        .where(and(eq(customerPaymentMethods.id, methodId), eq(customerPaymentMethods.companyId, v.companyId), eq(customerPaymentMethods.customerId, req.params.customerId)));
+      if (!m) throw new HttpError(400, "That card or bank account isn't on this account");
+    }
+    await setPropertyPayment(v.companyId, req.params.propertyId, { paymentMethodId: methodId }, { source: "portal", ...deviceOf(req) });
+    return { ok: true, methodId };
+  });
+
+  /**
+   * A new email address, in two steps: a code goes to the new address, and entering it proves it's theirs. Then
+   * every account (and contact) of theirs that used the old address uses the new one, they stay signed in under it,
+   * the old address gets a note saying it was changed, and the office is told.
+   */
+  app.post("/email/start", limited, async (req) => {
+    const v = await viewer(app, req);
+    noStaff(v, "change the customer's email");
+    const { email } = parse(z.object({ email: emailSchema }), req.body);
+    if (email === v.email) throw new HttpError(400, "That's the address you're signed in with already");
+    const [company] = await db.select().from(companies).where(eq(companies.id, v.companyId));
+    const mine = and(eq(portalCodes.companyId, v.companyId), eq(portalCodes.email, email), eq(portalCodes.changeFrom, v.email));
+    const [recent] = await db.select({ id: portalCodes.id }).from(portalCodes).where(and(mine, gt(portalCodes.createdAt, new Date(Date.now() - 30_000))));
+    if (recent) return { ok: true };
+    await db.delete(portalCodes).where(mine);
+    const code = String(randomInt(1_000_000)).padStart(6, "0");
+    await db.insert(portalCodes).values({ companyId: v.companyId, email, changeFrom: v.email, codeHash: changeHash(v.companyId, v.email, email, code), linkHash: sha256(randomToken(24)), expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) });
+    try {
+      await sendSystemEmail(
+        email,
+        `${code} confirms your new email address for ${company.name}`,
+        `Someone signed in to their ${company.name} account (${maskEmail(v.email)}) asked to use this email address instead.\n\nTo confirm, enter this code on the page you asked from: ${code}\n\nIt works for ${CODE_MINUTES} minutes. If this wasn't you, ignore this email and nothing changes.\n`,
+        `<p>Someone signed in to their ${esc(company.name)} account (${esc(maskEmail(v.email))}) asked to use this email address instead.</p><p>To confirm, enter this code on the page you asked from:</p>`
+          + `<p style="font-size:28px;font-weight:bold;letter-spacing:6px">${code}</p><p style="color:#667085">It works for ${CODE_MINUTES} minutes. If this wasn't you, ignore this email and nothing changes.</p>`,
+      );
+    } catch (e) {
+      console.error(`Couldn't email an email-change code: ${(e as Error).message}`);
+      throw new HttpError(400, "We couldn't send an email to that address. Check it and try again");
+    }
+    return { ok: true };
+  });
+
+  app.post("/email/confirm", limited, async (req, reply) => {
+    const v = await viewer(app, req);
+    noStaff(v, "change the customer's email");
+    const body = parse(z.object({ email: emailSchema, code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code from the email") }), req.body);
+    const [row] = await db.select().from(portalCodes)
+      .where(and(eq(portalCodes.companyId, v.companyId), eq(portalCodes.email, body.email), eq(portalCodes.changeFrom, v.email), isNull(portalCodes.usedAt), gt(portalCodes.expiresAt, new Date())))
+      .orderBy(desc(portalCodes.createdAt)).limit(1);
+    if (!row) throw new HttpError(400, "That code has expired. Ask for a new one");
+    if (row.attempts >= MAX_TRIES) throw new HttpError(400, "Too many tries. Ask for a new code");
+    if (row.codeHash !== changeHash(v.companyId, v.email, body.email, body.code)) {
+      await db.update(portalCodes).set({ attempts: row.attempts + 1 }).where(eq(portalCodes.id, row.id));
+      throw new HttpError(400, "That code isn't right. Check the newest email we sent to the new address");
+    }
+    const changed = await db.transaction(async (tx) => {
+      const [used] = await tx.update(portalCodes).set({ usedAt: new Date() }).where(and(eq(portalCodes.id, row.id), isNull(portalCodes.usedAt))).returning();
+      if (!used) throw new HttpError(400, "That code was already used. Ask for a new one");
+      const own = await tx.update(customers).set({ email: body.email, updatedAt: new Date() })
+        .where(and(eq(customers.companyId, v.companyId), inArray(customers.id, v.customerIds), sql`lower(${customers.email}) = ${v.email}`)).returning();
+      const contacts = await tx.update(customerContacts).set({ email: body.email })
+        .where(and(eq(customerContacts.companyId, v.companyId), inArray(customerContacts.customerId, v.customerIds), sql`lower(${customerContacts.email}) = ${v.email}`)).returning({ customerId: customerContacts.customerId });
+      return { own, contacts };
+    });
+    for (const c of changed.own) if (c.bigcapitalCustomerId) queueBillingSync(() => syncCustomer(v.companyId, c.id));
+    signIn(app, reply, v.companyId, body.email);
+    const [company] = await db.select().from(companies).where(eq(companies.id, v.companyId));
+    // The old address hears about it, in case it wasn't them.
+    sendSystemEmail(
+      v.email,
+      `Your email address for ${company.name} was changed`,
+      `The email address on your ${company.name} account was changed to ${maskEmail(body.email)}. Sign-in codes and our emails go there from now on.\n\nIf you didn't do this, call us${company.phone ? ` at ${company.phone}` : ""} straight away.\n`,
+      `<p>The email address on your ${esc(company.name)} account was changed to ${esc(maskEmail(body.email))}. Sign-in codes and our emails go there from now on.</p><p>If you didn't do this, call us${company.phone ? ` at ${esc(company.phone)}` : ""} straight away.</p>`,
+    ).catch((e) => console.error(`Couldn't tell the old address about an email change: ${(e as Error).message}`));
+    const ids = [...new Set([...changed.own.map((c) => c.id), ...changed.contacts.map((c) => c.customerId)])];
+    // Their own account first, then any they're a contact on.
+    const found = await db.select().from(customers).where(inArray(customers.id, ids.length ? ids : v.customerIds));
+    const names = (ids.length ? ids : v.customerIds).map((id) => found.find((c) => c.id === id)).filter((c) => !!c).map((c) => customerName(c));
+    notify(v.companyId, await staffWithRole(v.companyId, "manager", "customers"), {
+      category: "customers", title: `${names[0] ?? "A customer"} changed their email address in the portal`,
+      body: `From ${v.email} to ${body.email}${names.length > 1 ? ` (on ${names.length} accounts)` : ""}. They confirmed it with a code sent to the new address.`,
+      link: ids[0] ? { screen: "customer", id: ids[0] } : undefined,
+    });
+    return { ok: true, email: body.email };
   });
 };
 

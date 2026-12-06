@@ -1,0 +1,32 @@
+"use client";
+import { useEffect, useState } from "react";
+import { ApiError, api } from "@/lib/api";
+import { PortalFrame, SignOut, StaffBanner, type PortalCompany } from "@/components/portal";
+import { PortalNav, PropertyServices, type PortalProperty } from "@/components/portal-services";
+
+type Services = { company: PortalCompany; viewer: { email: string; staff: boolean; servicesOnly: boolean }; today: string; properties: PortalProperty[] };
+
+/** The portal's Services page: what's coming, the program and its rounds, and what's been done, property by property. */
+export default function PortalServicesPage() {
+  const [data, setData] = useState<Services | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api<Services>("/portal/services").then(setData, (e) => {
+      if (e instanceof ApiError && e.status === 401) window.location.href = "/portal";
+      else setError((e as Error).message);
+    });
+  }, []);
+  if (error) return <PortalFrame company={null}><div className="pt-card"><p className="pt-note bad">{error}</p></div></PortalFrame>;
+  if (!data) return <PortalFrame company={null}><p className="pt-muted">Loading…</p></PortalFrame>;
+  const staff = data.viewer.staff;
+  return (
+    <PortalFrame company={data.company} question="Questions about a service?" right={<div className="pt-who">{!staff && <span className="pt-muted">{data.viewer.email}</span>}<SignOut staff={staff} /></div>}>
+      {staff && <StaffBanner name="this customer" />}
+      <PortalNav here="services" />
+      <h1 className="pt-h1">Your Services</h1>
+      {data.properties.length
+        ? data.properties.map((p) => <PropertyServices key={p.id} p={p} only={data.properties.length === 1} />)
+        : <div className="pt-card"><p className="pt-muted" style={{ margin: 0 }}>There&apos;s no service address on your account right now. Call us if that isn&apos;t right.</p></div>}
+    </PortalFrame>
+  );
+}

@@ -140,7 +140,7 @@ async function detect(cond: AutomationCond, a: Automation, co: Co, now: Date): P
     case "customer_inactive": {
       const rows = await db.select({ id: cancellations.id, customerId: cancellations.customerId, at: cancellations.createdAt }).from(cancellations)
         .innerJoin(customers, eq(customers.id, cancellations.customerId))
-        .where(and(eq(cancellations.companyId, co.id), gte(cancellations.createdAt, since), eq(customers.status, "cancelled"), isNull(cancellations.reactivatedAt)));
+        .where(and(eq(cancellations.companyId, co.id), gte(cancellations.createdAt, since), eq(customers.status, "cancelled"), isNull(cancellations.reactivatedAt), isNull(cancellations.propertyPackageId)));
       return out(rows, "customer", (r) => `customer:${r.customerId}:cancelled:${localParts(r.at ?? now, co.tz).date}`, (r) => r.customerId);
     }
     case "tag_added": case "tag_removed": {

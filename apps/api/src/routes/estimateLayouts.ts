@@ -26,15 +26,15 @@ const view = async (r: Row, n?: number) => ({ id: r.id, name: r.name, design: aw
 
 /** A made-up estimate to preview a design with: a season program, an add-on package and an add-on service. */
 function sample(design: EmailDesign, offer: boolean): PdfEstimate {
-  const round = (d: string) => ({ description: d, quantity: 1, unitPriceCents: 5200, visits: 1, taxRate: 0, amountCents: 5200, optional: false, included: true, recommended: false, packageId: "p1", packageName: "Eco Lawn Program" });
-  const shrub = (d: string) => ({ description: d, quantity: 1, unitPriceCents: 6500, visits: 1, taxRate: 0, amountCents: 6500, optional: true, included: false, recommended: true, packageId: "p2", packageName: "Tree & Shrub Program" });
+  const round = (d: string, timing: string) => ({ description: d, quantity: 1, unitPriceCents: 5200, visits: 1, taxRate: 0, amountCents: 5200, optional: false, included: true, recommended: false, packageId: "p1", packageName: "Eco Lawn Program", timing });
+  const shrub = (d: string, timing: string) => ({ description: d, quantity: 1, unitPriceCents: 6500, visits: 1, taxRate: 0, amountCents: 6500, optional: true, included: false, recommended: true, packageId: "p2", packageName: "Tree & Shrub Program", timing });
   const year = new Date().getFullYear() + 1;
   return {
     number: 1001, status: "sent", issueDate: `${year - 1}-11-30`, validUntil: `${year}-01-31`, poNumber: null, title: `Your ${year} Lawn Program`,
     customerName: "Pat Sample", customerNumber: 1042, billTo: ["12 Elm St", "Norman, OK 73069"], serviceAddress: "12 Elm St, Norman, OK 73069",
     lines: [
-      round("Early Spring"), round("Late Spring"), round("Summer"), round("Fall"),
-      shrub("Spring shrubs"), shrub("Summer shrubs"), shrub("Fall shrubs"),
+      round("Early Spring", "Feb to Mar"), round("Late Spring", "Apr to May"), round("Summer", "Jun to Jul"), round("Fall", "Sep to Oct"),
+      shrub("Spring shrubs", "Mar to Apr"), shrub("Summer shrubs", "Jun to Jul"), shrub("Fall shrubs", "Sep to Oct"),
       { description: "Grub control", quantity: 1, unitPriceCents: 8500, visits: 1, taxRate: 0, amountCents: 8500, optional: true, included: false, recommended: false },
     ],
     subtotalCents: 20800, discountCents: 0, discountPercent: 0, taxCents: 0, totalCents: 20800, taxName: "Sales tax",

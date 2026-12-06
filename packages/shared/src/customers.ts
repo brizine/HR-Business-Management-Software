@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { optionalTaxRateSchema } from "./tax";
 import { normalizePhone } from "./phone";
+import { formatMoney } from "./money";
 
 /**
  * Customers and properties (Phase 1 of the customer system). A property is its own record, assigned
@@ -295,11 +296,66 @@ export function contactChannel(c: ContactReach): FormOfContact | null {
 }
 
 export const cancelSchema = z.object({
-  reasonId: z.string().uuid({ message: "Choose a reason" }),
+  reasonId: z.string({ required_error: "Choose a reason", invalid_type_error: "Choose a reason" }).uuid({ message: "Choose a reason" }),
   effectiveDate: isoDate.optional(),
   comment: optText(2000),
 });
 export type CancelInput = z.infer<typeof cancelSchema>;
+
+/**
+ * What making a customer or a property inactive ends with it, and what stays for the office to look at. Kept on the
+ * cancellation, and shown before it's confirmed.
+ */
+export type CancelEffects = {
+  /** Open work orders dated after the effective date: taken off the schedule. */
+  scheduled: number;
+  /** Open work orders with no date: taken off the waiting list. */
+  waiting: number;
+  /** Open work orders that stay: started, dated on or before the effective date, or on an invoice. */
+  kept: number;
+  /** Packages cancelled (with the same reason). */
+  packages: number;
+  /** Repeating work orders that make no more. */
+  series: number;
+  /** Level billing plans cancelled: no more invoices, and each goes to settle up. */
+  levelBilling: number;
+  /** Automatic payments were on and are off now. */
+  autopayOff: boolean;
+  /** Money still on their account: never refunded automatically, listed for the office to decide. */
+  prepaidCents: number;
+  creditCents: number;
+};
+export const NO_CANCEL_EFFECTS: CancelEffects = { scheduled: 0, waiting: 0, kept: 0, packages: 0, series: 0, levelBilling: 0, autopayOff: false, prepaidCents: 0, creditCents: 0 };
+
+/** Adds up what several cancellations ended (a bulk cancel). */
+export function addCancelEffects(a: CancelEffects, b: CancelEffects): CancelEffects {
+  return {
+    scheduled: a.scheduled + b.scheduled, waiting: a.waiting + b.waiting, kept: a.kept + b.kept, packages: a.packages + b.packages, series: a.series + b.series,
+    levelBilling: a.levelBilling + b.levelBilling, autopayOff: a.autopayOff || b.autopayOff, prepaidCents: a.prepaidCents + b.prepaidCents, creditCents: a.creditCents + b.creditCents,
+  };
+}
+
+/**
+ * The effects in words. `ended`: what goes with them ("3 scheduled work orders"). `notes`: what stays and why (open
+ * work orders that are kept, money on the account).
+ */
+export function cancelEffectsText(e: CancelEffects): { ended: string[]; notes: string[] } {
+  const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  const ended = [
+    e.scheduled > 0 && `${n(e.scheduled, "scheduled work order")} (dated after the effective date)`,
+    e.waiting > 0 && `${n(e.waiting, "work order")} on the waiting list`,
+    e.packages > 0 && n(e.packages, "package"),
+    e.series > 0 && `${n(e.series, "repeating work order")} (no more are made)`,
+    e.levelBilling > 0 && `${n(e.levelBilling, "level billing plan")} (no more invoices; it goes to settle up)`,
+    e.autopayOff && "Automatic payments (autopay is turned off)",
+  ].filter((x): x is string => !!x);
+  const money = [e.prepaidCents > 0 && `${formatMoney(e.prepaidCents)} prepaid`, e.creditCents > 0 && `${formatMoney(e.creditCents)} credit`].filter((x): x is string => !!x);
+  const notes = [
+    e.kept > 0 && `${n(e.kept, "open work order stays", "open work orders stay")}: started, dated on or before the effective date, or on an invoice.`,
+    money.length > 0 && `${money.join(" and ")} ${money.length > 1 ? "stay" : "stays"} on their account. Nothing is refunded automatically: it's listed under Billing → Payments → Needs attention for you to decide.`,
+  ].filter((x): x is string => !!x);
+  return { ended, notes };
+}
 
 export const cancelReasonSchema = z.object({
   label: z.string().trim().min(1, "Enter the reason").max(100),

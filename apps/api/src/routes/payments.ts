@@ -1,8 +1,9 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { PREFERRED_PAYMENTS, takePaymentSchema } from "@crewdesk/shared";
+import { PREFERRED_PAYMENTS, customerName, takePaymentSchema } from "@crewdesk/shared";
 import { db } from "../db";
 import { authenticate, requireRole } from "../lib/auth";
+import { cancelledWithMoney, setCancelMoneyHandled } from "../lib/cancelling";
 import { customerInCompany } from "../lib/crm";
 import { HttpError, parse } from "../lib/errors";
 import { accountSummary, listPayments, payerContext, paymentDetail, searchPayers, startNewCard, takePayment } from "../lib/payments";
@@ -13,6 +14,13 @@ import { failedPayments, methodsToWatch } from "../lib/paymentRetry";
 
 const AREA = "customers" as const;
 const id = z.string().uuid();
+
+/** Inactive customers with money still on their account, by name, for the "needs attention" list. */
+async function cancelledMoney(companyId: string) {
+  return (await cancelledWithMoney(companyId, db)).map((r) => ({
+    customerId: r.customerId, number: r.number, name: customerName(r), reason: r.reason, effectiveDate: r.effectiveDate, prepaidCents: Number(r.prepaidCents), creditCents: Number(r.creditCents),
+  }));
+}
 
 /**
  * Billing → Payments and the Add Payment box (managers in Customers & billing): find who's paying, see what they
@@ -47,15 +55,27 @@ const routes: FastifyPluginAsync = async (app) => {
    */
   app.get<{ Querystring: { limit?: string } }>("/attention", async (req) => {
     const { companyId } = req.user;
-    const [failed, methods, retry] = await Promise.all([failedPayments(companyId, { limit: Math.min(500, Number(req.query.limit) || 200) }), methodsToWatch(companyId), retryAutomation(companyId)]);
-    return { failed, methods, retry };
+    const [failed, methods, retry, cancelled] = await Promise.all([
+      failedPayments(companyId, { limit: Math.min(500, Number(req.query.limit) || 200) }), methodsToWatch(companyId), retryAutomation(companyId), cancelledMoney(companyId),
+    ]);
+    return { failed, methods, retry, cancelled };
   });
 
   /** How many of each (the badge on the tab). */
   app.get("/attention/count", async (req) => {
     const { companyId } = req.user;
-    const [failed, methods] = await Promise.all([failedPayments(companyId, { limit: 1 }), methodsToWatch(companyId)]);
-    return { failed: failed.total, expiring: methods.expiring.length, expired: methods.expired.length, failedMethods: methods.failed.filter((m) => !m.expired).length };
+    const [failed, methods, cancelled] = await Promise.all([failedPayments(companyId, { limit: 1 }), methodsToWatch(companyId), cancelledMoney(companyId)]);
+    return { failed: failed.total, expiring: methods.expiring.length, expired: methods.expired.length, failedMethods: methods.failed.filter((m) => !m.expired).length, cancelled: cancelled.length };
+  });
+
+  /**
+   * An inactive customer's money left on the account (prepaid or credit): the office decided (refunded it, or it
+   * stays for when they come back), so it's off the list. `handled: false` puts it back.
+   */
+  app.post<{ Params: { id: string } }>("/attention/cancelled/:id/handled", async (req) => {
+    const { handled } = parse(z.object({ handled: z.boolean().default(true) }), req.body ?? {});
+    if (!z.string().uuid().safeParse(req.params.id).success || !(await setCancelMoneyHandled(db, req.user.companyId, req.params.id, req.user.sub, handled))) throw new HttpError(404, "Customer not found");
+    return { ok: true };
   });
 
   /** Dealt with (called the customer, say): off the list until another payment on that invoice fails. `handled: false` puts it back. */

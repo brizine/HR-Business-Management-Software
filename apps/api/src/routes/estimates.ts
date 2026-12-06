@@ -4,7 +4,7 @@ import { z } from "zod";
 import {
   ESTIMATE_STATUSES, ESTIMATE_STATUS_LABELS, customerName, estimateLineAmount, estimateResponseSchema, estimateSchema, estimateTotals, formatAddress,
   formatMoney, isAutopayPreference, lineAreaValues, lineIncluded, sendEstimateSchema, type EstimateInput, type EstimateResponse, type SendEstimateInput,
-  systemTemplate, toE164, prepayDiscountCents, prepaySavingsText, packageGroupFlags,
+  systemTemplate, toE164, prepayDiscountCents, prepaySavingsText, packageGroupFlags, roundTiming,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customers, employees, estimateLines, estimates, invoiceLines, invoices, packageLines, packages, prepayOffers, properties, visits } from "../db/schema";
@@ -100,6 +100,10 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
   const addr = new Map(props.map((p) => [p.id, formatAddress(p)]));
   const pkgIds = [...new Set(lines.map((l) => l.packageId).filter((x): x is string => !!x))];
   const pkgs = pkgIds.length ? await db.select({ id: packages.id, name: packages.name }).from(packages).where(inArray(packages.id, pkgIds)) : [];
+  // Roughly when each package round is done ("Feb to Mar"), from the round's window: months only, never a promised day.
+  const roundIds = [...new Set(lines.map((l) => l.packageRoundId).filter((x): x is string => !!x))];
+  const windows = roundIds.length ? await db.select({ id: packageLines.id, startDate: packageLines.startDate, endDate: packageLines.endDate }).from(packageLines).where(inArray(packageLines.id, roundIds)) : [];
+  const timing = new Map(windows.map((w) => [w.id, roundTiming(w.startDate, w.endDate)]));
   const chosen = chosenSet(e);
   const totals = estimateTotals(lines, e.discountPercent, chosen);
   const today = await companyToday(e.companyId);
@@ -127,6 +131,7 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
       quantity: l.quantity, unitPriceCents: l.unitPriceCents, visits: l.visits, taxRate: l.taxRate, amountCents: l.amountCents,
       optional: l.optional, selected: l.selected, recommended: l.recommended, included: lineIncluded(l, chosen),
       packageId: l.packageId, packageRoundId: l.packageRoundId, packageName: pkgs.find((p) => p.id === l.packageId)?.name ?? null,
+      timing: l.packageRoundId ? timing.get(l.packageRoundId) ?? null : null,
       ...(opts.office ? { incomeAccountCode: l.incomeAccountCode, costCents: l.costCents, costAuto: l.costAuto, budgetedHours: l.budgetedHours, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt, treatedArea: l.treatedArea } : {}),
     })),
   };
@@ -394,7 +399,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const e = await find(req.user.companyId, req.params.id);
     if (e.visitId || e.invoiceId) throw new HttpError(400, "It's already been made into a work order or invoice");
     const u = await recordResponse(e, r, { employeeId: req.user.sub });
-    return estimateView(await find(req.user.companyId, u.id), { office: true });
+    return { ...(await estimateView(await find(req.user.companyId, u.id), { office: true })), becameCustomer: u.becameCustomer };
   });
 
   /**

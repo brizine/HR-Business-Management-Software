@@ -2,14 +2,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
-import { PROPERTY_ROLE_LABELS, formatAddress, formatPhone, statusWord, type PropertyRole } from "@crewdesk/shared";
+import { PROPERTY_ROLE_LABELS, cancelEffectsText, formatAddress, formatPhone, statusWord, type CancelEffects, type PropertyRole } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { LinkedTodos } from "@/components/todos";
 import { LinkedVisits } from "@/components/visits";
 import { Badge, ErrorBox, PageHead } from "@/components/ui";
-import { CancelForm, CustomerPicker, PropertyFields, propertyBody, propertyFormValue, useTags } from "@/components/customers";
+import { CancelEffectsList, CancelForm, CustomerPicker, PropertyFields, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { CreditForm } from "@/components/credits";
 import { PropertyBox } from "@/components/property-box";
 import { AccountPanel, ReachButtons } from "@/components/customer-page";
@@ -25,6 +25,8 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
   const { can } = useAuth();
   const router = useRouter();
   const { tags } = useTags();
+  // Made inactive: its work orders and packages went with it, so that box is read again.
+  const [endedVersion, setEndedVersion] = useState(0);
   const property = useApi<any>(`/properties/${id}`);
   const [editing, setEditing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -33,6 +35,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
   const [showPast, setShowPast] = useState(false);
   const [crediting, setCrediting] = useState(false);
   const [creditNote, setCreditNote] = useState<string | null>(null);
+  const [cancelNote, setCancelNote] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [panel, setPanel] = useState<null | "email" | "template" | "text">(null);
   const [paying, setPaying] = useState(false);
@@ -99,7 +102,17 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
       )}
       {panel === "text" && billTo && <CopyPhones selection={{ ids: [billTo.customerId] }} onClose={() => setPanel(null)} />}
       {paying && billTo && <AddPaymentModal start={{ customerId: billTo.customerId, propertyId: id }} onClose={() => setPaying(false)} onDone={(m) => { setPaying(false); setCreditNote(m); setAcctVersion((v) => v + 1); }} />}
-      {cancelling && <CancelForm what="property" onClose={() => setCancelling(false)} onSubmit={async (body) => { await api(`/properties/${id}/cancel`, { body }); property.reload(); }} />}
+      {cancelNote && <p className="notice" role="status">{cancelNote} <button type="button" className="linkbtn" onClick={() => setCancelNote(null)}>OK</button></p>}
+      {cancelling && (
+        <CancelForm what="property" preview={`/properties/${id}/cancel-preview`} onClose={() => setCancelling(false)}
+          note="Only this property: the customer stays active, and so do their other properties. Work orders already done, started, or dated on or before the effective date are left alone."
+          onSubmit={async (body) => {
+            const r = await api<{ effects: CancelEffects }>(`/properties/${id}/cancel`, { body });
+            const { ended, notes } = cancelEffectsText(r.effects);
+            setCancelNote(["This property is inactive.", ended.length ? `Ended: ${ended.join("; ")}.` : "", ...notes].filter(Boolean).join(" "));
+            property.reload(); setEndedVersion((v) => v + 1);
+          }} />
+      )}
       {crediting && billTo && (
         <>
           <p className="muted" style={{ margin: "0 0 6px" }}>Credit for <strong>{billTo.name}</strong> (the bill-to), for this property&apos;s invoices.</p>
@@ -127,20 +140,33 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
             </div>
             {!billTo && <p className="warn-text">No bill-to yet: nobody gets invoices for this property.</p>}
             {addingContact && <ContactForm propertyId={id} onDone={(saved) => { setAddingContact(false); if (saved) property.reload(); }} />}
-            {assigning && <AssignPerson propertyId={id} hasBillTo={!!billTo} own={[p.billingEmail ? `bill to email (${p.billingEmail})` : null, p.paymentMethodId ? "card" : null, p.preferredPayment ? "preferred payment" : null, p.cardExemptAt ? "“don’t require a card on file” switch" : null].filter((x): x is string => !!x)} exclude={current.map((a: any) => a.customerId)} onDone={() => { setAssigning(false); property.reload(); }} />}
+            {assigning && <AssignPerson propertyId={id} hasBillTo={!!billTo} own={[p.billingEmail ? `bill to email (${p.billingEmail})` : null, p.paymentMethodId ? "card" : null, p.preferredPayment ? "preferred payment" : null, p.cardExemptAt ? "“don’t require a card on file” switch" : null].filter((x): x is string => !!x)} current={current.map((a: any) => ({ customerId: a.customerId, role: a.role }))} onDone={() => { setAssigning(false); property.reload(); }} />}
             <ul className="plain-list" style={{ marginTop: 12 }}>
-              {current.map((a: any) => (
-                <li key={a.assignmentId}>
-                  <span className={`badge ${a.role === "bill_to" ? "ok" : ""}`}>{PROPERTY_ROLE_LABELS[a.role as PropertyRole]}</span>{" "}
-                  <Link href={`/customers/${a.customerId}`}><strong>{a.name}</strong></Link> <span className="muted">since {fmtDate(a.startDate)}</span>
-                  <div className="muted">{[a.email, a.phone && formatPhone(a.phone)].filter(Boolean).join(" · ")}</div>
-                  {a.role === "resident" && (
-                    <button className="btn" style={{ marginTop: 4 }} disabled={action.busy} onClick={() => confirm(`${a.name} no longer lives here?`) && action.run(async () => {
-                      await api(`/properties/${id}/assignments/${a.assignmentId}/end`, { body: {} }); property.reload();
-                    })}>Moved out</button>
-                  )}
-                </li>
-              ))}
+              {/* The bill-to who also lives here is one row saying both, not two. */}
+              {current.filter((a: any) => !(a.role === "resident" && a.customerId === billTo?.customerId)).map((a: any) => {
+                const livesHere = a.role === "bill_to" ? current.find((x: any) => x.role === "resident" && x.customerId === a.customerId) : null;
+                return (
+                  <li key={a.assignmentId} data-person={a.role}>
+                    <span className={`badge ${a.role === "bill_to" ? "ok" : ""}`}>{PROPERTY_ROLE_LABELS[a.role as PropertyRole]}</span>{livesHere && <> <span className="badge" data-also-resident>Resident</span></>}{" "}
+                    <Link href={`/customers/${a.customerId}`}><strong>{a.name}</strong></Link> <span className="muted">since {fmtDate(a.startDate)}</span>
+                    <div className="muted">{[a.email, a.phone && formatPhone(a.phone)].filter(Boolean).join(" · ")}</div>
+                    {a.role === "resident" && (
+                      <button className="btn" style={{ marginTop: 4 }} disabled={action.busy} onClick={() => confirm(`${a.name} no longer lives here?`) && action.run(async () => {
+                        await api(`/properties/${id}/assignments/${a.assignmentId}/end`, { body: {} }); property.reload();
+                      })}>Moved out</button>
+                    )}
+                    {a.role === "bill_to" && active && (livesHere ? (
+                      <button className="btn" style={{ marginTop: 4 }} disabled={action.busy} title="They still pay for this property; they just aren't listed as living in it" onClick={() => confirm(`${a.name} no longer lives here? They stay its bill-to.`) && action.run(async () => {
+                        await api(`/properties/${id}/assignments/${livesHere.assignmentId}/end`, { body: {} }); property.reload();
+                      })}>Doesn&apos;t live here</button>
+                    ) : (
+                      <button className="btn" style={{ marginTop: 4 }} disabled={action.busy} title="They pay for this property and live in it: lists them as its resident too" onClick={() => action.run(async () => {
+                        await api(`/properties/${id}/assign`, { body: { customerId: a.customerId, role: "resident" } }); property.reload();
+                      })}>Also lives here</button>
+                    ))}
+                  </li>
+                );
+              })}
               {contacts.map((c) => <ContactRow key={c.id} propertyId={id} contact={c} canEdit={active} onChanged={property.reload} />)}
             </ul>
             {past.length + pastContacts.length > 0 && (
@@ -163,7 +189,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
         </>
       )}
       <div style={{ marginTop: 16 }}>
-        <LinkedVisits propertyId={id} />
+        <LinkedVisits key={`wo-${endedVersion}`} propertyId={id} />
         <LinkedTodos propertyId={id} customer={(billTo ?? current[0]) ? { id: (billTo ?? current[0]).customerId, name: (billTo ?? current[0]).name } : null} />
       </div>
       {p.cancellations.length > 0 && (
@@ -174,6 +200,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
               <li key={x.id}>
                 <strong>{x.reasonLabel}</strong> <span className="muted">effective {fmtDate(x.effectiveDate)}{x.reactivatedAt ? ` · reactivated ${fmtDate(x.reactivatedAt)}` : ""}</span>
                 {x.comment && <div>{x.comment}</div>}
+                <CancelEffectsList effects={x.effects} />
               </li>
             ))}
           </ul>
@@ -196,7 +223,7 @@ function EditProperty({ property, tags, onDone }: { property: any; tags: any[]; 
 }
 
 /** Puts a customer on the property: as the new bill-to (the old one's time ends) or as a resident. */
-function AssignPerson({ propertyId, hasBillTo, own, exclude, onDone }: { propertyId: string; hasBillTo: boolean; own: string[]; exclude: string[]; onDone: () => void }) {
+function AssignPerson({ propertyId, hasBillTo, own, current, onDone }: { propertyId: string; hasBillTo: boolean; own: string[]; /** Who's on the property now: someone can be added in the role they don't have yet (a bill-to who also lives here). */ current: { customerId: string; role: string }[]; onDone: () => void }) {
   const [who, setWho] = useState<{ id: string; name: string } | null>(null);
   const [role, setRole] = useState<"bill_to" | "resident">(hasBillTo ? "resident" : "bill_to");
   const [startDate, setStartDate] = useState("");
@@ -208,7 +235,7 @@ function AssignPerson({ propertyId, hasBillTo, own, exclude, onDone }: { propert
       run(async () => { await api(`/properties/${propertyId}/assign`, { body: { customerId: who.id, role, ...(startDate ? { startDate } : {}) } }); onDone(); });
     }}>
       {who ? <div className="row"><strong>{who.name}</strong><button type="button" className="btn" onClick={() => setWho(null)}>Change</button></div>
-        : <CustomerPicker onPick={setWho} exclude={exclude} label="Customer (someone who isn't a customer, such as a tenant, goes under Add contact)" />}
+        : <CustomerPicker onPick={setWho} exclude={current.filter((a) => a.role === role).map((a) => a.customerId)} label="Customer (someone who isn't a customer, such as a tenant, goes under Add contact)" />}
       <div className="formgrid">
         <label>As the
           <select value={role} onChange={(e) => setRole(e.target.value as "bill_to" | "resident")}>
@@ -219,6 +246,8 @@ function AssignPerson({ propertyId, hasBillTo, own, exclude, onDone }: { propert
         <label>Starting<input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} /></label>
       </div>
       {role === "bill_to" && hasBillTo && <p className="muted" style={{ margin: 0 }}>The current bill-to&apos;s time ends the day before. Past invoices stay with them; the property&apos;s history stays with the property.{own.length ? ` This property's own ${own.length > 1 ? `${own.slice(0, -1).join(", ")} and ${own[own.length - 1]}` : own[0]} belonged to the current bill-to and will be cleared, so its invoices go to the new one.` : ""}</p>}
+      {who && current.some((a) => a.customerId === who.id && a.role !== role) && <p className="muted" style={{ margin: 0 }}>{who.name} is already this property&apos;s {role === "bill_to" ? "resident" : "bill-to"}. They&apos;ll be both.</p>}
+      {who && current.some((a) => a.customerId === who.id && a.role === role) && <p className="warn-text" style={{ margin: 0 }}>{who.name} is already this property&apos;s {role === "bill_to" ? "bill-to" : "resident"}.</p>}
       <ErrorBox error={error} />
       <div className="row"><button className="btn primary" disabled={busy || !who}>Add</button><button type="button" className="btn" onClick={onDone}>Cancel</button></div>
     </form>

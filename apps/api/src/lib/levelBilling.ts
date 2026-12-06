@@ -371,21 +371,24 @@ async function dropDrafts(tx: Tx, a: Agreement) {
 
 /** Stops it: no more invoices, unsent drafts deleted, its open work orders invoiced as usual. Then it's settled up. */
 export async function cancelAgreement(companyId: string, id: string) {
-  return db.transaction(async (tx) => {
-    const a = await lockAgreement(tx, companyId, id);
-    if (a.status === "cancelled" || a.status === "ended") throw new HttpError(400, settledText(a));
-    const dropped = await dropDrafts(tx, a);
-    const moved = await moveLinks(tx, a, null);
-    // Billed and done come out even (nothing billed, nothing done): nothing to settle, so it's settled now.
-    const billed = await billedSoFar(tx, a);
-    const work = levelWorkValue(terms(a), (await workDone(tx, a)).done);
-    const even = billed.netCents === work.totalCents;
-    await tx.update(levelBillingAgreements).set({
-      status: "cancelled", cancelledAt: new Date(), billedCount: a.billedCount - dropped, updatedAt: new Date(),
-      ...(even ? { settledAt: new Date(), settlement: { kind: "none" as const, amountCents: 0, diffCents: 0, note: "Nothing to settle: billed and done came out even.", by: null } } : {}),
-    }).where(eq(levelBillingAgreements.id, a.id));
-    return { id: a.id, draftsDeleted: dropped, workOrdersBackToInvoicing: moved, settled: even };
-  });
+  return db.transaction((tx) => cancelAgreementIn(tx, companyId, id));
+}
+
+/** The same, inside a transaction that's already open (its customer or property being made inactive). */
+export async function cancelAgreementIn(tx: Tx, companyId: string, id: string) {
+  const a = await lockAgreement(tx, companyId, id);
+  if (a.status === "cancelled" || a.status === "ended") throw new HttpError(400, settledText(a));
+  const dropped = await dropDrafts(tx, a);
+  const moved = await moveLinks(tx, a, null);
+  // Billed and done come out even (nothing billed, nothing done): nothing to settle, so it's settled now.
+  const billed = await billedSoFar(tx, a);
+  const work = levelWorkValue(terms(a), (await workDone(tx, a)).done);
+  const even = billed.netCents === work.totalCents;
+  await tx.update(levelBillingAgreements).set({
+    status: "cancelled", cancelledAt: new Date(), billedCount: a.billedCount - dropped, updatedAt: new Date(),
+    ...(even ? { settledAt: new Date(), settlement: { kind: "none" as const, amountCents: 0, diffCents: 0, note: "Nothing to settle: billed and done came out even.", by: null } } : {}),
+  }).where(eq(levelBillingAgreements.id, a.id));
+  return { id: a.id, draftsDeleted: dropped, workOrdersBackToInvoicing: moved, settled: even };
 }
 
 /** Deletes it, only while none of its invoices has been sent; its work orders go back to being invoiced. */
