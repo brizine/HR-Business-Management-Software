@@ -3086,7 +3086,63 @@ export const propertyPackageRounds = pgTable(
   (t) => [primaryKey({ columns: [t.propertyPackageId, t.roundId] })],
 );
 
-/** Each change to a round's price on a property's package: for good ("permanent") or for this season ("temporary"). */
+/**
+ * One price change made for every property on a package at once (Resources → Packages → Change prices): what was
+ * asked for, how much it changed, and the notice to the customers when one was sent with it.
+ */
+export const packagePriceRuns = pgTable(
+  "package_price_runs",
+  {
+    id: id(),
+    companyId: companyId(),
+    packageId: uuid("package_id").references(() => packages.id, { onDelete: "set null" }),
+    /** The package's name at the time. */
+    packageName: text("package_name").notNull(),
+    /** "permanent" (from now on), "renewal" (from next season) or "temporary" (this season only). */
+    kind: text("kind").notNull(),
+    /** "percent" or "amount", and how much: a percentage, or cents a round. */
+    changeBy: text("change_by").notNull(),
+    value: doublePrecision("value").notNull(),
+    /** What prices were rounded to, in cents. */
+    roundTo: integer("round_to").notNull().default(1),
+    /** The rounds it was for, by name (null: every round). */
+    roundNames: text("round_names").array(),
+    properties: integer("properties").notNull().default(0),
+    rounds: integer("rounds").notNull().default(0),
+    workOrders: integer("work_orders").notNull().default(0),
+    /** The notice's wording ({ subject, intro, outro, text }) when the customers were told; null when they weren't. */
+    notice: jsonb("notice").$type<{ subject: string; intro: string; outro: string; text: string } | null>(),
+    byId: uuid("by_id").references(() => employees.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("package_price_runs_idx").on(t.companyId, t.packageId, t.createdAt)],
+);
+
+/**
+ * A notice about a price change, one per customer: what changed for them (kept as it was at the time), how it went
+ * ("queued", "sending", "sent", "skipped": no way to reach them, or "failed") and where to.
+ */
+export const packagePriceNotices = pgTable(
+  "package_price_notices",
+  {
+    id: id(),
+    companyId: companyId(),
+    runId: uuid("run_id").notNull().references(() => packagePriceRuns.id, { onDelete: "cascade" }),
+    customerId: uuid("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+    /** Each property of theirs it changed: its address, the rounds with the price before and after, and the totals. */
+    changes: jsonb("changes").$type<{ propertyId: string; address: string; rounds: { name: string; fromCents: number; toCents: number }[]; fromCents: number; toCents: number }[]>().notNull(),
+    status: text("status").notNull().default("queued"),
+    /** How it went ("by email at ...", "by text at ..."), or why it didn't. */
+    detail: text("detail"),
+    /** When its send was started (a restart can catch one mid-send). */
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("package_price_notices_run_idx").on(t.runId), index("package_price_notices_status_idx").on(t.status)],
+);
+
+/** Each change to a round's price on a property's package: for good ("permanent"), from next season ("renewal") or for this season ("temporary"). */
 export const propertyPackagePriceChanges = pgTable(
   "property_package_price_changes",
   {
@@ -3103,6 +3159,8 @@ export const propertyPackagePriceChanges = pgTable(
     /** The regular price (what it renews at) before and after; a temporary change leaves it as it was. */
     regularFromCents: integer("regular_from_cents"),
     regularToCents: integer("regular_to_cents"),
+    /** The change for everyone on the package that it was part of (null: made on this property alone). */
+    runId: uuid("run_id").references(() => packagePriceRuns.id, { onDelete: "set null" }),
     byId: uuid("by_id").references(() => employees.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
@@ -3566,7 +3624,7 @@ export const customerEmails = pgTable(
      * Out: "mailapp" when the office sent it from its own mail app and a copy reached Crewdesk; "page" when it was sent
      * to this one customer with Email Customers (the envelope on their page), whose html is the email as Crewdesk made
      * it (null: written in Crewdesk with Reply or New email). "invoice", "estimate", "estimate-reminder", "automation",
-     * "visit", "receipt", "refund", "late-fee", "prepay-link", "application", "visit-form", "statement" or "card-link": an email Crewdesk made
+     * "visit", "receipt", "refund", "late-fee", "prepay-link", "application", "visit-form", "statement", "card-link" or "price-change": an email Crewdesk made
      * and sent about their account (see SENT_KINDS in lib/emailReplies), kept as it went with its links switched off.
      */
     via: text("via"),

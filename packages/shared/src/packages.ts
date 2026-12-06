@@ -139,13 +139,77 @@ export const propertyPackageUpdateSchema = z.object({
 
 /**
  * Changing what a property pays for its package's rounds, once the package is on. "permanent": the regular price from
- * now on (this season's rounds still to come, and every renewal). "temporary": this season only; the package renews at
- * the regular price.
+ * now on (this season's rounds still to come, and every renewal). "renewal": from next season (this season stays as it
+ * is; the package renews at the new price). "temporary": this season only; the package renews at the regular price.
  */
-export const PACKAGE_PRICE_CHANGES = ["permanent", "temporary"] as const;
+export const PACKAGE_PRICE_CHANGES = ["permanent", "renewal", "temporary"] as const;
 export type PackagePriceChange = (typeof PACKAGE_PRICE_CHANGES)[number];
+export const PACKAGE_PRICE_CHANGE_LABELS: Record<PackagePriceChange, string> = { permanent: "From now on", renewal: "From next season", temporary: "This season only" };
+const priceKind = z.enum(PACKAGE_PRICE_CHANGES, { errorMap: () => ({ message: "Say when the change starts: from now on, from next season, or this season only" }) });
+
+/** What a price is rounded to after a change, in cents. */
+export const PRICE_ROUNDINGS = [1, 25, 50, 100] as const;
+export const PRICE_ROUNDING_LABELS: Record<number, string> = { 1: "the cent", 25: "the nearest 25¢", 50: "the nearest 50¢", 100: "the nearest dollar" };
+export type PriceChangeBy = { by: "percent" | "amount"; /** A percentage (5, or -10 to lower), or cents a round (200 is $2.00). */ value: number };
+/**
+ * A price after a change by a percentage or by an amount, rounded. A round priced at nothing stays at nothing, and a
+ * price never goes below zero.
+ */
+export function changedPrice(cents: number, change: PriceChangeBy, roundTo: number = 1): number {
+  if (cents <= 0) return cents;
+  const step = PRICE_ROUNDINGS.includes(roundTo as never) ? roundTo : 1;
+  // Whole numbers throughout (a percentage to two places), so $42.50 + 3% is the same every time.
+  const top = change.by === "percent" ? cents * (10_000 + Math.round(change.value * 100)) : (cents + Math.round(change.value)) * 10_000;
+  return Math.max(0, Math.round(top / (10_000 * step)) * step);
+}
+
+/**
+ * The notice to the customers about a price change, when the office chooses to send one. The email is `intro`, then
+ * each of their properties with its prices before and after, then `outro`. The text is `text`, then a line for each
+ * property. The tags are the ones in Resources → Templates, plus PACKAGE_NAME and PRICE_STARTS.
+ */
+export const priceNoticeSchema = z.object({
+  subject: z.string().trim().min(1, "The notice needs a subject").max(200),
+  intro: z.string().trim().max(4000).default(""),
+  outro: z.string().trim().max(4000).default(""),
+  text: z.string().trim().min(1, "The notice needs its wording for a text").max(600),
+});
+export type PriceNotice = z.infer<typeof priceNoticeSchema>;
+/** The tags it's worth showing next to the notice's boxes (the rest of the template tags work too). */
+export const PRICE_NOTICE_TAGS = ["CUSTOMER_FIRST_NAME", "PACKAGE_NAME", "PRICE_STARTS", "COMPANY_NAME", "COMPANY_PHONE"] as const;
+/** When the new price starts, as the notice says it. */
+export const PRICE_STARTS_TEXT: Record<PackagePriceChange, string> = { permanent: "starting with your next service", renewal: "starting next season", temporary: "for the rest of this season" };
+export const defaultPriceNotice = (kind: PackagePriceChange): PriceNotice => ({
+  subject: kind === "temporary" ? "A change to your {{PACKAGE_NAME}} price this season" : "A change to your {{PACKAGE_NAME}} price",
+  intro: `Hi {{CUSTOMER_FIRST_NAME}},\n\nThe price of your {{PACKAGE_NAME}} is changing {{PRICE_STARTS}}. Here is what changes:`,
+  outro: "If you have any questions, call us at {{COMPANY_PHONE}} or reply to this email.\n\nThank you,\n{{COMPANY_NAME}}",
+  text: "{{COMPANY_NAME}}: the price of your {{PACKAGE_NAME}} is changing {{PRICE_STARTS}}.",
+});
+
+/**
+ * One price change for every property on a package: by a percentage or an amount a round, on the rounds chosen.
+ * `enrollmentIds` (when it's applied): the properties ticked, from the preview. `notify`: tell their customers.
+ */
+export const packageBulkPricesSchema = z.object({
+  kind: priceKind,
+  by: z.enum(["percent", "amount"], { errorMap: () => ({ message: "Change by a percentage or by an amount" }) }),
+  value: z.coerce.number({ invalid_type_error: "Say how much to change the prices by" }).finite("Say how much to change the prices by"),
+  roundTo: z.coerce.number().refine((n) => PRICE_ROUNDINGS.includes(n as never), "Pick what to round to").default(1),
+  /** The rounds to change (none given: every round). */
+  roundIds: z.array(z.string().uuid()).max(PACKAGE_ROUNDS_MAX).optional(),
+  enrollmentIds: z.array(z.string().uuid()).max(5000).optional(),
+  notify: priceNoticeSchema.nullish(),
+}).superRefine((v, ctx) => {
+  const bad = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["value"], message });
+  if (v.value === 0) bad("Say how much to change the prices by");
+  else if (v.by === "percent" && (v.value < -100 || v.value > 500)) bad("Raise by up to 500%, or lower by up to 100%");
+  else if (v.by === "percent" && Math.round(v.value * 100) !== v.value * 100 && Math.abs(Math.round(v.value * 100) - v.value * 100) > 1e-6) bad("A percentage to two decimal places at most");
+  else if (v.by === "amount" && (!Number.isInteger(v.value) || Math.abs(v.value) > 1_000_000)) bad("Check the amount");
+});
+export type PackageBulkPricesInput = z.infer<typeof packageBulkPricesSchema>;
+
 export const packagePricesSchema = z.object({
-  kind: z.enum(PACKAGE_PRICE_CHANGES, { errorMap: () => ({ message: "Say whether the change is permanent or temporary" }) }),
+  kind: priceKind,
   rounds: z.array(z.object({
     roundId: z.string().uuid(),
     unitPriceCents: z.coerce.number({ invalid_type_error: "Check the prices" }).int("Check the prices").min(0, "Prices can't be negative").max(100_000_000),

@@ -1,12 +1,12 @@
 "use client";
 import { BringBackPicker } from "@/components/bring-back";
 import Link from "next/link";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   asTreatedArea, type TreatedArea,
-  PACKAGE_RENEWALS, PACKAGE_RENEWAL_LABELS, PACKAGE_RENEW_WARNING_DAYS, PRICING_DEFINITIONS, PRICING_LABELS, PROPERTY_PACKAGE_STATUS_LABELS, formatAddress, formatMoney, formatPhone, lineAmount, packageToLines,
-  roundMissed, tripChargeFor, visitNumber,
-  type PackagePriceChange, type PackageRenewal, type PricingKind, type PropertyPackageStatus,
+  PACKAGE_PRICE_CHANGE_LABELS, PACKAGE_RENEWALS, PACKAGE_RENEWAL_LABELS, PACKAGE_RENEW_WARNING_DAYS, PRICE_NOTICE_TAGS, PRICE_ROUNDINGS, PRICE_ROUNDING_LABELS, PRICING_DEFINITIONS, PRICING_LABELS, PROPERTY_PACKAGE_STATUS_LABELS, formatAddress, formatMoney, formatPhone, lineAmount, packageToLines,
+  defaultPriceNotice, roundMissed, tripChargeFor, visitNumber,
+  type PackagePriceChange, type PackageRenewal, type PriceNotice, type PricingKind, type PropertyPackageStatus,
 } from "@crewdesk/shared";
 import { TreatedAreaPicker } from "./line-area";
 import { api, fmtDate } from "@/lib/api";
@@ -48,8 +48,8 @@ export function PackagesCard() {
   const services = useServices(true);
   const [show, setShow] = useState<"active" | "inactive" | "all">("active");
   const [editing, setEditing] = useState<Package | "new" | null>(null);
-  // Renewing one, or working through the properties on one waiting on a call.
-  const [panel, setPanel] = useState<{ kind: "renew" | "call"; pkg: Package } | null>(null);
+  // Renewing one, working through the properties on one waiting on a call, or changing everyone's prices on one.
+  const [panel, setPanel] = useState<{ kind: "renew" | "call" | "prices"; pkg: Package } | null>(null);
   const copy = useAction();
   const rows = (list.data ?? []).filter((p) => show === "all" || p.active === (show === "active"));
   const inactive = (list.data ?? []).filter((p) => !p.active).length;
@@ -64,7 +64,7 @@ export function PackagesCard() {
     setPanel({ kind: admin && due(p) ? "renew" : "call", pkg: p });
     document.getElementById("packages")?.scrollIntoView({ block: "start" });
   }, [!!list.data]); // eslint-disable-line react-hooks/exhaustive-deps
-  const open = (kind: "renew" | "call", pkg: Package) => { setEditing(null); setPanel({ kind, pkg }); };
+  const open = (kind: "renew" | "call" | "prices", pkg: Package) => { setEditing(null); setPanel({ kind, pkg }); };
   return (
     <div className="card" id="packages">
       <div className="row" style={{ justifyContent: "space-between" }}>
@@ -83,6 +83,7 @@ export function PackagesCard() {
       {editing && <div style={{ marginTop: 12 }}><PackageForm key={editing === "new" ? "new" : editing.id} pkg={editing === "new" ? null : editing} onDone={() => { setEditing(null); list.reload(); }} /></div>}
       {panel?.kind === "renew" && <RenewPackage key={`r${panel.pkg.id}`} pkg={panel.pkg} onClose={() => setPanel(null)} onChanged={list.reload} />}
       {panel?.kind === "call" && <CallToRenew key={`c${panel.pkg.id}`} pkg={panel.pkg} onClose={() => setPanel(null)} onChanged={list.reload} />}
+      {panel?.kind === "prices" && <ChangePackagePrices key={`p${panel.pkg.id}`} pkg={panel.pkg} onClose={() => setPanel(null)} />}
       <ErrorBox error={copy.error} />
       <div className="tabs" role="tablist" aria-label="Packages" style={{ margin: "12px 0 4px" }}>
         {(["active", "inactive", "all"] as const).map((k) => (
@@ -116,6 +117,7 @@ export function PackagesCard() {
                   {admin && (
                     <td className="row">
                       {p.active && (p.renewalDate || due(p)) && <button className={`btn${due(p) ? " primary" : ""}`} title="Set next season's dates and renew the properties on it" onClick={() => open("renew", p)}>Renew</button>}
+                      <button className="btn" title="One price change for every property on it: see who changes first" onClick={() => open("prices", p)}>Change prices</button>
                       <button className="btn" onClick={() => { setPanel(null); setEditing(p); }}>Edit</button>
                       <button className="btn" disabled={copy.busy} title="Start a new package with the same rounds, to change into another program" onClick={() => copy.run(async () => { const made = await api<Package>(`/packages/${p.id}/copy`, { method: "POST" }); await list.reload(); setEditing(made); })}>Copy</button>
                     </td>
@@ -235,6 +237,261 @@ function RenewPackage({ pkg, onClose, onChanged }: { pkg: Package; onClose: () =
           )}
           {done.toCall > 0 && <CallToRenew pkg={pkg} embedded onChanged={onChanged} />}
         </>
+      )}
+    </div>
+  );
+}
+
+type BulkRow = {
+  enrollmentId: string; customer: { id: string; name: string }; property: { id: string; address: string }; kind: PackagePriceChange;
+  paused: boolean; toCall: boolean; levelBilling: boolean; prepaid: boolean;
+  rounds: { roundId: string; name: string; toldFromCents: number; toldToCents: number }[];
+  comingFromCents: number; comingToCents: number; renewsFromCents: number; renewsToCents: number;
+};
+type ToldHow = "email" | "text" | "both" | "none";
+type BulkPreview = {
+  rows: BulkRow[];
+  skipped: { enrollmentId: string; customer: { id: string; name: string }; property: { id: string; address: string }; reason: string }[];
+  notice: { texting: boolean; email: boolean; how: Record<string, { how: ToldHow; why: string | null }>; sample: { name: string; subject: string; email: string; text: string } | null };
+};
+type PriceRun = {
+  id: string; at: string; by: string | null; kind: PackagePriceChange; changeBy: "percent" | "amount"; value: number; roundTo: number; roundNames: string[] | null;
+  properties: number; rounds: number; workOrders: number;
+  notice: { subject: string; waiting: number; held: number; sent: number; skipped: number; failed: number; notSent: { customer: { id: string; name: string }; detail: string | null }[] } | null;
+};
+/** A change across a package in a few words: "Raised 5% from next season, rounded to the nearest 25¢". */
+const runText = (r: PriceRun) =>
+  `${r.value < 0 ? "Lowered" : "Raised"} ${r.changeBy === "percent" ? `${Math.abs(r.value)}%` : `${formatMoney(Math.abs(r.value))} a round`} ${PACKAGE_PRICE_CHANGE_LABELS[r.kind].toLowerCase()}`
+  + `${r.roundTo !== 1 ? `, rounded to ${PRICE_ROUNDING_LABELS[r.roundTo]}` : ""}${r.roundNames?.length ? ` (${r.roundNames.join(", ")} only)` : ""}`;
+const fromTo = (a: number, b: number) => (a === b ? <span className="muted">{formatMoney(a)}</span> : <>{formatMoney(a)} → <strong>{formatMoney(b)}</strong></>);
+const TOLD: Record<ToldHow, string> = { email: "Email", text: "Text", both: "Email and text", none: "Not sent" };
+const sampleBox = { whiteSpace: "pre-wrap", border: "1px solid var(--border)", borderRadius: 8, padding: 10, fontSize: 13, margin: 0 } as const;
+
+/**
+ * One price change for every property on a package: a percentage or an amount a round, from now on, from next season
+ * or for this season only. It shows who would change first; telling the customers is a box to tick, off to start with.
+ */
+function ChangePackagePrices({ pkg, onClose }: { pkg: Package; onClose: () => void }) {
+  const all = pkg.rounds.filter((r) => r.id);
+  const [kind, setKind] = useState<PackagePriceChange>("renewal");
+  const [up, setUp] = useState(true);
+  const [amount, setAmount] = useState("");
+  const [unit, setUnit] = useState<"percent" | "amount">("percent");
+  const [roundTo, setRoundTo] = useState(1);
+  const [roundIds, setRoundIds] = useState<string[]>(() => all.map((r) => r.id!));
+  const [plan, setPlan] = useState<BulkPreview | null>(null);
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [tell, setTell] = useState(false);
+  const [wording, setWording] = useState<PriceNotice>(() => defaultPriceNotice("renewal"));
+  const [edited, setEdited] = useState(false);
+  const [sample, setSample] = useState<BulkPreview["notice"]["sample"]>(null);
+  const [done, setDone] = useState<{ id: string; properties: number; rounds: number; workOrders: number; notifying: boolean; kind: PackagePriceChange } | null>(null);
+  const look = useAction();
+  const show = useAction();
+  const save = useAction();
+  const runs = useApi<{ items: PriceRun[] }>(`/packages/${pkg.id}/price-runs`);
+  const polls = useRef(0);
+
+  const n = unit === "percent" ? Number(amount) : toCents(amount);
+  const ready = amount.trim() !== "" && Number.isFinite(n) && n > 0 && roundIds.length > 0;
+  const body = { kind, by: unit, value: (up ? 1 : -1) * n, roundTo, ...(roundIds.length < all.length ? { roundIds } : {}) };
+  // Anything about the change itself, changed: the list below is of the old one, so it goes.
+  const again = () => { setPlan(null); setSample(null); setDone(null); look.setError(null); save.setError(null); };
+  const pick = (k: PackagePriceChange) => { setKind(k); if (!edited) setWording(defaultPriceNotice(k)); again(); };
+  const word = (patch: Partial<PriceNotice>) => { setWording((w) => ({ ...w, ...patch })); setEdited(true); setSample(null); };
+
+  const rows = plan?.rows ?? [];
+  const mine = rows.filter((r) => ticked.has(r.enrollmentId));
+  const ids = mine.map((r) => r.enrollmentId);
+  const sum = (of: (r: BulkRow) => number) => mine.reduce((s, r) => s + of(r), 0);
+  const told = (customerId: string) => plan?.notice.how[customerId] ?? { how: "none" as ToldHow, why: null };
+  const custs = [...new Set(mine.map((r) => r.customer.id))];
+  const byEmail = custs.filter((c) => told(c).how === "email" || told(c).how === "both").length;
+  const byText = custs.filter((c) => told(c).how === "text" || told(c).how === "both").length;
+  const unreached = custs.filter((c) => told(c).how === "none").length;
+  const tick = (id: string, on: boolean) => { setTicked((t) => { const s = new Set(t); if (on) s.add(id); else s.delete(id); return s; }); setSample(null); };
+
+  const preview = `/packages/${pkg.id}/prices/preview`;
+  const find = () => look.run(async () => {
+    const p = await api<BulkPreview>(preview, { body });
+    setPlan(p);
+    setTicked(new Set(p.rows.map((r) => r.enrollmentId)));
+    setSample(null);
+    setDone(null);
+  });
+  const showSample = () => show.run(async () => setSample((await api<BulkPreview>(preview, { body: { ...body, enrollmentIds: ids, notify: wording } })).notice.sample));
+  const submit = () => {
+    const reached = custs.length - unreached;
+    const words = !tell ? " Nothing is sent to the customers."
+      : ` ${plural(reached, "customer")} ${reached === 1 ? "is" : "are"} told now${unreached ? `; ${unreached} can't be reached and ${unreached === 1 ? "is" : "are"} listed afterwards for you to call` : ""}.`;
+    if (!confirm(`Change prices for ${plural(mine.length, "property", "properties")} on ${pkg.name}, ${PACKAGE_PRICE_CHANGE_LABELS[kind].toLowerCase()}?${words}`)) return;
+    save.run(async () => {
+      const r = await api<{ id: string; properties: number; rounds: number; workOrders: number; notifying: boolean }>(`/packages/${pkg.id}/prices`, { body: { ...body, enrollmentIds: ids, ...(tell ? { notify: wording } : {}) } });
+      setDone({ ...r, kind });
+      setPlan(null);
+      setSample(null);
+      setTell(false);
+      setAmount("");
+      polls.current = 0;
+      await runs.reload();
+    });
+  };
+  // While notices are going out, the record below is read again every few seconds.
+  const going = (runs.data?.items ?? []).some((r) => r.notice && r.notice.waiting - r.notice.held > 0);
+  useEffect(() => {
+    if (!going || polls.current >= 60) return;
+    const t = setTimeout(() => { polls.current += 1; runs.reload(); }, 3000);
+    return () => clearTimeout(t);
+  }, [going, runs.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const items = runs.data?.items ?? [];
+  return (
+    <div className="card stack" style={{ marginTop: 12, border: "1px solid var(--border)" }} aria-label={`Change prices on ${pkg.name}`} data-bulk-prices>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <h3 style={{ margin: 0 }}>Change prices: {pkg.name}</h3>
+        <button type="button" className="btn" onClick={onClose}>Close</button>
+      </div>
+      <p className="muted" style={{ margin: 0 }}>One change for every property on this package. Each property&apos;s own price for a round is raised or lowered, so a property that pays more or less than the others keeps its difference. You see who changes, and by how much, before anything is changed.</p>
+      <form className="stack" onSubmit={(ev) => { ev.preventDefault(); if (ready) find(); }}>
+        <div className="stack" role="radiogroup" aria-label="When the change starts" style={{ gap: 6 }}>
+          <label className="check"><input type="radio" name={`bulk-kind-${pkg.id}`} checked={kind === "renewal"} onChange={() => pick("renewal")} /> <span><strong>From next season</strong>: what each property renews at. This season&apos;s rounds and work orders stay as they are.</span></label>
+          <label className="check"><input type="radio" name={`bulk-kind-${pkg.id}`} checked={kind === "permanent"} onChange={() => pick("permanent")} /> <span><strong>From now on</strong>: this season&apos;s rounds still to come take it, and so does every renewal.</span></label>
+          <label className="check"><input type="radio" name={`bulk-kind-${pkg.id}`} checked={kind === "temporary"} onChange={() => pick("temporary")} /> <span><strong>This season only</strong>: the rounds still to come take it; at renewal each goes back to its regular price.</span></label>
+        </div>
+        <div className="row" style={{ flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+          <select aria-label="Raise or lower" value={up ? "up" : "down"} onChange={(ev) => { setUp(ev.target.value === "up"); again(); }} style={{ width: "auto" }}><option value="up">Raise</option><option value="down">Lower</option></select>
+          <span>every round by</span>
+          <input aria-label="How much" inputMode="decimal" placeholder={unit === "percent" ? "5" : "2.00"} value={amount} onChange={(ev) => { setAmount(ev.target.value); again(); }} style={{ width: 90 }} />
+          <select aria-label="Percent or dollars" value={unit} onChange={(ev) => { setUnit(ev.target.value as "percent" | "amount"); again(); }} style={{ width: "auto" }}><option value="percent">%</option><option value="amount">$ a round</option></select>
+          <label className="row" style={{ gap: 6 }}>rounded to
+            <select aria-label="Round each new price to" value={roundTo} onChange={(ev) => { setRoundTo(Number(ev.target.value)); again(); }} style={{ width: "auto" }}>{PRICE_ROUNDINGS.map((r) => <option key={r} value={r}>{PRICE_ROUNDING_LABELS[r]}</option>)}</select>
+          </label>
+        </div>
+        {all.length > 1 && (
+          <div className="row" style={{ flexWrap: "wrap", gap: "4px 14px" }} role="group" aria-label="Which rounds">
+            <span className="muted">Rounds:</span>
+            {all.map((r) => (
+              <label key={r.id} className="check"><input type="checkbox" checked={roundIds.includes(r.id!)} onChange={(ev) => { setRoundIds((x) => (ev.target.checked ? [...x, r.id!] : x.filter((y) => y !== r.id))); again(); }} /> {r.name}</label>
+            ))}
+          </div>
+        )}
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>Worked from each property&apos;s regular price for the round. A round priced at $0.00 is left alone, and so is a round that&apos;s already started, done or invoiced this season (a change from now on still sets what it renews at).</p>
+        <ErrorBox error={look.error} />
+        {!plan && <div className="row"><button className="btn primary" disabled={!ready || look.busy}>{look.busy ? "Looking…" : "Show who changes"}</button></div>}
+      </form>
+      {done && (
+        <p className="notice" role="status" style={{ margin: 0 }}>
+          {pkg.name}: prices changed for {plural(done.properties, "property", "properties")} ({plural(done.rounds, "round")}) {PACKAGE_PRICE_CHANGE_LABELS[done.kind].toLowerCase()}. {done.kind === "renewal" ? "This season's work orders stay as they are." : `${plural(done.workOrders, "work order")} updated.`}
+          {done.notifying ? " The notices are going out now: how they went is under Price changes so far, below." : " Nothing was sent to the customers."}
+        </p>
+      )}
+      {plan && !rows.length && <p className="notice warn" style={{ margin: 0 }}>No property on this package would get a different price.</p>}
+      {plan && rows.length > 0 && (
+        <>
+          <div data-price-totals>
+            <strong>{plural(mine.length, "property", "properties")}</strong> of {plural(custs.length, "customer")} {mine.length === 1 ? "changes" : "change"}.
+            {kind !== "renewal" && <> This season, still to come: {fromTo(sum((r) => (r.toCall ? 0 : r.comingFromCents)), sum((r) => (r.toCall ? 0 : r.comingToCents)))}.</>}
+            {kind !== "temporary" && <> A season at renewal: {fromTo(sum((r) => r.renewsFromCents), sum((r) => r.renewsToCents))}.</>}
+          </div>
+          <div className="tablewrap" style={{ maxHeight: 440, overflowY: "auto" }}>
+            <table data-price-plan>
+              <thead><tr>
+                <th style={{ width: 28 }}><input type="checkbox" aria-label="Every property" checked={mine.length === rows.length} onChange={(ev) => { setTicked(new Set(ev.target.checked ? rows.map((r) => r.enrollmentId) : [])); setSample(null); }} /></th>
+                <th>Customer</th><th>Property</th><th>This season, still to come</th><th>Renews at, a season</th>{tell && <th>Told by</th>}
+              </tr></thead>
+              <tbody>{rows.map((r) => {
+                const on = ticked.has(r.enrollmentId);
+                const t = told(r.customer.id);
+                return (
+                  <tr key={r.enrollmentId} style={{ opacity: on ? 1 : 0.55 }} title={r.rounds.map((x) => `${x.name}: ${formatMoney(x.toldFromCents)} → ${formatMoney(x.toldToCents)}`).join("\n")}>
+                    <td><input type="checkbox" aria-label={`Change ${r.customer.name}, ${r.property.address}`} checked={on} onChange={(ev) => tick(r.enrollmentId, ev.target.checked)} /></td>
+                    <td><Link href={`/customers/${r.customer.id}`}>{r.customer.name}</Link></td>
+                    <td>
+                      <Link href={`/properties/${r.property.id}`}>{r.property.address}</Link>
+                      {r.paused && <span className="badge warn" style={{ marginLeft: 6 }} title="Paused: its rounds on hold take the price, and go back on the waiting list when it's resumed">Paused</span>}
+                      {r.toCall && <span className="badge" style={{ marginLeft: 6 }} title="Its season is over and it's waiting on a call about renewing: only what it renews at changes">To call</span>}
+                      {r.levelBilling && <span className="badge lb" style={{ marginLeft: 6 }} title="Billed by a level billing agreement: the amount billed each month doesn't change">Level billing</span>}
+                      {r.prepaid && <span className="badge" style={{ marginLeft: 6 }} title="Has a prepayment for this package with money left: what was prepaid isn't changed or refunded">Prepaid</span>}
+                    </td>
+                    <td>{r.toCall ? <span className="muted">Season over</span> : fromTo(r.comingFromCents, r.comingToCents)}</td>
+                    <td>{fromTo(r.renewsFromCents, r.renewsToCents)}</td>
+                    {tell && <td>{t.how === "none" ? <span className="warn-text">Not sent: {t.why ?? "can't be reached"}</span> : TOLD[t.how]}</td>}
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+          </div>
+          {plan.skipped.length > 0 && (
+            <details className="package-fold" data-price-skipped>
+              <summary>{plural(plan.skipped.length, "property", "properties")} on the package not changed</summary>
+              <ul className="package-lines">
+                {plan.skipped.map((x) => <li key={x.enrollmentId}><Link href={`/customers/${x.customer.id}`}>{x.customer.name}</Link>, {x.property.address}: {x.reason}</li>)}
+              </ul>
+            </details>
+          )}
+          <label className="check"><input type="checkbox" checked={tell} onChange={(ev) => { setTell(ev.target.checked); setSample(null); }} /> <span><strong>Tell the customers about it</strong>. Leave this unticked and nothing is sent.</span></label>
+          {tell && (
+            <div className="stack" data-price-notice style={{ borderLeft: "3px solid var(--border)", paddingLeft: 12 }}>
+              {!plan.notice.email && !plan.notice.texting && <p className="notice warn" style={{ margin: 0 }}>Email isn&apos;t set up on this server and texting isn&apos;t connected, so nothing can be sent. The prices can still be changed.</p>}
+              <p className="muted" style={{ margin: 0 }} data-price-reach>
+                Each customer gets one notice, by their preferred contact, listing each of their properties with its old and new price.
+                Of {plural(custs.length, "customer")}: {byEmail} by email, {byText} by text{unreached ? <>, and <strong>{unreached} can&apos;t be reached</strong> (they&apos;re listed afterwards for you to call)</> : null}.
+                A text goes out between 9 AM and 6 PM; one made later waits for the morning.
+              </p>
+              <label>Email subject<input maxLength={200} value={wording.subject} onChange={(ev) => word({ subject: ev.target.value })} /></label>
+              <label>Message above the prices<textarea rows={4} maxLength={4000} value={wording.intro} onChange={(ev) => word({ intro: ev.target.value })} /></label>
+              <label>Message below the prices<textarea rows={3} maxLength={4000} value={wording.outro} onChange={(ev) => word({ outro: ev.target.value })} /></label>
+              <label>Text message (a line for each property, with its old and new price, is added after it)<textarea rows={2} maxLength={600} value={wording.text} onChange={(ev) => word({ text: ev.target.value })} /></label>
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>Tags you can use: {PRICE_NOTICE_TAGS.map((t) => `{{${t}}}`).join("  ")}</p>
+              <ErrorBox error={show.error} />
+              <div className="row">
+                <button type="button" className="btn" disabled={show.busy || !mine.length} onClick={showSample}>{show.busy ? "Loading…" : sample ? "Show the sample again" : "Show a sample"}</button>
+                {edited && <button type="button" className="linkbtn" onClick={() => { setWording(defaultPriceNotice(kind)); setEdited(false); setSample(null); }}>Back to the wording it started with</button>}
+              </div>
+              {sample && (
+                <div className="stack" data-price-sample style={{ gap: 6 }}>
+                  <strong>As {sample.name} would get it</strong>
+                  <div className="muted" style={{ fontSize: 13 }}>By email. Subject: {sample.subject}</div>
+                  <pre style={sampleBox}>{sample.email}</pre>
+                  <div className="muted" style={{ fontSize: 13 }}>By text</div>
+                  <pre style={sampleBox}>{sample.text}</pre>
+                </div>
+              )}
+            </div>
+          )}
+          <ErrorBox error={save.error} />
+          <div className="row">
+            <button type="button" className="btn primary" disabled={save.busy || !mine.length} onClick={submit}>{save.busy ? "Changing…" : `Change prices for ${plural(mine.length, "property", "properties")}${tell ? " and tell the customers" : ""}`}</button>
+            <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          </div>
+        </>
+      )}
+      <ErrorBox error={runs.error} />
+      {items.length > 0 && (
+        <details className="package-fold" data-price-runs open={!!done}>
+          <summary>Price changes so far ({items.length})</summary>
+          <ul className="package-lines">
+            {items.map((r) => (
+              <li key={r.id}>
+                <span className="muted">{fmtDate(String(r.at).slice(0, 10))}{r.by ? ` · ${r.by}` : ""} · </span>
+                <strong style={{ fontWeight: 600 }}>{runText(r)}</strong>: {plural(r.properties, "property", "properties")}, {plural(r.rounds, "round")}{r.kind === "renewal" ? "" : `, ${plural(r.workOrders, "work order")} updated`}.
+                {r.notice ? (
+                  <>
+                    {" "}Customers told: {r.notice.sent} sent
+                    {r.notice.waiting - r.notice.held > 0 ? `, ${r.notice.waiting - r.notice.held} going out now` : ""}
+                    {r.notice.held > 0 ? `, ${r.notice.held} by text waiting for 9 AM to 6 PM` : ""}
+                    {r.notice.notSent.length > 0 ? `, ${r.notice.notSent.length} not sent:` : "."}
+                    {r.notice.notSent.length > 0 && (
+                      <ul style={{ margin: "2px 0 4px", paddingLeft: 18 }}>
+                        {r.notice.notSent.map((x) => <li key={x.customer.id}><Link href={`/customers/${x.customer.id}`}>{x.customer.name}</Link>{x.detail ? `: ${x.detail}` : ""}</li>)}
+                      </ul>
+                    )}
+                  </>
+                ) : " Customers weren't told."}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   );
@@ -733,24 +990,27 @@ function EditEnrollment({ e, onDone }: { e: Enrollment; onDone: (saved: boolean)
   );
 }
 
-type PriceChangeRow = { id: string; round: string; kind: PackagePriceChange; fromCents: number | null; toCents: number | null; regularFromCents: number | null; regularToCents: number | null; by: string | null; at: string };
+type PriceChangeRow = { id: string; round: string; kind: PackagePriceChange; fromCents: number | null; toCents: number | null; regularFromCents: number | null; regularToCents: number | null; everyone?: boolean; by: string | null; at: string };
 const money = (c: number | null) => (c == null ? "no price" : formatMoney(c));
 /** One past change, in a sentence. */
 function priceChangeText(c: PriceChangeRow) {
   if (c.kind === "temporary") return c.toCents === c.regularToCents ? `back to the regular ${money(c.toCents)} (was ${money(c.fromCents)})` : `${money(c.fromCents)} to ${money(c.toCents)} for this season only (regular ${money(c.regularToCents)})`;
+  if (c.kind === "renewal") return `renews at ${money(c.regularToCents)} from next season (was ${money(c.regularFromCents)}); this season stays ${money(c.toCents)}`;
   if (c.fromCents === c.toCents) return `renews at ${money(c.regularToCents)} from now on (was ${money(c.regularFromCents)}); this season stayed ${money(c.toCents)}`;
   return `${money(c.fromCents)} to ${money(c.toCents)} from now on`;
 }
 
 /**
  * What the property pays for its rounds, changed once the package is on. Permanent: the regular price from now on (the
- * rounds still to come this season, and every renewal). Temporary: this season only; it renews at the regular price.
+ * rounds still to come this season, and every renewal). From next season: what it renews at; this season stays.
+ * Temporary: this season only; it renews at the regular price.
  */
 function EditPrices({ e, today, onClose, onDone }: { e: Enrollment; today: string; onClose: () => void; onDone: (msg: string) => void }) {
   const rounds = e.rounds.filter((r) => r.included && r.unitPriceCents != null);
   const [kind, setKind] = useState<PackagePriceChange>("permanent");
-  // What each box starts on: the regular price for a permanent change, this season's for a temporary one.
-  const start = (r: RoundOnProperty, k: PackagePriceChange = kind) => (k === "permanent" ? r.regularPriceCents ?? r.unitPriceCents : r.unitPriceCents)!;
+  // What each box starts on: this season's price for a temporary change, the regular price for the other two.
+  const start = (r: RoundOnProperty, k: PackagePriceChange = kind) => (k === "temporary" ? r.unitPriceCents : r.regularPriceCents ?? r.unitPriceCents)!;
+  const when = kind === "permanent" ? "from now on" : kind === "renewal" ? "from next season" : "for this season only";
   const fill = (k: PackagePriceChange, of: (r: RoundOnProperty) => number = (r) => start(r, k)) => Object.fromEntries(rounds.map((r) => [r.roundId, dollars(of(r))]));
   const [prices, setPrices] = useState<Record<string, string>>(() => fill("permanent"));
   const [pct, setPct] = useState("");
@@ -773,22 +1033,23 @@ function EditPrices({ e, today, onClose, onDone }: { e: Enrollment; today: strin
   // Still to come this season (the rounds whose work orders take the price), and what it renews at.
   const coming = rounds.filter((r) => roundOpen(r) && !(roundMissed(r, today) && !r.visit));
   const comingWas = coming.reduce((s, r) => s + amount(r, r.unitPriceCents!), 0);
-  const comingNow = coming.reduce((s, r) => s + amount(r, next(r) ?? r.unitPriceCents!), 0);
+  const comingNow = coming.reduce((s, r) => s + amount(r, kind === "renewal" ? r.unitPriceCents! : next(r) ?? r.unitPriceCents!), 0);
   const renewsWas = rounds.reduce((s, r) => s + amount(r, r.regularPriceCents ?? r.unitPriceCents!), 0);
-  const renewsNow = rounds.reduce((s, r) => s + amount(r, kind === "permanent" ? next(r) ?? r.regularPriceCents ?? r.unitPriceCents! : r.regularPriceCents ?? r.unitPriceCents!), 0);
+  const renewsNow = rounds.reduce((s, r) => s + amount(r, kind !== "temporary" ? next(r) ?? r.regularPriceCents ?? r.unitPriceCents! : r.regularPriceCents ?? r.unitPriceCents!), 0);
   const submit = () => save.run(async () => {
     const r = await api<{ changed: { rounds: number; workOrders: number; leftAlone: number } }>(`/packages/enrollments/${e.id}/prices`, { method: "PUT", body: { kind, rounds: changed.map((x) => ({ roundId: x.roundId, unitPriceCents: typed(x) })) } });
     const c = r.changed;
     if (!c.rounds) { onDone(`${e.packageName}: no prices changed.`); return; }
-    const head = `${e.packageName}: ${c.rounds} round${c.rounds === 1 ? "" : "s"} changed ${kind === "permanent" ? "from now on" : "for this season only"}. ${c.workOrders} work order${c.workOrders === 1 ? "" : "s"} updated.`;
+    const head = `${e.packageName}: ${c.rounds} round${c.rounds === 1 ? "" : "s"} changed ${when}. ${kind === "renewal" ? "This season's work orders stay as they are." : `${c.workOrders} work order${c.workOrders === 1 ? "" : "s"} updated.`}`;
     const done = c.leftAlone ? ` ${c.leftAlone} already started, done or invoiced ${c.leftAlone === 1 ? "keeps" : "keep"} what ${c.leftAlone === 1 ? "it was" : "they were"} charged this season.` : "";
-    onDone(`${head}${done} ${kind === "permanent" ? "It renews at the new prices." : "It renews at the regular prices."}`);
+    onDone(`${head}${done} ${kind !== "temporary" ? "It renews at the new prices." : "It renews at the regular prices."}`);
   });
   return (
     <form className="stack todo-form" style={{ margin: "8px 0" }} data-edit-prices onSubmit={(ev) => { ev.preventDefault(); submit(); }}>
       <strong>Edit prices: {e.packageName}</strong>
       <div className="stack" role="radiogroup" aria-label="How long the change lasts" style={{ gap: 6 }}>
         <label className="check"><input type="radio" name={`price-kind-${e.id}`} checked={kind === "permanent"} onChange={() => pick("permanent")} /> <span><strong>Permanent</strong>: the regular price from now on. This season&apos;s rounds still to come take it, and so does every renewal.</span></label>
+        <label className="check"><input type="radio" name={`price-kind-${e.id}`} checked={kind === "renewal"} onChange={() => pick("renewal")} /> <span><strong>From next season</strong>: what it renews at. This season&apos;s rounds and work orders stay as they are.</span></label>
         <label className="check"><input type="radio" name={`price-kind-${e.id}`} checked={kind === "temporary"} onChange={() => pick("temporary")} /> <span><strong>Temporary</strong>: this season only. The rounds still to come take it; when the package renews it goes back to the regular price.</span></label>
       </div>
       {e.levelAgreementId && <p className="notice warn" style={{ margin: 0 }}>This package is billed by a level billing agreement, which bills the same amount every month. Changing prices here changes what the work is worth, not that monthly amount.</p>}
@@ -819,14 +1080,14 @@ function EditPrices({ e, today, onClose, onDone }: { e: Enrollment; today: strin
       </div>
       <ErrorBox error={save.error ?? (bad ? "Check the prices: each needs an amount of 0 or more." : null)} />
       <div className="row">
-        <button className="btn primary" disabled={save.busy || !changed.length || bad}>{save.busy ? "Saving…" : !changed.length ? "Change prices" : `Change ${changed.length} price${changed.length === 1 ? "" : "s"} ${kind === "permanent" ? "from now on" : "for this season"}`}</button>
+        <button className="btn primary" disabled={save.busy || !changed.length || bad}>{save.busy ? "Saving…" : !changed.length ? "Change prices" : `Change ${changed.length} price${changed.length === 1 ? "" : "s"} ${kind === "temporary" ? "for this season" : when}`}</button>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
       </div>
       {(history.data?.items.length ?? 0) > 0 && (
         <details className="package-fold" data-price-history>
           <summary>Price changes so far ({history.data!.items.length})</summary>
           <ul className="package-lines">
-            {history.data!.items.map((c) => <li key={c.id}><span className="muted">{fmtDate(String(c.at).slice(0, 10))}{c.by ? ` · ${c.by}` : ""} · </span><strong style={{ fontWeight: 600 }}>{c.round}</strong>: {priceChangeText(c)}</li>)}
+            {history.data!.items.map((c) => <li key={c.id}><span className="muted">{fmtDate(String(c.at).slice(0, 10))}{c.by ? ` · ${c.by}` : ""} · </span><strong style={{ fontWeight: 600 }}>{c.round}</strong>: {priceChangeText(c)}{c.everyone ? <span className="muted"> · with everyone on the package</span> : null}</li>)}
           </ul>
         </details>
       )}

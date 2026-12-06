@@ -7,6 +7,7 @@ import { runWebhooks } from "./webhooks";
 import { pruneEmailLog } from "./emailHealth";
 import { runWeather } from "./weather";
 import { drainCustomerMessages } from "./customerMessages";
+import { resumePriceNotices } from "./packagePrices";
 import { refreshAddresses } from "./addresses";
 import { retryBillingSyncs } from "./billingSync";
 import { checkPendingStripePayments, checkRecentRefunds, updateWebhookEvents } from "./stripe";
@@ -51,6 +52,7 @@ export async function runScheduledChecks(now = new Date()) {
 
   // Customer emails left unsent by a restart.
   await drainCustomerMessages().catch((err) => console.error("customer emails failed", err));
+  await resumePriceNotices().catch((err) => console.error("price change notices failed", err));
   // Late fees that have come due, and invoices to send on today's auto-send schedules.
   await applyLateFees(now).catch((err) => console.error("late fees failed", err));
   // Level billing agreements' monthly invoices that came due (before auto-send, so they can go out today).

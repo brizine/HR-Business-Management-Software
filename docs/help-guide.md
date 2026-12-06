@@ -1001,7 +1001,9 @@ billing; admins change prices).
   what that means). The **↓** next to a value copies it to every round below; **Add round** starts from the round above.
   Drag a round by its handle (the dots on the left) to change the order, then **Save package**.
   - The list shows each package's rounds, the season it covers, its **renewal date** and how many properties are on
-    it, under **Active**, **Inactive** and **All**. **Copy** starts a new package with the same rounds. Admins add
+    it, under **Active**, **Inactive** and **All**. **Copy** starts a new package with the same rounds. **Change
+    prices** raises or lowers what every property on it pays, in one step (see *Changing prices for everyone on a
+    package* below). Admins add
     and change packages; everyone in Customers & billing sees them.
   - **Putting a package on a property:** on the property's page, **Add work order** in the **Work orders** box,
     then **Package Work Order** (from anywhere else, **New work order → Package Work Order** and pick the customer
@@ -1021,8 +1023,8 @@ billing; admins change prices).
     many, so you can decide about each. **Cancel always asks why:** a reason from your list (Settings → Customers →
     Reasons for going inactive), a date and a comment (required for some reasons). The reason shows on the
     cancelled package, and the customer and property stay active. **Edit** changes the renewal choice, crew (also on its waiting work
-    orders, and the ones on hold) and notes. **Edit prices** changes what the property pays for its rounds, for good
-    or for this season only (see *Changing a property's package prices* below).
+    orders, and the ones on hold) and notes. **Edit prices** changes what the property pays for its rounds: for good,
+    from next season, or for this season only (see *Changing a property's package prices* below).
   - **Pausing a package.** **Pause** keeps every round that's still on the waiting list as the work order it is,
     with its notes, its prices (a price you changed by hand included), its photos and its WO number. Each is
     marked **On hold** and leaves the waiting list, the dispatch boards and the crew's phones, and it can't be
@@ -1052,7 +1054,9 @@ billing; admins change prices).
     customer's **Packages** tab; managers in Customers & billing) lists every round the property gets with a price
     box. First choose how long the change lasts:
     - **Permanent:** the regular price from now on. This season's rounds still to come take it on their work
-      orders, and every renewal starts from it. Use it for a price increase.
+      orders, and every renewal starts from it. Use it for a price increase that starts now.
+    - **From next season:** what the package renews at. This season's rounds and their work orders stay exactly
+      as they are; the new price starts when the package is renewed. Use it for next year's increase.
     - **Temporary:** this season only. The rounds still to come take it, and when the package renews it goes back
       to the regular price. Use it for a one-season discount or a make-good.
     - **Change every round by … %** and **Apply** fills in every box at once (a minus lowers them: `-10` is 10%
@@ -1068,20 +1072,76 @@ billing; admins change prices).
       price now. Work orders for rounds you didn't change are left alone.
     - **A round already started, done or invoiced** keeps what it was charged this season. A temporary price
       can't change it (its box is greyed). A permanent change sets what that round **renews at**, and this
-      season's amount stays as charged.
+      season's amount stays as charged. (**From next season** touches no work order at all.)
     - The rounds list then shows both when they differ: *$40.00 this season (regular $45.00)*.
     - **Ending a temporary price early:** Edit prices → **Temporary** → **Back to the regular prices** → save. A
       permanent change to a round also replaces a temporary price on it.
     - **Price changes so far** at the bottom of the box keeps every change: the date, who made it, the round, and
-      the price before and after.
+      the price before and after. One made for everyone on the package at once (see the next passage) says
+      *with everyone on the package*.
     - **Nothing is sent to the customer**, and invoices already made aren't changed. A prepayment already taken
       stays as it was paid. A package billed by **level billing** keeps its monthly amount (the box says so):
       use **Edit or Extend** on the agreement's page if the monthly amount should change.
     - Not offered on a package that's cancelled (bring it back first), whose season is over (renew it first), or
       that **starts at renewal** (its prices are the ones the customer accepted; change them once it's running).
-    - To change the price every property is quoted from now on, change the service's price or rate matrix in the
-      price list, or the round's rate on the package: that prices new sign-ups, and leaves properties already on
-      the package alone.
+    - To change the price new sign-ups are quoted, change the service's price or rate matrix in the price list,
+      or the round's rate on the package: that leaves properties already on the package alone. To change what
+      the properties already on it pay, all at once, see the next passage.
+  - **Changing prices for everyone on a package.** Resources → Packages → **Change prices** on the package's row
+    (admins) makes one price change across every property on it: the yearly increase in one step. Nothing changes until you've seen the list and clicked the last button.
+    1. **When it starts:**
+       - **From next season** (chosen to start with): what each property renews at. This season's rounds and
+         work orders stay as they are.
+       - **From now on:** this season's rounds still to come take it on their work orders, and so does every
+         renewal.
+       - **This season only:** the rounds still to come take it; at renewal each goes back to its regular price.
+    2. **How much:** **Raise** or **Lower** every round by a percentage, or by a dollar amount a round. It's
+       worked from each property's own regular price for the round, so a property that pays more or less than the
+       others keeps its difference. (A this-season-only change is the regular price less the amount, so making
+       one twice doesn't stack.)
+    3. **Rounded to** the cent, the nearest 25¢, the nearest 50¢ or the nearest dollar.
+    4. **Rounds:** untick any round the change shouldn't touch.
+    5. **Show who changes** lists every property with what it pays for this season's rounds still to come and
+       what it renews at, before → after, and the totals. Hover a row for each round's price. Untick any property
+       to leave it out. Badges mark the ones to think about: **Paused** (its rounds on hold take the price, and go
+       back on the waiting list when it's resumed), **To call** (its season is over and it's waiting on a call
+       about renewing, so only what it renews at changes), **Level billing** (the amount billed each month
+       doesn't change: use **Edit or Extend** on the agreement for that) and **Prepaid** (a prepayment for this
+       package still has money on it; what was prepaid isn't changed or refunded).
+    6. Under the list, **properties not changed** says which were left out and why: a package that starts at
+       renewal keeps the prices the customer accepted; a round priced at $0.00 is left alone; a round already
+       started, done or invoiced keeps what it was charged this season (a change from now on still sets what it
+       renews at).
+    7. **Change prices for N properties** asks you to confirm, then changes them all together: every one, or
+       none if something goes wrong. The message says how many properties, rounds and work orders changed.
+    - **Telling the customers is your choice.** The box **Tell the customers about it** is unticked to start
+      with, and while it's unticked nothing is sent to anyone. Tick it and:
+      - Each customer gets **one notice**, however many of their properties changed, listing each property with
+        its old and new price. It goes by their **preferred contact** (Customer Info), the way other messages do:
+        by email to the bill-to email, by text to the mobile number, or both.
+      - You can change the **email subject**, the **message above the prices**, the **message below the prices**
+        and the **text message**. The tags shown under the boxes fill in the customer's first name, the package,
+        when the price starts, and your company's name and phone. **Show a sample** shows the email and the
+        text as the first customer would get them.
+      - The line above the boxes counts how many go by email and how many by text, and how many **can't be
+        reached**: customers who prefer a phone call, who unsubscribed from emails or replied STOP to texts, or
+        who have no email or mobile number. The **Told by** column says which, row by row. Nothing is sent to
+        them.
+      - **Texts go out between 9 AM and 6 PM.** A change made later holds the texts until the morning; emails
+        go straight away.
+      - The email carries the usual unsubscribe link and is kept with the customer's emails as **Price change:
+        the package's name**: on the **Email** page under **Invoices, estimates, receipts & notices sent**, and
+        in that customer's conversation.
+    - **Price changes so far**, at the bottom of the box, keeps every change made this way: the date, who made
+      it, what it was, how many properties, rounds and work orders it changed, and for a change with a notice,
+      how many were sent, how many texts are waiting for the morning, and **who wasn't sent anything and why**,
+      so the office can call them.
+    - Each property's own **Edit prices** box shows the change in its history too, and can still change that
+      one property afterwards.
+    - Invoices already made aren't changed, and neither is a prepayment already taken.
+    - **Prepay offers:** an offer quotes the prices at the time it's made, and a customer who accepted one keeps
+      the prices they accepted. So make next season's price change **before** you make and send that season's
+      prepay offers.
   - **Changing a package later:** saving it updates this season's work orders still on the waiting list (no date
     yet, not invoiced) to match each round's new dates, minimum days, name, service, crew notes and hours, with no
     separate step; the save says how many changed. Work orders already scheduled, done or invoiced are left alone,

@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, max, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  TRIP_CHARGE_LABEL, areaNames, asTreatedArea, cancelSchema, customerName, daysToRenewal, formatAddress, isTreatedArea, lineAmount, lineTaxRate, nextSeasonDate, packageRenewSchema, packageSchema, packageToLines, packagePricesSchema, propertyPackageSchema,
+  TRIP_CHARGE_LABEL, areaNames, asTreatedArea, cancelSchema, customerName, daysToRenewal, formatAddress, isTreatedArea, lineAmount, lineTaxRate, nextSeasonDate, packageBulkPricesSchema, packageRenewSchema, packageSchema, packageToLines, packagePricesSchema, propertyPackageSchema,
   propertyPackageUpdateSchema, roundMissed, taxRateFor, visitSetAside, withAreaNote, type PropertyPackageInput, type PackageInput, type PropertyPackageStatus,
 } from "@crewdesk/shared";
 import { tripChargeCents } from "../lib/mapCodes";
@@ -18,6 +18,7 @@ import { billingSettings } from "../lib/invoices";
 import { companyToday } from "../lib/payRates";
 import { autoFormIds, formsFor, syncVisitForms } from "../lib/visitForms";
 import { renewalCounts } from "../lib/packageRenewal";
+import { applyBulk, changeRoundPrices, noticePreview, planBulk, priceRuns, seasonPrice } from "../lib/packagePrices";
 import { nextVisitNumber } from "./visits";
 
 const AREA = "customers" as const;
@@ -28,8 +29,6 @@ type RoundSetting = typeof propertyPackageRounds.$inferSelect;
 
 /** A round as this property has it: the window of its own season (the package's dates move on when it's renewed). */
 export const inSeason = (round: Round, r: Pick<RoundSetting, "startDate" | "endDate">): Round => ({ ...round, startDate: r.startDate ?? round.startDate, endDate: r.endDate ?? round.endDate });
-/** What a round costs this season: its temporary price while it has one, else its regular price (what it renews at). */
-export const seasonPrice = (r: Pick<RoundSetting, "unitPriceCents" | "seasonPriceCents">) => r.seasonPriceCents ?? r.unitPriceCents;
 /** This season's: running or paused (not cancelled, and not a season that's over). */
 const CURRENT = ["active", "paused"] as const;
 
@@ -655,6 +654,37 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /** A new package with the same rounds, to change into another program. */
+  /**
+   * One price change for every property on the package: what it would do to each (nothing is changed), and, with the
+   * notice's wording, how each customer would be told and what the first of them would get.
+   */
+  app.post<{ Params: { id: string } }>("/:id/prices/preview", admin, async (req) => {
+    const body = parse(packageBulkPricesSchema, req.body);
+    const { companyId } = req.user;
+    const [pkg] = await db.select().from(packages).where(and(eq(packages.id, req.params.id), eq(packages.companyId, companyId)));
+    if (!pkg) notFound("Package");
+    const plan = await planBulk(db, companyId, pkg, body);
+    const mine = body.enrollmentIds ? plan.rows.filter((r) => body.enrollmentIds!.includes(r.enrollmentId)) : plan.rows;
+    return { ...plan, notice: await noticePreview(companyId, pkg, body.kind, body.notify ?? null, mine) };
+  });
+
+  /** Makes it, for the properties ticked (all or none of them), and lines up the notices when the office asked for them. */
+  app.post<{ Params: { id: string } }>("/:id/prices", admin, async (req) => {
+    const body = parse(packageBulkPricesSchema, req.body);
+    const { companyId, sub: me } = req.user;
+    const [pkg] = await db.select().from(packages).where(and(eq(packages.id, req.params.id), eq(packages.companyId, companyId)));
+    if (!pkg) notFound("Package");
+    const run = await applyBulk(companyId, me, pkg, body);
+    return { id: run.id, properties: run.properties, rounds: run.rounds, workOrders: run.workOrders, notifying: !!run.notice };
+  });
+
+  /** The changes made across the package so far, newest first, with how each one's notices went. */
+  app.get<{ Params: { id: string } }>("/:id/price-runs", admin, async (req) => {
+    const [pkg] = await db.select({ id: packages.id }).from(packages).where(and(eq(packages.id, req.params.id), eq(packages.companyId, req.user.companyId)));
+    if (!pkg) notFound("Package");
+    return { items: await priceRuns(req.user.companyId, pkg.id) };
+  });
+
   app.post<{ Params: { id: string } }>("/:id/copy", admin, async (req) => {
     const [p] = await db.select().from(packages).where(and(eq(packages.id, req.params.id), eq(packages.companyId, req.user.companyId)));
     if (!p) notFound("Package");
@@ -732,9 +762,10 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /**
    * What the property pays for its rounds, changed once the package is on. "permanent": the regular price from now on
-   * (this season's rounds still to come, and every renewal). "temporary": this season only; it renews at the regular
-   * price. Either way a round's work order that isn't started, done or invoiced takes the new price. A round that's
-   * already done keeps what it was charged this season; a permanent change still sets what it renews at.
+   * (this season's rounds still to come, and every renewal). "renewal": from next season (this season stays as it is).
+   * "temporary": this season only; it renews at the regular price. A round's work order that isn't started, done or
+   * invoiced takes a new price for this season. A round that's already done keeps what it was charged; a permanent
+   * change still sets what it renews at.
    */
   app.put<{ Params: { id: string } }>("/enrollments/:id/prices", async (req) => {
     const body = parse(packagePricesSchema, req.body);
@@ -743,43 +774,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (e.status === "pending") throw new HttpError(400, "It hasn't started yet: its prices are the ones that were accepted. Change them once the package is renewed and it's running.");
     if (e.status === "ended") throw new HttpError(400, "This package's season is over. Renew it, then change its prices.");
     if (e.status === "cancelled") throw new HttpError(400, "This package is cancelled. Bring it back, then change its prices.");
-    const result = await db.transaction(async (tx) => {
-      const rounds = await tx.select({ r: propertyPackageRounds, round: packageLines }).from(propertyPackageRounds).innerJoin(packageLines, eq(packageLines.id, propertyPackageRounds.roundId))
-        .where(eq(propertyPackageRounds.propertyPackageId, e.id));
-      const mine = await tx.select({ id: visits.id, roundId: visits.packageRoundId, status: visits.status, invoiceId: visits.invoiceId }).from(visits)
-        .where(and(eq(visits.propertyPackageId, e.id), ne(visits.status, "cancelled")));
-      const out = { rounds: 0, workOrders: 0, leftAlone: 0 };
-      const now = new Date();
-      for (const want of body.rounds) {
-        const x = rounds.find((y) => y.round.id === want.roundId);
-        if (!x || !x.r.included) throw new HttpError(400, "One of those rounds isn't one this property gets");
-        const v = mine.find((m) => m.roundId === x.round.id);
-        // Still to come: no work order yet, or one that's waiting, scheduled or on hold, and not invoiced.
-        const open = !v || ((v.status === "open" || v.status === "held") && !v.invoiceId);
-        const regular = x.r.unitPriceCents, was = seasonPrice(x.r);
-        if (body.kind === "temporary" && !open && want.unitPriceCents !== was) throw new HttpError(400, `${x.round.description} is already started, done or invoiced this season, so a temporary price can't change it. Make it a permanent change to set what it renews at.`);
-        // A round already done keeps this season's price as what it was charged; only what it renews at changes.
-        const nowRegular = body.kind === "permanent" ? want.unitPriceCents : regular;
-        const nowSeason = open ? want.unitPriceCents : was;
-        if (nowRegular === regular && nowSeason === was) continue;
-        await tx.update(propertyPackageRounds).set({ unitPriceCents: nowRegular, seasonPriceCents: nowSeason === nowRegular ? null : nowSeason })
-          .where(and(eq(propertyPackageRounds.propertyPackageId, e.id), eq(propertyPackageRounds.roundId, x.round.id)));
-        await tx.insert(propertyPackagePriceChanges).values({ companyId, propertyPackageId: e.id, roundId: x.round.id, roundName: x.round.description, kind: body.kind, fromCents: was, toCents: nowSeason, regularFromCents: regular, regularToCents: nowRegular, byId: me });
-        out.rounds += 1;
-        if (!open) { out.leftAlone += 1; continue; }
-        if (!v || nowSeason == null) continue;
-        // Its work order: the round's own line takes the price (a trip charge or a line added by hand stays).
-        const lines = await tx.select().from(visitLines).where(eq(visitLines.visitId, v.id)).orderBy(asc(visitLines.sortOrder));
-        const line = lines.find((l) => l.serviceTypeId === x.round.serviceTypeId && l.description !== TRIP_CHARGE_LABEL) ?? lines.find((l) => l.description !== TRIP_CHARGE_LABEL);
-        if (!line || line.unitPriceCents === nowSeason) continue;
-        const amountCents = lineAmount({ quantity: line.quantity, unitPriceCents: nowSeason });
-        await tx.update(visitLines).set({ unitPriceCents: nowSeason, amountCents }).where(eq(visitLines.id, line.id));
-        await tx.update(visits).set({ totalCents: lines.reduce((s, l) => s + (l.id === line.id ? amountCents : l.amountCents), 0), updatedAt: now }).where(eq(visits.id, v.id));
-        out.workOrders += 1;
-      }
-      if (out.rounds) await tx.update(propertyPackages).set({ updatedAt: now }).where(eq(propertyPackages.id, e.id));
-      return out;
-    });
+    const result = await db.transaction((tx) => changeRoundPrices(tx, { companyId, me, enrollmentId: e.id, kind: body.kind, wants: body.rounds }));
     // `changed`: rounds whose price changed, the work orders that took it, and the rounds already done (left as charged).
     return { ...(await enrollmentViews(companyId, { id: e.id }))[0], changed: result };
   });
@@ -790,7 +785,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = await db.select({ x: propertyPackagePriceChanges, first: employees.firstName, last: employees.lastName }).from(propertyPackagePriceChanges)
       .leftJoin(employees, eq(employees.id, propertyPackagePriceChanges.byId))
       .where(eq(propertyPackagePriceChanges.propertyPackageId, e.id)).orderBy(desc(propertyPackagePriceChanges.createdAt), asc(propertyPackagePriceChanges.roundName)).limit(200);
-    return { items: rows.map(({ x, first, last }) => ({ id: x.id, round: x.roundName, kind: x.kind, fromCents: x.fromCents, toCents: x.toCents, regularFromCents: x.regularFromCents, regularToCents: x.regularToCents, by: first ? `${first} ${last ?? ""}`.trim() : null, at: x.createdAt })) };
+    return { items: rows.map(({ x, first, last }) => ({ id: x.id, round: x.roundName, kind: x.kind, fromCents: x.fromCents, toCents: x.toCents, regularFromCents: x.regularFromCents, regularToCents: x.regularToCents, everyone: !!x.runId, by: first ? `${first} ${last ?? ""}`.trim() : null, at: x.createdAt })) };
   });
 
   /**

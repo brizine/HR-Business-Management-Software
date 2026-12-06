@@ -44,7 +44,7 @@ export interface EmailMessage {
 
 /** What a kept email is: its kind, who pressed Send (nobody: it went on its own), and what it's about. */
 export type SentEmailKeep = {
-  kind: "invoice" | "estimate" | "estimate-reminder" | "automation" | "visit" | "receipt" | "refund" | "late-fee" | "prepay-link" | "application" | "visit-form" | "statement" | "card-link";
+  kind: "invoice" | "estimate" | "estimate-reminder" | "automation" | "visit" | "receipt" | "refund" | "late-fee" | "prepay-link" | "application" | "visit-form" | "statement" | "card-link" | "price-change";
   byId?: string | null;
   /** The invoice, estimate or work order to open from it. */
   about?: { type: "invoice" | "estimate" | "visit"; id: string } | null;
