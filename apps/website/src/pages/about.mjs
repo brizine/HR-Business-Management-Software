@@ -1,5 +1,5 @@
 import { html } from "../html.mjs";
-import { GUARANTEE, band, confirm, estimateBand, pic, servedStrip } from "../parts.mjs";
+import { GUARANTEE, band, estimateBand, pic, servedStrip, years } from "../parts.mjs";
 
 export default {
   path: "/about/",
@@ -9,13 +9,13 @@ export default {
   crumb: "About",
   business: true,
   body: (ctx) => html`
-${band(ctx, { title: "Pro Spray Lawn & Pest", sub: html`Family Owned &amp; Operated for ${confirm(ctx, "25 Years", "The current site says 24 years in some places and 25 in others. Which is right today?")}`, hills: true })}
+${band(ctx, { title: "Pro Spray Lawn & Pest", sub: html`Family Owned &amp; Operated for ${years()} Years`, hills: true })}
 <div class="about"><div class="wrap">
   <div class="about-row">
     ${pic(ctx, "house")}
     <div>
       <h2>About Us</h2>
-      <p>With ${confirm(ctx, "over 25 years", "The same number as in the band above.")} of experience, Pro Spray Lawn &amp; Pest serves the Norman, Moore and South Oklahoma City area. Our technicians receive continuing education and are certified by the State of Oklahoma.</p>
+      <p>With over ${years()} years of experience, Pro Spray Lawn &amp; Pest serves the Norman, Moore and South Oklahoma City area. Our technicians receive continuing education and are certified by the State of Oklahoma.</p>
       <p>We are a family business that is locally owned and operated. Our eco friendly business model starts with blending organics into our fertilizer and continues through to the clean burning natural gas that powers our trucks.</p>
     </div>
   </div>

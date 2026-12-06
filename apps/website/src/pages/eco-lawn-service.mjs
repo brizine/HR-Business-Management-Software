@@ -14,10 +14,10 @@ export default service({
   <ol class="rounds">
     <li>Round 1: Pre &amp; Post Emergent Weed Control</li>
     <li>Round 2: Pre &amp; Post Emergent Weed Control</li>
-    <li>Round 3: Organic Biosolids blended Fertilizer, Weed Control as needed</li>
+    <li>Round 3: Pre &amp; Post Emergent Weed Control along with liquid fertilizer</li>
     <li>Round 4: Organic Biosolids blended Fertilizer, Weed Control as needed. Check for Pest Damage</li>
-    <li>Round 5: Organic Biosolids blended Fertilizer, Weed Control as needed. Check for Pest Damage</li>
-    <li>Round 6: Pre &amp; Post Emergent Weed Control</li>
+    <li>Round 5: Pre &amp; Post Emergent Weed Control</li>
+    <li>Round 6: Organic Biosolids blended Fertilizer, Weed Control as needed</li>
   </ol>
   <p>All program treatments are guaranteed. ${GUARANTEE}</p>
   <p>Optional add on treatments such as <a href="${ctx.href("/grub-control/")}">grub</a>, <a href="${ctx.href("/flea-tick-control/")}">flea &amp; tick</a>, <a href="${ctx.href("/core-aeration/")}">core aeration</a> and <a href="${ctx.href("/soil-test/")}">soil samples</a> are available under the <a href="${ctx.href("/services/")}">services page</a>.</p>

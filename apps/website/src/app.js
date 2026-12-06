@@ -28,6 +28,16 @@
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && nav.classList.contains("open")) { set(false); menuBtn.focus(); } });
   }
 
+  // ---- Years in business and the copyright year: counted from today's date, so they turn over each January by themselves ----
+  // The page is built with the numbers of the day it was built; they only ever go up from there.
+  const today = new Date();
+  const raise = (el, n) => { const built = Number(el.textContent); if (n > built && n < built + 50) el.textContent = String(n); };
+  document.querySelectorAll("[data-years-since]").forEach((el) => {
+    const [year, month] = el.dataset.yearsSince.split("-").map(Number);
+    raise(el, today.getFullYear() - year - (today.getMonth() + 1 < month ? 1 : 0));
+  });
+  document.querySelectorAll("[data-year]").forEach((el) => raise(el, today.getFullYear()));
+
   // ---- Where the visit came from: noted once, sent with a request ----
   if (!store.get("ps-from")) {
     const q = new URLSearchParams(location.search);
@@ -42,9 +52,15 @@
     if (!info || !info.enabled) return;
     root.classList.toggle("wait", info.accepting !== "open");
     const digits = String(info.textNumber || "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
-    if (digits.length === 10) {
+    const has = digits.length === 10;
+    // "Call or Text" beside the office's number when it is the number that takes texts; otherwise the number to text is shown by itself.
+    const same = has && `+1${digits}` === root.dataset.phone;
+    root.classList.toggle("has-text", has);
+    root.classList.toggle("text-same", same);
+    root.classList.toggle("text-other", has && !same);
+    if (has) {
       document.querySelectorAll("[data-text-link]").forEach((a) => { a.href = `sms:+1${digits}`; });
-      root.classList.add("has-text");
+      document.querySelectorAll("[data-text-number]").forEach((el) => { el.textContent = `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`; });
     }
   };
   const kept = store.get("ps-info");

@@ -1,5 +1,5 @@
 import { html } from "../html.mjs";
-import { band, infoPage, phoneLink } from "../parts.mjs";
+import { band, infoPage, orText, phoneLink } from "../parts.mjs";
 
 const thanks = {
   path: "/thank-you/",
@@ -38,7 +38,7 @@ ${band(ctx, { title: "Page Not Found", hills: true })}
     <a class="btn btn-coral" href="${ctx.href("/free-estimate/")}"><span class="when-open">Free Estimate</span><span class="when-wait">Waiting List</span></a>
     <a class="btn btn-lime" href="${ctx.href("/my-account/")}">My Account</a>
   </div>
-  <p style="margin-top:1.5em">Or call us at ${phoneLink(ctx)}.</p>
+  <p style="margin-top:1.5em">Or call${orText} us at ${phoneLink(ctx)}.</p>
 </div></div>`,
 };
 

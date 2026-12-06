@@ -15,7 +15,7 @@ export default service({
   <h3>Pre Emergent Weed Control</h3>
   <p>The best way to deal with a weed is to stop it before you ever see it. A pre emergent treatment forms a barrier at the surface of the soil that keeps weeds such as crabgrass from taking hold as their seeds sprout. Timing is everything. Once a weed is up and growing, a pre emergent can no longer stop it, which is why our pre emergent treatments are scheduled ahead of each season of weeds here in central Oklahoma.</p>
   <h3>Post Emergent Weed Control</h3>
-  <p>For the weeds that are already up, our technicians apply post emergent weed control. Broadleaf weeds such as dandelion, henbit and clover are treated while they are small, before they have the chance to spread across your lawn. Rounds 1, 2 and 6 of our program combine pre and post emergent weed control, and during the summer fertilizer rounds we treat weeds as needed.</p>
+  <p>For the weeds that are already up, our technicians apply post emergent weed control. Broadleaf weeds such as dandelion, henbit and clover are treated while they are small, before they have the chance to spread across your lawn. Rounds 1, 2, 3 and 5 of our program combine pre and post emergent weed control, and during fertilizer rounds 4 and 6 we treat weeds as needed.</p>
   <h3>Low Use Rate Herbicides</h3>
   <p>Our Eco Lawn Service relies on low use rate herbicides. That means less product goes onto your lawn to get the job done. It is one of the reasons Pro Spray provides superior weed control in six treatments a year, as compared to our competitors’ 7, 8 or 9 step programs.</p>
   <h3>A Thick Lawn Is the Best Weed Control</h3>

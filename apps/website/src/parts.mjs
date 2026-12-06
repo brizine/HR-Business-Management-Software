@@ -2,7 +2,7 @@
 import { html, raw } from "./html.mjs";
 import { photoSrc, pic } from "./photos.mjs";
 import { FORM_SERVICES, SERVICES, START_SERVICES } from "./services.mjs";
-import { e164, hoursLines, listWords, phoneWords } from "./site.mjs";
+import { SITE, e164, hoursLines, listWords, phoneWords, yearsInBusiness } from "./site.mjs";
 
 /**
  * A fact the owner has not checked yet. The preview highlights it and lists it on the review page; a build
@@ -29,6 +29,7 @@ const ICONS = {
   clock: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm.8 10.4 3.6 2.1-.8 1.3-4.3-2.6V7h1.5z",
   mail: "M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5z",
   facebook: "M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4z",
+  chat: "M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM7 9h10v2H7zm0-3h10v2H7zm0 6h7v2H7z",
   person: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 4a3.4 3.4 0 1 1 0 6.8A3.4 3.4 0 0 1 12 6zm0 14.2a8.2 8.2 0 0 1-6.3-3c.9-1.9 3.4-3 6.3-3s5.400 1.100 6.300 3a8.200 8.200 0 0 1-6.300 3z",
 };
 export const phoneIcon = icon(ICONS.phone, 17);
@@ -36,6 +37,23 @@ export const personIcon = icon(ICONS.person, 46);
 
 /** The phone number as a link to tap. */
 export const phoneLink = (ctx, cls = "") => html`<a${cls ? raw(` class="${cls}"`) : ""} href="tel:${e164(ctx.facts.phone)}">${phoneWords(ctx.facts.phone)}</a>`;
+
+/**
+ * The years the company has been in business, as a number. It is counted when the site is built, and the page
+ * counts it again from the visitor's own date (see app.js), so it turns over each January with no rebuild.
+ */
+export const years = () => html`<span data-years-since="${SITE.founded.year}-${String(SITE.founded.month).padStart(2, "0")}">${yearsInBusiness()}</span>`;
+
+/**
+ * Words that follow the texting number kept in Crewdesk. With no number there, the pages say "call" only.
+ * With the office's own number there, they say "call or text". With a different number, the number to text
+ * is shown on its own line. The page's script sets this again from Crewdesk, so it follows a change there.
+ */
+export const orText = raw('<span class="t-same"> or text</span>');
+/** "Call" or "Call or Text", as a label. */
+export const callLabel = raw('<span class="t-nosame">Call</span><span class="t-same">Call or Text</span>');
+/** The number to text, as a link that opens the phone's messages. */
+export const textLink = (ctx) => html`<a data-text-link href="sms:${e164(ctx.facts.textNumber)}"><span data-text-number>${phoneWords(ctx.facts.textNumber ?? "")}</span></a>`;
 
 /** "Norman, Moore and South Oklahoma City", from the towns kept in Crewdesk. */
 export const towns = (ctx) => listWords(ctx.facts.areas.map((a) => a.name));
@@ -103,10 +121,10 @@ const trap = (p) => html`<div class="trap" aria-hidden="true"><label for="${p}-c
 /** What a form says when it could not be sent: what was typed stays, and the phone is one tap away. */
 const failBox = (ctx, what) => html`
   <div class="fail" data-fail role="alert" tabindex="-1" hidden>
-    <strong>We could not send your ${what} just now.</strong> What you typed is still here. Please try again, or give us a call.
-    <div class="btns"><button type="button" class="btn" data-retry>Try again</button><a class="btn btn-plain" href="tel:${e164(ctx.facts.phone)}">Call ${phoneWords(ctx.facts.phone)}</a></div>
+    <strong>We could not send your ${what} just now.</strong> What you typed is still here. Please try again, or give us a call${orText}.
+    <div class="btns"><button type="button" class="btn" data-retry>Try again</button><a class="btn btn-plain" href="tel:${e164(ctx.facts.phone)}">Call ${phoneWords(ctx.facts.phone)}</a><a class="btn btn-plain fail-text" data-text-link href="sms:${e164(ctx.facts.textNumber)}">Text Us</a></div>
   </div>`;
-const noScript = (ctx) => html`<noscript><p class="fail">This form needs JavaScript. Please call us at ${phoneWords(ctx.facts.phone)}.</p></noscript>`;
+const noScript = (ctx) => html`<noscript><p class="fail">This form needs JavaScript. Please call${orText} us at ${phoneWords(ctx.facts.phone)}.</p></noscript>`;
 
 const WAIT_NOTE = "We are not accepting new customers at this time. Join our waiting list here and we will contact you first when a spot opens in your area.";
 
@@ -284,7 +302,8 @@ export function reach(ctx, { before } = {}) {
     <li class="item">${icon(ICONS.pin)}<div><h3>${site.name}</h3><p>${address}<br>${facts.city}, ${facts.state} ${facts.zip}</p></div></li>
     ${hours.length ? html`<li class="item">${icon(ICONS.clock)}<div><h3>Office Hours</h3>${hours.map((h) => html`<p>${h}</p>`)}</div></li>` : ""}
     <li class="item">${icon(ICONS.mail)}<div><h3>Email</h3><p><a href="mailto:${facts.email}">${facts.email}</a></p></div></li>
-    <li class="item">${icon(ICONS.phone)}<div><h3>Phone</h3><p>${phoneLink(ctx)}</p></div></li>
+    <li class="item">${icon(ICONS.phone)}<div><h3><span class="t-nosame">Phone</span><span class="t-same">Call or Text</span></h3><p>${phoneLink(ctx)}</p></div></li>
+    <li class="item t-other">${icon(ICONS.chat)}<div><h3>Text</h3><p>${textLink(ctx)}</p></div></li>
   </ul>
   <a class="fb" href="${site.facebook}" rel="noopener" aria-label="${site.name} on Facebook">${icon(ICONS.facebook, 24)}</a>
 </div>`;

@@ -1,6 +1,6 @@
 /** The shell every page sits in: the head (title, description, business details for Google), header, footer, bottom bar. */
 import { html, jsonLd, raw } from "./html.mjs";
-import { phoneIcon } from "./parts.mjs";
+import { phoneIcon, textLink } from "./parts.mjs";
 import { SERVICES } from "./services.mjs";
 import { e164, hoursLines, hoursSchema, phoneWords } from "./site.mjs";
 
@@ -33,6 +33,7 @@ export function businessSchema(ctx) {
     openingHoursSpecification: hoursSchema(facts.hours),
     areaServed: facts.areas.map((a) => ({ "@type": "City", name: a.city || a.name })).filter((a, i, all) => all.findIndex((b) => b.name === a.name) === i),
     sameAs: [site.facebook, facts.reviewUrl].filter(Boolean),
+    foundingDate: `${site.founded.year}-${String(site.founded.month).padStart(2, "0")}`,
   };
 }
 
@@ -48,6 +49,9 @@ export function layout(ctx, body) {
   const noindex = preview || page.noindex;
   const tel = e164(facts.phone);
   const text = e164(facts.textNumber);
+  // "Call or Text" beside the office's number when that is the number Crewdesk texts from; a number of its own otherwise.
+  const textClass = text ? `has-text ${text === tel ? "text-same" : "text-other"}` : "";
+  const description = typeof page.description === "function" ? page.description(ctx) : page.description;
   const hours = hoursLines(facts.hours);
   const here = (path) => (path === page.path ? raw(' aria-current="page"') : "");
   const schemas = [
@@ -58,18 +62,18 @@ export function layout(ctx, body) {
   const address = [facts.addressLine1, facts.addressLine2].filter(Boolean).join(", ");
   const logo = (w) => html`<img src="${ctx.href("/logo.png")}" width="400" height="78" alt="${site.name}"${w ? raw(' loading="lazy"') : ""}>`;
   return `<!doctype html>
-${html`<html lang="en" class="${[facts.accepting === "open" ? "" : "wait", text ? "has-text" : ""].filter(Boolean).join(" ")}" data-api="${ctx.api}" data-base="${ctx.base}"${facts.companyId ? raw(` data-company="${facts.companyId}"`) : ""}>
+${html`<html lang="en" class="${[facts.accepting === "open" ? "" : "wait", textClass].filter(Boolean).join(" ")}" data-api="${ctx.api}" data-base="${ctx.base}" data-phone="${tel}"${facts.companyId ? raw(` data-company="${facts.companyId}"`) : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${page.title}</title>
-<meta name="description" content="${page.description}">
+<meta name="description" content="${description}">
 <link rel="canonical" href="${canonical}">
 ${noindex ? raw('<meta name="robots" content="noindex, nofollow">') : ""}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="${site.name}">
 <meta property="og:title" content="${page.title}">
-<meta property="og:description" content="${page.description}">
+<meta property="og:description" content="${description}">
 <meta property="og:url" content="${canonical}">
 <meta property="og:image" content="${site.url}/share.png">
 <meta name="theme-color" content="#5a900f">
@@ -94,7 +98,7 @@ ${preview ? html`<div class="pv"><div class="wrap"><strong>Preview, not public.<
           : html`<li><a href="${ctx.href(m.path)}"${here(m.path)}>${m.name}</a></li>`)}
       </ul>
     </nav>
-    <a class="hdr-phone" href="tel:${tel}" aria-label="Call ${phoneWords(facts.phone)}">${phoneIcon}<span>${phoneWords(facts.phone)}</span></a>
+    <a class="hdr-phone" href="tel:${tel}">${phoneIcon}<span><span class="how t-same">Call or Text</span><span class="how t-nosame">Call</span>${phoneWords(facts.phone)}</span></a>
     ${facts.loginUrl ? html`<a class="btn-login" href="${facts.loginUrl}" rel="noopener">Account Log In</a>` : ""}
     <button class="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav"><span></span></button>
   </div>
@@ -107,7 +111,8 @@ ${body}
     <div>
       <a class="logo" href="${ctx.href("/")}">${logo(true)}</a>
       <address>${address}<br>${facts.city}, ${facts.state} ${facts.zip}</address>
-      <a class="tap" href="tel:${tel}">${phoneWords(facts.phone)}</a><br>
+      <span class="t-same">Call or Text </span><a class="tap" href="tel:${tel}">${phoneWords(facts.phone)}</a><br>
+      <span class="t-other">Text ${textLink(ctx)}<br></span>
       <a class="tap" href="mailto:${facts.email}">${facts.email}</a>
       ${hours.map((h) => html`<div>${h}</div>`)}
     </div>
@@ -133,7 +138,7 @@ ${body}
     </div>
   </div>
   <div class="legal"><div>
-    <span>Copyright © ${ctx.year} ${site.name}</span>
+    <span>Copyright © <span data-year>${ctx.year}</span> ${site.name}</span>
     ${facts.licenseNo ? html`<span>Oklahoma license ${facts.licenseNo}</span>` : ""}
   </div></div>
 </footer>

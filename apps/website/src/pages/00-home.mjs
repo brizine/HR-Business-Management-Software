@@ -1,12 +1,12 @@
 import { html } from "../html.mjs";
-import { GUARANTEE, confirm, estimateBand, personIcon, pic, requestForm, servedStrip, servicesTiles, todo, towns } from "../parts.mjs";
+import { GUARANTEE, estimateBand, personIcon, pic, requestForm, servedStrip, servicesTiles, towns, years } from "../parts.mjs";
 
-/** The customer quotes on the company's site: the words, who said them, and what they were praising. */
+/** The customer quotes on the company's site (as it read in December 2026): the words, who said them, and what they were praising. */
 const QUOTES = [
-  ["It's refreshing to have a company that is providing organic services for my lawn.", "Sarah Waltman", "Eco Friendly"],
+  ["Our lawn has never looked better. Thanks for the great service.", "Sarah Waltman", "Eco Friendly"],
   ["Nice to have a company like you that we can always depend on.", "Issac Nelson", "Dependable"],
   ["Very professional & courteous. You always make sure my lawn is weed free.", "Marc Brockhaus", "Professional"],
-  ["Oh my goodness, I am so humbled by your kindness of repairing my gate.", "Evon Siegel", "Going Beyond"],
+  ["Pro Spray has far exceeded my expectations. My lawn looks amazing!", "Evon Siegel", "Going Beyond"],
 ];
 
 export default {
@@ -44,7 +44,7 @@ export default {
         </div>
         <div class="why-item">
           <h3>Expert Experience</h3>
-          <p>Our technicians receive continuing education and are certified by the State of Oklahoma. With ${confirm(ctx, "over 25 years", "The current site says 24 years in some places and 25 in others. Which is right today?")} of experience, Pro Spray Lawn &amp; Pest has what it takes to get the job done.</p>
+          <p>Our technicians receive continuing education and are certified by the State of Oklahoma. With over ${years()} years of experience, Pro Spray Lawn &amp; Pest has what it takes to get the job done.</p>
         </div>
       </div>
       <div class="why-right">
@@ -78,7 +78,6 @@ export default {
     </ul>
     <div class="dots">${QUOTES.map(([, who], i) => html`<button type="button" aria-label="Show what ${who} said" aria-current="${i === 0 ? "true" : "false"}"></button>`)}</div>
   </div>
-  <div class="wrap narrow">${todo(ctx, "These four quotes and the customers' names are carried over from the current site. Please confirm each customer is still happy to be quoted.")}</div>
 </section>
 
 ${servicesTiles(ctx)}

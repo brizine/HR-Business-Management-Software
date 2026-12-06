@@ -16,7 +16,12 @@ export const SITE = {
   facebook: "https://www.facebook.com/Pro-Spray-Lawn-Pest-LLC-486655664868363/",
   /** Google Analytics measurement ID ("G-…"). Empty: no analytics script is loaded. */
   analyticsId: "",
+  /** When the company opened its doors: January 2002. The years in business on the pages are counted from this. */
+  founded: { year: 2002, month: 1 },
 };
+
+/** Whole years in business on a given day: 24 through December 2026, 25 from January 2027, and so on. */
+export const yearsInBusiness = (now = new Date()) => now.getFullYear() - SITE.founded.year - (now.getMonth() + 1 < SITE.founded.month ? 1 : 0);
 
 const WEEKDAY = { open: "08:00", close: "17:00" };
 export const FALLBACK = {

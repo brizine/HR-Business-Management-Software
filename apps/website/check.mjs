@@ -179,6 +179,20 @@ try {
     if (tiles.some((at, i) => at < 0 || (i && at < tiles[i - 1]))) bad("preview /", "Our Services is not in the order Lawn Service, Grub, Flea & Tick, Mole Cricket, Core Aeration, Soil Test");
     if ((home.match(/<form\b[^>]*data-kind="estimate"/g) ?? []).length !== 2) bad("preview /", "the home page should carry the estimate form twice: on the photo and at the foot");
 
+    // The years in business are counted from January 2002, on every page that states them, and nothing about them is left to confirm.
+    const yearsNow = new Date().getFullYear() - 2002;
+    const page = (path) => readFileSync(join(previewDir, path, "index.html"), "utf8");
+    for (const path of ["", "about", "service-area"]) {
+      if (!page(path).includes(`<span data-years-since="2002-01">${yearsNow}</span>`)) bad(`preview /${path}`, `does not say ${yearsNow} years in business, counted from January 2002`);
+    }
+    if (/\d+ years<\/mark>|<mark class="cf"[^>]*>(over )?\d+ years/i.test(page("") + page("about") + page("service-area"))) bad("preview", "the years in business are still marked to confirm");
+    // The six rounds, in the company's order.
+    const rounds = (page("eco-lawn-service").match(/<li>Round \d: [^<]*<\/li>/g) ?? []).map((li) => unescape(li.replace(/<[^>]+>/g, "")));
+    const ROUNDS = ["Round 1: Pre & Post Emergent Weed Control", "Round 2: Pre & Post Emergent Weed Control", "Round 3: Pre & Post Emergent Weed Control along with liquid fertilizer", "Round 4: Organic Biosolids blended Fertilizer, Weed Control as needed. Check for Pest Damage", "Round 5: Pre & Post Emergent Weed Control", "Round 6: Organic Biosolids blended Fertilizer, Weed Control as needed"];
+    if (JSON.stringify(rounds) !== JSON.stringify(ROUNDS)) bad("preview /eco-lawn-service/", `the six rounds are not the company's:\n  ${rounds.join("\n  ")}`);
+    // With no texting number, the pages say "call" and nothing asks to be texted.
+    if (/<html[^>]*class="[^"]*(has-text|text-same|text-other)/.test(home)) bad("preview /", "says it takes texts with no texting number in the facts");
+
     // The words the company wants to be found for: each is in a page's title, and in what a visitor reads.
     const KEY_WORDS = [["weed control"], ["fertilization", "fertiliz"], ["lawn service"], ["lawn spray"], ["lawn care"], ["flea & tick"], ["grub control"], ["turf management"]];
     const read = info.pages.filter((p) => !p.noindex).map((p) => {
@@ -230,9 +244,13 @@ try {
   else {
     checkSite(factsDir, { preview: true });
     const home = readFileSync(join(factsDir, "index.html"), "utf8");
-    const want = [['<html lang="en" class="has-text"', "open for new customers, with a number to text"], ["405-555-0100", "Crewdesk's phone number"], ["1 Example St", "Crewdesk's address"], ["Norman and Noble", "Crewdesk's towns"], ["Oklahoma license 1234", "the license number"], ["7:30 am", "Crewdesk's hours"], ["https://example.com/reviews", "the reviews link"]];
+    const want = [['<html lang="en" class="has-text text-same"', "open for new customers, with the office's number taking texts"], ["405-555-0100", "Crewdesk's phone number"], ["1 Example St", "Crewdesk's address"], ["Norman and Noble", "Crewdesk's towns"], ["Oklahoma license 1234", "the license number"], ["7:30 am", "Crewdesk's hours"], ["https://example.com/reviews", "the reviews link"]];
     for (const [text, what] of want) if (!home.includes(text)) bad("preview with Crewdesk's facts", `the home page does not show ${what}`);
     if (home.includes("447-4390")) bad("preview with Crewdesk's facts", "the home page still shows the site's own phone number");
+    // The office's number takes texts: the header, footer and Contact Us say "Call or Text", and Google's description says so too.
+    const contact = readFileSync(join(factsDir, "contact/index.html"), "utf8");
+    if ((home.match(/Call or Text/g) ?? []).length < 2) bad("preview with Crewdesk's facts", "the header and footer do not say Call or Text");
+    if (!contact.includes('<span class="t-same">Call or Text</span></h3>') || !contact.includes("Call, text, email or fill out the form.")) bad("preview with Crewdesk's facts", "Contact Us does not say the office can be texted");
     const job = join(factsDir, "employment/lawn-technician-seasonal/index.html");
     if (!existsSync(job)) bad("preview with Crewdesk's facts", "the open job has no page of its own");
     else {

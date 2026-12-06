@@ -4,7 +4,7 @@ import { infoPage, requestForm } from "../parts.mjs";
 export default {
   path: "/contact/",
   title: "Contact Pro Spray Lawn & Pest | Norman, OK",
-  description: "Contact Pro Spray Lawn & Pest in Norman, Oklahoma with any questions or concerns, or to receive your free estimate. Call, email or fill out the form.",
+  description: (ctx) => `Contact Pro Spray Lawn & Pest in Norman, Oklahoma with any questions or concerns, or to receive your free estimate. Call, ${ctx.facts.textNumber ? "text, " : ""}email or fill out the form.`,
   h1: "Contact Us",
   crumb: "Contact Us",
   business: true,

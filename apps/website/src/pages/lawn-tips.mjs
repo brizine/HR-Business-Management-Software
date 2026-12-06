@@ -1,5 +1,5 @@
 import { html } from "../html.mjs";
-import { GUARANTEE, band, estimateBand, servicePage, todo, towns } from "../parts.mjs";
+import { GUARANTEE, band, estimateBand, orText, servicePage, todo, towns } from "../parts.mjs";
 
 const TIPS = [
   ["/lawn-tips/six-step-lawn-program/", "What Each Round of a Six Step Lawn Program Does", "Six timely treatments a year, each with a job to do. Here is what your lawn is getting, round by round."],
@@ -45,13 +45,16 @@ const program = tip({
   <h2>What Each Round of Our Six Step Program Does</h2>
   <p>Our <a href="${ctx.href("/eco-lawn-service/")}">Eco Lawn Service</a> is built around six timely scheduled treatments a year. Each round has a job to do, and each is scheduled for the time of year when it does your lawn the most good. Here is a look at what your lawn is getting, round by round.</p>
   <h3>Rounds 1 and 2: Getting Ahead of Summer Weeds</h3>
-  <p>Most lawn weeds grow from seed, and each kind sprouts in its own season. Summer weeds such as crabgrass sprout as the soil warms in spring. A pre emergent treatment stops those weeds as they sprout, but it has to be in place before they do, and it slowly wears off over time. That is why the year begins with two rounds of pre emergent weed control.</p>
+  <p>Most lawn weeds grow from seed, and each kind sprouts in its own season. Summer weeds such as crabgrass sprout as the soil warms in spring. A pre emergent treatment stops those weeds as they sprout, but it has to be in place before they do, and it slowly wears off over time. That is why the year begins with pre emergent weed control, and why it is applied again in the rounds that follow.</p>
   <p>Each of these rounds also includes post emergent weed control for the weeds that are already up and growing, such as henbit and dandelion.</p>
-  <h3>Rounds 3, 4 and 5: Feeding the Lawn</h3>
-  <p>Grass can only use fertilizer while it is actively growing. Rounds 3, 4 and 5 deliver our organic biosolids blended fertilizer during the growing season, when your lawn can put it to work. A well fed lawn grows in thick, and a thick lawn is the best weed control there is.</p>
-  <p>Our technicians treat weeds as needed on each of these visits, and in rounds 4 and 5 they check your lawn for pest damage as well.</p>
-  <h3>Round 6: Getting Ahead of Winter Weeds</h3>
-  <p>Round 6 closes out the year with pre and post emergent weed control. It gets ahead of the cool season weeds, such as henbit and annual bluegrass, that would otherwise show up in your lawn over the winter and greet you first thing in the spring.</p>
+  <h3>Round 3: Weed Control and the First Feeding</h3>
+  <p>Round 3 is another round of pre and post emergent weed control, this time along with liquid fertilizer. The weed control keeps working on the weeds of the season, and the liquid fertilizer gives your lawn its first feeding of the year.</p>
+  <h3>Round 4: Feeding the Lawn</h3>
+  <p>Round 4 delivers our organic biosolids blended fertilizer. A well fed lawn grows in thick, and a thick lawn is the best weed control there is. Our technicians treat weeds as needed on this visit, and they check your lawn for pest damage as well.</p>
+  <h3>Round 5: Getting Ahead of Winter Weeds</h3>
+  <p>Round 5 returns to pre and post emergent weed control. It gets ahead of the cool season weeds, such as henbit and annual bluegrass, that would otherwise show up in your lawn over the winter and greet you first thing in the spring.</p>
+  <h3>Round 6: The Last Feeding of the Year</h3>
+  <p>Round 6 closes out the year with one more application of our organic biosolids blended fertilizer. The organics release their nutrients slowly, so your lawn goes on being fed in the weeks that follow. Our technicians treat weeds as needed on this visit too.</p>
   <h3>What You Can Do Between Rounds</h3>
   <ul>
     <li><strong>Mow regularly.</strong> Try not to remove more than one third of the grass blade at a time.</li>
@@ -74,8 +77,8 @@ const preEmergent = tip({
   <p>A pre emergent treatment forms a barrier at the surface of the soil. As weed seeds sprout into that barrier, the young weeds are stopped before they ever reach the surface. A weed that is already up and growing is not affected, which is why those weeds are treated separately with a post emergent.</p>
   <h3>Spring: Ahead of Crabgrass</h3>
   <p>Crabgrass and other summer weeds do not sprout on a date on the calendar. They sprout when the soil warms up in spring, and a warm, early spring brings them on sooner. For lawns in ${towns(ctx)}, that means the first pre emergent treatment needs to go down while the soil is still cool, well ahead of the first warm stretch.</p>
-  <h3>Why Two Rounds in Spring?</h3>
-  <p>No pre emergent barrier lasts forever. It slowly breaks down over the weeks after it is applied, while summer weeds keep on sprouting for months. A second round keeps the barrier in place into the summer.</p>
+  <h3>Why More Than One Round?</h3>
+  <p>No pre emergent barrier lasts forever. It slowly breaks down over the weeks after it is applied, while summer weeds keep on sprouting for months. The rounds that follow keep the barrier in place into the summer.</p>
   <h3>Fall: Ahead of Winter Weeds</h3>
   <p>Henbit, chickweed and annual bluegrass sprout as the soil cools down in the fall. They grow slowly through the winter, and by early spring they are the green patches in an otherwise dormant lawn. A fall pre emergent treatment stops them before they start.</p>
   <h3>Getting the Most from Your Treatment</h3>
@@ -84,7 +87,7 @@ const preEmergent = tip({
     <li><strong>Leave the soil undisturbed.</strong> Digging or heavy raking can break the barrier and open a door for weeds.</li>
     <li><strong>Planning to seed? Tell us first.</strong> A pre emergent stops grass seed from sprouting just as it stops weed seed.</li>
   </ul>
-  <p>Pre emergent weed control is part of rounds 1, 2 and 6 of our <a href="${ctx.href("/eco-lawn-service/")}">Eco Lawn Service</a>. Read more about our <a href="${ctx.href("/weed-control/")}">weed control</a>.</p>
+  <p>Pre emergent weed control is part of rounds 1, 2, 3 and 5 of our <a href="${ctx.href("/eco-lawn-service/")}">Eco Lawn Service</a>. Read more about our <a href="${ctx.href("/weed-control/")}">weed control</a>.</p>
   ${todo(ctx, "The timing described on this page is the usual timing for central Oklahoma. Please confirm it matches Pro Spray's schedule.")}`,
 });
 
@@ -110,7 +113,7 @@ const grubs = tip({
     <li>Damage that shows up from the middle of August through September, even when the soil has plenty of moisture.</li>
   </ul>
   <h3>What to Do Next</h3>
-  <p>If it is drought, deep watering early in the morning will bring your lawn back. If it is grubs, give us a call. One preventive <a href="${ctx.href("/grub-control/")}">grub control</a> application in the early spring can provide season long control of grubs.</p>`,
+  <p>If it is drought, deep watering early in the morning will bring your lawn back. If it is grubs, give us a call${orText}. One preventive <a href="${ctx.href("/grub-control/")}">grub control</a> application in the early spring can provide season long control of grubs.</p>`,
 });
 
 export default [index, program, preEmergent, grubs];

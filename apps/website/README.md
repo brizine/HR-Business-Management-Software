@@ -61,7 +61,16 @@ The Employment page lists the jobs open under Hiring in Crewdesk; its applicatio
 
 Phone, address, hours, towns served, the Account Log In link, the open-or-waiting-list switch and the open
 jobs are kept in Crewdesk (Marketing → Website, Company info, Hiring). The build asks Crewdesk for them, and
-each page asks again for the switch, the Text button and the jobs, so those change without a rebuild.
+each page asks again for the switch, the texting number and the jobs, so those change without a rebuild.
+
+**Call or Text.** When texting is connected in Crewdesk and its number is the office's own, the header,
+footer, Contact Us and the wording say "Call or Text", and phones get a Text button in the bottom bar.
+When Crewdesk texts from a different number, that number is shown on a line of its own. With no texting
+number the site says "call" only. Nothing about this is typed into the site.
+
+**Years in business.** The company opened in January 2002 (`SITE.founded` in `src/site.mjs`). Pages print
+the years with `years()`, counted on the day of the build; the page's script counts again from the
+visitor's own date, so the number and the copyright year turn over each January with no rebuild.
 
 ## Photos
 

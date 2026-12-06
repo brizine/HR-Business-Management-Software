@@ -3081,8 +3081,16 @@ only the website needs:
 - **Customer login link**: where the site's "Account Log In" buttons go. Leave it empty and the website
   keeps the login link it was built with (today, the Service Autopilot login).
 
-The **Text** button on the site appears only when texting is connected in Crewdesk. Saving a change here
-rebuilds the preview, so it is there when you next open it.
+**Call or Text.** When texting is connected in Crewdesk, the site says so by itself: "Call or Text" beside
+the phone number in the header, the footer and on Contact Us, and a **Text** button at the bottom of the
+screen on phones, which opens a message to your number. Those texts arrive on the Texts page (see [Texting Customers](#texting-customers)).
+If Crewdesk texts from a different number than the office phone, the site shows that number on a line of
+its own. With texting not connected, the site says "call" only.
+
+**Years in business.** The site counts the years from January 2002 and turns the number over each January
+by itself, along with the year in the copyright line. Nobody has to edit it.
+
+Saving a change here rebuilds the preview, so it is there when you next open it.
 
 ### Jobs
 
