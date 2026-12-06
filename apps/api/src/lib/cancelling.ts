@@ -47,6 +47,16 @@ export async function cancelVisits(tx: Tx, ids: string[], cancellationId: string
   return (await unrouteIn(tx, { visitIds: ids })).routeIds;
 }
 
+/**
+ * Puts work orders on hold (a paused package's waiting rounds): kept whole, with their notes and prices, and off the
+ * waiting list until the package is resumed. Returns the routes they were taken off.
+ */
+export async function holdVisits(tx: Tx, ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  for (let i = 0; i < ids.length; i += 500) await tx.update(visits).set({ status: "held", updatedAt: new Date() }).where(inArray(visits.id, ids.slice(i, i + 500)));
+  return (await unrouteIn(tx, { visitIds: ids })).routeIds;
+}
+
 const onLiveInvoice = sql<boolean>`exists (select 1 from invoices i where i.id = ${visits.invoiceId} and i.status <> 'void')`;
 const seriesProperty = sql<string | null>`${visitSeries.template}->'fields'->>'propertyId'`;
 
@@ -62,6 +72,9 @@ async function find(tx: Tx, s: CancelScope) {
     .where(and(eq(visits.companyId, s.companyId), inArray(visits.status, ["open", "on_site"]), theirs(eq(visits.customerId, s.customerId ?? ""), (ids) => inArray(visits.propertyId, ids), s)));
   // Still to come: not started, not on an invoice, and with no date or one after the effective date.
   const goes = open.filter((v) => v.status === "open" && !v.startedAt && !v.invoiced && (!v.date || v.date > s.effectiveDate));
+  // On hold with a paused package: they're cancelled with it (and come back with it, if it's brought back).
+  const held = (await tx.select({ id: visits.id }).from(visits)
+    .where(and(eq(visits.companyId, s.companyId), eq(visits.status, "held"), theirs(eq(visits.customerId, s.customerId ?? ""), (ids) => inArray(visits.propertyId, ids), s)))).map((v) => v.id);
   const packages = await tx.select({ id: propertyPackages.id, propertyId: propertyPackages.propertyId, customerId: propertyPackages.customerId }).from(propertyPackages)
     .where(and(eq(propertyPackages.companyId, s.companyId), inArray(propertyPackages.status, ["active", "paused", "pending"]),
       theirs(eq(propertyPackages.customerId, s.customerId ?? ""), (ids) => inArray(propertyPackages.propertyId, ids), s)));
@@ -91,7 +104,7 @@ async function find(tx: Tx, s: CancelScope) {
     autopayOff: (customerAutopay && Number(saved?.n ?? 0) > 0) || propertyAutopay.length > 0,
     prepaidCents: Math.max(0, Number(money?.prepaid ?? 0)), creditCents: Math.max(0, Number(money?.credit ?? 0)),
   };
-  return { effects, goes, packages, series, live, agreements, customer: c ?? null, customerAutopay, hasSaved: Number(saved?.n ?? 0) > 0, propertyAutopay };
+  return { effects, goes, held, packages, series, live, agreements, customer: c ?? null, customerAutopay, hasSaved: Number(saved?.n ?? 0) > 0, propertyAutopay };
 }
 
 /** What would end, without ending anything (shown before the office confirms). */
@@ -123,7 +136,7 @@ async function endWork(tx: Tx, s: CancelScope, o: { reason: Reason; comment: str
   // The ones with more to come can be brought back: they remember this cancellation.
   if (f.live.length) await tx.update(visitSeries).set({ cancellationId: o.cancellationId }).where(inArray(visitSeries.id, f.live.map((x) => x.id)));
   // The work still to come is kept, marked Cancelled (to bring back if they return).
-  const routeIds = await cancelVisits(tx, f.goes.map((v) => v.id), o.cancellationId);
+  const routeIds = await cancelVisits(tx, [...f.goes.map((v) => v.id), ...f.held], o.cancellationId);
   // Automatic payments off. The customer's record keeps a line when a card or bank account was really being charged.
   const wording = `Automatic payments stopped: made inactive (${o.reason.label}).`;
   const by = { source: "office" as const, employeeId: o.byId };

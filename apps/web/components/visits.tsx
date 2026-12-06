@@ -28,7 +28,7 @@ export interface Visit {
   /** On level billing: the agreement, and what the work order invoices itself (the lines it doesn't cover). */
   levelAgreementId?: string | null; levelAgreement?: { id: string; number: number; label: string; name: string; status: string } | null; billableCents?: number | null;
   date: string | null; endDate: string | null; startTime: string | null; endTime: string | null; budgetedHours: number | null; totalCents: number | null;
-  status: "open" | "on_site" | "completed" | "skipped" | "cancelled"; statusLabel: string; startedAt: string | null; completedAt: string | null; skippedAt: string | null;
+  status: "open" | "on_site" | "completed" | "skipped" | "cancelled" | "held"; statusLabel: string; startedAt: string | null; completedAt: string | null; skippedAt: string | null;
   skipReason: string | null; notes: string | null; completionNotes: string | null; seriesId: string | null; repeatLabel: string | null;
   customerId: string; propertyId: string | null; invoiceId: string | null; invoiced: boolean | null; trackedMinutes: number | null; timedMinutes?: number | null;
   crewId: string | null; crew: { id: string; name: string; color: string } | null;
@@ -47,17 +47,20 @@ export interface Visit {
   earlyReason?: string | null; backReason?: string | null;
   /** A cancelled one: why, from when, the day it had, and what it comes back with (its package, its repeating work order, or by itself). */
   cancelled?: { at: string | null; wasOn: string | null; reason: string | null; effectiveDate: string | null; comment: string | null; by: string | null; with: "package" | "series" | null } | null;
+  /** One on hold (a paused package's round): its package, whether that's still paused, and whether the round's months have gone by. */
+  held?: { packageName: string | null; paused: boolean; passed: boolean } | null;
 }
 
 export const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 export const visitWhen = (v: Pick<Visit, "date" | "endDate" | "startTime" | "endTime"> & { status?: string; cancelled?: Visit["cancelled"] }) =>
   v.status === "cancelled" ? (v.cancelled?.wasOn ? `Was on ${dayLabel(v.cancelled.wasOn)}` : "Was on the waiting list")
+  : v.status === "held" ? "Off the waiting list while it's on hold"
   : !v.date ? "Waitlist (no date yet)" : [v.endDate ? `${dayLabel(v.date)} – ${dayLabel(v.endDate)}` : dayLabel(v.date), formatTodoTime(v.startTime, v.endTime)].filter(Boolean).join(" · ");
 export const crewNames = (v: Pick<Visit, "assignees"> & { crew?: Visit["crew"] }) => {
   const people = v.assignees.map((a) => `${a.firstName} ${a.lastName}`).join(", ");
   return v.crew ? `${v.crew.name}${people ? ` (${people})` : ""}` : people;
 };
-const TONE: Record<string, string> = { open: "", on_site: "warn", completed: "ok", skipped: "bad", cancelled: "bad" };
+const TONE: Record<string, string> = { open: "", on_site: "warn", completed: "ok", skipped: "bad", cancelled: "bad", held: "warn" };
 export function VisitStatus({ v }: { v: Pick<Visit, "status" | "statusLabel"> }) {
   return <span className={`badge ${TONE[v.status] ?? ""}`}>{v.statusLabel}</span>;
 }

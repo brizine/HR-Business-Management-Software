@@ -134,13 +134,14 @@ describe("packages", () => {
     expect(moved.body.movedWorkOrders).toBe(1);
     expect((await call("GET", `/visits/${wo.id}`, "office")).body.dueBy).toBe(plus(today, 45));
 
-    // Pausing takes the waiting rounds off the list; resuming puts back the ones still in season.
+    // Pausing puts the waiting rounds on hold, off the list; resuming puts the same work orders back.
     const paused = await call("POST", `/packages/enrollments/${ID.enr}/pause`, "office");
     expect(paused.body).toMatchObject({ status: "paused", removed: 1, stillScheduled: 0 });
-    expect((await call("GET", `/visits/${wo.id}`, "office")).status).toBe(404);
+    expect((await call("GET", `/visits/${wo.id}`, "office")).body).toMatchObject({ status: "held", statusLabel: "On hold" });
     const resumed = await call("POST", `/packages/enrollments/${ID.enr}/resume`, "office");
-    expect(resumed.body).toMatchObject({ status: "active", created: 1 });
-    expect(resumed.body.rounds.map((x: any) => !!x.visit)).toEqual([false, true, false]);
+    expect(resumed.body).toMatchObject({ status: "active", created: 1, restored: 1, stillHeld: 0 });
+    expect(resumed.body.rounds.map((x: any) => x.visit?.id ?? null)).toEqual([null, wo.id, null]);
+    expect((await call("GET", `/visits/${wo.id}`, "office")).body).toMatchObject({ status: "open", dueBy: plus(today, 45) });
 
     // A package with properties on it can't be deleted; a cancelled one doesn't count.
     expect((await call("DELETE", `/packages/${ID.pkg}`, "owner")).status).toBe(400);

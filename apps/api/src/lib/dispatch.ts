@@ -286,6 +286,7 @@ async function rowsFor(companyId: string, keys: string[]) {
   const todoRows = todoIds.length ? await db.select().from(todos).where(and(eq(todos.companyId, companyId), inArray(todos.id, todoIds))) : [];
   if (visitRows.length !== visitIds.length || todoRows.length !== todoIds.length) throw new HttpError(404, "Some of those weren't found. They may have been deleted; reload the board.");
   if (visitRows.some((v) => v.status === "cancelled")) throw new HttpError(400, "One of those was cancelled since. Reload the board.");
+  if (visitRows.some((v) => v.status === "held")) throw new HttpError(400, "One of those was put on hold since (its package was paused). Reload the board.");
   return { visitIds, todoIds, visitRows, todoRows };
 }
 

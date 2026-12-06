@@ -102,6 +102,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (rows.length !== b.visitIds.length) throw new HttpError(404, "Some of those work orders weren't found");
     if (rows.some((r) => r.status === "completed")) throw new HttpError(400, "Completed work orders can't go back to the waiting list");
     if (rows.some((r) => r.status === "cancelled")) throw new HttpError(400, "Cancelled work orders come back with Bring back, on the customer's page");
+    if (rows.some((r) => r.status === "held")) throw new HttpError(400, "Work orders on hold come back when their package is resumed");
     const reason = `${BACK_REASON_LABELS[b.reason]}${b.note ? `: ${b.note}` : ""}`;
     await db.update(visits).set({ date: null, endDate: null, startTime: null, endTime: null, status: "open", startedAt: null, waitingSince: new Date(), backReason: reason, updatedAt: new Date() })
       .where(and(eq(visits.companyId, req.user.companyId), inArray(visits.id, b.visitIds)));

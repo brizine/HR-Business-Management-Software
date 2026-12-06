@@ -3,14 +3,14 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, max, ne, or, sql } from
 import { z } from "zod";
 import {
   TRIP_CHARGE_LABEL, areaNames, asTreatedArea, cancelSchema, customerName, daysToRenewal, formatAddress, isTreatedArea, lineAmount, lineTaxRate, nextSeasonDate, packageRenewSchema, packageSchema, packageToLines, propertyPackageSchema,
-  propertyPackageUpdateSchema, roundMissed, taxRateFor, withAreaNote, type PropertyPackageInput, type PackageInput, type PropertyPackageStatus,
+  propertyPackageUpdateSchema, roundMissed, taxRateFor, visitSetAside, withAreaNote, type PropertyPackageInput, type PackageInput, type PropertyPackageStatus,
 } from "@crewdesk/shared";
 import { tripChargeCents } from "../lib/mapCodes";
 import { liveAgreement } from "../lib/levelBilling";
 import { db } from "../db";
 import { cancellations, crewMembers, crews, customers, employees, packageLines, packages, properties, propertyAssignments, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitFormEntries, visitLines, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
-import { cancelReasonFor, cancelVisits } from "../lib/cancelling";
+import { cancelReasonFor, cancelVisits, holdVisits } from "../lib/cancelling";
 import { propertyInCompany, type Tx } from "../lib/crm";
 import { fieldsFor, jobSources, newRecordCustom } from "../lib/customFields";
 import { HttpError, notFound, parse } from "../lib/errors";
@@ -126,8 +126,9 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
     const mine = rounds.filter((x) => x.r.propertyPackageId === e.id).map(({ r, l, service }) => {
       // Its live work order; else the one that was cancelled with the package (kept, to come back with it).
       const mine = made.filter((x) => x.propertyPackageId === e.id && x.packageRoundId === l.id);
-      const v = mine.find((x) => x.status !== "cancelled") ?? mine[0];
-      const live = !!v && v.status !== "cancelled";
+      // (Or the one on hold while the package is paused.)
+      const v = mine.find((x) => !visitSetAside(x.status)) ?? mine.find((x) => x.status === "held") ?? mine[0];
+      const live = !!v && !visitSetAside(v.status);
       // Waiting for the renewal: no dates until then.
       const w = e.status === "pending" ? { ...l, startDate: null, endDate: null } : inSeason(l, r);
       return {
@@ -219,7 +220,7 @@ async function moveRound(tx: Tx, companyId: string, packageId: string, roundId: 
   await tx.update(propertyPackageRounds).set({ startDate: w.startDate, endDate: w.endDate }).where(and(eq(propertyPackageRounds.roundId, roundId), inArray(propertyPackageRounds.propertyPackageId, current)));
   // Not the ones caught up after their window (no window at all): they're due now.
   return (await tx.update(visits).set({ releaseOn: w.startDate, dueBy: w.endDate, minDaysAfterLast: w.minDays, updatedAt: new Date() })
-    .where(and(eq(visits.packageRoundId, roundId), eq(visits.companyId, companyId), inArray(visits.propertyPackageId, current), eq(visits.status, "open"), isNull(visits.date), sql`${visits.releaseOn} is not null`))
+    .where(and(eq(visits.packageRoundId, roundId), eq(visits.companyId, companyId), inArray(visits.propertyPackageId, current), inArray(visits.status, ["open", "held"]), isNull(visits.date), sql`${visits.releaseOn} is not null`))
     .returning({ id: visits.id })).map((v) => v.id);
 }
 
@@ -243,7 +244,7 @@ async function refreshRound(tx: Tx, companyId: string, packageId: string, old: R
       sql`${propertyPackageRounds.budgetedHours} is not distinct from ${old.budgetedHours}::float8`));
   }
   const waiting = current.length ? await tx.select().from(visits).where(and(eq(visits.packageRoundId, old.id), eq(visits.companyId, companyId), inArray(visits.propertyPackageId, current),
-    eq(visits.status, "open"), isNull(visits.date), isNull(visits.invoiceId))) : [];
+    inArray(visits.status, ["open", "held"]), isNull(visits.date), isNull(visits.invoiceId))) : [];
   if (!waiting.length) return changed;
   const ids = waiting.map((v) => v.id);
   const now = new Date();
@@ -300,6 +301,8 @@ async function refreshRound(tx: Tx, companyId: string, packageId: string, old: R
 
 /** The rounds' work orders that haven't been given a date yet (and aren't invoiced): the ones a pause or a cancel takes back. */
 const waitingOnly = (enrollmentId: string) => and(eq(visits.propertyPackageId, enrollmentId), eq(visits.status, "open"), isNull(visits.date), isNull(visits.invoiceId));
+/** Its rounds on hold (the package is paused, or was when their months passed). */
+const onHold = (enrollmentId: string) => and(eq(visits.propertyPackageId, enrollmentId), eq(visits.status, "held"));
 
 /**
  * Puts a package on a property (its bill-to customer's) and makes a waiting-list work order for each round it gets,
@@ -623,7 +626,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const kept = new Set(body.rounds.map((r) => r.id).filter((x): x is string => !!x && have.some((h) => h.id === x)));
       const gone = have.filter((h) => !kept.has(h.id)).map((h) => h.id);
       if (gone.length) await tx.delete(packageLines).where(inArray(packageLines.id, gone));
-      let moved = 0;
+      const moved = new Set<string>();
       const updated = new Set<string>();
       for (const [i, r] of body.rounds.entries()) {
         const row = roundRow(p.id, r, i);
@@ -632,13 +635,16 @@ const routes: FastifyPluginAsync = async (app) => {
         await tx.update(packageLines).set(row).where(eq(packageLines.id, old.id));
         if (old.startDate !== row.startDate || old.endDate !== row.endDate || (old.minDays ?? null) !== row.minDays) {
           const ids = await moveRound(tx, req.user.companyId, p.id, old.id, row, old);
-          moved += ids.length;
-          ids.forEach((id) => updated.add(id));
+          ids.forEach((id) => { moved.add(id); updated.add(id); });
         }
         (await refreshRound(tx, req.user.companyId, p.id, old, row)).forEach((id) => updated.add(id));
       }
       if (body.name !== p.name) await tx.update(propertyPackages).set({ packageName: body.name }).where(and(eq(propertyPackages.packageId, p.id), ne(propertyPackages.status, "cancelled")));
-      return { moved, updated: updated.size };
+      // A paused package's rounds on hold take the changes too; the counts are of the waiting list.
+      const held = new Set((await tx.select({ id: visits.id }).from(visits).innerJoin(propertyPackages, eq(propertyPackages.id, visits.propertyPackageId))
+        .where(and(eq(propertyPackages.packageId, p.id), eq(visits.status, "held")))).map((v) => v.id));
+      const waiting = (ids: Set<string>) => [...ids].filter((id) => !held.has(id)).length;
+      return { moved: waiting(moved), updated: waiting(updated) };
     });
     // How many of this season's work orders on the waiting list took the changes (`movedWorkOrders`: new dates).
     return { ...(await packageList(req.user.companyId, true, p.id))[0], movedWorkOrders: moved.moved, updatedWorkOrders: moved.updated };
@@ -708,7 +714,7 @@ const routes: FastifyPluginAsync = async (app) => {
     await db.transaction(async (tx) => {
       await tx.update(propertyPackages).set({ renewal: body.renewal, crewId, notes: body.notes ?? null, updatedAt: new Date() }).where(eq(propertyPackages.id, e.id));
       if (crewId === e.crewId) return;
-      const open = (await tx.update(visits).set({ crewId, updatedAt: new Date() }).where(waitingOnly(e.id)).returning({ id: visits.id })).map((v) => v.id);
+      const open = (await tx.update(visits).set({ crewId, updatedAt: new Date() }).where(or(waitingOnly(e.id), onHold(e.id))).returning({ id: visits.id })).map((v) => v.id);
       if (!open.length) return;
       const people = crewId ? [...new Set([
         ...(await tx.select({ id: crews.leadId }).from(crews).where(eq(crews.id, crewId))).map((r) => r.id).filter((x): x is string => !!x),
@@ -721,8 +727,10 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /**
-   * Pause or cancel: the rounds still on the waiting list are taken off it. Work orders that already
-   * have a date (or are done, or invoiced) stay; `stillScheduled` says how many are left to look at.
+   * Pause or cancel: the rounds still on the waiting list are taken off it, and kept. A pause puts them on hold, to go
+   * back on the list when it's resumed; a cancel marks them Cancelled (with any that were on hold), to come back if the
+   * package is brought back. Work orders that already have a date (or are done, or invoiced) stay; `stillScheduled`
+   * says how many are left to look at.
    */
   const stop = (status: "paused" | "cancelled") => async (req: { user: { companyId: string; sub: string }; params: { id: string }; body?: unknown }) => {
     const { companyId, sub } = req.user;
@@ -742,12 +750,15 @@ const routes: FastifyPluginAsync = async (app) => {
         }).returning({ id: cancellations.id });
         await tx.update(propertyPackages).set({ status, cancelledFrom: e.status, cancelledAt: new Date(), updatedAt: new Date() }).where(eq(propertyPackages.id, e.id));
         // Its waiting rounds are kept, marked Cancelled, to come back with the package if it's brought back.
-        const waiting = (await tx.select({ id: visits.id }).from(visits).where(waitingOnly(e.id))).map((v) => v.id);
+        const waiting = (await tx.select({ id: visits.id }).from(visits).where(or(waitingOnly(e.id), onHold(e.id)))).map((v) => v.id);
         await cancelVisits(tx, waiting, row.id);
         return waiting.length;
       }
       await tx.update(propertyPackages).set({ status, pausedAt: new Date(), updatedAt: new Date() }).where(eq(propertyPackages.id, e.id));
-      return (await tx.delete(visits).where(waitingOnly(e.id)).returning({ id: visits.id })).length;
+      // Its waiting rounds are kept on hold: the same work orders, notes and prices, go back on the list when it's resumed.
+      const waiting = (await tx.select({ id: visits.id }).from(visits).where(waitingOnly(e.id))).map((v) => v.id);
+      await holdVisits(tx, waiting);
+      return waiting.length;
     });
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(visits).where(and(eq(visits.propertyPackageId, e.id), inArray(visits.status, ["open", "on_site"])));
     return { ...(await enrollmentViews(companyId, { id: e.id }))[0], removed, stillScheduled: n };
@@ -755,7 +766,12 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: { id: string } }>("/enrollments/:id/pause", stop("paused"));
   app.post<{ Params: { id: string } }>("/enrollments/:id/cancel", stop("cancelled"));
 
-  /** Back on: the included rounds that have no work order and whose window hasn't ended go back on the waiting list. */
+  /**
+   * Back on. The rounds put on hold by the pause go back on the waiting list as they were: the same work orders, with
+   * their notes, prices and numbers. A round whose months ended while it was paused stays on hold (it isn't done late
+   * unless somebody asks: "Put on the waiting list" on the work order). An included round with no work order at all
+   * (one paused before work orders were kept) gets a new one, as long as its months haven't ended.
+   */
   app.post<{ Params: { id: string } }>("/enrollments/:id/resume", async (req) => {
     const { companyId, sub: me } = req.user;
     const e = await findEnrollment(companyId, req.params.id);
@@ -765,12 +781,30 @@ const routes: FastifyPluginAsync = async (app) => {
       await tx.update(propertyPackages).set({ status: "active", pausedAt: null, updatedAt: new Date() }).where(eq(propertyPackages.id, e.id));
       const rounds = await tx.select({ r: propertyPackageRounds, round: packageLines }).from(propertyPackageRounds).innerJoin(packageLines, eq(packageLines.id, propertyPackageRounds.roundId))
         .where(and(eq(propertyPackageRounds.propertyPackageId, e.id), eq(propertyPackageRounds.included, true))).orderBy(asc(packageLines.sortOrder));
-      const have = new Set((await tx.select({ id: visits.packageRoundId }).from(visits).where(and(eq(visits.propertyPackageId, e.id), ne(visits.status, "cancelled")))).map((v) => v.id));
+      const mine = await tx.select({ id: visits.id, roundId: visits.packageRoundId, status: visits.status, billing: visits.billing, releaseOn: visits.releaseOn, dueBy: visits.dueBy }).from(visits).where(and(eq(visits.propertyPackageId, e.id), ne(visits.status, "cancelled")));
+      // Billed by a level billing agreement only while that's running (as a round made new would be).
+      const level = await liveAgreement(tx, e.levelAgreementId);
+      const windows = new Map(rounds.map(({ r, round }) => [round.id, inSeason(round, r)]));
+      let restored = 0, stillHeld = 0;
+      for (const v of mine.filter((x) => x.status === "held")) {
+        const w = v.roundId ? windows.get(v.roundId) : undefined;
+        // One being done late when the package was paused (no window, due now) goes back the same way.
+        const late = !v.releaseOn && !v.dueBy;
+        // Its months are over (or the round isn't this property's any more): it stays on hold, for the office to decide.
+        if (!w || (!late && roundMissed(w, today))) { stillHeld++; continue; }
+        // Back as it was. Its window and who it's for follow the package as it is now (dates or the bill-to may have changed meanwhile).
+        const billed = v.billing === "none" ? {} : { billing: level ? "level" : "invoice", levelAgreementId: level };
+        await tx.update(visits).set({ status: "open", customerId: e.customerId, ...(late ? {} : { releaseOn: w.startDate, dueBy: w.endDate }), ...billed, updatedAt: new Date() }).where(eq(visits.id, v.id));
+        restored++;
+      }
+      const have = new Set(mine.map((v) => v.roundId));
       const items = rounds.map(({ r, round }) => ({ r, round: inSeason(round, r) })).filter(({ r, round }) => !have.has(round.id) && !roundMissed(round, today) && r.unitPriceCents != null)
         .map(({ r, round }) => ({ round, quantity: r.quantity, unitPriceCents: r.unitPriceCents!, budgetedHours: r.budgetedHours, missed: false, treatedArea: r.treatedArea }));
-      return makeRoundVisits(tx, { companyId, me, enrollment: { ...e, status: "active" }, items });
+      const made = await makeRoundVisits(tx, { companyId, me, enrollment: { ...e, status: "active" }, items });
+      return { created: restored + made, restored, stillHeld };
     });
-    return { ...(await enrollmentViews(companyId, { id: e.id }))[0], created };
+    // `created`: rounds back on the waiting list (the ones held, and any made new). `stillHeld`: left on hold, their months over.
+    return { ...(await enrollmentViews(companyId, { id: e.id }))[0], ...created };
   });
 
   /**

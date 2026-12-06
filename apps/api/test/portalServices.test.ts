@@ -310,3 +310,24 @@ describe("a new email address", () => {
     ]) expect(r.status).toBe(403);
   });
 });
+
+describe("a paused program", () => {
+  it("its round on hold isn't listed as waiting to be scheduled; Resume brings it back", async () => {
+    const v = await call("POST", "/portal/view-as", "office", { customerId: ID.lana }, { headers: { "x-crewdesk-client": "web" } });
+    const staff = v.cookies.find((c) => c.name === "crewdesk_portal")!.value;
+    const first = async () => (await ok(portal("GET", "/portal/services", staff))).properties.find((p: any) => p.id === ID.p1);
+    const e = (await call("GET", `/packages/enrollments?propertyId=${ID.p1}`, "office")).body.items.find((x: any) => x.packageName === "Lawn Program");
+    expect((await first()).waiting.map((x: any) => x.round)).toContain("Round 2");
+
+    await ok(call("POST", `/packages/enrollments/${e.id}/pause`, "office"));
+    const paused = await first();
+    expect(paused.waiting.map((x: any) => x.round)).not.toContain("Round 2");
+    expect(paused.programs[0]).toMatchObject({ name: "Lawn Program", state: "paused" });
+    expect(paused.programs[0].rounds.find((r: any) => r.name === "Round 2")).toMatchObject({ state: "coming", date: null });
+
+    await ok(call("POST", `/packages/enrollments/${e.id}/resume`, "office"));
+    const back = await first();
+    expect(back.waiting.map((x: any) => x.round)).toContain("Round 2");
+    expect(back.programs[0].state).toBe("active");
+  });
+});

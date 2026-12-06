@@ -15,9 +15,12 @@ import { treatedAreaField } from "./treatedArea";
  * they don't clash with repair orders (which are stored as work_orders).
  */
 
-export const VISIT_STATUSES = ["open", "on_site", "completed", "skipped", "cancelled"] as const;
+/** "held": a package's round while the package is paused. It's kept whole, off the waiting list, and goes back on it when the package is resumed. */
+export const VISIT_STATUSES = ["open", "on_site", "completed", "skipped", "cancelled", "held"] as const;
 export type VisitStatus = (typeof VISIT_STATUSES)[number];
-export const VISIT_STATUS_LABELS: Record<VisitStatus, string> = { open: "Open", on_site: "On site", completed: "Completed", skipped: "Skipped", cancelled: "Cancelled" };
+export const VISIT_STATUS_LABELS: Record<VisitStatus, string> = { open: "Open", on_site: "On site", completed: "Completed", skipped: "Skipped", cancelled: "Cancelled", held: "On hold" };
+/** Kept for its history, and out of the way until it comes back: nothing is done to it meanwhile. */
+export const visitSetAside = (status: string) => status === "cancelled" || status === "held";
 
 /** "level": the services a level billing plan covers are billed by the plan's monthly invoices; anything else is invoiced. */
 export const VISIT_BILLING = ["invoice", "level", "none"] as const;

@@ -112,7 +112,8 @@ export async function portalServices(companyId: string, customerIds: string[], t
       id: e.id, name: e.packageName, season: e.season, state: e.status === "pending" ? "next_season" as const : e.status === "paused" ? "paused" as const : "active" as const,
       rounds: e.rounds.filter((r) => r.included).map((x) => {
         // A round whose work order stayed cancelled (its window passed while the package was cancelled) has none, to the customer.
-        const r = x.visit?.status === "cancelled" ? { ...x, visit: null } : x;
+        // (The same for one on hold while the package is paused.)
+        const r = x.visit?.status === "cancelled" || x.visit?.status === "held" ? { ...x, visit: null } : x;
         const timing = roundTiming(r.startDate, r.endDate);
         if (e.status === "pending") return { name: r.name, timing, state: "next_season" as const, date: null };
         if (r.visit?.status === "completed") return { name: r.name, timing, state: "done" as const, date: r.visit.date };

@@ -475,6 +475,7 @@ function roundStatus(e: Enrollment, r: RoundOnProperty, today: string) {
   if (!r.included) return "Not included";
   if (r.visit) {
     if (r.visit.status === "cancelled") return "Cancelled";
+    if (r.visit.status === "held") return e.status === "paused" ? "On hold" : "On hold (its months went by while it was paused)";
     if (r.visit.status === "completed") return "Done";
     if (r.visit.status === "skipped") return "Skipped";
     if (r.visit.status === "on_site") return "On site";
@@ -494,7 +495,8 @@ function roundsSummary(e: Enrollment) {
   const open = inc.filter((r) => r.visit && (r.visit.status === "open" || r.visit.status === "on_site"));
   const scheduled = open.filter((r) => r.visit!.date).length;
   const waiting = open.length - scheduled;
-  return [`${inc.length} round${inc.length === 1 ? "" : "s"}`, done ? `${done} done` : null, scheduled ? `${scheduled} scheduled` : null, waiting ? `${waiting} on the waiting list` : null].filter(Boolean).join(" · ");
+  const held = inc.filter((r) => r.visit?.status === "held").length;
+  return [`${inc.length} round${inc.length === 1 ? "" : "s"}`, done ? `${done} done` : null, scheduled ? `${scheduled} scheduled` : null, waiting ? `${waiting} on the waiting list` : null, held ? `${held} on hold` : null].filter(Boolean).join(" · ");
 }
 
 /** The packages a property (or all of a customer's properties) is on: the ones running or paused, and the cancelled ones. */
@@ -605,7 +607,7 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
   const [cancelling, setCancelling] = useState(false);
   const [bringing, setBringing] = useState(false);
   const stopped = (what: "pause" | "cancel", r: { removed: number; stillScheduled: number }) =>
-    onChanged(`${e.packageName} ${what === "pause" ? "paused" : "cancelled"}: ${r.removed} round${r.removed === 1 ? "" : "s"} taken off the waiting list${what === "cancel" && r.removed ? " and kept as Cancelled (Bring back, on the cancelled package, puts them back)" : ""}.${r.stillScheduled ? ` ${r.stillScheduled} work order${r.stillScheduled === 1 ? " already has" : "s already have"} a date and ${r.stillScheduled === 1 ? "was" : "were"} left alone: open ${r.stillScheduled === 1 ? "it" : "them"} below to decide.` : ""}`);
+    onChanged(`${e.packageName} ${what === "pause" ? "paused" : "cancelled"}: ${r.removed} round${r.removed === 1 ? "" : "s"} taken off the waiting list${!r.removed ? "" : what === "cancel" ? " and kept as Cancelled (Bring back, on the cancelled package, puts them back)" : " and put on hold, with their notes and prices (Resume puts them back)"}.${r.stillScheduled ? ` ${r.stillScheduled} work order${r.stillScheduled === 1 ? " already has" : "s already have"} a date and ${r.stillScheduled === 1 ? "was" : "were"} left alone: open ${r.stillScheduled === 1 ? "it" : "them"} below to decide.` : ""}`);
   const pause = () => action.run(async () => stopped("pause", await api(`/packages/enrollments/${e.id}/pause`, { method: "POST" })));
   const ended = e.status === "ended";
   /** A season that's over: renew it (last season's rounds and prices), or not. */
@@ -665,8 +667,8 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
             <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>
             {!e.levelAgreementId && e.totalCents > 0 && <Link className="btn" href={`/level-billing/new?propertyPackageId=${e.id}&propertyId=${e.propertyId}`} title="Bill this package the same amount every month instead of round by round">Bill with Level Billing</Link>}
             {e.status === "active"
-              ? <button className="btn" disabled={action.busy} title="Takes its rounds off the waiting list until you resume it" onClick={() => confirm(`Pause ${e.packageName}? Its rounds come off the waiting list until you resume it.`) && pause()}>Pause</button>
-              : <button className="btn primary" disabled={action.busy} onClick={() => action.run(async () => { const r = await api<{ created: number }>(`/packages/enrollments/${e.id}/resume`, { method: "POST" }); onChanged(`${e.packageName} resumed: ${r.created} round${r.created === 1 ? "" : "s"} back on the waiting list.`); })}>Resume</button>}
+              ? <button className="btn" disabled={action.busy} title="Takes its rounds off the waiting list and holds them, as they are, until you resume it" onClick={() => confirm(`Pause ${e.packageName}? Its rounds come off the waiting list and are held, with their notes and prices, until you resume it.`) && pause()}>Pause</button>
+              : <button className="btn primary" disabled={action.busy} onClick={() => action.run(async () => { const r = await api<{ created: number; stillHeld?: number }>(`/packages/enrollments/${e.id}/resume`, { method: "POST" }); onChanged(`${e.packageName} resumed: ${r.created} round${r.created === 1 ? "" : "s"} back on the waiting list.${r.stillHeld ? ` ${r.stillHeld} round${r.stillHeld === 1 ? "'s months" : "s' months"} went by while it was paused, so ${r.stillHeld === 1 ? "it stays" : "they stay"} on hold: open ${r.stillHeld === 1 ? "it" : "them"} below to put ${r.stillHeld === 1 ? "it" : "them"} on the waiting list anyway, or delete ${r.stillHeld === 1 ? "it" : "them"}.` : ""}`); })}>Resume</button>}
             <button className="btn danger" disabled={action.busy} onClick={() => setCancelling(!cancelling)}>Cancel</button>
           </span>
         )}

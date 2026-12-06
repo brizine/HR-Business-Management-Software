@@ -812,7 +812,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     - **Later on:** bring back from the Cancelled tab or **Show cancelled** at any time, from **Bring back…** on
       a cancelled work order's page, or from **Bring back…** on a cancelled package (under *Show past seasons and
       cancelled packages*). A customer has to be active before their work can come back.
-    - **Pausing** a package is different: its waiting rounds are taken off and made again when you resume it.
+    - **Pausing** a package is different: its waiting rounds are put **On hold** and **Resume** puts the same
+      work orders back (see **Pausing a package** under Packages).
       Work orders cancelled before December 2026 were deleted at the time, so they aren't on these lists; a
       package cancelled back then can still be brought back, with new work orders made for its rounds.
   - Nothing is sent to the customer when they're made inactive.
@@ -1012,14 +1013,38 @@ billing; admins change prices).
   - The property's **Work orders** box then lists the package under **Packages**, with a line such as
     *7 rounds · 2 done · 1 scheduled · 4 on the waiting list*: click it to see each round and its work order.
     (A property with no packages shows no Packages line at all. The customer's page lists the packages on all
-    their properties under the **Packages** tab of its **Work orders** box.) **Pause** takes the rounds still on the waiting list off it until you **Resume**;
+    their properties under the **Packages** tab of its **Work orders** box.) **Pause** puts the rounds still on the waiting list **On hold** until you **Resume** (see *Pausing a package* just below);
     **Cancel** takes them off too, and keeps them marked Cancelled with their prices and notes, so **Bring back…**
     on the cancelled package can start it again with the rounds still to come (see *Cancelled work orders and
     Bring back* under Customers & Properties). Work orders that already have a date are left alone and a note says how
     many, so you can decide about each. **Cancel always asks why:** a reason from your list (Settings → Customers →
     Reasons for going inactive), a date and a comment (required for some reasons). The reason shows on the
     cancelled package, and the customer and property stay active. **Edit** changes the renewal choice, crew (also on its waiting work
-    orders) and notes.
+    orders, and the ones on hold) and notes.
+  - **Pausing a package.** **Pause** keeps every round that's still on the waiting list as the work order it is,
+    with its notes, its prices (a price you changed by hand included), its photos and its WO number. Each is
+    marked **On hold** and leaves the waiting list, the dispatch boards and the crew's phones, and it can't be
+    scheduled, edited, completed or invoiced until it's back. Nothing is deleted and nothing is sent to the
+    customer.
+    - **Resume** puts the same work orders back on the waiting list, each in its round's months, in the place
+      in the waiting order it had before. The message says how many went back.
+    - **A round whose months went by while the package was paused** stays on hold: Resume doesn't put a round
+      that's already missed on the list by itself. Open that work order and click **Put on the waiting list** to
+      do it late (it waits with no window, due now), or delete it if it isn't going to be done.
+      A round you were already doing late when you paused (on the list with no window) goes straight back.
+    - **Changing the package meanwhile** (Resources → Packages): a round's new months, name, crew notes or hours
+      reach the work orders on hold as well as the ones on the waiting list. Their prices stay as they are.
+    - **Where to see them:** the package's rounds on the property's page say **On hold** with a link to each
+      work order, and **Show → On hold** on the Work orders page lists every one (managers). **Show → All**
+      leaves them out, and so does the customer's portal.
+    - **Cancelling a paused package** (or making its customer or property inactive) turns the ones on hold into
+      Cancelled, so **Bring back…** can still start it again with the same work orders.
+    - A work order on hold can be deleted. Resume then makes a new work order for that round at the price saved
+      for the property's package.
+    - Rounds that already had a date, were started, done or invoiced are left as they are when you pause, as
+      before; the note after pausing says how many still have a date.
+    - Packages paused before December 6, 2026 had their waiting rounds deleted at the time. Resume makes new
+      work orders for those at the saved prices, as it always did.
   - **Changing a package later:** saving it updates this season's work orders still on the waiting list (no date
     yet, not invoiced) to match each round's new dates, minimum days, name, service, crew notes and hours, with no
     separate step; the save says how many changed. Work orders already scheduled, done or invoiced are left alone,
@@ -2583,7 +2608,8 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   added); they're listed on the work order with whether each has been submitted. A form can be set so the work
   order can't be marked Completed until it's submitted. See **Visit forms** (Resources → Visit Forms).
 - **The Work orders page:** **Show** Coming up, Waitlist, **Ready to invoice**, Completed, Skipped, All or
-  **Cancelled** (work orders kept when a customer, a property or a package was cancelled; All leaves them out);
+  **Cancelled** (work orders kept when a customer, a property or a package was cancelled; All leaves them out)
+  or **On hold** (the rounds of paused packages, for managers; All leaves these out too);
   filter by **Person**, **Crew**, **Tag** and **Search** (WO number, title or notes). Overdue open ones are marked;
   📎 shows how many photos and documents one has, and its tags show under the title.
 - **Invoicing:** on a work order, **Create invoice** makes a draft invoice with its line items. Or choose

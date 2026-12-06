@@ -103,7 +103,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const vs = await db.select({ id: visits.id, number: visits.number, title: visits.title, date: visits.date, status: visits.status, customer: { kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName } })
       .from(visits).innerJoin(customers, eq(customers.id, visits.customerId))
       .where(and(eq(visits.companyId, companyId), visitVisibility(req), or(...visitMatch)))
-      .orderBy(sql`${visits.status} in ('completed', 'skipped', 'cancelled')`, sql`${visits.date} nulls first`).limit(5);
+      .orderBy(sql`${visits.status} in ('completed', 'skipped', 'cancelled', 'held')`, sql`${visits.date} nulls first`).limit(5);
     for (const v of vs) {
       out.push({ kind: "visit", id: v.id, title: `WO-${v.number} ${v.title}`, sub: [customerName(v.customer), v.date ?? "waitlist", v.status !== "open" ? v.status.replace("_", " ") : null].filter(Boolean).join(" · "), href: `/visits/${v.id}` });
     }

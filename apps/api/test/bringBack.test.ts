@@ -256,9 +256,10 @@ describe("a package cancelled on its own", () => {
     expect(settings.find((s) => s.roundId === ID.Early)!.unitPriceCents).toBe(4500);
     expect((await call("GET", `/packages/enrollments?propertyId=${p.prop}`, "office")).body.items[0]).toMatchObject({ id: e.id, status: "active", cancelled: null });
     expect(await list(`/properties/${p.prop}/bring-back`)).toEqual([]);
-    // Pausing is different: its waiting rounds are taken off (resume makes them again), not kept as Cancelled.
+    // Pausing is different: its waiting rounds are put on hold (resume puts them back), not kept as Cancelled.
     expect((await ok(call("POST", `/packages/enrollments/${e.id}/pause`, "office"))).removed).toBe(1);
-    expect(await rows(sql`property_package_id = ${e.id}`)).toEqual([]);
+    expect(await rows(sql`property_package_id = ${e.id}`)).toMatchObject([{ id: late.id, status: "held", total: 6600, was: null }]);
+    expect(await list(`/properties/${p.prop}/bring-back`)).toEqual([]);
   });
 
   it("can't come back while the property is on that package again, or once its season is over", async () => {

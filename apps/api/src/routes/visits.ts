@@ -11,11 +11,11 @@ import {
   visitCompleteSchema, visitLineHours, visitNumber, visitSchema, visitSkipSchema, visitTotal, visitUpdateSchema,
   describeVisitRule, legacyVisitRule, normalizeRule, seriesDates, visitSeriesChangeSchema, visitSeriesDateSchema, type VisitTemplate,
   areaNames, asTreatedArea, lineAreaValues, techNoteSchema, withAreaNote, type TechNoteInput,
-  type VisitStatus, type VisitUpdate,
+  visitSetAside, type VisitStatus, type VisitUpdate,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import type { Tx } from "../lib/crm";
-import { cancellations, companies, techNoteViews, techNotes, crews, crmTags, customers, employees, estimates, invoiceLines, invoices, properties, propertyAssignments, propertyContacts, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
+import { cancellations, companies, techNoteViews, techNotes, crews, crmTags, customers, employees, estimates, invoiceLines, invoices, properties, propertyAssignments, propertyContacts, propertyPackages, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
 import { addFormHistory, applyFlags, autoFormIds, emailCopiesAfter, emailEntry, entryPdf, formHistory, formsByVisit, formsFor, formsLocked, formsStillNeeded, syncVisitForms } from "../lib/visitForms";
 import { authenticate, isManager } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
@@ -86,7 +86,11 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
   const forms = await formsByVisit(ids);
   const levels = await agreementsById(rows.map((v) => (v.billing === "level" ? v.levelAgreementId : null)));
   // Notes for the tech in effect today: shown when they tap Arrived, and on the work order.
-  const notes = await crewNotes(rows, await companyToday(req.user.companyId));
+  const today = await companyToday(req.user.companyId);
+  const notes = await crewNotes(rows, today);
+  // The packages of the ones on hold: whether each is still paused.
+  const heldOf = [...new Set(rows.map((v) => (v.status === "held" ? v.propertyPackageId : null)).filter((x): x is string => !!x))];
+  const heldWith = heldOf.length ? await db.select({ id: propertyPackages.id, name: propertyPackages.packageName, status: propertyPackages.status }).from(propertyPackages).where(inArray(propertyPackages.id, heldOf)) : [];
   const name = (id: string | null) => { const e = es.find((x) => x.id === id); return e ? `${e.firstName} ${e.lastName}` : null; };
   // Why the cancelled ones were cancelled (the customer's, the property's or the package's cancellation they went with).
   const whyIds = [...new Set(rows.map((v) => (v.status === "cancelled" ? v.cancellationId : null)).filter((x): x is string => !!x))];
@@ -134,6 +138,11 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
           with: v.propertyPackageId ? ("package" as const) : v.seriesId ? ("series" as const) : null,
         };
       })() : null,
+      /** One on hold: its package, whether that's still paused (Resume puts it back), and whether its months have gone by. */
+      held: v.status === "held" ? (() => {
+        const p = heldWith.find((x) => x.id === v.propertyPackageId);
+        return { packageName: p?.name ?? null, paused: p?.status === "paused", passed: !!v.dueBy && v.dueBy < today };
+      })() : null,
     };
   });
 }
@@ -151,9 +160,10 @@ function seriesUuid(id: string) {
   return id;
 }
 
-/** A cancelled work order is history until it's brought back: nothing is done to it. */
+/** A cancelled work order is history until it's brought back, and one on hold waits for its package: nothing is done to either. */
 function notCancelled(v: Visit) {
   if (v.status === "cancelled") throw new HttpError(400, "This work order was cancelled. Bring it back first (Bring back, on the work order or the customer's page).");
+  if (v.status === "held") throw new HttpError(400, "This work order is on hold. Resume its package first (on the property's page), or put it on the waiting list from the work order.");
 }
 
 function requireManager(req: FastifyRequest) {
@@ -258,6 +268,7 @@ export async function invoiceVisitsFor(companyId: string, sub: string | null, id
   for (const v of rows) {
     if (v.status === "skipped") throw new HttpError(400, `${visitNumber(v.number)} was skipped, so there's nothing to invoice`);
     if (v.status === "cancelled") throw new HttpError(400, `${visitNumber(v.number)} was cancelled, so there's nothing to invoice`);
+    if (v.status === "held") throw new HttpError(400, `${visitNumber(v.number)} is on hold, so there's nothing to invoice`);
     if (v.billing === "none") throw new HttpError(400, `${visitNumber(v.number)} is set to "Don't invoice"`);
     if (v.invoiceId && live.some((x) => x.id === v.invoiceId)) throw new HttpError(400, `${visitNumber(v.number)} is already on an invoice`);
   }
@@ -324,9 +335,10 @@ const routes: FastifyPluginAsync = async (app) => {
     if (q.waitlist === "true") where.push(isNull(visits.date));
     if (day(q.from)) where.push(gte(sql`coalesce(${visits.endDate}, ${visits.date})`, day(q.from)!));
     if (day(q.to)) where.push(lte(visits.date, day(q.to)!));
-    if (q.status && ["open", "on_site", "completed", "skipped", "cancelled"].includes(q.status)) where.push(eq(visits.status, q.status));
-    // Cancelled work orders are kept for their history: they're listed only when asked for.
+    if (q.status && ["open", "on_site", "completed", "skipped", "cancelled", "held"].includes(q.status)) where.push(eq(visits.status, q.status));
+    // Cancelled work orders are kept for their history, and ones on hold wait for their package: each is listed only when asked for.
     if (q.status !== "cancelled") where.push(ne(visits.status, "cancelled"));
+    if (q.status !== "held") where.push(ne(visits.status, "held"));
     if (q.status === "active") where.push(inArray(visits.status, ["open", "on_site"]));
     if (q.customerId) where.push(eq(visits.customerId, q.customerId));
     if (q.crewId) where.push(q.crewId === "none" ? isNull(visits.crewId) : eq(visits.crewId, q.crewId));
@@ -562,6 +574,22 @@ const routes: FastifyPluginAsync = async (app) => {
     notCancelled(v);
     if (v.status === "completed" || v.status === "skipped") throw new HttpError(400, `This work order is already ${VISIT_STATUS_LABELS[v.status as VisitStatus].toLowerCase()}`);
     await db.update(visits).set({ status: "skipped", skippedAt: new Date(), finishedById: req.user.sub, skipReason: reason, startedAt: null, ...NO_PLAN, updatedAt: new Date() }).where(eq(visits.id, v.id));
+    return reply(req, v.id);
+  });
+  /**
+   * Off hold by hand: a round left on hold when its package was resumed (its months had gone by), put on the waiting
+   * list anyway. While the package is still paused, Resume on the package is the way back.
+   */
+  app.post<{ Params: { id: string } }>("/:id/unhold", async (req) => {
+    requireManager(req);
+    const v = await findVisit(req, req.params.id);
+    if (v.status !== "held") throw new HttpError(400, "This work order isn't on hold");
+    const [p] = v.propertyPackageId ? await db.select({ status: propertyPackages.status, name: propertyPackages.packageName }).from(propertyPackages).where(eq(propertyPackages.id, v.propertyPackageId)) : [];
+    if (p?.status === "paused") throw new HttpError(400, `${p.name} is paused. Resume the package (on the property's page) and this goes back on the waiting list with it.`);
+    const today = await companyToday(req.user.companyId);
+    // Its months are over: it waits with no window, like a missed round scheduled anyway.
+    const late = !!v.dueBy && v.dueBy < today;
+    await db.update(visits).set({ status: "open", waitingSince: new Date(), backReason: "Taken off hold", ...(late ? { releaseOn: null, dueBy: null } : {}), updatedAt: new Date() }).where(eq(visits.id, v.id));
     return reply(req, v.id);
   });
   app.post<{ Params: { id: string } }>("/:id/reopen", async (req) => {
