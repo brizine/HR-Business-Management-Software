@@ -14,7 +14,7 @@ import { HttpError, parse } from "../lib/errors";
 import { storage } from "../lib/storage";
 import { fillTemplateText, templateVars } from "../lib/templates";
 import {
-  addTextNote, assignThread, connectTexting, disconnectTexting, markTextsRead, markThreadRead, mediaFor, queueTexts, receiveHook, setTextOffers, requireTexting, sendCustomerText, sendStaffText, sendThreadText,
+  addTextNote, assignThread, connectTexting, disconnectTexting, markTextsRead, markThreadRead, mediaFor, offersHeld, queueTexts, receiveHook, setTextOffers, requireTexting, sendCustomerText, sendStaffText, sendThreadText,
   startContactsCopy, startHistoryImport, textNumberFor, textPeople, textTeam, textingConfig, textingNumbers, textingProvider, threadFor, todoFromThread, type HookKind, type QueuedText,
 } from "../lib/texting";
 import { sortSql } from "../lib/customerList";
@@ -441,8 +441,9 @@ const routes: FastifyPluginAsync = async (app) => {
     const media = await mediaFor(texts.map((x) => x.t.id));
     return {
       connected: !!cfg, number: textNumberFor(c), optedOut: c.textOptOutAt,
-      // Offers by text: whether they agreed (and when), and the record of each time that changed.
-      offers: { at: c.textOffersAt, record: await consentsFor(companyId, c.id, "text_offers", 10) },
+      // Offers by text, for a company that holds offers to customers who agreed to them: whether this customer agreed
+      // (and when), and the record of each time that changed. Other companies' offers go to everyone, so it isn't shown.
+      ...((await offersHeld(companyId)) ? { offers: { at: c.textOffersAt, record: await consentsFor(companyId, c.id, "text_offers", 10) } } : {}),
       texts: texts.reverse().map(({ t, by }) => ({ id: t.id, direction: t.direction, body: t.body, status: t.status, error: t.error, source: t.source, by, at: t.createdAt, sendAt: t.sendAt, media: media.get(t.id) ?? [] })),
     };
   });
@@ -686,10 +687,12 @@ const routes: FastifyPluginAsync = async (app) => {
     const customerIds = [...new Set([...b.customerIds, ...listed, ...members.map((m) => m.customerId).filter((x): x is string => !!x)])];
     const employeeIds = [...new Set([...b.employeeIds, ...members.map((m) => m.employeeId).filter((x): x is string => !!x), ...crewPeople.map((m) => m.employeeId)])];
 
-    // More than one customer on it: the office says what it is. An offer goes only to customers who agreed to offers by
-    // text (and not to typed numbers, which have no record); a text about their service goes to everyone who can get one.
-    if (customerIds.length + b.phones.length > 1 && !b.kind) throw new HttpError(400, "Say what this text is: about their service, or an offer");
-    const offer = b.kind === "offer";
+    // A text goes to everyone on it who can be texted. Only a company that chose to hold offers to customers who agreed
+    // to them is asked what a text to several customers is: then an offer goes only to those customers (and not to
+    // typed numbers, which have no record), and a text about their service still goes to everyone.
+    const held = await offersHeld(companyId);
+    if (held && customerIds.length + b.phones.length > 1 && !b.kind) throw new HttpError(400, "Say what this text is: about their service, or an offer");
+    const offer = held && b.kind === "offer";
 
     const texts: QueuedText[] = [];
     const skipped: { name: string; reason: string }[] = [];

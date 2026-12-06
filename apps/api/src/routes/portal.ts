@@ -130,8 +130,9 @@ async function companyInfo(companyId: string) {
     company: { id: c.id, name: c.name, phone: c.phone, email: c.email, website: c.website, hasLogo: !!c.logoKey, isTest: !!c.testOfCompanyId },
     // autopayWording: the words a customer agrees to for automatic payments, shown wherever they can turn them on.
     payments: stripe ? { enabled: true, publishableKey: stripe.publishableKey, testMode: stripe.mode === "test", autopayWording: autopayWording(c.name) } : { enabled: false as const },
-    // Offers by text: asked in the portal only when texting is connected and the office turned the question on.
-    texts: { askOffers: !!(c.texting && c.textingKey) && textingChoices(c.textingOptions).offersInPortal === true, offersWording: textOffersWording(c.name) },
+    // Offers by text: asked in the portal only when texting is connected, the company holds offers to customers who
+    // agreed to them, and the office turned the question on. Otherwise offers go to everyone and nothing is asked.
+    texts: { askOffers: !!(c.texting && c.textingKey) && textingChoices(c.textingOptions).offersNeedAgreement === true && textingChoices(c.textingOptions).offersInPortal === true, offersWording: textOffersWording(c.name) },
   };
 }
 

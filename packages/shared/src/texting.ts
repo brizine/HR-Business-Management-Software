@@ -59,15 +59,19 @@ export const textSendSchema = z.object({
   phones: z.array(z.string().trim().min(7).max(30)).max(100).default([]),
   /** To go later rather than now. */
   sendAt: z.string().datetime({ offset: true }).nullish(),
-  /** What a text to more than one customer is: about their service, or an offer. Offers only go to customers who agreed to them. */
+  /**
+   * What a text to more than one customer is: about their service, or an offer. Only asked when the company holds
+   * offers to customers who agreed to them (its "offersNeedAgreement" texting choice); otherwise it isn't needed.
+   */
   kind: z.enum(["service", "offer"]).optional(),
 });
 export type TextSend = z.infer<typeof textSendSchema>;
 
 /**
- * A text to many customers is one of two things, and the office says which. About their service (a delay, a
- * schedule change, a reminder) goes to every customer who can be texted. An offer or news goes only to customers
- * who agreed to offers by text.
+ * A text to many customers goes to every customer who can be texted, unless the company chose to hold offers to
+ * customers who agreed to them. Then the office says which of two things the text is: about their service (a
+ * delay, a schedule change, a reminder), which still goes to everyone, or an offer or news, which goes only to
+ * customers who agreed to offers by text.
  */
 export const TEXT_KINDS = ["service", "offer"] as const;
 export type TextKind = (typeof TEXT_KINDS)[number];
@@ -101,7 +105,13 @@ export const textingOptionsSchema = z.object({
   }).refine((a) => !a.enabled || a.message.length > 0, "Write the after-hours reply"),
   /** A text sent by itself to someone whose call was missed. */
   missedCall: z.object({ enabled: z.boolean(), message: z.string().trim().max(480) }).refine((m) => !m.enabled || m.message.length > 0, "Write the missed-call text"),
-  /** Whether the customer portal asks customers if they'd like offers and news by text. Off until the office turns it on. */
+  /**
+   * Whether an offer sent to several customers goes only to customers with their own recorded agreement to offers
+   * by text. Off unless the office turns it on: the company's texting authorization covers its texts, so an offer
+   * goes to every customer who can be texted, like any other text.
+   */
+  offersNeedAgreement: z.boolean().optional(),
+  /** With offers held to an agreement: whether the customer portal asks customers if they'd like offers and news by text. */
   offersInPortal: z.boolean().optional(),
 });
 export type TextingChoices = z.infer<typeof textingOptionsSchema>;
@@ -114,9 +124,10 @@ const weekdays = { open: "08:00", close: "17:00" };
 export const DEFAULT_TEXTING_CHOICES: TextingChoices = {
   autoReply: { enabled: false, message: "Thanks for your text! Our office is closed right now. We'll get back to you when we open.", hours: { sun: null, mon: weekdays, tue: weekdays, wed: weekdays, thu: weekdays, fri: weekdays, sat: null } },
   missedCall: { enabled: false, message: "Sorry we missed your call! This is {{COMPANY_NAME}}. Text us here and we'll get right back to you." },
+  offersNeedAgreement: false,
   offersInPortal: false,
 };
-export const textingChoices = (o: TextingOptions | null | undefined): TextingChoices => ({ autoReply: o?.autoReply ?? DEFAULT_TEXTING_CHOICES.autoReply, missedCall: o?.missedCall ?? DEFAULT_TEXTING_CHOICES.missedCall, offersInPortal: o?.offersInPortal ?? false });
+export const textingChoices = (o: TextingOptions | null | undefined): TextingChoices => ({ autoReply: o?.autoReply ?? DEFAULT_TEXTING_CHOICES.autoReply, missedCall: o?.missedCall ?? DEFAULT_TEXTING_CHOICES.missedCall, offersNeedAgreement: o?.offersNeedAgreement ?? false, offersInPortal: o?.offersInPortal ?? false });
 
 /** A wall clock time in a time zone, as { day, minutes since midnight }. */
 export function clockIn(at: Date, timeZone: string): { day: TextDay; minutes: number } {

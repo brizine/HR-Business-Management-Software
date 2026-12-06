@@ -67,8 +67,10 @@ export async function propertyInCompany(tx: Tx, companyId: string, id: string) {
  * day before (history kept); a customer already current in that role is left as is.
  *
  * When the bill-to changes, what the property kept of its own for billing goes with the old one: its
- * bill to email, the card it paid with and how it paid were theirs. Left in place, the new bill-to's
- * invoices would go to the old one's address, so they are cleared and the property follows its new customer.
+ * bill to email, the card it paid with and how it paid were theirs, and so was its "don't require a card
+ * on file" switch (the office let that customer go without one). Left in place, the new bill-to's invoices
+ * would go to the old one's address and their work could be scheduled with no card, so they are cleared
+ * and the property follows its new customer.
  */
 export async function assignCustomer(tx: Tx, o: { companyId: string; propertyId: string; customerId: string; role: PropertyRole; startDate: string }) {
   const current = await tx.select().from(propertyAssignments)
@@ -81,7 +83,7 @@ export async function assignCustomer(tx: Tx, o: { companyId: string; propertyId:
       const end = dayBefore(o.startDate) < old.startDate ? old.startDate : dayBefore(o.startDate);
       await tx.update(propertyAssignments).set({ endDate: end }).where(eq(propertyAssignments.id, old.id));
     }
-    if (current.length) await tx.update(properties).set({ billingEmail: null, paymentMethodId: null, preferredPayment: null, updatedAt: new Date() }).where(eq(properties.id, o.propertyId));
+    if (current.length) await tx.update(properties).set({ billingEmail: null, paymentMethodId: null, preferredPayment: null, cardExemptReason: null, cardExemptById: null, cardExemptAt: null, updatedAt: new Date() }).where(eq(properties.id, o.propertyId));
   }
   const [row] = await tx.insert(propertyAssignments).values(o).returning();
   return row;

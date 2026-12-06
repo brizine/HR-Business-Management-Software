@@ -126,7 +126,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
             </div>
             {!billTo && <p className="warn-text">No bill-to yet: nobody gets invoices for this property.</p>}
             {addingContact && <ContactForm propertyId={id} onDone={(saved) => { setAddingContact(false); if (saved) property.reload(); }} />}
-            {assigning && <AssignPerson propertyId={id} hasBillTo={!!billTo} own={[p.billingEmail ? `bill to email (${p.billingEmail})` : null, p.paymentMethodId ? "card" : null, p.preferredPayment ? "preferred payment" : null].filter((x): x is string => !!x)} exclude={current.map((a: any) => a.customerId)} onDone={() => { setAssigning(false); property.reload(); }} />}
+            {assigning && <AssignPerson propertyId={id} hasBillTo={!!billTo} own={[p.billingEmail ? `bill to email (${p.billingEmail})` : null, p.paymentMethodId ? "card" : null, p.preferredPayment ? "preferred payment" : null, p.cardExemptAt ? "“don’t require a card on file” switch" : null].filter((x): x is string => !!x)} exclude={current.map((a: any) => a.customerId)} onDone={() => { setAssigning(false); property.reload(); }} />}
             <ul className="plain-list" style={{ marginTop: 12 }}>
               {current.map((a: any) => (
                 <li key={a.assignmentId}>

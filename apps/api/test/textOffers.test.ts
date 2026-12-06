@@ -1,7 +1,9 @@
 /**
- * Offers by text: a text to several customers has to say what it is, and one that's an offer goes only to customers
- * who agreed to offers by text. Their agreement (in the portal, or recorded by the office) is kept with the date, the
- * device and the words; STOP and a new mobile number end it. Against a pretend texting provider.
+ * Offers by text. As a company starts, a text to several customers goes to every one of them who can be texted: its
+ * texting authorization covers its texts. A company can choose to hold offers to customers who agreed to them: then a
+ * text to several customers has to say what it is, and one that's an offer goes only to customers who agreed to
+ * offers by text. Their agreement (in the portal, or recorded by the office) is kept with the date, the device and
+ * the words; STOP and a new mobile number end it. Against a pretend texting provider.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
@@ -81,7 +83,34 @@ afterAll(async () => {
 });
 
 describe("offers by text", () => {
-  it("a text to more than one customer has to say what it is; one customer doesn't", async () => {
+  it("as it starts, a text to several customers goes to every one who can be texted, with nothing asked", async () => {
+    const options = (await call("GET", "/texting/settings", "owner")).body.options;
+    expect(options.offersNeedAgreement).toBe(false);
+    const n = sentTexts.length;
+    // No "what is this text?", and nobody is left out for want of an agreement: Amy and Bo get it, and so does a typed number.
+    const r = (await send({ body: "10% off aeration this month", customerIds: [ID.amy, ID.bo, ID.cy, ID.ned], phones: ["4055550361"] })).body;
+    expect(r).toMatchObject({ queued: 3 });
+    expect(r.skipped).toHaveLength(2);
+    expect(r.skipped).toEqual(expect.arrayContaining([{ name: "Cy Cedar", reason: "Replied STOP" }, { name: "Ned Nophone", reason: "No mobile number" }]));
+    await runTextQueue();
+    expect(sentTexts.slice(n).map((t) => t.to).sort()).toEqual(["+14055550301", "+14055550302", "+14055550361"]);
+    // Marked as an offer all the same (an older screen): it still goes to everyone, and isn't labelled as one.
+    expect((await send({ body: "News from the shop", customerIds: [ID.amy, ID.bo], kind: "offer" })).body).toMatchObject({ queued: 2, skipped: [] });
+    await runTextQueue();
+    expect((await call("GET", "/texting/batches", "office")).body.rows[0].label).not.toMatch(/^Offer/);
+    // Nothing about agreements shows on a customer, and the portal doesn't ask, even with its question switched on.
+    expect((await box(ID.amy)).offers).toBeUndefined();
+    expect((await call("PUT", "/texting/settings/options", "owner", { ...options, offersInPortal: true })).status).toBe(200);
+    const cookie = await signInPortal(email("amy"));
+    expect((await portal("GET", "/portal/me", cookie)).body.texts.askOffers).toBe(false);
+    expect((await portal("PUT", `/portal/customers/${ID.amy}/text-offers`, cookie, { on: true })).body.error).toMatch(/call the office/);
+    // The owner chooses to hold offers to customers who agreed to them: the rest of this file.
+    expect((await call("PUT", "/texting/settings/options", "office", { ...options, offersNeedAgreement: true })).status).toBe(403);
+    expect((await call("PUT", "/texting/settings/options", "owner", { ...options, offersNeedAgreement: true, offersInPortal: false })).status).toBe(200);
+    expect((await box(ID.amy)).offers).toEqual({ at: null, record: [] });
+  });
+
+  it("held to an agreement: a text to more than one customer has to say what it is; one customer doesn't", async () => {
     expect((await send({ body: "Hello", customerIds: [ID.amy, ID.bo] })).body.error).toMatch(/Say what this text is/);
     expect((await send({ body: "Hello", customerIds: [ID.amy], phones: ["4055550361"] })).body.error).toMatch(/Say what this text is/);
     expect((await send({ body: "Hello", customerIds: [ID.amy, ID.bo], kind: "coupon" })).status).toBe(400);

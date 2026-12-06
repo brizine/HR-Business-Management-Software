@@ -676,9 +676,11 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     with the property. Use it for a landlord, an owner or anyone you invoice. **Moved out** ends a resident's
     time.
     - **A new bill-to starts clean.** The property's own **Bill to email**, **Pays with** (its card or bank
-      account) and **Preferred payment** belonged to the old bill-to, so they're cleared when the bill-to changes:
-      the property's invoices go to the new bill-to's email and are paid their way. The box says so before you
-      save, and names what will be cleared. Set them again in Property Info if the new bill-to needs them.
+      account), **Preferred payment** and **Don't require a card on file for this property** switch belonged to
+      the old bill-to, so they're cleared when the bill-to changes: the property's invoices go to the new
+      bill-to's email and are paid their way, and the new bill-to is asked for a card like anyone else. The box
+      says so before you save, and names what will be cleared. Set them again in Property Info if the new
+      bill-to needs them.
 - **The Property Info box:** everything about the property in one box, each piece its own item. **Preferred
   payment** (blank: the same as the customer's), **Pays with** (the card or bank account this property pays with;
   blank: the customer's default) and **Bill to email** (where this property's invoices, receipts and billing notices
@@ -1610,11 +1612,9 @@ Homeworks' Text page.
   One person's text goes right away. More than one are lined up and go out a few a minute (carriers slow or block a
   burst); **Messages History** shows how many have gone, any that didn't, and who was left out and why (no mobile
   number, replied STOP, a sample customer, or the same number twice). **Stop** drops what hasn't gone yet.
-  - **What is this text?** When more than one customer (or typed number) is on it, or a group, you say what it is
-    before Send works: **About their service** (a delay, a schedule change, a reminder) goes to everyone who can
-    be texted. **An offer or news** goes only to customers who agreed to offers by text; the rest are left out
-    and listed ("Hasn't agreed to offers by text"), and typed numbers are left out too, since there's no record
-    for them. An offer shows in Messages History as **Offer · ...**. One customer's text isn't asked.
+  - **Everyone on it gets it,** whatever the text is about: a schedule change, a reminder or an offer. (If you've
+    turned on **only send offers to customers who have agreed**, you're asked **What is this text?** first; see
+    **Offers by text** below.)
   - **Group texts:** on the Groups tab, **Add Group Text** (Customers & billing managers) opens a box. Give it a
     **Group Name**, then pick who's in it from three tabs, without scrolling through everyone:
     - **Customers:** search by name, phone, email or address, and **+ Filter** narrows them with the same filters as
@@ -1631,25 +1631,31 @@ Homeworks' Text page.
 - **Text Message Templates** opens Resources → Templates, where text templates are kept.
 - **Error Log:** texts that didn't go, with the date, what Talkroute said, and the number.
 - **From the Customers page:** **Send ▾ → Text N customers…** texts the customers ticked (or everyone the list
-  matches), each with their own tags filled in, after you say what the text is (about their service, or an
-  offer). Until texting is connected it offers their phone numbers to copy.
+  matches), each with their own tags filled in. Until texting is connected it offers their phone numbers to copy.
 - **On a customer's page:** **Communication** shows their texts as a conversation with a box to write one.
 - **Who can be texted:** their phone (or other phone) on file. A customer who replies **STOP** isn't texted again
   until they reply **START**; their page and the conversation say so.
-- **Offers by text:** the law treats an advertising text differently from one about a customer's own service: the
-  customer has to have agreed to offers, in writing, and you have to be able to show it. Crewdesk keeps that
-  agreement per customer and holds offers to it.
-  - **Asking in the portal:** **Settings → Integrations → Texting → Offers by text** (off until you turn it on)
-    puts a **Text me offers and news** box in the customer portal, beside the words they agree to. Their answer is
-    kept with the date, time and their device.
-  - **Recording it yourself:** in the **Texts** box on a customer's page, a manager ticks **Agreed to offers and
-    news by text** when the customer has told them so. The manager's name, the date and the time go on the record.
-  - **Offers by text record** in the same box lists every change. Replying **STOP** ends the agreement (START
-    turns texts back on, but not offers: they agree again). A new mobile number ends it too, since they agreed
-    for the old one.
-  - The Customers list's **Agreed to offers by text** filter finds who has agreed, ready for **Send ▾ → Text**.
-  - Nobody has agreed until you start collecting agreements, so an offer sent before then reaches nobody and
-    says so. Estimates, invoices, reminders and one-to-one texts aren't offers and aren't held to this.
+- **Offers by text:** an offer or news goes to every customer who can be texted, like any other text. What
+  covers it is your texting authorization: the box customers tick on your website's request form, and your
+  terms. A customer who replies **STOP** is always left out, of offers and everything else.
+  - **Holding offers to customers who agreed (optional):** if you'd rather each customer agree to offers
+    themselves, turn on **Settings → Integrations → Texting → Offers by text: only send offers to customers who
+    have agreed to offers by text**. It's off unless you turn it on. With it on:
+    - Before a text goes to more than one customer (or typed number), or to a group, you say **What is this
+      text?** **About their service** (a delay, a schedule change, a reminder) still goes to everyone who can be
+      texted. **An offer or news** goes only to customers who agreed; the rest are left out and listed ("Hasn't
+      agreed to offers by text"), and typed numbers are left out too, since there's no record for them. An offer
+      shows in Messages History as **Offer · ...**. One customer's text isn't asked.
+    - **Asking in the portal:** the tick under it, **Ask customers in the portal**, puts a **Text me offers and
+      news** box in the customer portal, beside the words they agree to. Their answer is kept with the date, time
+      and their device.
+    - **Recording it yourself:** in the **Texts** box on a customer's page, a manager ticks **Agreed to offers
+      and news by text** when the customer has told them so. The manager's name, the date and the time go on
+      the record. **Offers by text record** in the same box lists every change.
+    - Replying **STOP** ends the agreement (START turns texts back on, but not offers: they agree again). A new
+      mobile number ends it too, since they agreed for the old one.
+    - The Customers list's **Agreed to offers by text** filter finds who has agreed (it finds nobody while this
+      is off and nobody has been recorded).
 - **Pictures:** a picture a customer texts shows in the conversation (click it to see it full size) and is also
   put with the customer's **photos and documents**, captioned "Texted to us" with the date. To text one back,
   press **Picture** under the message box and pick a JPG, PNG or GIF; whatever is typed in the box goes with it.

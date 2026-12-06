@@ -199,7 +199,7 @@ function TextingChoicesForm({ settings, onSaved }: { settings: Settings; onSaved
   const [saved, setSaved] = useState(false);
   const { busy, error, run } = useAction();
   // Compared field by field (what's saved comes back with its fields in another order).
-  const same = (a: TextingChoices, b: TextingChoices) => a.autoReply.enabled === b.autoReply.enabled && a.autoReply.message === b.autoReply.message && a.missedCall.enabled === b.missedCall.enabled && a.missedCall.message === b.missedCall.message && !!a.offersInPortal === !!b.offersInPortal
+  const same = (a: TextingChoices, b: TextingChoices) => a.autoReply.enabled === b.autoReply.enabled && a.autoReply.message === b.autoReply.message && a.missedCall.enabled === b.missedCall.enabled && a.missedCall.message === b.missedCall.message && !!a.offersNeedAgreement === !!b.offersNeedAgreement && !!a.offersInPortal === !!b.offersInPortal
     && TEXT_DAYS.every((d) => (a.autoReply.hours[d]?.open ?? "") === (b.autoReply.hours[d]?.open ?? "") && (a.autoReply.hours[d]?.close ?? "") === (b.autoReply.hours[d]?.close ?? ""));
   const dirty = !same(o, settings.options);
   const auto = (patch: Partial<TextingChoices["autoReply"]>) => { setSaved(false); setO({ ...o, autoReply: { ...o.autoReply, ...patch } }); };
@@ -237,8 +237,16 @@ function TextingChoicesForm({ settings, onSaved }: { settings: Settings; onSaved
         )}
       </div>
       <div className="stack" style={{ gap: 6 }}>
-        <label className="check"><input type="checkbox" checked={!!o.offersInPortal} onChange={(e) => { setSaved(false); setO({ ...o, offersInPortal: e.target.checked }); }} /> <strong>Offers by text:</strong> ask customers in the portal whether they&apos;d like offers and news by text</label>
-        <p className="muted" style={{ margin: 0, fontSize: 13 }}>A text to several customers that&apos;s an offer goes only to customers who agreed. With this on, the portal shows a box they can tick, with these words: &ldquo;{textOffersWording(me?.company.name ?? "your company")}&rdquo; Their answer is kept with the date, time and device. You can also tick it for a customer who told you so, in the Texts box on their page.</p>
+        <label className="check"><input type="checkbox" checked={!!o.offersNeedAgreement} onChange={(e) => { setSaved(false); setO({ ...o, offersNeedAgreement: e.target.checked }); }} /> <strong>Offers by text:</strong> only send offers to customers who have agreed to offers by text</label>
+        {!o.offersNeedAgreement
+          ? <p className="muted" style={{ margin: 0, fontSize: 13 }}>Off: a text to several customers goes to every one of them who can be texted, whatever it&apos;s about. Your texting authorization (the box on your website&apos;s request form, and your terms) is what covers it. Customers who replied STOP are always left out.</p>
+          : (
+            <>
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>On: before a text goes to several customers you say whether it&apos;s about their service or an offer. An offer goes only to customers with their own agreement on record; the rest are left out and listed. Tick it for a customer who told you so, in the Texts box on their page.</p>
+              <label className="check" style={{ marginLeft: 22 }}><input type="checkbox" checked={!!o.offersInPortal} onChange={(e) => { setSaved(false); setO({ ...o, offersInPortal: e.target.checked }); }} /> Ask customers in the portal whether they&apos;d like offers and news by text</label>
+              {o.offersInPortal && <p className="muted" style={{ margin: "0 0 0 22px", fontSize: 13 }}>The portal shows a box they can tick, with these words: &ldquo;{textOffersWording(me?.company.name ?? "your company")}&rdquo; Their answer is kept with the date, time and device.</p>}
+            </>
+          )}
       </div>
       <ErrorBox error={error} />
       <div className="row" style={{ gap: 8 }}>
@@ -782,8 +790,9 @@ export function SendTextsTab() {
   useEffect(() => { if (!sending) return; const t = setInterval(() => void batches.reload(), 5000); return () => clearInterval(t); }, [sending, batches.reload]); // eslint-disable-line react-hooks/exhaustive-deps
   const add = (k: Picked["kind"], r: { id: string; name: string }) => { setDone(null); setTo((cur) => (cur.some((x) => x.kind === k && x.id === r.id) ? cur : [...cur, { kind: k, id: r.id, name: r.name }])); };
   const ids = (k: Picked["kind"]) => to.filter((x) => x.kind === k).map((x) => x.id);
-  // Asked whenever more than one customer (or typed number) could be on it; a group can hold many.
-  const needKind = to.some((x) => x.kind === "groups") || to.filter((x) => x.kind === "customers" || x.kind === "phones").length > 1;
+  // Only a company that holds offers to customers who agreed to them is asked what the text is, and then whenever
+  // more than one customer (or typed number) could be on it; a group can hold many.
+  const needKind = !!settings.data?.options.offersNeedAgreement && (to.some((x) => x.kind === "groups") || to.filter((x) => x.kind === "customers" || x.kind === "phones").length > 1);
   const send = () => run(async () => {
     const r = await api<{ sent: number; queued: number; sendAt?: string | null; skipped: { name: string; reason: string }[] }>("/texting/send", { body: { body: body.trim(), customerIds: ids("customers"), employeeIds: ids("employees"), groupIds: ids("groups"), crewIds: ids("crews"), phones: ids("phones"), ...(needKind && textKind ? { kind: textKind } : {}), ...(later ? { sendAt: new Date(later).toISOString() } : {}) } });
     setDone({ text: r.sendAt ? `${r.queued} ${r.queued === 1 ? "text is" : "texts are"} set to go ${when(r.sendAt)}. Take them back under Messages History.` : r.queued ? `${r.queued} texts are lined up and going out a few a minute. Watch them under Messages History.` : "Sent.", skipped: r.skipped });
@@ -926,7 +935,7 @@ export function TextErrorsTab() {
 
 /* ───────────── The Customers page: text the customers ticked (or all that match) ───────────── */
 
-/** What a text to several customers is: about their service, or an offer (which goes only to customers who agreed to offers). */
+/** For a company that holds offers to customers who agreed to them: what a text to several customers is, about their service or an offer. */
 function KindChoice({ name, value, onChange }: { name: string; value: TextKind | null; onChange: (k: TextKind) => void }) {
   return (
     <fieldset className="txt-kind">
@@ -942,6 +951,9 @@ export function BulkText({ selection, audience, kind: startKind, onClose }: {
   kind?: TextKind;
 }) {
   const templates = useTextTemplates();
+  const settings = useApi<Settings>("/texting/settings");
+  // Only a company that holds offers to customers who agreed to them is asked what the text is.
+  const held = !!settings.data?.options.offersNeedAgreement;
   const [body, setBody] = useState("");
   const [kind, setKind] = useState<TextKind | null>(startKind ?? null);
   const [done, setDone] = useState<{ sent: number; queued: number; skipped: { name: string; reason: string }[] } | null>(null);
@@ -960,10 +972,10 @@ export function BulkText({ selection, audience, kind: startKind, onClose }: {
       ) : (
         <>
           <MessageBox value={body} onChange={setBody} templates={templates} rows={5} />
-          <KindChoice name="bulk-kind" value={kind} onChange={setKind} />
-          <p className="muted" style={{ margin: 0, fontSize: 13 }}>Each customer gets their own text (tags are filled in for them), from your Talkroute number. Customers who replied STOP, have no mobile number, or are samples are left out. An offer also leaves out customers who haven&apos;t agreed to offers by text.</p>
+          {held && <KindChoice name="bulk-kind" value={kind} onChange={setKind} />}
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>Each customer gets their own text (tags are filled in for them), from your Talkroute number. Customers who replied STOP, have no mobile number, or are samples are left out.{held ? " An offer also leaves out customers who haven’t agreed to offers by text." : ""}</p>
           <ErrorBox error={error} />
-          <div><button type="button" className="btn primary" disabled={busy || !body.trim() || !kind} title={kind ? undefined : "Say what this text is first"} onClick={() => run(async () => setDone(await api("/texting/send", { body: { ...selection, body: body.trim(), audience, kind } })))}>{busy ? "Sending…" : "Send text"}</button></div>
+          <div><button type="button" className="btn primary" disabled={busy || !body.trim() || !settings.data || (held && !kind)} title={held && !kind ? "Say what this text is first" : undefined} onClick={() => run(async () => setDone(await api("/texting/send", { body: { ...selection, body: body.trim(), audience, ...(held && kind ? { kind } : {}) } })))}>{busy ? "Sending…" : "Send text"}</button></div>
         </>
       )}
     </section>

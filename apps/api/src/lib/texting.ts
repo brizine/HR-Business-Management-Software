@@ -386,6 +386,15 @@ export async function sendStaffText(companyId: string, phone: string | null, bod
 
 export type QueuedText = { phone: string; body: string; customerId?: string | null; employeeId?: string | null };
 
+/**
+ * Whether this company holds offers to customers with their own recorded agreement to offers by text. Off unless the
+ * office turns it on: its texting authorization covers its texts, so an offer goes to everyone who can be texted.
+ */
+export async function offersHeld(companyId: string): Promise<boolean> {
+  const [c] = await db.select({ o: companies.textingOptions }).from(companies).where(eq(companies.id, companyId));
+  return textingChoices(c?.o).offersNeedAgreement === true;
+}
+
 /** Lines the texts up to go out a few a minute (carriers slow or block a burst), and starts on them. */
 export async function queueTexts(companyId: string, o: { body: string; label: string; by: string | null; texts: QueuedText[]; skipped: { name: string; reason: string }[]; sendAt?: Date | null; offer?: boolean }) {
   const [batch] = await db.insert(textBatches).values({ companyId, body: o.body, label: o.label.slice(0, 300), total: o.texts.length, skipped: o.skipped.slice(0, 2000), createdById: o.by, offer: !!o.offer }).returning();
@@ -430,12 +439,13 @@ async function drain(max: number) {
     const fail = async (error: string) => { const [u] = await db.update(customerTexts).set({ status: "failed", error }).where(eq(customerTexts.id, id)).returning(); await touchThread(u); };
     const cfg = await textingConfig(row.companyId);
     if (!cfg) { await fail(NOT_CONNECTED); continue; }
-    // They may have replied STOP since it was lined up, or (for an offer) taken back their agreement to offers by text.
+    // They may have replied STOP since it was lined up, or (for an offer a company holds to customers who agreed)
+    // taken back their agreement to offers by text.
     const [cust] = row.customerId ? await db.select({ out: customers.textOptOutAt, offers: customers.textOffersAt }).from(customers).where(eq(customers.id, row.customerId)) : [];
     if (cust?.out) { await fail("They replied STOP"); continue; }
     if (cust && !cust.offers && row.batchId) {
       const [batch] = await db.select({ offer: textBatches.offer }).from(textBatches).where(eq(textBatches.id, row.batchId));
-      if (batch?.offer) { await fail("They no longer agree to offers by text"); continue; }
+      if (batch?.offer && (await offersHeld(row.companyId))) { await fail("They no longer agree to offers by text"); continue; }
     }
     await touchThread(row);
     const sent = await deliver(cfg, row);

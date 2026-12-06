@@ -304,8 +304,8 @@ const routes: FastifyPluginAsync = async (app) => {
       await customerInCompany(tx, companyId, body.customerId);
       const row = await assignCustomer(tx, { companyId, propertyId: p.id, customerId: body.customerId, role: body.role, startDate });
       // A new bill-to: what the property kept of its own for billing was the old one's, and is cleared (said back so the office knows).
-      const [now] = await tx.select({ billingEmail: properties.billingEmail, paymentMethodId: properties.paymentMethodId, preferredPayment: properties.preferredPayment }).from(properties).where(eq(properties.id, p.id));
-      return { ...row, cleared: { billingEmail: p.billingEmail && !now.billingEmail ? p.billingEmail : null, card: !!p.paymentMethodId && !now.paymentMethodId, preferredPayment: !!p.preferredPayment && !now.preferredPayment } };
+      const [now] = await tx.select({ billingEmail: properties.billingEmail, paymentMethodId: properties.paymentMethodId, preferredPayment: properties.preferredPayment, cardExemptAt: properties.cardExemptAt }).from(properties).where(eq(properties.id, p.id));
+      return { ...row, cleared: { billingEmail: p.billingEmail && !now.billingEmail ? p.billingEmail : null, card: !!p.paymentMethodId && !now.paymentMethodId, preferredPayment: !!p.preferredPayment && !now.preferredPayment, cardExempt: !!p.cardExemptAt && !now.cardExemptAt } };
     });
   });
 
