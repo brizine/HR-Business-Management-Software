@@ -4,8 +4,8 @@ import { service } from "../service.mjs";
 
 export default service({
   path: "/eco-lawn-service/",
-  title: "Eco Lawn Service: Weed Control & Fertilization | Pro Spray",
-  description: "Six timely treatments a year with low rate herbicides and organic blended fertilizer for a lush, green, weed free lawn in Norman, Moore and South Oklahoma City.",
+  title: "Eco Lawn Service: Lawn Care & Lawn Spray in Norman, OK",
+  description: "Our lawn spray program: six timely treatments a year with low rate herbicides and organic blended fertilizer for a lush, green, weed free lawn in Norman and Moore.",
   name: "Eco Lawn Service",
   key: "lawn-care-program",
   copy: (ctx) => html`

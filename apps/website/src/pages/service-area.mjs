@@ -18,7 +18,7 @@ export default {
     title: "Service Area",
     copy: html`
   <h2>Proudly Serving ${towns(ctx)}</h2>
-  <p>Pro Spray Lawn &amp; Pest is a family business that is locally owned and operated. With ${confirm(ctx, "over 25 years", "The current site says 24 years in some places and 25 in others. Which is right today?")} of experience caring for lawns in this area, we know the turf, the soil and the weather our customers’ lawns live with.</p>
+  <p>Pro Spray Lawn &amp; Pest is a family business that is locally owned and operated. With ${confirm(ctx, "over 25 years", "The current site says 24 years in some places and 25 in others. Which is right today?")} of lawn care and turf management experience in this area, we know the turf, the soil and the weather our customers’ lawns live with.</p>
   ${figure(ctx, "family", "right")}
   ${ctx.facts.areas.map((a) => html`
   <h3>${a.name}</h3>

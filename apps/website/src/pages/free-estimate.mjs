@@ -8,7 +8,7 @@ export default {
   h1: "Free Estimate",
   crumb: "Free Estimate",
   body: (ctx) => infoPage(ctx, {
-    title: html`<span class="when-open">Free Estimate</span><span class="when-wait">Join Our Waiting List</span>`,
+    title: html`<span class="when-open">Free Estimate</span> <span class="when-wait">Join Our Waiting List</span>`,
     card: html`
   <h2 class="fancy"><span class="when-open">Get Your Free Estimate Today!</span><span class="when-wait">Join Our Waiting List Today!</span></h2>
   <div class="when-open">

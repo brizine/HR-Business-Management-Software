@@ -15,7 +15,7 @@ export default service({
   <h3>Organic Blended Fertilizer</h3>
   <p>We blend long lasting organic biosolids into our custom fertilizer. The organics release their nutrients slowly, so your lawn is fed steadily over the weeks between treatments instead of all at once. The result is rich, even color and healthy growth that lasts.</p>
   <h3>Made for Local Turf</h3>
-  <p>We are a locally owned and operated business, and we specialize in turf specific to our local area. Our fertilizer blends are chosen for the lawns and soils of Norman, Moore and South Oklahoma City, not for a national program written somewhere else.</p>
+  <p>We are a locally owned and operated business, and we specialize in turf specific to our local area. Our fertilizer blends are chosen for the lawns and soils of Norman, Moore and South Oklahoma City, not for a national lawn care program written somewhere else.</p>
   <h3>More Than Fertilizer</h3>
   <p>Each fertilizer treatment includes <a href="${ctx.href("/weed-control/")}">weed control</a> as needed. During rounds 4 and 5, our technicians also check your lawn for pest damage, so a problem such as <a href="${ctx.href("/grub-control/")}">grubs</a> can be caught early.</p>
   <h3>When a Lawn Needs More</h3>

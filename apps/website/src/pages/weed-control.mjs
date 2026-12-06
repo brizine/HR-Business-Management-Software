@@ -10,7 +10,7 @@ export default service({
   key: "weed-control",
   copy: (ctx) => html`
   <h2>Weed Control</h2>
-  <p>A weed free lawn does not happen by accident. It takes the right product, applied at the right time, by a technician who knows the turf in our area. Weed control is at the heart of our <a href="${ctx.href("/eco-lawn-service/")}">Eco Lawn Service</a>, and it is part of every one of the six treatments your lawn receives each year.</p>
+  <p>A weed free lawn does not happen by accident. It takes the right product, applied at the right time, by a technician who knows the turf in our area. Weed control is at the heart of our <a href="${ctx.href("/eco-lawn-service/")}">Eco Lawn Service</a>, and it is part of every one of the six lawn spray treatments your lawn receives each year.</p>
   ${figure(ctx, "tileLawn", "right")}
   <h3>Pre Emergent Weed Control</h3>
   <p>The best way to deal with a weed is to stop it before you ever see it. A pre emergent treatment forms a barrier at the surface of the soil that keeps weeds such as crabgrass from taking hold as their seeds sprout. Timing is everything. Once a weed is up and growing, a pre emergent can no longer stop it, which is why our pre emergent treatments are scheduled ahead of each season of weeds here in central Oklahoma.</p>

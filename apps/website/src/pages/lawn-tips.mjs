@@ -27,7 +27,7 @@ const index = {
 ${band(ctx, { title: "Lawn Tips" })}
 <section class="sec"><div class="wrap narrow copy">
   <h2>Helpful Tips from Your Local Lawn Experts</h2>
-  <p>We specialize in turf specific to our local area. Here are answers to some of the questions we hear most from our neighbors in ${towns(ctx)}.</p>
+  <p>We specialize in turf specific to our local area. Here are lawn care answers to some of the questions we hear most from our neighbors in ${towns(ctx)}.</p>
   ${TIPS.map(([p, name, line]) => html`
   <h3><a href="${ctx.href(p)}">${name}</a></h3>
   <p>${line}</p>`)}

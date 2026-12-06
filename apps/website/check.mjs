@@ -179,6 +179,17 @@ try {
     if (tiles.some((at, i) => at < 0 || (i && at < tiles[i - 1]))) bad("preview /", "Our Services is not in the order Lawn Service, Grub, Flea & Tick, Mole Cricket, Core Aeration, Soil Test");
     if ((home.match(/<form\b[^>]*data-kind="estimate"/g) ?? []).length !== 2) bad("preview /", "the home page should carry the estimate form twice: on the photo and at the foot");
 
+    // The words the company wants to be found for: each is in a page's title, and in what a visitor reads.
+    const KEY_WORDS = [["weed control"], ["fertilization", "fertiliz"], ["lawn service"], ["lawn spray"], ["lawn care"], ["flea & tick"], ["grub control"], ["turf management"]];
+    const read = info.pages.filter((p) => !p.noindex).map((p) => {
+      const page = unescape(readFileSync(join(previewDir, p.path === "/" ? "" : p.path, "index.html"), "utf8")).toLowerCase();
+      return { title: (page.match(/<title>([^<]*)<\/title>/) ?? [])[1] ?? "", words: page.slice(page.indexOf("<main"), page.indexOf("</main>")).replace(/<[^>]+>/g, " ") };
+    });
+    for (const [word, stem = word] of KEY_WORDS) {
+      if (!read.some((r) => r.title.includes(stem))) bad("preview", `no page has the key word "${word}" in its title`);
+      if (!read.some((r) => r.words.includes(stem))) bad("preview", `no page uses the key word "${word}" in its wording`);
+    }
+
     // Every address on the old site goes to a page this site has, each old address once.
     const seen = new Set();
     for (const [from, to] of REDIRECTS) {
