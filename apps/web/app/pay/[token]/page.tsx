@@ -89,8 +89,8 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
           )}
           {openError && <p className="pt-note bad">{openError}</p>}
           {/* One payment for the ticked invoices. Changing the ticks starts the payment box over. */}
-          <StripePay key={picked.map((i) => i.id).join(",")} payable={data.payments.enabled && pickedCents > 0} dueCents={pickedCents} payments={data.payments} canSave
-            start={(o) => api(`/pay/${token}/account/pay`, { body: { invoiceIds: picked.map((i) => i.id), save: o.save } })}
+          <StripePay key={picked.map((i) => i.id).join(",")} payable={data.payments.enabled && pickedCents > 0} dueCents={pickedCents} payments={data.payments} canSave autopayOn={data.invoice.customer.autopay}
+            start={(o) => api(`/pay/${token}/account/pay`, { body: { invoiceIds: picked.map((i) => i.id), ...o } })}
             confirm={(paymentIntentId) => api<Confirmed>(`/pay/${token}/account/confirm`, { body: { paymentIntentId } })}
             onConfirmed={(r: Confirmed | undefined) => { if (r?.invoice) setData((cur) => (cur ? { ...cur, invoice: r.invoice, account: r.account } : cur)); }} />
         </div>
@@ -98,7 +98,7 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
       {/* With the account box above, paying is done there (one ticked invoice is an ordinary payment for it), so there's one Pay button on the page. */}
       <InvoiceView key={inv.id} inv={inv} pdfHref={`${API_URL}${here}/pdf`}
         pay={hadAccount.current ? null : <PayBox inv={inv} payments={data.payments}
-          start={(o) => api(`${here}/pay`, { body: { save: o.save } })}
+          start={(o) => api(`${here}/pay`, { body: o })}
           confirm={async (paymentIntentId) => {
             const done = await api<Confirmed>(`${here}/confirm`, { body: { paymentIntentId } });
             setData((cur) => (cur ? { ...cur, account: done.account } : cur));

@@ -1378,6 +1378,8 @@ export const customers = pgTable(
     altPhone: text("alt_phone"),
     /** They replied STOP: no texts until they reply START. */
     textOptOutAt: timestamp("text_opt_out_at", { withTimezone: true }),
+    /** Agreed to offers and news by text, and when (blank: hasn't). How they agreed is in customer_consents. A STOP reply clears it. */
+    textOffersAt: timestamp("text_offers_at", { withTimezone: true }),
     billingStreet: text("billing_street"),
     billingCity: text("billing_city"),
     billingState: text("billing_state").notNull().default("OK"),
@@ -1669,6 +1671,38 @@ export const customerPaymentMethods = pgTable(
 );
 
 /**
+ * What a customer agreed to, and when they took it back: automatic payments ("autopay") and offers by text
+ * ("text_offers"). One row each time, never changed: the proof if a charge or a text is questioned.
+ */
+export const customerConsents = pgTable(
+  "customer_consents",
+  {
+    id: id(),
+    companyId: companyId(),
+    customerId: uuid("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+    /** Set when it's about one property's own way of paying. */
+    propertyId: uuid("property_id").references((): AnyPgColumn => properties.id, { onDelete: "set null" }),
+    /** "autopay" or "text_offers". */
+    kind: text("kind").notNull(),
+    /** True: agreed (turned on). False: taken back (turned off). */
+    granted: boolean("granted").notNull(),
+    /** Where it happened: "portal", "estimate", "pay_link", "office", "text" (a STOP reply) or "crewdesk" (a rule of Crewdesk's own). */
+    source: text("source").notNull(),
+    /** The office person who recorded it (blank: the customer themselves, or Crewdesk). */
+    byEmployeeId: uuid("by_employee_id").references(() => employees.id, { onDelete: "set null" }),
+    /** The customer's own device, when they did it themselves. */
+    ip: text("ip"),
+    userAgent: text("user_agent"),
+    /** The exact words they agreed to; for the office or Crewdesk, what was done. */
+    wording: text("wording"),
+    /** The card or bank account it was about ("Visa ·· 4242"). */
+    method: text("method"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("customer_consents_customer_idx").on(t.customerId, t.kind, t.createdAt)],
+);
+
+/**
  * Invoice layouts (Resources → Templates → Invoice Layout): what the invoice shows, what it's called and how it
  * looks. Invoices print in the published `layout`; the editor works on `draft`, which nothing uses
  * until it's published. One per company for now (`isDefault`); the table allows more later.
@@ -1802,6 +1836,9 @@ export const estimates = pgTable(
     /** The name typed to accept, and any comment (why declined, what to change). */
     responseName: text("response_name"),
     responseComment: text("response_comment"),
+    /** The device the customer answered from (online answers only). */
+    responseIp: text("response_ip"),
+    responseUserAgent: text("response_user_agent"),
     /** "customer" (online) or "office" (taken by phone, recorded by respondedById). */
     respondedBy: text("responded_by"),
     respondedById: uuid("responded_by_id").references(() => employees.id, { onDelete: "set null" }),
@@ -1826,7 +1863,7 @@ export const estimates = pgTable(
     depositKind: text("deposit_kind"),
     depositValue: doublePrecision("deposit_value"),
     /** What the customer chose while paying the deposit; it's accepted with this once the deposit is paid. */
-    pendingResponse: jsonb("pending_response").$type<{ selectedLineIds: string[]; name: string; comment: string | null }>(),
+    pendingResponse: jsonb("pending_response").$type<{ selectedLineIds: string[]; name: string; comment: string | null; ip?: string | null; userAgent?: string | null }>(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: createdAt(),
   },
@@ -3081,6 +3118,8 @@ export const textBatches = pgTable(
     /** People left out and why: [{ name, reason }]. */
     skipped: jsonb("skipped").$type<{ name: string; reason: string }[]>().notNull().default([]),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
+    /** An offer or promotion: it only goes to customers who agreed to offers by text. */
+    offer: boolean("offer").notNull().default(false),
     stoppedAt: timestamp("stopped_at", { withTimezone: true }),
     createdAt: createdAt(),
   },

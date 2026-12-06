@@ -675,6 +675,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     bill-to's time ends the day before, their past invoices stay with them, and the property's history stays
     with the property. Use it for a landlord, an owner or anyone you invoice. **Moved out** ends a resident's
     time.
+    - **A new bill-to starts clean.** The property's own **Bill to email**, **Pays with** (its card or bank
+      account) and **Preferred payment** belonged to the old bill-to, so they're cleared when the bill-to changes:
+      the property's invoices go to the new bill-to's email and are paid their way. The box says so before you
+      save, and names what will be cleared. Set them again in Property Info if the new bill-to needs them.
 - **The Property Info box:** everything about the property in one box, each piece its own item. **Preferred
   payment** (blank: the same as the customer's), **Pays with** (the card or bank account this property pays with;
   blank: the customer's default) and **Bill to email** (where this property's invoices, receipts and billing notices
@@ -1327,11 +1331,14 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
 - **The customer's link:** they see it (no sign-in). A package shows as one block with its rounds and season total;
   the add-ons are listed under it to tick (the total updates). They **Accept** by typing their name, **Ask for
   changes** (saying what), or **Decline**. You get a notification (Settings → Notifications → **Estimates**), and the
-  estimate shows when it was seen. Signed-in customers also see their estimates in the portal.
+  estimate shows when it was seen. Signed-in customers also see their estimates in the portal. An answer given
+  online shows the name they typed, the date and time, and **online from** the internet address of the device it
+  came from (hover for the browser), so there's a record of who accepted and where from.
 - **A card on file:** when Settings → Customers & billing requires a card or bank account before scheduling, online
   payments are set up, and the customer and property aren't exempt, the page asks them to add one right after
   accepting. Until one is on file, their work waits on the waiting list as **Needs card**. Exempt a customer or a
-  property on their page.
+  property on their page. The card step has the automatic-payments box and its words beside it; their choice goes
+  on the customer's **Autopay record**.
 - **Record their answer** if they tell you by phone; **Undo answer** puts a mistake back to pending.
 - **After it's accepted:** **Make a work order** opens a new work order filled in with its title, address and the
   lines they chose (set the dates, crew and any repeat there); **Make an invoice** makes a draft invoice of those
@@ -1603,6 +1610,11 @@ Homeworks' Text page.
   One person's text goes right away. More than one are lined up and go out a few a minute (carriers slow or block a
   burst); **Messages History** shows how many have gone, any that didn't, and who was left out and why (no mobile
   number, replied STOP, a sample customer, or the same number twice). **Stop** drops what hasn't gone yet.
+  - **What is this text?** When more than one customer (or typed number) is on it, or a group, you say what it is
+    before Send works: **About their service** (a delay, a schedule change, a reminder) goes to everyone who can
+    be texted. **An offer or news** goes only to customers who agreed to offers by text; the rest are left out
+    and listed ("Hasn't agreed to offers by text"), and typed numbers are left out too, since there's no record
+    for them. An offer shows in Messages History as **Offer · ...**. One customer's text isn't asked.
   - **Group texts:** on the Groups tab, **Add Group Text** (Customers & billing managers) opens a box. Give it a
     **Group Name**, then pick who's in it from three tabs, without scrolling through everyone:
     - **Customers:** search by name, phone, email or address, and **+ Filter** narrows them with the same filters as
@@ -1619,10 +1631,25 @@ Homeworks' Text page.
 - **Text Message Templates** opens Resources → Templates, where text templates are kept.
 - **Error Log:** texts that didn't go, with the date, what Talkroute said, and the number.
 - **From the Customers page:** **Send ▾ → Text N customers…** texts the customers ticked (or everyone the list
-  matches), each with their own tags filled in. Until texting is connected it offers their phone numbers to copy.
+  matches), each with their own tags filled in, after you say what the text is (about their service, or an
+  offer). Until texting is connected it offers their phone numbers to copy.
 - **On a customer's page:** **Communication** shows their texts as a conversation with a box to write one.
 - **Who can be texted:** their phone (or other phone) on file. A customer who replies **STOP** isn't texted again
   until they reply **START**; their page and the conversation say so.
+- **Offers by text:** the law treats an advertising text differently from one about a customer's own service: the
+  customer has to have agreed to offers, in writing, and you have to be able to show it. Crewdesk keeps that
+  agreement per customer and holds offers to it.
+  - **Asking in the portal:** **Settings → Integrations → Texting → Offers by text** (off until you turn it on)
+    puts a **Text me offers and news** box in the customer portal, beside the words they agree to. Their answer is
+    kept with the date, time and their device.
+  - **Recording it yourself:** in the **Texts** box on a customer's page, a manager ticks **Agreed to offers and
+    news by text** when the customer has told them so. The manager's name, the date and the time go on the record.
+  - **Offers by text record** in the same box lists every change. Replying **STOP** ends the agreement (START
+    turns texts back on, but not offers: they agree again). A new mobile number ends it too, since they agreed
+    for the old one.
+  - The Customers list's **Agreed to offers by text** filter finds who has agreed, ready for **Send ▾ → Text**.
+  - Nobody has agreed until you start collecting agreements, so an offer sent before then reaches nobody and
+    says so. Estimates, invoices, reminders and one-to-one texts aren't offers and aren't held to this.
 - **Pictures:** a picture a customer texts shows in the conversation (click it to see it full size) and is also
   put with the customer's **photos and documents**, captioned "Texted to us" with the date. To text one back,
   press **Picture** under the message box and pick a JPG, PNG or GIF; whatever is typed in the box goes with it.
@@ -2173,6 +2200,21 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     from the customer's default method. A property with its own preferred payment (e.g. Check) isn't autopaid. If it
     doesn't go through, the invoice says why and stays owed (charge it again once fixed). Autopay turns off by itself
     (to card on file, or ACH on file) if the last card, or the last bank account, is removed.
+  - **The Autopay record:** under the autopay tick on the customer's page, **Autopay record** opens the list of
+    every time automatic payments were turned on or off: the date and time, who did it (the customer in the portal,
+    on an estimate or on a pay link; someone in the office, by name; or Crewdesk, when the last card was removed),
+    the card or bank account, and, when the customer did it themselves, the exact words they agreed to and the
+    device they did it from (its internet address and browser). It's what you show if a customer or their bank
+    questions a charge. Entries are only ever added, never changed. Wherever a customer saves a card (the portal,
+    paying an invoice, the card step on an estimate) there's a box beside it with those words ("I authorize ... to
+    charge the payment method I have on file automatically for each invoice when it is sent, until I turn automatic
+    payments off"); it starts where their account stands and they can untick it. A customer whose autopay was on
+    before the record was kept shows "nothing yet" until the next change.
+  - **A card its bank replaced:** when a card is renewed or reissued, the card networks usually pass the new
+    expiry (and number) to Stripe. Crewdesk picks that up as it happens, checks cards that look recently expired
+    each night, and asks Stripe once more before turning a card away as expired, so a renewed card keeps working
+    and shows its new date. A card that really has expired is still refused, and the customer is asked for a new
+    one.
   - **Card or ACH on file** (charged by the office): **Add Payment** starts on that kind of saved method. An ACH
     payer with no bank account saved starts on Check, since a bank account can't be typed in there. On a property,
     **Pays with** lists only cards, or only bank accounts, to match its preferred payment.

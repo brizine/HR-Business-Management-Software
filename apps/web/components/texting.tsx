@@ -3,14 +3,15 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  TEXT_DAYS, TEXT_DAY_LABELS, TEXT_HISTORY_DAYS, TEXT_MAX, TEXT_MEDIA_MAX_BYTES, formatPhone, textInitials, textSegments, textWords,
-  type TextDay, type TextFilter, type TextingChoices, type TextingJob,
+  TEXT_DAYS, TEXT_DAY_LABELS, TEXT_HISTORY_DAYS, TEXT_KINDS, TEXT_KIND_LABELS, TEXT_MAX, TEXT_MEDIA_MAX_BYTES, formatPhone, textInitials, textOffersWording, textSegments, textWords,
+  type ConsentView, type TextDay, type TextFilter, type TextKind, type TextingChoices, type TextingJob,
 } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import { ConfirmDialog } from "./automation-bits";
+import { ConsentRecord } from "./consent-record";
 import { Icon } from "./icons";
 import { GroupTextBox } from "./group-text";
 import { TagMenu } from "./templates";
@@ -193,11 +194,12 @@ function QuietHours({ value, onSave, label }: { value: Quiet; onSave: (q: Quiet)
 
 /** The after-hours reply (with the office's hours) and the missed-call text. */
 function TextingChoicesForm({ settings, onSaved }: { settings: Settings; onSaved: () => void }) {
+  const { me } = useAuth();
   const [o, setO] = useState<TextingChoices>(settings.options);
   const [saved, setSaved] = useState(false);
   const { busy, error, run } = useAction();
   // Compared field by field (what's saved comes back with its fields in another order).
-  const same = (a: TextingChoices, b: TextingChoices) => a.autoReply.enabled === b.autoReply.enabled && a.autoReply.message === b.autoReply.message && a.missedCall.enabled === b.missedCall.enabled && a.missedCall.message === b.missedCall.message
+  const same = (a: TextingChoices, b: TextingChoices) => a.autoReply.enabled === b.autoReply.enabled && a.autoReply.message === b.autoReply.message && a.missedCall.enabled === b.missedCall.enabled && a.missedCall.message === b.missedCall.message && !!a.offersInPortal === !!b.offersInPortal
     && TEXT_DAYS.every((d) => (a.autoReply.hours[d]?.open ?? "") === (b.autoReply.hours[d]?.open ?? "") && (a.autoReply.hours[d]?.close ?? "") === (b.autoReply.hours[d]?.close ?? ""));
   const dirty = !same(o, settings.options);
   const auto = (patch: Partial<TextingChoices["autoReply"]>) => { setSaved(false); setO({ ...o, autoReply: { ...o.autoReply, ...patch } }); };
@@ -234,9 +236,13 @@ function TextingChoicesForm({ settings, onSaved }: { settings: Settings; onSaved
           </>
         )}
       </div>
+      <div className="stack" style={{ gap: 6 }}>
+        <label className="check"><input type="checkbox" checked={!!o.offersInPortal} onChange={(e) => { setSaved(false); setO({ ...o, offersInPortal: e.target.checked }); }} /> <strong>Offers by text:</strong> ask customers in the portal whether they&apos;d like offers and news by text</label>
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>A text to several customers that&apos;s an offer goes only to customers who agreed. With this on, the portal shows a box they can tick, with these words: &ldquo;{textOffersWording(me?.company.name ?? "your company")}&rdquo; Their answer is kept with the date, time and device. You can also tick it for a customer who told you so, in the Texts box on their page.</p>
+      </div>
       <ErrorBox error={error} />
       <div className="row" style={{ gap: 8 }}>
-        <button className="btn primary" disabled={busy || !dirty} onClick={() => run(async () => { await api("/texting/settings/options", { method: "PUT", body: o }); setSaved(true); onSaved(); })}>{busy ? "Saving…" : "Save automatic replies"}</button>
+        <button className="btn primary" disabled={busy || !dirty} onClick={() => run(async () => { await api("/texting/settings/options", { method: "PUT", body: o }); setSaved(true); onSaved(); })}>{busy ? "Saving…" : "Save texting choices"}</button>
         {saved && !dirty && <span className="muted" role="status">Saved.</span>}
       </div>
     </div>
@@ -398,7 +404,9 @@ function Bubbles({ texts, onTakeBack }: { texts: Text[]; onTakeBack?: (id: strin
 
 /** A customer's texts on their page, oldest at the top, with a box to send one. */
 export function CustomerTexts({ customerId, focus }: { customerId: string; focus?: boolean }) {
-  const conv = useApi<{ connected: boolean; number: string | null; optedOut: string | null; texts: Text[] }>(`/texting/customers/${customerId}`);
+  const conv = useApi<{ connected: boolean; number: string | null; optedOut: string | null; offers?: { at: string | null; record: ConsentView[] }; texts: Text[] }>(`/texting/customers/${customerId}`);
+  const { can } = useAuth();
+  const offers = useAction();
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => { if (focus) card.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [focus]);
   useEffect(() => { if (conv.data) changed(); }, [conv.data?.texts.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -414,6 +422,21 @@ export function CustomerTexts({ customerId, focus }: { customerId: string; focus
             : d.optedOut ? <p className="bad-text" style={{ margin: 0 }}>They replied STOP on {new Date(d.optedOut).toLocaleDateString()}, so they can&apos;t be texted until they reply START.</p>
             : !d.number ? <p className="muted" style={{ margin: 0 }}>Add a mobile number to text them.</p>
             : <TextComposer onSend={async (body) => { await api(`/texting/customers/${customerId}`, { body: { body } }); conv.reload(); }} />}
+          {d.offers && (
+            <div style={{ marginTop: 10 }}>
+              {d.connected && d.number && !d.optedOut && can("manager", "customers") && (
+                <label className="check" title="Offers sent to several customers at once go only to customers with this ticked. Texts about their own service don't need it.">
+                  <input type="checkbox" checked={!!d.offers.at} disabled={offers.busy} onChange={(e) => {
+                    const on = e.target.checked;
+                    if (on && !confirm("Record that this customer agreed to get offers and news by text?\n\nTick this only when they've told you so. Your name, the date and the time go on their record.")) return;
+                    void offers.run(async () => { await api(`/texting/customers/${customerId}/offers`, { method: "PUT", body: { on } }); conv.reload(); });
+                  }} /> Agreed to offers and news by text
+                </label>
+              )}
+              <ErrorBox error={offers.error} />
+              <ConsentRecord label="Offers by text record" consents={d.offers.record} />
+            </div>
+          )}
         </>
       )}
     </div>
@@ -746,6 +769,8 @@ export function SendTextsTab() {
   const [template, setTemplate] = useState("");
   const [done, setDone] = useState<{ text: string; skipped: { name: string; reason: string }[] } | null>(null);
   const [later, setLater] = useState<string | null>(null);
+  // What a text to several customers is: about their service, or an offer. Nothing is picked until the office picks.
+  const [textKind, setTextKind] = useState<TextKind | null>(null);
   const [groupsKey, setGroupsKey] = useState(0);
   // The Add Group Text box: a new group, or one being changed.
   const [box, setBox] = useState<{ group?: { id: string; name: string } } | null>(null);
@@ -757,10 +782,12 @@ export function SendTextsTab() {
   useEffect(() => { if (!sending) return; const t = setInterval(() => void batches.reload(), 5000); return () => clearInterval(t); }, [sending, batches.reload]); // eslint-disable-line react-hooks/exhaustive-deps
   const add = (k: Picked["kind"], r: { id: string; name: string }) => { setDone(null); setTo((cur) => (cur.some((x) => x.kind === k && x.id === r.id) ? cur : [...cur, { kind: k, id: r.id, name: r.name }])); };
   const ids = (k: Picked["kind"]) => to.filter((x) => x.kind === k).map((x) => x.id);
+  // Asked whenever more than one customer (or typed number) could be on it; a group can hold many.
+  const needKind = to.some((x) => x.kind === "groups") || to.filter((x) => x.kind === "customers" || x.kind === "phones").length > 1;
   const send = () => run(async () => {
-    const r = await api<{ sent: number; queued: number; sendAt?: string | null; skipped: { name: string; reason: string }[] }>("/texting/send", { body: { body: body.trim(), customerIds: ids("customers"), employeeIds: ids("employees"), groupIds: ids("groups"), crewIds: ids("crews"), phones: ids("phones"), ...(later ? { sendAt: new Date(later).toISOString() } : {}) } });
+    const r = await api<{ sent: number; queued: number; sendAt?: string | null; skipped: { name: string; reason: string }[] }>("/texting/send", { body: { body: body.trim(), customerIds: ids("customers"), employeeIds: ids("employees"), groupIds: ids("groups"), crewIds: ids("crews"), phones: ids("phones"), ...(needKind && textKind ? { kind: textKind } : {}), ...(later ? { sendAt: new Date(later).toISOString() } : {}) } });
     setDone({ text: r.sendAt ? `${r.queued} ${r.queued === 1 ? "text is" : "texts are"} set to go ${when(r.sendAt)}. Take them back under Messages History.` : r.queued ? `${r.queued} texts are lined up and going out a few a minute. Watch them under Messages History.` : "Sent.", skipped: r.skipped });
-    setBody(""); setTemplate(""); setTo([]); setLater(null);
+    setBody(""); setTemplate(""); setTo([]); setLater(null); setTextKind(null);
     await batches.reload();
   });
   const sendLabel = kind === "groups" ? "Send Messages To" : "Send Message To";
@@ -810,6 +837,7 @@ export function SendTextsTab() {
             <span>Message <span className="hwf-star">*</span></span>
             <MessageBox value={body} onChange={setBody} rows={6} />
           </div>
+          {needKind && <KindChoice name="send-kind" value={textKind} onChange={setTextKind} />}
           <ErrorBox error={error} />
           {done && (
             <div className="hwd-success" role="status">
@@ -821,7 +849,7 @@ export function SendTextsTab() {
             {later === null
               ? <button type="button" className="linkbtn" onClick={() => setLater(localInput(new Date(Date.now() + 3_600_000)))}>Send later…</button>
               : <span className="txt-later"><input type="datetime-local" aria-label="When to send it" value={later} min={localInput(new Date(Date.now() + 120_000))} onChange={(e) => setLater(e.target.value)} /><button type="button" className="linkbtn" onClick={() => setLater(null)}>Send now instead</button></span>}
-            <button type="button" className="btn hw-and" disabled={busy || !body.trim() || !to.length || !settings.data?.connected} onClick={send}>{busy ? "Sending…" : later ? "Schedule" : "Send"}</button>
+            <button type="button" className="btn hw-and" disabled={busy || !body.trim() || !to.length || !settings.data?.connected || (needKind && !textKind)} title={needKind && !textKind ? "Say what this text is first" : undefined} onClick={send}>{busy ? "Sending…" : later ? "Schedule" : "Send"}</button>
           </div>
         </div>
       </div>
@@ -898,9 +926,24 @@ export function TextErrorsTab() {
 
 /* ───────────── The Customers page: text the customers ticked (or all that match) ───────────── */
 
-export function BulkText({ selection, audience, onClose }: { selection: Record<string, unknown>; audience: string; onClose: () => void }) {
+/** What a text to several customers is: about their service, or an offer (which goes only to customers who agreed to offers). */
+function KindChoice({ name, value, onChange }: { name: string; value: TextKind | null; onChange: (k: TextKind) => void }) {
+  return (
+    <fieldset className="txt-kind">
+      <legend>What is this text? <span className="hwf-star">*</span></legend>
+      {TEXT_KINDS.map((k) => <label key={k} className="check"><input type="radio" name={name} checked={value === k} onChange={() => onChange(k)} /> {TEXT_KIND_LABELS[k]}</label>)}
+    </fieldset>
+  );
+}
+
+export function BulkText({ selection, audience, kind: startKind, onClose }: {
+  selection: Record<string, unknown>; audience: string; onClose: () => void;
+  /** Where the choice starts: the dispatch board texts the day's customers about their visit, so it starts on "service". */
+  kind?: TextKind;
+}) {
   const templates = useTextTemplates();
   const [body, setBody] = useState("");
+  const [kind, setKind] = useState<TextKind | null>(startKind ?? null);
   const [done, setDone] = useState<{ sent: number; queued: number; skipped: { name: string; reason: string }[] } | null>(null);
   const { busy, error, run } = useAction();
   return (
@@ -917,9 +960,10 @@ export function BulkText({ selection, audience, onClose }: { selection: Record<s
       ) : (
         <>
           <MessageBox value={body} onChange={setBody} templates={templates} rows={5} />
-          <p className="muted" style={{ margin: 0, fontSize: 13 }}>Each customer gets their own text (tags are filled in for them), from your Talkroute number. Customers who replied STOP, have no mobile number, or are samples are left out.</p>
+          <KindChoice name="bulk-kind" value={kind} onChange={setKind} />
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>Each customer gets their own text (tags are filled in for them), from your Talkroute number. Customers who replied STOP, have no mobile number, or are samples are left out. An offer also leaves out customers who haven&apos;t agreed to offers by text.</p>
           <ErrorBox error={error} />
-          <div><button type="button" className="btn primary" disabled={busy || !body.trim()} onClick={() => run(async () => setDone(await api("/texting/send", { body: { ...selection, body: body.trim(), audience } })))}>{busy ? "Sending…" : "Send text"}</button></div>
+          <div><button type="button" className="btn primary" disabled={busy || !body.trim() || !kind} title={kind ? undefined : "Say what this text is first"} onClick={() => run(async () => setDone(await api("/texting/send", { body: { ...selection, body: body.trim(), audience, kind } })))}>{busy ? "Sending…" : "Send text"}</button></div>
         </>
       )}
     </section>

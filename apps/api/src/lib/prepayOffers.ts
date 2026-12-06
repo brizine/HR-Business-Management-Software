@@ -307,7 +307,7 @@ export async function prepayAmount(e: Estimate, chosenIds: string[]) {
  * Accept on an offer: the customer pays the season now, less the discount (on the add-ons they chose too). It becomes
  * a prepayment covering what they chose, used on their invoices as the work is done; paying it accepts the estimate.
  */
-export async function startPrepay(e: Estimate, r: { selectedLineIds: string[]; name: string; comment?: string | null }) {
+export async function startPrepay(e: Estimate, r: { selectedLineIds: string[]; name: string; comment?: string | null; ip?: string | null; userAgent?: string | null }) {
   if (!e.prepayOfferId) throw new HttpError(400, "This estimate isn't a prepay offer");
   if (!(await stripeConfig(e.companyId))) throw new HttpError(400, "Online payments aren't set up. Choose Pay As We Go, or call us to prepay");
   const [o] = await db.select().from(prepayOffers).where(eq(prepayOffers.id, e.prepayOfferId));
@@ -325,7 +325,7 @@ export async function startPrepay(e: Estimate, r: { selectedLineIds: string[]; n
     income: splitIncome(a.payCents, included.map((l) => [l.incomeAccountCode, l.amountCents] as [string, number])),
   };
   const pp = await db.transaction(async (tx) => {
-    await tx.update(estimates).set({ pendingResponse: { selectedLineIds: a.chosen, name: r.name, comment: r.comment ?? null }, updatedAt: new Date() }).where(eq(estimates.id, e.id));
+    await tx.update(estimates).set({ pendingResponse: { selectedLineIds: a.chosen, name: r.name, comment: r.comment ?? null, ip: r.ip ?? null, userAgent: r.userAgent ?? null }, updatedAt: new Date() }).where(eq(estimates.id, e.id));
     const [open] = await tx.select().from(prepayments).where(and(eq(prepayments.estimateId, e.id), eq(prepayments.status, "requested")));
     if (open) return (await tx.update(prepayments).set(values).where(eq(prepayments.id, open.id)).returning())[0];
     const [p] = await tx.insert(prepayments).values({

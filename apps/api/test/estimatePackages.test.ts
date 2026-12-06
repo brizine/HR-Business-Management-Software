@@ -199,7 +199,7 @@ describe("estimates by text, packages, templates and reminders", () => {
     await call("PUT", "/waitlist/settings", "owner", { requireCardOnFile: true });
     const e = (await call("GET", `/estimates/${ID.amyEst}`, "office")).body;
     // Without online payments (Stripe), there's nothing to put on file from the page.
-    expect((await call("GET", `/public/estimates/${tokenOf(e.link)}`, null)).body.card).toEqual({ needed: false, onFile: false });
+    expect((await call("GET", `/public/estimates/${tokenOf(e.link)}`, null)).body.card).toEqual({ needed: false, onFile: false, autopay: null });
     await call("PUT", "/waitlist/settings", "owner", { requireCardOnFile: false });
   });
 

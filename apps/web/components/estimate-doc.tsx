@@ -18,7 +18,8 @@ export type ShownBlock = Block & { html?: string };
 export type ShownDesign = Omit<EmailDesign, "rows"> & { rows: (Omit<EmailDesign["rows"][number], "columns"> & { columns: (Omit<EmailDesign["rows"][number]["columns"][number], "blocks"> & { blocks: ShownBlock[] })[] })[] };
 export type EstimateData = {
   /** A card on file is needed before service starts (and they have none yet). */
-  card?: { needed: boolean; onFile: boolean };
+  /** autopay: where the automatic payments box starts (on for a new customer) and the words they agree to. */
+  card?: { needed: boolean; onFile: boolean; autopay?: { on: boolean; wording: string } | null };
   company: PortalCompany; taxName: string; canRespond: boolean; payments: PortalPayments; accepted?: boolean; status?: string;
   /** How it looks: its layout's design for how it was opened, filled in. */
   design?: ShownDesign;
@@ -430,7 +431,7 @@ export function EstimateDoc({ token, data, onData, via, preview }: { token: stri
     <div className="est-doc">
       {!hasHeader && <div className="pt-card"><Notes c={c} /></div>}
       <DesignView design={design} doc={(b) => <EstBlock b={b} c={c} />} />
-      {!preview && data.estimate.status === "accepted" && data.card?.needed && data.payments.enabled && <CardStep token={token} q={c.q} onSaved={onData} />}
+      {!preview && data.estimate.status === "accepted" && data.card?.needed && data.payments.enabled && <CardStep token={token} q={c.q} autopay={data.card.autopay ?? null} onSaved={onData} />}
     </div>
   );
 }
@@ -472,11 +473,13 @@ export function SampleBlock({ b, design, data }: { b: Block; design: EmailDesign
  * After accepting: a card (or bank account) on file is needed before service starts. Saved with Stripe; only used
  * for their invoices.
  */
-function CardStep({ token, q, onSaved }: { token: string; q: string; onSaved: (d: EstimateData) => void }) {
+function CardStep({ token, q, autopay, onSaved }: { token: string; q: string; autopay: { on: boolean; wording: string } | null; onSaved: (d: EstimateData) => void }) {
   const [done, setDone] = useState(false);
+  // The automatic payments box: starts where their account stands (on, for a new customer); they can untick it before saving.
+  const [agree, setAgree] = useState(!!autopay?.on);
   const setup = useStripeSetup({
     start: () => api(`/public/estimates/${token}/card/setup`, { method: "POST" }),
-    finish: async (setupIntentId) => { onSaved(await api<EstimateData>(`/public/estimates/${token}/card/finish${q}`, { body: { setupIntentId } })); setDone(true); },
+    finish: async (setupIntentId) => { onSaved(await api<EstimateData>(`/public/estimates/${token}/card/finish${q}`, { body: { setupIntentId, ...(autopay ? { autopay: agree } : {}) } })); setDone(true); },
     onSaved: () => setDone(true),
   });
   if (done) return <div className="pt-card"><p className="pt-note ok" role="status">Your card is on file. Thank you! We&apos;ll be in touch to schedule.</p></div>;
@@ -489,6 +492,12 @@ function CardStep({ token, q, onSaved }: { token: string; q: string; onSaved: (d
         : (
           <>
             <div ref={setup.box} style={{ margin: "12px 0" }} />
+            {autopay && (
+              <label className="pt-check">
+                <input type="checkbox" checked={agree} disabled={setup.phase === "saving"} onChange={(e) => setAgree(e.target.checked)} />
+                <span><strong>Pay automatically.</strong> {autopay.wording} We&apos;ll email you a receipt each time. Untick this to pay each invoice yourself.</span>
+              </label>
+            )}
             <div className="pt-actions">
               <button className="pt-btn primary" disabled={setup.phase === "saving"} onClick={setup.submit}>{setup.phase === "saving" ? "Saving…" : "Save"}</button>
               <button className="pt-btn" onClick={setup.cancel}>Cancel</button>

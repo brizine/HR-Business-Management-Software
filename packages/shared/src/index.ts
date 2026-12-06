@@ -41,6 +41,7 @@ export * from "./tax";
 export * from "./customerList";
 export * from "./customerMessages";
 export * from "./paymentMethods";
+export * from "./consent";
 export * from "./estimates";
 export * from "./estimateLayout";
 export * from "./estimateDesign";

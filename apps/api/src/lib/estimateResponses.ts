@@ -70,13 +70,15 @@ export async function depositView(e: Estimate, totalCents: number) {
  * Records an answer (the customer's online, or one the office took by phone): accepted (with the
  * optional lines chosen), declined, or changes requested. The office is told when it's the customer.
  */
-export async function recordResponse(e: Estimate, r: EstimateResponse, by: { customer: true } | { employeeId: string }, o: { depositPaid?: { cents: number; number: number }; depositDue?: number } = {}) {
+export async function recordResponse(e: Estimate, r: EstimateResponse, by: { customer: true; ip?: string | null; userAgent?: string | null } | { employeeId: string }, o: { depositPaid?: { cents: number; number: number }; depositDue?: number } = {}) {
   const { lines, chosen: picked } = await choice(e, r.selectedLineIds);
   const chosen = r.action === "accept" ? picked : null;
   const status = r.action === "accept" ? "accepted" : r.action === "decline" ? "declined" : "changes";
   const [u] = await db.update(estimates).set({
     status, respondedAt: new Date(), responseName: r.name ?? null, responseComment: r.comment ?? null, chosenLineIds: chosen,
     respondedBy: "customer" in by ? "customer" : "office", respondedById: "employeeId" in by ? by.employeeId : null, pendingResponse: null, updatedAt: new Date(),
+    // The device the customer answered from, kept with the name they typed (an answer the office records has none).
+    responseIp: "customer" in by ? by.ip ?? null : null, responseUserAgent: "customer" in by ? by.userAgent?.slice(0, 300) ?? null : null,
   }).where(eq(estimates.id, e.id)).returning();
   await updateTotals(db, u.id, lines, u.discountPercent, chosen ? new Set(chosen) : null);
   // A prepay offer prepaid: the customer gets the offer's tag (e.g. PrePay2027).
@@ -131,14 +133,14 @@ export async function depositNeeded(e: Estimate, selectedLineIds: string[]) {
  * The customer accepts and pays the deposit: keeps what they chose, makes (or updates) the deposit
  * prepayment, and starts the card or bank payment. Paying it accepts the estimate.
  */
-export async function startDeposit(e: Estimate, r: { selectedLineIds: string[]; name: string; comment: string | null }) {
+export async function startDeposit(e: Estimate, r: { selectedLineIds: string[]; name: string; comment: string | null; ip?: string | null; userAgent?: string | null }) {
   const need = await depositNeeded(e, r.selectedLineIds);
-  if (need.paid) return { accepted: await recordResponse(e, { action: "accept", ...r }, { customer: true }) };
+  if (need.paid) return { accepted: await recordResponse(e, { action: "accept", selectedLineIds: r.selectedLineIds, name: r.name, comment: r.comment ?? undefined }, { customer: true, ip: r.ip, userAgent: r.userAgent }) };
   if (need.cents <= 0) throw new HttpError(400, "No deposit is needed. Accept the estimate instead");
   if (!(await stripeConfig(e.companyId))) throw new HttpError(400, "Online payments aren't set up. Accept the estimate, and we'll contact you about the deposit");
   const values = await depositValues(e, need.cents, need.rule!, need.chosen!);
   const pp = await db.transaction(async (tx) => {
-    await tx.update(estimates).set({ pendingResponse: { selectedLineIds: need.chosen!, name: r.name, comment: r.comment }, updatedAt: new Date() }).where(eq(estimates.id, e.id));
+    await tx.update(estimates).set({ pendingResponse: { selectedLineIds: need.chosen!, name: r.name, comment: r.comment, ip: r.ip ?? null, userAgent: r.userAgent ?? null }, updatedAt: new Date() }).where(eq(estimates.id, e.id));
     if (need.prepayment?.status === "requested") {
       const [u] = await tx.update(prepayments).set(values).where(eq(prepayments.id, need.prepayment.id)).returning();
       return u;
@@ -188,7 +190,7 @@ export async function acceptAfterDeposit(prepaymentId: string) {
   const [e] = await db.select().from(estimates).where(eq(estimates.id, pp.estimateId));
   if (!e || e.status === "accepted" || !e.pendingResponse) return null;
   const p = e.pendingResponse;
-  return recordResponse(e, { action: "accept", selectedLineIds: p.selectedLineIds, name: p.name, comment: p.comment ?? undefined }, { customer: true },
+  return recordResponse(e, { action: "accept", selectedLineIds: p.selectedLineIds, name: p.name, comment: p.comment ?? undefined }, { customer: true, ip: p.ip, userAgent: p.userAgent },
     { depositPaid: { cents: pp.amountCents, number: pp.number } });
 }
 

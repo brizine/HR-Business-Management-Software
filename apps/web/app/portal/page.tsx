@@ -8,9 +8,11 @@ import { PortalPaymentMethods, type SavedMethod } from "@/components/payment-met
 import { PortalFrame, SignOut, StaffBanner, StatusPill, StripePay, longDate, methodText, portalApi, type PortalCompany, type PortalPayment, type PortalPayments } from "@/components/portal";
 
 type Me = {
-  company: PortalCompany; payments: { enabled: boolean; testMode?: boolean };
+  company: PortalCompany; payments: { enabled: boolean; testMode?: boolean; autopayWording?: string };
+  /** Offers by text: whether the office wants customers asked here, and the words they agree to. */
+  texts?: { askOffers: boolean; offersWording: string };
   viewer: { email: string; staff: boolean };
-  customers: { id: string; number: number; name: string; email: string | null; phone: string | null; billing: { street: string | null; city: string | null; state: string | null; zip: string | null }; balanceCents: number; overdueCents: number; creditCents: number; prepaidCents: number; properties: { id: string; address: string }[]; autopay: boolean; paymentMethods: SavedMethod[] }[];
+  customers: { id: string; number: number; name: string; textOffers?: { on: boolean; number: string | null; stopped: boolean }; email: string | null; phone: string | null; billing: { street: string | null; city: string | null; state: string | null; zip: string | null }; balanceCents: number; overdueCents: number; creditCents: number; prepaidCents: number; properties: { id: string; address: string }[]; autopay: boolean; paymentMethods: SavedMethod[] }[];
   invoices: { id: string; number: number; customerId: string; status: string; issueDate: string; dueDate: string; totalCents: number; paidCents: number; balanceCents: number; pendingCents: number; overdue: boolean; serviceAddress: string | null }[];
   paymentHistory: PortalPayment[];
   estimates: { id: string; number: number; title: string | null; status: string; issueDate: string; totalCents: number; customerId: string; link: string | null }[];
@@ -94,7 +96,7 @@ function Home({ me, reload }: { me: Me; reload: () => void }) {
               </div>
             </div>
             <h2 className="pt-h2">{open.length ? "Invoices to Pay" : "No Open Invoices"}</h2>
-            <OpenInvoices open={open} payments={me.payments as PortalPayments} canPay={me.payments.enabled && !staff} onPaid={reload} />
+            <OpenInvoices open={open} payments={me.payments as PortalPayments} canPay={me.payments.enabled && !staff} autopay={cust.autopay} onPaid={reload} />
             {paid.length > 0 && (
               <>
                 <button className="pt-link" onClick={() => setShowPaid(!showPaid)}>{showPaid ? "Hide" : "Show"} paid invoices ({paid.length})</button>
@@ -125,8 +127,9 @@ function Home({ me, reload }: { me: Me; reload: () => void }) {
             )}
             <LevelBilling me={me} customerId={cust.id} />
             <Prepayments me={me} customerId={cust.id} staff={staff} onPaid={reload} />
-            {me.payments.enabled && <PortalPaymentMethods customerId={cust.id} methods={cust.paymentMethods} autopay={cust.autopay} staff={staff} testMode={me.payments.testMode} onChange={reload} />}
+            {me.payments.enabled && <PortalPaymentMethods customerId={cust.id} methods={cust.paymentMethods} autopay={cust.autopay} wording={me.payments.autopayWording} staff={staff} testMode={me.payments.testMode} onChange={reload} />}
             <Details cust={cust} staff={staff} onSaved={reload} />
+            {me.texts?.askOffers && cust.textOffers && (cust.textOffers.number || cust.textOffers.on) && <TextOffers cust={cust} wording={me.texts.offersWording} staff={staff} onSaved={reload} />}
           </section>
         );
       })}
@@ -152,7 +155,7 @@ function Home({ me, reload }: { me: Me; reload: () => void }) {
  * (all ticked to start) and one Pay button pays the ticked ones together, in one payment; a single
  * invoice keeps its own Pay button, which opens it.
  */
-function OpenInvoices({ open, payments, canPay, onPaid }: { open: Me["invoices"]; payments: PortalPayments; canPay: boolean; onPaid: () => void }) {
+function OpenInvoices({ open, payments, canPay, autopay, onPaid }: { open: Me["invoices"]; payments: PortalPayments; canPay: boolean; autopay: boolean; onPaid: () => void }) {
   /** The invoices left unticked. */
   const [skipped, setSkipped] = useState<string[]>([]);
   const payable = open.filter((i) => i.pendingCents < i.balanceCents);
@@ -187,8 +190,8 @@ function OpenInvoices({ open, payments, canPay, onPaid }: { open: Me["invoices"]
         </ul>
       )}
       {(together || shown) && (
-        <StripePay key={picked.map((i) => i.id).join(",")} payable={together && pickedCents > 0} dueCents={pickedCents} payments={payments} canSave
-          start={(o) => api("/portal/pay", { body: { invoiceIds: picked.map((i) => i.id), save: o.save } })}
+        <StripePay key={picked.map((i) => i.id).join(",")} payable={together && pickedCents > 0} dueCents={pickedCents} payments={payments} canSave autopayOn={autopay}
+          start={(o) => api("/portal/pay", { body: { invoiceIds: picked.map((i) => i.id), ...o } })}
           confirm={(paymentIntentId) => api("/portal/pay/confirm", { body: { paymentIntentId } })}
           onConfirmed={() => onPaid()} />
       )}
@@ -333,6 +336,29 @@ function Details({ cust, staff, onSaved }: { cust: Me["customers"][number]; staf
           {cust.properties.length > 0 && <><dt>{cust.properties.length === 1 ? "Service address" : "Service addresses"}</dt><dd>{cust.properties.map((p) => <div key={p.id}>{p.address}</div>)}</dd></>}
         </dl>
       )}
+    </div>
+  );
+}
+
+/** Offers and news by text: the customer's own choice, beside the words they agree to. */
+function TextOffers({ cust, wording, staff, onSaved }: { cust: Me["customers"][number]; wording: string; staff: boolean; onSaved: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const t = cust.textOffers!;
+  const set = async (on: boolean) => {
+    setBusy(true); setError(null);
+    try { await api(`/portal/customers/${cust.id}/text-offers`, { method: "PUT", body: { on } }); onSaved(); } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="pt-card">
+      <h2 className="pt-h2" style={{ marginTop: 0 }}>Text Messages</h2>
+      <label className="pt-check">
+        <input type="checkbox" checked={t.on} disabled={busy || staff || (!t.on && t.stopped)} onChange={(e) => void set(e.target.checked)} />
+        <span>Text me offers and news{t.number ? ` at ${t.number}` : ""}</span>
+      </label>
+      <p className="pt-muted small">{wording}</p>
+      {t.stopped && !t.on && <p className="pt-muted small">This number replied STOP to our texts. Text START to us first, then tick this box.</p>}
+      {error && <p className="pt-note bad" role="alert">{error}</p>}
     </div>
   );
 }

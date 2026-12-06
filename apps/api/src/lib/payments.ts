@@ -16,7 +16,7 @@ import { applyPrepayments, cashLeft, nextPrepaymentNumber, prepaymentProperties 
 import { lockCustomerCredit, roomOn } from "./credits";
 import { billableValueSql, hasBillableSql } from "./levelBilling";
 import { applyPaymentIntent, stripeConfig, stripeCustomerId, stripeFor } from "./stripe";
-import { assignMethodToProperties, finishSetup, makeDefault, methodsFor } from "./paymentMethods";
+import { assignMethodToProperties, finishSetup, makeDefault, methodsFor, officeSavedMethod, usableMethod } from "./paymentMethods";
 import { queueBillingSync, syncCredit, syncPayment, syncPrepayment } from "./billingSync";
 import { creditsFor } from "../routes/credits";
 import { prepaymentsFor } from "../routes/prepayments";
@@ -298,6 +298,7 @@ async function chargeCard(companyId: string, by: string, c: typeof customers.$in
     if (input.newCard!.save) {
       if (input.newCard!.makeDefault) await makeDefault(companyId, c.id, methodId);
       await assignMethodToProperties(companyId, c.id, methodId, input.newCard!.propertyIds);
+      await officeSavedMethod(companyId, c.id, saved.method.label, by);
     } else oneTime = methodId;
   }
   const methods = await methodsFor(c.id);
@@ -307,10 +308,12 @@ async function chargeCard(companyId: string, by: string, c: typeof customers.$in
     const kind = methodKindFor(props[0]?.pref ?? c.preferredPayment);
     methodId = (pickMethod(methods, { kind, propertyMethodId: props[0]?.m }) ?? pickMethod(methods, { kind: null, propertyMethodId: props[0]?.m }))?.id ?? null;
   }
-  const m = methods.find((x) => x.id === methodId);
-  if (!m) throw new HttpError(400, "There's no card or bank account on file for this customer");
+  const onFile = methods.find((x) => x.id === methodId);
+  if (!onFile) throw new HttpError(400, "There's no card or bank account on file for this customer");
+  let m = onFile;
   try {
-    if (cardExpired(m, today)) throw new HttpError(400, `${paymentMethodLabel(m)} has expired`);
+    // A card past the date on file may have been replaced by its bank: Stripe is asked before it's refused.
+    m = await usableMethod(companyId, onFile, today);
     const { cfg, stripe } = await stripeFor(companyId);
     const customer = await stripeCustomerId(stripe, c);
     const base = { crewdeskCompanyId: companyId, crewdeskBatch: o.batchId, crewdeskBy: by, onFile: "1", ...(input.memo ? { crewdeskNote: input.memo.slice(0, 450) } : {}) };

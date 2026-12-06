@@ -14,6 +14,7 @@ import { refreshInvoice } from "./invoices";
 import { emailTransport } from "./channels";
 import { queueBillingSync, syncCredit, syncPayment, syncPrepayment } from "./billingSync";
 import { applyPrepayments, cashLeft, closeRefunded } from "./prepayments";
+import type { ConsentBy } from "./consents";
 
 /**
  * Stripe for customer payments (card and US bank account). Each company has its own Stripe keys
@@ -27,9 +28,11 @@ export const WEBHOOK_EVENTS = [
   "payment_intent.succeeded", "payment_intent.processing", "payment_intent.payment_failed", "payment_intent.canceled",
   "charge.refunded", "refund.created", "refund.updated", "refund.failed",
   "setup_intent.succeeded", "payment_method.detached",
+  // A saved card's bank sent a replacement (Stripe's card updater), or its date was changed: the copy here follows.
+  "payment_method.automatically_updated", "payment_method.updated",
 ] as const;
 /** Bumped when WEBHOOK_EVENTS changes; older webhooks are updated by updateWebhookEvents(). */
-export const WEBHOOK_EVENTS_VERSION = 3;
+export const WEBHOOK_EVENTS_VERSION = 4;
 
 /** Tests point the SDK at a pretend Stripe (STRIPE_API_HOST/PORT/PROTOCOL). */
 function client(secret: string) {
@@ -115,7 +118,21 @@ export async function stripeCustomerId(stripe: Stripe, c: typeof customers.$infe
  * Starts paying an invoice's balance: a PaymentIntent for card or bank account. With `save`, the
  * card or bank account is kept on file for next time (and autopay).
  */
-export async function startInvoicePayment(companyId: string, invoiceId: string, o: { save?: boolean } = {}) {
+/**
+ * "Save this card for next time" while paying, with what the customer chose about automatic payments and the
+ * device they chose it on. The choice rides along with the payment, so it's put on record when the card is saved
+ * even if their browser never gets back to say the payment went through.
+ */
+export type SaveChoice = { save?: boolean; autopay?: boolean; by?: ConsentBy };
+const choiceKey = (o: SaveChoice) => `${o.save ? "-save" : ""}${o.save && o.autopay === true ? "-auto" : o.save && o.autopay === false ? "-noauto" : ""}`;
+async function keepChoice(stripe: Stripe, paymentIntentId: string, o: SaveChoice) {
+  if (!o.save || typeof o.autopay !== "boolean" || !o.by) return;
+  await stripe.paymentIntents.update(paymentIntentId, { metadata: {
+    crewdeskAutopay: o.autopay ? "1" : "0", crewdeskVia: o.by.source, crewdeskIp: (o.by.ip ?? "").slice(0, 60), crewdeskAgent: (o.by.userAgent ?? "").slice(0, 300),
+  } });
+}
+
+export async function startInvoicePayment(companyId: string, invoiceId: string, o: SaveChoice = {}) {
   const { cfg, stripe } = await stripeFor(companyId);
   const [row] = await db.select({ inv: invoices, cust: customers }).from(invoices).innerJoin(customers, eq(customers.id, invoices.customerId))
     .where(and(eq(invoices.id, invoiceId), eq(invoices.companyId, companyId)));
@@ -135,7 +152,8 @@ export async function startInvoicePayment(companyId: string, invoiceId: string, 
     description: `Invoice ${inv.number} from ${cfg.companyName}`,
     metadata: { crewdeskCompanyId: companyId, crewdeskInvoiceId: inv.id, invoiceNumber: String(inv.number) },
     ...(o.save ? { setup_future_usage: "off_session" as const } : {}),
-  }, { idempotencyKey: `inv-${inv.id}-${due}-${inv.updatedAt.getTime()}-${pending.length}${o.save ? "-save" : ""}` });
+  }, { idempotencyKey: `inv-${inv.id}-${due}-${inv.updatedAt.getTime()}-${pending.length}${choiceKey(o)}` });
+  await keepChoice(stripe, pi.id, o);
   return { clientSecret: pi.client_secret, publishableKey: cfg.publishableKey, amountCents: due, paymentIntentId: pi.id };
 }
 
@@ -148,7 +166,7 @@ const and2 = (list: (string | number)[]) => (list.length <= 2 ? list.join(" and 
  * balances. When it's paid it is recorded as a payment on each invoice (that invoice's share), so
  * every invoice still has its own payment to see, refund and post to the books.
  */
-export async function startAccountPayment(companyId: string, invoiceIds: string[], o: { save?: boolean } = {}) {
+export async function startAccountPayment(companyId: string, invoiceIds: string[], o: SaveChoice = {}) {
   const ids = [...new Set(invoiceIds)];
   if (!ids.length) throw new HttpError(400, "Pick at least one invoice to pay");
   if (ids.length === 1) return startInvoicePayment(companyId, ids[0], o);
@@ -176,7 +194,8 @@ export async function startAccountPayment(companyId: string, invoiceIds: string[
     // `crewdeskSplit` is how the charge divides: each invoice and the cents of it that are its.
     metadata: { crewdeskCompanyId: companyId, crewdeskInvoiceId: parts[0].inv.id, crewdeskSplit: split, invoiceNumber: parts.map((p) => p.inv.number).join(",") },
     ...(o.save ? { setup_future_usage: "off_session" as const } : {}),
-  }, { idempotencyKey: `acct-${stamp}${o.save ? "-save" : ""}` });
+  }, { idempotencyKey: `acct-${stamp}${choiceKey(o)}` });
+  await keepChoice(stripe, pi.id, o);
   return { clientSecret: pi.client_secret, publishableKey: cfg.publishableKey, amountCents: total, paymentIntentId: pi.id };
 }
 
@@ -233,8 +252,8 @@ async function applySplitIntent(companyId: string, pi: Stripe.PaymentIntent, spl
   const customerId = invs[0].customerId;
   if (status === "failed") await recordAutomationEvent(companyId, customerId, "payment_declined", { type: "invoice", id: split[0].invoiceId });
   if (pi.setup_future_usage === "off_session" && pi.payment_method && typeof pi.payment_method === "object" && status !== "failed") {
-    const { saveMethod } = await import("./paymentMethods");
-    await saveMethod(companyId, customerId, pi.payment_method as Stripe.PaymentMethod, "customer").catch((e) => console.error("Saving the payment method failed:", (e as Error).message));
+    const { saveFromPayment } = await import("./paymentMethods");
+    await saveFromPayment(companyId, customerId, pi).catch((e) => console.error("Saving the payment method failed:", (e as Error).message));
   }
   if (status === "completed") {
     for (const id of written.ids) queueBillingSync(() => syncPayment(companyId, id));
@@ -299,8 +318,8 @@ export async function applyPaymentIntent(companyId: string, pi: Stripe.PaymentIn
   if (status === "failed") await recordAutomationEvent(companyId, inv.customerId, "payment_declined", { type: "invoice", id: inv.id });
   // "Save for next time": keep the card or bank account on file.
   if (pi.setup_future_usage === "off_session" && pi.payment_method && typeof pi.payment_method === "object" && status !== "failed") {
-    const { saveMethod } = await import("./paymentMethods");
-    await saveMethod(companyId, inv.customerId, pi.payment_method as Stripe.PaymentMethod, "customer").catch((e) => console.error("Saving the payment method failed:", (e as Error).message));
+    const { saveFromPayment } = await import("./paymentMethods");
+    await saveFromPayment(companyId, inv.customerId, pi).catch((e) => console.error("Saving the payment method failed:", (e as Error).message));
   }
   if (status === "completed") {
     queueBillingSync(() => syncPayment(companyId, paymentId));
@@ -531,7 +550,7 @@ export async function checkRecentRefunds(now = new Date()) {
   return checked;
 }
 
-/** Webhooks made before refunds were handled: subscribe them to the refund events too. */
+/** Webhooks made before an event was listened for (refunds, then replaced cards): subscribe them to today's list. */
 export async function updateWebhookEvents() {
   const rows = await db.select({ id: companies.id, stripe: companies.stripe }).from(companies)
     .where(and(isNotNull(companies.stripeSecret), sql`${companies.stripe}->>'webhookEndpointId' is not null`, sql`coalesce((${companies.stripe}->>'webhookEvents')::int, 1) < ${WEBHOOK_EVENTS_VERSION}`));

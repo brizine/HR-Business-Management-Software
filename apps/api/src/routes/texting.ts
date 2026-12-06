@@ -8,12 +8,13 @@ import {
 import { db } from "../db";
 import { companies, crewMembers, crews, customerTexts, customers, employees, phoneCalls, properties, propertyAssignments, pushTokens, textBatches, textGroupMembers, textGroups, textMedia, textQuickReplies, textThreads } from "../db/schema";
 import { authenticate, isManager, requireRole, roleIn } from "../lib/auth";
+import { consentsFor } from "../lib/consents";
 import { customerInCompany, type Tx } from "../lib/crm";
 import { HttpError, parse } from "../lib/errors";
 import { storage } from "../lib/storage";
 import { fillTemplateText, templateVars } from "../lib/templates";
 import {
-  addTextNote, assignThread, connectTexting, disconnectTexting, markTextsRead, markThreadRead, mediaFor, queueTexts, receiveHook, requireTexting, sendCustomerText, sendStaffText, sendThreadText,
+  addTextNote, assignThread, connectTexting, disconnectTexting, markTextsRead, markThreadRead, mediaFor, queueTexts, receiveHook, setTextOffers, requireTexting, sendCustomerText, sendStaffText, sendThreadText,
   startContactsCopy, startHistoryImport, textNumberFor, textPeople, textTeam, textingConfig, textingNumbers, textingProvider, threadFor, todoFromThread, type HookKind, type QueuedText,
 } from "../lib/texting";
 import { sortSql } from "../lib/customerList";
@@ -440,8 +441,17 @@ const routes: FastifyPluginAsync = async (app) => {
     const media = await mediaFor(texts.map((x) => x.t.id));
     return {
       connected: !!cfg, number: textNumberFor(c), optedOut: c.textOptOutAt,
+      // Offers by text: whether they agreed (and when), and the record of each time that changed.
+      offers: { at: c.textOffersAt, record: await consentsFor(companyId, c.id, "text_offers", 10) },
       texts: texts.reverse().map(({ t, by }) => ({ id: t.id, direction: t.direction, body: t.body, status: t.status, error: t.error, source: t.source, by, at: t.createdAt, sendAt: t.sendAt, media: media.get(t.id) ?? [] })),
     };
+  });
+
+  /** The office records that a customer agreed to offers by text (they said so), or takes it back. */
+  app.put<{ Params: { id: string } }>("/customers/:id/offers", manager, async (req) => {
+    const { companyId, sub } = req.user;
+    const c = await customerInCompany(db, companyId, req.params.id);
+    return setTextOffers(companyId, c.id, parse(z.object({ on: z.boolean() }), req.body).on, { source: "office", employeeId: sub });
   });
 
   app.post<{ Params: { id: string } }>("/customers/:id", manager, async (req) => {
@@ -676,6 +686,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const customerIds = [...new Set([...b.customerIds, ...listed, ...members.map((m) => m.customerId).filter((x): x is string => !!x)])];
     const employeeIds = [...new Set([...b.employeeIds, ...members.map((m) => m.employeeId).filter((x): x is string => !!x), ...crewPeople.map((m) => m.employeeId)])];
 
+    // More than one customer on it: the office says what it is. An offer goes only to customers who agreed to offers by
+    // text (and not to typed numbers, which have no record); a text about their service goes to everyone who can get one.
+    if (customerIds.length + b.phones.length > 1 && !b.kind) throw new HttpError(400, "Say what this text is: about their service, or an offer");
+    const offer = b.kind === "offer";
+
     const texts: QueuedText[] = [];
     const skipped: { name: string; reason: string }[] = [];
     const seen = new Set<string>();
@@ -690,6 +705,7 @@ const routes: FastifyPluginAsync = async (app) => {
         if (c.sample && customerIds.length > 1) { skipped.push({ name, reason: TEXT_SKIP_REASONS.sample }); continue; }
         if (c.textOptOutAt) { skipped.push({ name, reason: TEXT_SKIP_REASONS.opted_out }); continue; }
         if (!to) { skipped.push({ name, reason: TEXT_SKIP_REASONS.no_number }); continue; }
+        if (offer && !c.textOffersAt) { skipped.push({ name, reason: TEXT_SKIP_REASONS.no_consent }); continue; }
         add(to, { customerId: c.id, body: tagged ? fillTemplateText(b.body, await templateVars(companyId, { customerId: c.id })) : b.body }, name);
       }
     }
@@ -703,6 +719,7 @@ const routes: FastifyPluginAsync = async (app) => {
     for (const p of b.phones) {
       const to = toE164(p);
       if (!to) { skipped.push({ name: p, reason: "Not a mobile number with its area code" }); continue; }
+      if (offer) { skipped.push({ name: formatPhone(to), reason: TEXT_SKIP_REASONS.no_record }); continue; }
       add(to, { body: companyOnly }, formatPhone(to));
     }
     if (texts.some((t) => !t.body.trim())) throw new HttpError(400, "Write the text");
@@ -728,7 +745,7 @@ const routes: FastifyPluginAsync = async (app) => {
       crewRows.length ? `${crewRows.length === 1 ? "Crew" : "Crews"}: ${crewRows.map((c) => c.name).join(", ")}` : null,
       typeof raw.audience === "string" && raw.audience.trim() ? raw.audience.trim().slice(0, 160) : null,
     ].filter(Boolean).join(" · ") || `${texts.length} people`;
-    const batch = await queueTexts(companyId, { body: b.body, label, by: sub, texts, skipped, sendAt: later });
+    const batch = await queueTexts(companyId, { body: b.body, label: offer ? `Offer · ${label}` : label, by: sub, texts, skipped, sendAt: later, offer });
     return { sent: 0, queued: texts.length, skipped, batchId: batch.id, sendAt: later };
   });
 

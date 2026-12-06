@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest 
 import { randomInt } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { customerName, formatAddress, invoiceBalance, isInactive, isOverdue } from "@crewdesk/shared";
+import { autopayWording, customerName, formatAddress, formatPhone, invoiceBalance, isAutopayPreference, isInactive, isOverdue, textOffersWording, textingChoices } from "@crewdesk/shared";
 import { db } from "../db";
 import { billingSettings } from "../lib/invoices";
 import { companies, creditApplications, customerContacts, customerCredits, customerPaymentMethods, customers, employees, estimates, invoiceLines, invoicePayments, invoices, paymentRefunds, portalCodes, prepayments, properties, propertyAssignments } from "../db/schema";
@@ -15,7 +15,9 @@ import { companyToday } from "../lib/payRates";
 import { portalAgreements } from "../lib/levelBilling";
 import { invoicePdf } from "../lib/invoicePdf";
 import { queueBillingSync, syncCustomer } from "../lib/billingSync";
-import { MAX_INVOICES_PER_PAYMENT, recordPaymentIntent, startAccountPayment, startInvoicePayment, startPrepaymentPayment, stripeConfig } from "../lib/stripe";
+import { MAX_INVOICES_PER_PAYMENT, recordPaymentIntent, startAccountPayment, startInvoicePayment, startPrepaymentPayment, stripeConfig, type SaveChoice } from "../lib/stripe";
+import { deviceOf } from "../lib/consents";
+import { offersFollowNumber, setTextOffers, textNumberFor } from "../lib/texting";
 import { cashLeft, nextPrepaymentNumber } from "../lib/prepayments";
 import { prepaymentView } from "./prepayments";
 import { companyForPdf, pdfInvoice, sendPdf } from "./invoices";
@@ -94,6 +96,12 @@ async function viewer(app: FastifyInstance, req: FastifyRequest): Promise<Viewer
   return { companyId: claims.companyId, email: claims.sub, customerIds: ids, staff: null };
 }
 
+/** "Save for next time" on a pay form, with the automatic payments box beside it and the device it was ticked on. */
+function saveChoice(req: FastifyRequest, source: "portal" | "pay_link"): SaveChoice {
+  const b = (req.body ?? {}) as { save?: unknown; autopay?: unknown };
+  return { save: !!b.save, autopay: typeof b.autopay === "boolean" ? b.autopay : undefined, by: { source, ...deviceOf(req) } };
+}
+
 function noStaff(v: Viewer, what: string) {
   if (v.staff) throw new HttpError(403, `You're viewing as the customer, so you can't ${what} here. The customer can, from their own sign-in.`);
 }
@@ -120,7 +128,10 @@ async function companyInfo(companyId: string) {
   const stripe = await stripeConfig(companyId);
   return {
     company: { id: c.id, name: c.name, phone: c.phone, email: c.email, website: c.website, hasLogo: !!c.logoKey, isTest: !!c.testOfCompanyId },
-    payments: stripe ? { enabled: true, publishableKey: stripe.publishableKey, testMode: stripe.mode === "test" } : { enabled: false as const },
+    // autopayWording: the words a customer agrees to for automatic payments, shown wherever they can turn them on.
+    payments: stripe ? { enabled: true, publishableKey: stripe.publishableKey, testMode: stripe.mode === "test", autopayWording: autopayWording(c.name) } : { enabled: false as const },
+    // Offers by text: asked in the portal only when texting is connected and the office turned the question on.
+    texts: { askOffers: !!(c.texting && c.textingKey) && textingChoices(c.textingOptions).offersInPortal === true, offersWording: textOffersWording(c.name) },
   };
 }
 
@@ -143,7 +154,8 @@ async function invoiceDetail(companyId: string, inv: typeof invoices.$inferSelec
     subtotalCents: inv.subtotalCents, discountCents: inv.discountCents, taxCents: inv.taxCents, taxName: (await billingSettings(companyId)).taxName,
     totalCents: inv.totalCents, paidCents: inv.paidCents, creditedCents: inv.creditedCents, balanceCents: inv.status === "void" ? 0 : invoiceBalance(inv), pendingCents, overdue: isOverdue(inv, today),
     credits: credits.map((c) => ({ id: c.id, number: c.number, description: c.description, amountCents: c.amountCents })),
-    customer: { id: cust.id, number: cust.number, name: customerName(cust) },
+    // autopay: whether automatic payments are on for them now (where the pay form's box starts).
+    customer: { id: cust.id, number: cust.number, name: customerName(cust), autopay: cust.autopay && isAutopayPreference(cust.preferredPayment) },
     serviceAddress: prop ? formatAddress(prop) : null,
     lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents, amountCents: l.amountCents, taxRate: l.taxRate, serviceDate: l.serviceDate })),
     payments: pays.map((p) => ({ id: p.id, amountCents: p.amountCents, refundedCents: p.refundedCents, method: p.method, methodDetail: p.methodDetail, receivedOn: p.receivedOn, status: p.status })),
@@ -282,6 +294,8 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
           prepaidCents: pps.filter((x) => x.customerId === c.id).reduce((s, x) => s + cashLeft(x), 0),
           properties: props.filter((p) => p.customerId === c.id).map((p) => ({ id: p.id, address: formatAddress(p) })),
           autopay: c.autopay,
+          // Offers by text: whether they agreed, the number texts go to, and whether they replied STOP.
+          textOffers: { on: !!c.textOffersAt, number: textNumberFor(c) ? formatPhone(textNumberFor(c)!) : null, stopped: !!c.textOptOutAt },
           paymentMethods: savedMethods.filter((m) => m.customerId === c.id).map((m) => methodView(m, today)),
         };
       }),
@@ -312,7 +326,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     const v = await viewer(app, req);
     noStaff(v, "pay");
     const inv = await viewerInvoice(v, req.params.id);
-    return startInvoicePayment(v.companyId, inv.id, { save: !!(req.body as { save?: unknown } | null)?.save });
+    return startInvoicePayment(v.companyId, inv.id, saveChoice(req, "portal"));
   });
 
   /** After Stripe's form: record what happened (the webhook does this too). */
@@ -328,9 +342,9 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   app.post("/pay", async (req) => {
     const v = await viewer(app, req);
     noStaff(v, "pay");
-    const { invoiceIds, save } = parse(z.object({ invoiceIds: z.array(z.string().uuid()).min(1, "Pick at least one invoice to pay").max(MAX_INVOICES_PER_PAYMENT, `Up to ${MAX_INVOICES_PER_PAYMENT} invoices can be paid at once`), save: z.boolean().optional() }), req.body);
+    const { invoiceIds } = parse(z.object({ invoiceIds: z.array(z.string().uuid()).min(1, "Pick at least one invoice to pay").max(MAX_INVOICES_PER_PAYMENT, `Up to ${MAX_INVOICES_PER_PAYMENT} invoices can be paid at once`), save: z.boolean().optional(), autopay: z.boolean().optional() }), req.body);
     for (const id of invoiceIds) await viewerInvoice(v, id);
-    return startAccountPayment(v.companyId, invoiceIds, { save: !!save });
+    return startAccountPayment(v.companyId, invoiceIds, saveChoice(req, "portal"));
   });
   app.post("/pay/confirm", async (req) => {
     const v = await viewer(app, req);
@@ -379,8 +393,11 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     if (!v.customerIds.includes(req.params.customerId)) throw new HttpError(404, "Not found");
     const opt = (max: number) => z.string().trim().max(max).optional().nullable().transform((s) => s || null);
     const body = parse(z.object({ phone: opt(40), billingStreet: opt(200), billingCity: opt(100), billingState: z.string().trim().regex(/^([A-Za-z]{2})?$/, "State is 2 letters").optional().nullable(), billingZip: z.string().trim().regex(/^(\d{5}(-\d{4})?)?$/, "ZIP is 5 digits").optional().nullable().transform((s) => s || null) }), req.body);
+    const [was] = await db.select().from(customers).where(and(eq(customers.id, req.params.customerId), eq(customers.companyId, v.companyId)));
     const [u] = await db.update(customers).set({ ...body, billingState: body.billingState ? body.billingState.toUpperCase() : undefined, updatedAt: new Date() })
       .where(and(eq(customers.id, req.params.customerId), eq(customers.companyId, v.companyId))).returning();
+    // A new mobile number: the agreement to offers by text was for the old one.
+    if (was) await offersFollowNumber(v.companyId, was, u, { source: "portal", ...deviceOf(req) });
     if (u.bigcapitalCustomerId) queueBillingSync(() => syncCustomer(v.companyId, u.id));
     return { ok: true };
   });
@@ -398,8 +415,11 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   });
   app.post<{ Params: { customerId: string } }>("/customers/:customerId/payment-methods/finish", async (req) => {
     const v = await ownCustomer(req, req.params.customerId);
-    const { setupIntentId } = parse(z.object({ setupIntentId: z.string().regex(/^seti_[A-Za-z0-9]+$/) }), req.body);
-    return finishSetup(v.companyId, setupIntentId, req.params.customerId);
+    const { setupIntentId, autopay } = parse(z.object({ setupIntentId: z.string().regex(/^seti_[A-Za-z0-9]+$/), autopay: z.boolean().optional() }), req.body);
+    const done = await finishSetup(v.companyId, setupIntentId, req.params.customerId);
+    // The box beside Save: automatic payments on or off, as they left it, with their device on record.
+    if (done.method && typeof autopay === "boolean" && !v.staff) await setAutopay(v.companyId, req.params.customerId, autopay, { source: "portal", ...deviceOf(req) });
+    return done;
   });
   app.post<{ Params: { customerId: string; pm: string } }>("/customers/:customerId/payment-methods/:pm/default", async (req) => {
     const v = await ownCustomer(req, req.params.customerId, "change payment methods");
@@ -411,7 +431,15 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   });
   app.put<{ Params: { customerId: string } }>("/customers/:customerId/autopay", async (req) => {
     const v = await ownCustomer(req, req.params.customerId, "change autopay");
-    return setAutopay(v.companyId, req.params.customerId, parse(z.object({ on: z.boolean() }), req.body).on);
+    return setAutopay(v.companyId, req.params.customerId, parse(z.object({ on: z.boolean() }), req.body).on, { source: "portal", ...deviceOf(req) });
+  });
+  /** The customer agrees to offers and news by text, or takes that back. Their device and the wording are kept. */
+  app.put<{ Params: { customerId: string } }>("/customers/:customerId/text-offers", async (req) => {
+    const v = await ownCustomer(req, req.params.customerId, "change this");
+    const { on } = parse(z.object({ on: z.boolean() }), req.body);
+    if (on && !(await companyInfo(v.companyId)).texts.askOffers) throw new HttpError(400, "Please call the office to sign up for offers by text");
+    const r = await setTextOffers(v.companyId, req.params.customerId, on, { source: "portal", ...deviceOf(req) });
+    return { on: !!r.textOffersAt };
   });
 };
 
@@ -471,10 +499,10 @@ const payLinkRoutes: FastifyPluginAsync = async (app) => {
   /** One payment for the invoices the customer ticked (any of theirs with a balance). */
   app.post<{ Params: { token: string } }>("/:token/account/pay", limited, async (req) => {
     const linked = await byToken(req.params.token);
-    const { invoiceIds, save } = parse(z.object({ invoiceIds: z.array(z.string().uuid()).min(1, "Pick at least one invoice to pay").max(MAX_INVOICES_PER_PAYMENT, `Up to ${MAX_INVOICES_PER_PAYMENT} invoices can be paid at once`), save: z.boolean().optional() }), req.body);
+    const { invoiceIds } = parse(z.object({ invoiceIds: z.array(z.string().uuid()).min(1, "Pick at least one invoice to pay").max(MAX_INVOICES_PER_PAYMENT, `Up to ${MAX_INVOICES_PER_PAYMENT} invoices can be paid at once`), save: z.boolean().optional(), autopay: z.boolean().optional() }), req.body);
     const open = new Set((await accountOf(linked)).invoices.filter((i) => i.payableCents > 0).map((i) => i.id));
     if (invoiceIds.some((id) => !open.has(id))) throw new HttpError(400, "One of those invoices can't be paid from this link any more. Reload the page and try again");
-    return startAccountPayment(linked.companyId, invoiceIds, { save: !!save });
+    return startAccountPayment(linked.companyId, invoiceIds, saveChoice(req, "pay_link"));
   });
   app.post<{ Params: { token: string } }>("/:token/account/confirm", limited, async (req) => {
     const linked = await byToken(req.params.token);
@@ -496,7 +524,7 @@ const payLinkRoutes: FastifyPluginAsync = async (app) => {
   });
   app.post<{ Params: { token: string; id: string } }>("/:token/invoices/:id/pay", limited, async (req) => {
     const { inv } = await ofLink(req.params.token, req.params.id);
-    return startInvoicePayment(inv.companyId, inv.id, { save: !!(req.body as { save?: unknown } | null)?.save });
+    return startInvoicePayment(inv.companyId, inv.id, saveChoice(req, "pay_link"));
   });
   app.post<{ Params: { token: string; id: string } }>("/:token/invoices/:id/confirm", limited, async (req) => {
     const { inv, linked } = await ofLink(req.params.token, req.params.id);
@@ -514,7 +542,7 @@ const payLinkRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Params: { token: string } }>("/:token/pay", limited, async (req) => {
     const inv = await byToken(req.params.token);
-    return startInvoicePayment(inv.companyId, inv.id, { save: !!(req.body as { save?: unknown } | null)?.save });
+    return startInvoicePayment(inv.companyId, inv.id, saveChoice(req, "pay_link"));
   });
 
   app.post<{ Params: { token: string } }>("/:token/confirm", limited, async (req) => {

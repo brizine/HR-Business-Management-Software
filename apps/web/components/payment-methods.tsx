@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { loadStripe, type Stripe, type StripeElements } from "@stripe/stripe-js";
-import { methodKindFor, pickMethod, PREFERRED_PAYMENTS, PREFERRED_PAYMENT_LABELS, cardExpiry, formatMoney, type PreferredPayment } from "@crewdesk/shared";
+import { methodKindFor, pickMethod, PREFERRED_PAYMENTS, PREFERRED_PAYMENT_LABELS, cardExpiry, formatMoney, type ConsentView, type PreferredPayment } from "@crewdesk/shared";
+import { ConsentRecord } from "./consent-record";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { isDark } from "@/lib/theme";
@@ -133,7 +134,7 @@ const expiryText = (m: SavedMethod) => (m.type === "card" ? `${m.expired ? "expi
 
 /** On a customer's page: their cards and bank accounts on file, autopay, and adding a card from the office. */
 export function PaymentMethodsCard({ customerId }: { customerId: string }) {
-  const data = useApi<{ autopay: boolean; stripe: { mode: string } | null; methods: SavedMethod[]; properties: { id: string; address: string; paymentMethodId: string | null }[] }>(`/customers/${customerId}/payment-methods`);
+  const data = useApi<{ autopay: boolean; stripe: { mode: string } | null; methods: SavedMethod[]; properties: { id: string; address: string; paymentMethodId: string | null }[]; consents?: ConsentView[] }>(`/customers/${customerId}/payment-methods`);
   const action = useAction();
   const [assigning, setAssigning] = useState<string | null>(null);
   const setup = useStripeSetup({
@@ -200,21 +201,36 @@ export function PaymentMethodsCard({ customerId }: { customerId: string }) {
           onChange={(e) => action.run(async () => { await api(`/customers/${customerId}/autopay`, { method: "PUT", body: { on: e.target.checked } }); data.reload(); })} />
         Autopay: charge the default {d.methods.find((m) => m.isDefault)?.label ?? "card or bank account"} when an invoice is sent
       </label>
+      <AutopayRecord consents={d.consents ?? []} on={d.autopay && d.methods.length > 0} />
       <ErrorBox error={setup.error ?? action.error} />
     </div>
   );
 }
 
 
+/**
+ * The record of automatic payments for a customer: each time they were turned on or off, when, how and by whom,
+ * with the customer's own device and the words they agreed to when they did it themselves. It's what is shown if a
+ * charge is ever questioned.
+ */
+function AutopayRecord({ consents, on }: { consents: ConsentView[]; on: boolean }) {
+  return <ConsentRecord label="Autopay record" consents={consents} none={on ? "nothing yet. It was on before Crewdesk started keeping one; the next change is recorded here." : null} />;
+}
+
 /** In the portal: the customer's saved cards and bank accounts, adding one, and autopay. */
-export function PortalPaymentMethods({ customerId, methods, autopay, staff, testMode, onChange }: {
+export function PortalPaymentMethods({ customerId, methods, autopay, wording, staff, testMode, onChange }: {
   customerId: string; methods: SavedMethod[]; autopay: boolean; staff: boolean; testMode?: boolean; onChange: () => void;
+  /** The words they agree to for automatic payments. */
+  wording?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The box beside Save: starts where their account stands (on, for a new customer), and they can change it before saving.
+  const [agree, setAgree] = useState(autopay);
+  useEffect(() => setAgree(autopay), [autopay]);
   const setup = useStripeSetup({
     start: () => api(`/portal/customers/${customerId}/payment-methods/setup`, { method: "POST" }),
-    finish: (setupIntentId) => api(`/portal/customers/${customerId}/payment-methods/finish`, { body: { setupIntentId } }),
+    finish: (setupIntentId) => api(`/portal/customers/${customerId}/payment-methods/finish`, { body: { setupIntentId, ...(wording ? { autopay: agree } : {}) } }),
     onSaved: onChange,
   });
   const go = async (fn: () => Promise<unknown>) => { setBusy(true); setError(null); try { await fn(); onChange(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } };
@@ -244,6 +260,12 @@ export function PortalPaymentMethods({ customerId, methods, autopay, staff, test
         <div style={{ marginTop: 8 }}>
           {testMode && <p className="pt-note warn">Test mode: card <strong>4242 4242 4242 4242</strong>, any future date and CVC. For a bank account, choose <strong>Test Institution</strong>.</p>}
           {setup.phase === "loading" ? <p className="pt-muted">Loading…</p> : <div ref={setup.box} className="pt-stripe" />}
+          {wording && setup.phase !== "loading" && (
+            <label className="pt-check">
+              <input type="checkbox" checked={agree} disabled={setup.phase === "saving"} onChange={(e) => setAgree(e.target.checked)} />
+              <span><strong>Pay automatically.</strong> {wording} We&apos;ll email you a receipt each time. Untick this to pay each invoice yourself.</span>
+            </label>
+          )}
           <div className="pt-actions">
             <button className="pt-btn primary" disabled={setup.phase !== "form"} onClick={setup.submit}>{setup.phase === "saving" ? "Saving…" : "Save"}</button>
             <button className="pt-btn" onClick={setup.cancel}>Cancel</button>
@@ -254,7 +276,7 @@ export function PortalPaymentMethods({ customerId, methods, autopay, staff, test
       {methods.length > 0 && (
         <label className="pt-check">
           <input type="checkbox" checked={autopay} disabled={staff || busy} onChange={(e) => go(() => api(`/portal/customers/${customerId}/autopay`, { method: "PUT", body: { on: e.target.checked } }))} />
-          <span><strong>Pay automatically.</strong> When we send you an invoice, we&apos;ll charge {def?.label ?? "your default payment method"} and email you a receipt. Turn this off any time.</span>
+          <span><strong>Pay automatically.</strong> {wording ?? "When we send you an invoice, we'll charge your default payment method."} We&apos;ll charge {def?.label ?? "your default payment method"} and email you a receipt each time. Turn this off any time.</span>
         </label>
       )}
       {(error ?? setup.error) && <p className="pt-note bad" role="alert">{error ?? setup.error}</p>}

@@ -1,11 +1,12 @@
 import crypto from "node:crypto";
-import { and, asc, desc, eq, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
-import { INACTIVE_STATUSES, customerName, formatPhone, inQuietHours, officeOpen, textKeyword, textingChoices, toE164, type TextingJob, type TextingOptions } from "@crewdesk/shared";
+import { INACTIVE_STATUSES, customerName, formatPhone, inQuietHours, officeOpen, textKeyword, textOffersWording, textingChoices, toE164, type TextingJob, type TextingOptions } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customerContacts, customerFiles, customerTexts, customers, employees, phoneCalls, propertyContacts, textBatches, textMedia, textThreads, todoAssignees, todos } from "../db/schema";
 import { isManager } from "./auth";
 import { PUBLIC_API_URL } from "./channels";
+import { recordConsent, type ConsentBy } from "./consents";
 import { decrypt, encrypt } from "./crypto";
 import { HttpError } from "./errors";
 import { notify, staffWithRole } from "./notify";
@@ -386,8 +387,8 @@ export async function sendStaffText(companyId: string, phone: string | null, bod
 export type QueuedText = { phone: string; body: string; customerId?: string | null; employeeId?: string | null };
 
 /** Lines the texts up to go out a few a minute (carriers slow or block a burst), and starts on them. */
-export async function queueTexts(companyId: string, o: { body: string; label: string; by: string | null; texts: QueuedText[]; skipped: { name: string; reason: string }[]; sendAt?: Date | null }) {
-  const [batch] = await db.insert(textBatches).values({ companyId, body: o.body, label: o.label.slice(0, 300), total: o.texts.length, skipped: o.skipped.slice(0, 2000), createdById: o.by }).returning();
+export async function queueTexts(companyId: string, o: { body: string; label: string; by: string | null; texts: QueuedText[]; skipped: { name: string; reason: string }[]; sendAt?: Date | null; offer?: boolean }) {
+  const [batch] = await db.insert(textBatches).values({ companyId, body: o.body, label: o.label.slice(0, 300), total: o.texts.length, skipped: o.skipped.slice(0, 2000), createdById: o.by, offer: !!o.offer }).returning();
   for (const t of o.texts) {
     const thread = await threadFor(companyId, t.phone, { customerId: t.customerId, employeeId: t.employeeId });
     await addText(thread, { customerId: t.customerId ?? null, employeeId: t.employeeId ?? null, batchId: batch.id, direction: "out", body: t.body, status: o.sendAt ? "scheduled" : "queued", sendAt: o.sendAt ?? null, source: "office", sentById: o.by });
@@ -429,9 +430,13 @@ async function drain(max: number) {
     const fail = async (error: string) => { const [u] = await db.update(customerTexts).set({ status: "failed", error }).where(eq(customerTexts.id, id)).returning(); await touchThread(u); };
     const cfg = await textingConfig(row.companyId);
     if (!cfg) { await fail(NOT_CONNECTED); continue; }
-    // They may have replied STOP since it was lined up.
-    const [cust] = row.customerId ? await db.select({ out: customers.textOptOutAt }).from(customers).where(eq(customers.id, row.customerId)) : [];
+    // They may have replied STOP since it was lined up, or (for an offer) taken back their agreement to offers by text.
+    const [cust] = row.customerId ? await db.select({ out: customers.textOptOutAt, offers: customers.textOffersAt }).from(customers).where(eq(customers.id, row.customerId)) : [];
     if (cust?.out) { await fail("They replied STOP"); continue; }
+    if (cust && !cust.offers && row.batchId) {
+      const [batch] = await db.select({ offer: textBatches.offer }).from(textBatches).where(eq(textBatches.id, row.batchId));
+      if (batch?.offer) { await fail("They no longer agree to offers by text"); continue; }
+    }
     await touchThread(row);
     const sent = await deliver(cfg, row);
     n++;
@@ -491,6 +496,11 @@ export async function receiveText(companyId: string, m: Inbound, o: { history?: 
   if (direction === "out") return row;
   const kw = textKeyword(m.body);
   if (thread.customerId && kw) await db.update(customers).set({ textOptOutAt: kw === "stop" ? m.at : null }).where(eq(customers.id, thread.customerId));
+  // STOP also takes back any agreement to offers by text. START turns texts back on, but not offers: those need agreeing to again.
+  if (thread.customerId && kw === "stop" && !o.history) {
+    const taken = await db.update(customers).set({ textOffersAt: null }).where(and(eq(customers.id, thread.customerId), isNotNull(customers.textOffersAt))).returning({ id: customers.id });
+    if (taken.length) await recordConsent({ companyId, customerId: thread.customerId, kind: "text_offers", granted: false, by: { source: "text" }, wording: "Replied STOP." });
+  }
   // A property contact (a tenant, say) who gets service notifications by text can stop them the same way.
   if (kw) await db.update(propertyContacts).set({ textOptOutAt: kw === "stop" ? m.at : null }).where(and(eq(propertyContacts.companyId, companyId), sql`${digits10(propertyContacts.cellPhone)} = ${phone.replace(/\D/g, "").slice(-10)}`));
   if (o.history) return row;
@@ -735,4 +745,33 @@ export async function markTextsRead(companyId: string, customerId: string) {
   await db.update(customerTexts).set({ readAt: new Date() })
     .where(and(eq(customerTexts.companyId, companyId), eq(customerTexts.customerId, customerId), eq(customerTexts.direction, "in"), isNull(customerTexts.readAt)));
   await db.update(textThreads).set({ unread: 0 }).where(and(eq(textThreads.companyId, companyId), eq(textThreads.customerId, customerId)));
+}
+
+/**
+ * Offers by text: a customer agrees to them (in the portal, or the office records that they said so), or takes it
+ * back. Texts to many customers that are an offer go only to those who agreed; texts about their own service don't
+ * need it. Each change goes on the customer's record, with their device and the words when they did it themselves.
+ */
+export async function setTextOffers(companyId: string, customerId: string, on: boolean, by: ConsentBy) {
+  const [c] = await db.select({ at: customers.textOffersAt, out: customers.textOptOutAt, phone: customers.phone, altPhone: customers.altPhone }).from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  if (!c) throw new HttpError(404, "Customer not found");
+  if (on && c.out) throw new HttpError(400, by.source === "office" ? "They replied STOP, so they can't be texted until they reply START" : "This number replied STOP to our texts. Text START to us first, then tick this again");
+  if (on && !textNumberFor(c)) throw new HttpError(400, by.source === "office" ? "Add their mobile number first" : "We don't have a mobile number for you. Please call the office to add one");
+  if (!!c.at === on) return { textOffersAt: c.at };
+  const at = on ? new Date() : null;
+  await db.update(customers).set({ textOffersAt: at, updatedAt: new Date() }).where(eq(customers.id, customerId));
+  const [co] = await db.select({ name: companies.name }).from(companies).where(eq(companies.id, companyId));
+  await recordConsent({ companyId, customerId, kind: "text_offers", granted: on, by, wording: on && by.source !== "office" ? textOffersWording(co?.name ?? "us") : null });
+  return { textOffersAt: at };
+}
+
+/** A customer's mobile number changed: the agreement to offers was for the old number, so it ends (and that's on the record). */
+export async function offersFollowNumber(
+  companyId: string, before: { id: string; phone: string | null; altPhone: string | null; textOffersAt: Date | null }, after: { phone: string | null; altPhone: string | null },
+  by: ConsentBy, tx: Pick<typeof db, "insert" | "update"> = db,
+) {
+  if (!before.textOffersAt || textNumberFor(before) === textNumberFor(after)) return false;
+  await tx.update(customers).set({ textOffersAt: null }).where(eq(customers.id, before.id));
+  await recordConsent({ companyId, customerId: before.id, kind: "text_offers", granted: false, by, wording: "The mobile number was changed, so the agreement for the old number ended." }, tx);
+  return true;
 }

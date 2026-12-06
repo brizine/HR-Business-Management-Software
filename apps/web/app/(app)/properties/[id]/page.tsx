@@ -126,7 +126,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
             </div>
             {!billTo && <p className="warn-text">No bill-to yet: nobody gets invoices for this property.</p>}
             {addingContact && <ContactForm propertyId={id} onDone={(saved) => { setAddingContact(false); if (saved) property.reload(); }} />}
-            {assigning && <AssignPerson propertyId={id} hasBillTo={!!billTo} exclude={current.map((a: any) => a.customerId)} onDone={() => { setAssigning(false); property.reload(); }} />}
+            {assigning && <AssignPerson propertyId={id} hasBillTo={!!billTo} own={[p.billingEmail ? `bill to email (${p.billingEmail})` : null, p.paymentMethodId ? "card" : null, p.preferredPayment ? "preferred payment" : null].filter((x): x is string => !!x)} exclude={current.map((a: any) => a.customerId)} onDone={() => { setAssigning(false); property.reload(); }} />}
             <ul className="plain-list" style={{ marginTop: 12 }}>
               {current.map((a: any) => (
                 <li key={a.assignmentId}>
@@ -195,7 +195,7 @@ function EditProperty({ property, tags, onDone }: { property: any; tags: any[]; 
 }
 
 /** Puts a customer on the property: as the new bill-to (the old one's time ends) or as a resident. */
-function AssignPerson({ propertyId, hasBillTo, exclude, onDone }: { propertyId: string; hasBillTo: boolean; exclude: string[]; onDone: () => void }) {
+function AssignPerson({ propertyId, hasBillTo, own, exclude, onDone }: { propertyId: string; hasBillTo: boolean; own: string[]; exclude: string[]; onDone: () => void }) {
   const [who, setWho] = useState<{ id: string; name: string } | null>(null);
   const [role, setRole] = useState<"bill_to" | "resident">(hasBillTo ? "resident" : "bill_to");
   const [startDate, setStartDate] = useState("");
@@ -217,7 +217,7 @@ function AssignPerson({ propertyId, hasBillTo, exclude, onDone }: { propertyId: 
         </label>
         <label>Starting<input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} /></label>
       </div>
-      {role === "bill_to" && hasBillTo && <p className="muted" style={{ margin: 0 }}>The current bill-to&apos;s time ends the day before. Past invoices stay with them; the property&apos;s history stays with the property.</p>}
+      {role === "bill_to" && hasBillTo && <p className="muted" style={{ margin: 0 }}>The current bill-to&apos;s time ends the day before. Past invoices stay with them; the property&apos;s history stays with the property.{own.length ? ` This property's own ${own.length > 1 ? `${own.slice(0, -1).join(", ")} and ${own[own.length - 1]}` : own[0]} belonged to the current bill-to and will be cleared, so its invoices go to the new one.` : ""}</p>}
       <ErrorBox error={error} />
       <div className="row"><button className="btn primary" disabled={busy || !who}>Add</button><button type="button" className="btn" onClick={onDone}>Cancel</button></div>
     </form>

@@ -11,6 +11,7 @@ import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { assignCustomer, checkTags, customerInCompany, nextCustomerNumber, recordTagChanges, type Tx } from "../lib/crm";
+import { offersFollowNumber } from "../lib/texting";
 import { queueBillingSync, syncCustomer } from "../lib/billingSync";
 
 const AREA = "customers" as const;
@@ -268,7 +269,9 @@ const routes: FastifyPluginAsync = async (app) => {
         phone: body.phone ?? null, email: body.email ?? null, billingEmail: body.billingEmail ?? null, firstName: body.firstName ?? null, lastName: body.lastName ?? null, companyName: body.companyName ?? null,
         billingStreet: body.billingStreet ?? null, billingCity: body.billingCity ?? null, billingZip: body.billingZip ?? null,
       };
-      const [u] = await tx.update(customers).set({ ...body, ...cleared, ...(custom ? { custom } : {}), status: nextStatus, tagIds, updatedAt: new Date() }).where(eq(customers.id, c.id)).returning();
+      const [saved] = await tx.update(customers).set({ ...body, ...cleared, ...(custom ? { custom } : {}), status: nextStatus, tagIds, updatedAt: new Date() }).where(eq(customers.id, c.id)).returning();
+      // Offers by text were agreed to for one number: a different number has no agreement behind it.
+      const u = (await offersFollowNumber(companyId, c, saved, { source: "office", employeeId: sub }, tx)) ? { ...saved, textOffersAt: null } : saved;
       await tx.delete(customerContacts).where(eq(customerContacts.customerId, c.id));
       if (contacts.length) await tx.insert(customerContacts).values(contacts.map((k, i) => ({ ...k, companyId, customerId: c.id, sortOrder: i })));
       await recordTagChanges(tx, { companyId, before: c.tagIds, after: tagIds, customerId: c.id, source: "hand", byId: sub });

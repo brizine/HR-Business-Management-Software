@@ -104,6 +104,9 @@ describe("estimates", () => {
     expect((await call("GET", "/notifications", "office")).body.items?.[0]?.title ?? (await call("GET", "/notifications", "office")).body[0]?.title).toMatch(/asked for changes to estimate 1000/);
     expect((await call("POST", `/public/estimates/${ID.token}/respond`, null, { action: "accept" })).body.error).toMatch(/Type your name/);
     const ok = await call("POST", `/public/estimates/${ID.token}/respond`, null, { action: "accept", name: "Ann Apple", selectedLineIds: [ID.optGrub] });
+    // The device they accepted from is kept with the name they typed, for the office only.
+    expect((await call("GET", `/estimates/${ID.est}`, "office")).body.answeredFrom).toMatchObject({ ip: "127.0.0.1" });
+    expect(JSON.stringify(ok.body)).not.toContain("answeredFrom");
     expect(ok.body.estimate).toMatchObject({ status: "accepted", responseName: "Ann Apple", subtotalCents: 37500, totalCents: 33750 });
     expect(ok.body.estimate.lines.map((l: any) => l.included)).toEqual([true, false, true]);
     expect(ok.body.canRespond).toBe(false);
@@ -128,7 +131,7 @@ describe("estimates", () => {
 
   it("the office records a phone answer, can undo it, copies an estimate, deletes a draft", async () => {
     const d = await call("POST", `/estimates/${ID.bobEst}/respond`, "office", { action: "decline", comment: "Too expensive" });
-    expect(d.body).toMatchObject({ status: "declined", respondedBy: "office", respondedByName: "Olive Office" });
+    expect(d.body).toMatchObject({ status: "declined", respondedBy: "office", respondedByName: "Olive Office", answeredFrom: null });
     const back = await call("POST", `/estimates/${ID.bobEst}/reopen`, "office");
     expect(back.body.status).toBe("draft");
     const copy = await call("POST", `/estimates/${ID.est}/copy`, "office");

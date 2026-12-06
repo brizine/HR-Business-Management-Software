@@ -692,7 +692,7 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
         <div className="dx dx-overlay side" onMouseDown={(e) => { if (e.target === e.currentTarget) setDialog(null); }}>
           <div className="dx-drawer" role="dialog" aria-label={dialog.kind === "text" ? "Text customers" : "Email customers"}>
             {dialog.kind === "text"
-              ? <BulkText selection={{ ids: dialog.customerIds }} audience={dialog.audience} onClose={() => setDialog(null)} />
+              ? <BulkText kind="service" selection={{ ids: dialog.customerIds }} audience={dialog.audience} onClose={() => setDialog(null)} />
               : <EmailComposer selection={{ ids: dialog.customerIds }} audience={dialog.audience} onClose={() => setDialog(null)} onSent={(m) => { setDialog(null); toast(`Sending to ${m.sending} customer${m.sending === 1 ? "" : "s"} now.`); }} />}
           </div>
         </div>

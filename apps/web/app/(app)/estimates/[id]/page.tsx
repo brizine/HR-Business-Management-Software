@@ -66,7 +66,7 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
           {e.respondedAt && (
             <div className={`card ${e.status === "accepted" ? "ok-card" : e.status === "declined" ? "bad-card" : "warn-card"}`}>
               <strong>{e.status === "accepted" ? `Accepted${e.responseName ? ` by ${e.responseName}` : ""}` : e.status === "declined" ? "Declined" : "Changes requested"}</strong>
-              <span className="muted"> · {new Date(e.respondedAt).toLocaleString()}{e.respondedBy === "office" ? ` · recorded by ${e.respondedByName ?? "the office"}` : " · online"}</span>
+              <span className="muted"> · {new Date(e.respondedAt).toLocaleString()}{e.respondedBy === "office" ? ` · recorded by ${e.respondedByName ?? "the office"}` : " · online"}{e.answeredFrom?.ip ? <span title={e.answeredFrom.userAgent ?? undefined}> from {e.answeredFrom.ip}</span> : null}</span>
               {e.responseComment && <p style={{ margin: "6px 0 0", whiteSpace: "pre-wrap" }}>&ldquo;{e.responseComment}&rdquo;</p>}
               {converted && !e.startedAt && <p style={{ margin: "6px 0 0" }}>{e.visitId && <Link href={`/visits/${e.visitId}`}>Work order</Link>}{e.visitId && e.invoiceId && " · "}{e.invoiceId && <Link href={`/invoices/${e.invoiceId}`}>Invoice</Link>}</p>}
               {e.startedAt && (

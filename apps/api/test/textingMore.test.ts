@@ -263,7 +263,7 @@ describe("texting, the additions", () => {
     expect((await thread(ID.boThread)).texts.at(-1)).toMatchObject({ body: "Reminder: we're there tomorrow at 9.", status: "sent" });
     expect((await call("DELETE", `/texting/texts/${later.id}`, "office")).body.error).toMatch(/already gone/);
     // A send to several can wait too.
-    const many = (await call("POST", "/texting/send", "office", { body: "Closed Monday for the holiday.", customerIds: [ID.amy, ID.bo], sendAt: soon })).body;
+    const many = (await call("POST", "/texting/send", "office", { body: "Closed Monday for the holiday.", customerIds: [ID.amy, ID.bo], sendAt: soon, kind: "service" })).body;
     expect(many).toMatchObject({ queued: 2 });
     await runTextQueue();
     expect(sent.length).toBe(n + 1);

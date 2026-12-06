@@ -8,7 +8,8 @@ import { authenticate, requireRole } from "../lib/auth";
 import { customerInCompany } from "../lib/crm";
 import { parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
-import { assignMethodToProperties, finishSetup, makeDefault, methodView, methodsFor, removeMethod, setAutopay, setPreferredPayment, startSetup } from "../lib/paymentMethods";
+import { assignMethodToProperties, finishSetup, makeDefault, methodView, methodsFor, officeSavedMethod, removeMethod, setAutopay, setPreferredPayment, startSetup } from "../lib/paymentMethods";
+import { consentsFor } from "../lib/consents";
 import { stripeConfig } from "../lib/stripe";
 
 const AREA = "customers" as const;
@@ -35,13 +36,15 @@ const routes: FastifyPluginAsync = async (app) => {
       autopay: c.autopay, preferredPayment: c.preferredPayment, stripe: cfg ? { mode: cfg.mode } : null,
       methods: (await methodsFor(c.id)).map((m) => ({ ...methodView(m, today), properties: props.filter((p) => p.methodId === m.id).map((p) => ({ id: p.id, address: [p.street, p.city].filter(Boolean).join(", ") })) })),
       properties: props.map((p) => ({ id: p.id, address: [p.street, p.city].filter(Boolean).join(", "), paymentMethodId: p.methodId })),
+      // Each time automatic payments were turned on or off: when, how, by whom, and what the customer agreed to.
+      consents: await consentsFor(companyId, c.id, "autopay", 30),
     };
   });
 
   /** Main Info → Preferred Payment. */
   app.put<{ Params: { id: string } }>("/:id/preferred-payment", async (req) => {
     const c = await customerInCompany(db, req.user.companyId, req.params.id);
-    return setPreferredPayment(req.user.companyId, c.id, parse(z.object({ preferredPayment: z.enum(PREFERRED_PAYMENTS) }), req.body).preferredPayment);
+    return setPreferredPayment(req.user.companyId, c.id, parse(z.object({ preferredPayment: z.enum(PREFERRED_PAYMENTS) }), req.body).preferredPayment, { source: "office", employeeId: req.user.sub });
   });
 
   /** A card for some properties: they pay with it from now on; the others named here go back to the default. */
@@ -67,7 +70,9 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Params: { id: string } }>("/:id/payment-methods/finish", async (req) => {
     const c = await customerInCompany(db, req.user.companyId, req.params.id);
-    return finishSetup(req.user.companyId, parse(setupId, req.body).setupIntentId, c.id);
+    const done = await finishSetup(req.user.companyId, parse(setupId, req.body).setupIntentId, c.id);
+    if (done.method) await officeSavedMethod(req.user.companyId, c.id, done.method.label, req.user.sub);
+    return done;
   });
 
   app.post<{ Params: { id: string; pm: string } }>("/:id/payment-methods/:pm/default", async (req) => {
@@ -82,7 +87,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.put<{ Params: { id: string } }>("/:id/autopay", async (req) => {
     const c = await customerInCompany(db, req.user.companyId, req.params.id);
-    return setAutopay(req.user.companyId, c.id, parse(z.object({ on: z.boolean() }), req.body).on);
+    return setAutopay(req.user.companyId, c.id, parse(z.object({ on: z.boolean() }), req.body).on, { source: "office", employeeId: req.user.sub });
   });
 };
 

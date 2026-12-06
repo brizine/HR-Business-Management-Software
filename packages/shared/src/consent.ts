@@ -1,0 +1,42 @@
+/**
+ * What a customer agrees to in so many words: automatic payments, and offers by text. The same wording is
+ * shown where they agree and kept with the record of it (date, time, their device), so what was agreed can be
+ * shown later if a charge or a text is questioned.
+ */
+
+export const CONSENT_KINDS = ["autopay", "text_offers"] as const;
+export type ConsentKind = (typeof CONSENT_KINDS)[number];
+
+/** Where an agreement was given or taken back. */
+export const CONSENT_SOURCES = ["portal", "estimate", "pay_link", "office", "text", "crewdesk"] as const;
+export type ConsentSource = (typeof CONSENT_SOURCES)[number];
+export const CONSENT_SOURCE_LABELS: Record<ConsentSource, string> = {
+  portal: "by the customer, in the portal",
+  estimate: "by the customer, on their estimate",
+  pay_link: "by the customer, while paying an invoice online",
+  office: "by the office",
+  text: "by the customer, by text",
+  crewdesk: "by Crewdesk",
+};
+
+/** The words a customer agrees to when automatic payments are turned on. */
+export const autopayWording = (company: string) =>
+  `I authorize ${company} to charge the payment method I have on file automatically for each invoice when it is sent, until I turn automatic payments off.`;
+
+/** The words a customer agrees to for offers by text (not needed for texts about their own service). */
+export const textOffersWording = (company: string) =>
+  `I agree to receive offers and news by text message from ${company} at my mobile number. Message frequency varies. Message and data rates may apply. Reply STOP to opt out at any time, or HELP for help.`;
+
+export type ConsentView = {
+  id: string; kind: ConsentKind; granted: boolean; source: ConsentSource; at: string;
+  /** The office person who recorded it, when the office did. */
+  byName: string | null; ip: string | null; userAgent: string | null; wording: string | null; method: string | null;
+  /** The property it was about, when it was one property's own way of paying. */
+  property: string | null;
+};
+
+/** One line for a record: "Agreed by the customer, in the portal". */
+export function consentSummary(c: Pick<ConsentView, "kind" | "granted" | "source" | "byName">): string {
+  const what = c.kind === "autopay" ? (c.granted ? "Turned on" : "Turned off") : c.granted ? "Agreed" : "Taken back";
+  return `${what} ${c.source === "office" && c.byName ? `by ${c.byName} (office)` : CONSENT_SOURCE_LABELS[c.source] ?? c.source}`;
+}

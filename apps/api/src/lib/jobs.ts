@@ -10,6 +10,7 @@ import { drainCustomerMessages } from "./customerMessages";
 import { refreshAddresses } from "./addresses";
 import { retryBillingSyncs } from "./billingSync";
 import { checkPendingStripePayments, checkRecentRefunds, updateWebhookEvents } from "./stripe";
+import { refreshExpiredCards } from "./paymentMethods";
 import { and, eq, gt, sql, gte, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or } from "drizzle-orm";
 import { LOCATION_KEEP_DAYS, DEFAULT_RENEWAL_REMIND_DAYS, DEFAULT_RENEWAL_REPEAT_DAYS, INACTIVE_STATUSES, carryoverForfeit, renewalStatus, computeDue, resolveLead, workOrderDue, type FleetSettings, effectivePto, lastEndedPeriod, lastGrantDate, lastResetDate, yearsOfService, type PayFrequency, formatTodoTime } from "@crewdesk/shared";
 import { db } from "../db";
@@ -332,6 +333,10 @@ export async function runStripeChecks(now = new Date()) {
   try { await updateWebhookEvents(); } catch (e) { console.error("Stripe webhook update failed:", (e as Error).message); }
   try { await checkPendingStripePayments(now); } catch (e) { console.error("Stripe pending check failed:", (e as Error).message); }
   try { await checkRecentRefunds(now); } catch (e) { console.error("Stripe refund check failed:", (e as Error).message); }
+  // Once a day (the first run after midnight UTC): cards that look expired are read back from Stripe, in case their bank replaced them.
+  if (now.getUTCHours() === 0) {
+    try { await refreshExpiredCards(now.toISOString().slice(0, 10)); } catch (e) { console.error("Stripe card refresh failed:", (e as Error).message); }
+  }
 }
 
 /**

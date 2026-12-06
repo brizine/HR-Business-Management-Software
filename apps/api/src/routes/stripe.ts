@@ -1,10 +1,11 @@
 import type { FastifyPluginAsync } from "fastify";
+import type Stripe from "stripe";
 import { z } from "zod";
 import { authenticate, requireRole } from "../lib/auth";
 import { parse } from "../lib/errors";
 import { WEB_URL } from "../lib/channels";
 import { connectStripe, disconnectStripe, recordPaymentIntent, stripeConfig, syncRefunds, verifyWebhook } from "../lib/stripe";
-import { finishSetup, methodDetached } from "../lib/paymentMethods";
+import { finishSetup, methodDetached, methodUpdated } from "../lib/paymentMethods";
 
 const AREA = "customers" as const;
 /** Where Stripe can reach this API (for the webhook); set PUBLIC_API_URL if it isn't WEB_URL + /api. */
@@ -55,6 +56,9 @@ export const stripeWebhookRoutes: FastifyPluginAsync = async (app) => {
       if (si.metadata?.crewdeskCustomerId) await finishSetup(req.params.companyId, si.id).catch(() => undefined);
     } else if (event.type === "payment_method.detached") {
       await methodDetached(req.params.companyId, (event.data.object as { id: string }).id);
+    } else if (event.type === "payment_method.automatically_updated" || event.type === "payment_method.updated") {
+      // The card's bank sent a replacement and Stripe kept the saved card working: keep its new date and last 4.
+      await methodUpdated(req.params.companyId, event.data.object as Stripe.PaymentMethod);
     }
     return { received: true };
   });

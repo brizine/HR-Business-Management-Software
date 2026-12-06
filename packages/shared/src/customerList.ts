@@ -39,6 +39,7 @@ export const CUSTOMER_FILTER_FIELDS: readonly FilterField[] = [
   { key: "phone", label: "Phone", group: "Contact", kind: "text" },
   { key: "delivery", label: "Invoices sent by", group: "Contact", kind: "enum", options: DELIVERY_METHODS.map((d) => [d, DELIVERY_LABELS[d]] as const) },
   { key: "emailOptOut", label: "Unsubscribed from emails", group: "Contact", kind: "bool" },
+  { key: "textOffers", label: "Agreed to offers by text", group: "Contact", kind: "bool" },
   { key: "address", label: "Service address", group: "Address", kind: "text" },
   { key: "city", label: "City", group: "Address", kind: "text" },
   { key: "zip", label: "ZIP code", group: "Address", kind: "text" },

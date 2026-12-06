@@ -192,20 +192,20 @@ describe("texting", () => {
     expect((await call("GET", "/texting/recipients?kind=employees&q=tia", "office")).body.rows[0]).toMatchObject({ name: "Tia Tech", ok: true });
 
     const n = sentTexts.length;
-    const sent = (await call("POST", "/texting/send", "office", { body: "Hi {{CUSTOMER_FIRST_NAME}}! Aeration is 10% off through April. - {{COMPANY_NAME}}", groupIds: [g.id], phones: ["405-555-0101", "4055550160"] })).body;
+    const sent = (await call("POST", "/texting/send", "office", { body: "Hi {{CUSTOMER_FIRST_NAME}}! Spring visits start next week. - {{COMPANY_NAME}}", groupIds: [g.id], phones: ["405-555-0101", "4055550160"], kind: "service" })).body;
     expect(sent).toMatchObject({ sent: 0, queued: 4 });
     expect(sent.skipped).toEqual(expect.arrayContaining([{ name: "Cy Cedar", reason: "Replied STOP" }, { name: "Ned Nophone", reason: "No mobile number" }, { name: "(405) 555-0101", reason: "Same number as someone else on the list" }]));
     await runTextQueue();
     expect(sentTexts.slice(n).map((t) => [t.to, t.body]).sort()).toEqual([
-      ["+14055550101", "Hi Amy! Aeration is 10% off through April. - Text Co"],
-      ["+14055550102", "Hi Bo! Aeration is 10% off through April. - Text Co"],
-      ["+14055550142", "Hi Tia! Aeration is 10% off through April. - Text Co"],
-      ["+14055550160", "Hi ! Aeration is 10% off through April. - Text Co"],
+      ["+14055550101", "Hi Amy! Spring visits start next week. - Text Co"],
+      ["+14055550102", "Hi Bo! Spring visits start next week. - Text Co"],
+      ["+14055550142", "Hi Tia! Spring visits start next week. - Text Co"],
+      ["+14055550160", "Hi ! Spring visits start next week. - Text Co"],
     ]);
     const hist = (await call("GET", "/texting/batches", "office")).body.rows[0];
     expect(hist).toMatchObject({ label: "Group: Spring specials", total: 4, sent: 4, failed: 0, waiting: 0, by: "Olive Office" });
     // Each shows in its own conversation.
-    expect((await call("GET", `/texting/threads/${ID.amyThread}`, "office")).body.texts.at(-1).body).toBe("Hi Amy! Aeration is 10% off through April. - Text Co");
+    expect((await call("GET", `/texting/threads/${ID.amyThread}`, "office")).body.texts.at(-1).body).toBe("Hi Amy! Spring visits start next week. - Text Co");
 
     // One person goes right away; a failure is said plainly and lands in the Error Log.
     const one = await call("POST", "/texting/send", "office", { body: "Quick note", customerIds: [ID.bo] });
@@ -215,13 +215,13 @@ describe("texting", () => {
     expect((await call("GET", "/texting/errors", "office")).body.rows[0]).toMatchObject({ name: "Bo Birch", phone: "+14055550102", error: "Number can't receive texts" });
     expect((await call("POST", "/texting/send", "office", { body: "Hi", customerIds: [ID.cy] })).body.error).toMatch(/Nobody on it can be texted: Cy Cedar \(replied stop\)/);
     // From the Customers page: the rows ticked there.
-    const ticked = (await call("POST", "/texting/send", "office", { body: "Rain delay today", ids: [ID.amy, ID.bo], audience: "2 customers picked" })).body;
+    const ticked = (await call("POST", "/texting/send", "office", { body: "Rain delay today", ids: [ID.amy, ID.bo], audience: "2 customers picked", kind: "service" })).body;
     expect(ticked).toMatchObject({ queued: 2 });
     await runTextQueue();
     expect((await call("GET", "/texting/batches", "office")).body.rows[0]).toMatchObject({ label: "2 customers picked", sent: 2 });
     // Stopping a send drops what hasn't gone.
     TEXT_QUEUE.gapMs = 60_000;
-    const slow = (await call("POST", "/texting/send", "office", { body: "Slow one", customerIds: [ID.amy, ID.bo] })).body;
+    const slow = (await call("POST", "/texting/send", "office", { body: "Slow one", customerIds: [ID.amy, ID.bo], kind: "service" })).body;
     const stop = (await call("POST", `/texting/batches/${slow.batchId}/stop`, "office")).body;
     expect(stop.ok).toBe(true);
     TEXT_QUEUE.gapMs = 0;

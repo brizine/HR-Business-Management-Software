@@ -1,8 +1,9 @@
 import type Stripe from "stripe";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { isAutopayPreference, methodKindFor, pickMethod, PREFERRED_PAYMENTS, cardExpired, customerName, invoiceBalance, paymentMethodLabel, type PreferredPayment } from "@crewdesk/shared";
+import { autopayWording, isAutopayPreference, methodKindFor, pickMethod, PREFERRED_PAYMENTS, PREFERRED_PAYMENT_LABELS, cardExpired, customerName, invoiceBalance, paymentMethodLabel, type PreferredPayment } from "@crewdesk/shared";
 import { db } from "../db";
-import { customerPaymentMethods, customers, invoicePayments, invoices, properties, propertyAssignments } from "../db/schema";
+import { companies, customerPaymentMethods, customers, invoicePayments, invoices, properties, propertyAssignments } from "../db/schema";
+import { recordConsent, type ConsentBy } from "./consents";
 import { HttpError } from "./errors";
 import { companyToday } from "./payRates";
 import { applyPaymentIntent, stripeConfig, stripeCustomerId, stripeFor } from "./stripe";
@@ -54,6 +55,75 @@ export async function saveMethod(companyId: string, customerId: string, pm: Stri
   });
 }
 
+/**
+ * Reads a saved method back from Stripe and keeps what it shows now. When a card's bank sends a replacement,
+ * Stripe keeps the saved card working and gives it the new date (and last 4): the copy here is what goes stale.
+ * If Stripe can't be asked, what's on file stands.
+ */
+export async function refreshMethod(companyId: string, m: Row): Promise<Row> {
+  try {
+    const { stripe } = await stripeFor(companyId);
+    const d = details(await stripe.paymentMethods.retrieve(m.stripePaymentMethodId));
+    if (!d) return m;
+    const [u] = await db.update(customerPaymentMethods).set(d).where(eq(customerPaymentMethods.id, m.id)).returning();
+    return u ?? m;
+  } catch {
+    return m;
+  }
+}
+
+/** Stripe says a saved card changed (its bank sent a replacement, or the date was corrected): keep the new details. */
+export async function methodUpdated(companyId: string, pm: Stripe.PaymentMethod) {
+  const d = details(pm);
+  if (!d || !pm.id) return;
+  await db.update(customerPaymentMethods).set(d).where(and(eq(customerPaymentMethods.companyId, companyId), eq(customerPaymentMethods.stripePaymentMethodId, pm.id)));
+}
+
+/**
+ * Before a card is charged: one whose date on file has passed is looked up at Stripe first, since its bank may
+ * have replaced it. Only a card Stripe also shows as expired is refused. Gives back the method as it now stands.
+ */
+export async function usableMethod(companyId: string, m: Row, today: string): Promise<Row> {
+  if (!cardExpired(m, today)) return m;
+  const fresh = await refreshMethod(companyId, m);
+  if (cardExpired(fresh, today)) throw new HttpError(400, `${paymentMethodLabel(fresh)} has expired`);
+  return fresh;
+}
+
+/**
+ * Nightly: cards whose date on file ran out in the last few months are read back from Stripe, so one its bank
+ * replaced stops showing as expired (on the customer's page, in the portal and on the waiting list's card check)
+ * even if Stripe's notice about it never arrived.
+ */
+export async function refreshExpiredCards(today: string, limit = 300) {
+  const [y, mo] = today.split("-").map(Number);
+  const now = y * 12 + mo;
+  const rows = await db.select().from(customerPaymentMethods)
+    .where(and(eq(customerPaymentMethods.type, "card"), sql`${customerPaymentMethods.expYear} * 12 + ${customerPaymentMethods.expMonth} between ${now - 4} and ${now - 1}`))
+    .orderBy(asc(customerPaymentMethods.createdAt)).limit(limit);
+  let renewed = 0;
+  for (const m of rows) {
+    if (!(await stripeConfig(m.companyId))) continue;
+    const fresh = await refreshMethod(m.companyId, m);
+    if (!cardExpired(fresh, today)) renewed++;
+  }
+  return { checked: rows.length, renewed };
+}
+
+/**
+ * "Save for next time" while paying an invoice: keeps the card or bank account, and, the first time it's saved,
+ * turns automatic payments on or off as the customer chose beside it (put on record with their device).
+ */
+export async function saveFromPayment(companyId: string, customerId: string, pi: Stripe.PaymentIntent) {
+  const pm = pi.payment_method as Stripe.PaymentMethod;
+  const [had] = await db.select({ id: customerPaymentMethods.id }).from(customerPaymentMethods).where(eq(customerPaymentMethods.stripePaymentMethodId, pm.id));
+  const row = await saveMethod(companyId, customerId, pm, "customer");
+  const choice = pi.metadata?.crewdeskAutopay;
+  if (!row || had || (choice !== "1" && choice !== "0")) return row;
+  await setAutopay(companyId, customerId, choice === "1", { source: pi.metadata.crewdeskVia === "portal" ? "portal" : "pay_link", ip: pi.metadata.crewdeskIp || null, userAgent: pi.metadata.crewdeskAgent || null });
+  return row;
+}
+
 /** Starts saving a card (office) or a card or bank account (portal): Stripe's form, in "save" mode. */
 export async function startSetup(companyId: string, customerId: string, who: "customer" | "office") {
   const { cfg, stripe } = await stripeFor(companyId);
@@ -102,15 +172,22 @@ export async function removeMethod(companyId: string, customerId: string, id: st
 /** Takes a method off the customer here (it's gone from Stripe already). */
 export async function forgetMethod(m: Row) {
   await recordAutomationEvent(m.companyId, m.customerId, m.type === "ach" ? "bank_removed" : "card_removed");
-  await db.transaction(async (tx) => {
+  const stopped = await db.transaction(async (tx) => {
     await tx.delete(customerPaymentMethods).where(eq(customerPaymentMethods.id, m.id));
     const rest = await tx.select().from(customerPaymentMethods).where(eq(customerPaymentMethods.customerId, m.customerId)).orderBy(asc(customerPaymentMethods.createdAt));
     // No card (or no bank account) left on file: that kind of autopay is off (it becomes card, or ACH, on file) until it's chosen again.
     const cards = rest.some((r) => r.type === "card"), banks = rest.some((r) => r.type === "ach");
-    if (!cards) await tx.update(customers).set({ autopay: false, preferredPayment: "card" }).where(and(eq(customers.id, m.customerId), eq(customers.preferredPayment, "autopay")));
-    if (!banks) await tx.update(customers).set({ autopay: false, preferredPayment: "ach" }).where(and(eq(customers.id, m.customerId), eq(customers.preferredPayment, "autopay_ach")));
+    const offCard = cards ? [] : await tx.update(customers).set({ autopay: false, preferredPayment: "card" }).where(and(eq(customers.id, m.customerId), eq(customers.preferredPayment, "autopay"))).returning({ id: customers.id });
+    const offBank = banks ? [] : await tx.update(customers).set({ autopay: false, preferredPayment: "ach" }).where(and(eq(customers.id, m.customerId), eq(customers.preferredPayment, "autopay_ach"))).returning({ id: customers.id });
     if (rest.length && m.isDefault) await tx.update(customerPaymentMethods).set({ isDefault: true }).where(eq(customerPaymentMethods.id, rest[0].id));
+    return offCard.length + offBank.length > 0;
   });
+  if (stopped) {
+    await recordConsent({
+      companyId: m.companyId, customerId: m.customerId, kind: "autopay", granted: false, by: { source: "crewdesk" }, method: paymentMethodLabel(m),
+      wording: `Automatic payments stopped: ${paymentMethodLabel(m)} was removed and no ${m.type === "ach" ? "bank account" : "card"} was left on file.`,
+    });
+  }
 }
 
 /** The method was detached in Stripe (dashboard, or the customer's bank): forget it here too. */
@@ -133,7 +210,7 @@ export async function makeDefault(companyId: string, customerId: string, id: str
  * Turns autopay on (needs a method on file) or off; the preferred payment follows. On: autopay by card, or by ACH
  * when the default method is a bank account. Off: the same kind, on file (charged by the office).
  */
-export async function setAutopay(companyId: string, customerId: string, on: boolean) {
+export async function setAutopay(companyId: string, customerId: string, on: boolean, by: ConsentBy) {
   const methods = await methodsFor(customerId);
   if (on && !methods.length) throw new HttpError(400, "Save a card or bank account first");
   const [c] = await db.select({ pref: customers.preferredPayment }).from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
@@ -143,15 +220,39 @@ export async function setAutopay(companyId: string, customerId: string, on: bool
     ? (isAutopayPreference(pref) ? pref : kind === "ach" ? "autopay_ach" : "autopay")
     : isAutopayPreference(pref) ? (pref === "autopay_ach" ? "ach" : "card") : pref;
   await db.update(customers).set({ autopay: on, preferredPayment, updatedAt: new Date() }).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  // Kept as proof: when, how, and (when the customer did it themselves) their device and the words they agreed to.
+  const charged = pickMethod(methods, { kind: methodKindFor(preferredPayment) }) ?? methods.find((m) => m.isDefault) ?? methods[0];
+  await recordConsent({ companyId, customerId, kind: "autopay", granted: on, by, method: charged ? paymentMethodLabel(charged) : null, wording: on && by.source !== "office" ? await autopayAgreement(companyId) : null });
   return { ok: true, autopay: on };
 }
 
+/** The words a customer agrees to for automatic payments, with the company's name in them. */
+export async function autopayAgreement(companyId: string) {
+  const [c] = await db.select({ name: companies.name }).from(companies).where(eq(companies.id, companyId));
+  return autopayWording(c?.name ?? "us");
+}
+
+/**
+ * A card the office saved for a customer whose automatic payments are on: from now on it's charged by itself, so
+ * that goes on the record too (who saved it, and when). The customer agreed by phone; there's no device to keep.
+ */
+export async function officeSavedMethod(companyId: string, customerId: string, method: string | null, employeeId: string | null) {
+  const [c] = await db.select({ autopay: customers.autopay, pref: customers.preferredPayment }).from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  if (!c?.autopay || !isAutopayPreference(c.pref as PreferredPayment)) return;
+  await recordConsent({ companyId, customerId, kind: "autopay", granted: true, by: { source: "office", employeeId }, method, wording: "Saved by the office while automatic payments were on." });
+}
+
 /** Customer Info → Preferred Payment. Autopay keeps the autopay switch on; anything else turns it off. */
-export async function setPreferredPayment(companyId: string, customerId: string, pref: PreferredPayment) {
+export async function setPreferredPayment(companyId: string, customerId: string, pref: PreferredPayment, by: ConsentBy) {
   if (!PREFERRED_PAYMENTS.includes(pref)) throw new HttpError(400, "Pick how they pay");
-  const [u] = await db.update(customers).set({ preferredPayment: pref, autopay: isAutopayPreference(pref), updatedAt: new Date() })
-    .where(and(eq(customers.id, customerId), eq(customers.companyId, companyId))).returning({ id: customers.id });
-  if (!u) throw new HttpError(404, "Customer not found");
+  const [was] = await db.select({ pref: customers.preferredPayment }).from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  if (!was) throw new HttpError(404, "Customer not found");
+  await db.update(customers).set({ preferredPayment: pref, autopay: isAutopayPreference(pref), updatedAt: new Date() }).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  // On the record when it starts or stops automatic payments, or changes what they charge (a card, or a bank account).
+  if (was.pref !== pref && (isAutopayPreference(pref) || isAutopayPreference(was.pref as PreferredPayment))) {
+    const charged = pickMethod(await methodsFor(customerId), { kind: methodKindFor(pref) });
+    await recordConsent({ companyId, customerId, kind: "autopay", granted: isAutopayPreference(pref), by, method: charged ? paymentMethodLabel(charged) : null, wording: `Preferred payment set to ${PREFERRED_PAYMENT_LABELS[pref]}.` });
+  }
   return { preferredPayment: pref, autopay: isAutopayPreference(pref) };
 }
 
@@ -166,8 +267,8 @@ export async function billToOf(companyId: string, propertyId: string) {
  * Property Info → Preferred Payment, the card it pays with and its bill to email (blank: the customer's). The card
  * has to be one of the bill-to customer's.
  */
-export async function setPropertyPayment(companyId: string, propertyId: string, o: { preferredPayment?: PreferredPayment | null; paymentMethodId?: string | null; billingEmail?: string | null }) {
-  const [p] = await db.select({ id: properties.id }).from(properties).where(and(eq(properties.id, propertyId), eq(properties.companyId, companyId)));
+export async function setPropertyPayment(companyId: string, propertyId: string, o: { preferredPayment?: PreferredPayment | null; paymentMethodId?: string | null; billingEmail?: string | null }, by: ConsentBy) {
+  const [p] = await db.select({ id: properties.id, pref: properties.preferredPayment }).from(properties).where(and(eq(properties.id, propertyId), eq(properties.companyId, companyId)));
   if (!p) throw new HttpError(404, "Property not found");
   if (o.preferredPayment && !PREFERRED_PAYMENTS.includes(o.preferredPayment)) throw new HttpError(400, "Pick how it pays");
   if (o.paymentMethodId) {
@@ -182,6 +283,15 @@ export async function setPropertyPayment(companyId: string, propertyId: string, 
     ...(o.billingEmail !== undefined ? { billingEmail: o.billingEmail || null } : {}),
     updatedAt: new Date(),
   }).where(eq(properties.id, propertyId));
+  // This property's own way of paying starts or stops automatic payments for it: on its bill-to customer's record.
+  if (o.preferredPayment !== undefined && (o.preferredPayment ?? null) !== (p.pref ?? null)) {
+    const owner = await billToOf(companyId, propertyId);
+    const [c] = owner ? await db.select({ pref: customers.preferredPayment }).from(customers).where(eq(customers.id, owner)) : [];
+    const before = isAutopayPreference((p.pref ?? c?.pref ?? "autopay") as PreferredPayment), after = isAutopayPreference((o.preferredPayment ?? c?.pref ?? "autopay") as PreferredPayment);
+    if (owner && before !== after) {
+      await recordConsent({ companyId, customerId: owner, propertyId, kind: "autopay", granted: after, by, wording: `This property's preferred payment set to ${o.preferredPayment ? PREFERRED_PAYMENT_LABELS[o.preferredPayment] : "the same as the customer"}.` });
+    }
+  }
   return { ok: true };
 }
 
@@ -233,9 +343,10 @@ export async function chargeInvoice(companyId: string, invoiceId: string, o: { m
   if (due <= 0) throw new HttpError(400, pending.length ? "A bank payment for this invoice is already on its way" : "Nothing is owed on this invoice");
   if (due < 50) throw new HttpError(400, "Stripe can't charge less than $0.50");
   const methods = await methodsFor(cust.id);
-  const m = o.methodId ? methods.find((x) => x.id === o.methodId) : methods.find((x) => x.isDefault) ?? methods[0];
-  if (!m) throw new HttpError(400, "There's no card or bank account on file for this customer");
-  if (cardExpired(m, await companyToday(companyId))) throw new HttpError(400, `${paymentMethodLabel(m)} has expired`);
+  const onFile = o.methodId ? methods.find((x) => x.id === o.methodId) : methods.find((x) => x.isDefault) ?? methods[0];
+  if (!onFile) throw new HttpError(400, "There's no card or bank account on file for this customer");
+  // A card past the date on file may have been replaced by its bank: Stripe is asked before it's refused.
+  const m = await usableMethod(companyId, onFile, await companyToday(companyId));
   try {
     const pi = await stripe.paymentIntents.create({
       amount: due, currency: "usd", customer: await stripeCustomerId(stripe, cust), payment_method: m.stripePaymentMethodId,

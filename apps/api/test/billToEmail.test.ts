@@ -123,6 +123,35 @@ describe("bill to email", () => {
     expect(await send(inv.id)).toBe(janeEmail);
   });
 
+  it("a new bill-to does not inherit the property's own bill to email, card choice or way of paying", async () => {
+    const set = () => call("PUT", `/payments/property/${ID.janeProp}`, "office", { billingEmail: "old-owner@example.test", preferredPayment: "check" });
+    expect((await set()).status).toBe(200);
+    // A property that stops paying automatically by its own setting goes on its customer's autopay record.
+    expect((await call("GET", `/customers/${ID.jane}/payment-methods`, "office")).body.consents[0]).toMatchObject({ kind: "autopay", granted: false, source: "office", wording: "This property's preferred payment set to Check." });
+    expect((await call("GET", `/customers/${ID.jane}/payment-methods`, "office")).body.consents[0].property).toBeTruthy();
+    // Putting the same bill-to on again, or adding a resident, changes nothing.
+    const again = await call("POST", `/properties/${ID.janeProp}/assign`, "office", { customerId: ID.jane, role: "bill_to" });
+    expect(again.body.cleared).toEqual({ billingEmail: null, card: false, preferredPayment: false });
+    const tenant = await call("POST", "/customers", "office", { firstName: "Tess", lastName: "Tenant", email: email("tenant"), delivery: ["email"] });
+    expect((await call("POST", `/properties/${ID.janeProp}/assign`, "office", { customerId: tenant.body.id, role: "resident" })).body.cleared).toEqual({ billingEmail: null, card: false, preferredPayment: false });
+    expect((await call("GET", `/properties/${ID.janeProp}`, "office")).body).toMatchObject({ billingEmail: "old-owner@example.test", preferredPayment: "check" });
+
+    // The house is sold: the buyer becomes the bill-to.
+    const buyer = await call("POST", "/customers", "office", { firstName: "Nora", lastName: "Newowner", email: email("buyer"), delivery: ["email"] });
+    expect(buyer.status, JSON.stringify(buyer.body)).toBe(200);
+    const moved = await call("POST", `/properties/${ID.janeProp}/assign`, "office", { customerId: buyer.body.id, role: "bill_to" });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect(moved.body.cleared).toEqual({ billingEmail: "old-owner@example.test", card: false, preferredPayment: true });
+    expect((await call("GET", `/properties/${ID.janeProp}`, "office")).body).toMatchObject({ billingEmail: null, preferredPayment: null, paymentMethodId: null });
+    // The buyer's invoice for the property goes to the buyer, not to the address the old owner left on it.
+    const made = await call("POST", "/invoices", "office", { customerId: buyer.body.id, propertyId: ID.janeProp, lines: [{ description: "Fertilizer round", quantity: 1, unitPriceCents: 4500 }] });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    expect((await call("GET", `/invoices/${made.body.id}`, "office")).body.customer.billEmail).toBe(email("buyer"));
+    expect(await send(made.body.id)).toBe(email("buyer"));
+    // Back to Jane for the tests that follow.
+    expect((await call("POST", `/properties/${ID.janeProp}/assign`, "office", { customerId: ID.jane, role: "bill_to" })).status).toBe(200);
+  });
+
   it("estimates still go to their email", async () => {
     await saveJane("ap@example.test");
     const est = await call("POST", "/estimates", "office", { customerId: ID.jane, lines: [{ description: "Core aeration", quantity: 1, unitPriceCents: 9500 }] });

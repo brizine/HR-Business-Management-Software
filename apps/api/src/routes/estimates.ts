@@ -3,7 +3,7 @@ import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-o
 import { z } from "zod";
 import {
   ESTIMATE_STATUSES, ESTIMATE_STATUS_LABELS, customerName, estimateLineAmount, estimateResponseSchema, estimateSchema, estimateTotals, formatAddress,
-  formatMoney, lineAreaValues, lineIncluded, sendEstimateSchema, type EstimateInput, type EstimateResponse, type SendEstimateInput,
+  formatMoney, isAutopayPreference, lineAreaValues, lineIncluded, sendEstimateSchema, type EstimateInput, type EstimateResponse, type SendEstimateInput,
   systemTemplate, toE164, prepayDiscountCents, prepaySavingsText, packageGroupFlags,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -11,7 +11,8 @@ import { companies, customers, employees, estimateLines, estimates, invoiceLines
 import { withTreatedAreas } from "../lib/treatedAreas";
 import { startFromEstimate, startedText } from "../lib/estimateStart";
 import { startPrepay } from "../lib/prepayOffers";
-import { finishSetup, methodsFor, startSetup } from "../lib/paymentMethods";
+import { autopayAgreement, finishSetup, methodsFor, setAutopay, startSetup } from "../lib/paymentMethods";
+import { deviceOf } from "../lib/consents";
 import { authenticate, requireRole } from "../lib/auth";
 import { WEB_URL, emailTransport } from "../lib/channels";
 import { messageTemplates, sendTemplateEmail, sendTemplateText } from "../lib/templates";
@@ -133,6 +134,8 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
   const [by] = e.respondedById ? await db.select({ n: sql<string>`${employees.firstName} || ' ' || ${employees.lastName}` }).from(employees).where(eq(employees.id, e.respondedById)) : [];
   return {
     ...base, requestedAt: e.requestedAt, internalNotes: e.internalNotes, emailedTo: e.emailedTo, viewedAt: e.viewedAt, respondedByName: by?.n ?? null,
+    // Where an online answer came from, kept with the name they typed (an answer the office recorded has none).
+    answeredFrom: e.respondedBy === "customer" && e.responseIp ? { ip: e.responseIp, userAgent: e.responseUserAgent } : null,
     textedTo: e.textedTo, textedAt: e.textedAt, sentVia: e.sentVia ?? [], remindersSent: e.remindersSent, lastRemindedOn: e.lastRemindedOn,
     // What the Send screen offers: the customer's mobile and how they like to get things, and whether texting is connected.
     sendTo: { email: cust.email, mobile: textNumberFor(cust), delivery: cust.delivery ?? [], textOptOut: !!cust.textOptOutAt, texting: !!(await textingConfig(e.companyId)) },
@@ -481,6 +484,11 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     const onFile = (await methodsFor(e.customerId)).length > 0;
     return { needed: !onFile, onFile };
   };
+  /** The automatic payments box beside the card step: where it starts (on for new customers), and the words they agree to. */
+  const autopayStep = async (e: Estimate) => {
+    const [cust] = await db.select({ autopay: customers.autopay, pref: customers.preferredPayment }).from(customers).where(eq(customers.id, e.customerId));
+    return { on: !!cust?.autopay && isAutopayPreference(cust.pref), wording: await autopayAgreement(e.companyId) };
+  };
   /** The customer's view of it, in its layout for how they opened it (?v=t: from a text). */
   const out = async (e: Estimate, via: "email" | "text" = "email") => {
     const view = await estimateView(e, { office: false });
@@ -490,7 +498,7 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
       design: shownDesign(await designFor(e, via), await estimateVars(e)),
       company: await company(e.companyId), taxName: settings.taxName, estimate: view, canRespond: (e.status === "sent" || e.status === "changes") && !view.expired,
       payments: s ? { enabled: true, publishableKey: s.publishableKey, testMode: s.mode === "test" } : { enabled: false as const },
-      card: await cardStep(e, !!settings.requireCardOnFile, !!s),
+      card: { ...(await cardStep(e, !!settings.requireCardOnFile, !!s)), autopay: s ? await autopayStep(e) : null },
     };
   };
 
@@ -502,8 +510,10 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
   });
   app.post<{ Params: { token: string } }>("/:token/card/finish", limited, async (req) => {
     const e = await byToken(req.params.token);
-    const { setupIntentId } = parse(z.object({ setupIntentId: z.string().regex(/^seti_[A-Za-z0-9]+$/) }), req.body);
-    await finishSetup(e.companyId, setupIntentId, e.customerId);
+    const { setupIntentId, autopay } = parse(z.object({ setupIntentId: z.string().regex(/^seti_[A-Za-z0-9]+$/), autopay: z.boolean().optional() }), req.body);
+    const done = await finishSetup(e.companyId, setupIntentId, e.customerId);
+    // The box beside Save: automatic payments on or off, as they left it, with their device on record.
+    if (done.method && typeof autopay === "boolean") await setAutopay(e.companyId, e.customerId, autopay, { source: "estimate", ...deviceOf(req) });
     return out(e, viaOf(req));
   });
 
@@ -532,7 +542,7 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
       if (need.cents > 0 && (await stripeConfig(e.companyId))) throw new HttpError(400, `A ${formatMoney(need.cents)} deposit is needed to accept. Pay it below`);
       depositDue = need.cents;
     }
-    const u = await recordResponse(e, r, { customer: true }, { depositDue });
+    const u = await recordResponse(e, r, { customer: true, ...deviceOf(req) }, { depositDue });
     return out((await db.select().from(estimates).where(eq(estimates.id, u.id)))[0], viaOf(req));
   });
 
@@ -543,7 +553,7 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     if (e.status === "accepted" || e.status === "declined") throw new HttpError(400, `This estimate was already ${e.status}. Questions? Call or email us`);
     if (e.validUntil && e.validUntil < (await companyToday(e.companyId))) throw new HttpError(400, "This estimate has expired. Call or email us for an updated one");
     if (!r.name) throw new HttpError(400, "Type your name to accept");
-    const started = await startDeposit(e, { selectedLineIds: r.selectedLineIds, name: r.name, comment: r.comment ?? null });
+    const started = await startDeposit(e, { selectedLineIds: r.selectedLineIds, name: r.name, comment: r.comment ?? null, ...deviceOf(req) });
     if ("accepted" in started) return { accepted: true, ...(await out((await db.select().from(estimates).where(eq(estimates.id, e.id)))[0], viaOf(req))) };
     return { ...started.payment, prepaymentId: started.prepaymentId };
   });
@@ -558,7 +568,7 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     if (e.status === "accepted" || e.status === "declined") throw new HttpError(400, `This estimate was already ${e.status}. Questions? Call or email us`);
     if (e.validUntil && e.validUntil < (await companyToday(e.companyId))) throw new HttpError(400, "This offer has ended. Call or email us");
     if (!r.name) throw new HttpError(400, "Type your name to accept");
-    const started = await startPrepay(e, { selectedLineIds: r.selectedLineIds, name: r.name, comment: r.comment ?? null });
+    const started = await startPrepay(e, { selectedLineIds: r.selectedLineIds, name: r.name, comment: r.comment ?? null, ...deviceOf(req) });
     return { ...started.payment, prepaymentId: started.prepaymentId };
   });
 

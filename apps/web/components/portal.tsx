@@ -9,12 +9,13 @@ import { isDark } from "@/lib/theme";
 /* Customer-facing pages: the portal (/portal) and invoice pay links (/pay/<token>). */
 
 export type PortalCompany = { id: string; name: string; phone: string | null; email: string | null; website: string | null; hasLogo: boolean; isTest: boolean };
-export type PortalPayments = { enabled: false } | { enabled: true; publishableKey: string; testMode: boolean };
+/** autopayWording: the words a customer agrees to for automatic payments, shown beside the box that turns them on. */
+export type PortalPayments = { enabled: false } | { enabled: true; publishableKey: string; testMode: boolean; autopayWording?: string };
 export type PortalPayment = { id: string; amountCents: number; refundedCents?: number; method: string; methodDetail: string | null; receivedOn: string; status: string; invoiceId?: string; invoiceNumber?: number | null };
 export type PortalInvoice = {
   id: string; number: number; status: string; issueDate: string; dueDate: string; poNumber: string | null; notes: string | null;
   subtotalCents: number; discountCents: number; taxCents?: number; taxName?: string; totalCents: number; paidCents: number; balanceCents: number; pendingCents: number; overdue: boolean;
-  customer: { id: string; number: number; name: string }; serviceAddress: string | null;
+  customer: { id: string; number: number; name: string; autopay?: boolean }; serviceAddress: string | null;
   lines: { description: string; quantity: number; unitPriceCents: number; amountCents: number; serviceDate?: string | null }[];
   payments: PortalPayment[];
   refunds?: { id: string; paymentId: string; amountCents: number; refundedOn: string; status: string }[];
@@ -127,21 +128,28 @@ const RESULT: Record<string, string> = {
  */
 export function PayBox({ inv, payments, start, confirm, onPaid }: {
   inv: PortalInvoice; payments: PortalPayments;
-  start: (o: { save: boolean }) => Promise<Started>; confirm: (paymentIntentId: string) => Promise<Confirmed>; onPaid: (inv: PortalInvoice) => void;
+  start: (o: SaveChoice) => Promise<Started>; confirm: (paymentIntentId: string) => Promise<Confirmed>; onPaid: (inv: PortalInvoice) => void;
 }) {
   const due = inv.balanceCents - inv.pendingCents;
-  return <StripePay payable={payments.enabled && inv.status !== "paid" && inv.status !== "void" && due > 0} dueCents={due} payments={payments} canSave
+  return <StripePay payable={payments.enabled && inv.status !== "paid" && inv.status !== "void" && due > 0} dueCents={due} payments={payments} canSave autopayOn={inv.customer.autopay}
     start={start} confirm={confirm} onConfirmed={(r) => r?.invoice && onPaid(r.invoice)} />;
 }
 
+/** What a pay form sends with the payment: keep the card, and (when it's kept) automatic payments on or off. */
+export type SaveChoice = { save: boolean; autopay?: boolean };
+
 /** Stripe's card / bank form for any amount: `start` makes the payment, `confirm` tells Crewdesk how it went. */
-export function StripePay({ payable, dueCents, payments, start, confirm, onConfirmed, canSave }: {
+export function StripePay({ payable, dueCents, payments, start, confirm, onConfirmed, canSave, autopayOn }: {
   payable: boolean; dueCents: number; payments: PortalPayments;
-  start: (o: { save: boolean }) => Promise<Started>; confirm: (paymentIntentId: string) => Promise<any>; onConfirmed: (result: any) => void;
+  start: (o: SaveChoice) => Promise<Started>; confirm: (paymentIntentId: string) => Promise<any>; onConfirmed: (result: any) => void;
   /** Offer "save this card or bank account for next time". */
   canSave?: boolean;
+  /** Whether automatic payments are on for this customer now: where the box under "save" starts. */
+  autopayOn?: boolean;
 }) {
   const [save, setSave] = useState(false);
+  const [auto, setAuto] = useState(!!autopayOn);
+  const wording = payments.enabled ? payments.autopayWording : undefined;
   const [phase, setPhase] = useState<"idle" | "loading" | "form" | "paying" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -175,7 +183,8 @@ export function StripePay({ payable, dueCents, payments, start, confirm, onConfi
   const begin = async () => {
     setError(null); setPhase("loading");
     try {
-      const r = await start({ save: !!canSave && save });
+      const keep = !!canSave && save;
+      const r = await start({ save: keep, ...(keep && wording ? { autopay: auto } : {}) });
       setAmount(r.amountCents);
       const stripe = await loadStripe(r.publishableKey);
       if (!stripe) throw new Error("Couldn't load the payment form. Check your connection and try again.");
@@ -219,6 +228,12 @@ export function StripePay({ payable, dueCents, payments, start, confirm, onConfi
                 <label className="pt-check">
                   <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
                   <span>Save this card or bank account for next time</span>
+                </label>
+              )}
+              {canSave && save && wording && (
+                <label className="pt-check">
+                  <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
+                  <span><strong>Pay future invoices automatically.</strong> {wording} We&apos;ll email you a receipt each time.</span>
                 </label>
               )}
             </>

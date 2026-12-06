@@ -59,11 +59,28 @@ export const textSendSchema = z.object({
   phones: z.array(z.string().trim().min(7).max(30)).max(100).default([]),
   /** To go later rather than now. */
   sendAt: z.string().datetime({ offset: true }).nullish(),
+  /** What a text to more than one customer is: about their service, or an offer. Offers only go to customers who agreed to them. */
+  kind: z.enum(["service", "offer"]).optional(),
 });
 export type TextSend = z.infer<typeof textSendSchema>;
 
+/**
+ * A text to many customers is one of two things, and the office says which. About their service (a delay, a
+ * schedule change, a reminder) goes to every customer who can be texted. An offer or news goes only to customers
+ * who agreed to offers by text.
+ */
+export const TEXT_KINDS = ["service", "offer"] as const;
+export type TextKind = (typeof TEXT_KINDS)[number];
+export const TEXT_KIND_LABELS: Record<TextKind, string> = {
+  service: "About their service (a delay, a schedule change, a reminder)",
+  offer: "An offer or news (goes only to customers who agreed to offers by text)",
+};
+
 /** Why someone on a send was left out. */
-export const TEXT_SKIP_REASONS = { no_number: "No mobile number", opted_out: "Replied STOP", sample: "Sample customer", duplicate: "Same number as someone else on the list" } as const;
+export const TEXT_SKIP_REASONS = {
+  no_number: "No mobile number", opted_out: "Replied STOP", sample: "Sample customer", duplicate: "Same number as someone else on the list",
+  no_consent: "Hasn't agreed to offers by text", no_record: "No record that this number agreed to offers by text",
+} as const;
 export type TextSkipReason = keyof typeof TEXT_SKIP_REASONS;
 
 /* ───────────── The office's texting choices ───────────── */
@@ -84,6 +101,8 @@ export const textingOptionsSchema = z.object({
   }).refine((a) => !a.enabled || a.message.length > 0, "Write the after-hours reply"),
   /** A text sent by itself to someone whose call was missed. */
   missedCall: z.object({ enabled: z.boolean(), message: z.string().trim().max(480) }).refine((m) => !m.enabled || m.message.length > 0, "Write the missed-call text"),
+  /** Whether the customer portal asks customers if they'd like offers and news by text. Off until the office turns it on. */
+  offersInPortal: z.boolean().optional(),
 });
 export type TextingChoices = z.infer<typeof textingOptionsSchema>;
 
@@ -95,8 +114,9 @@ const weekdays = { open: "08:00", close: "17:00" };
 export const DEFAULT_TEXTING_CHOICES: TextingChoices = {
   autoReply: { enabled: false, message: "Thanks for your text! Our office is closed right now. We'll get back to you when we open.", hours: { sun: null, mon: weekdays, tue: weekdays, wed: weekdays, thu: weekdays, fri: weekdays, sat: null } },
   missedCall: { enabled: false, message: "Sorry we missed your call! This is {{COMPANY_NAME}}. Text us here and we'll get right back to you." },
+  offersInPortal: false,
 };
-export const textingChoices = (o: TextingOptions | null | undefined): TextingChoices => ({ autoReply: o?.autoReply ?? DEFAULT_TEXTING_CHOICES.autoReply, missedCall: o?.missedCall ?? DEFAULT_TEXTING_CHOICES.missedCall });
+export const textingChoices = (o: TextingOptions | null | undefined): TextingChoices => ({ autoReply: o?.autoReply ?? DEFAULT_TEXTING_CHOICES.autoReply, missedCall: o?.missedCall ?? DEFAULT_TEXTING_CHOICES.missedCall, offersInPortal: o?.offersInPortal ?? false });
 
 /** A wall clock time in a time zone, as { day, minutes since midnight }. */
 export function clockIn(at: Date, timeZone: string): { day: TextDay; minutes: number } {
