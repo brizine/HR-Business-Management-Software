@@ -5,12 +5,16 @@ import { recordConsent } from "./consents";
 import { HttpError } from "./errors";
 import { namedTag, tagCustomer, type Tx } from "./crm";
 import { cancelAgreementIn } from "./levelBilling";
+import { unrouteIn } from "./dispatch";
 
 /**
  * What making a customer or a property inactive ends with it: the work still to come (scheduled work orders after the
  * effective date and everything on the waiting list), their packages, repeating work orders and level billing plans,
  * and automatic payments. Money already paid ahead is never refunded here: it stays on the account and is listed for
  * the office to decide (Billing → Payments → Needs attention).
+ *
+ * The work orders that end aren't deleted: they're marked Cancelled and kept with their prices, notes and photos, off
+ * every schedule, so they can be brought back if the customer or the property signs up again (lib/bringBack.ts).
  */
 
 /** The tag an inactive customer carries until they're reactivated (archive the tag to stop that). */
@@ -27,6 +31,21 @@ export async function cancelReasonFor(tx: Tx, companyId: string, body: { reasonI
 /** A customer with the properties they pay for, or one property on its own (`customerId` null). */
 export type CancelScope = { companyId: string; customerId: string | null; propertyIds: string[]; effectiveDate: string };
 type Reason = { id: string; label: string };
+
+/**
+ * Marks work orders Cancelled: kept whole (lines, prices, notes, photos, people), with the day they had moved aside so
+ * they leave the waiting list, dispatch and every count. Returns the routes they were taken off (to re-measure once saved).
+ */
+export async function cancelVisits(tx: Tx, ids: string[], cancellationId: string | null): Promise<string[]> {
+  if (!ids.length) return [];
+  const now = new Date();
+  for (let i = 0; i < ids.length; i += 500) {
+    await tx.update(visits).set({
+      status: "cancelled", cancelledAt: now, cancellationId, cancelledFromDate: sql`${visits.date}`, date: null, endDate: null, startedAt: null, updatedAt: now,
+    }).where(inArray(visits.id, ids.slice(i, i + 500)));
+  }
+  return (await unrouteIn(tx, { visitIds: ids })).routeIds;
+}
 
 const onLiveInvoice = sql<boolean>`exists (select 1 from invoices i where i.id = ${visits.invoiceId} and i.status <> 'void')`;
 const seriesProperty = sql<string | null>`${visitSeries.template}->'fields'->>'propertyId'`;
@@ -62,16 +81,17 @@ async function find(tx: Tx, s: CancelScope) {
     (select coalesce(sum(greatest(0, pp.amount_cents - pp.applied_cents - pp.refunded_cents)), 0)::int from prepayments pp where pp.customer_id = ${s.customerId} and pp.status = 'open') as prepaid,
     (select coalesce(sum(cc.amount_cents - cc.applied_cents), 0)::int from customer_credits cc where cc.customer_id = ${s.customerId} and cc.status <> 'void') as credit`)).rows[0] as { prepaid: number; credit: number } | undefined : undefined;
   const gone = new Set(goes.map((v) => v.seriesId).filter(Boolean));
+  // Only the ones that had more to come: work orders that go now, a pause to come back from, or no end date.
+  const live = series.filter((x) => gone.has(x.id) || x.pausedAt || x.end === "never");
   const effects: CancelEffects = {
     scheduled: goes.filter((v) => v.date).length, waiting: goes.filter((v) => !v.date).length, kept: open.length - goes.length,
     packages: packages.length,
-    // Only the ones that had more to come: work orders that go now, a pause to come back from, or no end date.
-    series: series.filter((x) => gone.has(x.id) || x.pausedAt || x.end === "never").length,
+    series: live.length,
     levelBilling: agreements.length,
     autopayOff: (customerAutopay && Number(saved?.n ?? 0) > 0) || propertyAutopay.length > 0,
     prepaidCents: Math.max(0, Number(money?.prepaid ?? 0)), creditCents: Math.max(0, Number(money?.credit ?? 0)),
   };
-  return { effects, goes, packages, series, agreements, customer: c ?? null, customerAutopay, hasSaved: Number(saved?.n ?? 0) > 0, propertyAutopay };
+  return { effects, goes, packages, series, live, agreements, customer: c ?? null, customerAutopay, hasSaved: Number(saved?.n ?? 0) > 0, propertyAutopay };
 }
 
 /** What would end, without ending anything (shown before the office confirms). */
@@ -88,19 +108,22 @@ export async function billedProperties(tx: Tx, customerId: string) {
 
 const onFile = (pref: string | null): PreferredPayment => (pref === "autopay_ach" ? "ach" : pref === "autopay" ? "card" : ((pref ?? "card") as PreferredPayment));
 
-/** Ends it all (see the top of this file) and says what ended. */
-async function endWork(tx: Tx, s: CancelScope, o: { reason: Reason; comment: string | null; byId: string }): Promise<CancelEffects> {
+/** Ends it all (see the top of this file) and says what ended, and the routes that lost a stop. */
+async function endWork(tx: Tx, s: CancelScope, o: { reason: Reason; comment: string | null; byId: string; cancellationId: string }): Promise<{ effects: CancelEffects; routeIds: string[] }> {
   const f = await find(tx, s);
   // Level billing first: its open work orders go back to ordinary invoicing, then the ones still to come are removed below.
   for (const a of f.agreements) await cancelAgreementIn(tx, s.companyId, a.id);
   if (f.packages.length) {
-    await tx.update(propertyPackages).set({ status: "cancelled", cancelledAt: new Date(), updatedAt: new Date() }).where(inArray(propertyPackages.id, f.packages.map((p) => p.id)));
+    await tx.update(propertyPackages).set({ cancelledFrom: sql`${propertyPackages.status}`, status: "cancelled", cancelledAt: new Date(), updatedAt: new Date() }).where(inArray(propertyPackages.id, f.packages.map((p) => p.id)));
     await tx.insert(cancellations).values(f.packages.map((p) => ({
       companyId: s.companyId, customerId: p.customerId, propertyId: p.propertyId, propertyPackageId: p.id, reasonId: o.reason.id, reasonLabel: o.reason.label, effectiveDate: s.effectiveDate, comment: o.comment, byId: o.byId,
     })));
   }
   if (f.series.length) await tx.update(visitSeries).set({ stoppedAt: new Date() }).where(inArray(visitSeries.id, f.series.map((x) => x.id)));
-  for (let i = 0; i < f.goes.length; i += 500) await tx.delete(visits).where(inArray(visits.id, f.goes.slice(i, i + 500).map((v) => v.id)));
+  // The ones with more to come can be brought back: they remember this cancellation.
+  if (f.live.length) await tx.update(visitSeries).set({ cancellationId: o.cancellationId }).where(inArray(visitSeries.id, f.live.map((x) => x.id)));
+  // The work still to come is kept, marked Cancelled (to bring back if they return).
+  const routeIds = await cancelVisits(tx, f.goes.map((v) => v.id), o.cancellationId);
   // Automatic payments off. The customer's record keeps a line when a card or bank account was really being charged.
   const wording = `Automatic payments stopped: made inactive (${o.reason.label}).`;
   const by = { source: "office" as const, employeeId: o.byId };
@@ -114,7 +137,7 @@ async function endWork(tx: Tx, s: CancelScope, o: { reason: Reason; comment: str
       .where(and(eq(propertyAssignments.propertyId, p.id), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate)));
     if (bill) await recordConsent({ companyId: s.companyId, customerId: bill.id, propertyId: p.id, kind: "autopay", granted: false, by, wording }, tx);
   }
-  return f.effects;
+  return { effects: f.effects, routeIds };
 }
 
 /**
@@ -124,8 +147,10 @@ async function endWork(tx: Tx, s: CancelScope, o: { reason: Reason; comment: str
 export async function cancelCustomer(tx: Tx, o: { companyId: string; byId: string; customerId: string; reason: Reason; effectiveDate: string; comment: string | null }) {
   const base = { companyId: o.companyId, reasonId: o.reason.id, reasonLabel: o.reason.label, effectiveDate: o.effectiveDate, comment: o.comment, byId: o.byId };
   const billed = await billedProperties(tx, o.customerId);
-  const effects = await endWork(tx, { companyId: o.companyId, customerId: o.customerId, propertyIds: billed, effectiveDate: o.effectiveDate }, { reason: o.reason, comment: o.comment, byId: o.byId });
-  await tx.insert(cancellations).values({ ...base, customerId: o.customerId, effects });
+  // The customer's own row first: the work orders that end with them point at it.
+  const [row] = await tx.insert(cancellations).values({ ...base, customerId: o.customerId }).returning({ id: cancellations.id });
+  const { effects, routeIds } = await endWork(tx, { companyId: o.companyId, customerId: o.customerId, propertyIds: billed, effectiveDate: o.effectiveDate }, { reason: o.reason, comment: o.comment, byId: o.byId, cancellationId: row.id });
+  await tx.update(cancellations).set({ effects }).where(eq(cancellations.id, row.id));
   await tx.update(customers).set({ status: "cancelled", updatedAt: new Date() }).where(eq(customers.id, o.customerId));
   for (const id of billed) {
     await tx.update(properties).set({ status: "cancelled", updatedAt: new Date() }).where(eq(properties.id, id));
@@ -133,22 +158,23 @@ export async function cancelCustomer(tx: Tx, o: { companyId: string; byId: strin
   }
   const tagId = await namedTag(tx, o.companyId, CANCELLED_TAG);
   if (tagId) await tagCustomer(tx, { companyId: o.companyId, customerId: o.customerId, tagId, on: true, source: "cancelled", byId: o.byId });
-  return { properties: billed.length, effects };
+  return { properties: billed.length, effects, routeIds };
 }
 
 /** Makes one property inactive with a reason: its work still to come, its packages and its own autopay end with it. The customer carries on. */
 export async function cancelProperty(tx: Tx, o: { companyId: string; byId: string; propertyId: string; reason: Reason; effectiveDate: string; comment: string | null }) {
-  const effects = await endWork(tx, { companyId: o.companyId, customerId: null, propertyIds: [o.propertyId], effectiveDate: o.effectiveDate }, { reason: o.reason, comment: o.comment, byId: o.byId });
   const [bill] = await tx.select({ customerId: propertyAssignments.customerId }).from(propertyAssignments)
     .where(and(eq(propertyAssignments.propertyId, o.propertyId), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate)));
-  await tx.insert(cancellations).values({
-    companyId: o.companyId, propertyId: o.propertyId, customerId: bill?.customerId ?? null, reasonId: o.reason.id, reasonLabel: o.reason.label, effectiveDate: o.effectiveDate, comment: o.comment, byId: o.byId, effects,
-  });
+  const [row] = await tx.insert(cancellations).values({
+    companyId: o.companyId, propertyId: o.propertyId, customerId: bill?.customerId ?? null, reasonId: o.reason.id, reasonLabel: o.reason.label, effectiveDate: o.effectiveDate, comment: o.comment, byId: o.byId,
+  }).returning({ id: cancellations.id });
+  const { effects, routeIds } = await endWork(tx, { companyId: o.companyId, customerId: null, propertyIds: [o.propertyId], effectiveDate: o.effectiveDate }, { reason: o.reason, comment: o.comment, byId: o.byId, cancellationId: row.id });
+  await tx.update(cancellations).set({ effects }).where(eq(cancellations.id, row.id));
   await tx.update(properties).set({ status: "cancelled", updatedAt: new Date() }).where(eq(properties.id, o.propertyId));
-  return { effects };
+  return { effects, routeIds };
 }
 
-/** A customer made active again: the "Cancelled" tag comes off. (Their work orders and packages are not brought back.) */
+/** A customer made active again: the "Cancelled" tag comes off. (What was cancelled comes back only when the office picks it: lib/bringBack.ts.) */
 export async function customerReactivated(tx: Tx, o: { companyId: string; customerId: string; byId: string }) {
   const tagId = await namedTag(tx, o.companyId, CANCELLED_TAG);
   if (tagId) await tagCustomer(tx, { companyId: o.companyId, customerId: o.customerId, tagId, on: false, source: "reactivated", byId: o.byId });

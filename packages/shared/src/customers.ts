@@ -351,6 +351,7 @@ export function cancelEffectsText(e: CancelEffects): { ended: string[]; notes: s
   ].filter((x): x is string => !!x);
   const money = [e.prepaidCents > 0 && `${formatMoney(e.prepaidCents)} prepaid`, e.creditCents > 0 && `${formatMoney(e.creditCents)} credit`].filter((x): x is string => !!x);
   const notes = [
+    e.scheduled + e.waiting > 0 && `The work ${e.scheduled + e.waiting === 1 ? "order that ends is" : "orders that end are"} kept as Cancelled, with ${e.scheduled + e.waiting === 1 ? "its" : "their"} prices and notes, to bring back if they sign up again.`,
     e.kept > 0 && `${n(e.kept, "open work order stays", "open work orders stay")}: started, dated on or before the effective date, or on an invoice.`,
     money.length > 0 && `${money.join(" and ")} ${money.length > 1 ? "stay" : "stays"} on their account. Nothing is refunded automatically: it's listed under Billing → Payments → Needs attention for you to decide.`,
   ].filter((x): x is string => !!x);

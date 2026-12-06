@@ -285,6 +285,7 @@ async function rowsFor(companyId: string, keys: string[]) {
   const visitRows = visitIds.length ? await db.select().from(visits).where(and(eq(visits.companyId, companyId), inArray(visits.id, visitIds))) : [];
   const todoRows = todoIds.length ? await db.select().from(todos).where(and(eq(todos.companyId, companyId), inArray(todos.id, todoIds))) : [];
   if (visitRows.length !== visitIds.length || todoRows.length !== todoIds.length) throw new HttpError(404, "Some of those weren't found. They may have been deleted; reload the board.");
+  if (visitRows.some((v) => v.status === "cancelled")) throw new HttpError(400, "One of those was cancelled since. Reload the board.");
   return { visitIds, todoIds, visitRows, todoRows };
 }
 
@@ -444,7 +445,7 @@ export async function previewRoute(companyId: string, b: { date: string; keys: s
 /* ───────────── Keeping routes in step ───────────── */
 
 /** Takes events off whatever routes they're on. Returns the routes that still have stops (to re-measure); empty ones are removed. */
-async function unrouteIn(tx: Tx, o: { visitIds?: string[]; todoIds?: string[] }) {
+export async function unrouteIn(tx: Tx, o: { visitIds?: string[]; todoIds?: string[] }) {
   const ors = [];
   if (o.visitIds?.length) ors.push(inArray(dispatchStops.visitId, o.visitIds));
   if (o.todoIds?.length) ors.push(inArray(dispatchStops.todoId, o.todoIds));

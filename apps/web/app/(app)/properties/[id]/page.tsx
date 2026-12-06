@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { LinkedTodos } from "@/components/todos";
 import { LinkedVisits } from "@/components/visits";
+import { BringBackPicker } from "@/components/bring-back";
 import { Badge, ErrorBox, PageHead } from "@/components/ui";
 import { CancelEffectsList, CancelForm, CustomerPicker, PropertyFields, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { CreditForm } from "@/components/credits";
@@ -30,6 +31,8 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
   const property = useApi<any>(`/properties/${id}`);
   const [editing, setEditing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  // Reactivate found cancelled work to offer: the Bring back list shows before anything is changed.
+  const [reactivating, setReactivating] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [addingContact, setAddingContact] = useState(false);
   const [showPast, setShowPast] = useState(false);
@@ -84,7 +87,12 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
             <a href={mapsLink} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(null)}>Open in Google Maps</a>
             {p.status !== "cancelled"
               ? <button type="button" className="bad-text" onClick={() => { setCancelling(true); setOpen(null); }}>Make inactive…</button>
-              : <button type="button" disabled={action.busy} onClick={() => { setOpen(null); action.run(async () => { await api(`/properties/${id}/reactivate`, { method: "POST" }); property.reload(); }); }}>Reactivate</button>}
+              : <button type="button" disabled={action.busy} onClick={() => { setOpen(null); action.run(async () => {
+                  // Anything cancelled here is offered first; with nothing to offer, it's simply active again.
+                  const kept = await api<{ items: unknown[] }>(`/properties/${id}/bring-back`);
+                  if (kept.items.length) { setReactivating(true); return; }
+                  await api(`/properties/${id}/reactivate`, { method: "POST" }); property.reload(); setEndedVersion((v) => v + 1);
+                }); }}>Reactivate</button>}
             {can("admin", "customers") && (p.sample || p.assignments.length === 0) && (
               <button type="button" className="bad-text" disabled={action.busy} onClick={() => { setOpen(null); if (confirm("Delete this property? This can't be undone.")) action.run(async () => { await api(`/properties/${id}`, { method: "DELETE" }); router.push("/properties"); }); }}>Delete</button>
             )}
@@ -103,6 +111,13 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
       {panel === "text" && billTo && <CopyPhones selection={{ ids: [billTo.customerId] }} onClose={() => setPanel(null)} />}
       {paying && billTo && <AddPaymentModal start={{ customerId: billTo.customerId, propertyId: id }} onClose={() => setPaying(false)} onDone={(m) => { setPaying(false); setCreditNote(m); setAcctVersion((v) => v + 1); }} />}
       {cancelNote && <p className="notice" role="status">{cancelNote} <button type="button" className="linkbtn" onClick={() => setCancelNote(null)}>OK</button></p>}
+      {reactivating && (
+        <BringBackPicker scope={{ propertyId: id }} title="Reactivate This Property" submitLabel="Reactivate and bring back" noneLabel="Reactivate only" closeLabel="Keep inactive"
+          note="This is what was cancelled here, kept with its prices and notes. Tick what should come back: packages restart with the rounds still to come, work orders go back on the waiting list. Anything left unticked stays under Work Orders → Cancelled to bring back later."
+          before={() => api(`/properties/${id}/reactivate`, { method: "POST" })}
+          onClose={() => setReactivating(false)}
+          onDone={(m) => { setReactivating(false); setCancelNote(["This property is active again.", m ?? "Nothing was brought back: what was cancelled is under Work Orders → Cancelled."].join(" ")); property.reload(); setEndedVersion((v) => v + 1); }} />
+      )}
       {cancelling && (
         <CancelForm what="property" preview={`/properties/${id}/cancel-preview`} onClose={() => setCancelling(false)}
           note="Only this property: the customer stays active, and so do their other properties. Work orders already done, started, or dated on or before the effective date are left alone."
@@ -189,7 +204,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
         </>
       )}
       <div style={{ marginTop: 16 }}>
-        <LinkedVisits key={`wo-${endedVersion}`} propertyId={id} />
+        <LinkedVisits key={`wo-${endedVersion}`} propertyId={id} onBroughtBack={(m) => { setCancelNote(m); property.reload(); setEndedVersion((v) => v + 1); }} />
         <LinkedTodos propertyId={id} customer={(billTo ?? current[0]) ? { id: (billTo ?? current[0]).customerId, name: (billTo ?? current[0]).name } : null} />
       </div>
       {p.cancellations.length > 0 && (

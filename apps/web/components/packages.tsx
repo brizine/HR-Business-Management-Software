@@ -1,4 +1,5 @@
 "use client";
+import { BringBackPicker } from "@/components/bring-back";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import {
@@ -473,6 +474,7 @@ type Crew = { id: string; name: string; active: boolean };
 function roundStatus(e: Enrollment, r: RoundOnProperty, today: string) {
   if (!r.included) return "Not included";
   if (r.visit) {
+    if (r.visit.status === "cancelled") return "Cancelled";
     if (r.visit.status === "completed") return "Done";
     if (r.visit.status === "skipped") return "Skipped";
     if (r.visit.status === "on_site") return "On site";
@@ -601,8 +603,9 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
   const action = useAction();
   /** Pause or cancel: says what came off the waiting list, and what's left for the office to look at. */
   const [cancelling, setCancelling] = useState(false);
+  const [bringing, setBringing] = useState(false);
   const stopped = (what: "pause" | "cancel", r: { removed: number; stillScheduled: number }) =>
-    onChanged(`${e.packageName} ${what === "pause" ? "paused" : "cancelled"}: ${r.removed} round${r.removed === 1 ? "" : "s"} taken off the waiting list.${r.stillScheduled ? ` ${r.stillScheduled} work order${r.stillScheduled === 1 ? " already has" : "s already have"} a date and ${r.stillScheduled === 1 ? "was" : "were"} left alone: open ${r.stillScheduled === 1 ? "it" : "them"} below to decide.` : ""}`);
+    onChanged(`${e.packageName} ${what === "pause" ? "paused" : "cancelled"}: ${r.removed} round${r.removed === 1 ? "" : "s"} taken off the waiting list${what === "cancel" && r.removed ? " and kept as Cancelled (Bring back, on the cancelled package, puts them back)" : ""}.${r.stillScheduled ? ` ${r.stillScheduled} work order${r.stillScheduled === 1 ? " already has" : "s already have"} a date and ${r.stillScheduled === 1 ? "was" : "were"} left alone: open ${r.stillScheduled === 1 ? "it" : "them"} below to decide.` : ""}`);
   const pause = () => action.run(async () => stopped("pause", await api(`/packages/enrollments/${e.id}/pause`, { method: "POST" })));
   const ended = e.status === "ended";
   /** A season that's over: renew it (last season's rounds and prices), or not. */
@@ -652,6 +655,11 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
             <button className="btn danger" disabled={action.busy} onClick={() => setCancelling(!cancelling)}>Cancel</button>
           </span>
         )}
+        {e.status === "cancelled" && !e.renewedIntoId && (
+          <span className="row">
+            <button className="btn" title="Start it again with the rounds still to come, at the price it had or today's" onClick={() => setBringing(!bringing)}>Bring back…</button>
+          </span>
+        )}
         {e.status !== "cancelled" && !ended && e.status !== "pending" && (
           <span className="row">
             <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>
@@ -670,11 +678,15 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
         </div>
       )}
       <ErrorBox error={action.error} />
+      {bringing && (
+        <BringBackPicker scope={{ propertyId: e.propertyId }} only={{ kind: "package", id: e.id }} title={`Bring Back ${e.packageName}`} closeLabel="Leave it cancelled"
+          onClose={() => setBringing(false)} onDone={(m) => { setBringing(false); onChanged(m ?? undefined); }} />
+      )}
       {cancelling && (
         <CancelForm what="package" title={`Cancel ${e.packageName}${e.status === "pending" ? " (next season)" : ""}`} submitLabel="Cancel the package" keepLabel="Keep it" onClose={() => setCancelling(false)}
           note={e.status === "pending"
             ? "It won't start when the package is renewed. The reason is kept with the package."
-            : "Its rounds come off the waiting list; a work order that already has a date is left for you to decide. This can't be undone (the package can be added again). The reason is kept with the package."}
+            : "Its rounds come off the waiting list and are kept as Cancelled, with their prices and notes; a work order that already has a date is left for you to decide. If they change their mind, Bring back (on the cancelled package) starts it again. The reason is kept with the package."}
           onSubmit={async (body) => stopped("cancel", await api(`/packages/enrollments/${e.id}/cancel`, { body }))} />
       )}
       {editing && <EditEnrollment e={e} onDone={(saved) => { setEditing(false); if (saved) onChanged(); }} />}

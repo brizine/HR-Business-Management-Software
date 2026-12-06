@@ -16,6 +16,7 @@ import { WorkOrderForms } from "@/components/visit-forms";
 import { useAuth } from "@/lib/auth";
 import { CustomFacts, CustomFieldsCard } from "@/components/custom-fields";
 import { SeriesBox, type SeriesInfo } from "@/components/visit-series";
+import { BringBackPicker } from "@/components/bring-back";
 
 type Detail = Visit & { seriesLeft: number; series: SeriesInfo | null; today: string; canManage: boolean; isCrew: boolean };
 
@@ -26,6 +27,8 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
   const router = useRouter();
   const data = useApi<Detail>(`/visits/${id}`);
   const [editing, setEditing] = useState(false);
+  const [bringing, setBringing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const act = useAction();
   const { me } = useAuth();
   const v = data.data;
@@ -35,19 +38,44 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
   const mapUrl = v.property ? (v.property.lat != null ? `https://www.google.com/maps/search/?api=1&query=${v.property.lat},${v.property.lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v.property.address)}`) : null;
   const remove = (scope: "one" | "following") => act.run(async () => { await api(`/visits/${v.id}?scope=${scope}`, { method: "DELETE" }); router.push("/visits"); });
   // On level billing, only the lines its agreement doesn't cover are invoiced from the work order.
-  const canInvoice = v.canManage && (v.billing === "invoice" || (v.billing === "level" && v.lines.some((l) => !l.covered))) && !v.invoiced && v.status !== "skipped" && v.lines.length > 0;
+  const canInvoice = v.canManage && (v.billing === "invoice" || (v.billing === "level" && v.lines.some((l) => !l.covered))) && !v.invoiced && v.status !== "skipped" && v.status !== "cancelled" && v.lines.length > 0;
+  // Cancelled with its customer, property or package: kept for its history, and nothing is done to it until it's brought back.
+  const gone = v.status === "cancelled";
 
   return (
     <>
       <PageHead title={`${visitNumber(v.number)} ${v.title}`} before={<Link className="btn" href="/visits" aria-label="Back to work orders">←</Link>}
         sub={<><VisitStatus v={v} /> · {visitWhen(v)}{v.seriesId ? ` · ${v.repeatLabel ?? "repeats"}` : ""}{v.tags?.length ? <> · <VisitTags v={v} /></> : null}</>}>
         {mapUrl && <a className="btn" href={mapUrl} target="_blank" rel="noopener noreferrer">Directions</a>}
-        {v.canManage && !editing && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
+        {v.canManage && !editing && !gone && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
+        {v.canManage && gone && !v.cancelled?.with && <button className="btn primary" onClick={() => setBringing(!bringing)}>Bring back…</button>}
         {canInvoice && (
           <button className="btn primary" disabled={act.busy} onClick={() => act.run(async () => { const r = await api<{ invoiceId: string }>(`/visits/${v.id}/invoice`, { method: "POST" }); router.push(`/invoices/${r.invoiceId}`); })}>Create invoice</button>
         )}
       </PageHead>
       <ErrorBox error={act.error} />
+      {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}
+      {gone && (
+        <div className="card stack" data-cancelled-wo style={{ marginBottom: 16 }}>
+          <div>
+            <strong>This work order was cancelled</strong>
+            {v.cancelled?.effectiveDate ? <> effective {fmtDate(v.cancelled.effectiveDate)}</> : null}{v.cancelled?.reason ? <>: {v.cancelled.reason}</> : null}{v.cancelled?.by ? <span className="muted"> · by {v.cancelled.by}</span> : null}.
+            {v.cancelled?.comment && <div style={{ whiteSpace: "pre-wrap" }}>{v.cancelled.comment}</div>}
+          </div>
+          <div className="muted">
+            {v.cancelled?.wasOn ? `It was scheduled for ${fmtDate(v.cancelled.wasOn)}.` : "It was on the waiting list."} It&apos;s kept with its prices, notes and photos, off the schedule and the waiting list, and is never invoiced.{" "}
+            {v.canManage && (v.cancelled?.with === "package"
+              ? <>It&apos;s a round of a package: bring the package back{v.property ? <> from <Link href={`/properties/${v.property.id}`}>the property&apos;s page</Link></> : null} (Work Orders, under the cancelled packages) and its rounds still to come return with it.</>
+              : v.cancelled?.with === "series"
+                ? <>It&apos;s one of a repeating work order: bring that back from <Link href={`/customers/${v.customer.id}`}>the customer&apos;s page</Link> (Work Orders → Cancelled).</>
+                : <>Bring back puts it on the waiting list again, at the price it had or today&apos;s.</>)}
+          </div>
+          {bringing && (
+            <BringBackPicker bare scope={{ customerId: v.customer.id }} only={{ kind: "workOrder", id: v.id }} closeLabel="Leave it cancelled"
+              onClose={() => setBringing(false)} onDone={(m) => { setBringing(false); setNotice(m); data.reload(); }} />
+          )}
+        </div>
+      )}
       {editing ? (
         <VisitForm visit={v} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); data.reload(); }} />
       ) : (
@@ -88,7 +116,7 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
               {v.notes && <><dt>Notes</dt><dd style={{ whiteSpace: "pre-wrap" }}>{v.notes}</dd></>}
               {!v.canManage && !!v.techNotes?.length && <><dt>For the tech</dt><dd><TechNotesList notes={v.techNotes} /></dd></>}
             </dl>
-            {(v.canManage || v.isCrew) && <CrewButtons v={v} onChange={update} />}
+            {(v.canManage || v.isCrew) && !gone && <CrewButtons v={v} onChange={update} />}
             {v.canManage && v.date && (v.status === "open" || v.status === "on_site") && <BackToWaitlist visitId={v.id} onDone={data.reload} />}
             {v.canManage && !v.date && v.status === "open" && <p className="muted" style={{ margin: 0 }}>No date yet: it&apos;s on the <Link href="/waitlist">waiting list</Link>.</p>}
           </div>
@@ -123,12 +151,12 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
             </dl>
             {v.canManage && !v.invoiced && (
               <div className="row">
-                {v.seriesId ? (
+                {v.seriesId && !gone ? (
                   <>
                     <button className="btn danger" disabled={act.busy} onClick={() => confirm("Delete just this work order?") && remove("one")}>Delete this one</button>
                     <button className="btn danger" disabled={act.busy} onClick={() => confirm(`Delete this one and the later open ones (${v.seriesLeft})?`) && remove("following")}>Delete this and later</button>
                   </>
-                ) : <button className="btn danger" disabled={act.busy} onClick={() => confirm("Delete this work order?") && remove("one")}>Delete</button>}
+                ) : <button className="btn danger" disabled={act.busy} onClick={() => confirm(gone ? "Delete this cancelled work order for good? Its prices and notes go with it, and it can't be brought back." : "Delete this work order?") && remove("one")}>Delete</button>}
               </div>
             )}
           </div>

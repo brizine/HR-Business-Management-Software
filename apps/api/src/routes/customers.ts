@@ -1,13 +1,15 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { BULK_MAX, NO_CANCEL_EFFECTS, NO_CARD_REASONS, addCancelEffects, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
+import { BULK_MAX, NO_CANCEL_EFFECTS, bringBackResultText, bringBackSchema, NO_CARD_REASONS, addCancelEffects, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
 import { placeProperty } from "../lib/mapCodes";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, updatedCustom } from "../lib/customFields";
 import { filterSql, listColumns, sortSql } from "../lib/customerList";
 import { cancellationReasons, cancellations, customerContacts, customerCredits, customers, invoices, prepayments, properties, propertyAssignments, visits } from "../db/schema";
 import { billedProperties, cancelCustomer, cancelPreview, cancelReasonFor, customerReactivated } from "../lib/cancelling";
+import { refreshRoutes } from "../lib/dispatch";
+import { bringBack, bringBackList } from "../lib/bringBack";
 import { authenticate, requireRole } from "../lib/auth";
 import { billingSettings } from "../lib/invoices";
 import { cardOnFileCheck } from "../lib/paymentMethods";
@@ -149,7 +151,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const ids = await selectedIds(companyId, sel);
     if (!ids.length) return { changed: 0, skipped: 0, missing: 0, propertiesCancelled: 0 };
     const effectiveDate = body.cancel ? body.cancel.effectiveDate ?? (await companyToday(companyId)) : null;
-    return db.transaction(async (tx) => {
+    const routeIds: string[] = [];
+    const out = await db.transaction(async (tx) => {
       const rows = await tx.select().from(customers).where(and(eq(customers.companyId, companyId), inArray(customers.id, ids)));
       let changed = 0, skipped = 0, propertiesCancelled = 0;
       if (body.cancel) {
@@ -160,6 +163,7 @@ const routes: FastifyPluginAsync = async (app) => {
           const r = await cancelCustomer(tx, { companyId, byId: sub, customerId: c.id, reason, effectiveDate: effectiveDate!, comment: body.cancel.comment ?? null });
           propertiesCancelled += r.properties;
           effects = addCancelEffects(effects, r.effects);
+          routeIds.push(...r.routeIds);
           changed++;
         }
         return { changed, skipped, missing: ids.length - rows.length, propertiesCancelled, effects };
@@ -178,6 +182,9 @@ const routes: FastifyPluginAsync = async (app) => {
       }
       return { changed, skipped, missing: ids.length - rows.length, propertiesCancelled: 0 };
     });
+    // Routes that lost a stop are numbered and measured again.
+    await refreshRoutes(companyId, [...new Set(routeIds)]).catch((err) => req.log.error({ err }, "routes after cancelling"));
+    return out;
   });
 
   /** A new customer, optionally with their first service address (they become its bill-to). */
@@ -276,13 +283,14 @@ const routes: FastifyPluginAsync = async (app) => {
     const body = parse(cancelSchema, req.body);
     const { companyId, sub } = req.user;
     const effectiveDate = body.effectiveDate ?? (await companyToday(companyId));
-    return db.transaction(async (tx) => {
+    const r = await db.transaction(async (tx) => {
       const c = await customerInCompany(tx, companyId, req.params.id);
       if (c.status === "cancelled") throw new HttpError(400, "That customer is already inactive");
       const reason = await cancelReasonFor(tx, companyId, body);
-      const r = await cancelCustomer(tx, { companyId, byId: sub, customerId: c.id, reason, effectiveDate, comment: body.comment ?? null });
-      return { ok: true, propertiesCancelled: r.properties, effects: r.effects };
+      return cancelCustomer(tx, { companyId, byId: sub, customerId: c.id, reason, effectiveDate, comment: body.comment ?? null });
     });
+    await refreshRoutes(companyId, r.routeIds).catch((err) => req.log.error({ err }, "routes after cancelling"));
+    return { ok: true, propertiesCancelled: r.properties, effects: r.effects };
   });
 
   /** What making them inactive would end (shown before it's confirmed): nothing is changed. */
@@ -306,6 +314,22 @@ const routes: FastifyPluginAsync = async (app) => {
       await customerReactivated(tx, { companyId, customerId: c.id, byId: sub });
       return { ok: true };
     });
+  });
+
+  /** What was cancelled with them and hasn't come back: packages, repeating work orders and work orders, each with its old price and today's. */
+  app.get<{ Params: { id: string } }>("/:id/bring-back", async (req) => {
+    const c = await customerInCompany(db, req.user.companyId, req.params.id);
+    return { items: await bringBackList(db, { companyId: req.user.companyId, customerId: c.id }) };
+  });
+
+  /** Brings back what's ticked (once they're active again): packages restart, work orders go back on the waiting list. */
+  app.post<{ Params: { id: string } }>("/:id/bring-back", async (req) => {
+    const { companyId, sub } = req.user;
+    const body = parse(bringBackSchema, req.body);
+    const c = await customerInCompany(db, companyId, req.params.id);
+    if (c.status === "cancelled") throw new HttpError(400, "Reactivate them first");
+    const result = await db.transaction((tx) => bringBack(tx, { companyId, customerId: c.id }, body, sub));
+    return { ...result, message: bringBackResultText(result) };
   });
 
   /** Admins: delete a lead or a customer who was never on a property (anyone else is cancelled instead, to keep history). */

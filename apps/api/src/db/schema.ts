@@ -2657,6 +2657,8 @@ export const visitSeries = pgTable(
     pausedFrom: date("paused_from"),
     /** Deleted from a work order on ("this and later"), or all made and ended: nothing more is made. */
     stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+    /** Stopped because its customer or property was cancelled while it had more to come: it can be brought back. */
+    cancellationId: uuid("cancellation_id").references((): AnyPgColumn => cancellations.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [index("visit_series_company_idx").on(t.companyId), index("visit_series_customer_idx").on(t.customerId)],
@@ -2821,8 +2823,16 @@ export const visits = pgTable(
     endTime: text("end_time"),
     budgetedHours: doublePrecision("budgeted_hours"),
     totalCents: integer("total_cents").notNull().default(0),
-    /** open | on_site | completed | skipped */
+    /**
+     * open | on_site | completed | skipped | cancelled. Cancelled: it was still to come when its customer, property or
+     * package was cancelled. It keeps everything (prices, notes, photos) but its date, and can be brought back.
+     */
     status: text("status").notNull().default("open"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    /** The day it was scheduled for when it was cancelled (its date is taken off, so it leaves every schedule). */
+    cancelledFromDate: date("cancelled_from_date"),
+    /** The cancellation it went with (the customer's, the property's, or its package's own). */
+    cancellationId: uuid("cancellation_id").references((): AnyPgColumn => cancellations.id, { onDelete: "set null" }),
     startedAt: timestamp("started_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     /**
@@ -2900,6 +2910,7 @@ export const visits = pgTable(
     index("visits_series_idx").on(t.seriesId),
     index("visits_invoice_idx").on(t.invoiceId),
     index("visits_property_package_idx").on(t.propertyPackageId),
+    index("visits_cancelled_idx").on(t.customerId).where(sql`${t.status} = 'cancelled'`),
   ],
 );
 
@@ -3040,6 +3051,8 @@ export const propertyPackages = pgTable(
     startedOn: date("started_on").notNull(),
     pausedAt: timestamp("paused_at", { withTimezone: true }),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    /** What it was when it was cancelled ("active", "paused" or "pending"): what it goes back to when it's brought back. */
+    cancelledFrom: text("cancelled_from"),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: createdAt(),

@@ -760,8 +760,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   products and vehicles or equipment.
   - **What ends with them.** Before you confirm, the box lists what making them inactive will end, and the same
     list is kept in their **Made Inactive** history afterwards:
-    - **Scheduled work orders** dated after the effective date are removed, so they leave the schedule and
-      Dispatch. **Work orders on the waiting list** (no date yet) are removed too.
+    - **Scheduled work orders** dated after the effective date are cancelled, so they leave the schedule and
+      Dispatch. **Work orders on the waiting list** (no date yet) are cancelled too. None of them is deleted:
+      each is kept, marked **Cancelled**, with its prices, notes and photos (see **Cancelled work orders and
+      Bring back** below).
     - Open work orders that are **kept**: ones already started, ones dated on or before the effective date, and
       ones on an invoice. The box says how many, so you can decide about each.
     - Their **packages** are cancelled with the same reason, **repeating work orders** stop making more, and a
@@ -774,8 +776,45 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       if you don't want it used). **Reactivate** takes the tag off.
   - Making one **property** inactive does the same for that property only: its work orders, packages and its own
     autopay. The customer and their other properties carry on.
-  - **Reactivating** brings the customer or property back; it does not bring back the work orders or packages
-    that were removed. Put them on again (a package from **Add work order → Package Work Order**).
+  - **Cancelled work orders and Bring back.** The work that ends is kept so its prices and job notes are there
+    if they sign up again.
+    - A cancelled work order keeps its line items, prices, notes, photos and crew. It loses its date (the day
+      it had is remembered and shown), so it is off the waiting list, the calendar, Dispatch, route sheets, the
+      phone app, the customer's portal and every count, and it can never be invoiced. Nothing can be done to it
+      (edit, Arrived, Completed, Skip) until it's brought back. It can still be deleted for good.
+    - **Where to see them:** the **Cancelled** tab of the **Work Orders** box on the customer's page, **Show
+      cancelled** in the **Work Orders** box on a property's page, and **Show → Cancelled** on the Work orders
+      page. A cancelled work order's own page says why it was cancelled, from when, by whom and the day it had.
+    - **Reactivate** (the **⋯** menu) shows a **Bring back** list when there is anything to offer: the
+      cancelled packages, repeating work orders and one-off work orders, each with its notes, its lines and what
+      it comes to. Nothing is ticked to begin with (**Select all** ticks everything). Tick what should come back,
+      then **Reactivate and bring back**; **Reactivate only** brings nothing back, and what's left stays on the
+      Cancelled list to bring back later. With nothing cancelled to offer, Reactivate works at once as before.
+    - **Prices:** each thing comes back at **the price it had**. When today's price for the same service and
+      lawn is different, both are shown ("was $45.00, now $48.00") and, once it's ticked, you choose **Keep the
+      old price** or **Use today's price**. A line with no service on it (a trip charge, a typed-in line) keeps
+      its price either way.
+    - **A package** restarts with the rounds still to come: each goes back on the waiting list in its window,
+      the very same work orders it had, notes included. A round whose months have passed stays cancelled. With
+      today's price, only the rounds still to come change. If the property has a **new bill-to customer**, or
+      the season is over and the package has been renewed since, it starts as a new package for whoever pays for
+      the property now (same rounds, quantities, crew, notes and renewal choice; the notes on the old rounds'
+      work orders are copied over) and the cancelled one stays as history. It can't come back while the package
+      itself is inactive or deleted, while the property is already on that package for the same season, or when
+      its season is over and the package hasn't been renewed yet: the list says which.
+    - **A one-off work order** goes back on the waiting list with everything it had. The day it was scheduled
+      for isn't kept: pick a new one from the waiting list. If its customer is still inactive and the property
+      has a new bill-to customer, it comes back for them.
+    - **A repeating work order** carries on: the work orders whose days are still ahead go back on those days,
+      and it makes more again. If every day it had has gone by, it starts again from today, the way it repeats.
+      One that was paused stays paused until you resume it.
+    - An **inactive property** is made active again when something at it is brought back.
+    - **Later on:** bring back from the Cancelled tab or **Show cancelled** at any time, from **Bring back…** on
+      a cancelled work order's page, or from **Bring back…** on a cancelled package (under *Show past seasons and
+      cancelled packages*). A customer has to be active before their work can come back.
+    - **Pausing** a package is different: its waiting rounds are taken off and made again when you resume it.
+      Work orders cancelled before December 2026 were deleted at the time, so they aren't on these lists; a
+      package cancelled back then can still be brought back, with new work orders made for its rounds.
   - Nothing is sent to the customer when they're made inactive.
 - **Tags** (Settings → Customers, admins): add tags with a name, color and description, **Archive** ones no
   longer used (they stay where they are but can't be added), or **Merge** one tag into another. Every tag added
@@ -974,7 +1013,9 @@ billing; admins change prices).
     *7 rounds · 2 done · 1 scheduled · 4 on the waiting list*: click it to see each round and its work order.
     (A property with no packages shows no Packages line at all. The customer's page lists the packages on all
     their properties under the **Packages** tab of its **Work orders** box.) **Pause** takes the rounds still on the waiting list off it until you **Resume**;
-    **Cancel** takes them off for good. Work orders that already have a date are left alone and a note says how
+    **Cancel** takes them off too, and keeps them marked Cancelled with their prices and notes, so **Bring back…**
+    on the cancelled package can start it again with the rounds still to come (see *Cancelled work orders and
+    Bring back* under Customers & Properties). Work orders that already have a date are left alone and a note says how
     many, so you can decide about each. **Cancel always asks why:** a reason from your list (Settings → Customers →
     Reasons for going inactive), a date and a comment (required for some reasons). The reason shows on the
     cancelled package, and the customer and property stay active. **Edit** changes the renewal choice, crew (also on its waiting work
@@ -2541,7 +2582,8 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   **Visit Forms** box when making or editing a work order (forms tied to a service are picked when that service is
   added); they're listed on the work order with whether each has been submitted. A form can be set so the work
   order can't be marked Completed until it's submitted. See **Visit forms** (Resources → Visit Forms).
-- **The Work orders page:** **Show** Coming up, Waitlist, **Ready to invoice**, Completed, Skipped or All;
+- **The Work orders page:** **Show** Coming up, Waitlist, **Ready to invoice**, Completed, Skipped, All or
+  **Cancelled** (work orders kept when a customer, a property or a package was cancelled; All leaves them out);
   filter by **Person**, **Crew**, **Tag** and **Search** (WO number, title or notes). Overdue open ones are marked;
   📎 shows how many photos and documents one has, and its tags show under the title.
 - **Invoicing:** on a work order, **Create invoice** makes a draft invoice with its line items. Or choose

@@ -1438,6 +1438,21 @@ label.check.switch input:focus-visible { outline: 2px solid var(--primary); outl
 .package-list > li:first-child { border-top: 0; }
 .package-lines { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
 .package-lines a { white-space: nowrap; }
+/* Bring back: what was cancelled, each with a tick box, its notes and lines, and the price it had beside today's. */
+.bb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.bb-item { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.bb-item.on { border-color: var(--primary); }
+.bb-item.blocked { opacity: .75; }
+.bb-head { align-items: flex-start; gap: 8px; cursor: pointer; }
+.bb-head input { margin-top: 3px; flex: none; }
+.bb-title { flex: 1; min-width: 0; }
+.bb-total { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bb-now { color: var(--warn); }
+.bb-body { margin: 4px 0 0 24px; font-size: 13px; display: grid; gap: 4px; }
+.bb-notes { white-space: pre-wrap; border-left: 3px solid var(--border); padding-left: 8px; }
+.bb-lines { margin: 0; padding-left: 18px; }
+.bb-prices { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 2px; }
+@media (max-width: 560px) { .bb-body { margin-left: 0; } }
 /* Map Codes: the map beside its panel (the list of codes, the form, what needs attention). */
 .mc-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
 .mc-map { height: calc(100vh - 250px); min-height: 460px; }

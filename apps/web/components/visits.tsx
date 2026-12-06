@@ -1,4 +1,5 @@
 "use client";
+import { BringBackPicker, useBringBack } from "@/components/bring-back";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -27,7 +28,7 @@ export interface Visit {
   /** On level billing: the agreement, and what the work order invoices itself (the lines it doesn't cover). */
   levelAgreementId?: string | null; levelAgreement?: { id: string; number: number; label: string; name: string; status: string } | null; billableCents?: number | null;
   date: string | null; endDate: string | null; startTime: string | null; endTime: string | null; budgetedHours: number | null; totalCents: number | null;
-  status: "open" | "on_site" | "completed" | "skipped"; statusLabel: string; startedAt: string | null; completedAt: string | null; skippedAt: string | null;
+  status: "open" | "on_site" | "completed" | "skipped" | "cancelled"; statusLabel: string; startedAt: string | null; completedAt: string | null; skippedAt: string | null;
   skipReason: string | null; notes: string | null; completionNotes: string | null; seriesId: string | null; repeatLabel: string | null;
   customerId: string; propertyId: string | null; invoiceId: string | null; invoiced: boolean | null; trackedMinutes: number | null; timedMinutes?: number | null;
   crewId: string | null; crew: { id: string; name: string; color: string } | null;
@@ -44,16 +45,19 @@ export interface Visit {
   /** The waiting-list window (see the Waiting list page). */
   releaseOn?: string | null; dueBy?: string | null; minDaysAfterLast?: number | null; priority?: Priority; windowStart?: string | null; windowEnd?: string | null;
   earlyReason?: string | null; backReason?: string | null;
+  /** A cancelled one: why, from when, the day it had, and what it comes back with (its package, its repeating work order, or by itself). */
+  cancelled?: { at: string | null; wasOn: string | null; reason: string | null; effectiveDate: string | null; comment: string | null; by: string | null; with: "package" | "series" | null } | null;
 }
 
 export const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
-export const visitWhen = (v: Pick<Visit, "date" | "endDate" | "startTime" | "endTime">) =>
-  !v.date ? "Waitlist (no date yet)" : [v.endDate ? `${dayLabel(v.date)} – ${dayLabel(v.endDate)}` : dayLabel(v.date), formatTodoTime(v.startTime, v.endTime)].filter(Boolean).join(" · ");
+export const visitWhen = (v: Pick<Visit, "date" | "endDate" | "startTime" | "endTime"> & { status?: string; cancelled?: Visit["cancelled"] }) =>
+  v.status === "cancelled" ? (v.cancelled?.wasOn ? `Was on ${dayLabel(v.cancelled.wasOn)}` : "Was on the waiting list")
+  : !v.date ? "Waitlist (no date yet)" : [v.endDate ? `${dayLabel(v.date)} – ${dayLabel(v.endDate)}` : dayLabel(v.date), formatTodoTime(v.startTime, v.endTime)].filter(Boolean).join(" · ");
 export const crewNames = (v: Pick<Visit, "assignees"> & { crew?: Visit["crew"] }) => {
   const people = v.assignees.map((a) => `${a.firstName} ${a.lastName}`).join(", ");
   return v.crew ? `${v.crew.name}${people ? ` (${people})` : ""}` : people;
 };
-const TONE: Record<string, string> = { open: "", on_site: "warn", completed: "ok", skipped: "bad" };
+const TONE: Record<string, string> = { open: "", on_site: "warn", completed: "ok", skipped: "bad", cancelled: "bad" };
 export function VisitStatus({ v }: { v: Pick<Visit, "status" | "statusLabel"> }) {
   return <span className={`badge ${TONE[v.status] ?? ""}`}>{v.statusLabel}</span>;
 }
@@ -458,8 +462,12 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
  * Customer and property pages: their work orders coming up and done lately, with Add work order (which asks
  * the type: waiting list, package, one time or recurring). A property's packages are listed here too.
  */
-export function LinkedVisits({ customerId, propertyId }: { customerId?: string; propertyId?: string }) {
+export function LinkedVisits({ customerId, propertyId, onBroughtBack }: { customerId?: string; propertyId?: string; onBroughtBack?: (message: string) => void }) {
   const { can } = useAuth();
+  // What was cancelled here (whoever it was for) and can be brought back.
+  const kept = useBringBack(propertyId ? { propertyId } : customerId ? { customerId } : null);
+  const [showKept, setShowKept] = useState(false);
+  const cancelled = kept.data?.items.length ?? 0;
   const q = customerId ? `customerId=${customerId}` : `propertyId=${propertyId}`;
   const coming = useApi<{ today: string; items: Visit[] }>(`/visits?${q}&status=active`);
   const recent = useApi<{ items: Visit[] }>(`/visits?${q}&order=recent&limit=6`);
@@ -490,6 +498,18 @@ export function LinkedVisits({ customerId, propertyId }: { customerId?: string; 
           {done.map(row)}
         </ul>
       ) : coming.data ? <p className="muted" style={{ margin: "8px 0 0" }}>No work orders yet.</p> : null}
+      {cancelled > 0 && (
+        <div style={{ marginTop: 10 }}>
+          <button type="button" className="btn" aria-expanded={showKept} onClick={() => setShowKept(!showKept)}>{showKept ? "Hide" : "Show"} cancelled ({cancelled})</button>
+          {showKept && (
+            <div style={{ marginTop: 10 }}>
+              <BringBackPicker bare scope={propertyId ? { propertyId } : { customerId: customerId! }}
+                note="Cancelled work, kept with its prices and notes. Tick what should come back: packages restart with the rounds still to come, work orders go back on the waiting list. An inactive property is made active again."
+                onDone={(m) => { kept.reload(); coming.reload(); recent.reload(); if (m) onBroughtBack?.(m); }} />
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

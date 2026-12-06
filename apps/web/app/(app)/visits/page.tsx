@@ -11,6 +11,8 @@ import { VisitStatus, VisitTags, crewNames, visitWhen, type Visit } from "@/comp
 const VIEWS = [
   ["upcoming", "Coming up (open)"], ["waitlist", "Waitlist (no date)"], ["invoice", "Ready to invoice"],
   ["completed", "Completed"], ["skipped", "Skipped"], ["all", "All"],
+  // Kept when a customer, a property or a package was cancelled (for the office: they're brought back from the customer's or the property's page). "All" leaves them out.
+  ["cancelled", "Cancelled"],
 ] as const;
 type View = (typeof VIEWS)[number][0];
 const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -43,7 +45,7 @@ function WorkOrders() {
     if (view === "upcoming") p.set("status", "active");
     if (view === "waitlist") p.set("waitlist", "true");
     if (view === "invoice") p.set("invoiceable", "true");
-    if (view === "completed" || view === "skipped") { p.set("status", view); p.set("order", "recent"); }
+    if (view === "completed" || view === "skipped" || view === "cancelled") { p.set("status", view); p.set("order", "recent"); }
     if (view === "all") p.set("order", "recent");
     if (who === "mine") p.set("mine", "true"); else if (who !== "all") p.set("assigneeId", who);
     if (crewF) p.set("crewId", crewF);
@@ -69,7 +71,7 @@ function WorkOrders() {
       <div className="card filters">
         <label>Show
           <select value={view} onChange={(e) => setView(e.target.value as View)}>
-            {VIEWS.filter(([k]) => manager || k !== "invoice").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            {VIEWS.filter(([k]) => manager || (k !== "invoice" && k !== "cancelled")).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </label>
         {manager && (

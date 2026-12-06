@@ -28,6 +28,7 @@ import { CustomerCalls, CustomerTexts } from "@/components/texting";
 import { CustomerAutomations } from "@/components/automations";
 import { CardExemptToggle } from "@/components/waitlist";
 import { CustomerForms } from "@/components/visit-forms";
+import { BringBackPicker } from "@/components/bring-back";
 import { AccountPanel, CallNotes, ReachButtons, CustomerNotesBox, InvoiceDefaultsBox, PaymentsAndCredits, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
 
 /**
@@ -47,6 +48,8 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   const [endedVersion, setEndedVersion] = useState(0);
   const [editing, setEditing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  // Reactivate found cancelled work to offer: the Bring back list shows before anything is changed.
+  const [reactivating, setReactivating] = useState(false);
   const [addingProperty, setAddingProperty] = useState(false);
   const [propNote, setPropNote] = useState<string | null>(null);
   // Whether Map Codes come from the outlines on the map (Settings → Map Codes): then a property without one is flagged.
@@ -116,7 +119,12 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             <button type="button" disabled={action.busy} onClick={() => { setOpen(null); viewAs(); }}>View as customer</button>
             {c.status !== "cancelled"
               ? <button type="button" className="bad-text" onClick={() => { setCancelling(true); setOpen(null); }}>Make inactive…</button>
-              : <button type="button" disabled={action.busy} onClick={() => { setOpen(null); action.run(async () => { await api(`/customers/${id}/reactivate`, { method: "POST" }); reloadAll(); }); }}>Reactivate</button>}
+              : <button type="button" disabled={action.busy} onClick={() => { setOpen(null); action.run(async () => {
+                  // Anything cancelled with them is offered first; with nothing to offer, they're simply active again.
+                  const kept = await api<{ items: unknown[] }>(`/customers/${id}/bring-back`);
+                  if (kept.items.length) { setReactivating(true); return; }
+                  await api(`/customers/${id}/reactivate`, { method: "POST" }); reloadAll();
+                }); }}>Reactivate</button>}
             {can("admin", "customers") && (c.status === "lead" || c.sample || c.properties.length === 0) && (
               <button type="button" className="bad-text" disabled={action.busy} onClick={() => { setOpen(null); if (confirm(`Delete ${c.name}? This can't be undone.`)) action.run(async () => { await api(`/customers/${id}`, { method: "DELETE" }); router.push("/customers"); }); }}>Delete</button>
             )}
@@ -139,6 +147,13 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
           onDone={() => { setCrediting(false); setNotice(`Credit added for ${c.name}. It's under Credits.`); setCreditVersion((v) => v + 1); }} onClose={() => setCrediting(false)} />
       )}
       {paying && <AddPaymentModal start={{ customerId: id }} onClose={() => setPaying(false)} onDone={(m) => { setPaying(false); setNotice(m); setCreditVersion((v) => v + 1); }} />}
+      {reactivating && (
+        <BringBackPicker scope={{ customerId: id }} title={`Reactivate ${c.name}`} submitLabel="Reactivate and bring back" noneLabel="Reactivate only" closeLabel="Keep inactive"
+          note="This is what was cancelled with them, kept with its prices and notes. Tick what should come back: packages restart with the rounds still to come, work orders go back on the waiting list. Anything left unticked stays here (Work Orders → Cancelled) to bring back later."
+          before={() => api(`/customers/${id}/reactivate`, { method: "POST" })}
+          onClose={() => setReactivating(false)}
+          onDone={(m) => { setReactivating(false); setNotice([`${c.name} is active again.`, m ?? "Nothing was brought back: what was cancelled is under Work Orders → Cancelled."].join(" ")); reloadAll(); }} />
+      )}
       {cancelling && (
         <>
           <CancelForm what="customer" preview={`/customers/${id}/cancel-preview`} onClose={() => setCancelling(false)}
@@ -183,7 +198,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
         <div className="cp-grid" data-lcolumns="" data-lkey="detail columns">
           <div className="cp-col">
             <CustomerNotesBox key={`notes-${c.updatedAt}`} customer={c} onSaved={reload} />
-            <WorkOrdersBox key={`wo-${endedVersion}`} customerId={id} />
+            <WorkOrdersBox key={`wo-${endedVersion}`} customerId={id} inactive={c.status === "cancelled"} onBroughtBack={(m) => { setNotice(m); reloadAll(); }} />
             <CustomerForms customerId={id} />
             <div className="card">
               <div className="row" style={{ justifyContent: "space-between" }}>

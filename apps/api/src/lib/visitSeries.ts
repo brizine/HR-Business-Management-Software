@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNull, max, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, max, ne, or, sql } from "drizzle-orm";
 import {
   TRIP_CHARGE_LABEL, VISIT_REPEAT_MAX, VISIT_REPEAT_MAX_DAYS, VISIT_SERIES_ENDING_DAYS, VISIT_SERIES_HORIZON_DAYS, customerName, describeVisitEnd, describeVisitRule,
   legacyVisitRule, normalizeRule, parseRepeatLabel, sameCadence, seriesDates, seriesRuleProblems, visitLineHours, visitTotal,
@@ -190,7 +190,7 @@ export async function changeSeries(companyId: string, seriesId: string, change: 
     const today = await companyToday(companyId);
     const rule = normalizeRule(s.startDate, change.rule);
     const cadenceSame = sameCadence(s.startDate, s.rule, rule) && sameMonths(s.offMonths, change.offMonths) && !s.pausedAt;
-    const all = await tx.select({ id: visits.id, date: visits.date, status: visits.status }).from(visits).where(and(eq(visits.seriesId, seriesId), eq(visits.companyId, companyId))).orderBy(asc(visits.date));
+    const all = await tx.select({ id: visits.id, date: visits.date, status: visits.status }).from(visits).where(and(eq(visits.seriesId, seriesId), eq(visits.companyId, companyId), ne(visits.status, "cancelled"))).orderBy(asc(visits.date));
     const open = await tx.select({ id: visits.id, date: visits.date }).from(visits).where(replaceable(seriesId, companyId)).orderBy(asc(visits.date));
     if (rule.end === "date" && rule.until && daysBetween(today, rule.until) > VISIT_REPEAT_MAX_DAYS) throw new HttpError(400, "A series with an end date can end up to three years from today. Pick no end date for longer");
     if (rule.end === "count" && (!rule.count || rule.count > VISIT_REPEAT_MAX)) throw new HttpError(400, `Pick between 1 and ${VISIT_REPEAT_MAX} work orders`);
@@ -278,16 +278,24 @@ export async function resumeSeries(companyId: string, seriesId: string, from: st
     const s = await ensureSeries(tx, companyId, seriesId);
     if (!s.pausedAt) throw new HttpError(400, "This series isn't paused");
     if (from < (await companyToday(companyId))) throw new HttpError(400, "Pick today or a later date to start again");
-    const base = normalizeRule(s.startDate, s.rule);
-    if (base.end === "date" && base.until && base.until < from) throw new HttpError(400, `This series ended on ${base.until}. Change how it ends (for example, no end date) to carry on`);
-    // A series of N makes the ones it still has to make.
-    const have = (await tx.select({ n: sql<number>`count(*)::int` }).from(visits).where(and(eq(visits.seriesId, seriesId), eq(visits.companyId, companyId))))[0].n;
-    const rule = base.end === "count" ? { ...base, count: Math.max(0, (base.count ?? 0) - have) } : base;
-    const dates = rule.end === "count" && !rule.count ? [] : seriesDates(from, rule, s.offMonths);
-    await makeFromTemplate(tx, { companyId, seriesId, label: s.label, template: s.template, dates, me });
-    await tx.update(visitSeries).set({ startDate: from, shiftDays: 0, rule: base, generatedThrough: madeThrough(from, rule, dates), pausedAt: null, pausedFrom: null, stoppedAt: null }).where(eq(visitSeries.id, seriesId));
-    return { made: dates.length, first: dates[0] ?? null };
+    return startAgain(tx, s, from, me);
   });
+}
+
+/**
+ * A series' work orders made again from a date, the way it repeats (a series of N makes the ones it still has to make).
+ * It's running again afterwards: not paused, not stopped. Used to resume a paused one, and to bring back one that was
+ * stopped when its customer or property was cancelled.
+ */
+export async function startAgain(tx: Tx, s: Series, from: string, me: string | null) {
+  const base = normalizeRule(s.startDate, s.rule);
+  if (base.end === "date" && base.until && base.until < from) throw new HttpError(400, `This series ended on ${base.until}. Change how it ends (for example, no end date) to carry on`);
+  const have = (await tx.select({ n: sql<number>`count(*)::int` }).from(visits).where(and(eq(visits.seriesId, s.id), eq(visits.companyId, s.companyId), ne(visits.status, "cancelled"))))[0].n;
+  const rule = base.end === "count" ? { ...base, count: Math.max(0, (base.count ?? 0) - have) } : base;
+  const dates = rule.end === "count" && !rule.count ? [] : seriesDates(from, rule, s.offMonths);
+  await makeFromTemplate(tx, { companyId: s.companyId, seriesId: s.id, label: s.label, template: s.template, dates, me });
+  await tx.update(visitSeries).set({ startDate: from, shiftDays: 0, rule: base, generatedThrough: madeThrough(from, rule, dates), pausedAt: null, pausedFrom: null, stoppedAt: null, cancellationId: null }).where(eq(visitSeries.id, s.id));
+  return { made: dates.length, first: dates[0] ?? null };
 }
 
 /**

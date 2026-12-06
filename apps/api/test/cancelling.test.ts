@@ -3,6 +3,7 @@
  * effective date, everything on the waiting list, their packages (with the same reason), repeating work orders,
  * level billing and automatic payments. The customer gets the "Cancelled" tag. Money already paid ahead is never
  * refunded by itself: it's listed for the office to decide. Cancelling a package on its own asks for a reason too.
+ * The work orders that end are kept, marked Cancelled (test/bringBack.test.ts covers bringing them back).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
@@ -36,8 +37,10 @@ const addCustomer = async (first: string, street: string, more: object = {}) => 
   return { id, prop };
 };
 const order = (c: { id: string; prop: string }, more: object = {}) => ({ title: "Fert round", customerId: c.id, propertyId: c.prop, lines: [{ serviceTypeId: ID.fert, description: "Fertilization", quantity: 1, unitPriceCents: 6000 }], ...more });
+/** Their work orders that are still live (the cancelled ones are kept, out of the way). */
 const visitIds = async (customerId: string) =>
-  ((await db.execute(sql`select id, date::text as date, status, title from visits where customer_id = ${customerId} order by date nulls first, title`)).rows as { id: string; date: string | null; status: string; title: string }[]);
+  ((await db.execute(sql`select id, date::text as date, status, title from visits where customer_id = ${customerId} and status <> 'cancelled' order by date nulls first, title`)).rows as { id: string; date: string | null; status: string; title: string }[]);
+const cancelledCount = async (customerId: string) => Number((await db.execute(sql`select count(*)::int as n from visits where customer_id = ${customerId} and status = 'cancelled'`)).rows[0].n);
 const enroll = (propertyId: string) => ok(call("POST", "/packages/enrollments", "office", { propertyId, packageId: ID.pkg, renewal: "call", rounds: [{ roundId: ID.Spring, include: true, unitPriceCents: 4500 }, { roundId: ID.Summer, include: true, unitPriceCents: 4500 }] }));
 
 beforeAll(async () => {
@@ -96,6 +99,7 @@ describe("making a customer inactive", () => {
         "5 scheduled work orders (dated after the effective date)", "2 work orders on the waiting list", "1 package", "1 repeating work order (no more are made)", "Automatic payments (autopay is turned off)",
       ],
       notes: [
+        "The work orders that end are kept as Cancelled, with their prices and notes, to bring back if they sign up again.",
         "1 open work order stays: started, dated on or before the effective date, or on an invoice.",
         "$50.00 prepaid and $15.00 credit stay on their account. Nothing is refunded automatically: it's listed under Billing → Payments → Needs attention for you to decide.",
       ],
@@ -110,8 +114,9 @@ describe("making a customer inactive", () => {
   it("ends the work to come, the package, the repeat and autopay; keeps what's done or due; tags them Cancelled", async () => {
     const r = await ok(call("POST", `/customers/${C.id}/cancel`, "office", { reasonId: ID.reason, comment: "Moving away" }));
     expect(r).toMatchObject({ ok: true, propertiesCancelled: 1, effects: { scheduled: 5, waiting: 2, kept: 1, packages: 1, series: 1, autopayOff: true, prepaidCents: 5000, creditCents: 1500 } });
-    // Only today's and the finished one are left.
+    // Only today's and the finished one are live. The seven that ended are kept, marked Cancelled.
     expect((await visitIds(C.id)).map((v) => v.title).sort()).toEqual(["Done last week", "Today's"]);
+    expect(await cancelledCount(C.id)).toBe(7);
     expect((await call("GET", "/waitlist", "office")).body.rows.filter((x: any) => x.customerId === C.id || x.customer?.id === C.id)).toEqual([]);
     // The package is cancelled with the customer's reason.
     const [e] = (await call("GET", `/packages/enrollments?propertyId=${C.prop}`, "office")).body.items;
@@ -181,6 +186,7 @@ describe("making a customer inactive", () => {
     expect(r).toMatchObject({ changed: 2, propertiesCancelled: 2, effects: { scheduled: 2, waiting: 1, packages: 0 } });
     expect(await visitIds(a.id)).toEqual([]);
     expect(await visitIds(b.id)).toEqual([]);
+    expect([await cancelledCount(a.id), await cancelledCount(b.id)]).toEqual([1, 2]);
     expect((await call("GET", `/customers/${b.id}`, "office")).body.tagIds).toEqual([ID.tag]);
   });
 

@@ -176,6 +176,7 @@ const routes: FastifyPluginAsync = async (app) => {
       if (!canManageVisits(req)) throw new HttpError(403, "Scheduling work orders needs Customers & billing access");
       const [v] = await db.select().from(visits).where(and(eq(visits.id, id), eq(visits.companyId, companyId)));
       if (!v) notFound("Work order");
+      if (v.status === "cancelled") throw new HttpError(400, "That work order was cancelled; bring it back to schedule it");
       if (v.status === "completed" || v.status === "skipped") throw new HttpError(400, "That work order is finished; reopen it to move it");
       const span = v.date && v.endDate ? Math.round((Date.parse(v.endDate) - Date.parse(v.date)) / 86_400_000) : 0;
       await db.update(visits).set({ date, endDate: span ? plusDays(date, span) : null, updatedAt: new Date() }).where(eq(visits.id, v.id));

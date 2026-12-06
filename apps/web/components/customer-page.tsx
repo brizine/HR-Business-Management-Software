@@ -1,4 +1,5 @@
 "use client";
+import { BringBackPicker, useBringBack } from "@/components/bring-back";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { formatMoney, formatPhone, isInactive, visitNumber } from "@crewdesk/shared";
@@ -252,8 +253,11 @@ export function Timeline({ customerId, version, kinds, title = "Timeline", filte
  * The customer's work orders (Homeworks calls this box Jobs): one-time ones coming up, recurring series, the
  * packages their properties are on, and history. Add work order asks which type to add.
  */
-export function WorkOrdersBox({ customerId }: { customerId: string }) {
-  const [tab, setTab] = useState<"upcoming" | "repeating" | "packages" | "history">("upcoming");
+export function WorkOrdersBox({ customerId, inactive, onBroughtBack }: { customerId: string; /** Made inactive: what was cancelled is shown, and comes back once they're reactivated. */ inactive?: boolean; onBroughtBack?: (message: string) => void }) {
+  const [tab, setTab] = useState<"upcoming" | "repeating" | "packages" | "history" | "cancelled">("upcoming");
+  // What was cancelled with them (or with a property or a package of theirs) and can be brought back.
+  const kept = useBringBack({ customerId });
+  const cancelled = kept.data?.items.length ?? 0;
   const packages = usePackagesOn({ customerId });
   // Their recurring series (running, paused or ending), each with what's next.
   const seriesList = useApi<{ series: SeriesInfo[] }>(`/visits/series?customerId=${customerId}`);
@@ -275,6 +279,7 @@ export function WorkOrdersBox({ customerId }: { customerId: string }) {
     // Only for those who can see packages (Customers & billing managers).
     ...(packages.manager ? [["packages", "Packages", packages.current.length] as const] : []),
     ["history", "History", history.length],
+    ...(cancelled ? [["cancelled", "Cancelled", cancelled] as const] : []),
   ] as const;
   return (
     <div className="card">
@@ -287,7 +292,15 @@ export function WorkOrdersBox({ customerId }: { customerId: string }) {
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l} <b>{n}</b></button>
         ))}
       </div>
-      {tab === "packages" ? (
+      {tab === "cancelled" ? (
+        <div style={{ marginTop: 10 }}>
+          <BringBackPicker bare scope={{ customerId }} readOnly={inactive}
+            note={inactive
+              ? "Kept from when they were made inactive, with the prices and notes. To bring any of it back, reactivate them (More → Reactivate): the same list is offered there."
+              : "Cancelled work, kept with its prices and notes. Tick what should come back: packages restart with the rounds still to come, work orders go back on the waiting list."}
+            onDone={(m) => { if (m) onBroughtBack?.(m); }} />
+        </div>
+      ) : tab === "packages" ? (
         packages.current.length + packages.past.length > 0 || !packages.loaded ? (
           // Pausing or cancelling a package takes work orders off the waiting list: the other tabs follow.
           <PackageRows on={packages} showProperty onChanged={() => { open.reload(); past.reload(); seriesList.reload(); }} />

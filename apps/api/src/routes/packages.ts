@@ -10,7 +10,7 @@ import { liveAgreement } from "../lib/levelBilling";
 import { db } from "../db";
 import { cancellations, crewMembers, crews, customers, employees, packageLines, packages, properties, propertyAssignments, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitFormEntries, visitLines, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
-import { cancelReasonFor } from "../lib/cancelling";
+import { cancelReasonFor, cancelVisits } from "../lib/cancelling";
 import { propertyInCompany, type Tx } from "../lib/crm";
 import { fieldsFor, jobSources, newRecordCustom } from "../lib/customFields";
 import { HttpError, notFound, parse } from "../lib/errors";
@@ -27,19 +27,19 @@ type Enrollment = typeof propertyPackages.$inferSelect;
 type RoundSetting = typeof propertyPackageRounds.$inferSelect;
 
 /** A round as this property has it: the window of its own season (the package's dates move on when it's renewed). */
-const inSeason = (round: Round, r: Pick<RoundSetting, "startDate" | "endDate">): Round => ({ ...round, startDate: r.startDate ?? round.startDate, endDate: r.endDate ?? round.endDate });
+export const inSeason = (round: Round, r: Pick<RoundSetting, "startDate" | "endDate">): Round => ({ ...round, startDate: r.startDate ?? round.startDate, endDate: r.endDate ?? round.endDate });
 /** This season's: running or paused (not cancelled, and not a season that's over). */
 const CURRENT = ["active", "paused"] as const;
 
 /** Two seasons share dates (one with no dates counts as overlapping anything). */
-const overlaps = (a: { start: string | null; end: string | null }, b: { startDate: string | null; endDate: string | null }) =>
+export const overlaps = (a: { start: string | null; end: string | null }, b: { startDate: string | null; endDate: string | null }) =>
   !a.start || !a.end || !b.startDate || !b.endDate || !(a.end < b.startDate || b.endDate < a.start);
 
 /**
  * A property's packages on `packageId` that are running or paused, each with the season its rounds cover and whether
  * it's already renewed (next season's is on too, e.g. from a prepay offer accepted before the package was renewed).
  */
-async function seasonsOn(tx: Tx, propertyId: string, packageId: string) {
+export async function seasonsOn(tx: Tx, propertyId: string, packageId: string) {
   const rows = await tx.select({ id: propertyPackages.id, start: sql<string | null>`min(${propertyPackageRounds.startDate})::text`, end: sql<string | null>`max(${propertyPackageRounds.endDate})::text` })
     .from(propertyPackages).leftJoin(propertyPackageRounds, eq(propertyPackageRounds.propertyPackageId, propertyPackages.id))
     .where(and(eq(propertyPackages.propertyId, propertyId), eq(propertyPackages.packageId, packageId), inArray(propertyPackages.status, CURRENT))).groupBy(propertyPackages.id);
@@ -51,7 +51,7 @@ const roundView = (l: Round) => ({
   id: l.id, name: l.description, description: l.description, serviceTypeId: l.serviceTypeId, quantity: l.quantity, startDate: l.startDate, endDate: l.endDate,
   minDays: l.minDays, budgetedHours: l.budgetedHours, unitPriceCents: l.unitPriceCents, notes: l.notes,
 });
-const span = (rounds: Round[]) => {
+export const span = (rounds: Round[]) => {
   const starts = rounds.map((r) => r.startDate).filter((d): d is string => !!d).sort();
   const ends = rounds.map((r) => r.endDate).filter((d): d is string => !!d).sort();
   return { startDate: starts[0] ?? null, endDate: ends[ends.length - 1] ?? null };
@@ -124,14 +124,17 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
     .where(inArray(cancellations.propertyPackageId, ids)).orderBy(desc(cancellations.createdAt));
   return rows.map(({ e, p, c, crewName, crewColor }) => {
     const mine = rounds.filter((x) => x.r.propertyPackageId === e.id).map(({ r, l, service }) => {
-      const v = made.find((x) => x.propertyPackageId === e.id && x.packageRoundId === l.id);
+      // Its live work order; else the one that was cancelled with the package (kept, to come back with it).
+      const mine = made.filter((x) => x.propertyPackageId === e.id && x.packageRoundId === l.id);
+      const v = mine.find((x) => x.status !== "cancelled") ?? mine[0];
+      const live = !!v && v.status !== "cancelled";
       // Waiting for the renewal: no dates until then.
       const w = e.status === "pending" ? { ...l, startDate: null, endDate: null } : inSeason(l, r);
       return {
         roundId: l.id, name: l.description, service, serviceTypeId: l.serviceTypeId, startDate: w.startDate, endDate: w.endDate, minDays: l.minDays, included: r.included, quantity: r.quantity,
         unitPriceCents: r.unitPriceCents, budgetedHours: r.budgetedHours, treatedArea: r.treatedArea,
         // A round that was missed (its window ended with no work order) isn't part of this season's total.
-        amountCents: r.included && r.unitPriceCents != null && (v || !roundMissed(w, today)) ? lineAmount({ quantity: r.quantity, unitPriceCents: r.unitPriceCents }) : 0,
+        amountCents: r.included && r.unitPriceCents != null && (live || !roundMissed(w, today)) ? lineAmount({ quantity: r.quantity, unitPriceCents: r.unitPriceCents }) : 0,
         visit: v ? { id: v.id, number: v.number, status: v.status, date: v.date, totalCents: v.totalCents } : null,
       };
     });
@@ -153,7 +156,7 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
  * start, due by its end, with the round's minimum days since the last service. A round that's
  * being caught up after its window (`missed`) has no window, so it can go out right away.
  */
-async function makeRoundVisits(tx: Tx, o: {
+export async function makeRoundVisits(tx: Tx, o: {
   companyId: string; me: string | null; enrollment: Enrollment;
   /** `treatedArea`: set for this property (null: the service's). */
   items: { round: Round; quantity: number; unitPriceCents: number; budgetedHours: number | null; missed: boolean; treatedArea?: string | null }[];
@@ -734,11 +737,16 @@ const routes: FastifyPluginAsync = async (app) => {
     const removed = await db.transaction(async (tx) => {
       if (why) {
         const reason = await cancelReasonFor(tx, companyId, why);
-        await tx.insert(cancellations).values({
+        const [row] = await tx.insert(cancellations).values({
           companyId, customerId: e.customerId, propertyId: e.propertyId, propertyPackageId: e.id, reasonId: reason.id, reasonLabel: reason.label, effectiveDate: effectiveDate!, comment: why.comment ?? null, byId: sub,
-        });
+        }).returning({ id: cancellations.id });
+        await tx.update(propertyPackages).set({ status, cancelledFrom: e.status, cancelledAt: new Date(), updatedAt: new Date() }).where(eq(propertyPackages.id, e.id));
+        // Its waiting rounds are kept, marked Cancelled, to come back with the package if it's brought back.
+        const waiting = (await tx.select({ id: visits.id }).from(visits).where(waitingOnly(e.id))).map((v) => v.id);
+        await cancelVisits(tx, waiting, row.id);
+        return waiting.length;
       }
-      await tx.update(propertyPackages).set({ status, ...(status === "paused" ? { pausedAt: new Date() } : { cancelledAt: new Date() }), updatedAt: new Date() }).where(eq(propertyPackages.id, e.id));
+      await tx.update(propertyPackages).set({ status, pausedAt: new Date(), updatedAt: new Date() }).where(eq(propertyPackages.id, e.id));
       return (await tx.delete(visits).where(waitingOnly(e.id)).returning({ id: visits.id })).length;
     });
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(visits).where(and(eq(visits.propertyPackageId, e.id), inArray(visits.status, ["open", "on_site"])));
@@ -757,7 +765,7 @@ const routes: FastifyPluginAsync = async (app) => {
       await tx.update(propertyPackages).set({ status: "active", pausedAt: null, updatedAt: new Date() }).where(eq(propertyPackages.id, e.id));
       const rounds = await tx.select({ r: propertyPackageRounds, round: packageLines }).from(propertyPackageRounds).innerJoin(packageLines, eq(packageLines.id, propertyPackageRounds.roundId))
         .where(and(eq(propertyPackageRounds.propertyPackageId, e.id), eq(propertyPackageRounds.included, true))).orderBy(asc(packageLines.sortOrder));
-      const have = new Set((await tx.select({ id: visits.packageRoundId }).from(visits).where(eq(visits.propertyPackageId, e.id))).map((v) => v.id));
+      const have = new Set((await tx.select({ id: visits.packageRoundId }).from(visits).where(and(eq(visits.propertyPackageId, e.id), ne(visits.status, "cancelled")))).map((v) => v.id));
       const items = rounds.map(({ r, round }) => ({ r, round: inSeason(round, r) })).filter(({ r, round }) => !have.has(round.id) && !roundMissed(round, today) && r.unitPriceCents != null)
         .map(({ r, round }) => ({ round, quantity: r.quantity, unitPriceCents: r.unitPriceCents!, budgetedHours: r.budgetedHours, missed: false, treatedArea: r.treatedArea }));
       return makeRoundVisits(tx, { companyId, me, enrollment: { ...e, status: "active" }, items });

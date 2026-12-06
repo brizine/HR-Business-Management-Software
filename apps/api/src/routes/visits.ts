@@ -3,7 +3,7 @@ import { noticeAfterComplete } from "../lib/chemicalNotices";
 import { randomUUID } from "node:crypto";
 import { fileView, sendStored, storeUpload } from "../lib/attachments";
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
-import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, lte, max, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, lte, max, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
   INACTIVE_STATUSES, VISIT_FILES_MAX, VISIT_STATUS_LABELS, customerName, eventKey, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
@@ -15,7 +15,7 @@ import {
 } from "@crewdesk/shared";
 import { db } from "../db";
 import type { Tx } from "../lib/crm";
-import { companies, techNoteViews, techNotes, crews, crmTags, customers, employees, estimates, invoiceLines, invoices, properties, propertyAssignments, propertyContacts, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
+import { cancellations, companies, techNoteViews, techNotes, crews, crmTags, customers, employees, estimates, invoiceLines, invoices, properties, propertyAssignments, propertyContacts, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
 import { addFormHistory, applyFlags, autoFormIds, emailCopiesAfter, emailEntry, entryPdf, formHistory, formsByVisit, formsFor, formsLocked, formsStillNeeded, syncVisitForms } from "../lib/visitForms";
 import { authenticate, isManager } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
@@ -88,6 +88,10 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
   // Notes for the tech in effect today: shown when they tap Arrived, and on the work order.
   const notes = await crewNotes(rows, await companyToday(req.user.companyId));
   const name = (id: string | null) => { const e = es.find((x) => x.id === id); return e ? `${e.firstName} ${e.lastName}` : null; };
+  // Why the cancelled ones were cancelled (the customer's, the property's or the package's cancellation they went with).
+  const whyIds = [...new Set(rows.map((v) => (v.status === "cancelled" ? v.cancellationId : null)).filter((x): x is string => !!x))];
+  const whys = whyIds.length ? await db.select({ x: cancellations, first: employees.firstName, last: employees.lastName }).from(cancellations).leftJoin(employees, eq(employees.id, cancellations.byId))
+    .where(inArray(cancellations.id, whyIds)) : [];
   return rows.map((v) => {
     const c = cs.find((x) => x.id === v.customerId)!;
     const p = ps.find((x) => x.id === v.propertyId);
@@ -121,6 +125,15 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
       finishedBy: name(v.finishedById),
       createdBy: name(v.createdById),
       statusLabel: VISIT_STATUS_LABELS[v.status as VisitStatus] ?? v.status,
+      /** A cancelled one: why, from when, the day it had, and what it comes back with (its package, its repeating work order, or by itself). */
+      cancelled: v.status === "cancelled" ? (() => {
+        const w = whys.find((x) => x.x.id === v.cancellationId);
+        return {
+          at: v.cancelledAt, wasOn: v.cancelledFromDate, reason: w?.x.reasonLabel ?? null, effectiveDate: w?.x.effectiveDate ?? null, comment: w?.x.comment ?? null,
+          by: w ? [w.first, w.last].filter(Boolean).join(" ") || null : null,
+          with: v.propertyPackageId ? ("package" as const) : v.seriesId ? ("series" as const) : null,
+        };
+      })() : null,
     };
   });
 }
@@ -136,6 +149,11 @@ const isCrew = async (visitId: string, employeeId: string) =>
 function seriesUuid(id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(404, "That series isn't there any more");
   return id;
+}
+
+/** A cancelled work order is history until it's brought back: nothing is done to it. */
+function notCancelled(v: Visit) {
+  if (v.status === "cancelled") throw new HttpError(400, "This work order was cancelled. Bring it back first (Bring back, on the work order or the customer's page).");
 }
 
 function requireManager(req: FastifyRequest) {
@@ -239,6 +257,7 @@ export async function invoiceVisitsFor(companyId: string, sub: string | null, id
   const live = invIds.length ? await db.select({ id: invoices.id }).from(invoices).where(and(inArray(invoices.id, invIds), sql`${invoices.status} <> 'void'`)) : [];
   for (const v of rows) {
     if (v.status === "skipped") throw new HttpError(400, `${visitNumber(v.number)} was skipped, so there's nothing to invoice`);
+    if (v.status === "cancelled") throw new HttpError(400, `${visitNumber(v.number)} was cancelled, so there's nothing to invoice`);
     if (v.billing === "none") throw new HttpError(400, `${visitNumber(v.number)} is set to "Don't invoice"`);
     if (v.invoiceId && live.some((x) => x.id === v.invoiceId)) throw new HttpError(400, `${visitNumber(v.number)} is already on an invoice`);
   }
@@ -305,7 +324,9 @@ const routes: FastifyPluginAsync = async (app) => {
     if (q.waitlist === "true") where.push(isNull(visits.date));
     if (day(q.from)) where.push(gte(sql`coalesce(${visits.endDate}, ${visits.date})`, day(q.from)!));
     if (day(q.to)) where.push(lte(visits.date, day(q.to)!));
-    if (q.status && ["open", "on_site", "completed", "skipped"].includes(q.status)) where.push(eq(visits.status, q.status));
+    if (q.status && ["open", "on_site", "completed", "skipped", "cancelled"].includes(q.status)) where.push(eq(visits.status, q.status));
+    // Cancelled work orders are kept for their history: they're listed only when asked for.
+    if (q.status !== "cancelled") where.push(ne(visits.status, "cancelled"));
     if (q.status === "active") where.push(inArray(visits.status, ["open", "on_site"]));
     if (q.customerId) where.push(eq(visits.customerId, q.customerId));
     if (q.crewId) where.push(q.crewId === "none" ? isNull(visits.crewId) : eq(visits.crewId, q.crewId));
@@ -445,6 +466,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.put<{ Params: { id: string }; Querystring: { applyTo?: string } }>("/:id", async (req) => {
     requireManager(req);
     const v = await findVisit(req, req.params.id);
+    notCancelled(v);
     const body = parse(visitUpdateSchema, req.body);
     const { companyId, sub: me } = req.user;
     body.lines = await withTreatedAreas(companyId, body.lines);
@@ -509,6 +531,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: { id: string } }>("/:id/complete", async (req) => {
     const v = await crewAction(req, req.params.id);
     const { notes, lat, lng, accuracy, chemicals } = parse(visitCompleteSchema, req.body ?? {});
+    notCancelled(v);
     if (v.status === "completed" || v.status === "skipped") throw new HttpError(400, `This work order is already ${VISIT_STATUS_LABELS[v.status as VisitStatus].toLowerCase()}`);
     // Forms marked "must be submitted" come first.
     const needed = await formsStillNeeded(v.id);
@@ -536,12 +559,14 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: { id: string } }>("/:id/skip", async (req) => {
     const v = await crewAction(req, req.params.id);
     const { reason } = parse(visitSkipSchema, req.body ?? {});
+    notCancelled(v);
     if (v.status === "completed" || v.status === "skipped") throw new HttpError(400, `This work order is already ${VISIT_STATUS_LABELS[v.status as VisitStatus].toLowerCase()}`);
     await db.update(visits).set({ status: "skipped", skippedAt: new Date(), finishedById: req.user.sub, skipReason: reason, startedAt: null, ...NO_PLAN, updatedAt: new Date() }).where(eq(visits.id, v.id));
     return reply(req, v.id);
   });
   app.post<{ Params: { id: string } }>("/:id/reopen", async (req) => {
     const v = await crewAction(req, req.params.id);
+    notCancelled(v);
     if (v.invoiceId && (await db.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.id, v.invoiceId), sql`${invoices.status} <> 'void'`))).length) {
       throw new HttpError(400, "This work order is on an invoice; void the invoice first");
     }

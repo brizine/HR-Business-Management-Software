@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { aliasedTable, and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
-import { NOTICE_CHANNELS, NO_CARD_REASONS, assignmentSchema, cancelSchema, customerName, endAssignmentSchema, formatAddress, lawnTotal, propertyContactSchema, propertyCreateSchema, propertySchema, splitPropertyValues, type CustomValues } from "@crewdesk/shared";
+import { NOTICE_CHANNELS, NO_CARD_REASONS, assignmentSchema, bringBackResultText, bringBackSchema, cancelSchema, customerName, endAssignmentSchema, formatAddress, lawnTotal, propertyContactSchema, propertyCreateSchema, propertySchema, splitPropertyValues, type CustomValues } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, propertyColumnChanges, updatedCustom } from "../lib/customFields";
@@ -10,6 +10,8 @@ import { assignMapCode, placeProperty } from "../lib/mapCodes";
 import { cancellationReasons, cancellations, customers, measurements, properties, propertyAssignments, propertyContacts } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { cancelPreview, cancelProperty, cancelReasonFor } from "../lib/cancelling";
+import { refreshRoutes } from "../lib/dispatch";
+import { bringBack, bringBackList } from "../lib/bringBack";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { billingSettings } from "../lib/invoices";
@@ -339,13 +341,14 @@ const routes: FastifyPluginAsync = async (app) => {
     const body = parse(cancelSchema, req.body);
     const { companyId, sub } = req.user;
     const effectiveDate = body.effectiveDate ?? (await companyToday(companyId));
-    return db.transaction(async (tx) => {
+    const r = await db.transaction(async (tx) => {
       const p = await propertyInCompany(tx, companyId, req.params.id);
       if (p.status === "cancelled") throw new HttpError(400, "That property is already inactive");
       const reason = await cancelReasonFor(tx, companyId, body);
-      const r = await cancelProperty(tx, { companyId, byId: sub, propertyId: p.id, reason, effectiveDate, comment: body.comment ?? null });
-      return { ok: true, effects: r.effects };
+      return cancelProperty(tx, { companyId, byId: sub, propertyId: p.id, reason, effectiveDate, comment: body.comment ?? null });
     });
+    await refreshRoutes(companyId, r.routeIds).catch((err) => req.log.error({ err }, "routes after cancelling"));
+    return { ok: true, effects: r.effects };
   });
 
   /** What making it inactive would end (shown before it's confirmed): nothing is changed. */
@@ -365,6 +368,21 @@ const routes: FastifyPluginAsync = async (app) => {
       await tx.update(cancellations).set({ reactivatedAt: new Date(), reactivatedById: sub }).where(and(eq(cancellations.propertyId, p.id), isNull(cancellations.propertyPackageId), isNull(cancellations.reactivatedAt)));
       return { ok: true };
     });
+  });
+
+  /** What was cancelled at this property (whoever it was for) and hasn't come back, each with its old price and today's. */
+  app.get<{ Params: { id: string } }>("/:id/bring-back", async (req) => {
+    const p = await propertyInCompany(db, req.user.companyId, req.params.id);
+    return { items: await bringBackList(db, { companyId: req.user.companyId, propertyId: p.id }) };
+  });
+
+  /** Brings back what's ticked. The property is made active if it wasn't. */
+  app.post<{ Params: { id: string } }>("/:id/bring-back", async (req) => {
+    const { companyId, sub } = req.user;
+    const body = parse(bringBackSchema, req.body);
+    const p = await propertyInCompany(db, companyId, req.params.id);
+    const result = await db.transaction((tx) => bringBack(tx, { companyId, propertyId: p.id }, body, sub));
+    return { ...result, message: bringBackResultText(result) };
   });
 
   /** Admins: delete a property nobody was ever assigned to (or a sample); anything else is cancelled instead. */
