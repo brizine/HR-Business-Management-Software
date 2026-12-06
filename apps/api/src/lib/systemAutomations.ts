@@ -13,10 +13,11 @@ export async function ensureSystemAutomations(companyId: string) {
   if (have) return;
   await ensureSystemTemplates(companyId);
   const [tpl] = await db.select({ id: templates.id }).from(templates).where(and(eq(templates.companyId, companyId), eq(templates.systemKey, FAILED_PAYMENT_TEMPLATE_KEYS.email)));
-  if (!tpl) return;
+  const [textTpl] = await db.select({ id: templates.id }).from(templates).where(and(eq(templates.companyId, companyId), eq(templates.systemKey, FAILED_PAYMENT_TEMPLATE_KEYS.text)));
+  if (!tpl || !textTpl) return;
   // The to-do at the end goes to the owner until someone else is picked.
   const owners = (await db.select({ id: employees.id, status: employees.status }).from(employees).where(and(eq(employees.companyId, companyId), eq(employees.role, "owner")))).filter((p) => !isInactive(p.status));
-  const { name, description, labels, enabled: _on, review, password: _pw, ...def } = failedPaymentAutomation({ emailTemplateId: tpl.id, employeeIds: owners.slice(0, 5).map((p) => p.id) });
+  const { name, description, labels, enabled: _on, review, password: _pw, ...def } = failedPaymentAutomation({ emailTemplateId: tpl.id, textTemplateId: textTpl.id, employeeIds: owners.slice(0, 5).map((p) => p.id) });
   const [{ n }] = await db.select({ n: sql<number>`coalesce(max(${automations.number}), 0)::int` }).from(automations).where(eq(automations.companyId, companyId));
   // Two requests at once: the second finds it made (or its number taken) and leaves it.
   await db.insert(automations).values({ companyId, number: n + 1, kind: "sequence", name, description, labels, enabled: false, enabledAt: null, review, def: def as AutomationDef, systemKey: FAILED_PAYMENT_AUTOMATION_KEY })

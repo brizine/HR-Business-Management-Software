@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   RUN_TIMES, SEQUENCE_TRIGGER_ORDER, SIMPLE_TRIGGER_ORDER, SUB_DELAYS, TRIGGERS, actionLabel, automationProblems, automationSchema, cannotTurnOn, deadBlocks, describeRunTime,
-  describeWait, homeworksDelay, parseRunTime, runTimeFits, runTimeOptions, runTimeValue, splitWait, triggerKeyFor, triggerLabel, triggerWorksAs, triggersFor, waitText,
+  describeWait, failedPaymentAutomation, homeworksDelay, isTextAction, mayText, parseRunTime, runTimeFits, runTimeOptions, runTimeValue, splitWait, triggerKeyFor, triggerLabel, triggerWorksAs, triggersFor, waitText,
   type SequenceInput, type SimpleAutomationInput,
 } from "../src/automations";
 
@@ -75,6 +75,30 @@ describe("automation problems", () => {
     expect(automationProblems(simple({ trigger: cond("complete_visit"), daysBefore: null, action: act("add_tag") }))).toEqual(["Add a Tag: choose the Tag"]);
     expect(automationProblems(simple({ trigger: cond("complete_visit"), daysBefore: null, subAction: "run_automation" }))).toEqual(["Next Automation: choose the automation to run next"]);
   });
+  it("a message by preferred contact needs both templates: the email and the text", () => {
+    const TXT = "44444444-4444-4444-8444-444444444444";
+    const of = (more: Record<string, unknown>) => automationProblems(simple({ trigger: cond("complete_visit") as never, daysBefore: null, action: act("message_customer", more) }));
+    expect(of({})).toEqual([expect.stringMatching(/choose the Email Template/), expect.stringMatching(/choose the Text Template/)]);
+    expect(of({ templateId: T })).toEqual([expect.stringMatching(/choose the Text Template/)]);
+    expect(of({ templateId: T, textTemplateId: TXT })).toEqual([]);
+    // Like every customer action, it needs a trigger with a customer.
+    expect(automationProblems(simple({ trigger: cond("add_maintenance") as never, daysBefore: null, action: act("message_customer", { templateId: T, textTemplateId: TXT }) }))[0]).toMatch(/no customer/);
+    expect(actionLabel("message_customer")).toBe("Message Customer (Preferred Contact)");
+    // It may send a text (so the editor shows the 9 AM–6 PM note), but it isn't always one.
+    expect(mayText("message_customer")).toBe(true);
+    expect(isTextAction("message_customer")).toBe(false);
+    expect(mayText("email_customer")).toBe(false);
+  });
+
+  it("the ready-made failed-payment sequence messages by preferred contact, then retries, then a to-do", () => {
+    const a = failedPaymentAutomation({ emailTemplateId: T, textTemplateId: E, employeeIds: [E] });
+    expect(a.enabled).toBe(false);
+    expect(a.blocks[0].actions.map((x) => [x.action, x.waitMinutes / 1440])).toEqual([["message_customer", 0], ["retry_payment", 3], ["retry_payment", 7], ["create_assign_todo", 7]]);
+    expect(a.blocks[0].actions[0]).toMatchObject({ templateId: T, textTemplateId: E });
+    expect(a.description).toMatch(/preferred contact/);
+    expect(automationProblems(a)).toEqual([]);
+  });
+
   it("a push reminder needs nothing picked", () => {
     expect(automationProblems(simple({ action: act("push_notification") }))).toEqual([]);
   });

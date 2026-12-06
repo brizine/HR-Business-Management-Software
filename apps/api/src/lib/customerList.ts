@@ -159,6 +159,17 @@ export function filterSql(r: CustomerFilter, cols: ListColumns, custom: { id: st
       const has = sql`"customers"."delivery" && array[${sql.join(vals.map((v) => sql`${v}`), sql`, `)}]::text[]`;
       return r.op === "isnot" ? sql`not (${has})` : has;
     }
+    case "preferredContact": {
+      // "none": nothing chosen (it follows invoice delivery).
+      if (!vals.length) return null;
+      const picked = vals.filter((v) => v !== "none");
+      const parts = [
+        ...(picked.length ? [sql`"customers"."preferred_contact" && array[${sql.join(picked.map((v) => sql`${v}`), sql`, `)}]::text[]`] : []),
+        ...(vals.includes("none") ? [sql`cardinality("customers"."preferred_contact") = 0`] : []),
+      ];
+      const has = sql`(${sql.join(parts, sql` or `)})`;
+      return r.op === "isnot" ? sql`not ${has}` : has;
+    }
     case "tags": {
       const ids = vals.filter((v) => /^[0-9a-f-]{36}$/i.test(v));
       if (!ids.length) return null;

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
-  ACTION_KEYS, actionLabel, automationProblems, isTextAction, splitWait, triggerLabel, waitText,
+  ACTION_KEYS, actionLabel, automationProblems, mayText, splitWait, triggerLabel, waitText,
   type ActionKey, type AutomationAction, type AutomationCond, type AutomationDef,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -12,7 +12,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import {
-  CondParam, ConfirmDialog, Field, HwToggle, IconButton, PLEASE, PickOne, Req, RetryRules, TemplateSelect, TextHours, TriggerNote, TriggerSelect, actionOf, blankCond, useAutomationOptions,
+  CondParam, ConfirmDialog, Field, HwToggle, IconButton, PLEASE, PickOne, Req, RetryRules, TemplateSelect, PreferredNote, TextHours, TriggerNote, TriggerSelect, actionOf, blankCond, useAutomationOptions,
   type Automation, type Options,
 } from "@/components/automation-bits";
 import { HomeworksNotice } from "@/components/automations";
@@ -173,7 +173,7 @@ type ActF = Omit<AutomationAction, "action"> & { action: ActionKey | ""; after: 
 type BlockF = { trigger: AutomationCond; when: AutomationCond[][]; actions: ActF[] };
 type FormState = { name: string; description: string; review: boolean; protect: boolean; password: string; blocks: BlockF[]; stops: AutomationCond[]; stopActions: ActF[] };
 
-const blankAct = (): ActF => ({ waitMinutes: 0, after: false, action: "", templateId: null, employeeIds: [], tagId: null, todoTitle: null });
+const blankAct = (): ActF => ({ waitMinutes: 0, after: false, action: "", templateId: null, textTemplateId: null, employeeIds: [], tagId: null, todoTitle: null });
 const actF = (x: AutomationAction): ActF => ({ ...x, after: x.waitMinutes > 0 });
 const blankBlock = (): BlockF => ({ trigger: blankCond(), when: [], actions: [] });
 
@@ -207,7 +207,7 @@ function ActionRow({ act, onChange, onRemove, o }: { act: ActF; onChange: (a: Ac
       <WaitingPeriod act={act} onChange={onChange} />
       <div className="hw-action-col">
         <Field label="Action" required>
-          <select value={act.action} onChange={(e) => onChange({ ...act, action: e.target.value as ActionKey | "", templateId: null, tagId: null, todoTitle: null, employeeIds: [] })} aria-label="Action">
+          <select value={act.action} onChange={(e) => onChange({ ...act, action: e.target.value as ActionKey | "", templateId: null, textTemplateId: null, tagId: null, todoTitle: null, employeeIds: [] })} aria-label="Action">
             <option value="">{PLEASE}</option>
             {ACTION_KEYS.map((k) => <option key={k} value={k}>{actionLabel(k)}</option>)}
           </select>
@@ -217,6 +217,13 @@ function ActionRow({ act, onChange, onRemove, o }: { act: ActF; onChange: (a: Ac
       <div className="hw-action-col">
         {d?.channel === "text" && <Field label="Text Template" required><TemplateSelect channel="text" value={act.templateId} o={o} onChange={(templateId) => onChange({ ...act, templateId })} /></Field>}
         {d?.channel === "email" && <Field label="Email Template" required><TemplateSelect channel="email" value={act.templateId} o={o} onChange={(templateId) => onChange({ ...act, templateId })} /></Field>}
+        {d?.preferred && (
+          <>
+            <Field label="Text Template" required><TemplateSelect channel="text" value={act.textTemplateId ?? null} o={o} onChange={(textTemplateId) => onChange({ ...act, textTemplateId })} /></Field>
+            <Field label="Email Template" required><TemplateSelect channel="email" value={act.templateId} o={o} onChange={(templateId) => onChange({ ...act, templateId })} /></Field>
+            <PreferredNote />
+          </>
+        )}
         {d?.needs === "tag" && <Field label="Tag" required><PickOne label="Tag" items={o.tags} value={act.tagId ?? ""} onChange={(id) => onChange({ ...act, tagId: id || null })} /></Field>}
         {d?.needs === "invoice" && <RetryRules />}
         {d?.needs === "todo" && <Field label="Title" required><input value={act.todoTitle ?? ""} maxLength={200} onChange={(e) => onChange({ ...act, todoTitle: e.target.value })} aria-label="Title" /></Field>}
@@ -252,7 +259,7 @@ function SequenceForm({ automation, password, o, onDone }: { automation: Automat
   const set = (p: Partial<FormState>) => setF({ ...f, ...p });
   const setBlock = (i: number, p: Partial<BlockF>) => set({ blocks: f.blocks.map((b, j) => (j === i ? { ...b, ...p } : b)) });
 
-  const toAction = (x: ActF): AutomationAction => ({ waitMinutes: x.after ? x.waitMinutes : 0, action: x.action as ActionKey, templateId: x.templateId, employeeIds: x.employeeIds, tagId: x.tagId, todoTitle: x.todoTitle?.trim() || null });
+  const toAction = (x: ActF): AutomationAction => ({ waitMinutes: x.after ? x.waitMinutes : 0, action: x.action as ActionKey, templateId: x.templateId, textTemplateId: x.textTemplateId ?? null, employeeIds: x.employeeIds, tagId: x.tagId, todoTitle: x.todoTitle?.trim() || null });
   const stops = f.stops.filter((c) => c.key);
   const payload = () => ({
     kind: "sequence" as const, name: f.name.trim(), description: f.description.trim() || null, labels: automation?.labels ?? [], enabled: automation ? automation.enabled : true, review: f.review,
@@ -276,7 +283,7 @@ function SequenceForm({ automation, password, o, onDone }: { automation: Automat
   if (f.protect && !f.password && !automation?.locked) problems.push("Enter the password to protect the sequence with");
   if (!problems.length) problems.push(...automationProblems(payload()));
 
-  const hasText = [...f.blocks.flatMap((b) => b.actions), ...f.stopActions].some((x) => x.action && isTextAction(x.action));
+  const hasText = [...f.blocks.flatMap((b) => b.actions), ...f.stopActions].some((x) => x.action && mayText(x.action));
   const save = () => {
     setTried(true);
     if (problems.length) return;

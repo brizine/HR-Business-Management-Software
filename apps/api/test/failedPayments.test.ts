@@ -5,12 +5,13 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
+import { readFileSync } from "node:fs";
 import type { FastifyInstance } from "fastify";
 import Stripe from "stripe";
 import { and, eq, sql } from "drizzle-orm";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { automationEvents, automationRuns, automationSteps, customerPaymentMethods, invoices, todos } from "../src/db/schema";
+import { automationEvents, automationRuns, automationSteps, automations, customerPaymentMethods, invoices, templates, todos } from "../src/db/schema";
 import { setEmailTransport, type EmailMessage } from "../src/lib/channels";
 import { flushBillingSync } from "../src/lib/billingSync";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
@@ -356,7 +357,7 @@ describe("Crewdesk's own Failed payment automation", () => {
     expect(auto).toMatchObject({ name: "Failed payment (Crewdesk)", kind: "sequence", enabled: false });
     expect(auto.def.blocks).toHaveLength(1);
     expect(auto.def.blocks[0].trigger.key).toBe("customer_payment_declined");
-    expect(auto.def.blocks[0].actions.map((a: any) => [a.action, a.waitMinutes])).toEqual([["email_customer", 0], ["retry_payment", 3 * 1440], ["retry_payment", 7 * 1440], ["create_assign_todo", 7 * 1440]]);
+    expect(auto.def.blocks[0].actions.map((a: any) => [a.action, a.waitMinutes])).toEqual([["message_customer", 0], ["retry_payment", 3 * 1440], ["retry_payment", 7 * 1440], ["create_assign_todo", 7 * 1440]]);
     expect(auto.def.stops.map((s: any) => s.key)).toEqual(["invoice_paid_in_full", "invoice_write_off"]);
     const del = await call("DELETE", `/automations/${auto.id}`, "owner");
     expect(del.status).toBe(400);
@@ -365,6 +366,38 @@ describe("Crewdesk's own Failed payment automation", () => {
     expect((await call("GET", "/automations", "owner")).body.automations.filter((a: any) => a.system)).toHaveLength(1);
     // While it's off, a failed payment starts nothing.
     expect((await runAutomations(new Date(Date.now() + 60_000))).started).toBe(0);
+  });
+
+  it("one made before preferred contact (its first step \"Email Customer\") is moved to the new step once; a changed one is left alone", async () => {
+    // The statement the update runs once, on every company's sequence.
+    const upgrade = readFileSync(new URL("../drizzle/0155_preferred_contact.sql", import.meta.url), "utf8").split("--> statement-breakpoint")[1];
+    const tpl = async (key: string) => (await db.select({ id: templates.id }).from(templates).where(and(eq(templates.companyId, companyId), eq(templates.systemKey, key))))[0].id;
+    const [emailId, textId] = [await tpl("payment_failed_email"), await tpl("payment_failed_text")];
+    const stored = async () => (await db.select().from(automations).where(eq(automations.id, auto.id)))[0];
+    const first = async () => ((await stored()).def as any).blocks[0].actions[0];
+    expect(await first()).toMatchObject({ action: "message_customer", templateId: emailId, textTemplateId: textId });
+    // As it was made before: "Email Customer" with Crewdesk's own email, and the old description.
+    const old = "When a payment is declined: emails the customer a link to pay or update their card, tries the payment again after 3 days and after 7 days, then makes a to-do for the office. It stops when the invoice is paid.";
+    const asBefore = async (templateId: string) => {
+      const def = structuredClone((await stored()).def) as any;
+      def.blocks[0].actions[0] = { waitMinutes: 0, action: "email_customer", templateId, employeeIds: [], tagId: null, todoTitle: null };
+      await db.update(automations).set({ def, description: old }).where(eq(automations.id, auto.id));
+    };
+    await asBefore(emailId);
+    await db.execute(sql.raw(upgrade));
+    expect(await first()).toMatchObject({ action: "message_customer", templateId: emailId, textTemplateId: textId, waitMinutes: 0 });
+    expect((await stored()).description).toMatch(/by their preferred contact/);
+    expect(((await stored()).def as any).blocks[0].actions.map((a: any) => a.action)).toEqual(["message_customer", "retry_payment", "retry_payment", "create_assign_todo"]);
+    expect((await stored()).enabled).toBe(false);
+    // One whose first step was pointed at another email is somebody's own choice: left as it is.
+    const other = (await call("POST", "/templates", "owner", { channel: "email", audience: "customer", name: "Our own failed payment email", subject: "About your payment", body: "<p>Please call us.</p>" })).body.id;
+    await asBefore(other);
+    await db.execute(sql.raw(upgrade));
+    expect(await first()).toMatchObject({ action: "email_customer", templateId: other });
+    // Back as Crewdesk makes it, for the tests below.
+    await asBefore(emailId);
+    await db.execute(sql.raw(upgrade));
+    expect((await first()).action).toBe("message_customer");
   });
 
   it("switched on: the email at once, a retry after 3 days, another after 7, and it stops when the invoice is paid", async () => {

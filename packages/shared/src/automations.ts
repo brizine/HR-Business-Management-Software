@@ -180,12 +180,16 @@ export type ActionDef = {
   to: "customer" | "owner" | "employee" | "assigned";
   /** What else it needs: a tag or a to-do title picked, or ("invoice") a trigger that's about an invoice. */
   needs?: "tag" | "todo" | "invoice";
+  /** Goes by the customer's preferred contact (text, email or both), so it holds an email template and a text template. */
+  preferred?: true;
 };
 export const AUTOMATION_ACTIONS = {
   text_admin: { label: "Text Company Owner", channel: "text", to: "owner" },
   email_admin: { label: "Email Company Owner", channel: "email", to: "owner" },
   text_customer: { label: "Text Customer", channel: "text", to: "customer" },
   email_customer: { label: "Email Customer", channel: "email", to: "customer" },
+  /** Crewdesk's own (not in Homeworks): a text, an email or both, whichever the customer's preferred contact says. */
+  message_customer: { label: "Message Customer (Preferred Contact)", to: "customer", preferred: true },
   text_employee: { label: "Text Employee", channel: "text", to: "employee" },
   email_employee: { label: "Email Employee", channel: "email", to: "employee" },
   push_notification: { label: "Push Notification Reminder", to: "assigned" },
@@ -212,6 +216,8 @@ export const retryFollows = (triggerKey: string) => { const s = triggerDef(trigg
 
 /** Whether an action sends a text (so it waits for 9 AM–6 PM). */
 export const isTextAction = (k: string) => actionDef(k)?.channel === "text";
+/** Whether an action can send a text: a text action, or one that goes by the customer's preferred contact (which waits for 9 AM–6 PM when a text is part of it). */
+export const mayText = (k: string) => isTextAction(k) || !!actionDef(k)?.preferred;
 
 /* ───────────── Times ───────────── */
 
@@ -298,6 +304,8 @@ export const automationActionSchema = z.object({
   waitMinutes: z.coerce.number().int().min(0).max(MAX_WAIT).default(0),
   action: z.enum(ACTION_KEYS as [ActionKey, ...ActionKey[]]),
   templateId: uuid.nullable().default(null),
+  /** "Message Customer (Preferred Contact)" only: the text template (its email template is `templateId`). */
+  textTemplateId: uuid.nullable().default(null),
   employeeIds: z.array(uuid).max(20).default([]),
   tagId: uuid.nullable().default(null),
   todoTitle: z.string().trim().max(200).nullable().default(null),
@@ -410,6 +418,8 @@ export function automationProblems(a: AutomationInput | AutomationDef): string[]
     const ad = AUTOMATION_ACTIONS[act.action] as ActionDef;
     const where = simple ? actionLabel(act.action, true) : `Action ${i + 1} (${ad.label.replace(/\s*\(.*$/, "")})`;
     if (ad.channel && !act.templateId) out.push(`${where}: choose the ${ad.channel === "email" ? "Email" : "Text"} Template`);
+    if (ad.preferred && !act.templateId) out.push(`${where}: choose the Email Template (for customers who prefer email)`);
+    if (ad.preferred && !act.textTemplateId) out.push(`${where}: choose the Text Template (for customers who prefer a text)`);
     if (ad.to === "employee" && !act.employeeIds.length) out.push(`${where}: choose the Employee`);
     if (ad.needs === "tag" && !act.tagId) out.push(`${where}: choose the Tag`);
     if (ad.needs === "todo" && !act.todoTitle) out.push(`${where}: enter the Title`);
@@ -472,23 +482,25 @@ export function describeRunTime(def: AutomationDef): string {
 /** The email (and the text, for whoever wants one) the ready-made "Failed payment" automation sends. */
 export const FAILED_PAYMENT_TEMPLATE_KEYS = { email: "payment_failed_email", text: "payment_failed_text" } as const;
 export const FAILED_PAYMENT_AUTOMATION_KEY = "failed_payment";
+export const FAILED_PAYMENT_DESCRIPTION = "When a payment is declined: sends the customer a link to pay or update their card, by their preferred contact (a text, an email or both), tries the payment again after 3 days and after 7 days, then makes a to-do for the office. It stops when the invoice is paid.";
 
 /**
  * The ready-made "Failed payment" sequence every company gets, switched off: when a payment is declined,
- * email the customer a link, retry after 3 and after 7 days, then give the office a to-do. It stops as soon as
- * the invoice is paid (or written off). Every step and wait can be changed in Resources → Automations.
+ * message the customer a link by their preferred contact, retry after 3 and after 7 days, then give the office
+ * a to-do. It stops as soon as the invoice is paid (or written off). Every step and wait can be changed in
+ * Resources → Automations.
  */
-export function failedPaymentAutomation(o: { emailTemplateId: string; employeeIds: string[] }): SequenceInput {
+export function failedPaymentAutomation(o: { emailTemplateId: string; textTemplateId: string; employeeIds: string[] }): SequenceInput {
   const step = (waitDays: number, action: ActionKey, more: Partial<AutomationAction> = {}): AutomationAction =>
-    ({ waitMinutes: waitDays * 1440, action, templateId: null, employeeIds: [], tagId: null, todoTitle: null, ...more });
+    ({ waitMinutes: waitDays * 1440, action, templateId: null, textTemplateId: null, employeeIds: [], tagId: null, todoTitle: null, ...more });
   const cond = (key: TriggerKey): AutomationCond => ({ key, tagIds: [], categoryIds: [], serviceIds: [] });
   return {
     kind: "sequence", name: "Failed payment (Crewdesk)", labels: [], enabled: false, review: false,
-    description: "When a payment is declined: emails the customer a link to pay or update their card, tries the payment again after 3 days and after 7 days, then makes a to-do for the office. It stops when the invoice is paid.",
+    description: FAILED_PAYMENT_DESCRIPTION,
     blocks: [{
       trigger: cond("customer_payment_declined"), when: [],
       actions: [
-        step(0, "email_customer", { templateId: o.emailTemplateId }),
+        step(0, "message_customer", { templateId: o.emailTemplateId, textTemplateId: o.textTemplateId }),
         step(3, "retry_payment"),
         step(7, "retry_payment"),
         step(7, "create_assign_todo", { employeeIds: o.employeeIds, todoTitle: "Call {{CUSTOMER_NAME}}: the payment for invoice {{INVOICE_NUMBER}} failed" }),

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { PAYMENT_ON_FILE_OPTIONS } from "./paymentMethods";
 import { ESTIMATE_FILTER_OPTIONS } from "./estimates";
-import { CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES } from "./customers";
+import { CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES } from "./customers";
 
 /**
  * The Customers list (like Homeworks' Customers page): filters built from a field, a comparison and
@@ -38,6 +38,7 @@ export const CUSTOMER_FILTER_FIELDS: readonly FilterField[] = [
   { key: "email", label: "Email", group: "Contact", kind: "text" },
   { key: "phone", label: "Phone", group: "Contact", kind: "text" },
   { key: "delivery", label: "Invoices sent by", group: "Contact", kind: "enum", options: DELIVERY_METHODS.map((d) => [d, DELIVERY_LABELS[d]] as const) },
+  { key: "preferredContact", label: "Preferred contact", group: "Contact", kind: "enum", options: [...CONTACT_METHODS.map((m) => [m, CONTACT_LABELS[m]] as const), ["none", "Not chosen (as invoices are sent)"] as const] },
   { key: "emailOptOut", label: "Unsubscribed from emails", group: "Contact", kind: "bool" },
   { key: "textOffers", label: "Agreed to offers by text", group: "Contact", kind: "bool" },
   { key: "address", label: "Service address", group: "Address", kind: "text" },
@@ -152,6 +153,7 @@ export const CUSTOMER_COLUMNS: readonly CustomerColumn[] = [
   { key: "altPhone", label: "Other phone", group: "Contact" },
   { key: "email", label: "Email", group: "Contact", sort: true, default: true },
   { key: "delivery", label: "Invoices sent by", group: "Contact" },
+  { key: "preferredContact", label: "Preferred contact", group: "Contact" },
   { key: "emailOptOut", label: "Unsubscribed", group: "Contact" },
   { key: "address", label: "Service address", group: "Address", sort: true, default: true },
   { key: "city", label: "City", group: "Address", sort: true },

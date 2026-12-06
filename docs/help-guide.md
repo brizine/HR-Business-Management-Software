@@ -503,7 +503,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     · $50", "Tags · has any of · MAP 100", "Last service · on or before · Dec 31", or "A service · Core aeration ·
     completed · from Apr 1".
     - Fields: name, customer #, status, type, tags, lead source, customer since, email, phone, invoice delivery,
-      service address, city, ZIP, number of properties, balance owed, overdue, account credit, prepaid balance,
+      preferred contact (text, email, phone call, or "not chosen"; it's a column too), service address, city, ZIP, number of properties, balance owed, overdue, account credit, prepaid balance,
       billed this year, tax exempt, PO required, last service, next service scheduled, any service (completed,
       scheduled, invoiced or never), and your customer custom fields.
     - Add as many as you like; a customer has to match them all. Each shows as a chip: click it to change it,
@@ -595,6 +595,11 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       other; it carries down to their properties unless a property picks its own), **Invoice delivery** (tick text,
       email or paper; at least one. A new customer starts on **Text**: the form ticks Text while there's a cell phone,
       Email when there's only an email, Paper when there's only a billing address, until you tick a box yourself),
+      **Preferred contact** (how they'd rather hear from you about anything that isn't an invoice or estimate: tick
+      **Text**, **Email**, **Phone call**, or more than one. With nothing ticked it follows their invoice delivery;
+      someone on paper only gets a text when there's a phone number, else an email. Automations with a **Message
+      Customer (Preferred Contact)** step and the **Set up autopay** box go by it; see Automations. Invoices,
+      estimates, receipts and late-fee notices still go by Invoice delivery),
       **Pre Visit Notification** (no notice, text, email or call ahead), the **Don't
       require a card on file for this customer** switch, your **custom fields** for customers, and **Other contacts** (a
       spouse, property manager or accounts payable, with their email and phone; **gets invoices** marks one copied on
@@ -2009,8 +2014,8 @@ Customers & billing set them up; managers can see them and work Review Sequence.
   **Review** pill sets Review Before Execution. **11/11 Columns** picks which columns show.
 - **New Automation:** Automation Name, **Trigger Condition** (Homeworks' list, in its order), **Run Time**
   (Instantly; 1, 2 or 3 Days Before The Event Happens; 2 or 15 Minutes, or 1, 3, 5, 7, 15 or 30 Days After Trigger
-  Condition), **Action** (Text or Email Company Owner, Customer or Employee; Push Notification Reminder; Add a Tag;
-  Remove a Tag) with its Text Template, Email Template, Employee or Tags, **Sub Action** (Nothing, Run Another
+  Condition), **Action** (Text or Email Company Owner, Customer or Employee; Message Customer (Preferred Contact);
+  Push Notification Reminder; Add a Tag; Remove a Tag) with its Text Template, Email Template, Employee or Tags, **Sub Action** (Nothing, Run Another
   Automation with Next Automation and When To Run The Next Automation, or Stop Automation, which turns it off after
   it runs once), Review Before Execution, Notes / Description and Tags (words to find it by). A new automation is
   **on** as soon as it's added, as in Homeworks. "Days Before" run times go with the "Before…" triggers (they run at
@@ -2032,6 +2037,19 @@ Customers & billing set them up; managers can see them and work Review Sequence.
     its own waiting period.
   - **Review Before Execution**, and **protect the Sequence with a password**: after that, changing or deleting it
     asks for the password (the owner is never asked, and can take the password off).
+- **Message Customer (Preferred Contact)** (an Action, Crewdesk's own): one step that reaches each customer the
+  way they prefer. It holds a **Text Template** and an **Email Template**, and each customer gets whichever their
+  **Preferred contact** says (on their Customer Info): the text, the email, or both when both are ticked. With
+  nothing ticked there, it goes the way their invoices do.
+  - **When that way can't be used**, the other one goes in its place, so the message still reaches them: no mobile
+    number, a **STOP** reply or texting not connected sends the email; no email address or an unsubscribe sends the
+    text. The History line says what went and why ("by email at … (not by text: … replied STOP to texts)").
+  - A customer whose preferred contact is only **Phone call** is sent nothing; the History line says "prefers a
+    phone call, so nothing was sent". (With Phone call and Text both ticked, the text goes.)
+  - About an invoice or a payment, the email goes to that invoice's **bill to email**.
+  - It keeps the texting hours: when a text is part of what a customer will get, the step waits for 9 AM; an
+    email-only customer's goes at once.
+  - **Text Customer** and **Email Customer** are unchanged: they always send that one way, to everyone.
 - **Retry the Payment** (an Action, for the **Payment declined** trigger): charges what's still owed on that
   invoice to the card or bank account on file for its property at that moment (so a card the customer replaced in
   the meantime is the one charged). Whatever the automation says, Crewdesk keeps to these limits: an invoice is
@@ -2041,13 +2059,18 @@ Customers & billing set them up; managers can see them and work Review Sequence.
   on its way. A retry that's declined on the spot doesn't start the automation over. A bank retry that comes back
   days later does count as a new decline, so the sequence starts again for it; the limits above still end it.
 - **Failed payment (Crewdesk):** a ready-made sequence on the Sequence Automations tab (marked **Made by
-  Crewdesk**), **switched off** until you turn it on. When a payment is declined it emails the customer right away (the **Failed payment
-  (Crewdesk)** template: what failed, the balance, a link to pay, and their own link to change the card on file),
-  retries the payment after **3 days** and again after **7 days**, then makes the office a **to-do**. It stops for
-  that invoice as soon as it's paid or written off. Every step can be changed (the waits, the template, who gets the to-do), and
-  you can add a text step with **Failed payment text (Crewdesk)**. It can be turned off but not deleted. The email
-  has two tags of its own: **Card or bank account that failed** and **Why the payment failed**.
-- **Texts** only go out **9 AM to 6 PM**; one due at night waits until 9 AM.
+  Crewdesk**), **switched off** until you turn it on. When a payment is declined it tells the customer right away, by their
+  **preferred contact** (a **Message Customer (Preferred Contact)** step with the **Failed payment (Crewdesk)** email
+  and the **Failed payment text (Crewdesk)** text: what failed, the balance, a link to pay, and their own link to
+  change the card on file), retries the payment after **3 days** and again after **7 days**, then makes the office
+  a **to-do**. It stops for that invoice as soon as it's paid or written off. A customer who prefers a **phone
+  call** is sent nothing by the first step: they're under **Billing → Payments → Needs attention** from the start,
+  and the to-do at the end is to call them. Every step can be changed (the waits, the templates, who gets the to-do); swap the
+  first step for **Email Customer** or **Text Customer** to send everyone the same way. It can be turned off but
+  not deleted. The email has two tags of its own: **Card or bank account that failed** and **Why the payment
+  failed**.
+- **Texts** only go out **9 AM to 6 PM**; one due at night waits until 9 AM (a **Message Customer (Preferred
+  Contact)** step waits too, for a customer who'll get a text).
 - **Once each, from when it's on:** each runs once per thing that happened (an estimate, an invoice, a work
   order, a tag change…), and only for things that happen after it's turned on. A recurring work order counts once.
   Turning one off stops what's still waiting.
@@ -2268,7 +2291,9 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     doesn't go through, the invoice says why and stays owed (charge it again once fixed). Autopay turns off by itself
     (to card on file, or ACH on file) if the last card, or the last bank account, is removed.
   - **Set up autopay** (the button beside **Add a card** on the customer's page): sends the customer their own
-    link, by **text**, **email** or both, or **Copy the link** to send yourself. They open it on their phone or
+    link, by **text**, **email** or both, or **Copy the link** to send yourself. The Text and Email boxes start
+    ticked on the customer's **Preferred contact** (shown above them; when that way can't be used, the other one;
+    someone who prefers a phone call starts with neither ticked), and you can change them. They open it on their phone or
     computer with **no sign-in**, add a card or bank account in Stripe's form, and press **Save and pay
     automatically** (the words they agree to are shown above the button) or **Save without automatic payments**.
     Nothing is pre-ticked, and nothing changes on their account until they save. If a card that still works is

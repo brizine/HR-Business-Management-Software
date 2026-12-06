@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CARD_LINK_DAYS, formatPhone, formatPhoneTyping, type CardLinkPurpose } from "@crewdesk/shared";
+import { CARD_LINK_DAYS, formatPhone, formatPhoneTyping, pickWays, type CardLinkPurpose } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
@@ -8,6 +8,8 @@ import { ErrorBox } from "@/components/ui";
 type Options = {
   stripe: boolean; emailReady: boolean; texting: boolean; email: string | null; mobile: string | null; textOptOut: boolean; autopay: boolean;
   properties: { id: string; address: string; email: string | null }[];
+  /** Their preferred contact (or, with none chosen, how their invoices go). */
+  prefers: { text: boolean; email: boolean; call: boolean; chosen: boolean; label: string };
 };
 type Sent = { url: string; expiresAt: string; emailed: string | null; texted: string | null; textError: string | null };
 
@@ -42,9 +44,12 @@ export function CardLinkModal({ customerId, customerName, start = "autopay", onC
   const billEmail = prop?.email ?? o?.email ?? null;
   const canText = !!o?.texting && !o.textOptOut;
   const whyNoText = !o ? null : !o.texting ? "texting isn't connected (Settings → Integrations)" : o.textOptOut ? "they replied STOP to texts" : null;
-  // Ticked to start: a text when one can go, and an email when there's an address.
-  const textOn = text ?? (canText && !!o?.mobile);
-  const emailOn = email ?? (!!o?.emailReady && !!billEmail);
+  // Ticked to start: their preferred contact (a text, an email or both); when that way can't be used, the other
+  // one. Someone who prefers a phone call starts with neither ticked.
+  const callOnly = !!o && o.prefers.call && !o.prefers.text && !o.prefers.email;
+  const first = o && !callOnly ? pickWays(o.prefers, { text: canText && !!o.mobile, email: o.emailReady && !!billEmail }) : { text: false, email: false };
+  const textOn = text ?? first.text;
+  const emailOn = email ?? first.email;
   const body = (via: ("email" | "text")[]) => ({ purpose, propertyId: propertyId || null, via, emailTo: via.includes("email") ? to.trim() || null : null, textTo: via.includes("text") ? phone.trim() || null : null, message: message.trim() || null });
   const what = purpose === "card" ? "add a card" : "set up autopay";
   const send = () => action.run(async () => {
@@ -89,6 +94,9 @@ export function CardLinkModal({ customerId, customerName, start = "autopay", onC
                 </select>
               </label>
             )}
+            <span className="muted" style={{ fontSize: 13 }}>
+              Their preferred contact: <b>{o.prefers.label}</b>.{callOnly ? " Nothing is ticked: tick a box to send it anyway, or copy the link and call them." : " The boxes start on it."}
+            </span>
             <label className="check">
               <input type="checkbox" checked={textOn} disabled={!canText} onChange={(e) => setText(e.target.checked)} /> Text it to {o.mobile ? formatPhone(o.mobile) : <em>no mobile number on file</em>}
               {whyNoText && <span className="muted"> (not now: {whyNoText})</span>}

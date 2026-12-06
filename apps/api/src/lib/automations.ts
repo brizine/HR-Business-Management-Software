@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import {
-  AUTOMATION_ACTIONS, BEFORE_HOUR, NOT_ANSWERED_DAYS, TEXT_HOURS, TODO_DUE_TIME, customerName, fillTags, isInactive, isTextAction, triggerDef, triggerLabel,
+  AUTOMATION_ACTIONS, BEFORE_HOUR, NOT_ANSWERED_DAYS, TEXT_HOURS, TODO_DUE_TIME, actionDef, contactWays, customerName, fillTags, isInactive, isTextAction, pickWays, triggerDef, triggerLabel,
   type ActionDef, type AutomationAction, type AutomationCond, type AutomationDef, type AutomationSubject, type TriggerKey,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -14,7 +14,7 @@ import { recordTagChanges } from "./crm";
 import { notify } from "./notify";
 import { sendTemplateEmail, sendTemplateText, templateVars, fillTemplateText, type TemplateContext } from "./templates";
 import { retryPayment } from "./paymentRetry";
-import { sendStaffText } from "./texting";
+import { sendStaffText, textNumberFor, textingConfig } from "./texting";
 import { localParts, zonedTime } from "./tz";
 
 /**
@@ -446,7 +446,6 @@ function textTime(now: Date, tz: string): Date | null {
   const day = l.minutes < TEXT_HOURS.start * 60 ? l.date : addDays(l.date, 1);
   return zonedTime(day, `${String(TEXT_HOURS.start).padStart(2, "0")}:00`, tz);
 }
-const isText = (act: AutomationAction) => isTextAction(act.action);
 
 /** What a run's messages fill in from. */
 async function contextFor(run: Run): Promise<TemplateContext> {
@@ -488,6 +487,37 @@ async function assignedPeople(companyId: string, run: Run) {
 }
 const names = (ps: { first: string | null; last: string | null }[]) => ps.map((p) => [p.first, p.last].filter(Boolean).join(" ")).join(", ");
 
+type Customer = typeof customers.$inferSelect;
+/**
+ * How a "Message Customer (Preferred Contact)" step reaches one customer. `text` and `email` are what will be
+ * sent: their preferred contact, or, when none of that can be used (no mobile number, a STOP reply, texting not
+ * connected; no address, unsubscribed, email not set up), the other way, so the message still arrives. `call`:
+ * they'd rather be phoned, so nothing is sent. `notes` say why a way they prefer wasn't used.
+ */
+async function messagePlan(companyId: string, cust: Customer, ctx: TemplateContext) {
+  const ways = contactWays(cust);
+  const name = customerName(cust);
+  if (ways.call && !ways.text && !ways.email) return { call: true, text: false, email: false, emailTo: null, notes: [] as string[], setup: false };
+  const noText = !(await textingConfig(companyId)) ? "texting isn't connected" : cust.textOptOutAt ? `${name} replied STOP to texts` : !textNumberFor(cust) ? `${name} has no mobile number on file` : null;
+  // About an invoice (or a payment on one): to its bill to email, as the invoice itself went.
+  const [inv] = ctx.invoiceId ? await db.select({ propertyId: invoices.propertyId }).from(invoices).where(and(eq(invoices.id, ctx.invoiceId), eq(invoices.companyId, companyId))) : [];
+  const address = ctx.invoiceId ? await billToEmailFor(cust, inv?.propertyId) : cust.email?.trim() || cust.billingEmail?.trim() || null;
+  const noEmail = !address ? `${name} has no email address` : cust.emailOptOutAt ? `${name} unsubscribed from emails` : !emailTransport() ? "email isn't set up on this server" : null;
+  const { text, email } = pickWays(ways, { text: !noText, email: !noEmail });
+  // Why a way they prefer wasn't used; and, when nothing can go at all, why the other way couldn't stand in.
+  const stuck = !text && !email;
+  const notes = [(ways.text || stuck) && noText && `not by text: ${noText}`, (ways.email || stuck) && noEmail && `not by email: ${noEmail}`].filter((x): x is string => !!x);
+  // `setup`: the email couldn't go because of the server, not the customer (so nothing sent is a failure, not a skip).
+  return { call: false, text, email, emailTo: noEmail ? null : address, notes, setup: !!address && !cust.emailOptOutAt && !!noEmail };
+}
+/** Whether a step will send a text (so it waits for 9 AM–6 PM): a text action, or a message to a customer whose preferred contact makes it a text. */
+async function willText(act: AutomationAction, run: Run, companyId: string) {
+  if (isTextAction(act.action)) return true;
+  if (!actionDef(act.action)?.preferred || !run.customerId) return false;
+  const [cust] = await db.select().from(customers).where(eq(customers.id, run.customerId));
+  return !!cust && (await messagePlan(companyId, cust, await contextFor(run))).text;
+}
+
 type Outcome = { status: "done" | "skipped" | "failed"; detail: string };
 
 /** Does one action; says what happened. */
@@ -498,6 +528,13 @@ export async function doAction(a: Automation, run: Run, act: AutomationAction, c
   if (def.channel) {
     if (!tpl) return { status: "failed", detail: act.templateId ? "Its template was deleted" : "No template is chosen" };
     if (tpl.channel !== def.channel) return { status: "failed", detail: `"${tpl.name}" is ${tpl.channel === "email" ? "an email" : "a text"} template` };
+  }
+  const [textTpl] = def.preferred && act.textTemplateId ? await db.select().from(templates).where(and(eq(templates.id, act.textTemplateId), eq(templates.companyId, a.companyId))) : [];
+  if (def.preferred) {
+    if (!tpl) return { status: "failed", detail: act.templateId ? "Its email template was deleted" : "No email template is chosen" };
+    if (!textTpl) return { status: "failed", detail: act.textTemplateId ? "Its text template was deleted" : "No text template is chosen" };
+    if (tpl.channel !== "email") return { status: "failed", detail: `"${tpl.name}" is a text template` };
+    if (textTpl.channel !== "text") return { status: "failed", detail: `"${textTpl.name}" is an email template` };
   }
   const [cust] = run.customerId ? await db.select().from(customers).where(eq(customers.id, run.customerId)) : [];
   if (def.to === "customer" && !cust) return { status: "skipped", detail: "No customer" };
@@ -518,6 +555,27 @@ export async function doAction(a: Automation, run: Run, act: AutomationAction, c
         const r = await sendTemplateText({ companyId: a.companyId, template: tpl, ctx, by: null, source: "automation" });
         if (r.skipped) return { status: "skipped", detail: r.skipped };
         return r.sent ? { status: "done", detail: `Message sent to ${customerName(cust)}${r.phone ? ` at ${r.phone}` : ""} successfully` } : { status: "failed", detail: `Text didn't go: ${r.error ?? ""}` };
+      }
+      case "message_customer": {
+        const plan = await messagePlan(a.companyId, cust, ctx);
+        const name = customerName(cust);
+        if (plan.call) return { status: "skipped", detail: `${name} prefers a phone call, so nothing was sent` };
+        const went: string[] = [], notes = [...plan.notes];
+        let broke = plan.setup;
+        if (plan.text) {
+          const r = await sendTemplateText({ companyId: a.companyId, template: textTpl, ctx, by: null, source: "automation" });
+          if (r.sent) went.push(`by text${r.phone ? ` at ${r.phone}` : ""}`);
+          else { notes.push(`not by text: ${r.skipped ?? `it didn't go: ${r.error ?? ""}`}`); broke ||= !r.skipped; }
+        }
+        // An email they prefer; or, when their text didn't go, an email in its place.
+        if (plan.emailTo && (plan.email || (plan.text && !went.length))) {
+          try {
+            const m = await sendTemplateEmail({ companyId: a.companyId, template: tpl, to: plan.emailTo, ctx, keep: { kind: "automation", label: a.name } });
+            went.push(`by email at ${plan.emailTo} ("${m.subject}")`);
+          } catch (e) { notes.push(`not by email: ${(e as Error).message.slice(0, 200)}`); broke = true; }
+        }
+        if (went.length) return { status: "done", detail: `Message sent to ${name} ${went.join(" and ")} successfully${notes.length ? ` (${notes.join("; ")})` : ""}` };
+        return { status: broke ? "failed" : "skipped", detail: `Nothing was sent (${notes.join("; ") || "no way to reach them"})` };
       }
       case "email_admin": case "email_employee": {
         if (!emailTransport()) return { status: "failed", detail: "Email isn't set up on this server" };
@@ -620,7 +678,7 @@ async function processStep(step: Step, run: Run, a: Automation, co: Co, now: Dat
     const problem = await subjectProblem(run);
     if (problem) { await mark({ status: "skipped", detail: problem }); await finishIfDone(run.id, now); return; }
   }
-  if (isText(step.action)) {
+  if (await willText(step.action, run, a.companyId)) {
     const later = textTime(now, co.tz);
     if (later) { await db.update(automationSteps).set({ dueAt: later }).where(eq(automationSteps.id, step.id)); return; }
   }
@@ -721,8 +779,15 @@ export async function reviewCount(companyId: string) {
 /** What a waiting action will say (for Review): the template filled in for this run. */
 export async function previewStep(step: Step, run: Run) {
   const act = step.action;
-  if (!act.templateId) return null;
-  const [tpl] = await db.select().from(templates).where(eq(templates.id, act.templateId));
+  // A message by preferred contact: the text when that's all this customer will get, else the email.
+  let templateId = act.templateId;
+  if (actionDef(act.action)?.preferred && act.textTemplateId && run.customerId) {
+    const [cust] = await db.select().from(customers).where(eq(customers.id, run.customerId));
+    const plan = cust ? await messagePlan(step.companyId, cust, await contextFor(run)) : null;
+    if (plan?.text && !plan.email) templateId = act.textTemplateId;
+  }
+  if (!templateId) return null;
+  const [tpl] = await db.select().from(templates).where(eq(templates.id, templateId));
   if (!tpl) return null;
   const vars = await templateVars(step.companyId, await contextFor(run));
   return tpl.channel === "email"

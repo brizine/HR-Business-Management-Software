@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { and, eq, isNull } from "drizzle-orm";
-import { billToEmail, formatAddress } from "@crewdesk/shared";
+import { billToEmail, contactText, contactWays, formatAddress } from "@crewdesk/shared";
 import { db } from "../db";
 import { properties, propertyAssignments } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
@@ -32,6 +32,8 @@ const routes: FastifyPluginAsync = async (app) => {
     return {
       stripe: !!(await stripeConfig(companyId)), emailReady: !!emailTransport(), texting: !!(await textingConfig(companyId)),
       email: billToEmail(c), mobile: textNumberFor(c), textOptOut: !!c.textOptOutAt, autopay: c.autopay,
+      // Their preferred contact (or how their invoices go): what the box starts ticked on.
+      prefers: { ...contactWays(c), label: contactText(c) },
       // A property with its own card, or its own bill to email, can be sent a link of its own: the card saved is for it alone.
       properties: props.filter(({ p }) => !!p.paymentMethodId || !!p.billingEmail).map(({ p }) => ({ id: p.id, address: formatAddress(p) || p.name || "Property", email: billToEmail(c, p) })),
     };

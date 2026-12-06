@@ -30,7 +30,7 @@ const defOf = (a: AutomationInput): AutomationDef => {
 /** Checks the templates, people, tags, categories, services and next automation it uses are this company's (and the right kind). */
 async function checkRefs(companyId: string, def: AutomationDef, selfId?: string) {
   const acts = allActions(def);
-  const tplIds = [...new Set(acts.map((s) => s.templateId).filter((x): x is string => !!x))];
+  const tplIds = [...new Set(acts.flatMap((s) => [s.templateId, s.textTemplateId]).filter((x): x is string => !!x))];
   const tpls = new Map((tplIds.length ? await db.select({ id: templates.id, channel: templates.channel, name: templates.name }).from(templates).where(and(eq(templates.companyId, companyId), inArray(templates.id, tplIds))) : []).map((t) => [t.id, t]));
   for (const act of acts) {
     if (!act.templateId) continue;
@@ -38,6 +38,15 @@ async function checkRefs(companyId: string, def: AutomationDef, selfId?: string)
     const want = actionOf(act.action);
     if (!t) throw new HttpError(400, `${want.label}: that template doesn't exist`);
     if (want.channel && t.channel !== want.channel) throw new HttpError(400, `${want.label}: choose ${want.channel === "email" ? "an email" : "a text"} template ("${t.name}" is ${t.channel === "email" ? "an email" : "a text"})`);
+    if (want.preferred && t.channel !== "email") throw new HttpError(400, `${want.label}: choose an email template for its Email Template ("${t.name}" is a text)`);
+  }
+  // A message by preferred contact holds a text template as well.
+  for (const act of acts) {
+    if (!act.textTemplateId) continue;
+    const t = tpls.get(act.textTemplateId);
+    const want = actionOf(act.action);
+    if (!t) throw new HttpError(400, `${want.label}: that text template doesn't exist`);
+    if (t.channel !== "text") throw new HttpError(400, `${want.label}: choose a text template for its Text Template ("${t.name}" is an email)`);
   }
   const same = async (ids: string[], q: (ids: string[]) => Promise<{ id: string }[]>, what: string) => {
     const u = [...new Set(ids)];
@@ -65,7 +74,7 @@ function cleaned(a: AutomationInput): AutomationInput {
   const act = (x: AutomationAction, keepWait: boolean): AutomationAction => {
     const d = actionOf(x.action);
     return {
-      waitMinutes: keepWait ? x.waitMinutes : 0, action: x.action, templateId: d.channel ? x.templateId : null,
+      waitMinutes: keepWait ? x.waitMinutes : 0, action: x.action, templateId: d.channel || d.preferred ? x.templateId : null, textTemplateId: d.preferred ? x.textTemplateId ?? null : null,
       employeeIds: d.to === "employee" ? x.employeeIds : [], tagId: d.needs === "tag" ? x.tagId : null, todoTitle: d.needs === "todo" ? x.todoTitle : null,
     };
   };
@@ -432,7 +441,7 @@ export async function importHomeworks(companyId: string, by: string, b: Automati
     const d = actionOf(key);
     return {
       waitMinutes: x.instant ? 0 : x.days * 1440 + x.hours * 60 + x.minutes, action: key,
-      templateId: d.channel ? template(d.channel, d.channel === "email" ? x.email : x.text) : null,
+      templateId: d.channel ? template(d.channel, d.channel === "email" ? x.email : x.text) : null, textTemplateId: null,
       employeeIds: d.to === "employee" ? person(x.employee) : [], tagId: d.needs === "tag" ? await tagId(pickText(x.tag)) : null,
       todoTitle: d.needs === "todo" ? (x.title?.trim() || null) : null,
     };
@@ -493,7 +502,7 @@ export async function importHomeworks(companyId: string, by: string, b: Automati
     const def: AutomationDef = {
       kind: "simple", trigger: trig!, runAt, delayMinutes: d.param === "datetime" || delay.daysBefore != null ? 0 : delay.delayMinutes, daysBefore: d.param === "datetime" ? null : delay.daysBefore,
       action: {
-        waitMinutes: 0, action: actKey, templateId: ad.channel ? template(ad.channel, ad.channel === "email" ? h.emailTemplate : h.textTemplate) : null,
+        waitMinutes: 0, action: actKey, templateId: ad.channel ? template(ad.channel, ad.channel === "email" ? h.emailTemplate : h.textTemplate) : null, textTemplateId: null,
         employeeIds: ad.to === "employee" ? person(h.employee) : [], tagId: ad.needs === "tag" ? await tagId(pickText(h.actionTag)) : null, todoTitle: null,
       },
       subAction, subAutomationId: null, subDelayMinutes: subAction === "run_automation" ? homeworksDelay(h.subDelay?.value).delayMinutes : 0,

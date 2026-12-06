@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
-  RUN_TIMES, SIMPLE_ACTION_KEYS, SIMPLE_TRIGGER_ORDER, SUB_ACTIONS, SUB_DELAYS, actionLabel, automationProblems, describeRunTime, isTextAction, parseRunTime, runTimeOptions,
+  RUN_TIMES, SIMPLE_ACTION_KEYS, SIMPLE_TRIGGER_ORDER, SUB_ACTIONS, SUB_DELAYS, actionLabel, automationProblems, describeRunTime, mayText, parseRunTime, runTimeOptions,
   runTimeValue, triggerDef, triggerLabel,
   type ActionKey, type AutomationCond, type AutomationDef, type SubAction,
 } from "@crewdesk/shared";
@@ -12,7 +12,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import {
-  ConfirmDialog, CondParam, Field, HwToggle, IconButton, PLEASE, Pager, PickOne, RetryRules, TagBox, TemplateSelect, TextHours, TriggerNote, TriggerSelect, actionOf, blankCond, hwDate,
+  ConfirmDialog, CondParam, Field, HwToggle, IconButton, PLEASE, Pager, PickOne, RetryRules, TagBox, PreferredNote, TemplateSelect, TextHours, TriggerNote, TriggerSelect, actionOf, blankCond, hwDate,
   useAutomationOptions, type Automation, type Options,
 } from "@/components/automation-bits";
 
@@ -220,17 +220,17 @@ export function AutomationsTab({ edit, isNew }: { edit: string | null; isNew: bo
 /* ───────────── Add / edit an automation ───────────── */
 
 type Form = {
-  name: string; trigger: AutomationCond; runAt: string | null; runTime: string; action: ActionKey | ""; templateId: string | null; employeeId: string; tagId: string | null;
+  name: string; trigger: AutomationCond; runAt: string | null; runTime: string; action: ActionKey | ""; templateId: string | null; textTemplateId: string | null; employeeId: string; tagId: string | null;
   subAction: SubAction; subAutomationId: string | null; subDelay: string; review: boolean; description: string; labels: string[];
 };
 
 function AutomationForm({ automation, o, onDone }: { automation: Automation | null; o: Options; onDone: () => void }) {
   const d = automation?.def.kind === "simple" ? automation.def : null;
   const [f, setF] = useState<Form>(d && automation ? {
-    name: automation.name, trigger: d.trigger, runAt: d.runAt, runTime: runTimeValue(d.trigger.key, d), action: d.action.action, templateId: d.action.templateId, employeeId: d.action.employeeIds[0] ?? "",
+    name: automation.name, trigger: d.trigger, runAt: d.runAt, runTime: runTimeValue(d.trigger.key, d), action: d.action.action, templateId: d.action.templateId, textTemplateId: d.action.textTemplateId ?? null, employeeId: d.action.employeeIds[0] ?? "",
     tagId: d.action.tagId, subAction: d.subAction, subAutomationId: d.subAutomationId, subDelay: d.subAction === "run_automation" ? String(d.subDelayMinutes) : "", review: automation.review,
     description: automation.description ?? "", labels: automation.labels,
-  } : { name: "", trigger: blankCond(), runAt: null, runTime: "", action: "", templateId: null, employeeId: "", tagId: null, subAction: "none", subAutomationId: null, subDelay: "", review: false, description: "", labels: [] });
+  } : { name: "", trigger: blankCond(), runAt: null, runTime: "", action: "", templateId: null, textTemplateId: null, employeeId: "", tagId: null, subAction: "none", subAutomationId: null, subDelay: "", review: false, description: "", labels: [] });
   const [tried, setTried] = useState(false);
   const { busy, error, run } = useAction();
   const set = (p: Partial<Form>) => setF({ ...f, ...p });
@@ -242,7 +242,7 @@ function AutomationForm({ automation, o, onDone }: { automation: Automation | nu
   const payload = () => ({
     kind: "simple" as const, name: f.name.trim(), description: f.description.trim() || null, labels: f.labels, enabled: automation ? automation.enabled : true, review: f.review,
     trigger: f.trigger, runAt: certain ? f.runAt : null, delayMinutes: rt?.delayMinutes ?? 0, daysBefore: rt?.daysBefore ?? null,
-    action: { waitMinutes: 0, action: f.action as ActionKey, templateId: f.templateId, employeeIds: f.employeeId ? [f.employeeId] : [], tagId: f.tagId, todoTitle: null },
+    action: { waitMinutes: 0, action: f.action as ActionKey, templateId: f.templateId, textTemplateId: f.textTemplateId, employeeIds: f.employeeId ? [f.employeeId] : [], tagId: f.tagId, todoTitle: null },
     subAction: f.subAction, subAutomationId: f.subAutomationId, subDelayMinutes: Number(f.subDelay || 0),
   });
   const problems: string[] = [];
@@ -291,7 +291,7 @@ function AutomationForm({ automation, o, onDone }: { automation: Automation | nu
         </Field>
       )}
       <Field label="Action" required>
-        <select value={f.action} onChange={(e) => set({ action: e.target.value as ActionKey | "", templateId: null, tagId: null, employeeId: "" })} aria-label="Action">
+        <select value={f.action} onChange={(e) => set({ action: e.target.value as ActionKey | "", templateId: null, textTemplateId: null, tagId: null, employeeId: "" })} aria-label="Action">
           <option value="">{PLEASE}</option>
           {SIMPLE_ACTION_KEYS.map((k) => <option key={k} value={k}>{actionLabel(k, true)}</option>)}
         </select>
@@ -299,7 +299,14 @@ function AutomationForm({ automation, o, onDone }: { automation: Automation | nu
       {ad?.to === "employee" && <Field label="Employee" required><PickOne label="Employee" items={o.employees} value={f.employeeId} onChange={(employeeId) => set({ employeeId })} /></Field>}
       {ad?.channel === "text" && <Field label="Text Template" required><TemplateSelect channel="text" value={f.templateId} o={o} onChange={(templateId) => set({ templateId })} /></Field>}
       {ad?.channel === "email" && <Field label="Email Template" required><TemplateSelect channel="email" value={f.templateId} o={o} onChange={(templateId) => set({ templateId })} /></Field>}
-      {f.action && isTextAction(f.action) && <TextHours />}
+      {ad?.preferred && (
+        <>
+          <Field label="Text Template" required><TemplateSelect channel="text" value={f.textTemplateId} o={o} onChange={(textTemplateId) => set({ textTemplateId })} /></Field>
+          <Field label="Email Template" required><TemplateSelect channel="email" value={f.templateId} o={o} onChange={(templateId) => set({ templateId })} /></Field>
+          <PreferredNote />
+        </>
+      )}
+      {f.action && mayText(f.action) && <TextHours />}
       {ad?.needs === "invoice" && <RetryRules />}
       {ad?.needs === "tag" && (
         <>

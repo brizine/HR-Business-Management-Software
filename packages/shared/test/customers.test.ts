@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contactChannel, contactName, contactPhone, customerName, customerSchema, dayBefore, formatAddress, lawnTotal, propertyContactSchema, propertySchema } from "../src/customers";
+import { contactChannel, contactName, contactPhone, contactText, contactWays, customerName, customerSchema, customerUpdateSchema, dayBefore, formatAddress, lawnTotal, pickWays, propertyContactSchema, propertySchema } from "../src/customers";
 
 describe("customers", () => {
   it("names commercial and HOA accounts by company, people by name", () => {
@@ -21,6 +21,45 @@ describe("customers", () => {
     expect(issues({ lastName: "Doe", delivery: ["paper", "text"] })).toEqual(expect.arrayContaining(["billingStreet", "phone"]));
     expect(issues({ kind: "commercial", firstName: "Sam", email: "a@b.co" })).toContain("companyName");
     expect(issues({ lastName: "Doe", email: "a@b.co", billingZip: "7306" })).toContain("billingZip");
+  });
+
+  it("preferred contact: what they chose; nothing chosen follows how their invoices go", () => {
+    // Their own choice, whatever their invoices do.
+    expect(contactWays({ preferredContact: ["email"], delivery: ["text"] })).toEqual({ text: false, email: true, call: false, chosen: true });
+    expect(contactWays({ preferredContact: ["text", "call"], delivery: ["paper"] })).toEqual({ text: true, email: false, call: true, chosen: true });
+    expect(contactWays({ preferredContact: ["call"], delivery: ["email"] })).toEqual({ text: false, email: false, call: true, chosen: true });
+    // Nothing chosen: as their invoices are sent; someone on paper only gets a text when there's a phone, else an email.
+    expect(contactWays({ preferredContact: [], delivery: ["text", "email"] })).toEqual({ text: true, email: true, call: false, chosen: false });
+    expect(contactWays({ delivery: ["email", "paper"] })).toEqual({ text: false, email: true, call: false, chosen: false });
+    expect(contactWays({ delivery: ["paper"], phone: "(405) 555-0100" })).toMatchObject({ text: true, email: false });
+    expect(contactWays({ delivery: ["paper"] })).toMatchObject({ text: false, email: true });
+    expect(contactText({ preferredContact: ["email", "text"] })).toBe("Text, Email");
+    expect(contactText({ preferredContact: ["call"] })).toBe("Phone call");
+    expect(contactText({ delivery: ["text"] })).toBe("Text (as invoices are sent)");
+  });
+
+  it("preferred contact: the way they prefer goes when it can; when it can't, the other one does", () => {
+    const both = { text: true, email: true };
+    expect(pickWays({ text: true, email: false }, both)).toEqual({ text: true, email: false });
+    expect(pickWays({ text: true, email: true }, both)).toEqual({ text: true, email: true });
+    expect(pickWays({ text: true, email: true }, { text: false, email: true })).toEqual({ text: false, email: true });
+    // They prefer a text but can't be texted (no mobile, STOP, texting not connected): the email in its place.
+    expect(pickWays({ text: true, email: false }, { text: false, email: true })).toEqual({ text: false, email: true });
+    expect(pickWays({ text: false, email: true }, { text: true, email: false })).toEqual({ text: true, email: false });
+    expect(pickWays({ text: true, email: false }, { text: false, email: false })).toEqual({ text: false, email: false });
+  });
+
+  it("preferred contact on the form: optional, in a fixed order, and each way needs somewhere to go", () => {
+    const base = { lastName: "Doe", email: "a@b.co", phone: "4055550100" };
+    // Left out: not touched (so other screens that save a customer don't clear it).
+    expect(customerUpdateSchema.parse(base).preferredContact).toBeUndefined();
+    expect(customerUpdateSchema.parse({ ...base, preferredContact: [] }).preferredContact).toEqual([]);
+    expect(customerSchema.parse({ ...base, preferredContact: ["call", "email", "text"] }).preferredContact).toEqual(["text", "email", "call"]);
+    expect(customerSchema.safeParse({ ...base, preferredContact: ["fax"] }).success).toBe(false);
+    const issues = (input: object) => { const r = customerSchema.safeParse(input); return r.success ? [] : r.error.issues.map((i) => i.message); };
+    expect(issues({ lastName: "Doe", billingStreet: "1 Main St", preferredContact: ["email"] })).toContain("Preferred contact by email needs an email address");
+    expect(issues({ lastName: "Doe", email: "a@b.co", preferredContact: ["call"] })).toContain("Preferred contact by text or phone call needs a phone number");
+    expect(issues({ lastName: "Doe", email: "a@b.co", altPhone: "4055550111", preferredContact: ["call"] })).toEqual([]);
   });
 
   it("properties: address required; lawn total from front and back", () => {

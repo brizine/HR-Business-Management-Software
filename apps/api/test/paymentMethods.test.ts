@@ -548,7 +548,7 @@ describe("cards and bank accounts on file", () => {
     await call("PUT", `/customers/${ID.lia}/preferred-payment`, "owner", { preferredPayment: "check" });
     // Managers in Customers & billing only; the box is told where it can go.
     expect((await call("GET", `/customers/${ID.lia}/card-link`, null)).status).toBe(401);
-    expect((await call("GET", `/customers/${ID.lia}/card-link`, "office")).body).toEqual({ stripe: true, emailReady: true, texting: false, email: email("lia"), mobile: null, textOptOut: false, autopay: false, properties: [] });
+    expect((await call("GET", `/customers/${ID.lia}/card-link`, "office")).body).toEqual({ stripe: true, emailReady: true, texting: false, email: email("lia"), mobile: null, textOptOut: false, autopay: false, properties: [], prefers: { text: false, email: true, call: false, chosen: false, label: "Email (as invoices are sent)" } });
     expect((await call("POST", `/customers/${ID.lia}/card-link`, "office", { via: ["email"], emailTo: "not an address" })).status).toBe(400);
 
     // Emailed: Crewdesk's own wording, with the customer's own link, and it's kept with their emails.

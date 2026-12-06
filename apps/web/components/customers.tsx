@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
-  CUSTOMER_KIND_LABELS, CUSTOMER_KINDS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES, TAG_COLORS, customDefault, defaultDelivery, followPropertyTotal, formatPhoneTyping,
+  CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KIND_LABELS, CUSTOMER_KINDS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES, TAG_COLORS, customDefault, defaultDelivery, followPropertyTotal, formatPhoneTyping,
   type CustomerContactInput, type CustomValues,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -91,6 +91,8 @@ export interface CustomerFormValue {
   /** Bill to email: invoices, receipts and billing notices go here (blank: `email`). */
   billingEmail: string;
   billingStreet: string; billingCity: string; billingState: string; billingZip: string; delivery: string[]; source: string;
+  /** Preferred contact for everything that isn't an invoice or estimate; none: it follows `delivery`. */
+  preferredContact: string[];
   poRequired: boolean; notes: string; status: string; tagIds: string[]; contacts: CustomerContactInput[];
   custom: CustomValues; newRecord: boolean;
   /** A new customer's delivery follows what's entered (text with a cell phone, else email, else paper) until someone ticks a box. */
@@ -103,7 +105,7 @@ export function customerFormValue(c?: any): CustomerFormValue {
   return {
     kind: c?.kind ?? "residential", firstName: blank(c?.firstName), lastName: blank(c?.lastName), companyName: blank(c?.companyName),
     email: blank(c?.email), billingEmail: blank(c?.billingEmail), phone: blank(c?.phone), altPhone: blank(c?.altPhone), billingStreet: blank(c?.billingStreet),
-    billingCity: blank(c?.billingCity), billingState: c?.billingState ?? "OK", billingZip: blank(c?.billingZip), delivery: c?.delivery ?? defaultDelivery({}),
+    billingCity: blank(c?.billingCity), billingState: c?.billingState ?? "OK", billingZip: blank(c?.billingZip), delivery: c?.delivery ?? defaultDelivery({}), preferredContact: c?.preferredContact ?? [],
     source: blank(c?.source), poRequired: !!c?.poRequired, notes: blank(c?.notes), status: c?.status === "lead" ? "lead" : "active",
     tagIds: c?.tagIds ?? [], contacts: (c?.contacts ?? []).map((k: any) => ({ name: k.name, relation: k.relation ?? "", email: k.email ?? "", phone: k.phone ?? "", getsInvoices: !!k.getsInvoices })),
     custom: c?.custom ?? {}, newRecord: !c, deliveryAuto: !c,
@@ -176,6 +178,16 @@ export function CustomerFields({ value, onChange, tags, showStatus }: { value: C
         {value.kind !== "residential" && (
           <label className="check"><input type="checkbox" checked={value.poRequired} onChange={(e) => set({ poRequired: e.target.checked })} /> Needs a PO number on invoices</label>
         )}
+      </fieldset>
+      <fieldset className="checks">
+        <legend>Preferred contact <span className="muted">(for everything else: notices and automations)</span></legend>
+        {CONTACT_METHODS.map((m) => (
+          <label key={m} className="check">
+            <input type="checkbox" checked={value.preferredContact.includes(m)} onChange={(e) => set({ preferredContact: e.target.checked ? [...value.preferredContact, m] : value.preferredContact.filter((x) => x !== m) })} />
+            {CONTACT_LABELS[m]}
+          </label>
+        ))}
+        {!value.preferredContact.length && <span className="muted">Nothing ticked: messages go the way their invoices do.</span>}
       </fieldset>
       <fieldset className="contacts">
         <legend>Sales tax</legend>

@@ -3,8 +3,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
 import {
-  CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, customerName, statusWord, PROPERTY_ROLE_LABELS,
-  formatAddress, formatCustomValue, formatPhone, formatPhoneTyping, type CustomerKind, type DeliveryMethod, type NotifyBefore, type PropertyRole,
+  CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, customerName, statusWord, PROPERTY_ROLE_LABELS,
+  formatAddress, formatCustomValue, formatPhone, formatPhoneTyping, type ContactMethod, type CustomerKind, type DeliveryMethod, type NotifyBefore, type PropertyRole,
 } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -301,6 +301,16 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
       onSaved();
     });
   };
+  // Preferred contact works the same way; nothing ticked means messages go the way their invoices do.
+  const contact: string[] = (editing ? editing.preferredContact : c.preferredContact) ?? [];
+  const tickContact = (m: ContactMethod, on: boolean) => {
+    const next = on ? [...contact, m] : contact.filter((x) => x !== m);
+    if (editing) return set({ preferredContact: next });
+    act.run(async () => {
+      await api(`/customers/${c.id}`, { method: "PUT", body: { ...customerBody(customerFormValue(c)), preferredContact: next } });
+      onSaved();
+    });
+  };
   const notify = (v: NotifyBefore) => act.run(async () => { await api(`/waitlist/customer/${c.id}`, { method: "PUT", body: { notifyBefore: v } }); onSaved(); });
   const exempt = (on: boolean) => act.run(async () => {
     await api("/waitlist/card-exempt", { method: "PUT", body: { customerId: c.id, exempt: on, reason: on ? reason : undefined } });
@@ -359,6 +369,15 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
               <label key={m} className="check"><input type="checkbox" disabled={act.busy || (!active && !editing)} checked={delivery.includes(m)} onChange={(e) => tickDelivery(m, e.target.checked)} /> {DELIVERY_LABELS[m]}</label>
             ))}
           </div>
+        </div>
+        <div className="prop-item" aria-label="Preferred contact">
+          <div className="prop-label" title="How they'd rather hear from you about anything that isn't an invoice or estimate. Automations with a &quot;Message Customer&quot; step and the Set up autopay link follow it.">Preferred contact</div>
+          <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+            {CONTACT_METHODS.map((m) => (
+              <label key={m} className="check"><input type="checkbox" disabled={act.busy || (!active && !editing)} checked={contact.includes(m)} onChange={(e) => tickContact(m, e.target.checked)} /> {CONTACT_LABELS[m]}</label>
+            ))}
+          </div>
+          {!contact.length && <div className="muted" style={{ fontSize: 13 }}>Nothing ticked: as their invoices are sent.</div>}
         </div>
         <div className="prop-item" aria-label="Pre Visit Notification">
           <label className="prop-label" htmlFor="cust-notify">Pre Visit Notification</label>

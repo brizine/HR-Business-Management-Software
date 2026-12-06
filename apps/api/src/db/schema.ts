@@ -1386,6 +1386,8 @@ export const customers = pgTable(
     billingZip: text("billing_zip"),
     /** Any of "email", "paper", "text". */
     delivery: text("delivery").array().notNull().default(sql`ARRAY['email']::text[]`),
+    /** Preferred contact for messages that aren't an invoice or estimate: any of "text", "email", "call". Empty: it follows `delivery`. */
+    preferredContact: text("preferred_contact").array().notNull().default(sql`'{}'::text[]`),
     source: text("source"),
     poRequired: boolean("po_required").notNull().default(false),
     /** Sales tax: exempt customers pay none (with their exemption certificate number); or their own rate. */

@@ -143,6 +143,13 @@ export const RetryRules = () => (
   </div>
 );
 export const TextHours = () => <div className="hw-alert" role="note">TEXT will be sent only between <b>09:00 AM</b> to <b>06:00 PM</b></div>;
+/** Under "Message Customer (Preferred Contact)": what decides which of its two templates a customer gets. */
+export const PreferredNote = () => (
+  <div className="hw-alert" role="note">
+    Each customer gets this by their <b>Preferred contact</b> (on Customer Info): the text, the email, or both. Nothing chosen there: the way their invoices are sent.
+    When that way can&apos;t be used (no mobile number, a STOP reply, no email address), the other one goes in its place. A customer who prefers a <b>phone call</b> is sent nothing.
+  </div>
+);
 
 /** Homeworks' Tags box on an automation ("add a tag"): words to find it by. */
 export function TagBox({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {

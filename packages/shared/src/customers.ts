@@ -27,6 +27,14 @@ export const DELIVERY_METHODS = ["text", "email", "paper"] as const;
 export type DeliveryMethod = (typeof DELIVERY_METHODS)[number];
 export const DELIVERY_LABELS: Record<DeliveryMethod, string> = { email: "Email", paper: "Paper (mail)", text: "Text" };
 
+/**
+ * Preferred contact: how a customer would rather hear from the company about anything that isn't an invoice
+ * or estimate (any of them). Nothing chosen: it follows how their invoices are sent.
+ */
+export const CONTACT_METHODS = ["text", "email", "call"] as const;
+export type ContactMethod = (typeof CONTACT_METHODS)[number];
+export const CONTACT_LABELS: Record<ContactMethod, string> = { text: "Text", email: "Email", call: "Phone call" };
+
 export const PROPERTY_ROLES = ["bill_to", "resident"] as const;
 export type PropertyRole = (typeof PROPERTY_ROLES)[number];
 export const PROPERTY_ROLE_LABELS: Record<PropertyRole, string> = { bill_to: "Bill-to", resident: "Resident" };
@@ -88,6 +96,8 @@ const customerFields = z.object({
   billingZip: zip,
   /** Left out: defaultDelivery (text when there's a cell phone). */
   delivery: z.array(z.enum(DELIVERY_METHODS)).min(1, "Choose how invoices are sent").max(3).default(["text"]),
+  /** Preferred contact (see CONTACT_METHODS). Left out: unchanged (nothing chosen for a new customer); []: follows invoice delivery. */
+  preferredContact: z.array(z.enum(CONTACT_METHODS)).max(3).transform((v) => CONTACT_METHODS.filter((m) => v.includes(m))).optional(),
   /** How they heard about ProSpray. */
   source: optText(100),
   /** Commercial accounts that need a PO number on every invoice. */
@@ -127,6 +137,36 @@ export function billToEmail(c: { email?: string | null; billingEmail?: string | 
   const v = (s?: string | null) => s?.trim() || null;
   return v(p?.billingEmail) ?? v(c.billingEmail) ?? v(c.email);
 }
+/**
+ * How to reach a customer with a message that isn't an invoice or estimate. Their preferred contact when
+ * they've chosen one; otherwise the way their invoices go (text, email or both), and for a customer on paper
+ * only, a text when there's a phone number, else an email. `call` alone means they'd rather be phoned, so
+ * nothing should be sent to them unasked. `chosen` says whether it's their own choice or the fallback.
+ */
+export function contactWays(c: { preferredContact?: readonly string[] | null; delivery?: readonly string[] | null; phone?: string | null; altPhone?: string | null }): { text: boolean; email: boolean; call: boolean; chosen: boolean } {
+  const pref = (c.preferredContact ?? []).filter((m) => (CONTACT_METHODS as readonly string[]).includes(m));
+  if (pref.length) return { text: pref.includes("text"), email: pref.includes("email"), call: pref.includes("call"), chosen: true };
+  const d = c.delivery ?? [];
+  const text = d.includes("text"), email = d.includes("email");
+  if (text || email) return { text, email, call: false, chosen: false };
+  const phone = !!(c.phone?.trim() || c.altPhone?.trim());
+  return { text: phone, email: !phone, call: false, chosen: false };
+}
+/**
+ * Which of a text and an email to send: the ways they prefer that can be used right now, and when none of
+ * those can, the other one, so the message still reaches them.
+ */
+export function pickWays(ways: { text: boolean; email: boolean }, can: { text: boolean; email: boolean }): { text: boolean; email: boolean } {
+  const text = ways.text && can.text, email = ways.email && can.email;
+  if (text || email) return { text, email };
+  return !ways.email && can.email ? { text: false, email: true } : { text: !ways.text && can.text, email: false };
+}
+/** "Text", "Text, Email", "Phone call"; or what it follows when nothing is chosen: "Text (as invoices are sent)". */
+export function contactText(c: Parameters<typeof contactWays>[0]): string {
+  const w = contactWays(c);
+  const list = CONTACT_METHODS.filter((m) => w[m]).map((m) => CONTACT_LABELS[m]).join(", ");
+  return w.chosen ? list : `${list} (as invoices are sent)`;
+}
 const withDelivery = (v: unknown) =>
   v && typeof v === "object" && !Array.isArray(v) && (v as { delivery?: unknown }).delivery === undefined ? { ...v, delivery: defaultDelivery(v) } : v;
 
@@ -137,6 +177,8 @@ function checkCustomer(c: z.infer<typeof customerFields>, ctx: z.RefinementCtx) 
   if (c.delivery.includes("email") && !c.email && !c.billingEmail) ctx.addIssue({ code: "custom", path: ["email"], message: "Email delivery needs an email address" });
   if (c.delivery.includes("text") && !c.phone) ctx.addIssue({ code: "custom", path: ["phone"], message: "Text delivery needs a phone number" });
   if (c.delivery.includes("paper") && !c.billingStreet) ctx.addIssue({ code: "custom", path: ["billingStreet"], message: "Paper delivery needs a billing address" });
+  if (c.preferredContact?.includes("email") && !c.email && !c.billingEmail) ctx.addIssue({ code: "custom", path: ["email"], message: "Preferred contact by email needs an email address" });
+  if ((c.preferredContact?.includes("text") || c.preferredContact?.includes("call")) && !c.phone && !c.altPhone) ctx.addIssue({ code: "custom", path: ["phone"], message: "Preferred contact by text or phone call needs a phone number" });
 }
 
 const propertyFields = z.object({
