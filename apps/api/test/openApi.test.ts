@@ -113,9 +113,15 @@ describe("API keys", () => {
     expect(props.body.data[0]).toMatchObject({ address: "5 Elm St, Norman, OK 73069", billTo: { id: ID.lee } });
     expect((await api("GET", `/properties/${props.body.data[0].id}`, K.zap)).body.people[0]).toMatchObject({ customerId: ID.lee });
     expect((await api("GET", "/tags", K.zap)).body.data.map((t: any) => t.name)).toEqual(expect.arrayContaining(["HOA", "Commercial"]));
-    // Each change is logged with the key.
-    const log = await call("GET", "/developer/activity", "owner");
-    expect(log.body.map((a: any) => `${a.method} ${a.path.replace(/[0-9a-f-]{36}/, "<id>")}`)).toEqual(expect.arrayContaining(["POST /v1/customers", "POST /v1/customers/<id>/tags", "DELETE /v1/customers/<id>/tags/HOA"]));
+    // Each change is logged with the key. The entry is written once the answer has gone out, so give it a moment.
+    const want = ["POST /v1/customers", "POST /v1/customers/<id>/tags", "DELETE /v1/customers/<id>/tags/HOA"];
+    let log = await call("GET", "/developer/activity", "owner");
+    const lines = () => log.body.map((a: any) => `${a.method} ${a.path.replace(/[0-9a-f-]{36}/, "<id>")}`);
+    for (let i = 0; i < 50 && !want.every((w) => lines().includes(w)); i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      log = await call("GET", "/developer/activity", "owner");
+    }
+    expect(lines()).toEqual(expect.arrayContaining(want));
     expect(log.body[0].key).toBe("Zapier");
   });
 
