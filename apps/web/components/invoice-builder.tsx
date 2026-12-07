@@ -10,6 +10,7 @@ import { API_URL, api, apiBlob, fmtDateTime } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ColorInput, Glyph, Segmented, Stepper } from "./email-builder";
 import { Grip, useDragOrder } from "./drag-order";
+import { QrCode } from "./qr";
 import { ErrorBox } from "./ui";
 
 /**
@@ -34,7 +35,7 @@ type Data = {
   invoice: {
     number: number | null; issueDate: string; dueDate: string; poNumber: string | null; notes: string | null; subtotalCents: number; discountCents: number; totalCents: number; paidCents: number;
     termsDays: number; taxCents?: number; taxName?: string; customerName: string; billTo: string[]; serviceAddress: string | null; customerNumber: number; lines: Line[];
-    creditedCents?: number; credits?: { number: number; amountCents: number }[]; payOnline?: string | null; previousBalanceCents?: number; serviceDates?: string[];
+    creditedCents?: number; credits?: { number: number; amountCents: number }[]; payOnline?: string | null; payUrl?: string | null; previousBalanceCents?: number; serviceDates?: string[];
     fields?: Record<string, string>; vars?: Record<string, string>;
   };
 };
@@ -449,10 +450,21 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
             <div style={{ ...text(8.5, { color: MUTED }), height: u(11) }}>{l.stub.mailLabel}</div>
             <div style={{ ...text(10), height: u(12) }}>{c.name}</div>
             {c.lines.map((x) => <div key={x} style={{ ...text(10), height: u(12) }}>{x}</div>)}
-            {l.stub.payOnline && inv.payOnline && <>
-              <div style={{ ...text(8.5, { color: MUTED }), height: u(11), marginTop: u(8) }}>{l.stub.payOnlineLabel}</div>
-              <div style={text(10, { bold: true })}>{inv.payOnline}</div>
-            </>}
+            {l.stub.payOnline && inv.payOnline && (() => {
+              // The QR code prints when there's room under the address for one a phone can read (as on the PDF).
+              const room = H - 0.35 * IN - (st + 26 + 48 + 12 * c.lines.length + 8);
+              const qr = l.stub.qr && inv.payUrl && room >= 46 ? Math.min(64, room) : 0;
+              return (
+                <div style={{ display: "flex", gap: u(4), marginTop: u(8), marginLeft: qr ? u(-4) : 0 }} data-stub-qr={qr ? "1" : undefined}>
+                  {qr > 0 && <QrCode value={inv.payUrl!} size={u(qr)} />}
+                  <div>
+                    <div style={{ ...text(8.5, { color: MUTED }), height: u(11) }}>{l.stub.payOnlineLabel}</div>
+                    <div style={{ ...text(10, { bold: true }), height: u(14) }}>{inv.payOnline}</div>
+                    {qr > 0 && <div style={text(8.5, { color: MUTED })}>{l.stub.qrLabel}</div>}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
           <div style={{ position: "absolute", left: u(W / 2 + 20 - (L - 10)), right: u(10), top: u(26) }}>
             {([["Customer", inv.customerName], ["Customer #", String(inv.customerNumber)], ["Invoice #", inv.number != null ? String(inv.number) : "Draft"], ["Due date", usDate(inv.dueDate)]] as const).map(([label, v]) => (
@@ -844,6 +856,8 @@ export function InvoiceBuilder() {
               <Words label={'"Mail to"'} max={40} value={st.mailLabel} onChange={(mailLabel) => setStub({ mailLabel }, false)} />
               <Toggle label="Say how to pay online" checked={st.payOnline} onChange={(payOnline) => setStub({ payOnline })} title="Shows your portal's address when online payments are connected" />
               {st.payOnline && <Words label="As" max={60} value={st.payOnlineLabel} onChange={(payOnlineLabel) => setStub({ payOnlineLabel }, false)} />}
+              {st.payOnline && <Toggle label="A QR code to pay this invoice" checked={st.qr} onChange={(qr) => setStub({ qr })} title="A phone's camera opens the invoice's own pay page. It prints on invoices that are sent and still owed, when online payments are connected and the stub has room for it" />}
+              {st.payOnline && st.qr && <Words label="Beside it" max={60} value={st.qrLabel} onChange={(qrLabel) => setStub({ qrLabel }, false)} />}
               <Toggle label="A line to write the amount on" checked={st.enclosed} onChange={(enclosed) => setStub({ enclosed })} />
               {st.enclosed && <Words label="Called" max={40} value={st.enclosedLabel} onChange={(enclosedLabel) => setStub({ enclosedLabel }, false)} />}
             </> : <>

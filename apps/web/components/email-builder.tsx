@@ -6,6 +6,7 @@ import {
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
+import { useFieldTags } from "./custom-fields";
 
 /**
  * The email template builder, laid out like the one in Homeworks: a dark bar on top (Actions,
@@ -160,6 +161,7 @@ function ImageField({ value, onChange, label }: { value: string; onChange: (v: s
 }
 
 function Fields({ fields, p, set, block, setBlock }: { fields: Field[]; p: Props; set: (patch: Props) => void; block?: Block; setBlock?: (b: Block) => void }) {
+  const fieldTags = useFieldTags();
   const [more, setMore] = useState<Record<string, boolean>>({});
   return (
     <>
@@ -176,7 +178,7 @@ function Fields({ fields, p, set, block, setBlock }: { fields: Field[]; p: Props
           <div key={i} className="eb-field col">
             <label className="eb-addon"><span>{f.label}</span><input type="text" aria-label={f.label} value={s(p[f.k])} onChange={(e) => set({ [f.k]: e.target.value })} /></label>
             {f.tags && <select className="eb-tagpick" aria-label={`Put a merge tag in ${f.label}`} value="" onChange={(e) => { if (e.target.value) set({ [f.k]: `${s(p[f.k])}${s(p[f.k]) && !s(p[f.k]).endsWith(" ") ? " " : ""}{{${e.target.value}}}` }); }}>
-              <option value="">Merge tags…</option>{TEMPLATE_TAGS.map((t) => <option key={t.tag} value={t.tag}>{t.tag.replace(/_/g, " ")}</option>)}
+              <option value="">Merge tags…</option>{[...TEMPLATE_TAGS, ...fieldTags].map((t) => <option key={t.tag} value={t.tag}>{t.tag.replace(/_/g, " ")}</option>)}
             </select>}
             {f.hint && <small>{f.hint}</small>}
           </div>
@@ -279,6 +281,7 @@ const EMOJI = ["😀", "🙂", "👍", "🙏", "🎉", "⭐", "✅", "❗", "�
 const CHARS = ["©", "®", "™", "°", "•", "…", "–", "—", "½", "¼", "¾", "×", "÷", "±", "≤", "≥", "→", "←", "✓", "✗", "¢", "€", "£"];
 /** The bar that shows while typing in a block: bold, colors, links, emoji and the fill-in tags. */
 function TextBar() {
+  const fieldTags = useFieldTags();
   const [open, setOpen] = useState<null | "emoji" | "chars" | "tags">(null);
   // Where the words were last picked in what's being typed: a color picker takes the focus, so it's put back first.
   const range = useRef<Range | null>(null);
@@ -317,7 +320,7 @@ function TextBar() {
       <button type="button" className="wide" aria-haspopup="menu" aria-expanded={open === "tags"} onClick={() => setOpen(open === "tags" ? null : "tags")}>Merge tags</button>
       {menu("emoji", EMOJI.map((e) => [e, e]))}
       {menu("chars", CHARS.map((c) => [c, c]))}
-      {menu("tags", TEMPLATE_TAGS.map((t) => [t.tag.replace(/_/g, " "), `{{${t.tag}}}`]))}
+      {menu("tags", [...TEMPLATE_TAGS, ...fieldTags].map((t) => [t.tag.replace(/_/g, " "), `{{${t.tag}}}`]))}
     </div>
   );
 }

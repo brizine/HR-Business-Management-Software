@@ -49,7 +49,7 @@ export default function PaymentsPage() {
   return (
     <>
       <PageHead title="Payments" sub="Every payment that's come in: cash, checks, cards and bank payments, and prepayments. Add Payment takes one from anyone.">
-        <AddPaymentButton className="btn primary" label="Add Payment" onDone={(m) => { setNotice(m); list.reload(); }} />
+        <AddPaymentButton className="btn primary" label="Add Payment" fromNewMenu onDone={(m) => { setNotice(m); list.reload(); }} />
       </PageHead>
       {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}
       <div className="tabs" role="tablist" aria-label="Payments" style={{ marginBottom: 16, flexWrap: "wrap" }}>

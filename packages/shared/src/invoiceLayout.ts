@@ -187,6 +187,9 @@ const layoutSchema = z.object({
     mailLabel: word(40, "Mail to"),
     payOnline: flag(true),
     payOnlineLabel: word(60, "Or pay online (card or bank account)"),
+    /** A QR code beside it that opens this invoice's own pay page. */
+    qr: flag(true),
+    qrLabel: word(60, "Scan to pay this invoice"),
     enclosed: flag(true),
     enclosedLabel: word(40, "Amount enclosed"),
   }).default({}),

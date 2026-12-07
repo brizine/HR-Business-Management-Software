@@ -1,7 +1,8 @@
 import { PDFDocument, rgb, type PDFPage, type RGB } from "pdf-lib";
-import { designAccent, formatMoney, formatTaxRate, standardEstimateDesign, type Block, type EmailDesign } from "@crewdesk/shared";
-import { color, drawDesign, GREY, htmlParas, INK, PAGE_H, pdfText, plainChunks, roundRect, RULE, num, str, textChunks, type Chunk, type DrawCtx } from "./designPdf";
+import { bundleDiscountLabel, designAccent, estimateDiscountLabel, formatMoney, formatTaxRate, standardEstimateDesign, type Block, type BundleDiscount, type EmailDesign } from "@crewdesk/shared";
+import { color, drawDesign, GREY, htmlParas, INK, PAGE_H, PAGE_W, pdfText, plainChunks, roundRect, RULE, num, str, textChunks, type Chunk, type DrawCtx } from "./designPdf";
 import { companyLines, qty, usDate, type PdfCompany } from "./invoicePdf";
+import { drawQr } from "./qrPdf";
 
 /**
  * An estimate as a PDF, drawn from its layout's design (Resources → Estimate Layouts): the design's own blocks
@@ -18,6 +19,8 @@ export interface PdfEstimate {
     timing?: string | null;
   }[];
   subtotalCents: number; discountCents: number; discountPercent: number; taxCents: number; totalCents: number; taxName: string;
+  /** The discount's two parts: the estimate's own, and the bundle discount (with the rule, and how many more services would earn it). */
+  ownDiscountCents?: number; bundleCents?: number; bundle?: (BundleDiscount & { services: number; applies: boolean; more: number }) | null;
   customerNotes: string | null; terms: string | null;
   acceptUrl: string | null; accepted: { name: string | null; at: string } | null;
   /** A prepay offer: the saving, the discount on what's chosen, and what was prepaid (once it is). */
@@ -30,7 +33,12 @@ export interface PdfEstimate {
 
 const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
-export async function estimatePdf(c: PdfCompany, e: PdfEstimate): Promise<Uint8Array> {
+/**
+ * `mail`: a copy for the post. The first page starts with the company's return address and the customer's mailing
+ * address where a #10 double-window envelope shows them (the same places as on an invoice), and the estimate's
+ * design begins under them.
+ */
+export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boolean } = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(`Estimate ${e.number}`);
   const design = e.design ?? standardEstimateDesign();
@@ -39,7 +47,22 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate): Promise<Uint8A
   const prepayCents = e.prepay ? e.totalCents - e.prepay.discountCents : 0;
   // The company's logo drawn from its own file (the design shows it by address).
   const load = async (src: string) => (e.loadImage ? e.loadImage(src) : null);
-  await drawDesign(doc, design, { load, title: `Estimate ${e.number}`, doc: (b, width, ctx) => estimateBlock(b, width, ctx) });
+  const IN = 72;
+  await drawDesign(doc, design, {
+    load, title: `Estimate ${e.number}`, doc: (b, width, ctx) => estimateBlock(b, width, ctx),
+    first: o.mail ? { top: 3.25 * IN, draw: (page, fonts) => {
+      const reg = fonts.get("helvetica"), bold = fonts.get("helvetica", true);
+      const put = (s: string, x: number, y: number, size: number, f = reg, col = INK) => page.drawText(pdfText(s), { x, y: PAGE_H - y - size, size, font: f, color: col });
+      // Top window: who it's from. Bottom window: who it's for (2.1" from the top, 0.85" from the left).
+      let y = 0.45 * IN;
+      put(c.name, 0.5 * IN, y, 11, bold); y += 14;
+      for (const l of companyLines(c)) { put(l, 0.5 * IN, y, 9.5); y += 11.5; }
+      let by = 2.1 * IN;
+      put(e.customerName, 0.85 * IN, by, 10.5, bold); by += 13;
+      for (const l of e.billTo) { put(l, 0.85 * IN, by, 10); by += 12; }
+      put(`Estimate ${e.number}`, PAGE_W - 0.5 * IN - bold.widthOfTextAtSize(`Estimate ${e.number}`, 11), 0.45 * IN, 11, bold, GREY);
+    } } : undefined,
+  });
   return doc.save();
 
   function estimateBlock(b: Block, width: number, ctx: DrawCtx): Chunk[] {
@@ -163,13 +186,19 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate): Promise<Uint8A
       case "est_totals": {
         const rows: [string, string, boolean][] = [];
         if (p.subtotal !== false) rows.push(["Subtotal", formatMoney(e.subtotalCents), false]);
-        if (e.discountCents) rows.push([`Discount (${e.discountPercent}%)`, `-${formatMoney(e.discountCents)}`, false]);
+        // The estimate's own discount, then the bundle discount: each on its own row.
+        const own = e.ownDiscountCents ?? e.discountCents;
+        if (own) rows.push([estimateDiscountLabel({ percent: e.discountPercent }), `-${formatMoney(own)}`, false]);
+        if (e.bundleCents && e.bundle) rows.push([bundleDiscountLabel(e.bundle), `-${formatMoney(e.bundleCents)}`, false]);
         if (e.taxCents) rows.push([e.taxName || "Sales tax", formatMoney(e.taxCents), false]);
         rows.push(["Total", formatMoney(e.totalCents), true]);
         if (openOffer) { rows.push([`Prepay discount (${e.prepay!.savings})`, `-${formatMoney(e.prepay!.discountCents)}`, false]); rows.push(["If you prepay", formatMoney(prepayCents), true]); }
         if (e.prepay?.prepaidCents != null) rows.push(["Prepaid", formatMoney(e.prepay.prepaidCents), true]);
         const note = e.lines.some((l) => l.optional && !l.included);
-        return [{ h: rows.length * 13 + 10 + (note ? 12 : 0), draw: (page, x, y) => {
+        // Not yet earned: what would earn it.
+        const nudge = !e.accepted && e.bundle && !e.bundle.applies && e.bundle.more > 0 ? `Take ${e.bundle.more} more service${e.bundle.more === 1 ? "" : "s"} and save ${Number(e.bundle.percent.toFixed(2))}% on everything.` : "";
+        return [{ h: rows.length * 13 + 10 + (note ? 12 : 0) + (nudge ? 12 : 0), draw: (page, x, y) => {
+          if (nudge) put(page, nudge, x + width, y + 10 + rows.length * 13 + (note ? 12 : 0), { size: 8.5, color: accent, right: true, bold: true });
           page.drawLine({ start: { x: x + width - 220, y: PAGE_H - y - 2 }, end: { x: x + width, y: PAGE_H - y - 2 }, thickness: 0.7, color: RULE });
           rows.forEach(([kk, v, strong], i) => { put(page, kk, x + width - 90, y + 8 + i * 13, { size: 9.5, bold: strong, right: true }); put(page, v, x + width, y + 8 + i * 13, { size: 9.5, bold: strong, right: true }); });
           if (note) put(page, "Amounts in brackets are optional and not in the total.", x + width, y + 10 + rows.length * 13, { size: 8, color: GREY, right: true });
@@ -183,9 +212,17 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate): Promise<Uint8A
       case "est_accept": {
         if (e.accepted) return [];
         const link = color(p.bg) ?? accent;
-        return [{ h: (e.acceptUrl ? 22 : 0) + 34, draw: (page, x, y) => {
+        // A QR code that opens the estimate online, where it's accepted: for the copy that's printed.
+        const QR = e.acceptUrl ? 62 : 0;
+        return [{ h: (e.acceptUrl ? QR + 8 : 0) + 34, draw: (page, x, y) => {
           let ay = y;
-          if (e.acceptUrl) { put(page, "Accept online:", x, ay, { size: 9, color: GREY }); put(page, e.acceptUrl, x + 68, ay, { size: 9, bold: true, color: link }); ay += 22; }
+          if (e.acceptUrl) {
+            drawQr(page, e.acceptUrl, x - 4, ay, QR);
+            put(page, "Accept online", x + QR + 2, ay + 8, { size: 10, bold: true });
+            put(page, "Scan the code with your phone's camera, or go to:", x + QR + 2, ay + 23, { size: 9, color: GREY });
+            put(page, e.acceptUrl, x + QR + 2, ay + 36, { size: 9, bold: true, color: link });
+            ay += QR + 8;
+          }
           put(page, "Accepted by", x, ay + 14, { size: 9, color: GREY });
           page.drawLine({ start: { x: x + 60, y: PAGE_H - ay - 24 }, end: { x: x + Math.min(300, width * 0.55), y: PAGE_H - ay - 24 }, thickness: 0.7, color: RULE });
           put(page, "Date", x + Math.min(320, width * 0.6), ay + 14, { size: 9, color: GREY });

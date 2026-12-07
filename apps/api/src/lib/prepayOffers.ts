@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
   asTreatedArea,
-  customerName, estimateLineAmount, estimateTotals, formatAddress, lineTaxRate, packageToLines, prepayDiscountCents, prepaySavingsText, seriesDates, splitIncome, taxRateFor, wholePackages,
+  customerName, estimateDiscountOf, estimateLineAmount, estimateTotals, formatAddress, lineTaxRate, packageToLines, prepayDiscountCents, prepaySavingsText, seriesDates, splitIncome, taxRateFor, wholePackages,
   PREPAY_OFFER_TEMPLATE_KEYS, type PrepayOfferInput,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -224,7 +224,7 @@ export async function createOfferEstimates(companyId: string, o: Offer, picks: {
         layoutId: o.layoutId ?? t.layoutId, textLayoutId: o.textLayoutId ?? t.textLayoutId,
       }).returning();
       const saved = await tx.insert(estimateLines).values(lines.map((l, i) => ({ ...l, estimateId: e.id, sortOrder: i }))).returning();
-      await updateTotals(tx, e.id, saved, 0, null);
+      await updateTotals(tx, e.id, saved, {}, null);
       made.push(e.id);
     });
   }
@@ -298,7 +298,7 @@ export async function prepayAmount(e: Estimate, chosenIds: string[]) {
   const lines = await db.select().from(estimateLines).where(eq(estimateLines.estimateId, e.id));
   const picked = wholePackages(lines, chosenIds);
   const ids = new Set(lines.filter((l) => l.optional).map((l) => l.id).filter((id) => picked.includes(id)));
-  const t = estimateTotals(lines, e.discountPercent, ids);
+  const t = estimateTotals(lines, estimateDiscountOf(e), ids);
   const discount = prepayDiscountCents(e.prepayDiscountKind, e.prepayDiscountValue, t.subtotalCents - t.discountCents);
   return { lines, chosen: [...ids], totalCents: t.totalCents, discountCents: discount, payCents: t.totalCents - discount };
 }

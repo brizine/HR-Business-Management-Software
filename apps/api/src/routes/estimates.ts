@@ -1,8 +1,10 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import {
-  ESTIMATE_STATUSES, ESTIMATE_STATUS_LABELS, customerName, estimateLineAmount, estimateResponseSchema, estimateSchema, estimateTotals, formatAddress,
+  ESTIMATE_STATUSES, ESTIMATE_STATUS_LABELS, customerName, estimateDiscountOf, estimateLineAmount, estimateResponseSchema, estimateSchema, estimateTotals, formatAddress,
+  type BundleDiscount,
   formatMoney, isAutopayPreference, lineAreaValues, lineIncluded, sendEstimateSchema, type EstimateInput, type EstimateResponse, type SendEstimateInput,
   systemTemplate, toE164, prepayDiscountCents, prepaySavingsText, packageGroupFlags, roundTiming,
 } from "@crewdesk/shared";
@@ -87,7 +89,7 @@ async function saveLines(tx: Tx, e: Estimate, body: EstimateInput) {
     amountCents: estimateLineAmount(l), sortOrder: i,
   }));
   const saved = rows.length ? await tx.insert(estimateLines).values(rows).returning() : [];
-  await updateTotals(tx, e.id, saved, body.discountPercent, chosenSet(e));
+  await updateTotals(tx, e.id, saved, estimateDiscountOf(e), chosenSet(e));
   return saved;
 }
 
@@ -105,13 +107,15 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
   const windows = roundIds.length ? await db.select({ id: packageLines.id, startDate: packageLines.startDate, endDate: packageLines.endDate }).from(packageLines).where(inArray(packageLines.id, roundIds)) : [];
   const timing = new Map(windows.map((w) => [w.id, roundTiming(w.startDate, w.endDate)]));
   const chosen = chosenSet(e);
-  const totals = estimateTotals(lines, e.discountPercent, chosen);
+  const totals = estimateTotals(lines, estimateDiscountOf(e), chosen);
   const today = await companyToday(e.companyId);
   const expired = !!e.validUntil && e.validUntil < today && (e.status === "sent" || e.status === "changes");
   const [offer] = e.prepayOfferId ? await db.select({ id: prepayOffers.id, name: prepayOffers.name }).from(prepayOffers).where(eq(prepayOffers.id, e.prepayOfferId)) : [];
   const base = {
     id: e.id, number: e.number, title: e.title, status: e.status, statusLabel: ESTIMATE_STATUS_LABELS[e.status as keyof typeof ESTIMATE_STATUS_LABELS] ?? e.status,
-    issueDate: e.issueDate, validUntil: e.validUntil, poNumber: e.poNumber, discountPercent: e.discountPercent, expired,
+    issueDate: e.issueDate, validUntil: e.validUntil, poNumber: e.poNumber, discountPercent: e.discountPercent, discountAmountCents: e.discountAmountCents, expired,
+    /** The two parts of the discount, and how the bundle rule on it stands (how many services are in, how many more would earn it). */
+    ownDiscountCents: totals.ownDiscountCents, bundleCents: totals.bundleCents, bundle: totals.bundle,
     customer: { id: cust.id, name: customerName(cust), number: cust.number, email: cust.email },
     propertyId: e.propertyId, serviceAddress: e.propertyId ? addr.get(e.propertyId) ?? null : null,
     terms: e.terms, customerNotes: e.customerNotes, sentAt: e.sentAt, respondedAt: e.respondedAt, responseName: e.responseName, responseComment: e.responseComment,
@@ -141,6 +145,7 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
     ...base, requestedAt: e.requestedAt, internalNotes: e.internalNotes, emailedTo: e.emailedTo, viewedAt: e.viewedAt, respondedByName: by?.n ?? null,
     // Where an online answer came from, kept with the name they typed (an answer the office recorded has none).
     answeredFrom: e.respondedBy === "customer" && e.responseIp ? { ip: e.responseIp, userAgent: e.responseUserAgent } : null,
+    needsMailing: e.needsMailing && (e.status === "sent" || e.status === "changes"), mailedAt: e.mailedAt,
     textedTo: e.textedTo, textedAt: e.textedAt, sentVia: e.sentVia ?? [], remindersSent: e.remindersSent, lastRemindedOn: e.lastRemindedOn,
     // What the Send screen offers: the customer's mobile and how they like to get things, and whether texting is connected.
     sendTo: { email: cust.email, mobile: textNumberFor(cust), delivery: cust.delivery ?? [], textOptOut: !!cust.textOptOutAt, texting: !!(await textingConfig(e.companyId)) },
@@ -151,8 +156,8 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
   };
 }
 
-/** The PDF, as the customer gets it. */
-async function pdfFor(e: Estimate) {
+/** The PDF, as the customer gets it (`mail`: with the addresses where an envelope's windows show them). */
+async function pdfFor(e: Estimate, o: { mail?: boolean } = {}) {
   const view = await estimateView(e, { office: false });
   const [cust] = await db.select().from(customers).where(eq(customers.id, e.customerId));
   const [prop] = e.propertyId ? await db.select().from(properties).where(eq(properties.id, e.propertyId)) : [];
@@ -163,12 +168,22 @@ async function pdfFor(e: Estimate) {
     prepay: view.prepay ? { savings: view.prepay.savings, discountCents: view.prepay.discountCents, prepaidCents: e.status === "accepted" ? paid : null } : null,
     number: e.number, status: e.status, issueDate: e.issueDate, validUntil: e.validUntil, poNumber: e.poNumber, title: e.title,
     customerName: view.customer.name, customerNumber: cust.number, billTo: billToLines(cust, prop ?? null), serviceAddress: view.serviceAddress,
-    lines: view.lines, subtotalCents: view.subtotalCents, discountCents: view.discountCents, discountPercent: e.discountPercent, taxCents: view.taxCents,
+    lines: view.lines, subtotalCents: view.subtotalCents, discountCents: view.discountCents, discountPercent: e.discountPercent, ownDiscountCents: view.ownDiscountCents, bundleCents: view.bundleCents, bundle: view.bundle, taxCents: view.taxCents,
     totalCents: view.totalCents, taxName: settings.taxName, customerNotes: e.customerNotes, terms: e.terms,
     acceptUrl: e.token && (e.status === "sent" || e.status === "changes") ? `${WEB_URL}/estimate/${e.token}` : null,
     accepted: e.status === "accepted" && e.respondedAt ? { name: e.responseName, at: e.respondedAt.toISOString() } : null,
-  });
+  }, o);
 }
+
+/**
+ * The bundle rule kept on an estimate: the one it already has, else the company's as it is now; none when it's turned
+ * off for this estimate or the company has no rule.
+ */
+const bundleFields = (on: boolean, e: { bundleMin: number | null; bundlePercent: number | null } | null, rule: BundleDiscount | null) => {
+  if (!on) return { bundleMin: null, bundlePercent: null };
+  if (e?.bundleMin && e.bundlePercent) return { bundleMin: e.bundleMin, bundlePercent: e.bundlePercent };
+  return { bundleMin: rule?.minServices ?? null, bundlePercent: rule?.percent ?? null };
+};
 
 /** The estimate's own deposit choice, as stored (kind and value only when it has its own). */
 const depositFields = (b: EstimateInput) => ({
@@ -176,7 +191,7 @@ const depositFields = (b: EstimateInput) => ({
 });
 
 const listQuery = z.object({
-  status: z.enum([...ESTIMATE_STATUSES, "all", "open"]).default("all"),
+  status: z.enum([...ESTIMATE_STATUSES, "all", "open", "mail"]).default("all"),
   q: z.string().trim().max(100).optional(),
   customerId: z.string().uuid().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -193,9 +208,9 @@ export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: s
   const companyId = e.companyId;
   if (e.status === "accepted" || e.status === "declined") throw new HttpError(400, `It's already ${e.status}`);
   const [cust] = await db.select().from(customers).where(eq(customers.id, e.customerId));
-  const byEmail = body.via.includes("email"), byText = body.via.includes("text");
+  const byEmail = body.via.includes("email"), byText = body.via.includes("text"), byPaper = body.via.includes("paper");
   const to = byEmail ? body.emailTo ?? cust.email : null;
-  if (byEmail && !to) throw new HttpError(400, "This customer has no email address. Add one, enter where to send it, or send it by text");
+  if (byEmail && !to) throw new HttpError(400, "This customer has no email address. Add one, enter where to send it, or send it by text or on paper");
   const transport = byEmail ? emailTransport() : null;
   if (byEmail && !transport) throw new HttpError(400, "Email isn't set up on this server yet");
   const phone = byText ? (body.textTo ? toE164(body.textTo) : textNumberFor(cust)) : null;
@@ -208,7 +223,9 @@ export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: s
   }
   const [u] = await db.update(estimates).set({
     status: "sent", token: e.token ?? randomToken(24), sentAt: new Date(), sentVia: body.via,
-    ...(byEmail ? { emailedTo: to } : {}), ...(byText ? { textedTo: phone, textedAt: new Date() } : {}), updatedAt: new Date(),
+    ...(byEmail ? { emailedTo: to } : {}), ...(byText ? { textedTo: phone, textedAt: new Date() } : {}),
+    // On paper: it waits in the To mail pile (Billing → Estimates) until it's printed and marked mailed.
+    ...(byPaper ? { needsMailing: true } : {}), updatedAt: new Date(),
   }).where(eq(estimates.id, e.id)).returning();
   // The estimate templates chosen in Resources → Templates (Crewdesk's own unless others were picked), or the offer's wording.
   const chosen = await messageTemplates(companyId, "estimate");
@@ -251,7 +268,10 @@ const routes: FastifyPluginAsync = async (app) => {
     }
     const counts = await db.select({ status: estimates.status, n: sql<number>`count(*)::int` }).from(estimates).innerJoin(customers, eq(customers.id, estimates.customerId))
       .where(and(...where)).groupBy(estimates.status);
+    const toMail = and(eq(estimates.needsMailing, true), inArray(estimates.status, ["sent", "changes"]))!;
+    const [{ mail }] = await db.select({ mail: sql<number>`count(*)::int` }).from(estimates).innerJoin(customers, eq(customers.id, estimates.customerId)).where(and(...where, toMail));
     if (qy.status === "open") where.push(inArray(estimates.status, ["sent", "changes"]));
+    else if (qy.status === "mail") where.push(toMail);
     else if (qy.status !== "all") where.push(eq(estimates.status, qy.status));
     const rows = await db.select({ e: estimates, c: customers }).from(estimates).innerJoin(customers, eq(customers.id, estimates.customerId))
       .where(and(...where)).orderBy(desc(estimates.number)).limit(qy.limit).offset(qy.offset);
@@ -260,10 +280,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const by = Object.fromEntries(counts.map((c) => [c.status, c.n]));
     return {
       total,
-      counts: { ...Object.fromEntries(ESTIMATE_STATUSES.map((s) => [s, by[s] ?? 0])), all: counts.reduce((s, c) => s + c.n, 0) },
+      counts: { ...Object.fromEntries(ESTIMATE_STATUSES.map((s) => [s, by[s] ?? 0])), all: counts.reduce((s, c) => s + c.n, 0), mail },
       rows: rows.map(({ e, c }) => ({
         id: e.id, number: e.number, title: e.title, status: e.status, issueDate: e.issueDate, validUntil: e.validUntil, totalCents: e.totalCents,
         sentAt: e.sentAt, viewedAt: e.viewedAt, respondedAt: e.respondedAt, visitId: e.visitId, invoiceId: e.invoiceId,
+        needsMailing: e.needsMailing && (e.status === "sent" || e.status === "changes"), mailedAt: e.mailedAt, zip: c.billingZip,
         expired: !!e.validUntil && e.validUntil < today && (e.status === "sent" || e.status === "changes"),
         customer: { id: c.id, name: customerName(c) },
       })),
@@ -278,13 +299,14 @@ const routes: FastifyPluginAsync = async (app) => {
     await checkPackages(companyId, body);
     await checkLayouts(companyId, body.layoutId, body.textLayoutId);
     const today = await companyToday(companyId);
+    const rule = (await billingSettings(companyId)).bundleDiscount ?? null;
     const e = await db.transaction(async (tx) => {
       const number = await nextEstimateNumber(tx, companyId);
       const [row] = await tx.insert(estimates).values({
         companyId, number, customerId: body.customerId, propertyId: body.propertyId ?? null, title: body.title ?? null, issueDate: body.issueDate ?? today,
         validUntil: body.validUntil ?? null, requestedAt: body.requestedAt ? new Date(body.requestedAt) : null, poNumber: body.poNumber ?? null,
-        discountPercent: body.discountPercent, terms: body.terms ?? null, customerNotes: body.customerNotes ?? null, internalNotes: body.internalNotes ?? null, createdById: sub,
-        layoutId: body.layoutId ?? null, textLayoutId: body.textLayoutId ?? null, ...depositFields(body),
+        discountPercent: body.discountPercent, discountAmountCents: body.discountAmountCents, terms: body.terms ?? null, customerNotes: body.customerNotes ?? null, internalNotes: body.internalNotes ?? null, createdById: sub,
+        layoutId: body.layoutId ?? null, textLayoutId: body.textLayoutId ?? null, ...depositFields(body), ...bundleFields(body.bundle ?? true, null, rule),
       }).returning();
       await saveLines(tx, row, body);
       return row;
@@ -316,12 +338,13 @@ const routes: FastifyPluginAsync = async (app) => {
     await checkProperties(companyId, body);
     await checkPackages(companyId, body);
     await checkLayouts(companyId, body.layoutId, body.textLayoutId);
+    const rule = (await billingSettings(companyId)).bundleDiscount ?? null;
     await db.transaction(async (tx) => {
       const [u] = await tx.update(estimates).set({
         customerId: body.customerId, propertyId: body.propertyId ?? null, title: body.title ?? null, issueDate: body.issueDate ?? e.issueDate, validUntil: body.validUntil ?? null,
-        requestedAt: body.requestedAt ? new Date(body.requestedAt) : null, poNumber: body.poNumber ?? null, discountPercent: body.discountPercent,
+        requestedAt: body.requestedAt ? new Date(body.requestedAt) : null, poNumber: body.poNumber ?? null, discountPercent: body.discountPercent, discountAmountCents: body.discountAmountCents,
         terms: body.terms ?? null, customerNotes: body.customerNotes ?? null, internalNotes: body.internalNotes ?? null, updatedAt: new Date(),
-        layoutId: body.layoutId ?? null, textLayoutId: body.textLayoutId ?? null, ...depositFields(body),
+        layoutId: body.layoutId ?? null, textLayoutId: body.textLayoutId ?? null, ...depositFields(body), ...(body.bundle == null ? {} : bundleFields(body.bundle, e, rule)),
       }).where(eq(estimates.id, e.id)).returning();
       await saveLines(tx, u, body);
     });
@@ -346,19 +369,61 @@ const routes: FastifyPluginAsync = async (app) => {
       const number = await nextEstimateNumber(tx, companyId);
       const [row] = await tx.insert(estimates).values({
         companyId, number, customerId: e.customerId, propertyId: e.propertyId, title: e.title, issueDate: today, poNumber: e.poNumber, discountPercent: e.discountPercent,
-        terms: e.terms, customerNotes: e.customerNotes, internalNotes: e.internalNotes, createdById: sub, custom: e.custom,
+        discountAmountCents: e.discountAmountCents, bundleMin: e.bundleMin, bundlePercent: e.bundlePercent, terms: e.terms, customerNotes: e.customerNotes, internalNotes: e.internalNotes, createdById: sub, custom: e.custom,
         depositMode: e.depositMode, depositKind: e.depositKind, depositValue: e.depositValue,
       }).returning();
       if (lines.length) await tx.insert(estimateLines).values(lines.map(({ id: _id, estimateId: _e, ...l }) => ({ ...l, estimateId: row.id })));
-      await updateTotals(tx, row.id, lines, e.discountPercent, null);
+      await updateTotals(tx, row.id, lines, estimateDiscountOf(e), null);
       return row;
     });
     return { id: made.id, number: made.number };
   });
 
-  app.get<{ Params: { id: string } }>("/:id/pdf", async (req, reply) => {
+  app.get<{ Params: { id: string }; Querystring: { mail?: string } }>("/:id/pdf", async (req, reply) => {
     const e = await find(req.user.companyId, req.params.id);
-    return sendPdf(reply, await pdfFor(e), `Estimate-${e.number}.pdf`);
+    return sendPdf(reply, await pdfFor(e, { mail: req.query.mail === "1" }), `Estimate-${e.number}.pdf`);
+  });
+
+  /**
+   * One PDF of estimates to put in the post, in ZIP order after a cover sheet: each starts on its own page with the
+   * addresses where a #10 double-window envelope shows them, and carries the QR code that opens it online.
+   */
+  app.get<{ Querystring: { ids?: string } }>("/print", async (req, reply) => {
+    const ids = (req.query.ids ?? "").split(",").filter((s) => /^[0-9a-f-]{36}$/i.test(s)).slice(0, 200);
+    if (!ids.length) throw new HttpError(400, "Choose the estimates to print");
+    const rows = await db.select({ e: estimates, c: customers }).from(estimates).innerJoin(customers, eq(customers.id, estimates.customerId))
+      .where(and(eq(estimates.companyId, req.user.companyId), inArray(estimates.id, ids)));
+    if (rows.length !== ids.length) throw new HttpError(404, "Estimate not found");
+    rows.sort((a, b) => (a.c.billingZip || "99999").localeCompare(b.c.billingZip || "99999") || a.e.number - b.e.number);
+    const out = await PDFDocument.create();
+    out.setTitle("Estimates to mail");
+    const reg = await out.embedFont(StandardFonts.Helvetica), bold = await out.embedFont(StandardFonts.HelveticaBold);
+    const cover = out.addPage([612, 792]);
+    const put = (s: string, x: number, y: number, size: number, f = reg) => cover.drawText(s.replace(/[^\x20-\x7e]/g, " "), { x, y: 792 - y - size, size, font: f });
+    put("Estimates to mail", 54, 65, 20, bold);
+    put(`${rows.length} estimate${rows.length === 1 ? "" : "s"}, sorted by ZIP code · total ${formatMoney(rows.reduce((s, x) => s + x.e.totalCents, 0))}`.replace("·", "-"), 54, 92, 10.5);
+    let y = 125;
+    for (const { e, c } of rows) {
+      if (y > 792 - 58) break;
+      put(`EST-${e.number}`, 54, y, 9.5); put(customerName(c), 120, y, 9.5); put([c.billingCity, c.billingState, c.billingZip].filter(Boolean).join(" "), 330, y, 9.5);
+      const money = formatMoney(e.totalCents);
+      put(money, 612 - 54 - reg.widthOfTextAtSize(money, 9.5), y, 9.5);
+      y += 13;
+    }
+    for (const { e } of rows) {
+      const one = await PDFDocument.load(await pdfFor(e, { mail: true }));
+      for (const p of await out.copyPages(one, one.getPageIndices())) out.addPage(p);
+    }
+    return sendPdf(reply, await out.save(), "estimates-to-mail.pdf");
+  });
+
+  /** After printing: these went in the post today (or on the given date), and leave the To mail pile. */
+  app.post("/mark-mailed", async (req) => {
+    const { ids, mailedOn } = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(200), mailedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), req.body);
+    const at = mailedOn ? new Date(`${mailedOn}T12:00:00Z`) : new Date();
+    const done = await db.update(estimates).set({ needsMailing: false, mailedAt: at, updatedAt: new Date() })
+      .where(and(eq(estimates.companyId, req.user.companyId), inArray(estimates.id, ids))).returning({ id: estimates.id });
+    return { marked: done.length };
   });
 
   /** Emails it (with the PDF and a link to accept online). Sending again resends the same link. */
@@ -432,7 +497,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const lines = await db.select().from(estimateLines).where(eq(estimateLines.estimateId, e.id));
     await db.update(estimates).set({ status: e.sentAt ? "sent" : "draft", respondedAt: null, responseName: null, responseComment: null, respondedBy: null, respondedById: null, chosenLineIds: null, updatedAt: new Date() })
       .where(eq(estimates.id, e.id));
-    await updateTotals(db, e.id, lines, e.discountPercent, null);
+    await updateTotals(db, e.id, lines, estimateDiscountOf(e), null);
     return estimateView(await find(req.user.companyId, e.id), { office: true });
   });
 
@@ -451,10 +516,11 @@ const routes: FastifyPluginAsync = async (app) => {
         const quantity = Math.round(l.quantity * l.visits * 100) / 100;
         return { serviceTypeId: l.serviceTypeId, description: l.description, quantity, unitPriceCents: l.unitPriceCents, incomeAccountCode: l.incomeAccountCode, taxRate: l.taxRate, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt, amountCents: Math.round(quantity * l.unitPriceCents), sortOrder: i };
       });
-      const t = estimateTotals(lines.map((l) => ({ ...l, optional: false })), e.discountPercent);
+      const t = estimateTotals(lines.map((l) => ({ ...l, optional: false })), estimateDiscountOf(e));
+      const asPercent = e.discountPercent > 0 && !t.bundleCents;
       const [row] = await tx.insert(invoices).values({
         companyId, customerId: e.customerId, propertyId: e.propertyId, issueDate: today, dueDate: addDays(today, (await db.select({ t: customers.termsDays }).from(customers).where(eq(customers.id, e.customerId)))[0]?.t ?? settings.termsDays), poNumber: e.poNumber,
-        notes: e.customerNotes ? e.customerNotes.slice(0, 2000) : null, discountKind: e.discountPercent > 0 ? "percent" : "none", discountValue: e.discountPercent,
+        notes: e.customerNotes ? e.customerNotes.slice(0, 2000) : null, discountKind: asPercent ? "percent" : t.discountCents > 0 ? "amount" : "none", discountValue: asPercent ? e.discountPercent : t.discountCents,
         subtotalCents: t.subtotalCents, discountCents: t.discountCents, taxCents: t.taxCents, totalCents: t.totalCents, createdById: sub,
       }).returning();
       await tx.insert(invoiceLines).values(invLines.map((l) => ({ ...l, invoiceId: row.id })));

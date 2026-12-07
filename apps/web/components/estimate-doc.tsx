@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  EMAIL_FONTS, depositCents, designAccent, estimateTotals, formatMoney, formatTaxRate, isDocBlock, prepayDiscountCents, standardEstimateDesign, visitsText,
+  EMAIL_FONTS, bundleDiscountLabel, depositCents, designAccent, estimateDiscountLabel, estimateTotals, formatMoney, formatTaxRate, isDocBlock, prepayDiscountCents, standardEstimateDesign, visitsText,
   type Block, type DepositRule, type EmailDesign, type Props,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -26,7 +26,8 @@ export type EstimateData = {
   /** How it looks: its layout's design for how it was opened, filled in. */
   design?: ShownDesign;
   estimate: {
-    number: number; title: string | null; status: string; statusLabel: string; issueDate: string; validUntil: string | null; expired: boolean; discountPercent: number;
+    number: number; title: string | null; status: string; statusLabel: string; issueDate: string; validUntil: string | null; expired: boolean; discountPercent: number; discountAmountCents?: number;
+    ownDiscountCents?: number; bundleCents?: number; bundle?: { minServices: number; percent: number; services: number; applies: boolean; more: number } | null;
     customer: { name: string }; serviceAddress: string | null; terms: string | null; customerNotes: string | null; respondedAt: string | null; responseName: string | null; responseComment: string | null;
     subtotalCents: number; discountCents: number; taxCents: number; totalCents: number; deposit: Deposit | null;
     lines: EstimateLine[];
@@ -84,7 +85,10 @@ export function useEstimate(data: EstimateData, o: { token: string; via: "email"
   const q = o.via === "text" ? "?v=t" : "";
   const e = data.estimate;
   const live = data.canRespond;
-  const t = live ? estimateTotals(e.lines.map((l) => ({ ...l, selected: chosen.has(l.id) })), e.discountPercent) : e;
+  // As they tick add-ons the totals follow, the bundle discount with them.
+  const t = live
+    ? estimateTotals(e.lines.map((l) => ({ ...l, selected: chosen.has(l.id) })), { percent: e.discountPercent, amountCents: e.discountAmountCents ?? 0, bundle: e.bundle ? { minServices: e.bundle.minServices, percent: e.bundle.percent } : null })
+    : { ...e, ownDiscountCents: e.ownDiscountCents ?? e.discountCents, bundleCents: e.bundleCents ?? 0, bundle: e.bundle ?? null };
   const dep = e.deposit;
   const depNow = !dep ? 0 : live && (dep.status === "due" || dep.status === "requested" || dep.status === "none") ? depositCents(dep.rule, t.totalCents) : dep.cents;
   const offer = e.prepay ?? null;
@@ -160,13 +164,15 @@ export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
         <>
           <dl className="pt-facts est-pt-totals">
             {on(p.subtotal) && <><dt>Subtotal</dt><dd>{formatMoney(t.subtotalCents)}</dd></>}
-            {t.discountCents > 0 && <><dt>Discount ({e.discountPercent}%)</dt><dd>-{formatMoney(t.discountCents)}</dd></>}
+            {t.ownDiscountCents > 0 && <><dt>{estimateDiscountLabel({ percent: e.discountPercent })}</dt><dd>-{formatMoney(t.ownDiscountCents)}</dd></>}
+            {t.bundleCents > 0 && t.bundle && <><dt data-bundle-row>{bundleDiscountLabel(t.bundle)}</dt><dd>-{formatMoney(t.bundleCents)}</dd></>}
             {(c.taxed || t.taxCents > 0) && <><dt>{c.data.taxName || "Sales tax"}</dt><dd>{formatMoney(t.taxCents)}</dd></>}
             <dt><strong>Total</strong></dt><dd><strong>{formatMoney(t.totalCents)}</strong></dd>
             {offer && !c.prepaid && live && <><dt>Prepay discount ({offer.savings})</dt><dd>-{formatMoney(c.prepayOff)}</dd><dt><strong>If you prepay</strong></dt><dd><strong>{formatMoney(c.prepayCents)}</strong></dd></>}
             {c.prepaid && <><dt>Prepay discount ({offer!.savings})</dt><dd>-{formatMoney(t.totalCents - c.prepaid.cents)}</dd><dt><strong>{c.prepaid.status === "clearing" ? "Prepaid (clearing)" : "Prepaid"}</strong></dt><dd><strong>{formatMoney(c.prepaid.cents)}</strong></dd></>}
             {!offer && c.depNow > 0 && <><dt>{c.dep!.status === "paid" ? "Deposit paid" : c.dep!.status === "clearing" ? "Deposit (clearing)" : "Deposit to accept"}</dt><dd>{formatMoney(c.depNow)}</dd></>}
           </dl>
+          {live && t.bundle && !t.bundle.applies && t.bundle.more > 0 && <p className="pt-muted small" data-bundle-nudge><strong>Add {t.bundle.more} more service{t.bundle.more === 1 ? "" : "s"} and save {Number(t.bundle.percent.toFixed(2))}% on everything.</strong></p>}
           {!offer && live && c.depNow > 0 && <p className="pt-muted small">{c.payDeposit ? `A ${formatMoney(c.depNow)} deposit is paid when you accept. It goes toward your invoices for this work.` : `A ${formatMoney(c.depNow)} deposit is due before we start. We'll contact you about it after you accept.`}</p>}
         </>
       );

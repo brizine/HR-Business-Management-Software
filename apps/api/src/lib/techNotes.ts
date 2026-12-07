@@ -36,6 +36,30 @@ export async function notesForVisits(vs: VisitLike[], day?: string) {
   return out;
 }
 
+type Writer = Pick<typeof db, "select" | "insert">;
+/**
+ * Renewal: the notes for the tech on last season's package (Master and By service) go onto next season's, so a
+ * standing instruction ("gate on the left, dog in the back yard") doesn't stop when the season does. A note whose
+ * last day has passed stays behind, and one that's already on next season's (the same words, for the same work
+ * orders) isn't doubled. Says how many were carried.
+ */
+export async function carryTechNotes(tx: Writer, o: { fromId: string; toId: string; today: string }): Promise<number> {
+  if (o.fromId === o.toId) return 0;
+  const old = await tx.select().from(techNotes).where(and(eq(techNotes.propertyPackageId, o.fromId), inArray(techNotes.scope, ["package", "service"]))).orderBy(asc(techNotes.createdAt));
+  const live = old.filter((n) => !n.endDate || n.endDate >= o.today);
+  if (!live.length) return 0;
+  const there = await tx.select().from(techNotes).where(eq(techNotes.propertyPackageId, o.toId));
+  const same = (a: Note, b: Note) => a.scope === b.scope && a.body.trim() === b.body.trim() && [...a.serviceTypeIds].sort().join() === [...b.serviceTypeIds].sort().join();
+  const fresh = live.filter((n) => !there.some((t) => same(t, n)));
+  if (fresh.length) {
+    await tx.insert(techNotes).values(fresh.map((n) => ({
+      companyId: n.companyId, propertyId: n.propertyId, scope: n.scope, propertyPackageId: o.toId, serviceTypeIds: n.serviceTypeIds, body: n.body,
+      startDate: n.startDate, endDate: n.endDate, createdById: n.createdById, updatedById: n.updatedById,
+    })));
+  }
+  return fresh.length;
+}
+
 /** What a note is for, in words: "This work order", "Master: every work order from Eco Lawn", "By service (Eco Lawn): Aeration". */
 export async function scopeLabels(notes: Note[]) {
   const pps = [...new Set(notes.map((n) => n.propertyPackageId).filter((x): x is string => !!x))];

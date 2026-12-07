@@ -1,3 +1,4 @@
+import { drawQr } from "./qrPdf";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import { DEFAULT_INVOICE_LAYOUT, LAYOUT_INK, LAYOUT_SIZE_SCALE, LOGO_BOX, PAGE_FOOTER_LINES, fillTags, formatAddress, formatMoney, formatTaxRate, termsLabel, type InvoiceLayout, type TemplateVars } from "@crewdesk/shared";
 
@@ -32,6 +33,8 @@ export interface PdfInvoice {
   creditedCents?: number; credits?: { number: number; amountCents: number }[];
   /** "Pay online at …" on the stub, when the company takes online payments. */
   payOnline?: string | null;
+  /** This invoice's own pay page, for the QR code on the stub (only while it can be paid online). */
+  payUrl?: string | null;
   /** What the customer still owes on their earlier invoices (the "Previous Balance" line, when the layout shows it). */
   previousBalanceCents?: number;
   /** The dates of the work orders on the invoice (the "Service date" detail). */
@@ -371,8 +374,14 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
   for (const l of companyLines(c)) { sp.text(l, L, sy, { size: 10 }); sy += 12; }
   if (lay.stub.payOnline && inv.payOnline) {
     sy += 8;
-    sp.text(lay.stub.payOnlineLabel, L, sy, { size: 8.5, color: MUTED }); sy += 11;
-    sp.text(inv.payOnline, L, sy, { size: 10, bold: true });
+    // A QR code that opens this invoice's pay page, when there's room for one a phone can read.
+    const room = H - 0.35 * IN - sy;
+    const qr = lay.stub.qr && inv.payUrl && toPay > 0 && room >= 46 ? Math.min(64, room) : 0;
+    if (qr) drawQr(firstPage, inv.payUrl!, L - 4, sy - 2, qr);
+    const tx = qr ? L + qr + 4 : L;
+    sp.text(lay.stub.payOnlineLabel, tx, sy, { size: 8.5, color: MUTED }); sy += 11;
+    sp.text(inv.payOnline, tx, sy, { size: 10, bold: true });
+    if (qr) { sy += 14; sp.text(lay.stub.qrLabel, tx, sy, { size: 8.5, color: MUTED }); }
   }
   const sx = W / 2 + 20;
   let ry = st + 26;

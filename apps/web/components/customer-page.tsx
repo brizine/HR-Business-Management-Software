@@ -31,7 +31,8 @@ type Stats = {
 
 /**
  * Call, text and email, first at the top right of a customer's or property's page (the same icons as the top bar):
- * the phone opens Talkroute (the computer's calling app) at their number; text and email are the page's own.
+ * the phone opens Talkroute (the computer's calling app) at their number; text and email are the page's own. Each is
+ * grey when there's nothing to reach them on: no number to call or text, no address to email.
  */
 export function ReachButtons({ name, phone, email, onText, onEmail, missing }: {
   name: string; phone: string | null | undefined; email: string | null | undefined; onText: () => void; onEmail: () => void;
@@ -44,8 +45,8 @@ export function ReachButtons({ name, phone, email, onText, onEmail, missing }: {
       {phone && !missing
         ? <a className="btn head-icon no-print" href={`tel:${phone}`} aria-label={`Call ${name}`} title={`Call ${name} at ${formatPhone(phone)} (opens Talkroute)`}><Icon name="phone" size={17} /></a>
         : <button type="button" className="btn head-icon no-print" disabled aria-label="Call" title={off("No phone number on file")}><Icon name="phone" size={17} /></button>}
-      <button type="button" className="btn head-icon no-print" disabled={!!missing} aria-label={`Text ${name}`} title={missing ?? `Text ${name}`} onClick={onText}><Icon name="messages" size={17} /></button>
-      <button type="button" className="btn head-icon no-print" disabled={!!missing || !email} aria-label={`Email ${name}`} title={email && !missing ? `Email ${name}` : off("No email on file")} onClick={onEmail}><Icon name="mail" size={17} /></button>
+      <button type="button" className="btn head-icon no-print" disabled={!!missing || !phone} aria-label={phone && !missing ? `Text ${name}` : "Text"} title={phone && !missing ? `Text ${name}` : off("No phone number on file")} onClick={onText}><Icon name="messages" size={17} /></button>
+      <button type="button" className="btn head-icon no-print" disabled={!!missing || !email} aria-label={email && !missing ? `Email ${name}` : "Email"} title={email && !missing ? `Email ${name}` : off("No email on file")} onClick={onEmail}><Icon name="mail" size={17} /></button>
     </>
   );
 }

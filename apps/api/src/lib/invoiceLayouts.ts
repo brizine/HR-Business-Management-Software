@@ -198,6 +198,6 @@ export async function sampleInvoice(companyId: string, layout: InvoiceLayout): P
     subtotalCents, discountCents, taxCents, taxName: settings.taxName, totalCents: subtotalCents - discountCents + taxCents, paidCents: 5000, termsDays: 30,
     creditedCents: 2000, credits: [{ number: 12, amountCents: 2000 }],
     customerName: "Jane Sample", customerNumber: 1007, billTo: ["12 Sample St", "Norman, OK 73069"], serviceAddress: "12 Sample St, Norman, OK 73069",
-    lines, payOnline: "your-portal.example/pay", serviceDates: ["2026-11-18", "2026-11-19"], previousBalanceCents: 4000, fields, vars, layout,
+    lines, payOnline: "your-portal.example/pay", payUrl: "https://your-portal.example/pay/sample", serviceDates: ["2026-11-18", "2026-11-19"], previousBalanceCents: 4000, fields, vars, layout,
   };
 }

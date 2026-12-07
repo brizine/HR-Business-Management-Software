@@ -18,6 +18,7 @@ import { billingSettings } from "../lib/invoices";
 import { companyToday } from "../lib/payRates";
 import { autoFormIds, formsFor, syncVisitForms } from "../lib/visitForms";
 import { renewalCounts } from "../lib/packageRenewal";
+import { carryTechNotes } from "../lib/techNotes";
 import { applyBulk, changeRoundPrices, noticePreview, planBulk, priceRuns, seasonPrice } from "../lib/packagePrices";
 import { nextVisitNumber } from "./visits";
 
@@ -442,6 +443,7 @@ async function renewEnrollment(tx: Tx, o: { companyId: string; me: string | null
     const created = await startPending(tx, { companyId, me: o.me, e: queued, rounds: o.targetRounds, today });
     await tx.update(propertyPackages).set({ renewedFromId: old.id }).where(and(eq(propertyPackages.id, queued.id), isNull(propertyPackages.renewedFromId)));
     await tx.update(propertyPackages).set({ status: "ended", endedAt: old.endedAt ?? new Date(), callToRenew: false, updatedAt: new Date() }).where(eq(propertyPackages.id, old.id));
+    await carryTechNotes(tx, { fromId: old.id, toId: queued.id, today });
     return { id: queued.id, created, missed: 0 };
   }
   // Next season's already on (renewed some other way): that's its renewal.
@@ -449,6 +451,7 @@ async function renewEnrollment(tx: Tx, o: { companyId: string; me: string | null
   if (already) {
     await tx.update(propertyPackages).set({ renewedFromId: old.id }).where(and(eq(propertyPackages.id, already.id), isNull(propertyPackages.renewedFromId)));
     await tx.update(propertyPackages).set({ status: "ended", endedAt: old.endedAt ?? new Date(), callToRenew: false, updatedAt: new Date() }).where(eq(propertyPackages.id, old.id));
+    await carryTechNotes(tx, { fromId: old.id, toId: already.id, today });
     return { id: already.id, created: 0, missed: 0 };
   }
   const settings = await tx.select().from(propertyPackageRounds).where(eq(propertyPackageRounds.propertyPackageId, old.id));
@@ -473,6 +476,8 @@ async function renewEnrollment(tx: Tx, o: { companyId: string; me: string | null
     startDate: x.round.startDate, endDate: x.round.endDate,
   })));
   await tx.update(propertyPackages).set({ status: "ended", endedAt: old.endedAt ?? new Date(), callToRenew: false, updatedAt: new Date() }).where(eq(propertyPackages.id, old.id));
+  // The notes for the tech on last season's package come along.
+  await carryTechNotes(tx, { fromId: old.id, toId: e.id, today });
   const wanted = picks.filter((x) => x.included);
   const items = wanted.filter((x) => !roundMissed(x.round, today))
     .map((x) => ({ round: x.round, quantity: x.quantity, unitPriceCents: x.unitPriceCents!, budgetedHours: x.budgetedHours, missed: false, treatedArea: x.treatedArea }));

@@ -155,6 +155,7 @@ export const NEW_MENU: { group: string; items: NewItem[] }[] = [
     items: [
       { label: "Invoice", href: "/invoices/new", icon: "billing", min: "manager", area: "customers" },
       { label: "Estimate", href: "/estimates/new", icon: "billing", min: "manager", area: "customers" },
+      { label: "Payment", href: "/payments?new=1", icon: "billing", min: "manager", area: "customers" },
     ],
   },
   {

@@ -5,7 +5,7 @@ import {
   type PreferredPayment, type TakeMethod,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
-import { useApi } from "@/lib/hooks";
+import { useApi, useNewForm } from "@/lib/hooks";
 import { ErrorBox } from "./ui";
 import { useStripeSetup } from "./payment-methods";
 
@@ -35,8 +35,13 @@ type Start = { customerId?: string | null; propertyId?: string | null; invoiceId
 const dollars = (c: number) => (c / 100).toFixed(2);
 const toCents = (s: string) => Math.round((Number(s.replace(/[$,\s]/g, "")) || 0) * 100);
 
-export function AddPaymentButton({ start = {}, className = "btn", label = "Add payment", onDone }: { start?: Start; className?: string; label?: string; onDone?: (message: string) => void }) {
+export function AddPaymentButton({ start = {}, className = "btn", label = "Add payment", onDone, fromNewMenu }: {
+  start?: Start; className?: string; label?: string; onDone?: (message: string) => void;
+  /** The Payments page's own button: "+ New → Payment" opens it. */
+  fromNewMenu?: boolean;
+}) {
   const [open, setOpen] = useState(false);
+  useNewForm(() => { if (fromNewMenu) setOpen(true); });
   return (
     <>
       <button type="button" className={className} onClick={() => setOpen(true)}>{label}</button>

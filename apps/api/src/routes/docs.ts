@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, asc, eq, ilike, or, sql } from "drizzle-orm";
-import { DOC_PRINT_MAX, customerName, docCustomersSchema, docEmailSchema, docImportSchema, docPreviewSchema, docPrintSchema, docSchema, formatPhone, unknownTags } from "@crewdesk/shared";
+import { DOC_PRINT_MAX, customerName, docCustomersSchema, docEmailSchema, docImportSchema, docPreviewSchema, docPrintSchema, docSchema, formatPhone } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customers, marketingDocTemplates, marketingDocs } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
@@ -9,7 +9,7 @@ import { docAudience, docHistory, docHistoryList, docLetters, emailDoc, importDo
 import { lettersPdf } from "../lib/docPdf";
 import { HttpError, parse } from "../lib/errors";
 import { companyLines } from "../lib/invoicePdf";
-import { cleanEmailHtml } from "../lib/templates";
+import { cleanEmailHtml, unknownTagsFor } from "../lib/templates";
 import { parseSelection, selectedIds } from "./customers";
 
 const AREA = "customers" as const;
@@ -41,7 +41,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return raw.match || raw.ids ? selectedIds(companyId, parseSelection(raw)) : parse(docCustomersSchema, raw).customerIds;
   };
   /** Cleaned content, and any {{WORDS}} that aren't fill-ins (probably typos). */
-  const cleaned = (content: string) => { const c = cleanEmailHtml(content); return { content: c, unknown: unknownTags(c) }; };
+  const cleaned = async (companyId: string, content: string) => { const c = cleanEmailHtml(content); return { content: c, unknown: await unknownTagsFor(companyId, c) }; };
 
   /* ── Document templates ── */
 
@@ -58,7 +58,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.post("/templates", async (req) => {
     const b = parse(docSchema, req.body);
-    const c = cleaned(b.content);
+    const c = await cleaned(req.user.companyId, b.content);
     const [t] = await db.insert(marketingDocTemplates).values({ companyId: req.user.companyId, name: b.name, content: c.content, createdById: req.user.sub, updatedById: req.user.sub }).returning();
     return { id: t.id, name: t.name, content: t.content, unknown: c.unknown };
   });
@@ -66,7 +66,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.put<{ Params: { id: string } }>("/templates/:id", async (req) => {
     const b = parse(docSchema, req.body);
     const t = await findTemplate(req.user.companyId, req.params.id);
-    const c = cleaned(b.content);
+    const c = await cleaned(req.user.companyId, b.content);
     await db.update(marketingDocTemplates).set({ name: b.name, content: c.content, updatedById: req.user.sub, updatedAt: new Date() }).where(eq(marketingDocTemplates.id, t.id));
     return { id: t.id, name: b.name, content: c.content, unknown: c.unknown };
   });
@@ -123,7 +123,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.post("/", async (req) => {
     const b = parse(docSchema, req.body);
-    const c = cleaned(b.content);
+    const c = await cleaned(req.user.companyId, b.content);
     const [d] = await db.insert(marketingDocs).values({ companyId: req.user.companyId, name: b.name, content: c.content, createdById: req.user.sub, updatedById: req.user.sub }).returning();
     await docHistory(req.user.companyId, d.id, "created", req.user.sub);
     return { id: d.id, name: d.name, content: d.content, unknown: c.unknown };
@@ -132,7 +132,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.put<{ Params: { id: string } }>("/:id", async (req) => {
     const b = parse(docSchema, req.body);
     const d = await findDoc(req.user.companyId, req.params.id);
-    const c = cleaned(b.content);
+    const c = await cleaned(req.user.companyId, b.content);
     await db.update(marketingDocs).set({ name: b.name, content: c.content, updatedById: req.user.sub, updatedAt: new Date() }).where(eq(marketingDocs.id, d.id));
     await docHistory(req.user.companyId, d.id, "updated", req.user.sub);
     return { id: d.id, name: b.name, content: c.content, unknown: c.unknown };

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   asTreatedArea, type TreatedArea,
-  ESTIMATE_STATUS_LABELS, INCOME_ACCOUNTS, LEAD_SOURCES, formatPhoneTyping, depositCents, describeDepositRule, estimateLineAmount, estimateTotals, formatMoney, lineMaterialCents, lineTaxRate, priceFor, taxRateFor, type EstimateStatus as Status, lineTextFor, rewordForArea, withAreaNote,
+  ESTIMATE_STATUS_LABELS, INCOME_ACCOUNTS, LEAD_SOURCES, formatPhoneTyping, bundleDiscountLabel, depositCents, describeDepositRule, estimateDiscountLabel, estimateLineAmount, estimateTotals, formatMoney, lineMaterialCents, lineTaxRate, priceFor, taxRateFor, type EstimateStatus as Status, lineTextFor, rewordForArea, withAreaNote,
 } from "@crewdesk/shared";
 import { api, fmtDate, today } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
@@ -112,7 +112,11 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
   const [issueDate, setIssueDate] = useState(estimate?.issueDate ?? today());
   const [validUntil, setValidUntil] = useState(estimate?.validUntil ?? "");
   const [poNumber, setPoNumber] = useState(estimate?.poNumber ?? "");
-  const [discount, setDiscount] = useState(estimate?.discountPercent ? String(estimate.discountPercent) : "");
+  // The estimate's own discount: a percent, or a dollar amount.
+  const [discountKind, setDiscountKind] = useState<"percent" | "amount">(estimate?.discountAmountCents > 0 ? "amount" : "percent");
+  const [discount, setDiscount] = useState(estimate?.discountAmountCents > 0 ? (estimate.discountAmountCents / 100).toFixed(2) : estimate?.discountPercent ? String(estimate.discountPercent) : "");
+  // The bundle discount: on a new estimate when the company has a rule; an estimate keeps the rule it was made under.
+  const [bundleOn, setBundleOn] = useState<boolean>(estimate ? !!estimate.bundle : true);
   const [requested, setRequested] = useState<string>(estimate?.requestedAt ? new Date(estimate.requestedAt).toISOString().slice(0, 16) : "");
   const [lines, setLines] = useState<Line[]>(estimate?.lines?.length ? estimate.lines.map(fromLine) : [blankLine()]);
   const [terms, setTerms] = useState(estimate?.terms ?? "");
@@ -234,7 +238,14 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
     id: l.id, quantity: Number(l.quantity) || 0, unitPriceCents: toCents(l.price) || 0, visits: Math.max(1, Math.round(Number(l.visits) || 1)), taxRate: Number(l.tax) || 0,
     costCents: l.cost.trim() ? toCents(l.cost) : null, budgetedHours: l.hours.trim() ? Number(l.hours) : null, optional: l.optional, selected: l.selected,
   }));
-  const totals = estimateTotals(parsed, Number(discount) || 0);
+  const bundleRule: { minServices: number; percent: number } | null = estimate?.bundle ? { minServices: estimate.bundle.minServices, percent: estimate.bundle.percent } : billing.data?.bundleDiscount ?? null;
+  const own = discountKind === "amount" ? { amountCents: toCents(discount || "0") || 0 } : { percent: Number(discount) || 0 };
+  // What counts toward the bundle: each package once, each other service once (lines with nothing typed don't count).
+  const totals = estimateTotals(
+    parsed.map((p, i) => ({ ...p, serviceTypeId: lines[i].serviceTypeId, packageId: lines[i].packageId, packageRoundId: lines[i].packageRoundId, description: lines[i].description }))
+      .filter((_, i) => lines[i].description.trim() || lines[i].price),
+    { ...own, bundle: bundleOn ? bundleRule : null },
+  );
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -254,7 +265,9 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
       }
       if (!out.length) throw new Error("Add at least one line");
       const body = {
-        customerId: customer.id, propertyId: propertyId || null, title, issueDate, validUntil: validUntil || null, poNumber, discountPercent: Number(discount) || 0,
+        customerId: customer.id, propertyId: propertyId || null, title, issueDate, validUntil: validUntil || null, poNumber,
+        discountPercent: discountKind === "percent" ? Number(discount) || 0 : 0, discountAmountCents: discountKind === "amount" ? toCents(discount || "0") || 0 : 0,
+        ...(bundleRule ? { bundle: bundleOn } : {}),
         requestedAt: requested ? new Date(requested).toISOString() : null, lines: out, terms, customerNotes, internalNotes,
         layoutId: looks.layoutId || null, textLayoutId: looks.textLayoutId || null,
         depositMode, depositKind: depositMode === "custom" ? depositKind : null,
@@ -303,7 +316,14 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
         <label>Estimate date<input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></label>
         <label>Good until<input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} /><span className="muted" style={{ fontSize: 12 }}>Blank: no end date</span></label>
         <label>P.O. number<input maxLength={60} value={poNumber} onChange={(e) => setPoNumber(e.target.value)} /></label>
-        <label>Discount %<input inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="0" /></label>
+        <label>Discount
+          <span className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
+            <select aria-label="Discount as" value={discountKind} onChange={(e) => { setDiscountKind(e.target.value as "percent" | "amount"); setDiscount(""); }} style={{ width: 74 }}>
+              <option value="percent">%</option><option value="amount">$</option>
+            </select>
+            <input inputMode="decimal" aria-label={discountKind === "amount" ? "Discount in dollars" : "Discount percent"} value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder={discountKind === "amount" ? "0.00" : "0"} style={{ minWidth: 0 }} />
+          </span>
+        </label>
         <label>When they asked for it<input type="datetime-local" value={requested} onChange={(e) => setRequested(e.target.value)} /></label>
       </div>
 
@@ -386,10 +406,21 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
       <div className="est-totals">
         <dl className="facts totals">
           <dt>Subtotal</dt><dd>{formatMoney(totals.subtotalCents)}</dd>
-          {totals.discountCents > 0 && <><dt>Discount</dt><dd>-{formatMoney(totals.discountCents)}</dd></>}
+          {totals.ownDiscountCents > 0 && <><dt>{estimateDiscountLabel(own)}</dt><dd>-{formatMoney(totals.ownDiscountCents)}</dd></>}
+          {totals.bundleCents > 0 && totals.bundle && <><dt>{bundleDiscountLabel(totals.bundle)}</dt><dd>-{formatMoney(totals.bundleCents)}</dd></>}
           {(showTax || totals.taxCents > 0) && <><dt>{settings.taxName || "Sales tax"}</dt><dd>{formatMoney(totals.taxCents)}</dd></>}
           <dt><strong>Total</strong></dt><dd><strong>{formatMoney(totals.totalCents)}</strong></dd>
         </dl>
+        {bundleRule && (
+          <div className="stack" style={{ gap: 2 }} data-bundle>
+            <label className="check"><input type="checkbox" checked={bundleOn} onChange={(e) => setBundleOn(e.target.checked)} /> Bundle discount: {Number(bundleRule.percent.toFixed(2))}% off with {bundleRule.minServices} or more services</label>
+            {bundleOn && totals.bundle && (
+              <span className="muted" style={{ fontSize: 13 }}>
+                {totals.bundle.applies ? `${totals.bundle.services} services are ticked, so it's on.` : `${totals.bundle.services} service${totals.bundle.services === 1 ? " is" : "s are"} ticked: ${totals.bundle.more} more and it's on. The customer sees that as they tick add-ons.`} A package counts as one service.
+              </span>
+            )}
+          </div>
+        )}
         <dl className="facts totals est-internal" aria-label="For the office only">
           <dt>Per visit</dt><dd>{formatMoney(totals.visitsRevenueCents)}</dd>
           <dt>Budgeted hours</dt><dd>{totals.hours}</dd>

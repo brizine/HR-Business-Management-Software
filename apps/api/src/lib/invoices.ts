@@ -4,6 +4,7 @@ import { DEFAULT_BILLING_SETTINGS, type BillingSettings } from "@crewdesk/shared
 import { db } from "../db";
 import { companies, creditApplications, invoicePayments, invoices } from "../db/schema";
 import type { Tx } from "./crm";
+import { randomToken } from "./crypto";
 
 export async function billingSettings(companyId: string, tx: Tx = db): Promise<BillingSettings> {
   const [c] = await tx.select({ billing: companies.billing }).from(companies).where(eq(companies.id, companyId));
@@ -56,6 +57,21 @@ export const PAY_LINK_DAYS = 30;
 export function payLinkFor(inv: { payToken: string | null; payTokenExpiresAt: Date | null }) {
   if (!inv.payToken || !inv.payTokenExpiresAt || inv.payTokenExpiresAt < new Date()) return null;
   return { url: `${WEB_URL}/pay/${inv.payToken}`, expiresAt: inv.payTokenExpiresAt.toISOString() };
+}
+
+/** How long the QR code on a printed invoice keeps working, from the day it's printed: paper sits on a table longer than an email is read. */
+export const PAPER_PAY_LINK_DAYS = 90;
+/**
+ * The pay page the QR code on a printed invoice opens: the invoice's own link, made if it has none and kept alive
+ * for 90 days from now (a link that already lasts longer is left alone). Nothing for a draft, a void invoice or one
+ * with nothing left to pay.
+ */
+export async function paperPayUrl(inv: { id: string; number: number | null; status: string; totalCents: number; paidCents: number; creditedCents: number; payToken: string | null; payTokenExpiresAt: Date | null }): Promise<string | null> {
+  if (inv.number == null || inv.status === "draft" || inv.status === "void" || inv.totalCents - inv.paidCents - inv.creditedCents <= 0) return null;
+  const until = new Date(Date.now() + PAPER_PAY_LINK_DAYS * 86_400_000);
+  if (inv.payToken && inv.payTokenExpiresAt && inv.payTokenExpiresAt >= until) return `${WEB_URL}/pay/${inv.payToken}`;
+  const [u] = await db.update(invoices).set({ payToken: inv.payToken ?? randomToken(24), payTokenExpiresAt: until }).where(eq(invoices.id, inv.id)).returning({ payToken: invoices.payToken });
+  return u?.payToken ? `${WEB_URL}/pay/${u.payToken}` : null;
 }
 
 /** The portal's sign-in page for a company's customers. */

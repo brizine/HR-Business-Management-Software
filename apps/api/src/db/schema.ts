@@ -1833,6 +1833,14 @@ export const estimates = pgTable(
     requestedAt: timestamp("requested_at", { withTimezone: true }),
     poNumber: text("po_number"),
     discountPercent: doublePrecision("discount_percent").notNull().default(0),
+    /** A discount typed as a dollar amount (in place of the percent). */
+    discountAmountCents: integer("discount_amount_cents").notNull().default(0),
+    /** The bundle rule it was made under (a percent off for this many different services or more); blank: none. */
+    bundleMin: integer("bundle_min"),
+    bundlePercent: doublePrecision("bundle_percent"),
+    /** Sent on paper: waiting in the To mail pile, and when it went in the mail. */
+    needsMailing: boolean("needs_mailing").notNull().default(false),
+    mailedAt: timestamp("mailed_at", { withTimezone: true }),
     /** With the lines that count (optional ones ticked, or the customer's choice once answered). */
     subtotalCents: integer("subtotal_cents").notNull().default(0),
     discountCents: integer("discount_cents").notNull().default(0),

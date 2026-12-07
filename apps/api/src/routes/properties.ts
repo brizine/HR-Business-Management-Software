@@ -164,7 +164,9 @@ const routes: FastifyPluginAsync = async (app) => {
       .select({
         assignmentId: propertyAssignments.id, role: propertyAssignments.role, startDate: propertyAssignments.startDate, endDate: propertyAssignments.endDate,
         customerId: customers.id, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName,
-        email: customers.email, billingEmail: customers.billingEmail, phone: customers.phone, status: customers.status, number: customers.number, preferredPayment: customers.preferredPayment,
+        email: customers.email, billingEmail: customers.billingEmail, phone: customers.phone, altPhone: customers.altPhone, status: customers.status, number: customers.number, preferredPayment: customers.preferredPayment,
+        // An address on one of their contacts: the envelope writes to any address on the file.
+        contactEmail: sql<string | null>`(select k.email from customer_contacts k where k.customer_id = ${customers.id} and k.email is not null and k.email <> '' order by k.sort_order limit 1)`,
       })
       .from(propertyAssignments)
       .innerJoin(customers, eq(customers.id, propertyAssignments.customerId))

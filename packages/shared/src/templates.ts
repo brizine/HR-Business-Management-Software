@@ -103,7 +103,54 @@ export const usedTags = (...texts: (string | null | undefined)[]) => [...new Set
 /** {{WORDS}} that aren't tags (probably typos). */
 export const unknownTags = (...texts: (string | null | undefined)[]) => usedTags(...texts).filter((t) => !TAG.has(t));
 /** What the template needs to be sent with (an invoice, an estimate…). */
-export const tagNeeds = (...texts: (string | null | undefined)[]) => [...new Set(usedTags(...texts).map((t) => TAG.get(t)?.needs).filter((x): x is TagNeeds => !!x))];
+export const tagNeeds = (...texts: (string | null | undefined)[]) => [...new Set(usedTags(...texts).map((t) => TAG.get(t)?.needs ?? fieldTagNeeds(t)).filter((x): x is TagNeeds => !!x))];
+
+/* ───────────── The company's own fields as tags ───────────── */
+
+/**
+ * A company's custom fields are merge tags too, named after the field: "Gate color" on a customer is
+ * {{CUSTOMER_FIELD_GATE_COLOR}}. The customer's and the property's fill in whenever there's a customer (the property
+ * is the one the message is about, else the customer's first); a work order's or an invoice's only when the message
+ * is about one. Of Crewdesk's own property fields only the lawn sizes are offered: the gate code, pets and the notes
+ * for the crew are not for a message that may go to many people.
+ */
+export const FIELD_TAG_TARGETS = ["customer", "property", "workorder", "invoice"] as const;
+export type FieldTagTarget = (typeof FIELD_TAG_TARGETS)[number];
+export const FIELD_TAG_GROUP = "Your fields";
+const FIELD_TAG_PREFIX: Record<FieldTagTarget, string> = { customer: "CUSTOMER_FIELD_", property: "PROPERTY_FIELD_", workorder: "WORK_ORDER_FIELD_", invoice: "INVOICE_FIELD_" };
+const FIELD_TAG_WORDS: Record<FieldTagTarget, string> = { customer: "customer", property: "property", workorder: "work order", invoice: "invoice" };
+const FIELD_TAG_BUILTINS = new Set<string>(["frontSqFt", "backSqFt", "otherSqFt", "lawnSqFt"]);
+function fieldTagNeeds(tag: string): TagNeeds | undefined {
+  return tag.startsWith(FIELD_TAG_PREFIX.workorder) ? "visit" : tag.startsWith(FIELD_TAG_PREFIX.invoice) ? "invoice" : undefined;
+}
+const fieldSlug = (name: string) => name.normalize("NFKD").toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40).replace(/_+$/, "");
+type FieldForTag = { id: string; appliesTo: string; name: string; type: string; builtin?: string | null; options?: string[] };
+export type FieldTag = TemplateTag & { fieldId: string; appliesTo: FieldTagTarget; /** Every name the tag answers to: its own, and the one that stays the same if another field gets the same name. */ names: string[] };
+
+/**
+ * The merge tags for a company's fields. Two fields on the same kind of record whose names come to the same tag
+ * each get a few characters of their own on the end, so neither is ever filled with the other's value.
+ */
+export function customFieldTags(fields: FieldForTag[]): FieldTag[] {
+  const mine = fields.filter((f): f is FieldForTag & { appliesTo: FieldTagTarget } => (FIELD_TAG_TARGETS as readonly string[]).includes(f.appliesTo) && (!f.builtin || FIELD_TAG_BUILTINS.has(f.builtin)) && !!fieldSlug(f.name));
+  const count = new Map<string, number>();
+  const base = (f: FieldForTag & { appliesTo: FieldTagTarget }) => FIELD_TAG_PREFIX[f.appliesTo] + fieldSlug(f.name);
+  for (const f of mine) count.set(base(f), (count.get(base(f)) ?? 0) + 1);
+  return mine.map((f) => {
+    const own = `${base(f)}_${f.id.replace(/-/g, "").slice(0, 4).toUpperCase()}`;
+    const shared = (count.get(base(f)) ?? 0) > 1 || TAG.has(base(f));
+    const example = f.type === "checkbox" ? "Yes" : f.type === "date" ? "Nov 23, 2026" : f.type === "decimal" || f.type === "integer" ? "4,200" : f.type === "select" ? f.options?.[0] ?? "A choice" : "What's typed in it";
+    return {
+      tag: shared ? own : base(f), names: shared ? [own] : [base(f), own], label: `${f.name} (${FIELD_TAG_WORDS[f.appliesTo]})`, group: FIELD_TAG_GROUP,
+      needs: f.appliesTo === "workorder" ? "visit" : f.appliesTo === "invoice" ? "invoice" : undefined, example, fieldId: f.id, appliesTo: f.appliesTo,
+    };
+  });
+}
+/** {{WORDS}} that are neither Crewdesk's tags nor one of the company's fields. */
+export const unknownTagsWith = (fieldTags: Pick<FieldTag, "names">[], ...texts: (string | null | undefined)[]) => {
+  const known = new Set(fieldTags.flatMap((t) => t.names));
+  return unknownTags(...texts).filter((t) => !known.has(t));
+};
 
 export type TemplateVars = Record<string, string>;
 const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

@@ -296,13 +296,18 @@ async function loadImages(doc: PDFDocument, d: EmailDesign, load: (src: string) 
  * Draws a design onto new pages of `doc`. A one-column row flows onto the next page between its lines; a row with
  * columns side by side starts a new page when it doesn't fit. `footer` goes at the very end.
  */
-export async function drawDesign(doc: PDFDocument, d: EmailDesign, o: { load: (src: string) => Promise<Buffer | null>; doc: DrawCtx["doc_"]; title: string }) {
+export async function drawDesign(doc: PDFDocument, d: EmailDesign, o: {
+  load: (src: string) => Promise<Buffer | null>; doc: DrawCtx["doc_"]; title: string;
+  /** The first page keeps its top for something of the caller's (the addresses an envelope's windows show): the design starts `top` points down. */
+  first?: { top: number; draw: (page: PDFPage, fonts: Fonts) => void };
+}) {
   const fonts = new Fonts(doc);
   await fonts.load();
   const width = num(d.p.width, 680, 320, 900);
   const ctx: DrawCtx = { doc, fonts, scale: CONTENT_W / width, family: familyOf(d.p.font), design: d, images: await loadImages(doc, d, o.load), doc_: o.doc };
   let page = doc.addPage([PAGE_W, PAGE_H]);
-  let y = MARGIN;
+  let y = o.first ? o.first.top : MARGIN;
+  if (o.first) o.first.draw(page, fonts);
   const pages = [page];
   const newPage = () => { page = doc.addPage([PAGE_W, PAGE_H]); pages.push(page); y = MARGIN; };
   for (const r of d.rows) {

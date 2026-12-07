@@ -93,8 +93,8 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
 - **Notifications bell:** the red number is unread items. Click it to see your new notifications; click one to
   open what it's about (it's marked read). **Mark all as read** clears them; **View all** opens the full list.
 - **+ New:** everything you can add, in columns like Homeworks: **Team & Resources** (Employee, Time off request,
-  Product & service, Equipment), **Finance** (Invoice), **Events** (Work order, To-do, Repair order) and **Customer** (Customer,
-  Property). Each opens its page with the add form showing; you only see what your access allows.
+  Product & service, Equipment), **Finance** (Invoice, Estimate, Payment), **Events** (Work order, To-do, Repair order) and **Customer** (Customer,
+  Property). **Payment** opens Billing → Payments with the **Add Payment** box showing, to take a payment from anyone. Each opens its page with the add form showing; you only see what your access allows.
 - **Your initials:** My profile, Company Wiki, Notification settings, Security, All settings, Help, **Open** the test
   company (or **Back to the real company** when you're in it) and **Sign out**.
 - **Breadcrumb trail:** at the top of every page, the last pages you visited, oldest first, ending with the page
@@ -609,7 +609,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **At the top right**, in this order: the **phone**, **text** and **email** icons (the same as on the top bar):
     the phone calls their cell (or other) phone in Talkroute, your computer's calling app (grey when there's no
     number); the text icon opens their texts on the Communication tab (or, without texting connected, shows their
-    number to copy); the envelope opens **Email (their name)**: one email written to them, the same box as
+    number to copy), and is grey too when they have no cell or other phone on file, since there is nothing to text; the envelope opens **Email (their name)**: one email written to them, the same box as
     **New email** in the Email inbox (who it goes to when they have more than one address, a subject, your
     message with your name under it, and files). It's grey when there's no email address on their file. For a
     **template**, **fill-in fields** or a **preview** first, press **use Email Customers** in that box. What you
@@ -682,7 +682,11 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   automation**, and switch **Is** to **Not turned off here** for the opposite. A property with one turned off
   says which under its address ("Automations off: …") whether or not you're filtering. **Tick** properties to
   turn an automation off or back on for all of them at once (see Automations → For one property).
-- **Property page:** the **Property Info** box across the top, with the property's own **account** at its right (the
+- **Property page:** the same **phone**, **text** and **email** icons at the top right, for the property's
+  **bill-to** customer. Each lights up when there is something to reach them on: the phone and text icons for their
+  cell or other phone, the envelope for their email, their **bill to email**, or an email on one of their contacts
+  (so a customer whose only address is a bill to email can be emailed from the property too). With no bill-to on
+  the property, all three are grey. Below them, the **Property Info** box across the top, with the property's own **account** at its right (the
   same dark panel as on a customer's page, for this property only: outstanding in a grey box that turns red once
   any is past due, then uninvoiced, credits and prepayments, with **Add payment**, **Add credit** and **Show revenue
   projection**, which counts only this property's work orders), the
@@ -1209,7 +1213,10 @@ billing; admins change prices).
     2. **Who's on it this season:** how many are on **Auto renew** (renewed now), **Call to renew** and paused (put on
        a list to call) and **Do not renew** (end with the season).
     3. **Renew:** everyone on Auto renew is renewed at once with the **same rounds at their regular prices** (quantities,
-       hours, crew, notes and treated areas too, and level billing if they have it). A **temporary** price from
+       hours, crew, notes and treated areas too, and level billing if they have it). The **notes for the tech** on
+       last season's package (Master and By service ones, such as "gate on the left, dog in the back yard") come
+       along onto next season's, so the crew keeps seeing them; a note whose **Ends** day has passed stays behind.
+       The same happens when you renew one from the list to call. A **temporary** price from
        Edit prices isn't carried over: the round goes back to its regular price. Each round goes on the waiting
        list in its new window. A round you added to the package since is included, priced for the lawn. If one can't
        be renewed (no bill-to customer, or a new round with no lawn size to price it), it goes on the list to call,
@@ -1247,6 +1254,9 @@ billing; admins change prices).
 - **Paper invoices:** Billing → Invoices → **To mail** lists what's waiting, in ZIP order. **Print selected (PDF)**
   makes one PDF with a cover sheet; each invoice is laid out for a #10 double-window envelope (your return address in
   the top window, the customer's billing address in the bottom one) with a tear-off stub to send back with a check.
+  When online payments are connected, the stub also carries a **QR code**: the customer points their phone's camera
+  at it and that invoice's own pay page opens, with no sign-in. The code works for 90 days from the day the invoice
+  is printed (printing it again starts the 90 days again), and it only prints while there is something left to pay.
   After mailing, click **Mark mailed**. Reprints of mailed invoices say "Copy."
 - **PDF:** the **PDF** button on an invoice opens it to print or save.
 - **Payments (the Add Payment box):** **Billing → Payments → Add Payment**, or **Add payment** on a customer's or a
@@ -1459,7 +1469,9 @@ the left.
   line, inches from the bottom** is where your paper is perforated: 3.5 to start with, for paper with a 3½ inch
   stub; 3.67 is a page folded in thirds (a button sets each). A shorter stub leaves more room for the lines. Change its
   wording too: the line above it, "Make checks payable to" and the name, "Mail to", the pay-online line (shown when
-  online payments are connected) and the line to write the amount on.
+  online payments are connected) and the line to write the amount on. **A QR code to pay this invoice** sits beside
+  the pay-online line (switch it off there, or change the words next to it). It is left off by itself when the stub
+  is too short to hold a code a phone can read.
 - **Bottom footer (without the stub):** with the stub off, click **Bottom Footer** and switch on **Print a footer
   at the bottom of the page** to pin your own wording half an inch from the bottom of the paper, where the stub was: up to 8 lines,
   left, centered or right, small to large, with or without a thin line above it, on **every page** or **the first
@@ -1593,11 +1605,12 @@ products or taxable services later.
 
 Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a customer's page), laid out like Homeworks':
 
-- **The list:** small tabs with counts (**Total**, **Pending**, **Accepted**, **Declined**, **Changes requested**, **Drafts**),
+- **The list:** small tabs with counts (**Total**, **Pending**, **Accepted**, **Declined**, **Changes requested**, **Drafts**,
+  and **To mail** for estimates sent on paper, below),
   a search (customer, title or number), and a **Next step** column (send it, waiting for the customer, make a work order
   or invoice). Estimates are numbered from 1000.
 - **Making one:** a title, the customer and service address, the date, **Good until** (after that the customer can't
-  accept it online), P.O. number, discount %, and when they asked for it. Then the lines, from the price list (priced
+  accept it online), P.O. number, a **discount** (pick **%** or **$**: a percent of the subtotal or a dollar amount, one or the other), and when they asked for it. Then the lines, from the price list (priced
   for the lawn) or typed in, with **Qty**, **Rate**, **Visits** (a line's total is quantity × rate × visits, e.g. 6
   fertilizer rounds) and **Tax %**. **More** on a line:
   - **Optional add-on (the customer chooses)**, and whether it **Starts ticked**; **Recommended** shows a badge.
@@ -1613,7 +1626,19 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   - The totals show the subtotal, discount, tax and total, and (for the office only) the amount per visit, budgeted
     hours, our cost and the estimated profit and margin. Add **Terms**, **Notes for the customer** and **Internal
     notes**.
-- **Send:** tick **Text**, **Email** or both. **Text** is the default: it starts ticked whenever the customer can get
+- **Bundle discount** (off until an admin sets it): in Settings → Customers & billing → **Estimates**, tick **Bundle
+  discount** and give a percent and how many services earn it, for example 10% for 3 or more. From then on a new
+  estimate gets it by itself once that many **different services** are on it. A package counts as one service
+  however many rounds it has; two lines for the same service count once. On the form, a tick box under the totals
+  says where it stands ("2 services are ticked: 1 more and it's on") and unticking it leaves the bundle off for
+  that estimate. It shows as its own row, separate from the estimate's own discount, and both come off the
+  subtotal. On the customer's link it follows what they tick: until they have enough, the page says **Add 1 more
+  service and save 10% on everything**, and the row and total change the moment they tick it. The PDF says the
+  same. An estimate keeps the rule it was made under, so changing or removing the rule later never changes an
+  estimate a customer already has (a copy keeps its original's rule too). Estimates from a prepay offer don't get
+  it: they have the prepay discount. When an estimate with a dollar or bundle discount is made into an invoice, the
+  discount goes onto the invoice as a dollar amount.
+- **Send:** tick **Text**, **Email**, **Paper (mail)** or any of them together. **Text** is the default: it starts ticked whenever the customer can get
   a text (a mobile number, texting connected, no STOP). **Email** starts ticked when a text can't go, or when the
   customer is set to get both. You can type another mobile number or email address. The email has the PDF and a link. The text has
   the link and each service's **price per application** (for example "Fertilizer & weed control $65.00 per
@@ -1622,6 +1647,16 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   can't be texted. The wording comes from the Estimates templates in Resources → Templates ({{ESTIMATE_PRICES}} is the
   price list). **Copy Link** copies the customer's link to paste into a message of your own; a draft counts as sent.
   The estimate shows where it was emailed and texted.
+- **On paper:** **Paper (mail)** starts ticked for a customer whose delivery includes Paper, and it is all a
+  customer with no email or mobile needs. Sending puts the estimate in **Billing → Estimates → To mail**, a tab with
+  a count, like the invoices' one. There, everything waiting starts ticked: **Print selected (PDF)** makes one PDF
+  in ZIP order after a cover sheet. Each estimate starts on its own page with your return address and the
+  customer's mailing address where a **#10 double-window envelope** shows them (the same places as on an invoice),
+  then the estimate in its layout: the program, the add-ons with their prices, the totals. Above the signature
+  line is a **QR code** and the address it opens: the customer scans it and the estimate opens online to choose
+  add-ons and accept. **Mark mailed** takes them off the list and keeps the day on the estimate. One the customer
+  answers before it's printed leaves the list by itself. Reminders don't go on paper: they only follow an
+  estimate that was also texted or emailed. The ordinary **PDF** button's copy has the QR code too.
 - **The customer's link:** they see it (no sign-in). A package shows as one block with its rounds and season total;
   the add-ons are listed under it to tick (the total updates). Each round says **roughly when it is**, from the
   round's dates on the package: "Early Spring, Feb to Mar". It's the months only, never a promised day. It shows on
@@ -1858,6 +1893,18 @@ Invoice Layout under Invoices).
   `{{ESTIMATE_LINK}}`, `{{EVENT_DATE}}`, `{{REVIEW_PAGE}}`. Tags about an invoice, estimate, work order or payment
   are filled in when the email is about one, and left empty otherwise. A link tag shows as words ("View and pay
   your invoice"), or put it in a **Button**'s Url. In a text, it's the address.
+  - **Your own fields are tags too.** Every custom field on customers, properties, work orders and invoices
+    (Settings → Custom fields) is in the tag pickers under **Your fields**, named after the field: "Gate color" on
+    a customer is `{{CUSTOMER_FIELD_GATE_COLOR}}`, "Grass type" on a property is `{{PROPERTY_FIELD_GRASS_TYPE}}`,
+    and work order and invoice fields start `WORK_ORDER_FIELD_` and `INVOICE_FIELD_`. They work in emails,
+    texts, the email builder and letters. A customer's and a property's fill in for any message to that customer
+    (the property is the one the message is about, else their first); a work order's or an invoice's fill in only
+    when the message is about one, like the other work order and invoice tags. A blank field fills in as nothing.
+    Of Crewdesk's own property fields only the **lawn sizes** are offered (front, back, other and total): the gate
+    code, pets and the notes for the crew are not, so they can't end up in a message sent to many people.
+    **Renaming a field changes its tag**, so check the templates that use it; the preview names any tag it doesn't
+    know. If two fields on the same kind of record have names that come to the same tag, each gets a few
+    characters of its own on the end, and the picker shows which is which.
   - About the work: `{{EMPLOYEE_FIRST_NAME}}` and `{{EMPLOYEE_LAST_NAME}}` (whoever finished or skipped the visit,
     or the first person it's assigned to), `{{EVENT_NOTES}}` (the notes written when it was finished) and
     `{{PROPERTY_NOT_SERVICED_REASON}}` (why a visit was skipped).
@@ -3452,6 +3499,9 @@ Your own fields, like Homeworks' Custom Fields: "Gallons used" on work orders, "
     name. Fields on work orders and to-dos named Front Yard Sq Ft, Back Yard Sq Ft, Total Sq Ft or Lawn Sq Ft
     also fill from the property's sizes, whatever those are called now.
   - **Default value:** what a new record starts with. A value typed in, or a transferred one, comes first.
+- **In emails and texts:** a field on customers, properties, work orders or invoices can be filled into a message
+  as a tag named after it, such as `{{CUSTOMER_FIELD_GATE_COLOR}}`. The tag pickers list them under **Your
+  fields** (see **Templates → Tags**).
 - **The list** shows each field's type, what it applies to, its default and Transferable, with **Applies to** and
   **Search** filters.
   - Click a name to rename it, or to change a dropdown's choices.

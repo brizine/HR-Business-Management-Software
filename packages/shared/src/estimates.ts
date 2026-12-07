@@ -70,6 +70,10 @@ export const estimateSchema = z.object({
   requestedAt: z.preprocess(blankToNull, z.string().datetime({ offset: true }).nullable()).optional(),
   poNumber: optText(60),
   discountPercent: z.coerce.number().min(0).max(100).multipleOf(0.01).default(0),
+  /** A discount as a dollar amount, in cents (in place of the percent, never with it). */
+  discountAmountCents: z.coerce.number().int().min(0).max(100_000_000).default(0),
+  /** The company's bundle discount applies to it (left out: as it was; a new estimate gets the rule when there is one). */
+  bundle: z.boolean().optional(),
   lines: z.array(estimateLineSchema).min(1, "Add at least one line").max(60),
   terms: optText(5000),
   /** Shown to the customer. */
@@ -85,15 +89,16 @@ export const estimateSchema = z.object({
   textLayoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
 }).superRefine((v, ctx) => {
   if (v.issueDate && v.validUntil && v.validUntil < v.issueDate) ctx.addIssue({ code: "custom", path: ["validUntil"], message: "It can't end before its date" });
+  if (v.discountPercent > 0 && v.discountAmountCents > 0) ctx.addIssue({ code: "custom", path: ["discountAmountCents"], message: "Give the discount as a percent or as an amount, not both" });
   checkEstimateDeposit(v, (path, message) => ctx.addIssue({ code: "custom", path: [path], message }));
 });
 export type EstimateInput = z.infer<typeof estimateSchema>;
 
-export const ESTIMATE_SEND_VIA = ["email", "text"] as const;
+export const ESTIMATE_SEND_VIA = ["email", "text", "paper"] as const;
 export type EstimateSendVia = (typeof ESTIMATE_SEND_VIA)[number];
 export const sendEstimateSchema = z.object({
-  /** By email (the PDF and the link), by text (the link and each service's price), or both. */
-  via: z.array(z.enum(ESTIMATE_SEND_VIA)).min(1, "Choose email, text or both").max(2).default(["email"]),
+  /** By email (the PDF and the link), by text (the link and each service's price), on paper (it goes in the To mail pile), or any of them together. */
+  via: z.array(z.enum(ESTIMATE_SEND_VIA)).min(1, "Choose email, text or paper").max(3).default(["email"]),
   emailTo: z.string().trim().toLowerCase().email("Enter a valid email").max(254).optional().or(z.literal("").transform(() => undefined)),
   /** Text this number instead of the customer's mobile. */
   textTo: z.preprocess(blankToNull, z.string().trim().max(30).nullable()).optional(),
@@ -107,7 +112,12 @@ export type SendEstimateInput = z.infer<typeof sendEstimateSchema>;
  * applications); Grub control $85.00 (optional)". Lines of one service at one price are put together (a package's
  * rounds); an optional line says so. Prices are before any discount, which is named at the end.
  */
-export function estimatePrices(lines: { serviceTypeId?: string | null; description: string; serviceName?: string | null; quantity: number; unitPriceCents: number; visits?: number | null; optional?: boolean }[], discountPercent = 0) {
+export function estimatePrices(lines: { serviceTypeId?: string | null; description: string; serviceName?: string | null; quantity: number; unitPriceCents: number; visits?: number | null; optional?: boolean }[], discount: number | EstimateDiscount = 0) {
+  const d: EstimateDiscount = typeof discount === "number" ? { percent: discount } : discount;
+  const off = [
+    (d.percent ?? 0) > 0 ? `${Number((d.percent ?? 0).toFixed(2))}% off` : (d.amountCents ?? 0) > 0 ? `${formatMoney(d.amountCents ?? 0)} off` : "",
+    d.bundle ? `${Number(d.bundle.percent.toFixed(2))}% more off with ${d.bundle.minServices} or more services` : "",
+  ].filter(Boolean);
   const groups: { key: string; name: string; cents: number; count: number; optional: boolean }[] = [];
   for (const l of lines) {
     const cents = Math.round(l.quantity * l.unitPriceCents);
@@ -118,7 +128,7 @@ export function estimatePrices(lines: { serviceTypeId?: string | null; descripti
     else groups.push({ key, name, cents, count: l.visits ?? 1, optional: !!l.optional });
   }
   const parts = groups.map((g) => `${g.name} ${formatMoney(g.cents)}${g.count > 1 ? ` per application (${g.count} applications)` : ""}${g.optional ? " (optional)" : ""}`);
-  return parts.join("; ") + (discountPercent > 0 ? `; ${Number(discountPercent.toFixed(2))}% off` : "");
+  return [parts.join("; "), ...off].join("; ");
 }
 
 /**
@@ -196,7 +206,37 @@ export const estimateResponseSchema = z.object({
 });
 export type EstimateResponse = z.infer<typeof estimateResponseSchema>;
 
-type TotalLine = { id?: string; quantity: number; unitPriceCents: number; visits?: number | null; taxRate?: number | null; costCents?: number | null; budgetedHours?: number | null; optional?: boolean; selected?: boolean };
+type TotalLine = {
+  id?: string; quantity: number; unitPriceCents: number; visits?: number | null; taxRate?: number | null; costCents?: number | null; budgetedHours?: number | null; optional?: boolean; selected?: boolean;
+  /** For the bundle discount: what the line is (a package's rounds are one thing). */
+  serviceTypeId?: string | null; packageId?: string | null; packageRoundId?: string | null; description?: string | null;
+};
+
+/* ───────────── Discounts ───────────── */
+
+/**
+ * The bundle discount (Settings → Customers & billing → Estimates): a percent off when the customer takes this many
+ * different services or more. There is no rule until the office sets one. An estimate keeps the rule it was made
+ * under, so changing the rule later never changes an estimate that's already with a customer.
+ */
+export const bundleDiscountSchema = z.object({
+  minServices: z.coerce.number().int().min(2, "A bundle is at least 2 services").max(20),
+  percent: z.coerce.number().positive("Give the percent off").max(100).multipleOf(0.01),
+});
+export type BundleDiscount = z.infer<typeof bundleDiscountSchema>;
+/** An estimate's discounts: its own (a percent, or a dollar amount) and the bundle rule on it, if any. */
+export type EstimateDiscount = { percent?: number | null; amountCents?: number | null; bundle?: BundleDiscount | null };
+export const estimateDiscountOf = (e: { discountPercent?: number | null; discountAmountCents?: number | null; bundleMin?: number | null; bundlePercent?: number | null }): EstimateDiscount => ({
+  percent: e.discountPercent ?? 0, amountCents: e.discountAmountCents ?? 0, bundle: e.bundleMin && e.bundlePercent ? { minServices: e.bundleMin, percent: e.bundlePercent } : null,
+});
+/** How many different services these lines are: each package is one, each other service one, and a line with no service is its own. */
+export function bundleCount(lines: Pick<TotalLine, "serviceTypeId" | "packageId" | "packageRoundId" | "description">[]): number {
+  return new Set(lines.map((l, i) => (l.packageRoundId && l.packageId ? `p:${l.packageId}` : l.serviceTypeId ? `s:${l.serviceTypeId}` : `l:${(l.description ?? "").trim().toLowerCase() || i}`))).size;
+}
+/** "Discount (10%)" or "Discount": the row's name for the estimate's own discount. */
+export const estimateDiscountLabel = (d: EstimateDiscount) => ((d.percent ?? 0) > 0 ? `Discount (${Number((d.percent ?? 0).toFixed(2))}%)` : "Discount");
+/** "Bundle discount (10%, 3 or more services)". */
+export const bundleDiscountLabel = (b: BundleDiscount) => `Bundle discount (${Number(b.percent.toFixed(2))}%, ${b.minServices} or more services)`;
 
 /** quantity × price × visits, in cents. */
 export const estimateLineAmount = (l: TotalLine) => Math.round(l.quantity * l.unitPriceCents * (l.visits ?? 1));
@@ -226,12 +266,19 @@ export const lineIncluded = (l: TotalLine, chosen?: Set<string> | null) => !l.op
 
 /**
  * What the estimate comes to with the lines that count: subtotal, discount, tax and total, plus
- * (for the office) the cost, profit, margin and budgeted hours.
+ * (for the office) the cost, profit, margin and budgeted hours. The discount is the estimate's own (a percent of the
+ * subtotal, or a dollar amount) plus the bundle discount when enough different services are being taken; together
+ * they're never more than the subtotal.
  */
-export function estimateTotals(lines: TotalLine[], discountPercent: number, chosen?: Set<string> | null) {
+export function estimateTotals(lines: TotalLine[], discount: number | EstimateDiscount, chosen?: Set<string> | null) {
+  const d: EstimateDiscount = typeof discount === "number" ? { percent: discount } : discount ?? {};
   const inc = lines.filter((l) => lineIncluded(l, chosen));
   const subtotalCents = inc.reduce((s, l) => s + estimateLineAmount(l), 0);
-  const discountCents = Math.min(subtotalCents, Math.round((subtotalCents * (discountPercent || 0)) / 100));
+  const ownDiscountCents = Math.min(subtotalCents, (d.percent ?? 0) > 0 ? Math.round((subtotalCents * (d.percent ?? 0)) / 100) : Math.max(0, Math.round(d.amountCents ?? 0)));
+  const bundleServices = d.bundle ? bundleCount(inc) : 0;
+  const bundleApplies = !!d.bundle && bundleServices >= d.bundle.minServices;
+  const bundleCents = bundleApplies ? Math.min(subtotalCents - ownDiscountCents, Math.round((subtotalCents * d.bundle!.percent) / 100)) : 0;
+  const discountCents = ownDiscountCents + bundleCents;
   const taxCents = taxFor(inc.map((l) => ({ quantity: l.quantity * (l.visits ?? 1), unitPriceCents: l.unitPriceCents, taxRate: l.taxRate ?? 0 })), discountCents);
   const totalCents = subtotalCents - discountCents + taxCents;
   const costCents = inc.reduce((s, l) => s + Math.round((l.costCents ?? 0) * l.quantity * (l.visits ?? 1)), 0);
@@ -240,6 +287,9 @@ export function estimateTotals(lines: TotalLine[], discountPercent: number, chos
   const visitsRevenueCents = inc.reduce((s, l) => s + Math.round(l.quantity * l.unitPriceCents), 0);
   return {
     subtotalCents, discountCents, taxCents, totalCents, costCents, profitCents, hours, visitsRevenueCents,
+    /** The two parts of the discount, and how the bundle rule stands: how many services are in, and how many more would earn it. */
+    ownDiscountCents, bundleCents,
+    bundle: d.bundle ? { ...d.bundle, services: bundleServices, applies: bundleApplies, more: Math.max(0, d.bundle.minServices - bundleServices) } : null,
     marginPercent: subtotalCents - discountCents > 0 ? Math.round((profitCents / (subtotalCents - discountCents)) * 1000) / 10 : 0,
     optionalCount: lines.filter((l) => l.optional).length,
   };

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, use, useState } from "react";
-import { formatMoney, formatPhone, formatTaxRate, visitsText } from "@crewdesk/shared";
+import { bundleDiscountLabel, estimateDiscountLabel, formatMoney, formatPhone, formatTaxRate, visitsText } from "@crewdesk/shared";
 import { API_URL, api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead } from "@/components/ui";
@@ -118,10 +118,12 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
             <div className="est-totals">
               <dl className="facts totals">
                 <dt>Subtotal</dt><dd>{formatMoney(e.subtotalCents)}</dd>
-                {e.discountCents > 0 && <><dt>Discount ({e.discountPercent}%)</dt><dd>-{formatMoney(e.discountCents)}</dd></>}
+                {e.ownDiscountCents > 0 && <><dt>{estimateDiscountLabel({ percent: e.discountPercent })}</dt><dd>-{formatMoney(e.ownDiscountCents)}</dd></>}
+                {e.bundleCents > 0 && e.bundle && <><dt>{bundleDiscountLabel(e.bundle)}</dt><dd>-{formatMoney(e.bundleCents)}</dd></>}
                 {e.taxCents > 0 && <><dt>Sales tax</dt><dd>{formatMoney(e.taxCents)}</dd></>}
                 <dt><strong>Total</strong></dt><dd><strong>{formatMoney(e.totalCents)}</strong></dd>
               </dl>
+              {e.bundle && !e.bundle.applies && <p className="muted" style={{ fontSize: 13, margin: "4px 0 0" }} data-bundle-note>Bundle discount: {Number(e.bundle.percent.toFixed(2))}% off with {e.bundle.minServices} or more services. {e.bundle.services} {e.bundle.services === 1 ? "is" : "are"} in now, so it isn&apos;t on.</p>}
               <dl className="facts totals est-internal" aria-label="For the office only">
                 <dt>Per visit</dt><dd>{formatMoney(e.internal.visitsRevenueCents)}</dd>
                 <dt>Budgeted hours</dt><dd>{e.internal.hours}</dd>
@@ -144,6 +146,8 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
               {e.emailedTo && <><dt>Emailed to</dt><dd>{e.emailedTo}</dd></>}
               {e.textedTo && <><dt>Texted to</dt><dd>{formatPhone(e.textedTo)}{e.textedAt ? ` · ${new Date(e.textedAt).toLocaleString()}` : ""}</dd></>}
               {(e.sentVia ?? []).includes("link") && <><dt>Link</dt><dd>Copied to send yourself</dd></>}
+              {e.needsMailing && <><dt>On paper</dt><dd>Waiting in the <Link href="/estimates?status=mail">To mail</Link> pile</dd></>}
+              {!e.needsMailing && e.mailedAt && <><dt>On paper</dt><dd>Mailed {fmtDate(String(e.mailedAt).slice(0, 10))}</dd></>}
               {e.remindersSent > 0 && <><dt>Reminders</dt><dd>{e.remindersSent} sent{e.lastRemindedOn ? `, last ${fmtDate(e.lastRemindedOn)}` : ""}</dd></>}
               {e.link && <><dt>Customer&apos;s link</dt><dd><a href={e.link} target="_blank" rel="noopener noreferrer">{e.link.replace(/^https?:\/\//, "").slice(0, 60)}…</a> <button type="button" className="linkbtn" onClick={() => navigator.clipboard.writeText(e.link).then(() => setNotice("Link copied."))}>Copy</button></dd></>}
             </dl>
@@ -221,17 +225,20 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
   const textable = canText && !!st.mobile;
   const [byText, setByText] = useState<boolean>(textable);
   const [byEmail, setByEmail] = useState<boolean>(!textable || (!!st.email && st.delivery.includes("email") && st.delivery.includes("text")));
+  // Paper: ticked for a customer who gets things by mail. It goes in the To mail pile, to print with the rest.
+  const [byPaper, setByPaper] = useState<boolean>(st.delivery.includes("paper"));
   const [to, setTo] = useState("");
   const [phone, setPhone] = useState("");
   const [message, setMessage] = useState("");
   const { busy, error, run } = useAction();
-  const via = [...(byText ? ["text"] : []), ...(byEmail ? ["email"] : [])];
+  const via = [...(byText ? ["text"] : []), ...(byEmail ? ["email"] : []), ...(byPaper ? ["paper"] : [])];
+  const ways = [byText && "Text", byEmail && "Email", byPaper && "Paper"].filter(Boolean) as string[];
   return (
     <form className="card stack" onSubmit={(ev) => {
       ev.preventDefault();
       run(async () => {
         const r = await api<{ textError: string | null }>(`/estimates/${e.id}/send`, { body: { via, emailTo: byEmail ? to || undefined : undefined, textTo: byText ? phone || undefined : undefined, message: message || undefined } });
-        onDone(r.textError ? (byEmail ? `Sent by email, but the text didn't go: ${r.textError}` : `The text didn't go: ${r.textError}. Send it again, or by email.`) : undefined);
+        onDone(r.textError ? (byEmail ? `Sent by email, but the text didn't go: ${r.textError}` : `The text didn't go: ${r.textError}. Send it again, or by email.`) : byPaper ? "It's in the To mail pile (Billing → Estimates → To mail): print it from there, then mark it mailed." : undefined);
       });
     }}>
       <h2 style={{ fontSize: 16, margin: 0 }}>{e.sentAt ? "Send Again" : "Send"} Estimate {e.number}</h2>
@@ -249,11 +256,15 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
           <label className="check"><input type="checkbox" checked={byEmail} onChange={(ev) => setByEmail(ev.target.checked)} /> Email</label>
           {byEmail && <label>To<input type="email" placeholder={st.email ?? "Their email address"} value={to} onChange={(ev) => setTo(ev.target.value)} required={!st.email} /><span className="muted" style={{ fontSize: 12 }}>{st.email ? `Blank: ${st.email}` : "This customer has no email on file"}</span></label>}
         </div>
+        <div className="stack" style={{ gap: 6 }}>
+          <label className="check"><input type="checkbox" checked={byPaper} onChange={(ev) => setByPaper(ev.target.checked)} /> Paper (mail)</label>
+          {byPaper && <span className="muted" style={{ fontSize: 12 }}>It goes in the To mail pile. Printed, it has their address where the envelope&apos;s window shows it and a QR code that opens it online to accept.</span>}
+        </div>
       </div>
       {byEmail && <label>Message in the email (optional)<textarea rows={3} value={message} onChange={(ev) => setMessage(ev.target.value)} placeholder="Thanks for having us out today. Here's the estimate we talked about." /></label>}
       <ErrorBox error={error} />
       <div className="row">
-        <button className="btn primary" disabled={busy || !via.length}>{busy ? "Sending…" : via.length === 2 ? "Send by Text and Email" : via[0] === "text" ? "Send by Text" : "Send by Email"}</button>
+        <button className="btn primary" disabled={busy || !via.length}>{busy ? "Sending…" : ways.length ? `Send by ${ways.length > 2 ? `${ways.slice(0, -1).join(", ")} and ${ways[ways.length - 1]}` : ways.join(" and ")}` : "Send"}</button>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
       </div>
     </form>

@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import {
-  customerName, depositCents, depositRuleFor, describeDepositRule, estimateTotals, formatMoney, splitIncome, type EstimateResponse, wholePackages,
+  customerName, depositCents, depositRuleFor, describeDepositRule, estimateDiscountOf, estimateTotals, formatMoney, splitIncome, type EstimateDiscount, type EstimateResponse, wholePackages,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { customers, estimateLines, estimates, invoices, prepayments } from "../db/schema";
@@ -24,8 +24,8 @@ const AREA = "customers" as const;
 
 export const chosenSet = (e: Pick<Estimate, "chosenLineIds" | "respondedAt" | "status">) => (e.status === "accepted" && e.chosenLineIds ? new Set(e.chosenLineIds) : null);
 
-export async function updateTotals(tx: Tx, id: string, lines: Line[], discountPercent: number, chosen: Set<string> | null) {
-  const t = estimateTotals(lines, discountPercent, chosen);
+export async function updateTotals(tx: Tx, id: string, lines: Line[], discount: EstimateDiscount, chosen: Set<string> | null) {
+  const t = estimateTotals(lines, discount, chosen);
   await tx.update(estimates).set({ subtotalCents: t.subtotalCents, discountCents: t.discountCents, taxCents: t.taxCents, totalCents: t.totalCents, updatedAt: new Date() }).where(eq(estimates.id, id));
 }
 
@@ -34,7 +34,7 @@ async function choice(e: Estimate, selectedLineIds: string[]) {
   const lines = await db.select().from(estimateLines).where(eq(estimateLines.estimateId, e.id));
   const optionalIds = new Set(lines.filter((l) => l.optional).map((l) => l.id));
   const chosen = wholePackages(lines, selectedLineIds).filter((id) => optionalIds.has(id));
-  return { lines, chosen, totalCents: estimateTotals(lines, e.discountPercent, new Set(chosen)).totalCents };
+  return { lines, chosen, totalCents: estimateTotals(lines, estimateDiscountOf(e), new Set(chosen)).totalCents };
 }
 
 /** A customer with no sent invoices yet counts as new. */
@@ -80,7 +80,7 @@ export async function recordResponse(e: Estimate, r: EstimateResponse, by: { cus
     // The device the customer answered from, kept with the name they typed (an answer the office records has none).
     responseIp: "customer" in by ? by.ip ?? null : null, responseUserAgent: "customer" in by ? by.userAgent?.slice(0, 300) ?? null : null,
   }).where(eq(estimates.id, e.id)).returning();
-  await updateTotals(db, u.id, lines, u.discountPercent, chosen ? new Set(chosen) : null);
+  await updateTotals(db, u.id, lines, estimateDiscountOf(u), chosen ? new Set(chosen) : null);
   // A lead who accepts is a customer from now on, tagged "New customer".
   let becameCustomer = false;
   if (status === "accepted") {

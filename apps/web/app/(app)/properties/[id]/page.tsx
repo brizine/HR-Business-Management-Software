@@ -65,8 +65,8 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
       <PageHead title={p.street} before={<Link className="btn" href="/properties" aria-label="Back to properties">←</Link>}
         sub={<>{[p.name, [p.city, p.state, p.zip].filter(Boolean).join(" ")].filter(Boolean).join(" · ")} · <Badge value={p.status} text={statusWord(p.status)} />{p.sample && <> · <span className="tag tag-gray">Sample</span></>}
           {p.needsCard && <> · <span className="badge warn" data-tip={`${p.needsCard}. Its work can't be scheduled until one is added, or the requirement is turned off for it (Property Info).`}>Needs card on file</span></>}</>}>
-        {/* Call, text and email the bill-to (the customer who gets this property's invoices). */}
-        <ReachButtons name={billTo?.name ?? ""} phone={billTo?.phone} email={billTo?.email} missing={billTo ? undefined : "No bill-to yet: add one under People"}
+        {/* Call, text and email the bill-to (the customer who gets this property's invoices), on any number or address on their file. */}
+        <ReachButtons name={billTo?.name ?? ""} phone={billTo?.phone || billTo?.altPhone} email={billTo?.email || billTo?.billingEmail || billTo?.contactEmail} missing={billTo ? undefined : "No bill-to yet: add one under People"}
           onText={() => {
             if (!billTo) return;
             if (texting.data?.connected) action.run(async () => { const t = await api<{ id: string }>("/texting/threads/open", { body: { customerId: billTo.customerId } }); router.push(`/texts?thread=${t.id}`); });

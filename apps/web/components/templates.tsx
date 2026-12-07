@@ -8,11 +8,12 @@ import LinkExt from "@tiptap/extension-link";
 import TextAlign from "@tiptap/extension-text-align";
 import Placeholder from "@tiptap/extension-placeholder";
 import {
-  MESSAGE_KINDS, MESSAGE_KIND_LABELS, MESSAGE_KIND_NEEDS, TAG_GROUPS, TEMPLATE_AUDIENCES, TEMPLATE_AUDIENCE_LABELS, TEMPLATE_TAGS, TEMPLATE_TEXT_MAX, smsSegments,
+  FIELD_TAG_GROUP, MESSAGE_KINDS, MESSAGE_KIND_LABELS, MESSAGE_KIND_NEEDS, TAG_GROUPS, TEMPLATE_AUDIENCES, TEMPLATE_AUDIENCE_LABELS, TEMPLATE_TAGS, TEMPLATE_TEXT_MAX, smsSegments,
   type MessageKind, type TagNeeds, type TemplateAudience, type TemplateChannel, type TemplateDefaults,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
+import { useFieldTags } from "./custom-fields";
 import { CustomerPicker } from "./customers";
 import { Popover } from "./customer-list";
 import { ErrorBox } from "./ui";
@@ -35,13 +36,15 @@ const NEEDS_LABELS: Record<TagNeeds, string> = { invoice: "an invoice", estimate
 export function TagMenu({ onPick, label = "Insert tag" }: { onPick: (tag: string) => void; label?: string }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const shown = TEMPLATE_TAGS.filter((t) => !q.trim() || `${t.label} ${t.tag} ${t.group}`.toLowerCase().includes(q.trim().toLowerCase()));
+  // Crewdesk's tags, then the company's own fields (Settings → Custom Fields).
+  const own = useFieldTags();
+  const shown = [...TEMPLATE_TAGS, ...own].filter((t) => !q.trim() || `${t.label} ${t.tag} ${t.group}`.toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <Popover open={open} setOpen={setOpen} label={label} buttonClass="btn sm" className="cl-pop-wide" align="right">
       <div className="stack" style={{ gap: 6 }}>
         <input type="search" autoFocus placeholder="Find a tag" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a tag" />
         <div className="tpl-tags">
-          {TAG_GROUPS.map((g) => {
+          {[...TAG_GROUPS, ...(own.length ? [FIELD_TAG_GROUP] : [])].map((g) => {
             const ts = shown.filter((t) => t.group === g);
             if (!ts.length) return null;
             return (

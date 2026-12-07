@@ -5,7 +5,7 @@ import { formatMoney } from "./money";
 import { lawnAreaFields, serviceLawnArea } from "./lawnArea";
 import { TREATED_AREAS } from "./treatedArea";
 import { DEFAULT_ESTIMATE_DEPOSIT, estimateDepositSettingsSchema } from "./deposits";
-import { DEFAULT_ESTIMATE_REMINDERS, estimateReminderSettingsSchema } from "./estimates";
+import { DEFAULT_ESTIMATE_REMINDERS, bundleDiscountSchema, estimateReminderSettingsSchema } from "./estimates";
 
 export { formatMoney };
 
@@ -366,6 +366,8 @@ export const billingSettingsSchema = z.object({
   estimateReminders: estimateReminderSettingsSchema.optional(),
   /** Two techs on one stop take this percent of one tech's time (budgeted hours). */
   twoTechPercent: z.number().int().min(20).max(100).optional(),
+  /** The bundle discount on estimates: nothing until the office sets it. */
+  bundleDiscount: bundleDiscountSchema.nullable().optional(),
 });
 export type BillingSettings = z.infer<typeof billingSettingsSchema>;
 export const DEFAULT_BILLING_SETTINGS: BillingSettings = {

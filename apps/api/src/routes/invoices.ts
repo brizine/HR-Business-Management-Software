@@ -2,7 +2,7 @@ import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
-  DEFAULT_BILLING_SETTINGS, autoSendSettingsSchema, billingSettingsSchema, customerName, effectiveLateFeeRules, lateFeeSettingsSchema, estimateDepositSettingsSchema, estimateReminderSettingsSchema, formatAddress, formatMoney, invoiceSchema, invoiceTotals, isOverdue, lineAmount, paymentSchema, taxBreakdown,
+  DEFAULT_BILLING_SETTINGS, autoSendSettingsSchema, billingSettingsSchema, bundleDiscountSchema, customerName, effectiveLateFeeRules, lateFeeSettingsSchema, estimateDepositSettingsSchema, estimateReminderSettingsSchema, formatAddress, formatMoney, invoiceSchema, invoiceTotals, isOverdue, lineAmount, paymentSchema, taxBreakdown,
   billToEmail, invoiceBalance, sendInvoiceSchema, systemTemplate, termsLabel, toE164, voidSchema, type InvoiceInput, type InvoiceLayout, type InvoiceSendVia,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -13,7 +13,7 @@ import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { customerInCompany, type Tx } from "../lib/crm";
 import { billToEmailFor } from "../lib/billTo";
-import { addDays, billingSettings, PAY_LINK_DAYS, payLinkFor, portalUrl, refreshInvoice, takeInvoiceNumber } from "../lib/invoices";
+import { addDays, billingSettings, PAY_LINK_DAYS, paperPayUrl, payLinkFor, portalUrl, refreshInvoice, takeInvoiceNumber } from "../lib/invoices";
 import { autopayInvoice, chargeInvoice } from "../lib/paymentMethods";
 import { invoiceFailures } from "../lib/paymentRetry";
 import { waiveLateFee } from "../lib/billingJobs";
@@ -56,6 +56,7 @@ export async function pdfInvoice(companyId: string, invoiceId: string, opts: { c
   const { inv, cust, prop } = row;
   const termsDays = Math.max(0, Math.round((Date.parse(inv.dueDate) - Date.parse(inv.issueDate)) / 86_400_000));
   const layout = opts.layout ?? (await invoiceLayoutFor(companyId));
+  const online = !!(await stripeConfig(companyId));
   return {
     layout, ...(await layoutExtras(companyId, layout, { invoiceId, customerId: inv.customerId, issueDate: inv.issueDate, createdAt: inv.createdAt, invoiceCustom: inv.custom, customerCustom: cust.custom, property: prop })),
     number: inv.number, status: inv.status, issueDate: inv.issueDate, dueDate: inv.dueDate, poNumber: inv.poNumber, notes: inv.notes,
@@ -65,7 +66,9 @@ export async function pdfInvoice(companyId: string, invoiceId: string, opts: { c
     serviceAddress: prop ? formatAddress(prop) : null,
     lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents, amountCents: l.amountCents, taxRate: l.taxRate, serviceDate: l.serviceDate })),
     copy: opts.copy,
-    payOnline: (await stripeConfig(companyId)) ? portalUrl(companyId).replace(/^https?:\/\//, "").replace(/\?.*$/, "") : null,
+    payOnline: online ? portalUrl(companyId).replace(/^https?:\/\//, "").replace(/\?.*$/, "") : null,
+    // The QR code on the stub opens this invoice's own pay page.
+    payUrl: online && layout.stub.show && layout.stub.payOnline && layout.stub.qr ? await paperPayUrl(inv) : null,
     zip: cust.billingStreet ? cust.billingZip ?? "" : prop?.zip ?? "",
   };
 }
@@ -263,6 +266,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const next = {
       ...body, lateFees: body.lateFees ?? current.lateFees, autoSend: body.autoSend ?? current.autoSend, estimateDeposit: body.estimateDeposit ?? current.estimateDeposit, requireCardOnFile: body.requireCardOnFile ?? current.requireCardOnFile,
       startPackagesOnAccept: body.startPackagesOnAccept ?? current.startPackagesOnAccept, estimateReminders: body.estimateReminders ?? current.estimateReminders,
+      twoTechPercent: body.twoTechPercent ?? current.twoTechPercent, bundleDiscount: body.bundleDiscount === undefined ? current.bundleDiscount : body.bundleDiscount,
     };
     await db.update(companies).set({ billing: next }).where(eq(companies.id, req.user.companyId));
     return next;
@@ -285,13 +289,19 @@ const routes: FastifyPluginAsync = async (app) => {
     return autoSend;
   });
 
-  /** Estimates: start an accepted package right away (or wait for the office), and reminders for unanswered ones. */
+  /**
+   * Estimates: start an accepted package right away (or wait for the office), reminders for unanswered ones, and the
+   * bundle discount (`null` takes the rule away; estimates already made keep the rule they were made under).
+   */
   app.put("/settings/estimates", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    const b = parse(z.object({ startPackagesOnAccept: z.boolean().optional(), estimateReminders: estimateReminderSettingsSchema.optional() }), req.body);
+    const b = parse(z.object({ startPackagesOnAccept: z.boolean().optional(), estimateReminders: estimateReminderSettingsSchema.optional(), bundleDiscount: bundleDiscountSchema.nullable().optional() }), req.body);
     const current = await billingSettings(req.user.companyId);
-    const next = { ...current, ...(b.startPackagesOnAccept != null ? { startPackagesOnAccept: b.startPackagesOnAccept } : {}), ...(b.estimateReminders ? { estimateReminders: b.estimateReminders } : {}) };
+    const next = {
+      ...current, ...(b.startPackagesOnAccept != null ? { startPackagesOnAccept: b.startPackagesOnAccept } : {}), ...(b.estimateReminders ? { estimateReminders: b.estimateReminders } : {}),
+      ...(b.bundleDiscount !== undefined ? { bundleDiscount: b.bundleDiscount } : {}),
+    };
     await db.update(companies).set({ billing: next }).where(eq(companies.id, req.user.companyId));
-    return { startPackagesOnAccept: !!next.startPackagesOnAccept, estimateReminders: next.estimateReminders };
+    return { startPackagesOnAccept: !!next.startPackagesOnAccept, estimateReminders: next.estimateReminders, bundleDiscount: next.bundleDiscount ?? null };
   });
 
   /** Who needs a deposit to accept an estimate, from what total, and how much. */

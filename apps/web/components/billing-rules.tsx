@@ -243,13 +243,14 @@ export function EstimateDepositCard() {
  * office), and reminders for estimates nobody has answered (off until turned on).
  */
 export function EstimateSettingsCard() {
-  const saved = useApi<Billing & { startPackagesOnAccept?: boolean; estimateReminders?: EstimateReminderSettings }>("/invoices/settings");
-  const [form, setForm] = useState<{ start: boolean; enabled: boolean; first: string; every: string; max: string } | null>(null);
+  const saved = useApi<Billing & { startPackagesOnAccept?: boolean; estimateReminders?: EstimateReminderSettings; bundleDiscount?: { minServices: number; percent: number } | null }>("/invoices/settings");
+  const [form, setForm] = useState<{ start: boolean; enabled: boolean; first: string; every: string; max: string; bundle: boolean; bundleMin: string; bundlePercent: string } | null>(null);
   const { busy, error, run } = useAction();
   const [done, setDone] = useState(false);
   if (!saved.data) return null;
   const r = { ...DEFAULT_ESTIMATE_REMINDERS, ...(saved.data.estimateReminders ?? {}) };
-  const f = form ?? { start: !!saved.data.startPackagesOnAccept, enabled: r.enabled, first: String(r.firstAfterDays), every: String(r.everyDays), max: String(r.max) };
+  const rule = saved.data.bundleDiscount ?? null;
+  const f = form ?? { start: !!saved.data.startPackagesOnAccept, enabled: r.enabled, first: String(r.firstAfterDays), every: String(r.everyDays), max: String(r.max), bundle: !!rule, bundleMin: String(rule?.minServices ?? 3), bundlePercent: rule ? String(rule.percent) : "" };
   const set = (patch: Partial<typeof f>) => { setForm({ ...f, ...patch }); setDone(false); };
   const n = (x: string) => Math.max(1, Math.round(Number(x) || 1));
   const plan = `The first ${n(f.first)} day${n(f.first) === 1 ? "" : "s"} after it's sent${n(f.max) > 1 ? `, then every ${n(f.every)} day${n(f.every) === 1 ? "" : "s"}, up to ${n(f.max)} in all` : ""}.`;
@@ -257,7 +258,11 @@ export function EstimateSettingsCard() {
     <form className="card stack" onSubmit={(e) => {
       e.preventDefault();
       run(async () => {
-        await api("/invoices/settings/estimates", { method: "PUT", body: { startPackagesOnAccept: f.start, estimateReminders: { enabled: f.enabled, firstAfterDays: n(f.first), everyDays: n(f.every), max: n(f.max) } } });
+        if (f.bundle && !(Number(f.bundlePercent) > 0)) throw new Error("Give the bundle discount's percent, or untick it");
+        await api("/invoices/settings/estimates", { method: "PUT", body: {
+          startPackagesOnAccept: f.start, estimateReminders: { enabled: f.enabled, firstAfterDays: n(f.first), everyDays: n(f.every), max: n(f.max) },
+          bundleDiscount: f.bundle ? { minServices: Math.max(2, n(f.bundleMin)), percent: Number(f.bundlePercent) } : null,
+        } });
         saved.reload(); setForm(null); setDone(true);
       });
     }}>
@@ -273,6 +278,16 @@ export function EstimateSettingsCard() {
             <label>Up to (reminders)<input inputMode="numeric" value={f.max} onChange={(e) => set({ max: e.target.value })} style={{ width: 90 }} /></label>
           </div>
           <span className="muted" style={{ fontSize: 13 }}>{plan} Each goes the way the estimate was sent (email, text or both), using the Estimate reminders templates in Resources → Templates. They stop when the customer answers or the estimate passes its good-until date.</span>
+        </>
+      )}
+      <label className="check"><input type="checkbox" checked={f.bundle} onChange={(e) => set({ bundle: e.target.checked })} /> Bundle discount: a percent off when a customer takes several services</label>
+      {f.bundle && (
+        <>
+          <div className="row" style={{ alignItems: "flex-end" }}>
+            <label>Percent off<input inputMode="decimal" value={f.bundlePercent} onChange={(e) => set({ bundlePercent: e.target.value })} placeholder="10" style={{ width: 90 }} /></label>
+            <label>For this many services or more<input inputMode="numeric" value={f.bundleMin} onChange={(e) => set({ bundleMin: e.target.value })} style={{ width: 90 }} /></label>
+          </div>
+          <span className="muted" style={{ fontSize: 13 }}>New estimates get it by themselves once enough different services are on them (a package counts as one), and the customer sees it come on as they tick add-ons online. It can be unticked on any one estimate. Estimates already made keep the rule they were made under, so changing this never changes an estimate a customer already has.</span>
         </>
       )}
       <ErrorBox error={error} />

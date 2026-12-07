@@ -1,15 +1,16 @@
 import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import sanitizeHtml from "sanitize-html";
 import {
-  DESIGN_CSS, EMPTY_TEMPLATE_DEFAULTS, arrivalWindowText, eventKey, estimatePrices, prepaySavingsText, MESSAGE_KINDS, PAYMENT_METHOD_LABELS, SYSTEM_TEMPLATES, beeToDesign, customerName, designHasContent, fillTags, formatAddress, formatMoney, formatPhone,
-  htmlToDesign, htmlToText, isDesignedBody, renderDesign, usedTags, withSavedRows,
-  type EmailDesign, type MessageKind, type PaymentMethod, type Row, type SavedRow, type TemplateDefaults, type TemplateVars,
+  DESIGN_CSS, EMPTY_TEMPLATE_DEFAULTS, arrivalWindowText, eventKey, estimateDiscountOf, estimatePrices, prepaySavingsText, MESSAGE_KINDS, PAYMENT_METHOD_LABELS, SYSTEM_TEMPLATES, beeToDesign, customerName, designHasContent, fillTags, formatAddress, formatMoney, formatPhone,
+  FIELD_TAG_TARGETS, customFieldTags, formatCustomValue, htmlToDesign, htmlToText, isDesignedBody, propertyFieldValues, renderDesign, unknownTagsWith, usedTags, withSavedRows,
+  type CustomValues, type EmailDesign, type FieldTag, type MessageKind, type PaymentMethod, type Row, type SavedRow, type TemplateDefaults, type TemplateVars,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { assets, companies, customerNotes, customers, emailSavedRows, employees, estimateLines, estimates, invoicePayments, serviceTypes, invoices, properties, propertyAssignments, templates, todos, visitAssignees, visits, workOrders } from "../db/schema";
+import { assets, companies, customFields, customerNotes, customers, emailSavedRows, employees, estimateLines, estimates, invoicePayments, serviceTypes, invoices, properties, propertyAssignments, templates, todos, visitAssignees, visits, workOrders } from "../db/schema";
 import { PUBLIC_API_URL, WEB_URL, emailTransport, type EmailMessage, type SentEmailKeep } from "./channels";
 import { customerUnsubscribeToken } from "./customerMessages";
 import { cardLinkFor } from "./cardLinks";
+import { asDef, ensurePropertyFields } from "./customFields";
 import { payLinkFor, portalUrl } from "./invoices";
 import { latestFailure } from "./paymentFailures";
 import { messageOptions, summaryLinkFor } from "./serviceSummary";
@@ -177,6 +178,36 @@ async function companyVars(companyId: string): Promise<TemplateVars> {
   };
 }
 
+/* ───────────── The company's own fields ───────────── */
+
+/** The company's custom fields that are merge tags (a customer's, a property's, a work order's, an invoice's), each with its tag. */
+export async function fieldTagsFor(companyId: string) {
+  await ensurePropertyFields(companyId);
+  const defs = (await db.select().from(customFields).where(and(eq(customFields.companyId, companyId), inArray(customFields.appliesTo, [...FIELD_TAG_TARGETS])))
+    .orderBy(asc(customFields.appliesTo), asc(customFields.sortOrder), asc(customFields.name))).map(asDef);
+  const tags = customFieldTags(defs);
+  return { tags, defs: new Map(defs.map((d) => [d.id, d])) };
+}
+type FieldTags = Awaited<ReturnType<typeof fieldTagsFor>>;
+type FieldRecords = {
+  customer?: { custom: CustomValues | null } | null; property?: Parameters<typeof propertyFieldValues>[1];
+  visit?: { custom: CustomValues | null } | null; invoice?: { custom: CustomValues | null } | null;
+};
+/** Each field tag's value for these records (a tag whose record isn't there is left out, so it fills with nothing). */
+function fieldVars(t: FieldTags, r: FieldRecords): TemplateVars {
+  const out: TemplateVars = {};
+  for (const tag of t.tags) {
+    const def = t.defs.get(tag.fieldId)!;
+    const values = tag.appliesTo === "customer" ? r.customer?.custom : tag.appliesTo === "property" ? (r.property ? propertyFieldValues([def], r.property) : null)
+      : tag.appliesTo === "workorder" ? r.visit?.custom : r.invoice?.custom;
+    const text = formatCustomValue(def, values?.[def.id]);
+    for (const name of tag.names) out[name] = text;
+  }
+  return out;
+}
+/** {{WORDS}} in a template that are neither Crewdesk's tags nor one of this company's fields. */
+export const unknownTagsFor = async (companyId: string, ...texts: (string | null | undefined)[]) => unknownTagsWith((await fieldTagsFor(companyId)).tags as FieldTag[], ...texts);
+
 /** One customer's tags: their name, how to reach them, where they are (billing address, else their first property) and what they owe. */
 function customerVars(companyId: string, c: typeof customers.$inferSelect, prop: typeof properties.$inferSelect | undefined, balanceCents: number, callNote: string | null): TemplateVars {
   const street = c.billingStreet ?? prop?.street ?? "";
@@ -203,6 +234,7 @@ export async function customerTemplateVars(companyId: string, customerIds: strin
   const out = new Map<string, TemplateVars>();
   if (!customerIds.length) return out;
   const base = { ...(await companyVars(companyId)), MESSAGE: "" };
+  const fields = await fieldTagsFor(companyId);
   for (let i = 0; i < customerIds.length; i += 500) {
     const rows = await db.select().from(customers).where(and(eq(customers.companyId, companyId), inArray(customers.id, customerIds.slice(i, i + 500))));
     const ids = rows.map((c) => c.id);
@@ -215,7 +247,7 @@ export async function customerTemplateVars(companyId: string, customerIds: strin
       .where(and(inArray(invoices.customerId, ids), notInArray(invoices.status, ["draft", "void"]))).groupBy(invoices.customerId)).map((r) => [r.customerId, r.cents]));
     const calls = new Map((await db.selectDistinctOn([customerNotes.customerId], { customerId: customerNotes.customerId, body: customerNotes.body }).from(customerNotes)
       .where(and(inArray(customerNotes.customerId, ids), eq(customerNotes.kind, "call"))).orderBy(customerNotes.customerId, desc(customerNotes.createdAt))).map((r) => [r.customerId, r.body]));
-    for (const c of rows) out.set(c.id, { ...base, ...customerVars(companyId, c, firstProp.get(c.id), bals.get(c.id) ?? 0, calls.get(c.id) ?? null) });
+    for (const c of rows) out.set(c.id, { ...base, ...customerVars(companyId, c, firstProp.get(c.id), bals.get(c.id) ?? 0, calls.get(c.id) ?? null), ...(fields.tags.length ? fieldVars(fields, { customer: c, property: firstProp.get(c.id) }) : {}) });
   }
   return out;
 }
@@ -248,6 +280,9 @@ export async function templateVars(companyId: string, ctx: TemplateContext): Pro
   const [fix] = ctx.maintenanceId ? await db.select({ w: workOrders, asset: assets.name }).from(workOrders).innerJoin(assets, eq(assets.id, workOrders.assetId))
     .where(and(eq(workOrders.id, ctx.maintenanceId), eq(workOrders.companyId, companyId))) : [];
   customerId ??= inv?.customerId ?? est?.customerId ?? visit?.customerId ?? pay?.customerId ?? todo?.customerId ?? null;
+  // The company's own fields: the customer's, the property the message is about (else their first), the work order's and the invoice's.
+  const fields = await fieldTagsFor(companyId);
+  const about = visit?.propertyId ?? inv?.propertyId ?? est?.propertyId ?? null;
   if (customerId) {
     const [c] = await db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
     if (c) {
@@ -257,6 +292,10 @@ export async function templateVars(companyId: string, ctx: TemplateContext): Pro
         .where(and(eq(invoices.customerId, c.id), notInArray(invoices.status, ["draft", "void"])));
       const [call] = await db.select({ body: customerNotes.body }).from(customerNotes).where(and(eq(customerNotes.customerId, c.id), eq(customerNotes.kind, "call"))).orderBy(desc(customerNotes.createdAt)).limit(1);
       Object.assign(v, customerVars(companyId, c, prop?.p, bal?.cents ?? 0, call?.body ?? null));
+      if (fields.tags.length) {
+        const [own] = about ? await db.select().from(properties).where(and(eq(properties.id, about), eq(properties.companyId, companyId))) : [];
+        Object.assign(v, fieldVars(fields, { customer: c, property: own ?? prop?.p, visit, invoice: inv }));
+      }
     }
   }
   if (inv) {
@@ -278,7 +317,7 @@ export async function templateVars(companyId: string, ctx: TemplateContext): Pro
     const shown = estLines.filter(({ l }) => !chosen || !l.optional || chosen.has(l.id));
     Object.assign(v, {
       PREPAY_SAVINGS: prepaySavingsText(est.prepayDiscountKind, est.prepayDiscountValue),
-      ESTIMATE_PRICES: estimatePrices(shown.map(({ l, serviceName }) => ({ ...l, serviceName, optional: l.optional && !chosen })), est.discountPercent),
+      ESTIMATE_PRICES: estimatePrices(shown.map(({ l, serviceName }) => ({ ...l, serviceName, optional: l.optional && !chosen })), estimateDiscountOf(est)),
       ESTIMATE_NUMBER: String(est.number ?? ""), ESTIMATE_TITLE: est.title ?? "", ESTIMATE_TOTAL: formatMoney(est.totalCents), ESTIMATE_VALID_UNTIL: longDate(est.validUntil),
       ESTIMATE_LINK: est.token ? `${WEB_URL}/estimate/${est.token}${ctx.forText ? "?v=t" : ""}` : "", ESTIMATE_EDIT_LINK: `${WEB_URL}/estimates/${est.id}`,
       ESTIMATE_CHANGES: est.status === "changes" ? est.responseComment ?? "" : "",

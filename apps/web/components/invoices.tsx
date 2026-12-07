@@ -41,7 +41,7 @@ const taxText = (r: number | null | undefined) => (r ? String(Number(r.toFixed(3
 
 /** The company's billing settings (sales tax on or off, its name and default rate). */
 export function useBillingSettings() {
-  return useApi<{ taxEnabled: boolean; taxName: string; defaultTaxRate: number; estimateDeposit?: EstimateDepositSettings }>("/invoices/settings");
+  return useApi<{ taxEnabled: boolean; taxName: string; defaultTaxRate: number; estimateDeposit?: EstimateDepositSettings; bundleDiscount?: { minServices: number; percent: number } | null }>("/invoices/settings");
 }
 
 export interface InvoiceFormValue {

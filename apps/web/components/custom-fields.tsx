@@ -1,8 +1,8 @@
 "use client";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
-  CUSTOM_FIELD_TARGETS, CUSTOM_FIELD_TARGET_LABELS, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_TYPE_LABELS, customDefault, formatCustomValue,
-  type CustomFieldDef, type CustomFieldTarget, type CustomFieldType, type CustomValue, type CustomValues,
+  CUSTOM_FIELD_TARGETS, CUSTOM_FIELD_TARGET_LABELS, CUSTOM_FIELD_TYPES, CUSTOM_FIELD_TYPE_LABELS, customDefault, customFieldTags, formatCustomValue,
+  type CustomFieldDef, type CustomFieldTarget, type CustomFieldType, type CustomValue, type CustomValues, type FieldTag,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -21,6 +21,12 @@ export function useCustomFields(target: CustomFieldTarget | null) {
     return () => window.removeEventListener("crewdesk:custom-fields", reload);
   }, [list.reload]); // eslint-disable-line react-hooks/exhaustive-deps
   return list;
+}
+
+/** The company's own fields as merge tags, for the tag pickers ({{CUSTOMER_FIELD_…}} and the like). */
+export function useFieldTags(): FieldTag[] {
+  const all = useApi<CustomFieldDef[]>("/custom-fields");
+  return useMemo(() => customFieldTags(all.data ?? []), [all.data]);
 }
 
 /** Where a transferable field's value comes from, for the hint on a new record. */

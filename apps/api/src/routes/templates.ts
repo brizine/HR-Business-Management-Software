@@ -4,7 +4,7 @@ import { z } from "zod";
 import {
   allActions, brandHeaderRow, recolorHeaderRow, homeworksPictures, savedRowSchema, swapHomeworksPictures, usesSavedRow,
   MESSAGE_KINDS, MESSAGE_KIND_NEEDS, SAMPLE_TEMPLATE_VARS, customerName, fillTags, formatMoney, htmlToText, smsSegments, systemTemplate, tagNeeds,
-  templateDefaultsSchema, templateImportSchema, templatePreviewSchema, templateSchema, unknownTags,
+  templateDefaultsSchema, templateImportSchema, templatePreviewSchema, templateSchema,
   type MessageKind, type TemplateChannel,
 } from "@crewdesk/shared";
 import { randomUUID } from "node:crypto";
@@ -16,7 +16,7 @@ import { HttpError, parse } from "../lib/errors";
 import { MAX_IMAGE_BYTES } from "../lib/images";
 import { storage } from "../lib/storage";
 import {
-  cleanEmailHtml, cleanRow, designedTemplate, designedTemplateFor, ensureSystemTemplates, importTemplates, refreshSavedRowUse, renderTemplateEmail, savedRows, templateDefaults, templateDesign, templateVars,
+  cleanEmailHtml, cleanRow, designedTemplate, designedTemplateFor, ensureSystemTemplates, importTemplates, refreshSavedRowUse, renderTemplateEmail, savedRows, templateDefaults, templateDesign, templateVars, unknownTagsFor,
   type TemplateRow,
 } from "../lib/templates";
 
@@ -145,11 +145,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const sample = !ctx.customerId && !ctx.invoiceId && !ctx.estimateId && !ctx.visitId && !ctx.paymentId;
     if (b.channel === "text") {
       const text = fillTags(b.body, sample ? { ...vars, ...Object.fromEntries(Object.entries(SAMPLE_TEMPLATE_VARS).filter(([k]) => !vars[k])) } : vars).trim();
-      return { channel: "text", text, segments: smsSegments(text), unknown: unknownTags(b.body), needs, missing: sample ? [] : missing, sample };
+      return { channel: "text", text, segments: smsSegments(text), unknown: await unknownTagsFor(companyId, b.body), needs, missing: sample ? [] : missing, sample };
     }
     const body = b.design ? designedTemplate(b.design).body : cleanEmailHtml(b.body);
     const m = await renderTemplateEmail(companyId, { subject: b.subject ?? "", body }, sample ? { ...SAMPLE_TEMPLATE_VARS, ...vars } : vars);
-    return { channel: "email", subject: m.subject, html: m.html, text: m.text, unknown: unknownTags(b.subject, body), needs: tagNeeds(b.subject, body), missing: sample ? [] : tagNeeds(b.subject, body).filter((n) => !(n === "invoice" ? ctx.invoiceId : n === "estimate" ? ctx.estimateId : n === "visit" ? ctx.visitId : ctx.paymentId)), sample };
+    return { channel: "email", subject: m.subject, html: m.html, text: m.text, unknown: await unknownTagsFor(companyId, b.subject, body), needs: tagNeeds(b.subject, body), missing: sample ? [] : tagNeeds(b.subject, body).filter((n) => !(n === "invoice" ? ctx.invoiceId : n === "estimate" ? ctx.estimateId : n === "visit" ? ctx.visitId : ctx.paymentId)), sample };
   });
 
   /** Sends the email to yourself, filled in like the preview. */
