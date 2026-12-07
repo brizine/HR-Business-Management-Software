@@ -253,6 +253,15 @@ form[id] { scroll-margin-top: 16px; }
 .rounds { list-style: none; padding: 0; margin: 0 0 1.25em; }
 .rounds li { font: 700 16px/1.6 var(--copy); color: #5a5a5a; margin: 0 0 22px; }
 .quote h2 { font: 600 28px/1.2 var(--sans); color: var(--head); margin: 0 0 12px; }
+/* A tip built in Crewdesk's builder: rows whose columns sit side by side and stack on a phone. Each block carries its own size, colour and spacing. */
+.cdp-row { display: flex; }
+.cdp-col { flex: none; min-width: 0; box-sizing: border-box; }
+.copy .cdp p, .copy .cdp li { font-size: inherit; line-height: inherit; }
+.copy .cdp h2, .copy .cdp h3, .copy .cdp h4 { clear: none; }
+.cdp img { max-width: 100%; height: auto; }
+.cdp table { border-collapse: collapse; }
+@media (max-width: 700px) { .cdp-stack { display: block; } .cdp-stack > .cdp-col { width: 100% !important; } .cdp .cd-hide-m { display: none !important; } .cdp .cd-full-m { width: 100% !important; } }
+@media (min-width: 701px) { .cdp .cd-hide-d { display: none !important; } }
 .tip { margin-top: 22px; }
 .tip h3 { margin-bottom: 4px; }
 .tip p { margin-top: 0; }

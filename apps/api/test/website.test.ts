@@ -97,7 +97,9 @@ describe("the website's settings", () => {
 
   it("hands the site the company facts", async () => {
     const info = await call("GET", `/public/website/info?company=${ID.company}`, null);
-    expect(info.headers["cache-control"]).toBe("public, max-age=60");
+    // Never a kept copy, and stamped with Crewdesk's clock: a flip of the switch shows on the site's next page.
+    expect(info.headers["cache-control"]).toBe("no-cache, no-store, max-age=0");
+    expect(Math.abs(Date.now() - info.body.asOf)).toBeLessThan(60_000);
     expect(info.body).toMatchObject({
       enabled: true, accepting: "waitlist", loginUrl: "https://login.example.com/", textNumber: null, reviewUrl: null,
       company: { id: ID.company, name: "Green Blade Lawn", phone: "(405) 555-0100", email: "office@site.test", addressLine1: "1 Main St", city: "Norman", state: "OK", zip: "73069" },

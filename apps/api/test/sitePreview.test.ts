@@ -126,6 +126,46 @@ describe("building the preview with Crewdesk's facts", () => {
     expect(JSON.parse(readFileSync(join(dir, "build.json"), "utf8")).factsFrom).toBe("Crewdesk");
   }, 30_000);
 
+  it("shows a flip of the switch on the very next page view", async () => {
+    const dir = join(scratch, "flipped");
+    let accepting = "open";
+    const preview = createSitePreview({
+      dir, websiteDir, log: () => {},
+      facts: async () => ({
+        info: {
+          enabled: true, accepting, loginUrl: null, reviewUrl: null, textNumber: null,
+          company: { id: "00000000-0000-4000-8000-000000000001", name: "Pro Spray Lawn & Pest", phone: "4055550199", email: "office@example.com", addressLine1: "9 Preview Rd", addressLine2: null, city: "Norman", state: "OK", zip: "73069", licenseNo: null },
+          hours: { mon: { open: "09:00", close: "15:00" }, tue: null, wed: null, thu: null, fri: null, sat: null, sun: null },
+          areas: [{ name: "Norman", zips: [] }],
+        },
+        jobs: [],
+      }),
+    });
+    expect(await preview.rebuild()).toBe(true);
+    const site = Fastify();
+    await site.register(preview.routes);
+    const home = async () => (await site.inject({ method: "GET", url: "/site-preview/" })).body;
+    const before = await home();
+    expect(before).toMatch(/<html lang="en" class=""/);
+    // The page says when it was built; the browser trusts an answer it kept only when that answer is newer.
+    expect(before).toMatch(/ data-built="\d{13}"/);
+
+    // The office flips the switch (saving it starts a build) and opens the preview without waiting.
+    accepting = "waitlist";
+    void preview.rebuild();
+    expect(await home()).toMatch(/<html lang="en" class="wait/);
+
+    // Flipped back while that build is still running: the page waits for the build that has the change,
+    // not the one that was under way.
+    accepting = "waitlist";
+    void preview.rebuild();
+    accepting = "open";
+    void preview.rebuild();
+    expect(await home()).toMatch(/<html lang="en" class=""/);
+    expect(preview.settled()).toBeNull();
+    await site.close();
+  }, 30_000);
+
   it("keeps the pages it has when a build fails", async () => {
     const dir = join(scratch, "kept");
     mkdirSync(dir, { recursive: true });

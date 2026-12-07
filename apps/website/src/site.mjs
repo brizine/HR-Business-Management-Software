@@ -4,7 +4,8 @@
  * built; the values below are what the site says when Crewdesk has not been asked or cannot be reached.
  * They are the facts on the company's current website.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 
 export const SITE = {
   /** Where the finished site lives. Addresses in the sitemap and the page headers are built from this. */
@@ -146,19 +147,72 @@ export const builtInTips = () => JSON.parse(readFileSync(new URL("./tips.json", 
  * has started keeping them there, even when that is none; otherwise the site's own.
  */
 export async function loadTips({ api, company, off, file, timeoutMs = 4000 } = {}) {
-  const own = () => ({ tips: builtInTips(), source: "the site's own copy" });
+  const own = () => ({ tips: builtInTips(), source: "the site's own copy", pictures: [], picturesMissing: 0 });
   if (file) {
-    const tips = JSON.parse(readFileSync(file, "utf8")).tips;
-    return Array.isArray(tips) ? { tips, source: "Crewdesk" } : own();
+    const handed = JSON.parse(readFileSync(file, "utf8"));
+    return Array.isArray(handed.tips) ? { source: "Crewdesk", ...(await withPictures(handed.tips, { dir: handed.pictureDir ?? null, offline: true })) } : own();
   }
   if (off || !api) return own();
   try {
     const res = await fetch(`${api.replace(/\/$/, "")}/public/website/tips${company ? `?company=${company}` : ""}`, { signal: AbortSignal.timeout(timeoutMs) });
     const tips = res.ok ? (await res.json()).tips : null;
-    return Array.isArray(tips) ? { tips, source: "Crewdesk" } : own();
+    return Array.isArray(tips) ? { source: "Crewdesk", ...(await withPictures(tips, { from: new URL(api).origin })) } : own();
   } catch {
     return own();
   }
+}
+
+/* ───────────── A tip's pictures ───────────── */
+
+// A picture the office uploaded in Crewdesk's builder: Crewdesk hands the tip over with the picture's own address
+// there. The site keeps a copy of its own (so a page never waits on Crewdesk, and never shows a picture it can't
+// vouch for), under /tip-pictures/.
+const PICTURE = /<img\b[^>]*?\ssrc="([^"]*\/public\/email-image\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))"[^>]*>/gi;
+const ANY_PICTURE = /<a\b[^>]*>\s*<img\b[^>]*>\s*<\/a>|<img\b[^>]*>/gi;
+const MAX_PICTURE_BYTES = 6 * 1024 * 1024;
+/** jpg, png or gif, told from the file's first bytes; null for anything else. */
+function pictureKind(b) {
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "jpg";
+  if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
+  if (b.length > 6 && /^GIF8[79]a$/.test(b.toString("latin1", 0, 6))) return "gif";
+  return null;
+}
+/**
+ * The tips with their pictures brought into the site: each picture's bytes (from the folder Crewdesk handed over,
+ * or fetched from the Crewdesk the tips came from) and its place in the site, and each tip's words pointing there.
+ * A picture that can't be had, and any picture from somewhere else, is taken out of the tip.
+ */
+export async function withPictures(tips, { dir = null, offline = false, from = null, timeoutMs = 15000 } = {}) {
+  const got = new Map(); // id → { file, data } | null
+  const fetchOne = async (id, src) => {
+    try {
+      let data = null;
+      if (dir) { const name = readdirSync(dir).find((f) => f.startsWith(`${id}.`)); if (name) data = readFileSync(join(dir, name)); }
+      // Fetched only from the Crewdesk the tips themselves came from.
+      if (!data && !offline && from && src.startsWith(`${from}/`)) {
+        const res = await fetch(src, { signal: AbortSignal.timeout(timeoutMs) });
+        if (res.ok) data = Buffer.from(await res.arrayBuffer());
+      }
+      const kind = data && data.length <= MAX_PICTURE_BYTES ? pictureKind(data) : null;
+      return kind ? { file: `tip-pictures/${id}.${kind}`, data } : null;
+    } catch {
+      return null;
+    }
+  };
+  let missing = 0;
+  const out = [];
+  for (const t of tips) {
+    let body = String(t?.body ?? "");
+    for (const m of [...body.matchAll(PICTURE)]) { const id = m[2].toLowerCase(); if (!got.has(id)) got.set(id, await fetchOne(id, m[1].replaceAll("&amp;", "&"))); }
+    body = body.replace(ANY_PICTURE, (whole) => {
+      const m = new RegExp(PICTURE.source, "i").exec(whole);
+      const pic = m ? got.get(m[2].toLowerCase()) : null;
+      if (!pic) { missing++; return ""; }
+      return whole.replace(m[1], `/${pic.file}`);
+    });
+    out.push({ ...t, body });
+  }
+  return { tips: out, pictures: [...got.values()].filter(Boolean), picturesMissing: missing };
 }
 
 /** Open jobs from Crewdesk's Hiring board, for the Careers page (none when it can't be asked). */

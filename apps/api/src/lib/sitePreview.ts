@@ -5,7 +5,7 @@
  * shows in the preview without a deploy.
  */
 import { execFile } from "node:child_process";
-import { createReadStream, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,12 +14,19 @@ import type { FastifyPluginAsync } from "fastify";
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
   ".xml": "application/xml; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-  ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml", ".ico": "image/x-icon",
+  ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".gif": "image/gif",
   ".woff2": "font/woff2",
 };
 
 /** What the builder is handed: the facts as the site's own request for them would answer, and the open jobs. */
-export type SiteFacts = { info: unknown; jobs: unknown[]; /** The office's lawn tips; null while the site should use its own. */ tips?: unknown[] | null };
+export type SiteFacts = {
+  info: unknown; jobs: unknown[];
+  /** The office's lawn tips; null while the site should use its own. */
+  tips?: unknown[] | null;
+  /** The pictures those tips use (kept in Crewdesk): written beside the facts, for the build to put in the site. */
+  pictures?: { id: string; type: string; data: Buffer }[];
+};
+const PICTURE_EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif" };
 
 export type SitePreviewOptions = {
   /** The folder holding the website project (the one with build.mjs). Found beside the API when not given. */
@@ -49,20 +56,34 @@ export function createSitePreview(opts: SitePreviewOptions = {}) {
   const log = opts.log ?? ((m: string) => console.log(m));
   let builtAt = Date.now();
   let running: Promise<boolean> | null = null;
-  let again = false;
+  let next: Promise<boolean> | null = null;
 
-  /** Builds the preview with Crewdesk's facts as they are now. One build at a time; a request made meanwhile runs after it. */
+  /**
+   * Builds the preview with Crewdesk's facts as they are now. One build at a time: a request made while one runs
+   * gets the build after it (the one under way may have read the facts before the change that asked for this).
+   */
   function rebuild(): Promise<boolean> {
     if (!websiteDir || !opts.facts) return Promise.resolve(false);
-    if (running) { again = true; return running; }
-    const facts = opts.facts;
+    if (running) return (next ??= running.then(() => { next = null; return build(); }));
+    return build();
+  }
+  /** The build every change asked for so far is in: what a page view waits for. */
+  const settled = () => next ?? running;
+
+  function build(): Promise<boolean> {
+    // Only called once rebuild() has seen both.
+    const facts = opts.facts!, site = websiteDir!;
     running = (async () => {
       const scratch = mkdtempSync(join(tmpdir(), "site-facts-"));
       try {
         const file = join(scratch, "facts.json");
-        writeFileSync(file, JSON.stringify((await facts()) ?? { info: { enabled: false }, jobs: [] }));
+        const { pictures = [], ...rest } = (await facts()) ?? { info: { enabled: false }, jobs: [] };
+        const pictureDir = join(scratch, "pictures");
+        mkdirSync(pictureDir);
+        for (const p of pictures) if (/^[0-9a-f-]{36}$/i.test(p.id) && PICTURE_EXT[p.type]) writeFileSync(join(pictureDir, `${p.id.toLowerCase()}.${PICTURE_EXT[p.type]}`), p.data);
+        writeFileSync(file, JSON.stringify({ ...rest, pictureDir }));
         await new Promise<void>((done, fail) => {
-          execFile(process.execPath, [join(websiteDir, "build.mjs"), "--preview", "--out", dir], { env: { ...process.env, SITE_FACTS_FILE: file, SITE_API: "/api", SITE_COMPANY_ID: "" }, timeout: 60_000 },
+          execFile(process.execPath, [join(site, "build.mjs"), "--preview", "--out", dir], { env: { ...process.env, SITE_FACTS_FILE: file, SITE_API: "/api", SITE_COMPANY_ID: "" }, timeout: 60_000 },
             (err, _out, stderr) => (err ? fail(new Error(stderr.trim() || err.message)) : done()));
         });
         return true;
@@ -74,7 +95,6 @@ export function createSitePreview(opts: SitePreviewOptions = {}) {
         rmSync(scratch, { recursive: true, force: true });
         builtAt = Date.now();
         running = null;
-        if (again) { again = false; void rebuild(); }
       }
     })();
     return running;
@@ -86,6 +106,10 @@ export function createSitePreview(opts: SitePreviewOptions = {}) {
       // Never for search engines, whatever a page's own marks say.
       reply.header("X-Robots-Tag", "noindex, nofollow");
       const asked = req.params["*"] ?? "";
+      // A page asked for while the preview is being rebuilt (the office has just changed something) waits for the
+      // new one: a build takes well under a second. Never for long, though: the page there is better than none.
+      const busy = /(^|\/)$|\.html$/.test(asked) ? settled() : null;
+      if (busy) await Promise.race([busy, new Promise((done) => setTimeout(done, 8000))]);
       let file = resolve(dir, asked);
       const inside = file === dir || file.startsWith(dir + sep);
       if (inside && existsSync(file) && statSync(file).isDirectory()) {
@@ -108,7 +132,7 @@ export function createSitePreview(opts: SitePreviewOptions = {}) {
     } });
   };
 
-  return { dir, websiteDir, routes, rebuild };
+  return { dir, websiteDir, routes, rebuild, settled };
 }
 
 let current: ReturnType<typeof createSitePreview> | null = null;

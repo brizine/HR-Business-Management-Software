@@ -1,15 +1,18 @@
 /**
  * Lawn tips for the public website: the office's list starts from the three tips the site came with, the office
  * adds, changes, hides and deletes tips, what it writes is cleaned before it is kept, and the site's build is
- * handed the ones that show (or told to use its own, until the office has opened Lawn Tips).
+ * handed the ones that show (or told to use its own, until the office has opened Lawn Tips). A tip is built in the
+ * builder the email templates use: its design is kept, the page the site shows is drawn from it, and its pictures
+ * are the company's own uploads, with their sizes.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
-import { TIPS_MAX, seasonOfDay, type TipSeason } from "@crewdesk/shared";
+import { TIPS_MAX, emptyTipDesign, newBlock, newRow, seasonOfDay, type Block, type BlockType, type EmailDesign, type TipSeason } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { employees, websiteTips } from "../src/db/schema";
+import { emailImages, employees, websiteTips } from "../src/db/schema";
+import { imageSize } from "../src/lib/images";
 import { setPushTransport } from "../src/lib/notify";
 import { builtInTips, cleanTipHtml } from "../src/lib/websiteTips";
 import { previewFacts } from "../src/routes/website";
@@ -145,6 +148,106 @@ describe("lawn tips for the website", () => {
     expect((await call("DELETE", `/website/tips/${six.id}`, "other")).status).toBe(404);
     expect((await call("PUT", "/website/tips/not-an-id", "office", body)).status).toBe(404);
     expect((await call("DELETE", `/website/tips/${six.id}`, "tech")).status).toBe(403);
+  });
+
+  it("reads how big a picture is from the file, turning a phone photo the way it's shown", () => {
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    expect(imageSize(png)).toEqual({ width: 1, height: 1 });
+    expect(imageSize(Buffer.from("GIF89a\x40\x01\xf0\x00rest", "latin1"))).toEqual({ width: 320, height: 240 });
+    // A JPEG: its frame header says 4000 wide by 3000 high; with the camera's "turned a quarter" mark it's shown 3000 by 4000.
+    const frame = Buffer.from([0xff, 0xc0, 0x00, 0x11, 0x08, 0x0b, 0xb8, 0x0f, 0xa0, 0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xff, 0xd9]);
+    const exif = (turn: number) => Buffer.concat([Buffer.from([0xff, 0xe1, 0x00, 0x22]), Buffer.from("Exif\0\0MM\0*", "latin1"), Buffer.from([0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, turn, 0, 0, 0, 0, 0, 0])]);
+    const soi = Buffer.from([0xff, 0xd8]);
+    expect(imageSize(Buffer.concat([soi, frame]))).toEqual({ width: 4000, height: 3000 });
+    expect(imageSize(Buffer.concat([soi, exif(1), frame]))).toEqual({ width: 4000, height: 3000 });
+    expect(imageSize(Buffer.concat([soi, exif(6), frame]))).toEqual({ width: 3000, height: 4000 });
+    expect(imageSize(Buffer.from("<svg onload=alert(1)>"))).toBeNull();
+    expect(imageSize(soi)).toBeNull();
+  });
+
+  it("a tip built in the builder: its design is kept, the site's page is drawn from it, and its pictures are the company's own", async () => {
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const upload = async (who: string) => {
+      const boundary = "----cdtips";
+      const payload = Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="lawn.png"\r\nContent-Type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${boundary}--\r\n`)]);
+      const res = await app.inject({ method: "POST", url: "/templates/images", payload, headers: { authorization: `Bearer ${T[who]}`, "content-type": `multipart/form-data; boundary=${boundary}` } });
+      expect(res.statusCode).toBe(200);
+      return res.json() as { id: string; url: string };
+    };
+    const pic = await upload("office");
+    // The upload keeps the picture's size.
+    expect((await db.select().from(emailImages).where(eq(emailImages.id, pic.id)))[0]).toMatchObject({ width: 1, height: 1, contentType: "image/png" });
+
+    const block = (type: BlockType, p: Record<string, string | number | boolean>): Block => ({ ...newBlock(type), p: { ...newBlock(type).p, ...p } });
+    const design = (left: Block[], right: Block[] = []): EmailDesign => {
+      const row = newRow(right.length ? [6, 6] : [12], left);
+      if (right.length) row.columns[1].blocks = right;
+      return { ...emptyTipDesign(), rows: [row] };
+    };
+    const built = design([
+      block("title", { level: "h1", html: "How High <em>to Mow</em>" }),
+      block("paragraph", { html: '<p onclick="x()">Mow Bermuda at one to two inches in {{TOWNS}}. See <a href="/weed-control/">weed control</a>.</p><script>alert(1)</script>' }),
+      block("image", { src: pic.url, alt: "A mower on a lawn", autoWidth: false, width: 60 }),
+      block("html", { html: "<b>Raw HTML has no place on the site</b>" }),
+    ], [
+      block("image", { src: "https://elsewhere.example/someone-elses.jpg", alt: "Not ours" }),
+      block("button", { text: "Get an estimate", href: "/free-estimate/" }),
+      block("button", { text: "Goes nowhere", href: "" }),
+      block("list", { html: "<ul><li>Sharpen the blade</li></ul>" }),
+    ]);
+    const made = await ok("POST", "/website/tips", "office", { title: "How High to Mow", summary: SUMMARY, design: built, seasons: ["summer"], published: true });
+    const mine = made.tips.find((t: any) => t.id === made.id);
+    ID.mow = made.id;
+    // The design comes back cleaned: nothing that runs, and no raw HTML block.
+    const blocks = mine.design.rows.flatMap((r: any) => r.columns.flatMap((c: any) => c.blocks));
+    expect(blocks.map((b: any) => b.type)).toEqual(["title", "paragraph", "image", "image", "button", "button", "list"]);
+    expect(JSON.stringify(mine.design)).not.toMatch(/script|onclick|Raw HTML/);
+    // The page: rows and columns, the builder's H1 as the page's h2, the company's own picture with its size, links to the site's own pages.
+    expect(mine.body).toMatch(/^<div class="cdp"><div class="cdp-row cdp-stack"/);
+    expect(mine.body.match(/class="cdp-col"/g)).toHaveLength(2);
+    expect(mine.body).toMatch(/<h2 style="[^"]*">How High <em>to Mow<\/em><\/h2>/);
+    expect(mine.body).not.toMatch(/font-family:inherit|<h1/);
+    expect(mine.body).toContain(`<img src="${pic.url}" alt="A mower on a lawn" width="1" height="1" loading="lazy" decoding="async"`);
+    expect(mine.body).toContain("width:60%");
+    expect(mine.body).toContain('href="/weed-control/"');
+    expect(mine.body).toMatch(/<a href="\/free-estimate\/" style="[^"]*">Get an estimate<\/a>/);
+    expect(mine.body).toContain("<li>Sharpen the blade</li>");
+    // Left off the page: someone else's picture, the button with no link, anything that runs.
+    expect(mine.body).not.toMatch(/elsewhere\.example|Goes nowhere|script|onclick|Raw HTML/);
+    // The site's build is handed that page, and Crewdesk's own preview the picture's file with it.
+    expect((await site()).find((t: any) => t.slug === "how-high-to-mow").body).toBe(mine.body);
+    const facts = await previewFacts();
+    if (facts && (facts.info as any)?.company?.id === companyId) {
+      expect(facts.pictures).toHaveLength(1);
+      expect(facts.pictures![0]).toMatchObject({ id: pic.id, type: "image/png" });
+      expect(facts.pictures![0].data.equals(png)).toBe(true);
+    }
+
+    // Saving again from the builder keeps working, and a design with nothing to show is refused.
+    const again = await ok("PUT", `/website/tips/${made.id}`, "office", { title: "How High to Mow", summary: SUMMARY, design: design([block("paragraph", { html: "<p>Never take off more than a third of the blade.</p>" })]), seasons: [], published: true });
+    expect(again.tips.find((t: any) => t.id === made.id).body).toContain("<p style=\"margin:0\">Never take off more than a third of the blade.</p>");
+    expect(why(await call("PUT", `/website/tips/${made.id}`, "office", { title: "How High to Mow", summary: SUMMARY, design: design([block("spacer", {}), block("html", { html: "<p>Only raw HTML</p>" })]), seasons: [], published: true }))).toMatch(/Write the tip/);
+    expect(why(await call("PUT", `/website/tips/${made.id}`, "office", { title: "How High to Mow", summary: SUMMARY, seasons: [], published: true }))).toMatch(/Write the tip/);
+    // Another company can't put this company's picture on its site.
+    const theirs = await ok("POST", "/website/tips", "other", { title: "Borrowed Picture", summary: SUMMARY, design: design([block("paragraph", { html: "<p>Words.</p>" }), block("image", { src: pic.url, alt: "Theirs" })]), seasons: [], published: true });
+    expect(theirs.tips.find((t: any) => t.id === theirs.id).body).not.toContain("<img");
+  });
+
+  it("a tip written before the builder opens in it as blocks, and is kept as it was until it's saved", async () => {
+    const [old] = await db.insert(websiteTips).values({ companyId, slug: "from-before", title: "From Before", summary: SUMMARY, body: "<h3>When</h3><p>Early. See <a href=\"/eco-lawn-service/\">our program</a>.</p><ul><li>One</li><li>Two</li></ul>" }).returning();
+    const listed = (await ok("GET", "/website/tips", "office")).tips.find((t: any) => t.id === old.id);
+    const blocks = listed.design.rows.flatMap((r: any) => r.columns.flatMap((c: any) => c.blocks));
+    expect(blocks.map((b: any) => b.type)).toEqual(["title", "paragraph", "list"]);
+    expect(blocks[0].p).toMatchObject({ html: "When", level: "h2", size: 22, padLeft: 0 });
+    expect(blocks[1].p).toMatchObject({ size: 16, color: "#666666", linkColor: "#4e7e0c" });
+    expect(listed.body).toBe(old.body);
+    // Saved from the builder, the page is drawn from the blocks: the same words, the heading still an h3.
+    const saved = await ok("PUT", `/website/tips/${old.id}`, "office", { title: "From Before", summary: SUMMARY, design: listed.design, seasons: [], published: true });
+    const body = saved.tips.find((t: any) => t.id === old.id).body;
+    expect(body).toMatch(/<h3 style="[^"]*">When<\/h3>/);
+    expect(body).toContain('our program</a>.</p>');
+    expect(body).toContain("<li>One</li><li>Two</li>");
+    await ok("DELETE", `/website/tips/${old.id}`, "office");
   });
 
   it("deleting every tip leaves the site with none, not its own three again; and the list has a limit", async () => {

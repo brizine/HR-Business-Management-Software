@@ -3395,6 +3395,10 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .site-seg button + button { border-left: 1px solid var(--border); }
 .site-seg button.on { background: var(--primary); color: var(--primary-ink); font-weight: 600; }
 .site-seg button:disabled { cursor: default; opacity: .7; }
+.tip-builder .eb { margin-top: 2px; }
+.tip-builder-loading { padding: 40px; text-align: center; color: var(--muted); border: 1px dashed var(--border); border-radius: 8px; }
+.site-saved { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--ok-bg); color: var(--ok); }
+.site-saved a { color: inherit; font-weight: 600; margin-left: 6px; }
 .site-req-head { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; margin-bottom: 10px; }
 .site-req-facts { display: grid; gap: 6px; margin: 0; }
 .site-req-facts > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; }

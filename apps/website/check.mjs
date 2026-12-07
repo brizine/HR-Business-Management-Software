@@ -6,7 +6,7 @@
  *   node check.mjs    builds the preview and the live site into a scratch folder, then checks both
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -57,6 +57,10 @@ function checkSite(dir, { preview }) {
     const hidden = /<meta name="robots" content="noindex, nofollow">/.test(page);
     if (hidden !== (preview || !!p.noindex)) bad(where, hidden ? "is hidden from search engines and should not be" : "should be hidden from search engines");
     if (!/<html lang="en"/.test(page)) bad(where, "does not say what language it is in");
+    // Open or waiting list: the page says when it was built, and an answer kept in the browser counts only when it is newer.
+    // (A kept answer that outlived a flip of the switch made the switch look broken.)
+    if (!/<html [^>]*\sdata-built="\d{13}"/.test(page)) bad(where, "does not say when it was built");
+    if (!/k\.at>\+d\.getAttribute\("data-built"\)/.test(page)) bad(where, "applies a kept open-or-waiting-list answer without checking it is newer than the page");
     if (!/<meta name="viewport" content="width=device-width, initial-scale=1">/.test(page)) bad(where, "has no phone viewport");
 
     // One main heading.
@@ -188,6 +192,10 @@ try {
     const tiles = order(["<span>Lawn Service</span>", "<span>Grub</span>", "<span>Flea &amp; Tick</span>", "<span>Mole Cricket</span>", "<span>Core Aeration</span>", "<span>Soil Test</span>"]);
     if (tiles.some((at, i) => at < 0 || (i && at < tiles[i - 1]))) bad("preview /", "Our Services is not in the order Lawn Service, Grub, Flea & Tick, Mole Cricket, Core Aeration, Soil Test");
     if ((home.match(/<form\b[^>]*data-kind="estimate"/g) ?? []).length !== 2) bad("preview /", "the home page should carry the estimate form twice: on the photo and at the foot");
+    // Every estimate form follows the open-or-waiting-list switch, the one beside a service's words included.
+    const service = readFileSync(join(previewDir, "weed-control/index.html"), "utf8");
+    const side = service.slice(service.indexOf('<aside class="quote"'), service.indexOf("</aside>", service.indexOf('<aside class="quote"')));
+    if (!side.includes('<span class="when-open">Need a Quote?</span><span class="when-wait">Join Our Waiting List</span>') || !side.includes('<span class="when-open">Send</span><span class="when-wait">Join the Waiting List</span>')) bad("preview /weed-control/", "the form beside a service does not say it is a waiting list while the switch says so");
 
     // The years in business are counted from January 2002, on every page that states them, and nothing about them is left to confirm.
     const yearsNow = new Date().getFullYear() - 2002;
@@ -239,7 +247,13 @@ try {
 
   // 4. With facts handed over by Crewdesk: open for new customers, a texting number, an open job with a page of its own.
   const facts = join(scratch, "facts.json");
+  // A picture the office uploaded in Crewdesk's builder, handed over beside the facts (a one-dot PNG stands in).
+  const pictureDir = join(scratch, "pictures");
+  mkdirSync(pictureDir, { recursive: true });
+  const PIC = "00000000-0000-4000-8000-0000000000aa";
+  writeFileSync(join(pictureDir, `${PIC}.png`), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64"));
   writeFileSync(facts, JSON.stringify({
+    pictureDir,
     info: {
       enabled: true, accepting: "open", loginUrl: null, reviewUrl: "https://example.com/reviews", textNumber: "+14055550100",
       company: { id: "00000000-0000-4000-8000-000000000001", name: "Pro Spray Lawn & Pest", phone: "(405) 555-0100", email: "office@example.com", addressLine1: "1 Example St", addressLine2: null, city: "Norman", state: "OK", zip: "73069", licenseNo: "1234" },
@@ -253,6 +267,14 @@ try {
         body: '<p>Lawns in {{TOWNS}} need about an inch a week. Call {{PHONE}}{{OR_TEXT}}.</p><h3>When</h3><ul><li>Early morning</li></ul><p>See our <a href="/eco-lawn-service/">lawn service</a> and <a href="https://example.com/weather">the forecast</a>.</p><script>alert(1)</script><p onclick="steal()">Tap</p><a href="javascript:steal()">x</a>' },
       { slug: "watering-in-the-heat", title: "A second tip at the same address", summary: "Left out.", seasons: [], body: "<p>Left out.</p>" },
       { slug: "", title: "Leaves", summary: "Rake them or mulch them? What fallen leaves do to a lawn over the winter.", seasons: ["autumn"], body: "<p>Mulch them.</p>" },
+      // One built in Crewdesk's builder: two columns, a picture handed over, one that wasn't, and one from somewhere else.
+      { slug: "how-high-to-mow", title: "How High to Mow", summary: "The mowing height that keeps Bermuda thick through an Oklahoma summer.", seasons: ["summer"],
+        body: '<div class="cdp"><div class="cdp-row cdp-stack" style="align-items:flex-start"><div class="cdp-col" style="width:50%;padding:0px 0px 0px 0px">' +
+          '<div class="cd-block" style="padding:16px 0px 4px 0px"><h3 style="margin:0;font-size:22px;font-weight:700;color:#555555;line-height:1.3;letter-spacing:0px;text-align:left">Set the Deck</h3></div>' +
+          `<div class="cd-block" style="padding:8px 0px 8px 0px;text-align:center;line-height:0"><img src="https://crewdesk.example/api/public/email-image/${PIC}" alt="A mower on a lawn" width="96" height="72" loading="lazy" decoding="async" style="display:inline-block;max-width:100%;height:auto;width:100%;border:0"></div></div>` +
+          '<div class="cdp-col" style="width:50%;padding:0px 0px 0px 0px"><div class="cd-block" style="padding:6px 0px 6px 0px"><div style="font-size:16px;font-weight:400;color:#666666;line-height:1.75;letter-spacing:0px;text-align:left"><p style="margin:0">Mow Bermuda at one to two inches in {{TOWNS}}.</p></div></div>' +
+          '<div class="cd-block" style="padding:0px;text-align:center;line-height:0"><a href="/free-estimate/" style="text-decoration:none"><img src="https://crewdesk.example/api/public/email-image/00000000-0000-4000-8000-0000000000bb" alt="" width="10" height="10" loading="lazy"></a></div>' +
+          '<div class="cd-block" style="padding:0px"><img src="https://elsewhere.example/pic.jpg" alt="Someone else\'s" width="5" height="5"></div></div></div></div>' },
     ],
   }));
   const factsDir = join(scratch, "facts");
@@ -279,7 +301,20 @@ try {
     // The office's tips take the place of the site's own, cleaned and with the blanks filled in.
     const tipList = readFileSync(join(factsDir, "lawn-tips/index.html"), "utf8");
     if (tipList.includes("six-step-lawn-program") || existsSync(join(factsDir, "lawn-tips/six-step-lawn-program/index.html"))) bad("lawn tips from Crewdesk", "the site's own tips are still there");
-    if ((tipList.match(/<article class="tip"/g) ?? []).length !== 2) bad("lawn tips from Crewdesk", "does not list the office's two tips (two at one address count once)");
+    if ((tipList.match(/<article class="tip"/g) ?? []).length !== 3) bad("lawn tips from Crewdesk", "does not list the office's three tips (two at one address count once)");
+    // A tip built in the builder: its picture is the site's own copy, and pictures the site can't vouch for are gone.
+    const built = join(factsDir, "lawn-tips/how-high-to-mow/index.html");
+    if (!existsSync(built)) bad("lawn tips from Crewdesk", "the tip built in the builder has no page");
+    else {
+      const page = readFileSync(built, "utf8");
+      const words = page.slice(page.indexOf('<div class="copy">'), page.indexOf('<aside class="quote"'));
+      if (!words.includes(`src="/site-preview/tip-pictures/${PIC}.png"`) || !existsSync(join(factsDir, "tip-pictures", `${PIC}.png`))) bad("built lawn tip", "does not show the uploaded picture from the site's own copy");
+      if (/crewdesk\.example|elsewhere\.example|0000000000bb/.test(words)) bad("built lawn tip", "still points at a picture outside the site");
+      if (/<a\b[^>]*>\s*<\/a>/.test(words)) bad("built lawn tip", "leaves an empty link where a picture was taken out");
+      if (!words.includes('<div class="cdp-row cdp-stack"') || !words.includes("Mow Bermuda at one to two inches in Norman and Noble.")) bad("built lawn tip", "does not keep the builder's rows, or does not fill in the towns");
+      const info = JSON.parse(readFileSync(join(factsDir, "build.json"), "utf8"));
+      if (info.tipPictures !== 1 || info.tipPicturesLeftOut !== 2) bad("built lawn tip", `counted ${info.tipPictures} pictures kept and ${info.tipPicturesLeftOut} left out (1 and 2 expected)`);
+    }
     if (!tipList.includes("Watering &lt;b&gt;in the Heat&lt;/b&gt;") || !tipList.includes("a lawn in Norman and Noble needs")) bad("lawn tips from Crewdesk", "a tip's title or summary is not shown as plain words with the towns filled in");
     if (!/<span class="tip-now">In season now<\/span>/.test(tipList)) bad("lawn tips from Crewdesk", "the tip for every season is not marked In season now");
     const tipPage = join(factsDir, "lawn-tips/watering-in-the-heat/index.html");

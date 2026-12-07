@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import {
   BLOCK_LABELS, BLOCK_TYPES, COLUMN_DEFAULTS, EMAIL_FONTS, ROW_LAYOUTS, SOCIAL_NETWORKS, TEMPLATE_TAGS, designId, isDocBlock, linkedRow, newBlock, newRow, renderDesignBlock, unlinkRow,
   type Block, type BlockType, type Column, type DocBlockType, type EmailDesign, type Item, type Props, type Row, type SavedRow,
@@ -140,11 +140,37 @@ const alignIcon = (kind: string) => (
   </svg>
 );
 
+/** What the builder is being used for, where it isn't an email: read by the text bar, the link fields and the picture upload. */
+const KitContext = createContext<Pick<BuilderKit, "tags" | "linkPrompt" | "linkPlaceholder" | "shrinkPictures"> | null>(null);
+
+/**
+ * A photo made no bigger than a web page needs: 1,600 pixels on its long side, as a JPEG, turned the right way up.
+ * (A phone's photo is several times that, and too big to upload.) Drawings and animations (PNG, GIF) and photos
+ * that are already small go as they are.
+ */
+export async function shrinkPicture(file: File, longSide = 1600): Promise<File> {
+  if (file.type !== "image/jpeg" || typeof createImageBitmap !== "function") return file;
+  try {
+    const picture = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, longSide / Math.max(picture.width, picture.height));
+    if (scale === 1 && file.size <= 600_000) { picture.close(); return file; }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(picture.width * scale); canvas.height = Math.round(picture.height * scale);
+    canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    picture.close();
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.85));
+    return blob && blob.size < file.size ? new File([blob], `${file.name.replace(/\.\w+$/, "")}.jpg`, { type: "image/jpeg" }) : file;
+  } catch {
+    return file;
+  }
+}
+
 /** Uploads a picture for the email and gives back its address. */
 function useImageUpload(onUrl: (url: string) => void) {
   const act = useAction();
+  const kit = useContext(KitContext);
   const input = useRef<HTMLInputElement>(null);
-  const send = (file: File | undefined) => { if (file) void act.run(async () => { const body = new FormData(); body.append("file", file); onUrl((await api<{ url: string }>("/templates/images", { body })).url); }); };
+  const send = (file: File | undefined) => { if (file) void act.run(async () => { const body = new FormData(); body.append("file", kit?.shrinkPictures ? await shrinkPicture(file) : file); onUrl((await api<{ url: string }>("/templates/images", { body })).url); }); };
   const field = <input ref={input} type="file" accept="image/jpeg,image/png,image/gif" hidden onChange={(e) => { send(e.target.files?.[0]); e.target.value = ""; }} />;
   return { field, pick: () => input.current?.click(), send, busy: act.busy, error: act.error };
 }
@@ -161,6 +187,7 @@ function ImageField({ value, onChange, label }: { value: string; onChange: (v: s
 }
 
 function Fields({ fields, p, set, block, setBlock }: { fields: Field[]; p: Props; set: (patch: Props) => void; block?: Block; setBlock?: (b: Block) => void }) {
+  const kitSays = useContext(KitContext);
   const fieldTags = useFieldTags();
   const [more, setMore] = useState<Record<string, boolean>>({});
   return (
@@ -184,7 +211,7 @@ function Fields({ fields, p, set, block, setBlock }: { fields: Field[]; p: Props
           </div>
         );
         if (f.t === "rich") return <RichField key={`${i}-${f.k}`} label={f.label} hint={f.hint} single={f.single} placeholder={f.placeholder} value={s(p[f.k])} onChange={(v) => set({ [f.k]: v })} />;
-        if (f.t === "url") return <div key={i} className="eb-field col"><label className="eb-addon"><span>{f.label}</span><input type="text" aria-label={f.label} value={s(p[f.k])} placeholder="https://  or a tag like {{ESTIMATE_LINK}}" onChange={(e) => set({ [f.k]: e.target.value })} /></label>{f.hint && <small>{f.hint}</small>}</div>;
+        if (f.t === "url") return <div key={i} className="eb-field col"><label className="eb-addon"><span>{f.label}</span><input type="text" aria-label={f.label} value={s(p[f.k])} placeholder={kitSays?.linkPlaceholder ?? "https://  or a tag like {{ESTIMATE_LINK}}"} onChange={(e) => set({ [f.k]: e.target.value })} /></label>{f.hint && <small>{f.hint}</small>}</div>;
         if (f.t === "html") return <div key={i} className="eb-field col"><textarea aria-label={f.label} className="eb-code" rows={9} spellCheck={false} value={s(p[f.k])} onChange={(e) => set({ [f.k]: e.target.value })} />{f.hint && <small><strong>{f.hint.split(".")[0]}.</strong>{f.hint.slice(f.hint.indexOf(".") + 1)}</small>}</div>;
         if (f.t === "image") return <ImageField key={i} label={f.label} value={s(p[f.k])} onChange={(v) => set({ [f.k]: v })} />;
         if (f.t === "align3" || f.t === "align4") return <div key={i} className="eb-field"><span>{f.label}</span><Segmented label={f.label} value={s(p[f.k], "left")} onChange={(v) => set({ [f.k]: v })} options={(f.t === "align4" ? ["left", "center", "right", "justify"] : ["left", "center", "right"]).map((a) => [a, alignIcon(a), a] as [string, ReactNode, string])} /></div>;
@@ -282,6 +309,7 @@ const CHARS = ["©", "®", "™", "°", "•", "…", "–", "—", "½", "¼", 
 /** The bar that shows while typing in a block: bold, colors, links, emoji and the fill-in tags. */
 function TextBar() {
   const fieldTags = useFieldTags();
+  const kit = useContext(KitContext);
   const [open, setOpen] = useState<null | "emoji" | "chars" | "tags">(null);
   // Where the words were last picked in what's being typed: a color picker takes the focus, so it's put back first.
   const range = useRef<Range | null>(null);
@@ -303,7 +331,7 @@ function TextBar() {
   };
   const keep = (e: React.MouseEvent) => e.preventDefault();
   const B = ({ c, title, children, v }: { c: string; title: string; children: ReactNode; v?: string }) => <button type="button" title={title} aria-label={title} onMouseDown={keep} onClick={() => cmd(c, v)}>{children}</button>;
-  const link = () => { const url = window.prompt("Link to (a web address, or a tag like {{REVIEW_PAGE}}):", "https://"); if (url && url.trim() && url.trim() !== "https://") cmd("createLink", url.trim()); };
+  const link = () => { const url = window.prompt(kit?.linkPrompt ?? "Link to (a web address, or a tag like {{REVIEW_PAGE}}):", "https://"); if (url && url.trim() && url.trim() !== "https://") cmd("createLink", url.trim()); };
   const menu = (kind: "emoji" | "chars" | "tags", items: [string, string][]) => open === kind && (
     <div className={`eb-pop ${kind}`} onMouseDown={keep}>{items.map(([label, value]) => <button key={label} type="button" onClick={() => { cmd("insertText", value); setOpen(null); }}>{label}</button>)}</div>
   );
@@ -320,7 +348,7 @@ function TextBar() {
       <button type="button" className="wide" aria-haspopup="menu" aria-expanded={open === "tags"} onClick={() => setOpen(open === "tags" ? null : "tags")}>Merge tags</button>
       {menu("emoji", EMOJI.map((e) => [e, e]))}
       {menu("chars", CHARS.map((c) => [c, c]))}
-      {menu("tags", [...TEMPLATE_TAGS, ...fieldTags].map((t) => [t.tag.replace(/_/g, " "), `{{${t.tag}}}`]))}
+      {menu("tags", kit?.tags ? kit.tags.map((t) => [t.label, `{{${t.tag}}}`]) : [...TEMPLATE_TAGS, ...fieldTags].map((t) => [t.tag.replace(/_/g, " "), `{{${t.tag}}}`]))}
     </div>
   );
 }
@@ -398,6 +426,16 @@ export type BuilderKit = {
   hide?: BlockType[];
   settings?: Field[];
   views?: { key: string; title: string; icon: string; render: (design: EmailDesign) => ReactNode }[];
+  /** What the standard blocks start as here, over the email's own (a web page's sizes and colours, say). */
+  defaults?: Partial<Record<BlockType, Props>>;
+  /** The fill-ins offered while typing, in place of the email merge tags. */
+  tags?: { tag: string; label: string }[];
+  /** What the link box asks, where a link can be more than a web address (a page of the company's own site). */
+  linkPrompt?: string;
+  /** The example shown in an empty link field. */
+  linkPlaceholder?: string;
+  /** Photos are made no bigger than a web page needs before they're uploaded. */
+  shrinkPictures?: boolean;
 };
 
 export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, saved, oneRow, kit }: {
@@ -422,7 +460,7 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
   const view = kit?.views?.find((v) => v.key === mode);
   const kitBlock = (t: string) => kit?.blocks.find((k) => k.type === t);
   const labelOf = (t: Block["type"]) => (isDocBlock(t) ? kitBlock(t)?.label ?? t : BLOCK_LABELS[t]);
-  const make = (t: BlockType | DocBlockType): Block => (isDocBlock(t) ? kitBlock(t)!.make() : newBlock(t));
+  const make = (t: BlockType | DocBlockType): Block => { if (isDocBlock(t)) return kitBlock(t)!.make(); const b = newBlock(t); return kit?.defaults?.[t] ? { ...b, p: { ...b.p, ...kit.defaults[t] } } : b; };
   const has = (t: string) => value.rows.some((r) => r.columns.some((c) => c.blocks.some((b) => b.type === t)));
   const [structure, setStructure] = useState(false);
   const [actions, setActions] = useState(false);
@@ -608,6 +646,7 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
   );
 
   return (
+    <KitContext.Provider value={kit ?? null}>
     <div className={`eb${structure ? " structure" : ""}`} onDragEnd={end}>
       <div className="eb-top">
         {onPreview && onSendTest && (
@@ -664,9 +703,9 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
               </>
             ) : tab === "content" ? (
               <div className="eb-tiles">
-                {kit && <div className="eb-tiles-head">{kit.title.toUpperCase()}</div>}
+                {kit && kit.blocks.length > 0 && <div className="eb-tiles-head">{kit.title.toUpperCase()}</div>}
                 {kit?.blocks.map((k) => <button key={k.type} type="button" className={`eb-tile kit${k.once && has(k.type) ? " used" : ""}`} draggable={!(k.once && has(k.type))} onDragStart={start({ kind: "new", type: k.type })} onDragEnd={end} onClick={() => addBlock(k.type)} title={k.once && has(k.type) ? `${k.label} is on the page: click to pick it` : `${k.help ?? ""} Drag it onto the page, or click to add it.`}><Glyph d={k.icon} /><span>{k.label.toUpperCase()}</span></button>)}
-                {kit && <div className="eb-tiles-head">CONTENT</div>}
+                {kit && kit.blocks.length > 0 && <div className="eb-tiles-head">CONTENT</div>}
                 {BLOCK_TYPES.filter((t) => !kit?.hide?.includes(t)).map((t) => <button key={t} type="button" className="eb-tile" draggable onDragStart={start({ kind: "new", type: t })} onDragEnd={end} onClick={() => addBlock(t)} title={`Drag onto the email, or click to add a ${BLOCK_LABELS[t].toLowerCase()}`}><Glyph d={TILE_ICONS[t]} /><span>{BLOCK_LABELS[t].toUpperCase()}</span></button>)}
               </div>
             ) : tab === "rows" ? (
@@ -706,6 +745,7 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
         </div>
       </div>
     </div>
+    </KitContext.Provider>
   );
 }
 

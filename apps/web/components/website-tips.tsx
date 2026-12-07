@@ -2,26 +2,41 @@
 import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import {
-  TIPS_MAX, TIP_FILL_INS, TIP_SEASONS, TIP_SEASON_LABELS, TIP_SEASON_MONTHS, TIP_SUMMARY_MAX, TIP_SUMMARY_MIN, TIP_TITLE_MAX, WEBSITE_SERVICES,
-  tipSeasonWords, tipSlug, tipWarnings, type TipSeason, type WebsiteTip,
+  TIPS_MAX, TIP_BLOCK_DEFAULTS, TIP_FILL_INS, TIP_HIDDEN_BLOCKS, TIP_SEASONS, TIP_SEASON_LABELS, TIP_SEASON_MONTHS, TIP_SUMMARY_MAX, TIP_SUMMARY_MIN, TIP_TITLE_MAX, WEBSITE_SERVICES,
+  designHasContent, emptyTipDesign, tipSeasonWords, tipSlug, tipWarnings, type EmailDesign, type TipSeason, type WebsiteTip,
 } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
+import type { BuilderKit } from "./email-builder";
 
-// The same editor as Resources → Documents; it's only fetched when a tip is opened.
-const DocEditor = dynamic(() => import("./marketing-docs").then((m) => m.DocEditor), { ssr: false, loading: () => <div className="hwd-editor hwd-editor-loading" /> });
+// The builder the email templates, estimate layouts and invoices use; it's only fetched when a tip is opened.
+const EmailBuilder = dynamic(() => import("./email-builder").then((m) => m.EmailBuilder), { ssr: false, loading: () => <div className="tip-builder-loading">Opening the builder…</div> });
 
 type Tips = { season: TipSeason; tips: WebsiteTip[] };
-type Draft = { id: string | null; title: string; summary: string; body: string; seasons: TipSeason[]; service: string; published: boolean; slug: string; confirmNote: string | null };
-const blank = (season: TipSeason): Draft => ({ id: null, title: "", summary: "", body: "", seasons: [season], service: "", published: true, slug: "", confirmNote: null });
-const draftOf = (t: WebsiteTip): Draft => ({ id: t.id, title: t.title, summary: t.summary, body: t.body, seasons: t.seasons, service: t.service ?? "", published: t.published, slug: t.slug, confirmNote: t.confirmNote });
-const FILL_INS = TIP_FILL_INS.map((f) => ({ label: f.label, tag: f.tag }));
+type Draft = { id: string | null; title: string; summary: string; design: EmailDesign; seasons: TipSeason[]; service: string; published: boolean; slug: string; confirmNote: string | null };
+const blank = (season: TipSeason): Draft => ({ id: null, title: "", summary: "", design: emptyTipDesign(), seasons: [season], service: "", published: true, slug: "", confirmNote: null });
+const draftOf = (t: WebsiteTip): Draft => ({ id: t.id, title: t.title, summary: t.summary, design: t.design, seasons: t.seasons, service: t.service ?? "", published: t.published, slug: t.slug, confirmNote: t.confirmNote });
 
 /**
- * Marketing → Website → Lawn Tips: the tips on the website's Lawn Tips page. The office writes each one here with
- * the Documents editor, ticks the seasons it's for and decides whether it shows. The site puts the tips for the
- * season of the day first and gives each a page of its own.
+ * The builder as a lawn tip uses it: the blocks a web page can show (no raw HTML or email-only blocks), starting
+ * out in the website's own sizes and colours, with the blanks the site fills in on the text bar, links that can
+ * go to the site's own pages, and photos made web-sized as they're uploaded.
+ */
+const TIP_KIT: BuilderKit = {
+  title: "Lawn tip", blocks: [], render: () => null, settings: [],
+  hide: TIP_HIDDEN_BLOCKS, defaults: TIP_BLOCK_DEFAULTS,
+  tags: TIP_FILL_INS.map((f) => ({ tag: f.tag, label: f.label })),
+  linkPrompt: "Link to (a web address, or one of your own pages such as /weed-control/):",
+  linkPlaceholder: "https://  or your own page, like /free-estimate/",
+  shrinkPictures: true,
+};
+
+/**
+ * Marketing → Website → Lawn Tips: the tips on the website's Lawn Tips page. The office builds each one here in
+ * the same builder as its email templates (titles, paragraphs, lists, pictures, buttons, in rows and columns),
+ * ticks the seasons it's for and decides whether it shows. The site puts the tips for the season of the day first
+ * and gives each a page of its own.
  */
 export function SiteTips() {
   const list = useApi<Tips>("/website/tips");
@@ -71,7 +86,7 @@ export function SiteTips() {
           </ul>
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>
             {shown} of {d.tips.length} on the website. A tip with no season ticked is for all year and comes after this season&apos;s. A new or changed tip shows in the{" "}
-            <a href="/site-preview/lawn-tips/" target="_blank" rel="noreferrer">website preview</a> within a minute.
+            <a href="/site-preview/lawn-tips/" target="_blank" rel="noreferrer">website preview</a> as soon as it is saved.
           </p>
         </>
       ) : <Empty>No tips yet, so the Lawn Tips page says new tips are on the way. Click <strong>New tip</strong> to write the first.</Empty>)}
@@ -85,20 +100,14 @@ function TipEditor({ start, season, onCancel, onDone }: { start: Draft; season: 
   const save = useAction();
   const remove = useAction();
   const fresh = !t.id;
-  const warnings = useMemo(() => (t.title || t.body ? tipWarnings(t) : []), [t]);
+  const hasWords = designHasContent(t.design);
+  const warnings = useMemo(() => (t.title || hasWords ? tipWarnings(t) : []), [t, hasWords]);
   const count = t.summary.trim().length;
   const address = t.slug || tipSlug(t.title) || "your-tip";
   const toggle = (s: TipSeason) => set({ seasons: t.seasons.includes(s) ? t.seasons.filter((x) => x !== s) : TIP_SEASONS.filter((x) => x === s || t.seasons.includes(x)) });
   const dirty = JSON.stringify(t) !== JSON.stringify(start);
   return (
-    <form className="stack tip-editor" data-tip-editor onSubmit={(e) => {
-      e.preventDefault();
-      save.run(async () => {
-        const body = { title: t.title, summary: t.summary, body: t.body, seasons: t.seasons, service: t.service || null, published: t.published, slug: t.slug || null };
-        if (fresh) await api("/website/tips", { body }); else await api(`/website/tips/${t.id}`, { method: "PUT", body });
-        onDone(t.published ? `Saved. "${t.title}" is on the website's Lawn Tips page${t.seasons.includes(season) ? ", among this season's tips" : ""}. The preview shows it within a minute.` : `Saved. "${t.title}" is hidden, so it isn't on the website.`);
-      });
-    }}>
+    <div className="stack tip-editor" data-tip-editor>
       <strong>{fresh ? "New Tip" : "Edit the Tip"}</strong>
       {t.confirmNote && <div className="alert warn" data-tip-confirm><strong>From when the site was written:</strong> {t.confirmNote} Saving the tip tells the website you&apos;ve checked it, and takes this off the preview&apos;s list of things to confirm.</div>}
       <label>Title<input value={t.title} maxLength={TIP_TITLE_MAX} required onChange={(e) => set({ title: e.target.value })} placeholder="When Should Pre Emergent Go Down?" autoFocus={fresh} /><span className="muted field-hint">The heading of the tip&apos;s page and the link on the Lawn Tips page.</span></label>
@@ -111,10 +120,27 @@ function TipEditor({ start, season, onCancel, onDone }: { start: Draft; season: 
         {TIP_SEASONS.map((s) => <label key={s} className="check" title={TIP_SEASON_MONTHS[s]}><input type="checkbox" checked={t.seasons.includes(s)} onChange={() => toggle(s)} /> {TIP_SEASON_LABELS[s]}{s === season ? " (now)" : ""}</label>)}
         <span className="muted field-hint">{t.seasons.length ? "The site lists it first, marked \"In season now\", during those seasons. It stays on the site the rest of the year." : "No season ticked: it's for all year, listed after the tips for the season."}</span>
       </fieldset>
-      <div>
+      <div className="tip-builder" data-tip-builder>
         <span className="tip-label">The tip</span>
-        <DocEditor value={t.body} onChange={(body) => set({ body })} label="The tip" tags={FILL_INS} tagsLabel="Insert a blank the site fills in" tagsTip="Put this blank where the cursor is; the website fills it in" />
-        <span className="muted field-hint">Use <strong>+</strong> or <strong>¶</strong> for headings and lists. To link to one of your own pages, type its address from the first slash, such as /weed-control/ or /eco-lawn-service/.</span>
+        <span className="muted field-hint" style={{ marginBottom: 8 }}>
+          The same builder as your email templates. Drag <strong>Title</strong>, <strong>Paragraph</strong>, <strong>List</strong>, <strong>Image</strong> or <strong>Button</strong> onto the page (or click one), and type right on it.
+          For pictures side by side, or a picture beside words, add a row with columns from <strong>Rows</strong>.
+        </span>
+        <EmailBuilder value={t.design} onChange={(design) => set({ design })} kit={TIP_KIT}
+          extra={(
+            <>
+              <div className="eb-section">ON YOUR WEBSITE</div>
+              <div className="eb-field col"><small>
+                A tip takes your website&apos;s own width, typeface and background, so there is nothing to set for the page. What you set on a block or a row (size, color, spacing, alignment, a picture&apos;s width) shows on the site as set.
+                Columns sit side by side on a computer and stack on a phone; the phone button above the page shows how.
+              </small></div>
+              <div className="eb-section">BLANKS THE SITE FILLS IN</div>
+              <div className="eb-field col"><small>{TIP_FILL_INS.map((f) => <span key={f.tag} style={{ display: "block" }}><code>{`{{${f.tag}}}`}</code> {f.label}</span>)}They are under <strong>Merge tags</strong> on the bar that shows while you type.</small></div>
+            </>
+          )} />
+        <span className="muted field-hint">
+          Photos are made web-sized as they upload (JPEG, PNG or GIF). Give each picture a few words of <strong>Alternate text</strong>. A link or a button can go to one of your own pages: type its address from the first slash, such as /weed-control/.
+        </span>
       </div>
       <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
         <label>The estimate form beside it is for
@@ -133,7 +159,11 @@ function TipEditor({ start, season, onCancel, onDone }: { start: Draft; season: 
       <ErrorBox error={save.error || remove.error} />
       <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
         <div className="row">
-          <button className="btn primary" disabled={save.busy || !t.title.trim() || !t.body.trim()}>{save.busy ? "Saving…" : fresh ? "Add the tip" : "Save the tip"}</button>
+          <button type="button" className="btn primary" disabled={save.busy || !t.title.trim() || !t.summary.trim() || !hasWords} onClick={() => save.run(async () => {
+            const body = { title: t.title, summary: t.summary, design: t.design, seasons: t.seasons, service: t.service || null, published: t.published, slug: t.slug || null };
+            if (fresh) await api("/website/tips", { body }); else await api(`/website/tips/${t.id}`, { method: "PUT", body });
+            onDone(t.published ? `Saved. "${t.title}" is on the website's Lawn Tips page${t.seasons.includes(season) ? ", among this season's tips" : ""}. The preview shows it now.` : `Saved. "${t.title}" is hidden, so it isn't on the website.`);
+          })}>{save.busy ? "Saving…" : fresh ? "Add the tip" : "Save the tip"}</button>
           <button type="button" className="btn" onClick={() => { if (!dirty || confirm("Leave without saving your changes?")) onCancel(); }}>Cancel</button>
           <span className="muted" style={{ fontSize: 13 }}>Its page will be /lawn-tips/{address}/</span>
         </div>
@@ -142,6 +172,6 @@ function TipEditor({ start, season, onCancel, onDone }: { start: Draft; season: 
           remove.run(async () => { await api(`/website/tips/${t.id}`, { method: "DELETE" }); onDone(`Deleted "${start.title}".`); });
         }}>Delete</button>}
       </div>
-    </form>
+    </div>
   );
 }

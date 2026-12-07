@@ -1,21 +1,26 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import sanitizeHtml from "sanitize-html";
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import {
-  TIPS_MAX, TIP_SEASONS, WEBSITE_SERVICES, seasonOfDay, tipInSeason, tipSlug,
-  type SiteTip, type TipInput, type TipSeason, type WebsiteTip,
+  TIPS_MAX, TIP_HIDDEN_BLOCKS, TIP_SEASONS, WEBSITE_SERVICES, designPictures, renderPageDesign, seasonOfDay, tipDesignFromHtml, tipInSeason, tipPictureId, tipSlug, tipText,
+  type BlockType, type EmailDesign, type PagePicture, type SiteTip, type TipInput, type TipSeason, type WebsiteTip,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { companies, employees, websiteTips } from "../db/schema";
+import { companies, emailImages, employees, websiteTips } from "../db/schema";
+import { PUBLIC_API_URL } from "./channels";
 import { HttpError } from "./errors";
+import { emailImageType, imageSize } from "./images";
 import { companyToday } from "./payRates";
 import { findWebsiteDir } from "./sitePreview";
+import { storage } from "./storage";
+import { cleanDesign } from "./templates";
 
 /**
- * Lawn tips for the public website. The office keeps them under Marketing → Website → Lawn Tips; the website's
- * build reads the ones that are shown. The first time the office opens Lawn Tips, the list starts from the three
- * tips the site came with, so nothing on the site changes until someone changes a tip.
+ * Lawn tips for the public website. The office keeps them under Marketing → Website → Lawn Tips, building each in
+ * the same builder as its email templates; the website's build reads the ones that are shown. The first time the
+ * office opens Lawn Tips, the list starts from the three tips the site came with, so nothing on the site changes
+ * until someone changes a tip.
  */
 
 const LINK_OK = /^(https?:\/\/|mailto:|tel:|\/(?!\/))/i;
@@ -78,7 +83,7 @@ export async function listTips(companyId: string): Promise<{ season: TipSeason; 
   const rows = await db.select({ t: websiteTips, first: employees.firstName, last: employees.lastName }).from(websiteTips)
     .leftJoin(employees, eq(employees.id, websiteTips.updatedById)).where(eq(websiteTips.companyId, companyId)).orderBy(asc(websiteTips.title));
   const tips = rows.map(({ t, first, last }): WebsiteTip => ({
-    id: t.id, slug: t.slug, title: t.title, summary: t.summary, body: t.body, seasons: seasonsOf(t.seasons), service: t.service, published: t.published,
+    id: t.id, slug: t.slug, title: t.title, summary: t.summary, body: t.body, design: t.design ?? tipDesignFromHtml(t.body), seasons: seasonsOf(t.seasons), service: t.service, published: t.published,
     inSeason: tipInSeason(t.seasons, season), confirmNote: t.confirmNote, updatedAt: t.updatedAt.toISOString(), updatedBy: first ? `${first} ${last ?? ""}`.trim() : null,
   }));
   return { season, tips: [...tips.filter((t) => t.inSeason), ...tips.filter((t) => !t.inSeason)] };
@@ -94,17 +99,76 @@ async function freeSlug(companyId: string, wanted: string, exceptId?: string): P
   throw new HttpError(400, "Give the tip a different address");
 }
 
-function cleaned(b: TipInput) {
-  const body = cleanTipHtml(b.body);
-  if (!body.replace(/<[^>]+>/g, "").trim()) throw new HttpError(400, "Write the tip");
-  return { title: b.title, summary: b.summary, body, seasons: b.seasons, service: b.service ?? null, published: b.published };
+/* ───────────── Pictures ───────────── */
+
+/** The address a picture kept here is served at. */
+const pictureUrl = (id: string) => `${PUBLIC_API_URL}/public/email-image/${id}`;
+const PICTURE_IN_BODY = /\/public\/email-image\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/gi;
+
+/**
+ * The company's own uploaded pictures a design uses, with how big each is. A picture uploaded before sizes were
+ * kept has its size read from the file now, and kept. A picture from anywhere else isn't in the answer, so the
+ * website leaves it out.
+ */
+async function picturesFor(companyId: string, design: EmailDesign): Promise<Map<string, PagePicture>> {
+  const ids = [...new Set(designPictures(design).map(tipPictureId).filter((id): id is string => !!id))];
+  const out = new Map<string, PagePicture>();
+  if (!ids.length) return out;
+  for (const img of await db.select().from(emailImages).where(and(eq(emailImages.companyId, companyId), inArray(emailImages.id, ids)))) {
+    let size = img.width && img.height ? { width: img.width, height: img.height } : null;
+    if (!size) {
+      size = await storage.get(img.key).then(imageSize).catch(() => null);
+      if (size) await db.update(emailImages).set(size).where(eq(emailImages.id, img.id));
+    }
+    if (size) out.set(img.id, { src: pictureUrl(img.id), ...size });
+  }
+  return out;
+}
+
+/** The pictures the shown tips use, as files, for the preview Crewdesk builds itself (a published site fetches them). */
+export async function tipPictureFiles(companyId: string, tips: SiteTip[]): Promise<{ id: string; type: string; data: Buffer }[]> {
+  const ids = [...new Set(tips.flatMap((t) => [...t.body.matchAll(PICTURE_IN_BODY)].map((m) => m[1].toLowerCase())))];
+  if (!ids.length) return [];
+  const out: { id: string; type: string; data: Buffer }[] = [];
+  for (const img of await db.select().from(emailImages).where(and(eq(emailImages.companyId, companyId), inArray(emailImages.id, ids)))) {
+    const data = await storage.get(img.key).catch(() => null);
+    const type = data ? emailImageType(data) : null;
+    if (data && type) out.push({ id: img.id, type, data });
+  }
+  return out;
+}
+
+/* ───────────── Saving ───────────── */
+
+/** A tip's design as saved: its words cleaned, and without the blocks a web page doesn't draw. */
+function cleanTipDesign(d: EmailDesign): EmailDesign {
+  const clean = cleanDesign(d);
+  return { ...clean, rows: clean.rows.map((r) => ({ ...r, columns: r.columns.map((c) => ({ ...c, blocks: c.blocks.filter((b) => !TIP_HIDDEN_BLOCKS.includes(b.type as BlockType)) })) })) };
+}
+
+/**
+ * What is kept for a tip: the design (when it was built in the builder) and the HTML the website shows, drawn
+ * from the design here so the site's build only has to place it. A tip sent as plain formatted text keeps that.
+ */
+async function cleaned(companyId: string, b: TipInput) {
+  const rest = { title: b.title, summary: b.summary, seasons: b.seasons, service: b.service ?? null, published: b.published };
+  if (b.design) {
+    const design = cleanTipDesign(b.design);
+    const pictures = await picturesFor(companyId, design);
+    const body = renderPageDesign(design, { topHeading: 2, pictures: (src) => pictures.get(tipPictureId(src) ?? "") ?? null });
+    if (!tipText(body) && !/<img\b/.test(body)) throw new HttpError(400, "Write the tip");
+    return { ...rest, design, body };
+  }
+  const body = cleanTipHtml(b.body ?? "");
+  if (!tipText(body)) throw new HttpError(400, "Write the tip");
+  return { ...rest, design: null, body };
 }
 
 export async function addTip(companyId: string, by: string, b: TipInput) {
   await startTips(companyId);
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(websiteTips).where(eq(websiteTips.companyId, companyId));
   if (n >= TIPS_MAX) throw new HttpError(400, `Up to ${TIPS_MAX} tips. Delete one you no longer show first`);
-  const [row] = await db.insert(websiteTips).values({ companyId, ...cleaned(b), slug: await freeSlug(companyId, b.slug || b.title), updatedById: by }).returning({ id: websiteTips.id });
+  const [row] = await db.insert(websiteTips).values({ companyId, ...(await cleaned(companyId, b)), slug: await freeSlug(companyId, b.slug || b.title), updatedById: by }).returning({ id: websiteTips.id });
   return row.id;
 }
 
@@ -114,7 +178,7 @@ export async function saveTip(companyId: string, id: string, by: string, b: TipI
   if (!was) throw new HttpError(404, "Tip not found");
   const slug = b.slug && b.slug !== was.slug ? await freeSlug(companyId, b.slug, id) : was.slug;
   if (b.slug && slug !== tipSlug(b.slug)) throw new HttpError(400, "Another tip already has that address");
-  await db.update(websiteTips).set({ ...cleaned(b), slug, confirmNote: null, updatedById: by, updatedAt: new Date() }).where(eq(websiteTips.id, id));
+  await db.update(websiteTips).set({ ...(await cleaned(companyId, b)), slug, confirmNote: null, updatedById: by, updatedAt: new Date() }).where(eq(websiteTips.id, id));
   return id;
 }
 

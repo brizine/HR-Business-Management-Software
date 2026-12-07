@@ -13,20 +13,12 @@ import { automations, companies, customers, emailImages, emailLog, emailSavedRow
 import { authenticate, requireRole } from "../lib/auth";
 import { PUBLIC_API_URL, emailTransport } from "../lib/channels";
 import { HttpError, parse } from "../lib/errors";
-import { MAX_IMAGE_BYTES } from "../lib/images";
+import { MAX_IMAGE_BYTES, emailImageType, imageSize } from "../lib/images";
 import { storage } from "../lib/storage";
 import {
   cleanEmailHtml, cleanRow, designedTemplate, designedTemplateFor, ensureSystemTemplates, importTemplates, refreshSavedRowUse, renderTemplateEmail, savedRows, templateDefaults, templateDesign, templateVars, unknownTagsFor,
   type TemplateRow,
 } from "../lib/templates";
-
-/** Pictures for emails: the kinds every email program shows (no WebP: Outlook can't). */
-function emailImageType(b: Buffer) {
-  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
-  if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
-  if (b.length > 6 && /^GIF8[79]a$/.test(b.toString("ascii", 0, 6))) return "image/gif";
-  return null;
-}
 
 const AREA = "customers" as const;
 const view = (t: TemplateRow, usedFor: MessageKind[] = [], usedBy: string[] = []) => ({
@@ -264,7 +256,8 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!contentType) throw new HttpError(400, "Use a JPEG, PNG or GIF picture (email programs don't all show other kinds)");
     const key = `${req.user.companyId}/email-images/${randomUUID()}`;
     await storage.put(key, buf);
-    const [row] = await db.insert(emailImages).values({ companyId: req.user.companyId, key, contentType, bytes: buf.length, name: file.filename?.slice(0, 200) ?? null, createdById: req.user.sub }).returning({ id: emailImages.id });
+    const size = imageSize(buf);
+    const [row] = await db.insert(emailImages).values({ companyId: req.user.companyId, key, contentType, bytes: buf.length, width: size?.width ?? null, height: size?.height ?? null, name: file.filename?.slice(0, 200) ?? null, createdById: req.user.sub }).returning({ id: emailImages.id });
     return { id: row.id, url: `${PUBLIC_API_URL}/public/email-image/${row.id}` };
   });
 

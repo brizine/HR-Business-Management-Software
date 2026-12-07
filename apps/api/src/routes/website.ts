@@ -18,7 +18,7 @@ import { placeProperty } from "../lib/mapCodes";
 import { notify, staffWithRole } from "../lib/notify";
 import { companyToday } from "../lib/payRates";
 import { refreshSitePreview, type SiteFacts } from "../lib/sitePreview";
-import { addTip, deleteTip, listTips, saveTip, siteTips, startTips } from "../lib/websiteTips";
+import { addTip, deleteTip, listTips, saveTip, siteTips, startTips, tipPictureFiles } from "../lib/websiteTips";
 
 const AREA = "customers" as const;
 type Company = typeof companies.$inferSelect;
@@ -77,7 +77,8 @@ const openJobs = (companyId: string) => db.select({ id: jobs.id, title: jobs.tit
 export async function previewFacts(): Promise<SiteFacts | null> {
   const c = await siteCompany();
   if (!c) return null;
-  return { info: publicFacts(c, websiteSettings(c.websiteSettings)), jobs: await openJobs(c.id), tips: await siteTips(c.id) };
+  const tips = await siteTips(c.id);
+  return { info: publicFacts(c, websiteSettings(c.websiteSettings)), jobs: await openJobs(c.id), tips, pictures: tips ? await tipPictureFiles(c.id, tips) : [] };
 }
 
 /** What the request says, for the customer's timeline. */
@@ -177,9 +178,10 @@ export const publicWebsiteRoutes: FastifyPluginAsync = async (app) => {
     const c = await siteCompany(req.query.company);
     if (!c) return reply.code(404).send({ error: "No website is set up here" });
     const s = websiteSettings(c.websiteSettings);
-    // The same for every visitor, so a minute's copy is fine; the switch still shows within the minute.
-    reply.header("Cache-Control", "public, max-age=60");
-    return s.enabled ? publicFacts(c, s) : { enabled: false as const };
+    // Never a kept copy: the office flips the switch and looks at the site straight away, and a minute-old answer
+    // there reads as a switch that does nothing. It is one small answer per page view.
+    reply.header("Cache-Control", "no-cache, no-store, max-age=0");
+    return s.enabled ? { ...publicFacts(c, s), asOf: Date.now() } : { enabled: false as const };
   });
 
   /** Step one of the request form. Saved straight away; the answer carries what step two needs. */

@@ -292,6 +292,97 @@ export function renderDesign(d: EmailDesign): string {
     `<table role="presentation" class="cd-design" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${col(d.p.bg, "#ffffff")};font-family:${base};color:#000000"><tr><td>${rows}</td></tr></table>`;
 }
 
+/* ───────────── A design on a web page ───────────── */
+
+/** A link on a web page: as in an email, or to one of the site's own pages ("/weed-control/"). */
+export const pageHref = (v: unknown) => { const s = str(v).trim(); return /^\/(?!\/)[^\s"<>]*$/.test(s) || /^(https?:\/\/|mailto:|tel:)[^\s"<>]+$/i.test(s) ? s : ""; };
+/** A picture a page may show: where it is, and how big (so the page doesn't jump as it loads). */
+export type PagePicture = { src: string; width: number; height: number };
+export type PageDesignOptions = {
+  /** The pictures the page may show, by the address the design holds. Any other picture is left out. */
+  pictures: (src: string) => PagePicture | null;
+  /** The heading the builder's H1 becomes: 2 gives <h2>, with H2 and H3 one and two below it. */
+  topHeading?: 1 | 2 | 3;
+};
+/** The kinds of block a web page doesn't draw: raw HTML (it could carry anything) and the email-only ones. */
+export const PAGE_HIDDEN_BLOCKS: BlockType[] = ["html", "social", "icons", "menu"];
+/**
+ * The style sheet a design needs on a web page: columns side by side that stack on a phone, the hide-on rules, and
+ * the words inside a block keeping the size and spacing the block was given.
+ */
+export const PAGE_DESIGN_CSS = ".cdp-row{display:flex}.cdp-col{flex:none;min-width:0;box-sizing:border-box}.cdp p,.cdp li{font-size:inherit;line-height:inherit}.cdp img{max-width:100%;height:auto}" +
+  "@media (max-width:700px){.cdp-stack{display:block}.cdp-stack>.cdp-col{width:100%!important}.cdp .cd-hide-m{display:none!important}.cdp .cd-full-m{width:100%!important}}@media (min-width:701px){.cdp .cd-hide-d{display:none!important}}";
+
+function pageBlock(b: Block, colWidth: number, o: PageDesignOptions): string {
+  const p = b.p;
+  const wrap = (inner: string, d = 0, extra = "") => `<div class="cd-block${hideClass(p)}" style="padding:${padding(p, d)}${extra}">${inner}</div>`;
+  const align = one(p.align, ["left", "center", "right"], "center");
+  // The page's own typeface, unless the block was given one.
+  const own = (html: string) => html.replace(/font-family:inherit;?/g, "");
+  switch (b.type) {
+    case "title": {
+      const level = Math.min(6, Number(one(p.level, ["h1", "h2", "h3"], "h1").slice(1)) + (o.topHeading ?? 1) - 1);
+      return own(wrap(`<h${level} style="margin:0;${textStyle(p, "inherit")}">${inlineText(str(p.html), 0, col(p.linkColor, "#0068a5"))}</h${level}>`, 10));
+    }
+    case "image": {
+      const pic = o.pictures(str(p.src).trim());
+      if (!pic) return "";
+      const pct = on(p.autoWidth, true) ? 0 : num(p.width, 100, 5, 100);
+      const img = `<img src="${esc(pic.src)}" alt="${esc(str(p.alt).trim())}" width="${Math.round(pic.width)}" height="${Math.round(pic.height)}" loading="lazy" decoding="async"${on(p.fullMobile) ? ' class="cd-full-m"' : ""} style="display:inline-block;max-width:100%;height:auto${pct ? `;width:${pct}%` : ""};border:0">`;
+      const href = pageHref(p.href);
+      return wrap(href ? `<a href="${esc(href)}" style="text-decoration:none">${img}</a>` : img, 0, `;text-align:${align};line-height:0`);
+    }
+    case "button": {
+      // A button that goes nowhere is left off the page.
+      const href = pageHref(p.href);
+      if (!href) return "";
+      const bd = border(p);
+      return own(wrap(`<a href="${esc(href)}" style="display:${on(p.autoWidth, true) ? "inline-block" : "block"};box-sizing:border-box${on(p.autoWidth, true) ? "" : `;width:${num(p.width, 100, 10, 100)}%`};font-family:${fontStack(p.font, "inherit")};font-size:${num(p.size, 14, 6, 80)}px;font-weight:${one(str(p.weight), ["400", "700"], "400")};` +
+        `line-height:${num(p.lineHeight, 2, 0.8, 4)};color:${col(p.color, "#ffffff")};background:${col(p.bg, "#3aaee0")};text-decoration:none;text-align:center;padding:${num(p.cPadTop, 5, 0, 60)}px ${num(p.cPadRight, 20, 0, 80)}px ${num(p.cPadBottom, 5, 0, 60)}px ${num(p.cPadLeft, 20, 0, 80)}px;border-radius:${num(p.radius, 4, 0, 60)}px${bd ? `;border:${bd}` : ""}">${esc(str(p.text) || "Button")}</a>`, 10, `;text-align:${align}`));
+    }
+    case "video": {
+      // The still picture is YouTube's own file, so a page shows a plain link instead.
+      const href = pageHref(p.url);
+      return href ? wrap(`<a href="${esc(href)}">▶ Watch the video</a>`, 0, ";text-align:center") : "";
+    }
+    case "paragraph": case "text": case "list": case "divider": case "spacer": case "table":
+      return own(renderBlock(b, "inherit", colWidth));
+    default: return "";
+  }
+}
+
+/**
+ * The design as part of a web page: the same blocks with the same sizes, colours and spacing, in rows whose columns
+ * sit side by side and stack on a phone. It fills the width the page gives it and takes the page's typeface where a
+ * block has none of its own. Needs `PAGE_DESIGN_CSS`.
+ */
+export function renderPageDesign(d: EmailDesign, o: PageDesignOptions): string {
+  const width = num(d.p.width, 680, 320, 900);
+  const rows = d.rows.map((r) => {
+    const total = r.columns.reduce((s, c) => s + c.span, 0) || 12;
+    let any = false;
+    const cols = r.columns.map((c) => {
+      const inner = Math.round(width * c.span / total) - num(c.p.padLeft, 0, 0, 120) - num(c.p.padRight, 0, 0, 120);
+      const blocks = c.blocks.map((b) => pageBlock(b, inner, o)).join("");
+      if (blocks) any = true;
+      const cb = border(c.p), bg = col(c.p.bg, "transparent");
+      // Its share of the row, with its own padding inside that share (as the builder draws it).
+      return `<div class="cdp-col" style="width:${Math.round(c.span / total * 10000) / 100}%;padding:${padding(c.p)}${bg === "transparent" ? "" : `;background:${bg}`}${cb ? `;border:${cb}` : ""}">${blocks}</div>`;
+    }).join("");
+    if (!any) return "";
+    const bd = border(r.p), radius = num(r.p.radius, 0, 0, 60);
+    const own = col(r.p.contentBg, "transparent"), bg = own === "transparent" ? col(r.p.bg, "transparent") : own;
+    const valign = { top: "flex-start", middle: "center", bottom: "flex-end" }[one(r.p.valign, ["top", "middle", "bottom"], "top")];
+    return `<div class="cdp-row${on(r.p.stack, true) ? " cdp-stack" : ""}${hideClass(r.p)}" style="align-items:${valign}${bg === "transparent" ? "" : `;background:${bg}`}${bd ? `;border:${bd}` : ""}${radius ? `;border-radius:${radius}px` : ""}">${cols}</div>`;
+  }).join("");
+  const pageBg = col(d.p.contentBg, "transparent");
+  return rows ? `<div class="cdp"${pageBg === "transparent" ? "" : ` style="background:${pageBg}"`}>${rows}</div>` : "";
+}
+/** The address of every picture block in a design. */
+export function designPictures(d: EmailDesign): string[] {
+  return d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks.filter((b) => b.type === "image" && str(b.p.src).trim()).map((b) => str(b.p.src).trim())));
+}
+
 const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").trim();
 /** Whether there's anything to send: some words, an image or a button. */
 export function designHasContent(d: EmailDesign): boolean {

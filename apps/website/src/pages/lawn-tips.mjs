@@ -8,8 +8,10 @@ import { SEASON_NAMES, seasonOf } from "../site.mjs";
  * which seasons each is for and whether it shows. The build takes them from Crewdesk; when Crewdesk has not been
  * asked, or has never been given any, the site uses its own three (src/tips.json).
  *
- * A tip is { slug, title, summary, description?, service?, seasons, body, confirm? }. The body is the tip's own
- * words as HTML (headings, paragraphs, lists, links). Three fill-ins are replaced when the page is built:
+ * A tip is { slug, title, summary, description?, service?, seasons, body, confirm? }. The body is the tip as HTML:
+ * plain headings, paragraphs, lists and links for the site's own, or what Crewdesk's builder drew (rows of blocks
+ * with their own sizes, colours and pictures; the build brings the pictures into /tip-pictures/, see site.mjs).
+ * Three fill-ins are replaced when the page is built:
  * {{TOWNS}} (the towns served), {{PHONE}} (the office's number, as a link) and {{OR_TEXT}} (" or text", shown only
  * when the office's number takes texts).
  */
@@ -35,7 +37,7 @@ function words(ctx, body) {
     .replace(/\s(href|src)\s*=\s*(["'])\s*(javascript|data|vbscript):[^"']*\2/gi, "")
     // A link left with nowhere to go is just its words.
     .replace(/<a(?![^>]*\bhref\s*=)[^>]*>([\s\S]*?)<\/a>/gi, "$1")
-    .replace(/href="\/(?!\/)/g, `href="${ctx.base}/`)
+    .replace(/(href|src)="\/(?!\/)/g, `$1="${ctx.base}/`)
     .replaceAll("{{TOWNS}}", String(html`${towns(ctx)}`))
     .replaceAll("{{PHONE}}", String(phoneLink(ctx)))
     .replaceAll("{{OR_TEXT}}", String(orText)));

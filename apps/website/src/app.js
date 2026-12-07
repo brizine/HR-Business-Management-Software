@@ -57,7 +57,9 @@
     store.set("ps-from", { ref: ref.slice(0, 500), tags: tags.slice(0, 300) });
   }
 
-  // ---- Open or waiting list, and the Text button: Crewdesk's answer, kept five minutes ----
+  // ---- Open or waiting list, and the Text button ----
+  // The page was built with the answer of its day. Crewdesk is asked again on every page, so a flip of the switch shows on
+  // the next one; the last answer is kept so that page starts out right, and counts only when it is newer than the page.
   const apply = (info) => {
     if (!info || !info.enabled) return;
     root.classList.toggle("wait", info.accepting !== "open");
@@ -74,10 +76,11 @@
     }
   };
   const kept = store.get("ps-info");
-  if (kept && Date.now() - kept.at < 300000) apply(kept.info);
-  else if (API) {
-    fetch(withCompany(`${API}/public/website/info`)).then((r) => (r.ok ? r.json() : null)).then((info) => {
-      if (info) { store.set("ps-info", { at: Date.now(), info }); apply(info); }
+  if (kept && kept.info && kept.at > Number(root.dataset.built || 0)) apply(kept.info);
+  if (API) {
+    fetch(withCompany(`${API}/public/website/info`), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((info) => {
+      // Crewdesk's clock says when the answer was given, so a visitor's wrong clock can't make an old answer look new.
+      if (info) { store.set("ps-info", { at: Number(info.asOf) || Date.now(), info }); apply(info); }
     }).catch(() => { /* the page keeps what it was built with */ });
   }
 

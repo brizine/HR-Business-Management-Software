@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { TIP_FILL_INS, TIP_SUMMARY_MAX, seasonOfDay, seasonOfMonth, tipInSeason, tipSchema, tipSeasonWords, tipSlug, tipText, tipWarnings } from "../src";
+import {
+  PAGE_DESIGN_CSS, TIP_BLOCK_DEFAULTS, TIP_FILL_INS, TIP_HIDDEN_BLOCKS, TIP_SUMMARY_MAX, emptyTipDesign, newBlock, newRow, pageHref, renderPageDesign, seasonOfDay, seasonOfMonth,
+  tipDesignFromHtml, tipInSeason, tipPictureId, tipSchema, tipSeasonWords, tipSlug, tipText, tipWarnings, type Block, type BlockType, type EmailDesign,
+} from "../src";
 
 describe("seasons", () => {
   it("spring is March to May, summer June to August, fall September to November, winter the rest", () => {
@@ -70,5 +73,111 @@ describe("things worth a second look", () => {
   it("the blanks and the plain words of a tip", () => {
     expect(TIP_FILL_INS.map((f) => f.tag)).toEqual(["TOWNS", "PHONE", "OR_TEXT"]);
     expect(tipText("<h3>When</h3><p>Early &amp; often.&nbsp;</p>")).toBe("When Early & often.");
+  });
+});
+
+describe("a tip built in the builder", () => {
+  const PIC = "https://crewdesk.example/api/public/email-image/0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8";
+  const block = (type: BlockType, p: Record<string, string | number | boolean> = {}): Block => ({ ...newBlock(type), p: { ...newBlock(type).p, ...(TIP_BLOCK_DEFAULTS[type] ?? {}), ...p } });
+  const design = (...columns: Block[][]): EmailDesign => {
+    const row = newRow(columns.map(() => 12 / columns.length), []);
+    row.columns.forEach((c, i) => { c.blocks = columns[i]; });
+    return { ...emptyTipDesign(), rows: [row] };
+  };
+  const ours = (src: string) => (src === PIC ? { src, width: 1600, height: 1200 } : null);
+  const page = (d: EmailDesign) => renderPageDesign(d, { pictures: ours, topHeading: 2 });
+
+  it("is drawn for a web page: columns that stack on a phone, headings under the tip's title, the page's own typeface", () => {
+    const html = page(design(
+      [block("title", { html: "Set the Deck", level: "h1" }), block("title", { html: "Then Mow", level: "h3" }), block("paragraph", { html: "<p>One.</p><p>Two.</p>" })],
+      [block("list", { html: "<ul><li>Sharpen</li></ul>" }), block("divider"), block("spacer"), block("table")],
+    ));
+    expect(html).toMatch(/^<div class="cdp"><div class="cdp-row cdp-stack" style="align-items:flex-start">/);
+    expect(html.match(/<div class="cdp-col" style="width:50%;/g)).toHaveLength(2);
+    // Three columns of a third each; a narrow one beside a wide one.
+    expect(page(design([block("paragraph")], [block("paragraph")], [block("paragraph")])).match(/style="width:33\.33%;/g)).toHaveLength(3);
+    expect(html).toMatch(/<h2 style="margin:0;font-size:22px;font-weight:700;color:#555555;[^"]*">Set the Deck<\/h2>/);
+    expect(html).toMatch(/<h4 [^>]*>Then Mow<\/h4>/);
+    expect(html).toContain('<p style="margin:0 0 16px 0">One.</p><p style="margin:0">Two.</p>');
+    expect(html).toContain("font-size:16px");
+    expect(html).not.toContain("font-family");
+    expect(html).toContain("<li>Sharpen</li>");
+    expect(html).toContain("Add header text");
+    // The style sheet that goes with it stacks the columns on a phone.
+    expect(PAGE_DESIGN_CSS).toMatch(/max-width:700px\)\{\.cdp-stack\{display:block\}\.cdp-stack>\.cdp-col\{width:100%!important\}/);
+    // A typeface picked for a block is kept.
+    expect(page(design([block("paragraph", { html: "<p>x</p>", font: "Georgia" })]))).toContain("font-family:Georgia");
+    // Nothing to show is nothing at all.
+    expect(page(emptyTipDesign())).toBe("");
+    expect(page(design([block("spacer")]))).not.toBe("");
+    expect(page(design([block("html", { html: "<p>raw</p>" })]))).toBe("");
+  });
+
+  it("shows only pictures the page can vouch for, with their size, and leaves off what a web page can't use", () => {
+    const html = page(design([
+      block("image", { src: PIC, alt: 'A "striped" lawn', autoWidth: false, width: 50, href: "/weed-control/", fullMobile: true }),
+      block("image", { src: "https://elsewhere.example/pic.jpg", alt: "Not ours" }),
+      block("image", { src: "javascript:alert(1)" }),
+      block("button", { text: "Get an estimate", href: "/free-estimate/" }),
+      block("button", { text: "Goes nowhere", href: "" }),
+      block("button", { text: "Runs", href: "javascript:alert(1)" }),
+      block("html", { html: "<script>alert(1)</script>" }), block("social"), block("menu"), block("icons"),
+      block("video", { url: "https://www.youtube.com/watch?v=abcdefghijk" }),
+    ]));
+    expect(html).toContain(`<a href="/weed-control/" style="text-decoration:none"><img src="${PIC}" alt="A &quot;striped&quot; lawn" width="1600" height="1200" loading="lazy" decoding="async" class="cd-full-m" style="display:inline-block;max-width:100%;height:auto;width:50%;border:0"></a>`);
+    expect(html.match(/<img /g)).toHaveLength(1);
+    expect(html).toMatch(/<a href="\/free-estimate\/" style="display:inline-block;[^"]*background:#4e7e0c;[^"]*">Get an estimate<\/a>/);
+    expect(html).toContain('<a href="https://www.youtube.com/watch?v=abcdefghijk">▶ Watch the video</a>');
+    expect(html).not.toMatch(/elsewhere|javascript|script|Goes nowhere|Runs|facebook|youtube\.com\/vi/);
+    expect(TIP_HIDDEN_BLOCKS).toEqual(["html", "social", "icons", "menu"]);
+    expect([pageHref("/weed-control/"), pageHref("https://example.com/a"), pageHref("tel:+14055550100"), pageHref("//evil.example"), pageHref("javascript:x"), pageHref("weed-control")]).toEqual(["/weed-control/", "https://example.com/a", "tel:+14055550100", "", "", ""]);
+    expect(tipPictureId(PIC)).toBe("0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8");
+    expect(tipPictureId("https://elsewhere.example/pic.jpg")).toBeNull();
+    expect(tipPictureId(`${PIC}/more`)).toBeNull();
+  });
+
+  it("a tip of plain formatted text opens as blocks that look like the site", () => {
+    const d = tipDesignFromHtml('<h3>When</h3><p>Early. <a href="/eco-lawn-service/">Our program</a>.</p><p>Often.</p><ul><li>One</li></ul><hr><h2>Then</h2>');
+    const blocks = d.rows[0].columns[0].blocks;
+    expect(blocks.map((b) => b.type)).toEqual(["title", "paragraph", "list", "divider", "title"]);
+    expect(blocks.map((b) => b.p.level).filter(Boolean)).toEqual(["h2", "h2"]);
+    expect(blocks[1].p).toMatchObject({ html: '<p>Early. <a href="/eco-lawn-service/">Our program</a>.</p><p>Often.</p>', size: 16, lineHeight: 1.75, color: "#666666", padLeft: 0, padRight: 0 });
+    expect(d.rows).toHaveLength(1);
+    expect(d.p.width).toBe(680);
+    // Drawn again, the words and the heading's place are what they were.
+    const html = page(d);
+    expect(html).toMatch(/<h3 [^>]*>When<\/h3>/);
+    expect(html).toContain('<a style="color:#4e7e0c;text-decoration:underline" href="/eco-lawn-service/">Our program</a>');
+    expect(tipDesignFromHtml(" ").rows).toEqual([]);
+  });
+
+  it("is saved as a design or as plain words, but not as nothing", () => {
+    const good = { title: "How High to Mow", summary: "The mowing height that keeps Bermuda thick through an Oklahoma summer.", seasons: [] };
+    expect(tipSchema.safeParse({ ...good, design: design([block("paragraph", { html: "<p>x</p>" })]) }).success).toBe(true);
+    expect(tipSchema.safeParse({ ...good, body: "<p>x</p>" }).success).toBe(true);
+    const none = tipSchema.safeParse(good);
+    expect(none.success).toBe(false);
+    expect(none.error?.issues[0].message).toBe("Write the tip");
+    expect(tipSchema.safeParse({ ...good, body: " " }).success).toBe(false);
+    expect(tipSchema.safeParse({ ...good, design: { v: 1, p: {}, rows: [{ id: "r", p: {}, columns: [{ id: "c", span: 12, p: {}, blocks: [{ id: "b", type: "est_header", p: {} }] }] }] } }).success).toBe(false);
+  });
+
+  it("things worth a second look in a built tip: its words, its pictures and its buttons", () => {
+    const long = `<p>${"Water deeply and early in the morning. ".repeat(12)}</p>`;
+    const fine = design([block("paragraph", { html: long }), block("image", { src: PIC, alt: "A sprinkler at sunrise" }), block("button", { text: "Estimate", href: "/free-estimate/" })]);
+    expect(tipWarnings({ title: "Watering", summary: "When to water.", design: fine })).toEqual([]);
+    const w = tipWarnings({ title: "Watering", summary: "When to water.", design: design([
+      block("paragraph", { html: long.replace("Water deeply", "It is safe to water") }), block("image", { src: PIC, alt: " " }), block("image", { src: "https://elsewhere.example/pic.jpg", alt: "x" }),
+      block("button", { text: "Estimate", href: "" }), block("social"),
+    ]) });
+    expect(w).toHaveLength(5);
+    expect(w[0]).toMatch(/It says "safe"/);
+    expect(w[1]).toMatch(/another website's address/);
+    expect(w[2]).toMatch(/Alternate text/);
+    expect(w[3]).toMatch(/button has no link/);
+    expect(w[4]).toMatch(/for emails/);
+    // A picture block with nothing in it yet says nothing; a tip of only a picture is short.
+    expect(tipWarnings({ title: "Watering", summary: "When to water.", design: design([block("paragraph", { html: long }), block("image")]) })).toEqual([]);
+    expect(tipWarnings({ title: "Watering", summary: "When to water.", design: design([block("image", { src: PIC, alt: "A lawn" })]) })).toEqual([expect.stringMatching(/short/)]);
   });
 });

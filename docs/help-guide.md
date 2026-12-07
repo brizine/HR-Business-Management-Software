@@ -3992,8 +3992,10 @@ shown from your current website; the same list names each one.
 
 - **New customers: Taking new customers / Waiting list.** Decides what the site's estimate forms say: "Get
   An Estimate!" with a "Get My Free Estimate!" button, or "Join Our Waiting List" with a short line saying
-  your routes are full. This replaces the pop-up on the old site. The site picks the change up within five
-  minutes, with nothing to rebuild.
+  your routes are full. This replaces the pop-up on the old site. Click the one you want: the card says
+  **Saved** with what the forms say now, and a link to the preview. The website follows at once, with nothing
+  to rebuild: open or reload any page of it and the forms have changed. (A visitor who is already reading a
+  page sees the change on the next page they open.)
 - **Requests from the website: On / Off.** Off, the site's forms tell visitors to call and nothing is saved.
   On, each request lands here.
 
@@ -4063,7 +4065,8 @@ Saving a change here rebuilds the preview, so it is there when you next open it.
 ### Lawn Tips
 
 **Lawn Tips** is in the website's top menu, between Services and My Account. Its page lists your tips, each
-with a page of its own, and you write them at the bottom of **Marketing → Website**, under **Lawn Tips**.
+with a page of its own, and you build them at the bottom of **Marketing → Website**, under **Lawn Tips**, in
+the same builder as your email templates, estimate layouts and invoices.
 
 - **The list** shows every tip with whether it's **On the website** or **Hidden**, the seasons it's for, and
   who changed it last. **See it** opens the tip in the website preview; **Edit** (or the title) opens it.
@@ -4077,12 +4080,26 @@ with a page of its own, and you write them at the bottom of **Marketing → Webs
     September to November, winter December to February). During those seasons the site lists it **first**,
     marked **In season now**. The rest of the year it stays on the site, lower down. With no season ticked,
     the tip is for all year and comes after the season's own.
-  - **The tip:** the same editor as Resources → Documents. **+** and **¶** add headings, bulleted and
-    numbered lists and quotes; then bold, italic, underline and links. To link to one of your own pages,
-    type its address from the first slash (such as /weed-control/ or /eco-lawn-service/); a link to
-    another website needs the whole address, starting with https://. **Insert a blank the site fills in**
-    puts in the towns you serve, your phone number, or " or text" (which shows only when your number
-    takes texts), so a tip stays right when those change. Pictures can't be added to a tip.
+  - **The tip:** the builder (see [Templates](#templates) for how it works). Drag **Title**,
+    **Paragraph**, **List**, **Image**, **Button**, **Table**, **Divider**, **Spacer** or **Video** onto
+    the page, or click one, and type right on the page. The **Rows** tab adds a row with two or more
+    columns, for pictures side by side or a picture beside words; columns stack on a phone, and the phone
+    button above the page shows how. New blocks start out in your website's own sizes and colors; what you
+    change on a block (size, color, spacing, alignment) shows on the site as you set it. The site keeps its
+    own width, typeface and background.
+  - **Pictures:** add an **Image** block and drop a photo on it (or **Browse**). JPEG, PNG and GIF work. A
+    photo is made web-sized as it uploads (1,600 pixels on its long side), so a phone photo is fine as it
+    is. Set its width and alignment on the left, and type a few words in **Alternate text** saying what
+    it shows (for people who can't see it, and for Google). **Image link** makes the picture a link. Only
+    pictures you upload here go on the site: one given as another website's address is left off.
+  - **Links and buttons:** to link to one of your own pages, type its address from the first slash (such as
+    /weed-control/ or /free-estimate/); a link to another website needs the whole address, starting with
+    https://. A button with no link is left off the site.
+  - **Blanks the site fills in:** **Merge tags**, on the bar that shows while you type, puts in the towns
+    you serve, your phone number, or " or text" (which shows only when your number takes texts), so a tip
+    stays right when those change.
+  - A tip written before the builder (the three the site came with) opens as blocks with the same words.
+    HTML, Social, Icons and Menu blocks are for emails and aren't offered here.
   - **The estimate form beside it is for:** the service the "Need a Quote?" form beside the tip records.
   - **Address on the site:** made from the title (/lawn-tips/when-to-water/). Leave it alone once a tip
     is on the site: changing it breaks links to the old address, Google's included.
@@ -4090,12 +4107,14 @@ with a page of its own, and you write them at the bottom of **Marketing → Webs
     again next year. Hidden tips have no page on the site.
 - **Things worth a second look** appear in a yellow box above Save. They never stop you saving: a tip that
   calls a treatment "safe", "harmless" or "non-toxic" (say what's applied and when people and pets can go
-  back on the lawn instead), a blank the site doesn't know, or a tip that's only a few lines long.
+  back on the lawn instead), a blank the site doesn't know, a tip that's only a few lines long, a picture
+  with no Alternate text or from another website's address, or a button with no link.
 - **Please check this one** marks a tip the site came with whose facts you were asked to confirm (the
   note is at the top of its editor). Saving the tip tells the website you've checked it, and takes it off
   the preview's list of things to confirm.
-- **Save** shows in the website preview within a minute. **Delete** takes the tip and its page away for
-  good. Up to 60 tips.
+- **Save** shows in the website preview straight away, pictures included. **Delete** takes the tip and its
+  page away for good. Up to 60 tips. Once the website is published at its own address, a new or changed tip
+  (and its pictures) goes onto it the next time the site is rebuilt.
 - **Who can edit:** managers, and anyone with the Customers permission, the same as the rest of this page.
 
 ### Jobs

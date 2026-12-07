@@ -222,7 +222,7 @@ export function requestForm(ctx, { kind = "estimate", look = "card", service } =
   ${yardBox(p)}
   ${consentBox(p)}
   ${close}
-  <button class="btn" type="submit">Send</button>
+  <button class="btn" type="submit"><span class="when-open">Send</span><span class="when-wait">Join the Waiting List</span></button>
   ${noScript(ctx)}
   ${failBox(ctx, "request")}
 </form>`;
@@ -255,10 +255,13 @@ export function estimateBand(ctx, { service } = {}) {
 </section>`;
 }
 
-/** Need a Quote? The estimate form that sits beside a service's words. */
+/**
+ * Need a Quote? The estimate form that sits beside a service's words. While the office keeps a waiting list it
+ * says so, like the site's other estimate forms: the heading and the button change with the switch.
+ */
 export const quoteAside = (ctx, { service } = {}) => html`
 <aside class="quote" aria-labelledby="quote-h">
-  <h2 id="quote-h">Need a Quote?</h2>
+  <h2 id="quote-h"><span class="when-open">Need a Quote?</span><span class="when-wait">Join Our Waiting List</span></h2>
   ${requestForm(ctx, { look: "side", service })}
 </aside>`;
 

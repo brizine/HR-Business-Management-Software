@@ -63,6 +63,9 @@ The Employment page lists the jobs open under Hiring in Crewdesk; its applicatio
 Phone, address, hours, towns served, the Account Log In link, the open-or-waiting-list switch and the open
 jobs are kept in Crewdesk (Marketing → Website, Company info, Hiring). The build asks Crewdesk for them, and
 each page asks again for the switch, the texting number and the jobs, so those change without a rebuild.
+Crewdesk never hands out a kept copy of that answer, and each page carries the time it was built
+(`data-built`): the answer a visitor's browser kept from the page before is used at once only when it is newer
+than the page, and Crewdesk is asked again either way. So a flip of the switch shows on the next page opened.
 
 **Lawn Tips.** The office writes the tips in Crewdesk (Marketing → Website → Lawn Tips): a title, a summary,
 the tip's own words, the seasons it is for and whether it shows. The build asks Crewdesk for them and makes
@@ -72,6 +75,14 @@ office has opened Lawn Tips in Crewdesk, or when Crewdesk is not asked, the site
 (`src/tips.json`), which is also what Crewdesk starts the office's list from. A tip's words may carry three
 blanks the build fills in: `{{TOWNS}}`, `{{PHONE}}` and `{{OR_TEXT}}`. Unlike the switch and the jobs, a new
 or changed tip needs the site built again; Crewdesk rebuilds the preview by itself when a tip is saved.
+
+The office builds a tip in Crewdesk's block builder (the one its email templates use), and Crewdesk hands it
+over as HTML already drawn: rows (`.cdp-row`) of columns (`.cdp-col`) of blocks, each with its own size,
+colour and spacing, which `src/styles.css` lays side by side and stacks on a phone. **Pictures** in a tip are
+the office's uploads in Crewdesk. The build brings each one into the site, under `/tip-pictures/`, and points
+the tip at that copy: from the folder Crewdesk hands its own preview build, or fetched from the Crewdesk the
+tips came from for a published build. A picture that can't be had, and any picture from somewhere else, is
+taken out of the tip (`build.json` counts both).
 
 **Call or Text.** When texting is connected in Crewdesk and its number is the office's own, the header,
 footer, Contact Us and the wording say "Call or Text", and phones get a Text button in the bottom bar.

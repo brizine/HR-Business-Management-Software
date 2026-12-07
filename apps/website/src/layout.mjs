@@ -63,7 +63,7 @@ export function layout(ctx, body) {
   const address = [facts.addressLine1, facts.addressLine2].filter(Boolean).join(", ");
   const logo = (w) => html`<img src="${ctx.href("/logo.png")}" width="400" height="78" alt="${site.name}"${w ? raw(' loading="lazy"') : ""}>`;
   return `<!doctype html>
-${html`<html lang="en" class="${[facts.accepting === "open" ? "" : "wait", textClass].filter(Boolean).join(" ")}" data-api="${ctx.api}" data-base="${ctx.base}" data-phone="${tel}"${facts.companyId ? raw(` data-company="${facts.companyId}"`) : ""}>
+${html`<html lang="en" class="${[facts.accepting === "open" ? "" : "wait", textClass].filter(Boolean).join(" ")}" data-api="${ctx.api}" data-base="${ctx.base}" data-phone="${tel}" data-built="${ctx.builtAt ?? 0}"${facts.companyId ? raw(` data-company="${facts.companyId}"`) : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -80,7 +80,7 @@ ${noindex ? raw('<meta name="robots" content="noindex, nofollow">') : ""}
 <meta name="theme-color" content="#5a900f">
 <link rel="icon" type="image/png" href="${ctx.href("/favicon.png")}">
 <link rel="apple-touch-icon" href="${ctx.href("/apple-touch-icon.png")}">
-<script>${raw(`(function(d){d.classList.add("js");try{var k=JSON.parse(sessionStorage.getItem("ps-info"));if(k&&k.info&&k.info.enabled&&Date.now()-k.at<3e5)d.classList.toggle("wait",k.info.accepting!=="open")}catch(e){}})(document.documentElement)`)}</script>
+<script>${raw(`(function(d){d.classList.add("js");try{var k=JSON.parse(sessionStorage.getItem("ps-info"));if(k&&k.info&&k.info.enabled&&k.at>+d.getAttribute("data-built"))d.classList.toggle("wait",k.info.accepting!=="open")}catch(e){}})(document.documentElement)`)}</script>
 <style>${raw(ctx.css)}</style>
 ${schemas.map(jsonLd)}
 <script src="${ctx.href(`/${ctx.script}`)}" defer></script>

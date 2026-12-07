@@ -3795,8 +3795,10 @@ export const websiteTips = pgTable(
     title: text("title").notNull(),
     /** A sentence or two: under the title on the Lawn Tips page, and what Google shows under the link. */
     summary: text("summary").notNull(),
-    /** The tip's words as cleaned HTML (headings, paragraphs, lists, links). */
+    /** The tip as the site shows it: HTML drawn from the design when it's saved (or cleaned formatted text, for a tip with no design). */
     body: text("body").notNull(),
+    /** The tip as built in the builder (rows, columns, blocks). Null for one written before the builder: its words open as blocks. */
+    design: jsonb("design").$type<import("@crewdesk/shared").EmailDesign>(),
     /** Any of spring, summer, fall, winter; none is all year. */
     seasons: text("seasons").array().notNull().default(sql`'{}'::text[]`),
     /** The service the estimate form beside the tip is about (a WEBSITE_SERVICES key), if any. */
@@ -4248,6 +4250,9 @@ export const emailImages = pgTable(
     key: text("key").notNull(),
     contentType: text("content_type").notNull(),
     bytes: integer("bytes").notNull(),
+    /** How big the picture is, in pixels (as it's shown: a phone photo turned on its side counts turned). A web page needs it. */
+    width: integer("width"),
+    height: integer("height"),
     name: text("name"),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     createdAt: createdAt(),

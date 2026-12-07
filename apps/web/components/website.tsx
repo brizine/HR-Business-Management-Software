@@ -45,7 +45,14 @@ function waitingFor(iso: string) {
 export function SiteSwitches({ home, onSaved }: { home: SiteHome; onSaved: () => void }) {
   const act = useAction();
   const s = home.settings;
-  const save = (patch: Partial<WebsiteSettings>) => act.run(async () => { await api("/website/settings", { method: "PUT", body: patch }); onSaved(); });
+  // What the last flip did, said back: the buttons alone don't show that the website followed.
+  const [saved, setSaved] = useState<string | null>(null);
+  const save = (patch: Partial<WebsiteSettings>, note: string) => act.run(async () => {
+    setSaved(null);
+    await api("/website/settings", { method: "PUT", body: patch });
+    setSaved(note);
+    onSaved();
+  });
   return (
     <div className="card stack">
       <div className="site-switch">
@@ -58,8 +65,8 @@ export function SiteSwitches({ home, onSaved }: { home: SiteHome; onSaved: () =>
           </p>
         </div>
         <div className="site-seg" role="group" aria-label="New customers">
-          <button type="button" className={s.accepting === "open" ? "on" : ""} aria-pressed={s.accepting === "open"} disabled={act.busy} onClick={() => save({ accepting: "open" })}>Taking new customers</button>
-          <button type="button" className={s.accepting === "waitlist" ? "on" : ""} aria-pressed={s.accepting === "waitlist"} disabled={act.busy} onClick={() => save({ accepting: "waitlist" })}>Waiting list</button>
+          <button type="button" className={s.accepting === "open" ? "on" : ""} aria-pressed={s.accepting === "open"} disabled={act.busy} onClick={() => s.accepting !== "open" && save({ accepting: "open" }, "Saved. The website's estimate forms say “Get My Free Estimate!” from now.")}>Taking new customers</button>
+          <button type="button" className={s.accepting === "waitlist" ? "on" : ""} aria-pressed={s.accepting === "waitlist"} disabled={act.busy} onClick={() => s.accepting !== "waitlist" && save({ accepting: "waitlist" }, "Saved. The website's estimate forms say “Join the Waiting List” from now.")}>Waiting list</button>
         </div>
       </div>
       <div className="site-switch">
@@ -70,10 +77,11 @@ export function SiteSwitches({ home, onSaved }: { home: SiteHome; onSaved: () =>
           </p>
         </div>
         <label className="check switch">
-          <input type="checkbox" checked={s.enabled} disabled={act.busy} onChange={(e) => save({ enabled: e.target.checked })} aria-label="Take requests from the website" />
+          <input type="checkbox" checked={s.enabled} disabled={act.busy} onChange={(e) => save({ enabled: e.target.checked }, e.target.checked ? "Saved. The website's forms save here from now." : "Saved. The website's forms ask visitors to call from now.")} aria-label="Take requests from the website" />
           {s.enabled ? "On" : "Off"}
         </label>
       </div>
+      {saved && <p className="site-saved" role="status" data-site-saved>{saved} <a href="/site-preview/" target="_blank" rel="noreferrer">See it on the preview</a></p>}
       <ErrorBox error={act.error} />
     </div>
   );
