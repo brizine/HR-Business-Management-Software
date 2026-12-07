@@ -2936,6 +2936,15 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
     photo and click a label under **What it shows** to set it, change it, or click it again to clear it. The
     label shows on the photo's tile, and once any photo has one, buttons above the photos show just that kind
     ("Problem · 2"), so the ones a tech flagged are quick to find.
+  - **Photos taken with no signal:** the phone app keeps the photo and sends it by itself the next time the app
+    is open with a signal. The office sees it then, with a line in the viewer saying when the tech really added
+    it ("Added on the phone 12/7/26, 2:14 PM. It waited there for a signal and arrived 12/7/26, 5:02 PM"). A
+    photo is added once however many times the phone has to try.
+  - **Where a photo was taken:** from the next version of the phone app in the stores (1.2.0), a photo taken
+    with the camera while the tech is clocked in saves where it was taken. The viewer then has **Where it was
+    taken** (opens a map), how far that is from the property's pin, and **Far from the property** when it's
+    more than 300 m away. Photos from the version techs have today (1.1.0) carry no location, and neither do
+    photos picked from the phone's library or taken off the clock.
 - **Notes from the Field** (Schedule → Notes from the Field): what a tech tells the office from a stop in the
   phone app (**Note for the office**). They're for the office only: nothing a customer sees carries them. (The
   notes typed at **Completed** are different: a customer's service summary can include those, if you chose that.)
@@ -4116,7 +4125,13 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   type it, choose **This visit** or **Every visit here**, and **Send to the office**. Only the office sees it; it
   never goes to the customer. Your own notes show under the stop as sent, read, or added to the property's notes.
   **Photos at this property (N) →** opens every photo from the work orders there, newest first, with buttons to
-  show just one kind (Problem, Before…); tap a photo to see it full screen with its work order and caption. When the office has
+  show just one kind (Problem, Before…); tap a photo to see it full screen with its work order and caption.
+  - **No signal?** A photo you add is saved on the phone first. With a signal it goes up straight away; with
+    none, the app says so and the stop shows **📤 2 photos on this phone, waiting for a signal**. They go up by
+    themselves when Crewdesk is open with a signal: when you come back to the app, once a minute while it's
+    open, or when you tap that line. They don't go up while the app is closed, so open it once you're back in
+    range. If the office's server won't take a photo (the work order was deleted, or already has 40), the stop
+    says why, with **Try again** and **Remove**. Arrived, Completed and notes still need a signal. When the office has
   switched it on, each of today's stops also has **On my way**: tap it as you set off and the customer is told you're
   on the way; a box says who was told (or that they prefer a call, with the number). Completing a chemical
   work order asks what was applied; each product there has a **📄 Label** link when its label is on file.

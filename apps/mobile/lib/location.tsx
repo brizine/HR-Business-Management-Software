@@ -5,8 +5,17 @@ import { LOCATION_PING_MINUTES } from "@crewdesk/shared";
 import { Button, Txt, useTheme } from "@/components/ui";
 import { api } from "./api";
 import { useAuth } from "./auth";
+import { PHOTO_LOCATION_FROM_VERSION, versionAtLeast } from "@crewdesk/shared";
+import * as Updates from "expo-updates";
+
+/** Only an installed version whose permission wording covers photos saves where one was taken (see photo-spot). */
+const photoLocationOn = () => versionAtLeast(Updates.runtimeVersion, PHOTO_LOCATION_FROM_VERSION);
 
 type Access = { services: boolean; granted: boolean; canAsk: boolean } | null;
+
+let clockedIn = false;
+/** Whether they were on the clock the last time the app asked (it asks every few minutes, and when it comes back to the front). */
+export const isClockedIn = () => clockedIn;
 
 /** Whether location services are on and the app is allowed to use them (re-checked when the app comes back). */
 function useLocationAccess() {
@@ -40,6 +49,7 @@ function useTracking(enabled: boolean) {
     busy.current = true;
     try {
       const status = await api<{ openEntry: unknown | null }>("/time/status");
+      clockedIn = !!status.openEntry;
       if (!status.openEntry) { queue.current = []; return; }
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       queue.current.push({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy ?? undefined, at: new Date(pos.timestamp || Date.now()).toISOString() });
@@ -86,7 +96,7 @@ export function LocationRequired() {
       <Txt style={{ fontSize: 22, fontWeight: "700", textAlign: "center" }}>Location is required</Txt>
       <Txt style={{ textAlign: "center" }}>
         {access.services
-          ? "Crewdesk needs your location to work. It's recorded when you clock in and out, and every few minutes while you're clocked in with the app open. It is never recorded when you're off the clock."
+          ? `Crewdesk needs your location to work. It's recorded when you clock in and out, and every few minutes while you're clocked in with the app open${photoLocationOn() ? ", and with each work order photo you take while clocked in" : ""}. It is never recorded when you're off the clock.`
           : "Location Services are turned off on this phone. Turn them on in Settings (Privacy & Security → Location Services) to use Crewdesk."}
       </Txt>
       <Button title={access.services && access.canAsk ? "Allow location" : "Open Settings"} onPress={allow} />

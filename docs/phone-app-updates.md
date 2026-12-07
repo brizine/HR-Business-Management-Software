@@ -80,6 +80,54 @@ After a version is raised:
 2. Phones still on the old version keep working with the screens they have, but **get no more
    updates** until they install the new build. Ask the crew to update from the store.
 
+## Waiting for the next store version
+
+These are built and tested but do nothing on phones yet, because each needs a line in
+`apps/mobile/app.json` that only a store build can change. They are held back on purpose: raising the
+version stops ordinary updates reaching the phones still on 1.1.0, so it is done once, when all the app
+work that needs a store build is ready.
+
+**1. Photos record where they were taken.** From version 1.2.0 on, a work order photo taken with the
+camera while the tech is clocked in carries the phone's position, and the office sees how far that is from
+the property's pin. On 1.1.0 nothing is sent: its location message says location is for attendance. The
+app decides by its own installed version (`PHOTO_LOCATION_FROM_VERSION` in
+`packages/shared/src/photoQueue.ts`), so no code changes when the store version comes out.
+
+When it is time to cut the store version, make these three changes in `apps/mobile/app.json` together:
+
+- `"version"`: `"1.1.0"` → `"1.2.0"`.
+- The `expo-location` plugin's `locationWhenInUsePermission` becomes:
+
+  > ProSpray records your location when you clock in and out, and every few minutes while you are clocked
+  > in with the app open, to verify job-site attendance, and saves where each work order photo was taken
+  > while you are clocked in. It is not recorded when you are off the clock.
+
+- The `cameraPermission` (in both the `expo-camera` and `expo-image-picker` plugins) becomes:
+
+  > ProSpray uses the camera to photograph your work on a work order, to scan QR labels on vehicles and
+  > equipment, and to photograph documents, fuel receipts and your profile photo.
+
+  and the `photosPermission` becomes:
+
+  > ProSpray lets you choose a photo to upload, such as a photo of your work, a document, a fuel receipt or
+  > your profile photo.
+
+  (The camera wording never mentioned work order photos, though the app has always taken them.)
+
+Then:
+
+```bash
+node scripts/app-native.mjs --record
+```
+
+and build and submit as in "Switching it on" above. Tell the crew that work order photos now save where
+they were taken while they are clocked in; the app's own "Location is required" screen says so too from
+1.2.0 on. If the store listings have a privacy section, add photo location there as well.
+
+**Not in this list:** sending photos while the app is closed. Photos taken with no signal wait on the
+phone and go up when the app is next open with a signal, which needs nothing new. Sending them with the
+app closed would need a background-task library added to the build; add it here if that is ever wanted.
+
 ## Seeing what was sent
 
 - **GitHub → Actions → the run → Summary** says "Sent to phones" or why not (no token yet, nothing

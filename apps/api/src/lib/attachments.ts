@@ -19,11 +19,15 @@ export const fileView = (f: StoredFile, by?: string | null) => ({
  * "caption" sent before it) and stores it encrypted under `<company>/<folder>/<id>/`.
  */
 export async function storeUpload(req: FastifyRequest, folder: string, parentId: string) {
-  return (await storeUploadWith(req, folder, parentId)).stored;
+  return (await storeUploadWith(req, folder, parentId)).stored!;
 }
 
-/** The same, with the other text fields sent before the file (a work order photo's label, say). */
-export async function storeUploadWith(req: FastifyRequest, folder: string, parentId: string) {
+/**
+ * The same, with the other text fields sent before the file (a work order photo's label, say). `already` is asked
+ * with those fields before anything is stored: when it says yes (a retry of an upload that did arrive), the file is
+ * read and dropped, and `stored` comes back null.
+ */
+export async function storeUploadWith(req: FastifyRequest, folder: string, parentId: string, already?: (fields: Record<string, string>) => Promise<boolean>) {
   const file = await req.file();
   if (!file) throw new HttpError(400, "No file uploaded");
   if (!(VISIT_FILE_TYPES as readonly string[]).includes(file.mimetype)) throw new HttpError(400, "Upload a photo (JPG, PNG, HEIC, WebP, GIF), a PDF, or a video (MP4 or MOV)");
@@ -34,12 +38,13 @@ export async function storeUploadWith(req: FastifyRequest, folder: string, paren
   const caption = typeof captionField?.value === "string" ? captionField.value.trim().slice(0, 300) || null : null;
   const fileName = (file.filename || "file").replace(/[^\w.\- ]/g, "_").slice(0, 120);
   const storageKey = `${req.user.companyId}/${folder}/${parentId}/${randomUUID()}-${fileName.replace(/\s+/g, "_")}`;
-  await storage.put(storageKey, buf);
   const fields: Record<string, string> = {};
   for (const [k, v] of Object.entries(file.fields ?? {})) {
     const value = (v as { value?: unknown } | undefined)?.value;
     if (typeof value === "string") fields[k] = value.trim().slice(0, 300);
   }
+  if (already && (await already(fields))) return { stored: null, fields };
+  await storage.put(storageKey, buf);
   return { stored: { fileName, contentType: file.mimetype, sizeBytes: buf.length, storageKey, caption }, fields };
 }
 

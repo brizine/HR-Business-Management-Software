@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { MenusProvider } from "@/lib/menus";
 import { LocationRequired } from "@/lib/location";
+import { usePhotoQueueRunner } from "@/lib/photo-queue";
 import { routeFor } from "@/lib/push";
 import { UnreadProvider, useUnread } from "@/lib/unread";
 import { TextsProvider } from "@/lib/texts";
@@ -77,6 +78,13 @@ function Gate() {
   );
 }
 
+/** Sends photos that were waiting for a signal, whichever screen is open. */
+function PhotoQueueRunner() {
+  const { me } = useAuth();
+  usePhotoQueueRunner(!!me);
+  return null;
+}
+
 export default function RootLayout() {
   useAppUpdates();
   return (
@@ -87,6 +95,7 @@ export default function RootLayout() {
             <StatusBar style="auto" />
             <Gate />
             <LocationRequired />
+            <PhotoQueueRunner />
           </TextsProvider>
         </UnreadProvider>
       </MenusProvider>

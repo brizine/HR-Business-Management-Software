@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PHOTO_LABELS, PHOTO_LABEL_NAMES, VISIT_FILE_MAX_BYTES, isImageType, isPhotoLabel, isVideoType, type PhotoLabel } from "@crewdesk/shared";
+import { PHOTO_FAR_METERS, PHOTO_LABELS, PHOTO_LABEL_NAMES, VISIT_FILE_MAX_BYTES, distanceWords, isImageType, isPhotoLabel, isVideoType, type PhotoLabel } from "@crewdesk/shared";
 import { API_URL, api, fmtDateTime } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { Icon } from "./icons";
@@ -8,7 +8,31 @@ import { ErrorBox } from "./ui";
 
 export interface VisitFile { id: string; fileName: string; contentType: string; sizeBytes: number; caption: string | null; uploadedById: string | null; uploadedBy: string | null; createdAt: string;
   /** Work order photos only: what it shows (before, after, problem, proof). To-do files have none. */
-  label?: PhotoLabel | null }
+  label?: PhotoLabel | null;
+  /** From the phone: when it was taken (it may have gone up later), and where, with how far that is from the property's pin. */
+  takenAt?: string | null; location?: PhotoLocation | null }
+export type PhotoLocation = { lat: number; lng: number; accuracy: number | null; away: number | null };
+
+/**
+ * What the phone said about a photo: when the tech added it, when that isn't when it arrived (it waited on the phone
+ * for a signal), and where it was taken, with how far that is from the property's pin.
+ */
+export function PhotoFacts({ takenAt, createdAt, location }: { takenAt?: string | null; createdAt: string; location?: PhotoLocation | null }) {
+  const late = takenAt && Math.abs(new Date(createdAt).getTime() - new Date(takenAt).getTime()) > 5 * 60_000;
+  if (!late && !location) return null;
+  return (
+    <div className="stack" style={{ gap: 4, fontSize: 13 }} data-photo-facts>
+      {late && <span className="muted">Added on the phone {fmtDateTime(takenAt)}. It waited there for a signal and arrived {fmtDateTime(createdAt)}.</span>}
+      {location && (
+        <span>
+          <a href={`https://www.google.com/maps?q=${location.lat},${location.lng}`} target="_blank" rel="noopener noreferrer">Where it was taken</a>
+          {location.away != null && <span className="muted"> · {distanceWords(location.away)} from the property&rsquo;s pin</span>}
+          {location.away != null && location.away > PHOTO_FAR_METERS && <span className="badge warn" style={{ marginLeft: 6 }}>Far from the property</span>}
+        </span>
+      )}
+    </div>
+  );
+}
 
 const ACCEPT = "image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,application/pdf,video/mp4,video/quicktime";
 // Browsers can't show HEIC (except Safari), so those are listed as files to download.
@@ -158,6 +182,7 @@ function Viewer({ files, index, setIndex, url, path, canEdit, canDelete, onChang
             <button type="button" className="cal-icon-btn" aria-label="Close" onClick={close}><Icon name="close" size={18} /></button>
           </div>
           <span className="muted">{[f.uploadedBy, fmtDateTime(f.createdAt), size(f.sizeBytes)].filter(Boolean).join(" · ")}</span>
+          <PhotoFacts takenAt={f.takenAt} createdAt={f.createdAt} location={f.location} />
           {f.label !== undefined && (canEdit ? (
             <div role="group" aria-label="What this photo shows" data-photo-label>
               <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>What it shows</span>

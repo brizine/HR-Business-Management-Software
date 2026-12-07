@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { router } from "expo-router";
 import { Alert, Linking, Platform, Pressable, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
@@ -10,6 +10,9 @@ import { CustomLines, useCustomFieldDefs } from "./custom-values";
 import { ChemicalsStep, type ChemicalOptions } from "./chemicals-step";
 import { VisitFormLines } from "./visit-forms";
 import { Chips } from "./chips";
+import { addPhotos, dropPhoto, retryPhoto, sendWaitingPhotos, usePhotoQueue } from "@/lib/photo-queue";
+import { photoSpot } from "@/lib/photo-spot";
+import { photoQueueCounts } from "@crewdesk/shared";
 import { Badge, Button, Card, Divider, Input, Row, Txt, useTheme } from "./ui";
 
 const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
@@ -69,6 +72,14 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
   };
   const today = list.data?.today ?? "";
   const items = (list.data?.items ?? []).filter((v) => !v.date || !today || v.date <= plusDays(today, 7));
+  // Photos still on this phone: waiting for a signal, or refused by the server.
+  const waitingPhotos = usePhotoQueue();
+  const sentSoFar = useRef(0);
+  useEffect(() => {
+    // When some have gone up since the last look, the stops' photo counts are out of date.
+    if (waitingPhotos.length < sentSoFar.current) list.reload().catch(() => {});
+    sentSoFar.current = waitingPhotos.length;
+  }, [waitingPhotos.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Take or choose a photo and add it to the work order (compressed to JPEG by the picker), saying what it shows
@@ -84,15 +95,26 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
     if (res.canceled) return;
     setBusy(id);
     try {
-      for (const [i, a] of res.assets.entries()) {
-        const fd = new FormData();
-        // The label goes first: the server reads the fields that come before the file.
-        if (label) fd.append("label", label);
-        fd.append("file", { uri: a.uri, name: `photo-${Date.now()}-${i + 1}.jpg`, type: "image/jpeg" } as unknown as Blob);
-        await api(`/visits/${id}/files`, { method: "POST", body: fd });
+      // Where it was taken: only for a photo just taken with the camera, and only on an app version that says so.
+      const spot = source === "camera" ? await photoSpot() : null;
+      let kept: { sent: number; waiting: number; refused: string | null } | null = null;
+      try {
+        // Kept on the phone first, then sent: with no signal they wait here and go up by themselves later.
+        kept = await addPhotos(id, res.assets.map((a) => a.uri), { label, spot });
+      } catch {
+        // The phone wouldn't keep a copy (no room, say): send them straight away instead, as the app always did.
+        for (const [i, a] of res.assets.entries()) {
+          const fd = new FormData();
+          // The label goes first: the server reads the fields that come before the file.
+          if (label) fd.append("label", label);
+          fd.append("file", { uri: a.uri, name: `photo-${Date.now()}-${i + 1}.jpg`, type: "image/jpeg" } as unknown as Blob);
+          await api(`/visits/${id}/files`, { method: "POST", body: fd });
+        }
       }
       setPhotoFor(null);
-      await list.reload();
+      if (kept?.refused) Alert.alert("A photo couldn't be added", `${kept.refused}\n\nIt's kept on this phone under the stop: try it again, or remove it.`);
+      else if (kept?.waiting) Alert.alert("No signal", `${kept.waiting === 1 ? "The photo is" : `${kept.waiting} photos are`} saved on this phone and will go up by ${kept.waiting === 1 ? "itself" : "themselves"} when there's a signal. Keep Crewdesk open, or open it again later.`);
+      if (kept?.sent !== 0) await list.reload().catch(() => {});
     } catch (e) { Alert.alert("Couldn't add the photo", (e as Error).message); }
     setBusy(null);
   };
@@ -200,6 +222,20 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
               ))}
               {v.budgetedHours ? <Txt muted>{v.budgetedHours} h budgeted</Txt> : null}
               {v.fileCount ? <Txt muted>📎 {v.fileCount} photo{v.fileCount === 1 ? "" : "s"} or document{v.fileCount === 1 ? "" : "s"}</Txt> : null}
+              {photoQueueCounts(waitingPhotos, v.id).waiting ? (
+                <Pressable onPress={() => { sendWaitingPhotos(); }} accessibilityRole="button" accessibilityLabel="Try sending the photos now">
+                  <Txt style={{ fontWeight: "600" }}>{`📤 ${photoQueueCounts(waitingPhotos, v.id).waiting} photo${photoQueueCounts(waitingPhotos, v.id).waiting === 1 ? "" : "s"} on this phone, waiting for a signal. Tap to try now.`}</Txt>
+                </Pressable>
+              ) : null}
+              {waitingPhotos.filter((q) => q.visitId === v.id && q.refused).map((q) => (
+                <View key={q.id} style={{ gap: 2 }}>
+                  <Txt style={{ color: t.bad }}>A photo couldn't be added: {q.refused}</Txt>
+                  <Row style={{ justifyContent: "flex-start", gap: 16 }}>
+                    <Pressable onPress={() => { retryPhoto(q.id); }} accessibilityRole="button"><Txt style={{ color: t.primary }}>Try again</Txt></Pressable>
+                    <Pressable onPress={() => Alert.alert("Remove this photo?", "It hasn't been added to the work order, and it will be deleted from this phone's list.", [{ text: "Keep it", style: "cancel" }, { text: "Remove", style: "destructive", onPress: () => { dropPhoto(q.id); } }])} accessibilityRole="button"><Txt style={{ color: t.primary }}>Remove</Txt></Pressable>
+                  </Row>
+                </View>
+              ))}
               {p?.photoCount ? (
                 <Pressable onPress={() => router.push({ pathname: "/property-photos/[id]", params: { id: p.id, address: p.address } } as never)} accessibilityRole="link" accessibilityLabel={`Photos at ${p.address}`}>
                   <Txt style={{ color: t.primary }}>{`Photos at this property (${p.photoCount}) →`}</Txt>

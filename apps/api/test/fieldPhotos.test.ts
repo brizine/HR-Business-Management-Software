@@ -147,3 +147,49 @@ describe("the lawn picture", () => {
     expect((await call("GET", `/public/lawn?t=${token}`, null)).body.error).toMatch(/no lawn picture any more/);
   });
 });
+
+describe("a photo the phone kept until it had a signal", () => {
+  it("is added once however many times it's sent, and says when it was taken and where", async () => {
+    const v = await call("POST", "/visits", "office", { title: "Grub control", customerId: ID.cal, propertyId: ID.home, date: today, assigneeIds: [ID.tech], lines: [{ description: "Grub control", quantity: 1, unitPriceCents: 5000 }] });
+    expect(v.status, JSON.stringify(v.body)).toBe(200);
+    const id = v.body.id as string;
+    const taken = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    // The phone's own id comes with the photo. The answer to the first try is lost; the phone sends it again.
+    const first = await upload("tech", id, "grubs.jpg", { clientId: "mb1x2y3z-abcdefgh12345678", label: "problem", takenAt: taken, lat: "35.2226", lng: "-97.4395", accuracy: "12" });
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    const again = await upload("tech", id, "grubs.jpg", { clientId: "mb1x2y3z-abcdefgh12345678", label: "problem", takenAt: taken });
+    expect(again.status).toBe(200);
+    expect(again.body.id).toBe(first.body.id);
+    expect((await call("GET", `/visits/${id}/files`, "office")).body).toHaveLength(1);
+    // When it was taken (hours before it arrived), and where: on the property's pin.
+    expect(first.body).toMatchObject({ label: "problem", takenAt: taken, location: { lat: 35.2226, lng: -97.4395, accuracy: 12 } });
+    const listed = (await call("GET", `/visits/${id}/files`, "office")).body[0];
+    expect(listed).toMatchObject({ takenAt: taken, location: { lat: 35.2226, lng: -97.4395, accuracy: 12, away: 0 } });
+    // A different photo has a different id; one with no usable id is simply added.
+    const far = await upload("tech", id, "street.jpg", { clientId: "mb1x2y3z-zzzzzzzz87654321", lat: "35.2326", lng: "-97.4395" });
+    expect(far.body.id).not.toBe(first.body.id);
+    expect((await call("GET", `/visits/${id}/files`, "office")).body.find((f: any) => f.id === far.body.id).location.away).toBeGreaterThan(1000);
+    await upload("tech", id, "a.jpg", { clientId: "short" });
+    await upload("tech", id, "a.jpg", { clientId: "short" });
+    expect((await call("GET", `/visits/${id}/files`, "office")).body).toHaveLength(4);
+    // A time or place that can't be right is left off, and the photo is still kept.
+    const odd = await upload("tech", id, "odd.jpg", { clientId: "mb1x2y3z-oddoddodd0000001", takenAt: "next Tuesday", lat: "135", lng: "-97" });
+    expect(odd.body).toMatchObject({ takenAt: null, location: null });
+    const future = await upload("tech", id, "future.jpg", { clientId: "mb1x2y3z-future0000000001", takenAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), lat: "0", lng: "0" });
+    expect(future.body).toMatchObject({ takenAt: null, location: null });
+    // The property's gallery carries the same facts.
+    const gallery = (await call("GET", `/property-photos/${ID.home}`, "office")).body.photos.find((p: any) => p.id === first.body.id);
+    expect(gallery).toMatchObject({ takenAt: taken, location: { lat: 35.2226, lng: -97.4395, away: 0 } });
+  });
+
+  it("a retry of a photo that did arrive is answered even when the work order is full; a new one is refused", async () => {
+    const v = await call("POST", "/visits", "office", { title: "Full", customerId: ID.cal, propertyId: ID.home, date: today, assigneeIds: [ID.tech], lines: [{ description: "Full", quantity: 1, unitPriceCents: 100 }] });
+    const id = v.body.id as string;
+    const first = await upload("tech", id, "first.jpg", { clientId: "mb1x2y3z-first00000000001" });
+    for (let i = 1; i < 40; i++) expect((await upload("tech", id, `p${i}.jpg`)).status).toBe(200);
+    expect((await upload("tech", id, "one-too-many.jpg", { clientId: "mb1x2y3z-toomany000000001" })).body.error).toBe("A work order can have up to 40 photos and documents");
+    const again = await upload("tech", id, "first.jpg", { clientId: "mb1x2y3z-first00000000001" });
+    expect(again.status).toBe(200);
+    expect(again.body.id).toBe(first.body.id);
+  });
+});

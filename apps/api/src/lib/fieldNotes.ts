@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
-import { customerName, formatAddress, isImageType, isVideoType, type FieldNoteInput, type FieldNoteScope, type FieldNoteView } from "@crewdesk/shared";
+import { customerName, distanceMeters, formatAddress, isImageType, isVideoType, type FieldNoteInput, type FieldNoteScope, type FieldNoteView } from "@crewdesk/shared";
 import { db } from "../db";
 import { customers, employees, fieldNotes, properties, visitFiles, visits } from "../db/schema";
 import { notify, staffWithRole } from "./notify";
@@ -86,10 +86,14 @@ export async function propertyPhotos(companyId: string, propertyId: string, limi
     .where(and(eq(visits.companyId, companyId), eq(visits.propertyId, propertyId), GALLERY)).orderBy(desc(visitFiles.createdAt)).limit(limit);
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(visitFiles).innerJoin(visits, eq(visits.id, visitFiles.visitId))
     .where(and(eq(visits.companyId, companyId), eq(visits.propertyId, propertyId), GALLERY));
+  const [place] = await db.select({ lat: properties.lat, lng: properties.lng }).from(properties).where(eq(properties.id, propertyId));
+  const pin = place?.lat != null && place.lng != null ? { lat: place.lat, lng: place.lng } : null;
   return {
     total: n,
     photos: rows.map(({ f, v, first, last }) => ({
       id: f.id, fileName: f.fileName, contentType: f.contentType, sizeBytes: f.sizeBytes, caption: f.caption, label: f.label, createdAt: f.createdAt.toISOString(),
+      takenAt: f.takenAt?.toISOString() ?? null,
+      location: f.lat != null && f.lng != null ? { lat: f.lat, lng: f.lng, accuracy: f.accuracyM, away: pin ? Math.round(distanceMeters({ lat: f.lat, lng: f.lng }, pin)) : null } : null,
       uploadedBy: first ? `${first} ${last}`.trim() : null,
       visit: { id: v.id, number: v.number, title: v.title, date: v.date ?? v.completedAt?.toISOString().slice(0, 10) ?? null },
     })),

@@ -6,6 +6,7 @@ import { API_URL, api, fmtDate, fmtDateTime } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Icon } from "./icons";
 import { Empty, ErrorBox } from "./ui";
+import { PhotoFacts, type PhotoLocation } from "./visit-files";
 
 /** One note from the field, with what the office can do about it. */
 function NoteCard({ n, onChanged }: { n: FieldNoteView; onChanged: () => void }) {
@@ -95,6 +96,7 @@ export function VisitFieldNotes({ notes, canReview, onChanged }: { notes: { id: 
 
 type Photo = {
   id: string; fileName: string; contentType: string; sizeBytes: number; caption: string | null; label: string | null; createdAt: string; uploadedBy: string | null;
+  takenAt?: string | null; location?: PhotoLocation | null;
   visit: { id: string; number: number; title: string; date: string | null };
 };
 // Browsers can't show HEIC (except Safari), so those are a file to download.
@@ -177,6 +179,7 @@ function PhotoViewer({ photos, index, setIndex, url }: { photos: Photo[]; index:
             <button type="button" className="cal-icon-btn" aria-label="Close" onClick={close}><Icon name="close" size={18} /></button>
           </div>
           <span className="muted">{[f.uploadedBy, fmtDateTime(f.createdAt)].filter(Boolean).join(" · ")}</span>
+          <PhotoFacts takenAt={f.takenAt} createdAt={f.createdAt} location={f.location} />
           {isPhotoLabel(f.label) && <span className={`photo-label ${f.label}`} style={{ alignSelf: "flex-start" }}>{PHOTO_LABEL_NAMES[f.label]}</span>}
           {f.caption && <p style={{ margin: 0 }}>{f.caption}</p>}
           <Link href={`/visits/${f.visit.id}`}>{visitNumber(f.visit.number)} {f.visit.title}{f.visit.date ? ` · ${fmtDate(f.visit.date)}` : ""}</Link>

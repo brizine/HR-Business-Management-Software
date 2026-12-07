@@ -3219,10 +3219,18 @@ export const visitFiles = pgTable(
     caption: text("caption"),
     /** What the photo shows: "before", "after", "problem" or "proof" (PHOTO_LABELS); blank when nobody said. */
     label: text("label"),
+    /** The id the phone gave the photo when it was taken. One photo per id on a work order, so a retried upload never makes a second. */
+    clientId: text("client_id"),
+    /** When the tech added it on the phone (it can go up hours later, once there's a signal). */
+    takenAt: timestamp("taken_at", { withTimezone: true }),
+    /** Where it was taken, from an app version that says so in its location permission. */
+    lat: doublePrecision("lat"),
+    lng: doublePrecision("lng"),
+    accuracyM: doublePrecision("accuracy_m"),
     uploadedById: uuid("uploaded_by_id").references(() => employees.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
-  (t) => [index("visit_files_visit_idx").on(t.visitId)],
+  (t) => [index("visit_files_visit_idx").on(t.visitId), uniqueIndex("visit_files_client_idx").on(t.visitId, t.clientId)],
 );
 
 

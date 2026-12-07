@@ -7,7 +7,7 @@ import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, lte, max, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
-  INACTIVE_STATUSES, PHOTO_LABELS, VISIT_FILES_MAX, VISIT_STATUS_LABELS, fieldNoteSchema, isPhotoLabel, contactWays, customerName, eventKey, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
+  INACTIVE_STATUSES, PHOTO_LABELS, VISIT_FILES_MAX, VISIT_STATUS_LABELS, distanceMeters, fieldNoteSchema, isPhotoLabel, contactWays, customerName, eventKey, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
   cleanFormAnswers, cleanFormSignatures, formAnswersSchema, formChanges, formFields, isImageType, isSigned, missingRequired,
   visitCompleteSchema, visitLineHours, visitNumber, visitSchema, visitSkipSchema, visitTotal, visitUpdateSchema,
   describeVisitRule, legacyVisitRule, normalizeRule, seriesDates, visitSeriesChangeSchema, visitSeriesDateSchema, type VisitTemplate,
@@ -164,6 +164,18 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
       })() : null,
     };
   });
+}
+
+/**
+ * A work order photo as the screens show it: what it shows, when it was taken (when that's known), and where, with
+ * how far that is from the property's pin.
+ */
+export function photoView(f: typeof visitFiles.$inferSelect, by?: string | null, place?: { lat: number | null; lng: number | null } | null) {
+  const at = f.lat != null && f.lng != null ? { lat: f.lat, lng: f.lng } : null;
+  return {
+    ...fileView(f, by), label: f.label, takenAt: f.takenAt,
+    location: at ? { ...at, accuracy: f.accuracyM, away: place?.lat != null && place.lng != null ? Math.round(distanceMeters(at, { lat: place.lat, lng: place.lng })) : null } : null,
+  };
 }
 
 async function findVisit(req: FastifyRequest, id: string) {
@@ -849,7 +861,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const v = await findVisit(req, req.params.id);
     const rows = await db.select({ f: visitFiles, first: employees.firstName, last: employees.lastName }).from(visitFiles)
       .leftJoin(employees, eq(employees.id, visitFiles.uploadedById)).where(eq(visitFiles.visitId, v.id)).orderBy(asc(visitFiles.createdAt));
-    return rows.map((r) => ({ ...fileView(r.f, r.first ? `${r.first} ${r.last}` : null), label: r.f.label }));
+    const [place] = v.propertyId ? await db.select({ lat: properties.lat, lng: properties.lng }).from(properties).where(eq(properties.id, v.propertyId)) : [];
+    return rows.map((r) => photoView(r.f, r.first ? `${r.first} ${r.last}` : null, place));
   });
 
   /**
@@ -864,12 +877,29 @@ const routes: FastifyPluginAsync = async (app) => {
   /** multipart/form-data: an optional "caption" and "label", then "file" (a photo, PDF or short video, up to 25 MB). */
   app.post<{ Params: { id: string } }>("/:id/files", async (req) => {
     const v = await crewAction(req, req.params.id);
-    const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(visitFiles).where(eq(visitFiles.visitId, v.id));
-    if (n >= VISIT_FILES_MAX) throw new HttpError(400, `A work order can have up to ${VISIT_FILES_MAX} photos and documents`);
-    // "label" (before, after, problem, proof) comes with it when the phone asked what the photo shows.
-    const { stored, fields } = await storeUploadWith(req, "visits", v.id);
-    const [row] = await db.insert(visitFiles).values({ companyId: req.user.companyId, visitId: v.id, ...stored, label: isPhotoLabel(fields.label) ? fields.label : null, uploadedById: req.user.sub }).returning();
-    return { ...fileView(row), label: row.label };
+    const phoneId = (f: Record<string, string>) => (/^[\w-]{8,64}$/.test(f.clientId ?? "") ? f.clientId : null);
+    const sentBefore = async (id: string | null) => (id ? (await db.select().from(visitFiles).where(and(eq(visitFiles.visitId, v.id), eq(visitFiles.clientId, id))))[0] : undefined);
+    // The phone sends "clientId" with each photo. One it already sent (the answer never reached it) isn't stored twice.
+    let had: typeof visitFiles.$inferSelect | undefined;
+    const { stored, fields } = await storeUploadWith(req, "visits", v.id, async (f) => {
+      had = await sentBefore(phoneId(f));
+      if (had) return true;
+      const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(visitFiles).where(eq(visitFiles.visitId, v.id));
+      if (n >= VISIT_FILES_MAX) throw new HttpError(400, `A work order can have up to ${VISIT_FILES_MAX} photos and documents`);
+      return false;
+    });
+    if (had || !stored) return photoView(had!);
+    // "label" (before, after, problem, proof) when the phone asked what the photo shows; when it was taken; and
+    // where, from an app version whose location permission says so.
+    const taken = fields.takenAt ? new Date(fields.takenAt) : null;
+    const takenAt = taken && !Number.isNaN(taken.getTime()) && taken.getTime() <= Date.now() + 86_400_000 && taken.getTime() >= Date.now() - 90 * 86_400_000 ? taken : null;
+    const lat = Number(fields.lat), lng = Number(fields.lng), acc = Number(fields.accuracy);
+    const spot = fields.lat && fields.lng && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0)
+      ? { lat, lng, accuracyM: fields.accuracy && Number.isFinite(acc) && acc >= 0 ? acc : null } : {};
+    const values = { companyId: req.user.companyId, visitId: v.id, ...stored, label: isPhotoLabel(fields.label) ? fields.label : null, clientId: phoneId(fields), takenAt, ...spot, uploadedById: req.user.sub };
+    // Two tries of the same photo arriving together: the second finds the first.
+    const [row] = await db.insert(visitFiles).values(values).onConflictDoNothing({ target: [visitFiles.visitId, visitFiles.clientId] }).returning();
+    return photoView(row ?? (await sentBefore(values.clientId))!);
   });
 
   app.get<{ Params: { id: string; fileId: string }; Querystring: { download?: string } }>("/:id/files/:fileId", async (req, reply) => {
@@ -886,7 +916,7 @@ const routes: FastifyPluginAsync = async (app) => {
       ...(body.caption !== undefined ? { caption: body.caption || null } : {}),
       ...(body.label !== undefined ? { label: body.label } : {}),
     }).where(eq(visitFiles.id, f.id)).returning();
-    return { ...fileView(row), label: row.label };
+    return photoView(row);
   });
 
   /** Whoever added it, or a manager. */
