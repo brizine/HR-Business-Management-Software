@@ -57,7 +57,10 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
 - **Phone** (right of Search, for the people who answer texts): click it to open **Talkroute's desktop app**.
   It opens your computer's calling app, so set Talkroute as the default app for calls once (Windows: Settings →
   Apps → Default apps → search **TEL**; Mac: FaceTime → Settings → **Default for calls**), and tick "always
-  allow" the first time your browser asks.
+  allow" the first time your browser asks. This is set on each computer, not on a person's Crewdesk account:
+  if the button works for one person and asks another "which app do you want to use?", that second computer
+  hasn't been told yet. Pick **Talkroute** in the box that asks and tick **Always use this app** (or set it in
+  the settings above). Talkroute's desktop app has to be installed on that computer first.
   - **The caller box:** when a call comes in to your Talkroute number, a box pops up under the phone icon on
     whatever page you're on: the customer's name (or "Unknown caller" and the caller ID), their number and
     service address, and how the call went (**Answered** and how long, **Missed call**, or **Left a voicemail**
@@ -326,7 +329,18 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
   menus (job titles, departments and so on). On a page laid out in columns (a customer's page, on Customer
   details and Communication), each box moves on its own: drag it by its edge or name up or down its column, or
   into the other column, above or below the box you drop it on; the boxes in each column stack under one another.
-  Drag the items inside a box (a table, a button) to move them within it. Also: set **Role access**, and edit the **User Manual**
+  Drag the items inside a box (a table, a button) to move them within it.
+  - **Save** is what shows a change to everyone. Until then only the editor's own tab shows it, and the bar says
+    so in yellow ("Not saved yet"). Closing the tab with unsaved changes asks first.
+  - **A form is arranged once.** The form you arrange under **Add product** (or New Mix, New Crew, New Estimate,
+    New Work Order and the like) is the same form that opens when you edit one, so it shows the same arrangement
+    whichever product is open. Rows there can be several of (a product's rates) are arranged as one: move a
+    field in one row and every row follows.
+  - **One layout for the real company and the test company.** A layout saved while you're in the test company
+    is the real company's too, and the other way round.
+  - Other people see a saved layout the next time they open or reload Crewdesk.
+
+  Also: set **Role access**, and edit the **User Manual**
   (**Edit the user manual**: change anything or add company procedures, check it on **Preview**,
   then **Save the manual**; **Reset to the standard manual** undoes all edits). Help and the
   assistant use the edited copy. When Crewdesk's standard manual is updated, a notice offers the

@@ -146,7 +146,8 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
   const removeCost = (id: string) => run(async () => { if (p) onDone(await api<Product>(`/products/${p.id}/costs/${id}`, { method: "DELETE" })); });
 
   return (
-    <form className="card stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
+    // data-lkey: one page layout for this form, whether it's a new product or any product being edited.
+    <form className="card stack" data-lkey="new-product" onSubmit={(e) => { e.preventDefault(); save(); }}>
       <h3 style={{ margin: 0 }}>{p ? `Edit ${p.name}` : "New Product"}</h3>
       <div className="formgrid">
         <label><span>Name <span className="muted">(complete trade name)</span></span><input value={f.name} onChange={(e) => set("name", e.target.value)} required placeholder="e.g. Resolute 4FL" /></label>
@@ -186,7 +187,7 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
           const c = rateCostPer1000Cents(num(r.amount) ?? 0, perUse);
           const upd = (patch: Partial<typeof r>) => setRates(rates.map((x, j) => (j === i ? { ...x, ...patch } : x)));
           return (
-            <div key={r.id ?? `new-${i}`} className="row">
+            <div key={r.id ?? `new-${i}`} className="row" data-lgroup="rate">
               <label style={{ width: 210 }}>Applied with<select value={r.methodId} onChange={(e) => upd({ methodId: e.target.value })}>
                 <option value="">Pick a method…</option>
                 {methodList.map((m) => <option key={m.id} value={m.id}>{m.name}{m.active ? "" : " (off)"}</option>)}
@@ -229,7 +230,8 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
           </table>
         )}
         <div className="row">
-          <label style={{ width: 170 }}>{p ? "New cost" : "Cost"} per {f.purchaseUnitName || "purchase unit"} ($)<input inputMode="decimal" value={cost.amount} onChange={(e) => setCost({ ...cost, amount: e.target.value })} /></label>
+          {/* data-lkey: "Cost" on a new product and "New cost" on one being edited are the same field in the page layout. */}
+          <label data-lkey="cost" style={{ width: 170 }}>{p ? "New cost" : "Cost"} per {f.purchaseUnitName || "purchase unit"} ($)<input inputMode="decimal" value={cost.amount} onChange={(e) => setCost({ ...cost, amount: e.target.value })} /></label>
           <label style={{ width: 170 }}>From<input type="date" value={cost.from} onChange={(e) => setCost({ ...cost, from: e.target.value })} /></label>
           <label style={{ flex: 1 }}>Vendor<input value={cost.vendor} onChange={(e) => setCost({ ...cost, vendor: e.target.value })} /></label>
           {p && <button type="button" className="btn" style={{ alignSelf: "flex-end" }} disabled={busy} onClick={addCost}>Add cost</button>}

@@ -176,23 +176,37 @@ const routes: FastifyPluginAsync = async (app) => {
     return menus(req.user.companyId);
   });
 
+  /**
+   * The company whose page layouts this person's pages follow. The test company has none of its own: it is the
+   * same Crewdesk with sample customers, so its pages are arranged as the real company's are, and a layout the
+   * owner saves while in the test company is the real company's too. (Kept apart, a layout saved in one was
+   * never seen by the people signed in to the other.)
+   */
+  async function layoutsOf(companyId: string) {
+    const [c] = await db.select({ id: companies.id, pages: companies.pageLayouts, testOf: companies.testOfCompanyId }).from(companies).where(eq(companies.id, companyId));
+    if (!c?.testOf) return c;
+    const [real] = await db.select({ id: companies.id, pages: companies.pageLayouts, testOf: companies.testOfCompanyId }).from(companies).where(eq(companies.id, c.testOf));
+    return real ?? c;
+  }
+
   /** Page layouts from the owner's layout editor; every page reads them. */
   app.get("/layouts", async (req) => {
-    const [c] = await db.select({ pages: companies.pageLayouts }).from(companies).where(eq(companies.id, req.user.companyId));
+    const c = await layoutsOf(req.user.companyId);
     return { pages: c?.pages ?? {} };
   });
 
   /** Saves the pages sent (an empty or null page goes back to its default layout); other pages are kept. */
   app.put("/layouts", { preHandler: requireRole("owner", "company") }, async (req) => {
     const { pages } = parse(pageLayoutsUpdateSchema, req.body);
-    const [c] = await db.select({ pages: companies.pageLayouts }).from(companies).where(eq(companies.id, req.user.companyId));
-    const next = { ...(c?.pages ?? {}) };
+    const c = await layoutsOf(req.user.companyId);
+    if (!c) throw new HttpError(404, "Company not found");
+    const next = { ...(c.pages ?? {}) };
     for (const [page, layout] of Object.entries(pages)) {
       if (!layout || !Object.keys(layout).length) delete next[page];
       else next[page] = layout;
     }
     if (Object.keys(next).length > 200) throw new HttpError(400, "Too many page layouts");
-    await db.update(companies).set({ pageLayouts: next }).where(eq(companies.id, req.user.companyId));
+    await db.update(companies).set({ pageLayouts: next }).where(eq(companies.id, c.id));
     return { pages: next };
   });
 

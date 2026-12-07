@@ -299,7 +299,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
   };
 
   return (
-    <form className="card stack todo-form visit-form" onSubmit={submit}>
+    <form className="card stack todo-form visit-form" data-lkey="new-work-order" onSubmit={submit}>
       <h2>{visit ? `Edit ${visitNumber(visit.number)}` : type ? `New ${WORK_ORDER_TYPE_LABELS[type]}` : "New Work Order"}</h2>
       <label>Work order title or description *<input required autoFocus={!visit} maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Round 3: fertilizer & weed control" /></label>
 

@@ -54,7 +54,7 @@ function HolidayForm({ holiday, onSaved, onCancel }: { holiday?: Holiday; onSave
   const preview = kind !== "once" || date ? describeHolidayRule(rule()) : "";
 
   return (
-    <form className="stack holiday-form" onSubmit={(e) => {
+    <form className="stack holiday-form" data-lkey="add-a-holiday" onSubmit={(e) => {
       e.preventDefault();
       run(async () => {
         const body = { name, rule: rule(), hours: Number(hours), observe: observe ? "nearest" : "none", active: holiday?.active ?? true };

@@ -278,7 +278,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
   };
 
   return (
-    <form className="card stack est-form" onSubmit={submit}>
+    <form className="card stack est-form" data-lkey="new-estimate" onSubmit={submit}>
       <h2 style={{ margin: 0, fontSize: 18 }}>{estimate ? `Edit Estimate ${estimate.number}` : "New Estimate"}</h2>
       {!estimate && (templates.data ?? []).length > 0 && (
         <div className="row" style={{ alignItems: "flex-end" }}>

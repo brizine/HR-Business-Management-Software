@@ -317,6 +317,15 @@ export function PageLayoutRoot({ children }: { children: ReactNode }) {
     requestAnimationFrame(() => setHovered((h) => (h ? { el: h.el, rect: h.el.getBoundingClientRect() } : null)));
   };
 
+  // Unsaved changes live in this tab alone: closing it (or the browser) with some would lose them without a word.
+  const unsaved = editor.on && dirtyPages.length > 0;
+  useEffect(() => {
+    if (!unsaved) return;
+    const ask = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [unsaved]);
+
   // "Edit drop-down menus": the Job title and Department choices, in a window over the page.
   const [menusOpen, setMenusOpen] = useState(false);
   useEffect(() => {
@@ -349,6 +358,7 @@ export function PageLayoutRoot({ children }: { children: ReactNode }) {
         <div className="layout-editor-bar" role="region" aria-label="Layout editor">
           <div>
             <strong>Layout Editor</strong> · {pageName}
+            {unsaved && <span className="layout-editor-unsaved" role="status"> · Not saved yet: only this tab shows {dirtyPages.length === 1 ? "this change" : `the changes on these ${dirtyPages.length} pages`}. Click Save for everyone to see {dirtyPages.length === 1 ? "it" : "them"}.</span>}
             <div className="layout-editor-hint">
               {note ?? "Drag boxes anywhere on the page: drop on another box's left or right edge to sit beside it, or top or bottom to go above or below. On a page with columns (a customer's page), drop a box in either column, above or below another. Drag items within their box. Point at a box to set its width or hide it. Only you see changes until you save."}
             </div>

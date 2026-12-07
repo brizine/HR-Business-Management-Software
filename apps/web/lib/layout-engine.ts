@@ -146,6 +146,27 @@ function idBaseOf(el: Element, kind: "box" | "item") {
   return slug(`${firstClass(el)}-${firstClass(el.firstElementChild)}`) || "box";
 }
 
+/**
+ * A form whose heading names the record ("Edit Barricade 4FL") used to take its id from that heading, so a layout
+ * arranged on the "New Product" form never reached the same form opened on a product, and one arranged on a
+ * product's form reached that product alone. Those forms now carry `data-lkey`: one id, whichever record is open.
+ * A layout saved under a form's old heading-made id (`from`) still counts while nothing at all is saved under its
+ * fixed id (`to`): this gives the layout as though it had been saved under the fixed one.
+ */
+export function withFixedKeys(layout: PageLayout | undefined, renames: [from: string, to: string][]): PageLayout | undefined {
+  if (!layout) return layout;
+  let out = layout;
+  for (const [from, to] of renames) {
+    if (from === to) continue;
+    const under = (id: string, s: string) => s === id || s.startsWith(`${id}>`) || s.startsWith(`${id}|`);
+    const has = (id: string) => Object.entries(out).some(([k, v]) => under(id, k) || v.some((s) => under(id, s)));
+    if (has(to) || !has(from)) continue;
+    const swap = (s: string) => (under(from, s) ? to + s.slice(from.length) : s);
+    out = Object.fromEntries(Object.entries(out).map(([k, v]) => [swap(k), v.map(swap)]));
+  }
+  return out;
+}
+
 /** What the editor shows on a box: its name (data-ltitle), its heading, or "Box: " and its first couple of item labels. */
 function boxLabel(el: Element) {
   const titled = (el as HTMLElement).dataset?.ltitle;
@@ -187,10 +208,36 @@ export interface Scanned {
  * Tags everything on the page and applies `layout`. Returns each container's children in their
  * current visual order, which the editor uses when something is dragged.
  */
-export function applyLayout(root: HTMLElement, layout: PageLayout | undefined, editing: boolean): Scanned {
+export function applyLayout(root: HTMLElement, saved: PageLayout | undefined, editing: boolean): Scanned {
   const containers = new Map<string, HTMLElement[]>();
-  const hidden = new Set(layout?.[HIDDEN_KEY] ?? []);
 
+  root.dataset.lid = "page";
+  // Every box on the page shares one space so it can go anywhere: wrappers around boxes (two-column
+  // sections, tab panels) step aside with display: contents, and each box gets a width.
+  const boxes: HTMLElement[] = [];
+  const sections: HTMLElement[] = [];
+  const gather = (container: Element, depth: number) => {
+    for (const el of children(container) as HTMLElement[]) {
+      // A column section stays one piece on the page; its boxes are arranged within it (below).
+      if (depth < 2 && el.matches("[data-lcolumns]")) { boxes.push(el); sections.push(el); continue; }
+      // data-lkeep: a layout that must stay together (e.g. a lesson's side menu and content) is one box.
+      const wrapper = depth < 2 && !el.matches(".card, .pagehead, [data-lkeep], " + SKIP) && (el.matches(".grid") || !!el.querySelector(":scope > .card"));
+      if (wrapper) {
+        el.dataset.lflat = "1";
+        delete el.dataset.lid;
+        for (const inner of children(el) as HTMLElement[]) inner.dataset.lhalf = el.matches(".grid.cols-2") ? "1" : "";
+        gather(el, depth + 1);
+      } else boxes.push(el);
+    }
+  };
+  gather(root, 0);
+
+  // A box with a fixed id (data-lkey) that used to be known by its heading: what was saved under the heading still counts.
+  const layout = withFixedKeys(saved, boxes.flatMap((b): [string, string][] => {
+    const heading = b.dataset.lkey ? b.querySelector(HEADING)?.textContent?.trim() : "";
+    return heading ? [[`page/${slug(heading)}`, `page/${slug(b.dataset.lkey!)}`]] : [];
+  }));
+  const hidden = new Set(layout?.[HIDDEN_KEY] ?? []);
   const widths = readWidths(layout);
   const tagChildren = (container: Element, key: string, kind: "box" | "item") => tagList(children(container) as HTMLElement[], key, kind);
   const tagList = (kids: HTMLElement[], key: string, kind: "box" | "item") => {
@@ -229,34 +276,23 @@ export function applyLayout(root: HTMLElement, layout: PageLayout | undefined, e
       return d.includes("flex") || d.includes("grid");
     });
     const seen = new Map<string, number>();
+    // data-lgroup: rows there can be any number of (a product's rates, one row each) are arranged as one. They
+    // share a key and count once, so the rows after them keep their own keys however many there are.
+    const groups = new Map<string, string>();
     for (const c of inner) {
       const kind = slug(firstClass(c));
-      const n = (seen.get(kind) ?? 0) + 1;
-      seen.set(kind, n);
-      tagChildren(c, c === box ? `${boxId}>` : `${boxId}>${kind}-${n}`, "item");
+      const group = c.dataset.lgroup ? `${kind}/${c.dataset.lgroup}` : "";
+      let key = group ? groups.get(group) : undefined;
+      if (!key) {
+        const n = (seen.get(kind) ?? 0) + 1;
+        seen.set(kind, n);
+        key = c === box ? `${boxId}>` : `${boxId}>${kind}-${n}`;
+        if (group) groups.set(group, key);
+      }
+      tagChildren(c, key, "item");
     }
   };
 
-  root.dataset.lid = "page";
-  // Every box on the page shares one space so it can go anywhere: wrappers around boxes (two-column
-  // sections, tab panels) step aside with display: contents, and each box gets a width.
-  const boxes: HTMLElement[] = [];
-  const sections: HTMLElement[] = [];
-  const gather = (container: Element, depth: number) => {
-    for (const el of children(container) as HTMLElement[]) {
-      // A column section stays one piece on the page; its boxes are arranged within it (below).
-      if (depth < 2 && el.matches("[data-lcolumns]")) { boxes.push(el); sections.push(el); continue; }
-      // data-lkeep: a layout that must stay together (e.g. a lesson's side menu and content) is one box.
-      const wrapper = depth < 2 && !el.matches(".card, .pagehead, [data-lkeep], " + SKIP) && (el.matches(".grid") || !!el.querySelector(":scope > .card"));
-      if (wrapper) {
-        el.dataset.lflat = "1";
-        delete el.dataset.lid;
-        for (const inner of children(el) as HTMLElement[]) inner.dataset.lhalf = el.matches(".grid.cols-2") ? "1" : "";
-        gather(el, depth + 1);
-      } else boxes.push(el);
-    }
-  };
-  gather(root, 0);
   const placed = tagList(boxes, "page", "box");
   for (const b of placed) {
     // Default: full width, or half for boxes that sat in a two-column section.

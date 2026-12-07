@@ -1,8 +1,14 @@
-/** The test company: the owner makes it, people with access switch in and back, and its data stays apart from the real company. */
+/**
+ * The test company: the owner makes it, people with access switch in and back, and its data stays apart from the real
+ * company. Its pages are arranged as the real company's are: the two share one set of page layouts.
+ */
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
+import { eq, sql } from "drizzle-orm";
 import { buildApp } from "../src/app";
-import { pool } from "../src/db";
+import { db, pool } from "../src/db";
+import { companies } from "../src/db/schema";
 import { isUndeliverable } from "../src/lib/channels";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 
@@ -76,6 +82,34 @@ describe("test company", () => {
     expect((await call("GET", "/crm/sample-customers", T.testOwner)).body.count).toBe(12);
     expect((await call("GET", "/customers", T.testAdmin)).body.total).toBe(12);
     expect((await call("GET", "/customers", T.owner)).body.total).toBe(0);
+  });
+
+  it("page layouts are one for both: saved in either, seen by the people signed in to the other", async () => {
+    const products = { "page/new-product>formgrid-1": ["page/new-product>formgrid-1/epa-registration", "page/new-product>formgrid-1/name-complete-trade-name"] };
+    // Saved by the owner while in the test company: the people in the real company see it (they never did before).
+    expect((await call("PUT", "/employees/layouts", T.testOwner, { pages: { "/chemical-tracking/products": products } })).status).toBe(200);
+    expect((await call("GET", "/employees/layouts", T.tech)).body.pages).toEqual({ "/chemical-tracking/products": products });
+    expect((await call("GET", "/employees/layouts", T.testAdmin)).body.pages).toEqual({ "/chemical-tracking/products": products });
+    // Saved in the real company: the test company's pages follow.
+    const crews = { page: ["page/new-crew", "page/page-heading"] };
+    expect((await call("PUT", "/employees/layouts", T.owner, { pages: { "/crews": crews } })).body.pages).toEqual({ "/chemical-tracking/products": products, "/crews": crews });
+    expect((await call("GET", "/employees/layouts", T.testOwner)).body.pages).toEqual({ "/chemical-tracking/products": products, "/crews": crews });
+    // Only the owner saves, in either; a page put back from the test company is put back for everyone.
+    expect((await call("PUT", "/employees/layouts", T.testAdmin, { pages: { "/crews": null } })).status).toBe(403);
+    expect((await call("PUT", "/employees/layouts", T.testOwner, { pages: { "/crews": null } })).body.pages).toEqual({ "/chemical-tracking/products": products });
+    expect((await call("GET", "/employees/layouts", T.manager)).body.pages).toEqual({ "/chemical-tracking/products": products });
+
+    // What the test company kept of its own from before is carried over once (the database step that ships with
+    // this): a page only it had arranged comes over; a page arranged in both keeps the real company's.
+    const me = (await call("GET", "/auth/me", T.owner)).body;
+    const kept = { "/crews": { page: ["page/arranged-in-the-test-company"] }, "/chemical-tracking/products": { page: ["page/older"] } };
+    await db.update(companies).set({ pageLayouts: kept }).where(eq(companies.testOfCompanyId, me.company.id));
+    expect((await call("GET", "/employees/layouts", T.testOwner)).body.pages).toEqual({ "/chemical-tracking/products": products });
+    await db.execute(sql.raw(readFileSync(new URL("../drizzle/0177_shared_page_layouts.sql", import.meta.url), "utf8")));
+    expect((await call("GET", "/employees/layouts", T.tech)).body.pages).toEqual({ "/chemical-tracking/products": products, "/crews": kept["/crews"] });
+    // Run again, it changes nothing more.
+    await db.execute(sql.raw(readFileSync(new URL("../drizzle/0177_shared_page_layouts.sql", import.meta.url), "utf8")));
+    expect((await call("GET", "/employees/layouts", T.testOwner)).body.pages).toEqual({ "/chemical-tracking/products": products, "/crews": kept["/crews"] });
   });
 
   it("switching back returns the real sign-in; from the real company it's refused", async () => {

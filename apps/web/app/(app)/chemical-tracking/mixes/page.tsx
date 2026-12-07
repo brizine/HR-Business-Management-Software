@@ -83,7 +83,7 @@ function MixForm({ mix, methods, onDone }: { mix: Mix | null; methods: Method[];
   });
   const remove = () => run(async () => { if (mix && confirm(`Remove the ${mix.name} mix? Records already made keep their products.`)) { await api(`/chemical-tracking/mixes/${mix.id}`, { method: "DELETE" }); onDone(); } });
   return (
-    <form className="card stack" style={{ marginBottom: 16 }} onSubmit={(e) => { e.preventDefault(); save(); }}>
+    <form className="card stack" data-lkey="new-mix" style={{ marginBottom: 16 }} onSubmit={(e) => { e.preventDefault(); save(); }}>
       <h3 style={{ margin: 0 }}>{mix ? `Edit ${mix.name}` : "New Mix"}</h3>
       <div className="formgrid">
         <label>Name<input value={name} onChange={(e) => setName(e.target.value)} required placeholder="e.g. Early Spring pre-em + broadleaf" /></label>
@@ -100,7 +100,7 @@ function MixForm({ mix, methods, onDone }: { mix: Mix | null; methods: Method[];
           const p = catalog.data?.find((x) => x.id === it.productId);
           const over = p?.labelMaxPer1000 != null && num(it.rate) > p.labelMaxPer1000;
           return (
-            <div key={n} className="row">
+            <div key={n} className="row" data-lgroup="product">
               <label style={{ flex: 1, minWidth: 220 }}>Product
                 <select value={it.productId} onChange={(e) => upd(n, { productId: e.target.value, rate: it.rate || startRate(e.target.value, methodId) })}>
                   <option value="">Pick a product…</option>

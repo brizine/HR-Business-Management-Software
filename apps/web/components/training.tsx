@@ -140,7 +140,7 @@ export function LessonForm({ courseId, lesson, onSaved, onCancel }: { courseId: 
   const setQ = (i: number, p: Partial<QuizQuestion>) => setQuiz(quiz.map((q, j) => (j === i ? { ...q, ...p } : q)));
 
   return (
-    <form className="card stack lesson-form" onSubmit={(e) => {
+    <form className="card stack lesson-form" data-lkey="new-lesson" onSubmit={(e) => {
       e.preventDefault();
       run(async () => {
         await api(lesson ? `/training/lessons/${lesson.id}` : `/training/courses/${courseId}/lessons`, { method: lesson ? "PUT" : "POST", body: { chapter, title, content, videoUrl, quiz } });

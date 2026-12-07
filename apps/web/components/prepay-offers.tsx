@@ -57,7 +57,7 @@ export function OfferForm({ offer, onDone, onCancel }: { offer: Offer | null; on
   const toggle = (v: "email" | "text") => setVia((cur) => (cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]));
   const usable = (templates.data ?? []).filter((t) => t.active || t.id === templateId);
   return (
-    <form className="card stack" onSubmit={(e) => {
+    <form className="card stack" data-lkey="new-prepay-offer" onSubmit={(e) => {
       e.preventDefault();
       act.run(async () => {
         const payload = {

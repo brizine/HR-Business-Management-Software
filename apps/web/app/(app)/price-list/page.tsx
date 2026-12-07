@@ -191,7 +191,7 @@ function ServiceForm({ kind, service, copyFrom, onDone }: { kind: "service" | "p
   };
   const timing = { setupMinutes: setupMin.trim() === "" ? null : Number(setupMin), minutesPer1000: per1000.trim() === "" ? null : Number(per1000), targetCents: target.trim() ? toCents(target) : null, materialPer1000Cents: materialPer1000 };
   return (
-    <form className="card stack" onSubmit={(e) => {
+    <form className="card stack" data-lkey={`new-${noun}`} onSubmit={(e) => {
       e.preventDefault();
       const body: Record<string, unknown> = {
         name, kind, unit: product ? unit.trim() || null : null, description: description.trim() || null, invoiceDescription: invoiceDescription.trim() || null, pricing: product ? "flat" : pricing, incomeAccountCode, active, taxable, chemical,

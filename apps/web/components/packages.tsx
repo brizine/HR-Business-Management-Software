@@ -346,7 +346,7 @@ function ChangePackagePrices({ pkg, onClose }: { pkg: Package; onClose: () => vo
 
   const items = runs.data?.items ?? [];
   return (
-    <div className="card stack" style={{ marginTop: 12, border: "1px solid var(--border)" }} aria-label={`Change prices on ${pkg.name}`} data-bulk-prices>
+    <div className="card stack" style={{ marginTop: 12, border: "1px solid var(--border)" }} aria-label={`Change prices on ${pkg.name}`} data-bulk-prices data-lkey="change-prices">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h3 style={{ margin: 0 }}>Change prices: {pkg.name}</h3>
         <button type="button" className="btn" onClick={onClose}>Close</button>

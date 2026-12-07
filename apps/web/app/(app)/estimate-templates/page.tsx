@@ -84,7 +84,7 @@ function TemplateForm({ t, onDone }: { t: Template | null; onDone: () => void })
   const pkg = pkgs.data?.find((p) => p.id === packageId);
   const cents = (v: string) => Math.round((Number(v.replace(/[$,\s]/g, "")) || 0) * 100);
   return (
-    <form className="card stack" onSubmit={(e) => {
+    <form className="card stack" data-lkey="new-template" onSubmit={(e) => {
       e.preventDefault();
       act.run(async () => {
         const body = {

@@ -79,7 +79,7 @@ function CrewForm({ crew, onSaved, onCancel, onDeleted }: { crew: Crew | null; o
   const team = (staff.data ?? []).filter((e) => !isInactive(e.status) || members.includes(e.id) || e.id === leadId);
   const changedPeople = crew && (leadId !== (crew.leadId ?? "") || [...members].sort().join() !== crew.memberIds.filter((id) => id !== crew.leadId).sort().join());
   return (
-    <form className="card stack todo-form" onSubmit={(e) => {
+    <form className="card stack todo-form" data-lkey="new-crew" onSubmit={(e) => {
       e.preventDefault();
       save.run(async () => {
         const body = { name, color, leadId: leadId || null, memberIds: members, assetId: assetId || null, notes, active, dailyHours: Number(dailyHours) || 8, startTime: startTime || "08:00", updateOpenWorkOrders: !!changedPeople && updateOpen };
