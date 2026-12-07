@@ -3,7 +3,7 @@ import { join } from "node:path";
 import sanitizeHtml from "sanitize-html";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import {
-  TIPS_MAX, TIP_HIDDEN_BLOCKS, TIP_SEASONS, WEBSITE_SERVICES, designPictures, renderPageDesign, seasonOfDay, tipDesignFromHtml, tipInSeason, tipPictureId, tipSlug, tipText,
+  TIPS_MAX, TIP_HIDDEN_BLOCKS, TIP_SEASONS, WEBSITE_SERVICES, atTipWidth, designPictures, renderPageDesign, seasonOfDay, tipDesignFromHtml, tipInSeason, tipPictureId, tipSlug, tipText,
   type BlockType, type EmailDesign, type PagePicture, type SiteTip, type TipInput, type TipSeason, type WebsiteTip,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -83,7 +83,7 @@ export async function listTips(companyId: string): Promise<{ season: TipSeason; 
   const rows = await db.select({ t: websiteTips, first: employees.firstName, last: employees.lastName }).from(websiteTips)
     .leftJoin(employees, eq(employees.id, websiteTips.updatedById)).where(eq(websiteTips.companyId, companyId)).orderBy(asc(websiteTips.title));
   const tips = rows.map(({ t, first, last }): WebsiteTip => ({
-    id: t.id, slug: t.slug, title: t.title, summary: t.summary, body: t.body, design: t.design ?? tipDesignFromHtml(t.body), seasons: seasonsOf(t.seasons), service: t.service, published: t.published,
+    id: t.id, slug: t.slug, title: t.title, summary: t.summary, body: t.body, design: atTipWidth(t.design ?? tipDesignFromHtml(t.body)), seasons: seasonsOf(t.seasons), service: t.service, published: t.published,
     inSeason: tipInSeason(t.seasons, season), confirmNote: t.confirmNote, updatedAt: t.updatedAt.toISOString(), updatedBy: first ? `${first} ${last ?? ""}`.trim() : null,
   }));
   return { season, tips: [...tips.filter((t) => t.inSeason), ...tips.filter((t) => !t.inSeason)] };
@@ -142,7 +142,7 @@ export async function tipPictureFiles(companyId: string, tips: SiteTip[]): Promi
 
 /** A tip's design as saved: its words cleaned, and without the blocks a web page doesn't draw. */
 function cleanTipDesign(d: EmailDesign): EmailDesign {
-  const clean = cleanDesign(d);
+  const clean = atTipWidth(cleanDesign(d));
   return { ...clean, rows: clean.rows.map((r) => ({ ...r, columns: r.columns.map((c) => ({ ...c, blocks: c.blocks.filter((b) => !TIP_HIDDEN_BLOCKS.includes(b.type as BlockType)) })) })) };
 }
 

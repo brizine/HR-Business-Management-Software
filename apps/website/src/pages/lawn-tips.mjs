@@ -1,6 +1,5 @@
 import { html, raw, slug } from "../html.mjs";
-import { band, orText, phoneLink, servicePage, todo, towns } from "../parts.mjs";
-import { FORM_SERVICES } from "../services.mjs";
+import { band, orText, phoneLink, todo, towns } from "../parts.mjs";
 import { SEASON_NAMES, seasonOf } from "../site.mjs";
 
 /**
@@ -8,10 +7,11 @@ import { SEASON_NAMES, seasonOf } from "../site.mjs";
  * which seasons each is for and whether it shows. The build takes them from Crewdesk; when Crewdesk has not been
  * asked, or has never been given any, the site uses its own three (src/tips.json).
  *
- * The Lawn Tips page itself is the list of tips and nothing else: it carries no estimate form (the owner asked for
- * it to come off). Each tip's own page keeps Need a Quote? beside it, like a service page.
+ * The Lawn Tips pages carry no estimate form (the owner asked for it to come off, first from the list and then from
+ * the tips): the list is the tips alone, and a tip's own page is the tip alone, in the middle of the page with the
+ * width the form used to take. The phone's bottom bar still offers the Free Estimate page.
  *
- * A tip is { slug, title, summary, description?, service?, seasons, body, confirm? }. The body is the tip as HTML:
+ * A tip is { slug, title, summary, description?, seasons, body, confirm? } (Crewdesk may send a service too: unused now). The body is the tip as HTML:
  * plain headings, paragraphs, lists and links for the site's own, or what Crewdesk's builder drew (rows of blocks
  * with their own sizes, colours and pictures; the build brings the pictures into /tip-pictures/, see site.mjs).
  * Three fill-ins are replaced when the page is built:
@@ -55,7 +55,6 @@ const ordered = (tips, season) => [...tips.filter((t) => inSeason(t, season)), .
 export default function lawnTips(shared) {
   const tips = usable(shared.tips ?? []);
   const season = seasonOf(new Date());
-  const known = new Set(FORM_SERVICES.map((s) => s.key));
 
   const more = (ctx, t) => {
     const others = ordered(tips.filter((x) => x.slug !== t.slug), season).slice(0, 6);
@@ -92,11 +91,11 @@ ${band(ctx, { title: "Lawn Tips" })}
     h1: "Lawn Tips",
     crumb: plain(shared, t.title),
     trail,
-    body: (ctx) => servicePage(ctx, {
-      title: "Lawn Tips",
-      service: known.has(t.service) ? t.service : undefined,
-      copy: html`<h2>${plain(ctx, t.title)}</h2>${words(ctx, t.body)}${t.confirm ? todo(ctx, t.confirm) : ""}${more(ctx, t)}`,
-    }),
+    body: (ctx) => html`
+${band(ctx, { title: "Lawn Tips" })}
+<section class="sec"><div class="wrap tip-wrap copy" data-tip>
+  <h2>${plain(ctx, t.title)}</h2>${words(ctx, t.body)}${t.confirm ? todo(ctx, t.confirm) : ""}${more(ctx, t)}
+</div></section>`,
   });
 
   return [index, ...tips.map(page)];

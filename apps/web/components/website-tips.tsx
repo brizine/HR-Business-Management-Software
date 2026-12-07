@@ -2,7 +2,7 @@
 import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import {
-  TIPS_MAX, TIP_BLOCK_DEFAULTS, TIP_FILL_INS, TIP_HIDDEN_BLOCKS, TIP_SEASONS, TIP_SEASON_LABELS, TIP_SEASON_MONTHS, TIP_SUMMARY_MAX, TIP_SUMMARY_MIN, TIP_TITLE_MAX, WEBSITE_SERVICES,
+  TIPS_MAX, TIP_BLOCK_DEFAULTS, TIP_FILL_INS, TIP_HIDDEN_BLOCKS, TIP_SEASONS, TIP_SEASON_LABELS, TIP_SEASON_MONTHS, TIP_SUMMARY_MAX, TIP_SUMMARY_MIN, TIP_TITLE_MAX,
   designHasContent, emptyTipDesign, tipSeasonWords, tipSlug, tipWarnings, type EmailDesign, type TipSeason, type WebsiteTip,
 } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
@@ -14,9 +14,9 @@ import type { BuilderKit } from "./email-builder";
 const EmailBuilder = dynamic(() => import("./email-builder").then((m) => m.EmailBuilder), { ssr: false, loading: () => <div className="tip-builder-loading">Opening the builder…</div> });
 
 type Tips = { season: TipSeason; tips: WebsiteTip[] };
-type Draft = { id: string | null; title: string; summary: string; design: EmailDesign; seasons: TipSeason[]; service: string; published: boolean; slug: string; confirmNote: string | null };
-const blank = (season: TipSeason): Draft => ({ id: null, title: "", summary: "", design: emptyTipDesign(), seasons: [season], service: "", published: true, slug: "", confirmNote: null });
-const draftOf = (t: WebsiteTip): Draft => ({ id: t.id, title: t.title, summary: t.summary, design: t.design, seasons: t.seasons, service: t.service ?? "", published: t.published, slug: t.slug, confirmNote: t.confirmNote });
+type Draft = { id: string | null; title: string; summary: string; design: EmailDesign; seasons: TipSeason[]; published: boolean; slug: string; confirmNote: string | null };
+const blank = (season: TipSeason): Draft => ({ id: null, title: "", summary: "", design: emptyTipDesign(), seasons: [season], published: true, slug: "", confirmNote: null });
+const draftOf = (t: WebsiteTip): Draft => ({ id: t.id, title: t.title, summary: t.summary, design: t.design, seasons: t.seasons, published: t.published, slug: t.slug, confirmNote: t.confirmNote });
 
 /**
  * The builder as a lawn tip uses it: the blocks a web page can show (no raw HTML or email-only blocks), starting
@@ -36,7 +36,7 @@ const TIP_KIT: BuilderKit = {
  * Marketing → Website → Lawn Tips: the tips on the website's Lawn Tips page. The office builds each one here in
  * the same builder as its email templates (titles, paragraphs, lists, pictures, buttons, in rows and columns),
  * ticks the seasons it's for and decides whether it shows. The site puts the tips for the season of the day first
- * and gives each a page of its own.
+ * and gives each a page of its own: the tip alone, with no estimate form beside it.
  */
 export function SiteTips() {
   const list = useApi<Tips>("/website/tips");
@@ -143,12 +143,6 @@ function TipEditor({ start, season, onCancel, onDone }: { start: Draft; season: 
         </span>
       </div>
       <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
-        <label>The estimate form beside it is for
-          <select value={t.service} onChange={(e) => set({ service: e.target.value })}>
-            <option value="">Any service</option>
-            {WEBSITE_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-          </select>
-        </label>
         <label>Address on the site
           <span className="tip-address"><span className="muted">/lawn-tips/</span><input value={t.slug} maxLength={60} onChange={(e) => set({ slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, "-") })} placeholder={tipSlug(t.title) || "made-from-the-title"} aria-label="Address on the site" /><span className="muted">/</span></span>
         </label>
@@ -160,7 +154,7 @@ function TipEditor({ start, season, onCancel, onDone }: { start: Draft; season: 
       <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
         <div className="row">
           <button type="button" className="btn primary" disabled={save.busy || !t.title.trim() || !t.summary.trim() || !hasWords} onClick={() => save.run(async () => {
-            const body = { title: t.title, summary: t.summary, design: t.design, seasons: t.seasons, service: t.service || null, published: t.published, slug: t.slug || null };
+            const body = { title: t.title, summary: t.summary, design: t.design, seasons: t.seasons, published: t.published, slug: t.slug || null };
             if (fresh) await api("/website/tips", { body }); else await api(`/website/tips/${t.id}`, { method: "PUT", body });
             onDone(t.published ? `Saved. "${t.title}" is on the website's Lawn Tips page${t.seasons.includes(season) ? ", among this season's tips" : ""}. The preview shows it now.` : `Saved. "${t.title}" is hidden, so it isn't on the website.`);
           })}>{save.busy ? "Saving…" : fresh ? "Add the tip" : "Save the tip"}</button>

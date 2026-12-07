@@ -74,8 +74,13 @@ export const TIP_BLOCK_DEFAULTS: Partial<Record<BlockType, Props>> = {
 };
 /** The blocks a tip doesn't offer: raw HTML and the email-only ones (social icons, icon rows, a menu). */
 export const TIP_HIDDEN_BLOCKS = PAGE_HIDDEN_BLOCKS;
-/** How wide the tip is drawn in the builder: about the width the website gives a tip beside its estimate form. */
-export const TIP_DESIGN_WIDTH = 680;
+/**
+ * How wide the tip is drawn in the builder: about the width the website gives a tip (its page is the tip alone, in
+ * the middle, 928 wide on a computer; 900 is as wide as the builder draws).
+ */
+export const TIP_DESIGN_WIDTH = 900;
+/** A tip's design drawn at that width, whatever width it was first built at. */
+export const atTipWidth = (d: EmailDesign): EmailDesign => (d.p.width === TIP_DESIGN_WIDTH ? d : { ...d, p: { ...d.p, width: TIP_DESIGN_WIDTH } });
 export const emptyTipDesign = (): EmailDesign => ({ v: 1, p: { ...DESIGN_DEFAULTS, width: TIP_DESIGN_WIDTH, bg: "#ffffff" }, rows: [] });
 const tipBlock = (b: Block): Block => ({ ...b, p: { ...b.p, ...(TIP_BLOCK_DEFAULTS[b.type as BlockType] ?? {}) } });
 /**
@@ -100,7 +105,7 @@ export const tipSchema = z.object({
   /** The tip as plain formatted text: what is kept when there is no design. */
   body: z.string().trim().max(TIP_BODY_MAX, "That's longer than a tip can be").optional(),
   seasons: z.array(z.enum(TIP_SEASONS)).max(4).default([]).transform((s) => TIP_SEASONS.filter((x) => s.includes(x))),
-  /** The service the estimate form beside the tip is about; none for a general one. */
+  /** A service the tip is about. Not shown anywhere now: it used to pick the estimate form beside the tip, which has gone. */
   service: z.preprocess(blankToNull, z.enum(SERVICE_KEYS).nullable()).optional(),
   published: z.boolean().default(true),
   /** The tip's address on the site; left out, it is made from the title. */

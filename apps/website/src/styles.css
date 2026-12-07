@@ -262,6 +262,8 @@ form[id] { scroll-margin-top: 16px; }
 .cdp table { border-collapse: collapse; }
 @media (max-width: 700px) { .cdp-stack { display: block; } .cdp-stack > .cdp-col { width: 100% !important; } .cdp .cd-hide-m { display: none !important; } .cdp .cd-full-m { width: 100% !important; } }
 @media (min-width: 701px) { .cdp .cd-hide-d { display: none !important; } }
+/* A tip's own page: the tip alone, a little wider than the list (a tip may hold pictures side by side). */
+.tip-wrap { max-width: 960px; }
 .tip { margin-top: 22px; }
 .tip h3 { margin-bottom: 4px; }
 .tip p { margin-top: 0; }

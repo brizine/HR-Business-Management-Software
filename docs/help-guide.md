@@ -4079,7 +4079,8 @@ Saving a change here rebuilds the preview, so it is there when you next open it.
 ### Lawn Tips
 
 **Lawn Tips** is in the website's top menu, between Services and My Account. Its page lists your tips, each
-with a page of its own, and you build them at the bottom of **Marketing → Website**, under **Lawn Tips**, in
+with a page of its own. Neither carries an estimate form: the Lawn Tips page is the list alone, and a tip's page
+is the tip alone, set in the middle of the page (the phone's bottom bar still offers Free Estimate). You build them at the bottom of **Marketing → Website**, under **Lawn Tips**, in
 the same builder as your email templates, estimate layouts and invoices.
 
 - **The list** shows every tip with whether it's **On the website** or **Hidden**, the seasons it's for, and
@@ -4114,7 +4115,6 @@ the same builder as your email templates, estimate layouts and invoices.
     stays right when those change.
   - A tip written before the builder (the three the site came with) opens as blocks with the same words.
     HTML, Social, Icons and Menu blocks are for emails and aren't offered here.
-  - **The estimate form beside it is for:** the service the "Need a Quote?" form beside the tip records.
   - **Address on the site:** made from the title (/lawn-tips/when-to-water/). Leave it alone once a tip
     is on the site: changing it breaks links to the old address, Google's included.
   - **Show it on the website:** untick to hide a tip without losing it, such as a winter tip you'll want

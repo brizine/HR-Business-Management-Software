@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  PAGE_DESIGN_CSS, TIP_BLOCK_DEFAULTS, TIP_FILL_INS, TIP_HIDDEN_BLOCKS, TIP_SUMMARY_MAX, emptyTipDesign, newBlock, newRow, pageHref, renderPageDesign, seasonOfDay, seasonOfMonth,
+  PAGE_DESIGN_CSS, TIP_BLOCK_DEFAULTS, TIP_FILL_INS, TIP_HIDDEN_BLOCKS, TIP_SUMMARY_MAX, atTipWidth, emptyTipDesign, newBlock, newRow, pageHref, renderPageDesign, seasonOfDay, seasonOfMonth,
   tipDesignFromHtml, tipInSeason, tipPictureId, tipSchema, tipSeasonWords, tipSlug, tipText, tipWarnings, type Block, type BlockType, type EmailDesign,
 } from "../src";
 
@@ -143,7 +143,12 @@ describe("a tip built in the builder", () => {
     expect(blocks.map((b) => b.p.level).filter(Boolean)).toEqual(["h2", "h2"]);
     expect(blocks[1].p).toMatchObject({ html: '<p>Early. <a href="/eco-lawn-service/">Our program</a>.</p><p>Often.</p>', size: 16, lineHeight: 1.75, color: "#666666", padLeft: 0, padRight: 0 });
     expect(d.rows).toHaveLength(1);
-    expect(d.p.width).toBe(680);
+    expect(d.p.width).toBe(900);
+    // A tip built when the builder drew tips narrower opens at today's width, its blocks untouched.
+    const older = { ...d, p: { ...d.p, width: 680 } };
+    expect(atTipWidth(older).p.width).toBe(900);
+    expect(atTipWidth(older).rows).toBe(older.rows);
+    expect(atTipWidth(d)).toBe(d);
     // Drawn again, the words and the heading's place are what they were.
     const html = page(d);
     expect(html).toMatch(/<h3 [^>]*>When<\/h3>/);
