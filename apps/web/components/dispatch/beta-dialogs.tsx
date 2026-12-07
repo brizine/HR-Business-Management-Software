@@ -8,6 +8,7 @@ import {
   type Board, type DEvent,
 } from "./data";
 import { Check, Dialog, Ico, MenuItem, MiniCal, Pop, anchorOf } from "./beta-parts";
+import { PropertyPhotos } from "@/components/field-notes";
 
 /* The beta board's windows and panels: assign, reschedule, waiting list, delete, skip; the status pill; an event's menu; the Work View. */
 
@@ -209,6 +210,13 @@ export function NotesThread({ e, onAdded }: { e: DEvent; onAdded: (notes: DEvent
 }
 
 /** The yellow notepad by an event's name: its dispatch notes, and a box to add one. */
+/** A mark on a stop that has a note from the field nobody has read yet. */
+export function FieldNoteMark({ e }: { e: DEvent }) {
+  const n = e.fieldNotes?.length ?? 0;
+  if (!n) return null;
+  return <span className="dx-field-mark" title={`${n} note${n === 1 ? "" : "s"} from the field, not read yet: ${e.fieldNotes![0].body.slice(0, 120)}`} aria-label={`${n} unread note${n === 1 ? "" : "s"} from the field`} data-field-mark>✎{n > 1 ? n : ""}</span>;
+}
+
 export function NotesButton({ e, onAdded }: { e: DEvent; onAdded: (notes: DEvent["dispatchNotes"]) => void }) {
   const [at, setAt] = useState<ReturnType<typeof anchorOf> | null>(null);
   if (!e.dispatchNotes.length) return null;
@@ -272,6 +280,15 @@ export function WorkView({ e, board, today, tags, onClose, onStep, onStatus, onA
           {placeTags.length > 0 && <li data-property-tags><Ico name="pin" /> <span className="dx-muted">Property:</span> {placeTags.map((t) => <span key={t.id} className="dx-chip">{t.name}</span>)}</li>}
         </ul>
 
+        {(e.fieldNotes?.length ?? 0) > 0 && (
+          <div className="dx-field-notes" data-field-notes>
+            <h3>From the Field <span className="dx-count">{e.fieldNotes!.length}</span></h3>
+            {e.fieldNotes!.map((n) => (
+              <p key={n.id} className="dx-work-text"><span className="dx-muted">{[n.by, new Date(n.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), n.scope === "property" ? "for every visit here" : null].filter(Boolean).join(" · ")}</span><br />{n.body}</p>
+            ))}
+            <p className="dx-muted">Not read yet. <Link className="dx-link" href="/field-notes">Notes from the Field →</Link></p>
+          </div>
+        )}
         <h3>Notes</h3>
         <div className="dx-work-notes">
           <div className="dx-tabs" role="tablist">
@@ -295,6 +312,12 @@ export function WorkView({ e, board, today, tags, onClose, onStep, onStatus, onA
 
         <h3>Media</h3>
         <p className="dx-muted">{e.fileCount ? `${e.fileCount} photo${e.fileCount === 1 ? "" : "s"} or file${e.fileCount === 1 ? "" : "s"}.` : "No photos or files yet."} <Link className="dx-link" href={eventHref(e)}>{e.kind === "visit" ? "Open the work order" : "Open the to-do"} →</Link></p>
+        {e.kind === "visit" && e.propertyId && (
+          <>
+            <h3>Photos at This Property</h3>
+            {e.propertyPhotos ? <PropertyPhotos propertyId={e.propertyId} strip /> : <p className="dx-muted" data-property-photos>No photos at this property yet.</p>}
+          </>
+        )}
         {e.kind === "visit" && <p className="dx-muted dx-work-foot">Custom fields and visit forms are on the work order's own page.</p>}
       </div>
       <Pop at={menu} onClose={() => setMenu(null)} width={200} align="right">

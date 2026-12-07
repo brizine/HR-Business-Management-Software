@@ -3,12 +3,13 @@ import { router } from "expo-router";
 import { Alert, Linking, Platform, Pressable, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
-import { PHOTO_LABELS, PHOTO_LABEL_NAMES, formatTodoTime, type PhotoLabel } from "@crewdesk/shared";
+import { FIELD_NOTE_SCOPES, FIELD_NOTE_SCOPE_LABELS, PHOTO_LABELS, PHOTO_LABEL_NAMES, formatTodoTime, type FieldNoteScope, type PhotoLabel } from "@crewdesk/shared";
 import { WEB_URL, api } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { CustomLines, useCustomFieldDefs } from "./custom-values";
 import { ChemicalsStep, type ChemicalOptions } from "./chemicals-step";
 import { VisitFormLines } from "./visit-forms";
+import { Chips } from "./chips";
 import { Badge, Button, Card, Divider, Input, Row, Txt, useTheme } from "./ui";
 
 const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
@@ -50,6 +51,8 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
   const [writing, setWriting] = useState<{ id: string; kind: "complete" | "skip"; text: string } | null>(null);
   /** A chemical work order being completed: its chemicals step. */
   const [chem, setChem] = useState<{ id: string; options: ChemicalOptions } | null>(null);
+  /** A note for the office being written on a stop: its words, and whether it's about this visit or every visit here. */
+  const [noteFor, setNoteFor] = useState<{ id: string; text: string; scope: FieldNoteScope } | null>(null);
   /** A photo being added to a work order: what it shows (blank until the tech picks one, and it can stay blank). */
   const [photoFor, setPhotoFor] = useState<{ id: string; label: PhotoLabel | null } | null>(null);
 
@@ -91,6 +94,18 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
       setPhotoFor(null);
       await list.reload();
     } catch (e) { Alert.alert("Couldn't add the photo", (e as Error).message); }
+    setBusy(null);
+  };
+
+  /** A note for the office from this stop. Only the office reads it: it never goes to the customer. */
+  const sendNote = async () => {
+    if (!noteFor || !noteFor.text.trim()) return;
+    setBusy(noteFor.id);
+    try {
+      await api(`/visits/${noteFor.id}/field-notes`, { method: "POST", body: { body: noteFor.text.trim(), scope: noteFor.scope } });
+      setNoteFor(null);
+      await list.reload();
+    } catch (e) { Alert.alert("The note didn't go", `${(e as Error).message}\n\nIt's still in the box: try again when you have a signal.`); }
     setBusy(null);
   };
 
@@ -185,8 +200,29 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
               ))}
               {v.budgetedHours ? <Txt muted>{v.budgetedHours} h budgeted</Txt> : null}
               {v.fileCount ? <Txt muted>📎 {v.fileCount} photo{v.fileCount === 1 ? "" : "s"} or document{v.fileCount === 1 ? "" : "s"}</Txt> : null}
+              {p?.photoCount ? (
+                <Pressable onPress={() => router.push({ pathname: "/property-photos/[id]", params: { id: p.id, address: p.address } } as never)} accessibilityRole="link" accessibilityLabel={`Photos at ${p.address}`}>
+                  <Txt style={{ color: t.primary }}>{`Photos at this property (${p.photoCount}) →`}</Txt>
+                </Pressable>
+              ) : null}
+              {(v.fieldNotes ?? []).map((n: { id: string; body: string; scope: FieldNoteScope; at: string; reviewed: boolean; shared: boolean }) => (
+                <Txt key={n.id} muted>Your note for the office ({FIELD_NOTE_SCOPE_LABELS[n.scope].toLowerCase()}{n.shared ? ", now in the property's notes" : n.reviewed ? ", read" : ", sent"}): {n.body}</Txt>
+              ))}
             </View>
             <VisitFormLines visitId={v.id} forms={v.forms} onChanged={list.reload} />
+            {noteFor && noteFor.id === v.id ? (
+              <View style={{ gap: 6 }}>
+                <Input label="Note for the office" value={noteFor.text} multiline onChangeText={(text) => setNoteFor({ ...noteFor, text })} placeholder="Gate latch is broken; grubs along the back fence" />
+                {p ? <Chips label="What the note is about" value={noteFor.scope} onChange={(scope) => setNoteFor({ ...noteFor, scope })} options={FIELD_NOTE_SCOPES.map((s) => ({ value: s, label: FIELD_NOTE_SCOPE_LABELS[s] }))} /> : null}
+                <Txt muted style={{ fontSize: 12 }}>Only the office sees this. It never goes to the customer.{noteFor.scope === "property" ? " The office reads it first, then can add it to this property's notes for every tech." : ""}</Txt>
+                <Row>
+                  <View style={{ flex: 1 }}><Button title="Send to the office" busy={busy === v.id} disabled={!noteFor.text.trim()} onPress={sendNote} /></View>
+                  <View style={{ flex: 1 }}><Button title="Cancel" kind="secondary" onPress={() => setNoteFor(null)} /></View>
+                </Row>
+              </View>
+            ) : (
+              <Button title="Note for the office" kind="secondary" onPress={() => setNoteFor({ id: v.id, text: "", scope: "visit" })} />
+            )}
             {photoFor && photoFor.id === v.id ? (
               <View style={{ gap: 6 }}>
                 <Txt muted>What does the photo show? (optional)</Txt>

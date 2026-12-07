@@ -2,11 +2,12 @@ import { hasChemicalAccess } from "../lib/chemicalAccess";
 import { noticeAfterComplete } from "../lib/chemicalNotices";
 import { randomUUID } from "node:crypto";
 import { fileView, sendStored, storeUploadWith } from "../lib/attachments";
+import { addFieldNote, notesByVisit, photoCountByProperty } from "../lib/fieldNotes";
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, lte, max, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
-  INACTIVE_STATUSES, PHOTO_LABELS, VISIT_FILES_MAX, VISIT_STATUS_LABELS, isPhotoLabel, contactWays, customerName, eventKey, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
+  INACTIVE_STATUSES, PHOTO_LABELS, VISIT_FILES_MAX, VISIT_STATUS_LABELS, fieldNoteSchema, isPhotoLabel, contactWays, customerName, eventKey, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
   cleanFormAnswers, cleanFormSignatures, formAnswersSchema, formChanges, formFields, isImageType, isSigned, missingRequired,
   visitCompleteSchema, visitLineHours, visitNumber, visitSchema, visitSkipSchema, visitTotal, visitUpdateSchema,
   describeVisitRule, legacyVisitRule, normalizeRule, seriesDates, visitSeriesChangeSchema, visitSeriesDateSchema, type VisitTemplate,
@@ -94,6 +95,10 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
   const omwOn = rows.some((v) => v.status === "open" && v.date === today) ? await onMyWayOn(req.user.companyId) : false;
   const [{ tz }] = await db.select({ tz: companies.timezone }).from(companies).where(eq(companies.id, req.user.companyId));
   const notes = await crewNotes(rows, today);
+  // Notes from the field: the office sees every one on a work order; a tech sees their own (so they know it went).
+  const fromField = await notesByVisit(ids);
+  const seesAllNotes = canManageVisits(req);
+  const photoCounts = await photoCountByProperty(propIds);
   // The packages of the ones on hold: whether each is still paused.
   const heldOf = [...new Set(rows.map((v) => (v.status === "held" ? v.propertyPackageId : null)).filter((x): x is string => !!x))];
   const heldWith = heldOf.length ? await db.select({ id: propertyPackages.id, name: propertyPackages.packageName, status: propertyPackages.status }).from(propertyPackages).where(inArray(propertyPackages.id, heldOf)) : [];
@@ -124,7 +129,9 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
       canOnMyWay: omwOn && v.status === "open" && v.date === today && !onTheWayFor(v, tz),
       property: p ? { id: p.id, name: p.name, address: formatAddress(p), gateCode: p.gateCode, pets: p.pets, accessNotes: p.accessNotes, lawnSqFt: p.lawnSqFt, frontSqFt: p.frontSqFt, backSqFt: p.backSqFt, otherSqFt: p.otherSqFt, lat: p.lat, lng: p.lng, custom: p.custom, contacts: contacts.filter((k) => k.propertyId === p.id).map(({ propertyId: _p, ...k }) => k),
         /** The property's own tags (beside the work order's), and whether it has a measured picture of its lawn to open. */
-        tags: (p.tagIds ?? []).map((id) => tagRows.find((t) => t.id === id)).filter((t): t is { id: string; name: string; color: string } => !!t), hasLawnPicture: !!p.measurementId } : null,
+        tags: (p.tagIds ?? []).map((id) => tagRows.find((t) => t.id === id)).filter((t): t is { id: string; name: string; color: string } => !!t), hasLawnPicture: !!p.measurementId,
+        /** Photos from every work order at this property (its gallery). */
+        photoCount: photoCounts.get(p.id) ?? 0 } : null,
       // `billedTo`: who the invoice went to when that isn't the work order's customer (the bill-to on the service date).
       invoice: i ? { id: i.id, number: i.number, status: i.status, billedTo: showPrices && i.status !== "void" && i.customerId !== v.customerId ? { id: i.customerId, name: customerName(i) } : null } : null,
       crew: cr.find((x) => x.id === v.crewId) ?? null,
@@ -132,6 +139,7 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
       /** Its visit forms, and whether each has been submitted. */
       forms: forms.get(v.id) ?? [],
       techNotes: notes.get(v.id) ?? [],
+      fieldNotes: (fromField.get(v.id) ?? []).filter((n) => seesAllNotes || n.byId === req.user.sub).map(({ byId: _b, ...n }) => n),
       tags: (v.tagIds ?? []).map((id) => tagRows.find((t) => t.id === id)).filter((t): t is { id: string; name: string; color: string } => !!t),
       invoiced: invoicesItself ? !!i && i.status !== "void" : null,
       trackedMinutes: minutesBetween(v.startedAt, v.completedAt),
@@ -842,6 +850,15 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = await db.select({ f: visitFiles, first: employees.firstName, last: employees.lastName }).from(visitFiles)
       .leftJoin(employees, eq(employees.id, visitFiles.uploadedById)).where(eq(visitFiles.visitId, v.id)).orderBy(asc(visitFiles.createdAt));
     return rows.map((r) => ({ ...fileView(r.f, r.first ? `${r.first} ${r.last}` : null), label: r.f.label }));
+  });
+
+  /**
+   * A note for the office from this stop: about this visit, or about every visit at the property. Only the office
+   * reads it; nothing a customer sees carries it.
+   */
+  app.post<{ Params: { id: string } }>("/:id/field-notes", async (req) => {
+    const v = await crewAction(req, req.params.id);
+    return addFieldNote(v, parse(fieldNoteSchema, req.body), req.user.sub);
   });
 
   /** multipart/form-data: an optional "caption" and "label", then "file" (a photo, PDF or short video, up to 25 MB). */

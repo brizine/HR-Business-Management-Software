@@ -786,6 +786,12 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     becomes this property's image and its sizes go onto the property; **Back to the property** returns you.
     Once a property has an image, the crew can open it from the stop in the phone app (**Lawn picture →**), with
     the property's sizes above it.
+  - **Photos:** near the bottom of the page, every photo and short video from the property's work orders in one
+    place, newest first (the newest 200). Each tile says which work order and day it's from and, when it has
+    one, its label; buttons above show one kind at a time. Click one to see it full size, with its caption and a
+    link to its work order. Photos are added on work orders, not here. A tech with a work order at the property
+    sees the same photos in the phone app; a tech with none there can't. On New Dispatch, a stop's Work View
+    shows the newest six under **Photos at This Property**, with a link to the rest.
   - **Folding:** the Property Pin Location and the Property Measurement Image each fold away to one line, to
     leave room for the rest of the page. Click the heading (the small arrow) to open or fold one. Each starts
     folded; your browser remembers how you last left each one and shows it that way on every property.
@@ -2930,6 +2936,22 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
     photo and click a label under **What it shows** to set it, change it, or click it again to clear it. The
     label shows on the photo's tile, and once any photo has one, buttons above the photos show just that kind
     ("Problem · 2"), so the ones a tech flagged are quick to find.
+- **Notes from the Field** (Schedule → Notes from the Field): what a tech tells the office from a stop in the
+  phone app (**Note for the office**). They're for the office only: nothing a customer sees carries them. (The
+  notes typed at **Completed** are different: a customer's service summary can include those, if you chose that.)
+  - A note is about **This visit** ("customer asked about grubs, might want a quote") or **Every visit here**
+    ("big dog, knock first"). The people who run the schedule get a notification when one arrives.
+  - **To read** lists the ones nobody has dealt with, newest first, with who wrote it, when, the work order, the
+    property and the customer. **Mark read** moves it to **Read** (**Not read yet** moves it back).
+  - **Add to the property's notes…** is how a note reaches later techs. A box opens with the tech's words for
+    you to reword for the next tech; saving puts it on the end of the property's **Access notes**, which show
+    on every stop there in the phone app and on dispatch, and marks the note read. Nothing a tech writes shows
+    to other techs until you do this, so a note about the customer stays with the office. A note can be added
+    once; after that, edit the property's notes on its page.
+  - **Where else they show:** a work order with notes has a **Notes from the Field** box (with **Mark read**).
+    On New Dispatch a stop with an unread note has a yellow ✎ beside its name (hover to read it), and its Work
+    View shows the note under **From the Field** until it's read. The tech who wrote one sees it under the stop
+    in the app, as sent, read, or now in the property's notes.
 - **Visit forms** (like Homeworks'): checklists and sign-offs the crew fills in on the work order. Pick them in the
   **Visit Forms** box when making or editing a work order (forms tied to a service are picked when that service is
   added); they're listed on the work order with whether each has been submitted. A form can be set so the work
@@ -4090,7 +4112,11 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   itself (a dog, a locked gate). When the office has put a measurement on the property, **Lawn picture →** under
   the address opens it in the phone's browser: the lawn's outlines over the aerial photo, with the front, back
   and total square feet. Pinch to zoom and drag to move. The link works for 15 minutes, with no sign-in; tap it
-  again on the stop for a fresh one. When the office has
+  again on the stop for a fresh one. **Note for the office** opens a box to tell the office something from the stop:
+  type it, choose **This visit** or **Every visit here**, and **Send to the office**. Only the office sees it; it
+  never goes to the customer. Your own notes show under the stop as sent, read, or added to the property's notes.
+  **Photos at this property (N) →** opens every photo from the work orders there, newest first, with buttons to
+  show just one kind (Problem, Before…); tap a photo to see it full screen with its work order and caption. When the office has
   switched it on, each of today's stops also has **On my way**: tap it as you set off and the customer is told you're
   on the way; a box says who was told (or that they prefer a call, with the number). Completing a chemical
   work order asks what was applied; each product there has a **📄 Label** link when its label is on file.

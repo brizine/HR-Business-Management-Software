@@ -19,7 +19,7 @@ import { DispatchMap, type MapFlag, type MapHandle, type MapLine, type MapPin } 
 import { useMapWindow, useShared, type LinkMessage, type WindowRole } from "./map-window";
 import { Check, Dialog, Ico, MenuItem, MiniCal, Pop, Seg, Toasts, anchorOf, useToasts } from "./beta-parts";
 import {
-  AssignDialog, ConfirmDialog, EventMenu, NotesButton, RescheduleDialog, SkipDialog, StatusPill, TypeIcon, WaitlistDialog, WorkView, pad2, type EventAction,
+  AssignDialog, ConfirmDialog, EventMenu, FieldNoteMark, NotesButton, RescheduleDialog, SkipDialog, StatusPill, TypeIcon, WaitlistDialog, WorkView, pad2, type EventAction,
 } from "./beta-dialogs";
 import { FutureDialog, RouteBanner, RouteFooter, RouteList, useRouteDraft, type Draft, type PointChoice } from "./beta-route";
 import { AreasPanel, PrintDialog, SettingsDialog, WaitlistPanel, type PrintKind } from "./beta-more";
@@ -388,7 +388,7 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
     switch (key) {
       case "stop": return <span className={`dx-stop${e.route ? " routed" : ""}`}>{e.route ? pad2(e.route.order) : "00"}</span>;
       case "type": return <TypeIcon kind={e.kind} />;
-      case "name": return <span className="dx-name"><span className="dx-name-text" title={e.title}>{e.title}</span><NotesButton e={e} onAdded={() => reload()} /></span>;
+      case "name": return <span className="dx-name"><span className="dx-name-text" title={e.title}>{e.title}</span><FieldNoteMark e={e} /><NotesButton e={e} onAdded={() => reload()} /></span>;
       case "status": return <span className="dx-cell-status"><StatusPill e={e} onPick={(s) => askStatus([e], s)} /></span>;
       case "finished": return e.finishedAt ? <span>{new Date(e.finishedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}{e.skipReason ? <small className="dx-sub">{e.skipReason}</small> : null}</span> : <span className="dx-muted">—</span>;
       case "frequency": return <span className="dx-freq" title={e.frequency ?? undefined}>{e.frequency ?? "Single visit"}</span>;
@@ -448,7 +448,7 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
         onClick={(ev) => pick(e.key, ev)} onDoubleClick={() => setViewing(e.key)} onContextMenu={(ev) => { ev.preventDefault(); setEventMenu({ key: e.key, at: { x: ev.clientX, y: ev.clientY }, withView: true }); }}>
         <span className="dx-card-bar" style={{ background: showDots ? (c.length > 1 ? `linear-gradient(180deg, ${c[0]} 50%, ${c[1]} 50%)` : c[0]) : undefined }} />
         <div className="dx-card-body">
-          <div className="dx-card-title">{e.route && <span className="dx-stop routed small">{pad2(e.route.order)}</span>}<span>{e.title}</span><NotesButton e={e} onAdded={() => reload()} /></div>
+          <div className="dx-card-title">{e.route && <span className="dx-stop routed small">{pad2(e.route.order)}</span>}<span>{e.title}</span><FieldNoteMark e={e} /><NotesButton e={e} onAdded={() => reload()} /></div>
           {e.startTime && <div className="dx-card-line"><Ico name="clock" size={12} />{time12(e.startTime)}{!oneDay ? ` · ${monthDay(e.date)}` : ""}</div>}
           {!e.startTime && !oneDay && <div className="dx-card-line"><Ico name="calendar" size={12} />{monthDay(e.date)}</div>}
           {on("location") && e.location && <div className="dx-card-line"><Ico name="pin" size={12} /><span>{e.location.address}</span></div>}

@@ -4362,6 +4362,33 @@ export const techNoteViews = pgTable(
   (t) => [primaryKey({ columns: [t.noteId, t.visitId, t.employeeId] }), index("tech_note_views_visit_idx").on(t.visitId)],
 );
 
+/**
+ * Notes from the field: what a tech tells the office from a stop (lib: shared/fieldNotes). Office-only: nothing a
+ * customer sees reads this table. "property" notes are about every visit there; the office reads one first and can
+ * then put it in the property's notes.
+ */
+export const fieldNotes = pgTable(
+  "field_notes",
+  {
+    id: id(),
+    companyId: companyId(),
+    /** The stop it was written on. */
+    visitId: uuid("visit_id").references(() => visits.id, { onDelete: "set null" }),
+    propertyId: uuid("property_id").references(() => properties.id, { onDelete: "set null" }),
+    customerId: uuid("customer_id").references(() => customers.id, { onDelete: "set null" }),
+    /** "visit": about this visit. "property": about every visit at the property. */
+    scope: text("scope").notNull().default("visit"),
+    body: text("body").notNull(),
+    createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewedById: uuid("reviewed_by_id").references(() => employees.id, { onDelete: "set null" }),
+    /** When the office put it in the property's notes. */
+    sharedAt: timestamp("shared_at", { withTimezone: true }),
+  },
+  (t) => [index("field_notes_company_idx").on(t.companyId, t.reviewedAt, t.createdAt), index("field_notes_visit_idx").on(t.visitId), index("field_notes_property_idx").on(t.propertyId)],
+);
+
 /* ───────────── Claude (and other AI assistants) connected with OAuth ───────────── */
 
 /**

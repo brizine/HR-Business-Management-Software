@@ -3365,3 +3365,12 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .lawn-sizes { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; margin: 0; }
 .lawn-sizes dt { color: var(--muted); display: inline; margin-right: 4px; }
 .lawn-sizes dd { display: inline; margin: 0; font-weight: 600; }
+
+/* Notes from the field on a dispatch stop, and a row of the newest photos at its property. */
+.dx-field-mark { display: inline-flex; align-items: center; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: #fdf6b2; color: #723b13; font-size: 11px; font-weight: 700; line-height: 16px; flex: none; }
+.dx-field-notes { border: 1px solid #f3d68a; background: #fffbea; border-radius: 8px; padding: 2px 10px 6px; margin-bottom: 10px; }
+.dx-field-notes .dx-count { display: inline-block; padding: 0 6px; border-radius: 999px; background: #723b13; color: #fff; font-size: 11px; vertical-align: 1px; }
+.file-grid.strip { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.file-grid.strip .file-tile img, .file-grid.strip .file-icon { height: 64px; }
+.file-grid.strip .file-cap { font-size: 11px; padding: 0 5px 4px; }
+.field-note .badge.warn { margin-right: 2px; }

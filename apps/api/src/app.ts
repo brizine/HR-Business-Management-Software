@@ -82,6 +82,7 @@ import chemicalTrackingRoutes from "./routes/chemicalTracking";
 import chemicalRecordRoutes from "./routes/chemicalRecords";
 import productLabelRoutes, { productLabelViewRoutes } from "./routes/productLabels";
 import lawnPictureRoutes, { lawnPictureViewRoutes } from "./routes/lawnPicture";
+import fieldNoteRoutes, { propertyPhotoRoutes } from "./routes/fieldNotes";
 import invoiceRoutes from "./routes/invoices";
 import invoiceLayoutRoutes from "./routes/invoiceLayout";
 import creditRoutes from "./routes/credits";
@@ -243,6 +244,8 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(chemicalRecordRoutes, { prefix: "/chemical-records" });
   await app.register(productLabelViewRoutes, { prefix: "/product-labels/view" });
   await app.register(lawnPictureRoutes, { prefix: "/lawn-picture" });
+  await app.register(fieldNoteRoutes, { prefix: "/field-notes" });
+  await app.register(propertyPhotoRoutes, { prefix: "/property-photos" });
   await app.register(lawnPictureViewRoutes, { prefix: "/public/lawn" });
   await app.register(productLabelRoutes, { prefix: "/product-labels" });
   await app.register(chemicalTrackingRoutes, { prefix: "/chemical-tracking" });

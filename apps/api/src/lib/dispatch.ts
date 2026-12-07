@@ -9,6 +9,7 @@ import {
   visitAssignees, visitDispatchNotes, visitFiles, visitLines, visits,
 } from "../db/schema";
 import { crewStart, rememberRouteStart } from "./crewDays";
+import { notesByVisit, photoCountByProperty } from "./fieldNotes";
 import type { Tx } from "./crm";
 import { HttpError } from "./errors";
 import { geocode } from "./geocode";
@@ -128,6 +129,10 @@ export type DispatchEvent = {
   services: { id: string | null; name: string; quantity: number }[];
   notes: string | null; propertyNotes: string | null;
   dispatchNotes: { id: string; body: string; by: string | null; at: string }[];
+  /** Notes techs sent the office from this stop that nobody has read yet. */
+  fieldNotes: { id: string; body: string; by: string | null; at: string; scope: string }[];
+  /** Photos from every work order at its property. */
+  propertyPhotos: number;
   fileCount: number; tagIds: string[]; /** The property's own tags. */ propertyTagIds: string[]; priority: string; windowStart: string | null; windowEnd: string | null;
   custom: Record<string, unknown>;
   route: { id: string; order: number; locked: boolean } | null;
@@ -202,6 +207,8 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
     const notes = await db.select({ n: visitDispatchNotes, firstName: employees.firstName, lastName: employees.lastName }).from(visitDispatchNotes).leftJoin(employees, eq(employees.id, visitDispatchNotes.authorId))
       .where(inArray(visitDispatchNotes.visitId, visitIds)).orderBy(asc(visitDispatchNotes.createdAt));
     const files = new Map((await db.select({ id: visitFiles.visitId, n: sql<number>`count(*)::int` }).from(visitFiles).where(inArray(visitFiles.visitId, visitIds)).groupBy(visitFiles.visitId)).map((r) => [r.id, r.n]));
+    const fromField = await notesByVisit(visitIds);
+    const galleries = await photoCountByProperty(propIds);
     for (const v of visitRows) {
       const p = v.propertyId ? props.get(v.propertyId) : undefined;
       const c = custs.get(v.customerId);
@@ -230,6 +237,8 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         services: lines.filter((l) => l.visitId === v.id).map((l) => ({ id: l.serviceTypeId, name: l.description, quantity: l.quantity })),
         notes: v.notes, propertyNotes: [p?.gateCode ? `Gate code: ${p.gateCode}` : null, p?.accessNotes, p?.notes].filter(Boolean).join("\n") || null,
         dispatchNotes: notes.filter((n) => n.n.visitId === v.id).map((n) => ({ id: n.n.id, body: n.n.body, by: n.firstName ? `${n.firstName} ${n.lastName}` : null, at: n.n.createdAt.toISOString() })),
+        fieldNotes: (fromField.get(v.id) ?? []).filter((n) => !n.reviewed).map((n) => ({ id: n.id, body: n.body, by: n.by, at: n.at, scope: n.scope })),
+        propertyPhotos: p ? galleries.get(p.id) ?? 0 : 0,
         fileCount: files.get(v.id) ?? 0, tagIds: v.tagIds ?? [], propertyTagIds: p?.tagIds ?? [], priority: v.priority, windowStart: v.windowStart, windowEnd: v.windowEnd,
         custom: (v.custom ?? {}) as Record<string, unknown>,
         route: o.routeOf.get(key) ?? null,
@@ -263,6 +272,7 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         frequency: t.seriesId ? "Repeats" : null, seriesId: t.seriesId,
         services: [], notes: t.notes, propertyNotes: [p?.gateCode ? `Gate code: ${p.gateCode}` : null, p?.accessNotes, p?.notes].filter(Boolean).join("\n") || null,
         dispatchNotes: notes.filter((n) => n.n.todoId === t.id).map((n) => ({ id: n.n.id, body: n.n.body, by: n.firstName ? `${n.firstName} ${n.lastName}` : null, at: n.n.createdAt.toISOString() })),
+        fieldNotes: [], propertyPhotos: 0,
         fileCount: files.get(t.id) ?? 0, tagIds: [], propertyTagIds: [], priority: "normal", windowStart: null, windowEnd: null,
         custom: (t.custom ?? {}) as Record<string, unknown>,
         route: o.routeOf.get(key) ?? null,

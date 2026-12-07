@@ -11,6 +11,7 @@ import { ErrorBox, PageHead } from "@/components/ui";
 import { CrewButtons, VisitForm, VisitStatus, VisitTags, crewNames, trackedLabel, visitWhen, type Visit } from "@/components/visits";
 import { TechNotesBox, TechNotesList } from "@/components/tech-notes";
 import { VisitFiles } from "@/components/visit-files";
+import { VisitFieldNotes } from "@/components/field-notes";
 import { areaSummary, useSizes } from "@/components/line-area";
 import { WorkOrderForms } from "@/components/visit-forms";
 import { useAuth } from "@/lib/auth";
@@ -18,7 +19,11 @@ import { CustomFacts, CustomFieldsCard } from "@/components/custom-fields";
 import { SeriesBox, type SeriesInfo } from "@/components/visit-series";
 import { BringBackPicker } from "@/components/bring-back";
 
-type Detail = Visit & { seriesLeft: number; series: SeriesInfo | null; today: string; canManage: boolean; isCrew: boolean };
+type Detail = Visit & {
+  seriesLeft: number; series: SeriesInfo | null; today: string; canManage: boolean; isCrew: boolean;
+  /** Notes its crew sent the office from this stop (the office sees all; a tech their own). */
+  fieldNotes?: { id: string; body: string; scope: "visit" | "property"; by: string | null; at: string; reviewed: boolean; shared: boolean }[];
+};
 
 export default function WorkOrder({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -179,6 +184,7 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
           </div>
         </div>
       )}
+      {!editing && !!v.fieldNotes?.length && <div style={{ marginTop: 16 }}><VisitFieldNotes notes={v.fieldNotes} canReview={v.canManage} onChanged={data.reload} /></div>}
       {!editing && v.canManage && <div style={{ marginTop: 16 }}><TechNotesBox visitId={v.id} /></div>}
       {!editing && v.series && <div style={{ marginTop: 16 }}><SeriesBox series={v.series} visitId={v.id} visitDate={v.date} today={v.today} canManage={v.canManage} onChanged={data.reload} /></div>}
       {!editing && !!v.forms?.length && <div style={{ marginTop: 16 }}><WorkOrderForms visitId={v.id} forms={v.forms} onChanged={data.reload} /></div>}

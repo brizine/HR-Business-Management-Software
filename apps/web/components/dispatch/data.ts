@@ -29,6 +29,10 @@ export type DEvent = {
   services: { id: string | null; name: string; quantity: number }[];
   notes: string | null; propertyNotes: string | null;
   dispatchNotes: { id: string; body: string; by: string | null; at: string }[];
+  /** Notes techs sent the office from this stop that nobody has read yet. */
+  fieldNotes?: { id: string; body: string; by: string | null; at: string; scope: string }[];
+  /** Photos from every work order at its property. */
+  propertyPhotos?: number;
   fileCount: number; tagIds: string[]; /** The property's own tags. */ propertyTagIds?: string[]; priority: string; windowStart: string | null; windowEnd: string | null;
   custom: Record<string, unknown>;
   route: { id: string; order: number; locked: boolean } | null;

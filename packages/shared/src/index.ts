@@ -65,6 +65,7 @@ export * from "./logo";
 export * from "./levelBilling";
 export * from "./treatedArea";
 export * from "./techNotes";
+export * from "./fieldNotes";
 export * from "./kpi";
 export * from "./openApi";
 export * from "./website";

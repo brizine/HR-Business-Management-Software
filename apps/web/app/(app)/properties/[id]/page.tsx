@@ -21,6 +21,7 @@ import { CopyPhones, EmailComposer } from "@/components/customer-messages";
 import { NewEmailCard } from "@/components/email-replies";
 import { ContactForm, ContactRow, PastContact, type PropertyContact } from "@/components/property-contacts";
 import { PropertyAutomations } from "@/components/automations";
+import { PropertyPhotos } from "@/components/field-notes";
 
 export default function PropertyDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -210,6 +211,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
         <LinkedVisits key={`wo-${endedVersion}`} propertyId={id} onBroughtBack={(m) => { setCancelNote(m); property.reload(); setEndedVersion((v) => v + 1); }} />
         <LinkedTodos propertyId={id} customer={(billTo ?? current[0]) ? { id: (billTo ?? current[0]).customerId, name: (billTo ?? current[0]).name } : null} />
       </div>
+      <div style={{ marginTop: 16 }}><PropertyPhotos propertyId={id} /></div>
       {p.cancellations.length > 0 && (
         <div className="card" style={{ marginTop: 16 }}>
           <h2 style={{ fontSize: 16, marginTop: 0 }}>Made Inactive</h2>
