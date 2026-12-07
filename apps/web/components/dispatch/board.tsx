@@ -11,7 +11,7 @@ import { Icon } from "@/components/icons";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { RouteSheetsButton } from "@/components/route-sheets";
 import {
-  AddFilter, BOARD_FILTER_KINDS, BoardPicker, BulkMenu, Columns, EditWorkOrders, FILTER_KINDS, STATUS_LABELS, SaveView, WL_COLUMNS, WaitMap, WorkloadStrip,
+  AddFilter, BOARD_FILTER_KINDS, BoardPicker, BulkMenu, Columns, EditWorkOrders, FILTER_KINDS, STATUS_LABELS, SaveView, WL_COLUMNS, WaitMap, WorkloadStrip, pinsChanged, useViewFromLink,
   applyFilters, badgeLegend, dayLabel, describeFilter, plusDays, totalsOf,
   type Crew, type Filter, type MapLine, type SavedView, type WCol, type WaitData, type WaitRow, type WaitView,
   toldParts,
@@ -444,7 +444,11 @@ export function DispatchBoard() {
     setSaveOpen(false);
     views.reload();
   });
-  const deleteView = (id: string) => act.run(async () => { await api(`/waitlist/views/${id}`, { method: "DELETE" }); views.reload(); });
+  const deleteView = (id: string) => act.run(async () => { await api(`/waitlist/views/${id}`, { method: "DELETE" }); views.reload(); pinsChanged(); });
+  const pinView = (id: string, pinned: boolean) => act.run(async () => { await api(`/waitlist/views/${id}/pin`, { method: "PUT", body: { pinned } }); await views.reload(); pinsChanged(); });
+  const shareView = (id: string) => act.run(async () => { await api(`/waitlist/views/${id}`, { method: "PUT", body: { shared: true } }); await views.reload(); pinsChanged(); if (view.id === id) setView({ ...view, shared: true }); });
+  // A view opened from the side menu (?view=…).
+  useViewFromLink(views.data, DEFAULT_COLUMNS, (v) => { setView(v); setQ(v.filters.find((f) => f.key === "q")?.value ?? ""); });
 
   /* ── What a crew needs on the truck (from the load sheet; hidden without Chemical Tracking access) ── */
   const loadOf = (rows: BoardRow[]) => {
@@ -595,7 +599,7 @@ export function DispatchBoard() {
 
       <div className="wl-toolbar">
         <BoardPicker here="dispatch" view={view} builtIn={BUILT_IN} saved={views.data} defaults={DEFAULT_COLUMNS} isAdmin={isAdmin}
-          onPick={(v) => { setView(v); setQ(v.filters.find((f) => f.key === "q")?.value ?? ""); }} onDelete={deleteView} />
+          onPick={(v) => { setView(v); setQ(v.filters.find((f) => f.key === "q")?.value ?? ""); }} onDelete={deleteView} onPin={pinView} onShare={shareView} />
         <span className="db-dates">
           <button type="button" className="btn" aria-label={span === "week" ? "The week before" : "The day before"} disabled={!day} onClick={() => go(plusDays(day, span === "week" ? -7 : -1))}><Icon name="left" size={14} /></button>
           <input type="date" value={day} onChange={(e) => e.target.value && go(e.target.value)} aria-label="Day shown" />

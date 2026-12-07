@@ -231,6 +231,19 @@ export const waitBulkSchema = z.object({
   if (v.action === "priority" && !v.priority) ctx.addIssue({ code: "custom", path: ["priority"], message: "Pick the priority" });
 });
 
+/** How narrow and how wide a list column can be dragged, in pixels. */
+export const COLUMN_WIDTH_MIN = 48;
+export const COLUMN_WIDTH_MAX = 720;
+/** Widths worth keeping: whole pixels inside the limits, for columns that exist. */
+export function cleanWidths(widths: Record<string, unknown> | null | undefined, known?: (key: string) => boolean): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(widths ?? {})) {
+    if (typeof v !== "number" || !Number.isFinite(v) || (known && !known(k))) continue;
+    out[k] = Math.min(COLUMN_WIDTH_MAX, Math.max(COLUMN_WIDTH_MIN, Math.round(v)));
+  }
+  return out;
+}
+
 /** A saved view of a list: its filters, columns and sort, for everyone or just you. */
 export const savedViewSchema = z.object({
   page: z.enum(["waitlist", "dispatch"]),
@@ -240,9 +253,18 @@ export const savedViewSchema = z.object({
     filters: z.array(z.object({ key: z.string().max(40), value: z.string().max(200) })).max(30).default([]),
     columns: z.array(z.string().max(40)).max(40).default([]),
     sort: z.object({ key: z.string().max(40), dir: z.enum(["asc", "desc"]) }).nullable().default(null),
+    /** Column widths in pixels, for the columns that were dragged wider or narrower. */
+    widths: z.record(z.string().max(60), z.number().int().min(COLUMN_WIDTH_MIN).max(COLUMN_WIDTH_MAX)).optional(),
   }),
 });
 export type SavedViewInput = z.infer<typeof savedViewSchema>;
+/** Changing a saved view: a new name, or sharing it with everyone (an admin can also take a shared one back for themselves). */
+export const savedViewUpdateSchema = z.object({ name: z.string().trim().min(1, "Name the view").max(80).optional(), shared: z.boolean().optional() })
+  .refine((v) => v.name !== undefined || v.shared !== undefined, "Nothing to change");
+/** Pinning a saved view to your own side menu, or taking it off. */
+export const savedViewPinSchema = z.object({ pinned: z.boolean() });
+/** The most views one person can pin (the menu stays a menu). */
+export const PINNED_VIEWS_MAX = 8;
 
 /** Rate fields on a service type (for time estimates). */
 export const serviceRateFields = {

@@ -3789,10 +3789,22 @@ export const savedViews = pgTable(
     name: text("name").notNull(),
     /** Null: shared with everyone. */
     ownerId: uuid("owner_id").references(() => employees.id, { onDelete: "cascade" }),
-    config: jsonb("config").$type<{ filters: { key: string; value: string }[]; columns: string[]; sort: { key: string; dir: "asc" | "desc" } | null }>().notNull(),
+    config: jsonb("config").$type<{ filters: { key: string; value: string }[]; columns: string[]; sort: { key: string; dir: "asc" | "desc" } | null; /** Column widths in pixels, for columns that were dragged wider or narrower. */ widths?: Record<string, number> }>().notNull(),
     createdAt: createdAt(),
   },
   (t) => [index("saved_views_company_page_idx").on(t.companyId, t.page)],
+);
+
+/** A saved view someone pinned to their own side menu (under Schedule). */
+export const savedViewPins = pgTable(
+  "saved_view_pins",
+  {
+    id: id(),
+    viewId: uuid("view_id").notNull().references(() => savedViews.id, { onDelete: "cascade" }),
+    employeeId: uuid("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("saved_view_pins_view_employee_key").on(t.viewId, t.employeeId), index("saved_view_pins_employee_idx").on(t.employeeId)],
 );
 
 /**

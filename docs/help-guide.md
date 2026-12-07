@@ -3136,7 +3136,14 @@ the list, then **Edit work orders** to schedule them.
     list, with how many each has) plus **No Map Code**: tick one or several. **starts with** takes what you type
     (80 matches 801 and 802; several with commas between them).
 - **Views:** ready-made ones (Closing or missed, High priority, Needs a card, Back from the schedule, Coming up)
-  and your own: **Save view** keeps the filters, columns and sort, just for you or **shared with everyone**.
+  and your own: **Save view** keeps the filters, columns, column widths and sort, just for you or **shared with
+  everyone**. In the view picker (the button with the view's name), each saved view has:
+  - **Share:** shares one of your own views with everyone who uses the waiting list. Once it's everyone's, only
+    an admin can delete it.
+  - **Pin:** puts the view on **your own side menu**, under Schedule, just below Waiting List (a dispatch board
+    view goes below Dispatch). Click it there to open the list on that view from any page. **Pinned** takes it
+    off again. Pins are yours alone: sharing a view doesn't put it on anyone else's menu, and each person pins up
+    to 8. If a pinned view is deleted, or stops being shared with you, it leaves your menu.
 - **The map:** a pin per work order, colored by service, with a **red ring** when it's closing or missed. Nearby pins
   group into numbered circles (click one to zoom in). Click pins to select them, or **Group Selection** and drag a
   box around a neighborhood: every pin inside is ticked. The shape stays on the map so you can fit it to the
@@ -3164,6 +3171,23 @@ the list, then **Edit work orders** to schedule them.
   eligible from, due by, est. hours, sq ft, price and badges); click a heading to sort. The top row totals what's
   shown; the bar above adds up what's selected, with **By crew and service**. **Export** downloads the shown (or
   selected) rows as a spreadsheet.
+  - **More columns to add:** **Balance** (what the customer owes on invoices that have been sent; it opens the
+    customer), **Bill type** (how the work order is billed: Invoice, Level billing or Don't invoice),
+    **Preferred payment** (the property's own, else its customer's), **Source** (how the customer found you), and
+    **every custom field** you've added to properties or customers under Resources → Custom fields. So a
+    property field called **Turf type** or **Irrigation** can be a column: add the field there, fill it in on the
+    properties, then add the column here. Custom-field columns sort and export like the rest.
+  - **Column widths:** drag the right edge of a heading to make its column wider or narrower (text that doesn't
+    fit is cut short with …). **Double-click** the edge to set that column back; **Reset widths** sets them all
+    back. Widths are remembered on this browser and saved with a view.
+  - **Print** (beside Export) opens a clean sheet of the ticked work orders (or everything shown, when none are
+    ticked) with the columns on screen, a tick box on each line and the totals, and asks your browser to print
+    it. If nothing opens, allow pop-ups for Crewdesk.
+- **Text or email the customers of the ticked work orders:** tick work orders, then **More ▾ → Text customers…**
+  or **Email customers…**. The same boxes as on the Customers page open above the list, addressed to those
+  work orders' customers (each customer once, however many of their work orders are ticked). The same rules
+  apply as there: a text goes only to customers who can be texted, and an offer only to those who agreed to
+  offers; an email is kept under Customers → Bulk Emails. **Print these work orders** is in the same menu.
 - **Estimated hours** fill themselves in. Hover them to see where they came from:
   - **0.5 ✎**: the budgeted hours typed on the work order (or its package round), for the first visit.
   - **~0.6** (with ~): no hours typed, so from the lawn size, using the service's **setup minutes** and **minutes

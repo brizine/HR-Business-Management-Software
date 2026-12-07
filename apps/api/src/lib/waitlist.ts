@@ -1,11 +1,11 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import {
   DEFAULT_TWO_TECH_PERCENT, crewFactor, customerName, twoTechRunning, eligibleFrom, formatAddress, historyMinutes, holidaysBetween, lineSqFt, sizeMinutes, waitBadges,
-  type NotifyBefore, type Priority, type WaitBadge,
+  type CustomValues, type NotifyBefore, type Priority, type WaitBadge,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { cardOnFileCheck } from "./paymentMethods";
-import { companies, crewMembers, crews, customers, dispatchRoutes, employees, holidays, properties, ptoRequests, serviceTypes, visitLines, visits } from "../db/schema";
+import { companies, crewMembers, crews, customers, dispatchRoutes, employees, holidays, invoices, properties, ptoRequests, serviceTypes, visitLines, visits } from "../db/schema";
 import { billingSettings } from "./invoices";
 import { companyToday } from "./payRates";
 import { notifyContactCounts } from "./propertyContacts";
@@ -158,9 +158,12 @@ export type WaitRow = {
   /** The recurring series or the property's package it's part of: what "also move their later services" follows. */
   seriesId: string | null; propertyPackageId: string | null;
   service: { id: string | null; name: string }; serviceTypeIds: string[]; tagIds: string[];
-  customer: { id: string; name: string; notifyBefore: NotifyBefore; tagIds: string[] };
-  /** `notifyContacts`: how many contacts on the property (tenants and the like) get its service notifications. */
-  property: { id: string; address: string; street: string; city: string | null; zip: string | null; lat: number | null; lng: number | null; mapCode: string | null; sqFt: number | null; pets: string | null; tagIds: string[]; notifyContacts: number };
+  /** How the work order is billed: "invoice", "level" (a level billing agreement) or "none". */
+  billing: string;
+  /** `balanceCents`: what the customer owes on invoices that have been sent. `source`: how they found the company. `custom`: their custom field values. */
+  customer: { id: string; name: string; notifyBefore: NotifyBefore; tagIds: string[]; balanceCents: number; source: string | null; custom: CustomValues };
+  /** `notifyContacts`: how many contacts on the property (tenants and the like) get its service notifications. `preferredPayment`: the property's own, else its customer's. */
+  property: { id: string; address: string; street: string; city: string | null; zip: string | null; lat: number | null; lng: number | null; mapCode: string | null; sqFt: number | null; pets: string | null; tagIds: string[]; notifyContacts: number; preferredPayment: string; custom: CustomValues };
   needsCard: boolean; badges: WaitBadge[];
 };
 
@@ -188,6 +191,10 @@ export async function waitingList(companyId: string, o: { upcoming?: boolean; id
   // Card on file is the property's own business: its own card when it has one (see cardOnFileCheck).
   const noCard = requireCard ? await cardOnFileCheck(companyId, rows.map((r) => ({ customerId: r.c.id, propertyId: r.p.id })), today) : () => null;
   const contacts = await notifyContactCounts(companyId, propIds);
+  // What each customer owes on sent invoices (the Balance column).
+  const custIds = [...new Set(rows.map((r) => r.c.id))];
+  const owed = new Map((await db.select({ id: invoices.customerId, cents: sql<number>`coalesce(sum(${invoices.totalCents} - ${invoices.paidCents} - ${invoices.creditedCents}), 0)::int` }).from(invoices)
+    .where(and(eq(invoices.companyId, companyId), inArray(invoices.customerId, custIds), inArray(invoices.status, ["sent", "partial"]))).groupBy(invoices.customerId)).map((r) => [r.id, r.cents]));
   const now = Date.now();
   return {
     today, requireCard,
@@ -205,8 +212,9 @@ export async function waitingList(companyId: string, o: { upcoming?: boolean; id
         windowStart: v.windowStart, windowEnd: v.windowEnd, backReason: v.backReason, estMinutes: e.minutes, estSource: e.source, estUsed: e.used, estLeftOut: e.leftOut, estTyped: e.typed, estTechs: e.techs, estOneTech: e.oneTech, totalCents: v.totalCents ?? 0,
         crewId: v.crewId, preferredCrewId: p.preferredCrewId, seriesId: v.seriesId, propertyPackageId: v.propertyPackageId,
         service: { id: main?.serviceTypeId ?? null, name: main?.name ?? main?.description ?? v.title }, serviceTypeIds: [...new Set(ls.map((l) => l.serviceTypeId).filter((x): x is string => !!x))], tagIds: v.tagIds,
-        customer: { id: c.id, name: customerName(c), notifyBefore: (c.notifyBefore || "none") as NotifyBefore, tagIds: c.tagIds },
-        property: { id: p.id, address: formatAddress(p), street: p.street, city: p.city, zip: p.zip, lat: p.lat, lng: p.lng, mapCode: p.mapCode, sqFt: p.lawnSqFt, pets: p.pets, tagIds: p.tagIds, notifyContacts: contacts.get(p.id) ?? 0 },
+        billing: v.billing,
+        customer: { id: c.id, name: customerName(c), notifyBefore: (c.notifyBefore || "none") as NotifyBefore, tagIds: c.tagIds, balanceCents: owed.get(c.id) ?? 0, source: c.source, custom: c.custom ?? {} },
+        property: { id: p.id, address: formatAddress(p), street: p.street, city: p.city, zip: p.zip, lat: p.lat, lng: p.lng, mapCode: p.mapCode, sqFt: p.lawnSqFt, pets: p.pets, tagIds: p.tagIds, notifyContacts: contacts.get(p.id) ?? 0, preferredPayment: p.preferredPayment ?? c.preferredPayment, custom: p.custom ?? {} },
         needsCard, badges: waitBadges({ today, dueBy: v.dueBy, eligible, needsCard, pets: p.pets, notify, priority: (v.priority || "normal") as Priority, callback: v.kind === "callback" }),
       };
     }),

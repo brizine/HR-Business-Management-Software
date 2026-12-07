@@ -1,14 +1,17 @@
 "use client";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { MapCodeShape } from "./map-codes-map";
 import "leaflet/dist/leaflet.css";
 import {
-  BACK_REASONS, BACK_REASON_LABELS, BADGE_HINTS, BADGE_LABELS, PRIORITIES, PRIORITY_LABELS, ROUTE_ORDERS, ROUTE_ORDER_LABELS,
-  clock12, formatMoney, visitNumber, type NotifyBefore, type Priority, type RouteOrder, type WaitBadge,
+  BACK_REASONS, BACK_REASON_LABELS, BADGE_HINTS, BADGE_LABELS, COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, PREFERRED_PAYMENT_LABELS, PRIORITIES, PRIORITY_LABELS, ROUTE_ORDERS, ROUTE_ORDER_LABELS,
+  cleanWidths, clock12, formatCustomValue, formatMoney, visitNumber,
+  type CustomFieldDef, type CustomValues, type NotifyBefore, type PreferredPayment, type Priority, type RouteOrder, type WaitBadge,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
+import { useCustomFields } from "./custom-fields";
 import { ColumnOrder, Popover, readLocal, writeLocal } from "./customer-list";
 import { TagChip, type Tag } from "./customers";
 import { Icon } from "./icons";
@@ -21,8 +24,10 @@ export type WaitRow = {
   eligible: string | null; lastServiceOn: string | null; waitingDays: number; windowStart: string | null; windowEnd: string | null; backReason: string | null;
   estMinutes: number | null; estSource: "set" | "history" | "size" | "none"; estUsed: number; estLeftOut: number; estTyped: number | null; estTechs: number; estOneTech: number | null; totalCents: number; crewId: string | null; preferredCrewId: string | null; seriesId?: string | null; propertyPackageId?: string | null;
   service: { id: string | null; name: string }; serviceTypeIds: string[]; tagIds: string[];
-  customer: { id: string; name: string; notifyBefore: NotifyBefore; tagIds: string[] };
-  property: { id: string; address: string; street: string; city: string | null; zip: string | null; lat: number | null; lng: number | null; mapCode: string | null; sqFt: number | null; pets: string | null; tagIds: string[]; notifyContacts?: number };
+  /** How it's billed: "invoice", "level" or "none". */
+  billing?: string;
+  customer: { id: string; name: string; notifyBefore: NotifyBefore; tagIds: string[]; balanceCents?: number; source?: string | null; custom?: CustomValues };
+  property: { id: string; address: string; street: string; city: string | null; zip: string | null; lat: number | null; lng: number | null; mapCode: string | null; sqFt: number | null; pets: string | null; tagIds: string[]; notifyContacts?: number; preferredPayment?: string; custom?: CustomValues };
   needsCard: boolean; badges: WaitBadge[];
 };
 export type Crew = { id: string; name: string; color: string; dailyHours: number };
@@ -34,7 +39,7 @@ const offWords = (off: { name: string; hours: number }[], dailyHours: number | n
   return `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are` : `${names[0]} is`} off`;
 };
 export type Filter = { key: string; value: string };
-export type WaitView = { id?: string; name: string; shared?: boolean; mine?: boolean; filters: Filter[]; columns: string[]; sort: { key: string; dir: "asc" | "desc" } | null };
+export type WaitView = { id?: string; name: string; shared?: boolean; mine?: boolean; filters: Filter[]; columns: string[]; sort: { key: string; dir: "asc" | "desc" } | null; /** Widths, in pixels, of the columns that were dragged wider or narrower. */ widths?: Record<string, number> };
 
 export const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 export const dayLabel = (d: string, opts: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" }) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
@@ -312,12 +317,41 @@ export const WL_COLUMNS: WCol[] = [
   { key: "notify", label: "Pre visit notification", group: "Customer", text: (r) => { const b = r.badges.find((x) => x === "text_ahead" || x === "email_ahead" || x === "call_ahead"); return b ? BADGE_LABELS[b] : ""; } },
   { key: "pets", label: "Pets", group: "Property", text: (r) => r.property.pets ?? "" },
   { key: "back", label: "Back on the list because", group: "Window", text: (r) => r.backReason ?? "" },
+  { key: "balance", label: "Balance", group: "Customer", num: true, sort: (r) => r.customer.balanceCents ?? 0, text: (r) => (r.customer.balanceCents ? formatMoney(r.customer.balanceCents) : ""),
+    cell: (r) => (r.customer.balanceCents ? <Link href={`/customers/${r.customer.id}`} className={r.customer.balanceCents > 0 ? "warn-text" : undefined} title="What this customer owes on invoices that have been sent">{formatMoney(r.customer.balanceCents)}</Link> : <span className="muted">—</span>) },
+  { key: "billType", label: "Bill type", group: "Work", sort: (r) => BILL_TYPE_LABELS[r.billing ?? ""] ?? "", text: (r) => BILL_TYPE_LABELS[r.billing ?? ""] ?? "" },
+  { key: "payment", label: "Preferred payment", group: "Customer", sort: (r) => PREFERRED_PAYMENT_LABELS[r.property.preferredPayment as PreferredPayment] ?? "", text: (r) => PREFERRED_PAYMENT_LABELS[r.property.preferredPayment as PreferredPayment] ?? "" },
+  { key: "source", label: "Source", group: "Customer", sort: (r) => (r.customer.source ?? "").toLowerCase() || null, text: (r) => r.customer.source ?? "" },
 ];
+/** How a work order is billed, as the Bill type column says it. */
+export const BILL_TYPE_LABELS: Record<string, string> = { invoice: "Invoice", level: "Level billing", none: "Don't invoice" };
 export const DEFAULT_WL_COLUMNS = ["property", "service", "mc", "eligible", "due", "est", "sqft", "price", "badges"];
 const colByKey = new Map(WL_COLUMNS.map((c) => [c.key, c]));
 
-export function sortRows(rows: WaitRow[], sort: WaitView["sort"]) {
-  const col = sort ? colByKey.get(sort.key) : undefined;
+/**
+ * A column for each custom field the company added to properties ("Turf type", "Irrigation") and to customers: the
+ * waiting list can show any of them. Crewdesk's own property fields (lawn sizes) already have columns.
+ */
+export function customColumns(propertyFields: CustomFieldDef[], customerFields: CustomFieldDef[]): WCol[] {
+  const make = (f: CustomFieldDef, key: string, group: string, of: (r: WaitRow) => CustomValues | undefined): WCol => ({
+    key, label: f.name, group, num: f.type === "integer" || f.type === "decimal",
+    sort: (r) => { const v = of(r)?.[f.id]; return v == null || v === "" ? null : typeof v === "boolean" ? (v ? 1 : 0) : typeof v === "number" ? v : String(v).toLowerCase(); },
+    text: (r) => formatCustomValue(f, of(r)?.[f.id]),
+  });
+  return [
+    ...propertyFields.filter((f) => !f.builtin).map((f) => make(f, `pf:${f.id}`, "Property fields", (r) => r.property.custom)),
+    ...customerFields.map((f) => make(f, `cf:${f.id}`, "Customer fields", (r) => r.customer.custom)),
+  ];
+}
+/** Every waiting list column: Crewdesk's own, then the company's property and customer custom fields. */
+export function useWaitColumns(): WCol[] {
+  const property = useCustomFields("property"), customer = useCustomFields("customer");
+  return useMemo(() => [...WL_COLUMNS, ...customColumns(property.data ?? [], customer.data ?? [])], [property.data, customer.data]);
+}
+const byKeyOf = (all?: WCol[]) => (all && all !== WL_COLUMNS ? new Map(all.map((c) => [c.key, c])) : colByKey);
+
+export function sortRows(rows: WaitRow[], sort: WaitView["sort"], all?: WCol[]) {
+  const col = sort ? byKeyOf(all).get(sort.key) : undefined;
   const key = col?.sort ?? ((r: WaitRow) => r.dueBy ?? "9999");
   const dir = sort?.dir === "desc" ? -1 : 1;
   return [...rows].sort((a, b) => {
@@ -1123,11 +1157,36 @@ export function TwoTechCard() {
 
 /* ───────────── The list ───────────── */
 
-export function WaitTable({ rows, crews, columns, sort, onSort, selected, setSelected, limit, onMore }: {
+export function WaitTable({ rows, crews, columns, sort, onSort, selected, setSelected, limit, onMore, all, widths, onWidths }: {
   rows: WaitRow[]; crews: Crew[]; columns: string[]; sort: WaitView["sort"]; onSort: (key: string) => void;
   selected: Set<string>; setSelected: (s: Set<string>) => void; limit: number; onMore: () => void;
+  /** Every column there is (custom fields included); left out, Crewdesk's own. */
+  all?: WCol[];
+  /** Given with `onWidths`, the columns can be dragged wider or narrower by the edge of their heading. */
+  widths?: Record<string, number>; onWidths?: (w: Record<string, number>) => void;
 }) {
-  const cols = columns.map((k) => colByKey.get(k)).filter((c): c is WCol => !!c);
+  const cols = columns.map((k) => byKeyOf(all).get(k)).filter((c): c is WCol => !!c);
+  // The width being dragged, shown as it moves and kept when the mouse is let go.
+  const [live, setLive] = useState<{ key: string; px: number } | null>(null);
+  const widthOf = (key: string) => (live?.key === key ? live.px : widths?.[key]);
+  const sized = (key: string) => { const px = widthOf(key); return px ? { width: px, minWidth: px, maxWidth: px } : undefined; };
+  const startResize = (key: string, e: React.MouseEvent<HTMLSpanElement>) => {
+    if (!onWidths) return;
+    e.preventDefault(); e.stopPropagation();
+    const th = e.currentTarget.closest("th") as HTMLElement | null;
+    const from = e.clientX, was = th?.getBoundingClientRect().width ?? widths?.[key] ?? 120;
+    const at = (x: number) => Math.min(COLUMN_WIDTH_MAX, Math.max(COLUMN_WIDTH_MIN, Math.round(was + x - from)));
+    const move = (m: MouseEvent) => setLive({ key, px: at(m.clientX) });
+    const up = (m: MouseEvent) => {
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      document.body.classList.remove("wl-resizing");
+      setLive(null);
+      if (Math.abs(m.clientX - from) > 2) onWidths({ ...(widths ?? {}), [key]: at(m.clientX) });
+    };
+    document.body.classList.add("wl-resizing");
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  };
+  const resetWidth = (key: string) => { if (!onWidths || !widths?.[key]) return; const next = { ...widths }; delete next[key]; onWidths(next); };
   const t = totalsOf(rows);
   const allOn = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const toggle = (id: string) => { const n = new Set(selected); if (n.has(id)) n.delete(id); else n.add(id); setSelected(n); };
@@ -1139,8 +1198,9 @@ export function WaitTable({ rows, crews, columns, sort, onSort, selected, setSel
           <tr>
             <th className="cl-check"><input type="checkbox" aria-label="Select all shown" checked={allOn} onChange={() => setSelected(allOn ? new Set([...selected].filter((id) => !rows.some((r) => r.id === id))) : new Set([...selected, ...rows.map((r) => r.id)]))} /></th>
             {cols.map((c) => (
-              <th key={c.key} className={c.num ? "num" : undefined} aria-sort={sort?.key === c.key ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}>
+              <th key={c.key} data-col={c.key} className={`${c.num ? "num" : ""}${widthOf(c.key) ? " wl-sized" : ""}`.trim() || undefined} style={sized(c.key)} aria-sort={sort?.key === c.key ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}>
                 {c.sort ? <button type="button" className="cl-sort" onClick={() => onSort(c.key)}>{c.label}{sort?.key === c.key ? (sort.dir === "asc" ? " ▲" : " ▼") : ""}</button> : c.label}
+                {onWidths && <span className="wl-resize" role="separator" aria-orientation="vertical" aria-label={`Width of the ${c.label} column`} title="Drag to make this column wider or narrower. Double-click to set it back." onMouseDown={(e) => startResize(c.key, e)} onDoubleClick={() => resetWidth(c.key)} />}
               </th>
             ))}
           </tr>
@@ -1153,7 +1213,7 @@ export function WaitTable({ rows, crews, columns, sort, onSort, selected, setSel
           {rows.slice(0, limit).map((r) => (
             <tr key={r.id} className={selected.has(r.id) ? "picked" : undefined}>
               <td className="cl-check"><input type="checkbox" aria-label={`Select ${r.property.street}, ${r.service.name}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>
-              {cols.map((c) => <td key={c.key} className={c.num ? "num" : undefined}>{c.cell ? c.cell(r, crews) : c.text(r, crews) || <span className="muted">—</span>}</td>)}
+              {cols.map((c) => <td key={c.key} className={`${c.num ? "num" : ""}${widthOf(c.key) ? " wl-sized" : ""}`.trim() || undefined} style={sized(c.key)}>{c.cell ? c.cell(r, crews) : c.text(r, crews) || <span className="muted">—</span>}</td>)}
             </tr>
           ))}
         </tbody>
@@ -1190,8 +1250,8 @@ export function SelectionBreakdown({ rows, crews }: { rows: WaitRow[]; crews: Cr
 }
 
 /** The shown (or selected) rows as a spreadsheet. */
-export function exportCsv(rows: WaitRow[], columns: string[], crews: Crew[]) {
-  const cols = columns.map((k) => colByKey.get(k)).filter((c): c is WCol => !!c);
+export function exportCsv(rows: WaitRow[], columns: string[], crews: Crew[], all?: WCol[]) {
+  const cols = columns.map((k) => byKeyOf(all).get(k)).filter((c): c is WCol => !!c);
   const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const csv = [cols.map((c) => q(c.label)).join(","), ...rows.map((r) => cols.map((c) => q(c.text(r, crews))).join(","))].join("\n");
   const a = document.createElement("a");
@@ -1199,6 +1259,38 @@ export function exportCsv(rows: WaitRow[], columns: string[], crews: Crew[]) {
   a.download = `waiting-list-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+/** The sheet Print makes: the work orders given, with the columns on screen, a line of totals and room to write. */
+export function printSheet(rows: WaitRow[], columns: string[], crews: Crew[], o: { title: string; sub: string; all?: WCol[] }): string {
+  const cols = columns.map((k) => byKeyOf(o.all).get(k)).filter((c): c is WCol => !!c);
+  const t = totalsOf(rows);
+  const cell = (c: WCol, r: WaitRow) => (c.key === "property" ? `<strong>${esc(r.property.street)}</strong><br><span class="sub">${esc([r.customer.name, r.property.city].filter(Boolean).join(" · "))}</span>` : esc(c.text(r, crews)));
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(o.title)}</title><style>
+    body { font: 12px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; color: #111; margin: 24px; }
+    h1 { font-size: 18px; margin: 0 0 2px; } p { margin: 0 0 12px; color: #444; }
+    table { border-collapse: collapse; width: 100%; } th, td { border-bottom: 1px solid #bbb; padding: 5px 6px; text-align: left; vertical-align: top; }
+    th { border-bottom: 2px solid #111; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; } .num { text-align: right; white-space: nowrap; }
+    .sub { color: #555; } .box { width: 18px; } .box span { display: inline-block; width: 11px; height: 11px; border: 1px solid #111; }
+    tfoot td { border-top: 2px solid #111; border-bottom: 0; font-weight: 600; } tr { page-break-inside: avoid; }
+    @page { margin: 12mm; }
+  </style></head><body>
+  <h1>${esc(o.title)}</h1><p>${esc(o.sub)}</p>
+  <table><thead><tr><th class="box"></th>${cols.map((c) => `<th class="${c.num ? "num" : ""}">${esc(c.label)}</th>`).join("")}</tr></thead>
+  <tbody>${rows.map((r) => `<tr><td class="box"><span></span></td>${cols.map((c) => `<td class="${c.num ? "num" : ""}">${cell(c, r)}</td>`).join("")}</tr>`).join("")}</tbody>
+  <tfoot><tr><td></td>${cols.map((c, i) => `<td class="${c.num ? "num" : ""}">${i === 0 ? `${rows.length} work order${rows.length === 1 ? "" : "s"}` : c.key === "est" ? esc(hoursText(t.minutes)) : c.key === "sqft" ? Math.round(t.sqFt).toLocaleString() : c.key === "price" ? esc(formatMoney(t.cents)) : ""}</td>`).join("")}</tr></tfoot></table>
+  </body></html>`;
+}
+/** Opens the sheet in a window of its own and asks the browser to print it. Says false when the browser blocked the window. */
+export function printRows(rows: WaitRow[], columns: string[], crews: Crew[], o: { title: string; sub: string; all?: WCol[] }): boolean {
+  const win = window.open("", "_blank", "width=1000,height=800");
+  if (!win) return false;
+  win.document.open(); win.document.write(printSheet(rows, columns, crews, o)); win.document.close();
+  win.focus();
+  // The page is drawn before the print box opens.
+  setTimeout(() => { try { win.print(); } catch { /* the window was closed */ } }, 150);
+  return true;
 }
 
 /** Ready-made views. */
@@ -1216,7 +1308,11 @@ export function badgeLegend() {
 }
 
 /** Priority, skip (with why) and delete for the selection. */
-export function BulkMenu({ busy, isAdmin, onPriority, onSkip, onDelete }: { busy: boolean; isAdmin: boolean; onPriority: (p: Priority) => void; onSkip: (reason: string) => void; onDelete: () => void }) {
+export function BulkMenu({ busy, isAdmin, onPriority, onSkip, onDelete, onText, onEmail, onPrint }: {
+  busy: boolean; isAdmin: boolean; onPriority: (p: Priority) => void; onSkip: (reason: string) => void; onDelete: () => void;
+  /** The waiting list's own: text or email the customers of the ticked work orders, or print them. */
+  onText?: () => void; onEmail?: () => void; onPrint?: () => void;
+}) {
   const [skipping, setSkipping] = useState(false);
   const [reason, setReason] = useState("");
   if (skipping) {
@@ -1229,6 +1325,13 @@ export function BulkMenu({ busy, isAdmin, onPriority, onSkip, onDelete }: { busy
   }
   return (
     <div className="cl-menu">
+      {(onText || onEmail || onPrint) && <>
+        <div className="todo-label">Their customers</div>
+        {onText && <button type="button" onClick={onText}>Text customers…</button>}
+        {onEmail && <button type="button" onClick={onEmail}>Email customers…</button>}
+        {onPrint && <button type="button" onClick={onPrint}>Print these work orders</button>}
+        <hr />
+      </>}
       <div className="todo-label">Priority</div>
       {PRIORITIES.map((p) => <button key={p} type="button" disabled={busy} onClick={() => onPriority(p)}>{PRIORITY_LABELS[p]}</button>)}
       <hr />
@@ -1238,14 +1341,43 @@ export function BulkMenu({ busy, isAdmin, onPriority, onSkip, onDelete }: { busy
   );
 }
 
-export type SavedView = { id: string; name: string; shared: boolean; mine: boolean; config: Pick<WaitView, "filters" | "columns" | "sort"> };
+export type SavedView = { id: string; name: string; shared: boolean; mine: boolean; pinned?: boolean; config: Pick<WaitView, "filters" | "columns" | "sort" | "widths"> };
+/** A saved view as the page shows it. */
+export const viewOf = (v: SavedView, defaults: string[]): WaitView => {
+  const c = v.config;
+  return { ...c, id: v.id, name: v.name, shared: v.shared, mine: v.mine, filters: c.filters ?? [], sort: c.sort ?? null, columns: c.columns?.length ? c.columns : defaults, widths: cleanWidths(c.widths) };
+};
+/** Tells the side menu that the pinned views changed. */
+export const pinsChanged = () => window.dispatchEvent(new Event("crewdesk:pinned-views"));
+/**
+ * Opens the saved view named in the address (?view=…), which is how a view pinned to the side menu opens. Each
+ * click on the menu opens it afresh, even when it's the view already showing.
+ */
+export function useViewFromLink(saved: SavedView[] | null | undefined, defaults: string[], onPick: (v: WaitView) => void) {
+  const params = useSearchParams();
+  const id = params.get("view"), stamp = params.get("t") ?? "";
+  const done = useRef("");
+  useEffect(() => {
+    if (!id || !saved || done.current === `${id}:${stamp}`) return;
+    done.current = `${id}:${stamp}`;
+    const v = saved.find((x) => x.id === id);
+    if (v) onPick(viewOf(v, defaults));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, stamp, saved]);
+  /** The view the link asked for is gone (deleted, or no longer shared). */
+  return { missing: !!id && !!saved && !saved.some((x) => x.id === id) };
+}
 /**
  * The view picker at the top of the waiting list and the dispatch board (one drop-down, as in the
  * plan): the two boards, then this page's ready-made views and the saved ones.
  */
-export function BoardPicker({ here, view, builtIn, saved, defaults, isAdmin, onPick, onDelete }: {
+export function BoardPicker({ here, view, builtIn, saved, defaults, isAdmin, onPick, onDelete, onPin, onShare }: {
   here: "waitlist" | "dispatch"; view: WaitView; builtIn: WaitView[]; saved: SavedView[] | null | undefined; defaults: string[];
   isAdmin: boolean; onPick: (v: WaitView) => void; onDelete: (id: string) => void;
+  /** Pins a saved view to your own side menu, or takes it off. */
+  onPin?: (id: string, pinned: boolean) => void;
+  /** Shares one of your own views with everyone. */
+  onShare?: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const boards = [{ key: "waitlist", href: "/waitlist", label: "Waiting List" }, { key: "dispatch", href: "/dispatch", label: "Dispatch Board" }] as const;
@@ -1259,10 +1391,12 @@ export function BoardPicker({ here, view, builtIn, saved, defaults, isAdmin, onP
         {builtIn.map((v) => <button key={v.name} type="button" onClick={() => { onPick(v); setOpen(false); }}>{v.name}</button>)}
         {!!saved?.length && <><hr /><div className="todo-label">Saved</div></>}
         {saved?.map((v) => (
-          <div key={v.id} className="cl-menu-row">
-            <button type="button" onClick={() => { const c = v.config; onPick({ ...c, id: v.id, name: v.name, shared: v.shared, mine: v.mine, filters: c.filters ?? [], sort: c.sort ?? null, columns: c.columns?.length ? c.columns : defaults }); setOpen(false); }}>
+          <div key={v.id} className="cl-menu-row" data-view={v.id}>
+            <button type="button" onClick={() => { onPick(viewOf(v, defaults)); setOpen(false); }}>
               {v.name}{v.shared ? <span className="muted"> · everyone</span> : null}
             </button>
+            {onShare && v.mine && !v.shared && <button type="button" className="btn sm" title="Share this view with everyone" aria-label={`Share the view ${v.name} with everyone`} onClick={() => onShare(v.id)}>Share</button>}
+            {onPin && <button type="button" className={`btn sm${v.pinned ? " on" : ""}`} aria-pressed={!!v.pinned} title={v.pinned ? "Take it off your side menu" : "Pin it to your side menu, under Schedule"} aria-label={`${v.pinned ? "Unpin" : "Pin"} the view ${v.name}`} onClick={() => onPin(v.id, !v.pinned)}>{v.pinned ? "Pinned" : "Pin"}</button>}
             {(v.mine || (v.shared && isAdmin)) && <button type="button" className="btn sm" aria-label={`Delete the view ${v.name}`} onClick={() => onDelete(v.id)}>✕</button>}
           </div>
         ))}

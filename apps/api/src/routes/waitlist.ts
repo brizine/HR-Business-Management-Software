@@ -1,11 +1,11 @@
 import type { FastifyPluginAsync } from "fastify";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import {
-  BACK_REASON_LABELS, DEFAULT_TWO_TECH_PERCENT, NOTIFY_BEFORE, hasRole, savedViewSchema, waitBackSchema, waitBulkSchema, waitScheduleSchema,
+  BACK_REASON_LABELS, DEFAULT_TWO_TECH_PERCENT, NOTIFY_BEFORE, PINNED_VIEWS_MAX, hasRole, savedViewPinSchema, savedViewSchema, savedViewUpdateSchema, waitBackSchema, waitBulkSchema, waitScheduleSchema,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { companies, crewMembers, crews, customers, properties, savedViews, visitAssignees, visits } from "../db/schema";
+import { companies, crewMembers, crews, customers, properties, savedViewPins, savedViews, visitAssignees, visits } from "../db/schema";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { customerInCompany } from "../lib/crm";
 import { HttpError, parse } from "../lib/errors";
@@ -177,16 +177,65 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /* ── Saved views ── */
 
+  /** The views this person can see: everyone's, and their own. */
+  const canSee = (req: { user: { companyId: string; sub: string } }) => and(eq(savedViews.companyId, req.user.companyId), or(isNull(savedViews.ownerId), eq(savedViews.ownerId, req.user.sub)));
+  const myPins = async (me: string) => new Set((await db.select({ id: savedViewPins.viewId }).from(savedViewPins).where(eq(savedViewPins.employeeId, me))).map((p) => p.id));
+
   app.get<{ Querystring: { page?: string } }>("/views", async (req) => {
     const page = req.query.page ?? "waitlist";
-    const rows = await db.select().from(savedViews).where(and(eq(savedViews.companyId, req.user.companyId), eq(savedViews.page, page), or(isNull(savedViews.ownerId), eq(savedViews.ownerId, req.user.sub)))).orderBy(savedViews.name);
-    return rows.map((v) => ({ id: v.id, name: v.name, shared: !v.ownerId, mine: v.ownerId === req.user.sub, config: v.config }));
+    const rows = await db.select().from(savedViews).where(and(canSee(req), eq(savedViews.page, page))).orderBy(savedViews.name);
+    const pins = await myPins(req.user.sub);
+    return rows.map((v) => ({ id: v.id, name: v.name, shared: !v.ownerId, mine: v.ownerId === req.user.sub, pinned: pins.has(v.id), config: v.config }));
+  });
+
+  /** The views this person pinned to their side menu (the waiting list's and the dispatch board's), in the order they pinned them. */
+  app.get("/views/pinned", async (req) => {
+    const rows = await db.select({ id: savedViews.id, name: savedViews.name, page: savedViews.page, ownerId: savedViews.ownerId }).from(savedViewPins)
+      .innerJoin(savedViews, eq(savedViews.id, savedViewPins.viewId))
+      .where(and(eq(savedViewPins.employeeId, req.user.sub), canSee(req))).orderBy(asc(savedViewPins.createdAt));
+    return rows.map((v) => ({ id: v.id, name: v.name, page: v.page, shared: !v.ownerId }));
   });
 
   app.post("/views", async (req) => {
     const b = parse(savedViewSchema, req.body);
     const [v] = await db.insert(savedViews).values({ companyId: req.user.companyId, page: b.page, name: b.name, ownerId: b.shared ? null : req.user.sub, config: b.config }).returning();
-    return { id: v.id, name: v.name, shared: !v.ownerId, mine: true, config: v.config };
+    return { id: v.id, name: v.name, shared: !v.ownerId, mine: true, pinned: false, config: v.config };
+  });
+
+  /**
+   * Renames a view, or shares it: its owner shares their own with everyone; an admin renames a shared one, or takes
+   * it back as their own (it then leaves everyone else's menu).
+   */
+  app.put<{ Params: { id: string } }>("/views/:id", async (req) => {
+    const b = parse(savedViewUpdateSchema, req.body);
+    const [v] = await db.select().from(savedViews).where(and(eq(savedViews.id, req.params.id), canSee(req)));
+    if (!v) throw new HttpError(404, "View not found");
+    const admin = hasRole(roleIn(req, AREA), "admin");
+    if (!v.ownerId && !admin) throw new HttpError(403, "Only admins can change a view that's shared with everyone");
+    const ownerId = b.shared === undefined ? v.ownerId : b.shared ? null : req.user.sub;
+    await db.transaction(async (tx) => {
+      await tx.update(savedViews).set({ name: b.name ?? v.name, ownerId }).where(eq(savedViews.id, v.id));
+      // No longer shared: only its owner keeps it on their menu.
+      if (!v.ownerId && ownerId) await tx.delete(savedViewPins).where(and(eq(savedViewPins.viewId, v.id), ne(savedViewPins.employeeId, ownerId)));
+    });
+    const pins = await myPins(req.user.sub);
+    return { id: v.id, name: b.name ?? v.name, shared: !ownerId, mine: ownerId === req.user.sub, pinned: pins.has(v.id), config: v.config };
+  });
+
+  /** Pins a view to this person's side menu (under Schedule), or takes it off. */
+  app.put<{ Params: { id: string } }>("/views/:id/pin", async (req) => {
+    const b = parse(savedViewPinSchema, req.body);
+    const [v] = await db.select({ id: savedViews.id }).from(savedViews).where(and(eq(savedViews.id, req.params.id), canSee(req)));
+    if (!v) throw new HttpError(404, "View not found");
+    if (b.pinned) {
+      const [{ n }] = await db.select({ n: count() }).from(savedViewPins).where(eq(savedViewPins.employeeId, req.user.sub));
+      const [has] = await db.select({ id: savedViewPins.id }).from(savedViewPins).where(and(eq(savedViewPins.viewId, v.id), eq(savedViewPins.employeeId, req.user.sub)));
+      if (!has && n >= PINNED_VIEWS_MAX) throw new HttpError(400, `You can pin up to ${PINNED_VIEWS_MAX} views. Take one off the menu first`);
+      await db.insert(savedViewPins).values({ viewId: v.id, employeeId: req.user.sub }).onConflictDoNothing();
+    } else {
+      await db.delete(savedViewPins).where(and(eq(savedViewPins.viewId, v.id), eq(savedViewPins.employeeId, req.user.sub)));
+    }
+    return { id: v.id, pinned: b.pinned };
   });
 
   app.delete<{ Params: { id: string } }>("/views/:id", async (req) => {

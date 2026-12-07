@@ -1,17 +1,19 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { formatMoney } from "@crewdesk/shared";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { cleanWidths, formatMoney } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Popover, readLocal, writeLocal } from "@/components/customer-list";
 import { Icon } from "@/components/icons";
 import { useTags } from "@/components/customers";
+import { EmailComposer } from "@/components/customer-messages";
+import { BulkText } from "@/components/texting";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import {
   AddFilter, BUILT_IN_WAIT_VIEWS, BoardPicker, BulkMenu, Columns, DEFAULT_WL_COLUMNS, EditWorkOrders, SaveView, SelectionBreakdown, WaitMap, WaitTable, WorkloadStrip,
-  applyFilters, badgeLegend, describeFilter, exportCsv, serviceColors, sortRows, totalsOf,
+  applyFilters, badgeLegend, describeFilter, exportCsv, pinsChanged, printRows, serviceColors, sortRows, totalsOf, useViewFromLink, useWaitColumns,
   type Filter, type SavedView, type WaitData, type WaitView,
 } from "@/components/waitlist";
 
@@ -22,7 +24,9 @@ const hours = (min: number) => (min / 60).toFixed(1);
  * and filter chips on top, then the map, the week's workload, and the list; select rows or pins and
  * Edit work orders schedules them.
  */
-export default function WaitingListPage() {
+export default function WaitingListPage() { return <Suspense><WaitingList /></Suspense>; }
+
+function WaitingList() {
   const { can } = useAuth();
   const isAdmin = can("admin", "customers");
   const [view, setViewState] = useState<WaitView>(() => readLocal("wl-view", BUILT_IN_WAIT_VIEWS[0]));
@@ -39,7 +43,11 @@ export default function WaitingListPage() {
   const [saveOpen, setSaveOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
+  // Texting or emailing the customers of the ticked work orders.
+  const [msg, setMsg] = useState<"text" | "email" | null>(null);
   const act = useAction();
+  // Every column: Crewdesk's own, and the company's property and customer custom fields.
+  const allColumns = useWaitColumns();
 
   // The search box is a filter too (so it saves with a view), applied as you stop typing.
   useEffect(() => {
@@ -55,7 +63,7 @@ export default function WaitingListPage() {
   const d = data.data;
   const all = d?.rows ?? [];
   // Filtered and sorted once, so the map, the list and the export agree.
-  const shown = useMemo(() => sortRows(applyFilters(all, view.filters), view.sort), [all, view.filters, view.sort]);
+  const shown = useMemo(() => sortRows(applyFilters(all, view.filters), view.sort, allColumns), [all, view.filters, view.sort, allColumns]);
   // Drop selections that the filters hide (so totals and the Edit window match what you see).
   useEffect(() => {
     if (!d) return;
@@ -90,13 +98,36 @@ export default function WaitingListPage() {
     setBulkOpen(false);
     done(`${label} ${r.done}.${r.kept ? ` ${r.kept} couldn't be (already done or invoiced).` : ""}`);
   });
+  const columns = view.columns.length ? view.columns : DEFAULT_WL_COLUMNS;
+  const widths = useMemo(() => cleanWidths(view.widths, (k) => columns.includes(k)), [view.widths, columns]);
   const saveView = (name: string, shared: boolean) => act.run(async () => {
-    const v = await api<{ id: string; name: string; shared: boolean }>("/waitlist/views", { method: "POST", body: { page: "waitlist", name, shared, config: { filters: view.filters, columns: view.columns, sort: view.sort } } });
+    const v = await api<{ id: string; name: string; shared: boolean }>("/waitlist/views", { method: "POST", body: { page: "waitlist", name, shared, config: { filters: view.filters, columns: view.columns, sort: view.sort, ...(Object.keys(widths).length ? { widths } : {}) } } });
     setView({ ...view, id: v.id, name: v.name, shared: v.shared, mine: true });
     setSaveOpen(false);
     views.reload();
   });
-  const deleteView = (id: string) => act.run(async () => { await api(`/waitlist/views/${id}`, { method: "DELETE" }); views.reload(); });
+  const deleteView = (id: string) => act.run(async () => { await api(`/waitlist/views/${id}`, { method: "DELETE" }); views.reload(); pinsChanged(); });
+  const pinView = (id: string, pinned: boolean) => act.run(async () => {
+    await api(`/waitlist/views/${id}/pin`, { method: "PUT", body: { pinned } });
+    await views.reload(); pinsChanged();
+    setNotice(pinned ? "Pinned. It's on your side menu, under Schedule." : "Taken off your side menu.");
+  });
+  const shareView = (id: string) => act.run(async () => {
+    const v = await api<{ name: string }>(`/waitlist/views/${id}`, { method: "PUT", body: { shared: true } });
+    await views.reload(); pinsChanged();
+    if (view.id === id) setView({ ...view, shared: true });
+    setNotice(`"${v.name}" is now shared with everyone who uses the waiting list.`);
+  });
+  // A view opened from the side menu (?view=…).
+  const linked = useViewFromLink(views.data, DEFAULT_WL_COLUMNS, (v) => { setView(v); setQ(v.filters.find((f) => f.key === "q")?.value ?? ""); });
+  // The customers of the ticked work orders, once each.
+  const pickedCustomers = useMemo(() => [...new Set(picked.map((r) => r.customer.id))], [picked]);
+  const audience = `the ${pickedCustomers.length === 1 ? "customer" : `${pickedCustomers.length} customers`} of ${picked.length === 1 ? "the ticked work order" : `the ${picked.length} ticked work orders`}`;
+  const print = (rows: typeof shown) => {
+    const ok = printRows(rows, columns, crews, { all: allColumns, title: `Waiting List: ${view.name}`, sub: `${rows.length} work order${rows.length === 1 ? "" : "s"}${picked.length ? " ticked" : ""} · printed ${new Date().toLocaleDateString()}` });
+    if (!ok) setNotice("Your browser blocked the print window. Allow pop-ups for Crewdesk, then try again.");
+    setBulkOpen(false);
+  };
 
   return (
     <>
@@ -108,16 +139,18 @@ export default function WaitingListPage() {
       </PageHead>
       <ErrorBox error={data.error} />
       {notice && <div className="alert ok row" style={{ justifyContent: "space-between" }}><span>{notice}</span><button type="button" className="linkbtn" onClick={() => setNotice(null)}>Dismiss</button></div>}
+      {linked.missing && <div className="alert warn">That saved view is gone: it was deleted, or it's no longer shared with you. Take it off your side menu from the view picker, or pick another view.</div>}
 
       <div className="wl-toolbar">
         <BoardPicker here="waitlist" view={view} builtIn={BUILT_IN_WAIT_VIEWS} saved={views.data} defaults={DEFAULT_WL_COLUMNS} isAdmin={isAdmin}
-          onPick={(v) => { setView(v); setQ(v.filters.find((f) => f.key === "q")?.value ?? ""); }} onDelete={deleteView} />
+          onPick={(v) => { setView(v); setQ(v.filters.find((f) => f.key === "q")?.value ?? ""); }} onDelete={deleteView} onPin={pinView} onShare={shareView} />
         <input type="search" className="wl-search" placeholder="Search customer, address, service, WO-…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search the waiting list" />
         <AddFilter rows={all} crews={crews} tags={tags} onAdd={(fs: Filter[]) => setView({ ...view, filters: [...view.filters, ...fs.filter((f) => !view.filters.some((x) => x.key === f.key && x.value === f.value))] })} />
         {!upcoming && <button type="button" className="btn" onClick={() => setView({ ...view, filters: [...view.filters, { key: "upcoming", value: "1" }] })} title="Also show work orders whose release date hasn't come yet">Include not released yet</button>}
         <SaveView open={saveOpen} setOpen={setSaveOpen} onSave={saveView} busy={act.busy} />
         <span style={{ marginLeft: "auto" }} />
-        <button type="button" className="btn" onClick={() => exportCsv(picked.length ? picked : shown, view.columns, crews)} disabled={!shown.length}><Icon name="download" size={14} /> Export{picked.length ? ` ${picked.length}` : ""}</button>
+        <button type="button" className="btn" onClick={() => print(picked.length ? picked : shown)} disabled={!shown.length} title={picked.length ? "Print the ticked work orders" : "Print the work orders shown"} data-wl-print>Print{picked.length ? ` ${picked.length}` : ""}</button>
+        <button type="button" className="btn" onClick={() => exportCsv(picked.length ? picked : shown, columns, crews, allColumns)} disabled={!shown.length}><Icon name="download" size={14} /> Export{picked.length ? ` ${picked.length}` : ""}</button>
       </div>
       {view.filters.length > 0 && (
         <div className="cl-chips" aria-label="Filters in use" style={{ marginBottom: 10 }}>
@@ -145,6 +178,7 @@ export default function WaitingListPage() {
                   <button type="button" className="btn primary" onClick={() => setEdit({})}>Edit work orders</button>
                   <Popover open={bulkOpen} setOpen={setBulkOpen} label="More ▾">
                     <BulkMenu busy={act.busy} isAdmin={isAdmin} onPriority={(p) => bulk({ action: "priority", priority: p }, `Set the priority on`)} onSkip={(reason) => bulk({ action: "skip", reason }, "Skipped")}
+                      onText={() => { setMsg("text"); setBulkOpen(false); }} onEmail={() => { setMsg("email"); setBulkOpen(false); }} onPrint={() => print(picked)}
                       onDelete={() => { if (confirm(`Delete ${picked.length} work order${picked.length === 1 ? "" : "s"}? This can't be undone.`)) bulk({ action: "delete" }, "Deleted"); }} />
                   </Popover>
                   <button type="button" className="linkbtn" onClick={() => setSelected(new Set())}>Clear selection</button>
@@ -153,11 +187,20 @@ export default function WaitingListPage() {
                 <span className="muted">Select work orders here or on the map (click pins, or Group Selection), then Edit work orders to schedule them.</span>
               )}
               <span style={{ marginLeft: "auto" }} />
-              <Columns shown={view.columns.length ? view.columns : DEFAULT_WL_COLUMNS} onChange={(columns) => setView({ ...view, columns })} />
+              {Object.keys(widths).length > 0 && <button type="button" className="linkbtn" onClick={() => setView({ ...view, widths: {} })} title="Set every column back to its own width">Reset widths</button>}
+              <Columns shown={columns} all={allColumns} onChange={(columns) => setView({ ...view, columns })} />
             </div>
             <ErrorBox error={act.error} />
+            {msg && picked.length > 0 && (
+              <div className="wl-message" data-wl-message={msg}>
+                {msg === "text"
+                  ? <BulkText kind="service" selection={{ ids: pickedCustomers }} audience={audience} onClose={() => setMsg(null)} />
+                  : <EmailComposer selection={{ ids: pickedCustomers }} audience={audience} onClose={() => setMsg(null)} onSent={(m) => { setMsg(null); setNotice(`Sending to ${m.sending} customer${m.sending === 1 ? "" : "s"} now. It's kept under Customers → Bulk Emails.`); }} />}
+              </div>
+            )}
             {shown.length ? (
-              <WaitTable rows={shown} crews={crews} columns={view.columns.length ? view.columns : DEFAULT_WL_COLUMNS} sort={view.sort} onSort={onSort}
+              <WaitTable rows={shown} crews={crews} columns={columns} all={allColumns} sort={view.sort} onSort={onSort}
+                widths={widths} onWidths={(w) => setView({ ...view, widths: w })}
                 selected={selected} setSelected={setSelected} limit={limit} onMore={() => setLimit(limit + 300)} />
             ) : (
               <Empty>{all.length ? "Nothing matches these filters." : <>Nothing is waiting. Work orders with no date land here: make a <Link href="/visits/new?type=waitlist">Waiting List Work Order</Link>, or take the date off one.</>}</Empty>

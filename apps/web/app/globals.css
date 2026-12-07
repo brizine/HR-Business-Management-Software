@@ -1899,6 +1899,21 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .wl-count { font-size: 11px; }
 .wl-off { font-size: 11px; color: var(--warn); background: var(--warn-bg); border-radius: 4px; padding: 0 4px; align-self: flex-start; }
 .wl-table-wrap { overflow-x: auto; max-height: 75vh; }
+/* Columns dragged wider or narrower: the handle sits on the right edge of each heading. */
+.wl-table thead th .wl-resize { position: absolute; top: 0; right: -3px; width: 8px; height: 100%; cursor: col-resize; z-index: 3; touch-action: none; }
+.wl-table thead th .wl-resize::after { content: ""; position: absolute; top: 22%; bottom: 22%; left: 3px; width: 2px; border-radius: 1px; background: transparent; }
+.wl-table thead th:hover .wl-resize::after, .wl-table thead th .wl-resize:hover::after { background: var(--border); }
+.wl-table thead th .wl-resize:hover::after, body.wl-resizing .wl-table thead th .wl-resize::after { background: var(--primary); }
+.wl-table .wl-sized { overflow: hidden; text-overflow: ellipsis; }
+.wl-table th.wl-sized { white-space: nowrap; }
+body.wl-resizing { cursor: col-resize; user-select: none; }
+.wl-message { padding: 0 12px 12px; }
+.cl-menu-row { gap: 4px; }
+.cl-menu-row .btn.on { background: color-mix(in srgb, var(--primary) 14%, var(--surface)); border-color: var(--primary); }
+/* A saved view pinned to the side menu, under the page it belongs to. */
+.rail .menu-link.menu-pin { font-size: 13px; opacity: .88; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 20px; }
+.rail .rail-items .menu-link.menu-pin { padding-left: 46px; }
+.rail .menu-link.menu-pin:hover { opacity: 1; }
 .wl-table thead th { position: sticky; top: 0; background: var(--surface); z-index: 2; }
 .wl-table thead tr.wl-totals td { position: sticky; top: 34px; background: var(--bg); z-index: 2; font-size: 13px; border-bottom: 1px solid var(--border); }
 .wl-sub { font-size: 12px; }

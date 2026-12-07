@@ -53,6 +53,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       .then((r) => setBooksUrl(r.enabled && r.hasKey && r.baseUrl ? r.baseUrl : null), () => setBooksUrl(null));
   }, [canAccounting, me?.company.id, path]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Saved views this person pinned to their menu (the waiting list's and the dispatch board's), re-read when they pin or unpin one.
+  const seesBoards = !!me && can("manager", "customers");
+  const [pins, setPins] = useState<{ id: string; name: string; page: string }[]>([]);
+  useEffect(() => {
+    if (!seesBoards) return setPins([]);
+    const load = () => api<{ id: string; name: string; page: string }[]>("/waitlist/views/pinned").then(setPins, () => {});
+    load();
+    window.addEventListener("crewdesk:pinned-views", load);
+    return () => window.removeEventListener("crewdesk:pinned-views", load);
+  }, [seesBoards, me?.user.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // The browser tab shows the company's name (re-applied on navigation in case Next resets it).
   const companyName = me?.company.name;
   useEffect(() => {
@@ -91,7 +102,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     .filter((i) => i.gate !== "texting" || !!me?.access?.texting)
     // Payroll admins reach Pay & Tax Forms from a button on the Payroll page.
     .filter((i) => !(i.href === "/tax-forms" && can("admin", "payroll")));
-  const groupsFor = (s: Side): NavGroup[] => NAV[s].map((g) => ({ ...g, items: visibleItems(g.items) })).filter((g) => g.items.length);
+  /** The saved views this person pinned go under the page each belongs to (the waiting list, the dispatch board). */
+  const withPins = (items: NavItem[]) => (pins.length ? items.flatMap((i) => {
+    const page = i.href === "/waitlist" ? "waitlist" : i.href === "/dispatch" ? "dispatch" : null;
+    return page ? [i, ...pins.filter((v) => v.page === page).map((v): NavItem => ({ href: `${i.href}?view=${v.id}`, label: v.name, pin: true }))] : [i];
+  }) : items);
+  const groupsFor = (s: Side): NavGroup[] => NAV[s].map((g) => ({ ...g, items: withPins(visibleItems(g.items)) })).filter((g) => g.items.length);
   const switchTo = (to: Side) => {
     if (to === side) return;
     setStored(to);
@@ -115,6 +131,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     if (i.href === "/accounting" && booksUrl) {
       return <a href={booksUrl} target="_blank" rel="noopener noreferrer" title="Opens Bigcapital in a new tab" className="menu-link" onClick={onPick}>{i.label}</a>;
     }
+    // A pinned view: each click opens it afresh (the stamp), even when it's the one already showing.
+    if (i.pin) return <Link href={`${i.href}&t=${Date.now().toString(36)}`} className="menu-link menu-pin" title={`Your pinned view: ${i.label}`} data-pinned-view onClick={onPick}><span aria-hidden="true">↳</span> {i.label}</Link>;
     return (
       <Link href={i.href} className={`menu-link ${active ? "active" : ""}`} onClick={onPick}>
         {i.label}

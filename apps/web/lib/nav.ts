@@ -11,7 +11,8 @@ export const SIDES: { key: Side; label: string }[] = [{ key: "operations", label
 /** `gate: "chemical"`: only admins and the people they add to Chemical Tracking see it. */
 /** `badge`: a small tag after the label (the second dispatch board is marked Beta, as in Homeworks). */
 /** `also`: pages under this item without a menu entry of their own (it stays highlighted on them). */
-export type NavItem = { href: string; label: string; min?: Role; area?: PermissionArea; gate?: "chemical" | "texting"; badge?: string; also?: string[] };
+/** `pin`: a saved view this person pinned to their own menu (it sits under the page it belongs to). */
+export type NavItem = { href: string; label: string; min?: Role; area?: PermissionArea; gate?: "chemical" | "texting"; badge?: string; also?: string[]; pin?: boolean };
 export type NavGroup = { key: string; label: string; icon: string; items: NavItem[] };
 
 export const NAV: Record<Side, NavGroup[]> = {
