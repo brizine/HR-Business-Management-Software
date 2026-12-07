@@ -351,9 +351,10 @@ describe("Crewdesk's own Failed payment automation", () => {
   let auto: any;
 
   it("is there from the start, switched off, and can't be deleted", async () => {
+    // Crewdesk's own: this one and "On my way".
     const list = (await call("GET", "/automations", "owner")).body.automations.filter((a: any) => a.system);
-    expect(list).toHaveLength(1);
-    auto = list[0];
+    expect(list).toHaveLength(2);
+    auto = list.find((a: any) => a.name === "Failed payment (Crewdesk)");
     expect(auto).toMatchObject({ name: "Failed payment (Crewdesk)", kind: "sequence", enabled: false });
     expect(auto.def.blocks).toHaveLength(1);
     expect(auto.def.blocks[0].trigger.key).toBe("customer_payment_declined");
@@ -363,7 +364,7 @@ describe("Crewdesk's own Failed payment automation", () => {
     expect(del.status).toBe(400);
     expect(del.body.error).toMatch(/can't be deleted/);
     // Looking again makes no second one.
-    expect((await call("GET", "/automations", "owner")).body.automations.filter((a: any) => a.system)).toHaveLength(1);
+    expect((await call("GET", "/automations", "owner")).body.automations.filter((a: any) => a.system)).toHaveLength(2);
     // While it's off, a failed payment starts nothing.
     expect((await runAutomations(new Date(Date.now() + 60_000))).started).toBe(0);
   });

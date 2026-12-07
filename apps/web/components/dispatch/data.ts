@@ -23,6 +23,8 @@ export type DEvent = {
   finishedAt: string | null; skipReason: string | null;
   /** When the crew tapped Arrived, and the plan kept then: minutes from midnight of its day. */
   arrived?: number | null; planned?: Planned | null;
+  /** "On my way" was tapped for it that day: minutes from midnight. */
+  onTheWay?: number | null;
   frequency: string | null; seriesId: string | null;
   services: { id: string | null; name: string; quantity: number }[];
   notes: string | null; propertyNotes: string | null;

@@ -59,6 +59,8 @@ export const TRIGGERS = {
 
   add_visit: { label: "Work Order is Added", subject: "visit", use: ["simple", "if", "stop"] },
   before_visit: { label: "Before a Work Order Happens", subject: "visit", use: ["simple"], before: [1, 2, 3] },
+  /** Crewdesk's own: the tech tapped On my way on a stop (the phone app, or the work order's page). */
+  visit_on_the_way: { label: "Tech is On the Way to a Work Order", subject: "visit", use: ["simple", "if"] },
   complete_visit: { label: "Work Order is Completed", subject: "visit", use: ["simple", "if", "stop"] },
   visit_skipped: { label: "Work Order is Skipped", subject: "visit", use: ["simple", "if", "stop"] },
   property_not_serviced: { label: "Property is Not Serviced", subject: "visit", use: ["simple"] },
@@ -134,6 +136,8 @@ export const SIMPLE_TRIGGER_ORDER: readonly TriggerKey[] = [
   "before_invoice_past_due", "invoice_sent", "payment_to_account", "payment_receipt", "start_timer", "stop_timer", "customer_added_a_credit_card",
   "customer_added_bank_account", "customer_added_bank_account_not_verified", "customer_removed_bank_account", "customer_removed_credit_card",
   "customer_has_not_give_rating", "customer_give_a_rating", "customer_give_average_rating", "customer_give_awesome_rating",
+  // Crewdesk's own, after Homeworks' list.
+  "visit_on_the_way",
 ];
 /** A sequence's trigger, condition and Stop When lists (the same list in Homeworks), in its order. */
 export const SEQUENCE_TRIGGER_ORDER: readonly TriggerKey[] = [
@@ -145,6 +149,8 @@ export const SEQUENCE_TRIGGER_ORDER: readonly TriggerKey[] = [
   "invoice_paid_in_full", "invoice_partially_paid", "invoice_write_off", "customer_does_not_have_card_on_file", "customer_added_a_credit_card",
   "customer_added_bank_account", "customer_added_bank_account_not_verified", "customer_removed_bank_account", "customer_removed_credit_card",
   "customer_payment_declined", "payment_to_account", "payment_receipt", "tip_added", "expense_added",
+  // Crewdesk's own, after Homeworks' list.
+  "visit_on_the_way",
 ];
 export const triggerListFor = (use: TriggerUse): readonly TriggerKey[] => (use === "simple" ? SIMPLE_TRIGGER_ORDER : SEQUENCE_TRIGGER_ORDER);
 /** Whether a trigger works in that place in Crewdesk (the lists show all of Homeworks'; the rest are greyed out). */
@@ -227,6 +233,12 @@ export const mayText = (k: string) => isTextAction(k) || !!actionDef(k)?.preferr
 
 /** Texts only go out between these hours (company time), like Homeworks. */
 export const TEXT_HOURS = { start: 9, end: 18 } as const;
+/**
+ * "On my way" is said when the tech sets off, so it can't wait for 9 AM: its texts go from 7 AM to 8 PM
+ * (the company's time). Outside that, nothing is sent rather than a text that arrives after the tech does.
+ */
+export const ON_MY_WAY_HOURS = { start: 7, end: 20 } as const;
+export const ON_MY_WAY_TRIGGER = "visit_on_the_way";
 /** "Before" triggers fire at this hour, the set number of days before. */
 export const BEFORE_HOUR = 9;
 /** A to-do from a sequence is due at 8 AM the day after its waiting period. */
@@ -518,6 +530,28 @@ export function failedPaymentAutomation(o: { emailTemplateId: string; textTempla
       ],
     }],
     stops: [cond("invoice_paid_in_full"), cond("invoice_write_off")], stopActions: [],
+  };
+}
+
+/** The text and the email the ready-made "On my way" automation sends. */
+export const ON_MY_WAY_TEMPLATE_KEYS = { email: "on_my_way_email", text: "on_my_way_text" } as const;
+export const ON_MY_WAY_AUTOMATION_KEY = "on_my_way";
+export const ON_MY_WAY_DESCRIPTION = "When a tech taps On my way on a stop: tells the customer at once that they're on the way, by their preferred contact (a text, an email or both). Tenants and other contacts ticked for the property's service notifications are told too. While this is off, techs don't see the On my way button.";
+
+/**
+ * The ready-made "On my way" sequence every company gets, switched off: the tech taps On my way on their next
+ * stop and the customer is told at once. It is the master switch for the button: while no automation that starts
+ * on "Tech is On the Way" is on, the button isn't shown.
+ */
+export function onMyWayAutomation(o: { emailTemplateId: string; textTemplateId: string }): SequenceInput {
+  return {
+    kind: "sequence", name: "On my way (Crewdesk)", labels: [], enabled: false, review: false,
+    description: ON_MY_WAY_DESCRIPTION,
+    blocks: [{
+      trigger: { key: ON_MY_WAY_TRIGGER, tagIds: [], categoryIds: [], serviceIds: [] }, when: [],
+      actions: [{ waitMinutes: 0, action: "message_customer", templateId: o.emailTemplateId, textTemplateId: o.textTemplateId, employeeIds: [], tagId: null, todoTitle: null }],
+    }],
+    stops: [], stopActions: [],
   };
 }
 

@@ -273,9 +273,10 @@ export async function templateVars(companyId: string, ctx: TemplateContext): Pro
       EVENT_SCHEDULED_TIME: time12(visit.startTime), EVENT_PROPERTY_ADDRESS: p ? formatAddress(p) : visit.location ?? "", NOTES_TO_DISPATCHER: visit.notes ?? "",
       EVENT_NOTES: visit.completionNotes ?? "", PROPERTY_NOT_SERVICED_REASON: visit.skipReason ?? "",
     });
-    // The employee: whoever finished or skipped it, else the first person it's given to.
-    const [who] = visit.finishedById
-      ? await db.select({ first: employees.firstName, last: employees.lastName }).from(employees).where(eq(employees.id, visit.finishedById))
+    // The employee: whoever finished or skipped it (or, before that, said they were on the way), else the first person it's given to.
+    const doer = visit.finishedById ?? visit.onTheWayById;
+    const [who] = doer
+      ? await db.select({ first: employees.firstName, last: employees.lastName }).from(employees).where(eq(employees.id, doer))
       : await db.select({ first: employees.firstName, last: employees.lastName }).from(visitAssignees).innerJoin(employees, eq(employees.id, visitAssignees.employeeId))
         .where(eq(visitAssignees.visitId, visit.id)).orderBy(asc(employees.firstName), asc(employees.lastName)).limit(1);
     if (who) Object.assign(v, { EMPLOYEE_FIRST_NAME: who.first, EMPLOYEE_LAST_NAME: who.last });

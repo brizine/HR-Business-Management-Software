@@ -2835,6 +2835,12 @@ export const visits = pgTable(
     cancelledFromDate: date("cancelled_from_date"),
     /** The cancellation it went with (the customer's, the property's, or its package's own). */
     cancellationId: uuid("cancellation_id").references((): AnyPgColumn => cancellations.id, { onDelete: "set null" }),
+    /**
+     * "On my way": when the tech said they were heading here, and who. It counts for the day it was tapped:
+     * a work order moved to another day can be tapped again.
+     */
+    onTheWayAt: timestamp("on_the_way_at", { withTimezone: true }),
+    onTheWayById: uuid("on_the_way_by_id").references(() => employees.id, { onDelete: "set null" }),
     startedAt: timestamp("started_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     /**

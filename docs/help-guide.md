@@ -648,7 +648,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   bill-to customer's tags (e.g. properties whose customer is tagged Commercial). **Automation** finds the
   properties with an automation **turned off here** (on the property's own Automations card): pick one, or **Any
   automation**, and switch **Is** to **Not turned off here** for the opposite. A property with one turned off
-  says which under its address ("Automations off: …") whether or not you're filtering.
+  says which under its address ("Automations off: …") whether or not you're filtering. **Tick** properties to
+  turn an automation off or back on for all of them at once (see Automations → For one property).
 - **Property page:** the **Property Info** box across the top, with the property's own **account** at its right (the
   same dark panel as on a customer's page, for this property only: outstanding in a grey box that turns red once
   any is past due, then uninvoiced, credits and prepayments, with **Add payment**, **Add credit** and **Show revenue
@@ -2285,8 +2286,32 @@ Customers & billing set them up; managers can see them and work Review Sequence.
   first step for **Email Customer** or **Text Customer** to send everyone the same way. It can be turned off but
   not deleted. The email has two tags of its own: **Card or bank account that failed** and **Why the payment
   failed**.
+- **On my way (Crewdesk):** a second ready-made sequence on the Sequence Automations tab (marked **Made by
+  Crewdesk**), **switched off** until you turn it on. It is the **master switch** for the **On my way** button:
+  while it's off, techs don't see the button and nothing is sent.
+  - **Switched on:** each of today's stops that's still open shows **On my way**, in the phone app and on the work
+    order's page. When the tech taps it, the customer is told **at once** that they're on the way, by their
+    **preferred contact** (the **On my way text (Crewdesk)** text, the **On my way (Crewdesk)** email, or both).
+    The wording says who is coming and to which address. It gives **no arrival time**. Change it in Resources →
+    Templates.
+  - **Who isn't sent anything:** a customer who prefers a **phone call** (the tech's stop says **Prefers a phone
+    call: call ahead**, and after the tap, the number to call); a customer or property it's **turned off** for
+    (their Automations tab, or the property's Automations card); and anyone before **7 AM** or after **8 PM**, when
+    a text would only arrive after the tech does (an email still goes).
+  - **Tenants and other contacts** ticked for the property's **service notifications** are told too, each by their
+    own form of contact, whatever the customer's own preference is.
+  - **Once per stop:** a second tap is refused, and work orders at the same address on the same day with the same
+    crew are one stop (the customer hears once). A stop moved to another day can be tapped again that day.
+  - **What it leaves behind:** the tech is shown what happened ("Message sent to … by text", or why nothing
+    was), the work order says **On the way since 9:42 AM** and who tapped it, both dispatch boards show **On the
+    way** beside the stop until Arrived, and the message is in the customer's texts or emails. A reply comes into
+    the Texts or Email inbox as usual. The office can tap it for a crew from the work order's page.
+  - **Your own version:** the trigger **Tech is On the Way to a Work Order** is in the trigger lists (last, after
+    Homeworks' own), for an automation or sequence of your own. Any automation that starts on it and is switched
+    on makes the button appear.
 - **Texts** only go out **9 AM to 6 PM**; one due at night waits until 9 AM (a **Message Customer (Preferred
-  Contact)** step waits too, for a customer who'll get a text).
+  Contact)** step waits too, for a customer who'll get a text). **On my way** is the exception: it goes when the
+  tech taps it, from **7 AM to 8 PM**.
 - **Once each, from when it's on:** each runs once per thing that happened (an estimate, an invoice, a work
   order, a tag change…), and only for things that happen after it's turned on. A recurring work order counts once.
   Turning one off stops what's still waiting.
@@ -2323,6 +2348,11 @@ Customers & billing set them up; managers can see them and work Review Sequence.
     gets. The **Add a customer** box names them before you save. Turn one off again afterwards if it should stay
     off whoever pays. Adding a resident changes nothing.
   - A declined payment still shows under **Billing → Payments → Needs attention**, whatever is turned off.
+  - **Many properties at once:** on the **Properties** page, tick the properties (the box in the heading ticks
+    every one shown; **Select all … that match** takes everything your search and filters match, up to 5,000),
+    pick the **Automation**, then **Turn off for these** or **Turn on for these**. It asks first, then says how
+    many changed, how many already were that way, and how many waiting runs were stopped. Filter by Map Code, a
+    tag or the bill-to's tags first to switch a whole group, for example every commercial property.
 - **Who is left out:** on Resources → Automations, an automation or sequence that someone has turned off for a
   customer or a property says so under its name: "Off for **3 customers** and **2 properties**". Each number opens
   the Customers or Properties page filtered to exactly those (inactive ones included), which is the quick check
@@ -2705,8 +2735,9 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   - **Notes for the crew:** gate, where to start, what to watch for.
 - **Who sees what:** Customers & billing managers see, schedule and invoice every work order. Everyone else sees
   the ones they're on, without prices.
-- **The crew's steps** (website or phone): **Arrived (on site)**, then **Completed** (with optional notes), or
-  **Skip** with a reason. The time from arriving to finishing is kept as **time on site**. **Undo** reopens it
+- **The crew's steps** (website or phone): **On my way** (only when it's switched on under Resources →
+  Automations; it tells the customer you're heading over, once per stop), **Arrived (on site)**, then
+  **Completed** (with optional notes), or **Skip** with a reason. The time from arriving to finishing is kept as **time on site**. **Undo** reopens it
   (not once it's on an invoice). On a chemical work order, Completed asks what was applied: each product says
   which **treated area** it went on (Lawn, Trees & Shrubs, Bare Ground; its service line's to start with), and
   each area in use has its own **area treated** and **site**. Each area becomes its own chemical record.
@@ -3862,7 +3893,9 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   needs a new version from the App Store or Google Play; the office will say when.
 - **Work orders** (Tasks tab): yours for the next week with the customer, the address (tap it for directions), gate
   code, pets, the services, tags and notes, **Visit forms** to fill in and sign (tap one), **Add photo** (take one
-  or choose several), and **Arrived**, **Completed** (with notes) and **Skip** (with a reason). Completing a chemical
+  or choose several), and **Arrived**, **Completed** (with notes) and **Skip** (with a reason). When the office has
+  switched it on, each of today's stops also has **On my way**: tap it as you set off and the customer is told you're
+  on the way; a box says who was told (or that they prefer a call, with the number). Completing a chemical
   work order asks what was applied; each product there has a **📄 Label** link when its label is on file.
 - **Product labels** (the **📄 Product labels** button on the Spray Mix tab): every product's label, to search and
   open before mixing or applying. See [Product Labels](#product-labels).

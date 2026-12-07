@@ -21,7 +21,50 @@ import { idList } from "./customers";
 
 const AREA = "customers" as const;
 
-type ListQuery = { q?: string; status?: string; mapCode?: string; tags?: string; anyTags?: string; notTags?: string; customerTags?: string; automationOff?: string; automationOn?: string; limit?: string; offset?: string };
+export type PropertyListQuery = { q?: string; status?: string; mapCode?: string; tags?: string; anyTags?: string; notTags?: string; customerTags?: string; automationOff?: string; automationOn?: string };
+type ListQuery = PropertyListQuery & { limit?: string; offset?: string };
+
+// The bill-to now, joined in for the search and the bill-to's tags.
+const billTo = aliasedTable(customers, "bill_to");
+const billToJoin = and(eq(propertyAssignments.propertyId, properties.id), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate));
+
+/** The Properties list's search and filters as SQL (for a query that joins the bill-to in, as the list does). */
+export function propertyListWhere(companyId: string, query: PropertyListQuery): SQL[] {
+  const where: SQL[] = [eq(properties.companyId, companyId)];
+  const status = query.status ?? "active";
+  if (status === "active" || status === "cancelled") where.push(eq(properties.status, status));
+  const q = (query.q ?? "").trim().slice(0, 100);
+  if (q) {
+    const like = `%${q}%`;
+    where.push(or(
+      ilike(properties.street, like), ilike(properties.city, like), ilike(properties.zip, like), ilike(properties.name, like),
+      ilike(billTo.lastName, like), ilike(billTo.firstName, like), ilike(billTo.companyName, like),
+    )!);
+  }
+  const mc = (query.mapCode ?? "").trim().slice(0, 20);
+  if (mc === "none") where.push(isNull(properties.mapCode));
+  else if (mc) where.push(ilike(properties.mapCode, `${mc.replace(/[%_]/g, "")}%`));
+  const all = idList(query.tags), any = idList(query.anyTags), none = idList(query.notTags), ctags = idList(query.customerTags);
+  if (all.length) where.push(arrayContains(properties.tagIds, all));
+  if (any.length) where.push(arrayOverlaps(properties.tagIds, any));
+  if (none.length) where.push(not(arrayOverlaps(properties.tagIds, none)));
+  if (ctags.length) where.push(arrayContains(billTo.tagIds, ctags));
+  // An automation turned off here (automationOff), or not (automationOn): one automation's id, or "any".
+  const existing = sql`array(select a.id from automations a where a.company_id = ${companyId})`;
+  const offHere = (v: string) => (v === "any" ? sql`"properties"."automation_off_ids" && ${existing}` : /^[0-9a-f-]{36}$/i.test(v) ? sql`${v}::uuid = any("properties"."automation_off_ids")` : null);
+  const off = offHere((query.automationOff ?? "").trim()), on = offHere((query.automationOn ?? "").trim());
+  if (off) where.push(off);
+  if (on) where.push(sql`not (${on})`);
+  return where;
+}
+
+/** The properties a bulk action is for: everything the list's search and filters match (one more than `max` when there are more). */
+export async function propertyIdsMatching(companyId: string, query: PropertyListQuery, max: number): Promise<string[]> {
+  const rows = await db.select({ id: properties.id }).from(properties)
+    .leftJoin(propertyAssignments, billToJoin).leftJoin(billTo, eq(billTo.id, propertyAssignments.customerId))
+    .where(and(...propertyListWhere(companyId, query))).orderBy(asc(properties.street)).limit(max + 1);
+  return [...new Set(rows.map((r) => r.id))];
+}
 
 /**
  * The sizes from a saved Property Measure (checked to be the company's): front, back, anything
@@ -51,36 +94,9 @@ const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
   app.addHook("preHandler", requireRole("manager", AREA));
 
-  const billTo = aliasedTable(customers, "bill_to");
-  const billToJoin = and(eq(propertyAssignments.propertyId, properties.id), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate));
-
   app.get<{ Querystring: ListQuery }>("/", async (req) => {
     const { companyId } = req.user;
-    const where: SQL[] = [eq(properties.companyId, companyId)];
-    const status = req.query.status ?? "active";
-    if (status === "active" || status === "cancelled") where.push(eq(properties.status, status));
-    const q = (req.query.q ?? "").trim().slice(0, 100);
-    if (q) {
-      const like = `%${q}%`;
-      where.push(or(
-        ilike(properties.street, like), ilike(properties.city, like), ilike(properties.zip, like), ilike(properties.name, like),
-        ilike(billTo.lastName, like), ilike(billTo.firstName, like), ilike(billTo.companyName, like),
-      )!);
-    }
-    const mc = (req.query.mapCode ?? "").trim().slice(0, 20);
-    if (mc === "none") where.push(isNull(properties.mapCode));
-    else if (mc) where.push(ilike(properties.mapCode, `${mc.replace(/[%_]/g, "")}%`));
-    const all = idList(req.query.tags), any = idList(req.query.anyTags), none = idList(req.query.notTags), ctags = idList(req.query.customerTags);
-    if (all.length) where.push(arrayContains(properties.tagIds, all));
-    if (any.length) where.push(arrayOverlaps(properties.tagIds, any));
-    if (none.length) where.push(not(arrayOverlaps(properties.tagIds, none)));
-    if (ctags.length) where.push(arrayContains(billTo.tagIds, ctags));
-    // An automation turned off here (automationOff), or not (automationOn): one automation's id, or "any".
-    const existing = sql`array(select a.id from automations a where a.company_id = ${companyId})`;
-    const offHere = (v: string) => (v === "any" ? sql`"properties"."automation_off_ids" && ${existing}` : /^[0-9a-f-]{36}$/i.test(v) ? sql`${v}::uuid = any("properties"."automation_off_ids")` : null);
-    const off = offHere((req.query.automationOff ?? "").trim()), on = offHere((req.query.automationOn ?? "").trim());
-    if (off) where.push(off);
-    if (on) where.push(sql`not (${on})`);
+    const where = propertyListWhere(companyId, req.query);
 
     const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
     const offset = Math.max(Number(req.query.offset) || 0, 0);

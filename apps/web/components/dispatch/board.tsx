@@ -31,7 +31,7 @@ import { LearnBox } from "./learn";
  */
 
 type Note = { id: string; body: string; by: string | null; at: string };
-type BoardRow = WaitRow & { assigneeIds: string[]; route: { id: string; order: number; locked: boolean } | null; startTime: string | null; finishedAt: string | null; skipReason: string | null; notes: Note[]; /** When the crew tapped Arrived, and the plan kept then (minutes from midnight). */ arrived?: number | null; planned?: Planned | null; waiting?: boolean };
+type BoardRow = WaitRow & { assigneeIds: string[]; route: { id: string; order: number; locked: boolean } | null; startTime: string | null; finishedAt: string | null; skipReason: string | null; notes: Note[]; /** When the crew tapped Arrived, and the plan kept then (minutes from midnight). */ arrived?: number | null; /** "On my way" was tapped that day (minutes from midnight). */ onTheWay?: number | null; planned?: Planned | null; waiting?: boolean };
 type BCrew = Crew & { memberIds: string[]; truck: string | null; /** The crew's usual start. */ startTime: string };
 type BoardData = {
   today: string; from: string; to: string; requireCard: boolean; rows: BoardRow[]; routes: DRoute[]; holidays: Record<string, string>; waiting: number;
@@ -59,7 +59,9 @@ const inRouteOrder = (rows: BoardRow[]) => [...rows].sort((a, b) => (a.route && 
 
 function StatusPill({ r }: { r: BoardRow }) {
   if (r.waiting) return <span className="wl-badge">Waiting</span>;
-  return <span className={`wl-badge db-st-${r.status}`} title={r.status === "skipped" && r.skipReason ? r.skipReason : undefined}>{STATUS_LABELS[r.status] ?? r.status}</span>;
+  const pill = <span className={`wl-badge db-st-${r.status}`} title={r.status === "skipped" && r.skipReason ? r.skipReason : undefined}>{STATUS_LABELS[r.status] ?? r.status}</span>;
+  // The crew tapped On my way and hasn't arrived yet.
+  return r.status === "open" && r.onTheWay != null ? <>{pill} <span className="wl-badge db-st-way" title="The crew tapped On my way">On the way {clock12(r.onTheWay)}</span></> : pill;
 }
 
 /** The notes between the office and the field on one work order, and a box to add one. */

@@ -121,6 +121,8 @@ export type DispatchEvent = {
   finishedAt: string | null; skipReason: string | null;
   /** When the crew tapped Arrived, and the plan kept then (when the route said they'd arrive, its stop number and minutes there): minutes from midnight of its day. */
   arrived: number | null; planned: { arrive: number; stop: number | null; minutes: number | null } | null;
+  /** "On my way" was tapped for it that day: minutes from midnight. */
+  onTheWay: number | null;
   /** "Every 6 weeks…" for a repeating one; null for a single visit. */
   frequency: string | null; seriesId: string | null;
   services: { id: string | null; name: string; quantity: number }[];
@@ -222,6 +224,7 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         trackedSeconds: tracked, runningSince: v.status === "on_site" && v.startedAt ? v.startedAt.toISOString() : null, onSite: v.status === "on_site",
         finishedAt: (v.completedAt ?? v.skippedAt)?.toISOString() ?? null, skipReason: v.skipReason,
         arrived: v.startedAt && v.date ? minuteOfDay(v.startedAt, v.date, tz) : null,
+        onTheWay: v.onTheWayAt && v.date ? ((m) => (m >= 0 && m < 1440 ? m : null))(minuteOfDay(v.onTheWayAt, v.date, tz)) : null,
         planned: v.plannedArriveAt && v.date ? { arrive: minuteOfDay(v.plannedArriveAt, v.date, tz), stop: v.plannedStop, minutes: v.plannedMinutes } : null,
         frequency: v.seriesId ? v.repeatLabel ?? "Repeats" : null, seriesId: v.seriesId,
         services: lines.filter((l) => l.visitId === v.id).map((l) => ({ id: l.serviceTypeId, name: l.description, quantity: l.quantity })),
@@ -256,7 +259,7 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         totalCents: o.showPrices ? 0 : null, invoiceable: false, invoice: null, levelBilling: null,
         trackedSeconds: t.trackedSeconds + (t.startedAt ? Math.max(0, Math.round((now - t.startedAt.getTime()) / 1000)) : 0),
         runningSince: t.startedAt?.toISOString() ?? null, onSite: !!t.startedAt && !t.doneAt,
-        finishedAt: t.doneAt?.toISOString() ?? null, skipReason: null, arrived: null, planned: null,
+        finishedAt: t.doneAt?.toISOString() ?? null, skipReason: null, arrived: null, planned: null, onTheWay: null,
         frequency: t.seriesId ? "Repeats" : null, seriesId: t.seriesId,
         services: [], notes: t.notes, propertyNotes: [p?.gateCode ? `Gate code: ${p.gateCode}` : null, p?.accessNotes, p?.notes].filter(Boolean).join("\n") || null,
         dispatchNotes: notes.filter((n) => n.n.todoId === t.id).map((n) => ({ id: n.n.id, body: n.n.body, by: n.firstName ? `${n.firstName} ${n.lastName}` : null, at: n.n.createdAt.toISOString() })),
@@ -990,7 +993,7 @@ export async function rainDay(companyId: string, by: string, b: { date: string; 
 export type BoardRow = Omit<WaitRow, "status"> & {
   status: DispatchEvent["status"]; assigneeIds: string[]; route: RouteSpot | null; startTime: string | null;
   finishedAt: string | null; skipReason: string | null; notes: DispatchEvent["dispatchNotes"];
-  arrived: number | null; planned: DispatchEvent["planned"];
+  arrived: number | null; planned: DispatchEvent["planned"]; onTheWay: number | null;
 };
 
 /** The work orders scheduled on the days given (every status), in the waiting list's shape so both pages share their columns, filters and totals. */
@@ -1003,7 +1006,7 @@ export async function dispatchList(companyId: string, from: string, to: string):
     today: base.today, requireCard: base.requireCard,
     rows: base.rows.map((r) => {
       const e = events.get(r.id);
-      return { ...r, status: e?.status ?? (r.status as BoardRow["status"]), assigneeIds: e?.assigneeIds ?? [], route: e?.route ?? null, startTime: e?.startTime ?? null, finishedAt: e?.finishedAt ?? null, skipReason: e?.skipReason ?? null, notes: e?.dispatchNotes ?? [], arrived: e?.arrived ?? null, planned: e?.planned ?? null };
+      return { ...r, status: e?.status ?? (r.status as BoardRow["status"]), assigneeIds: e?.assigneeIds ?? [], route: e?.route ?? null, startTime: e?.startTime ?? null, finishedAt: e?.finishedAt ?? null, skipReason: e?.skipReason ?? null, notes: e?.dispatchNotes ?? [], arrived: e?.arrived ?? null, planned: e?.planned ?? null, onTheWay: e?.onTheWay ?? null };
     }),
   };
 }

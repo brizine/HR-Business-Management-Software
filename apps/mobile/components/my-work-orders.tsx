@@ -105,6 +105,17 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
     catch (e) { Alert.alert("Couldn't save that", (e as Error).message); }
     setBusy(null);
   };
+  /** On my way: the customer is told at once; what happened is shown (who was told, or why nobody was). */
+  const onMyWay = async (id: string) => {
+    setBusy(id);
+    try {
+      const r = await api<{ told?: string[] }>(`/visits/${id}/on-my-way`, { method: "POST", body: {} });
+      await list.reload();
+      Alert.alert("On my way", (r.told ?? []).join("\n\n") || "Marked as on the way.");
+    }
+    catch (e) { Alert.alert("Couldn't do that", (e as Error).message); }
+    setBusy(null);
+  };
   const showTechNotes = (id: string, notes: { id: string; body: string; dates?: string }[]) => {
     Alert.alert(
       notes.length === 1 ? "Note for this stop" : "Notes for this stop",
@@ -138,6 +149,8 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
               </Row>
               <Txt muted>{[v.date ? day(v.date) : "Waitlist", formatTodoTime(v.startTime, v.endTime), v.route ? `Stop ${v.route.stop} of ${v.route.of}, about ${v.route.arrive}` : null].filter(Boolean).join(" · ")}</Txt>
               <Txt>{v.customer.name}{v.customer.phone ? ` · ${v.customer.phone}` : ""}</Txt>
+              {v.customer.prefersCall && v.status === "open" ? <Txt style={{ fontWeight: "600" }}>Prefers a phone call: call ahead</Txt> : null}
+              {v.onTheWay && v.status === "open" ? <Txt muted>On the way since {new Date(v.onTheWay.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{v.onTheWay.by ? ` (${v.onTheWay.by})` : ""}</Txt> : null}
               {v.crew ? <Txt muted>Crew: {v.crew.name}</Txt> : null}
               {v.tags?.length ? <Txt muted>Tags: {v.tags.map((t: any) => t.name).join(", ")}</Txt> : null}
               {p ? (
@@ -175,11 +188,14 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
                 </Row>
               </View>
             ) : (
+              <>
+              {v.canOnMyWay ? <Button title="On my way" kind="secondary" busy={busy === v.id} onPress={() => onMyWay(v.id)} /> : null}
               <Row>
                 {v.status === "open" && <View style={{ flex: 1 }}><Button title="Arrived" kind="secondary" busy={busy === v.id} onPress={() => post(v.id, "start")} /></View>}
                 <View style={{ flex: 1 }}><Button title="Completed" busy={busy === v.id} onPress={() => startComplete(v.id)} /></View>
                 <View style={{ flex: 1 }}><Button title="Skip" kind="secondary" onPress={() => setWriting({ id: v.id, kind: "skip", text: "" })} /></View>
               </Row>
+              </>
             )}
           </View>
         );

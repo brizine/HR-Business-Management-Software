@@ -33,7 +33,9 @@ export interface Visit {
   customerId: string; propertyId: string | null; invoiceId: string | null; invoiced: boolean | null; trackedMinutes: number | null; timedMinutes?: number | null;
   crewId: string | null; crew: { id: string; name: string; color: string } | null;
   tagIds: string[]; tags: { id: string; name: string; color: string }[]; fileCount: number; custom: CustomValues;
-  customer: { id: string; name: string; phone: string | null };
+  customer: { id: string; name: string; phone: string | null; /** They'd rather be phoned than sent a message. */ prefersCall?: boolean };
+  /** "On my way": when it was tapped today and by whom; and whether the button is offered (it's switched on, a stop of today's still open, not tapped yet). */
+  onTheWay?: { at: string; by: string | null } | null; canOnMyWay?: boolean;
   property: { id: string; name: string | null; address: string; gateCode: string | null; pets: string | null; accessNotes: string | null; lawnSqFt: number | null; frontSqFt?: number | null; backSqFt?: number | null; otherSqFt?: number | null; contacts?: { name: string; nickname: string | null; relation: string; phone: string | null; cellPhone: string | null; homePhone: string | null; workPhone: string | null; otherPhone: string | null; email: string | null; formOfContact: string | null; notes: string | null }[]; lat: number | null; lng: number | null; custom?: CustomValues } | null;
   invoice: { id: string; number: number | null; status: string; billedTo?: { id: string; name: string } | null } | null;
   lines: VisitLine[]; assignees: { id: string; firstName: string; lastName: string }[];
@@ -84,6 +86,13 @@ export function CrewButtons({ v, onChange, compact }: { v: Visit; onChange: (v: 
     if (next.techNotes?.length) setPopup(next.techNotes);
   });
   const run = (path: string, body?: unknown) => act.run(async () => { onChange(await api<Visit>(`/visits/${v.id}/${path}`, { method: "POST", body: body ?? {} })); setMode(null); setText(""); setChem(null); });
+  // On my way: the customer is told at once; what happened is said back (who was told, or why nobody was).
+  const [told, setTold] = useState<string[] | null>(null);
+  const onMyWay = () => act.run(async () => {
+    const next = await api<Visit & { told?: string[] }>(`/visits/${v.id}/on-my-way`, { method: "POST", body: {} });
+    setTold(next.told ?? []);
+    onChange(next);
+  });
   // Completed: a chemical work order asks what was applied (the same step as the phone's).
   const startComplete = () => act.run(async () => {
     const o = await loadChemicalOptions(v.id);
@@ -116,11 +125,14 @@ export function CrewButtons({ v, onChange, compact }: { v: Visit; onChange: (v: 
   return (
     <div className="row" style={{ gap: 6 }}>
       {popup && <TechNotesPopup visitId={v.id} notes={popup} onClose={() => setPopup(null)} />}
+      {v.canOnMyWay && <button type="button" className="btn" disabled={act.busy} title="Tells the customer you're on the way (and anyone ticked for this property's service notifications)" onClick={onMyWay}>On my way</button>}
       {v.status === "open" && <button type="button" className={compact ? "btn" : "btn"} disabled={act.busy} onClick={arrive}>Arrived (on site)</button>}
       {(v.status === "open" || v.status === "on_site") && <button type="button" className="btn primary" disabled={act.busy || needed.length > 0} title={needed.length ? `Submit ${needed.map((f) => f.name).join(", ")} first` : undefined} onClick={startComplete}>Completed</button>}
       {(v.status === "open" || v.status === "on_site") && <button type="button" className="btn" disabled={act.busy} onClick={() => setMode("skip")}>Skip</button>}
       {(v.status === "completed" || v.status === "skipped") && !v.invoiced && <button type="button" className="btn" disabled={act.busy} onClick={() => run("reopen")}>Undo ({v.status === "completed" ? "not done" : "not skipped"})</button>}
       {needed.length > 0 && !compact && <span className="muted" style={{ fontSize: 13, flexBasis: "100%" }}>Before Completed, submit {needed.length === 1 ? "the form" : "the forms"}: {needed.map((f) => f.name).join(", ")}.</span>}
+      {v.status === "open" && v.onTheWay && <span className="muted" style={{ fontSize: 13, flexBasis: "100%" }} data-on-the-way="">On the way since {new Date(v.onTheWay.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{v.onTheWay.by ? ` (${v.onTheWay.by})` : ""}.</span>}
+      {told && <span className="notice" role="status" style={{ fontSize: 13, flexBasis: "100%" }} data-on-my-way-told="">{told.join(". ")}.</span>}
       <ErrorBox error={act.error} />
     </div>
   );

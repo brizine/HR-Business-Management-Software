@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   RUN_TIMES, SEQUENCE_TRIGGER_ORDER, SIMPLE_TRIGGER_ORDER, SUB_DELAYS, TRIGGERS, actionLabel, automationHasProperty, automationProblems, automationSchema, cannotTurnOn, deadBlocks, describeRunTime,
-  describeWait, failedPaymentAutomation, homeworksDelay, isTextAction, mayText, parseRunTime, propertyTriggers, runTimeFits, runTimeOptions, runTimeValue, splitWait, triggerHasProperty, triggerKeyFor, triggerLabel, triggerWorksAs, triggersFor, waitText,
+  ON_MY_WAY_HOURS, describeWait, failedPaymentAutomation, homeworksDelay, onMyWayAutomation, isTextAction, mayText, parseRunTime, propertyTriggers, runTimeFits, runTimeOptions, runTimeValue, splitWait, triggerHasProperty, triggerKeyFor, triggerLabel, triggerWorksAs, triggersFor, waitText,
   type SequenceInput, type SimpleAutomationInput,
 } from "../src/automations";
+import { systemTemplate } from "../src/templates";
 
 const T = "11111111-1111-4111-8111-111111111111";
 const E = "22222222-2222-4222-8222-222222222222";
@@ -23,15 +24,17 @@ const sequence = (over: Partial<SequenceInput> = {}): SequenceInput => automatio
 }) as SequenceInput;
 
 describe("triggers, as Homeworks lists them", () => {
-  it("the Automations tab has Homeworks' 39 triggers in its order; sequences have its 50", () => {
-    expect(SIMPLE_TRIGGER_ORDER).toHaveLength(39);
+  it("the Automations tab has Homeworks' 39 triggers in its order; sequences have its 50; Crewdesk's own On the Way comes after them", () => {
+    expect(SIMPLE_TRIGGER_ORDER).toHaveLength(40);
     expect(SIMPLE_TRIGGER_ORDER.slice(0, 5)).toEqual(["certain_time", "add_visit", "todo_created", "meeting_created", "add_maintenance"]);
-    expect(SIMPLE_TRIGGER_ORDER.at(-1)).toBe("customer_give_awesome_rating");
-    expect(SEQUENCE_TRIGGER_ORDER).toHaveLength(50);
+    expect(SIMPLE_TRIGGER_ORDER.slice(-2)).toEqual(["customer_give_awesome_rating", "visit_on_the_way"]);
+    expect(SEQUENCE_TRIGGER_ORDER).toHaveLength(51);
     expect(SEQUENCE_TRIGGER_ORDER.slice(0, 4)).toEqual(["add_visit", "complete_visit", "visit_skipped", "has_no_recurring_job"]);
-    expect(SEQUENCE_TRIGGER_ORDER.at(-1)).toBe("expense_added");
-    expect(new Set(SIMPLE_TRIGGER_ORDER).size).toBe(39);
-    expect(new Set(SEQUENCE_TRIGGER_ORDER).size).toBe(50);
+    expect(SEQUENCE_TRIGGER_ORDER.slice(-2)).toEqual(["expense_added", "visit_on_the_way"]);
+    expect(new Set(SIMPLE_TRIGGER_ORDER).size).toBe(40);
+    expect(new Set(SEQUENCE_TRIGGER_ORDER).size).toBe(51);
+    expect(triggerLabel("visit_on_the_way", "simple")).toBe("Tech is On the Way to a Work Order");
+    expect(triggerHasProperty("visit_on_the_way")).toBe(true);
     for (const k of [...SIMPLE_TRIGGER_ORDER, ...SEQUENCE_TRIGGER_ORDER]) expect(TRIGGERS[k], k).toBeTruthy();
   });
   it("words them as Homeworks does (a visit is a work order), differently per tab where it does", () => {
@@ -127,6 +130,20 @@ describe("automation problems", () => {
     // Another group of conditions that can be true keeps the block alive.
     expect(deadBlocks(sequence({ blocks: [blk("payment_to_account", [["tip_added"], ["customer_inactive"]])] }))).toEqual([]);
     expect(cannotTurnOn(sequence({ blocks: [blk("meeting_created"), blk("complete_meeting")] }))).toMatch(/^Can't run: "Meeting is Added"/);
+  });
+  it("Crewdesk's own On my way: one step, by preferred contact, at once; its wording gives no arrival time", () => {
+    const a = onMyWayAutomation({ emailTemplateId: T, textTemplateId: E });
+    expect([a.name, a.enabled, a.review]).toEqual(["On my way (Crewdesk)", false, false]);
+    expect(a.blocks.map((b) => [b.trigger.key, b.actions.map((x) => [x.action, x.waitMinutes, x.templateId, x.textTemplateId])])).toEqual([["visit_on_the_way", [["message_customer", 0, T, E]]]]);
+    expect(automationProblems(a as never)).toEqual([]);
+    expect(cannotTurnOn(a as never)).toBeNull();
+    expect(automationHasProperty(a as never)).toBe(true);
+    const [text, mail] = [systemTemplate("on_my_way_text")!, systemTemplate("on_my_way_email")!];
+    expect(text.body).toBe("Hi {{CUSTOMER_FIRST_NAME}}, {{EMPLOYEE_FIRST_NAME}} from {{COMPANY_NAME}} is on the way to {{EVENT_PROPERTY_ADDRESS}}.");
+    expect(mail.subject).toBe("{{COMPANY_NAME}} is on the way");
+    expect([text.body, mail.subject, mail.body].join(" ")).not.toMatch(/minute|arriv|\bETA\b/i);
+    // Its texts go from 7 AM (the other automations wait for 9).
+    expect(ON_MY_WAY_HOURS).toEqual({ start: 7, end: 20 });
   });
   it("which ones a property's own On / Off can leave out: those about a work order, estimate, invoice, payment or to-do", () => {
     for (const k of ["add_visit", "before_visit", "estimate_sent", "invoice_past_due", "customer_payment_declined", "payment_to_account", "todo_created"]) expect(triggerHasProperty(k), k).toBe(true);

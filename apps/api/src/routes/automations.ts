@@ -4,15 +4,16 @@ import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm
 import { z } from "zod";
 import {
   ACTION_KEYS, AUTOMATION_ACTIONS, actionLabel, allActions, allConds, automationImportSchema, automationProblems, automationSchema, cannotTurnOn, customerName, deadBlocks,
-  automationHasProperty, formatAddress, homeworksDelay, propertyTriggers, triggerDef, triggerKeyFor, triggerLabel,
+  BULK_MAX, automationHasProperty, formatAddress, homeworksDelay, propertyTriggers, triggerDef, triggerKeyFor, triggerLabel,
   type ActionDef, type ActionKey, type AutomationAction, type AutomationCond, type AutomationDef, type AutomationImport, type AutomationInput, type SubAction,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { automationRuns, automationSteps, automations, crmTags, customers, employees, properties, propertyAssignments, serviceTypes, templates, todoCategories } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
-import { previewStep, reviewCount, reviewStep, runningAtProperty, stopRun } from "../lib/automations";
+import { previewStep, reviewCount, reviewStep, runningAtProperty, stopRun, subjectPropertyId } from "../lib/automations";
 import { HttpError, parse } from "../lib/errors";
 import { billToOf } from "../lib/paymentMethods";
+import { propertyIdsMatching, type PropertyListQuery } from "./properties";
 import { ensureSystemAutomations } from "../lib/systemAutomations";
 import { importTemplates } from "../lib/templates";
 
@@ -443,6 +444,54 @@ const routes: FastifyPluginAsync = async (app) => {
       for (const r of await runningAtProperty(a.id, p.id)) { await stopRun(a, r, "Turned off for this property", now, { stopActions: false }); stopped++; }
     }
     return { ok: true, off: !on, stopped };
+  });
+
+  /**
+   * One automation off, or back on, for many properties at once: the ticked ones (`ids`), or every property the
+   * Properties list's search and filters match (`match`). Off: what was still waiting at those properties is
+   * stopped. Says how many changed and how many were already that way.
+   */
+  app.post<{ Params: { id: string } }>("/:id/properties", async (req) => {
+    const b = parse(z.object({
+      on: z.boolean(),
+      ids: z.array(z.string().uuid()).min(1, "Pick the properties").max(500, "Pick up to 500, or use Select all matching").optional(),
+      match: z.object({
+        q: z.string().max(100).optional(), status: z.string().max(20).optional(), mapCode: z.string().max(20).optional(), tags: z.string().max(2000).optional(), anyTags: z.string().max(2000).optional(),
+        notTags: z.string().max(2000).optional(), customerTags: z.string().max(2000).optional(), automationOff: z.string().max(40).optional(), automationOn: z.string().max(40).optional(),
+      }).optional(),
+    }).refine((x) => !!x.ids !== !!x.match, "Send the ticked properties or the list's filters, not both"), req.body);
+    const { companyId } = req.user;
+    const a = await find(companyId, req.params.id);
+    if (!b.on && !automationHasProperty(a.def)) throw new HttpError(400, `"${a.name}" is about the customer as a whole, not one property. Turn it off on the customer's page (Automations) instead`);
+    let ids: string[];
+    if (b.match) {
+      ids = await propertyIdsMatching(companyId, b.match as PropertyListQuery, BULK_MAX);
+      if (ids.length > BULK_MAX) throw new HttpError(400, `That's more than ${BULK_MAX.toLocaleString()} properties; narrow the list first`);
+    } else {
+      ids = (await db.select({ id: properties.id }).from(properties).where(and(eq(properties.companyId, companyId), inArray(properties.id, b.ids!)))).map((p) => p.id);
+      if (ids.length !== new Set(b.ids).size) throw new HttpError(404, "Some of those properties weren't found. Reload the page.");
+    }
+    const has = sql`${a.id}::uuid = any(${properties.automationOffIds})`;
+    const changed: string[] = [];
+    for (let i = 0; i < ids.length; i += 500) {
+      const part = ids.slice(i, i + 500);
+      const rows = await db.update(properties)
+        .set({ automationOffIds: b.on ? sql`array_remove(${properties.automationOffIds}, ${a.id}::uuid)` : sql`array_append(${properties.automationOffIds}, ${a.id}::uuid)` })
+        .where(and(eq(properties.companyId, companyId), inArray(properties.id, part), b.on ? has : sql`not (${has})`)).returning({ id: properties.id });
+      changed.push(...rows.map((r) => r.id));
+    }
+    let stopped = 0;
+    if (!b.on && changed.length) {
+      // What's still waiting about those properties won't happen.
+      const at = new Set(changed);
+      const now = new Date();
+      const running = await db.select().from(automationRuns).where(and(eq(automationRuns.automationId, a.id), eq(automationRuns.status, "running")));
+      for (const r of running) {
+        const propertyId = await subjectPropertyId(r);
+        if (propertyId && at.has(propertyId)) { await stopRun(a, r, "Turned off for this property", now, { stopActions: false }); stopped++; }
+      }
+    }
+    return { ok: true, off: !b.on, total: ids.length, changed: changed.length, already: ids.length - changed.length, stopped };
   });
 
   /* ── Homeworks import ── */

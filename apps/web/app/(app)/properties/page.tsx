@@ -40,6 +40,29 @@ export default function Properties() {
   ].join("&");
   const list = useApi<{ total: number; rows: any[] }>(`/properties?${params}`);
   const filtering = !!query.trim() || status !== "active" || !!mapCode.trim() || !!auto || tagFilter.all.length + tagFilter.not.length + customerTags.all.length > 0;
+  // Ticked properties (or everything the filters match), for turning an automation off or on for many at once.
+  const [picked, setPicked] = useState<string[]>([]);
+  const [allMatching, setAllMatching] = useState(false);
+  const [bulkAuto, setBulkAuto] = useState("");
+  const [bulkNote, setBulkNote] = useState<string | null>(null);
+  const bulk = useAction();
+  useEffect(() => { setPicked([]); setAllMatching(false); }, [params]);
+  const shownRows = list.data?.rows ?? [];
+  const total = list.data?.total ?? 0;
+  const selCount = allMatching ? total : picked.length;
+  const allOnPage = shownRows.length > 0 && shownRows.every((p) => picked.includes(p.id));
+  // The automation picked in the filter is the likely one to switch.
+  const chosen = automations.find((a) => a.id === (bulkAuto || (auto !== "any" ? auto : "")));
+  const switchThem = (on: boolean) => {
+    if (!chosen || !selCount) return;
+    const n = `${selCount.toLocaleString()} ${selCount === 1 ? "property" : "properties"}`;
+    if (!confirm(on ? `Turn "${chosen.name}" back on for ${n}?` : `Turn "${chosen.name}" off for ${n}? Anything it still has waiting for them is stopped.`)) return;
+    bulk.run(async () => {
+      const r = await api<{ changed: number; already: number; stopped: number }>(`/automations/${chosen.id}/properties`, { body: { on, ...(allMatching ? { match: Object.fromEntries(new URLSearchParams(params)) } : { ids: picked }) } });
+      setBulkNote(`"${chosen.name}" is ${on ? "back on" : "off"} for ${r.changed.toLocaleString()} ${r.changed === 1 ? "property" : "properties"}${r.already ? ` (${r.already.toLocaleString()} already ${r.already === 1 ? "was" : "were"})` : ""}.${r.stopped ? ` ${r.stopped} waiting ${r.stopped === 1 ? "run was" : "runs were"} stopped.` : ""}`);
+      setPicked([]); setAllMatching(false); list.reload();
+    });
+  };
 
   return (
     <>
@@ -85,13 +108,33 @@ export default function Properties() {
         <TagFilter value={tagFilter} onChange={setTagFilter} tags={tags} label="Property tags" />
         <TagFilter value={customerTags} onChange={setCustomerTags} tags={tags} label="Bill-to customer's tags" requireOnly />
       </form>
-      <ErrorBox error={list.error} />
+      <ErrorBox error={list.error ?? bulk.error} />
+      {bulkNote && <p className="notice" role="status" data-bulk-note="">{bulkNote} <button type="button" className="linkbtn" onClick={() => setBulkNote(null)}>OK</button></p>}
+      {selCount > 0 && (
+        <div className="card row" style={{ flexWrap: "wrap", gap: 10, alignItems: "flex-end" }} data-bulk-bar="" role="group" aria-label="For the ticked properties">
+          <strong>{allMatching ? `All ${total.toLocaleString()} that match` : `${selCount.toLocaleString()} ticked`}</strong>
+          {!allMatching && total > picked.length && <button type="button" className="linkbtn" onClick={() => setAllMatching(true)}>Select all {total.toLocaleString()} that match</button>}
+          <label style={{ width: 260 }}>Automation
+            <select value={chosen?.id ?? ""} onChange={(e) => setBulkAuto(e.target.value)} aria-label="Automation to turn off or on">
+              <option value="">Pick an automation…</option>
+              {automations.map((a) => <option key={a.id} value={a.id}>{a.name}{a.enabled ? "" : " (off for everyone)"}</option>)}
+            </select>
+          </label>
+          <button type="button" className="btn" disabled={!chosen || bulk.busy} onClick={() => switchThem(false)}>Turn off for these</button>
+          <button type="button" className="btn" disabled={!chosen || bulk.busy} onClick={() => switchThem(true)}>Turn on for these</button>
+          <button type="button" className="btn" onClick={() => { setPicked([]); setAllMatching(false); }}>Clear</button>
+        </div>
+      )}
       <div className="card tablewrap">
         {list.data?.rows.length ? (
           <table>
-            <thead><tr><th>Address</th><th>Bill-to</th><th>MC</th><th>Lawn</th><th>Tags</th><th>Status</th></tr></thead>
+            <thead><tr>
+              <th style={{ width: 28 }}><input type="checkbox" aria-label="Tick every property shown" checked={allMatching || allOnPage} onChange={(e) => { setAllMatching(false); setPicked(e.target.checked ? shownRows.map((p) => p.id) : []); }} /></th>
+              <th>Address</th><th>Bill-to</th><th>MC</th><th>Lawn</th><th>Tags</th><th>Status</th>
+            </tr></thead>
             <tbody>{list.data.rows.map((p) => (
               <tr key={p.id}>
+                <td><input type="checkbox" aria-label={`Tick ${p.street}`} checked={allMatching || picked.includes(p.id)} onChange={(e) => { setAllMatching(false); setPicked(e.target.checked ? [...new Set([...picked, p.id])] : (allMatching ? shownRows.map((x) => x.id) : picked).filter((x) => x !== p.id)); }} /></td>
                 <td><Link href={`/properties/${p.id}`}><strong>{p.street}</strong></Link>{p.name && <div className="muted">{p.name}</div>}<div className="muted">{[p.city, p.zip].filter(Boolean).join(" ")}</div>{p.automationsOff && <div className="hw-row-note" data-automations-off="">Automations off: {p.automationsOff}</div>}</td>
                 <td>{p.billTo ? <Link href={`/customers/${p.billTo.id}`}>{p.billTo.name}</Link> : <span className="muted">No bill-to</span>}</td>
                 <td>{p.mapCode ?? <span className="muted">No MC</span>}</td>

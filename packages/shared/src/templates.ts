@@ -245,7 +245,7 @@ export const templateImportSchema = z.object({
  * Crewdesk's own templates for what it sends (one per kind and channel). Every company gets a
  * copy it can change; "Reset" puts this wording back.
  */
-export type SystemTemplate = { key: string; kind: MessageKind | "visitform" | "prepay_offer" | "payment_failed" | "statement" | "card_link"; channel: TemplateChannel; name: string; subject?: string; body: string };
+export type SystemTemplate = { key: string; kind: MessageKind | "visitform" | "prepay_offer" | "payment_failed" | "statement" | "card_link" | "on_my_way"; channel: TemplateChannel; name: string; subject?: string; body: string };
 /** Crewdesk's own email and text for a prepay offer (Billing → Prepay Offers picks these unless others are chosen). */
 export const PREPAY_OFFER_TEMPLATE_KEYS = { email: "prepay_offer_email", text: "prepay_offer_text" } as const;
 /** The email that sends a customer a copy of a submitted visit form (when the form is set to). */
@@ -372,6 +372,15 @@ export const SYSTEM_TEMPLATES: SystemTemplate[] = [
   },
   { key: CARD_LINK_TEMPLATE_KEYS.card.text, kind: "card_link", channel: "text", name: "Add a card on file text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, here's the link to add a card or bank account for {{COMPANY_NAME}}. It takes about a minute: {{CLIENT_PORTAL_ADD_CREDIT_CARD_LINK}}" },
   { key: "payment_failed_text", kind: "payment_failed", channel: "text", name: "Failed payment text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, your payment to {{COMPANY_NAME}} for invoice {{INVOICE_NUMBER}} ({{INVOICE_BALANCE}}) didn't go through. You can pay or update your card here: {{INVOICES_LINKS}}" },
+  {
+    key: "on_my_way_email", kind: "on_my_way", channel: "email", name: "On my way (Crewdesk)",
+    subject: "{{COMPANY_NAME}} is on the way",
+    body: `<p>Hi {{CUSTOMER_FIRST_NAME}},</p>
+<p>{{EMPLOYEE_FIRST_NAME}} from {{COMPANY_NAME}} is on the way to {{EVENT_PROPERTY_ADDRESS}}.</p>
+<p>Questions? Call us at {{COMPANY_PHONE}}.</p>
+<p>Thank you,<br>{{COMPANY_NAME}}</p>`,
+  },
+  { key: "on_my_way_text", kind: "on_my_way", channel: "text", name: "On my way text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, {{EMPLOYEE_FIRST_NAME}} from {{COMPANY_NAME}} is on the way to {{EVENT_PROPERTY_ADDRESS}}." },
 ];
 export const systemTemplate = (key: string) => SYSTEM_TEMPLATES.find((t) => t.key === key);
 

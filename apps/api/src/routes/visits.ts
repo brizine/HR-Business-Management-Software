@@ -6,7 +6,7 @@ import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, lte, max, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
-  INACTIVE_STATUSES, VISIT_FILES_MAX, VISIT_STATUS_LABELS, customerName, eventKey, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
+  INACTIVE_STATUSES, VISIT_FILES_MAX, VISIT_STATUS_LABELS, contactWays, customerName, eventKey, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
   cleanFormAnswers, cleanFormSignatures, formAnswersSchema, formChanges, formFields, isImageType, isSigned, missingRequired,
   visitCompleteSchema, visitLineHours, visitNumber, visitSchema, visitSkipSchema, visitTotal, visitUpdateSchema,
   describeVisitRule, legacyVisitRule, normalizeRule, seriesDates, visitSeriesChangeSchema, visitSeriesDateSchema, type VisitTemplate,
@@ -28,6 +28,8 @@ import { routeSheetPdf } from "../lib/routeSheetPdf";
 import { addDays, billingSettings } from "../lib/invoices";
 import { fieldsFor, jobSources, newRecordCustom, updatedCustom } from "../lib/customFields";
 import { companyToday } from "../lib/payRates";
+import { markOnTheWay, onTheWayFor } from "../lib/onMyWay";
+import { onMyWayOn } from "../lib/systemAutomations";
 import { snapshotVisitProducts, visitProductRows } from "../lib/productCosts";
 import { createApplicationRecord, voidApplicationRecords } from "../lib/chemicalRecords";
 import { chemicalOptions, snapshotFromTech } from "../lib/techChemicals";
@@ -63,8 +65,8 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
   const custIds = [...new Set(rows.map((v) => v.customerId))];
   const propIds = [...new Set(rows.map((v) => v.propertyId).filter((x): x is string => !!x))];
   const invIds = [...new Set(rows.map((v) => v.invoiceId).filter((x): x is string => !!x))];
-  const people = [...new Set(rows.flatMap((v) => [v.finishedById, v.createdById]).filter((x): x is string => !!x))];
-  const cs = await db.select({ id: customers.id, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName, phone: customers.phone, tagIds: customers.tagIds })
+  const people = [...new Set(rows.flatMap((v) => [v.finishedById, v.createdById, v.onTheWayById]).filter((x): x is string => !!x))];
+  const cs = await db.select({ id: customers.id, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName, phone: customers.phone, altPhone: customers.altPhone, tagIds: customers.tagIds, preferredContact: customers.preferredContact, delivery: customers.delivery })
     .from(customers).where(inArray(customers.id, custIds));
   const ps = propIds.length ? await db.select({ id: properties.id, name: properties.name, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip, gateCode: properties.gateCode, pets: properties.pets, accessNotes: properties.accessNotes, lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, lat: properties.lat, lng: properties.lng, custom: properties.custom })
     .from(properties).where(inArray(properties.id, propIds)) : [];
@@ -87,6 +89,9 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
   const levels = await agreementsById(rows.map((v) => (v.billing === "level" ? v.levelAgreementId : null)));
   // Notes for the tech in effect today: shown when they tap Arrived, and on the work order.
   const today = await companyToday(req.user.companyId);
+  // On my way: whether its master switch is on (an automation that starts on it), and the company's clock for "said today".
+  const omwOn = rows.some((v) => v.status === "open" && v.date === today) ? await onMyWayOn(req.user.companyId) : false;
+  const [{ tz }] = await db.select({ tz: companies.timezone }).from(companies).where(eq(companies.id, req.user.companyId));
   const notes = await crewNotes(rows, today);
   // The packages of the ones on hold: whether each is still paused.
   const heldOf = [...new Set(rows.map((v) => (v.status === "held" ? v.propertyPackageId : null)).filter((x): x is string => !!x))];
@@ -112,7 +117,10 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
       levelAgreement: level ? { id: level.id, number: level.number, label: `LB-${level.number}`, name: level.name, status: level.status } : null,
       lines: mine.map((l) => ({ ...l, unitPriceCents: showPrices ? l.unitPriceCents : null, amountCents: showPrices ? l.amountCents : null })),
       assignees: crew.filter((x) => x.visitId === v.id).map(({ id, firstName, lastName }) => ({ id, firstName, lastName })),
-      customer: { id: c.id, name: customerName(c), phone: c.phone, tagIds: c.tagIds },
+      customer: { id: c.id, name: customerName(c), phone: c.phone, tagIds: c.tagIds, /** They'd rather be phoned than sent a message. */ prefersCall: ((w) => w.call && !w.text && !w.email)(contactWays(c)) },
+      /** "On my way": when it was said today and by whom; and whether the button is offered (switched on, a stop of today's still open, not said yet). */
+      onTheWay: onTheWayFor(v, tz) ? { at: v.onTheWayAt, by: name(v.onTheWayById) } : null,
+      canOnMyWay: omwOn && v.status === "open" && v.date === today && !onTheWayFor(v, tz),
       property: p ? { id: p.id, name: p.name, address: formatAddress(p), gateCode: p.gateCode, pets: p.pets, accessNotes: p.accessNotes, lawnSqFt: p.lawnSqFt, frontSqFt: p.frontSqFt, backSqFt: p.backSqFt, otherSqFt: p.otherSqFt, lat: p.lat, lng: p.lng, custom: p.custom, contacts: contacts.filter((k) => k.propertyId === p.id).map(({ propertyId: _p, ...k }) => k) } : null,
       // `billedTo`: who the invoice went to when that isn't the work order's customer (the bill-to on the service date).
       invoice: i ? { id: i.id, number: i.number, status: i.status, billedTo: showPrices && i.status !== "void" && i.customerId !== v.customerId ? { id: i.customerId, name: customerName(i) } : null } : null,
@@ -539,6 +547,13 @@ const routes: FastifyPluginAsync = async (app) => {
       plannedBaseSeconds: plan?.base != null ? Math.round(plan.base) : null, plannedMeasured: plan?.leg ? plan.measured : null,
     }).where(eq(visits.id, v.id));
     return reply(req, v.id);
+  });
+  /** "On my way": the crew (or the office) is heading to this stop. The customer is told at once, when that's switched on. */
+  app.post<{ Params: { id: string } }>("/:id/on-my-way", async (req) => {
+    const v = await crewAction(req, req.params.id);
+    notCancelled(v);
+    const r = await markOnTheWay(v, req.user.sub);
+    return { ...(await reply(req, v.id)), told: r.told };
   });
   app.post<{ Params: { id: string } }>("/:id/complete", async (req) => {
     const v = await crewAction(req, req.params.id);

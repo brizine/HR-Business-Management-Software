@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { clockText, type EventKind } from "@crewdesk/shared";
+import { clock12, clockText, type EventKind } from "@crewdesk/shared";
 import { useAction } from "@/lib/hooks";
 import {
   assignmentText, dateLabel, dispatchApi, dollars, eventHours, eventHref, hoursBoth, monthDay, relativeDay, time12, trim1,
@@ -25,6 +25,7 @@ export function StatusPill({ e, onPick, large }: { e: DEvent; onPick?: (s: "open
         {STATUS_LABEL[e.status]}{onPick && <Ico name="down" size={12} />}
       </button>
       {e.onSite && <span className="dx-onsite" title="The crew is on site">On site</span>}
+      {!e.onSite && e.status === "open" && e.onTheWay != null && <span className="dx-onsite dx-ontheway" title="The crew tapped On my way">On the way {clock12(e.onTheWay)}</span>}
       <Pop at={at} onClose={() => setAt(null)} width={180}>
         {(["open", "skipped", "completed"] as const).filter((s) => !(s === "skipped" && e.kind === "todo")).map((s) => (
           <MenuItem key={s} checked={now === s} disabled={now === s} onClick={() => { setAt(null); onPick?.(s); }}>{STATUS_LABEL[s]}</MenuItem>

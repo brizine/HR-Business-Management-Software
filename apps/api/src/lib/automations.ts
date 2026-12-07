@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import {
-  AUTOMATION_ACTIONS, BEFORE_HOUR, NOT_ANSWERED_DAYS, PROPERTY_SUBJECTS, TEXT_HOURS, TODO_DUE_TIME, actionDef, contactWays, customerName, fillTags, isInactive, isTextAction, pickWays, triggerDef, triggerLabel,
+  AUTOMATION_ACTIONS, BEFORE_HOUR, NOT_ANSWERED_DAYS, ON_MY_WAY_HOURS, ON_MY_WAY_TRIGGER, PROPERTY_SUBJECTS, TEXT_HOURS, TODO_DUE_TIME, actionDef, contactWays, customerName, fillTags, isInactive, isTextAction, pickWays, triggerDef, triggerLabel,
   type ActionDef, type AutomationAction, type AutomationCond, type AutomationDef, type AutomationSubject, type TriggerKey,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -9,6 +9,8 @@ import {
   crewMembers, invoicePayments, invoices, properties, tagEvents, templates, todoAssignees, todos, visitAssignees, visits, workOrders,
 } from "../db/schema";
 import { billToEmailFor } from "./billTo";
+import { companyInfo } from "./customerMessages";
+import { contactLabel, contactsToNotify, reachContact } from "./propertyContacts";
 import { emailTransport } from "./channels";
 import { recordTagChanges } from "./crm";
 import { notify } from "./notify";
@@ -69,6 +71,12 @@ async function detect(cond: AutomationCond, a: Automation, co: Co, now: Date): P
       const on = a.enabledAt?.getTime() ?? now.getTime();
       return at <= now && at.getTime() >= on - MIN && at.getTime() >= now.getTime() - LOOKBACK
         ? [{ trigger: k, customerId: null, subjectType: "none", subjectId: null, at, key: `time:${def.runAt}` }] : [];
+    }
+    case "visit_on_the_way": {
+      // One for each tap. Work orders at the same address marked by the same tap are one stop: one run for them.
+      const rows = await db.select({ id: visits.id, customerId: visits.customerId, at: visits.onTheWayAt, propertyId: visits.propertyId }).from(visits)
+        .where(and(eq(visits.companyId, co.id), gte(visits.onTheWayAt, since))).orderBy(asc(visits.number));
+      return out(rows, "visit", (r) => `ontheway:${r.propertyId ?? r.id}:${r.at?.getTime() ?? 0}`);
     }
     case "add_visit": {
       // A repeating work order adds many at once: one run for the series (its first).
@@ -553,6 +561,8 @@ async function willText(act: AutomationAction, run: Run, companyId: string) {
 }
 
 type Outcome = { status: "done" | "skipped" | "failed"; detail: string };
+const OFF_FOR_CUSTOMER = "Turned off for this customer";
+const OFF_FOR_PROPERTY = "Turned off for this property";
 
 /** Does one action; says what happened. */
 export async function doAction(a: Automation, run: Run, act: AutomationAction, co: Co, at: Date): Promise<Outcome> {
@@ -572,8 +582,8 @@ export async function doAction(a: Automation, run: Run, act: AutomationAction, c
   }
   const [cust] = run.customerId ? await db.select().from(customers).where(eq(customers.id, run.customerId)) : [];
   if (def.to === "customer" && !cust) return { status: "skipped", detail: "No customer" };
-  if (cust?.automationOffIds.includes(a.id)) return { status: "skipped", detail: "Turned off for this customer" };
-  if (await offForProperty(a.id, run)) return { status: "skipped", detail: "Turned off for this property" };
+  if (cust?.automationOffIds.includes(a.id)) return { status: "skipped", detail: OFF_FOR_CUSTOMER };
+  if (await offForProperty(a.id, run)) return { status: "skipped", detail: OFF_FOR_PROPERTY };
   try {
     switch (act.action) {
       case "email_customer": {
@@ -676,6 +686,36 @@ export async function doAction(a: Automation, run: Run, act: AutomationAction, c
   }
 }
 
+/**
+ * On my way: the property's contacts ticked for service notifications (a tenant, say) are told as well, each by
+ * their own form of contact, whatever the customer's own preference is (a landlord may want nothing while the
+ * tenant wants a text). Not when it's turned off for the customer or the property. They get a plain sentence, not
+ * the customer's template, which may carry the customer's own account links.
+ */
+async function alsoTellContacts(a: Automation, run: Run, act: AutomationAction, result: Outcome): Promise<Outcome> {
+  const def = actionDef(act.action);
+  if (def?.to !== "customer" || !(def.channel || def.preferred)) return result;
+  if (result.detail === OFF_FOR_CUSTOMER || result.detail === OFF_FOR_PROPERTY || result.detail === "No customer") return result;
+  const propertyId = await subjectPropertyId(run);
+  const contacts = propertyId ? await contactsToNotify(a.companyId, [propertyId]) : [];
+  if (!contacts.length) return result;
+  const company = await companyInfo(a.companyId);
+  const v = await templateVars(a.companyId, await contextFor(run));
+  const sentence = `${v.EMPLOYEE_FIRST_NAME ? `${v.EMPLOYEE_FIRST_NAME} from ${company.name}` : company.name} is on the way to ${v.EVENT_PROPERTY_ADDRESS || "your address"}.`;
+  const said: string[] = [];
+  let went = 0;
+  for (const k of contacts) {
+    const r = await reachContact(a.companyId, k, company, {
+      subject: `${company.name} is on the way`, body: `Hello {first_name},\n\n${sentence}\n\nThank you,\n${company.name}`, text: `${sentence} Reply STOP to opt out.`,
+    }, { by: null, source: "automation" });
+    if (r.status === "sent") { went++; said.push(`${contactLabel(k)} by ${r.channel}`); }
+    else if (r.status === "call") said.push(`${contactLabel(k)} is reached by phone (not sent)`);
+    else said.push(`${contactLabel(k)} not told${r.detail ? `: ${r.detail}` : ""}`);
+  }
+  // Someone was told, so the step did something even when the customer themselves got nothing.
+  return { status: went && result.status === "skipped" ? "done" : result.status, detail: `${result.detail}. Also the property's contacts: ${said.join("; ")}`.slice(0, 900) };
+}
+
 /* ───────────── Runs and steps ───────────── */
 
 /** Marks a run done once nothing's left waiting. */
@@ -714,14 +754,21 @@ async function processStep(step: Step, run: Run, a: Automation, co: Co, now: Dat
     if (problem) { await mark({ status: "skipped", detail: problem }); await finishIfDone(run.id, now); return; }
   }
   if (await willText(step.action, run, a.companyId)) {
-    const later = textTime(now, co.tz);
-    if (later) { await db.update(automationSteps).set({ dueAt: later }).where(eq(automationSteps.id, step.id)); return; }
+    if (run.triggerKey === ON_MY_WAY_TRIGGER) {
+      // Said when the tech sets off: it can't wait for the morning. Outside its own hours nothing goes.
+      const m = localParts(now, co.tz).minutes;
+      if (m < ON_MY_WAY_HOURS.start * 60 || m >= ON_MY_WAY_HOURS.end * 60) { await mark({ status: "skipped", detail: "Nothing was sent: it's outside 7 AM to 8 PM" }); await finishIfDone(run.id, now); return; }
+    } else {
+      const later = textTime(now, co.tz);
+      if (later) { await db.update(automationSteps).set({ dueAt: later }).where(eq(automationSteps.id, step.id)); return; }
+    }
   }
   if (a.review && !step.reviewedAt) {
     await db.update(automationSteps).set({ status: "review", dueAt: null }).where(eq(automationSteps.id, step.id));
     return;
   }
-  const result = await doAction(a, run, step.action, co, step.dueAt ?? now);
+  let result = await doAction(a, run, step.action, co, step.dueAt ?? now);
+  if (run.triggerKey === ON_MY_WAY_TRIGGER && step.kind === "action") result = await alsoTellContacts(a, run, step.action, result);
   await mark(result);
   if (step.kind === "action" && result.status === "done" && a.def.kind === "simple") await subAction(a, run, now);
   await finishIfDone(run.id, now);
@@ -746,11 +793,12 @@ async function subAction(a: Automation, run: Run, now: Date) {
 }
 
 /** Does the steps that are due (claiming each first, so two checks at once don't both do it). */
-async function processDueSteps(now: Date) {
+async function processDueSteps(now: Date, only?: { automationIds: string[] }) {
   const due = await db.select({ step: automationSteps, run: automationRuns, a: automations, tz: companies.timezone, testOf: companies.testOfCompanyId }).from(automationSteps)
     .innerJoin(automationRuns, eq(automationRuns.id, automationSteps.runId)).innerJoin(automations, eq(automations.id, automationSteps.automationId))
     .innerJoin(companies, eq(companies.id, automationSteps.companyId))
-    .where(and(eq(automationSteps.status, "waiting"), lte(automationSteps.dueAt, now))).orderBy(asc(automationSteps.dueAt), asc(automationSteps.idx)).limit(500);
+    .where(and(eq(automationSteps.status, "waiting"), lte(automationSteps.dueAt, now), only ? inArray(automationSteps.automationId, only.automationIds) : undefined))
+    .orderBy(asc(automationSteps.dueAt), asc(automationSteps.idx)).limit(500);
   let n = 0;
   for (const { step, run, a, tz, testOf } of due) {
     const [claimed] = await db.update(automationSteps).set({ dueAt: new Date(now.getTime() + 10 * MIN) })
@@ -767,6 +815,21 @@ async function processDueSteps(now: Date) {
     n++;
   }
   return n;
+}
+
+/**
+ * Something a person just did that can't wait for the next check (a tech tapping On my way): starts the runs
+ * for it in this company and does their first steps now. What it started, with how each step went.
+ */
+export async function runTriggerNow(companyId: string, key: TriggerKey, now = new Date()) {
+  const list = await db.select({ a: automations, tz: companies.timezone, testOf: companies.testOfCompanyId }).from(automations)
+    .innerJoin(companies, eq(companies.id, automations.companyId)).where(and(eq(automations.companyId, companyId), eq(automations.enabled, true)));
+  const mine = list.filter(({ a }) => (a.def.kind === "simple" ? [a.def.trigger] : a.def.blocks.map((b) => b.trigger)).some((c) => c.key === key));
+  for (const { a, tz, testOf } of mine) {
+    try { await startRuns(a, { id: a.companyId, tz, testOf }, now); }
+    catch (e) { console.error(`Automation ${a.id} failed to check:`, (e as Error).message); }
+  }
+  if (mine.length) await processDueSteps(now, { automationIds: mine.map(({ a }) => a.id) });
 }
 
 /** Starts runs for what's happened and does the actions that are due. */
