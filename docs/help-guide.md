@@ -551,7 +551,18 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       a typed message: pick it and the right side shows it filled in for the first customer, as designed. Your
       company details and an unsubscribe link go underneath, as always. A template with fill-ins about one
       invoice or estimate is flagged, since those are blank in an email to a list.
+    - **Who gets it** (above the form): **The customers picked** (as always); **the residents at the properties
+      they pay for** (a tenant, say) instead of the customers; or **both**. A resident gets it at their own
+      email, with their own name filled in and their own unsubscribe link. The count beside **To** follows your
+      choice.
     - **Send me a test** emails it to you first. **Send to N customers** sends it; this can't be undone.
+    - **Send later…** (beside the Send button) puts a date and time on it: the button becomes **Schedule for
+      N customers**. It waits under Bulk emails as **Scheduled** ("Goes Dec 9, 8:00 AM") with **Take it back**
+      until then, and leaves within a minute of its time. Anyone who unsubscribes, or whose address bounces,
+      while it waits is left out when it goes.
+    - **To more than one person, it goes by the bulk email service** (for Postmark, its Broadcast stream: mail
+      to a list on the ordinary stream gets an account's sending paused). If that isn't set up on the server,
+      the form says so and won't send to a list; an email to one customer still goes the ordinary way.
     - **Document: email or print letters…** sends a document from Resources → Documents (a price increase letter,
       a thank you…) to the same list: pick the document, see it filled in for the first customer as an **Email**
       or a **Printed letter**, then **Email N customers**, **Print letters for all**, or **Print letters for the
@@ -562,8 +573,26 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     - **Text N customers…** (once texting is connected) writes one text that goes to each of them from your
       Talkroute number, a few a minute, with tags filled in for each. Before texting is connected it's **Text: copy
       phone numbers…**, which lists the customers' numbers (each once) to copy or download.
-  - **Bulk emails** (the tab next to Properties) lists every email sent this way, with how many were sent, didn't
-    go (and why) or were skipped. Open one to see each customer, or **Stop sending** while it's still going.
+  - **Bulk emails** (the tab next to Properties) lists every email sent this way, with how many were sent,
+    **opened** and **clicked**, didn't go (and why) or were skipped. Open one to see each customer, or **Stop
+    sending** while it's still going.
+    - **After It Went** (on an email's page): how many **opened** it, **clicked a link**, **unsubscribed**
+      after it, and (once your mail service reports back) were **delivered** or **bounced**. Each customer's
+      row says the same about their copy. **Show** narrows the list to the ones who opened, clicked, bounced
+      or unsubscribed.
+    - **Opens and clicks are counted by the email itself:** its links pass through Crewdesk on the way to
+      where they go, and a tiny picture loads when it's opened. Clicks are exact. Opens run low (many mail
+      apps hide pictures) and sometimes high (some load them by themselves), so read them as a guide.
+    - **Tag the N who clicked…** picks a tag and adds it to everyone who clicked a link, so you can follow up
+      or send the next one only to them (the Customers list's tag filter finds them).
+    - **Delivered and bounced** come from Postmark. An admin presses **Set up delivery and bounce reports…**
+      on an email's page, and pastes the address shown into Postmark (each message stream → Webhooks → Add
+      webhook) with **Delivery**, **Bounce**, **Spam complaint** and **Subscription change** ticked. Until
+      a report arrives, those two lines say **Not reported yet**.
+    - **A bounced address is skipped next time.** When Postmark says an address doesn't work (a hard bounce),
+      or its owner marks an email as spam, emails to a list leave it out ("Their address bounced before"). The
+      customer's page shows the bounce with **Clear the bounce**, for when the address is fixed. A spam
+      complaint, or unsubscribing through Postmark's own link, unsubscribes them in Crewdesk too.
     A customer's page shows the emails they were sent and whether they've unsubscribed (with **Resubscribe** if
     they ask to be put back on). An email sent to **one customer** this way (from their page: the envelope, then
     **use Email Customers**) is also

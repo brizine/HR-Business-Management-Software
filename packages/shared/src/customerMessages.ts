@@ -58,8 +58,27 @@ export const MESSAGE_SKIP_REASONS = {
   sample: "Sample customer",
   undeliverable: "Address can't receive mail",
   stopped: "Sending was stopped before it got to them",
+  bounced: "Their address bounced before (fix it on their page, or clear the bounce there)",
 } as const;
 export type MessageSkipReason = keyof typeof MESSAGE_SKIP_REASONS;
 
 /** Message status, for the list of sent messages. */
-export const MESSAGE_STATUS_LABELS = { sending: "Sending", sent: "Sent", stopped: "Stopped" } as const;
+export const MESSAGE_STATUS_LABELS = { sending: "Sending", sent: "Sent", stopped: "Stopped", scheduled: "Scheduled" } as const;
+
+/**
+ * Who an email to a list goes to: each customer picked; the residents at the properties those customers pay for
+ * (a tenant, say) instead of them; or both.
+ */
+export const MESSAGE_SEND_TO = ["customers", "residents", "both"] as const;
+export type MessageSendTo = (typeof MESSAGE_SEND_TO)[number];
+export const MESSAGE_SEND_TO_LABELS: Record<MessageSendTo, string> = {
+  customers: "The customers picked",
+  residents: "The residents at the properties they pay for, not the customers themselves",
+  both: "Both: the customers picked and the residents at the properties they pay for",
+};
+/** How one person's email went, for the results: the furthest thing known about it. */
+export const MESSAGE_RESULT_LABELS = { delivered: "Delivered", opened: "Opened", clicked: "Clicked", bounced: "Bounced", unsubscribed: "Unsubscribed" } as const;
+export type MessageResults = { delivered: number; opened: number; clicked: number; bounced: number; unsubscribed: number };
+/** A bounce that means the address is no good ("hard"), one that may pass ("soft"), or a spam complaint. */
+export const BOUNCE_KIND_LABELS = { hard: "Bounced (the address doesn't work)", soft: "Bounced (may be temporary)", complaint: "Marked as spam" } as const;
+export type BounceKind = keyof typeof BOUNCE_KIND_LABELS;

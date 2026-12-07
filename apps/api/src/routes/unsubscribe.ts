@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { NOTIFICATION_CATEGORY_INFO, defaultPreference } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customers, employees, notificationPreferences } from "../db/schema";
@@ -42,7 +42,13 @@ const routes: FastifyPluginAsync = async (app) => {
     const [c] = id ? await db.select({ id: customers.id, email: customers.email, emailOptOutAt: customers.emailOptOutAt, company: companies.name })
       .from(customers).innerJoin(companies, eq(companies.id, customers.companyId)).where(eq(customers.id, id)) : [];
     if (!c) throw new HttpError(400, "This unsubscribe link is invalid");
-    if (!c.emailOptOutAt) await db.update(customers).set({ emailOptOutAt: new Date() }).where(eq(customers.id, c.id));
+    if (!c.emailOptOutAt) {
+      await db.update(customers).set({ emailOptOutAt: new Date() }).where(eq(customers.id, c.id));
+      // The email to a list they most recently got (in the last 60 days) is the one they unsubscribed after.
+      await db.execute(sql`update customer_message_recipients set unsubscribed_at = now() where id = (
+        select r.id from customer_message_recipients r where r.customer_id = ${c.id} and r.status = 'sent' and r.sent_at > now() - interval '60 days'
+        order by r.sent_at desc limit 1)`).catch(() => {});
+    }
     return { ok: true, company: c.company, email: c.email };
   });
 };

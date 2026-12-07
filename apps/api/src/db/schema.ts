@@ -42,6 +42,8 @@ export const companies = pgTable("companies", {
   billing: jsonb("billing").$type<Partial<BillingSettings>>(),
   /** Which template goes out with invoices, estimates and receipts (Resources → Templates), and the review link. */
   templateDefaults: jsonb("template_defaults").$type<Partial<TemplateDefaults>>(),
+  /** The secret part of the address the mail service reports deliveries and bounces to (made when an admin asks for it). */
+  emailEventsToken: text("email_events_token").unique(),
   /** Reminders, the service summary page and review requests: the office's choices (see visitMessageOptions). */
   visitMessageOptions: jsonb("visit_message_options").$type<Partial<import("@crewdesk/shared").VisitMessageOptions>>(),
   /** The company's colour for emails made in the builder (its header band, new buttons). */
@@ -2037,6 +2039,12 @@ export const customerMessages = pgTable(
     /** The email template used as the cover note, when one was. */
     emailTemplateId: uuid("email_template_id"),
     byId: uuid("by_id").references(() => employees.id, { onDelete: "set null" }),
+    /** Written to go later: when. Its status is "scheduled" until then. */
+    sendAt: timestamp("send_at", { withTimezone: true }),
+    /** Who it's for (MESSAGE_SEND_TO): the customers picked, the residents at the properties they pay for, or both. */
+    sendTo: text("send_to").notNull().default("customers"),
+    /** More than one person is on it, so it goes by the bulk email service. */
+    bulk: boolean("bulk").notNull().default(false),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
@@ -2059,6 +2067,18 @@ export const customerMessageRecipients = pgTable(
     skipReason: text("skip_reason"),
     error: text("error"),
     sentAt: timestamp("sent_at", { withTimezone: true }),
+    /** What happened after it went. Delivered and bounced come from the mail service's reports; opened and clicked from the email itself. */
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    openCount: integer("open_count").notNull().default(0),
+    clickedAt: timestamp("clicked_at", { withTimezone: true }),
+    clickCount: integer("click_count").notNull().default(0),
+    bouncedAt: timestamp("bounced_at", { withTimezone: true }),
+    /** "hard", "soft" or "complaint" (BOUNCE_KIND_LABELS), and what the mail service said. */
+    bounceKind: text("bounce_kind"),
+    bounceDetail: text("bounce_detail"),
+    /** They unsubscribed after this email. */
+    unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
     /**
      * The email as this customer got it, kept with their other emails (customer_emails), when the message went to
      * them alone: it shows in their conversation in the Email inbox, and once on their timeline.
@@ -4598,4 +4618,23 @@ export const reviewRequests = pgTable(
     clickCount: integer("click_count").notNull().default(0),
   },
   (t) => [uniqueIndex("review_requests_once_idx").on(t.companyId, t.customerId, t.season), index("review_requests_sent_idx").on(t.companyId, t.sentAt)],
+);
+
+/**
+ * An address the mail service said doesn't work (a hard bounce) or whose owner marked an email as spam: emails to
+ * a list skip it until the office clears it (after fixing the address, say).
+ */
+export const emailBounces = pgTable(
+  "email_bounces",
+  {
+    id: id(),
+    companyId: companyId(),
+    /** Lower case. */
+    email: text("email").notNull(),
+    /** "hard" or "complaint". */
+    kind: text("kind").notNull().default("hard"),
+    detail: text("detail"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("email_bounces_address_idx").on(t.companyId, t.email)],
 );

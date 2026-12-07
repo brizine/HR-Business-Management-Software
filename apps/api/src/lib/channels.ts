@@ -40,6 +40,33 @@ export interface EmailMessage {
    * Postmark is a Broadcast stream (promotional mail on its transactional stream gets sending paused).
    */
   bulk?: boolean;
+  /**
+   * One person's copy of an email sent to a list: its links go through Crewdesk so a click is counted, an image
+   * counts the open, and the mail service is told which copy it is, so its delivery and bounce reports find it.
+   */
+  campaign?: { recipientId: string };
+}
+
+/* An email to a list: counting its opens and clicks. */
+const trackSecret = () => process.env.JWT_SECRET ?? "dev-only-secret";
+const linkSig = (recipientId: string, url: string) => createHmac("sha256", trackSecret()).update(`campaign-link:${recipientId}:${url}`).digest("base64url").slice(0, 22);
+/** Whether a counted link is one Crewdesk made (so the address can't be used to send people anywhere else). */
+export const campaignLinkOk = (recipientId: string, url: string, sig: string) => /^https?:\/\//i.test(url) && sig === linkSig(recipientId, url);
+export const campaignLinkUrl = (recipientId: string, url: string) => `${PUBLIC_API_URL}/public/t/c/l/${recipientId}?u=${encodeURIComponent(url)}&s=${linkSig(recipientId, url)}`;
+export const campaignPixelUrl = (recipientId: string) => `${PUBLIC_API_URL}/public/t/c/o/${recipientId}.gif`;
+/** The name the mail service hands back with its reports (Postmark: an X-PM-Metadata- header). */
+export const CAMPAIGN_METADATA = "cd-recipient";
+const unescapeAttr = (s: string) => s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** The email's web links sent through Crewdesk (all but the unsubscribe link, which must work by itself), and the image that counts an open. */
+export function trackCampaignHtml(html: string, recipientId: string): string {
+  const out = html.replace(/(<a\b[^>]*?\bhref=")(https?:\/\/[^"]+)(")/gi, (all, pre: string, href: string, post: string) => {
+    const url = unescapeAttr(href);
+    if (/\/unsubscribe\b/i.test(url) || url.startsWith(`${PUBLIC_API_URL}/public/t/`)) return all;
+    return `${pre}${escapeAttr(campaignLinkUrl(recipientId, url))}${post}`;
+  });
+  const pixel = `<img src="${campaignPixelUrl(recipientId)}" width="1" height="1" alt="" style="display:block;border:0">`;
+  return out.includes("</body>") ? out.replace("</body>", `${pixel}</body>`) : `${out}${pixel}`;
 }
 
 /** What a kept email is: its kind, who pressed Send (nobody: it went on its own), and what it's about. */
@@ -66,11 +93,11 @@ export const isUndeliverable = (to: string) => /\.invalid>?\s*$/i.test(to.trim()
  * so a bulk send never goes out on the transactional stream.
  */
 const isPostmark = (url: string | undefined) => !!url && /postmarkapp\.com/i.test(url);
-export function bulkEmailSetup(env: Record<string, string | undefined> = process.env): { ok: true; stream: string | null } | { ok: false; why: string } {
+export function bulkEmailSetup(env: Record<string, string | undefined> = process.env, what = "Prepay offers"): { ok: true; stream: string | null } | { ok: false; why: string } {
   const stream = env.EMAIL_BULK_STREAM?.trim() || null;
   if (env.SMTP_BULK_URL) return { ok: true, stream };
   if (isPostmark(env.SMTP_URL) && !stream) {
-    return { ok: false, why: "Prepay offers go out on Postmark's Broadcast stream, which isn't set up on the server yet (SMTP_BULK_URL, or EMAIL_BULK_STREAM)" };
+    return { ok: false, why: `${what} go out on Postmark's Broadcast stream, which isn't set up on the server yet (SMTP_BULK_URL, or EMAIL_BULK_STREAM)` };
   }
   return { ok: true, stream };
 }
@@ -88,7 +115,7 @@ class SmtpEmail implements EmailTransport {
   async send(msg: EmailMessage) {
     // Test-company sign-ins use ".invalid" addresses, which can never receive mail; don't try.
     if (isUndeliverable(msg.to)) return;
-    const { fromName, cc, bcc, bulk, ...rest } = msg;
+    const { fromName, cc, bcc, bulk, campaign: _campaign, ...rest } = msg;
     const configured = configuredFrom();
     const address = configured.match(/<([^>]+)>/)?.[1] ?? configured;
     const from = fromName ? { name: fromName, address } : configured;
@@ -130,6 +157,7 @@ function logged(t: EmailTransport): EmailTransport {
       const id = randomUUID();
       const pixel = `<img src="${openPixelUrl(id)}" width="1" height="1" alt="" style="display:block;border:0">`;
       let out = track?.opens ? { ...plain, html: plain.html.includes("</body>") ? plain.html.replace("</body>", `${pixel}</body>`) : `${plain.html}${pixel}` } : plain;
+      if (msg.campaign) out = { ...out, html: trackCampaignHtml(out.html, msg.campaign.recipientId), headers: { ...out.headers, [`X-PM-Metadata-${CAMPAIGN_METADATA}`]: msg.campaign.recipientId } };
       // A customer's email, for a company that brings replies into Crewdesk: answers come back to an address of
       // this email's own, which says whose timeline they belong on. A hiccup here never stops the send.
       if (track?.companyId && track.customerId) {

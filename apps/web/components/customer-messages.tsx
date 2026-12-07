@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { MESSAGE_FIELDS, MESSAGE_STATUS_LABELS, unknownFields } from "@crewdesk/shared";
+import { BOUNCE_KIND_LABELS, MESSAGE_FIELDS, MESSAGE_SEND_TO, MESSAGE_SEND_TO_LABELS, MESSAGE_STATUS_LABELS, unknownFields, type BounceKind, type MessageSendTo } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
@@ -14,7 +14,11 @@ type Preview = {
   sample: { name: string; email: string | null; subject: string; html: string; text: string } | null;
   /** A template's fill-ins about an invoice, estimate, work order or payment (blank in an email to a list). */
   needs?: string[];
+  /** More than one person: it goes by the bulk email service, which has to be set up on the server. */
+  bulk?: { needed: boolean; ok: boolean; why: string | null };
 };
+/** A local date and time box's value ("2026-11-27T08:00"). */
+const localInput = (d: Date) => new Date(+d - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 const NEEDS_WORDS: Record<string, string> = { invoice: "an invoice", estimate: "an estimate", visit: "a work order", payment: "a payment" };
 
 /**
@@ -30,15 +34,20 @@ export function EmailComposer({ selection, audience, onClose, onSent }: { select
   const templates = useApi<{ id: string; name: string; channel: string; audience: string }[]>("/templates");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Who it goes to (the customers picked, the residents at the properties they pay for, or both), and when.
+  const [sendTo, setSendTo] = useState<MessageSendTo>("customers");
+  const [later, setLater] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const sending = useAction();
   const testing = useAction();
   const loading = useAction();
   // The counts and preview follow what's typed (after a pause).
   useEffect(() => {
-    const t = setTimeout(() => loading.run(async () => setPreview(await api<Preview>("/customer-messages/preview", { body: templateId ? { ...selection, templateId } : { ...selection, subject, body } }))), !templateId && (subject || body) ? 400 : 0);
+    const t = setTimeout(() => loading.run(async () => setPreview(await api<Preview>("/customer-messages/preview", { body: templateId ? { ...selection, sendTo, templateId } : { ...selection, sendTo, subject, body } }))), !templateId && (subject || body) ? 400 : 0);
     return () => clearTimeout(t);
-  }, [subject, body, templateId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [subject, body, templateId, sendTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const people = (k: number) => (sendTo === "customers" ? `customer${k === 1 ? "" : "s"}` : k === 1 ? "person" : "people");
+  const bulkStuck = !!preview?.bulk?.needed && !preview.bulk.ok;
   const ready = templateId ? true : !!subject.trim() && !!body.trim();
   const content = templateId ? { templateId } : { subject, body };
   const insert = (field: string) => {
@@ -62,7 +71,14 @@ export function EmailComposer({ selection, audience, onClose, onSent }: { select
         {preview ? <> · goes to <strong>{preview.sending.toLocaleString()}</strong> of {preview.total.toLocaleString()}</> : " · counting…"}
         {preview?.skipped.map((s) => <span key={s.reason}> · {s.n.toLocaleString()} skipped: {s.label.toLowerCase()}</span>)}
       </p>
+      <label className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }} data-send-to>Who gets it
+        <select value={sendTo} onChange={(e) => setSendTo(e.target.value as MessageSendTo)} aria-label="Who gets it" style={{ maxWidth: "100%" }}>
+          {MESSAGE_SEND_TO.map((k) => <option key={k} value={k}>{MESSAGE_SEND_TO_LABELS[k]}</option>)}
+        </select>
+      </label>
+      {sendTo !== "customers" && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Residents are the people on a property as a resident (a tenant, say). Each gets it at their own email address, with their own name filled in and their own unsubscribe link.</p>}
       {preview && !preview.emailReady && <ErrorBox error="Email isn't set up on this server yet, so nothing can be sent." />}
+      {bulkStuck && <ErrorBox error={preview!.bulk!.why} />}
       <div className="cm-grid">
         <div className="stack">
           <label>Template
@@ -105,14 +121,17 @@ export function EmailComposer({ selection, audience, onClose, onSent }: { select
       </div>
       <ErrorBox error={sending.error ?? testing.error ?? loading.error} />
       {notice && <div className="notice" role="status">{notice}</div>}
-      <div className="row">
-        <button type="button" className="btn primary" disabled={sending.busy || !n || !ready || !preview?.emailReady}
-          onClick={() => confirm(`Email ${n.toLocaleString()} customer${n === 1 ? "" : "s"} now? This can't be unsent.`) && sending.run(async () => {
-            const m = await api<{ id: string; counts: { queued: number } }>("/customer-messages", { body: { ...selection, ...content, audience } });
+      <div className="row" style={{ flexWrap: "wrap" }}>
+        <button type="button" className="btn primary" disabled={sending.busy || !n || !ready || !preview?.emailReady || bulkStuck}
+          onClick={() => confirm(later ? `Schedule this for ${new Date(later).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}, to ${n.toLocaleString()} ${people(n)}? You can take it back until then.` : `Email ${n.toLocaleString()} ${people(n)} now? This can't be unsent.`) && sending.run(async () => {
+            const m = await api<{ id: string; counts: { queued: number } }>("/customer-messages", { body: { ...selection, ...content, audience, sendTo, ...(later ? { sendAt: new Date(later).toISOString() } : {}) } });
             onSent({ id: m.id, sending: m.counts?.queued ?? n });
           })}>
-          Send to {n.toLocaleString()} customer{n === 1 ? "" : "s"}
+          {later ? "Schedule for" : "Send to"} {n.toLocaleString()} {people(n)}
         </button>
+        {later === null
+          ? <button type="button" className="linkbtn" onClick={() => setLater(localInput(new Date(Date.now() + 3_600_000)))}>Send later…</button>
+          : <span className="row" style={{ gap: 6 }} data-send-later><input type="datetime-local" aria-label="When to send it" value={later} min={localInput(new Date(Date.now() + 120_000))} onChange={(e) => setLater(e.target.value)} /><button type="button" className="linkbtn" onClick={() => setLater(null)}>Send now instead</button></span>}
         <button type="button" className="btn" disabled={testing.busy || !ready || !preview?.emailReady}
           onClick={() => testing.run(async () => { const r = await api<{ to: string }>("/customer-messages/test", { body: { ...selection, ...content } }); setNotice(`Sent a test to ${r.to}.`); })}>
           Send me a test
@@ -168,7 +187,10 @@ export function CopyPhones({ selection, onClose }: { selection: Selection; onClo
   );
 }
 
-type CustomerEmailsData = { emailOptOutAt: string | null; messages: { id: string; subject: string; createdAt: string; status: string; sentAt: string | null; email: string | null; skipLabel: string | null }[] };
+type CustomerEmailsData = {
+  emailOptOutAt: string | null; bounced?: { at: string; kind: BounceKind; detail: string | null; email: string } | null;
+  messages: { id: string; subject: string; createdAt: string; status: string; sentAt: string | null; email: string | null; skipLabel: string | null; openedAt?: string | null; clickedAt?: string | null; bouncedAt?: string | null }[];
+};
 const RECIPIENT_STATUS: Record<string, string> = { queued: "Waiting to send", sending: "Sending", sent: "Sent", failed: "Didn't go", skipped: "Skipped" };
 
 /** On a customer's page: emails sent to them from the Customers list, and whether they've unsubscribed. */
@@ -176,7 +198,7 @@ export function CustomerEmails({ customerId }: { customerId: string }) {
   const data = useApi<CustomerEmailsData>(`/customer-messages/customer/${customerId}`);
   const { busy, error, run } = useAction();
   const d = data.data;
-  if (!d || (!d.messages.length && !d.emailOptOutAt)) return null;
+  if (!d || (!d.messages.length && !d.emailOptOutAt && !d.bounced)) return null;
   return (
     <div className="card">
       <h2 style={{ fontSize: 16, marginTop: 0 }}>Emails to Customers</h2>
@@ -187,13 +209,20 @@ export function CustomerEmails({ customerId }: { customerId: string }) {
           <button type="button" className="linkbtn" disabled={busy} onClick={() => confirm("Only put them back on if they asked to be. Resubscribe?") && run(async () => { await api(`/customer-messages/customer/${customerId}/resubscribe`, { method: "POST" }); data.reload(); })}>Resubscribe</button>
         </p>
       )}
+      {d.bounced && (
+        <p className="row" style={{ gap: 8, flexWrap: "wrap" }} data-bounced>
+          <span className="badge bad">{BOUNCE_KIND_LABELS[d.bounced.kind] ?? "Bounced"} {fmtDate(d.bounced.at)}</span>
+          <span className="muted">{d.bounced.email}{d.bounced.detail ? `: ${d.bounced.detail}` : ""}. Emails to several customers skip this address.</span>
+          <button type="button" className="linkbtn" disabled={busy} onClick={() => confirm("Clear this only if the address works again (it was fixed, or their mailbox was full). Clear the bounce?") && run(async () => { await api(`/customer-messages/customer/${customerId}/clear-bounce`, { method: "POST" }); data.reload(); })}>Clear the bounce</button>
+        </p>
+      )}
       <ErrorBox error={error} />
       {d.messages.length > 0 && (
         <ul className="plain-list">
           {d.messages.map((m) => (
             <li key={m.id}>
               <Link href={`/customers/messages/${m.id}`}><strong>{m.subject}</strong></Link>
-              <span className="muted"> · {fmtDate(m.sentAt ?? m.createdAt)} · {RECIPIENT_STATUS[m.status] ?? m.status}{m.skipLabel ? ` (${m.skipLabel.toLowerCase()})` : ""}</span>
+              <span className="muted"> · {fmtDate(m.sentAt ?? m.createdAt)} · {RECIPIENT_STATUS[m.status] ?? m.status}{m.skipLabel ? ` (${m.skipLabel.toLowerCase()})` : ""}{m.bouncedAt ? " · bounced" : m.clickedAt ? " · clicked" : m.openedAt ? " · opened" : ""}</span>
             </li>
           ))}
         </ul>

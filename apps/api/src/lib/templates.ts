@@ -396,6 +396,8 @@ export async function sendTemplateEmail(o: {
   vars?: TemplateVars;
   /** One of many alike (a prepay offer): sent the bulk way (see EmailMessage.bulk), with the unsubscribe link. */
   bulk?: boolean;
+  /** One person's copy of an email to a list: its opens and clicks are counted (see EmailMessage.campaign). */
+  campaign?: EmailMessage["campaign"];
   /**
    * Kept with the customer's emails once it has gone (see EmailMessage.track.keep). What it's about (the invoice,
    * estimate or work order in `ctx`), and what to call it, come from `ctx` unless `label` says.
@@ -408,7 +410,7 @@ export async function sendTemplateEmail(o: {
   const vars = { ...(await templateVars(o.companyId, o.ctx)), ...(o.internal || o.bulk ? {} : await ownCardLinks(o.companyId, customerId, o.ctx, [o.template.subject, o.template.body], o.vars)), ...(o.vars ?? {}) };
   const m = await renderTemplateEmail(o.companyId, o.template, vars, { unsubscribeCustomerId: (o.transactional && !o.bulk) || o.internal ? null : customerId });
   await transport.send({
-    to: o.to, cc: o.cc, subject: m.subject, text: m.text, html: m.html, headers: m.headers, fromName: m.fromName, replyTo: m.replyTo, attachments: o.attachments, bulk: o.bulk,
+    to: o.to, cc: o.cc, subject: m.subject, text: m.text, html: m.html, headers: m.headers, fromName: m.fromName, replyTo: m.replyTo, attachments: o.attachments, bulk: o.bulk, campaign: o.campaign,
     track: {
       companyId: o.companyId, customerId: o.internal ? null : customerId, templateId: o.template.id ?? null, keepBody: true, opens: !o.internal,
       keep: o.keep && !o.internal ? {

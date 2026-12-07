@@ -143,7 +143,7 @@ export async function emailDoc(o: { companyId: string; by: string; doc: DocRow; 
 }
 
 /** One queued document email (called by the customer email queue for each customer on it). */
-export async function sendDocMessage(m: typeof customerMessages.$inferSelect, r: { customerId: string | null; email: string }) {
+export async function sendDocMessage(m: typeof customerMessages.$inferSelect, r: { customerId: string | null; email: string; recipientId?: string }) {
   if (!r.customerId) throw new Error("The customer was removed before it was sent");
   const attachments = m.attachPdf && m.docContent != null
     ? [{
@@ -151,7 +151,10 @@ export async function sendDocMessage(m: typeof customerMessages.$inferSelect, r:
       content: Buffer.from(await lettersPdf(await letterCompany(m.companyId), await docLetters(m.companyId, m.docContent, [r.customerId]), { title: m.docName ?? m.subject })),
     }]
     : undefined;
-  const email = await sendTemplateEmail({ companyId: m.companyId, to: r.email, ctx: { customerId: r.customerId }, attachments, template: { id: m.emailTemplateId, subject: m.subject, body: m.body } });
+  const email = await sendTemplateEmail({
+    companyId: m.companyId, to: r.email, ctx: { customerId: r.customerId }, attachments, template: { id: m.emailTemplateId, subject: m.subject, body: m.body },
+    bulk: m.bulk, campaign: r.recipientId ? { recipientId: r.recipientId } : undefined,
+  });
   return { email, attachments };
 }
 

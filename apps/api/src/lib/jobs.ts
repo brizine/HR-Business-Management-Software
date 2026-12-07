@@ -6,7 +6,7 @@ import { runAutomations } from "./automations";
 import { runWebhooks } from "./webhooks";
 import { pruneEmailLog } from "./emailHealth";
 import { runWeather } from "./weather";
-import { drainCustomerMessages } from "./customerMessages";
+import { drainCustomerMessages, releaseScheduledMessages } from "./customerMessages";
 import { resumePriceNotices } from "./packagePrices";
 import { refreshAddresses } from "./addresses";
 import { retryBillingSyncs } from "./billingSync";
@@ -50,7 +50,8 @@ async function firstTime(companyId: string, key: string) {
 export async function runScheduledChecks(now = new Date()) {
   let sent = 0;
 
-  // Customer emails left unsent by a restart.
+  // Customer emails written to go later whose time has come, and ones left unsent by a restart.
+  await releaseScheduledMessages(now).catch((err) => console.error("scheduled customer emails failed", err));
   await drainCustomerMessages().catch((err) => console.error("customer emails failed", err));
   await resumePriceNotices().catch((err) => console.error("price change notices failed", err));
   // Late fees that have come due, and invoices to send on today's auto-send schedules.
@@ -464,6 +465,8 @@ export function startScheduler(intervalMs = 5 * 60_000) {
   setTimeout(addresses, 60_000).unref();
   // Texts written to go later leave within half a minute of their time.
   setInterval(() => releaseScheduledTexts().catch((err) => console.error("scheduled texts failed", err)), 30_000).unref();
+  // Emails written to go later leave within a minute of their time.
+  setInterval(() => releaseScheduledMessages().catch((err) => console.error("scheduled customer emails failed", err)), 60_000).unref();
   setInterval(addresses, 3_600_000).unref();
   let stripeRunning = false;
   const stripe = () => {
