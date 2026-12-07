@@ -132,6 +132,8 @@ export async function workOrderFromRequest(companyId: string, requestId: string,
     const number = await nextVisitNumber(tx, companyId);
     const [v] = await tx.insert(visits).values({
       companyId, number, title, customerId, propertyId: p.id, billing: "invoice", date: null, waitingSince: new Date(),
+      // A re-treat is a callback for the service it's about: at no charge, so never waiting to be invoiced.
+      ...(r.retreatVisitId ? { kind: "callback", billing: "none", callbackOfId: r.retreatVisitId, callbackReason: r.message?.slice(0, 500) ?? "Asked for in the customer portal" } : {}),
       totalCents: lines.reduce((n, l) => n + l.amountCents, 0) + trip, notes, custom, createdById: me,
     }).returning({ id: visits.id, number: visits.number });
     await tx.insert(visitLines).values(lines.map((l, i) => ({ visitId: v.id, ...l, lawnArea: l.lawnArea as never, sortOrder: i })));

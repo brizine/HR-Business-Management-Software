@@ -25,6 +25,8 @@ import { TechNotesPopup, type CrewTechNote } from "./tech-notes";
 export interface VisitLine { id?: string; serviceTypeId: string | null; description: string; quantity: number; budgetedHours: number | null; unitPriceCents: number | null; amountCents: number | null; taxRate?: number; lawnArea?: string | null; lawnAreaSqFt?: number | null; treatedArea?: string | null; covered?: boolean }
 export interface Visit {
   id: string; number: number; title: string; color: string; location: string | null; billing: VisitBilling;
+  /** "callback": a return visit at no charge, to put right a service already done. */
+  kind?: string;
   /** On level billing: the agreement, and what the work order invoices itself (the lines it doesn't cover). */
   levelAgreementId?: string | null; levelAgreement?: { id: string; number: number; label: string; name: string; status: string } | null; billableCents?: number | null;
   date: string | null; endDate: string | null; startTime: string | null; endTime: string | null; budgetedHours: number | null; totalCents: number | null;

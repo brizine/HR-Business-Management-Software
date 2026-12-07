@@ -9,6 +9,7 @@ import { WorkOrderWeather } from "@/components/weather";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead } from "@/components/ui";
 import { CrewButtons, VisitForm, VisitStatus, VisitTags, crewNames, trackedLabel, visitWhen, type Visit } from "@/components/visits";
+import { CallbackBadge, CallbackBox, CorrectTimes, type VisitExtras } from "@/components/visit-extras";
 import { TechNotesBox, TechNotesList } from "@/components/tech-notes";
 import { VisitFiles } from "@/components/visit-files";
 import { VisitFieldNotes } from "@/components/field-notes";
@@ -19,7 +20,7 @@ import { CustomFacts, CustomFieldsCard } from "@/components/custom-fields";
 import { SeriesBox, type SeriesInfo } from "@/components/visit-series";
 import { BringBackPicker } from "@/components/bring-back";
 
-type Detail = Visit & {
+type Detail = Visit & Omit<VisitExtras, "id" | "number" | "status" | "startedAt" | "completedAt"> & {
   seriesLeft: number; series: SeriesInfo | null; today: string; canManage: boolean; isCrew: boolean;
   /** Notes its crew sent the office from this stop (the office sees all; a tech their own). */
   fieldNotes?: { id: string; body: string; scope: "visit" | "property"; by: string | null; at: string; reviewed: boolean; shared: boolean }[];
@@ -53,7 +54,7 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
   return (
     <>
       <PageHead title={`${visitNumber(v.number)} ${v.title}`} before={<Link className="btn" href="/visits" aria-label="Back to work orders">←</Link>}
-        sub={<><VisitStatus v={v} /> · {visitWhen(v)}{v.seriesId ? ` · ${v.repeatLabel ?? "repeats"}` : ""}{v.tags?.length ? <> · <VisitTags v={v} /></> : null}</>}>
+        sub={<><VisitStatus v={v} />{v.kind === "callback" && <> <CallbackBadge kind={v.kind} /></>} · {visitWhen(v)}{v.seriesId ? ` · ${v.repeatLabel ?? "repeats"}` : ""}{v.tags?.length ? <> · <VisitTags v={v} /></> : null}</>}>
         {mapUrl && <a className="btn" href={mapUrl} target="_blank" rel="noopener noreferrer">Directions</a>}
         {v.canManage && !editing && !gone && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
         {v.canManage && v.status === "cancelled" && !v.cancelled?.with && <button className="btn primary" onClick={() => setBringing(!bringing)}>Bring back…</button>}
@@ -168,6 +169,9 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
               {v.startedAt && <><dt>Arrived</dt><dd>{fmtDateTime(v.startedAt)}</dd></>}
               {v.completedAt && <><dt>Completed</dt><dd>{fmtDateTime(v.completedAt)}{v.finishedBy ? ` by ${v.finishedBy}` : ""}{v.trackedMinutes != null ? ` · ${trackedLabel(v.trackedMinutes)} on site` : ""}{v.timedMinutes != null && v.trackedMinutes != null && v.timedMinutes < v.trackedMinutes ? ` (counts as ${trackedLabel(v.timedMinutes)} in budgeted hours: it was side by side with another stop)` : ""}</dd></>}
               {v.skippedAt && <><dt>Skipped</dt><dd>{fmtDateTime(v.skippedAt)}{v.finishedBy ? ` by ${v.finishedBy}` : ""}: {v.skipReason}</dd></>}
+              {v.canManage && (v.status === "completed" || v.status === "on_site") && (
+                <><dt>Times</dt><dd className="stack" style={{ gap: 6 }}><CorrectTimes v={v} onDone={(next, m) => { update(next as Visit); setNotice(m); }} /></dd></>
+              )}
               {v.completionNotes && <><dt>Crew notes</dt><dd style={{ whiteSpace: "pre-wrap" }}>{v.completionNotes}</dd></>}
               {v.createdBy && <><dt>Made by</dt><dd>{v.createdBy}</dd></>}
             </dl>
@@ -189,6 +193,7 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
       {!editing && v.series && <div style={{ marginTop: 16 }}><SeriesBox series={v.series} visitId={v.id} visitDate={v.date} today={v.today} canManage={v.canManage} onChanged={data.reload} /></div>}
       {!editing && !!v.forms?.length && <div style={{ marginTop: 16 }}><WorkOrderForms visitId={v.id} forms={v.forms} onChanged={data.reload} /></div>}
       {!editing && me?.access?.chemicalTracking && v.status === "completed" && <div style={{ marginTop: 16 }}><WorkOrderWeather visitId={v.id} /></div>}
+      {!editing && <CallbackBox v={v} canManage={v.canManage} onMade={(made) => { setNotice(`Callback ${visitNumber(made.number)} made.`); data.reload(); }} />}
       {!editing && v.status === "completed" && <VisitProducts visitId={v.id} completedAt={v.completedAt} />}
       {!editing && me?.access?.chemicalTracking && v.status === "completed" && <ChemicalRecordLink visitId={v.id} completedAt={v.completedAt} />}
       {!editing && <div style={{ marginTop: 16 }}><CustomFieldsCard target="workorder" id={v.id} canEdit={v.canManage || v.isCrew} values={v.custom ?? {}} onSaved={(custom) => update({ ...v, custom })} /></div>}

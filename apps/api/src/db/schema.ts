@@ -2859,6 +2859,13 @@ export const visits = pgTable(
     location: text("location"),
     /** "invoice" or "none". */
     billing: text("billing").notNull().default("invoice"),
+    /**
+     * "service": ordinary work. "callback": a return visit to put right a service already done (no charge). It
+     * names the work order it's for, and why.
+     */
+    kind: text("kind").notNull().default("service"),
+    callbackOfId: uuid("callback_of_id").references((): AnyPgColumn => visits.id, { onDelete: "set null" }),
+    callbackReason: text("callback_reason"),
     date: date("date"),
     endDate: date("end_date"),
     startTime: text("start_time"),
@@ -2888,6 +2895,15 @@ export const visits = pgTable(
      * (lib/stopTimes.ts). Null before it was worked out (then Arrived to Completed is used).
      */
     timedMinutes: doublePrecision("timed_minutes"),
+    /**
+     * The office corrected when it was started or finished (a tech forgot to tap Arrived, or tapped Completed hours
+     * late): who, when and why, with the times as the phone first recorded them kept.
+     */
+    timesEditedAt: timestamp("times_edited_at", { withTimezone: true }),
+    timesEditedById: uuid("times_edited_by_id").references(() => employees.id, { onDelete: "set null" }),
+    timesNote: text("times_note"),
+    recordedStartedAt: timestamp("recorded_started_at", { withTimezone: true }),
+    recordedCompletedAt: timestamp("recorded_completed_at", { withTimezone: true }),
     /**
      * The plan as it stood when the crew tapped Arrived, kept to compare with what happened: when the route had it
      * arriving, its place in the route, the minutes on site it was given and the drive into it. Null when it wasn't on a route.
@@ -2958,6 +2974,7 @@ export const visits = pgTable(
     index("visits_customer_idx").on(t.customerId),
     index("visits_property_idx").on(t.propertyId),
     index("visits_series_idx").on(t.seriesId),
+    index("visits_callback_of_idx").on(t.callbackOfId),
     index("visits_invoice_idx").on(t.invoiceId),
     index("visits_property_package_idx").on(t.propertyPackageId),
     index("visits_cancelled_idx").on(t.customerId).where(sql`${t.status} = 'cancelled'`),
@@ -4704,4 +4721,23 @@ export const emailBounces = pgTable(
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("email_bounces_address_idx").on(t.companyId, t.email)],
+);
+
+/**
+ * Close Out Day: a day the office has gone through and closed (every work order done, skipped or moved; times
+ * checked; the day's work invoiced or left for later). One row per company per day, with the numbers as they stood.
+ */
+export const dayCloseouts = pgTable(
+  "day_closeouts",
+  {
+    id: id(),
+    companyId: companyId(),
+    date: date("date").notNull(),
+    closedById: uuid("closed_by_id").references(() => employees.id, { onDelete: "set null" }),
+    closedAt: timestamp("closed_at", { withTimezone: true }).notNull().defaultNow(),
+    note: text("note"),
+    /** The day as it stood when it was closed. */
+    summary: jsonb("summary").$type<import("@crewdesk/shared").CloseoutCounts>().notNull(),
+  },
+  (t) => [uniqueIndex("day_closeouts_day_idx").on(t.companyId, t.date)],
 );

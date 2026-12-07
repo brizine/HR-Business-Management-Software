@@ -112,7 +112,7 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   computer. Widened (and on a phone), each heading opens and closes its pages, like Homeworks: click **Billing** to
   see Invoices, Estimates and Sales tax report, and click it again to fold it away. The section you're in starts
   open, and the menu remembers which ones you opened or closed.
-- **Operations:** **My Day**, **KPI Cockpit** (Customers & billing managers), **Customers** (Customers, Properties), **Schedule** (Calendar, Work orders, To-dos), **Billing** (Invoices,
+- **Operations:** **My Day**, **KPI Cockpit** (Customers & billing managers), **Customers** (Customers, Properties), **Schedule** (Calendar, Work orders, Close Out Day for Customers & billing managers, To-dos), **Billing** (Invoices,
   Estimates, Sales tax report), **Resources** (Products & services, Chemical Tracking, Custom fields, Tags, Templates, Automations, Documents, Visit Forms, Text), **Field**
   (Property Measure, Spray Mix Calculator, Product Labels), **Fleet** (Assets, Repair Orders, Inspections), **Reports**
   (managers) and, last, **Marketing**.
@@ -362,6 +362,9 @@ Homeworks' My Day.
   account failed, newest first, each with why and what happens next ("Next try 12/14", "Needs the customer", "All
   4 retries used"), and how many saved cards run out within 30 days. **Handled** takes one off the list once
   you've dealt with it. **See all** opens Billing → Payments → **Needs attention**.
+- **Days to Close Out** (Customers & billing managers, when there are any): earlier days, in the last two weeks,
+  with work orders nobody finished, skipped or moved; and, once you've started closing days, later days not yet
+  closed. Each opens that day on **Schedule → Close Out Day**.
 - **Packages to Renew** (Customers & billing managers, when there are any): packages whose renewal date is within 30
   days (or has passed) and packages with properties waiting on a call to renew. Each opens its renewal on the
   Packages list (see Products & services → Packages → **Renewing a package**).
@@ -3025,7 +3028,8 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   **Visit Forms** box when making or editing a work order (forms tied to a service are picked when that service is
   added); they're listed on the work order with whether each has been submitted. A form can be set so the work
   order can't be marked Completed until it's submitted. See **Visit forms** (Resources → Visit Forms).
-- **The Work orders page:** **Show** Coming up, Waitlist, **Ready to invoice**, Completed, Skipped, All or
+- **The Work orders page:** **Show** Coming up, Waitlist, **Ready to invoice**, Completed, Skipped, All,
+  **Callbacks** (return visits at no charge, newest first) or
   **Cancelled** (work orders kept when a customer, a property or a package was cancelled; All leaves them out)
   or **On hold** (the rounds of paused packages, for managers; All leaves these out too);
   filter by **Person**, **Crew**, **Tag** and **Search** (WO number, title or notes). Overdue open ones are marked;
@@ -3077,6 +3081,32 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
     extended in time.
   - The customer's **Work orders** box lists their series on the **Recurring** tab, paused ones included, with
     the next date, how many to go and how each ends.
+- **Callbacks:** a **callback** is a return visit, at no charge, to put right a service that's already been
+  done ("the weeds along the back fence came back"). It's its own kind of work order, so callbacks can be counted
+  and found.
+  - **Making one** (Customers & billing managers): open the **completed** work order the customer is calling
+    about and click **Make a callback…** in its **Callbacks** box. Say **why they're going back** and, if you
+    like, pick a **day**; left blank, it goes on the **waiting list** as **high priority**.
+  - **What it copies:** the same services at **$0**, with no trip charge, set to **Don't invoice** (so it never
+    shows under Ready to invoice). Its title is "Callback: " and the first work order's title, and its notes
+    name that work order, the day it was done and the reason. The crew from the first visit is on it; given a
+    day, so are the same people.
+  - **Where it shows:** a **Callback** badge beside the work order's name, on the waiting list and on Close Out
+    Day. The callback's page links back to the work order it's for; that work order's **Callbacks** box lists
+    every callback made for it, with its status and day. **Show → Callbacks** on the Work orders list shows
+    them alone, newest first.
+  - A callback can't have a callback of its own: make another from the first work order. If you do decide to
+    charge for one, edit it, set **Billing** to **Invoice services** and price its lines.
+  - A **re-treat** a customer asks for in the customer portal is a callback too, tied to the service it's about.
+- **Correcting the times** (Customers & billing managers): when a tech forgot to tap **Arrived**, or tapped
+  **Completed** hours later, click **Correct times…** beside **Times** on the work order (or **Times…** on
+  Close Out Day). Set when they **arrived** and when they **completed** it (a work order still on site has only
+  its arrival), and say why if you like. The page then says the times were corrected, by whom and when, and
+  **what the phone first recorded** stays beside them, however many times they're corrected. The time the stop
+  counts for (budgeted hours, planned versus actual, drive-time learning) is worked out again. A finish before
+  the start, a time in the future, or a stop of more than 16 hours is refused. **A chemical application record
+  keeps its own start and stop times:** correct those on the record. Reopening a work order (**Undo**) clears
+  the correction with the times.
 - **On the calendar** they show first, with their price (managers), the day's **$ total** and the range's total.
   The **Invoice**, **On site**, **Tracked time**, **Crew** and **Product/Service** filters and the **Revenue** sorts work on them.
   The waitlist (hourglass) lists work orders with no date: drag one onto a day. **+** on a day asks **Work order**
@@ -3095,7 +3125,7 @@ the list, then **Edit work orders** to schedule them.
   - **Minimum days since the last service** (e.g. 21 between rounds): the list shows the first date it may be done.
     Scheduling it sooner asks for a reason, which is kept on the work order (**Scheduled early**).
   - **Priority** (low, normal or high) and an **appointment window** ("after 1 pm", or 9 am to 12 pm).
-- **Badges** (the **Badges** button explains each): **Missed**, **Closing**, **Too early**, **Needs card**,
+- **Badges** (the **Badges** button explains each): **Callback** (a return visit at no charge), **Missed**, **Closing**, **Too early**, **Needs card**,
   **High priority**, **Dog** (from the property's pets), **Text ahead**, **Email ahead** and **Call ahead**.
 - **Filters** show as chips (✕ removes one): service, **tag**, **Map Code**, city, ZIP, priority, badge, preferred
   crew (or none), **within X miles of a property**, due by and eligible by, plus the search box. Several of one kind
@@ -3196,6 +3226,44 @@ the list, then **Edit work orders** to schedule them.
   customers by their preference** ticked, Crewdesk texts the ones who chose a text, emails the ones who chose an
   email (to the address on their account, as a service notice with no unsubscribe link), and lists the ones to
   call. Anyone it couldn't reach (no mobile number, no email address) is counted so you can call them instead.
+
+## Close Out Day
+
+**Schedule → Close Out Day** (Customers & billing managers) is the office's check on a day once it's over. It
+opens on today; use the arrows or the date box for another day (not a day that hasn't come).
+
+- **The day's numbers:** how many work orders were **on the schedule**, how many were **completed** (and what
+  they come to), **not done**, **skipped**, how many have **times to check**, and how many aren't on an invoice
+  yet (**To invoice**, with the amount). Callbacks are counted when there are any.
+- **Not Done:** every work order still **open** or **on site** for that day. Each has to be finished, skipped or
+  moved before the day can be closed:
+  - Open one to mark it **Completed** or **Skip** it (with a reason).
+  - Or tick one or more, then **Move to that day** (pick the date; each keeps its crew, comes off its route, and
+    one left on site goes back to open), or **Back to the waiting list** with a reason (rain, wind, no access,
+    customer asked, other). Neither tells the customer anything.
+- **Completed:** each finished work order with when the tech **arrived** and **completed** it, the **time on
+  site** against what was budgeted, who finished it, and whether it's **invoiced**. A yellow note marks times
+  that look wrong:
+  - **No arrival was recorded** (Arrived was never tapped).
+  - **Under 2 minutes on site**.
+  - More than **4 hours** on site, or more than **three times the budgeted time** when the stop ran over an
+    hour.
+  - **Finished on a different day** from the one it was scheduled for.
+
+  **Times…** on a row opens **Correct the Times** right there (see Work Orders → Correcting the times). The
+  note goes once the times make sense.
+- **Make draft invoices (N)** makes draft invoices for the day's finished work that isn't on one yet: one per
+  customer and property, the same as Ready to invoice on the Work orders list. They are **drafts**: nothing is
+  sent. Work orders set to Don't invoice (callbacks among them), and what a level billing agreement covers, are
+  left out.
+- **Skipped:** what was skipped, and why.
+- **Close the day:** once nothing is left under Not Done, add a note if you like ("Rained out after 2 pm") and
+  click **Close the day**. Closing records **who closed it, when**, and the day's numbers as they stood. You can
+  close with times still flagged or work not yet invoiced; the page says so first. Closing **doesn't lock**
+  anything: **Reopen the day** opens it again.
+- **Other Days to Close Out:** days in the last two weeks that still have work orders nobody finished, skipped
+  or moved. Once you've closed your first day, every later day that had work on it is listed until it's closed
+  too. The same list is on **My Day** as **Days to Close Out**.
 
 ## Crews
 

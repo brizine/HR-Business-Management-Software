@@ -35,6 +35,8 @@ export const NAV: Record<Side, NavGroup[]> = {
         { href: "/dispatch-beta", label: "New Dispatch", badge: "Beta", min: "manager", area: "customers" },
         { href: "/visits", label: "Work Orders" },
         { href: "/waitlist", label: "Waiting List", min: "manager", area: "customers" },
+        // The office's end-of-day check: what wasn't done, times that look wrong, what isn't invoiced.
+        { href: "/close-out", label: "Close Out Day", min: "manager", area: "customers" },
         // What techs send the office from a stop in the phone app.
         { href: "/field-notes", label: "Notes from the Field", min: "manager", area: "customers" },
         { href: "/todos", label: "To-dos" },

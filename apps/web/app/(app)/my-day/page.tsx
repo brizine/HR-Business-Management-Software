@@ -61,6 +61,7 @@ type Data = {
   cardsToWatch?: { expiring: number; expired: number; failed: number };
   /** Recurring work order series ending within 30 days that make no more (managers only). */
   seriesEnding?: { id: string; label: string; title: string; end: string; lastDate: string | null; left: number; next: { id: string; number: number; date: string } | null; customer: Who }[];
+  toCloseOut?: { date: string; workOrders: number; notDone: number }[];
   packagesToRenew?: { id: string; name: string; renewalDate: string | null; daysLeft: number | null; due: boolean; properties: number; toCall: number }[];
   waiting: {
     count: number; totalCents: number; notSeen: number; expiringSoon: number;
@@ -157,6 +158,16 @@ export default function MyDay() {
                   </li>
                 ))}
               </Box>
+              {!!d.toCloseOut?.length && (
+                <Box title="Days to Close Out" more={["/close-out", "Close Out Day"]} count={d.toCloseOut.length}>
+                  {d.toCloseOut.slice(0, 7).map((w) => (
+                    <li key={w.date}>
+                      <span><Link href={`/close-out?date=${w.date}`}><strong>{new Date(`${w.date}T12:00:00`).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })}</strong></Link></span>
+                      <span className="muted">{w.workOrders} work order{w.workOrders === 1 ? "" : "s"}{w.notDone > 0 && <> · <span className="warn-text">{w.notDone} not done</span></>}</span>
+                    </li>
+                  ))}
+                </Box>
+              )}
               {!!d.packagesToRenew?.length && (
                 <Box title="Packages to Renew" more={["/price-list#packages", "See packages"]} count={d.packagesToRenew.length}>
                   {d.packagesToRenew.map((p) => (

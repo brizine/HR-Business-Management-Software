@@ -4,6 +4,7 @@ import { z } from "zod";
 import { AUTOMATION_ACTIONS, customerName, invoiceBalance, isOverdue } from "@crewdesk/shared";
 import { seriesEndingSoon } from "../lib/visitSeries";
 import { packagesToRenew } from "../lib/packageRenewal";
+import { daysToCloseOut } from "../lib/closeout";
 import { db } from "../db";
 import {
   automationSteps, automations, crews, customerCredits, customerEmails, customerTexts, customers, employees, estimates, invoicePayments, invoices, prepayments, todoAssignees, todos, visits,
@@ -100,6 +101,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const watch = await methodsToWatch(companyId).catch(() => null);
     const endingSeries = isManager(req, "customers") ? await seriesEndingSoon(companyId).catch(() => []) : [];
     const renewing = isManager(req, "customers") ? await packagesToRenew(companyId).catch(() => []) : [];
+    const toCloseOut = isManager(req, "customers") ? await daysToCloseOut(companyId, today).catch(() => []) : [];
     return {
       today, from, to,
       standing: { pastDueCents: owed.pastDue, outstandingCents: owed.outstanding, creditCents: credit.n, paidCents: paidInv.n + paidPre.n },
@@ -109,6 +111,8 @@ const routes: FastifyPluginAsync = async (app) => {
       // Recurring work orders whose series ends within 30 days and makes no more (only for those who schedule work orders).
       // Packages due for renewal (within 30 days, or past their date) and ones with properties waiting on a call to renew.
       packagesToRenew: renewing,
+      // Earlier days with work orders never finished or moved (and, once days are being closed, days not yet closed).
+      toCloseOut,
       seriesEnding: endingSeries.map((x) => ({ id: x.id, label: x.label, title: x.title, end: x.end, lastDate: x.lastDate, left: x.left, next: x.next, customer: x.customer })),
       visits: { total: visitsToday, rows: visitRows.map((v) => ({ id: v.id, title: v.title, status: v.status, startTime: v.startTime, crew: v.crew, customer: { id: v.c.id, name: name(v.c) } })) },
       payments: payRows.map((p) => ({ id: p.id, amountCents: p.amountCents, method: p.method, methodDetail: p.methodDetail, receivedOn: p.receivedOn, status: p.status, invoiceId: p.invoiceId, invoiceNumber: p.number, customer: p.c?.id ? { id: p.c.id, name: name(p.c) } : null })),

@@ -59,19 +59,21 @@ export function eligibleFrom(o: { releaseOn: string | null; minDaysAfterLast: nu
   return byGap > o.releaseOn ? byGap : o.releaseOn;
 }
 
-export type WaitBadge = "missed" | "closing" | "early" | "needs_card" | "dog" | "text_ahead" | "email_ahead" | "call_ahead" | "high";
+export type WaitBadge = "callback" | "missed" | "closing" | "early" | "needs_card" | "dog" | "text_ahead" | "email_ahead" | "call_ahead" | "high";
 export const BADGE_LABELS: Record<WaitBadge, string> = {
-  missed: "Missed", closing: "Closing", early: "Too early", needs_card: "Needs card", dog: "Dog", text_ahead: "Text ahead", email_ahead: "Email ahead", call_ahead: "Call ahead", high: "High priority",
+  callback: "Callback", missed: "Missed", closing: "Closing", early: "Too early", needs_card: "Needs card", dog: "Dog", text_ahead: "Text ahead", email_ahead: "Email ahead", call_ahead: "Call ahead", high: "High priority",
 };
 export const BADGE_HINTS: Record<WaitBadge, string> = {
+  callback: "A callback: a return visit, at no charge, to put right a service already done",
   missed: "Its due-by date has passed", closing: `Its window closes within ${CLOSING_DAYS} days`, early: "Before its eligible-from date (minimum days since the last service)",
   needs_card: "No card or bank account on file, and one is required", dog: "There's a dog at the property", text_ahead: "Text the customer before the visit", email_ahead: "Email the customer before the visit",
   call_ahead: "Call the customer before the visit", high: "High priority",
 };
 
 /** The badges for one waiting service, in the order they matter. */
-export function waitBadges(o: { today: string; dueBy: string | null; eligible: string | null; needsCard: boolean; pets: string | null; notify: NotifyBefore; priority: Priority }): WaitBadge[] {
+export function waitBadges(o: { today: string; dueBy: string | null; eligible: string | null; needsCard: boolean; pets: string | null; notify: NotifyBefore; priority: Priority; callback?: boolean }): WaitBadge[] {
   const b: WaitBadge[] = [];
+  if (o.callback) b.push("callback");
   if (o.dueBy && o.dueBy < o.today) b.push("missed");
   else if (o.dueBy && daysBetween(o.today, o.dueBy) <= CLOSING_DAYS) b.push("closing");
   if (o.eligible && o.eligible > o.today) b.push("early");

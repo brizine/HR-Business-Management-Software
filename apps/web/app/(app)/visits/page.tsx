@@ -7,10 +7,13 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { VisitStatus, VisitTags, crewNames, visitWhen, type Visit } from "@/components/visits";
+import { CallbackBadge } from "@/components/visit-extras";
 
 const VIEWS = [
   ["upcoming", "Coming up (open)"], ["waitlist", "Waitlist (no date)"], ["invoice", "Ready to invoice"],
   ["completed", "Completed"], ["skipped", "Skipped"], ["all", "All"],
+  // Return visits at no charge, to put right a service already done: open and finished alike, newest first.
+  ["callbacks", "Callbacks"],
   // Kept when a customer, a property or a package was cancelled (for the office: they're brought back from the customer's or the property's page). "All" leaves them out.
   ["cancelled", "Cancelled"],
   // A paused package's rounds, held until it's resumed. "All" leaves them out too.
@@ -49,6 +52,7 @@ function WorkOrders() {
     if (view === "invoice") p.set("invoiceable", "true");
     if (view === "completed" || view === "skipped" || view === "cancelled" || view === "held") { p.set("status", view); p.set("order", "recent"); }
     if (view === "all") p.set("order", "recent");
+    if (view === "callbacks") { p.set("kind", "callback"); p.set("order", "recent"); }
     if (who === "mine") p.set("mine", "true"); else if (who !== "all") p.set("assigneeId", who);
     if (crewF) p.set("crewId", crewF);
     if (tagF) p.set("tagId", tagF);
@@ -127,7 +131,7 @@ function WorkOrders() {
                   <td><span className="visit-dot" style={{ background: v.color }} /><Link href={`/visits/${v.id}`}>{visitNumber(v.number)}</Link></td>
                   <td>{visitWhen(v)}{overdue(v) && <div><span className="badge bad">overdue</span></div>}</td>
                   <td>{v.customer.name}<div className="muted" style={{ fontSize: 13 }}>{v.property?.address ?? v.location ?? ""}</div></td>
-                  <td><Link href={`/visits/${v.id}`}>{v.title}</Link>{v.seriesId && <span className="todo-repeat" title={v.repeatLabel ?? "Repeats"}> ↻</span>}{v.fileCount > 0 && <span className="muted" title={`${v.fileCount} photos and documents`}> · 📎 {v.fileCount}</span>}<div><VisitTags v={v} /></div></td>
+                  <td><Link href={`/visits/${v.id}`}>{v.title}</Link>{view !== "callbacks" && <> <CallbackBadge kind={v.kind} /></>}{v.seriesId && <span className="todo-repeat" title={v.repeatLabel ?? "Repeats"}> ↻</span>}{v.fileCount > 0 && <span className="muted" title={`${v.fileCount} photos and documents`}> · 📎 {v.fileCount}</span>}<div><VisitTags v={v} /></div></td>
                   <td>{v.crew && <span className="visit-dot" style={{ background: v.crew.color }} />}{crewNames(v) || <span className="muted">No crew</span>}</td>
                   {manager && <td style={{ textAlign: "right" }}>{v.billing === "invoice" ? formatMoney(v.totalCents) : v.billing === "level" ? <><span className="badge lb" title={`Billed by level billing agreement ${v.levelAgreement?.label ?? ""}`}>{v.levelAgreement?.label ?? "LB"}</span>{v.billableCents ? <div>{formatMoney(v.billableCents)}</div> : null}</> : <span className="muted">No charge</span>}</td>}
                   <td><VisitStatus v={v} />{v.invoiced && <div><Link className="muted" style={{ fontSize: 12 }} href={`/invoices/${v.invoice!.id}`}>{v.invoice!.number ? `Invoice ${v.invoice!.number}` : "Draft invoice"}</Link></div>}</td>
@@ -135,7 +139,7 @@ function WorkOrders() {
               ))}</tbody>
             </table>
           </div>
-        ) : list.data ? <Empty>{view === "invoice" ? "Nothing waiting to be invoiced." : view === "waitlist" ? "Nothing on the waitlist." : "No work orders here."}</Empty> : null}
+        ) : list.data ? <Empty>{view === "invoice" ? "Nothing waiting to be invoiced." : view === "waitlist" ? "Nothing on the waitlist." : view === "callbacks" ? "No callbacks. One is made from a completed work order's page, or when a customer asks for a re-treat in the portal." : "No work orders here."}</Empty> : null}
       </div>
       {list.data?.more && <p className="muted">Showing the first {items.length}. Narrow it down with the filters.</p>}
       {today && view === "upcoming" && <p className="muted">Tip: the <Link href={`/calendar?v=week&d=${plusDays(today, 0)}`}>Calendar</Link> shows these by day, with drag and drop.</p>}

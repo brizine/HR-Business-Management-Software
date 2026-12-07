@@ -9,7 +9,7 @@ import { z } from "zod";
 import {
   INACTIVE_STATUSES, PHOTO_LABELS, VISIT_FILES_MAX, VISIT_STATUS_LABELS, distanceMeters, fieldNoteSchema, isPhotoLabel, contactWays, customerName, eventKey, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
   cleanFormAnswers, cleanFormSignatures, formAnswersSchema, formChanges, formFields, isImageType, isSigned, missingRequired,
-  visitCompleteSchema, visitLineHours, visitNumber, visitSchema, visitSkipSchema, visitTotal, visitUpdateSchema,
+  callbackSchema, visitCompleteSchema, visitLineHours, visitNumber, visitSchema, visitSkipSchema, visitTimesProblem, visitTimesSchema, visitTotal, visitUpdateSchema,
   describeVisitRule, legacyVisitRule, normalizeRule, seriesDates, seriesSkipSchema, visitSeriesChangeSchema, visitSeriesDateSchema, type VisitTemplate,
   areaNames, asTreatedArea, lineAreaValues, techNoteSchema, withAreaNote, type TechNoteInput,
   visitSetAside, type VisitStatus, type VisitUpdate,
@@ -21,6 +21,7 @@ import { addFormHistory, applyFlags, autoFormIds, emailCopiesAfter, emailEntry, 
 import { authenticate, isManager } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { retimeStops } from "../lib/stopTimes";
+import { callbackLinks, makeCallback } from "../lib/callbacks";
 import { withTreatedAreas } from "../lib/treatedAreas";
 import { crewNotes, notesForVisits, officeNotes, packageServices } from "../lib/techNotes";
 import { routeSheets, techsWithWork } from "../lib/routeSheets";
@@ -68,7 +69,9 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
   const custIds = [...new Set(rows.map((v) => v.customerId))];
   const propIds = [...new Set(rows.map((v) => v.propertyId).filter((x): x is string => !!x))];
   const invIds = [...new Set(rows.map((v) => v.invoiceId).filter((x): x is string => !!x))];
-  const people = [...new Set(rows.flatMap((v) => [v.finishedById, v.createdById, v.onTheWayById]).filter((x): x is string => !!x))];
+  const people = [...new Set(rows.flatMap((v) => [v.finishedById, v.createdById, v.onTheWayById, v.timesEditedById]).filter((x): x is string => !!x))];
+  // Callbacks: the work order each is for, and the callbacks made for each.
+  const links = await callbackLinks(req.user.companyId, rows);
   const cs = await db.select({ id: customers.id, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName, phone: customers.phone, altPhone: customers.altPhone, tagIds: customers.tagIds, preferredContact: customers.preferredContact, delivery: customers.delivery })
     .from(customers).where(inArray(customers.id, custIds));
   const ps = propIds.length ? await db.select({ id: properties.id, name: properties.name, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip, gateCode: properties.gateCode, pets: properties.pets, accessNotes: properties.accessNotes, lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, lat: properties.lat, lng: properties.lng, custom: properties.custom, tagIds: properties.tagIds, measurementId: properties.measurementId })
@@ -147,6 +150,9 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
       trackedMinutes: minutesBetween(v.startedAt, v.completedAt),
       /** What it counts for in budgeted hours (less than the time on site when it was side by side with another stop). */
       timedMinutes: v.timedMinutes != null ? Math.round(v.timedMinutes) : null,
+      /** The office corrected its start or finish: who, and what the phone first recorded. */
+      timesEditedBy: name(v.timesEditedById),
+      callbackOf: links.callbackOf(v.callbackOfId), callbacks: links.callbacks(v.id),
       finishedBy: name(v.finishedById),
       createdBy: name(v.createdById),
       statusLabel: VISIT_STATUS_LABELS[v.status as VisitStatus] ?? v.status,
@@ -376,6 +382,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (q.customerId) where.push(eq(visits.customerId, q.customerId));
     if (q.crewId) where.push(q.crewId === "none" ? isNull(visits.crewId) : eq(visits.crewId, q.crewId));
     if (q.tagId && /^[0-9a-f-]{36}$/i.test(q.tagId)) where.push(sql`${q.tagId}::uuid = any(${visits.tagIds})`);
+    if (q.kind === "callback" || q.kind === "service") where.push(eq(visits.kind, q.kind));
     if (q.propertyId) where.push(eq(visits.propertyId, q.propertyId));
     const who = q.mine === "true" ? me : q.assigneeId;
     if (who === "none") where.push(sql`not exists (select 1 from visit_assignees va where va.visit_id = ${visits.id})`);
@@ -653,6 +660,48 @@ const routes: FastifyPluginAsync = async (app) => {
     await db.update(visits).set({ status: "open", waitingSince: new Date(), backReason: "Taken off hold", ...(late ? { releaseOn: null, dueBy: null } : {}), updatedAt: new Date() }).where(eq(visits.id, v.id));
     return reply(req, v.id);
   });
+  /**
+   * The office corrects when it was started and finished (a tech forgot to tap Arrived, or tapped Completed hours
+   * later). What the phone first recorded is kept beside it, with who changed it and why, and the time the stop
+   * counts for is worked out again. Its chemical record keeps its own start and stop times: those are changed on
+   * the record.
+   */
+  app.put<{ Params: { id: string } }>("/:id/times", async (req) => {
+    requireManager(req);
+    const v = await findVisit(req, req.params.id);
+    const b = parse(visitTimesSchema, req.body);
+    if (v.status !== "completed" && v.status !== "on_site") throw new HttpError(400, "Only a work order that's been started or completed has times to correct");
+    const startedAt = new Date(b.startedAt);
+    const completedAt = v.status === "completed" ? (b.completedAt ? new Date(b.completedAt) : null) : null;
+    if (v.status === "completed" && !completedAt) throw new HttpError(400, "Give the time it was finished");
+    const problem = visitTimesProblem(startedAt, completedAt);
+    if (problem) throw new HttpError(400, problem);
+    const same = v.startedAt?.getTime() === startedAt.getTime() && (v.completedAt?.getTime() ?? null) === (completedAt?.getTime() ?? null);
+    if (!same) {
+      await db.update(visits).set({
+        startedAt, ...(v.status === "completed" ? { completedAt } : {}), timedMinutes: null,
+        timesEditedAt: new Date(), timesEditedById: req.user.sub, timesNote: b.note ?? null,
+        // What the phone recorded is kept from the first correction on.
+        ...(v.timesEditedAt ? {} : { recordedStartedAt: v.startedAt, recordedCompletedAt: v.completedAt }),
+        updatedAt: new Date(),
+      }).where(eq(visits.id, v.id));
+      // The stops around where it was, and around where it is now, are timed again.
+      if (v.status === "completed") {
+        if (v.startedAt && v.completedAt) await retimeStops(v.companyId, { startedAt: v.startedAt, completedAt: v.completedAt }).catch((err) => req.log.error({ err }, "stop times"));
+        await retimeStops(v.companyId, { startedAt, completedAt: completedAt! }).catch((err) => req.log.error({ err }, "stop times"));
+      }
+    }
+    return { ...(await reply(req, v.id)), changed: !same };
+  });
+
+  /** A callback for a completed work order: a return visit at no charge, on the waiting list or on a day. */
+  app.post<{ Params: { id: string } }>("/:id/callback", async (req) => {
+    requireManager(req);
+    const v = await findVisit(req, req.params.id);
+    const made = await makeCallback(req.user.companyId, v.id, { ...parse(callbackSchema, req.body ?? {}), me: req.user.sub });
+    return reply(req, made.id);
+  });
+
   app.post<{ Params: { id: string } }>("/:id/reopen", async (req) => {
     const v = await crewAction(req, req.params.id);
     notCancelled(v);
@@ -660,7 +709,7 @@ const routes: FastifyPluginAsync = async (app) => {
       throw new HttpError(400, "This work order is on an invoice; void the invoice first");
     }
     await db.transaction(async (tx) => {
-      await tx.update(visits).set({ status: "open", startedAt: null, completedAt: null, timedMinutes: null, ...NO_PLAN, skippedAt: null, finishedById: null, skipReason: null, completedLat: null, completedLng: null, completedAccuracy: null, updatedAt: new Date() }).where(eq(visits.id, v.id));
+      await tx.update(visits).set({ status: "open", startedAt: null, completedAt: null, timedMinutes: null, timesEditedAt: null, timesEditedById: null, timesNote: null, recordedStartedAt: null, recordedCompletedAt: null, ...NO_PLAN, skippedAt: null, finishedById: null, skipReason: null, completedLat: null, completedLng: null, completedAccuracy: null, updatedAt: new Date() }).where(eq(visits.id, v.id));
       // Its weather and products were for the completion being undone.
       await tx.delete(visitWeather).where(eq(visitWeather.visitId, v.id));
       await tx.delete(visitProducts).where(eq(visitProducts.visitId, v.id));
