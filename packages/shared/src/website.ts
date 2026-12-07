@@ -162,13 +162,56 @@ const KIND_WORDS: Record<WebsiteRequestKind, { badge: string; note: string; noti
   portal: { badge: "Asked in the portal", note: "Customer portal: asked for a service.", notice: "Portal: a customer asked for a service" },
 };
 
-/** What a customer sends from "Request a service" in their portal: what they'd like (ticked, typed, or both), and where. */
+/**
+ * What a customer sends from "Request a service" in their portal: what they'd like (services the office offers there,
+ * ticked; or the website's list when the office offers none; a note; or both), where, and when. A re-treat ("something
+ * isn't right since my last visit") says what they're seeing instead.
+ */
 export const portalRequestSchema = z.object({
   customerId: z.string().uuid(),
   propertyId: z.string().uuid().nullable().optional(),
+  /** Services the office marked as ones customers can ask for. */
+  serviceTypeIds: z.array(z.string().uuid()).max(12).default([]),
   services: z.array(z.string().trim().min(1).max(80)).max(12).default([]),
   message: z.string().trim().max(1000).default(""),
-}).refine((r) => r.services.length > 0 || r.message.length > 0, "Tell us what you'd like: tick a service or write a note");
+  /** "On or after" this day; blank: as soon as possible. */
+  preferredDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  retreat: z.boolean().default(false),
+}).refine((r) => r.retreat || r.serviceTypeIds.length > 0 || r.services.length > 0 || r.message.length > 0, "Tell us what you'd like: tick a service or write a note")
+  .refine((r) => !r.retreat || r.message.length > 0, "Tell us what you're seeing, so the tech knows what to look for");
+
+/** The office's choices for requests from the portal. */
+export const portalRequestOptionsSchema = z.object({
+  /** Show the customer who pays the price of each service for their property. */
+  showPrices: z.boolean().default(false),
+  /** A problem reported within this many days of the last service is inside the guarantee (0: no guarantee said). */
+  retreatDays: z.number().int().min(0).max(365).default(30),
+  /** Put a request the office would only have to copy onto the waiting list there at once. */
+  straightToWaitlist: z.boolean().default(false),
+});
+export type PortalRequestOptions = z.infer<typeof portalRequestOptionsSchema>;
+export const DEFAULT_PORTAL_REQUEST_OPTIONS: PortalRequestOptions = { showPrices: false, retreatDays: 30, straightToWaitlist: false };
+export function portalRequestOptions(raw: unknown): PortalRequestOptions {
+  const r = portalRequestOptionsSchema.safeParse({ ...DEFAULT_PORTAL_REQUEST_OPTIONS, ...(raw && typeof raw === "object" ? raw : {}) });
+  return r.success ? r.data : { ...DEFAULT_PORTAL_REQUEST_OPTIONS };
+}
+/** Photos sent with a request from the portal. */
+export const PORTAL_REQUEST_PHOTOS = 4;
+export const PORTAL_PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+export const PORTAL_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif"] as const;
+/** Where a request from the portal stands, as the customer reads it. */
+export const PORTAL_REQUEST_STATES = ["received", "answered", "listed", "scheduled", "done"] as const;
+export type PortalRequestState = (typeof PORTAL_REQUEST_STATES)[number];
+export function portalRequestStateWords(state: PortalRequestState, day?: string | null): string {
+  const nice = day ? new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) : "";
+  switch (state) {
+    case "received": return "Received";
+    case "answered": return "Answered";
+    case "listed": return "On our list to be scheduled";
+    case "scheduled": return nice ? `Scheduled for ${nice}` : "Scheduled";
+    case "done": return nice ? `Done ${nice}` : "Done";
+  }
+}
 /** How many requests one customer can send from the portal in a day. */
 export const PORTAL_REQUESTS_A_DAY = 5;
 /** The words for a request's kind: the badge on the office's list, the first line of the timeline note, the notification. */

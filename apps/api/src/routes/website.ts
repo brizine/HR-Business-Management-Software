@@ -1,13 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
-import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { z } from "zod";
 import {
-  WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicantSchema, areaForZip, customerName, hoursLines, splitName,
+  WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicantSchema, areaForZip, customerName, describePricing, hoursLines, portalRequestOptionsSchema, splitName, visitNumber,
   websiteGuardSchema, websiteKindWords, websiteRequestDetailsSchema, websiteRequestSchema, websiteServiceLabel, websiteSettings, websiteSettingsSchema,
-  websiteSpamReason, websiteYardLabel, toE164, type WebsiteRequestStatus, type WebsiteSettings,
+  websiteSpamReason, websiteYardLabel, toE164, type PricedService, type WebsiteRequestStatus, type WebsiteSettings,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { applicants, companies, crmTags, customerNotes, customers, jobs, properties, propertyAssignments, websiteRequests } from "../db/schema";
+import { applicants, companies, crmTags, customerNotes, customers, jobs, properties, propertyAssignments, serviceTypes, visits, websiteRequests } from "../db/schema";
+import { companyDayOf, requestOptions, workOrderFromRequest } from "../lib/portalRequests";
 import { authenticate, requireRole } from "../lib/auth";
 import { recordConsent } from "../lib/consents";
 import { assignCustomer, nextCustomerNumber, recordTagChanges, type Tx } from "../lib/crm";
@@ -330,7 +332,58 @@ const routes: FastifyPluginAsync = async (app) => {
       const p = people.find((x) => x.id === id);
       return p ? { id: p.id, number: p.number, name: customerName(p), status: p.status } : null;
     };
-    return rows.map(({ tokenHash: _t, ...r }) => ({ ...r, customer: who(r.customerId), emailMatch: who(r.emailMatchCustomerId) }));
+    // From the portal: the work order a request became, and the finished service a re-treat is about.
+    const visitIds = [...new Set(rows.flatMap((r) => [r.visitId, r.retreatVisitId]).filter((x): x is string => !!x))];
+    const vs = visitIds.length ? await db.select({ id: visits.id, number: visits.number, title: visits.title, status: visits.status, date: visits.date, completedAt: visits.completedAt })
+      .from(visits).where(and(eq(visits.companyId, companyId), inArray(visits.id, visitIds))) : [];
+    const today = visitIds.length ? await companyToday(companyId) : "";
+    const opts = rows.some((r) => r.retreatVisitId) ? await requestOptions(companyId) : null;
+    // The day each was asked, where the company is: the days since the service are counted from it.
+    const askedOn = new Map<string, string>();
+    for (const r of rows) if (r.retreatVisitId) askedOn.set(r.id, await companyDayOf(companyId, r.createdAt));
+    return rows.map(({ tokenHash: _t, ...r }) => {
+      const wo = vs.find((x) => x.id === r.visitId);
+      const of = vs.find((x) => x.id === r.retreatVisitId);
+      const doneOn = of ? of.date ?? of.completedAt?.toISOString().slice(0, 10) ?? null : null;
+      const daysAgo = doneOn ? Math.max(0, Math.round((Date.parse(`${askedOn.get(r.id) ?? r.createdAt.toISOString().slice(0, 10)}T00:00:00Z`) - Date.parse(`${doneOn}T00:00:00Z`)) / 86_400_000)) : null;
+      return {
+        ...r, customer: who(r.customerId), emailMatch: who(r.emailMatchCustomerId),
+        workOrder: wo ? { id: wo.id, number: wo.number, label: visitNumber(wo.number), status: wo.status, date: wo.date } : null,
+        retreat: r.retreatVisitId ? { visitId: of?.id ?? null, label: of ? visitNumber(of.number) : null, what: of?.title ?? "A service that's since been removed", doneOn, daysAgo, guaranteed: daysAgo != null && !!opts && opts.retreatDays > 0 && daysAgo <= opts.retreatDays, days: opts?.retreatDays ?? 0 } : null,
+        // The office can put it on the waiting list in one click when there's something to make it from.
+        canList: r.kind === "portal" && r.status !== "spam" && !wo && !!r.propertyId && (!!r.retreatVisitId || r.serviceTypeIds.length > 0),
+        today,
+      };
+    });
+  });
+
+  /** The work order a request from the portal asks for, put on the waiting list (once: asking again gives the same one). */
+  app.post<{ Params: { id: string } }>("/requests/:id/work-order", async (req) => {
+    const r = await mine(req.user.companyId, req.params.id);
+    if (r.status === "spam") throw new HttpError(400, "Let it through first");
+    return workOrderFromRequest(req.user.companyId, r.id, req.user.sub);
+  });
+
+  /** Requests from the portal: which services customers can ask for there, and the office's choices about them. */
+  app.get("/portal-requests", async (req) => {
+    const { companyId } = req.user;
+    const types = await db.select().from(serviceTypes).where(and(eq(serviceTypes.companyId, companyId), eq(serviceTypes.active, true), eq(serviceTypes.kind, "service")))
+      .orderBy(asc(serviceTypes.sortOrder), asc(serviceTypes.name));
+    return {
+      options: await requestOptions(companyId),
+      services: types.map((t) => ({ id: t.id, name: t.name, offered: t.portalRequest, price: describePricing(t as unknown as PricedService), bySize: t.pricing !== "flat" })),
+    };
+  });
+  app.put("/portal-requests", async (req) => {
+    const { companyId } = req.user;
+    const body = parse(portalRequestOptionsSchema.extend({ serviceTypeIds: z.array(z.string().uuid()).max(200) }), req.body);
+    const { serviceTypeIds, ...options } = body;
+    await db.transaction(async (tx) => {
+      await tx.update(companies).set({ portalRequestOptions: options }).where(eq(companies.id, companyId));
+      await tx.update(serviceTypes).set({ portalRequest: false }).where(and(eq(serviceTypes.companyId, companyId), eq(serviceTypes.portalRequest, true)));
+      if (serviceTypeIds.length) await tx.update(serviceTypes).set({ portalRequest: true }).where(and(eq(serviceTypes.companyId, companyId), inArray(serviceTypes.id, serviceTypeIds), eq(serviceTypes.kind, "service")));
+    });
+    return { ok: true };
   });
 
   const mine = async (companyId: string, id: string) => {

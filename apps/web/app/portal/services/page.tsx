@@ -26,7 +26,7 @@ export default function PortalServicesPage() {
       {data.properties.length
         ? data.properties.map((p) => <PropertyServices key={p.id} p={p} only={data.properties.length === 1} />)
         : <div className="pt-card"><p className="pt-muted" style={{ margin: 0 }}>There&apos;s no service address on your account right now. Call us if that isn&apos;t right.</p></div>}
-      {data.request && <RequestService info={data.request} staff={staff} onSent={() => void load()} />}
+      {data.request && <RequestService info={data.request} staff={staff} today={data.today} onSent={() => void load()} />}
     </PortalFrame>
   );
 }

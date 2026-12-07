@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest 
 import { randomInt } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { NOTIFY_BEFORE, PORTAL_REQUESTS_A_DAY, WEBSITE_SERVICES, autopayWording, customerName, formatAddress, formatPhone, invoiceBalance, isAutopayPreference, isInactive, isOverdue, portalRequestSchema, textOffersWording, textServiceWording, textingChoices, websiteKindWords } from "@crewdesk/shared";
+import { NOTIFY_BEFORE, PORTAL_REQUESTS_A_DAY, PORTAL_REQUEST_PHOTOS, WEBSITE_SERVICES, autopayWording, customerName, formatAddress, formatPhone, invoiceBalance, isAutopayPreference, isInactive, isOverdue, portalRequestSchema, portalRequestStateWords, textOffersWording, textServiceWording, textingChoices, websiteKindWords } from "@crewdesk/shared";
 import { db } from "../db";
 import { billingSettings } from "../lib/invoices";
 import { companies, creditApplications, customerContacts, customerCredits, customerNotes, customerPaymentMethods, customers, employees, estimates, invoiceLines, invoicePayments, invoices, paymentRefunds, portalCodes, prepayments, properties, propertyAssignments, websiteRequests } from "../db/schema";
@@ -25,6 +25,9 @@ import { statementFile } from "../lib/statements";
 import { nextService, portalPlaces, portalServices, servicesOnly } from "../lib/portalServices";
 import { receiptFile } from "../lib/receiptPdf";
 import { notify, staffWithRole } from "../lib/notify";
+import { addRequestPhoto, lastServiceAt, priceAt, requestOptions, requestState, requestableServices, straightToWaitlist, workOrderFromRequest } from "../lib/portalRequests";
+import { tripChargeCents } from "../lib/mapCodes";
+import { serviceTypes, visits } from "../db/schema";
 
 /**
  * The customer portal: customers sign in with a code emailed to the address on their account (no
@@ -376,17 +379,45 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     const places = await portalPlaces(v.companyId, v.customerIds);
     const asked = await db.select().from(websiteRequests)
       .where(and(eq(websiteRequests.companyId, v.companyId), eq(websiteRequests.kind, "portal"), inArray(websiteRequests.customerId, v.customerIds))).orderBy(desc(websiteRequests.createdAt)).limit(5);
+    // What the office offers here, with its price at each address (shown to the one who pays, when the office shows prices).
+    const opts = await requestOptions(v.companyId);
+    const offered = await requestableServices(v.companyId);
+    const propRows = places.length ? await db.select().from(properties).where(inArray(properties.id, places.map((p) => p.propertyId))) : [];
+    const became = asked.some((r) => r.visitId) ? await db.select({ id: visits.id, status: visits.status, date: visits.date, completedAt: visits.completedAt }).from(visits)
+      .where(inArray(visits.id, asked.map((r) => r.visitId).filter((x): x is string => !!x))) : [];
+    const placeInfo = await Promise.all(places.map(async (p) => {
+      const row = propRows.find((x) => x.id === p.propertyId);
+      const pays = p.role === "bill_to";
+      const prices = opts.showPrices && pays;
+      return {
+        propertyId: p.propertyId, customerId: p.customerId, address: p.address, pays,
+        // Money is only in what's sent when it's shown: nothing about prices reaches a resident, or anyone while prices are off.
+        services: offered.map((t) => ({ id: t.id, name: t.name, ...(prices ? { priceCents: priceAt(t, row) } : {}) })),
+        ...(prices && offered.length ? { tripCents: await tripChargeCents(v.companyId, row?.mapCode) } : {}),
+        // "Something isn't right since my last visit": the last finished service here.
+        last: await lastServiceAt(v.companyId, p.propertyId, today, opts.retreatDays),
+      };
+    }));
     return {
       ...(await companyInfo(v.companyId)),
       viewer: { email: v.email, staff: !!v.staff, servicesOnly: v.customerIds.every((id) => only.has(id)) },
       today, properties: await portalServices(v.companyId, v.customerIds, today),
       // "Request a service": where it can be for, what can be ticked, and what they've asked for lately.
       request: {
-        places: places.map((p) => ({ propertyId: p.propertyId, customerId: p.customerId, address: p.address })),
+        places: placeInfo,
         // Someone with no property on file still asks as themselves.
         customerId: v.customerIds[0],
-        services: WEBSITE_SERVICES.map((s) => s.label),
-        asked: asked.map((r) => ({ id: r.id, at: r.createdAt, services: r.services, message: r.message, address: [r.street, r.city].filter(Boolean).join(", ") || null, answered: r.status === "answered" })),
+        // The office's own list when it has ticked services to offer here; else the website form's list, to tick by name.
+        services: offered.length ? [] : WEBSITE_SERVICES.map((s) => s.label),
+        offered: offered.map((t) => ({ id: t.id, name: t.name })),
+        retreatDays: opts.retreatDays, photos: PORTAL_REQUEST_PHOTOS,
+        asked: asked.map((r) => {
+          const st = requestState(r, became.find((x) => x.id === r.visitId));
+          return {
+            id: r.id, at: r.createdAt, services: r.services, message: r.message, address: [r.street, r.city].filter(Boolean).join(", ") || null, answered: r.status === "answered",
+            retreat: !!r.retreatVisitId, photos: r.photos.length, state: st.state, status: portalRequestStateWords(st.state, st.day),
+          };
+        }),
       },
     };
   });
@@ -408,27 +439,62 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     const [c] = await db.select().from(customers).where(and(eq(customers.id, body.customerId), eq(customers.companyId, v.companyId)));
     const [p] = place ? await db.select().from(properties).where(eq(properties.id, place.propertyId)) : [];
     const name = customerName(c);
+    const opts = await requestOptions(v.companyId);
+    const today0 = await companyToday(v.companyId);
+    if (body.preferredDate && body.preferredDate < today0) throw new HttpError(400, "Pick today or a later day");
+    // The services they ticked, of the ones the office offers here.
+    const offered = await requestableServices(v.companyId);
+    const picked = body.retreat ? [] : body.serviceTypeIds.map((id) => offered.find((t) => t.id === id));
+    if (picked.some((t) => !t)) throw new HttpError(400, "One of those services isn't offered here any more. Refresh the page and pick again");
+    const types = picked.filter((t): t is NonNullable<typeof t> => !!t);
+    // A re-treat is about the last finished service at that address.
+    const last = body.retreat && p ? await lastServiceAt(v.companyId, p.id, today0, opts.retreatDays) : null;
+    if (body.retreat && !last) throw new HttpError(400, "We don't have a finished service at this address yet. Send it as a request and tell us what you're seeing");
+    const pays = place?.role === "bill_to";
+    const prices = opts.showPrices && pays && types.length ? types.map((t) => priceAt(t, p)) : [];
+    const shown = prices.length && prices.every((x) => x != null) ? prices.reduce<number>((n, x) => n + (x ?? 0), 0) + (await tripChargeCents(v.companyId, p?.mapCode)) : null;
+    const services = body.retreat ? [] : [...types.map((t) => t.name), ...body.services];
+    const nice = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
     const lines = [
-      websiteKindWords("portal").note,
-      body.services.length ? `Asked about: ${body.services.join(", ")}.` : null,
+      body.retreat ? "Customer portal: says something isn't right since their last service." : websiteKindWords("portal").note,
+      last ? `About: ${last.what}, done ${nice(last.doneOn)} (${last.daysAgo === 0 ? "today" : `${last.daysAgo} day${last.daysAgo === 1 ? "" : "s"} ago`}${opts.retreatDays > 0 ? `, ${last.guaranteed ? "inside" : "outside"} the ${opts.retreatDays}-day guarantee` : ""}).` : null,
+      services.length ? `Asked about: ${services.join(", ")}.` : null,
       body.message ? `"${body.message}"` : null,
+      body.retreat ? null : body.preferredDate ? `When: on or after ${nice(body.preferredDate)}.` : "When: as soon as possible.",
       p ? `Address: ${formatAddress(p)}.${place!.role === "resident" ? " (They're a resident there, not the one who pays.)" : ""}` : null,
     ].filter(Boolean).join("\n");
     const made = await db.transaction(async (tx) => {
       const [note] = await tx.insert(customerNotes).values({ companyId: v.companyId, customerId: c.id, kind: "note", body: lines }).returning();
       const [r] = await tx.insert(websiteRequests).values({
         companyId: v.companyId, kind: "portal", name, phone: c.phone ?? c.altPhone ?? "", email: c.email, street: p?.street ?? "", city: p?.city ?? null, zip: p?.zip ?? null,
-        services: body.services, message: body.message || null, status: "new", customerId: c.id, propertyId: p?.id ?? null, matchedExisting: true, noteId: note.id,
+        services, message: body.message || null, status: "new", customerId: c.id, propertyId: p?.id ?? null, matchedExisting: true, noteId: note.id,
         tokenHash: sha256(`portal-request:${note.id}`),
+        serviceTypeIds: types.map((t) => t.id), preferredDate: body.retreat ? null : body.preferredDate ?? null, retreatVisitId: last?.visitId ?? null, priceCents: shown,
       }).returning();
       return r;
     });
+    // The office's choice: a request it would only have to copy onto the waiting list goes there at once.
+    let listed = false;
+    if (opts.straightToWaitlist && (await straightToWaitlist(v.companyId, made, { pays: !!pays, customerStatus: c.status, guaranteed: !!last?.guaranteed }))) {
+      try { await workOrderFromRequest(v.companyId, made.id, null); listed = true; } catch { /* it stays on the office's list to do by hand */ }
+    }
     notify(v.companyId, await staffWithRole(v.companyId, "manager", "customers"), {
-      category: "customers", title: websiteKindWords("portal").notice,
-      body: `${[name, p ? formatAddress(p) : null].filter(Boolean).join(", ")}. ${[body.services.join(", "), body.message].filter(Boolean).join(": ").slice(0, 200)}`,
+      category: "customers", title: body.retreat ? "Portal: a customer says something isn't right" : websiteKindWords("portal").notice,
+      body: `${[name, p ? formatAddress(p) : null].filter(Boolean).join(", ")}. ${[services.join(", "), body.message].filter(Boolean).join(": ").slice(0, 200)}${listed ? " It's on the waiting list." : ""}`,
       link: { screen: "website-requests" },
     });
-    return { id: made.id, at: made.createdAt };
+    return { id: made.id, at: made.createdAt, listed, photos: PORTAL_REQUEST_PHOTOS };
+  });
+
+  /** A photo for a request they just sent (a weed, an ant trail): up to four, within the hour. */
+  app.post<{ Params: { id: string } }>("/requests/:id/photos", async (req) => {
+    const v = await viewer(app, req);
+    noStaff(v, "add a photo");
+    const [r] = /^[0-9a-f-]{36}$/i.test(req.params.id) ? await db.select().from(websiteRequests)
+      .where(and(eq(websiteRequests.id, req.params.id), eq(websiteRequests.companyId, v.companyId), eq(websiteRequests.kind, "portal"))) : [];
+    if (!r || !r.customerId || !v.customerIds.includes(r.customerId)) throw new HttpError(404, "Not found");
+    if (Date.now() - r.createdAt.getTime() > 3_600_000) throw new HttpError(400, "It's too late to add photos to this request. Send a new one, or text them to us");
+    return addRequestPhoto(req, r);
   });
 
   /** A receipt for one of their payments (with the others made in the same charge), to keep. */

@@ -196,7 +196,7 @@ describe("Request a service, in the customer portal", () => {
     const row = (await call("GET", "/website/requests", "office")).body.find((r: any) => r.id === sent.body.id);
     expect(row).toMatchObject({ kind: "portal", name: "Lana Lord", street: "2 Rental Rd", services: ["Grub Control", "Flea & Tick Control"], message: "The back yard is the worst of it.", status: "new", customer: { id: ID.lana, name: "Lana Lord" }, propertyId: ID.p2 });
     const notes = (await db.execute<{ body: string }>(sql`select body from customer_notes where customer_id = ${ID.lana} order by created_at desc limit 1`)).rows;
-    expect(notes[0].body).toBe('Customer portal: asked for a service.\nAsked about: Grub Control, Flea & Tick Control.\n"The back yard is the worst of it."\nAddress: 2 Rental Rd, Norman, OK 73069.');
+    expect(notes[0].body).toBe('Customer portal: asked for a service.\nAsked about: Grub Control, Flea & Tick Control.\n"The back yard is the worst of it."\nWhen: as soon as possible.\nAddress: 2 Rental Rd, Norman, OK 73069.');
     const told = ((await call("GET", "/notifications", "office")).body.items as any[]).find((i) => i.title === "Portal: a customer asked for a service");
     expect(told.body).toMatch(/^Lana Lord, 2 Rental Rd, Norman, OK 73069\. Grub Control, Flea & Tick Control: The back yard/);
     // The customer: it's listed as received, and as answered once the office marks it.
@@ -213,7 +213,7 @@ describe("Request a service, in the customer portal", () => {
     const sent = await portal("POST", "/portal/requests", cookie, { customerId: ID.tom, message: "Could you treat for ants by the porch?" });
     expect(sent.status, JSON.stringify(sent.body)).toBe(200);
     const notes = (await db.execute<{ body: string }>(sql`select body from customer_notes where customer_id = ${ID.tom} order by created_at desc limit 1`)).rows;
-    expect(notes[0].body).toBe('Customer portal: asked for a service.\n"Could you treat for ants by the porch?"\nAddress: 1 Rental Rd, Norman, OK 73069. (They\'re a resident there, not the one who pays.)');
+    expect(notes[0].body).toBe('Customer portal: asked for a service.\n"Could you treat for ants by the porch?"\nWhen: as soon as possible.\nAddress: 1 Rental Rd, Norman, OK 73069. (They\'re a resident there, not the one who pays.)');
     for (let i = 0; i < 4; i++) expect((await portal("POST", "/portal/requests", cookie, { customerId: ID.tom, message: `Again ${i}` })).status).toBe(200);
     const sixth = await portal("POST", "/portal/requests", cookie, { customerId: ID.tom, message: "And again" });
     expect(sixth.status).toBe(429);

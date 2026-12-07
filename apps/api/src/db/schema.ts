@@ -46,6 +46,8 @@ export const companies = pgTable("companies", {
   emailEventsToken: text("email_events_token").unique(),
   /** Reminders, the service summary page and review requests: the office's choices (see visitMessageOptions). */
   visitMessageOptions: jsonb("visit_message_options").$type<Partial<import("@crewdesk/shared").VisitMessageOptions>>(),
+  /** Requests from the customer portal: the office's choices (see portalRequestOptions). */
+  portalRequestOptions: jsonb("portal_request_options").$type<Partial<import("@crewdesk/shared").PortalRequestOptions>>(),
   /** The company's colour for emails made in the builder (its header band, new buttons). */
   emailBrandColor: text("email_brand_color"),
   /** Weather on chemical applications: automatic, manual or off. */
@@ -2130,6 +2132,8 @@ export const serviceTypes = pgTable(
     invoiceDescription: text("invoice_description"),
     /** The part of the lawn its lines start on: "whole", "front" or "back" (each line can be changed). */
     defaultLawnArea: text("default_lawn_area").$type<ServiceLawnArea>().notNull().default("whole"),
+    /** Customers can ask for it from "Request a Service" in their portal. */
+    portalRequest: boolean("portal_request").notNull().default(false),
     /** "flat", "per_thousand" or "bracket". */
     pricing: text("pricing").notNull().default("flat"),
     priceCents: integer("price_cents").notNull().default(0),
@@ -4589,6 +4593,18 @@ export const websiteRequests = pgTable(
     detailsAt: timestamp("details_at", { withTimezone: true }),
     /** What step two has to show (kept hashed). */
     tokenHash: text("token_hash").notNull(),
+    /** From the portal: the services they ticked, of the ones the office offers there. */
+    serviceTypeIds: jsonb("service_type_ids").$type<string[]>().notNull().default([]),
+    /** From the portal: "on or after" this day (blank: as soon as possible). */
+    preferredDate: date("preferred_date"),
+    /** From the portal: the finished work order they say something isn't right with (a re-treat). */
+    retreatVisitId: uuid("retreat_visit_id").references((): AnyPgColumn => visits.id, { onDelete: "set null" }),
+    /** The work order the request became. */
+    visitId: uuid("visit_id").references((): AnyPgColumn => visits.id, { onDelete: "set null" }),
+    /** Photos sent with it, kept with the customer's photos and documents. */
+    photos: jsonb("photos").$type<{ id: string; name: string }[]>().notNull().default([]),
+    /** The price the portal showed them for what they ticked (blank: none was shown). */
+    priceCents: integer("price_cents"),
     createdAt: createdAt(),
   },
   (t) => [

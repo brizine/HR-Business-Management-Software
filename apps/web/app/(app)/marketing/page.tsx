@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead } from "@/components/ui";
-import { SiteFacts, SiteRequests, SiteSwitches, type SiteHome } from "@/components/website";
+import { SiteFacts, PortalRequestChoices, SiteRequests, SiteSwitches, type SiteHome } from "@/components/website";
 
 /**
  * Marketing → Website: the requests the company's public website sends in, the switch its buttons follow
@@ -29,6 +29,7 @@ export default function WebsitePage() {
         <>
           <SiteSwitches home={d} onSaved={home.reload} />
           <SiteRequests home={d} onChanged={home.reload} />
+          <PortalRequestChoices />
           <SiteFacts home={d} onSaved={home.reload} />
         </>
       )}

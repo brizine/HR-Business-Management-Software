@@ -2654,16 +2654,47 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     Scheduled for a day, Coming up around its months, Not done, Skipped, or Next season), and **Services done**.
     A round of their program that's still waiting for a day is said once, in the program's list, not again under
     Coming up. It shows no prices and none of your notes. Rounds they didn't take aren't listed.
-  - **Request a Service** (at the bottom of the Services tab): the customer picks the address (asked only when
-    they're on more than one), ticks what they'd like from the same list of services as your website's form,
-    writes a note, or both, and presses **Send request**. It lands on **Marketing → Website → To answer** with
-    the badge **Asked in the portal**, goes on their timeline as a note, and the people who answer requests get
-    a notification ("Portal: a customer asked for a service"). Nothing is scheduled, priced or promised: it's a
-    message for the office to answer. The customer sees their last few requests under the button as
-    **Received**, then **Answered** once you click **Mark answered**. A resident who doesn't pay can ask too,
-    and the note says they're a resident and not the one who pays. A customer can send five in a day; after
-    that they're asked to call. Staff looking through **View as customer** can't send one. It works whether or
-    not requests from the website are switched on.
+  - **Request a Service** (at the bottom of the Services tab) has two buttons.
+    - **Request a service:** the customer picks the address (asked only when they're on more than one), ticks
+      what they'd like, says **When** (as soon as possible, or on or after a day they pick), writes a note, and
+      can add up to four **photos** (a weed, an ant trail). Pressing **Send request** puts it on **Marketing →
+      Website → To answer** with the badge **Asked in the portal**, puts a note on their timeline, and tells the
+      people who answer requests ("Portal: a customer asked for a service"). The photos are kept with the
+      customer's photos and documents ("Sent with a request in the portal") and show on the request.
+    - **Something isn't right since my last visit** shows when there's a finished service at that address. It
+      names that service and its day, asks what they're seeing, and takes photos too. It arrives with the badge
+      **Says something isn't right**, naming the work order, how many days before they wrote it was done, and
+      whether that's inside your guarantee.
+    - **Where it stands:** under the buttons the customer sees their last few requests as **Received**, then
+      **Answered** once you click **Mark answered**; or, when it became a work order, **On our list to be
+      scheduled**, **Scheduled for** its day, then **Done**.
+    - **Add to the waiting list** (on the request, in the office) makes the work order in one click: a line for
+      each service they ticked at its price for that property, plus your trip charge if their Map Code has
+      one; or, for "something isn't right", the services of that visit at **no charge**, titled "Re-treat: …".
+      It has no date, so it's on the waiting list like any other, and its notes carry what they wrote, when
+      they'd like it and how many photos came with it. It's always the work order of whoever pays for the
+      property, even when a resident asked. The button shows only when there's something to make it from: a
+      note with nothing ticked is a message to answer.
+    - **Your choices** are in **Requests from the Customer Portal**, under the list on Marketing → Website:
+      - **Services customers can ask for:** tick the ones to offer. Until you tick any, customers tick from
+        the website form's list of services and every request is a note for you to answer.
+      - **Show prices** (off unless you turn it on): the customer who pays sees each service's price for their
+        property, and the total for what they ticked with the trip charge, "before any sales tax". A service
+        priced by lawn size shows a price only where the lawn has been measured. A resident who doesn't pay
+        never sees a price. The request keeps the **price they saw**.
+      - **Guarantee:** a problem reported within this many days of the last service (30 as it comes) is inside
+        the guarantee: the customer is told coming back costs nothing, and the request says "inside the
+        guarantee". Later ones still reach you, marked "outside". With 0, nothing is said about a guarantee.
+      - **Put plain requests straight on the waiting list** (off unless you turn it on): a request becomes a
+        work order by itself when there's nothing for you to decide: an active customer who pays asks for
+        services you offer that all have a price for their property; or a problem is reported inside the
+        guarantee. You're still told, and it still shows under To answer. Anything else waits for you: a note
+        only, a resident asking for something with a price, a lead, a lawn that isn't measured.
+    - A resident who doesn't pay can ask too, and the note says they're a resident and not the one who pays.
+      A customer can send five in a day; after that they're asked to call. Photos can be added for an hour
+      after sending. Staff looking through **View as customer** can't send a request or a photo. All of this
+      works whether or not requests from the website are switched on. Nothing is emailed or texted to the
+      customer by a request: you answer it the way you would any other.
   - **Before a Visit:** they choose how to hear a visit is coming: a text, an email, a call, or no notice. It's
     the same setting as **Pre Visit Notification** on their page in the office. A text needs a mobile number on
     file, a call a phone number and an email an email address. Notices still only go when the office schedules

@@ -137,61 +137,154 @@ export function RemindersCard({ cust, staff, onSaved, textWording }: { cust: { i
   );
 }
 
-export type PortalRequestInfo = {
-  places: { propertyId: string; customerId: string; address: string }[]; customerId: string; services: string[];
-  asked: { id: string; at: string; services: string[]; message: string | null; address: string | null; answered: boolean }[];
+export type PortalRequestPlace = {
+  propertyId: string; customerId: string; address: string; pays?: boolean;
+  /** What the office offers here, with its price at this address (blank: not shown, or it depends on a size nobody measured). */
+  services?: { id: string; name: string; priceCents?: number | null }[];
+  tripCents?: number;
+  /** The last finished service here: what "something isn't right" is about. */
+  last?: { visitId: string; what: string; doneOn: string; daysAgo: number; guaranteed: boolean } | null;
 };
+export type PortalRequestInfo = {
+  places: PortalRequestPlace[]; customerId: string; services: string[];
+  offered?: { id: string; name: string }[]; retreatDays?: number; photos?: number;
+  asked: { id: string; at: string; services: string[]; message: string | null; address: string | null; answered: boolean; retreat?: boolean; photos?: number; status?: string }[];
+};
+const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+const niceDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 
 /**
- * "Request a service" on the portal's Services page: tick what they'd like, say anything else, and send. It goes to
- * the office, who answers by phone, text or email; what they've asked for lately is listed underneath.
+ * "Request a service" on the portal's Services page. Two things can be asked: a service (ticked from what the office
+ * offers, with its price here when the office shows prices; a day it should be on or after; a note; photos), or a look
+ * at something that isn't right since the last visit. It goes to the office; what they've asked for lately is listed
+ * underneath with where it stands.
  */
-export function RequestService({ info, staff, onSent }: { info: PortalRequestInfo; staff: boolean; onSent: () => void }) {
-  const [open, setOpen] = useState(false);
+export function RequestService({ info, staff, today, onSent }: { info: PortalRequestInfo; staff: boolean; today?: string; onSent: () => void }) {
+  const [open, setOpen] = useState<null | "service" | "retreat">(null);
   const [propertyId, setPropertyId] = useState(info.places.length === 1 ? info.places[0].propertyId : "");
   const [picked, setPicked] = useState<string[]>([]);
   const [message, setMessage] = useState("");
+  const [when, setWhen] = useState<"asap" | "date">("asap");
+  const [day, setDay] = useState("");
+  const [photos, setPhotos] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
-  const toggle = (s: string) => setPicked(picked.includes(s) ? picked.filter((x) => x !== s) : [...picked, s]);
+  const [sent, setSent] = useState<string | null>(null);
+  const toggle = (k: string) => setPicked(picked.includes(k) ? picked.filter((x) => x !== k) : [...picked, k]);
   const place = info.places.find((p) => p.propertyId === propertyId);
-  const ready = (picked.length > 0 || message.trim().length > 0) && (info.places.length <= 1 || !!place);
+  const maxPhotos = info.photos ?? 0;
+  // The office's own services when it offers some here; else the website form's list, ticked by name.
+  const useIds = (info.offered?.length ?? 0) > 0;
+  const options: { key: string; name: string; priceCents: number | null }[] = useIds
+    ? ((place?.services ?? info.offered ?? []) as { id: string; name: string; priceCents?: number | null }[]).map((t) => ({ key: t.id, name: t.name, priceCents: t.priceCents ?? null }))
+    : info.services.map((n) => ({ key: n, name: n, priceCents: null }));
+  const prices = options.filter((o) => picked.includes(o.key)).map((o) => o.priceCents);
+  const total = prices.length && prices.every((x) => x != null) ? prices.reduce<number>((n, x) => n + (x ?? 0), 0) + (place?.tripCents ?? 0) : null;
+  const needPlace = info.places.length > 1 && !place;
+  const ready = !needPlace && (open === "retreat" ? message.trim().length > 0 && !!place?.last : (picked.length > 0 || message.trim().length > 0) && (when === "asap" || !!day));
+  const canRetreat = info.places.some((p) => p.last);
+  const start = (mode: "service" | "retreat") => { setOpen(mode); setSent(null); setError(null); setPicked([]); setPhotos([]); };
+  const addPhotos = (list: FileList | null) => {
+    if (!list) return;
+    const next = [...photos, ...Array.from(list)].slice(0, maxPhotos);
+    const big = next.find((x) => x.size > 10 * 1024 * 1024);
+    if (big) { setError(`${big.name} is over 10 MB. Pick a smaller photo`); return; }
+    setError(null); setPhotos(next);
+  };
   const send = async () => {
     setBusy(true); setError(null);
     try {
-      await api("/portal/requests", { body: { customerId: place?.customerId ?? info.customerId, propertyId: place?.propertyId ?? null, services: picked, message: message.trim() } });
-      setSent(true); setOpen(false); setPicked([]); setMessage(""); onSent();
+      const r = await api<{ id: string; listed?: boolean }>("/portal/requests", { body: {
+        customerId: place?.customerId ?? info.customerId, propertyId: place?.propertyId ?? null, message: message.trim(), retreat: open === "retreat",
+        ...(open === "retreat" ? {} : { ...(useIds ? { serviceTypeIds: picked } : { services: picked }), preferredDate: when === "date" && day ? day : null }),
+      } });
+      // The photos follow the request. One that fails doesn't lose the request: it's said, and they can text it.
+      let missed = 0;
+      for (const p of photos) {
+        const fd = new FormData(); fd.append("file", p);
+        try { await api(`/portal/requests/${r.id}/photos`, { method: "POST", body: fd }); } catch { missed++; }
+      }
+      setSent(`${r.listed ? "Thanks! It's on our list to be scheduled." : "Thanks! We have your request and will be in touch."}${missed ? ` ${missed === 1 ? "One photo" : `${missed} photos`} didn't upload; you can text ${missed === 1 ? "it" : "them"} to us.` : ""}`);
+      setOpen(null); setPicked([]); setMessage(""); setPhotos([]); setWhen("asap"); setDay(""); onSent();
     } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
   };
   return (
     <div className="pt-card" data-request-service>
       <h2 className="pt-h2" style={{ marginTop: 0 }}>Request a Service</h2>
-      {sent && <p className="pt-note" role="status">Thanks! We have your request and will be in touch.</p>}
+      {sent && <p className="pt-note" role="status">{sent}</p>}
       {!open ? (
-        <button type="button" className="btn primary" disabled={staff} title={staff ? "Only the customer can send a request from here" : undefined} onClick={() => { setOpen(true); setSent(false); }}>Request a service</button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="btn primary" disabled={staff} title={staff ? "Only the customer can send a request from here" : undefined} onClick={() => start("service")}>Request a service</button>
+          {canRetreat && <button type="button" className="btn" disabled={staff} title={staff ? "Only the customer can send a request from here" : undefined} onClick={() => start("retreat")}>Something isn&rsquo;t right since my last visit</button>}
+        </div>
       ) : (
-        <form onSubmit={(e) => { e.preventDefault(); if (ready && !busy) void send(); }}>
+        <form onSubmit={(e) => { e.preventDefault(); if (ready && !busy) void send(); }} data-mode={open}>
           {info.places.length > 1 && (
             <label className="pt-field">Which address is it for?
-              <select value={propertyId} onChange={(e) => setPropertyId(e.target.value)}>
+              <select value={propertyId} onChange={(e) => { setPropertyId(e.target.value); setPicked([]); }}>
                 <option value="">Pick an address</option>
-                {info.places.map((p) => <option key={p.propertyId} value={p.propertyId}>{p.address}</option>)}
+                {info.places.filter((p) => open !== "retreat" || p.last).map((p) => <option key={p.propertyId} value={p.propertyId}>{p.address}</option>)}
               </select>
             </label>
           )}
           {info.places.length === 1 && <p className="pt-muted" style={{ margin: "0 0 8px" }}>For {info.places[0].address}</p>}
-          <fieldset style={{ border: 0, padding: 0, margin: "0 0 8px" }}>
-            <legend className="pt-muted" style={{ padding: 0, marginBottom: 4 }}>What would you like?</legend>
-            {info.services.map((s) => <label key={s} className="pt-check" style={{ marginTop: 6 }}><input type="checkbox" checked={picked.includes(s)} onChange={() => toggle(s)} /> <span>{s}</span></label>)}
-          </fieldset>
-          <label className="pt-field">Anything else we should know?
-            <textarea rows={3} maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Something else, or details about what you ticked" />
-          </label>
+          {open === "retreat" ? (
+            <>
+              {place?.last && (
+                <p className="pt-muted" style={{ margin: "0 0 8px" }} data-last-service>
+                  Your last service here: <strong>{place.last.what}</strong>, {niceDay(place.last.doneOn)}
+                  {(info.retreatDays ?? 0) > 0 && place.last.guaranteed ? `. That's inside our ${info.retreatDays}-day guarantee, so coming back costs you nothing.` : "."}
+                </p>
+              )}
+              {place && !place.last && <p className="pt-note bad">We don&rsquo;t have a finished service at this address yet.</p>}
+              <label className="pt-field">What are you seeing?
+                <textarea rows={3} maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Weeds coming back by the driveway, ants at the back door…" />
+              </label>
+            </>
+          ) : (
+            <>
+              {options.length > 0 && (
+                <fieldset style={{ border: 0, padding: 0, margin: "0 0 8px" }}>
+                  <legend className="pt-muted" style={{ padding: 0, marginBottom: 4 }}>What would you like?</legend>
+                  {options.map((o) => (
+                    <label key={o.key} className="pt-check" style={{ marginTop: 6 }}>
+                      <input type="checkbox" checked={picked.includes(o.key)} onChange={() => toggle(o.key)} /> <span>{o.name}{o.priceCents != null ? <span className="pt-muted"> · {money(o.priceCents)}</span> : null}</span>
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+              {total != null && (
+                <p className="pt-muted small" style={{ margin: "0 0 8px" }} data-request-price>
+                  {money(total)} for what you ticked{(place?.tripCents ?? 0) > 0 ? `, with a ${money(place!.tripCents!)} trip charge` : ""}, before any sales tax. We&rsquo;ll confirm it before we come.
+                </p>
+              )}
+              <fieldset style={{ border: 0, padding: 0, margin: "0 0 8px" }} data-when>
+                <legend className="pt-muted" style={{ padding: 0, marginBottom: 4 }}>When?</legend>
+                <label className="pt-check" style={{ marginTop: 6 }}><input type="radio" name="when" checked={when === "asap"} onChange={() => setWhen("asap")} /> <span>As soon as possible</span></label>
+                <label className="pt-check" style={{ marginTop: 6 }}><input type="radio" name="when" checked={when === "date"} onChange={() => setWhen("date")} /> <span>On or after a day I pick</span></label>
+                {when === "date" && <input type="date" aria-label="On or after" value={day} min={today} onChange={(e) => setDay(e.target.value)} style={{ marginTop: 6, maxWidth: 200 }} />}
+              </fieldset>
+              <label className="pt-field">Anything else we should know?
+                <textarea rows={3} maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Something else, or details about what you ticked" />
+              </label>
+            </>
+          )}
+          {maxPhotos > 0 && (
+            <div style={{ margin: "0 0 10px" }} data-request-photos>
+              <label className="pt-field" style={{ marginBottom: 4 }}>Photos, if they help (up to {maxPhotos})
+                <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif" multiple disabled={photos.length >= maxPhotos} onChange={(e) => { addPhotos(e.target.files); e.target.value = ""; }} />
+              </label>
+              {photos.length > 0 && (
+                <ul className="pt-muted small" style={{ margin: 0, paddingLeft: 18 }}>
+                  {photos.map((p, i) => <li key={`${p.name}-${i}`}>{p.name} <button type="button" className="linkbtn" onClick={() => setPhotos(photos.filter((_, k) => k !== i))}>Remove</button></li>)}
+                </ul>
+              )}
+            </div>
+          )}
           {error && <p className="pt-note bad" role="alert">{error}</p>}
           <div style={{ display: "flex", gap: 8 }}>
             <button className="btn primary" disabled={!ready || busy}>{busy ? "Sending…" : "Send request"}</button>
-            <button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button>
+            <button type="button" className="btn" onClick={() => setOpen(null)}>Cancel</button>
           </div>
         </form>
       )}
@@ -199,8 +292,10 @@ export function RequestService({ info, staff, onSent }: { info: PortalRequestInf
         <ul className="pt-list" style={{ marginTop: 12 }} data-asked>
           {info.asked.map((r) => (
             <li key={r.id} style={{ padding: "8px 12px" }}>
-              <strong>{[r.services.join(", "), r.message].filter(Boolean).join(": ") || "A request"}</strong>
-              <div className="pt-muted small">{new Date(r.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}{r.address ? ` · ${r.address}` : ""} · {r.answered ? "Answered" : "Received"}</div>
+              <strong>{r.retreat ? `Something isn't right: ${r.message ?? ""}` : [r.services.join(", "), r.message].filter(Boolean).join(": ") || "A request"}</strong>
+              <div className="pt-muted small">
+                {new Date(r.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}{r.address ? ` · ${r.address}` : ""}{r.photos ? ` · ${r.photos} photo${r.photos === 1 ? "" : "s"}` : ""} · {r.status ?? (r.answered ? "Answered" : "Received")}
+              </div>
             </li>
           ))}
         </ul>
