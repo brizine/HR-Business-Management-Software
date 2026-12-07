@@ -30,6 +30,8 @@ export interface Visit {
   date: string | null; endDate: string | null; startTime: string | null; endTime: string | null; budgetedHours: number | null; totalCents: number | null;
   status: "open" | "on_site" | "completed" | "skipped" | "cancelled" | "held"; statusLabel: string; startedAt: string | null; completedAt: string | null; skippedAt: string | null;
   skipReason: string | null; notes: string | null; completionNotes: string | null; seriesId: string | null; repeatLabel: string | null;
+  /** A round of a package on its property. */
+  propertyPackageId?: string | null;
   customerId: string; propertyId: string | null; invoiceId: string | null; invoiced: boolean | null; trackedMinutes: number | null; timedMinutes?: number | null;
   crewId: string | null; crew: { id: string; name: string; color: string } | null;
   tagIds: string[]; tags: { id: string; name: string; color: string }[]; fileCount: number; custom: CustomValues;
@@ -266,6 +268,11 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
   const tax = taxForLines(parsed.filter((l) => Number.isFinite(l.unitPriceCents)));
   const lineHours = visitLineHours(parsed);
   const repeatPreview = scheduling === "repeat" ? rulePreview(date, repeat) : null;
+  // A new series: holidays are days off (more days to skip are set on the series afterwards).
+  const [skipHolidays, setSkipHolidays] = useState(false);
+  // A package round given another day (or a day past its window): its later rounds can move with it.
+  const roundMoves = !!visit && !visit.seriesId && !!visit.propertyPackageId && scheduling !== "waitlist" && !!date
+    && (visit.date ? date !== visit.date : !!visit.dueBy && date > visit.dueBy);
   const count = scheduling === "repeat" ? repeatPreview?.count ?? 0 : 1;
   const team = (staff.data ?? []).filter((e) => !isInactive(e.status) || crew.includes(e.id));
 
@@ -280,10 +287,10 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
         budgetedHours: hours.trim() === "" ? null : Number(hours), assigneeIds: crew, crewId: crewId || null, tagIds, custom,
         ...(formIds ? { formIds } : {}),
         releaseOn: releaseOn || null, dueBy: dueBy || null, minDaysAfterLast: minDays ? Number(minDays) : null, priority, windowStart: windowStart || null, windowEnd: windowStart ? windowEnd || null : null,
-        ...(visit ? {} : { scheduling, ...(scheduling === "repeat" ? draftToRule(repeat) : {}), estimateId: preset?.estimateId }),
+        ...(visit ? {} : { scheduling, ...(scheduling === "repeat" ? { ...draftToRule(repeat), ...(skipHolidays ? { skipHolidays: true, skipMove: true } : {}) } : {}), estimateId: preset?.estimateId }),
       };
       const r = visit
-        ? await api<Visit & { changed: number }>(`/visits/${visit.id}${visit.seriesId && applyTo === "following" ? "?applyTo=following" : ""}`, { method: "PUT", body })
+        ? await api<Visit & { changed: number }>(`/visits/${visit.id}${(visit.seriesId || roundMoves) && applyTo === "following" ? "?applyTo=following" : ""}`, { method: "PUT", body })
         : await api<Visit & { created: number }>("/visits", { method: "POST", body });
       onSaved(r, "created" in r ? r.created : 1);
     });
@@ -430,6 +437,9 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
       {scheduling === "repeat" && (
         <div className="visit-repeat stack">
           <RepeatRuleFields value={repeat} onChange={setRepeat} start={date} />
+          {!visit && (
+            <label className="check" title="Your holiday list (Team → Time off → Holidays)"><input type="checkbox" checked={skipHolidays} onChange={(e) => setSkipHolidays(e.target.checked)} /> Skip holidays: a visit that lands on one moves to the next working day</label>
+          )}
           {repeatPreview?.ok && <p className="muted" style={{ margin: 0 }}>{count} work order{count === 1 ? "" : "s"} made now{total ? `, ${formatMoney(total * count)} in all` : ""}{repeat.end === "never" ? "; more are added as time passes" : ""}.</p>}
         </div>
       )}
@@ -458,6 +468,11 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
       <TagPicker value={tagIds} onChange={setTagIds} tags={tags} label="Tags (the company's tag list: Settings → Customers)" />
       <label>Notes for the crew (optional)<textarea maxLength={5000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Gate code, where to start, what to watch for" /></label>
       <CustomFieldInputs target="workorder" values={custom} onChange={setCustom} fresh={!visit} />
+      {roundMoves && (
+        <label className="check" data-move-later title="A later round that's on the schedule changes its date; one still waiting keeps waiting, with its window moved. Rounds already started or done aren't touched">
+          <input type="checkbox" checked={applyTo === "following"} onChange={(e) => setApplyTo(e.target.checked ? "following" : "one")} /> Also move this package&apos;s later rounds by as many days
+        </label>
+      )}
       {visit?.seriesId && (
         <div className="row" style={{ gap: 16 }}>
           <label className="check"><input type="radio" checked={applyTo === "one"} onChange={() => setApplyTo("one")} /> Change just this one</label>

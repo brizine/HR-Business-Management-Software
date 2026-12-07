@@ -28,7 +28,7 @@ import { billToLines } from "../lib/invoicePdf";
 import { addDays, billingSettings } from "../lib/invoices";
 import { notify, staffWithRole } from "../lib/notify";
 import { companyToday } from "../lib/payRates";
-import { companyForPdf, sendPdf } from "./invoices";
+import { companyForPdf, sendPdf, tagAndMapCodeFilters } from "./invoices";
 import { refreshEstimateCosts } from "../lib/estimateCosts";
 import { acceptAfterDeposit, chosenSet, depositNeeded, depositView, recordResponse, startDeposit, startDepositLink, updateTotals } from "../lib/estimateResponses";
 import { recordPaymentIntent, stripeConfig } from "../lib/stripe";
@@ -194,6 +194,9 @@ const listQuery = z.object({
   status: z.enum([...ESTIMATE_STATUSES, "all", "open", "mail"]).default("all"),
   q: z.string().trim().max(100).optional(),
   customerId: z.string().uuid().optional(),
+  /** A tag on the customer or the property; the property's Map Code ("none": no code). */
+  tag: z.string().uuid().optional(),
+  mapCode: z.string().trim().max(40).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -266,22 +269,26 @@ const routes: FastifyPluginAsync = async (app) => {
       if (/^\d+$/.test(qy.q)) m.push(eq(estimates.number, Number(qy.q)));
       where.push(or(...m)!);
     }
+    where.push(...tagAndMapCodeFilters(qy));
     const counts = await db.select({ status: estimates.status, n: sql<number>`count(*)::int` }).from(estimates).innerJoin(customers, eq(customers.id, estimates.customerId))
-      .where(and(...where)).groupBy(estimates.status);
+      .leftJoin(properties, eq(properties.id, estimates.propertyId)).where(and(...where)).groupBy(estimates.status);
     const toMail = and(eq(estimates.needsMailing, true), inArray(estimates.status, ["sent", "changes"]))!;
-    const [{ mail }] = await db.select({ mail: sql<number>`count(*)::int` }).from(estimates).innerJoin(customers, eq(customers.id, estimates.customerId)).where(and(...where, toMail));
+    const [{ mail }] = await db.select({ mail: sql<number>`count(*)::int` }).from(estimates).innerJoin(customers, eq(customers.id, estimates.customerId))
+      .leftJoin(properties, eq(properties.id, estimates.propertyId)).where(and(...where, toMail));
     if (qy.status === "open") where.push(inArray(estimates.status, ["sent", "changes"]));
     else if (qy.status === "mail") where.push(toMail);
     else if (qy.status !== "all") where.push(eq(estimates.status, qy.status));
-    const rows = await db.select({ e: estimates, c: customers }).from(estimates).innerJoin(customers, eq(customers.id, estimates.customerId))
-      .where(and(...where)).orderBy(desc(estimates.number)).limit(qy.limit).offset(qy.offset);
-    const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(estimates).innerJoin(customers, eq(customers.id, estimates.customerId)).where(and(...where));
+    const rows = await db.select({ e: estimates, c: customers, mapCode: properties.mapCode }).from(estimates).innerJoin(customers, eq(customers.id, estimates.customerId))
+      .leftJoin(properties, eq(properties.id, estimates.propertyId)).where(and(...where)).orderBy(desc(estimates.number)).limit(qy.limit).offset(qy.offset);
+    const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(estimates).innerJoin(customers, eq(customers.id, estimates.customerId))
+      .leftJoin(properties, eq(properties.id, estimates.propertyId)).where(and(...where));
     const today = await companyToday(companyId);
     const by = Object.fromEntries(counts.map((c) => [c.status, c.n]));
     return {
       total,
       counts: { ...Object.fromEntries(ESTIMATE_STATUSES.map((s) => [s, by[s] ?? 0])), all: counts.reduce((s, c) => s + c.n, 0), mail },
-      rows: rows.map(({ e, c }) => ({
+      rows: rows.map(({ e, c, mapCode }) => ({
+        mapCode,
         id: e.id, number: e.number, title: e.title, status: e.status, issueDate: e.issueDate, validUntil: e.validUntil, totalCents: e.totalCents,
         sentAt: e.sentAt, viewedAt: e.viewedAt, respondedAt: e.respondedAt, visitId: e.visitId, invoiceId: e.invoiceId,
         needsMailing: e.needsMailing && (e.status === "sent" || e.status === "changes"), mailedAt: e.mailedAt, zip: c.billingZip,

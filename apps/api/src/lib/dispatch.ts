@@ -17,6 +17,7 @@ import { driveMatrix, measureLegs, type Step } from "./routing";
 import { clearTrafficCache, sealTrafficKey, trafficTimes, type Drive } from "./traffic";
 import { correctLegs, fitCompany, storedModel } from "./driveLearning";
 import { nobodyTold, visitTeller, type VisitNotice } from "./visitNotices";
+import { moveLaterServices, movedBy } from "./laterServices";
 import { billingSettings } from "./invoices";
 import { agreementsById, isCovered } from "./levelBilling";
 import { companyToday } from "./payRates";
@@ -1135,6 +1136,7 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
   const to = b.crewId ? await checkAssignment(companyId, { crewId: b.crewId, employeeIds: [] }) : null;
   const crewAfter = (r: WaitRow) => (b.crewId !== undefined ? b.crewId ?? null : r.crewId);
   const moved = rows.filter((r) => r.date !== date || crewAfter(r) !== r.crewId);
+  let later = 0, laterDated: string[] = [];
   const done = await db.transaction(async (tx) => {
     for (const r of rows) {
       const crewChanged = crewAfter(r) !== r.crewId;
@@ -1153,8 +1155,14 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
       }
       if (b.makePreferred && b.crewId) await tx.update(properties).set({ preferredCrewId: b.crewId }).where(eq(properties.id, r.property.id));
     }
-    // One that changes day or crew leaves the route it was on.
-    return unrouteIn(tx, { visitIds: moved.map((r) => r.id) });
+    // "Also move their later services": what follows each one moves by as many days as it did.
+    if (b.moveLater) {
+      const pushed = await moveLaterServices(tx, companyId, rows.map((r) => ({ id: r.id, seriesId: r.seriesId ?? null, propertyPackageId: r.propertyPackageId ?? null, ref: r.date ?? r.releaseOn ?? r.dueBy, days: movedBy(r, date) })), rows.map((r) => r.id));
+      later = pushed.moved.length;
+      laterDated = pushed.dated;
+    }
+    // One that changes day or crew leaves the route it was on (a later one pushed to another day too).
+    return unrouteIn(tx, { visitIds: [...moved.map((r) => r.id), ...laterDated] });
   });
   await refreshRoutes(companyId, done.routeIds);
   // Then each crew's route for the day takes them in, the way that was asked.
@@ -1171,7 +1179,7 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
     subject: `your ${r.service.name.toLowerCase()} is scheduled for ${longDay(date)}`,
     sentence: `we're scheduled for ${r.service.name.toLowerCase()} at ${r.property.street} on ${longDay(date)}${window}.`,
   }));
-  return { to: "board" as const, moved: moved.length, scheduled: rows.length, early: early.length, ...told };
+  return { to: "board" as const, moved: moved.length, scheduled: rows.length, early: early.length, later, ...told };
 }
 
 /* ───────────── Notes, trucks, people ───────────── */

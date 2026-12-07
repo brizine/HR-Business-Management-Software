@@ -6,6 +6,7 @@ import { API_URL, api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { InvoiceStatus } from "@/components/invoices";
+import { TagAndMapCode } from "@/components/list-filters";
 
 const TABS = [["open", "Open"], ["overdue", "Overdue"], ["draft", "Drafts"], ["mail", "To mail"], ["paid", "Paid"], ["void", "Void"], ["all", "All"]] as const;
 
@@ -16,10 +17,12 @@ export default function Invoices() {
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
+  // A tag (on the customer or the property) and the property's Map Code.
+  const [by, setBy] = useState({ tag: "", mapCode: "" });
   useEffect(() => { const t = setTimeout(() => setQuery(q), 250); return () => clearTimeout(t); }, [q]);
   // Open on a tab from a link (e.g. ?status=mail).
   useEffect(() => { const s = new URLSearchParams(window.location.search).get("status"); if (s) setStatus(s); }, []);
-  const list = useApi<{ total: number; dueCents: number; rows: any[] }>(`/invoices?status=${status}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`);
+  const list = useApi<{ total: number; dueCents: number; rows: any[] }>(`/invoices?status=${status}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}${by.tag ? `&tag=${by.tag}` : ""}${by.mapCode ? `&mapCode=${encodeURIComponent(by.mapCode)}` : ""}`);
   const mailCount = useApi<string[]>("/invoices/print-queue");
   const mailing = useAction();
   useEffect(() => { setPicked(status === "mail" ? (list.data?.rows ?? []).map((r) => r.id) : []); }, [status, list.data]);
@@ -41,6 +44,8 @@ export default function Invoices() {
       </div>
       <form className="card filters" role="search" aria-label="Search invoices" onSubmit={(e) => e.preventDefault()}>
         <label>Search<input type="search" placeholder="Invoice #, customer, address, PO" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <TagAndMapCode tag={by.tag} mapCode={by.mapCode} onChange={(patch) => setBy((b) => ({ ...b, ...patch }))} />
+        {(by.tag || by.mapCode) && <button type="button" className="btn" onClick={() => setBy({ tag: "", mapCode: "" })}>Clear</button>}
       </form>
       {status === "mail" && rows.length > 0 && (
         <div className="card row" style={{ justifyContent: "space-between" }}>
@@ -73,7 +78,7 @@ export default function Invoices() {
               </tr>
             ))}</tbody>
           </table>
-        ) : list.loading ? <Empty>Loading…</Empty> : <Empty>{query ? "No invoices match." : status === "mail" ? "Nothing waiting to be mailed." : "No invoices here yet."}</Empty>}
+        ) : list.loading ? <Empty>Loading…</Empty> : <Empty>{query || by.tag || by.mapCode ? "No invoices match." : status === "mail" ? "Nothing waiting to be mailed." : "No invoices here yet."}</Empty>}
       </div>
     </>
   );

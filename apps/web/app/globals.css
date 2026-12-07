@@ -1897,6 +1897,7 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .wl-bar { display: block; height: 5px; border-radius: 3px; background: var(--bg); overflow: hidden; }
 .wl-bar > span { display: block; height: 100%; }
 .wl-count { font-size: 11px; }
+.wl-off { font-size: 11px; color: var(--warn); background: var(--warn-bg); border-radius: 4px; padding: 0 4px; align-self: flex-start; }
 .wl-table-wrap { overflow-x: auto; max-height: 75vh; }
 .wl-table thead th { position: sticky; top: 0; background: var(--surface); z-index: 2; }
 .wl-table thead tr.wl-totals td { position: sticky; top: 34px; background: var(--bg); z-index: 2; font-size: 13px; border-bottom: 1px solid var(--border); }

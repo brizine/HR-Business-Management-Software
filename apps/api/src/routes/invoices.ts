@@ -33,7 +33,21 @@ import { applyPrepayments, returnToPrepayment } from "../lib/prepayments";
 
 const AREA = "customers" as const;
 
-type ListQuery = { status?: string; q?: string; customerId?: string; limit?: string; offset?: string };
+type ListQuery = { status?: string; q?: string; customerId?: string; limit?: string; offset?: string; /** A tag on the customer or on the property. */ tag?: string; /** The property's Map Code ("none": no code). */ mapCode?: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/**
+ * The list filters invoices and estimates share: a tag (on the customer who's billed, or on the property) and the
+ * property's Map Code. Both tables are joined to `customers` and (left) to `properties` where these are used.
+ */
+export function tagAndMapCodeFilters(q: { tag?: string; mapCode?: string }): SQL[] {
+  const out: SQL[] = [];
+  if (q.tag && UUID.test(q.tag)) out.push(sql`(${q.tag}::uuid = any(${customers.tagIds}) or ${q.tag}::uuid = any(coalesce(${properties.tagIds}, array[]::uuid[])))`);
+  const code = (q.mapCode ?? "").trim().slice(0, 40);
+  if (code === "none") out.push(sql`(${properties.mapCode} is null or ${properties.mapCode} = '')`);
+  else if (code) out.push(sql`lower(${properties.mapCode}) = lower(${code})`);
+  return out;
+}
 
 export async function companyForPdf(companyId: string): Promise<PdfCompany> {
   const [c] = await db.select().from(companies).where(eq(companies.id, companyId));
@@ -211,6 +225,7 @@ const routes: FastifyPluginAsync = async (app) => {
     else if (status === "mail") where.push(eq(invoices.needsMailing, true), ne(invoices.status, "void"));
     else if (["draft", "paid", "void"].includes(status)) where.push(eq(invoices.status, status));
     if (req.query.customerId) where.push(eq(invoices.customerId, req.query.customerId));
+    where.push(...tagAndMapCodeFilters(req.query));
     const q = (req.query.q ?? "").trim().slice(0, 100);
     if (q) {
       const like = `%${q}%`;
@@ -225,7 +240,7 @@ const routes: FastifyPluginAsync = async (app) => {
       id: invoices.id, number: invoices.number, status: invoices.status, issueDate: invoices.issueDate, dueDate: invoices.dueDate, totalCents: invoices.totalCents, propertyId: invoices.propertyId,
       paidCents: invoices.paidCents, creditedCents: invoices.creditedCents, needsMailing: invoices.needsMailing, emailedAt: invoices.emailedAt, mailedAt: invoices.mailedAt, poNumber: invoices.poNumber,
       customerId: customers.id, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName,
-      street: properties.street, zip: sql<string | null>`coalesce(${customers.billingZip}, ${properties.zip})`,
+      street: properties.street, zip: sql<string | null>`coalesce(${customers.billingZip}, ${properties.zip})`, mapCode: properties.mapCode,
     }).from(invoices).innerJoin(customers, eq(customers.id, invoices.customerId)).leftJoin(properties, eq(properties.id, invoices.propertyId))
       .where(and(...where))
       .orderBy(...(status === "mail" ? [sql`coalesce(${customers.billingZip}, ${properties.zip}) nulls last`, asc(invoices.number)] : [desc(invoices.issueDate), sql`${invoices.number} desc nulls first`]))

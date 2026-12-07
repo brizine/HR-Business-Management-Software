@@ -2691,6 +2691,10 @@ export const visitSeries = pgTable(
     template: jsonb("template").$type<import("@crewdesk/shared").VisitTemplate>().notNull(),
     /** "Every 2 weeks on Mon, Thu": what the work orders show. */
     label: text("label").notNull(),
+    /** Days it doesn't work: dates the office picked, and the company's holidays; a visit that lands on one moves to the next working day, or is left out. */
+    skipDates: jsonb("skip_dates").$type<string[]>().notNull().default([]),
+    skipHolidays: boolean("skip_holidays").notNull().default(false),
+    skipMove: boolean("skip_move").notNull().default(true),
     pausedAt: timestamp("paused_at", { withTimezone: true }),
     pausedFrom: date("paused_from"),
     /** Deleted from a work order on ("this and later"), or all made and ended: nothing more is made. */

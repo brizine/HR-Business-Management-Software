@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { visitNumber, type VisitRule } from "@crewdesk/shared";
+import { SERIES_SKIP_DATES_MAX, describeSeriesSkips, visitNumber, type VisitRule } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { RepeatRuleFields, draftToRule, ruleDraft, type RuleDraft } from "./repeat-rule";
@@ -20,6 +20,8 @@ export type SeriesInfo = {
   paused: { at: string; from: string | null } | null; stopped: boolean;
   left: number; next: { id: string; number: number; date: string } | null; lastDate: string | null;
   endingSoon: boolean; ended: boolean;
+  /** The days it doesn't work. */
+  skipDates?: string[]; skipHolidays?: boolean; skipMove?: boolean;
 };
 type Check = { mode: "end" | "replace" | "same"; removed: number; made: number; first: string | null; last: string | null; label: string; end: string };
 
@@ -56,7 +58,7 @@ export function SeriesBox({ series: s, visitId, visitDate, today, canManage, onC
   series: SeriesInfo; visitId: string; visitDate: string | null; today: string; canManage: boolean; onChanged: () => void;
 }) {
   const router = useRouter();
-  const [open, setOpen] = useState<null | "change" | "pause" | "resume">(null);
+  const [open, setOpen] = useState<null | "change" | "pause" | "resume" | "skips">(null);
   const [note, setNote] = useState<string | null>(null);
   /** After a change the work order being looked at may be gone (replaced, or paused away): go to the series' next one. */
   const afterChange = async (msg: string) => {
@@ -78,6 +80,7 @@ export function SeriesBox({ series: s, visitId, visitDate, today, canManage, onC
         <dt>Repeats</dt><dd>{s.label}</dd>
         <dt>Ends</dt><dd>{s.end === "no end date" ? "No end date (made a year ahead, topped up as time passes)" : s.end[0].toUpperCase() + s.end.slice(1)}</dd>
         {s.paused && <><dt>Paused</dt><dd>From {day(s.paused.from)}. No work orders are made until it&apos;s resumed.</dd></>}
+        {describeSeriesSkips(s) && <><dt>Days off</dt><dd data-series-skips>{describeSeriesSkips(s)}.{s.skipDates?.length ? ` ${s.skipDates.slice(0, 6).map((d) => fmtDate(d)).join(", ")}${s.skipDates.length > 6 ? "…" : ""}` : ""}</dd></>}
         <dt>Coming up</dt>
         <dd>
           {s.left ? <>{n(s.left, "work order")}{s.next && <> · next <Link href={`/visits/${s.next.id}`}>{visitNumber(s.next.number)}</Link> on {day(s.next.date)}</>}{s.lastDate && s.left > 1 ? ` · last on ${day(s.lastDate)}` : ""}</> : "None"}
@@ -91,11 +94,13 @@ export function SeriesBox({ series: s, visitId, visitDate, today, canManage, onC
           {s.paused
             ? <button type="button" className="btn primary" onClick={() => setOpen("resume")}>Resume…</button>
             : <button type="button" className="btn" onClick={() => setOpen("pause")} title="Take its work orders off from a date, until you resume it">Pause…</button>}
+          <button type="button" className="btn" onClick={() => setOpen("skips")} title="Dates it shouldn't be done on, and whether it skips holidays">Days to skip…</button>
           {!s.levelAgreementId && <Link className="btn" href={`/level-billing/new?seriesId=${s.id}`} title="Bill this recurring work order the same amount every month instead of visit by visit">Bill with Level Billing</Link>}
         </div>
       )}
       {s.stopped && <p className="muted" style={{ margin: 0 }}>Its later work orders were deleted, so it makes no more.</p>}
       {open === "change" && <ChangeSeries s={s} visitId={visitId} visitDate={visitDate} today={today} onClose={() => setOpen(null)} onDone={afterChange} />}
+      {open === "skips" && <SkipDays s={s} today={today} onClose={() => setOpen(null)} onDone={afterChange} />}
       {open === "pause" && <PauseOrResume kind="pause" s={s} today={today} onClose={() => setOpen(null)} onDone={afterChange} />}
       {open === "resume" && <PauseOrResume kind="resume" s={s} today={today} onClose={() => setOpen(null)} onDone={afterChange} />}
     </div>
@@ -165,6 +170,61 @@ function PauseOrResume({ kind, s, today, onClose, onDone }: { kind: "pause" | "r
           if (kind === "pause") { const r = await api<{ removed: number }>(`/visits/series/${s.id}/pause`, { body: { from } }); onDone(`Paused from ${day(from)}: ${n(r.removed, "work order")} taken off.`); }
           else { const r = await api<{ made: number; first: string | null }>(`/visits/series/${s.id}/resume`, { body: { from } }); onDone(`Resumed: ${n(r.made, "work order")} made${r.first ? `, the first on ${day(r.first)}` : ""}.`); }
         })}>{act.busy ? "Working…" : kind === "pause" ? "Pause" : "Resume"}</button>
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+      </div>
+    </Dialog>
+  );
+}
+
+type SkipResult = { moved: { from: string; to: string }[]; removed: string[] };
+/**
+ * The days a series doesn't work: dates picked here, and the company's holidays. A work order that lands on one
+ * moves to the next working day, or is left out. What it does to the work orders already made shows before it's saved.
+ */
+function SkipDays({ s, today, onClose, onDone }: { s: SeriesInfo; today: string; onClose: () => void; onDone: (msg: string) => void }) {
+  const [dates, setDates] = useState<string[]>(s.skipDates ?? []);
+  const [holidays, setHolidays] = useState(!!s.skipHolidays);
+  const [move, setMove] = useState(s.skipMove !== false);
+  const [add, setAdd] = useState("");
+  const [check, setCheck] = useState<SkipResult | null>(null);
+  const act = useAction();
+  const body = { skipDates: dates, skipHolidays: holidays, skipMove: move };
+  const seq = useRef(0);
+  useEffect(() => {
+    const mine = ++seq.current;
+    const t = setTimeout(() => { api<SkipResult>(`/visits/series/${s.id}/skips/check`, { body }).then((r) => { if (mine === seq.current) setCheck(r); }, () => { if (mine === seq.current) setCheck(null); }); }, 300);
+    return () => clearTimeout(t);
+  }, [JSON.stringify(body)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const put = () => { if (add && !dates.includes(add) && dates.length < SERIES_SKIP_DATES_MAX) setDates([...dates, add].sort()); setAdd(""); };
+  const said = (r: SkipResult) => !r.moved.length && !r.removed.length ? "None of the work orders already made lands on one of these days."
+    : [r.moved.length ? `${n(r.moved.length, "work order")} already made ${r.moved.length === 1 ? "moves" : "move"}: ${r.moved.slice(0, 4).map((m) => `${fmtDate(m.from)} to ${fmtDate(m.to)}`).join("; ")}${r.moved.length > 4 ? "…" : ""}` : "",
+      r.removed.length ? `${n(r.removed.length, "work order")} ${r.removed.length === 1 ? "is" : "are"} taken off (${r.removed.slice(0, 4).map((d) => fmtDate(d)).join(", ")}${r.removed.length > 4 ? "…" : ""})` : ""].filter(Boolean).join(". ") + ".";
+  return (
+    <Dialog title="Days to Skip" onClose={onClose}>
+      <p style={{ margin: 0 }}>Days this work shouldn&apos;t be done on. They apply to the work orders already made that haven&apos;t started, and to every one made later.</p>
+      <label className="check"><input type="checkbox" checked={holidays} onChange={(e) => setHolidays(e.target.checked)} /> Skip holidays</label>
+      <span className="muted field-hint" style={{ marginTop: -6 }}>Your holiday list (Team → Time off → Holidays), on the day each is observed.</span>
+      <div className="row" style={{ alignItems: "flex-end" }}>
+        <label>A date to skip<input type="date" min={today} value={add} onChange={(e) => setAdd(e.target.value)} /></label>
+        <button type="button" className="btn" disabled={!add || dates.includes(add)} onClick={put}>Add</button>
+      </div>
+      {dates.length > 0 && (
+        <div className="row" style={{ flexWrap: "wrap", gap: 6 }} data-skip-dates>
+          {dates.map((d) => <span key={d} className="tag tag-gray">{fmtDate(d)} <button type="button" className="linkbtn" aria-label={`Stop skipping ${fmtDate(d)}`} onClick={() => setDates(dates.filter((x) => x !== d))}>✕</button></span>)}
+        </div>
+      )}
+      <fieldset className="stack" style={{ gap: 4, border: 0, padding: 0, margin: 0 }}>
+        <legend style={{ fontSize: 13, fontWeight: 600, padding: 0 }}>A work order that lands on one</legend>
+        <label className="check"><input type="radio" name="skip-move" checked={move} onChange={() => setMove(true)} /> Moves to the next working day</label>
+        <label className="check"><input type="radio" name="skip-move" checked={!move} onChange={() => setMove(false)} /> Is left out (that visit isn&apos;t done)</label>
+      </fieldset>
+      {check && <p className="todo-preview" role="status" data-skip-preview>{said(check)}</p>}
+      <ErrorBox error={act.error} />
+      <div className="row">
+        <button type="button" className="btn primary" disabled={act.busy} onClick={() => act.run(async () => {
+          const r = await api<SkipResult>(`/visits/series/${s.id}/skips`, { method: "PUT", body });
+          onDone(!dates.length && !holidays ? "It no longer skips any days." : `Saved. ${said(r)}`);
+        })}>{act.busy ? "Saving…" : "Save"}</button>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
       </div>
     </Dialog>

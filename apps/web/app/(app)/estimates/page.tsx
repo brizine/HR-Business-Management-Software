@@ -8,6 +8,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { EstimateStatus } from "@/components/estimates";
+import { TagAndMapCode } from "@/components/list-filters";
 
 const TABS = [["all", "Total"], ["sent", "Pending"], ["accepted", "Accepted"], ["declined", "Declined"], ["changes", "Changes requested"], ["draft", "Drafts"], ["mail", "To mail"]] as const;
 type Row = { id: string; number: number; title: string | null; status: string; issueDate: string; validUntil: string | null; totalCents: number; viewedAt: string | null; respondedAt: string | null; expired: boolean; visitId: string | null; invoiceId: string | null; needsMailing?: boolean; customer: { id: string; name: string } };
@@ -19,6 +20,8 @@ function Estimates() {
   const status = params.get("status") ?? "all";
   const page = Math.max(1, Number(params.get("page")) || 1);
   const [q, setQ] = useState(params.get("q") ?? "");
+  // A tag (on the customer or the property) and the property's Map Code: kept in the address, like the rest.
+  const tag = params.get("tag") ?? "", mapCode = params.get("mapCode") ?? "";
   const set = (patch: Record<string, string | null>) => {
     const u = new URLSearchParams(params.toString());
     for (const [k, v] of Object.entries(patch)) { if (!v) u.delete(k); else u.set(k, v); }
@@ -27,7 +30,7 @@ function Estimates() {
   };
   useEffect(() => { const t = setTimeout(() => { if (q !== (params.get("q") ?? "")) set({ q: q.trim() || null }); }, 300); return () => clearTimeout(t); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
   const size = 50;
-  const list = useApi<{ total: number; counts: Record<string, number>; rows: Row[] }>(`/estimates?status=${status}&limit=${size}&offset=${(page - 1) * size}${params.get("q") ? `&q=${encodeURIComponent(params.get("q")!)}` : ""}`);
+  const list = useApi<{ total: number; counts: Record<string, number>; rows: Row[] }>(`/estimates?status=${status}&limit=${size}&offset=${(page - 1) * size}${params.get("q") ? `&q=${encodeURIComponent(params.get("q")!)}` : ""}${tag ? `&tag=${tag}` : ""}${mapCode ? `&mapCode=${encodeURIComponent(mapCode)}` : ""}`);
   const rows = list.data?.rows ?? [];
   const total = list.data?.total ?? 0;
   // The To mail pile: everything in it starts ticked, to print in one go and then mark mailed.
@@ -51,6 +54,10 @@ function Estimates() {
             ))}
           </div>
           <input className="cl-search" type="search" placeholder="Search: customer, title, #" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search estimates" />
+        </div>
+        <div className="filters" style={{ marginTop: 10 }} data-list-filters>
+          <TagAndMapCode tag={tag} mapCode={mapCode} onChange={(patch) => set({ ...("tag" in patch ? { tag: patch.tag || null } : {}), ...("mapCode" in patch ? { mapCode: patch.mapCode || null } : {}) })} />
+          {(tag || mapCode) && <button type="button" className="btn" onClick={() => set({ tag: null, mapCode: null })}>Clear</button>}
         </div>
       </section>
       {mailTab && rows.length > 0 && (
@@ -87,7 +94,7 @@ function Estimates() {
               </tr>
             ))}</tbody>
           </table>
-        ) : list.loading ? <Empty>Loading…</Empty> : <Empty>{mailTab ? "Nothing waiting to be mailed. An estimate sent on paper waits here." : params.get("q") || status !== "all" ? "No estimates match." : "No estimates yet. Make one with New estimate."}</Empty>}
+        ) : list.loading ? <Empty>Loading…</Empty> : <Empty>{mailTab ? "Nothing waiting to be mailed. An estimate sent on paper waits here." : params.get("q") || tag || mapCode || status !== "all" ? "No estimates match." : "No estimates yet. Make one with New estimate."}</Empty>}
         {total > size && (
           <div className="cl-pager">
             <span className="muted">{((page - 1) * size + 1).toLocaleString()}–{Math.min(total, page * size).toLocaleString()} of {total.toLocaleString()}</span>

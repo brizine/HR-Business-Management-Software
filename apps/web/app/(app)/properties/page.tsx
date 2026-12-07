@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
 import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
 import { CustomerPicker, PropertyFields, TagChips, TagFilter, propertyBody, propertyFormValue, tagQuery, useTags, type TagFilterState } from "@/components/customers";
-import { CrmTabs, useAutomationNames } from "@/components/customer-list";
+import { CrmTabs, Popover, useAutomationNames } from "@/components/customer-list";
 
 export default function Properties() {
   const router = useRouter();
@@ -53,6 +53,18 @@ export default function Properties() {
   const allOnPage = shownRows.length > 0 && shownRows.every((p) => picked.includes(p.id));
   // The automation picked in the filter is the likely one to switch.
   const chosen = automations.find((a) => a.id === (bulkAuto || (auto !== "any" ? auto : "")));
+  // A tag put on, or taken off, the ticked properties (or every one the filters match).
+  const [tagMenu, setTagMenu] = useState<null | "add" | "remove">(null);
+  const tagThem = (t: { id: string; name: string }, action: "add" | "remove") => {
+    setTagMenu(null);
+    if (!selCount) return;
+    bulk.run(async () => {
+      const r = await api<{ changed: number; of: number }>("/crm/tags/apply", { body: { tagId: t.id, action, ...(allMatching ? { propertyMatch: Object.fromEntries(new URLSearchParams(params)) } : { propertyIds: picked }) } });
+      const same = r.of - r.changed;
+      setBulkNote(`${action === "add" ? "Tagged" : "Took"} "${t.name}" ${action === "add" ? "on" : "off"} ${r.changed.toLocaleString()} ${r.changed === 1 ? "property" : "properties"}${same > 0 ? ` (${same.toLocaleString()} already ${action === "add" ? "had it" : "didn't have it"})` : ""}.`);
+      setPicked([]); setAllMatching(false); list.reload();
+    });
+  };
   const switchThem = (on: boolean) => {
     if (!chosen || !selCount) return;
     const n = `${selCount.toLocaleString()} ${selCount === 1 ? "property" : "properties"}`;
@@ -122,6 +134,14 @@ export default function Properties() {
           </label>
           <button type="button" className="btn" disabled={!chosen || bulk.busy} onClick={() => switchThem(false)}>Turn off for these</button>
           <button type="button" className="btn" disabled={!chosen || bulk.busy} onClick={() => switchThem(true)}>Turn on for these</button>
+          <span className="row" style={{ gap: 6, borderLeft: "1px solid var(--line)", paddingLeft: 10 }} data-bulk-tags="">
+            <Popover label="Add tag ▾" open={tagMenu === "add"} setOpen={(o) => setTagMenu(o ? "add" : null)}>
+              <div className="cl-menu">{tags.filter((t) => !t.archived).map((t) => <button key={t.id} type="button" disabled={bulk.busy} onClick={() => tagThem(t, "add")}>{t.name}</button>)}{!tags.some((t) => !t.archived) && <span className="muted">No tags yet (Settings → Customers).</span>}</div>
+            </Popover>
+            <Popover label="Remove tag ▾" open={tagMenu === "remove"} setOpen={(o) => setTagMenu(o ? "remove" : null)}>
+              <div className="cl-menu">{tags.map((t) => <button key={t.id} type="button" disabled={bulk.busy} onClick={() => tagThem(t, "remove")}>{t.name}</button>)}{!tags.length && <span className="muted">No tags yet.</span>}</div>
+            </Popover>
+          </span>
           <button type="button" className="btn" onClick={() => { setPicked([]); setAllMatching(false); }}>Clear</button>
         </div>
       )}

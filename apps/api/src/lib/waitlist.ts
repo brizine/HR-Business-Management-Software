@@ -5,7 +5,7 @@ import {
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { cardOnFileCheck } from "./paymentMethods";
-import { companies, crewMembers, crews, customers, dispatchRoutes, holidays, properties, serviceTypes, visitLines, visits } from "../db/schema";
+import { companies, crewMembers, crews, customers, dispatchRoutes, employees, holidays, properties, ptoRequests, serviceTypes, visitLines, visits } from "../db/schema";
 import { billingSettings } from "./invoices";
 import { companyToday } from "./payRates";
 import { notifyContactCounts } from "./propertyContacts";
@@ -155,6 +155,8 @@ export type WaitRow = {
   id: string; number: number; title: string; status: string; date: string | null; priority: Priority; releaseOn: string | null; dueBy: string | null; minDaysAfterLast: number | null;
   eligible: string | null; lastServiceOn: string | null; waitingDays: number; windowStart: string | null; windowEnd: string | null; backReason: string | null;
   estMinutes: number | null; estSource: EstSource; estUsed: number; estLeftOut: number; estTyped: number | null; estTechs: number; estOneTech: number | null; totalCents: number; crewId: string | null; preferredCrewId: string | null;
+  /** The recurring series or the property's package it's part of: what "also move their later services" follows. */
+  seriesId: string | null; propertyPackageId: string | null;
   service: { id: string | null; name: string }; serviceTypeIds: string[]; tagIds: string[];
   customer: { id: string; name: string; notifyBefore: NotifyBefore; tagIds: string[] };
   /** `notifyContacts`: how many contacts on the property (tenants and the like) get its service notifications. */
@@ -201,7 +203,7 @@ export async function waitingList(companyId: string, o: { upcoming?: boolean; id
         id: v.id, number: v.number, title: v.title, status: v.status, date: v.date, priority: (v.priority || "normal") as Priority, releaseOn: v.releaseOn, dueBy: v.dueBy, minDaysAfterLast: v.minDaysAfterLast,
         eligible, lastServiceOn: lastOn, waitingDays: Math.max(0, Math.floor((now - (v.waitingSince ?? v.createdAt).getTime()) / 86_400_000)),
         windowStart: v.windowStart, windowEnd: v.windowEnd, backReason: v.backReason, estMinutes: e.minutes, estSource: e.source, estUsed: e.used, estLeftOut: e.leftOut, estTyped: e.typed, estTechs: e.techs, estOneTech: e.oneTech, totalCents: v.totalCents ?? 0,
-        crewId: v.crewId, preferredCrewId: p.preferredCrewId,
+        crewId: v.crewId, preferredCrewId: p.preferredCrewId, seriesId: v.seriesId, propertyPackageId: v.propertyPackageId,
         service: { id: main?.serviceTypeId ?? null, name: main?.name ?? main?.description ?? v.title }, serviceTypeIds: [...new Set(ls.map((l) => l.serviceTypeId).filter((x): x is string => !!x))], tagIds: v.tagIds,
         customer: { id: c.id, name: customerName(c), notifyBefore: (c.notifyBefore || "none") as NotifyBefore, tagIds: c.tagIds },
         property: { id: p.id, address: formatAddress(p), street: p.street, city: p.city, zip: p.zip, lat: p.lat, lng: p.lng, mapCode: p.mapCode, sqFt: p.lawnSqFt, pets: p.pets, tagIds: p.tagIds, notifyContacts: contacts.get(p.id) ?? 0 },
@@ -211,7 +213,45 @@ export async function waitingList(companyId: string, o: { upcoming?: boolean; id
   };
 }
 
-/** Hours booked per crew per day (and with no crew) for the days given, against each crew's daily hours. */
+/**
+ * Approved time off on these days for the people on these crews: who is off each day, and for how many hours. A
+ * request's hours are spread evenly over its days (a week off is each day in full; four hours on one day is half
+ * of an eight-hour day).
+ */
+async function crewTimeOff(companyId: string, crewIds: string[], from: string, to: string) {
+  const out = new Map<string, { employeeId: string; name: string; hours: number }[]>();
+  if (!crewIds.length) return { off: out, size: new Map<string, number>() };
+  const members = await db.select({ crewId: crewMembers.crewId, employeeId: crewMembers.employeeId, first: employees.firstName, last: employees.lastName }).from(crewMembers)
+    .innerJoin(employees, eq(employees.id, crewMembers.employeeId)).where(and(inArray(crewMembers.crewId, crewIds), eq(employees.status, "active")));
+  const size = new Map<string, number>();
+  for (const m of members) size.set(m.crewId, (size.get(m.crewId) ?? 0) + 1);
+  const ids = [...new Set(members.map((m) => m.employeeId))];
+  const reqs = ids.length ? await db.select({ employeeId: ptoRequests.employeeId, startDate: ptoRequests.startDate, endDate: ptoRequests.endDate, hours: ptoRequests.hours }).from(ptoRequests)
+    .where(and(eq(ptoRequests.companyId, companyId), eq(ptoRequests.status, "approved"), inArray(ptoRequests.employeeId, ids), lte(ptoRequests.startDate, to), gte(ptoRequests.endDate, from))) : [];
+  for (const r of reqs) {
+    const span = Math.max(1, Math.round((Date.parse(`${r.endDate}T12:00:00Z`) - Date.parse(`${r.startDate}T12:00:00Z`)) / 86_400_000) + 1);
+    const perDay = Math.round((r.hours / span) * 10) / 10;
+    for (let i = 0; i < span; i++) {
+      const d = new Date(Date.parse(`${r.startDate}T12:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10);
+      if (d < from || d > to) continue;
+      for (const m of members.filter((x) => x.employeeId === r.employeeId)) {
+        const key = `${m.crewId}|${d}`;
+        const list = out.get(key) ?? [];
+        const had = list.find((x) => x.employeeId === m.employeeId);
+        if (had) had.hours = Math.round((had.hours + perDay) * 10) / 10;
+        else list.push({ employeeId: m.employeeId, name: `${m.first} ${m.last}`.trim(), hours: perDay });
+        out.set(key, list);
+      }
+    }
+  }
+  return { off: out, size };
+}
+
+/**
+ * Hours booked per crew per day (and with no crew) for the days given, against each crew's daily hours. A day when
+ * someone on the crew has approved time off says who, and the crew's day is shorter by their share of it: a one-person
+ * crew whose tech is off has no hours that day; with one of two off, half.
+ */
 export async function workload(companyId: string, from: string, days: number) {
   const to = new Date(Date.parse(`${from}T12:00:00Z`) + (days - 1) * 86_400_000).toISOString().slice(0, 10);
   const crewRows = await db.select({ id: crews.id, name: crews.name, color: crews.color, dailyHours: crews.dailyHours }).from(crews).where(and(eq(crews.companyId, companyId), eq(crews.active, true))).orderBy(crews.name);
@@ -222,18 +262,24 @@ export async function workload(companyId: string, from: string, days: number) {
   // The drive on each crew's route that day (from the shop, between stops and back).
   const drives = await db.select({ date: dispatchRoutes.date, crewId: dispatchRoutes.crewId, seconds: dispatchRoutes.totalDriveSeconds }).from(dispatchRoutes)
     .where(and(eq(dispatchRoutes.companyId, companyId), gte(dispatchRoutes.date, from), lte(dispatchRoutes.date, to), isNotNull(dispatchRoutes.crewId)));
-  const cell = (crewId: string | null, d: string) => {
+  const away = await crewTimeOff(companyId, crewRows.map((c) => c.id), from, to);
+  const cell = (crewId: string | null, d: string, dailyHours: number | null = null) => {
     const vs = booked.filter((b) => b.date === d && (b.crewId ?? null) === crewId);
     const drive = crewId ? drives.filter((r) => r.date === d && r.crewId === crewId).reduce((s, r) => s + (r.seconds ?? 0), 0) / 3600 : 0;
+    // Who on the crew is off that day, and the hours the crew has left with them away.
+    const off = crewId ? (away.off.get(`${crewId}|${d}`) ?? []).map((o) => ({ name: o.name, hours: o.hours })) : [];
+    const people = crewId ? away.size.get(crewId) ?? 0 : 0;
+    const gone = off.reduce((s, o) => s + (dailyHours ? Math.min(1, o.hours / dailyHours) : 1), 0);
+    const availableHours = dailyHours != null && off.length && people ? Math.max(0, Math.round(dailyHours * (1 - Math.min(people, gone) / people) * 10) / 10) : dailyHours;
     // hours: on site. drive: on the road. A crew's day is the two together.
-    return { count: vs.length, hours: Math.round((vs.reduce((s, b) => s + (est.get(b.id)?.minutes ?? 0), 0) / 60) * 10) / 10, drive: Math.round(drive * 10) / 10 };
+    return { count: vs.length, hours: Math.round((vs.reduce((s, b) => s + (est.get(b.id)?.minutes ?? 0), 0) / 60) * 10) / 10, drive: Math.round(drive * 10) / 10, ...(off.length ? { off, availableHours } : {}) };
   };
   const hol = holidaysBetween((await db.select().from(holidays).where(eq(holidays.companyId, companyId))).map((h) => ({ ...h, observe: h.observe as "none" | "nearest" })), from, to);
   return {
     dates,
     holidays: Object.fromEntries(hol.map((h) => [h.date, h.holiday.name])),
     crews: [
-      ...crewRows.map((c) => ({ id: c.id, name: c.name, color: c.color, dailyHours: c.dailyHours, days: dates.map((d) => cell(c.id, d)) })),
+      ...crewRows.map((c) => ({ id: c.id, name: c.name, color: c.color, dailyHours: c.dailyHours, days: dates.map((d) => cell(c.id, d, c.dailyHours)) })),
       { id: null, name: "No crew yet", color: "#94a3b8", dailyHours: null, days: dates.map((d) => cell(null, d)) },
     ],
   };

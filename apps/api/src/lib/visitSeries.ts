@@ -1,11 +1,11 @@
 import { and, asc, eq, gte, inArray, isNull, max, ne, or, sql } from "drizzle-orm";
 import {
   TRIP_CHARGE_LABEL, VISIT_REPEAT_MAX, VISIT_REPEAT_MAX_DAYS, VISIT_SERIES_ENDING_DAYS, VISIT_SERIES_HORIZON_DAYS, customerName, describeVisitEnd, describeVisitRule,
-  legacyVisitRule, normalizeRule, parseRepeatLabel, sameCadence, seriesDates, seriesRuleProblems, visitLineHours, visitTotal,
-  type VisitRule, type VisitSeriesChange, type VisitTemplate,
+  applySeriesSkips, holidaysBetween, legacyVisitRule, normalizeRule, parseRepeatLabel, sameCadence, seriesDates, seriesRuleProblems, visitLineHours, visitTotal,
+  type SeriesSkips, type VisitRule, type VisitSeriesChange, type VisitTemplate,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { customers, visitAssignees, visitFormEntries, visitForms, visitLines, visitSeries, visits, properties } from "../db/schema";
+import { customers, holidays, visitAssignees, visitFormEntries, visitForms, visitLines, visitSeries, visits, properties } from "../db/schema";
 import { withTreatedAreas } from "./treatedAreas";
 import type { Tx } from "./crm";
 import { HttpError } from "./errors";
@@ -55,11 +55,38 @@ export async function templateFromVisit(tx: Tx, visitId: string): Promise<VisitT
 }
 
 /**
+ * Which days a series doesn't work, for the stretch these dates cover: the dates the office picked and, when it
+ * skips holidays, the days the company's holidays are observed on.
+ */
+export async function seriesBlocked(tx: Tx, companyId: string, skips: SeriesSkips, dates: readonly string[]): Promise<(d: string) => boolean> {
+  const off = new Set(skips.skipDates);
+  if (skips.skipHolidays && dates.length) {
+    const sorted = [...dates].sort();
+    const list = (await tx.select().from(holidays).where(eq(holidays.companyId, companyId))).map((h) => ({ ...h, observe: h.observe as "none" | "nearest" }));
+    // A little past the last date: a visit moved off one holiday mustn't land on the next.
+    for (const h of holidaysBetween(list, sorted[0], plusDays(sorted[sorted.length - 1], 21))) off.add(h.observed);
+  }
+  return (d) => off.has(d);
+}
+/** These dates with the series' skipped days dealt with (see applySeriesSkips). Nothing changes for a series that skips nothing. */
+export async function skipAdjusted(tx: Tx, companyId: string, skips: SeriesSkips | null | undefined, dates: string[], taken: Iterable<string> = []) {
+  if (!skips || !dates.length || (!skips.skipDates.length && !skips.skipHolidays)) return { dates, moved: [] as { from: string; to: string }[], dropped: [] as string[] };
+  return applySeriesSkips(dates, await seriesBlocked(tx, companyId, skips, dates), skips.skipMove, taken);
+}
+
+/**
  * Makes a series' work orders for these dates from its template. The trip charge is as things stand now (on or
- * off, the property's map code), whatever the template had.
+ * off, the property's map code), whatever the template had. The series' days off are honoured here, so every way
+ * more are made (the yearly top-up, a later end, a new frequency, resuming) skips them the same way.
  */
 export async function makeFromTemplate(tx: Tx, o: { companyId: string; seriesId: string; label: string; template: VisitTemplate; dates: string[]; me: string | null }) {
   if (!o.dates.length) return [] as Visit[];
+  const [own] = await tx.select({ skipDates: visitSeries.skipDates, skipHolidays: visitSeries.skipHolidays, skipMove: visitSeries.skipMove }).from(visitSeries).where(eq(visitSeries.id, o.seriesId));
+  if (own && (own.skipDates.length || own.skipHolidays)) {
+    const have = await tx.select({ date: visits.date }).from(visits).where(and(eq(visits.seriesId, o.seriesId), ne(visits.status, "cancelled"), sql`${visits.date} is not null`));
+    o = { ...o, dates: (await skipAdjusted(tx, o.companyId, own, o.dates, have.map((v) => v.date!))).dates };
+    if (!o.dates.length) return [] as Visit[];
+  }
   const t = o.template;
   const [prop] = t.fields.propertyId ? await tx.select({ mapCode: properties.mapCode }).from(properties).where(eq(properties.id, t.fields.propertyId)) : [];
   const trip = await tripChargeCents(o.companyId, prop?.mapCode, tx);
@@ -102,10 +129,40 @@ function madeThrough(start: string, rule: VisitRule, dates: string[]) {
 }
 
 /** A new series' row, once its work orders are made. */
-export async function createSeriesRow(tx: Tx, o: { companyId: string; seriesId: string; customerId: string; start: string; rule: VisitRule; offMonths: number[]; dates: string[]; template: VisitTemplate; label: string }) {
+export async function createSeriesRow(tx: Tx, o: { companyId: string; seriesId: string; customerId: string; start: string; rule: VisitRule; offMonths: number[]; dates: string[]; template: VisitTemplate; label: string; skips?: SeriesSkips | null }) {
   await tx.insert(visitSeries).values({
     id: o.seriesId, companyId: o.companyId, customerId: o.customerId, rule: o.rule, offMonths: o.offMonths, startDate: o.start,
     generatedThrough: madeThrough(o.start, o.rule, o.dates), template: o.template, label: o.label,
+    ...(o.skips ? { skipDates: [...new Set(o.skips.skipDates)].sort(), skipHolidays: o.skips.skipHolidays, skipMove: o.skips.skipMove } : {}),
+  });
+}
+
+/**
+ * Sets the days a series doesn't work, and deals with the open work orders already made that land on one: each
+ * moves to the next working day, or is taken off, as the series says. Work orders started, done, skipped or on an
+ * invoice stay as they are. With `apply` off it only says what would happen.
+ */
+export async function setSeriesSkips(companyId: string, seriesId: string, skips: SeriesSkips, opts: { apply: boolean }) {
+  return db.transaction(async (tx) => {
+    await ensureSeries(tx, companyId, seriesId);
+    const today = await companyToday(companyId);
+    const clean: SeriesSkips = { skipDates: [...new Set(skips.skipDates)].sort(), skipHolidays: skips.skipHolidays, skipMove: skips.skipMove };
+    const open = await tx.select({ id: visits.id, date: visits.date }).from(visits).where(and(replaceable(seriesId, companyId), gte(visits.date, today))).orderBy(asc(visits.date));
+    const all = await tx.select({ id: visits.id, date: visits.date }).from(visits).where(and(eq(visits.seriesId, seriesId), eq(visits.companyId, companyId), ne(visits.status, "cancelled"), sql`${visits.date} is not null`));
+    const dates = open.map((v) => v.date!);
+    const blocked = await seriesBlocked(tx, companyId, clean, dates);
+    const hit = open.filter((v) => blocked(v.date!));
+    // Where each one that's hit goes: the rest of the series' dates are taken already.
+    const r = applySeriesSkips(hit.map((v) => v.date!), blocked, clean.skipMove, all.filter((v) => !hit.some((h) => h.id === v.id)).map((v) => v.date!));
+    const to = new Map(r.moved.map((m) => [m.from, m.to]));
+    const moved = hit.filter((v) => to.has(v.date!)).map((v) => ({ id: v.id, from: v.date!, to: to.get(v.date!)! }));
+    const removed = hit.filter((v) => !to.has(v.date!)).map((v) => ({ id: v.id, date: v.date! }));
+    if (opts.apply) {
+      for (const m of moved) await tx.update(visits).set({ date: m.to, updatedAt: new Date() }).where(eq(visits.id, m.id));
+      if (removed.length) await tx.delete(visits).where(inArray(visits.id, removed.map((x) => x.id)));
+      await tx.update(visitSeries).set(clean).where(eq(visitSeries.id, seriesId));
+    }
+    return { moved: moved.map(({ from, to: t }) => ({ from, to: t })), removed: removed.map((x) => x.date), ...clean };
   });
 }
 
@@ -324,6 +381,8 @@ export interface SeriesInfo {
   left: number; next: { id: string; number: number; date: string } | null; lastDate: string | null;
   /** Ends within 30 days and makes no more; or has ended. */
   endingSoon: boolean; ended: boolean;
+  /** The days it doesn't work. */
+  skipDates: string[]; skipHolidays: boolean; skipMove: boolean;
 }
 
 /** One series, as the work order page and the customer page show it. */
@@ -348,6 +407,7 @@ export async function seriesInfo(companyId: string, seriesId: string, today?: st
     paused: s.pausedAt ? { at: s.pausedAt.toISOString(), from: s.pausedFrom } : null, stopped: !!s.stoppedAt,
     left: upcoming.length, next: upcoming[0]?.date ? { id: upcoming[0].id, number: upcoming[0].number, date: upcoming[0].date } : null, lastDate: last,
     endingSoon: !s.pausedAt && !moreToCome && !!last && daysBetween(day, last) <= VISIT_SERIES_ENDING_DAYS, ended,
+    skipDates: s.skipDates, skipHolidays: s.skipHolidays, skipMove: s.skipMove,
   };
 }
 

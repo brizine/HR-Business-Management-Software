@@ -19,7 +19,7 @@ import { ErrorBox } from "./ui";
 export type WaitRow = {
   id: string; number: number; title: string; status: string; date: string | null; priority: Priority; releaseOn: string | null; dueBy: string | null; minDaysAfterLast: number | null;
   eligible: string | null; lastServiceOn: string | null; waitingDays: number; windowStart: string | null; windowEnd: string | null; backReason: string | null;
-  estMinutes: number | null; estSource: "set" | "history" | "size" | "none"; estUsed: number; estLeftOut: number; estTyped: number | null; estTechs: number; estOneTech: number | null; totalCents: number; crewId: string | null; preferredCrewId: string | null;
+  estMinutes: number | null; estSource: "set" | "history" | "size" | "none"; estUsed: number; estLeftOut: number; estTyped: number | null; estTechs: number; estOneTech: number | null; totalCents: number; crewId: string | null; preferredCrewId: string | null; seriesId?: string | null; propertyPackageId?: string | null;
   service: { id: string | null; name: string }; serviceTypeIds: string[]; tagIds: string[];
   customer: { id: string; name: string; notifyBefore: NotifyBefore; tagIds: string[] };
   property: { id: string; address: string; street: string; city: string | null; zip: string | null; lat: number | null; lng: number | null; mapCode: string | null; sqFt: number | null; pets: string | null; tagIds: string[]; notifyContacts?: number };
@@ -27,7 +27,12 @@ export type WaitRow = {
 };
 export type Crew = { id: string; name: string; color: string; dailyHours: number };
 export type WaitData = { today: string; requireCard: boolean; rows: WaitRow[]; crews: Crew[] };
-type Workload = { dates: string[]; holidays: Record<string, string>; crews: { id: string | null; name: string; color: string; dailyHours: number | null; days: { count: number; hours: number; drive?: number }[] }[] };
+type Workload = { dates: string[]; holidays: Record<string, string>; crews: { id: string | null; name: string; color: string; dailyHours: number | null; days: { count: number; hours: number; drive?: number; /** Crew members with approved time off that day, and the hours the crew has left. */ off?: { name: string; hours: number }[]; availableHours?: number | null }[] }[] };
+/** "Sam Lee is off" / "Sam Lee is off 4 h" / "Sam Lee and Jo Ray are off". */
+const offWords = (off: { name: string; hours: number }[], dailyHours: number | null) => {
+  const names = off.map((o) => (dailyHours && o.hours < dailyHours - 0.05 ? `${o.name} (${o.hours} h)` : o.name));
+  return `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are` : `${names[0]} is`} off`;
+};
 export type Filter = { key: string; value: string };
 export type WaitView = { id?: string; name: string; shared?: boolean; mine?: boolean; filters: Filter[]; columns: string[]; sort: { key: string; dir: "asc" | "desc" } | null };
 
@@ -765,13 +770,17 @@ export function WorkloadStrip({ today, selectedMinutes, onPick, reloadKey, day, 
                   <th scope="row"><span className="wl-dot" style={{ background: c.color }} />{c.name}{c.dailyHours ? <span className="muted"> · {c.dailyHours} h</span> : null}</th>
                   {c.days.map((x, i) => {
                     const total = Math.round((x.hours + (x.drive ?? 0)) * 10) / 10;
-                    const pct = c.dailyHours ? Math.min(100, (total / c.dailyHours) * 100) : 0;
-                    const over = !!c.dailyHours && total > c.dailyHours;
+                    // With someone off, the crew's day is what's left of it.
+                    const cap = x.off?.length ? x.availableHours ?? c.dailyHours : c.dailyHours;
+                    const pct = cap ? Math.min(100, (total / cap) * 100) : x.off?.length && total > 0 ? 100 : 0;
+                    const over = cap != null && (cap > 0 ? total > cap : total > 0);
+                    const away = x.off?.length ? offWords(x.off, c.dailyHours) : "";
                     return (
                       <td key={i} className={[d.holidays[d.dates[i]] ? "holiday" : "", d.dates[i] === day ? "wl-on" : ""].filter(Boolean).join(" ") || undefined}>
-                        <button type="button" className="wl-day" onClick={() => onPick(d.dates[i], c.id)} title={`${x.count} work order${x.count === 1 ? "" : "s"}: ${x.hours} h on site${x.drive ? ` + ${x.drive} h drive = ${total} h` : ""}${c.dailyHours ? ` of ${c.dailyHours} h` : ""}`}>
-                          <span className={over ? "bad-text" : undefined}>{total}{c.dailyHours ? ` / ${c.dailyHours}` : ""} h</span>
-                          {c.dailyHours ? <span className="wl-bar"><span style={{ width: `${pct}%`, background: over ? "var(--bad)" : c.color }} /></span> : <span className="muted wl-count">{x.count} booked</span>}
+                        <button type="button" className="wl-day" onClick={() => onPick(d.dates[i], c.id)} title={`${x.count} work order${x.count === 1 ? "" : "s"}: ${x.hours} h on site${x.drive ? ` + ${x.drive} h drive = ${total} h` : ""}${cap != null ? ` of ${cap} h` : ""}${away ? `. ${away} (approved time off)${c.dailyHours != null && cap !== c.dailyHours ? `, so their day is ${cap} h, not ${c.dailyHours}` : ""}` : ""}`}>
+                          <span className={over ? "bad-text" : undefined}>{total}{cap != null ? ` / ${cap}` : ""} h</span>
+                          {cap != null ? <span className="wl-bar"><span style={{ width: `${pct}%`, background: over ? "var(--bad)" : c.color }} /></span> : <span className="muted wl-count">{x.count} booked</span>}
+                          {away && <span className="wl-off" data-time-off>{x.off!.length === 1 ? `${x.off![0].name.split(" ")[0]} off` : `${x.off!.length} off`}</span>}
                         </button>
                       </td>
                     );
@@ -815,6 +824,8 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
   // Until one is picked: work that's moving is optimized into the crew's route; work that stays where it is keeps its order.
   const [routePick, setRouteOrder] = useState<RouteOrder | null>(null);
   const [makePreferred, setMakePreferred] = useState(false);
+  // "Also move their later services": what follows each one (its series' later work orders, its package's later rounds) moves by as many days.
+  const [moveLater, setMoveLater] = useState(false);
   const [notify, setNotify] = useState(rows.some((r) => r.badges.includes("text_ahead") || r.badges.includes("email_ahead") || r.badges.includes("call_ahead")));
   const [earlyReason, setEarlyReason] = useState("");
   const [reason, setReason] = useState<(typeof BACK_REASONS)[number]>("rain");
@@ -837,12 +848,16 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [to, aCrew, date, routeOrder]);
   const moving = rows.filter((r) => r.date !== date);
+  // The ones with something after them: part of a recurring series or a package, and changing day (or going past their window).
+  const followed = to === "board" ? moving.filter((r) => (r.seriesId || r.propertyPackageId) && (r.date || (r.dueBy && date > r.dueBy))) : [];
   const needCard = to === "board" ? moving.filter((r) => r.needsCard) : [];
   const early = to === "board" ? moving.filter((r) => r.eligible && date < r.eligible) : [];
   const missed = to === "board" ? rows.filter((r) => r.dueBy && date > r.dueBy) : [];
   const closed = rows.filter((r) => r.status === "completed" || (to === "board" && r.status !== "open"));
   const lane = w.data?.crews.find((c) => (c.id ?? "") === aCrew);
   const holiday = w.data?.holidays[date];
+  // Someone on the crew picked has approved time off that day.
+  const awayThen = lane?.days[0]?.off?.length ? { words: offWords(lane.days[0].off, lane.dailyHours), left: lane.days[0].availableHours ?? null } : null;
   const hear = to === "board" ? moving : scheduled;
   const toText = hear.filter((r) => r.badges.includes("text_ahead")).length;
   const toEmail = hear.filter((r) => r.badges.includes("email_ahead")).length;
@@ -859,12 +874,13 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
     act.run(async () => {
       const body = to === "waitlist"
         ? { visitIds: scheduled.map((x) => x.id), to, reason, note, notify }
-        : { visitIds: rows.map((x) => x.id), to, date, ...(crewId === KEEP ? {} : { crewId: crewId || null }), ...(windowStart ? { windowStart, windowEnd: windowEnd || null } : {}), routeOrder, makePreferred: makePreferred && !!aCrew, notify, earlyReason: early.length ? earlyReason : null };
-      const r = await api<{ to: "board" | "waitlist"; moved: number; scheduled: number; early: number } & Told>("/dispatch/edit", { method: "POST", body });
+        : { visitIds: rows.map((x) => x.id), to, date, ...(crewId === KEEP ? {} : { crewId: crewId || null }), ...(windowStart ? { windowStart, windowEnd: windowEnd || null } : {}), routeOrder, makePreferred: makePreferred && !!aCrew, notify, earlyReason: early.length ? earlyReason : null, moveLater: moveLater && followed.length > 0 };
+      const r = await api<{ to: "board" | "waitlist"; moved: number; scheduled: number; early: number; later?: number } & Told>("/dispatch/edit", { method: "POST", body });
       const where = dayLabel(date, { weekday: "long", month: "short", day: "numeric" });
       const parts = [r.to === "waitlist" ? `${r.moved} back on the waiting list (${BACK_REASON_LABELS[reason].toLowerCase()}).`
         : scheduled.length === rows.length ? `Updated ${r.scheduled} for ${where}${aCrew ? ` (${crewName(aCrew, crews)})` : ""}.`
         : `Scheduled ${r.scheduled} for ${where}${aCrew ? ` (${crewName(aCrew, crews)})` : ""}.`];
+      if (r.later) parts.push(`${r.later} later service${r.later === 1 ? "" : "s"} moved by as many days.`);
       parts.push(...toldParts(r));
       onDone(parts.join(" "));
     });
@@ -933,6 +949,7 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
             ) : <p className="muted wl-adds" style={{ margin: 0 }}>{crewId === KEEP ? `Each stays with its crew${moving.length ? `; ${hoursText(totalsOf(moving).minutes)} h moves to ${dayLabel(date)}` : ""}.` : `${hoursText(t.minutes)} h on site. Pick a crew to see how it fits their day.`}</p>}
             {fit && fit.late.length > 0 && <div className="alert warn">Reached after their time window: {fit.late.slice(0, 6).map((l) => `${l.name} (about ${clock12(l.at)}, wanted by ${time12(l.windowEnd)})`).join("; ")}{fit.late.length > 6 ? "…" : ""}.</div>}
             {holiday && <div className="alert warn">{dayLabel(date)} is a holiday ({holiday}).</div>}
+            {awayThen && <div className="alert warn" data-time-off-note>{awayThen.words} on {dayLabel(date)} (approved time off){awayThen.left != null ? `: ${lane!.name} has ${awayThen.left} h that day` : ""}.</div>}
             {missed.length > 0 && <div className="alert warn">{missed.length} will be after {missed.length === 1 ? "its" : "their"} due-by date.</div>}
             {windows.length > 0 && <div className="alert warn">{windows.length} already {windows.length === 1 ? "has" : "have"} a later appointment window; this replaces it.</div>}
             {early.length > 0 && (
@@ -944,6 +961,12 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
           </>
         )}
         <div className="stack" style={{ gap: 4 }}>
+          {followed.length > 0 && (
+            <label className="check" data-move-later title="A later one that's on the schedule changes its date; one still waiting keeps waiting, with its window (eligible from, due by) moved. Ones already started or done aren't touched">
+              <input type="checkbox" checked={moveLater} onChange={(e) => setMoveLater(e.target.checked)} /> Also move their later services by as many days
+              <span className="muted"> ({followed.length} of these {followed.length === 1 ? "is" : "are"} part of a package or a recurring series)</span>
+            </label>
+          )}
           {to === "board" && aCrew && <label className="check"><input type="checkbox" checked={makePreferred} onChange={(e) => setMakePreferred(e.target.checked)} /> Make {crewName(aCrew, crews)} the preferred crew for {rows.length === 1 ? "this property" : "these properties"}</label>}
           <label className="check"><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> Notify customers by their preference{toText || toEmail || toCall || toContacts ? ` (${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")})` : to === "board" && !moving.length ? " (nobody's day changes)" : " (none asked for notice)"}</label>
         </div>

@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { bulkTagSchema, cancelReasonSchema, tagSchema } from "@crewdesk/shared";
+import { BULK_TAG_MAX, bulkTagSchema, cancelReasonSchema, tagSchema } from "@crewdesk/shared";
 import { db } from "../db";
 import { cancellationReasons, crmTags, customerCredits, customers, invoices, prepayments, properties, tagEvents } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
@@ -9,6 +9,7 @@ import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { reasonsFor, recordTagChanges } from "../lib/crm";
 import { addSamples } from "../lib/sampleCustomers";
+import { propertyIdsMatching } from "./properties";
 
 const AREA = "customers" as const;
 
@@ -65,6 +66,12 @@ const routes: FastifyPluginAsync = async (app) => {
     const [tag] = await db.select().from(crmTags).where(and(eq(crmTags.id, body.tagId), eq(crmTags.companyId, companyId)));
     if (!tag) throw new HttpError(404, "Tag not found");
     if (tag.archived && body.action === "add") throw new HttpError(400, "That tag is archived");
+    // "All that match" on the Properties list: the list's own search and filters, worked out here.
+    if (body.propertyMatch) {
+      const ids = await propertyIdsMatching(companyId, body.propertyMatch, BULK_TAG_MAX);
+      if (ids.length > BULK_TAG_MAX) throw new HttpError(400, `That's more than ${BULK_TAG_MAX.toLocaleString()} properties. Narrow the list and do it in parts`);
+      body.propertyIds = ids;
+    }
     let changed = 0;
     await db.transaction(async (tx) => {
       for (const [table, ids, key] of [[customers, body.customerIds, "customerId"], [properties, body.propertyIds, "propertyId"]] as const) {
@@ -80,7 +87,7 @@ const routes: FastifyPluginAsync = async (app) => {
         }
       }
     });
-    return { changed };
+    return { changed, of: body.customerIds.length + body.propertyIds.length };
   });
 
   /** Recent tag changes (who, when, how) for a customer or property. */

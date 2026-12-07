@@ -383,7 +383,11 @@ export const bulkTagSchema = z.object({
   action: z.enum(["add", "remove"]),
   customerIds: z.array(z.string().uuid()).max(1000).default([]),
   propertyIds: z.array(z.string().uuid()).max(1000).default([]),
+  /** Instead of ids: every property the Properties list's search and filters match (the list's own query). */
+  propertyMatch: z.record(z.string().max(40), z.string().max(2000)).optional(),
 });
+/** The most properties one bulk tag change covers. */
+export const BULK_TAG_MAX = 5000;
 
 /** How a customer is shown in lists: the company for commercial and HOA accounts, else "First Last". */
 export function customerName(c: { kind?: string | null; firstName?: string | null; lastName?: string | null; companyName?: string | null }): string {

@@ -418,6 +418,8 @@ export const dispatchEditSchema = z.object({
   notify: z.boolean().default(false),
   /** Needed when any are before their eligible-from date: why it's OK. */
   earlyReason: z.preprocess(blankToNull, z.string().trim().max(300).nullable()).optional(),
+  /** Also push the later services that follow each one (its series' later work orders, its package's later rounds) by as many days. */
+  moveLater: z.boolean().default(false),
   /** Back to the waiting list: why. */
   reason: z.enum(BACK_REASONS).optional(),
   note: z.preprocess(blankToNull, z.string().trim().max(300).nullable()).optional(),

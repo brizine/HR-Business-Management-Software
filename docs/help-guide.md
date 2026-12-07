@@ -1325,6 +1325,9 @@ billing; admins change prices).
   **Void** keeps a sent invoice on record with a reason and stops it counting as owed; void its payments first.
 - **Statuses:** Draft, Unpaid, Overdue (past the due date), Partly paid, Paid, Void. The tabs (Open, Overdue, Drafts,
   To mail, Paid, Void, All) and search (invoice number, customer, address, PO) find them; the total due shows at the top.
+  Beside the search are two more filters: **Tag** (invoices whose customer has the tag, or whose property has it)
+  and **Map Code** (the property's; type a code, or **none** for properties without one). They work with the tabs
+  and the search, and the total due follows. **Clear** takes both off.
 - **Customer page:** the account panel (at the right of Customer Info) shows outstanding (red once any is past due),
   uninvoiced, credits and prepayments; the **Invoices** and **Payments & Credits** boxes list theirs (**All payments**
   opens Billing → Payments for them).
@@ -1607,6 +1610,8 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
 
 - **The list:** small tabs with counts (**Total**, **Pending**, **Accepted**, **Declined**, **Changes requested**, **Drafts**,
   and **To mail** for estimates sent on paper, below),
+  the same **Tag** and **Map Code** filters as the invoice list (a tag on the customer or on the property; the
+  property's Map Code, or **none**), which the tab counts follow,
   a search (customer, title or number), and a **Next step** column (send it, waiting for the customer, make a work order
   or invoice). Estimates are numbered from 1000.
 - **Making one:** a title, the customer and service address, the date, **Good until** (after that the customer can't
@@ -2517,6 +2522,14 @@ Customers & billing set them up; managers can see them and work Review Sequence.
     pick the **Automation**, then **Turn off for these** or **Turn on for these**. It asks first, then says how
     many changed, how many already were that way, and how many waiting runs were stopped. Filter by Map Code, a
     tag or the bill-to's tags first to switch a whole group, for example every commercial property.
+  - **Tags for many properties at once:** the same bar has **Add tag ▾** and **Remove tag ▾**. Tick the
+    properties (or **Select all … that match**, up to 5,000), pick the tag, and it goes on (or comes off) every
+    one of them at once. It says how many changed and how many already had it. Each property's tag history shows
+    the change as a bulk one, with who made it. Filter by Map Code first to tag a whole part of town.
+  - **From the map:** on **New Dispatch**, select stops with the checkboxes, by clicking pins, or with the
+    **lasso** around a group of pins, then **Tag properties** in the bottom bar (under **More** when the map is
+    showing). Pick the tag and **Add the tag** or **Take it off**. The tag goes on the properties those stops are
+    at, each once, so it shows on every work order there from then on.
 - **Who is left out:** on Resources → Automations, an automation or sequence that someone has turned off for a
   customer or a property says so under its name: "Off for **3 customers** and **2 properties**". Each number opens
   the Customers or Properties page filtered to exactly those (inactive ones included), which is the quick check
@@ -3049,6 +3062,16 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
     invoiced, are never touched.
   - **Pause…** from a date takes its open work orders from then off and makes no more. **Resume…** makes them
     again from the date you pick, the way it repeats (a series of N makes the ones it still owes).
+  - **Days to skip…** sets the days the work shouldn't be done on: tick **Skip holidays** (your holiday list in
+    Team → Time off → Holidays, on the day each is observed) and add any dates of your own, such as the week a
+    customer is away. Then choose what happens to a work order that lands on one: it **moves to the next working
+    day** (a weekday visit never moves onto a weekend, and two of the series never land on the same day), or it
+    is **left out**. Before you save, the box says what that does to the work orders already made ("2 work orders
+    already made move: Mon May 31 to Tue Jun 1…"). Ones already started, done, skipped or invoiced are never
+    moved. Every work order the series makes later follows the same days off, including the yearly top-up of a
+    series with no end date. The Recurring series box shows **Days off** when there are any.
+  - **A new series** can skip holidays from the start: tick **Skip holidays** under how it repeats. A visit that
+    lands on one is made on the next working day. Add dates of your own afterwards with **Days to skip…**.
   - **Ending soon:** a series whose last work order is within 30 days and that makes no more shows **Ending
     soon** on its work orders and is listed on **My Day** (*Recurring work orders ending soon*), so it can be
     extended in time.
@@ -3098,6 +3121,14 @@ the list, then **Edit work orders** to schedule them.
 - **Workload:** each crew's booked hours for each day of the week (time on site plus the drive on its route)
   against its **hours per day** (set on the crew), with holidays marked. With work orders selected, click a day
   (or a crew's day) to schedule them into it.
+  - **Approved time off counts.** When someone on a crew has approved time off (Team → Time off) on a day, the
+    crew's box for that day says so ("Tad off", or "2 off"; hover for the names) and its day is shorter by their
+    share: a one-person crew whose tech is off has **0 h** that day, a two-person crew with one off has half, and
+    half a day off counts as half of that. Anything booked against a day with no hours shows red. Time off
+    that's only been asked for, not approved, doesn't count. Crews with no people listed on them (Crews →
+    Members) can't be matched to time off, so add the crew's people there.
+  - **Edit work orders** warns as well: pick a crew and a day when one of them is off and it says who, and how
+    many hours the crew has that day.
 - **The list:** **Columns** picks and orders them: drag a column's name up or down to move it, **✕** hides it
   (Property stays first; **Reset** puts back service, MC,
   eligible from, due by, est. hours, sq ft, price and badges); click a heading to sort. The top row totals what's
@@ -3134,7 +3165,8 @@ the list, then **Edit work orders** to schedule them.
   (left empty, each keeps its own) and **route order** (**Optimize into the route**, **Add to the end**, or **Keep
   the current order**). It shows what it adds to that crew's day ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue
   Nov 24: 5.3 of 8 h") and warns about holidays, missed windows, anyone reached after their time window, and
-  ones that aren't eligible yet (those need a reason). Options: **Make the crew the preferred crew** for those
+  ones that aren't eligible yet (those need a reason). Options: **Also move their later services by as many
+  days** (below), **Make the crew the preferred crew** for those
   properties, and **Notify customers by their preference** (a text or an email to those who want one; the ones
   to call are listed for you). A property's contacts who are ticked to receive its service notifications, such
   as a tenant, are told as well, and counted beside the box. The crew's people are put on any work order with
@@ -3409,6 +3441,18 @@ map. It shows work orders and to-dos.
   shows them too ("Property: Dog in yard, Locked gate").
 - **Select** rows with the checkboxes, pins by clicking, or many pins with the **lasso** on the map. The bottom bar
   then offers the same actions for all of them. With nothing selected it shows the day's totals.
+- **Also move their later services.** In **Edit work orders**, when a work order that's part of a recurring
+  series or a package is given another day, a tick box offers to push what follows it by as many days, so the
+  spacing between visits stays. What follows: in a series, its later work orders (the ones it hasn't made yet
+  follow too); on a package, that property's later rounds. A later one that's already on the schedule changes
+  its date; one still on the waiting list keeps waiting, with its **eligible from** and **due by** dates moved.
+  For a round that was waiting and is scheduled **past the end of its window**, the later rounds move by the
+  days it is late; scheduled inside its window, nothing needs to move. Work orders already started or done are
+  never touched, and ones you move by hand in the same change go where you put them. Afterwards it says how
+  many later services moved. Without the tick only the ones you selected move, as before.
+  - **On one work order:** editing a package round's work order and giving it another day shows **Also move
+    this package's later rounds by as many days** above Save. (A recurring series has its own choice there:
+    just this one, or this one and the later ones.)
 - **Route stops** (or **Assign**) builds a route from the selected events: drag the stops into order or use the
   arrows, pick where it starts and ends (the company address, a person's home, a custom address or a spot on the
   map), set the start time and how arrival times are shown, **Optimize** or **Reverse**, then **Save**. **Save and

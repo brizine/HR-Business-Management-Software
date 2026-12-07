@@ -139,7 +139,8 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
   const [waitlist, setWaitlist] = useState(false);
   const [menu, setMenu] = useState<{ what: "mode" | "date" | "filter" | "columns" | "view" | "print" | "color" | "status" | "more" | "card"; at: Anchor } | null>(null);
   const [eventMenu, setEventMenu] = useState<{ key: string; at: { x: number; y: number; w?: number; h?: number }; withView?: boolean } | null>(null);
-  const [dialog, setDialog] = useState<null | { kind: "assign" | "reschedule" | "waitlist" | "delete" | "skip" | "unroute" | "discard" | "assignAll" | "future" | "settings"; keys: string[] } | { kind: "print"; what: PrintKind } | { kind: "text" | "email"; customerIds: string[]; audience: string }>(null);
+  const [dialog, setDialog] = useState<null | { kind: "assign" | "reschedule" | "waitlist" | "delete" | "skip" | "unroute" | "discard" | "assignAll" | "future" | "settings"; keys: string[] } | { kind: "print"; what: PrintKind } | { kind: "text" | "email"; customerIds: string[]; audience: string } | { kind: "tag"; propertyIds: string[]; stops: number }>(null);
+  const [tagPick, setTagPick] = useState("");
   const [lasso, setLasso] = useState(false);
   const [areasOpen, setAreasOpen] = useState(false);
   const [drawing, setDrawing] = useState<[number, number][] | null>(null);
@@ -521,11 +522,24 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
   const totals = (events: DEvent[]) => ({ tracked: events.reduce((s, e) => s + e.trackedSeconds, 0), hours: events.reduce((s, e) => s + eventHours(e), 0), cents: events.reduce((s, e) => s + (e.totalCents ?? 0), 0), priced: events.some((e) => e.totalCents != null) });
   const foot = totals(picked.length ? picked : shown);
   const anyDone = picked.some((e) => e.status === "completed");
+  // The properties the selected stops are at (each once): for tagging them from the list or the map's pins.
+  const pickedProperties = [...new Set(picked.map((e) => e.propertyId).filter((x): x is string => !!x))];
+  const tagProperties = async (action: "add" | "remove") => {
+    if (dialog?.kind !== "tag" || !tagPick) return;
+    const t = tags.find((x) => x.id === tagPick);
+    const ids = dialog.propertyIds;
+    setDialog(null);
+    await act(async () => {
+      const r = await api<{ changed: number; of: number }>("/crm/tags/apply", { body: { tagId: tagPick, action, propertyIds: ids } });
+      toast(`${action === "add" ? "Tagged" : "Took"} "${t?.name ?? "the tag"}" ${action === "add" ? "on" : "off"} ${r.changed} ${r.changed === 1 ? "property" : "properties"}${r.of - r.changed > 0 ? ` (${r.of - r.changed} already ${action === "add" ? "had it" : "didn't have it"})` : ""}`);
+    });
+  };
   const bulk: { label: string; icon: string; onClick: () => void; disabled?: boolean; hint?: string; danger?: boolean }[] = [
     { label: "Contact customer", icon: "message", onClick: () => contact(picked, canText ? "text" : "email") },
     { label: "Unassign", icon: "users", onClick: () => void act(() => dispatchApi.assign(picked.map((e) => e.key), {}), `${picked.length} event${picked.length === 1 ? "" : "s"} unassigned`) },
     { label: "Reschedule", icon: "calendar", disabled: anyDone, hint: anyDone ? "Completed events can't be rescheduled; take them out of the selection" : undefined, onClick: () => setDialog({ kind: "reschedule", keys: picked.map((e) => e.key) }) },
     { label: "Duplicate", icon: "copy", onClick: () => void act(() => dispatchApi.duplicate(picked.map((e) => e.key)), `${picked.length} event${picked.length === 1 ? "" : "s"} duplicated`) },
+    { label: "Tag properties", icon: "pin", disabled: !pickedProperties.length, hint: pickedProperties.length ? "Put a tag on, or take one off, the properties these stops are at" : "None of these has a property", onClick: () => { setTagPick(""); setDialog({ kind: "tag", propertyIds: pickedProperties, stops: picked.length }); } },
     { label: "Move to waitlist", icon: "hourglass", onClick: () => setDialog({ kind: "waitlist", keys: picked.map((e) => e.key) }) },
     { label: "Delete", icon: "trash", danger: true, onClick: () => setDialog({ kind: "delete", keys: picked.map((e) => e.key) }) },
   ];
@@ -684,6 +698,22 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
         <p>{dialogEvents.length === 1 ? "This stop comes" : `These ${dialogEvents.length} stops come`} off the route and show 00. The stops left on it renumber from 01. Nothing is deleted, and dates, crews and statuses don't change.</p>
         <label className="dx-check-line"><Check checked={prefs.skipUnrouteAsk} label="Don't show again" onChange={(v) => setPrefs({ skipUnrouteAsk: v })} /> Don't show again</label>
       </ConfirmDialog>}
+      {dialog?.kind === "tag" && (
+        <Dialog title="Tag Properties" onClose={() => setDialog(null)} footer={<>
+          <button type="button" className="dx-btn" onClick={() => setDialog(null)}>Cancel</button>
+          <button type="button" className="dx-btn" disabled={!tagPick} onClick={() => void tagProperties("remove")}>Take it off</button>
+          <button type="button" className="dx-btn dark" disabled={!tagPick || !!tags.find((t) => t.id === tagPick)?.archived} onClick={() => void tagProperties("add")}>Add the tag</button>
+        </>}>
+          <p>{dialog.stops === 1 ? "This stop is" : `These ${dialog.stops} stops are`} at {dialog.propertyIds.length} {dialog.propertyIds.length === 1 ? "property" : "properties"}. The tag goes on the property itself, so it shows on every work order there, now and later.</p>
+          <label className="dx-field col">Tag
+            <select className="dx-input" value={tagPick} onChange={(e) => setTagPick(e.target.value)} aria-label="Tag">
+              <option value="">Pick a tag…</option>
+              {tags.map((t) => <option key={t.id} value={t.id}>{t.name}{t.archived ? " (archived: can only be taken off)" : ""}</option>)}
+            </select>
+          </label>
+          {!tags.length && <p className="dx-muted">No tags yet. Add them in Settings → Customers.</p>}
+        </Dialog>
+      )}
       {dialog?.kind === "discard" && <Dialog title="Discard Route Changes?" onClose={() => setDialog(null)} footer={<><button type="button" className="dx-btn" onClick={() => setDialog(null)}>Stay on this page</button><button type="button" className="dx-btn danger" onClick={() => { setDialog(null); route.exit(); }}>Discard changes</button></>}>
         <p>You have unsaved changes to this route. Leaving now discards them — use “Save order” first to keep them.</p>
       </Dialog>}

@@ -129,6 +129,10 @@ const visitFields = z.object({
    * repeatEvery / repeatUnit / repeatUntil above.
    */
   rule: todoRuleSchema.nullable().optional(),
+  /** A series' days off (see seriesSkipSchema). */
+  skipDates: z.array(isoDate).max(120).optional(),
+  skipHolidays: z.boolean().optional(),
+  skipMove: z.boolean().optional(),
   // The waiting list window: eligible from, due by, minimum days since the last service, priority, appointment window.
   ...waitWindowFields,
 });
@@ -163,7 +167,7 @@ function checkVisit(v: Partial<VisitFields>, ctx: z.RefinementCtx) {
 export const visitSchema = visitFields.superRefine(checkVisit);
 export type VisitInput = z.infer<typeof visitSchema>;
 /** Editing one work order (or this and later ones): no new series; no date puts it on the waitlist. */
-export const visitUpdateSchema = visitFields.omit({ scheduling: true, repeatEvery: true, repeatUnit: true, repeatUntil: true, offMonths: true, rule: true })
+export const visitUpdateSchema = visitFields.omit({ scheduling: true, repeatEvery: true, repeatUnit: true, repeatUntil: true, offMonths: true, rule: true, skipDates: true, skipHolidays: true, skipMove: true })
   .superRefine((v, ctx) => checkVisit({ ...v, scheduling: v.date ? "single" : "waitlist" }, ctx));
 export type VisitUpdate = z.infer<typeof visitUpdateSchema>;
 
@@ -328,6 +332,50 @@ export const visitSeriesChangeSchema = z.object({
 });
 export type VisitSeriesChange = z.infer<typeof visitSeriesChangeSchema>;
 export const visitSeriesDateSchema = z.object({ from: isoDate });
+
+/**
+ * The days a series doesn't work: dates the office picks (the customer is away, the yard is being dug up) and, when
+ * ticked, the company's holidays. A work order that lands on one moves to the next working day, or is left out.
+ */
+export const SERIES_SKIP_DATES_MAX = 120;
+export const seriesSkipSchema = z.object({
+  skipDates: z.array(isoDate).max(SERIES_SKIP_DATES_MAX, `Up to ${SERIES_SKIP_DATES_MAX} dates`).default([]),
+  skipHolidays: z.boolean().default(false),
+  /** Lands on one: moved to the next working day (true), or left out (false). */
+  skipMove: z.boolean().default(true),
+});
+export type SeriesSkips = z.infer<typeof seriesSkipSchema>;
+const isWeekend = (d: string) => { const n = new Date(`${d}T12:00:00Z`).getUTCDay(); return n === 0 || n === 6; };
+/**
+ * A series' dates with its skipped days dealt with. A date that's blocked is moved to the next day that isn't
+ * (and isn't already one of the series' dates; a weekday visit doesn't move onto a weekend), or left out when the
+ * series says so or no day within two weeks is free. `taken`: dates the series already has work orders on.
+ */
+export function applySeriesSkips(dates: readonly string[], blocked: (d: string) => boolean, move: boolean, taken: Iterable<string> = []) {
+  const used = new Set<string>([...taken, ...dates.filter((d) => !blocked(d))]);
+  const out: string[] = [], moved: { from: string; to: string }[] = [], dropped: string[] = [];
+  for (const d of dates) {
+    if (!blocked(d)) { out.push(d); continue; }
+    let to: string | null = null;
+    if (move) {
+      for (let i = 1; i <= 14; i++) {
+        const c = plusDays(d, i);
+        if (blocked(c) || used.has(c) || (!isWeekend(d) && isWeekend(c))) continue;
+        to = c;
+        break;
+      }
+    }
+    if (to) { used.add(to); out.push(to); moved.push({ from: d, to }); } else dropped.push(d);
+  }
+  return { dates: out.sort(), moved, dropped };
+}
+/** "Skips holidays and 2 dates; a visit that lands on one moves to the next working day". Nothing when it skips nothing. */
+export function describeSeriesSkips(s: { skipDates?: readonly string[] | null; skipHolidays?: boolean | null; skipMove?: boolean | null }): string {
+  const n = s.skipDates?.length ?? 0;
+  const what = [s.skipHolidays ? "holidays" : "", n ? `${n} date${n === 1 ? "" : "s"}` : ""].filter(Boolean);
+  if (!what.length) return "";
+  return `Skips ${what.join(" and ")}; a visit that lands on one ${s.skipMove === false ? "is left out" : "moves to the next working day"}`;
+}
 
 /** What each new work order in a series copies: its details, line items, people and visit forms. */
 export interface VisitTemplate {

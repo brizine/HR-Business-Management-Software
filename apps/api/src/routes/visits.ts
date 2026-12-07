@@ -10,7 +10,7 @@ import {
   INACTIVE_STATUSES, PHOTO_LABELS, VISIT_FILES_MAX, VISIT_STATUS_LABELS, distanceMeters, fieldNoteSchema, isPhotoLabel, contactWays, customerName, eventKey, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
   cleanFormAnswers, cleanFormSignatures, formAnswersSchema, formChanges, formFields, isImageType, isSigned, missingRequired,
   visitCompleteSchema, visitLineHours, visitNumber, visitSchema, visitSkipSchema, visitTotal, visitUpdateSchema,
-  describeVisitRule, legacyVisitRule, normalizeRule, seriesDates, visitSeriesChangeSchema, visitSeriesDateSchema, type VisitTemplate,
+  describeVisitRule, legacyVisitRule, normalizeRule, seriesDates, seriesSkipSchema, visitSeriesChangeSchema, visitSeriesDateSchema, type VisitTemplate,
   areaNames, asTreatedArea, lineAreaValues, techNoteSchema, withAreaNote, type TechNoteInput,
   visitSetAside, type VisitStatus, type VisitUpdate,
 } from "@crewdesk/shared";
@@ -36,7 +36,9 @@ import { createApplicationRecord, voidApplicationRecords } from "../lib/chemical
 import { chemicalOptions, snapshotFromTech } from "../lib/techChemicals";
 import { except, notify } from "../lib/notify";
 import { weatherAfterComplete } from "../lib/weather";
-import { changeSeries, createSeriesRow, customerSeries, pauseSeries, resumeSeries, seriesEdited, seriesInfo, seriesStopped } from "../lib/visitSeries";
+import { refreshRoutes, unrouteIn } from "../lib/dispatch";
+import { moveLaterServices, movedBy } from "../lib/laterServices";
+import { changeSeries, createSeriesRow, customerSeries, pauseSeries, resumeSeries, seriesEdited, seriesInfo, seriesStopped, setSeriesSkips, skipAdjusted } from "../lib/visitSeries";
 import { agreementsById, checkLevelLink, hasBillableSql, isCovered } from "../lib/levelBilling";
 
 type Visit = typeof visits.$inferSelect;
@@ -428,6 +430,16 @@ const routes: FastifyPluginAsync = async (app) => {
     requireManager(req);
     return changeSeries(req.user.companyId, seriesUuid(req.params.seriesId), parse(visitSeriesChangeSchema, req.body), { apply: true, me: req.user.sub });
   });
+  /** What setting these days off would do to the work orders already made (moved, taken off). Changes nothing. */
+  app.post<{ Params: { seriesId: string } }>("/series/:seriesId/skips/check", async (req) => {
+    requireManager(req);
+    return setSeriesSkips(req.user.companyId, seriesUuid(req.params.seriesId), parse(seriesSkipSchema, req.body), { apply: false });
+  });
+  /** The days the series doesn't work: dates picked, and holidays. Open work orders already on one move or come off. */
+  app.put<{ Params: { seriesId: string } }>("/series/:seriesId/skips", async (req) => {
+    requireManager(req);
+    return setSeriesSkips(req.user.companyId, seriesUuid(req.params.seriesId), parse(seriesSkipSchema, req.body), { apply: true });
+  });
   app.post<{ Params: { seriesId: string } }>("/series/:seriesId/pause", async (req) => {
     requireManager(req);
     return pauseSeries(req.user.companyId, seriesUuid(req.params.seriesId), parse(visitSeriesDateSchema, req.body).from);
@@ -449,8 +461,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const forms = await formsFor(companyId, body.formIds ?? await autoFormIds(companyId, body.lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x)));
     // A series: its rule (or the older every-N-units repeat as one), and its dates.
     const rule = body.scheduling === "repeat" ? normalizeRule(body.date!, body.rule ?? legacyVisitRule(body.date!, body.repeatUnit, body.repeatEvery, body.repeatUntil)) : null;
-    const dates: (string | null)[] = body.scheduling === "waitlist" ? [null] : rule ? seriesDates(body.date!, rule, body.offMonths) : [body.date!];
-    if (!dates.length) throw new HttpError(400, "Every date in that series falls in the off-season");
+    // A series' days off (chosen dates, holidays): a work order that lands on one moves to the next working day, or is left out.
+    const skips = rule && (body.skipDates?.length || body.skipHolidays) ? { skipDates: body.skipDates ?? [], skipHolidays: !!body.skipHolidays, skipMove: body.skipMove ?? true } : null;
+    const ruleDates = rule ? seriesDates(body.date!, rule, body.offMonths) : [];
+    const dates: (string | null)[] = body.scheduling === "waitlist" ? [null] : rule ? (await skipAdjusted(db, companyId, skips, ruleDates)).dates : [body.date!];
+    if (!dates.length) throw new HttpError(400, skips && ruleDates.length ? "Every date in that series is one it skips" : "Every date in that series falls in the off-season");
     // A rule that makes one work order now (no end date, the next one a year off) is still a series.
     const series = !!rule && (dates.length > 1 || rule.end === "never");
     const label = rule ? describeVisitRule(body.date!, rule, body.offMonths) : null;
@@ -481,7 +496,7 @@ const routes: FastifyPluginAsync = async (app) => {
           lines: body.lines.map((l) => ({ serviceTypeId: l.serviceTypeId ?? null, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours ?? null, unitPriceCents: l.unitPriceCents, taxRate: l.taxRate ?? 0, ...lineAreaValues(l), treatedArea: asTreatedArea(l.treatedArea) })),
           assigneeIds: crew, formIds: forms.map((f) => f.id),
         };
-        await createSeriesRow(tx, { companyId, seriesId, customerId: body.customerId, start: body.date!, rule: rule!, offMonths: body.offMonths, dates: dates as string[], template, label: label! });
+        await createSeriesRow(tx, { companyId, seriesId, customerId: body.customerId, start: body.date!, rule: rule!, offMonths: body.offMonths, dates: ruleDates.length ? ruleDates : (dates as string[]), template, label: label!, skips });
       }
       const ls = rows.flatMap((v) => lineRows(v.id, body));
       if (ls.length) await tx.insert(visitLines).values(ls);
@@ -518,6 +533,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const before = new Set((await db.select({ id: visitAssignees.employeeId }).from(visitAssignees).where(eq(visitAssignees.visitId, v.id))).map((r) => r.id));
     const shift = v.date && body.date ? Math.round((Date.parse(body.date) - Date.parse(v.date)) / 86_400_000) : 0;
     const custom = await updatedCustom(companyId, "workorder", (req.body as { custom?: unknown })?.custom, v.custom);
+    let laterMoved = 0, laterRoutes: string[] = [];
     const targets = req.query.applyTo === "following" && v.seriesId && v.date
       ? await db.select().from(visits).where(and(eq(visits.seriesId, v.seriesId), eq(visits.companyId, companyId), gte(visits.date, v.date), or(inArray(visits.status, ["open", "on_site"]), eq(visits.id, v.id))))
       : [v];
@@ -538,14 +554,21 @@ const routes: FastifyPluginAsync = async (app) => {
       if (forms) await syncVisitForms(tx, companyId, targets.map((t) => t.id), forms);
       // "This and later": the work orders the series makes from now on copy this change (and a moved date).
       if (req.query.applyTo === "following" && v.seriesId && v.date && body.date) await seriesEdited(tx, companyId, v.seriesId, v.id, shift);
+      // A package round moved, with "also move its later rounds": they're pushed by as many days (or their windows are, while they wait).
+      if (req.query.applyTo === "following" && !v.seriesId && v.propertyPackageId && body.date) {
+        const pushed = await moveLaterServices(tx, companyId, [{ id: v.id, seriesId: null, propertyPackageId: v.propertyPackageId, ref: v.date ?? v.releaseOn ?? v.dueBy, days: movedBy(v, body.date) }]);
+        laterMoved = pushed.moved.length;
+        if (pushed.dated.length) laterRoutes = (await unrouteIn(tx, { visitIds: pushed.dated })).routeIds;
+      }
     });
+    if (laterRoutes.length) await refreshRoutes(companyId, laterRoutes);
     const [after] = await db.select().from(visits).where(eq(visits.id, v.id));
     notify(companyId, except(crew.filter((id) => !before.has(id)), me), {
       category: "workorders", title: `New work order: ${after.title}`,
       body: (await whenWhere(after)) + (targets.length > 1 ? ` · and ${targets.length - 1} later` : ""), link: { screen: "workorder", id: after.id },
     });
     const [shown] = await presentVisits(req, [after]);
-    return { ...shown, changed: targets.length };
+    return { ...shown, changed: targets.length, laterMoved };
   });
 
   /** The plan kept at Arrived goes when the arrival does. */
