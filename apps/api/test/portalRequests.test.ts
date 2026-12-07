@@ -209,6 +209,8 @@ describe("Something isn't right since my last visit", () => {
     expect(r).toMatchObject({ retreatVisitId: ID.weeds, canList: true, services: [], retreat: { visitId: ID.weeds, what: "Weed control", doneOn: plus(today, -10), daysAgo: 10, guaranteed: true, days: 30 } });
     const note = (await db.execute<{ body: string }>(sql`select body from customer_notes where customer_id = ${ID.tom} order by created_at desc limit 1`)).rows[0].body;
     expect(note).toMatch(/^Customer portal: says something isn't right since their last service\.\nAbout: Weed control, done [A-Z][a-z]{2}, [A-Z][a-z]{2} \d+ \(10 days ago, inside the 30-day guarantee\)\.\n"Dandelions are back along the driveway\."\nAddress: 1 Rental Rd, Norman, OK 73069\. \(They're a resident there, not the one who pays\.\)$/);
+    // The office is told in the background: wait for that before looking.
+    await flushNotifications();
     const told = ((await call("GET", "/notifications", "office")).body.items as any[]).find((i) => i.title === "Portal: a customer says something isn't right");
     expect(told.body).toMatch(/^Tom Tenant, 1 Rental Rd/);
     expect((await page(ID.tomCookie)).asked[0]).toMatchObject({ retreat: true, status: "Received" });
@@ -242,6 +244,7 @@ describe("Straight onto the waiting list (the office's choice, off as it starts)
     const r = await row(plain.body.id);
     expect(r).toMatchObject({ status: "new", canList: false, workOrder: { status: "open", date: null } });
     expect((await call("GET", `/visits/${r.workOrder.id}`, "office")).body).toMatchObject({ title: "Core Aeration", totalCents: 8000, date: null, customerId: ID.lana });
+    await flushNotifications();
     const told = ((await call("GET", "/notifications", "office")).body.items as any[]).find((i) => i.title === "Portal: a customer asked for a service" && /It's on the waiting list\.$/.test(i.body));
     expect(told).toBeTruthy();
     expect((await page(ID.lanaCookie)).asked[0]).toMatchObject({ id: plain.body.id, status: "On our list to be scheduled" });
