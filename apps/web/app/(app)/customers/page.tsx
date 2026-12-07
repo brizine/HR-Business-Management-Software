@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { CUSTOMER_PAGE_SIZES, DEFAULT_CUSTOMER_COLUMNS, cancelEffectsText, describeFilter, filterField, parseCustomerFilters, type CustomerFilter } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -10,7 +10,7 @@ import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { useCustomFields } from "@/components/custom-fields";
 import {
-  BUILT_IN_VIEWS, Cell, ColumnPicker, CrmTabs, FilterChips, FilterEditor, Popover, allColumns, cellText, readLocal, writeLocal, type Col, type ListView,
+  BUILT_IN_VIEWS, Cell, ColumnPicker, CrmTabs, FilterChips, FilterEditor, Popover, allColumns, automationNamer, cellText, readLocal, useAutomationNames, writeLocal, type Col, type ListView,
 } from "@/components/customer-list";
 import { CopyPhones, EmailComposer } from "@/components/customer-messages";
 import { BulkText } from "@/components/texting";
@@ -38,15 +38,21 @@ function Customers() {
   // The view lives in the address.
   const status = params.get("status") ?? "active";
   const filters = useMemo(() => parseCustomerFilters(params.get("f")), [params]);
+  const automationName = automationNamer(useAutomationNames(filters.some((r) => r.f === "automationOff")));
   const sort = params.get("sort") ?? "name";
   const dir = (params.get("dir") === "desc" ? "desc" : "asc") as "asc" | "desc";
   const size = SIZES.includes(Number(params.get("size")) as never) ? Number(params.get("size")) : 50;
   const page = Math.max(1, Number(params.get("page")) || 1);
   const [q, setQ] = useState(params.get("q") ?? "");
+  // The address as it is, or is about to be. Each change starts from this, not from the copy a waiting timer
+  // was given: a quick search typed just before a filter or a tab is clicked must not undo that click.
+  const live = useRef(params.toString());
+  useEffect(() => { live.current = params.toString(); }, [params]);
   const setView = (patch: Record<string, string | null>, keepPage = false) => {
-    const u = new URLSearchParams(params.toString());
+    const u = new URLSearchParams(live.current);
     for (const [k, v] of Object.entries(patch)) { if (v === null || v === "") u.delete(k); else u.set(k, v); }
     if (!keepPage) u.delete("page");
+    live.current = u.toString();
     router.replace(`/customers${u.toString() ? `?${u}` : ""}`, { scroll: false });
   };
   const setFilters = (f: CustomerFilter[]) => setView({ f: f.length ? JSON.stringify(f) : null });
@@ -131,7 +137,7 @@ function Customers() {
     const tab = TABS.find(([k]) => k === status)?.[1] ?? "All";
     const tagName = (id: string) => tags.find((t) => t.id === id)?.name ?? "a removed tag";
     const serviceName = (id: string) => services.find((x) => x.id === id)?.name ?? "a removed service";
-    const parts = [tab, ...filters.map((r) => describeFilter(r, { field: filterField(r.f, custom), tagName, serviceName }))];
+    const parts = [tab, ...filters.map((r) => describeFilter(r, { field: filterField(r.f, custom), tagName, serviceName, automationName }))];
     if (params.get("q")) parts.push(`search "${params.get("q")}"`);
     return parts.join(" · ").slice(0, 300);
   })();

@@ -12,7 +12,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import {
-  ConfirmDialog, CondParam, Field, HwToggle, IconButton, PLEASE, Pager, PickOne, RetryRules, TagBox, PreferredNote, TemplateSelect, TextHours, TriggerNote, TriggerSelect, actionOf, blankCond, hwDate,
+  ConfirmDialog, CondParam, Field, HwToggle, IconButton, LeftOut, PLEASE, Pager, PickOne, RetryRules, TagBox, PreferredNote, TemplateSelect, TextHours, TriggerNote, TriggerSelect, actionOf, blankCond, hwDate,
   useAutomationOptions, type Automation, type Options,
 } from "@/components/automation-bits";
 
@@ -120,9 +120,9 @@ function ColumnChooser({ all, cols }: { all: readonly Column[]; cols: ReturnType
 }
 
 /** The table Homeworks shows: Id, On - Off, name, trigger, run time, action, sub action, Review, Notes, Tags, Actions. */
-function AutomationTable({ rows, all, storeKey, isOn, onToggle, onReview, onDelete, canEdit, busy, note }: {
+function AutomationTable({ rows, all, storeKey, isOn, onToggle, onReview, onDelete, canEdit, busy, note, leftOut }: {
   rows: Automation[]; all: readonly Column[]; storeKey: string; isOn: (a: Automation) => boolean; onToggle: (a: Automation, on: boolean) => void; onReview?: (a: Automation, review: boolean) => void;
-  onDelete?: (a: Automation) => void; canEdit: boolean; busy: boolean; note?: (a: Automation) => string | null;
+  onDelete?: (a: Automation) => void; canEdit: boolean; busy: boolean; note?: (a: Automation) => string | null; /** Say under each name how many customers and properties have it turned off (the main list). */ leftOut?: boolean;
 }) {
   const cols = useColumns(storeKey, all);
   const has = (c: Column) => cols.shown.includes(c);
@@ -141,7 +141,7 @@ function AutomationTable({ rows, all, storeKey, isOn, onToggle, onReview, onDele
                 <tr key={a.id}>
                   {has("Id") && <td>{a.number}</td>}
                   {has("On - Off") && <td><HwToggle on={isOn(a)} disabled={!canEdit || busy} label={`${a.name}: on or off`} onChange={(on) => onToggle(a, on)} /></td>}
-                  {has("Automation Name") && <td className="c-name">{a.name}{why && <div className="hw-row-note">{why}</div>}</td>}
+                  {has("Automation Name") && <td className="c-name">{a.name}{why && <div className="hw-row-note">{why}</div>}{leftOut && <LeftOut a={a} />}</td>}
                   {has("Trigger Condition") && <td>{triggerLabel(r.trigger, "simple")}</td>}
                   {has("Run Time") && <td>{r.runTimeText}</td>}
                   {has("Action") && <td>{actionLabel(d.action.action, true)}</td>}
@@ -199,7 +199,7 @@ export function AutomationsTab({ edit, isNew }: { edit: string | null; isNew: bo
       <FilterCard onFilter={setFilters} newHref={admin ? "/automations?tab=automations&new=1" : null} />
       <ErrorBox error={list.error ?? error} />
       {list.data ? (
-        <AutomationTable rows={rows} all={COLUMNS} storeKey="crewdesk.automations.columns" canEdit={admin} busy={busy} isOn={(a) => a.enabled} note={(a) => (a.enabled ? null : refused[a.id] ?? null)}
+        <AutomationTable rows={rows} all={COLUMNS} storeKey="crewdesk.automations.columns" canEdit={admin} busy={busy} isOn={(a) => a.enabled} leftOut note={(a) => (a.enabled ? null : refused[a.id] ?? null)}
           onToggle={(a, on) => run(async () => {
             try { await api(`/automations/${a.id}/enabled`, { body: { enabled: on } }); setRefused(({ [a.id]: _gone, ...rest }) => rest); }
             catch (e) { setRefused((r) => ({ ...r, [a.id]: (e as Error).message })); }

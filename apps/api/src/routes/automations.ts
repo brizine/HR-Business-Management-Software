@@ -159,14 +159,30 @@ const routes: FastifyPluginAsync = async (app) => {
     const inReview = await db.select({ id: automationSteps.automationId, n: sql<number>`count(*)::int` }).from(automationSteps)
       .where(and(eq(automationSteps.companyId, companyId), eq(automationSteps.status, "review"))).groupBy(automationSteps.automationId);
     const of = (id: string, status: string) => runs.find((c) => c.id === id && c.status === status)?.n ?? 0;
+    // How many customers and properties have each one turned off of their own (their page → Automations).
+    const leftOut = async (table: "customers" | "properties") => new Map((await db.execute<{ id: string; n: number }>(
+      sql`select x.id, count(*)::int as n from ${sql.raw(table)} t, unnest(t.automation_off_ids) as x(id) where t.company_id = ${companyId} group by x.id`)).rows.map((r) => [r.id, Number(r.n)]));
+    const [offCustomers, offProperties] = [await leftOut("customers"), await leftOut("properties")];
     return {
       review: await reviewCount(companyId),
       automations: list.map((a) => {
         const mine = runs.filter((r) => r.id === a.id && r.last);
         const lastAt = mine.length ? new Date(Math.max(...mine.map((r) => new Date(r.last!).getTime()))) : null;
-        return view(a, { running: of(a.id, "running"), review: inReview.find((r) => r.id === a.id)?.n ?? 0, done: of(a.id, "done"), skipped: of(a.id, "skipped"), lastAt });
+        return {
+          ...view(a, { running: of(a.id, "running"), review: inReview.find((r) => r.id === a.id)?.n ?? 0, done: of(a.id, "done"), skipped: of(a.id, "skipped"), lastAt }),
+          offFor: { customers: offCustomers.get(a.id) ?? 0, properties: offProperties.get(a.id) ?? 0 },
+        };
       }),
     };
+  });
+
+  /** The automations by name, for the "Automation turned off" filters on the Customers and Properties pages. `property`: it can be about one property. */
+  app.get("/names", async (req) => {
+    const { companyId } = req.user;
+    await ensureSystemAutomations(companyId);
+    const list = await db.select({ id: automations.id, name: automations.name, kind: automations.kind, enabled: automations.enabled, def: automations.def }).from(automations)
+      .where(eq(automations.companyId, companyId)).orderBy(sql`lower(${automations.name})`, asc(automations.number));
+    return list.map(({ def, ...a }) => ({ ...a, property: automationHasProperty(def) }));
   });
 
   /** What the editor picks from: templates, tags, to-do categories, services, people and automations. */
@@ -256,7 +272,12 @@ const routes: FastifyPluginAsync = async (app) => {
     const callers = (await db.select({ name: automations.name, def: automations.def }).from(automations).where(eq(automations.companyId, companyId)))
       .filter((x) => x.def.kind === "simple" && x.def.subAction === "run_automation" && x.def.subAutomationId === a.id);
     if (callers.length) throw new HttpError(400, `${callers.map((c) => `"${c.name}"`).join(", ")} run${callers.length === 1 ? "s" : ""} it next. Change ${callers.length === 1 ? "that" : "those"} first`);
-    await db.delete(automations).where(eq(automations.id, a.id));
+    await db.transaction(async (tx) => {
+      await tx.delete(automations).where(eq(automations.id, a.id));
+      // Nobody is left out of something that's gone.
+      await tx.update(customers).set({ automationOffIds: sql`array_remove(${customers.automationOffIds}, ${a.id}::uuid)` }).where(and(eq(customers.companyId, companyId), sql`${a.id}::uuid = any(${customers.automationOffIds})`));
+      await tx.update(properties).set({ automationOffIds: sql`array_remove(${properties.automationOffIds}, ${a.id}::uuid)` }).where(and(eq(properties.companyId, companyId), sql`${a.id}::uuid = any(${properties.automationOffIds})`));
+    });
     return { ok: true };
   });
 

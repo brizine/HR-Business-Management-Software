@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
 import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
 import { CustomerPicker, PropertyFields, TagChips, TagFilter, propertyBody, propertyFormValue, tagQuery, useTags, type TagFilterState } from "@/components/customers";
-import { CrmTabs } from "@/components/customer-list";
+import { CrmTabs, useAutomationNames } from "@/components/customer-list";
 
 export default function Properties() {
   const router = useRouter();
@@ -20,15 +20,26 @@ export default function Properties() {
   const mapCodeList = useApi<{ codes: { code: string; name: string | null }[] }>("/map-codes/summary");
   const [tagFilter, setTagFilter] = useState<TagFilterState>({ all: [], not: [] });
   const [customerTags, setCustomerTags] = useState<TagFilterState>({ all: [], not: [] });
+  // An automation turned off here (its Automations card), or not: one automation, or any.
+  const [auto, setAuto] = useState("");
+  const [autoIs, setAutoIs] = useState<"off" | "on">("off");
+  const automations = useAutomationNames(true).filter((a) => a.property);
+  // From Resources → Automations ("Off for 2 properties"): the list opens already filtered.
+  useEffect(() => {
+    const u = new URL(window.location.href);
+    const off = u.searchParams.get("automationOff"), on = u.searchParams.get("automationOn");
+    if (off || on) { setAuto((off || on)!); setAutoIs(off ? "off" : "on"); }
+    if (["active", "cancelled", "all"].includes(u.searchParams.get("status") ?? "")) setStatus(u.searchParams.get("status")!);
+  }, []);
   const [adding, setAdding] = useState(false);
   useNewForm(() => setAdding(true));
   useEffect(() => { const t = setTimeout(() => setQuery(q), 250); return () => clearTimeout(t); }, [q]);
   const params = [
     `status=${status}`, ...(query.trim() ? [`q=${encodeURIComponent(query.trim())}`] : []), ...(mapCode.trim() ? [`mapCode=${encodeURIComponent(mapCode.trim())}`] : []),
-    ...tagQuery(tagFilter), ...tagQuery(customerTags, "customer"),
+    ...tagQuery(tagFilter), ...tagQuery(customerTags, "customer"), ...(auto ? [`${autoIs === "off" ? "automationOff" : "automationOn"}=${encodeURIComponent(auto)}`] : []),
   ].join("&");
   const list = useApi<{ total: number; rows: any[] }>(`/properties?${params}`);
-  const filtering = !!query.trim() || status !== "active" || !!mapCode.trim() || tagFilter.all.length + tagFilter.not.length + customerTags.all.length > 0;
+  const filtering = !!query.trim() || status !== "active" || !!mapCode.trim() || !!auto || tagFilter.all.length + tagFilter.not.length + customerTags.all.length > 0;
 
   return (
     <>
@@ -55,7 +66,22 @@ export default function Properties() {
             <option value="all">All</option>
           </select>
         </label>
-        {filtering && <button type="button" className="btn" onClick={() => { setQ(""); setStatus("active"); setMapCode(""); setTagFilter({ all: [], not: [] }); setCustomerTags({ all: [], not: [] }); }}>Clear filters</button>}
+        <label>Automation
+          <select value={auto} onChange={(e) => setAuto(e.target.value)} title="Properties with an automation turned off on their own Automations card">
+            <option value="">Not filtered</option>
+            <option value="any">Any automation</option>
+            {automations.map((a) => <option key={a.id} value={a.id}>{a.name}{a.enabled ? "" : " (off for everyone)"}</option>)}
+          </select>
+        </label>
+        {auto && (
+          <label>Is
+            <select value={autoIs} onChange={(e) => setAutoIs(e.target.value as "off" | "on")} aria-label="Turned off here or not">
+              <option value="off">Turned off here</option>
+              <option value="on">Not turned off here</option>
+            </select>
+          </label>
+        )}
+        {filtering && <button type="button" className="btn" onClick={() => { setQ(""); setStatus("active"); setMapCode(""); setAuto(""); setAutoIs("off"); setTagFilter({ all: [], not: [] }); setCustomerTags({ all: [], not: [] }); }}>Clear filters</button>}
         <TagFilter value={tagFilter} onChange={setTagFilter} tags={tags} label="Property tags" />
         <TagFilter value={customerTags} onChange={setCustomerTags} tags={tags} label="Bill-to customer's tags" requireOnly />
       </form>
@@ -66,7 +92,7 @@ export default function Properties() {
             <thead><tr><th>Address</th><th>Bill-to</th><th>MC</th><th>Lawn</th><th>Tags</th><th>Status</th></tr></thead>
             <tbody>{list.data.rows.map((p) => (
               <tr key={p.id}>
-                <td><Link href={`/properties/${p.id}`}><strong>{p.street}</strong></Link>{p.name && <div className="muted">{p.name}</div>}<div className="muted">{[p.city, p.zip].filter(Boolean).join(" ")}</div></td>
+                <td><Link href={`/properties/${p.id}`}><strong>{p.street}</strong></Link>{p.name && <div className="muted">{p.name}</div>}<div className="muted">{[p.city, p.zip].filter(Boolean).join(" ")}</div>{p.automationsOff && <div className="hw-row-note" data-automations-off="">Automations off: {p.automationsOff}</div>}</td>
                 <td>{p.billTo ? <Link href={`/customers/${p.billTo.id}`}>{p.billTo.name}</Link> : <span className="muted">No bill-to</span>}</td>
                 <td>{p.mapCode ?? <span className="muted">No MC</span>}</td>
                 <td>{p.lawnSqFt ? `${Math.round(p.lawnSqFt).toLocaleString()} sq ft` : "—"}</td>

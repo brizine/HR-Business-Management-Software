@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CUSTOMER_COLUMNS, CUSTOMER_FILTER_FIELDS, DEFAULT_CUSTOMER_COLUMNS, describeFilter, filterField, filterReady, parseCustomerFilters } from "../src";
+import { CUSTOMER_COLUMNS, CUSTOMER_FILTER_FIELDS, DEFAULT_CUSTOMER_COLUMNS, automationPick, describeFilter, filterField, filterReady, parseCustomerFilters } from "../src";
 
 describe("customer list filters", () => {
   it("reads filters from the query string and ignores junk", () => {
@@ -35,6 +35,31 @@ describe("customer list filters", () => {
     expect(filterField("cf:c1", custom)).toMatchObject({ label: "Grass type", kind: "enum", options: [["Bermuda", "Bermuda"], ["Fescue", "Fescue"]] });
     expect(filterField("cf:c2", custom)?.kind).toBe("number");
     expect(filterField("cf:zz", custom)).toBeUndefined();
+  });
+
+  it("an automation turned off: for the customer, a property, either or neither; one automation or any", () => {
+    const field = filterField("automationOff")!;
+    const A = "11111111-1111-4111-8111-111111111111";
+    const automationName = (id: string) => (id === A ? "Failed payment (Crewdesk)" : "A removed automation");
+    expect(field).toMatchObject({ label: "Automation turned off", kind: "automation", group: "Customer" });
+    const say = (op: string, v?: string | null) => describeFilter({ f: "automationOff", op, v }, { field, automationName });
+    expect(say("customer", A)).toBe('"Failed payment (Crewdesk)" turned off for the customer');
+    expect(say("property", A)).toBe('"Failed payment (Crewdesk)" turned off for one of their properties');
+    expect(say("either", A)).toBe('"Failed payment (Crewdesk)" turned off for the customer or one of their properties');
+    expect(say("none", A)).toBe('"Failed payment (Crewdesk)" not turned off');
+    // Nothing picked: any of them.
+    expect(say("customer")).toBe("Any automation turned off for the customer");
+    expect(say("either", null)).toBe("Any automation turned off for the customer or one of their properties");
+    expect(say("none", "")).toBe("No automation turned off");
+    expect(say("customer", "22222222-2222-4222-8222-222222222222")).toBe('"A removed automation" turned off for the customer');
+    // Ready without a pick; not with a comparison it does not have.
+    expect(filterReady({ f: "automationOff", op: "either" }, field)).toBe(true);
+    expect(filterReady({ f: "automationOff", op: "customer", v: A }, field)).toBe(true);
+    expect(filterReady({ f: "automationOff", op: "yes" }, field)).toBe(false);
+    expect([automationPick(A), automationPick([A]), automationPick("any"), automationPick(null), automationPick(7)]).toEqual([A, A, null, null, null]);
+    // It comes through the address (a link from Resources → Automations).
+    expect(parseCustomerFilters(JSON.stringify([{ f: "automationOff", op: "customer", v: A }]))).toEqual([{ f: "automationOff", op: "customer", v: A }]);
+    expect(CUSTOMER_COLUMNS.find((c) => c.key === "automationsOff")).toMatchObject({ label: "Automations off", group: "Customer" });
   });
 
   it("has more columns than Homeworks, nine on by default, each key once", () => {

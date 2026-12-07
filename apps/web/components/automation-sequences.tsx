@@ -12,7 +12,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import {
-  CondParam, ConfirmDialog, Field, HwToggle, IconButton, PLEASE, PickOne, Req, RetryRules, TemplateSelect, PreferredNote, TextHours, TriggerNote, TriggerSelect, actionOf, blankCond, useAutomationOptions,
+  CondParam, ConfirmDialog, Field, HwToggle, IconButton, LeftOut, PLEASE, PickOne, Req, RetryRules, TemplateSelect, PreferredNote, TextHours, TriggerNote, TriggerSelect, actionOf, blankCond, useAutomationOptions,
   type Automation, type Options,
 } from "@/components/automation-bits";
 import { HomeworksNotice } from "@/components/automations";
@@ -87,6 +87,7 @@ export function SequencesTab({ edit, isNew }: { edit: string | null; isNew: bool
                     list.reload();
                   })} />
                 {!a.enabled && refused[a.id] && <div className="hw-row-note">{refused[a.id]}</div>}
+                <LeftOut a={a} />
               </div>
               {isOpen && (
                 <div className="hw-seq-body">

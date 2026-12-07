@@ -1,5 +1,5 @@
 import { sql, type SQL } from "drizzle-orm";
-import { filterField, type CustomerFilter } from "@crewdesk/shared";
+import { automationPick, filterField, type CustomerFilter } from "@crewdesk/shared";
 
 /**
  * SQL for the Customers list: the worked-out columns (balance, credit, last and next service…) and
@@ -25,6 +25,12 @@ export function listColumns(today: string, yearStart: string) {
     revenue: sql<number>`(select coalesce(sum(i.total_cents), 0)::int from invoices i where i.customer_id = ${C} and i.status <> 'void' and i.number is not null and i.issue_date >= ${yearStart}::date)`,
     lastService: sql<string | null>`(select max(v.date)::text from visits v where v.customer_id = ${C} and v.status = 'completed')`,
     nextService: sql<string | null>`(select min(v.date)::text from visits v where v.customer_id = ${C} and v.status in ('open', 'on_site') and v.date >= ${today}::date)`,
+    /** The automations turned off for them, by name; ones turned off at a property they pay for say where ("… (at 12 Oak St)"). */
+    automationsOff: sql<string | null>`(select string_agg(x.label, '; ' order by x.label) from (
+      select a.name as label from automations a where a.id = any("customers"."automation_off_ids")
+      union all
+      select a.name || ' (at ' || p.street || ')' from property_assignments pa join properties p on p.id = pa.property_id join automations a on a.id = any(p.automation_off_ids)
+        where pa.customer_id = ${C} and pa.role = 'bill_to' and pa.end_date is null) x)`,
     /** What open estimates (pending or changes requested) come to. */
     openEstimates: sql<number>`(select coalesce(sum(e.total_cents), 0)::int from estimates e where e.customer_id = ${C} and e.status in ('sent', 'changes'))`,
     /** The default card or bank account on file, e.g. "visa 4242" / "ach Arvest Bank 6789" (labelled in the browser). */
@@ -176,6 +182,19 @@ export function filterSql(r: CustomerFilter, cols: ListColumns, custom: { id: st
       if (r.op === "all") return sql`"customers"."tag_ids" @> ${uuidArray(ids)}`;
       if (r.op === "none") return sql`not ("customers"."tag_ids" && ${uuidArray(ids)})`;
       return sql`"customers"."tag_ids" && ${uuidArray(ids)}`;
+    }
+    case "automationOff": {
+      // One automation; or, with none picked, any that still exists (a deleted one's id may linger in the lists).
+      const id = automationPick(r.v);
+      const off = (col: SQL) => (id ? sql`${id}::uuid = any(${col})` : sql`${col} && array(select a.id from automations a where a.company_id = "customers"."company_id")`);
+      const customer = off(sql`"customers"."automation_off_ids"`);
+      const property = sql`exists (select 1 from property_assignments pa join properties p on p.id = pa.property_id
+        where pa.customer_id = ${C} and pa.role = 'bill_to' and pa.end_date is null and ${off(sql`p.automation_off_ids`)})`;
+      if (r.op === "customer") return customer;
+      if (r.op === "property") return property;
+      if (r.op === "either") return sql`(${customer} or ${property})`;
+      if (r.op === "none") return sql`not (${customer} or ${property})`;
+      return null;
     }
     case "since": return dateOp(sql`("customers"."created_at")::date`, r.op === "never" ? "" : r.op, r.v, r.v2);
     case "balance": return numOp(cols.balance, r.op, r.v, r.v2, cents);

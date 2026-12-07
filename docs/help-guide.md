@@ -502,12 +502,18 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **+ Filter** (Homeworks' filter box): pick a field, a comparison and a value, e.g. "Balance owed · more than
     · $50", "Tags · has any of · MAP 100", "Last service · on or before · Dec 31", or "A service · Core aeration ·
     completed · from Apr 1".
-    - Fields: name, customer #, status, type, tags, lead source, customer since, email, phone, invoice delivery,
+    - Fields: name, customer #, status, type, tags, lead source, customer since, **automation turned off** (see below), email, phone, invoice delivery,
       preferred contact (text, email, phone call, or "not chosen"; it's a column too), service address, city, ZIP, number of properties, balance owed, overdue, account credit, prepaid balance,
       billed this year, tax exempt, PO required, last service, next service scheduled, any service (completed,
       scheduled, invoiced or never), and your customer custom fields.
     - Add as many as you like; a customer has to match them all. Each shows as a chip: click it to change it,
       **✕** to remove it.
+    - **Automation turned off** finds who is left out of an automation. Pick **For the customer** (turned off on
+      their Automations tab), **For one of their properties** (turned off on a property they pay for), **For the
+      customer or one of their properties**, or **Not turned off** (on for them and their properties). Then pick
+      **which automation**, or leave it at **Any automation**. The **Automations off** column (Columns → Customer)
+      names them on each row, with the address for one turned off at a property. Every switch starts On, so with
+      nothing turned off the first three find nobody.
   - **Views ▾:** ready-made views (Owes money, Overdue, Nothing scheduled, Not serviced this year, Never
     serviced, New this month, Unused credit or prepaid). **Save this view…** keeps your status, search, filters,
     sort and columns under a name. Your views are kept in this browser.
@@ -639,7 +645,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     get their discount. The invoice and estimate forms start with their discount filled in.
 - **Properties** (Operations → Properties): search by address, ZIP, label or customer; filter by **Map Code
   starts with** (e.g. 80 for 800–809; type **none** for properties without one), status, property tags, and the
-  bill-to customer's tags (e.g. properties whose customer is tagged Commercial).
+  bill-to customer's tags (e.g. properties whose customer is tagged Commercial). **Automation** finds the
+  properties with an automation **turned off here** (on the property's own Automations card): pick one, or **Any
+  automation**, and switch **Is** to **Not turned off here** for the opposite. A property with one turned off
+  says which under its address ("Automations off: …") whether or not you're filtering.
 - **Property page:** the **Property Info** box across the top, with the property's own **account** at its right (the
   same dark panel as on a customer's page, for this property only: outstanding in a grey box that turns red once
   any is past due, then uninvoiced, credits and prepayments, with **Add payment**, **Add credit** and **Show revenue
@@ -2314,6 +2323,12 @@ Customers & billing set them up; managers can see them and work Review Sequence.
     gets. The **Add a customer** box names them before you save. Turn one off again afterwards if it should stay
     off whoever pays. Adding a resident changes nothing.
   - A declined payment still shows under **Billing → Payments → Needs attention**, whatever is turned off.
+- **Who is left out:** on Resources → Automations, an automation or sequence that someone has turned off for a
+  customer or a property says so under its name: "Off for **3 customers** and **2 properties**". Each number opens
+  the Customers or Properties page filtered to exactly those (inactive ones included), which is the quick check
+  before switching one on. The same lists can be reached from the **Automation turned off** filter on the
+  Customers page and the **Automation** filter on the Properties page. Deleting an automation takes it off
+  everyone's list.
 - **Leaves things alone:** emails skip customers who unsubscribed, texts skip ones who replied STOP, sample
   customers are only used in the test company, and an action about a voided invoice, a work order that's no longer
   coming up or an estimate already answered is skipped.

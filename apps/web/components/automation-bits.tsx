@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AUTOMATION_ACTIONS, RETRY_RULES, actionLabel, triggerDef, triggerLabel, triggerListFor, triggerWorksAs,
@@ -16,7 +17,27 @@ export type Automation = {
   system?: boolean;
   problems: string[]; cannotTurnOn: string | null; deadBlocks: { index: number; why: string }[];
   counts: { running: number; review: number; done: number; skipped: number; lastAt: string | null };
+  /** How many customers and properties have it turned off of their own (their page → Automations). */
+  offFor?: { customers: number; properties: number };
 };
+
+/**
+ * "Off for 3 customers and 2 properties", under an automation's name on Resources → Automations: who is
+ * left out of it, each count opening the Customers or Properties page filtered to them. Nothing when nobody is.
+ */
+export function LeftOut({ a }: { a: Automation }) {
+  const c = a.offFor?.customers ?? 0, p = a.offFor?.properties ?? 0;
+  if (!c && !p) return null;
+  const customers = `/customers?status=all&f=${encodeURIComponent(JSON.stringify([{ f: "automationOff", op: "customer", v: a.id }]))}`;
+  return (
+    <div className="hw-left-out" data-left-out="">
+      Off for{" "}
+      {c > 0 && <Link href={customers}>{c.toLocaleString()} {c === 1 ? "customer" : "customers"}</Link>}
+      {c > 0 && p > 0 && " and "}
+      {p > 0 && <Link href={`/properties?status=all&automationOff=${a.id}`}>{p.toLocaleString()} {p === 1 ? "property" : "properties"}</Link>}
+    </div>
+  );
+}
 export type Options = {
   templates: { id: string; name: string; channel: "email" | "text"; audience: "customer" | "internal" }[];
   tags: { id: string; name: string; color: string }[];

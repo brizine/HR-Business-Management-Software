@@ -3,9 +3,10 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CUSTOMER_COLUMNS, CUSTOMER_FILTER_FIELDS, CUSTOMER_KIND_LABELS, DEFAULT_CUSTOMER_COLUMNS, DELIVERY_LABELS, FILTER_OPS,
-  contactText, describeFilter, filterField, filterReady, formatCustomValue, formatMoney, formatPhone, paymentMethodLabel, statusWord,
+  automationPick, contactText, describeFilter, filterField, filterReady, formatCustomValue, formatMoney, formatPhone, paymentMethodLabel, statusWord,
   type CustomFieldDef, type CustomerColumn, type CustomerFilter, type CustomerKind, type DeliveryMethod, type FilterField,
 } from "@crewdesk/shared";
+import { useApi } from "@/lib/hooks";
 import { Badge } from "./ui";
 import { TagChips, type Tag } from "./customers";
 import { Icon } from "./icons";
@@ -96,6 +97,14 @@ function Checks({ options, value, onChange, empty }: { options: Opt[]; value: st
 
 const asList = (v: unknown) => (Array.isArray(v) ? v.map(String) : v == null || v === "" ? [] : [String(v)]);
 
+export type AutomationName = { id: string; name: string; kind: "simple" | "sequence"; enabled: boolean; /** It can be about one property. */ property: boolean };
+/** The automations by name, for the "Automation turned off" filters and their chips. Asked for only when one is in use. */
+export function useAutomationNames(on: boolean): AutomationName[] {
+  return useApi<AutomationName[]>(on ? "/automations/names" : null).data ?? [];
+}
+/** An automation's name for a filter's wording. */
+export const automationNamer = (list: AutomationName[]) => (id: string) => list.find((a) => a.id === id)?.name ?? "A removed automation";
+
 /**
  * One filter rule, like Homeworks': the field, the comparison, then the value(s) the field needs
  * (text, a choice, an amount, dates, tags, or a service with optional dates).
@@ -118,6 +127,7 @@ export function FilterEditor({ initial, custom, tags, services, onApply, onCance
     return [...g.entries()];
   }, [custom]);
   const ready = filterReady(r, field);
+  const automations = useAutomationNames(field?.kind === "automation");
   const input = (k: "v" | "v2", type: string, placeholder?: string) => (
     <input aria-label={k === "v" ? "Value" : "Second value"} type={type} inputMode={field?.kind === "money" || field?.kind === "number" ? "decimal" : undefined}
       value={r[k] == null ? "" : String(r[k])} placeholder={placeholder} onChange={(e) => setR({ ...r, [k]: e.target.value })} />
@@ -149,6 +159,16 @@ export function FilterEditor({ initial, custom, tags, services, onApply, onCance
               </div>
             )}
           </div>
+        );
+        break;
+      case "automation":
+        value = (
+          <label>Which automation
+            <select aria-label="Which automation" value={automationPick(r.v) ?? ""} onChange={(e) => setR({ ...r, v: e.target.value || null })}>
+              <option value="">Any automation</option>
+              {automations.map((a) => <option key={a.id} value={a.id}>{a.name}{a.enabled ? "" : " (off for everyone)"}</option>)}
+            </select>
+          </label>
         );
         break;
       default: value = null;
@@ -184,6 +204,7 @@ export function FilterChips({ filters, custom, tags, services, onEdit, onRemove,
   filters: CustomerFilter[]; custom: CustomFieldDef[]; tags: Tag[]; services: Opt[];
   onEdit: (i: number) => void; onRemove: (i: number) => void; onClear: () => void;
 }) {
+  const automationName = automationNamer(useAutomationNames(filters.some((r) => r.f === "automationOff")));
   if (!filters.length) return null;
   const tagName = (id: string) => tags.find((t) => t.id === id)?.name ?? "a removed tag";
   const serviceName = (id: string) => services.find((s) => s.id === id)?.name ?? "a removed service";
@@ -191,7 +212,7 @@ export function FilterChips({ filters, custom, tags, services, onEdit, onRemove,
     <div className="cl-chips" aria-label="Filters in use">
       {filters.map((r, i) => (
         <span key={i} className="cl-chip">
-          <button type="button" className="cl-chip-text" onClick={() => onEdit(i)} title="Change this filter">{describeFilter(r, { field: filterField(r.f, custom), tagName, serviceName })}</button>
+          <button type="button" className="cl-chip-text" onClick={() => onEdit(i)} title="Change this filter">{describeFilter(r, { field: filterField(r.f, custom), tagName, serviceName, automationName })}</button>
           <button type="button" className="cl-chip-x" aria-label="Remove this filter" onClick={() => onRemove(i)}>✕</button>
         </span>
       ))}
@@ -224,6 +245,7 @@ export function cellText(col: Col, c: any, tags: Tag[]): string {
     case "tags": return tags.filter((t) => c.tagIds?.includes(t.id)).map((t) => t.name).join("; ");
     case "source": return c.source ?? "";
     case "since": return shortDate(c.createdAt);
+    case "automationsOff": return c.automationsOff ?? "";
     case "phone": return c.phone ? formatPhone(c.phone) : "";
     case "altPhone": return c.altPhone ? formatPhone(c.altPhone) : "";
     case "email": return c.email ?? "";

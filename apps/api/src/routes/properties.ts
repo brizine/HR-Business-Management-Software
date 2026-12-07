@@ -21,7 +21,7 @@ import { idList } from "./customers";
 
 const AREA = "customers" as const;
 
-type ListQuery = { q?: string; status?: string; mapCode?: string; tags?: string; anyTags?: string; notTags?: string; customerTags?: string; limit?: string; offset?: string };
+type ListQuery = { q?: string; status?: string; mapCode?: string; tags?: string; anyTags?: string; notTags?: string; customerTags?: string; automationOff?: string; automationOn?: string; limit?: string; offset?: string };
 
 /**
  * The sizes from a saved Property Measure (checked to be the company's): front, back, anything
@@ -75,6 +75,12 @@ const routes: FastifyPluginAsync = async (app) => {
     if (any.length) where.push(arrayOverlaps(properties.tagIds, any));
     if (none.length) where.push(not(arrayOverlaps(properties.tagIds, none)));
     if (ctags.length) where.push(arrayContains(billTo.tagIds, ctags));
+    // An automation turned off here (automationOff), or not (automationOn): one automation's id, or "any".
+    const existing = sql`array(select a.id from automations a where a.company_id = ${companyId})`;
+    const offHere = (v: string) => (v === "any" ? sql`"properties"."automation_off_ids" && ${existing}` : /^[0-9a-f-]{36}$/i.test(v) ? sql`${v}::uuid = any("properties"."automation_off_ids")` : null);
+    const off = offHere((req.query.automationOff ?? "").trim()), on = offHere((req.query.automationOn ?? "").trim());
+    if (off) where.push(off);
+    if (on) where.push(sql`not (${on})`);
 
     const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
     const offset = Math.max(Number(req.query.offset) || 0, 0);
@@ -82,6 +88,8 @@ const routes: FastifyPluginAsync = async (app) => {
       id: properties.id, name: properties.name, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip,
       lat: properties.lat, lng: properties.lng, mapCode: properties.mapCode, lawnSqFt: properties.lawnSqFt, status: properties.status,
       tagIds: properties.tagIds, sample: properties.sample,
+      // The automations turned off here, by name (its page → Automations).
+      automationsOff: sql<string | null>`(select string_agg(a.name, '; ' order by a.name) from automations a where a.id = any("properties"."automation_off_ids"))`,
       billToId: billTo.id, billToKind: billTo.kind, billToFirst: billTo.firstName, billToLast: billTo.lastName, billToCompany: billTo.companyName,
     })
       .from(properties)

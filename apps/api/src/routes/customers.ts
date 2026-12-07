@@ -117,6 +117,7 @@ const routes: FastifyPluginAsync = async (app) => {
         billingStreet: customers.billingStreet, billingCity: customers.billingCity, billingState: customers.billingState, billingZip: customers.billingZip,
         propertyCount: cols.properties, address: cols.address, city: cols.city, zip: cols.zip, balanceCents: cols.balance, overdueCents: cols.overdue,
         creditCents: cols.credit, prepaidCents: cols.prepaid, revenueCents: cols.revenue, lastService: cols.lastService, nextService: cols.nextService,
+        automationsOff: cols.automationsOff,
       })
       .from(customers)
       .where(and(...where))
