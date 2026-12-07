@@ -479,6 +479,73 @@ billing and "no invoice" work orders count for hours but not revenue. Click a pe
 - **Recurring vs Project Revenue (trailing 12 months):** completed work orders over the last 12 months, recurring
   against one-time.
 
+## Operations Reports
+
+**Reports → Operations Reports** (on the Operations side) lists the reports you can open. Customers & billing
+managers get the business reports below; fleet managers get the fleet ones (Fuel & Costs, Repair Orders,
+Inspections); Planned vs Actual Arrivals is there too. The KPI Cockpit has the headline numbers and their trends;
+these reports are the tables behind questions like "who closes the most estimates?" and "which properties lose
+money?".
+
+**Every report works the same way:**
+
+- **Dates:** pick a ready-made range (This month, Last month, Last 30 days, Last 90 days, This year, Last year,
+  Last 12 months) or **Pick the dates…** and set From and To (up to three years). It opens on This year. Days
+  are your company's own days.
+- **Group by:** the buttons on the right change what each row is (a service, a person, a month, a customer…).
+  Grouped by month, every month in the dates has a row, even an empty one.
+- **The table:** one row per group, biggest first (months oldest first), and a **Total** line. Hover a heading
+  to see what the number is. A name in blue opens that customer, property or invoice.
+- **How these numbers are worked out**, under the table, says in plain words what's counted, by which date, and
+  what's left out. Read it once for each report: it's where the fine print is.
+- **Download spreadsheet** saves the table (with its total line) as a file Excel opens; **Print** prints it.
+- The dates and the grouping are in the page's address, so you can bookmark a report or send the link.
+- **Demo customers** (the sample ones) are never counted.
+
+**The reports:**
+
+- **Close Rate:** of the estimates **sent** in the dates, how many were accepted, declined or are still waiting,
+  the **close rate** (accepted ÷ sent), the dollars sent and accepted, and the average days from sent to
+  accepted. By **service**, by **who wrote it** or by **month sent**. By service, an estimate with two services
+  counts under both (each with its own share of the money); the Total still counts it once.
+- **Sales:** estimates **accepted** in the dates, whenever they were sent: how many, the dollars and the
+  average. By who wrote it, month, service or the **customer's source**. By month it also shows **packages
+  started** (renewals included) and what their rounds come to for the season.
+- **Cancellations:** customers, properties and packages cancelled, by the effective date, and how many of them
+  **came back**. By **reason**, **month**, **package**, **service** (the services in the cancelled packages) or
+  the **last tech there** (someone on the last work order completed there before it was cancelled: who was there
+  last, not why they left). Cancelling a customer also cancels their properties and packages, so one customer
+  can add to all three columns.
+- **Customers:** **new customers**, **still leads**, **cancelled**, **came back** and the **net change**. By
+  month, by **source** or by **type** (residential, commercial, HOA). A customer counts as new in the month
+  they were added to Crewdesk, so customers brought in from another system count on the day they were imported.
+- **Revenue:** **Invoiced** (invoices that have been sent, by invoice date, tax included, with the tax shown
+  beside it), **Collected** (payments by the day received, and prepayments), **Refunded** and **Collected,
+  net**. By month or by customer. By **service** it shows each service's invoice lines, before invoice-wide
+  discounts and tax.
+- **Money Owed:** as of today, what's still owed on sent invoices, split into **not due yet**, **1–30**,
+  **31–60**, **61–90** and **over 90** days late. By customer (biggest first) or **invoice by invoice** (latest
+  first). Credit on an account and prepayments aren't taken off.
+- **Job Costing:** completed work orders: **revenue** (the work order's total; nothing for one set to Don't
+  invoice, such as a callback) against **materials** (the products recorded on it, at that day's cost). By
+  **property**, customer, service or month.
+  - **Payroll admins also see labor:** **labor hours** (time on site × the people on it), **labor** (those hours
+    at each person's hourly pay on that day; a salary is spread over 2,080 hours a year), **cost**, **margin**
+    and **margin %**. Everyone else sees revenue, materials and what's left after materials, because labor
+    would give pay rates away.
+  - Labor here is time on site only: no drive time, load-up, payroll taxes, benefits, equipment or overhead.
+    Treat the margin as the most it could be.
+  - A work order with no usable times (no Arrived tap) has no labor counted, and the page says how many there
+    are: **correct the times** on those work orders (or on Close Out Day) and they're counted. It also says
+    when a product had no cost on the day.
+- **Callbacks:** callbacks made in the dates against ordinary work orders completed in the same dates, and the
+  **callback rate**. By the **service** and the **tech** of the first visit, or by month. A work order with two
+  people on it counts for both.
+- **Chemical Use** (only for people with Chemical Tracking access): the products recorded on completed work
+  orders: how many work orders, the **amount** (in the product's own unit), the **square feet treated** and the
+  **cost**. By product, service, tech or month. This is what the work orders say was applied; the official
+  application records are still under Chemical Tracking.
+
 ## Dashboard
 
 Headcount, who's on the clock, pending time off, overdue maintenance, open repair orders and expiring

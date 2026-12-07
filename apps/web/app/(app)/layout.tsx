@@ -97,7 +97,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   /** The menu items this person can use (pay period approvers get Payroll Approval as their Payroll link). */
   const visibleItems = (items: NavItem[]) => items
     .map((i) => (i.href === "/payroll" && !can("admin", "payroll") && payApprovals?.isApprover ? { ...i, href: "/pay-periods", min: undefined } : i))
-    .filter((i) => !i.min || can(i.min, i.area))
+    .filter((i) => !i.min || (i.anyArea ? i.anyArea.some((a) => can(i.min!, a)) : can(i.min, i.area)))
     .filter((i) => i.gate !== "chemical" || !!me?.access?.chemicalTracking)
     .filter((i) => i.gate !== "texting" || !!me?.access?.texting)
     // Payroll admins reach Pay & Tax Forms from a button on the Payroll page.

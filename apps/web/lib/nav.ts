@@ -12,7 +12,8 @@ export const SIDES: { key: Side; label: string }[] = [{ key: "operations", label
 /** `badge`: a small tag after the label (the second dispatch board is marked Beta, as in Homeworks). */
 /** `also`: pages under this item without a menu entry of their own (it stays highlighted on them). */
 /** `pin`: a saved view this person pinned to their own menu (it sits under the page it belongs to). */
-export type NavItem = { href: string; label: string; min?: Role; area?: PermissionArea; gate?: "chemical" | "texting"; badge?: string; also?: string[]; pin?: boolean };
+/** `anyArea`: shown to someone with the role in any one of these areas (in place of `area`). */
+export type NavItem = { href: string; label: string; min?: Role; area?: PermissionArea; anyArea?: PermissionArea[]; gate?: "chemical" | "texting"; badge?: string; also?: string[]; pin?: boolean };
 export type NavGroup = { key: string; label: string; icon: string; items: NavItem[] };
 
 export const NAV: Record<Side, NavGroup[]> = {
@@ -91,7 +92,7 @@ export const NAV: Record<Side, NavGroup[]> = {
         { href: "/inspections", label: "Inspections" },
       ],
     },
-    { key: "reports", label: "Reports", icon: "reports", items: [{ href: "/reports/operations", label: "Operations Reports", min: "manager", area: "fleet" }] },
+    { key: "reports", label: "Reports", icon: "reports", items: [{ href: "/reports/operations", label: "Operations Reports", min: "manager", anyArea: ["customers", "fleet"] }] },
     // The company's public website: the requests it sends in, its open / waiting-list switch and the facts it shows.
     { key: "marketing", label: "Marketing", icon: "megaphone", items: [{ href: "/marketing", label: "Website", min: "manager", area: "customers" }, { href: "/marketing/reviews", label: "Reminders & Reviews", min: "manager", area: "customers" }] },
   ],

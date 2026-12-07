@@ -84,6 +84,7 @@ import productLabelRoutes, { productLabelViewRoutes } from "./routes/productLabe
 import lawnPictureRoutes, { lawnPictureViewRoutes } from "./routes/lawnPicture";
 import fieldNoteRoutes, { propertyPhotoRoutes } from "./routes/fieldNotes";
 import closeoutRoutes from "./routes/closeout";
+import reportRoutes from "./routes/reports";
 import invoiceRoutes from "./routes/invoices";
 import invoiceLayoutRoutes from "./routes/invoiceLayout";
 import creditRoutes from "./routes/credits";
@@ -247,6 +248,7 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(lawnPictureRoutes, { prefix: "/lawn-picture" });
   await app.register(fieldNoteRoutes, { prefix: "/field-notes" });
   await app.register(closeoutRoutes, { prefix: "/closeout" });
+  await app.register(reportRoutes, { prefix: "/reports" });
   await app.register(propertyPhotoRoutes, { prefix: "/property-photos" });
   await app.register(lawnPictureViewRoutes, { prefix: "/public/lawn" });
   await app.register(productLabelRoutes, { prefix: "/product-labels" });
