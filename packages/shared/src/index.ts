@@ -67,6 +67,7 @@ export * from "./treatedArea";
 export * from "./techNotes";
 export * from "./closeout";
 export * from "./reports";
+export * from "./websiteTips";
 export * from "./fieldNotes";
 export * from "./photoQueue";
 export * from "./kpi";

@@ -91,7 +91,11 @@ const lines = (n: number) => (
  * The content box, like Homeworks': Add, HTML, Format, Align, Bold, Italic, Underline,
  * Strikethrough, Link, then "Insert Customer / Company Info", with the word count underneath.
  */
-export function DocEditor({ value, onChange, label }: { value: string; onChange: (html: string) => void; label: string }) {
+export function DocEditor({ value, onChange, label, tags = DOC_TAGS, tagsLabel = "Insert Customer / Company Info", tagsTip = "Put this blank where the cursor is; it fills itself in for each customer" }: {
+  value: string; onChange: (html: string) => void; label: string;
+  /** The blanks offered for this kind of writing, in place of a document's customer and company ones. */
+  tags?: readonly { label: string; tag: string }[]; tagsLabel?: string; tagsTip?: string;
+}) {
   const [source, setSource] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const editor = useEditor({
@@ -155,7 +159,7 @@ export function DocEditor({ value, onChange, label }: { value: string; onChange:
         <ToolButton on={editor.isActive("strike")} label={<s>S</s>} title="Strikethrough" run={() => c().toggleStrike().run()} />
         <ToolButton on={editor.isActive("link")} label={<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" /></svg>} title="Link" run={() => link(editor)} />
         <div className="hwd-toolbar-break" />
-        <ToolMenu wide label="Insert Customer / Company Info" title="Insert Customer / Company Info" items={DOC_TAGS.map((t) => ({ label: t.label, run: () => insert(t.tag) }))} itemTip="Put this blank where the cursor is; it fills itself in for each customer" />
+        <ToolMenu wide label={tagsLabel} title={tagsLabel} items={tags.map((t) => ({ label: t.label, run: () => insert(t.tag) }))} itemTip={tagsTip} />
       </div>
       {source
         ? <textarea ref={area} className="hwd-source" aria-label={`${label} (HTML)`} value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} />

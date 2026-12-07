@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicantSchema, areaForZip, customerName, describePricing, hoursLines, portalRequestOptionsSchema, splitName, visitNumber,
+  WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicantSchema, areaForZip, customerName, describePricing, hoursLines, portalRequestOptionsSchema, splitName, tipSchema, visitNumber,
   websiteGuardSchema, websiteKindWords, websiteRequestDetailsSchema, websiteRequestSchema, websiteServiceLabel, websiteSettings, websiteSettingsSchema,
   websiteSpamReason, websiteYardLabel, toE164, type PricedService, type WebsiteRequestStatus, type WebsiteSettings,
 } from "@crewdesk/shared";
@@ -18,6 +18,7 @@ import { placeProperty } from "../lib/mapCodes";
 import { notify, staffWithRole } from "../lib/notify";
 import { companyToday } from "../lib/payRates";
 import { refreshSitePreview, type SiteFacts } from "../lib/sitePreview";
+import { addTip, deleteTip, listTips, saveTip, siteTips, startTips } from "../lib/websiteTips";
 
 const AREA = "customers" as const;
 type Company = typeof companies.$inferSelect;
@@ -76,7 +77,7 @@ const openJobs = (companyId: string) => db.select({ id: jobs.id, title: jobs.tit
 export async function previewFacts(): Promise<SiteFacts | null> {
   const c = await siteCompany();
   if (!c) return null;
-  return { info: publicFacts(c, websiteSettings(c.websiteSettings)), jobs: await openJobs(c.id) };
+  return { info: publicFacts(c, websiteSettings(c.websiteSettings)), jobs: await openJobs(c.id), tips: await siteTips(c.id) };
 }
 
 /** What the request says, for the customer's timeline. */
@@ -262,6 +263,14 @@ export const publicWebsiteRoutes: FastifyPluginAsync = async (app) => {
     return { jobs: await openJobs(c.id) };
   });
 
+  /** The lawn tips the site shows, for its build. `tips` is null until the office keeps tips here: the site then uses its own. */
+  app.get<{ Querystring: { company?: string } }>("/tips", async (req, reply) => {
+    const c = await siteCompany(req.query.company);
+    if (!c || !websiteSettings(c.websiteSettings).enabled) return reply.code(404).send({ error: "No website is set up here" });
+    reply.header("Cache-Control", "public, max-age=60");
+    return { tips: await siteTips(c.id) };
+  });
+
   /** A job application from the site: onto the Hiring board, behind the same checks as the request form. */
   app.post<{ Params: { jobId: string } }>("/jobs/:jobId/apply", perTenMinutes(requestLimit), async (req) => {
     const body = parse(applicantSchema, req.body);
@@ -317,6 +326,35 @@ const routes: FastifyPluginAsync = async (app) => {
     // The preview shows the change by the time the office opens it.
     refreshSitePreview();
     return next;
+  });
+
+  /* ── Lawn tips: what the site's Lawn Tips pages say ── */
+
+  /** The office's tips, this season's first. The first time, the list starts from the three the site came with. */
+  app.get("/tips", async (req) => {
+    // From the first look on, the site reads its tips from here: the preview is built again to match.
+    if (await startTips(req.user.companyId)) refreshSitePreview();
+    return listTips(req.user.companyId);
+  });
+
+  app.post("/tips", async (req) => {
+    const id = await addTip(req.user.companyId, req.user.sub, parse(tipSchema, req.body));
+    refreshSitePreview();
+    return { id, ...(await listTips(req.user.companyId)) };
+  });
+
+  app.put<{ Params: { id: string } }>("/tips/:id", async (req) => {
+    if (!UUID.test(req.params.id)) notFound("Tip");
+    const id = await saveTip(req.user.companyId, req.params.id, req.user.sub, parse(tipSchema, req.body));
+    refreshSitePreview();
+    return { id, ...(await listTips(req.user.companyId)) };
+  });
+
+  app.delete<{ Params: { id: string } }>("/tips/:id", async (req) => {
+    if (!UUID.test(req.params.id)) notFound("Tip");
+    await deleteTip(req.user.companyId, req.params.id);
+    refreshSitePreview();
+    return listTips(req.user.companyId);
   });
 
   app.get<{ Querystring: { status?: string; limit?: string } }>("/requests", async (req) => {

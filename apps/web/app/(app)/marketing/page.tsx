@@ -4,10 +4,11 @@ import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead } from "@/components/ui";
 import { SiteFacts, PortalRequestChoices, SiteRequests, SiteSwitches, type SiteHome } from "@/components/website";
+import { SiteTips } from "@/components/website-tips";
 
 /**
  * Marketing → Website: the requests the company's public website sends in, the switch its buttons follow
- * (taking new customers, or a waiting list) and the facts it shows. Marketing's old pages (Templates,
+ * (taking new customers, or a waiting list), the facts it shows and its Lawn Tips. Marketing's old pages (Templates,
  * Automations, Documents, Visit Forms, Text) are under Resources; the note at the bottom says so.
  */
 export default function WebsitePage() {
@@ -21,7 +22,7 @@ export default function WebsitePage() {
   const d = home.data;
   return (
     <>
-      <PageHead title="Website" sub="Requests from your website, whether it is taking new customers, and the facts it shows.">
+      <PageHead title="Website" sub="Requests from your website, whether it is taking new customers, the facts it shows and its lawn tips.">
         <a className="btn" href="/site-preview/" target="_blank" rel="noreferrer">See the website preview</a>
       </PageHead>
       <ErrorBox error={home.error} />
@@ -31,6 +32,7 @@ export default function WebsitePage() {
           <SiteRequests home={d} onChanged={home.reload} />
           <PortalRequestChoices />
           <SiteFacts home={d} onSaved={home.reload} />
+          <SiteTips />
         </>
       )}
       {moved.length > 0 && (

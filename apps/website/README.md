@@ -33,6 +33,7 @@ node old-domain.mjs                # the redirect rules for prospraylawns.com, f
 | `src/layout.mjs` | Header, menu, footer, bottom bar, and what Google is told about the business. |
 | `src/styles.css`, `src/app.js` | The one style sheet and the one script. |
 | `src/site.mjs` | The company facts used when Crewdesk has not been asked. |
+| `src/tips.json` | The site's own three lawn tips, used until the office keeps tips in Crewdesk. |
 | `src/legal/` | The privacy policy and terms. |
 | `public/` | Logo, icons and the five typefaces (`public/fonts`, with their license). |
 
@@ -41,7 +42,7 @@ node old-domain.mjs                # the redirect rules for prospraylawns.com, f
 The design is the current site's: its typefaces (Raleway, Open Sans, Montserrat, Fauna One and Playfair
 Display, served from the site itself), its greens, lime and coral, the photo behind the home page's
 estimate form, the Why Choose Us columns, the customer quotes, the six service tiles and the dark footer.
-The menu is About, Services (opening to the six), My Account, Contact Us, Employment and Account Log In.
+The menu is About, Services (opening to the six), Lawn Tips, My Account, Contact Us, Employment and Account Log In.
 
 ## The forms
 
@@ -62,6 +63,15 @@ The Employment page lists the jobs open under Hiring in Crewdesk; its applicatio
 Phone, address, hours, towns served, the Account Log In link, the open-or-waiting-list switch and the open
 jobs are kept in Crewdesk (Marketing → Website, Company info, Hiring). The build asks Crewdesk for them, and
 each page asks again for the switch, the texting number and the jobs, so those change without a rebuild.
+
+**Lawn Tips.** The office writes the tips in Crewdesk (Marketing → Website → Lawn Tips): a title, a summary,
+the tip's own words, the seasons it is for and whether it shows. The build asks Crewdesk for them and makes
+the Lawn Tips page and a page for each tip (`src/pages/lawn-tips.mjs`). Tips for the season of the day come
+first, marked "In season now"; the page's script does the same again on the visitor's own day. Until the
+office has opened Lawn Tips in Crewdesk, or when Crewdesk is not asked, the site uses its own three
+(`src/tips.json`), which is also what Crewdesk starts the office's list from. A tip's words may carry three
+blanks the build fills in: `{{TOWNS}}`, `{{PHONE}}` and `{{OR_TEXT}}`. Unlike the switch and the jobs, a new
+or changed tip needs the site built again; Crewdesk rebuilds the preview by itself when a tip is saved.
 
 **Call or Text.** When texting is connected in Crewdesk and its number is the office's own, the header,
 footer, Contact Us and the wording say "Call or Text", and phones get a Text button in the bottom bar.

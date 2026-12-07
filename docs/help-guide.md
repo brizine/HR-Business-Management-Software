@@ -117,7 +117,7 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   (Property Measure, Spray Mix Calculator, Product Labels), **Fleet** (Assets, Repair Orders, Inspections), **Reports**
   (managers) and, last, **Marketing**.
 - **Marketing** (the megaphone, under Reports) holds **Website**: the requests your website sends in, the
-  switch between taking new customers and a waiting list, and the facts the site shows. See
+  switch between taking new customers and a waiting list, the facts the site shows and its Lawn Tips. See
   [Website](#website). Templates, Automations, Documents, Visit Forms and Text used to be here and are under
   **Resources** now, working exactly as before; the page has a button to each in case you go looking.
 - **Team:** **Dashboard** (managers), **People** (Team, Shifts, Crews, Time Clock, Attendance, Time Off, Reviews &
@@ -4059,6 +4059,44 @@ its own. With texting not connected, the site says "call" only.
 by itself, along with the year in the copyright line. Nobody has to edit it.
 
 Saving a change here rebuilds the preview, so it is there when you next open it.
+
+### Lawn Tips
+
+**Lawn Tips** is in the website's top menu, between Services and My Account. Its page lists your tips, each
+with a page of its own, and you write them at the bottom of **Marketing → Website**, under **Lawn Tips**.
+
+- **The list** shows every tip with whether it's **On the website** or **Hidden**, the seasons it's for, and
+  who changed it last. **See it** opens the tip in the website preview; **Edit** (or the title) opens it.
+  The first time you open the list it starts with the three tips the site came with, so nothing on the site
+  changes until you change something.
+- **New tip** (or Edit) opens the editor:
+  - **Title:** the heading of the tip's page and its link on the Lawn Tips page.
+  - **Summary:** a sentence or two, 50 to 180 characters. It sits under the title on the Lawn Tips page and
+    is what Google shows under the link. The count under the box turns orange outside that range.
+  - **Good for:** tick the seasons the tip is for (spring is March to May, summer June to August, fall
+    September to November, winter December to February). During those seasons the site lists it **first**,
+    marked **In season now**. The rest of the year it stays on the site, lower down. With no season ticked,
+    the tip is for all year and comes after the season's own.
+  - **The tip:** the same editor as Resources → Documents. **+** and **¶** add headings, bulleted and
+    numbered lists and quotes; then bold, italic, underline and links. To link to one of your own pages,
+    type its address from the first slash (such as /weed-control/ or /eco-lawn-service/); a link to
+    another website needs the whole address, starting with https://. **Insert a blank the site fills in**
+    puts in the towns you serve, your phone number, or " or text" (which shows only when your number
+    takes texts), so a tip stays right when those change. Pictures can't be added to a tip.
+  - **The estimate form beside it is for:** the service the "Need a Quote?" form beside the tip records.
+  - **Address on the site:** made from the title (/lawn-tips/when-to-water/). Leave it alone once a tip
+    is on the site: changing it breaks links to the old address, Google's included.
+  - **Show it on the website:** untick to hide a tip without losing it, such as a winter tip you'll want
+    again next year. Hidden tips have no page on the site.
+- **Things worth a second look** appear in a yellow box above Save. They never stop you saving: a tip that
+  calls a treatment "safe", "harmless" or "non-toxic" (say what's applied and when people and pets can go
+  back on the lawn instead), a blank the site doesn't know, or a tip that's only a few lines long.
+- **Please check this one** marks a tip the site came with whose facts you were asked to confirm (the
+  note is at the top of its editor). Saving the tip tells the website you've checked it, and takes it off
+  the preview's list of things to confirm.
+- **Save** shows in the website preview within a minute. **Delete** takes the tip and its page away for
+  good. Up to 60 tips.
+- **Who can edit:** managers, and anyone with the Customers permission, the same as the rest of this page.
 
 ### Jobs
 

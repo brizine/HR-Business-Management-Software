@@ -173,8 +173,18 @@ try {
     // The home page follows the company's own: its menu, and its services in its order.
     const home = readFileSync(join(previewDir, "index.html"), "utf8");
     const order = (list) => list.map((text) => home.indexOf(text));
-    const menu = order([">About</a>", ">Services</a>", ">My Account</a>", ">Contact Us</a>", ">Employment</a>", ">Account Log In</a>"]);
-    if (menu.some((at, i) => at < 0 || (i && at < menu[i - 1]))) bad("preview /", "the menu is not About, Services, My Account, Contact Us, Employment, Account Log In");
+    const nav = home.slice(home.indexOf('<nav class="nav"'), home.indexOf("</nav>")).replace(/<ul class="sub">[\s\S]*?<\/ul>/g, "");
+    const menu = [...nav.matchAll(/>([^<>]+)<\/a>/g)].map((m) => m[1]).join(", ");
+    if (menu !== "About, Services, Lawn Tips, My Account, Contact Us, Employment") bad("preview /", `the menu is not About, Services, Lawn Tips, My Account, Contact Us, Employment (it is ${menu})`);
+    if (home.indexOf(">Account Log In</a>") < home.indexOf("</nav>")) bad("preview /", "Account Log In does not follow the menu");
+    // Lawn Tips, from the site's own three until the office keeps tips in Crewdesk: a page each, and the ones in season first.
+    const tips = readFileSync(join(previewDir, "lawn-tips/index.html"), "utf8");
+    const listed = [...tips.matchAll(/<article class="tip" data-seasons="([^"]*)">\s*<h3><a href="\/site-preview\/lawn-tips\/([a-z0-9-]+)\/">/g)].map((m) => ({ seasons: m[1].split(" ").filter(Boolean), slug: m[2] }));
+    if (listed.length !== 3) bad("preview /lawn-tips/", `lists ${listed.length} tips, not the site's own three`);
+    for (const t of listed) if (!existsSync(join(previewDir, "lawn-tips", t.slug, "index.html"))) bad("preview /lawn-tips/", `the tip ${t.slug} has no page of its own`);
+    const seasonNow = ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "fall", "fall", "fall", "winter"][new Date().getMonth()];
+    const firstOut = listed.findIndex((t) => !t.seasons.includes(seasonNow));
+    if (firstOut >= 0 && listed.slice(firstOut).some((t) => t.seasons.includes(seasonNow))) bad("preview /lawn-tips/", "a tip for this season is listed after one that is not");
     const tiles = order(["<span>Lawn Service</span>", "<span>Grub</span>", "<span>Flea &amp; Tick</span>", "<span>Mole Cricket</span>", "<span>Core Aeration</span>", "<span>Soil Test</span>"]);
     if (tiles.some((at, i) => at < 0 || (i && at < tiles[i - 1]))) bad("preview /", "Our Services is not in the order Lawn Service, Grub, Flea & Tick, Mole Cricket, Core Aeration, Soil Test");
     if ((home.match(/<form\b[^>]*data-kind="estimate"/g) ?? []).length !== 2) bad("preview /", "the home page should carry the estimate form twice: on the photo and at the foot");
@@ -237,6 +247,13 @@ try {
       areas: [{ name: "Norman", zips: ["73069", "73071"] }, { name: "Noble", zips: [] }],
     },
     jobs: [{ id: "00000000-0000-4000-8000-000000000002", title: "Lawn Technician <Seasonal>", location: "Norman, OK", payRange: "$18 an hour", description: "Treat lawns on a route of your own.\n\nTraining is paid.", postedAt: "2026-12-01T15:00:00.000Z" }],
+    // The office's own tips: one for every season, and one whose words try to run something.
+    tips: [
+      { slug: "watering-in-the-heat", title: "Watering <b>in the Heat</b>", summary: "How much water a lawn in {{TOWNS}} needs in July.", service: "lawn-care-program", seasons: ["spring", "summer", "fall", "winter"],
+        body: '<p>Lawns in {{TOWNS}} need about an inch a week. Call {{PHONE}}{{OR_TEXT}}.</p><h3>When</h3><ul><li>Early morning</li></ul><p>See our <a href="/eco-lawn-service/">lawn service</a> and <a href="https://example.com/weather">the forecast</a>.</p><script>alert(1)</script><p onclick="steal()">Tap</p><a href="javascript:steal()">x</a>' },
+      { slug: "watering-in-the-heat", title: "A second tip at the same address", summary: "Left out.", seasons: [], body: "<p>Left out.</p>" },
+      { slug: "", title: "Leaves", summary: "Rake them or mulch them? What fallen leaves do to a lawn over the winter.", seasons: ["autumn"], body: "<p>Mulch them.</p>" },
+    ],
   }));
   const factsDir = join(scratch, "facts");
   r = build(["--preview", "--out", factsDir], { SITE_FACTS: "", SITE_FACTS_FILE: facts });
@@ -259,6 +276,25 @@ try {
       if (page.includes("<Seasonal>")) bad("job page", "lets a job title break the page");
       if (!page.includes('data-job="00000000-0000-4000-8000-000000000002"')) bad("job page", "its application does not know which job it is for");
     }
+    // The office's tips take the place of the site's own, cleaned and with the blanks filled in.
+    const tipList = readFileSync(join(factsDir, "lawn-tips/index.html"), "utf8");
+    if (tipList.includes("six-step-lawn-program") || existsSync(join(factsDir, "lawn-tips/six-step-lawn-program/index.html"))) bad("lawn tips from Crewdesk", "the site's own tips are still there");
+    if ((tipList.match(/<article class="tip"/g) ?? []).length !== 2) bad("lawn tips from Crewdesk", "does not list the office's two tips (two at one address count once)");
+    if (!tipList.includes("Watering &lt;b&gt;in the Heat&lt;/b&gt;") || !tipList.includes("a lawn in Norman and Noble needs")) bad("lawn tips from Crewdesk", "a tip's title or summary is not shown as plain words with the towns filled in");
+    if (!/<span class="tip-now">In season now<\/span>/.test(tipList)) bad("lawn tips from Crewdesk", "the tip for every season is not marked In season now");
+    const tipPage = join(factsDir, "lawn-tips/watering-in-the-heat/index.html");
+    if (!existsSync(tipPage) || !existsSync(join(factsDir, "lawn-tips/leaves/index.html"))) bad("lawn tips from Crewdesk", "a tip has no page of its own (a tip with no address takes one from its title)");
+    else {
+      const page = readFileSync(tipPage, "utf8");
+      const words = page.slice(page.indexOf('<div class="copy">'), page.indexOf('<aside class="quote"'));
+      if (/<script|onclick|javascript:|alert\(1\)/i.test(words)) bad("lawn tip page", "lets a tip's words run something");
+      if (!words.includes("Lawns in Norman and Noble need") || !words.includes('href="tel:+14055550100"') || !words.includes('<span class="t-same"> or text</span>')) bad("lawn tip page", "does not fill in the towns, the phone number and the texting words");
+      if (!words.includes('href="/site-preview/eco-lawn-service/"') || !words.includes('href="https://example.com/weather"')) bad("lawn tip page", "does not point a link to the site's own page at the site, or changes a link to somewhere else");
+      if (!words.includes("<h2>Watering &lt;b&gt;in the Heat&lt;/b&gt;</h2>")) bad("lawn tip page", "does not head the tip with its title");
+      if (!words.includes('href="/site-preview/lawn-tips/leaves/"')) bad("lawn tip page", "does not offer the other tips");
+      if (!page.includes('<meta name="description" content="How much water a lawn in Norman and Noble needs in July.">')) bad("lawn tip page", "does not give Google the tip's summary");
+    }
+
     // No login link set in Crewdesk: the button goes where the company's customers log in today.
     if (!readFileSync(join(factsDir, "my-account/index.html"), "utf8").includes('href="https://prospraylawns.manageandpaymyaccount.com/"')) bad("My Account page", "has no login button when Crewdesk has no link of its own");
   }

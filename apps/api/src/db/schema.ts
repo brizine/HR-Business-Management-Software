@@ -155,6 +155,8 @@ export const companies = pgTable("companies", {
   website: text("website"),
   /** The public website (Marketing → Website): requests on or off, open or waiting list, hours, towns served. See shared/website. */
   websiteSettings: jsonb("website_settings").$type<Partial<import("@crewdesk/shared").WebsiteSettings>>(),
+  /** When the office first opened Lawn Tips: from then on the site shows the tips kept here, not its own three. */
+  websiteTipsStartedAt: timestamp("website_tips_started_at", { withTimezone: true }),
   /** Collect W-4, I-9 and direct deposit in Crewdesk (off when a payroll provider collects them). */
   taxFormsInCrewdesk: boolean("tax_forms_in_crewdesk").notNull().default(true),
   /** Lowest role that can create wiki pages ("employee" = everyone). */
@@ -3777,6 +3779,36 @@ export const customerEmailFiles = pgTable(
     storageKey: text("storage_key").notNull(),
   },
   (t) => [index("customer_email_files_email_idx").on(t.emailId)],
+);
+
+/**
+ * Lawn tips for the public website (Marketing → Website → Lawn Tips): the office's own words, the seasons each
+ * tip is for and whether it shows. The site gives each a page at /lawn-tips/<slug>/.
+ */
+export const websiteTips = pgTable(
+  "website_tips",
+  {
+    id: id(),
+    companyId: companyId(),
+    /** The tip's address on the site. */
+    slug: text("slug").notNull(),
+    title: text("title").notNull(),
+    /** A sentence or two: under the title on the Lawn Tips page, and what Google shows under the link. */
+    summary: text("summary").notNull(),
+    /** The tip's words as cleaned HTML (headings, paragraphs, lists, links). */
+    body: text("body").notNull(),
+    /** Any of spring, summer, fall, winter; none is all year. */
+    seasons: text("seasons").array().notNull().default(sql`'{}'::text[]`),
+    /** The service the estimate form beside the tip is about (a WEBSITE_SERVICES key), if any. */
+    service: text("service"),
+    published: boolean("published").notNull().default(true),
+    /** On a tip the site came with: what the office was asked to check. Cleared when the tip is saved. */
+    confirmNote: text("confirm_note"),
+    updatedById: uuid("updated_by_id").references(() => employees.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("website_tips_company_slug_key").on(t.companyId, t.slug)],
 );
 
 /** Saved views of a list (filters, columns, sort): shared with everyone, or one person's. */

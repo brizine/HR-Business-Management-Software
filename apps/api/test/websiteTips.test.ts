@@ -1,0 +1,157 @@
+/**
+ * Lawn tips for the public website: the office's list starts from the three tips the site came with, the office
+ * adds, changes, hides and deletes tips, what it writes is cleaned before it is kept, and the site's build is
+ * handed the ones that show (or told to use its own, until the office has opened Lawn Tips).
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { FastifyInstance } from "fastify";
+import { eq } from "drizzle-orm";
+import { TIPS_MAX, seasonOfDay, type TipSeason } from "@crewdesk/shared";
+import { buildApp } from "../src/app";
+import { db, pool } from "../src/db";
+import { employees, websiteTips } from "../src/db/schema";
+import { setPushTransport } from "../src/lib/notify";
+import { builtInTips, cleanTipHtml } from "../src/lib/websiteTips";
+import { previewFacts } from "../src/routes/website";
+
+let app: FastifyInstance;
+const suffix = Date.now();
+const email = (n: string) => `${n}-${suffix}@tips.test`;
+const T: Record<string, string> = {};
+const ID: Record<string, string> = {};
+let companyId = "";
+let season: TipSeason = "spring";
+
+async function call(method: string, url: string, who: string | null, payload?: unknown) {
+  const res = await app.inject({ method: method as never, url, payload: payload as never, headers: who ? { authorization: `Bearer ${T[who]}` } : {} });
+  let body: any = null;
+  try { body = res.json(); } catch { body = res.rawPayload; }
+  return { status: res.statusCode, body };
+}
+const ok = async (method: string, url: string, who: string | null, payload?: unknown) => { const r = await call(method, url, who, payload); expect(r.status, `${method} ${url}: ${JSON.stringify(r.body).slice(0, 400)}`).toBe(200); return r.body; };
+/** Why a request was refused: the field's own message, or the error. */
+const why = (r: { body: any }) => r.body?.issues?.map((i: { message: string }) => i.message).join("; ") || r.body?.error || "";
+const SUMMARY = "How much water a lawn needs in the heat of July, and the best time of day to give it.";
+const tip = (extra: Record<string, unknown> = {}) => ({ title: "Watering in the Heat", summary: SUMMARY, body: "<p>About an inch a week.</p>", seasons: ["summer"], published: true, ...extra });
+const site = async () => (await ok("GET", `/public/website/tips?company=${companyId}`, null)).tips;
+
+beforeAll(async () => {
+  setPushTransport({ send: async (m) => m.map(() => ({ status: "ok" as const, id: "x" })) });
+  app = await buildApp({ logger: false });
+  for (const [who, name] of [["owner", "Tips Co"], ["other", "Other Co"]] as const) {
+    T[who] = (await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: name, firstName: "Lee", lastName: who === "owner" ? "Owner" : "Other", email: email(who), password: "password123" } })).json().token;
+    await call("PUT", "/auth/policy", who, { twoFactorRequiredFor: "none" });
+  }
+  await ok("PUT", "/company", "owner", { name: "Tips Co", addressLine1: "1 Main", city: "Norman", state: "OK", zip: "73069", phone: "(405) 555-0916", email: "office@tips.test", timezone: "America/Chicago" });
+  for (const [key, first, role] of [["office", "Oli", "manager"], ["tech", "Tad", "employee"]] as const) {
+    ID[key] = (await ok("POST", "/employees", "owner", { firstName: first, lastName: "Field", email: email(key), password: "password123", role })).id;
+    T[key] = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: email(key), password: "password123" } })).json().token;
+  }
+  [{ companyId }] = await db.select({ companyId: employees.companyId }).from(employees).where(eq(employees.id, ID.office));
+  season = seasonOfDay((await ok("GET", "/todos?limit=1", "owner")).today);
+});
+
+afterAll(async () => {
+  await app.close();
+  await pool.end();
+});
+
+describe("lawn tips for the website", () => {
+  it("what the office writes is cleaned: formatting and links stay, anything that could run goes", () => {
+    const dirty = '<h1>Big</h1><h2 style="text-align:center;color:red">Sections</h2><p onclick="steal()">Water <b>deeply</b> and <i>early</i>.</p><script>alert(1)</script><img src="x.png" onerror="steal()">'
+      + '<ul><li>One</li></ul><a href="javascript:steal()">bad</a> <a href="/weed-control/">ours</a> <a href="https://example.com/x" target="_blank">theirs</a> <a href="//evil.example/x">odd</a><iframe src="https://example.com"></iframe><p>{{TOWNS}}</p>';
+    const clean = cleanTipHtml(dirty);
+    expect(clean).toBe('<h3>Big</h3><h3 style="text-align:center">Sections</h3><p>Water <strong>deeply</strong> and <em>early</em>.</p><ul><li>One</li></ul>bad <a href="/weed-control/">ours</a> <a href="https://example.com/x">theirs</a> odd<p>{{TOWNS}}</p>');
+    expect(cleanTipHtml("<p>Plain &amp; simple</p>")).toBe("<p>Plain &amp; simple</p>");
+  });
+
+  it("the site is told to use its own tips until the office opens Lawn Tips; then the list starts from those three", async () => {
+    // Nothing to read while requests from the website are switched off.
+    expect((await call("GET", `/public/website/tips?company=${companyId}`, null)).status).toBe(404);
+    await ok("PUT", "/website/settings", "owner", { enabled: true });
+    expect(await site()).toBeNull();
+    expect((await call("GET", "/website/tips", "tech")).status).toBe(403);
+    expect((await call("GET", "/website/tips", null)).status).toBe(401);
+
+    const own = builtInTips();
+    expect(own.map((t) => t.slug)).toEqual(["six-step-lawn-program", "when-to-apply-pre-emergent-oklahoma", "grub-damage-or-drought"]);
+    const first = await ok("GET", "/website/tips", "office");
+    expect(first.season).toBe(season);
+    expect(first.tips.map((t: any) => t.slug).sort()).toEqual(own.map((t) => t.slug).sort());
+    for (const t of first.tips) {
+      const was = own.find((o) => o.slug === t.slug)!;
+      expect(t).toMatchObject({ title: was.title, summary: was.summary, body: was.body, published: true, service: was.service, seasons: was.seasons, confirmNote: was.confirm ?? null, updatedBy: null, inSeason: was.seasons!.includes(season) });
+    }
+    // This season's tips come first.
+    const flags = first.tips.map((t: any) => t.inSeason);
+    expect(flags).toEqual([...flags].sort((a: boolean, b: boolean) => Number(b) - Number(a)));
+    // Opening the list again starts nothing twice.
+    expect((await ok("GET", "/website/tips", "office")).tips).toHaveLength(3);
+    // The site now reads the office's list: the same three, with the notes asking for a check still on them.
+    const shown = await site();
+    expect(shown.map((t: any) => t.slug).sort()).toEqual(own.map((t) => t.slug).sort());
+    expect(shown.filter((t: any) => t.confirm).map((t: any) => t.slug).sort()).toEqual(own.filter((t) => t.confirm).map((t) => t.slug).sort());
+    expect(Object.keys(shown[0]).sort()).toEqual(expect.arrayContaining(["body", "seasons", "service", "slug", "summary", "title"]));
+    // Another company's list is its own.
+    expect((await ok("GET", "/website/tips", "other")).tips.every((t: any) => !first.tips.some((x: any) => x.id === t.id))).toBe(true);
+  });
+
+  it("adding a tip: an address from its title, seasons in order, and what's written cleaned", async () => {
+    expect((await call("POST", "/website/tips", "tech", tip())).status).toBe(403);
+    expect(why(await call("POST", "/website/tips", "office", tip({ summary: "Too short." })))).toMatch(/at least 50 characters/);
+    expect((await call("POST", "/website/tips", "office", tip({ title: " " }))).status).toBe(400);
+    expect(why(await call("POST", "/website/tips", "office", tip({ body: "<p> </p><script>x</script>" })))).toMatch(/Write the tip/);
+    expect((await call("POST", "/website/tips", "office", tip({ seasons: ["monsoon"] }))).status).toBe(400);
+    expect((await call("POST", "/website/tips", "office", tip({ service: "tree-trimming" }))).status).toBe(400);
+    expect((await call("POST", "/website/tips", "office", tip({ slug: "Not An Address!" }))).status).toBe(400);
+
+    const made = await ok("POST", "/website/tips", "office", tip({ seasons: ["winter", "summer"], service: "lawn-care-program", body: '<h2>When</h2><p onclick="x()">Early. See <a href="/eco-lawn-service/">our program</a> in {{TOWNS}}.</p><script>alert(1)</script>' }));
+    const mine = made.tips.find((t: any) => t.id === made.id);
+    expect(mine).toMatchObject({
+      slug: "watering-in-the-heat", title: "Watering in the Heat", summary: SUMMARY, seasons: ["summer", "winter"], service: "lawn-care-program", published: true, confirmNote: null, updatedBy: "Oli Field",
+      body: '<h3>When</h3><p>Early. See <a href="/eco-lawn-service/">our program</a> in {{TOWNS}}.</p>',
+    });
+    ID.water = made.id;
+    // A second tip with the same title gets an address of its own; one that's hidden isn't handed to the site.
+    const twin = await ok("POST", "/website/tips", "office", tip({ published: false, seasons: [] }));
+    expect(twin.tips.find((t: any) => t.id === twin.id)).toMatchObject({ slug: "watering-in-the-heat-2", published: false, seasons: [], service: null, inSeason: false });
+    ID.twin = twin.id;
+    const shown = await site();
+    expect(shown.map((t: any) => t.slug)).toContain("watering-in-the-heat");
+    expect(shown.map((t: any) => t.slug)).not.toContain("watering-in-the-heat-2");
+    // Crewdesk's own preview of the site is handed the same list.
+    const facts = await previewFacts();
+    if (facts && (facts.info as any)?.company?.id === companyId) expect(facts.tips).toEqual(shown);
+  });
+
+  it("saving a tip: the note asking for a check goes, the address changes only when asked, and never onto another tip's", async () => {
+    const list = (await ok("GET", "/website/tips", "office")).tips;
+    const six = list.find((t: any) => t.slug === "six-step-lawn-program");
+    expect(six.confirmNote).toBeTruthy();
+    const body = { title: "What Each Round Does", summary: six.summary, body: six.body, seasons: ["spring"], service: six.service, published: true };
+    const saved = await ok("PUT", `/website/tips/${six.id}`, "office", body);
+    expect(saved.tips.find((t: any) => t.id === six.id)).toMatchObject({ slug: "six-step-lawn-program", title: "What Each Round Does", seasons: ["spring"], confirmNote: null, updatedBy: "Oli Field" });
+    expect((await site()).find((t: any) => t.slug === "six-step-lawn-program").confirm).toBeUndefined();
+
+    expect(why(await call("PUT", `/website/tips/${six.id}`, "office", { ...body, slug: "watering-in-the-heat" }))).toMatch(/already has that address/);
+    const moved = await ok("PUT", `/website/tips/${six.id}`, "office", { ...body, slug: "what-each-round-does" });
+    expect(moved.tips.find((t: any) => t.id === six.id).slug).toBe("what-each-round-does");
+    // Hiding it takes it off the site and keeps it on the list.
+    await ok("PUT", `/website/tips/${six.id}`, "office", { ...body, published: false });
+    expect((await site()).some((t: any) => t.slug === "what-each-round-does")).toBe(false);
+    expect((await ok("GET", "/website/tips", "office")).tips.find((t: any) => t.id === six.id)).toMatchObject({ published: false, slug: "what-each-round-does" });
+    // Nobody reaches another company's tip, or one that isn't there.
+    expect((await call("PUT", `/website/tips/${six.id}`, "other", body)).status).toBe(404);
+    expect((await call("DELETE", `/website/tips/${six.id}`, "other")).status).toBe(404);
+    expect((await call("PUT", "/website/tips/not-an-id", "office", body)).status).toBe(404);
+    expect((await call("DELETE", `/website/tips/${six.id}`, "tech")).status).toBe(403);
+  });
+
+  it("deleting every tip leaves the site with none, not its own three again; and the list has a limit", async () => {
+    for (const t of (await ok("GET", "/website/tips", "office")).tips) await ok("DELETE", `/website/tips/${t.id}`, "office");
+    expect((await ok("GET", "/website/tips", "office")).tips).toEqual([]);
+    expect(await site()).toEqual([]);
+    await db.insert(websiteTips).values(Array.from({ length: TIPS_MAX }, (_, i) => ({ companyId, slug: `tip-${i}`, title: `Tip ${i}`, summary: SUMMARY, body: "<p>x</p>" })));
+    expect(why(await call("POST", "/website/tips", "office", tip()))).toMatch(new RegExp(`Up to ${TIPS_MAX} tips`));
+  });
+});

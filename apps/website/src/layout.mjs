@@ -4,10 +4,11 @@ import { phoneIcon, textLink } from "./parts.mjs";
 import { SERVICES } from "./services.mjs";
 import { e164, hoursLines, hoursSchema, phoneWords } from "./site.mjs";
 
-/** The menu, as the company's site has always had it; Services opens to the six of them. */
+/** The menu, as the company's site has always had it, with Lawn Tips added; Services opens to the six of them. */
 export const MENU = [
   { path: "/about/", name: "About" },
   { path: "/services/", name: "Services", sub: SERVICES.map((s) => [s.path, s.name]) },
+  { path: "/lawn-tips/", name: "Lawn Tips" },
   { path: "/my-account/", name: "My Account" },
   { path: "/contact/", name: "Contact Us" },
   { path: "/employment/", name: "Employment" },

@@ -19,7 +19,7 @@ const TYPES: Record<string, string> = {
 };
 
 /** What the builder is handed: the facts as the site's own request for them would answer, and the open jobs. */
-export type SiteFacts = { info: unknown; jobs: unknown[] };
+export type SiteFacts = { info: unknown; jobs: unknown[]; /** The office's lawn tips; null while the site should use its own. */ tips?: unknown[] | null };
 
 export type SitePreviewOptions = {
   /** The folder holding the website project (the one with build.mjs). Found beside the API when not given. */

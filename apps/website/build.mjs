@@ -22,7 +22,7 @@ import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { esc, raw } from "./src/html.mjs";
 import { layout } from "./src/layout.mjs";
-import { SITE, loadFacts, loadJobs } from "./src/site.mjs";
+import { SITE, loadFacts, loadJobs, loadTips } from "./src/site.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -41,6 +41,7 @@ const off = process.env.SITE_FACTS === "off";
 const file = process.env.SITE_FACTS_FILE || undefined;
 const { facts, source } = await loadFacts({ api: factsUrl, company, off, file });
 const jobs = await loadJobs({ api: factsUrl, company, off, file });
+const { tips, source: tipsFrom } = await loadTips({ api: factsUrl, company, off, file });
 
 // The style sheet goes inside every page; the script gets a name that changes when it does, so browsers can keep it for good.
 const css = readFileSync(join(here, "src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").replace(/\s*([{};,])\s*/g, "$1").replace(/;}/g, "}").replaceAll("__BASE__", base).trim();
@@ -50,7 +51,7 @@ const script = `app.${createHash("sha256").update(js).digest("hex").slice(0, 10)
 const publicDir = join(here, "public");
 const pending = { facts: [], photos: [] };
 const shared = {
-  site: SITE, facts, jobs, preview, base, api, css, script, pending,
+  site: SITE, facts, jobs, tips, preview, base, api, css, script, pending,
   year: new Date().getFullYear(),
   href: (path) => `${base}${path}`,
   hasPublic: (file) => existsSync(join(publicDir, file)),
@@ -112,13 +113,13 @@ const listed = pages.filter((p) => !p.noindex && p.path !== "/404/");
 writeFileSync(join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${listed.map((p) => `  <url><loc>${SITE.url}${p.path}</loc></url>`).join("\n")}\n</urlset>\n`);
 writeFileSync(join(out, "robots.txt"), preview ? "User-agent: *\nDisallow: /\n" : `User-agent: *\nAllow: /\n\nSitemap: ${SITE.url}/sitemap.xml\n`);
 writeFileSync(join(out, "build.json"), JSON.stringify({
-  mode: preview ? "preview" : "live", base, api, factsFrom: source, accepting: facts.accepting, script,
+  mode: preview ? "preview" : "live", base, api, factsFrom: source, tipsFrom, accepting: facts.accepting, script,
   pages: pages.map((p) => ({ path: p.path, title: p.title, noindex: !!p.noindex })),
   pending: { facts: pending.facts.length, photos: pending.photos.length },
 }, null, 2));
 
 console.log(`Website built (${preview ? "preview" : "live"}): ${pages.length} pages into ${dest}`);
-console.log(`  company facts from ${source}; ${facts.accepting === "open" ? "taking new customers" : "waiting list"}; ${jobs.length} open job${jobs.length === 1 ? "" : "s"}`);
+console.log(`  company facts from ${source}; ${facts.accepting === "open" ? "taking new customers" : "waiting list"}; ${jobs.length} open job${jobs.length === 1 ? "" : "s"}; ${tips.length} lawn tip${tips.length === 1 ? "" : "s"} from ${tipsFrom}`);
 console.log(`  outstanding: ${pending.facts.length} facts to confirm, ${pending.photos.length} photos to come`);
 if (!preview && (pending.facts.length || pending.photos.length) && process.env.SITE_ALLOW_PENDING !== "1") {
   console.error("✖ The live site is not built while facts or photos are outstanding. See the preview's /review/ page for the list.");

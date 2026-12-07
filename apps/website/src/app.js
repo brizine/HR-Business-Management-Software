@@ -38,6 +38,16 @@
   });
   document.querySelectorAll("[data-year]").forEach((el) => raise(el, today.getFullYear()));
 
+  // ---- Lawn Tips: this season's tips first, marked "In season now" ----
+  const tipsBox = document.querySelector("[data-tips]");
+  if (tipsBox) {
+    const season = ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "fall", "fall", "fall", "winter"][today.getMonth()];
+    const tips = [...tipsBox.querySelectorAll("[data-seasons]")];
+    const now = (el) => el.dataset.seasons.split(" ").includes(season);
+    tips.forEach((el) => { const mark = el.querySelector(".tip-now"); if (mark) mark.hidden = !now(el); });
+    tipsBox.append(...tips.filter(now), ...tips.filter((el) => !now(el)));
+  }
+
   // ---- Where the visit came from: noted once, sent with a request ----
   if (!store.get("ps-from")) {
     const q = new URLSearchParams(location.search);

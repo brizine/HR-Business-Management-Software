@@ -132,6 +132,35 @@ export async function loadFacts({ api, company, off, file, timeoutMs = 4000 } = 
   return { facts, source };
 }
 
+/* ───────────── Lawn tips ───────────── */
+
+export const SEASON_NAMES = { spring: "Spring", summer: "Summer", fall: "Fall", winter: "Winter" };
+/** The season a day falls in: spring is March to May, summer June to August, fall September to November, winter the rest. */
+export const seasonOf = (date) => ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "fall", "fall", "fall", "winter"][date.getMonth()];
+
+/** The site's own three tips, used until the office keeps tips in Crewdesk. */
+export const builtInTips = () => JSON.parse(readFileSync(new URL("./tips.json", import.meta.url), "utf8"));
+
+/**
+ * The lawn tips for this build: the ones the office keeps in Crewdesk (Marketing → Website → Lawn Tips) once it
+ * has started keeping them there, even when that is none; otherwise the site's own.
+ */
+export async function loadTips({ api, company, off, file, timeoutMs = 4000 } = {}) {
+  const own = () => ({ tips: builtInTips(), source: "the site's own copy" });
+  if (file) {
+    const tips = JSON.parse(readFileSync(file, "utf8")).tips;
+    return Array.isArray(tips) ? { tips, source: "Crewdesk" } : own();
+  }
+  if (off || !api) return own();
+  try {
+    const res = await fetch(`${api.replace(/\/$/, "")}/public/website/tips${company ? `?company=${company}` : ""}`, { signal: AbortSignal.timeout(timeoutMs) });
+    const tips = res.ok ? (await res.json()).tips : null;
+    return Array.isArray(tips) ? { tips, source: "Crewdesk" } : own();
+  } catch {
+    return own();
+  }
+}
+
 /** Open jobs from Crewdesk's Hiring board, for the Careers page (none when it can't be asked). */
 export async function loadJobs({ api, company, off, file, timeoutMs = 4000 } = {}) {
   if (file) return JSON.parse(readFileSync(file, "utf8")).jobs ?? [];
