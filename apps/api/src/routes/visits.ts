@@ -1,12 +1,12 @@
 import { hasChemicalAccess } from "../lib/chemicalAccess";
 import { noticeAfterComplete } from "../lib/chemicalNotices";
 import { randomUUID } from "node:crypto";
-import { fileView, sendStored, storeUpload } from "../lib/attachments";
+import { fileView, sendStored, storeUploadWith } from "../lib/attachments";
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, lte, max, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
-  INACTIVE_STATUSES, VISIT_FILES_MAX, VISIT_STATUS_LABELS, contactWays, customerName, eventKey, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
+  INACTIVE_STATUSES, PHOTO_LABELS, VISIT_FILES_MAX, VISIT_STATUS_LABELS, isPhotoLabel, contactWays, customerName, eventKey, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
   cleanFormAnswers, cleanFormSignatures, formAnswersSchema, formChanges, formFields, isImageType, isSigned, missingRequired,
   visitCompleteSchema, visitLineHours, visitNumber, visitSchema, visitSkipSchema, visitTotal, visitUpdateSchema,
   describeVisitRule, legacyVisitRule, normalizeRule, seriesDates, visitSeriesChangeSchema, visitSeriesDateSchema, type VisitTemplate,
@@ -68,7 +68,7 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
   const people = [...new Set(rows.flatMap((v) => [v.finishedById, v.createdById, v.onTheWayById]).filter((x): x is string => !!x))];
   const cs = await db.select({ id: customers.id, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName, phone: customers.phone, altPhone: customers.altPhone, tagIds: customers.tagIds, preferredContact: customers.preferredContact, delivery: customers.delivery })
     .from(customers).where(inArray(customers.id, custIds));
-  const ps = propIds.length ? await db.select({ id: properties.id, name: properties.name, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip, gateCode: properties.gateCode, pets: properties.pets, accessNotes: properties.accessNotes, lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, lat: properties.lat, lng: properties.lng, custom: properties.custom })
+  const ps = propIds.length ? await db.select({ id: properties.id, name: properties.name, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip, gateCode: properties.gateCode, pets: properties.pets, accessNotes: properties.accessNotes, lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, lat: properties.lat, lng: properties.lng, custom: properties.custom, tagIds: properties.tagIds, measurementId: properties.measurementId })
     .from(properties).where(inArray(properties.id, propIds)) : [];
   // Tenants and other contacts on the properties who aren't customers (the ones there now).
   const contacts = propIds.length ? await db.select({
@@ -80,7 +80,8 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
   const inv = invIds.length ? await db.select({ id: invoices.id, number: invoices.number, status: invoices.status, customerId: invoices.customerId, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName })
     .from(invoices).innerJoin(customers, eq(customers.id, invoices.customerId)).where(inArray(invoices.id, invIds)) : [];
   const es = people.length ? await db.select({ id: employees.id, firstName: employees.firstName, lastName: employees.lastName }).from(employees).where(inArray(employees.id, people)) : [];
-  const tagIdsAll = [...new Set(rows.flatMap((v) => v.tagIds ?? []))];
+  // The work orders' own tags, and their properties' (a stop shows both).
+  const tagIdsAll = [...new Set([...rows.flatMap((v) => v.tagIds ?? []), ...ps.flatMap((p) => p.tagIds ?? [])])];
   const tagRows = tagIdsAll.length ? await db.select({ id: crmTags.id, name: crmTags.name, color: crmTags.color }).from(crmTags).where(inArray(crmTags.id, tagIdsAll)) : [];
   const fileCounts = await db.select({ visitId: visitFiles.visitId, n: sql<number>`count(*)::int` }).from(visitFiles).where(inArray(visitFiles.visitId, ids)).groupBy(visitFiles.visitId);
   const crewIds = [...new Set(rows.map((v) => v.crewId).filter((x): x is string => !!x))];
@@ -121,7 +122,9 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
       /** "On my way": when it was said today and by whom; and whether the button is offered (switched on, a stop of today's still open, not said yet). */
       onTheWay: onTheWayFor(v, tz) ? { at: v.onTheWayAt, by: name(v.onTheWayById) } : null,
       canOnMyWay: omwOn && v.status === "open" && v.date === today && !onTheWayFor(v, tz),
-      property: p ? { id: p.id, name: p.name, address: formatAddress(p), gateCode: p.gateCode, pets: p.pets, accessNotes: p.accessNotes, lawnSqFt: p.lawnSqFt, frontSqFt: p.frontSqFt, backSqFt: p.backSqFt, otherSqFt: p.otherSqFt, lat: p.lat, lng: p.lng, custom: p.custom, contacts: contacts.filter((k) => k.propertyId === p.id).map(({ propertyId: _p, ...k }) => k) } : null,
+      property: p ? { id: p.id, name: p.name, address: formatAddress(p), gateCode: p.gateCode, pets: p.pets, accessNotes: p.accessNotes, lawnSqFt: p.lawnSqFt, frontSqFt: p.frontSqFt, backSqFt: p.backSqFt, otherSqFt: p.otherSqFt, lat: p.lat, lng: p.lng, custom: p.custom, contacts: contacts.filter((k) => k.propertyId === p.id).map(({ propertyId: _p, ...k }) => k),
+        /** The property's own tags (beside the work order's), and whether it has a measured picture of its lawn to open. */
+        tags: (p.tagIds ?? []).map((id) => tagRows.find((t) => t.id === id)).filter((t): t is { id: string; name: string; color: string } => !!t), hasLawnPicture: !!p.measurementId } : null,
       // `billedTo`: who the invoice went to when that isn't the work order's customer (the bill-to on the service date).
       invoice: i ? { id: i.id, number: i.number, status: i.status, billedTo: showPrices && i.status !== "void" && i.customerId !== v.customerId ? { id: i.customerId, name: customerName(i) } : null } : null,
       crew: cr.find((x) => x.id === v.crewId) ?? null,
@@ -838,17 +841,18 @@ const routes: FastifyPluginAsync = async (app) => {
     const v = await findVisit(req, req.params.id);
     const rows = await db.select({ f: visitFiles, first: employees.firstName, last: employees.lastName }).from(visitFiles)
       .leftJoin(employees, eq(employees.id, visitFiles.uploadedById)).where(eq(visitFiles.visitId, v.id)).orderBy(asc(visitFiles.createdAt));
-    return rows.map((r) => fileView(r.f, r.first ? `${r.first} ${r.last}` : null));
+    return rows.map((r) => ({ ...fileView(r.f, r.first ? `${r.first} ${r.last}` : null), label: r.f.label }));
   });
 
-  /** multipart/form-data: "file" (a photo, PDF or short video, up to 25 MB) and an optional "caption". */
+  /** multipart/form-data: an optional "caption" and "label", then "file" (a photo, PDF or short video, up to 25 MB). */
   app.post<{ Params: { id: string } }>("/:id/files", async (req) => {
     const v = await crewAction(req, req.params.id);
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(visitFiles).where(eq(visitFiles.visitId, v.id));
     if (n >= VISIT_FILES_MAX) throw new HttpError(400, `A work order can have up to ${VISIT_FILES_MAX} photos and documents`);
-    const stored = await storeUpload(req, "visits", v.id);
-    const [row] = await db.insert(visitFiles).values({ companyId: req.user.companyId, visitId: v.id, ...stored, uploadedById: req.user.sub }).returning();
-    return fileView(row);
+    // "label" (before, after, problem, proof) comes with it when the phone asked what the photo shows.
+    const { stored, fields } = await storeUploadWith(req, "visits", v.id);
+    const [row] = await db.insert(visitFiles).values({ companyId: req.user.companyId, visitId: v.id, ...stored, label: isPhotoLabel(fields.label) ? fields.label : null, uploadedById: req.user.sub }).returning();
+    return { ...fileView(row), label: row.label };
   });
 
   app.get<{ Params: { id: string; fileId: string }; Querystring: { download?: string } }>("/:id/files/:fileId", async (req, reply) => {
@@ -859,9 +863,13 @@ const routes: FastifyPluginAsync = async (app) => {
   app.patch<{ Params: { id: string; fileId: string } }>("/:id/files/:fileId", async (req) => {
     const v = await crewAction(req, req.params.id);
     const f = await loadFile(v.id, req.params.fileId);
-    const { caption } = parse(z.object({ caption: z.string().trim().max(300).nullable() }), req.body);
-    const [row] = await db.update(visitFiles).set({ caption: caption || null }).where(eq(visitFiles.id, f.id)).returning();
-    return fileView(row);
+    // Either or both: the caption, and what the photo shows.
+    const body = parse(z.object({ caption: z.string().trim().max(300).nullable().optional(), label: z.enum(PHOTO_LABELS).nullable().optional() }), req.body);
+    const [row] = await db.update(visitFiles).set({
+      ...(body.caption !== undefined ? { caption: body.caption || null } : {}),
+      ...(body.label !== undefined ? { label: body.label } : {}),
+    }).where(eq(visitFiles.id, f.id)).returning();
+    return { ...fileView(row), label: row.label };
   });
 
   /** Whoever added it, or a manager. */

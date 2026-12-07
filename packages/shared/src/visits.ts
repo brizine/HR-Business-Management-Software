@@ -224,6 +224,11 @@ export const VISIT_FILE_TYPES = [
 ] as const;
 export const VISIT_FILE_MAX_BYTES = 25 * 1024 * 1024;
 export const VISIT_FILES_MAX = 40;
+/** What a photo on a work order shows: picked on the phone when it's added, changed in the office. */
+export const PHOTO_LABELS = ["before", "after", "problem", "proof"] as const;
+export type PhotoLabel = (typeof PHOTO_LABELS)[number];
+export const PHOTO_LABEL_NAMES: Record<PhotoLabel, string> = { before: "Before", after: "After", problem: "Problem", proof: "Proof of service" };
+export const isPhotoLabel = (v: unknown): v is PhotoLabel => typeof v === "string" && (PHOTO_LABELS as readonly string[]).includes(v);
 export const isImageType = (t: string | null | undefined) => !!t && t.startsWith("image/");
 export const isVideoType = (t: string | null | undefined) => !!t && t.startsWith("video/");
 

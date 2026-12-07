@@ -310,7 +310,9 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
 
   /* ── The map's pins and lines ── */
   const colorOf = (e: DEvent) => (b ? eventColor(e, prefs.color, b) : { colors: ["#78716c"], label: "" });
-  const tip = (e: DEvent) => [e.title, prefs.card.includes("location") || !prefs.card.length ? e.location?.address : null, e.customer?.name, prefs.card.includes("assignments") && b ? assignmentText(e, b) : null, prefs.card.includes("bh") ? `${trim1(eventHours(e))} BH` : null].filter(Boolean).join(" · ");
+  const tip = (e: DEvent) => [e.title, prefs.card.includes("location") || !prefs.card.length ? e.location?.address : null, e.customer?.name, prefs.card.includes("assignments") && b ? assignmentText(e, b) : null, prefs.card.includes("bh") ? `${trim1(eventHours(e))} BH` : null,
+    // The property's own tags: what a dispatcher wants to see before sending someone there.
+    (e.propertyTagIds ?? []).length ? `Property: ${(e.propertyTagIds ?? []).map((id) => tags.find((t) => t.id === id)?.name).filter(Boolean).join(", ")}` : null].filter(Boolean).join(" · ");
   const pins: MapPin[] = useMemo(() => {
     if (!b) return [];
     const draft = route.draft;

@@ -29,7 +29,7 @@ export type DEvent = {
   services: { id: string | null; name: string; quantity: number }[];
   notes: string | null; propertyNotes: string | null;
   dispatchNotes: { id: string; body: string; by: string | null; at: string }[];
-  fileCount: number; tagIds: string[]; priority: string; windowStart: string | null; windowEnd: string | null;
+  fileCount: number; tagIds: string[]; /** The property's own tags. */ propertyTagIds?: string[]; priority: string; windowStart: string | null; windowEnd: string | null;
   custom: Record<string, unknown>;
   route: { id: string; order: number; locked: boolean } | null;
 };

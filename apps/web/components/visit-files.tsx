@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { VISIT_FILE_MAX_BYTES, isImageType, isVideoType } from "@crewdesk/shared";
+import { PHOTO_LABELS, PHOTO_LABEL_NAMES, VISIT_FILE_MAX_BYTES, isImageType, isPhotoLabel, isVideoType, type PhotoLabel } from "@crewdesk/shared";
 import { API_URL, api, fmtDateTime } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { Icon } from "./icons";
 import { ErrorBox } from "./ui";
 
-export interface VisitFile { id: string; fileName: string; contentType: string; sizeBytes: number; caption: string | null; uploadedById: string | null; uploadedBy: string | null; createdAt: string }
+export interface VisitFile { id: string; fileName: string; contentType: string; sizeBytes: number; caption: string | null; uploadedById: string | null; uploadedBy: string | null; createdAt: string;
+  /** Work order photos only: what it shows (before, after, problem, proof). To-do files have none. */
+  label?: PhotoLabel | null }
 
 const ACCEPT = "image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,application/pdf,video/mp4,video/quicktime";
 // Browsers can't show HEIC (except Safari), so those are listed as files to download.
@@ -42,9 +44,14 @@ export function VisitFiles({ visitId, base, canAdd, canManage, meId, onCount }: 
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
+  const [only, setOnly] = useState<PhotoLabel | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const files = list.data ?? [];
+  const all = list.data ?? [];
+  // Shown by label when any has one ("Problem" finds the photos a tech flagged).
+  const labelled = PHOTO_LABELS.filter((l) => all.some((f) => f.label === l));
+  const files = only && labelled.includes(only) ? all.filter((f) => f.label === only) : all;
   useEffect(() => { if (list.data) onCount?.(list.data.length); }, [list.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setOpen(null); }, [only]);
   const url = (f: VisitFile, download = false) => `${API_URL}${path}/files/${f.id}${download ? "?download=1" : ""}`;
 
   const add = async (picked: FileList | File[]) => {
@@ -71,7 +78,7 @@ export function VisitFiles({ visitId, base, canAdd, canManage, meId, onCount }: 
   return (
     <div className="card stack">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ margin: 0 }}>Photos &amp; Documents{files.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {files.length}</span> : null}</h2>
+        <h2 style={{ margin: 0 }}>Photos &amp; Documents{all.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {all.length}</span> : null}</h2>
         {canAdd && <button type="button" className="btn" disabled={!!busy} onClick={() => input.current?.click()}><Icon name="plus" size={14} /> Add</button>}
       </div>
       {canAdd && (
@@ -84,6 +91,12 @@ export function VisitFiles({ visitId, base, canAdd, canManage, meId, onCount }: 
         </div>
       )}
       <ErrorBox error={error || list.error} />
+      {labelled.length > 0 && (
+        <div className="row" style={{ gap: 6, flexWrap: "wrap" }} role="group" aria-label="Show photos by label" data-photo-labels>
+          <button type="button" className={`chip-btn${only ? "" : " on"}`} aria-pressed={!only} onClick={() => setOnly(null)}>All · {all.length}</button>
+          {labelled.map((l) => <button key={l} type="button" className={`chip-btn${only === l ? " on" : ""}`} aria-pressed={only === l} onClick={() => setOnly(only === l ? null : l)}>{PHOTO_LABEL_NAMES[l]} · {all.filter((f) => f.label === l).length}</button>)}
+        </div>
+      )}
       {files.length ? (
         <div className="file-grid">
           {files.map((f, i) => (
@@ -91,7 +104,7 @@ export function VisitFiles({ visitId, base, canAdd, canManage, meId, onCount }: 
               {showable(f.contentType)
                 ? <img src={url(f)} alt={f.caption ?? f.fileName} loading="lazy" />
                 : <span className="file-icon"><Icon name={isVideoType(f.contentType) ? "monitor" : "clipboard"} size={28} /><span>{f.contentType === "application/pdf" ? "PDF" : isVideoType(f.contentType) ? "Video" : "Photo"}</span></span>}
-              <span className="file-cap">{f.caption || f.fileName}</span>
+              <span className="file-cap">{isPhotoLabel(f.label) ? <span className={`photo-label ${f.label}`}>{PHOTO_LABEL_NAMES[f.label]}</span> : null}{f.caption || f.fileName}</span>
             </button>
           ))}
         </div>
@@ -124,6 +137,7 @@ function Viewer({ files, index, setIndex, url, path, canEdit, canDelete, onChang
     return () => document.removeEventListener("keydown", key);
   }, [index, files.length, close, setIndex]);
   const save = async () => { try { await api(`${path}/files/${f.id}`, { method: "PATCH", body: { caption: caption.trim() || null } }); onChanged(); } catch (e) { setErr((e as Error).message); } };
+  const setLabel = async (label: PhotoLabel | null) => { try { await api(`${path}/files/${f.id}`, { method: "PATCH", body: { label } }); onChanged(); } catch (e) { setErr((e as Error).message); } };
   const remove = async () => {
     if (!confirm(`Remove ${f.fileName}?`)) return;
     try { await api(`${path}/files/${f.id}`, { method: "DELETE" }); onChanged(); close(); } catch (e) { setErr((e as Error).message); }
@@ -144,6 +158,14 @@ function Viewer({ files, index, setIndex, url, path, canEdit, canDelete, onChang
             <button type="button" className="cal-icon-btn" aria-label="Close" onClick={close}><Icon name="close" size={18} /></button>
           </div>
           <span className="muted">{[f.uploadedBy, fmtDateTime(f.createdAt), size(f.sizeBytes)].filter(Boolean).join(" · ")}</span>
+          {f.label !== undefined && (canEdit ? (
+            <div role="group" aria-label="What this photo shows" data-photo-label>
+              <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>What it shows</span>
+              <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                {PHOTO_LABELS.map((l) => <button key={l} type="button" className={`chip-btn${f.label === l ? " on" : ""}`} aria-pressed={f.label === l} onClick={() => setLabel(f.label === l ? null : l)}>{PHOTO_LABEL_NAMES[l]}</button>)}
+              </div>
+            </div>
+          ) : isPhotoLabel(f.label) ? <span className={`photo-label ${f.label}`} style={{ alignSelf: "flex-start" }}>{PHOTO_LABEL_NAMES[f.label]}</span> : null)}
           {canEdit ? (
             <label>Caption<input value={caption} maxLength={300} onChange={(e) => setCaption(e.target.value)} onBlur={() => caption !== (f.caption ?? "") && save()} placeholder="Before, after, problem spot…" /></label>
           ) : f.caption ? <p style={{ margin: 0 }}>{f.caption}</p> : null}

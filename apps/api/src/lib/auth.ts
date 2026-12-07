@@ -21,11 +21,13 @@ export interface AuthUser {
   role: Role;
   /** employees.token_version when issued; bumping it signs the person out everywhere. */
   ver?: number;
-  purpose?: TokenPurpose | "view" | "portal" | "label";
+  purpose?: TokenPurpose | "view" | "portal" | "label" | "lawn";
   /** For "view" tokens: the one document it opens. */
   doc?: string;
   /** For "label" tokens: the one product label it opens. */
   label?: string;
+  /** A lawn-picture link: the property whose measurement it opens. */
+  property?: string;
   /** For "portal" tokens (customers, where sub is their email): set when staff use "View as customer". */
   staff?: string;
   /** For "portal" tokens from "View as customer": the one customer shown. */

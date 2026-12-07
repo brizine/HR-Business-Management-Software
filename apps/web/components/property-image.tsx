@@ -14,26 +14,31 @@ import { ErrorBox } from "./ui";
  * property's Front Lawn ft, Back Lawn ft, Other ft and Total ft, which can then be changed by hand.
  */
 
-type Measurement = {
+export type Measurement = {
   id: string; name: string; address: string | null; lat: number; lng: number; zoom: number; imagery: string | null;
   pinLat: number | null; pinLng: number | null; shapes: MeasureShape[]; netSqFt: number; frontSqFt: number | null; backSqFt: number | null; updatedAt: string;
 };
 type ListRow = { id: string; name: string; address: string | null; netSqFt: number; frontSqFt: number | null; backSqFt: number | null; updatedAt: string };
-type ImageryList = { sources: Parameters<typeof sourceLayer>[0][] };
+export type ImagerySources = Parameters<typeof sourceLayer>[0][];
+type ImageryList = { sources: ImagerySources };
 
 /** The same colours as Property Measure: areas green, front blue, back purple, cut-outs red, lines yellow. */
-const COLORS = { turf: "#2ea043", cut: "#f85149", line: "#f0b429" } as const;
-const ZONES: Record<MeasureZone, string> = { front: "#2f81f7", back: "#a371f7" };
+export const COLORS = { turf: "#2ea043", cut: "#f85149", line: "#f0b429" } as const;
+export const ZONES: Record<MeasureZone, string> = { front: "#2f81f7", back: "#a371f7" };
 const colorOf = (s: MeasureShape) => (s.kind === "turf" && s.zone ? ZONES[s.zone] : COLORS[s.kind]);
 const n = (v: number) => Math.round(v).toLocaleString("en-US");
 
-/** A still picture of a saved measurement: the photo it was traced on, with its outlines. It can't be dragged or zoomed. */
-export function MeasurePicture({ m, height = 240 }: { m: Measurement; height?: number }) {
+/**
+ * A still picture of a saved measurement: the photo it was traced on, with its outlines. It can't be dragged or zoomed,
+ * unless `moves` is set (the lawn picture a tech opens on a phone, to pinch in on a bed or a gate).
+ * `sources` are the aerial photos to pick from when the page has no session to ask for them.
+ */
+export function MeasurePicture({ m, height = 240, sources, moves = false }: { m: Measurement; height?: number | string; sources?: ImagerySources; moves?: boolean }) {
   const el = useRef<HTMLDivElement>(null);
-  const imagery = useApi<ImageryList>("/measurements/imagery");
+  const imagery = useApi<ImageryList>(sources ? null : "/measurements/imagery");
   // The photo it was traced on when that's still offered, else the newest leaf-off one.
   const layer: ImageryLayer = (() => {
-    const all = (imagery.data?.sources ?? []).map(sourceLayer);
+    const all = (sources ?? imagery.data?.sources ?? []).map(sourceLayer);
     return all.find((l) => `${l.label} (${l.detail})` === m.imagery) ?? (m.imagery?.startsWith(STREET_MAP.label) ? STREET_MAP : all.find((l) => l.leafOff) ?? all[0] ?? OK_LEAF_OFF);
   })();
   useEffect(() => {
@@ -42,7 +47,7 @@ export function MeasurePicture({ m, height = 240 }: { m: Measurement; height?: n
     let cancelled = false;
     import("leaflet").then((L) => {
       if (cancelled || !el.current) return;
-      map = L.map(el.current, { zoomControl: false, attributionControl: true, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, zoomSnap: 0.25 });
+      map = L.map(el.current, { zoomControl: moves, attributionControl: true, dragging: moves, scrollWheelZoom: moves, doubleClickZoom: moves, boxZoom: false, keyboard: moves, touchZoom: moves, zoomSnap: 0.25 });
       (layer.kind === "wms"
         ? L.tileLayer.wms(layer.url, { layers: layer.layers, format: "image/jpeg", transparent: false, maxZoom: 22, attribution: layer.attribution })
         : L.tileLayer(layer.url, { maxZoom: 22, maxNativeZoom: layer.maxNativeZoom, attribution: layer.attribution })).addTo(map);

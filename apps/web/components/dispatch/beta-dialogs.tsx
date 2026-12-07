@@ -233,6 +233,7 @@ export function WorkView({ e, board, today, tags, onClose, onStep, onStatus, onA
   const hours = eventHours(e);
   const share = hours > 0 ? Math.min(1, e.trackedSeconds / 3600 / hours) : 0;
   const myTags = useMemo(() => e.tagIds.map((id) => tags.find((t) => t.id === id)).filter((t): t is { id: string; name: string; color: string } => !!t), [e.tagIds, tags]);
+  const placeTags = useMemo(() => (e.propertyTagIds ?? []).map((id) => tags.find((t) => t.id === id)).filter((t): t is { id: string; name: string; color: string } => !!t), [e.propertyTagIds, tags]);
   const assigned = assignmentText(e, board);
   return (
     <aside className="dx-work" aria-label={`Work View details for ${e.title}`}>
@@ -268,6 +269,7 @@ export function WorkView({ e, board, today, tags, onClose, onStep, onStatus, onA
           <li><Ico name="user" /> <button type="button" className="dx-link plain" aria-label="Edit crew or employee assignment" onClick={() => onAction("assign")}>{assigned || "Unassigned"}</button></li>
           {e.route && <li><Ico name="route" /> <span>Stop {pad2(e.route.order)} on its route</span></li>}
           <li><Ico name="tag" /> {myTags.length ? myTags.map((t) => <span key={t.id} className="dx-chip">{t.name}</span>) : <span className="dx-muted">No tags</span>}</li>
+          {placeTags.length > 0 && <li data-property-tags><Ico name="pin" /> <span className="dx-muted">Property:</span> {placeTags.map((t) => <span key={t.id} className="dx-chip">{t.name}</span>)}</li>}
         </ul>
 
         <h3>Notes</h3>

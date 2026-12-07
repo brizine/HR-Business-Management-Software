@@ -1,0 +1,1 @@
+ALTER TABLE "visit_files" ADD COLUMN "label" text;

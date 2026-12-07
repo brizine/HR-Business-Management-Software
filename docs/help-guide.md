@@ -784,6 +784,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     property**: its name and address are already filled in and the aerial photo is already on the house (at
     the property's pin, or found from the address), so you can start tracing. When you save, the drawing
     becomes this property's image and its sizes go onto the property; **Back to the property** returns you.
+    Once a property has an image, the crew can open it from the stop in the phone app (**Lawn picture →**), with
+    the property's sizes above it.
   - **Folding:** the Property Pin Location and the Property Measurement Image each fold away to one line, to
     leave room for the rest of the page. Click the heading (the small arrow) to open or fold one. Each starts
     folded; your browser remembers how you last left each one and shows it that way on every property.
@@ -2923,6 +2925,11 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   After, problem spot…), **Download** or **Remove** it. The crew adds them from the phone (**Add photo**: take one or
   choose several). The crew on the work order and managers add them; whoever added one, or a manager, removes it.
   Everyone who can see the work order sees them. They're stored encrypted like other uploads.
+  - **What a photo shows:** each photo can carry one label: **Before**, **After**, **Problem** or **Proof of
+    service**. The tech picks it on the phone as they add the photo (or leaves it blank). In the office, open a
+    photo and click a label under **What it shows** to set it, change it, or click it again to clear it. The
+    label shows on the photo's tile, and once any photo has one, buttons above the photos show just that kind
+    ("Problem · 2"), so the ones a tech flagged are quick to find.
 - **Visit forms** (like Homeworks'): checklists and sign-offs the crew fills in on the work order. Pick them in the
   **Visit Forms** box when making or editing a work order (forms tied to a service are picked when that service is
   added); they're listed on the work order with whether each has been submitted. A form can be set so the work
@@ -3319,7 +3326,9 @@ map. It shows work orders and to-dos.
   in the list, and **Routing and capacity…**.
 - **A row's ⋮ menu** (or right-click a pin): open it, **Reschedule**, assign, **Move to waitlist**, **Duplicate**,
   **Unassign**, **Remove from route**, contact the customer by text or email, or **Delete**. Click the status to mark
-  it Open, Complete or Skipped. Click a row to open the **Work View** panel with everything about it.
+  it Open, Complete or Skipped. Click a row to open the **Work View** panel with everything about it. Under the
+  work order's tags, **Property:** lists the tags on the property itself, and hovering over a stop's pin on the map
+  shows them too ("Property: Dog in yard, Locked gate").
 - **Select** rows with the checkboxes, pins by clicking, or many pins with the **lasso** on the map. The bottom bar
   then offers the same actions for all of them. With nothing selected it shows the day's totals.
 - **Route stops** (or **Assign**) builds a route from the selected events: drag the stops into order or use the
@@ -4075,7 +4084,13 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   needs a new version from the App Store or Google Play; the office will say when.
 - **Work orders** (Tasks tab): yours for the next week with the customer, the address (tap it for directions), gate
   code, pets, the services, tags and notes, **Visit forms** to fill in and sign (tap one), **Add photo** (take one
-  or choose several), and **Arrived**, **Completed** (with notes) and **Skip** (with a reason). When the office has
+  or choose several), and **Arrived**, **Completed** (with notes) and **Skip** (with a reason). **Add photo** first
+  asks what the photo shows: tap **Before**, **After**, **Problem** or **Proof of service** (or none), then **Take
+  photo** or **Choose photos**. Under the work order's own tags, **Property tags** lists the tags on the property
+  itself (a dog, a locked gate). When the office has put a measurement on the property, **Lawn picture →** under
+  the address opens it in the phone's browser: the lawn's outlines over the aerial photo, with the front, back
+  and total square feet. Pinch to zoom and drag to move. The link works for 15 minutes, with no sign-in; tap it
+  again on the stop for a fresh one. When the office has
   switched it on, each of today's stops also has **On my way**: tap it as you set off and the customer is told you're
   on the way; a box says who was told (or that they prefer a call, with the number). Completing a chemical
   work order asks what was applied; each product there has a **📄 Label** link when its label is on file.

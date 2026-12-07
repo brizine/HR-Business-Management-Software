@@ -3350,3 +3350,18 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
   .site-req-facts > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .site-area-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* What a work order photo shows: a small word on its tile and in the viewer. */
+.chip-btn.on { background: var(--text); color: var(--surface); border-color: var(--text); }
+.photo-label { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 18px; background: var(--border); color: var(--text); vertical-align: 1px; }
+.photo-label.problem { background: #fde8e8; color: #9b1c1c; }
+.photo-label.proof { background: #def7ec; color: #03543f; }
+.photo-label.before, .photo-label.after { background: #e1effe; color: #1e429f; }
+/* The lawn picture a tech opens from a stop: the measured lawn over the aerial photo, filling a phone's screen. */
+.lawn-page { max-width: 900px; margin: 0 auto; padding: 12px; display: grid; gap: 10px; }
+.lawn-page h1 { font-size: 18px; margin: 0; }
+.lawn-key { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin: 0; padding: 0; list-style: none; }
+.lawn-key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.lawn-sizes { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; margin: 0; }
+.lawn-sizes dt { color: var(--muted); display: inline; margin-right: 4px; }
+.lawn-sizes dd { display: inline; margin: 0; font-weight: 600; }

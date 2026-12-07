@@ -3217,6 +3217,8 @@ export const visitFiles = pgTable(
     sizeBytes: integer("size_bytes").notNull(),
     storageKey: text("storage_key").notNull(),
     caption: text("caption"),
+    /** What the photo shows: "before", "after", "problem" or "proof" (PHOTO_LABELS); blank when nobody said. */
+    label: text("label"),
     uploadedById: uuid("uploaded_by_id").references(() => employees.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },

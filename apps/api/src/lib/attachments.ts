@@ -19,6 +19,11 @@ export const fileView = (f: StoredFile, by?: string | null) => ({
  * "caption" sent before it) and stores it encrypted under `<company>/<folder>/<id>/`.
  */
 export async function storeUpload(req: FastifyRequest, folder: string, parentId: string) {
+  return (await storeUploadWith(req, folder, parentId)).stored;
+}
+
+/** The same, with the other text fields sent before the file (a work order photo's label, say). */
+export async function storeUploadWith(req: FastifyRequest, folder: string, parentId: string) {
   const file = await req.file();
   if (!file) throw new HttpError(400, "No file uploaded");
   if (!(VISIT_FILE_TYPES as readonly string[]).includes(file.mimetype)) throw new HttpError(400, "Upload a photo (JPG, PNG, HEIC, WebP, GIF), a PDF, or a video (MP4 or MOV)");
@@ -30,7 +35,12 @@ export async function storeUpload(req: FastifyRequest, folder: string, parentId:
   const fileName = (file.filename || "file").replace(/[^\w.\- ]/g, "_").slice(0, 120);
   const storageKey = `${req.user.companyId}/${folder}/${parentId}/${randomUUID()}-${fileName.replace(/\s+/g, "_")}`;
   await storage.put(storageKey, buf);
-  return { fileName, contentType: file.mimetype, sizeBytes: buf.length, storageKey, caption };
+  const fields: Record<string, string> = {};
+  for (const [k, v] of Object.entries(file.fields ?? {})) {
+    const value = (v as { value?: unknown } | undefined)?.value;
+    if (typeof value === "string") fields[k] = value.trim().slice(0, 300);
+  }
+  return { stored: { fileName, contentType: file.mimetype, sizeBytes: buf.length, storageKey, caption }, fields };
 }
 
 /** Sends a stored file to view in the browser, or (download) to save. */

@@ -3,8 +3,8 @@ import { router } from "expo-router";
 import { Alert, Linking, Platform, Pressable, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
-import { formatTodoTime } from "@crewdesk/shared";
-import { api } from "@/lib/api";
+import { PHOTO_LABELS, PHOTO_LABEL_NAMES, formatTodoTime, type PhotoLabel } from "@crewdesk/shared";
+import { WEB_URL, api } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { CustomLines, useCustomFieldDefs } from "./custom-values";
 import { ChemicalsStep, type ChemicalOptions } from "./chemicals-step";
@@ -50,6 +50,8 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
   const [writing, setWriting] = useState<{ id: string; kind: "complete" | "skip"; text: string } | null>(null);
   /** A chemical work order being completed: its chemicals step. */
   const [chem, setChem] = useState<{ id: string; options: ChemicalOptions } | null>(null);
+  /** A photo being added to a work order: what it shows (blank until the tech picks one, and it can stay blank). */
+  const [photoFor, setPhotoFor] = useState<{ id: string; label: PhotoLabel | null } | null>(null);
 
   /** Completed: chemical work orders get the chemicals step; others just the notes. */
   const startComplete = async (id: string) => {
@@ -65,32 +67,39 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
   const today = list.data?.today ?? "";
   const items = (list.data?.items ?? []).filter((v) => !v.date || !today || v.date <= plusDays(today, 7));
 
-  /** Take or choose a photo and add it to the work order (compressed to JPEG by the picker). */
-  const addPhoto = (id: string) => {
-    const pick = async (source: "camera" | "photos") => {
-      if (source === "camera" && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
-        Alert.alert("Camera access needed", "Allow camera access in Settings, or choose a photo instead.");
-        return;
+  /**
+   * Take or choose a photo and add it to the work order (compressed to JPEG by the picker), saying what it shows
+   * when the tech picked a label: before, after, a problem, or proof of service.
+   */
+  const addPhoto = async (id: string, source: "camera" | "photos", label: PhotoLabel | null) => {
+    if (source === "camera" && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
+      Alert.alert("Camera access needed", "Allow camera access in Settings, or choose a photo instead.");
+      return;
+    }
+    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.6, allowsMultipleSelection: source === "photos", selectionLimit: 10 };
+    const res = source === "camera" ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+    if (res.canceled) return;
+    setBusy(id);
+    try {
+      for (const [i, a] of res.assets.entries()) {
+        const fd = new FormData();
+        // The label goes first: the server reads the fields that come before the file.
+        if (label) fd.append("label", label);
+        fd.append("file", { uri: a.uri, name: `photo-${Date.now()}-${i + 1}.jpg`, type: "image/jpeg" } as unknown as Blob);
+        await api(`/visits/${id}/files`, { method: "POST", body: fd });
       }
-      const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.6, allowsMultipleSelection: source === "photos", selectionLimit: 10 };
-      const res = source === "camera" ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
-      if (res.canceled) return;
-      setBusy(id);
-      try {
-        for (const [i, a] of res.assets.entries()) {
-          const fd = new FormData();
-          fd.append("file", { uri: a.uri, name: `photo-${Date.now()}-${i + 1}.jpg`, type: "image/jpeg" } as unknown as Blob);
-          await api(`/visits/${id}/files`, { method: "POST", body: fd });
-        }
-        await list.reload();
-      } catch (e) { Alert.alert("Couldn't add the photo", (e as Error).message); }
-      setBusy(null);
-    };
-    Alert.alert("Add a photo", undefined, [
-      { text: "Take photo", onPress: () => pick("camera") },
-      { text: "Choose photos", onPress: () => pick("photos") },
-      { text: "Cancel", style: "cancel" },
-    ]);
+      setPhotoFor(null);
+      await list.reload();
+    } catch (e) { Alert.alert("Couldn't add the photo", (e as Error).message); }
+    setBusy(null);
+  };
+
+  /** The property's measured lawn over the aerial photo, in the phone's browser (the link works for a few minutes). */
+  const openLawn = async (propertyId: string) => {
+    try {
+      const r = await api<{ path: string }>(`/lawn-picture/${propertyId}/link`, { method: "POST", body: {} });
+      await Linking.openURL(WEB_URL + r.path);
+    } catch (e) { Alert.alert("Couldn't open the lawn picture", (e as Error).message); }
   };
 
   const post = async (id: string, path: string, body: object = {}) => {
@@ -153,9 +162,15 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
               {v.onTheWay && v.status === "open" ? <Txt muted>On the way since {new Date(v.onTheWay.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{v.onTheWay.by ? ` (${v.onTheWay.by})` : ""}</Txt> : null}
               {v.crew ? <Txt muted>Crew: {v.crew.name}</Txt> : null}
               {v.tags?.length ? <Txt muted>Tags: {v.tags.map((t: any) => t.name).join(", ")}</Txt> : null}
+              {p?.tags?.length ? <Txt muted>Property tags: {p.tags.map((t: any) => t.name).join(", ")}</Txt> : null}
               {p ? (
                 <Pressable onPress={() => openMap(p.address, p.lat, p.lng)} accessibilityRole="link" accessibilityLabel={`Directions to ${p.address}`}>
                   <Txt style={{ color: t.primary }}>{p.address}</Txt>
+                </Pressable>
+              ) : null}
+              {p?.hasLawnPicture ? (
+                <Pressable onPress={() => openLawn(p.id)} accessibilityRole="link" accessibilityLabel={`Lawn picture for ${p.address}`}>
+                  <Txt style={{ color: t.primary }}>{"Lawn picture →"}</Txt>
                 </Pressable>
               ) : null}
               {p?.gateCode ? <Txt muted>Gate code {p.gateCode}</Txt> : null}
@@ -172,7 +187,29 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
               {v.fileCount ? <Txt muted>📎 {v.fileCount} photo{v.fileCount === 1 ? "" : "s"} or document{v.fileCount === 1 ? "" : "s"}</Txt> : null}
             </View>
             <VisitFormLines visitId={v.id} forms={v.forms} onChanged={list.reload} />
-            <Button title={busy === v.id ? "Adding…" : "Add photo"} kind="secondary" busy={busy === v.id} onPress={() => addPhoto(v.id)} />
+            {photoFor && photoFor.id === v.id ? (
+              <View style={{ gap: 6 }}>
+                <Txt muted>What does the photo show? (optional)</Txt>
+                <Row style={{ justifyContent: "flex-start", flexWrap: "wrap", gap: 6 }}>
+                  {PHOTO_LABELS.map((l) => {
+                    const on = photoFor.label === l;
+                    return (
+                      <Pressable key={l} onPress={() => setPhotoFor({ id: v.id, label: on ? null : l })} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Photo label: ${PHOTO_LABEL_NAMES[l]}`}
+                        style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: on ? t.primary : t.border, backgroundColor: on ? t.primary : "transparent" }}>
+                        <Txt style={{ color: on ? "#fff" : t.text, fontSize: 14 }}>{PHOTO_LABEL_NAMES[l]}</Txt>
+                      </Pressable>
+                    );
+                  })}
+                </Row>
+                <Row>
+                  <View style={{ flex: 1 }}><Button title="Take photo" busy={busy === v.id} onPress={() => addPhoto(v.id, "camera", photoFor.label)} /></View>
+                  <View style={{ flex: 1 }}><Button title="Choose photos" kind="secondary" busy={busy === v.id} onPress={() => addPhoto(v.id, "photos", photoFor.label)} /></View>
+                </Row>
+                <Button title="Cancel" kind="secondary" onPress={() => setPhotoFor(null)} />
+              </View>
+            ) : (
+              <Button title="Add photo" kind="secondary" busy={busy === v.id} onPress={() => setPhotoFor({ id: v.id, label: null })} />
+            )}
             {chem && chem.id === v.id ? (
               <ChemicalsStep options={chem.options} busy={busy === v.id} onCancel={() => setChem(null)}
                 onSave={async (notes, chemicals) => { setBusy(v.id); post(v.id, "complete", { notes, chemicals, ...(await completionSpot()) }); }} />

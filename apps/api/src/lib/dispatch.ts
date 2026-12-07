@@ -128,7 +128,7 @@ export type DispatchEvent = {
   services: { id: string | null; name: string; quantity: number }[];
   notes: string | null; propertyNotes: string | null;
   dispatchNotes: { id: string; body: string; by: string | null; at: string }[];
-  fileCount: number; tagIds: string[]; priority: string; windowStart: string | null; windowEnd: string | null;
+  fileCount: number; tagIds: string[]; /** The property's own tags. */ propertyTagIds: string[]; priority: string; windowStart: string | null; windowEnd: string | null;
   custom: Record<string, unknown>;
   route: { id: string; order: number; locked: boolean } | null;
 };
@@ -230,7 +230,7 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         services: lines.filter((l) => l.visitId === v.id).map((l) => ({ id: l.serviceTypeId, name: l.description, quantity: l.quantity })),
         notes: v.notes, propertyNotes: [p?.gateCode ? `Gate code: ${p.gateCode}` : null, p?.accessNotes, p?.notes].filter(Boolean).join("\n") || null,
         dispatchNotes: notes.filter((n) => n.n.visitId === v.id).map((n) => ({ id: n.n.id, body: n.n.body, by: n.firstName ? `${n.firstName} ${n.lastName}` : null, at: n.n.createdAt.toISOString() })),
-        fileCount: files.get(v.id) ?? 0, tagIds: v.tagIds ?? [], priority: v.priority, windowStart: v.windowStart, windowEnd: v.windowEnd,
+        fileCount: files.get(v.id) ?? 0, tagIds: v.tagIds ?? [], propertyTagIds: p?.tagIds ?? [], priority: v.priority, windowStart: v.windowStart, windowEnd: v.windowEnd,
         custom: (v.custom ?? {}) as Record<string, unknown>,
         route: o.routeOf.get(key) ?? null,
       });
@@ -263,7 +263,7 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         frequency: t.seriesId ? "Repeats" : null, seriesId: t.seriesId,
         services: [], notes: t.notes, propertyNotes: [p?.gateCode ? `Gate code: ${p.gateCode}` : null, p?.accessNotes, p?.notes].filter(Boolean).join("\n") || null,
         dispatchNotes: notes.filter((n) => n.n.todoId === t.id).map((n) => ({ id: n.n.id, body: n.n.body, by: n.firstName ? `${n.firstName} ${n.lastName}` : null, at: n.n.createdAt.toISOString() })),
-        fileCount: files.get(t.id) ?? 0, tagIds: [], priority: "normal", windowStart: null, windowEnd: null,
+        fileCount: files.get(t.id) ?? 0, tagIds: [], propertyTagIds: [], priority: "normal", windowStart: null, windowEnd: null,
         custom: (t.custom ?? {}) as Record<string, unknown>,
         route: o.routeOf.get(key) ?? null,
       });
