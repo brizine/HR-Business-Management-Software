@@ -46,7 +46,7 @@ describe("templates", () => {
     expect((await call("GET", "/templates", "tech")).status).toBe(403);
     const list = (await call("GET", "/templates", "mgr")).body;
     const own = list.filter((t: any) => t.system);
-    expect(own.map((t: any) => t.systemKey).sort()).toEqual(["autopay_setup_email", "autopay_setup_text", "card_link_email", "card_link_text", "estimate_email", "estimate_reminder_email", "estimate_reminder_text", "estimate_text", "invoice_email", "invoice_text", "on_my_way_email", "on_my_way_text", "payment_failed_email", "payment_failed_text", "prepay_offer_email", "prepay_offer_text", "receipt_email", "receipt_text", "statement_email", "visitform_email"]);
+    expect(own.map((t: any) => t.systemKey).sort()).toEqual(["autopay_setup_email", "autopay_setup_text", "card_link_email", "card_link_text", "estimate_email", "estimate_reminder_email", "estimate_reminder_text", "estimate_text", "invoice_email", "invoice_text", "on_my_way_email", "on_my_way_text", "payment_failed_email", "payment_failed_text", "prepay_offer_email", "prepay_offer_text", "receipt_email", "receipt_text", "review_request_email", "review_request_text", "service_done_email", "service_done_text", "statement_email", "visit_reminder_email", "visit_reminder_text", "visitform_email"]);
     const inv = own.find((t: any) => t.systemKey === "invoice_email");
     expect(inv).toMatchObject({ channel: "email", usedFor: ["invoice"], needs: ["invoice"] });
     ID.sysInvoice = inv.id;

@@ -154,6 +154,7 @@ function AutomationTable({ rows, all, storeKey, isOn, onToggle, onReview, onDele
                       {canEdit && (
                         <div className="hw-row-actions">
                           <IconButton icon="pencil" label={`Edit ${a.name}`} href={`/automations?tab=automations&edit=${a.id}`} />
+                          {a.system && <span className="badge" title="Crewdesk's own: it can be changed and turned off, not deleted">Made by Crewdesk</span>}
                           {!a.system && <IconButton icon="trash" label={`Delete ${a.name}`} danger disabled={busy} onClick={() => onDelete?.(a)} />}
                         </div>
                       )}

@@ -66,10 +66,12 @@ export const TEMPLATE_TAGS: TemplateTag[] = [
   { tag: "EVENT_TITLE", label: "Work order title", group: "Work order", needs: "visit", example: "Round 3: fertilizer & weed control" },
   { tag: "EVENT_DATE", label: "Scheduled date", group: "Work order", needs: "visit", example: "Tuesday, December 1, 2026" },
   { tag: "EVENT_SCHEDULED_TIME", label: "Scheduled time", group: "Work order", needs: "visit", example: "9:00 AM" },
+  { tag: "EVENT_ARRIVAL_WINDOW", label: "Arrival window (reads on after \"arriving\")", group: "Work order", needs: "visit", example: "between 10:00 AM and 12:00 PM" },
   { tag: "EVENT_PROPERTY_ADDRESS", label: "Property address", group: "Work order", needs: "visit", example: "123 Main St, Norman, OK 73069" },
   { tag: "NOTES_TO_DISPATCHER", label: "Work order notes", group: "Work order", needs: "visit", example: "Back gate code 1234" },
   { tag: "EVENT_NOTES", label: "What the crew wrote when finished", group: "Work order", needs: "visit", example: "Treated front and back; gate latched" },
   { tag: "PROPERTY_NOT_SERVICED_REASON", label: "Why it was skipped", group: "Work order", needs: "visit", example: "Gate locked" },
+  { tag: "SERVICE_SUMMARY_LINK", label: "Service summary link (once it's completed)", group: "Work order", needs: "visit", link: "See what we did", example: "See what we did" },
   { tag: "EMPLOYEE_FIRST_NAME", label: "Employee's first name (who did it, or who it's given to)", group: "Work order", needs: "visit", example: "Sam" },
   { tag: "EMPLOYEE_LAST_NAME", label: "Employee's last name", group: "Work order", needs: "visit", example: "Rivera" },
   { tag: "VISIT_FORM_NAME", label: "Visit form's name (in the email that sends a copy of one)", group: "Work order", needs: "visit", example: "Lawn Care Checklist" },
@@ -245,7 +247,7 @@ export const templateImportSchema = z.object({
  * Crewdesk's own templates for what it sends (one per kind and channel). Every company gets a
  * copy it can change; "Reset" puts this wording back.
  */
-export type SystemTemplate = { key: string; kind: MessageKind | "visitform" | "prepay_offer" | "payment_failed" | "statement" | "card_link" | "on_my_way"; channel: TemplateChannel; name: string; subject?: string; body: string };
+export type SystemTemplate = { key: string; kind: MessageKind | "visitform" | "prepay_offer" | "payment_failed" | "statement" | "card_link" | "on_my_way" | "visit_reminder" | "service_done" | "review_request"; channel: TemplateChannel; name: string; subject?: string; body: string };
 /** Crewdesk's own email and text for a prepay offer (Billing → Prepay Offers picks these unless others are chosen). */
 export const PREPAY_OFFER_TEMPLATE_KEYS = { email: "prepay_offer_email", text: "prepay_offer_text" } as const;
 /** The email that sends a customer a copy of a submitted visit form (when the form is set to). */
@@ -381,6 +383,37 @@ export const SYSTEM_TEMPLATES: SystemTemplate[] = [
 <p>Thank you,<br>{{COMPANY_NAME}}</p>`,
   },
   { key: "on_my_way_text", kind: "on_my_way", channel: "text", name: "On my way text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, {{EMPLOYEE_FIRST_NAME}} from {{COMPANY_NAME}} is on the way to {{EVENT_PROPERTY_ADDRESS}}." },
+  {
+    key: "visit_reminder_email", kind: "visit_reminder", channel: "email", name: "Service reminder (Crewdesk)",
+    subject: "Reminder: {{COMPANY_NAME}} is coming {{EVENT_DATE}}",
+    body: `<p>Hi {{CUSTOMER_FIRST_NAME}},</p>
+<p>This is a reminder that we're scheduled to service {{EVENT_PROPERTY_ADDRESS}} on {{EVENT_DATE}}, arriving {{EVENT_ARRIVAL_WINDOW}}.</p>
+<p>What's scheduled: {{EVENT_TITLE}}</p>
+<p>You don't need to be home. Please unlock any gates and keep pets inside while we're there.</p>
+<p>Need to change something? Call us at {{COMPANY_PHONE}}.</p>
+<p>Thank you,<br>{{COMPANY_NAME}}</p>`,
+  },
+  { key: "visit_reminder_text", kind: "visit_reminder", channel: "text", name: "Service reminder text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, a reminder from {{COMPANY_NAME}}: we're scheduled to service {{EVENT_PROPERTY_ADDRESS}} on {{EVENT_DATE}}, arriving {{EVENT_ARRIVAL_WINDOW}}. Please unlock any gates and keep pets inside. Questions? {{COMPANY_PHONE}}" },
+  {
+    key: "service_done_email", kind: "service_done", channel: "email", name: "Service completed (Crewdesk)",
+    subject: "Your service is complete",
+    body: `<p>Hi {{CUSTOMER_FIRST_NAME}},</p>
+<p>{{COMPANY_NAME}} has completed your service at {{EVENT_PROPERTY_ADDRESS}}: {{EVENT_TITLE}}.</p>
+<p>{{SERVICE_SUMMARY_LINK}}</p>
+<p>Questions? Call us at {{COMPANY_PHONE}}.</p>
+<p>Thank you,<br>{{COMPANY_NAME}}</p>`,
+  },
+  { key: "service_done_text", kind: "service_done", channel: "text", name: "Service completed text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, {{COMPANY_NAME}} has completed your service at {{EVENT_PROPERTY_ADDRESS}}. See what we did: {{SERVICE_SUMMARY_LINK}}" },
+  {
+    key: "review_request_email", kind: "review_request", channel: "email", name: "Review request (Crewdesk)",
+    subject: "How did we do?",
+    body: `<p>Hi {{CUSTOMER_FIRST_NAME}},</p>
+<p>Thank you for choosing {{COMPANY_NAME}}. Would you take a minute to leave us a review? It helps your neighbors find us.</p>
+<p>{{REVIEW_PAGE}}</p>
+<p>If anything wasn't right, please call us at {{COMPANY_PHONE}} and we'll make it right.</p>
+<p>Thank you,<br>{{COMPANY_NAME}}</p>`,
+  },
+  { key: "review_request_text", kind: "review_request", channel: "text", name: "Review request text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, thank you for choosing {{COMPANY_NAME}}! Would you take a minute to leave us a review? {{REVIEW_PAGE}} If anything wasn't right, call us at {{COMPANY_PHONE}} and we'll make it right." },
 ];
 export const systemTemplate = (key: string) => SYSTEM_TEMPLATES.find((t) => t.key === key);
 
@@ -392,3 +425,53 @@ export const EMPTY_TEMPLATE_DEFAULTS: TemplateDefaults = {
   receipt: { email: null, text: null, attachPdf: false },
   reviewUrl: null,
 };
+
+/* ───────────── Reminders, the service summary and review requests ───────────── */
+
+const noticeClock = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+/** How wide the arrival window drawn from a planned route is, in minutes. */
+export const ARRIVAL_WINDOW_MINUTES = 120;
+/**
+ * When a reminder says the crew will arrive, written to read on after "arriving": the work order's own
+ * appointment window when it has one ("between 1:00 PM and 3:00 PM", "after 1:00 PM", "before 3:00 PM"); else,
+ * when the office chose it and the stop is on a planned route, a two-hour window holding the planned arrival
+ * (minutes from midnight); else "during the day".
+ */
+export function arrivalWindowText(o: { windowStart?: string | null; windowEnd?: string | null; plannedMinutes?: number | null }): string {
+  const ok = (t?: string | null): t is string => !!t && /^\d{2}:\d{2}$/.test(t);
+  if (ok(o.windowStart) && ok(o.windowEnd)) return `between ${noticeClock(o.windowStart)} and ${noticeClock(o.windowEnd)}`;
+  if (ok(o.windowStart)) return `after ${noticeClock(o.windowStart)}`;
+  if (ok(o.windowEnd)) return `before ${noticeClock(o.windowEnd)}`;
+  if (o.plannedMinutes != null && Number.isFinite(o.plannedMinutes) && o.plannedMinutes >= 0 && o.plannedMinutes < 1440) {
+    const from = Math.floor(o.plannedMinutes / 60) * 60, to = Math.min(from + ARRIVAL_WINDOW_MINUTES, 1439);
+    const t = (m: number) => noticeClock(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+    return `between ${t(from)} and ${t(to)}`;
+  }
+  return "during the day";
+}
+
+/** The office's choices for reminders, the service summary page and review requests. */
+export const visitMessageOptionsSchema = z.object({
+  /** Reminders: when a work order has no appointment window, give a two-hour window from the planned route. */
+  arrivalFromRoute: z.boolean().default(false),
+  /** The service summary page lists the products applied. */
+  summaryProducts: z.boolean().default(true),
+  /** The service summary page shows what the crew wrote when they finished. */
+  summaryNotes: z.boolean().default(false),
+  /** Review requests go only after these services (none picked: after any service). */
+  reviewServiceIds: z.array(z.string().uuid()).max(300).default([]),
+});
+export type VisitMessageOptions = z.infer<typeof visitMessageOptionsSchema>;
+export const DEFAULT_VISIT_MESSAGE_OPTIONS: VisitMessageOptions = { arrivalFromRoute: false, summaryProducts: true, summaryNotes: false, reviewServiceIds: [] };
+export const visitMessageOptions = (o: Partial<VisitMessageOptions> | null | undefined): VisitMessageOptions => ({ ...DEFAULT_VISIT_MESSAGE_OPTIONS, ...(o ?? {}) });
+
+/** A review request's season: the calendar year of the day it's asked, in the company's time zone. One request per customer per season. */
+export const reviewSeason = (localDate: string) => localDate.slice(0, 4);
+
+/** What the service summary page is given (no sign-in: only what a customer may see about one finished service). */
+export interface ServiceSummary {
+  company: { id: string; name: string; phone: string | null; hasLogo: boolean; canText: boolean };
+  completedOn: string; /** "2:35 PM", in the company's time zone. */ completedTime: string | null; address: string; title: string; services: string[];
+  by: string | null; products: { name: string; area: string | null; targets: string | null }[] | null; notes: string | null;
+  next: { date: string; title: string } | null;
+}

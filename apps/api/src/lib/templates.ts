@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import sanitizeHtml from "sanitize-html";
 import {
-  DESIGN_CSS, EMPTY_TEMPLATE_DEFAULTS, estimatePrices, prepaySavingsText, MESSAGE_KINDS, PAYMENT_METHOD_LABELS, SYSTEM_TEMPLATES, beeToDesign, customerName, designHasContent, fillTags, formatAddress, formatMoney, formatPhone,
+  DESIGN_CSS, EMPTY_TEMPLATE_DEFAULTS, arrivalWindowText, eventKey, estimatePrices, prepaySavingsText, MESSAGE_KINDS, PAYMENT_METHOD_LABELS, SYSTEM_TEMPLATES, beeToDesign, customerName, designHasContent, fillTags, formatAddress, formatMoney, formatPhone,
   htmlToDesign, htmlToText, isDesignedBody, renderDesign, usedTags, withSavedRows,
   type EmailDesign, type MessageKind, type PaymentMethod, type Row, type SavedRow, type TemplateDefaults, type TemplateVars,
 } from "@crewdesk/shared";
@@ -12,6 +12,7 @@ import { customerUnsubscribeToken } from "./customerMessages";
 import { cardLinkFor } from "./cardLinks";
 import { payLinkFor, portalUrl } from "./invoices";
 import { latestFailure } from "./paymentFailures";
+import { messageOptions, summaryLinkFor } from "./serviceSummary";
 import { stripeConfig } from "./stripe";
 import { sendCustomerText } from "./texting";
 import { localParts } from "./tz";
@@ -150,6 +151,8 @@ export type TemplateContext = {
   customerId?: string | null; invoiceId?: string | null; estimateId?: string | null; visitId?: string | null; paymentId?: string | null;
   /** Filled in for a text: the estimate's link opens with its text layout (made for a phone). */
   forText?: boolean;
+  /** A review request: its own link (which counts clicks) in place of the plain review page. */
+  reviewLink?: string | null;
   /** Automations: a to-do or an equipment repair order (their title and date fill the EVENT tags). */
   todoId?: string | null; maintenanceId?: string | null;
   message?: string | null;
@@ -217,9 +220,24 @@ export async function customerTemplateVars(companyId: string, customerIds: strin
   return out;
 }
 
+/**
+ * When a reminder says the crew will arrive: the work order's own appointment window; else, when the office chose
+ * it and the stop is on a route for its day, a two-hour window from the planned arrival; else "during the day".
+ */
+async function arrivalWindowFor(companyId: string, visit: { id: string; date: string | null; status: string; windowStart: string | null; windowEnd: string | null }): Promise<string> {
+  let plannedMinutes: number | null = null;
+  if (!visit.windowStart && !visit.windowEnd && visit.date && visit.status === "open" && (await messageOptions(companyId)).arrivalFromRoute) {
+    const { plannedStops } = await import("./routePlan");
+    const stop = (await plannedStops(companyId, { visitIds: [visit.id] }).catch(() => null))?.get(eventKey("visit", visit.id));
+    if (stop && stop.date === visit.date) plannedMinutes = stop.arrive;
+  }
+  return arrivalWindowText({ windowStart: visit.windowStart, windowEnd: visit.windowEnd, plannedMinutes });
+}
+
 /** Every tag's value for a customer (and the invoice, estimate, work order or payment the message is about). */
 export async function templateVars(companyId: string, ctx: TemplateContext): Promise<TemplateVars> {
   const v: TemplateVars = { ...(await companyVars(companyId)), MESSAGE: ctx.message?.trim() ?? "" };
+  if (ctx.reviewLink) v.REVIEW_PAGE = ctx.reviewLink;
   // Work out the customer from whatever the message is about.
   let customerId = ctx.customerId ?? null;
   const [inv] = ctx.invoiceId ? await db.select().from(invoices).where(and(eq(invoices.id, ctx.invoiceId), eq(invoices.companyId, companyId))) : [];
@@ -272,6 +290,9 @@ export async function templateVars(companyId: string, ctx: TemplateContext): Pro
       EVENT_TITLE: visit.title, EVENT_DATE: visit.date ? new Date(`${visit.date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "not scheduled yet",
       EVENT_SCHEDULED_TIME: time12(visit.startTime), EVENT_PROPERTY_ADDRESS: p ? formatAddress(p) : visit.location ?? "", NOTES_TO_DISPATCHER: visit.notes ?? "",
       EVENT_NOTES: visit.completionNotes ?? "", PROPERTY_NOT_SERVICED_REASON: visit.skipReason ?? "",
+      EVENT_ARRIVAL_WINDOW: await arrivalWindowFor(companyId, visit),
+      // Until it's completed there's no summary: the portal stands in, so the tag never leaves a gap.
+      SERVICE_SUMMARY_LINK: (await summaryLinkFor(visit)) ?? portalUrl(companyId),
     });
     // The employee: whoever finished or skipped it (or, before that, said they were on the way), else the first person it's given to.
     const doer = visit.finishedById ?? visit.onTheWayById;

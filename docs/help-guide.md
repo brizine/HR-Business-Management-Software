@@ -2342,6 +2342,31 @@ Customers & billing set them up; managers can see them and work Review Sequence.
   - **Your own version:** the trigger **Tech is On the Way to a Work Order** is in the trigger lists (last, after
     Homeworks' own), for an automation or sequence of your own. Any automation that starts on it and is switched
     on makes the button appear.
+- **Service reminder (Crewdesk):** a ready-made automation on the **Automations** tab (marked **Made by
+  Crewdesk**), **switched off** until you turn it on. At **9 AM the day before** a work order it reminds the
+  customer it's coming, by their **preferred contact**, with the address, the day and when to expect the crew.
+  - **When to expect the crew** (the `{{EVENT_ARRIVAL_WINDOW}}` tag, written to read on after "arriving"): a
+    work order with its own appointment window says that ("between 1:00 PM and 3:00 PM", "after 1:00 PM"). One
+    without says "during the day", unless you tick **give a two-hour arrival window from the planned route**
+    under Marketing → Reminders & Reviews: then it says the two hours starting at the hour of the planned
+    arrival, when the stop is on a route by 9 AM the day before. That is the plan as it stood: a route changed
+    later isn't re-sent, so tick it only if tomorrow's routes are usually settled by then.
+  - A customer who prefers a **phone call** is left for you to call (the History tab says so). Change the number
+    of days before, the wording, or who it's for like any other automation. It is separate from a customer's
+    **Pre Visit Notification**, which tells them when work is scheduled or moved.
+- **Service completed (Crewdesk):** a ready-made sequence (Sequence Automations), **switched off**. When a work
+  order is marked Completed, the customer is told by their preferred contact, with a link to a **service
+  summary**: a page that needs no sign-in and shows one finished service. The date and time, the address, what
+  was done, the tech's first name, the products applied (from the chemical record) and the next service on the
+  calendar. **No prices**, and nothing about their account.
+  - **The crew's notes are not on it** unless you tick **show what the crew wrote when they finished** under
+    Marketing → Reminders & Reviews. They're shown word for word, so tick it only if your crews write them for
+    the customer. The products can be hidden there too.
+  - The link (`{{SERVICE_SUMMARY_LINK}}`) works once the work order is completed, and stops working if it's
+    opened again. A text finished after 6 PM goes at 9 the next morning.
+- **Review request (Crewdesk):** a ready-made sequence, **switched off**. The day after a work order is
+  completed it asks the customer for a review, with your review link. See **Reminders & Reviews** under
+  Marketing for the link, which services it follows, the once-a-season rule and who clicked.
 - **Texts** only go out **9 AM to 6 PM**; one due at night waits until 9 AM (a **Message Customer (Preferred
   Contact)** step waits too, for a customer who'll get a text). **On my way** is the exception: it goes when the
   tech taps it, from **7 AM to 8 PM**.
@@ -3534,6 +3559,35 @@ recognize) by WMS address and layer name, or a tile address with {z}/{x}/{y}.
 Photos are from OKMaps (Oklahoma Office of Geographic Information), Esri World Imagery Wayback, and USDA
 NAIP (summer photos, for comparison). Measurements are typically within a few percent, depending on the
 photo and how carefully the edges are traced.
+
+## Reminders & Reviews
+
+**Marketing → Reminders & Reviews** (Customers & billing managers; admins change the choices) gathers the three
+messages Crewdesk can send about a service by itself, the choices they follow, and the review report.
+
+- **Ready-made messages:** **Service reminder**, **Service completed** and **Review request**, each with
+  whether it's **On** or **Off** and **Open in Automations**, where you switch it on, reword it, and turn it off
+  for one customer or property. All three ship **switched off**. Each goes by the customer's **preferred
+  contact** (a text, an email or both).
+- **Choices:**
+  - **Reminder: give a two-hour arrival window from the planned route** (off to begin with). See Service
+    reminder under Automations for what the reminder says with it on and off.
+  - **Service summary: list the products applied** (on) and **show what the crew wrote when they finished**
+    (off). The summary page never shows prices.
+  - **Review link:** your Google review page (or another site's). The same link the `{{REVIEW_PAGE}}` tag
+    uses. Review requests don't go until it's set.
+  - **Ask for a review after:** tick the services a review request should follow (a full program round, say,
+    but not a one-off service call). With none ticked, it follows any service.
+- **Once a season:** a customer is asked **once per calendar year**, however many services they get. If nothing
+  could reach them (no mobile number and no email), it doesn't count as their one request. A customer who
+  prefers a phone call isn't asked.
+- **The wording asks everyone** for a review and gives your phone number in case something wasn't right. Review
+  sites don't allow asking only your happy customers, so keep that if you reword it.
+- **Review requests** (the report): how many were **asked** this season, how many **clicked the link**, the
+  share that did, and how many went by text and by email; then each request with the customer, the work order it
+  followed, when it was sent and when they clicked. The link in a request counts the click and then opens your
+  review page. **Whether they left a review isn't known:** the review site doesn't tell Crewdesk. Pick another
+  season at the top right once there's more than one.
 
 ## Website
 

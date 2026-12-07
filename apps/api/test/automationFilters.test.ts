@@ -76,6 +76,7 @@ describe("who is left out of an automation", () => {
     const names = (await call("GET", "/automations/names", "office")).body;
     expect(names.map((a: any) => [a.name, a.kind, a.enabled, a.property])).toEqual([
       ["Failed payment (Crewdesk)", "sequence", false, true], ["Hello", "simple", false, false], ["Invoice note", "simple", true, true], ["On my way (Crewdesk)", "sequence", false, true],
+      ["Review request (Crewdesk)", "sequence", false, true], ["Service completed (Crewdesk)", "sequence", false, true], ["Service reminder (Crewdesk)", "simple", false, true],
     ]);
     ID.failed = names[0].id;
     expect((await call("GET", "/automations/names", "tess")).status).toBe(403);

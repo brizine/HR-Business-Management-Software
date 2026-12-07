@@ -206,6 +206,12 @@ export const AUTOMATION_ACTIONS = {
   add_tag: { label: "Add a Tag to Customer", simpleLabel: "Add a Tag", to: "customer", needs: "tag" },
   remove_tag: { label: "Remove a Tag from Customer", simpleLabel: "Remove a Tag", to: "customer", needs: "tag" },
   create_assign_todo: { label: "Create & Assigned To-do (Due 8AM Next Day From Waiting Period )", to: "employee", needs: "todo" },
+  /**
+   * Crewdesk's own (not in Homeworks): asks for a review by the customer's preferred contact, with a link that
+   * counts clicks. A customer is asked once a season however many services they get, and only after a service
+   * picked for review requests (Marketing → Reviews).
+   */
+  request_review: { label: "Ask for a Review (Once per Customer per Season)", to: "customer", preferred: true },
   /** Crewdesk's own (not in Homeworks): charges an invoice whose payment failed again, within RETRY_RULES. */
   retry_payment: { label: "Retry the Payment", to: "customer", needs: "invoice" },
 } as const satisfies Record<string, ActionDef>;
@@ -550,6 +556,50 @@ export function onMyWayAutomation(o: { emailTemplateId: string; textTemplateId: 
     blocks: [{
       trigger: { key: ON_MY_WAY_TRIGGER, tagIds: [], categoryIds: [], serviceIds: [] }, when: [],
       actions: [{ waitMinutes: 0, action: "message_customer", templateId: o.emailTemplateId, textTemplateId: o.textTemplateId, employeeIds: [], tagId: null, todoTitle: null }],
+    }],
+    stops: [], stopActions: [],
+  };
+}
+
+/** The day-before reminder. */
+export const VISIT_REMINDER_TEMPLATE_KEYS = { email: "visit_reminder_email", text: "visit_reminder_text" } as const;
+export const VISIT_REMINDER_AUTOMATION_KEY = "visit_reminder";
+export const VISIT_REMINDER_DESCRIPTION = "At 9 AM the day before a work order: reminds the customer it's coming, by their preferred contact (a text, an email or both), with the arrival window when there is one. A customer who prefers a phone call is left for you to call. Change the day, the wording or who it's for like any other automation.";
+/** The ready-made "Service reminder" automation every company gets, switched off. */
+export function visitReminderAutomation(o: { emailTemplateId: string; textTemplateId: string }): SimpleAutomationInput {
+  return {
+    kind: "simple", name: "Service reminder (Crewdesk)", labels: [], enabled: false, review: false, description: VISIT_REMINDER_DESCRIPTION,
+    trigger: { key: "before_visit", tagIds: [], categoryIds: [], serviceIds: [] }, runAt: null, delayMinutes: 0, daysBefore: 1,
+    action: { waitMinutes: 0, action: "message_customer", templateId: o.emailTemplateId, textTemplateId: o.textTemplateId, employeeIds: [], tagId: null, todoTitle: null },
+    subAction: "none", subAutomationId: null, subDelayMinutes: 0,
+  };
+}
+
+/** The "your service is complete" message, with a link to the summary page. */
+export const SERVICE_DONE_TEMPLATE_KEYS = { email: "service_done_email", text: "service_done_text" } as const;
+export const SERVICE_DONE_AUTOMATION_KEY = "service_done";
+export const SERVICE_DONE_DESCRIPTION = "When a work order is completed: tells the customer it's done, by their preferred contact (a text, an email or both), with a link to a summary of the service: what was done, when, and what was applied. A text finished after 6 PM goes at 9 the next morning.";
+export function serviceDoneAutomation(o: { emailTemplateId: string; textTemplateId: string }): SequenceInput {
+  return {
+    kind: "sequence", name: "Service completed (Crewdesk)", labels: [], enabled: false, review: false, description: SERVICE_DONE_DESCRIPTION,
+    blocks: [{
+      trigger: { key: "complete_visit", tagIds: [], categoryIds: [], serviceIds: [] }, when: [],
+      actions: [{ waitMinutes: 0, action: "message_customer", templateId: o.emailTemplateId, textTemplateId: o.textTemplateId, employeeIds: [], tagId: null, todoTitle: null }],
+    }],
+    stops: [], stopActions: [],
+  };
+}
+
+/** The review request. */
+export const REVIEW_REQUEST_TEMPLATE_KEYS = { email: "review_request_email", text: "review_request_text" } as const;
+export const REVIEW_REQUEST_AUTOMATION_KEY = "review_request";
+export const REVIEW_REQUEST_DESCRIPTION = "The day after a work order is completed: asks the customer for a review, by their preferred contact (a text, an email or both). A customer is asked once a season, however many services they get, and only after the services picked under Marketing → Reviews. It needs your review link set there. Clicks on the link are counted on that page.";
+export function reviewRequestAutomation(o: { emailTemplateId: string; textTemplateId: string }): SequenceInput {
+  return {
+    kind: "sequence", name: "Review request (Crewdesk)", labels: [], enabled: false, review: false, description: REVIEW_REQUEST_DESCRIPTION,
+    blocks: [{
+      trigger: { key: "complete_visit", tagIds: [], categoryIds: [], serviceIds: [] }, when: [],
+      actions: [{ waitMinutes: 1440, action: "request_review", templateId: o.emailTemplateId, textTemplateId: o.textTemplateId, employeeIds: [], tagId: null, todoTitle: null }],
     }],
     stops: [], stopActions: [],
   };

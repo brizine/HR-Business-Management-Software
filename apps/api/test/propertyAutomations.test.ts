@@ -90,7 +90,7 @@ describe("a property's own On / Off for automations", () => {
     expect([note.status, hello.status]).toEqual([200, 200]);
     ID.note = note.body.id; ID.hello = hello.body.id;
     // Crewdesk's own Failed payment sequence is on a customer's tab though nobody has opened Resources → Automations.
-    expect((await call("GET", `/automations/customer/${ID.pat}`, "office")).body.automations.filter((a: any) => a.system).map((a: any) => [a.name, a.enabled, a.off]).sort()).toEqual([["Failed payment (Crewdesk)", false, false], ["On my way (Crewdesk)", false, false]]);
+    expect((await call("GET", `/automations/customer/${ID.pat}`, "office")).body.automations.filter((a: any) => a.system).map((a: any) => [a.name, a.enabled, a.off]).sort()).toEqual([["Failed payment (Crewdesk)", false, false], ["On my way (Crewdesk)", false, false], ["Review request (Crewdesk)", false, false], ["Service completed (Crewdesk)", false, false], ["Service reminder (Crewdesk)", false, false]]);
     const c = await card(ID.rental);
     expect(c.billTo).toEqual({ id: ID.pat, name: "Pat Pine" });
     expect(c.automations.find((a: any) => a.id === ID.note)).toMatchObject({ name: "Invoice note", kind: "simple", enabled: true, off: false, customerOff: false, startsWhen: ["Invoice is Sent"] });

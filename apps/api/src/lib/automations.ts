@@ -1,23 +1,24 @@
+import { randomBytes } from "node:crypto";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import {
-  AUTOMATION_ACTIONS, BEFORE_HOUR, NOT_ANSWERED_DAYS, ON_MY_WAY_HOURS, ON_MY_WAY_TRIGGER, PROPERTY_SUBJECTS, TEXT_HOURS, TODO_DUE_TIME, actionDef, contactWays, customerName, fillTags, isInactive, isTextAction, pickWays, triggerDef, triggerLabel,
+  AUTOMATION_ACTIONS, BEFORE_HOUR, NOT_ANSWERED_DAYS, ON_MY_WAY_HOURS, ON_MY_WAY_TRIGGER, PROPERTY_SUBJECTS, TEXT_HOURS, TODO_DUE_TIME, actionDef, contactWays, customerName, fillTags, isInactive, isTextAction, pickWays, reviewSeason, triggerDef, triggerLabel, visitMessageOptions,
   type ActionDef, type AutomationAction, type AutomationCond, type AutomationDef, type AutomationSubject, type TriggerKey,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import {
   automationEvents, automationRuns, automationSteps, automations, cancellations, companies, customerPaymentMethods, customers, employees, estimateLines, estimates,
-  crewMembers, invoicePayments, invoices, properties, tagEvents, templates, todoAssignees, todos, visitAssignees, visits, workOrders,
+  crewMembers, invoicePayments, invoices, properties, reviewRequests, tagEvents, templates, todoAssignees, todos, visitAssignees, visitLines, visits, workOrders,
 } from "../db/schema";
 import { billToEmailFor } from "./billTo";
 import { companyInfo } from "./customerMessages";
 import { contactLabel, contactsToNotify, reachContact } from "./propertyContacts";
-import { emailTransport } from "./channels";
+import { PUBLIC_API_URL, emailTransport } from "./channels";
 import { recordTagChanges } from "./crm";
 import { notify } from "./notify";
 import { sendTemplateEmail, sendTemplateText, templateVars, fillTemplateText, type TemplateContext } from "./templates";
 import { retryPayment } from "./paymentRetry";
 import { sendStaffText, textNumberFor, textingConfig } from "./texting";
-import { localParts, zonedTime } from "./tz";
+import { localDate, localParts, zonedTime } from "./tz";
 
 /**
  * Runs automations and sequences (see shared/automations). Every few minutes, with the other
@@ -561,6 +562,36 @@ async function willText(act: AutomationAction, run: Run, companyId: string) {
 }
 
 type Outcome = { status: "done" | "skipped" | "failed"; detail: string };
+
+/** The link in a review request: it counts the click, then goes on to the company's review page. */
+export const reviewLinkFor = (token: string) => `${PUBLIC_API_URL}/public/t/r/${token}`;
+
+/**
+ * Sends a message by the customer's preferred contact: a text, an email or both, and when the way they prefer
+ * can't be used, the other one. Says what went and why anything didn't.
+ */
+async function sendPreferred(a: Automation, cust: Customer, ctx: TemplateContext, tpl: typeof templates.$inferSelect, textTpl: typeof templates.$inferSelect): Promise<Outcome & { byText: boolean; byEmail: boolean }> {
+  const plan = await messagePlan(a.companyId, cust, ctx);
+  const name = customerName(cust);
+  if (plan.call) return { status: "skipped", detail: `${name} prefers a phone call, so nothing was sent`, byText: false, byEmail: false };
+  const went: string[] = [], notes = [...plan.notes];
+  let broke = plan.setup, byText = false, byEmail = false;
+  if (plan.text) {
+    const r = await sendTemplateText({ companyId: a.companyId, template: textTpl, ctx, by: null, source: "automation" });
+    if (r.sent) { went.push(`by text${r.phone ? ` at ${r.phone}` : ""}`); byText = true; }
+    else { notes.push(`not by text: ${r.skipped ?? `it didn't go: ${r.error ?? ""}`}`); broke ||= !r.skipped; }
+  }
+  // An email they prefer; or, when their text didn't go, an email in its place.
+  if (plan.emailTo && (plan.email || (plan.text && !went.length))) {
+    try {
+      const m = await sendTemplateEmail({ companyId: a.companyId, template: tpl, to: plan.emailTo, ctx, keep: { kind: "automation", label: a.name } });
+      went.push(`by email at ${plan.emailTo} ("${m.subject}")`);
+      byEmail = true;
+    } catch (e) { notes.push(`not by email: ${(e as Error).message.slice(0, 200)}`); broke = true; }
+  }
+  if (went.length) return { status: "done", detail: `Message sent to ${name} ${went.join(" and ")} successfully${notes.length ? ` (${notes.join("; ")})` : ""}`, byText, byEmail };
+  return { status: broke ? "failed" : "skipped", detail: `Nothing was sent (${notes.join("; ") || "no way to reach them"})`, byText, byEmail };
+}
 const OFF_FOR_CUSTOMER = "Turned off for this customer";
 const OFF_FOR_PROPERTY = "Turned off for this property";
 
@@ -602,25 +633,31 @@ export async function doAction(a: Automation, run: Run, act: AutomationAction, c
         return r.sent ? { status: "done", detail: `Message sent to ${customerName(cust)}${r.phone ? ` at ${r.phone}` : ""} successfully` } : { status: "failed", detail: `Text didn't go: ${r.error ?? ""}` };
       }
       case "message_customer": {
-        const plan = await messagePlan(a.companyId, cust, ctx);
+        const r = await sendPreferred(a, cust, ctx, tpl, textTpl);
+        return { status: r.status, detail: r.detail };
+      }
+      case "request_review": {
         const name = customerName(cust);
-        if (plan.call) return { status: "skipped", detail: `${name} prefers a phone call, so nothing was sent` };
-        const went: string[] = [], notes = [...plan.notes];
-        let broke = plan.setup;
-        if (plan.text) {
-          const r = await sendTemplateText({ companyId: a.companyId, template: textTpl, ctx, by: null, source: "automation" });
-          if (r.sent) went.push(`by text${r.phone ? ` at ${r.phone}` : ""}`);
-          else { notes.push(`not by text: ${r.skipped ?? `it didn't go: ${r.error ?? ""}`}`); broke ||= !r.skipped; }
+        const [choices] = await db.select({ d: companies.templateDefaults, o: companies.visitMessageOptions }).from(companies).where(eq(companies.id, a.companyId));
+        if (!/^https?:\/\//i.test(choices?.d?.reviewUrl ?? "")) return { status: "failed", detail: "No review link is set (Marketing → Reviews)" };
+        if (cust.sample) return { status: "skipped", detail: `${name} is a sample customer` };
+        const picked = visitMessageOptions(choices?.o).reviewServiceIds;
+        const visitId = run.subjectType === "visit" ? run.subjectId : null;
+        if (picked.length) {
+          const [line] = visitId ? await db.select({ id: visitLines.id }).from(visitLines).where(and(eq(visitLines.visitId, visitId), inArray(visitLines.serviceTypeId, picked))).limit(1) : [];
+          if (!line) return { status: "skipped", detail: "None of the services picked for review requests is on this work order" };
         }
-        // An email they prefer; or, when their text didn't go, an email in its place.
-        if (plan.emailTo && (plan.email || (plan.text && !went.length))) {
-          try {
-            const m = await sendTemplateEmail({ companyId: a.companyId, template: tpl, to: plan.emailTo, ctx, keep: { kind: "automation", label: a.name } });
-            went.push(`by email at ${plan.emailTo} ("${m.subject}")`);
-          } catch (e) { notes.push(`not by email: ${(e as Error).message.slice(0, 200)}`); broke = true; }
-        }
-        if (went.length) return { status: "done", detail: `Message sent to ${name} ${went.join(" and ")} successfully${notes.length ? ` (${notes.join("; ")})` : ""}` };
-        return { status: broke ? "failed" : "skipped", detail: `Nothing was sent (${notes.join("; ") || "no way to reach them"})` };
+        if ((await messagePlan(a.companyId, cust, ctx)).call) return { status: "skipped", detail: `${name} prefers a phone call, so nothing was sent` };
+        // One request per customer per season. It's claimed before anything goes, so two work orders finished the same day ask once.
+        const season = reviewSeason(localDate(at, co.tz));
+        const token = randomBytes(9).toString("base64url");
+        const [asked] = await db.insert(reviewRequests).values({ companyId: a.companyId, customerId: cust.id, visitId, automationId: a.id, season, token, sentAt: at }).onConflictDoNothing().returning({ id: reviewRequests.id });
+        if (!asked) return { status: "skipped", detail: `${name} was already asked for a review this season (${season})` };
+        const r = await sendPreferred(a, cust, { ...ctx, reviewLink: reviewLinkFor(token) }, tpl, textTpl);
+        // Nothing reached them: it doesn't count as their one request.
+        if (r.status !== "done") { await db.delete(reviewRequests).where(eq(reviewRequests.id, asked.id)); return { status: r.status, detail: r.detail }; }
+        await db.update(reviewRequests).set({ byText: r.byText, byEmail: r.byEmail }).where(eq(reviewRequests.id, asked.id));
+        return { status: "done", detail: r.detail.replace(/^Message sent/, "Review request sent") };
       }
       case "email_admin": case "email_employee": {
         if (!emailTransport()) return { status: "failed", detail: "Email isn't set up on this server" };

@@ -42,6 +42,8 @@ export const companies = pgTable("companies", {
   billing: jsonb("billing").$type<Partial<BillingSettings>>(),
   /** Which template goes out with invoices, estimates and receipts (Resources → Templates), and the review link. */
   templateDefaults: jsonb("template_defaults").$type<Partial<TemplateDefaults>>(),
+  /** Reminders, the service summary page and review requests: the office's choices (see visitMessageOptions). */
+  visitMessageOptions: jsonb("visit_message_options").$type<Partial<import("@crewdesk/shared").VisitMessageOptions>>(),
   /** The company's colour for emails made in the builder (its header band, new buttons). */
   emailBrandColor: text("email_brand_color"),
   /** Weather on chemical applications: automatic, manual or off. */
@@ -2873,6 +2875,8 @@ export const visits = pgTable(
     notes: text("notes"),
     /** What the crew wrote when they finished. */
     completionNotes: text("completion_notes"),
+    /** The link to its service summary page (no sign-in), made the first time a message needs it. */
+    summaryToken: text("summary_token").unique(),
     seriesId: uuid("series_id"),
     /** From crm_tags (the company's one tag list). */
     tagIds: uuid("tag_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
@@ -4569,4 +4573,29 @@ export const websiteRequests = pgTable(
     index("website_requests_company_idx").on(t.companyId, t.createdAt),
     index("website_requests_phone_idx").on(t.companyId, t.phone),
   ],
+);
+
+/**
+ * A review request sent to a customer: one per customer per season, with the link that counts their clicks.
+ * (Whether they went on to leave a review isn't known: the review site doesn't say.)
+ */
+export const reviewRequests = pgTable(
+  "review_requests",
+  {
+    id: id(),
+    companyId: companyId(),
+    customerId: uuid("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+    /** The work order it followed, and the automation that sent it. */
+    visitId: uuid("visit_id").references(() => visits.id, { onDelete: "set null" }),
+    automationId: uuid("automation_id").references(() => automations.id, { onDelete: "set null" }),
+    /** The calendar year it was asked in (reviewSeason). */
+    season: text("season").notNull(),
+    token: text("token").notNull().unique(),
+    byText: boolean("by_text").notNull().default(false),
+    byEmail: boolean("by_email").notNull().default(false),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    clickedAt: timestamp("clicked_at", { withTimezone: true }),
+    clickCount: integer("click_count").notNull().default(0),
+  },
+  (t) => [uniqueIndex("review_requests_once_idx").on(t.companyId, t.customerId, t.season), index("review_requests_sent_idx").on(t.companyId, t.sentAt)],
 );

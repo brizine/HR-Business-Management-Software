@@ -98,7 +98,7 @@ afterAll(async () => {
 describe("On my way", () => {
   it("Crewdesk's own automation is there, switched off; while it's off there's no button and a tap is refused", async () => {
     const list = (await call("GET", "/automations", "owner")).body.automations as any[];
-    expect(list.filter((a) => a.system).map((a) => [a.name, a.kind, a.enabled]).sort()).toEqual([["Failed payment (Crewdesk)", "sequence", false], ["On my way (Crewdesk)", "sequence", false]]);
+    expect(list.filter((a) => a.system).map((a) => [a.name, a.kind, a.enabled]).sort()).toEqual([["Failed payment (Crewdesk)", "sequence", false], ["On my way (Crewdesk)", "sequence", false], ["Review request (Crewdesk)", "sequence", false], ["Service completed (Crewdesk)", "sequence", false], ["Service reminder (Crewdesk)", "simple", false]]);
     const omw = list.find((a) => a.name === "On my way (Crewdesk)");
     ID.omw = omw.id;
     expect(omw.def.blocks).toHaveLength(1);
@@ -107,7 +107,7 @@ describe("On my way", () => {
     expect(omw.problems).toEqual([]);
     expect((await call("DELETE", `/automations/${omw.id}`, "owner")).body.error).toMatch(/can't be deleted/);
     // Looking again makes no second one.
-    expect(((await call("GET", "/automations", "owner")).body.automations as any[]).filter((a) => a.system)).toHaveLength(2);
+    expect(((await call("GET", "/automations", "owner")).body.automations as any[]).filter((a) => a.system)).toHaveLength(5);
     ID.patStop = await stop("pat", ID.patHome);
     expect(await mine(ID.patStop)).toMatchObject({ canOnMyWay: false, onTheWay: null });
     clockAt("08:00");
