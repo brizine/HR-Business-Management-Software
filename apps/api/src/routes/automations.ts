@@ -122,7 +122,8 @@ async function stopAll(a: Row, why: string) {
   await db.update(automationRuns).set({ status: "stopped", reason: why, finishedAt: now }).where(and(eq(automationRuns.automationId, a.id), eq(automationRuns.status, "running")));
 }
 
-const LIST_ORDER = [sql`lower(array_to_string(${automations.labels}, ','))`, sql`lower(${automations.name})`, asc(automations.number)];
+// Sorted the same way on every server (plain character order: a space comes before a letter), whatever the database's own language rules are.
+const LIST_ORDER = [sql`lower(array_to_string(${automations.labels}, ',')) collate "C"`, sql`lower(${automations.name}) collate "C"`, asc(automations.number)];
 
 async function nextNumber(companyId: string) {
   const [{ n }] = await db.select({ n: sql<number>`coalesce(max(${automations.number}), 0)::int` }).from(automations).where(eq(automations.companyId, companyId));
@@ -182,7 +183,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { companyId } = req.user;
     await ensureSystemAutomations(companyId);
     const list = await db.select({ id: automations.id, name: automations.name, kind: automations.kind, enabled: automations.enabled, def: automations.def }).from(automations)
-      .where(eq(automations.companyId, companyId)).orderBy(sql`lower(${automations.name})`, asc(automations.number));
+      .where(eq(automations.companyId, companyId)).orderBy(sql`lower(${automations.name}) collate "C"`, asc(automations.number));
     return list.map(({ def, ...a }) => ({ ...a, property: automationHasProperty(def) }));
   });
 
