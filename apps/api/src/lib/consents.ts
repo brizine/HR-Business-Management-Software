@@ -1,8 +1,8 @@
 import type { FastifyRequest } from "fastify";
-import { and, desc, eq } from "drizzle-orm";
-import type { ConsentKind, ConsentSource, ConsentView } from "@crewdesk/shared";
+import { and, desc, eq, ne } from "drizzle-orm";
+import { NEW_CUSTOMER_OFFERS_WORDING, toE164, type ConsentKind, type ConsentSource, type ConsentView } from "@crewdesk/shared";
 import { db } from "../db";
-import { customerConsents, employees, properties } from "../db/schema";
+import { customerConsents, customers, employees, properties, websiteRequests } from "../db/schema";
 
 /**
  * The record of what a customer agreed to (automatic payments, offers by text) and when they took it back:
@@ -24,6 +24,25 @@ export async function recordConsent(o: {
     byEmployeeId: o.by.employeeId ?? null, ip: o.by.ip ?? null, userAgent: o.by.userAgent?.slice(0, 300) ?? null, wording: o.wording?.slice(0, 1000) ?? null, method: o.method?.slice(0, 120) ?? null,
   }).returning();
   return row;
+}
+
+/**
+ * A lead has become a customer: "agreed to offers by text" is ticked for them, on the company's rule that a
+ * customer agrees to texts in their estimate request. Left alone when there's no mobile number to text, when the
+ * number replied STOP, when it's already ticked, and when their own request on the website says they did not
+ * agree to texts. True when it was ticked.
+ */
+export async function offersForNewCustomer(tx: Pick<typeof db, "select" | "update" | "insert">, o: { companyId: string; customerId: string }): Promise<boolean> {
+  const [c] = await tx.select({ phone: customers.phone, altPhone: customers.altPhone, out: customers.textOptOutAt, at: customers.textOffersAt }).from(customers)
+    .where(and(eq(customers.id, o.customerId), eq(customers.companyId, o.companyId)));
+  if (!c || c.at || c.out || !(toE164(c.phone) ?? toE164(c.altPhone))) return false;
+  const [asked] = await tx.select({ yes: websiteRequests.textConsent }).from(websiteRequests)
+    .where(and(eq(websiteRequests.companyId, o.companyId), eq(websiteRequests.customerId, o.customerId), ne(websiteRequests.status, "spam"))).orderBy(desc(websiteRequests.createdAt)).limit(1);
+  if (asked && !asked.yes) return false;
+  await tx.update(customers).set({ textOffersAt: new Date() }).where(eq(customers.id, o.customerId));
+  await recordConsent({ companyId: o.companyId, customerId: o.customerId, kind: "text_offers", granted: true, by: { source: "crewdesk" }, wording: NEW_CUSTOMER_OFFERS_WORDING,
+    method: asked ? "They ticked the texts box on the website's request form" : "No request form of theirs is on file" }, tx);
+  return true;
 }
 
 /** A customer's record for one kind, newest first. */

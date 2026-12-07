@@ -6,6 +6,7 @@ import { statusWord, type Forecast, type ForecastIcon, type ForecastPeriod, type
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { Icon } from "@/components/icons";
+import { NewFromNumber, filedNote, type Filed } from "@/components/new-from-number";
 
 /** Closes a pop-up on a click elsewhere or Esc. */
 function useAway(open: boolean, close: () => void, ref: React.RefObject<HTMLElement | null>) {
@@ -269,7 +270,10 @@ export function PhoneButton() {
 
 function CallerBox({ call: c, onClose }: { call: Incoming; onClose: () => void }) {
   const router = useRouter();
+  const { can } = useAuth();
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [filed, setFiled] = useState<Filed | null>(null);
   const missed = c.kind === "voicemail" || c.result !== "answered";
   const how = c.kind === "voicemail" ? `Left a voicemail${c.seconds ? ` · ${lasted(c.seconds)}` : ""}` : c.result === "answered" ? `Answered · ${lasted(c.seconds)}` : c.result === "hangup" ? "Hung up before anyone answered" : "Missed call";
   const text = async () => {
@@ -292,11 +296,15 @@ function CallerBox({ call: c, onClose }: { call: Incoming; onClose: () => void }
       {c.name && c.callerName && <div className="call-line muted">Caller ID: {c.callerName}</div>}
       <div className={`call-line call-how${missed ? " bad" : ""}`}>{how} · {new Date(c.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div>
       {c.transcript && <div className="call-words">“{c.transcript}”</div>}
+      {filed && <div className="call-line" role="status" data-filed>{filedNote(filed)}</div>}
       <div className="call-actions">
         {c.customerId && <Link className="btn sm primary" href={`/customers/${c.customerId}`} onClick={onClose}>Open customer</Link>}
+        {filed && <Link className="btn sm primary" href={`/customers/${filed.id}`} onClick={onClose}>Open {filed.made === "lead" ? "lead" : "customer"}</Link>}
+        {c.who === "unknown" && !filed && can("manager", "customers") && <button type="button" className="btn sm primary" onClick={() => setAdding(true)}>New lead…</button>}
         <a className="btn sm" href={`tel:${c.phone}`}>Call back</a>
         <button type="button" className="btn sm" disabled={busy} onClick={text}>Text</button>
       </div>
+      {adding && <NewFromNumber phone={c.phone} callerName={c.callerName} onClose={() => setAdding(false)} onDone={(f) => { setAdding(false); setFiled(f); }} />}
     </div>
   );
 }

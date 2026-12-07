@@ -1,0 +1,1 @@
+ALTER TABLE "text_threads" ADD COLUMN "opt_out_at" timestamp with time zone;

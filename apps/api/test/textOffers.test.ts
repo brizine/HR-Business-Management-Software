@@ -107,7 +107,7 @@ describe("offers by text", () => {
     // The owner chooses to hold offers to customers who agreed to them: the rest of this file.
     expect((await call("PUT", "/texting/settings/options", "office", { ...options, offersNeedAgreement: true })).status).toBe(403);
     expect((await call("PUT", "/texting/settings/options", "owner", { ...options, offersNeedAgreement: true, offersInPortal: false })).status).toBe(200);
-    expect((await box(ID.amy)).offers).toEqual({ at: null, record: [] });
+    expect((await box(ID.amy)).offers).toEqual({ at: null, record: [], held: true });
   });
 
   it("held to an agreement: a text to more than one customer has to say what it is; one customer doesn't", async () => {

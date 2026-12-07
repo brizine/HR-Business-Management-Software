@@ -5,6 +5,12 @@
  */
 
 export const CONSENT_KINDS = ["autopay", "text_offers"] as const;
+
+/**
+ * What goes on the record when Crewdesk ticks "agreed to offers by text" because a lead became a customer.
+ * It is the company's rule, not something that customer did in Crewdesk, and the record says so.
+ */
+export const NEW_CUSTOMER_OFFERS_WORDING = "Ticked when they became a customer, on the company's rule that a customer agrees to texts (offers included) in their estimate request.";
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
 
 /** Where an agreement was given or taken back. */
@@ -38,6 +44,6 @@ export type ConsentView = {
 
 /** One line for a record: "Agreed by the customer, in the portal". */
 export function consentSummary(c: Pick<ConsentView, "kind" | "granted" | "source" | "byName">): string {
-  const what = c.kind === "autopay" ? (c.granted ? "Turned on" : "Turned off") : c.granted ? "Agreed" : "Taken back";
+  const what = c.kind === "autopay" ? (c.granted ? "Turned on" : "Turned off") : c.granted ? (c.source === "crewdesk" ? "Ticked" : "Agreed") : "Taken back";
   return `${what} ${c.source === "office" && c.byName ? `by ${c.byName} (office)` : CONSENT_SOURCE_LABELS[c.source] ?? c.source}`;
 }

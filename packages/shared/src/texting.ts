@@ -33,8 +33,8 @@ export function textKeyword(body: string): "stop" | "start" | null {
 /** Words in a text, as the box under it counts them. */
 export const textWords = (body: string) => (body.trim() ? body.trim().split(/\s+/).length : 0);
 
-/** The Text Messages list: every conversation, the unread ones, or those still open / marked done. */
-export const TEXT_FILTERS = ["all", "unread", "mine", "open", "done"] as const;
+/** The Text Messages list: every conversation, the unread ones, those still open / marked done, or those with a number that isn't anyone's yet. */
+export const TEXT_FILTERS = ["all", "unread", "mine", "open", "done", "unknown"] as const;
 export type TextFilter = (typeof TEXT_FILTERS)[number];
 export const TEXT_THREAD_STATUSES = ["open", "done"] as const;
 export type TextThreadStatus = (typeof TEXT_THREAD_STATUSES)[number];
@@ -113,21 +113,30 @@ export const textingOptionsSchema = z.object({
   offersNeedAgreement: z.boolean().optional(),
   /** With offers held to an agreement: whether the customer portal asks customers if they'd like offers and news by text. */
   offersInPortal: z.boolean().optional(),
+  /**
+   * One text sent back when someone replies STOP, telling them they're off the list. Off until the office turns it
+   * on (the phone service or the carrier may already send one of its own).
+   */
+  stopReply: z.object({ enabled: z.boolean(), message: z.string().trim().max(320) }).refine((m) => !m.enabled || m.message.length > 0, "Write the STOP confirmation").optional(),
 });
 export type TextingChoices = z.infer<typeof textingOptionsSchema>;
+/** The choices with every one filled in (what the server hands back). */
+export type TextingChoicesFilled = TextingChoices & { stopReply: NonNullable<TextingChoices["stopReply"]> };
 
 /** How a long job (bringing in past texts, copying customers to the phone service) is going. */
 export interface TextingJob { startedAt: string; finishedAt?: string | null; done: number; total: number; added: number; error?: string | null }
 export interface TextingOptions extends Partial<TextingChoices> { history?: TextingJob | null; contacts?: TextingJob | null }
 
 const weekdays = { open: "08:00", close: "17:00" };
-export const DEFAULT_TEXTING_CHOICES: TextingChoices = {
+export const DEFAULT_TEXTING_CHOICES: TextingChoicesFilled = {
   autoReply: { enabled: false, message: "Thanks for your text! Our office is closed right now. We'll get back to you when we open.", hours: { sun: null, mon: weekdays, tue: weekdays, wed: weekdays, thu: weekdays, fri: weekdays, sat: null } },
   missedCall: { enabled: false, message: "Sorry we missed your call! This is {{COMPANY_NAME}}. Text us here and we'll get right back to you." },
   offersNeedAgreement: false,
   offersInPortal: false,
+  stopReply: { enabled: false, message: "{{COMPANY_NAME}}: you're unsubscribed and won't get any more texts from us. Reply START to get them again." },
 };
-export const textingChoices = (o: TextingOptions | null | undefined): TextingChoices => ({ autoReply: o?.autoReply ?? DEFAULT_TEXTING_CHOICES.autoReply, missedCall: o?.missedCall ?? DEFAULT_TEXTING_CHOICES.missedCall, offersNeedAgreement: o?.offersNeedAgreement ?? false, offersInPortal: o?.offersInPortal ?? false });
+export const textingChoices = (o: TextingOptions | null | undefined): TextingChoicesFilled => ({ ...textingChoicesBase(o), stopReply: o?.stopReply ?? DEFAULT_TEXTING_CHOICES.stopReply });
+const textingChoicesBase = (o: TextingOptions | null | undefined): TextingChoices => ({ autoReply: o?.autoReply ?? DEFAULT_TEXTING_CHOICES.autoReply, missedCall: o?.missedCall ?? DEFAULT_TEXTING_CHOICES.missedCall, offersNeedAgreement: o?.offersNeedAgreement ?? false, offersInPortal: o?.offersInPortal ?? false });
 
 /** A wall clock time in a time zone, as { day, minutes since midnight }. */
 export function clockIn(at: Date, timeZone: string): { day: TextDay; minutes: number } {

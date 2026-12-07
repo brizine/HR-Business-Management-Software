@@ -212,7 +212,11 @@ export const propertySchema = propertyFields;
 export type PropertyInput = z.infer<typeof propertySchema>;
 
 /** A new customer, optionally with their first service address (assigned to them as bill-to). */
-export const customerSchema = z.preprocess(withDelivery, customerFields.extend({ property: propertyFields.optional() }).superRefine(checkCustomer));
+export const customerSchema = z.preprocess(withDelivery, customerFields.extend({
+  property: propertyFields.optional(),
+  /** The office ticking "agreed to offers by text" as they add the customer (it needs a mobile number). */
+  textOffers: z.boolean().optional(),
+}).superRefine(checkCustomer));
 export type CustomerInput = z.infer<typeof customerSchema>;
 export const customerUpdateSchema = z.preprocess(withDelivery, customerFields.superRefine(checkCustomer));
 export type CustomerUpdateInput = z.infer<typeof customerUpdateSchema>;

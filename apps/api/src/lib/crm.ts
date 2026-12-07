@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { DEFAULT_CANCEL_REASONS, dayBefore, type PropertyRole } from "@crewdesk/shared";
 import { db, type DB } from "../db";
 import { cancellationReasons, crmTags, customers, properties, propertyAssignments, tagEvents } from "../db/schema";
+import { offersForNewCustomer } from "./consents";
 import { HttpError } from "./errors";
 
 /** A transaction or the database itself. */
@@ -70,6 +71,7 @@ export async function leadAccepted(tx: Tx, o: { companyId: string; customerId: s
   const [c] = await tx.update(customers).set({ status: "active", updatedAt: new Date() })
     .where(and(eq(customers.id, o.customerId), eq(customers.companyId, o.companyId), eq(customers.status, "lead"))).returning({ id: customers.id });
   if (!c) return false;
+  await offersForNewCustomer(tx, o);
   const tagId = await namedTag(tx, o.companyId, NEW_CUSTOMER_TAG);
   if (tagId) await tagCustomer(tx, { companyId: o.companyId, customerId: o.customerId, tagId, on: true, source: "accepted estimate", byId: o.byId });
   return true;

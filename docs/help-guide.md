@@ -63,6 +63,9 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
     service address, and how the call went (**Answered** and how long, **Missed call**, or **Left a voicemail**
     with its words). **Open customer** goes to their page, **Call back** dials them in Talkroute, **Text** opens
     the conversation. It stays until you close it (✕), up to four at a time, newest on top.
+  - **A caller who isn't in your customers:** the box has **New lead…** (Customers & billing managers). It opens
+    the same short form as a text from an unknown number (see Resources → Text below): the number is filled in,
+    you add a name, and their past calls and any texts from that number are filed under the new lead.
   - Talkroute tells Crewdesk about a call **when it ends**, not while it's ringing. So the box appears a few
     seconds after the caller hangs up or goes unanswered. While the phone is ringing, the caller's name shows
     in Talkroute's own app; **Copy customers to Talkroute** (Settings → Integrations) puts your customers' names
@@ -1603,6 +1606,13 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   to **Active** and they get the green **New customer** tag (made the first time it's needed; archive it under
   Settings → Customers if you don't want it used). The notification says so. Someone who was already a customer is
   left as they are, and a lead who declines or asks for changes stays a lead.
+- **Offers by text are ticked when a lead becomes a customer.** However it happens (they accept an estimate, you
+  change their status on their page, or you mark several active from the Customers list), Crewdesk ticks
+  **Agreed to offers by text** for them and writes on their record that it did so, on your rule that a customer
+  agrees to texts in their estimate request. It is left unticked when they have no mobile number, when they
+  replied STOP, and when their own request on your website came in with the texts box unticked. While they are a
+  lead it stays unticked. The tick and its record show in the **Texts** box on their page; it only changes who
+  gets a text if you turn on "only send offers to customers who have agreed" (Resources → Text below).
 - **After it's accepted:** **Make a work order** opens a new work order filled in with its title, address and the
   lines they chose (set the dates, crew and any repeat there); **Make an invoice** makes a draft invoice of those
   lines (multi-visit lines with the visits as the quantity). Both are linked from the estimate. To change an accepted
@@ -1857,15 +1867,29 @@ Homeworks' Text page.
   managers (they see the customer's name, not the customer's page). With nobody ticked, the Customers & billing
   managers are told. Each person can still tune it under **Notification settings → Text messages**.
 - **Text Messages** (the first tab): every conversation, newest first, with the open one beside the list.
-  - **All / Unread / Open / Done** narrows the list; the search box finds a name, a number or words in a text.
+  - **All / Unread / Mine / Open / Done / Not a customer yet** narrows the list; the search box finds a name, a
+    number or words in a text. **Not a customer yet** lists the conversations with numbers that aren't on a
+    customer or anyone on your team.
   - Click a conversation to read it. Type in the box and press **Send**. **Insert Customer / Company Info** adds a
     tag (filled in for that customer), **Insert Template** drops in a text template, and the line underneath counts
     words and characters and says when a long text will go as more than one.
   - **Mark unread** puts it back under Unread for later. **Open / Done** marks a conversation dealt with; a new
     reply opens it again. **Delete Messages** (admins) removes the conversation from Crewdesk (it stays in
     Talkroute).
-  - A text from a number that isn't on a customer shows the number; **File the conversation under a customer…**
-    attaches it. A text from someone on your team is filed under their name.
+  - A text from a number that isn't on a customer shows the number, with two choices (Customers & billing
+    managers). A text from someone on your team is filed under their name.
+    - **New lead or customer…** opens a short form with the number filled in. Pick **Lead** (the usual choice
+      for someone asking) or **Customer**, type a name, and add an email and service address if you have them.
+      **Already in Crewdesk?** lists people with the same phone, email, name or service address as you type, each
+      with **File under them instead**, so nobody is added twice. **Add lead** makes the record with the number
+      on it and files the conversation, and any past calls from the number, under it. A lead's **Agreed to
+      offers by text** stays unticked; a customer added here has it ticked unless you untick it in the form.
+    - **file it under a customer…** finds someone you already have. **Also save this number on their record**
+      (ticked to begin with) puts the number in their phone box if it's empty, else their other phone, else adds
+      it as a contact, so their next text or call finds them by itself. Untick it to move only the conversation
+      (a neighbour texting about someone's gate, say).
+    - A number that was unknown when it first texted files itself the next time it texts, once it's on a
+      customer's record.
   - To text someone who isn't in the list yet, use **Send Text Messages** (one person's text goes right away and
     starts the conversation here), or the text icon on their customer page.
 - **Send Text Messages** (the second tab): pick a **Template** or write the message, then pick who gets it in the
@@ -1942,6 +1966,15 @@ Homeworks' Text page.
   8 hours, and never to someone who replied STOP or to your own team.
 - **Missed-call text** (Settings → Integrations): tick it and write the text. When a call to your number is missed
   or goes to voicemail, the caller is texted (at most once per number every 8 hours).
+- **STOP from anyone.** A reply of STOP switches texts off for that number whether or not it's on a customer yet.
+  The conversation says so, a reply can't be sent, and a text to the typed number is left out ("Replied STOP").
+  If the number later becomes a lead or customer, or is filed under one, the STOP comes with it and their page
+  says they can't be texted until they reply START.
+- **STOP confirmation** (Settings → Integrations): tick it and write the text to send back once when someone
+  replies STOP ("you're unsubscribed… reply START to get them again"). It's off until you turn it on. It goes
+  once per STOP: a second STOP in a row gets no answer, and nothing goes to your own team's numbers. Before
+  turning it on, text STOP to your number from a spare phone and see whether Talkroute or the carrier already
+  answers; if one does, leave this off so people don't get two.
 - **Calls & voicemails** on a customer's page (Communication): calls to and from their number on your Talkroute
   line, missed ones marked, and each voicemail with what was said (when Talkroute wrote it out) and **Play the
   recording**.

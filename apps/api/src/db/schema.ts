@@ -3287,6 +3287,11 @@ export const textThreads = pgTable(
     assignedId: uuid("assigned_id").references(() => employees.id, { onDelete: "set null" }),
     /** When the after-hours reply or the missed-call text last went to this number (so neither repeats itself). */
     autoRepliedAt: timestamp("auto_replied_at", { withTimezone: true }),
+    /**
+     * When this number replied STOP (cleared by START). Kept for a number that isn't anyone's yet, and carried
+     * onto the customer it's later filed under. Not kept for the team's own numbers.
+     */
+    optOutAt: timestamp("opt_out_at", { withTimezone: true }),
     lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
     lastBody: text("last_body").notNull().default(""),
     lastDirection: text("last_direction").notNull().default("out"),

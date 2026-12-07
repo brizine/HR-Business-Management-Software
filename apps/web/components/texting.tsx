@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  TEXT_DAYS, TEXT_DAY_LABELS, TEXT_HISTORY_DAYS, TEXT_KINDS, TEXT_KIND_LABELS, TEXT_MAX, TEXT_MEDIA_MAX_BYTES, formatPhone, textInitials, textOffersWording, textSegments, textWords,
+  DEFAULT_TEXTING_CHOICES, TEXT_DAYS, TEXT_DAY_LABELS, TEXT_HISTORY_DAYS, TEXT_KINDS, TEXT_KIND_LABELS, TEXT_MAX, TEXT_MEDIA_MAX_BYTES, formatPhone, textInitials, textOffersWording, textSegments, textWords,
   type ConsentView, type TextDay, type TextFilter, type TextKind, type TextingChoices, type TextingJob,
 } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
@@ -14,6 +14,7 @@ import { ConfirmDialog } from "./automation-bits";
 import { ConsentRecord } from "./consent-record";
 import { Icon } from "./icons";
 import { GroupTextBox } from "./group-text";
+import { NewFromNumber, filedNote, type Filed } from "./new-from-number";
 import { TagMenu } from "./templates";
 
 /**
@@ -200,10 +201,13 @@ function TextingChoicesForm({ settings, onSaved }: { settings: Settings; onSaved
   const { busy, error, run } = useAction();
   // Compared field by field (what's saved comes back with its fields in another order).
   const same = (a: TextingChoices, b: TextingChoices) => a.autoReply.enabled === b.autoReply.enabled && a.autoReply.message === b.autoReply.message && a.missedCall.enabled === b.missedCall.enabled && a.missedCall.message === b.missedCall.message && !!a.offersNeedAgreement === !!b.offersNeedAgreement && !!a.offersInPortal === !!b.offersInPortal
+    && !!a.stopReply?.enabled === !!b.stopReply?.enabled && (a.stopReply?.message ?? "") === (b.stopReply?.message ?? "")
     && TEXT_DAYS.every((d) => (a.autoReply.hours[d]?.open ?? "") === (b.autoReply.hours[d]?.open ?? "") && (a.autoReply.hours[d]?.close ?? "") === (b.autoReply.hours[d]?.close ?? ""));
   const dirty = !same(o, settings.options);
   const auto = (patch: Partial<TextingChoices["autoReply"]>) => { setSaved(false); setO({ ...o, autoReply: { ...o.autoReply, ...patch } }); };
   const day = (d: TextDay, h: { open: string; close: string } | null) => auto({ hours: { ...o.autoReply.hours, [d]: h } });
+  const stop = o.stopReply ?? DEFAULT_TEXTING_CHOICES.stopReply;
+  const setStop = (patch: Partial<typeof stop>) => { setSaved(false); setO({ ...o, stopReply: { ...stop, ...patch } }); };
   return (
     <div className="stack" style={{ gap: 12, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
       <div className="stack" style={{ gap: 6 }}>
@@ -235,6 +239,13 @@ function TextingChoicesForm({ settings, onSaved }: { settings: Settings; onSaved
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>Goes when a call to your number is missed or goes to voicemail, at most once per number every 8 hours.</p>
           </>
         )}
+      </div>
+      <div className="stack" style={{ gap: 6 }} data-stop-reply>
+        <label className="check"><input type="checkbox" checked={stop.enabled} onChange={(e) => setStop({ enabled: e.target.checked })} /> <strong>STOP confirmation:</strong> text back once when someone replies STOP</label>
+        {stop.enabled && <textarea rows={2} maxLength={320} aria-label="STOP confirmation" value={stop.message} onChange={(e) => setStop({ message: e.target.value })} />}
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>{stop.enabled
+          ? "One text, the moment they reply STOP, and nothing after it until they reply START. A second STOP in a row gets no answer. Check first that Talkroute or the carrier isn't already sending its own, or they'll get two."
+          : "Off: a STOP is honoured without an answer from Crewdesk. Their number is switched off either way, whether or not it's on a customer yet."}</p>
       </div>
       <div className="stack" style={{ gap: 6 }}>
         <label className="check"><input type="checkbox" checked={!!o.offersNeedAgreement} onChange={(e) => { setSaved(false); setO({ ...o, offersNeedAgreement: e.target.checked }); }} /> <strong>Offers by text:</strong> only send offers to customers who have agreed to offers by text</label>
@@ -412,7 +423,7 @@ function Bubbles({ texts, onTakeBack }: { texts: Text[]; onTakeBack?: (id: strin
 
 /** A customer's texts on their page, oldest at the top, with a box to send one. */
 export function CustomerTexts({ customerId, focus }: { customerId: string; focus?: boolean }) {
-  const conv = useApi<{ connected: boolean; number: string | null; optedOut: string | null; offers?: { at: string | null; record: ConsentView[] }; texts: Text[] }>(`/texting/customers/${customerId}`);
+  const conv = useApi<{ connected: boolean; number: string | null; optedOut: string | null; offers?: { at: string | null; record: ConsentView[]; held: boolean }; texts: Text[] }>(`/texting/customers/${customerId}`);
   const { can } = useAuth();
   const offers = useAction();
   const card = useRef<HTMLDivElement>(null);
@@ -441,6 +452,7 @@ export function CustomerTexts({ customerId, focus }: { customerId: string; focus
                   }} /> Agreed to offers and news by text
                 </label>
               )}
+              {!d.offers.held && <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }} data-offers-not-held>Kept on their record. It doesn&apos;t change who gets your texts: offers go to everyone who can be texted, unless you turn on &ldquo;only send offers to customers who have agreed&rdquo; under Settings → Integrations.</p>}
               <ErrorBox error={offers.error} />
               <ConsentRecord label="Offers by text record" consents={d.offers.record} />
             </div>
@@ -486,7 +498,7 @@ export function CustomerCalls({ customerId }: { customerId: string }) {
 
 /* ───────────── Text Messages: the list and the open conversation ───────────── */
 
-const FILTERS: [TextFilter, string][] = [["all", "All"], ["unread", "Unread"], ["mine", "Mine"], ["open", "Open"], ["done", "Done"]];
+const FILTERS: [TextFilter, string][] = [["all", "All"], ["unread", "Unread"], ["mine", "Mine"], ["open", "Open"], ["done", "Done"], ["unknown", "Not a customer yet"]];
 
 export function TextMessagesTab() {
   const params = useSearchParams();
@@ -539,7 +551,7 @@ export function TextMessagesTab() {
               </li>
             ))}
           </ul>
-          {d && !d.threads.length && <p className="muted txt-empty">{search ? "No conversations match." : filter === "unread" ? "Nothing unread." : filter === "mine" ? "No conversations are yours right now." : filter === "done" ? "Nothing marked done." : "No texts yet."}</p>}
+          {d && !d.threads.length && <p className="muted txt-empty">{search ? "No conversations match." : filter === "unread" ? "Nothing unread." : filter === "mine" ? "No conversations are yours right now." : filter === "done" ? "Nothing marked done." : filter === "unknown" ? "Every conversation is with a customer or someone on your team." : "No texts yet."}</p>}
           {d && d.total > 0 && (
             <div className="txt-pager">
               <div className="txt-pager-btns">
@@ -610,6 +622,8 @@ function Conversation({ id, onBack, onChanged, onGone }: { id: string; onBack: (
   const [mode, setMode] = useState<"text" | "note">("text");
   const [later, setLater] = useState<string | null>(null);
   const [filing, setFiling] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [filed, setFiled] = useState<Filed | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [menu, setMenu] = useState(false);
   const [made, setMade] = useState<{ id: string; title: string } | null>(null);
@@ -674,11 +688,16 @@ function Conversation({ id, onBack, onChanged, onGone }: { id: string; onBack: (
       </header>
       {made && <div className="txt-file" role="status">To-do made: <Link href={`/todos/${made.id}`}>{made.title}</Link> <button type="button" className="linkbtn" onClick={() => setMade(null)}>OK</button></div>}
       {d.kind === "unknown" && can("manager", "customers") && (
-        <div className="txt-file">
-          {filing ? <CustomerPick onCancel={() => setFiling(false)} onPick={(customerId) => run(async () => { await api("/texting/assign", { body: { phone: d.phone, customerId } }); setFiling(false); await after(); })} />
-            : <button type="button" className="linkbtn" onClick={() => setFiling(true)}>This number isn&apos;t on a customer yet. File the conversation under a customer…</button>}
+        <div className="txt-file" data-unknown-number>
+          {filing ? <CustomerPick onCancel={() => setFiling(false)} onPick={(c, saveNumber) => run(async () => {
+            const r = await api<{ name: string; saved: Filed["saved"]; optedOut: string | null; calls: number }>("/texting/assign", { body: { phone: d.phone, customerId: c.id, saveNumber } });
+            setFiling(false); setFiled({ id: c.id, name: r.name, made: null, saved: r.saved, optedOut: r.optedOut, calls: r.calls }); await after();
+          })} />
+            : <span>This number isn&apos;t on a customer yet. <button type="button" className="linkbtn" onClick={() => setAdding(true)}>New lead or customer…</button> or <button type="button" className="linkbtn" onClick={() => setFiling(true)}>file it under a customer…</button></span>}
         </div>
       )}
+      {filed && <div className="txt-file" role="status" data-filed>{filedNote(filed)} {can("manager", "customers") && <Link href={`/customers/${filed.id}`}>Open their page</Link>} <button type="button" className="linkbtn" onClick={() => setFiled(null)}>OK</button></div>}
+      {adding && <NewFromNumber phone={d.phone} onClose={() => setAdding(false)} onDone={async (f) => { setAdding(false); setFiled(f); await after(); }} />}
       <div className="txt-bubbles sms-thread" role="log" aria-label="Texts">
         {d.texts.length ? <Bubbles texts={d.texts} onTakeBack={(textId) => run(async () => { await api(`/texting/texts/${textId}`, { method: "DELETE" }); await after(); })} /> : <p className="muted" style={{ margin: "auto" }}>No texts yet. Write the first one below.</p>}
       </div>
@@ -714,13 +733,15 @@ function Conversation({ id, onBack, onChanged, onGone }: { id: string; onBack: (
   );
 }
 
-function CustomerPick({ onPick, onCancel }: { onPick: (id: string) => void; onCancel: () => void }) {
+function CustomerPick({ onPick, onCancel }: { onPick: (c: { id: string; name: string }, saveNumber: boolean) => void; onCancel: () => void }) {
   const [q, setQ] = useState("");
+  const [save, setSave] = useState(true);
   const res = useApi<{ rows: { id: string; name: string; number: number }[] }>(q.trim().length >= 2 ? `/customers?status=all&limit=8&q=${encodeURIComponent(q.trim())}` : null);
   return (
     <div className="stack" style={{ gap: 4 }}>
       <div className="row"><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Customer name" aria-label="Find a customer" /><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
-      {(res.data?.rows ?? []).map((r) => <button key={r.id} type="button" className="linkbtn" style={{ textAlign: "left" }} onClick={() => onPick(r.id)}>{r.name} <span className="muted">#{r.number}</span></button>)}
+      <label className="check" style={{ fontSize: 13 }}><input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} /> Also save this number on their record, so their next text or call finds them by itself</label>
+      {(res.data?.rows ?? []).map((r) => <button key={r.id} type="button" className="linkbtn" style={{ textAlign: "left" }} onClick={() => onPick(r, save)}>{r.name} <span className="muted">#{r.number}</span></button>)}
     </div>
   );
 }

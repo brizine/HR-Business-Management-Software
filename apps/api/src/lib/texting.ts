@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
-import { INACTIVE_STATUSES, customerName, formatPhone, inQuietHours, officeOpen, textKeyword, textOffersWording, textingChoices, toE164, type TextingJob, type TextingOptions } from "@crewdesk/shared";
+import { INACTIVE_STATUSES, customerName, formatPhone, inQuietHours, normalizePhone, officeOpen, textKeyword, textOffersWording, textingChoices, toE164, type TextingJob, type TextingOptions } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customerContacts, customerFiles, customerTexts, customers, employees, phoneCalls, propertyContacts, textBatches, textMedia, textThreads, todoAssignees, todos } from "../db/schema";
 import { isManager } from "./auth";
@@ -201,6 +201,48 @@ export async function threadFor(companyId: string, phone: string, who?: { custom
   return t!;
 }
 
+/** Why a number can't be texted: it replied STOP (said of the customer when it's theirs, else of the number). */
+const stopNote = (who: string) => `${who} replied STOP, so they can't be texted until they reply START`;
+
+/**
+ * Files a number under a customer: its conversation, its texts and its past calls. With `saveNumber` the number
+ * goes on the customer's record too (their phone, else their other phone, else a contact), so the next text or
+ * call finds them by itself. A STOP the number sent while it was nobody's comes along with it.
+ */
+export async function fileNumber(companyId: string, phone: string, customerId: string, o: { saveNumber?: boolean; by: ConsentBy }) {
+  const [c] = await db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  if (!c) throw new HttpError(404, "Customer not found");
+  const texts = await db.update(customerTexts).set({ customerId }).where(and(eq(customerTexts.companyId, companyId), eq(customerTexts.phone, phone), isNull(customerTexts.customerId))).returning({ id: customerTexts.id });
+  const [thread] = await db.update(textThreads).set({ customerId, employeeId: null }).where(and(eq(textThreads.companyId, companyId), eq(textThreads.phone, phone))).returning();
+  const calls = await db.update(phoneCalls).set({ customerId, employeeId: null }).where(and(eq(phoneCalls.companyId, companyId), eq(phoneCalls.phone, phone), isNull(phoneCalls.customerId))).returning({ id: phoneCalls.id });
+  let saved: "phone" | "altPhone" | "contact" | "already" | null = null;
+  if (o.saveNumber) {
+    const ten = phone.replace(/\D/g, "").slice(-10);
+    const same = (v: string | null) => !!v && v.replace(/\D/g, "").slice(-10) === ten;
+    const [contact] = await db.select({ id: customerContacts.id }).from(customerContacts).where(and(eq(customerContacts.customerId, c.id), sql`${digits10(customerContacts.phone)} = ${ten}`)).limit(1);
+    if (same(c.phone) || same(c.altPhone) || contact) saved = "already";
+    else if (!c.phone?.trim() || !c.altPhone?.trim()) {
+      saved = !c.phone?.trim() ? "phone" : "altPhone";
+      const after = { phone: saved === "phone" ? normalizePhone(phone) : c.phone, altPhone: saved === "altPhone" ? normalizePhone(phone) : c.altPhone };
+      await db.update(customers).set({ ...after, updatedAt: new Date() }).where(eq(customers.id, c.id));
+      // Offers by text were agreed to for the number they had: a different texting number has no agreement behind it.
+      if (await offersFollowNumber(companyId, c, after, o.by)) c.textOffersAt = null;
+    } else {
+      const [{ n }] = await db.select({ n: sql<number>`coalesce(max(${customerContacts.sortOrder}), -1)::int` }).from(customerContacts).where(eq(customerContacts.customerId, c.id));
+      await db.insert(customerContacts).values({ companyId, customerId: c.id, name: "Other number", relation: "Texted or called from this number", phone: normalizePhone(phone), sortOrder: n + 1 });
+      saved = "contact";
+    }
+  }
+  // They said STOP before anyone knew whose number it was: that holds for the customer it turns out to be.
+  let optedOut: Date | null = null;
+  if (thread?.optOutAt && !c.textOptOutAt) {
+    optedOut = thread.optOutAt;
+    await db.update(customers).set({ textOptOutAt: optedOut, textOffersAt: null }).where(eq(customers.id, c.id));
+    if (c.textOffersAt) await recordConsent({ companyId, customerId: c.id, kind: "text_offers", granted: false, by: { source: "text" }, wording: "Replied STOP from this number before it was on their record." });
+  }
+  return { name: customerName(c), texts: texts.length, calls: calls.length, saved, optedOut, threadId: thread?.id ?? null, bigcapital: !!c.bigcapitalCustomerId && (saved === "phone" || saved === "altPhone") };
+}
+
 /** Saves a text in its conversation and brings the conversation's "latest" up to date. Null if it was already saved. */
 async function addText(thread: Thread, v: Omit<typeof customerTexts.$inferInsert, "companyId" | "threadId" | "phone">): Promise<Row | null> {
   const [row] = await db.insert(customerTexts).values({ ...v, companyId: thread.companyId, threadId: thread.id, phone: thread.phone, customerId: v.customerId ?? thread.customerId, employeeId: v.employeeId ?? thread.employeeId })
@@ -313,6 +355,7 @@ export async function sendCustomerText(companyId: string, customerId: string, bo
   if (o.to && !to) return { text: null, skipped: `${o.to} isn't a phone number that can get texts` };
   if (!to) return { text: null, skipped: `${customerName(cust)} has no mobile number on file` };
   const thread = await threadFor(companyId, to, { customerId });
+  if (thread.optOutAt && !thread.employeeId) return { text: null, skipped: stopNote(formatPhone(to)) };
   const row = await addText(thread, { customerId, direction: "out", body, status: "sending", source: o.source, sentById: o.by });
   return { text: await deliver(cfg, row!) };
 }
@@ -324,7 +367,9 @@ export async function sendThreadText(companyId: string, threadId: string, body: 
   const [thread] = await db.select().from(textThreads).where(and(eq(textThreads.id, threadId), eq(textThreads.companyId, companyId)));
   if (!thread) throw new HttpError(404, "Conversation not found");
   const [cust] = thread.customerId ? await db.select().from(customers).where(eq(customers.id, thread.customerId)) : [];
-  if (cust?.textOptOutAt) return { text: null, skipped: `${customerName(cust)} replied STOP, so they can't be texted until they reply START` };
+  if (cust?.textOptOutAt) return { text: null, skipped: stopNote(customerName(cust)) };
+  // A number that isn't anyone's yet can say STOP too.
+  if (thread.optOutAt && !thread.employeeId) return { text: null, skipped: stopNote(cust ? customerName(cust) : formatPhone(thread.phone)) };
   // Written to go later: it waits, and the scheduler sends it when its time comes.
   if (o.sendAt) return { text: await addText(thread, { direction: "out", body, status: "scheduled", sendAt: o.sendAt, source: "office", sentById: o.by }) };
   const row = await addText(thread, { direction: "out", body, status: "sending", source: o.source ?? "office", sentById: o.by });
@@ -377,6 +422,7 @@ export async function sendStaffText(companyId: string, phone: string | null, bod
   const to = toE164(phone);
   if (!to) return { sent: false, skipped: "No mobile number on file" };
   const thread = await threadFor(companyId, to, o.employeeId ? { employeeId: o.employeeId } : undefined);
+  if (thread.optOutAt && !thread.employeeId) return { sent: false, skipped: stopNote(formatPhone(to)) };
   const row = await addText(thread, { direction: "out", body, status: "sending", source: o.source ?? "automation", sentById: o.by ?? null });
   const sent = await deliver(cfg, row!);
   return sent.status === "failed" ? { sent: false, error: sent.error ?? "Not sent" } : { sent: true };
@@ -443,6 +489,8 @@ async function drain(max: number) {
     // taken back their agreement to offers by text.
     const [cust] = row.customerId ? await db.select({ out: customers.textOptOutAt, offers: customers.textOffersAt }).from(customers).where(eq(customers.id, row.customerId)) : [];
     if (cust?.out) { await fail("They replied STOP"); continue; }
+    const [conv] = row.threadId && !row.employeeId ? await db.select({ out: textThreads.optOutAt }).from(textThreads).where(eq(textThreads.id, row.threadId)) : [];
+    if (conv?.out) { await fail("They replied STOP"); continue; }
     if (cust && !cust.offers && row.batchId) {
       const [batch] = await db.select({ offer: textBatches.offer }).from(textBatches).where(eq(textBatches.id, row.batchId));
       if (batch?.offer && (await offersHeld(row.companyId))) { await fail("They no longer agree to offers by text"); continue; }
@@ -491,7 +539,14 @@ export async function receiveText(companyId: string, m: Inbound, o: { history?: 
   const phone = toE164(m.from) ?? m.from;
   const direction = m.direction ?? "in";
   if (await alreadyHave(companyId, phone, direction, m)) return null;
-  const thread = await threadFor(companyId, phone);
+  let thread = await threadFor(companyId, phone);
+  // A number nobody knew when its conversation began may be on someone's record by now: file it under them.
+  if (direction === "in" && !thread.customerId && !thread.employeeId) {
+    const who = await whoHasNumber(companyId, phone);
+    if (who.customerId) await fileNumber(companyId, phone, who.customerId, { by: { source: "crewdesk" } });
+    else if (who.employeeId) await db.update(textThreads).set({ employeeId: who.employeeId }).where(eq(textThreads.id, thread.id));
+    if (who.customerId || who.employeeId) thread = await threadFor(companyId, phone);
+  }
   const fromHook = m.id.startsWith("evt:");
   const row = direction === "out"
     ? await addText(thread, { direction: "out", body: m.body.slice(0, 2000), status: "sent", providerId: m.id, source: "talkroute", createdAt: m.at })
@@ -505,6 +560,10 @@ export async function receiveText(companyId: string, m: Inbound, o: { history?: 
   }
   if (direction === "out") return row;
   const kw = textKeyword(m.body);
+  const [before] = thread.customerId && kw ? await db.select({ out: customers.textOptOutAt }).from(customers).where(eq(customers.id, thread.customerId)) : [];
+  const wasOut = !!(before?.out ?? thread.optOutAt);
+  // The number's own STOP is kept on its conversation (not for the team's numbers), so it holds while it's nobody's.
+  if (kw && !thread.employeeId) await db.update(textThreads).set({ optOutAt: kw === "stop" ? m.at : null }).where(eq(textThreads.id, thread.id));
   if (thread.customerId && kw) await db.update(customers).set({ textOptOutAt: kw === "stop" ? m.at : null }).where(eq(customers.id, thread.customerId));
   // STOP also takes back any agreement to offers by text. START turns texts back on, but not offers: those need agreeing to again.
   if (thread.customerId && kw === "stop" && !o.history) {
@@ -523,7 +582,25 @@ export async function receiveText(companyId: string, m: Inbound, o: { history?: 
     link: { screen: "texts", threadId: thread.id },
   }, { inboxOnly: told.quiet });
   if (!kw) await afterHoursReply(companyId, thread, m.at).catch((e) => console.error("The after-hours reply failed:", (e as Error).message));
+  if (kw === "stop" && !wasOut && !thread.employeeId) await stopReply(companyId, thread, m.at).catch((e) => console.error("The STOP confirmation failed:", (e as Error).message));
   return row;
+}
+
+/**
+ * The one text that answers a STOP ("you're off the list"), when the office has turned it on. It goes although
+ * they have just opted out, because it is the last one; a second STOP in a row gets nothing.
+ */
+async function stopReply(companyId: string, thread: Thread, at: Date) {
+  if (Math.abs(Date.now() - +at) > 10 * 60_000) return; // old news (a catch-up): too late to be a confirmation
+  const [co] = await db.select({ o: companies.textingOptions }).from(companies).where(eq(companies.id, companyId));
+  const choice = textingChoices(co?.o).stopReply;
+  if (!choice.enabled) return;
+  const cfg = await textingConfig(companyId);
+  if (!cfg) return;
+  const body = fillTemplateText(choice.message, await templateVars(companyId, { customerId: thread.customerId }));
+  if (!body) return;
+  const row = await addText(thread, { direction: "out", body, status: "sending", source: "auto", sentById: null });
+  if (row) await deliver(cfg, row);
 }
 
 /** Who hears about a conversation's texts: the person it's assigned to, else the team. Anyone in their quiet hours gets it in their inbox only. */
@@ -543,6 +620,7 @@ async function mayAutoText(thread: Thread, at: Date) {
   if (thread.employeeId || thread.phone.replace(/\D/g, "").length < 11) return false;
   if (Math.abs(Date.now() - +at) > 10 * 60_000) return false; // old news (a catch-up): too late to be useful
   if (thread.autoRepliedAt && Date.now() - +thread.autoRepliedAt < AUTO_GAP_MS) return false;
+  if (thread.optOutAt) return false;
   const [cust] = thread.customerId ? await db.select({ out: customers.textOptOutAt }).from(customers).where(eq(customers.id, thread.customerId)) : [];
   return !cust?.out;
 }

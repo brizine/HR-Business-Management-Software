@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { BULK_MAX, NO_CANCEL_EFFECTS, bringBackResultText, bringBackSchema, NO_CARD_REASONS, addCancelEffects, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
+import { toE164, BULK_MAX, NO_CANCEL_EFFECTS, bringBackResultText, bringBackSchema, NO_CARD_REASONS, addCancelEffects, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
 import { placeProperty } from "../lib/mapCodes";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, updatedCustom } from "../lib/customFields";
@@ -17,6 +17,7 @@ import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { assignCustomer, checkTags, customerInCompany, nextCustomerNumber, recordTagChanges, type Tx } from "../lib/crm";
 import { offersFollowNumber } from "../lib/texting";
+import { offersForNewCustomer, recordConsent } from "../lib/consents";
 import { queueBillingSync, syncCustomer } from "../lib/billingSync";
 
 const AREA = "customers" as const;
@@ -178,6 +179,7 @@ const routes: FastifyPluginAsync = async (app) => {
         const sameTags = tagIds.length === c.tagIds.length && tagIds.every((t) => c.tagIds.includes(t));
         if (sameTags && nextStatus === c.status) continue;
         await tx.update(customers).set({ tagIds, status: nextStatus, updatedAt: new Date() }).where(eq(customers.id, c.id));
+        if (c.status === "lead" && nextStatus === "active") await offersForNewCustomer(tx, { companyId, customerId: c.id });
         await recordTagChanges(tx, { companyId, before: c.tagIds, after: tagIds, customerId: c.id, source: "bulk", byId: sub });
         changed++;
       }
@@ -190,8 +192,9 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** A new customer, optionally with their first service address (they become its bill-to). */
   app.post("/", async (req) => {
-    const { property, contacts, ...body } = parse(customerSchema, req.body);
+    const { property, contacts, textOffers, ...body } = parse(customerSchema, req.body);
     const { companyId, sub } = req.user;
+    if (textOffers && !toE164(body.phone) && !toE164(body.altPhone)) throw new HttpError(400, "Offers by text need a mobile number");
     const today = await companyToday(companyId);
     const raw = req.body as { custom?: unknown; property?: { custom?: unknown } };
     const custom = await newRecordCustom(companyId, "customer", raw?.custom);
@@ -203,7 +206,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const created = await db.transaction(async (tx) => {
       const tagIds = await checkTags(tx, companyId, body.tagIds);
       const number = await nextCustomerNumber(tx, companyId);
-      const [c] = await tx.insert(customers).values({ ...body, custom, tagIds, companyId, number, createdById: sub }).returning();
+      const [c] = await tx.insert(customers).values({ ...body, custom, tagIds, companyId, number, createdById: sub, textOffersAt: textOffers ? new Date() : null }).returning();
+      if (textOffers) await recordConsent({ companyId, customerId: c.id, kind: "text_offers", granted: true, by: { source: "office", employeeId: sub }, method: "Ticked as the customer was added" }, tx);
       if (contacts.length) await tx.insert(customerContacts).values(contacts.map((k, i) => ({ ...k, companyId, customerId: c.id, sortOrder: i })));
       await recordTagChanges(tx, { companyId, before: [], after: tagIds, customerId: c.id, source: "hand", byId: sub });
       if (property) {
@@ -265,7 +269,9 @@ const routes: FastifyPluginAsync = async (app) => {
       };
       const [saved] = await tx.update(customers).set({ ...body, ...cleared, ...(custom ? { custom } : {}), status: nextStatus, tagIds, updatedAt: new Date() }).where(eq(customers.id, c.id)).returning();
       // Offers by text were agreed to for one number: a different number has no agreement behind it.
-      const u = (await offersFollowNumber(companyId, c, saved, { source: "office", employeeId: sub }, tx)) ? { ...saved, textOffersAt: null } : saved;
+      let u = (await offersFollowNumber(companyId, c, saved, { source: "office", employeeId: sub }, tx)) ? { ...saved, textOffersAt: null } : saved;
+      // A lead made a customer here: offers by text are ticked, as they are when a lead accepts an estimate.
+      if (c.status === "lead" && nextStatus === "active" && (await offersForNewCustomer(tx, { companyId, customerId: c.id }))) u = { ...u, textOffersAt: new Date() };
       await tx.delete(customerContacts).where(eq(customerContacts.customerId, c.id));
       if (contacts.length) await tx.insert(customerContacts).values(contacts.map((k, i) => ({ ...k, companyId, customerId: c.id, sortOrder: i })));
       await recordTagChanges(tx, { companyId, before: c.tagIds, after: tagIds, customerId: c.id, source: "hand", byId: sub });

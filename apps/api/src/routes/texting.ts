@@ -14,10 +14,11 @@ import { HttpError, parse } from "../lib/errors";
 import { storage } from "../lib/storage";
 import { fillTemplateText, templateVars } from "../lib/templates";
 import {
-  addTextNote, assignThread, connectTexting, disconnectTexting, markTextsRead, markThreadRead, mediaFor, offersHeld, queueTexts, receiveHook, setTextOffers, requireTexting, sendCustomerText, sendStaffText, sendThreadText,
+  addTextNote, assignThread, connectTexting, disconnectTexting, fileNumber, markTextsRead, markThreadRead, mediaFor, offersHeld, queueTexts, receiveHook, setTextOffers, requireTexting, sendCustomerText, sendStaffText, sendThreadText,
   startContactsCopy, startHistoryImport, textNumberFor, textPeople, textTeam, textingConfig, textingNumbers, textingProvider, threadFor, todoFromThread, type HookKind, type QueuedText,
 } from "../lib/texting";
 import { sortSql } from "../lib/customerList";
+import { queueBillingSync, syncCustomer } from "../lib/billingSync";
 import { listWhere, parseSelection, selectedIds } from "./customers";
 
 const AREA = "customers" as const;
@@ -163,7 +164,7 @@ const routes: FastifyPluginAsync = async (app) => {
     name: r.c ? customerName(r.c) : r.e ? fullName(r.e) : null,
     // Someone picked to answer texts who isn't a Customers manager gets the name, not a way into the customer's page.
     customerId: canSeeCustomers ? r.t.customerId : null, employeeId: r.t.employeeId,
-    status: r.t.status, unread: r.t.unread, optedOut: r.c?.textOptOutAt ?? null, assignedId: r.t.assignedId,
+    status: r.t.status, unread: r.t.unread, optedOut: r.c?.textOptOutAt ?? (r.e ? null : r.t.optOutAt), assignedId: r.t.assignedId,
     last: { body: r.t.lastBody, direction: r.t.lastDirection, status: r.t.lastStatus, at: r.t.lastAt },
   });
   const threadRows = () => db.select({ t: textThreads, c: customers, e: { firstName: employees.firstName, lastName: employees.lastName } }).from(textThreads)
@@ -179,7 +180,9 @@ const routes: FastifyPluginAsync = async (app) => {
     const where = and(
       eq(textThreads.companyId, companyId), sql`${textThreads.lastBody} <> ''`,
       filter === "unread" ? sql`${textThreads.unread} > 0` : filter === "open" ? eq(textThreads.status, "open") : filter === "done" ? eq(textThreads.status, "done")
-        : filter === "mine" ? eq(textThreads.assignedId, req.user.sub) : undefined,
+        : filter === "mine" ? eq(textThreads.assignedId, req.user.sub)
+        // A number that isn't a customer's or anyone on the team's.
+        : filter === "unknown" ? and(isNull(textThreads.customerId), isNull(textThreads.employeeId)) : undefined,
       q ? sql`(
         ${customers.firstName} || ' ' || coalesce(${customers.lastName}, '') ilike ${like} or ${customers.lastName} ilike ${like} or ${customers.companyName} ilike ${like}
         or ${employees.firstName} || ' ' || ${employees.lastName} ilike ${like}
@@ -439,11 +442,14 @@ const routes: FastifyPluginAsync = async (app) => {
       .where(and(eq(customerTexts.companyId, companyId), eq(customerTexts.customerId, c.id), sql`${customerTexts.status} <> 'queued'`)).orderBy(desc(customerTexts.createdAt)).limit(200);
     const cfg = await textingConfig(companyId);
     const media = await mediaFor(texts.map((x) => x.t.id));
+    const held = await offersHeld(companyId);
+    const record = await consentsFor(companyId, c.id, "text_offers", 10);
     return {
       connected: !!cfg, number: textNumberFor(c), optedOut: c.textOptOutAt,
-      // Offers by text, for a company that holds offers to customers who agreed to them: whether this customer agreed
-      // (and when), and the record of each time that changed. Other companies' offers go to everyone, so it isn't shown.
-      ...((await offersHeld(companyId)) ? { offers: { at: c.textOffersAt, record: await consentsFor(companyId, c.id, "text_offers", 10) } } : {}),
+      // Offers by text: whether this customer agreed (and when), and the record of each time that changed. Shown for a
+      // company that holds offers to customers who agreed to them, and for any customer who has a tick or a record
+      // (a lead who became a customer is ticked). Otherwise offers go to everyone and there's nothing to show.
+      ...(held || c.textOffersAt || record.length ? { offers: { at: c.textOffersAt, record, held } } : {}),
       texts: texts.reverse().map(({ t, by }) => ({ id: t.id, direction: t.direction, body: t.body, status: t.status, error: t.error, source: t.source, by, at: t.createdAt, sendAt: t.sendAt, media: media.get(t.id) ?? [] })),
     };
   });
@@ -466,14 +472,58 @@ const routes: FastifyPluginAsync = async (app) => {
     return r.text;
   });
 
-  /** A conversation with a number that isn't anyone's yet: file it under a customer. */
+  /**
+   * A number that isn't anyone's yet (it texted or called): file it under a customer. Its conversation and past
+   * calls go to them, and with `saveNumber` the number goes on their record, so the next one finds them by itself.
+   */
   app.post("/assign", manager, async (req) => {
-    const body = parse(z.object({ phone: z.string().max(30), customerId: z.string().uuid() }), req.body);
-    const c = await customerInCompany(db, req.user.companyId, body.customerId);
+    const body = parse(z.object({ phone: z.string().max(30), customerId: z.string().uuid(), saveNumber: z.boolean().default(false) }), req.body);
+    const { companyId, sub } = req.user;
     const phone = toE164(body.phone) ?? body.phone;
-    await db.update(customerTexts).set({ customerId: c.id }).where(and(eq(customerTexts.companyId, req.user.companyId), eq(customerTexts.phone, phone), isNull(customerTexts.customerId)));
-    await db.update(textThreads).set({ customerId: c.id, employeeId: null }).where(and(eq(textThreads.companyId, req.user.companyId), eq(textThreads.phone, phone)));
-    return { ok: true };
+    const r = await fileNumber(companyId, phone, body.customerId, { saveNumber: body.saveNumber, by: { source: "office", employeeId: sub } });
+    // Already in Bigcapital: keep their phone in step there.
+    if (r.bigcapital) queueBillingSync(() => syncCustomer(companyId, body.customerId));
+    return { ok: true, name: r.name, saved: r.saved, texts: r.texts, calls: r.calls, optedOut: r.optedOut, threadId: r.threadId };
+  });
+
+  /**
+   * Customers who may already be this person, to look at before making a new one from a number: the same phone,
+   * email, name or service address. Nothing is changed.
+   */
+  app.get<{ Querystring: { phone?: string; first?: string; last?: string; email?: string; street?: string } }>("/matches", manager, async (req) => {
+    const { companyId } = req.user;
+    const clean = (v: string | undefined, max: number) => (v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
+    const esc = (v: string) => v.replace(/[%_\\]/g, (m) => `\\${m}`);
+    const ten = (req.query.phone ?? "").replace(/\D/g, "").slice(-10);
+    const email = clean(req.query.email, 200).toLowerCase();
+    const first = clean(req.query.first, 80).toLowerCase(), last = clean(req.query.last, 80).toLowerCase();
+    // "123 Main St" matches whatever starts "123 main".
+    const street = clean(req.query.street, 120).toLowerCase().split(" ").slice(0, 2).join(" ");
+    const cols = { id: customers.id, number: customers.number, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName, status: customers.status, phone: customers.phone, email: customers.email };
+    const found = new Map<string, { id: string; name: string; number: number; status: string; why: string; detail: string }>();
+    const add = (rows: { id: string; number: number; kind: string; firstName: string | null; lastName: string | null; companyName: string | null; status: string; phone: string | null; email: string | null }[], why: string, detail?: (id: string) => string | undefined) => {
+      for (const c of rows) if (!found.has(c.id) && found.size < 8) found.set(c.id, { id: c.id, name: customerName(c), number: c.number, status: c.status, why, detail: detail?.(c.id) ?? (c.phone ? formatPhone(c.phone) : c.email ?? "") });
+    };
+    const mine = eq(customers.companyId, companyId);
+    const newest = [sql`${customers.status} = 'cancelled'`, desc(customers.createdAt)] as const;
+    if (ten.length === 10) {
+      add(await db.select(cols).from(customers).where(and(mine, or(sql`right(regexp_replace(coalesce(${customers.phone}, ''), '\\D', '', 'g'), 10) = ${ten}`, sql`right(regexp_replace(coalesce(${customers.altPhone}, ''), '\\D', '', 'g'), 10) = ${ten}`,
+        sql`exists (select 1 from customer_contacts k where k.customer_id = "customers"."id" and right(regexp_replace(coalesce(k.phone, ''), '\\D', '', 'g'), 10) = ${ten})`))).orderBy(...newest).limit(4), "Same phone number");
+    }
+    if (/^[^@\s]+@[^@\s]+$/.test(email)) {
+      add(await db.select(cols).from(customers).where(and(mine, or(sql`lower(${customers.email}) = ${email}`, sql`lower(${customers.billingEmail}) = ${email}`))).orderBy(...newest).limit(4), "Same email", () => email);
+    }
+    if (last.length >= 2) {
+      add(await db.select(cols).from(customers).where(and(mine, sql`lower(${customers.lastName}) = ${last}`, first ? sql`lower(coalesce(${customers.firstName}, '')) like ${`${esc(first.slice(0, 3))}%`}` : undefined)).orderBy(...newest).limit(4), first ? "Same name" : "Same last name");
+    }
+    if (/^\d+ \S{2,}/.test(street)) {
+      const rows = await db.select({ ...cols, street: properties.street, city: properties.city }).from(propertyAssignments)
+        .innerJoin(properties, eq(properties.id, propertyAssignments.propertyId)).innerJoin(customers, eq(customers.id, propertyAssignments.customerId))
+        .where(and(mine, isNull(propertyAssignments.endDate), sql`lower(${properties.street}) like ${`${esc(street)}%`}`)).orderBy(...newest).limit(4);
+      const at = new Map(rows.map((r) => [r.id, [r.street, r.city].filter(Boolean).join(", ")]));
+      add(rows, "Same service address", (id) => at.get(id));
+    }
+    return { rows: [...found.values()] };
   });
 
   /* ── Send Text Messages: who it can go to ── */
@@ -719,9 +769,13 @@ const routes: FastifyPluginAsync = async (app) => {
       // Someone on the team gets their own name where a customer's would go.
       add(to, { employeeId: e.id, body: tagged ? fillTemplateText(b.body, { ...companyVars, CUSTOMER_NAME: fullName(e), CUSTOMER_FIRST_NAME: e.firstName, CUSTOMER_LAST_NAME: e.lastName }) : b.body }, fullName(e));
     }
+    const typed = b.phones.map((p) => toE164(p)).filter((p): p is string => !!p);
+    const stopped = new Set(typed.length ? (await db.select({ phone: textThreads.phone }).from(textThreads)
+      .where(and(eq(textThreads.companyId, companyId), inArray(textThreads.phone, typed), isNotNull(textThreads.optOutAt), isNull(textThreads.employeeId)))).map((r) => r.phone) : []);
     for (const p of b.phones) {
       const to = toE164(p);
       if (!to) { skipped.push({ name: p, reason: "Not a mobile number with its area code" }); continue; }
+      if (stopped.has(to)) { skipped.push({ name: formatPhone(to), reason: TEXT_SKIP_REASONS.opted_out }); continue; }
       if (offer) { skipped.push({ name: formatPhone(to), reason: TEXT_SKIP_REASONS.no_record }); continue; }
       add(to, { body: companyOnly }, formatPhone(to));
     }
