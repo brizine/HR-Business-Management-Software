@@ -133,9 +133,9 @@ describe("bill to email", () => {
     expect((await call("GET", `/customers/${ID.jane}/payment-methods`, "office")).body.consents[0].property).toBeTruthy();
     // Putting the same bill-to on again, or adding a resident, changes nothing.
     const again = await call("POST", `/properties/${ID.janeProp}/assign`, "office", { customerId: ID.jane, role: "bill_to" });
-    expect(again.body.cleared).toEqual({ billingEmail: null, card: false, preferredPayment: false, cardExempt: false });
+    expect(again.body.cleared).toEqual({ billingEmail: null, card: false, preferredPayment: false, cardExempt: false, automations: [] });
     const tenant = await call("POST", "/customers", "office", { firstName: "Tess", lastName: "Tenant", email: email("tenant"), delivery: ["email"] });
-    expect((await call("POST", `/properties/${ID.janeProp}/assign`, "office", { customerId: tenant.body.id, role: "resident" })).body.cleared).toEqual({ billingEmail: null, card: false, preferredPayment: false, cardExempt: false });
+    expect((await call("POST", `/properties/${ID.janeProp}/assign`, "office", { customerId: tenant.body.id, role: "resident" })).body.cleared).toEqual({ billingEmail: null, card: false, preferredPayment: false, cardExempt: false, automations: [] });
     expect((await call("GET", `/properties/${ID.janeProp}`, "office")).body).toMatchObject({ billingEmail: "old-owner@example.test", preferredPayment: "check", cardExemptReason: "Pays by check, net 30", cardExemptAt: expect.any(String) });
 
     // The house is sold: the buyer becomes the bill-to.
@@ -143,7 +143,7 @@ describe("bill to email", () => {
     expect(buyer.status, JSON.stringify(buyer.body)).toBe(200);
     const moved = await call("POST", `/properties/${ID.janeProp}/assign`, "office", { customerId: buyer.body.id, role: "bill_to" });
     expect(moved.status, JSON.stringify(moved.body)).toBe(200);
-    expect(moved.body.cleared).toEqual({ billingEmail: "old-owner@example.test", card: false, preferredPayment: true, cardExempt: true });
+    expect(moved.body.cleared).toEqual({ billingEmail: "old-owner@example.test", card: false, preferredPayment: true, cardExempt: true, automations: [] });
     // The exemption was for the old owner, so the buyer is asked for a card like anyone else.
     expect((await call("GET", `/properties/${ID.janeProp}`, "office")).body).toMatchObject({ billingEmail: null, preferredPayment: null, paymentMethodId: null, cardExemptAt: null, cardExemptReason: null, cardExemptById: null });
     // The buyer's invoice for the property goes to the buyer, not to the address the old owner left on it.

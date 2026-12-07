@@ -694,7 +694,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       the old bill-to, so they're cleared when the bill-to changes: the property's invoices go to the new
       bill-to's email and are paid their way, and the new bill-to is asked for a card like anyone else. The box
       says so before you save, and names what will be cleared. Set them again in Property Info if the new
-      bill-to needs them.
+      bill-to needs them. **Automations turned off for the property** (its Automations card) are turned back on
+      the same way, and the box names those too.
 - **The Property Info box:** everything about the property in one box, each piece its own item. **Preferred
   payment** (blank: the same as the customer's), **Pays with** (the card or bank account this property pays with;
   blank: the customer's default) and **Bill to email** (where this property's invoices, receipts and billing notices
@@ -2288,9 +2289,11 @@ Customers & billing set them up; managers can see them and work Review Sequence.
   at a time. **Sequence History** lists every action a sequence queued, with when it was Added, Scheduled and
   Executed (PENDING until it runs); click those three headings to sort.
 - **For one customer:** their page's **Automations** tab has the same filters and table, where On / Off is for that
-  customer only (one that's off for everyone has to be turned on in Resources → Automations first). Sequences are
-  listed under it, then what has run for them, with **Stop** for something still waiting. Under an automation's
-  name it says when one of their properties has it turned off on its own.
+  customer only. The switch is the customer's own, so a customer can be left out **before** an automation is
+  turned on for everyone: turn it **Off** on their tab, and it stays off for them when it's switched on. Sequences
+  are listed under it (Crewdesk's **Failed payment** among them), then what has run for them, with **Stop** for
+  something still waiting. Under an automation's name it says when it's **off for everyone right now** (so On
+  here doesn't make it run yet), and when one of their properties has it turned off on its own.
 - **For one property:** the property's page has an **Automations** card (managers and up) with an On / Off for
   that property only. It lists the automations and sequences that are about something at a property: a **work
   order**, an **estimate**, an **invoice**, a **payment** or a **to-do** there. Turn one **Off** and nothing it
@@ -2306,6 +2309,10 @@ Customers & billing set them up; managers can see them and work Review Sequence.
     other two is off.
   - Automations about the customer as a whole (a new customer, a tag, a saved card) aren't listed: turn those off
     on the customer's page. An invoice or to-do with no property on it follows the customer's switch only.
+  - **A new bill-to turns them back on.** What's off for a property was turned off with its bill-to in mind, so
+    when the bill-to changes, the property's switches all go back to On and the new bill-to gets what everyone
+    gets. The **Add a customer** box names them before you save. Turn one off again afterwards if it should stay
+    off whoever pays. Adding a resident changes nothing.
   - A declined payment still shows under **Billing → Payments → Needs attention**, whatever is turned off.
 - **Leaves things alone:** emails skip customers who unsubscribed, texts skip ones who replied STOP, sample
   customers are only used in the test company, and an action about a voided invoice, a work order that's no longer

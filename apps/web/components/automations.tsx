@@ -500,6 +500,8 @@ const CUSTOMER_COLUMNS = COLUMNS.filter((c) => c !== "Actions");
 /**
  * The customer's Automations tab, as Homeworks has it: the same filters and table, with On / Off
  * for just this customer. Sequences are listed after the automations; what has run for them is below.
+ * The switch is the customer's own setting (as a property's is), so a customer can be left out before
+ * an automation is turned on for everyone; a line under the name says when it's off for everyone.
  */
 export function CustomerAutomations({ customerId, name }: { customerId: string; name: string }) {
   const { can } = useAuth();
@@ -510,27 +512,27 @@ export function CustomerAutomations({ customerId, name }: { customerId: string; 
   const { busy, error, run } = useAction();
   const all = list.data?.automations ?? [];
   const offIds = new Set(all.filter((a) => a.off).map((a) => a.id));
-  const isOn = (a: Automation) => a.enabled && !offIds.has(a.id);
+  const isOn = (a: Automation) => !offIds.has(a.id);
   const simple = all.filter((a) => a.kind === "simple" && matches(a, filters, isOn(a)));
   const sequences = all.filter((a) => a.kind === "sequence");
-  // Why a switch wouldn't turn on, shown under that automation's name.
-  const [refused, setRefused] = useState<Record<string, string>>({});
-  const toggle = (a: Automation, on: boolean) => {
-    if (on && !a.enabled) { setRefused((r) => ({ ...r, [a.id]: "It's off for everyone. Turn it on in Resources → Automations first." })); return; }
-    run(async () => { await api(`/automations/customer/${customerId}/${a.id}`, { method: "PUT", body: { on } }); setRefused(({ [a.id]: _gone, ...rest }) => rest); list.reload(); history.reload(); });
-  };
-  // One of their properties has it turned off on its own page.
-  const offAt = (a: Automation) => {
+  const toggle = (a: Automation, on: boolean) => run(async () => { await api(`/automations/customer/${customerId}/${a.id}`, { method: "PUT", body: { on } }); list.reload(); history.reload(); });
+  // Under the name: what else decides whether it runs for them. It's off for everyone; one of their properties has it off on its own page.
+  const also = (a: Automation) => {
+    const everyone = a.enabled ? null : isOn(a) ? "Off for everyone right now." : "Off for everyone right now too.";
     const ps = all.find((x) => x.id === a.id)?.offProperties ?? [];
-    return ps.length ? `Off for ${ps.map((p) => p.address).join("; ")} (the property's page → Automations).` : null;
+    const property = ps.length ? `Off for ${ps.map((p) => p.address).join("; ")} (the property's page → Automations).` : null;
+    return [everyone, property].filter(Boolean).join(" ") || null;
   };
   const rows = history.data?.rows ?? [];
   return (
     <div className="hw" data-lkeep="">
       <FilterCard inline onFilter={setFilters} newHref={can("admin", "customers") ? "/automations?tab=automations&new=1" : null} />
+      <p className="muted" style={{ margin: 0 }} data-customer-switch-note="">
+        On / Off here is for {name} only. An automation runs for them when it&apos;s also on for everyone (Resources → Automations). To leave them out of one that isn&apos;t on yet, turn it off here first: it stays off for them when it&apos;s switched on.
+      </p>
       <ErrorBox error={list.error ?? error} />
       <AutomationTable rows={simple} all={CUSTOMER_COLUMNS} storeKey="crewdesk.automations.customer-columns" canEdit busy={busy} isOn={isOn} onToggle={toggle}
-        note={(a) => refused[a.id] ?? offAt(a)} />
+        note={also} />
       {sequences.length > 0 && (
         <div className="card hw-table-card">
           <strong className="hw-card-title">Sequence Automations</strong>
@@ -541,7 +543,7 @@ export function CustomerAutomations({ customerId, name }: { customerId: string; 
                 <tr key={a.id}>
                   <td>{a.number}</td>
                   <td><HwToggle on={isOn(a)} disabled={busy} label={`${a.name}: on or off for ${name}`} onChange={(on) => toggle(a, on)} /></td>
-                  <td className="c-name">{a.name}{(refused[a.id] ?? offAt(a)) && <div className="hw-row-note">{refused[a.id] ?? offAt(a)}</div>}</td>
+                  <td className="c-name">{a.name}{also(a) && <div className="hw-row-note">{also(a)}</div>}</td>
                   <td className="c-notes">{a.description}</td>
                 </tr>
               ))}</tbody>

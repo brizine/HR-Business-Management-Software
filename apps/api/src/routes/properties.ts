@@ -7,7 +7,7 @@ import { fieldsFor, newRecordCustom, propertyColumnChanges, updatedCustom } from
 import { contactColumns } from "../lib/propertyContacts";
 import { locateAddress } from "../lib/dispatch";
 import { assignMapCode, placeProperty } from "../lib/mapCodes";
-import { cancellationReasons, cancellations, customers, measurements, properties, propertyAssignments, propertyContacts } from "../db/schema";
+import { automations, cancellationReasons, cancellations, customers, measurements, properties, propertyAssignments, propertyContacts } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { cancelPreview, cancelProperty, cancelReasonFor } from "../lib/cancelling";
 import { refreshRoutes } from "../lib/dispatch";
@@ -161,9 +161,14 @@ const routes: FastifyPluginAsync = async (app) => {
       const why = c?.exempt ? null : (await cardOnFileCheck(companyId, [{ customerId: billTo.customerId, propertyId: p.id }]))(billTo.customerId, p.id);
       needsCard = why ? NO_CARD_REASONS[why] : null;
     }
+    // The automations turned off for this property: named in the warning before its bill-to is changed (they come back on).
+    const automationsOff = p.automationOffIds.length
+      ? await db.select({ id: automations.id, name: automations.name }).from(automations).where(and(eq(automations.companyId, companyId), inArray(automations.id, p.automationOffIds))).orderBy(asc(automations.name))
+      : [];
     return {
       ...p,
       needsCard,
+      automationsOff,
       contacts,
       assignments: people.map((a) => ({ ...a, name: customerName(a) })),
       measurement: measurement ?? null,
@@ -318,8 +323,11 @@ const routes: FastifyPluginAsync = async (app) => {
       await customerInCompany(tx, companyId, body.customerId);
       const row = await assignCustomer(tx, { companyId, propertyId: p.id, customerId: body.customerId, role: body.role, startDate });
       // A new bill-to: what the property kept of its own for billing was the old one's, and is cleared (said back so the office knows).
-      const [now] = await tx.select({ billingEmail: properties.billingEmail, paymentMethodId: properties.paymentMethodId, preferredPayment: properties.preferredPayment, cardExemptAt: properties.cardExemptAt }).from(properties).where(eq(properties.id, p.id));
-      return { ...row, cleared: { billingEmail: p.billingEmail && !now.billingEmail ? p.billingEmail : null, card: !!p.paymentMethodId && !now.paymentMethodId, preferredPayment: !!p.preferredPayment && !now.preferredPayment, cardExempt: !!p.cardExemptAt && !now.cardExemptAt } };
+      const [now] = await tx.select({ billingEmail: properties.billingEmail, paymentMethodId: properties.paymentMethodId, preferredPayment: properties.preferredPayment, cardExemptAt: properties.cardExemptAt, automationOffIds: properties.automationOffIds }).from(properties).where(eq(properties.id, p.id));
+      // The automations that were off for the property and are on again for the new bill-to, by name.
+      const backOn = p.automationOffIds.filter((id) => !now.automationOffIds.includes(id));
+      const names = backOn.length ? (await tx.select({ name: automations.name }).from(automations).where(and(eq(automations.companyId, companyId), inArray(automations.id, backOn))).orderBy(asc(automations.name))).map((a) => a.name) : [];
+      return { ...row, cleared: { billingEmail: p.billingEmail && !now.billingEmail ? p.billingEmail : null, card: !!p.paymentMethodId && !now.paymentMethodId, preferredPayment: !!p.preferredPayment && !now.preferredPayment, cardExempt: !!p.cardExemptAt && !now.cardExemptAt, automations: names } };
     });
   });
 

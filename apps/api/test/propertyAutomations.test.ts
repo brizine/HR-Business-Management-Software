@@ -3,6 +3,7 @@
  * invoice, a declined payment, an estimate or a work order at that property is left out, while the customer's
  * other properties carry on; what was still waiting there is stopped; a property can be left out before an
  * automation is turned on for everyone; and ones about the customer as a whole are the customer's switch.
+ * A customer can be left out ahead of time the same way, and a new bill-to turns the property's switches back on.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
@@ -40,8 +41,8 @@ const act = (action: string, more: Record<string, unknown> = {}) => ({ waitMinut
 const runsFor = (automationId: string) => db.select().from(automationRuns).where(eq(automationRuns.automationId, automationId));
 const stepsOf = (runId: string) => db.select().from(automationSteps).where(eq(automationSteps.runId, runId)).orderBy(automationSteps.idx);
 /** An invoice for one of Pat's properties, emailed (which is what counts as sent). */
-async function sentInvoice(propertyId: string | null, cents = 5000) {
-  const inv = await call("POST", "/invoices", "office", { customerId: ID.pat, ...(propertyId ? { propertyId } : {}), lines: [{ description: "Lawn service", quantity: 1, unitPriceCents: cents }] });
+async function sentInvoice(propertyId: string | null, cents = 5000, customerId = ID.pat) {
+  const inv = await call("POST", "/invoices", "office", { customerId, ...(propertyId ? { propertyId } : {}), lines: [{ description: "Lawn service", quantity: 1, unitPriceCents: cents }] });
   expect(inv.status).toBe(200);
   expect((await call("POST", `/invoices/${inv.body.id}/send`, "office", { via: ["email"] })).status).toBe(200);
   return inv.body.id as string;
@@ -88,10 +89,12 @@ describe("a property's own On / Off for automations", () => {
     const hello = await call("POST", "/automations", "owner", { kind: "simple", name: "Hello", enabled: true, trigger: cond("customer_added"), action: act("email_customer", { templateId: ID.tplHello }) });
     expect([note.status, hello.status]).toEqual([200, 200]);
     ID.note = note.body.id; ID.hello = hello.body.id;
+    // Crewdesk's own Failed payment sequence is on a customer's tab though nobody has opened Resources → Automations.
+    expect((await call("GET", `/automations/customer/${ID.pat}`, "office")).body.automations.filter((a: any) => a.system).map((a: any) => [a.name, a.enabled, a.off])).toEqual([["Failed payment (Crewdesk)", false, false]]);
     const c = await card(ID.rental);
     expect(c.billTo).toEqual({ id: ID.pat, name: "Pat Pine" });
     expect(c.automations.find((a: any) => a.id === ID.note)).toMatchObject({ name: "Invoice note", kind: "simple", enabled: true, off: false, customerOff: false, startsWhen: ["Invoice is Sent"] });
-    // Crewdesk's own Failed payment sequence is there though nobody has opened Resources → Automations: off for everyone, as it ships.
+    // It's on the property's card too: off for everyone, as it ships.
     const failed = c.automations.find((a: any) => a.name === "Failed payment (Crewdesk)");
     expect(failed).toMatchObject({ kind: "sequence", enabled: false, off: false, startsWhen: ["Customer Payment was declined"] });
     ID.failed = failed.id;
@@ -267,5 +270,76 @@ describe("a property's own On / Off for automations", () => {
     expect((await turn(ID.rental, "00000000-0000-4000-8000-000000000000", false)).status).toBe(404);
     expect((await call("PUT", `/automations/property/${ID.rental}/${ID.note}`, "office", { on: "no" })).status).toBe(400);
     await call("POST", `/automations/${ID.hello}/enabled`, "owner", { enabled: false });
+  });
+
+  it("a customer can be left out before an automation is turned on for everyone", async () => {
+    const est = await call("POST", "/automations", "owner", { kind: "simple", name: "Estimate note", enabled: false, trigger: cond("estimate_sent"), action: act("email_customer", { templateId: ID.tplThanks }) });
+    expect(est.body).toMatchObject({ enabled: false });
+    const mine = async () => (await call("GET", `/automations/customer/${ID.pat}`, "office")).body.automations.find((a: any) => a.id === est.body.id);
+    expect(await mine()).toMatchObject({ enabled: false, off: false });
+    // Off for Pat while it's still off for everyone, and it stays that way.
+    expect((await call("PUT", `/automations/customer/${ID.pat}/${est.body.id}`, "office", { on: false })).body).toMatchObject({ ok: true, off: true });
+    expect(await mine()).toMatchObject({ enabled: false, off: true });
+    expect((await call("POST", `/automations/${est.body.id}/enabled`, "owner", { enabled: true })).body).toMatchObject({ enabled: true });
+    expect(await mine()).toMatchObject({ enabled: true, off: true });
+    // Someone else, for comparison.
+    const uma = (await call("POST", "/customers", "office", { firstName: "Uma", lastName: "Upton", email: email("uma"), property: { street: "30 Other St", city: "Norman", zip: "73069" } })).body.id as string;
+    const send = async (customerId: string) => {
+      const e = await call("POST", "/estimates", "office", { customerId, title: "Aeration", lines: [{ description: "Aeration", quantity: 1, unitPriceCents: 9000 }] });
+      expect((await call("POST", `/estimates/${e.body.id}/send`, "office", {})).status).toBe(200);
+      return e.body.id as string;
+    };
+    const [pats, umas] = [await send(ID.pat), await send(uma)];
+    await tick();
+    const runs = await runsFor(est.body.id);
+    expect(runs.find((r) => r.subjectId === pats)).toMatchObject({ status: "skipped", reason: "Turned off for this customer" });
+    expect(runs.find((r) => r.subjectId === umas)).toMatchObject({ status: "done" });
+    // Back on for Pat: their next estimate gets it.
+    expect((await call("PUT", `/automations/customer/${ID.pat}/${est.body.id}`, "office", { on: true })).body).toMatchObject({ off: false });
+    const again = await send(ID.pat);
+    await tick();
+    expect((await runsFor(est.body.id)).find((r) => r.subjectId === again)).toMatchObject({ status: "done" });
+    await call("POST", `/automations/${est.body.id}/enabled`, "owner", { enabled: false });
+  });
+
+  it("a new bill-to: the property's switches come back on and are named; a resident or the same bill-to changes nothing", async () => {
+    const off = async (id: string) => (await db.select({ off: properties.automationOffIds }).from(properties).where(eq(properties.id, id)))[0].off;
+    const page = async (id: string) => (await call("GET", `/properties/${id}`, "office")).body;
+    await turn(ID.rental, ID.note, false);
+    await turn(ID.rental, ID.failed, false);
+    const homeBefore = await off(ID.home);
+    expect((await off(ID.rental)).sort()).toEqual([ID.note, ID.failed].sort());
+    // The property's page knows them by name, for the warning before the bill-to is changed.
+    expect((await page(ID.rental)).automationsOff.map((a: any) => a.name)).toEqual(["Failed payment (Crewdesk)", "Invoice note"]);
+    expect((await page(ID.home)).automationsOff.map((a: any) => a.name)).not.toContain("Invoice note");
+    // A resident moving in, or the same bill-to put on again: nothing changes.
+    const rae = (await call("POST", "/customers", "office", { firstName: "Rae", lastName: "Renter", email: email("rae") })).body.id as string;
+    expect((await call("POST", `/properties/${ID.rental}/assign`, "office", { customerId: rae, role: "resident" })).body.cleared.automations).toEqual([]);
+    expect((await call("POST", `/properties/${ID.rental}/assign`, "office", { customerId: ID.pat, role: "bill_to" })).body.cleared.automations).toEqual([]);
+    expect((await off(ID.rental)).sort()).toEqual([ID.note, ID.failed].sort());
+    // Sold: Quinn is the bill-to now. What was off for the property was off with Pat in mind.
+    const quinn = (await call("POST", "/customers", "office", { firstName: "Quinn", lastName: "Quay", email: email("quinn") })).body.id as string;
+    const moved = await call("POST", `/properties/${ID.rental}/assign`, "office", { customerId: quinn, role: "bill_to" });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect(moved.body.cleared.automations).toEqual(["Failed payment (Crewdesk)", "Invoice note"]);
+    expect(await off(ID.rental)).toEqual([]);
+    expect((await page(ID.rental)).automationsOff).toEqual([]);
+    const c = await card(ID.rental);
+    expect(c.billTo).toEqual({ id: quinn, name: "Quinn Quay" });
+    expect(c.automations.filter((a: any) => a.off)).toEqual([]);
+    // Pat's other property keeps its own switches.
+    expect(await off(ID.home)).toEqual(homeBefore);
+    // And Quinn gets what everyone gets: the invoice note, and Failed payment when a payment is declined.
+    await call("POST", `/automations/${ID.note}/enabled`, "owner", { enabled: true });
+    await call("POST", `/automations/${ID.failed}/enabled`, "owner", { enabled: true });
+    all.length = 0;
+    const inv = await sentInvoice(ID.rental, 5000, quinn);
+    await db.insert(automationEvents).values({ companyId, customerId: quinn, kind: "payment_declined", subjectType: "invoice", subjectId: inv });
+    await tick();
+    expect((await runsFor(ID.note)).find((r) => r.subjectId === inv)).toMatchObject({ status: "done" });
+    expect((await runsFor(ID.failed)).find((r) => r.subjectId === inv)).toMatchObject({ status: "running" });
+    expect(mine().filter((m) => m.to === email("quinn")).map((m) => m.subject).filter((s) => /^About invoice|didn.t go through/.test(s))).toHaveLength(2);
+    await call("POST", `/automations/${ID.note}/enabled`, "owner", { enabled: false });
+    await call("POST", `/automations/${ID.failed}/enabled`, "owner", { enabled: false });
   });
 });

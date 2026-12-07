@@ -156,7 +156,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
             </div>
             {!billTo && <p className="warn-text">No bill-to yet: nobody gets invoices for this property.</p>}
             {addingContact && <ContactForm propertyId={id} onDone={(saved) => { setAddingContact(false); if (saved) property.reload(); }} />}
-            {assigning && <AssignPerson propertyId={id} hasBillTo={!!billTo} own={[p.billingEmail ? `bill to email (${p.billingEmail})` : null, p.paymentMethodId ? "card" : null, p.preferredPayment ? "preferred payment" : null, p.cardExemptAt ? "“don’t require a card on file” switch" : null].filter((x): x is string => !!x)} current={current.map((a: any) => ({ customerId: a.customerId, role: a.role }))} onDone={() => { setAssigning(false); property.reload(); }} />}
+            {assigning && <AssignPerson propertyId={id} hasBillTo={!!billTo} own={[p.billingEmail ? `bill to email (${p.billingEmail})` : null, p.paymentMethodId ? "card" : null, p.preferredPayment ? "preferred payment" : null, p.cardExemptAt ? "“don’t require a card on file” switch" : null].filter((x): x is string => !!x)} autosOff={(p.automationsOff ?? []).map((a: { name: string }) => a.name)} current={current.map((a: any) => ({ customerId: a.customerId, role: a.role }))} onDone={() => { setAssigning(false); property.reload(); }} />}
             <ul className="plain-list" style={{ marginTop: 12 }}>
               {/* The bill-to who also lives here is one row saying both, not two. */}
               {current.filter((a: any) => !(a.role === "resident" && a.customerId === billTo?.customerId)).map((a: any) => {
@@ -201,7 +201,8 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
               </>
             )}
           </div>
-          {can("manager", "customers") && <PropertyAutomations propertyId={id} />}
+          {/* Read again when the bill-to changes: the property's own switches come back on for a new one. */}
+          {can("manager", "customers") && <PropertyAutomations key={billTo?.customerId ?? "nobody"} propertyId={id} />}
         </div>
         </>
       )}
@@ -240,7 +241,7 @@ function EditProperty({ property, tags, onDone }: { property: any; tags: any[]; 
 }
 
 /** Puts a customer on the property: as the new bill-to (the old one's time ends) or as a resident. */
-function AssignPerson({ propertyId, hasBillTo, own, current, onDone }: { propertyId: string; hasBillTo: boolean; own: string[]; /** Who's on the property now: someone can be added in the role they don't have yet (a bill-to who also lives here). */ current: { customerId: string; role: string }[]; onDone: () => void }) {
+function AssignPerson({ propertyId, hasBillTo, own, autosOff, current, onDone }: { propertyId: string; hasBillTo: boolean; own: string[]; /** The automations turned off for this property (they come back on for a new bill-to). */ autosOff: string[]; /** Who's on the property now: someone can be added in the role they don't have yet (a bill-to who also lives here). */ current: { customerId: string; role: string }[]; onDone: () => void }) {
   const [who, setWho] = useState<{ id: string; name: string } | null>(null);
   const [role, setRole] = useState<"bill_to" | "resident">(hasBillTo ? "resident" : "bill_to");
   const [startDate, setStartDate] = useState("");
@@ -262,7 +263,7 @@ function AssignPerson({ propertyId, hasBillTo, own, current, onDone }: { propert
         </label>
         <label>Starting<input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} /></label>
       </div>
-      {role === "bill_to" && hasBillTo && <p className="muted" style={{ margin: 0 }}>The current bill-to&apos;s time ends the day before. Past invoices stay with them; the property&apos;s history stays with the property.{own.length ? ` This property's own ${own.length > 1 ? `${own.slice(0, -1).join(", ")} and ${own[own.length - 1]}` : own[0]} belonged to the current bill-to and will be cleared, so its invoices go to the new one.` : ""}</p>}
+      {role === "bill_to" && hasBillTo && <p className="muted" style={{ margin: 0 }}>The current bill-to&apos;s time ends the day before. Past invoices stay with them; the property&apos;s history stays with the property.{own.length ? ` This property's own ${own.length > 1 ? `${own.slice(0, -1).join(", ")} and ${own[own.length - 1]}` : own[0]} belonged to the current bill-to and will be cleared, so its invoices go to the new one.` : ""}{autosOff.length ? ` ${autosOff.length === 1 ? `"${autosOff[0]}" is` : `${autosOff.slice(0, -1).map((n) => `"${n}"`).join(", ")} and "${autosOff[autosOff.length - 1]}" are`} turned off for this property (Automations) and will be turned back on, so the new bill-to gets what everyone gets. Turn ${autosOff.length === 1 ? "it" : "them"} off again afterwards if ${autosOff.length === 1 ? "it" : "they"} should stay off.` : ""}</p>}
       {who && current.some((a) => a.customerId === who.id && a.role !== role) && <p className="muted" style={{ margin: 0 }}>{who.name} is already this property&apos;s {role === "bill_to" ? "resident" : "bill-to"}. They&apos;ll be both.</p>}
       {who && current.some((a) => a.customerId === who.id && a.role === role) && <p className="warn-text" style={{ margin: 0 }}>{who.name} is already this property&apos;s {role === "bill_to" ? "bill-to" : "resident"}.</p>}
       <ErrorBox error={error} />

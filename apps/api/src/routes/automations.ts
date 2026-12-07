@@ -345,6 +345,8 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { customerId: string } }>("/customer/:customerId", async (req) => {
     const { companyId } = req.user;
     const c = await customerOf(companyId, req.params.customerId);
+    // Crewdesk's own Failed payment sequence is listed here even before anyone has opened Resources → Automations.
+    await ensureSystemAutomations(companyId);
     const list = await db.select().from(automations).where(eq(automations.companyId, companyId)).orderBy(...LIST_ORDER);
     // The properties they're billed for that have something turned off of their own (the property's page → Automations).
     const own = await db.select({ id: properties.id, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip, off: properties.automationOffIds })
