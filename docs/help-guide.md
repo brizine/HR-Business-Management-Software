@@ -1970,6 +1970,28 @@ Homeworks' Text page.
       mobile number ends it too, since they agreed for the old one.
     - The Customers list's **Agreed to offers by text** filter finds who has agreed (it finds nobody while this
       is off and nobody has been recorded).
+- **Invoices and estimates by text, only to customers who agreed (optional):** as it comes, an invoice, an
+  estimate, an estimate reminder or a receipt goes by text to any customer set to get them that way, unless
+  they replied STOP. If you'd rather those go by text only to customers whose own agreement is on record, turn
+  on **Settings → Integrations → Texting → Invoices and estimates by text: only to customers who have agreed
+  to texts about their service**. It's off unless you turn it on.
+  - **Where an agreement comes from.** These are recorded whether the setting is on or off, so they're
+    already there if you turn it on: the texts box ticked on your website's request form (with the words they
+    saw); choosing **A text** under Before a Visit in the portal; and a manager's tick, **Agreed to texts about
+    their service**, in the **Texts** box on the customer's page, for someone who told you so (your name, the
+    date and the time go on the record). **Service texts record** in the same box lists every change. Website
+    requests that came in before this was added were recorded when it was installed.
+  - **With it on,** a customer without an agreement isn't texted an invoice, estimate, reminder or receipt.
+    Pressing Send with **Text** ticked says so before anything goes ("Not texted: ... hasn't agreed to texts
+    about their service. Send it by email or paper"): nothing is sent and the invoice isn't numbered, the same
+    as for a customer who replied STOP. Untick Text and send it by email or paper, or record their agreement
+    first. Invoices that send themselves fall back to email or paper for those customers, and an estimate
+    reminder or a receipt leaves the text out (its email still goes, when they get one).
+  - Replying **STOP** ends the agreement, and so does a new mobile number, since they agreed for the old one.
+  - The Customers list's **Agreed to texts about their service** filter finds who has agreed, so you can see
+    who would be left out before you turn it on.
+  - It doesn't change texts you type to one customer, On my way, visit reminders or other automations: those
+    follow their own switches and STOP.
 - **Pictures:** a picture a customer texts shows in the conversation (click it to see it full size) and is also
   put with the customer's **photos and documents**, captioned "Texted to us" with the date. To text one back,
   press **Picture** under the message box and pick a JPG, PNG or GIF; whatever is typed in the box goes with it.
@@ -2632,10 +2654,22 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     Scheduled for a day, Coming up around its months, Not done, Skipped, or Next season), and **Services done**.
     A round of their program that's still waiting for a day is said once, in the program's list, not again under
     Coming up. It shows no prices and none of your notes. Rounds they didn't take aren't listed.
+  - **Request a Service** (at the bottom of the Services tab): the customer picks the address (asked only when
+    they're on more than one), ticks what they'd like from the same list of services as your website's form,
+    writes a note, or both, and presses **Send request**. It lands on **Marketing → Website → To answer** with
+    the badge **Asked in the portal**, goes on their timeline as a note, and the people who answer requests get
+    a notification ("Portal: a customer asked for a service"). Nothing is scheduled, priced or promised: it's a
+    message for the office to answer. The customer sees their last few requests under the button as
+    **Received**, then **Answered** once you click **Mark answered**. A resident who doesn't pay can ask too,
+    and the note says they're a resident and not the one who pays. A customer can send five in a day; after
+    that they're asked to call. Staff looking through **View as customer** can't send one. It works whether or
+    not requests from the website are switched on.
   - **Before a Visit:** they choose how to hear a visit is coming: a text, an email, a call, or no notice. It's
     the same setting as **Pre Visit Notification** on their page in the office. A text needs a mobile number on
     file, a call a phone number and an email an email address. Notices still only go when the office schedules
-    with "Notify customers by their preference" ticked.
+    with "Notify customers by their preference" ticked. The words they agree to are shown beside **A text**,
+    and choosing it is kept on their record as their agreement to texts about their service (see **Invoices
+    and estimates by text** under Texting Customers).
   - **A new email address:** **Change** beside their email. A 6-digit code goes to the **new** address; entering
     it makes the change. Their account (and their other accounts that used the old address) signs in with the new
     one from then on, your emails go there, a note goes to the old address saying it was changed, and office
@@ -3651,6 +3685,7 @@ can tick to agree to texts. Each one arrives here with a badge saying what it is
 | Contact Us | Contact Us page | Sent a message |
 | Request Online Account | My Account page | Wants an online account |
 | Start Service | Start Service page | Wants to start service |
+| Request a Service (not on the site: in the customer portal) | The portal's Services tab | Asked in the portal |
 
 The estimate form on a service page records that service; Start Service records the services they ticked.
 A Contact Us message needs no street address. Every other form does.

@@ -118,18 +118,20 @@ export function SiteRequests({ home, onChanged }: { home: SiteHome; onChanged: (
             </div>
           </div>
           <dl className="site-req-facts">
-            <div><dt>Phone</dt><dd><a href={`tel:${r.phone.replace(/\D/g, "")}`}>{formatPhone(r.phone)}</a> <span className="muted">· {r.textConsent ? "OK to text" : "did not agree to texts"}</span></dd></div>
+            <div><dt>Phone</dt><dd>{r.phone ? <a href={`tel:${r.phone.replace(/\D/g, "")}`}>{formatPhone(r.phone)}</a> : <span className="muted">None on file</span>}{r.kind !== "portal" && <span className="muted"> · {r.textConsent ? "OK to text" : "did not agree to texts"}</span>}</dd></div>
             {r.street && <div><dt>Address</dt><dd>{[r.street, r.city, r.zip].filter(Boolean).join(", ")}</dd></div>}
             {r.email && <div><dt>Email</dt><dd><a href={`mailto:${r.email}`}>{r.email}</a></dd></div>}
             {(r.services.length > 0 || r.yard) && <div><dt>Asked about</dt><dd>{[r.services.map(websiteServiceLabel).join(", "), websiteYardLabel(r.yard)].filter(Boolean).join(" · ")}</dd></div>}
             {r.message && <div><dt>They wrote</dt><dd style={{ whiteSpace: "pre-wrap" }}>{r.message}</dd></div>}
-            <div><dt>Came from</dt><dd className="muted">{[r.page ? `page ${r.page}` : "", r.referrer ?? "", r.campaign ? `ad tags ${r.campaign}` : ""].filter(Boolean).join(" · ") || "Not recorded"}{!r.detailsAt && r.status !== "spam" ? " · stopped after the first step" : ""}</dd></div>
+            {r.kind === "portal"
+              ? <div><dt>Came from</dt><dd className="muted">Request a service, in their customer portal</dd></div>
+              : <div><dt>Came from</dt><dd className="muted">{[r.page ? `page ${r.page}` : "", r.referrer ?? "", r.campaign ? `ad tags ${r.campaign}` : ""].filter(Boolean).join(" · ") || "Not recorded"}{!r.detailsAt && r.status !== "spam" ? " · stopped after the first step" : ""}</dd></div>}
             {r.spamReason && <div><dt>Held because</dt><dd>{r.spamReason}</dd></div>}
           </dl>
           {r.customer && (
             <div className="site-req-who">
               <Link href={`/customers/${r.customer.id}`}>{r.customer.name} · #{r.customer.number}</Link>{" "}
-              <span className="muted">{r.matchedExisting ? "Already on file with this phone number, so no new customer was made." : "New lead, with a property at this address."}</span>
+              <span className="muted">{r.kind === "portal" ? "Signed in to their portal to ask." : r.matchedExisting ? "Already on file with this phone number, so no new customer was made." : "New lead, with a property at this address."}</span>
             </div>
           )}
           {r.emailMatch && (

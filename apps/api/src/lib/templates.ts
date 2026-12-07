@@ -424,9 +424,18 @@ export async function sendTemplateEmail(o: {
 }
 
 /** Sends a template by text, when texting is connected and the customer can get texts. */
-export async function sendTemplateText(o: { companyId: string; template: Pick<TemplateRow, "body">; ctx: TemplateContext; by: string | null; source?: "office" | "automation"; to?: string | null; vars?: TemplateVars }) {
+export async function sendTemplateText(o: {
+  companyId: string; template: Pick<TemplateRow, "body">; ctx: TemplateContext; by: string | null; source?: "office" | "automation"; to?: string | null; vars?: TemplateVars;
+  /** About their own service (an invoice, an estimate, a receipt): held to customers who agreed to those texts, when the company chose that. */
+  service?: boolean;
+}) {
   const customerId = await customerFor(o.companyId, o.ctx);
   if (!customerId) return { sent: false, skipped: "No customer" };
+  if (o.service) {
+    const { serviceTextBlock } = await import("./texting");
+    const held = await serviceTextBlock(o.companyId, customerId, o.to);
+    if (held) return { sent: false, skipped: held, phone: null, error: null };
+  }
   const body = fillTemplateText(o.template.body, { ...(await templateVars(o.companyId, { ...o.ctx, forText: true })), ...(await ownCardLinks(o.companyId, customerId, o.ctx, [o.template.body], o.vars)), ...(o.vars ?? {}) });
   const r = await sendCustomerText(o.companyId, customerId, body, { by: o.by, source: o.source ?? "office", to: o.to });
   return { sent: !!r.text && r.text.status !== "failed", skipped: r.skipped, phone: r.text?.phone ?? null, error: r.text?.status === "failed" ? r.text.error ?? "Not sent" : null };

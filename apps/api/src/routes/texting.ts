@@ -14,7 +14,7 @@ import { HttpError, parse } from "../lib/errors";
 import { storage } from "../lib/storage";
 import { fillTemplateText, templateVars } from "../lib/templates";
 import {
-  addTextNote, assignThread, connectTexting, disconnectTexting, fileNumber, markTextsRead, markThreadRead, mediaFor, offersHeld, queueTexts, receiveHook, setTextOffers, requireTexting, sendCustomerText, sendStaffText, sendThreadText,
+  addTextNote, assignThread, connectTexting, disconnectTexting, fileNumber, markTextsRead, markThreadRead, mediaFor, offersHeld, queueTexts, receiveHook, serviceTextsHeld, setTextOffers, setTextService, requireTexting, sendCustomerText, sendStaffText, sendThreadText,
   startContactsCopy, startHistoryImport, textNumberFor, textPeople, textTeam, textingConfig, textingNumbers, textingProvider, threadFor, todoFromThread, type HookKind, type QueuedText,
 } from "../lib/texting";
 import { sortSql } from "../lib/customerList";
@@ -444,12 +444,17 @@ const routes: FastifyPluginAsync = async (app) => {
     const media = await mediaFor(texts.map((x) => x.t.id));
     const held = await offersHeld(companyId);
     const record = await consentsFor(companyId, c.id, "text_offers", 10);
+    const serviceHeld = await serviceTextsHeld(companyId);
+    const serviceRecord = await consentsFor(companyId, c.id, "text_service", 10);
     return {
       connected: !!cfg, number: textNumberFor(c), optedOut: c.textOptOutAt,
       // Offers by text: whether this customer agreed (and when), and the record of each time that changed. Shown for a
       // company that holds offers to customers who agreed to them, and for any customer who has a tick or a record
       // (a lead who became a customer is ticked). Otherwise offers go to everyone and there's nothing to show.
       ...(held || c.textOffersAt || record.length ? { offers: { at: c.textOffersAt, record, held } } : {}),
+      // Texts about their own service (invoices, estimates, receipts): the same, for a company that holds those to
+      // customers who agreed, and for any customer with a tick or a record.
+      ...(serviceHeld || c.textServiceAt || serviceRecord.length ? { service: { at: c.textServiceAt, record: serviceRecord, held: serviceHeld } } : {}),
       texts: texts.reverse().map(({ t, by }) => ({ id: t.id, direction: t.direction, body: t.body, status: t.status, error: t.error, source: t.source, by, at: t.createdAt, sendAt: t.sendAt, media: media.get(t.id) ?? [] })),
     };
   });
@@ -459,6 +464,13 @@ const routes: FastifyPluginAsync = async (app) => {
     const { companyId, sub } = req.user;
     const c = await customerInCompany(db, companyId, req.params.id);
     return setTextOffers(companyId, c.id, parse(z.object({ on: z.boolean() }), req.body).on, { source: "office", employeeId: sub });
+  });
+
+  /** The office records that a customer agreed to texts about their service (or takes it back). */
+  app.put<{ Params: { id: string } }>("/customers/:id/service", manager, async (req) => {
+    const { companyId, sub } = req.user;
+    const c = await customerInCompany(db, companyId, req.params.id);
+    return setTextService(companyId, c.id, parse(z.object({ on: z.boolean() }), req.body).on, { source: "office", employeeId: sub });
   });
 
   app.post<{ Params: { id: string } }>("/customers/:id", manager, async (req) => {

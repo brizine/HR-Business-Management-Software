@@ -1384,6 +1384,8 @@ export const customers = pgTable(
     textOptOutAt: timestamp("text_opt_out_at", { withTimezone: true }),
     /** Agreed to offers and news by text, and when (blank: hasn't). How they agreed is in customer_consents. A STOP reply clears it. */
     textOffersAt: timestamp("text_offers_at", { withTimezone: true }),
+    /** When they agreed to texts about their own service (reminders, invoices, estimates); the record is in customer_consents. */
+    textServiceAt: timestamp("text_service_at", { withTimezone: true }),
     billingStreet: text("billing_street"),
     billingCity: text("billing_city"),
     billingState: text("billing_state").notNull().default("OK"),

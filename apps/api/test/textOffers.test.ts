@@ -160,7 +160,11 @@ describe("offers by text", () => {
   it("the customer agrees in the portal once the office turns the question on; their device and the words are kept", async () => {
     const cookie = await signInPortal(email("bo"));
     let me = (await portal("GET", "/portal/me", cookie)).body;
-    expect(me.texts).toEqual({ askOffers: false, offersWording: expect.stringMatching(/^I agree to receive offers and news by text message from Offer Co at my mobile number\..*Reply STOP to opt out/) });
+    expect(me.texts).toEqual({
+      askOffers: false, offersWording: expect.stringMatching(/^I agree to receive offers and news by text message from Offer Co at my mobile number\..*Reply STOP to opt out/),
+      // What choosing a text before each visit agrees to (shown beside that choice).
+      serviceWording: expect.stringMatching(/^I agree to get text messages from Offer Co about my service: reminders, updates, invoices and estimates\..*Reply STOP to opt out/),
+    });
     expect(me.customers[0].textOffers).toEqual({ on: false, number: "(405) 555-0302", stopped: false });
     // Not asked yet: the portal doesn't take a yes.
     expect((await portal("PUT", `/portal/customers/${ID.bo}/text-offers`, cookie, { on: true })).body.error).toMatch(/call the office/);

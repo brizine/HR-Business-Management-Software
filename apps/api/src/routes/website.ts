@@ -4,11 +4,12 @@ import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
   WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicantSchema, areaForZip, customerName, hoursLines, splitName,
   websiteGuardSchema, websiteKindWords, websiteRequestDetailsSchema, websiteRequestSchema, websiteServiceLabel, websiteSettings, websiteSettingsSchema,
-  websiteSpamReason, websiteYardLabel, type WebsiteRequestStatus, type WebsiteSettings,
+  websiteSpamReason, websiteYardLabel, toE164, type WebsiteRequestStatus, type WebsiteSettings,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { applicants, companies, crmTags, customerNotes, customers, jobs, properties, propertyAssignments, websiteRequests } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
+import { recordConsent } from "../lib/consents";
 import { assignCustomer, nextCustomerNumber, recordTagChanges, type Tx } from "../lib/crm";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { placeProperty } from "../lib/mapCodes";
@@ -143,6 +144,11 @@ async function fileRequest(tx: Tx, company: Company, r: Request) {
       await tx.update(customers).set({ tagIds: after, updatedAt: new Date() }).where(eq(customers.id, customer.id));
       await recordTagChanges(tx, { companyId, before: customer.tagIds, after, customerId: customer.id, source: "website", byId: null });
     }
+  }
+  // They ticked the texts box: that's their agreement to texts about their service, kept on their record.
+  if (r.textConsent && !customer.textServiceAt && !customer.textOptOutAt && (toE164(customer.phone) ?? toE164(customer.altPhone))) {
+    await tx.update(customers).set({ textServiceAt: r.textConsentAt ?? new Date() }).where(eq(customers.id, customer.id));
+    await recordConsent({ companyId, customerId: customer.id, kind: "text_service", granted: true, by: { source: "website" }, wording: r.textConsentWording ?? null, method: "Ticked the texts box on the request form" }, tx);
   }
   const [note] = await tx.insert(customerNotes).values({ companyId, customerId: customer.id, kind: "note", body: requestNote(r) }).returning();
   return {

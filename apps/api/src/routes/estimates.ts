@@ -16,7 +16,7 @@ import { deviceOf } from "../lib/consents";
 import { authenticate, requireRole } from "../lib/auth";
 import { WEB_URL, emailTransport } from "../lib/channels";
 import { messageTemplates, sendTemplateEmail, sendTemplateText } from "../lib/templates";
-import { textNumberFor, textingConfig } from "../lib/texting";
+import { serviceTextBlock, textNumberFor, textingConfig } from "../lib/texting";
 import { customerInCompany, type Tx } from "../lib/crm";
 import { randomToken } from "../lib/crypto";
 import { HttpError, parse } from "../lib/errors";
@@ -203,6 +203,8 @@ export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: s
     if (!(await textingConfig(companyId))) throw new HttpError(400, "Texting isn't connected (Settings → Integrations)");
     if (cust.textOptOutAt) throw new HttpError(400, `${customerName(cust)} replied STOP to texts, so they can't be texted until they reply START. Send it by email`);
     if (!phone) throw new HttpError(400, body.textTo ? `${body.textTo} isn't a phone number that can get texts` : "This customer has no mobile number. Add one, enter where to text it, or send it by email");
+    const held = await serviceTextBlock(companyId, cust.id, body.textTo);
+    if (held) throw new HttpError(400, `Not texted: ${held}. Send it by email`);
   }
   const [u] = await db.update(estimates).set({
     status: "sent", token: e.token ?? randomToken(24), sentAt: new Date(), sentVia: body.via,
@@ -222,7 +224,7 @@ export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: s
   let textError: string | null = null;
   if (byText) {
     const tpl = wording ? wording.text : chosen.text ?? { body: systemTemplate("estimate_text")!.body };
-    const r = await sendTemplateText({ companyId, template: tpl, ctx: { estimateId: u.id }, by, to: phone }).catch((err) => ({ sent: false, error: (err as Error).message, skipped: undefined }));
+    const r = await sendTemplateText({ companyId, template: tpl, ctx: { estimateId: u.id }, by, to: phone, service: true }).catch((err) => ({ sent: false, error: (err as Error).message, skipped: undefined }));
     if (!r.sent) textError = ("error" in r && r.error) || r.skipped || "The text didn't go";
   }
   return { ...(await estimateView(u, { office: true })), textError };

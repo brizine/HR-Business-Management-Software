@@ -183,8 +183,10 @@ async function sendFor(companyId: string, due: (typeof customers.$inferSelect)[]
     }
   }
   const drafts = await db.select().from(invoices).where(and(eq(invoices.companyId, companyId), inArray(invoices.customerId, ids), eq(invoices.status, "draft"))).orderBy(asc(invoices.createdAt));
-  const { textNumberFor, textingConfig } = await import("./texting");
+  const { serviceTextsHeld, textNumberFor, textingConfig } = await import("./texting");
   const texting = drafts.length ? !!(await textingConfig(companyId)) : false;
+  // Held to customers who agreed to texts about their service (the office's choice): the rest get it another way.
+  const held = texting && (await serviceTextsHeld(companyId));
   let sent = 0, cents = 0;
   const untexted: string[] = [];
   // Properties' own bill to emails, for their invoices.
@@ -195,7 +197,7 @@ async function sendFor(companyId: string, due: (typeof customers.$inferSelect)[]
     if (inv.totalCents <= 0) continue;
     // The way they get invoices: a text when they can get one, email when they have an address (also when a text
     // can't go and they have an email), paper otherwise.
-    const text = c.delivery.includes("text") && texting && !c.textOptOutAt && !!textNumberFor(c);
+    const text = c.delivery.includes("text") && texting && !c.textOptOutAt && !!textNumberFor(c) && !(held && !c.textServiceAt);
     const email = !!billToEmail(c, inv.propertyId ? propEmail.get(inv.propertyId) : null) && (c.delivery.includes("email") || (c.delivery.includes("text") && !text && !c.delivery.includes("paper")));
     const via = [...(text ? ["text" as const] : []), ...(email ? ["email" as const] : []), ...(c.delivery.includes("paper") || (!email && !text) ? ["paper" as const] : [])];
     try {

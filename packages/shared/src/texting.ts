@@ -84,6 +84,7 @@ export const TEXT_KIND_LABELS: Record<TextKind, string> = {
 export const TEXT_SKIP_REASONS = {
   no_number: "No mobile number", opted_out: "Replied STOP", sample: "Sample customer", duplicate: "Same number as someone else on the list",
   no_consent: "Hasn't agreed to offers by text", no_record: "No record that this number agreed to offers by text",
+  no_service_consent: "Hasn't agreed to texts about their service",
 } as const;
 export type TextSkipReason = keyof typeof TEXT_SKIP_REASONS;
 
@@ -114,6 +115,11 @@ export const textingOptionsSchema = z.object({
   /** With offers held to an agreement: whether the customer portal asks customers if they'd like offers and news by text. */
   offersInPortal: z.boolean().optional(),
   /**
+   * Whether an invoice, estimate or receipt goes by text only to a customer with their own recorded agreement to texts
+   * about their service. Off unless the office turns it on: then one without it goes by email (or is left for a call).
+   */
+  serviceTextsNeedAgreement: z.boolean().optional(),
+  /**
    * One text sent back when someone replies STOP, telling them they're off the list. Off until the office turns it
    * on (the phone service or the carrier may already send one of its own).
    */
@@ -133,9 +139,10 @@ export const DEFAULT_TEXTING_CHOICES: TextingChoicesFilled = {
   missedCall: { enabled: false, message: "Sorry we missed your call! This is {{COMPANY_NAME}}. Text us here and we'll get right back to you." },
   offersNeedAgreement: false,
   offersInPortal: false,
+  serviceTextsNeedAgreement: false,
   stopReply: { enabled: false, message: "{{COMPANY_NAME}}: you're unsubscribed and won't get any more texts from us. Reply START to get them again." },
 };
-export const textingChoices = (o: TextingOptions | null | undefined): TextingChoicesFilled => ({ ...textingChoicesBase(o), stopReply: o?.stopReply ?? DEFAULT_TEXTING_CHOICES.stopReply });
+export const textingChoices = (o: TextingOptions | null | undefined): TextingChoicesFilled => ({ ...textingChoicesBase(o), serviceTextsNeedAgreement: o?.serviceTextsNeedAgreement ?? false, stopReply: o?.stopReply ?? DEFAULT_TEXTING_CHOICES.stopReply });
 const textingChoicesBase = (o: TextingOptions | null | undefined): TextingChoices => ({ autoReply: o?.autoReply ?? DEFAULT_TEXTING_CHOICES.autoReply, missedCall: o?.missedCall ?? DEFAULT_TEXTING_CHOICES.missedCall, offersNeedAgreement: o?.offersNeedAgreement ?? false, offersInPortal: o?.offersInPortal ?? false });
 
 /** A wall clock time in a time zone, as { day, minutes since midnight }. */

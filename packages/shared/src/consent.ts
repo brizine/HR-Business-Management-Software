@@ -4,7 +4,11 @@
  * shown later if a charge or a text is questioned.
  */
 
-export const CONSENT_KINDS = ["autopay", "text_offers"] as const;
+export const CONSENT_KINDS = ["autopay", "text_offers", "text_service"] as const;
+
+/** The words a customer agrees to for texts about their own service (reminders, updates, invoices and estimates). */
+export const textServiceWording = (company: string) =>
+  `I agree to get text messages from ${company} about my service: reminders, updates, invoices and estimates. Message and data rates may apply. Reply STOP to opt out at any time.`;
 
 /**
  * What goes on the record when Crewdesk ticks "agreed to offers by text" because a lead became a customer.
@@ -14,7 +18,7 @@ export const NEW_CUSTOMER_OFFERS_WORDING = "Ticked when they became a customer, 
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
 
 /** Where an agreement was given or taken back. */
-export const CONSENT_SOURCES = ["portal", "estimate", "pay_link", "card_link", "office", "text", "crewdesk"] as const;
+export const CONSENT_SOURCES = ["portal", "estimate", "pay_link", "card_link", "office", "text", "crewdesk", "website"] as const;
 export type ConsentSource = (typeof CONSENT_SOURCES)[number];
 export const CONSENT_SOURCE_LABELS: Record<ConsentSource, string> = {
   portal: "by the customer, in the portal",
@@ -24,6 +28,7 @@ export const CONSENT_SOURCE_LABELS: Record<ConsentSource, string> = {
   office: "by the office",
   text: "by the customer, by text",
   crewdesk: "by Crewdesk",
+  website: "by the customer, on the website's request form",
 };
 
 /** The words a customer agrees to when automatic payments are turned on. */

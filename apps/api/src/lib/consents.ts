@@ -37,7 +37,7 @@ export async function offersForNewCustomer(tx: Pick<typeof db, "select" | "updat
     .where(and(eq(customers.id, o.customerId), eq(customers.companyId, o.companyId)));
   if (!c || c.at || c.out || !(toE164(c.phone) ?? toE164(c.altPhone))) return false;
   const [asked] = await tx.select({ yes: websiteRequests.textConsent }).from(websiteRequests)
-    .where(and(eq(websiteRequests.companyId, o.companyId), eq(websiteRequests.customerId, o.customerId), ne(websiteRequests.status, "spam"))).orderBy(desc(websiteRequests.createdAt)).limit(1);
+    .where(and(eq(websiteRequests.companyId, o.companyId), eq(websiteRequests.customerId, o.customerId), ne(websiteRequests.status, "spam"), ne(websiteRequests.kind, "portal"))).orderBy(desc(websiteRequests.createdAt)).limit(1);
   if (asked && !asked.yes) return false;
   await tx.update(customers).set({ textOffersAt: new Date() }).where(eq(customers.id, o.customerId));
   await recordConsent({ companyId: o.companyId, customerId: o.customerId, kind: "text_offers", granted: true, by: { source: "crewdesk" }, wording: NEW_CUSTOMER_OFFERS_WORDING,

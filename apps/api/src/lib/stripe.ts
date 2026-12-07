@@ -453,7 +453,7 @@ async function sendReceipt(companyId: string, invoiceId: string, paymentId: stri
     await sendTemplateEmail({ companyId, template: tpl, to, ctx: { invoiceId, paymentId }, transactional: true, attachments, vars: o.vars, keep: { kind: "receipt", label: several } });
   }
   // The text keeps to the first invoice's own wording (a text has no room for a list).
-  if ((row.cust.delivery ?? []).includes("text") && chosen.text) await sendTemplateText({ companyId, template: chosen.text, ctx: { invoiceId, paymentId }, by: null });
+  if ((row.cust.delivery ?? []).includes("text") && chosen.text) await sendTemplateText({ companyId, template: chosen.text, ctx: { invoiceId, paymentId }, by: null, service: true });
   await recordAutomationEvent(companyId, row.cust.id, "receipt_sent", { type: "payment", id: paymentId });
 }
 

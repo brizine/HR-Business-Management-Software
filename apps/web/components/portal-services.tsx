@@ -114,7 +114,7 @@ export function PropertyServices({ p, only }: { p: PortalProperty; /** One prope
 const REMINDER_TEXT: Record<NotifyBefore, string> = { none: "Don't send me a notice", text: "Text me", email: "Email me", call: "Call me" };
 
 /** How they'd like to hear a visit is coming. */
-export function RemindersCard({ cust, staff, onSaved }: { cust: { id: string; notifyBefore?: NotifyBefore }; staff: boolean; onSaved: () => void }) {
+export function RemindersCard({ cust, staff, onSaved, textWording }: { cust: { id: string; notifyBefore?: NotifyBefore }; staff: boolean; onSaved: () => void; /** What choosing a text agrees to. */ textWording?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -130,8 +130,81 @@ export function RemindersCard({ cust, staff, onSaved }: { cust: { id: string; no
           {NOTIFY_BEFORE.map((n) => <option key={n} value={n}>{REMINDER_TEXT[n]}</option>)}
         </select>
       </label>
+      {textWording && <p className="pt-muted small" data-text-wording>Choosing a text means: &ldquo;{textWording}&rdquo;</p>}
       {saved && !error && <p className="pt-muted small" role="status">Saved.</p>}
       {error && <p className="pt-note bad" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+export type PortalRequestInfo = {
+  places: { propertyId: string; customerId: string; address: string }[]; customerId: string; services: string[];
+  asked: { id: string; at: string; services: string[]; message: string | null; address: string | null; answered: boolean }[];
+};
+
+/**
+ * "Request a service" on the portal's Services page: tick what they'd like, say anything else, and send. It goes to
+ * the office, who answers by phone, text or email; what they've asked for lately is listed underneath.
+ */
+export function RequestService({ info, staff, onSent }: { info: PortalRequestInfo; staff: boolean; onSent: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [propertyId, setPropertyId] = useState(info.places.length === 1 ? info.places[0].propertyId : "");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+  const toggle = (s: string) => setPicked(picked.includes(s) ? picked.filter((x) => x !== s) : [...picked, s]);
+  const place = info.places.find((p) => p.propertyId === propertyId);
+  const ready = (picked.length > 0 || message.trim().length > 0) && (info.places.length <= 1 || !!place);
+  const send = async () => {
+    setBusy(true); setError(null);
+    try {
+      await api("/portal/requests", { body: { customerId: place?.customerId ?? info.customerId, propertyId: place?.propertyId ?? null, services: picked, message: message.trim() } });
+      setSent(true); setOpen(false); setPicked([]); setMessage(""); onSent();
+    } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="pt-card" data-request-service>
+      <h2 className="pt-h2" style={{ marginTop: 0 }}>Request a Service</h2>
+      {sent && <p className="pt-note" role="status">Thanks! We have your request and will be in touch.</p>}
+      {!open ? (
+        <button type="button" className="btn primary" disabled={staff} title={staff ? "Only the customer can send a request from here" : undefined} onClick={() => { setOpen(true); setSent(false); }}>Request a service</button>
+      ) : (
+        <form onSubmit={(e) => { e.preventDefault(); if (ready && !busy) void send(); }}>
+          {info.places.length > 1 && (
+            <label className="pt-field">Which address is it for?
+              <select value={propertyId} onChange={(e) => setPropertyId(e.target.value)}>
+                <option value="">Pick an address</option>
+                {info.places.map((p) => <option key={p.propertyId} value={p.propertyId}>{p.address}</option>)}
+              </select>
+            </label>
+          )}
+          {info.places.length === 1 && <p className="pt-muted" style={{ margin: "0 0 8px" }}>For {info.places[0].address}</p>}
+          <fieldset style={{ border: 0, padding: 0, margin: "0 0 8px" }}>
+            <legend className="pt-muted" style={{ padding: 0, marginBottom: 4 }}>What would you like?</legend>
+            {info.services.map((s) => <label key={s} className="pt-check" style={{ marginTop: 6 }}><input type="checkbox" checked={picked.includes(s)} onChange={() => toggle(s)} /> <span>{s}</span></label>)}
+          </fieldset>
+          <label className="pt-field">Anything else we should know?
+            <textarea rows={3} maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Something else, or details about what you ticked" />
+          </label>
+          {error && <p className="pt-note bad" role="alert">{error}</p>}
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn primary" disabled={!ready || busy}>{busy ? "Sending…" : "Send request"}</button>
+            <button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
+      {info.asked.length > 0 && (
+        <ul className="pt-list" style={{ marginTop: 12 }} data-asked>
+          {info.asked.map((r) => (
+            <li key={r.id} style={{ padding: "8px 12px" }}>
+              <strong>{[r.services.join(", "), r.message].filter(Boolean).join(": ") || "A request"}</strong>
+              <div className="pt-muted small">{new Date(r.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}{r.address ? ` · ${r.address}` : ""} · {r.answered ? "Answered" : "Received"}</div>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

@@ -11,7 +11,7 @@ import { EmailChange, NextServiceCard, PortalNav, PropertyCards, RemindersCard, 
 type Me = {
   company: PortalCompany; payments: { enabled: boolean; testMode?: boolean; autopayWording?: string };
   /** Offers by text: whether the office wants customers asked here, and the words they agree to. */
-  texts?: { askOffers: boolean; offersWording: string };
+  texts?: { askOffers: boolean; offersWording: string; serviceWording?: string };
   /** servicesOnly: a tenant's sign-in. Services, and nothing about money. */
   viewer: { email: string; staff: boolean; servicesOnly?: boolean };
   /** The next service across their properties. */
@@ -99,7 +99,7 @@ function Home({ me, reload }: { me: Me; reload: () => void }) {
               <div className="pt-label">{cust.name}</div>
               <p className="pt-muted" style={{ margin: "4px 0 0" }}>This sign-in shows the services at your address. Billing is handled by whoever pays for the property.</p>
             </div>
-            <RemindersCard cust={cust} staff={staff} onSaved={reload} />
+            <RemindersCard cust={cust} staff={staff} onSaved={reload} textWording={me.texts?.serviceWording} />
             <Details cust={cust} staff={staff} onSaved={reload} />
             {me.texts?.askOffers && cust.textOffers && (cust.textOffers.number || cust.textOffers.on) && <TextOffers cust={cust} wording={me.texts.offersWording} staff={staff} onSaved={reload} />}
           </section>
@@ -151,7 +151,7 @@ function Home({ me, reload }: { me: Me; reload: () => void }) {
             <Prepayments me={me} customerId={cust.id} staff={staff} onPaid={reload} />
             {me.payments.enabled && <PortalPaymentMethods customerId={cust.id} methods={cust.paymentMethods} autopay={cust.autopay} wording={me.payments.autopayWording} staff={staff} testMode={me.payments.testMode} onChange={reload} />}
             <PropertyCards customerId={cust.id} properties={cust.properties} methods={cust.paymentMethods} staff={staff} onSaved={reload} />
-            <RemindersCard cust={cust} staff={staff} onSaved={reload} />
+            <RemindersCard cust={cust} staff={staff} onSaved={reload} textWording={me.texts?.serviceWording} />
             <Details cust={cust} staff={staff} onSaved={reload} />
             {me.texts?.askOffers && cust.textOffers && (cust.textOffers.number || cust.textOffers.on) && <TextOffers cust={cust} wording={me.texts.offersWording} staff={staff} onSaved={reload} />}
           </section>

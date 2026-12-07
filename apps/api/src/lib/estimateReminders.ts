@@ -45,7 +45,7 @@ export async function runEstimateReminders(now = new Date()) {
         catch (err) { problems.push(`${estimateNumber(e.number)}: ${(err as Error).message}`); }
       }
       if (byText) {
-        const r = await sendTemplateText({ companyId: co.id, template: textTpl, ctx: { estimateId: e.id }, by: null, source: "automation", to: e.textedTo }).catch((err) => ({ sent: false, error: (err as Error).message, skipped: undefined }));
+        const r = await sendTemplateText({ companyId: co.id, template: textTpl, ctx: { estimateId: e.id }, by: null, source: "automation", to: e.textedTo, service: true }).catch((err) => ({ sent: false, error: (err as Error).message, skipped: undefined }));
         if (r.sent) went = true;
         else problems.push(`${estimateNumber(e.number)} text: ${("error" in r && r.error) || r.skipped || "not sent"}`);
       }

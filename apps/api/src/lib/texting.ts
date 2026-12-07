@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
-import { INACTIVE_STATUSES, customerName, formatPhone, inQuietHours, normalizePhone, officeOpen, textKeyword, textOffersWording, textingChoices, toE164, type TextingJob, type TextingOptions } from "@crewdesk/shared";
+import { INACTIVE_STATUSES, TEXT_SKIP_REASONS, customerName, formatPhone, inQuietHours, normalizePhone, officeOpen, textKeyword, textOffersWording, textServiceWording, textingChoices, toE164, type TextingJob, type TextingOptions } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customerContacts, customerFiles, customerTexts, customers, employees, phoneCalls, propertyContacts, textBatches, textMedia, textThreads, todoAssignees, todos } from "../db/schema";
 import { isManager } from "./auth";
@@ -569,6 +569,8 @@ export async function receiveText(companyId: string, m: Inbound, o: { history?: 
   if (thread.customerId && kw === "stop" && !o.history) {
     const taken = await db.update(customers).set({ textOffersAt: null }).where(and(eq(customers.id, thread.customerId), isNotNull(customers.textOffersAt))).returning({ id: customers.id });
     if (taken.length) await recordConsent({ companyId, customerId: thread.customerId, kind: "text_offers", granted: false, by: { source: "text" }, wording: "Replied STOP." });
+    const service = await db.update(customers).set({ textServiceAt: null }).where(and(eq(customers.id, thread.customerId), isNotNull(customers.textServiceAt))).returning({ id: customers.id });
+    if (service.length) await recordConsent({ companyId, customerId: thread.customerId, kind: "text_service", granted: false, by: { source: "text" }, wording: "Replied STOP." });
   }
   // A property contact (a tenant, say) who gets service notifications by text can stop them the same way.
   if (kw) await db.update(propertyContacts).set({ textOptOutAt: kw === "stop" ? m.at : null }).where(and(eq(propertyContacts.companyId, companyId), sql`${digits10(propertyContacts.cellPhone)} = ${phone.replace(/\D/g, "").slice(-10)}`));
@@ -853,12 +855,63 @@ export async function setTextOffers(companyId: string, customerId: string, on: b
   return { textOffersAt: at };
 }
 
+/**
+ * Whether this company sends invoices, estimates and receipts by text only to customers with their own recorded
+ * agreement to texts about their service. Off unless the office turns it on.
+ */
+export async function serviceTextsHeld(companyId: string): Promise<boolean> {
+  const [c] = await db.select({ o: companies.textingOptions }).from(companies).where(eq(companies.id, companyId));
+  return !!textingChoices(c?.o).serviceTextsNeedAgreement;
+}
+
+/**
+ * Why a text about a customer's service (an invoice, an estimate, a receipt) can't go, when the company holds those
+ * to customers who agreed: they haven't, or it's going to a number other than the one they agreed for. Null: it can.
+ */
+export async function serviceTextBlock(companyId: string, customerId: string, to?: string | null): Promise<string | null> {
+  if (!(await serviceTextsHeld(companyId))) return null;
+  const [c] = await db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  if (!c) return null;
+  if (!c.textServiceAt) return `${customerName(c)} ${TEXT_SKIP_REASONS.no_service_consent.replace(/^Hasn't/, "hasn't")} (tick it in the Texts box on their page once they've said yes)`;
+  const other = to ? toE164(to) : null;
+  if (other && other !== textNumberFor(c)) return `there's no record that ${formatPhone(other)} agreed to texts about their service`;
+  return null;
+}
+
+/**
+ * Texts about their own service: a customer agrees to them (on the website's form, in the portal, or the office
+ * records that they said so), or it's taken back. Each change goes on their record. Only matters for a company that
+ * holds invoice and estimate texts to customers who agreed.
+ */
+export async function setTextService(companyId: string, customerId: string, on: boolean, by: ConsentBy, o: { wording?: string | null; method?: string | null } = {}, tx: Pick<typeof db, "select" | "update" | "insert"> = db) {
+  const [c] = await tx.select({ at: customers.textServiceAt, out: customers.textOptOutAt, phone: customers.phone, altPhone: customers.altPhone }).from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  if (!c) throw new HttpError(404, "Customer not found");
+  if (on && c.out) throw new HttpError(400, by.source === "office" ? "They replied STOP, so they can't be texted until they reply START" : "This number replied STOP to our texts. Text START to us first");
+  if (on && !textNumberFor(c)) throw new HttpError(400, by.source === "office" ? "Add their mobile number first" : "We don't have a mobile number for you. Please call the office to add one");
+  if (!!c.at === on) return { textServiceAt: c.at };
+  const at = on ? new Date() : null;
+  await tx.update(customers).set({ textServiceAt: at, updatedAt: new Date() }).where(eq(customers.id, customerId));
+  await recordConsent({ companyId, customerId, kind: "text_service", granted: on, by, wording: o.wording ?? null, method: o.method ?? null }, tx);
+  return { textServiceAt: at };
+}
+/** The words shown beside the box in the portal (and kept with their answer). */
+export async function textServiceWordingFor(companyId: string) {
+  const [co] = await db.select({ name: companies.name }).from(companies).where(eq(companies.id, companyId));
+  return textServiceWording(co?.name ?? "us");
+}
+
 /** A customer's mobile number changed: the agreement to offers was for the old number, so it ends (and that's on the record). */
 export async function offersFollowNumber(
-  companyId: string, before: { id: string; phone: string | null; altPhone: string | null; textOffersAt: Date | null }, after: { phone: string | null; altPhone: string | null },
+  companyId: string, before: { id: string; phone: string | null; altPhone: string | null; textOffersAt: Date | null; textServiceAt?: Date | null }, after: { phone: string | null; altPhone: string | null },
   by: ConsentBy, tx: Pick<typeof db, "insert" | "update"> = db,
 ) {
-  if (!before.textOffersAt || textNumberFor(before) === textNumberFor(after)) return false;
+  if (textNumberFor(before) === textNumberFor(after)) return false;
+  // Texts about their service were agreed to for the old number as well.
+  if (before.textServiceAt) {
+    await tx.update(customers).set({ textServiceAt: null }).where(eq(customers.id, before.id));
+    await recordConsent({ companyId, customerId: before.id, kind: "text_service", granted: false, by, wording: "The mobile number was changed, so the agreement for the old number ended." }, tx);
+  }
+  if (!before.textOffersAt) return false;
   await tx.update(customers).set({ textOffersAt: null }).where(eq(customers.id, before.id));
   await recordConsent({ companyId, customerId: before.id, kind: "text_offers", granted: false, by, wording: "The mobile number was changed, so the agreement for the old number ended." }, tx);
   return true;

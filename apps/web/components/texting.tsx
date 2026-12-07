@@ -201,7 +201,7 @@ function TextingChoicesForm({ settings, onSaved }: { settings: Settings; onSaved
   const { busy, error, run } = useAction();
   // Compared field by field (what's saved comes back with its fields in another order).
   const same = (a: TextingChoices, b: TextingChoices) => a.autoReply.enabled === b.autoReply.enabled && a.autoReply.message === b.autoReply.message && a.missedCall.enabled === b.missedCall.enabled && a.missedCall.message === b.missedCall.message && !!a.offersNeedAgreement === !!b.offersNeedAgreement && !!a.offersInPortal === !!b.offersInPortal
-    && !!a.stopReply?.enabled === !!b.stopReply?.enabled && (a.stopReply?.message ?? "") === (b.stopReply?.message ?? "")
+    && !!a.stopReply?.enabled === !!b.stopReply?.enabled && (a.stopReply?.message ?? "") === (b.stopReply?.message ?? "") && !!a.serviceTextsNeedAgreement === !!b.serviceTextsNeedAgreement
     && TEXT_DAYS.every((d) => (a.autoReply.hours[d]?.open ?? "") === (b.autoReply.hours[d]?.open ?? "") && (a.autoReply.hours[d]?.close ?? "") === (b.autoReply.hours[d]?.close ?? ""));
   const dirty = !same(o, settings.options);
   const auto = (patch: Partial<TextingChoices["autoReply"]>) => { setSaved(false); setO({ ...o, autoReply: { ...o.autoReply, ...patch } }); };
@@ -239,6 +239,12 @@ function TextingChoicesForm({ settings, onSaved }: { settings: Settings; onSaved
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>Goes when a call to your number is missed or goes to voicemail, at most once per number every 8 hours.</p>
           </>
         )}
+      </div>
+      <div className="stack" style={{ gap: 6 }} data-service-texts>
+        <label className="check"><input type="checkbox" checked={!!o.serviceTextsNeedAgreement} onChange={(e) => { setSaved(false); setO({ ...o, serviceTextsNeedAgreement: e.target.checked }); }} /> <strong>Invoices and estimates by text:</strong> only to customers who have agreed to texts about their service</label>
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>{o.serviceTextsNeedAgreement
+          ? "On: an invoice, estimate, estimate reminder or receipt goes by text only when the customer's own agreement is on record (the texts box on your website's form, choosing a text before each visit in the portal, or your tick in the Texts box on their page). For a customer without it, Send says why before anything goes, so theirs goes by email or paper; invoices that send themselves use email or paper for them. The Customers list's \"Agreed to texts about their service\" filter shows who has and hasn't."
+          : "Off: invoices and estimates go by text to any customer set to get them that way, unless they replied STOP. Agreements are still recorded as they come in, so they're there if you turn this on."}</p>
       </div>
       <div className="stack" style={{ gap: 6 }} data-stop-reply>
         <label className="check"><input type="checkbox" checked={stop.enabled} onChange={(e) => setStop({ enabled: e.target.checked })} /> <strong>STOP confirmation:</strong> text back once when someone replies STOP</label>
@@ -423,7 +429,7 @@ function Bubbles({ texts, onTakeBack }: { texts: Text[]; onTakeBack?: (id: strin
 
 /** A customer's texts on their page, oldest at the top, with a box to send one. */
 export function CustomerTexts({ customerId, focus }: { customerId: string; focus?: boolean }) {
-  const conv = useApi<{ connected: boolean; number: string | null; optedOut: string | null; offers?: { at: string | null; record: ConsentView[]; held: boolean }; texts: Text[] }>(`/texting/customers/${customerId}`);
+  const conv = useApi<{ connected: boolean; number: string | null; optedOut: string | null; offers?: { at: string | null; record: ConsentView[]; held: boolean }; service?: { at: string | null; record: ConsentView[]; held: boolean }; texts: Text[] }>(`/texting/customers/${customerId}`);
   const { can } = useAuth();
   const offers = useAction();
   const card = useRef<HTMLDivElement>(null);
@@ -455,6 +461,21 @@ export function CustomerTexts({ customerId, focus }: { customerId: string; focus
               {!d.offers.held && <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }} data-offers-not-held>Kept on their record. It doesn&apos;t change who gets your texts: offers go to everyone who can be texted, unless you turn on &ldquo;only send offers to customers who have agreed&rdquo; under Settings → Integrations.</p>}
               <ErrorBox error={offers.error} />
               <ConsentRecord label="Offers by text record" consents={d.offers.record} />
+            </div>
+          )}
+          {d.service && (
+            <div style={{ marginTop: 10 }} data-service-agreement>
+              {d.connected && d.number && !d.optedOut && can("manager", "customers") && (
+                <label className="check" title="With invoices and estimates held to customers who agreed, theirs go by text only with this ticked.">
+                  <input type="checkbox" checked={!!d.service.at} disabled={offers.busy} onChange={(e) => {
+                    const on = e.target.checked;
+                    if (on && !confirm("Record that this customer agreed to texts about their service (reminders, invoices, estimates)?\n\nTick this only when they've told you so. Your name, the date and the time go on their record.")) return;
+                    void offers.run(async () => { await api(`/texting/customers/${customerId}/service`, { method: "PUT", body: { on } }); conv.reload(); });
+                  }} /> Agreed to texts about their service
+                </label>
+              )}
+              {!d.service.held && <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>Kept on their record. Invoices and estimates go by text either way, unless you turn on &ldquo;only to customers who have agreed&rdquo; under Settings → Integrations.</p>}
+              <ConsentRecord label="Service texts record" consents={d.service.record} />
             </div>
           )}
         </>

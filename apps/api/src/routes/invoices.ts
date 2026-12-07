@@ -22,7 +22,7 @@ import { batchPdf, billToLines, invoicePdf, type PdfCompany, type PdfInvoice } f
 import { invoiceLayoutFor, layoutExtras } from "../lib/invoiceLayouts";
 import { emailTransport } from "../lib/channels";
 import { messageTemplates, sendTemplateEmail, sendTemplateText } from "../lib/templates";
-import { textNumberFor, textingConfig } from "../lib/texting";
+import { serviceTextBlock, textNumberFor, textingConfig } from "../lib/texting";
 import { randomToken } from "../lib/crypto";
 import { storage } from "../lib/storage";
 import { queueBillingSync, syncCredit, syncInvoice, syncInvoiceAndPayments, syncPayment, syncStatus } from "../lib/billingSync";
@@ -121,6 +121,9 @@ export async function sendInvoice(companyId: string, invoiceId: string, body: { 
     if (!(await textingConfig(companyId))) throw new HttpError(400, "Texting isn't connected (Settings → Integrations). Send it by email or paper");
     if (cust.textOptOutAt) throw new HttpError(400, `${customerName(cust)} replied STOP to texts, so they can't be texted until they reply START. Send it by email or paper`);
     if (!phone) throw new HttpError(400, body.textTo ? `${body.textTo} isn't a phone number that can get texts` : "This customer has no mobile number. Add one, enter where to text it, or send it by email or paper");
+    // A company that holds these texts to customers who agreed to them: said now, not after the invoice is numbered.
+    const held = await serviceTextBlock(companyId, cust.id, body.textTo);
+    if (held) throw new HttpError(400, `Not texted: ${held}. Send it by email or paper`);
   }
 
   // Number it (if it's a draft) before building the PDF, so the PDF shows the number.
@@ -169,7 +172,7 @@ export async function sendInvoice(companyId: string, invoiceId: string, body: { 
   if (wantsText) {
     const chosen = await messageTemplates(companyId, "invoice");
     const tpl = chosen.text ?? { body: systemTemplate("invoice_text")!.body };
-    const r = await sendTemplateText({ companyId, template: tpl, ctx: { invoiceId: inv.id }, by, to: phone })
+    const r = await sendTemplateText({ companyId, template: tpl, ctx: { invoiceId: inv.id }, by, to: phone, service: true })
       .catch((err) => ({ sent: false, error: (err as Error).message, skipped: undefined as string | undefined }));
     if (!r.sent) textError = r.error || r.skipped || "The text didn't go";
   }

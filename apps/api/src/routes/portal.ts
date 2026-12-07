@@ -2,10 +2,10 @@ import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest 
 import { randomInt } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { NOTIFY_BEFORE, autopayWording, customerName, formatAddress, formatPhone, invoiceBalance, isAutopayPreference, isInactive, isOverdue, textOffersWording, textingChoices } from "@crewdesk/shared";
+import { NOTIFY_BEFORE, PORTAL_REQUESTS_A_DAY, WEBSITE_SERVICES, autopayWording, customerName, formatAddress, formatPhone, invoiceBalance, isAutopayPreference, isInactive, isOverdue, portalRequestSchema, textOffersWording, textServiceWording, textingChoices, websiteKindWords } from "@crewdesk/shared";
 import { db } from "../db";
 import { billingSettings } from "../lib/invoices";
-import { companies, creditApplications, customerContacts, customerCredits, customerPaymentMethods, customers, employees, estimates, invoiceLines, invoicePayments, invoices, paymentRefunds, portalCodes, prepayments, properties, propertyAssignments } from "../db/schema";
+import { companies, creditApplications, customerContacts, customerCredits, customerNotes, customerPaymentMethods, customers, employees, estimates, invoiceLines, invoicePayments, invoices, paymentRefunds, portalCodes, prepayments, properties, propertyAssignments, websiteRequests } from "../db/schema";
 import { billToOf, finishSetup, makeDefault, methodView, offeredMethods, offeredView, removeMethod, setAutopay, setPropertyPayment, startSetup } from "../lib/paymentMethods";
 import { authenticate, requireRole, WEB_CLIENT_HEADER, type AuthUser } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
@@ -17,7 +17,7 @@ import { invoicePdf } from "../lib/invoicePdf";
 import { queueBillingSync, syncCustomer } from "../lib/billingSync";
 import { MAX_INVOICES_PER_PAYMENT, recordPaymentIntent, startAccountPayment, startInvoicePayment, startPrepaymentPayment, stripeConfig, type SaveChoice } from "../lib/stripe";
 import { deviceOf } from "../lib/consents";
-import { offersFollowNumber, setTextOffers, textNumberFor } from "../lib/texting";
+import { offersFollowNumber, setTextOffers, setTextService, textNumberFor, textServiceWordingFor } from "../lib/texting";
 import { cashLeft, nextPrepaymentNumber } from "../lib/prepayments";
 import { prepaymentView } from "./prepayments";
 import { companyForPdf, pdfInvoice, sendPdf } from "./invoices";
@@ -150,7 +150,7 @@ async function companyInfo(companyId: string) {
     payments: stripe ? { enabled: true, publishableKey: stripe.publishableKey, testMode: stripe.mode === "test", autopayWording: autopayWording(c.name) } : { enabled: false as const },
     // Offers by text: asked in the portal only when texting is connected, the company holds offers to customers who
     // agreed to them, and the office turned the question on. Otherwise offers go to everyone and nothing is asked.
-    texts: { askOffers: !!(c.texting && c.textingKey) && textingChoices(c.textingOptions).offersNeedAgreement === true && textingChoices(c.textingOptions).offersInPortal === true, offersWording: textOffersWording(c.name) },
+    texts: { askOffers: !!(c.texting && c.textingKey) && textingChoices(c.textingOptions).offersNeedAgreement === true && textingChoices(c.textingOptions).offersInPortal === true, offersWording: textOffersWording(c.name), serviceWording: textServiceWording(c.name) },
   };
 }
 
@@ -373,11 +373,62 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     const v = await viewer(app, req);
     const today = await companyToday(v.companyId);
     const only = await servicesOnly(v.companyId, v.customerIds);
+    const places = await portalPlaces(v.companyId, v.customerIds);
+    const asked = await db.select().from(websiteRequests)
+      .where(and(eq(websiteRequests.companyId, v.companyId), eq(websiteRequests.kind, "portal"), inArray(websiteRequests.customerId, v.customerIds))).orderBy(desc(websiteRequests.createdAt)).limit(5);
     return {
       ...(await companyInfo(v.companyId)),
       viewer: { email: v.email, staff: !!v.staff, servicesOnly: v.customerIds.every((id) => only.has(id)) },
       today, properties: await portalServices(v.companyId, v.customerIds, today),
+      // "Request a service": where it can be for, what can be ticked, and what they've asked for lately.
+      request: {
+        places: places.map((p) => ({ propertyId: p.propertyId, customerId: p.customerId, address: p.address })),
+        // Someone with no property on file still asks as themselves.
+        customerId: v.customerIds[0],
+        services: WEBSITE_SERVICES.map((s) => s.label),
+        asked: asked.map((r) => ({ id: r.id, at: r.createdAt, services: r.services, message: r.message, address: [r.street, r.city].filter(Boolean).join(", ") || null, answered: r.status === "answered" })),
+      },
     };
+  });
+
+  /**
+   * "Request a service": a customer (or a resident) asks for something from their portal. It goes to the office's
+   * requests list beside the website's, with a note on their timeline, and the people who answer requests are told.
+   */
+  app.post("/requests", async (req) => {
+    const body = parse(portalRequestSchema, req.body);
+    const v = await ownCustomer(req, body.customerId, "ask for a service", { money: false });
+    const places = await portalPlaces(v.companyId, [body.customerId]);
+    const place = body.propertyId ? places.find((p) => p.propertyId === body.propertyId) : places.length === 1 ? places[0] : null;
+    if (body.propertyId && !place) throw new HttpError(404, "That address isn't on your account");
+    if (!place && places.length > 1) throw new HttpError(400, "Pick which address it's for");
+    const [today] = await db.select({ n: sql<number>`count(*)::int` }).from(websiteRequests)
+      .where(and(eq(websiteRequests.companyId, v.companyId), eq(websiteRequests.kind, "portal"), eq(websiteRequests.customerId, body.customerId), sql`${websiteRequests.createdAt} > now() - interval '1 day'`));
+    if ((today?.n ?? 0) >= PORTAL_REQUESTS_A_DAY) throw new HttpError(429, "We have your requests from today. Please call the office if it's urgent.");
+    const [c] = await db.select().from(customers).where(and(eq(customers.id, body.customerId), eq(customers.companyId, v.companyId)));
+    const [p] = place ? await db.select().from(properties).where(eq(properties.id, place.propertyId)) : [];
+    const name = customerName(c);
+    const lines = [
+      websiteKindWords("portal").note,
+      body.services.length ? `Asked about: ${body.services.join(", ")}.` : null,
+      body.message ? `"${body.message}"` : null,
+      p ? `Address: ${formatAddress(p)}.${place!.role === "resident" ? " (They're a resident there, not the one who pays.)" : ""}` : null,
+    ].filter(Boolean).join("\n");
+    const made = await db.transaction(async (tx) => {
+      const [note] = await tx.insert(customerNotes).values({ companyId: v.companyId, customerId: c.id, kind: "note", body: lines }).returning();
+      const [r] = await tx.insert(websiteRequests).values({
+        companyId: v.companyId, kind: "portal", name, phone: c.phone ?? c.altPhone ?? "", email: c.email, street: p?.street ?? "", city: p?.city ?? null, zip: p?.zip ?? null,
+        services: body.services, message: body.message || null, status: "new", customerId: c.id, propertyId: p?.id ?? null, matchedExisting: true, noteId: note.id,
+        tokenHash: sha256(`portal-request:${note.id}`),
+      }).returning();
+      return r;
+    });
+    notify(v.companyId, await staffWithRole(v.companyId, "manager", "customers"), {
+      category: "customers", title: websiteKindWords("portal").notice,
+      body: `${[name, p ? formatAddress(p) : null].filter(Boolean).join(", ")}. ${[body.services.join(", "), body.message].filter(Boolean).join(": ").slice(0, 200)}`,
+      link: { screen: "website-requests" },
+    });
+    return { id: made.id, at: made.createdAt };
   });
 
   /** A receipt for one of their payments (with the others made in the same charge), to keep. */
@@ -538,6 +589,10 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     if (notifyBefore === "call" && !c.phone && !c.altPhone) throw new HttpError(400, "Add a phone number under Your details first, so there's a number to call");
     if (notifyBefore === "email" && !c.email) throw new HttpError(400, "There's no email address on this account. Please call the office");
     await db.update(customers).set({ notifyBefore, updatedAt: new Date() }).where(eq(customers.id, c.id));
+    // Asking for a text before a visit is agreeing to texts about their service: kept on their record, with the words beside the choice.
+    if (notifyBefore === "text" && !c.textServiceAt && !c.textOptOutAt) {
+      await setTextService(v.companyId, c.id, true, { source: "portal", ...deviceOf(req) }, { wording: await textServiceWordingFor(v.companyId), method: "Chose a text before each visit" }).catch(() => {});
+    }
     return { notifyBefore };
   });
 

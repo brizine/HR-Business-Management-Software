@@ -150,7 +150,7 @@ const tenDigits = (v: string) => {
 export const WEBSITE_FORM_KINDS = ["estimate", "message", "account", "start"] as const;
 export type WebsiteFormKind = (typeof WEBSITE_FORM_KINDS)[number];
 /** What a saved request is: what the form was for, with "waitlist" for an estimate asked while full. */
-export const WEBSITE_REQUEST_KINDS = ["estimate", "waitlist", "message", "account", "start"] as const;
+export const WEBSITE_REQUEST_KINDS = ["estimate", "waitlist", "message", "account", "start", "portal"] as const;
 export type WebsiteRequestKind = (typeof WEBSITE_REQUEST_KINDS)[number];
 const KIND_WORDS: Record<WebsiteRequestKind, { badge: string; note: string; notice: string }> = {
   estimate: { badge: "Wants an estimate", note: "Website request: wants a free estimate.", notice: "Website: someone wants an estimate" },
@@ -158,7 +158,19 @@ const KIND_WORDS: Record<WebsiteRequestKind, { badge: string; note: string; noti
   message: { badge: "Sent a message", note: "Website message from the Contact Us page.", notice: "Website: someone sent a message" },
   account: { badge: "Wants an online account", note: "Website request: wants an online account.", notice: "Website: someone wants an online account" },
   start: { badge: "Wants to start service", note: "Website request: wants to start service.", notice: "Website: someone wants to start service" },
+  /** Not from the website: a customer asking for a service from their portal. */
+  portal: { badge: "Asked in the portal", note: "Customer portal: asked for a service.", notice: "Portal: a customer asked for a service" },
 };
+
+/** What a customer sends from "Request a service" in their portal: what they'd like (ticked, typed, or both), and where. */
+export const portalRequestSchema = z.object({
+  customerId: z.string().uuid(),
+  propertyId: z.string().uuid().nullable().optional(),
+  services: z.array(z.string().trim().min(1).max(80)).max(12).default([]),
+  message: z.string().trim().max(1000).default(""),
+}).refine((r) => r.services.length > 0 || r.message.length > 0, "Tell us what you'd like: tick a service or write a note");
+/** How many requests one customer can send from the portal in a day. */
+export const PORTAL_REQUESTS_A_DAY = 5;
 /** The words for a request's kind: the badge on the office's list, the first line of the timeline note, the notification. */
 export const websiteKindWords = (kind: string) => KIND_WORDS[(WEBSITE_REQUEST_KINDS as readonly string[]).includes(kind) ? (kind as WebsiteRequestKind) : "estimate"];
 
