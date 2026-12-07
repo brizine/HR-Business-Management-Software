@@ -1,5 +1,5 @@
 import { html, raw, slug } from "../html.mjs";
-import { band, estimateBand, orText, phoneLink, servicePage, todo, towns } from "../parts.mjs";
+import { band, orText, phoneLink, servicePage, todo, towns } from "../parts.mjs";
 import { FORM_SERVICES } from "../services.mjs";
 import { SEASON_NAMES, seasonOf } from "../site.mjs";
 
@@ -7,6 +7,9 @@ import { SEASON_NAMES, seasonOf } from "../site.mjs";
  * Lawn Tips. The tips are kept in Crewdesk (Marketing → Website → Lawn Tips), where the office writes them, says
  * which seasons each is for and whether it shows. The build takes them from Crewdesk; when Crewdesk has not been
  * asked, or has never been given any, the site uses its own three (src/tips.json).
+ *
+ * The Lawn Tips page itself is the list of tips and nothing else: it carries no estimate form (the owner asked for
+ * it to come off). Each tip's own page keeps Need a Quote? beside it, like a service page.
  *
  * A tip is { slug, title, summary, description?, service?, seasons, body, confirm? }. The body is the tip as HTML:
  * plain headings, paragraphs, lists and links for the site's own, or what Crewdesk's builder drew (rows of blocks
@@ -79,8 +82,7 @@ ${band(ctx, { title: "Lawn Tips" })}
     <h3><a href="${ctx.href(pathOf(t))}">${plain(ctx, t.title)}</a> <span class="tip-now"${inSeason(t, season) ? "" : raw(" hidden")}>In season now</span></h3>
     <p>${plain(ctx, t.summary)}</p>
   </article>`)}</div>` : html`<p>New tips are on the way. Please check back soon.</p>`}
-</div></section>
-${estimateBand(ctx)}`,
+</div></section>`,
   };
 
   const page = (t) => ({

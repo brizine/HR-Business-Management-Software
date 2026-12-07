@@ -185,6 +185,9 @@ try {
     const tips = readFileSync(join(previewDir, "lawn-tips/index.html"), "utf8");
     const listed = [...tips.matchAll(/<article class="tip" data-seasons="([^"]*)">\s*<h3><a href="\/site-preview\/lawn-tips\/([a-z0-9-]+)\/">/g)].map((m) => ({ seasons: m[1].split(" ").filter(Boolean), slug: m[2] }));
     if (listed.length !== 3) bad("preview /lawn-tips/", `lists ${listed.length} tips, not the site's own three`);
+    // The Lawn Tips page is the list alone: no estimate form on it (the owner had it taken off). A tip's own page keeps Need a Quote?.
+    if (/<form\b/.test(tips)) bad("preview /lawn-tips/", "carries a form: the Lawn Tips page should be the list of tips alone");
+    if (listed[0] && !/<form\b[^>]*data-kind="estimate"/.test(readFileSync(join(previewDir, "lawn-tips", listed[0].slug, "index.html"), "utf8"))) bad("preview /lawn-tips/", "a tip's own page has lost its Need a Quote? form");
     for (const t of listed) if (!existsSync(join(previewDir, "lawn-tips", t.slug, "index.html"))) bad("preview /lawn-tips/", `the tip ${t.slug} has no page of its own`);
     const seasonNow = ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "fall", "fall", "fall", "winter"][new Date().getMonth()];
     const firstOut = listed.findIndex((t) => !t.seasons.includes(seasonNow));
