@@ -32,6 +32,8 @@ const person = (first: unknown, last: unknown) => `${first ?? ""} ${last ?? ""}`
 const sum = <T>(xs: T[], f: (x: T) => number) => xs.reduce((s, x) => s + f(x), 0);
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
+/** Added-up fractions (hours, days, amounts) come out a hair different depending on the order the rows arrive in: keep a fixed number of places. */
+const places = (x: number, p: number) => Math.round(x * 10 ** p) / 10 ** p;
 const NONE = "~none";
 
 /** Groups rows (a row can fall under several keys) and works each group's numbers out, biggest first unless told otherwise. */
@@ -117,7 +119,7 @@ async function closeRate(c: Ctx): Promise<ReportResult> {
     const won = xs.filter((e) => e.status === "accepted");
     return {
       sent: xs.length, accepted: won.length, declined: xs.filter((e) => e.status === "declined").length, waiting: xs.filter((e) => e.status === "sent" || e.status === "changes").length,
-      closeRate: percentOf(won.length, xs.length), sentCents: sum(xs, (e) => e.cents), wonCents: sum(won, (e) => e.cents), avgDays: avg(won.map((e) => e.closeDays).filter((d): d is number => d != null)),
+      closeRate: percentOf(won.length, xs.length), sentCents: sum(xs, (e) => e.cents), wonCents: sum(won, (e) => e.cents), avgDays: ((d) => (d == null ? null : places(d, 1)))(avg(won.map((e) => e.closeDays).filter((d): d is number => d != null))),
     };
   };
   const { parts, keys } = estimateParts(c, es);
@@ -378,7 +380,7 @@ async function jobCosting(c: Ctx, seesPay: boolean): Promise<ReportResult> {
   const values = (xs: J[]): Record<string, number | null> => {
     const revenueCents = sum(xs, (j) => j.revenue), materialCents = sum(xs, (j) => j.materials);
     if (!seesPay) return { jobs: xs.length, revenueCents, materialCents, afterCents: revenueCents - materialCents, afterPct: percentOf(revenueCents - materialCents, revenueCents) };
-    const laborCents = sum(xs, (j) => j.labor ?? 0), hours = sum(xs, (j) => (j.labor != null && j.minutes != null ? (j.minutes / 60) * j.people : 0));
+    const laborCents = sum(xs, (j) => j.labor ?? 0), hours = places(sum(xs, (j) => (j.labor != null && j.minutes != null ? (j.minutes / 60) * j.people : 0)), 2);
     const costCents = laborCents + materialCents;
     return { jobs: xs.length, revenueCents, hours, laborCents, materialCents, costCents, marginCents: revenueCents - costCents, marginPct: percentOf(revenueCents - costCents, revenueCents) };
   };
@@ -457,7 +459,7 @@ async function chemicals(c: Ctx): Promise<ReportResult> {
   }));
   const byProduct = c.by === "product";
   const values = (xs: P[]): Record<string, number | null> => ({
-    applications: uniq(xs.map((x) => x.visitId)).length, ...(byProduct ? { amount: sum(xs, (x) => x.amount) } : { products: xs.length }),
+    applications: uniq(xs.map((x) => x.visitId)).length, ...(byProduct ? { amount: places(sum(xs, (x) => x.amount), 4) } : { products: xs.length }),
     sqFt: Math.round(sum(xs, (x) => x.sqFt)), costCents: sum(xs, (x) => x.cost ?? 0),
   });
   const keys = (p: P) => (byProduct ? [{ key: p.key, label: p.name, sub: p.unit }] : c.by === "service" ? [p.service] : c.by === "tech" ? p.crew : monthKey(p.day));

@@ -272,10 +272,10 @@ describe("operations reports", () => {
     // Fertilizer: Ann's round ($100; Tad for an hour at $20; $15 of product), Cy's round ($80; no times, so no labor), and the callback ($0; Tad for 20 minutes).
     // Aeration: Bo's ($50; Tad at $20 and Tess at $30 for half an hour each; a product with no cost).
     expect(rowsBy(full)).toEqual({
-      Fertilizer: { jobs: 3, revenueCents: 18000, hours: 1 + 20 / 60, laborCents: 2000 + 667, materialCents: 1500, costCents: 4167, marginCents: 13833, marginPct: 76.9 },
+      Fertilizer: { jobs: 3, revenueCents: 18000, hours: 1.33, laborCents: 2000 + 667, materialCents: 1500, costCents: 4167, marginCents: 13833, marginPct: 76.9 },
       Aeration: { jobs: 1, revenueCents: 5000, hours: 1, laborCents: 2500, materialCents: 0, costCents: 2500, marginCents: 2500, marginPct: 50 },
     });
-    expect(full.totals).toEqual({ jobs: 4, revenueCents: 23000, hours: 2 + 20 / 60, laborCents: 5167, materialCents: 1500, costCents: 6667, marginCents: 16333, marginPct: 71 });
+    expect(full.totals).toEqual({ jobs: 4, revenueCents: 23000, hours: 2.33, laborCents: 5167, materialCents: 1500, costCents: 6667, marginCents: 16333, marginPct: 71 });
     expect(full.notes.join(" ")).toMatch(/1 work order has no usable times/);
     expect(full.notes.join(" ")).toMatch(/1 work order uses a product that had no cost/);
     // By property: Ann's has the round and its callback.
