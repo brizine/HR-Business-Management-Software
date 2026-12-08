@@ -101,7 +101,7 @@ describe("reminders, the service summary and review requests", () => {
       done: { name: "Service completed (Crewdesk)", enabled: false, kind: "sequence" },
       review: { name: "Review request (Crewdesk)", enabled: false, kind: "sequence" },
     });
-    expect(o.options).toEqual({ arrivalFromRoute: false, summaryProducts: true, summaryNotes: false, reviewServiceIds: [] });
+    expect(o.options).toEqual({ arrivalFromRoute: false, summaryProducts: true, summaryNotes: false, summaryPhotos: true, reviewServiceIds: [] });
     expect(o.reviewUrl).toBeNull();
     expect(o.services.map((s: any) => s.name)).toEqual(["Core aeration", "Fertilizer & weed control"]);
     for (const k of ["reminder", "done", "review"]) ID[k] = o.automations[k].id;

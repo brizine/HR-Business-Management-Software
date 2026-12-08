@@ -209,6 +209,13 @@ const propertyFields = z.object({
 });
 
 export const propertySchema = propertyFields;
+/** What a customer can change about a property from their portal: how the technician gets in, and what's in the yard. */
+export const propertyAccessSchema = z.object({
+  gateCode: z.string().trim().max(60).nullable().optional().transform((v) => v || null),
+  pets: z.string().trim().max(200).nullable().optional().transform((v) => v || null),
+  accessNotes: z.string().trim().max(2000).nullable().optional().transform((v) => v || null),
+});
+export type PropertyAccess = z.infer<typeof propertyAccessSchema>;
 export type PropertyInput = z.infer<typeof propertySchema>;
 
 /** A new customer, optionally with their first service address (assigned to them as bill-to). */

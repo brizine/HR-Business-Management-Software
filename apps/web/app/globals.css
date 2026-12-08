@@ -1251,6 +1251,17 @@ a.pt-row:hover { background: var(--bg); }
 /* A box's heading with a link beside it ("Payment Methods … Add a card"): the link drops under it on a narrow screen. */
 .pt-page .pt-card > .pt-row.static { flex-wrap: wrap; gap: 4px 12px; }
 .pt-page .pt-facts .pt-link { margin: 0; }
+/* Sign-in: by email or by text. */
+.pt-page .pt-how { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 4px 0 12px; border: 1px solid #9a9a9a; border-radius: 5px; overflow: hidden; }
+.pt-page .pt-how button { min-height: 44px; border: 0; background: var(--surface); color: var(--text); font-size: 15px; font-weight: 600; cursor: pointer; }
+.pt-page .pt-how button + button { border-left: 1px solid #9a9a9a; }
+.pt-page .pt-how button[aria-pressed="true"] { background: var(--pt-accent); color: #ffffff; }
+.pt-page .pt-how button:focus-visible { outline: 3px solid var(--pt-accent); outline-offset: -3px; }
+/* A finished service's photos: a grid of pictures, each opening full size. */
+.pt-page .pt-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.pt-page .pt-photo { color: var(--text); text-decoration: none; font-size: 13px; }
+.pt-page .pt-photo img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); margin-bottom: 4px; }
+.pt-page .pt-photo:focus-visible { outline: 3px solid var(--pt-accent); outline-offset: 2px; }
 /* Anything typed into is 16px: a phone zooms the whole page in on a smaller box, and leaves it zoomed. */
 .pt-page select, .pt-page textarea, .pt-page input:not([type="checkbox"]):not([type="radio"]) { font-size: 16px; }
 .pt-page .pt-field textarea, .pt-page .pt-date { display: block; width: 100%; margin-top: 4px; padding: 10px 12px; border: 1px solid #9a9a9a; border-radius: 5px; background: var(--surface); color: var(--text); font-weight: 400; }

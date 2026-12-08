@@ -2592,7 +2592,10 @@ export const portalCodes = pgTable(
   {
     id: id(),
     companyId: companyId(),
-    email: text("email").notNull(),
+    /** The address the code was emailed to. Null on a code that was texted. */
+    email: text("email"),
+    /** The mobile number (E.164) a code was texted to, when the office lets customers sign in by text. */
+    phone: text("phone"),
     codeHash: text("code_hash").notNull(),
     linkHash: text("link_hash").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -2605,7 +2608,7 @@ export const portalCodes = pgTable(
     changeFrom: text("change_from"),
     createdAt: createdAt(),
   },
-  (t) => [index("portal_codes_email_idx").on(t.companyId, t.email), uniqueIndex("portal_codes_link_idx").on(t.linkHash)],
+  (t) => [index("portal_codes_email_idx").on(t.companyId, t.email), index("portal_codes_phone_idx").on(t.companyId, t.phone), uniqueIndex("portal_codes_link_idx").on(t.linkHash)],
 );
 
 /**

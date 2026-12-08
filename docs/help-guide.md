@@ -2171,6 +2171,8 @@ Homeworks' Text page.
   once per STOP: a second STOP in a row gets no answer, and nothing goes to your own team's numbers. Before
   turning it on, text STOP to your number from a spare phone and see whether Talkroute or the carrier already
   answers; if one does, leave this off so people don't get two.
+- **Portal sign-in by text** (Settings → Integrations, off until you turn it on): lets customers get their
+  portal sign-in code by text as well as by email. See **A code by text** under Customer portal.
 - **Calls & voicemails** on a customer's page (Communication): calls to and from their number on your Talkroute
   line, missed ones marked, and each voicemail with what was said (when Talkroute wrote it out) and **Play the
   recording**.
@@ -2800,6 +2802,20 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   invoices to pay, paid invoices and PDFs, and past payments. They can pay any open invoice and fix their phone number
   and billing address (changes go to Bigcapital too). There's no password. An address that isn't on an account gets
   no email, so the portal never reveals who your customers are.
+  - **A code by text** (off until you turn it on: **Portal sign-in by text**, with the texting choices under
+    Settings → Integrations): the sign-in page then offers **Text message** beside **Email**. The customer types
+    the mobile number on their account (their phone or their other phone) and gets the 6-digit code by text. It
+    signs them in to every account that number is on.
+    - A text goes only when someone asks for one on that page, only to a number that's on a customer, never to
+      one that replied STOP, no more than once every 30 seconds and five times a day to a number. The page says
+      the same thing whether or not the number is on an account.
+    - The text is in their conversation as "•••••• is your … sign-in code": Crewdesk never keeps the code, so
+      nobody reading the conversation can sign in as the customer.
+    - Signed in by text, they can do everything except change their email address (that needs an email sign-in,
+      or a call to you). If they change the mobile number they signed in with, they stay signed in under the new
+      one.
+    - It needs texting connected. Before you switch it on, ask Talkroute whether your number's registration
+      covers one-time sign-in codes, since carriers register what a number sends.
   - **The look:** the portal, and every page a customer opens from a link (a pay link, a card link, a prepay offer,
     a service summary), wears your website's colours and typeface: its greens, white boxes on a grey page, lime
     buttons with dark words, a dark foot with your number, and Open Sans. Your logo is at the top (your name is
@@ -2815,8 +2831,9 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     - **Billing:** the balance with **Statement (PDF)**, invoices to pay and paid ones, estimates, level billing,
       prepayments, **Payment Methods** with **Pay automatically**, what pays for each property, and every payment
       with its receipt. An open invoice keeps the menu, with **All invoices** to go back.
-    - **Account:** who is signed in and **Sign out**, **Your Details** (phone, email, billing address), **Before
-      a Visit** and, when you ask about offers by text, **Text Messages**.
+    - **Account:** who is signed in and **Sign out**, **Your Details** (phone, email, billing address), **Gate,
+      Pets and Access** for each property, **Before a Visit** and, when you ask about offers by text, **Text
+      Messages**.
   - **Your next service** is at the top of the home page: the day when it's scheduled ("Tue, Dec 15"), or roughly
     when ("Around Mar to Apr") while it's still waiting for a day, with what it is and the address.
   - **Services** (the second menu) lists each property they're on: **Coming up** (scheduled visits with their day,
@@ -2824,6 +2841,16 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     Scheduled for a day, Coming up around its months, Not done, Skipped, or Next season), and **Services done**.
     A round of their program that's still waiting for a day is said once, in the program's list, not again under
     Coming up. It shows no prices and none of your notes. Rounds they didn't take aren't listed.
+    - **A finished service opens.** Each line under Services done goes to that service's own page: the day and
+      time it was finished, the address, the tech's first name, what was done, the products applied, its photos,
+      and the next service on the calendar. It's the same summary the "service complete" message links to, so
+      your choices under **Marketing → Reminders & Reviews** decide what's on it (products, the crew's notes,
+      photos). Never prices.
+    - **Which photos:** only pictures the crew labelled **Before**, **After** or **Proof of service** (up to
+      twelve, in that order). A **Problem** photo, a photo with no label, a document or a video is never shown,
+      so a picture taken for the office stays with the office. The line on the Services page says how many
+      photos a service has. To change what a customer sees, change a photo's label on the work order.
+    - A tenant opens the services since they moved in; nobody can open a service at a property they aren't on.
   - **Request a Service** (at the bottom of the Services page) has two buttons.
     - **Request a service:** the customer picks the address (asked only when they're on more than one), ticks
       what they'd like, says **When** (as soon as possible, or on or after a day they pick), writes a note, and
@@ -2865,6 +2892,13 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
       after sending. Staff looking through **View as customer** can't send a request or a photo. All of this
       works whether or not requests from the website are switched on. Nothing is emailed or texted to the
       customer by a request: you answer it the way you would any other.
+  - **Gate, Pets and Access** (on Account, one box for each property they're on): the customer keeps the **gate
+    code**, their **pets** and **anything else we should know to get in** right themselves. Whoever pays for the
+    property can change them, and so can a resident (a tenant) for where they live. They're the property's own
+    Gate Code, Pets and Access Notes, so the crew sees the change on the stop in the phone app and on the route
+    sheet straight away. A note on the customer's timeline says what changed, from what to what, and Customers &
+    billing managers get a notification. Staff looking through **View as customer** can read them but not change
+    them.
   - **Before a Visit** (on Account): they choose how to hear a visit is coming: a text, an email, a call, or no notice. It's
     the same setting as **Pre Visit Notification** on their page in the office. A text needs a mobile number on
     file, a call a phone number and an email an email address. Notices still only go when the office schedules
@@ -3992,8 +4026,10 @@ messages Crewdesk can send about a service by itself, the choices they follow, a
 - **Choices:**
   - **Reminder: give a two-hour arrival window from the planned route** (off to begin with). See Service
     reminder under Automations for what the reminder says with it on and off.
-  - **Service summary: list the products applied** (on) and **show what the crew wrote when they finished**
-    (off). The summary page never shows prices.
+  - **Service summary: list the products applied** (on), **show what the crew wrote when they finished** (off)
+    and **show the Before, After and Proof of service photos** (on). The summary never shows prices. It's the
+    page a "service complete" message opens, and each finished service in the customer portal. A **Problem**
+    photo, or one nobody labelled, is never on it.
   - **Review link:** your Google review page (or another site's). The same link the `{{REVIEW_PAGE}}` tag
     uses. Review requests don't go until it's set.
   - **Ask for a review after:** tick the services a review request should follow (a full program round, say,

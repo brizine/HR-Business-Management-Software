@@ -1,17 +1,26 @@
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, gt, inArray, isNull } from "drizzle-orm";
-import { formatAddress, treatedAreaLabel, visitMessageOptions, type ServiceSummary, type VisitMessageOptions } from "@crewdesk/shared";
+import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { SUMMARY_PHOTO_LABELS, SUMMARY_PHOTO_TYPES, formatAddress, treatedAreaLabel, visitMessageOptions, type ServiceSummary, type VisitMessageOptions } from "@crewdesk/shared";
 import { db } from "../db";
-import { applicationRecordProducts, applicationRecords, companies, employees, properties, visitLines, visits } from "../db/schema";
+import { applicationRecordProducts, applicationRecords, companies, employees, properties, visitFiles, visitLines, visits } from "../db/schema";
 import { WEB_URL } from "./channels";
 import { localDate } from "./tz";
 
 /**
  * The service summary: a page a customer opens from the "your service is complete" message, with no sign-in. It
- * shows one finished work order: when, where, what was done and by whom (first name), the products applied, and
- * the next service on the calendar. No prices, and nothing the office wrote for itself. The crew's own notes show
- * only if the office chose that.
+ * shows one finished work order: when, where, what was done and by whom (first name), the products applied, its
+ * photos, and the next service on the calendar. No prices, and nothing the office wrote for itself. The crew's own
+ * notes show only if the office chose that. The portal shows the same thing for each finished service on its
+ * Services page.
  */
+
+/** How many photos a summary shows. */
+const SUMMARY_PHOTOS_MAX = 12;
+/**
+ * The photos a customer may see on a finished work order's summary: pictures the crew labelled Before, After or
+ * Proof of service. Never a Problem photo, one nobody labelled, a document or a video.
+ */
+const shownPhotos = (visitId: string) => and(eq(visitFiles.visitId, visitId), inArray(visitFiles.label, [...SUMMARY_PHOTO_LABELS]), inArray(visitFiles.contentType, [...SUMMARY_PHOTO_TYPES]));
 
 /** The office's choices for reminders, the summary page and review requests. */
 export async function messageOptions(companyId: string): Promise<VisitMessageOptions> {
@@ -31,11 +40,45 @@ export async function summaryLinkFor(v: { id: string; status: string; summaryTok
   return row?.t ? summaryUrl(row.t) : null;
 }
 
-export async function serviceSummary(token: string): Promise<ServiceSummary | null> {
+/** The finished work order a summary link opens. Null for a link that isn't one, or one whose work order isn't completed (any more). */
+async function visitByToken(token: string) {
   if (!/^[A-Za-z0-9_-]{12,40}$/.test(token)) return null;
   const [v] = await db.select().from(visits).where(eq(visits.summaryToken, token));
   // Opened again after it was sent (a mistake being fixed): nothing to show until it's completed again.
-  if (!v || v.status !== "completed") return null;
+  return v && v.status === "completed" ? v : null;
+}
+
+/** The summary a link opens (no sign-in: the link's own code is the key). */
+export async function serviceSummary(token: string): Promise<ServiceSummary | null> {
+  const v = await visitByToken(token);
+  return v ? summaryOf(v) : null;
+}
+
+/** The same summary for a finished work order, for the portal (which has already checked the customer may see it). */
+export async function visitSummary(companyId: string, visitId: string): Promise<ServiceSummary | null> {
+  const [v] = await db.select().from(visits).where(and(eq(visits.id, visitId), eq(visits.companyId, companyId)));
+  return v && v.status === "completed" ? summaryOf(v) : null;
+}
+
+/** One of a summary's photos, to show: by the link's code, or by the work order. Null when it isn't one a customer may see. */
+export async function summaryPhoto(by: { token: string } | { companyId: string; visitId: string }, fileId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(fileId)) return null;
+  const v = "token" in by ? await visitByToken(by.token) : (await db.select().from(visits).where(and(eq(visits.id, by.visitId), eq(visits.companyId, by.companyId), eq(visits.status, "completed"))))[0];
+  if (!v || !(await messageOptions(v.companyId)).summaryPhotos) return null;
+  const [f] = await db.select().from(visitFiles).where(and(shownPhotos(v.id), eq(visitFiles.id, fileId)));
+  return f ?? null;
+}
+
+/** How many photos each of these finished work orders shows a customer (none listed when the office doesn't show photos). */
+export async function summaryPhotoCounts(companyId: string, visitIds: string[]): Promise<Map<string, number>> {
+  if (!visitIds.length || !(await messageOptions(companyId)).summaryPhotos) return new Map();
+  const rows = await db.select({ visitId: visitFiles.visitId, n: sql<number>`count(*)::int` }).from(visitFiles)
+    .where(and(eq(visitFiles.companyId, companyId), inArray(visitFiles.visitId, visitIds), inArray(visitFiles.label, [...SUMMARY_PHOTO_LABELS]), inArray(visitFiles.contentType, [...SUMMARY_PHOTO_TYPES])))
+    .groupBy(visitFiles.visitId);
+  return new Map(rows.map((r) => [r.visitId, Math.min(r.n, SUMMARY_PHOTOS_MAX)]));
+}
+
+async function summaryOf(v: typeof visits.$inferSelect): Promise<ServiceSummary | null> {
   const [co] = await db.select().from(companies).where(eq(companies.id, v.companyId));
   if (!co) return null;
   const opts = visitMessageOptions(co.visitMessageOptions);
@@ -58,6 +101,9 @@ export async function serviceSummary(token: string): Promise<ServiceSummary | nu
       products.push({ name: r.name, area, targets: r.targets?.trim() || null });
     }
   }
+  // Before first, then after, then proof; each in the order they were taken.
+  const photos = opts.summaryPhotos ? await db.select({ id: visitFiles.id, label: visitFiles.label, caption: visitFiles.caption }).from(visitFiles).where(shownPhotos(v.id))
+    .orderBy(sql`array_position(array['before','after','proof'], ${visitFiles.label})`, sql`coalesce(${visitFiles.takenAt}, ${visitFiles.createdAt})`).limit(SUMMARY_PHOTOS_MAX) : [];
   const tz = co.timezone ?? "America/Chicago";
   const today = localDate(new Date(), tz);
   const [next] = v.propertyId ? await db.select({ date: visits.date, title: visits.title }).from(visits)
@@ -68,5 +114,6 @@ export async function serviceSummary(token: string): Promise<ServiceSummary | nu
     address: p ? formatAddress(p) : v.location ?? "", title: v.title, services: lines.map((l) => l.d).filter(Boolean),
     by: who?.first ?? null, products, notes: opts.summaryNotes ? v.completionNotes?.trim() || null : null,
     next: next?.date ? { date: next.date, title: next.title } : null,
+    photos: photos.map((f) => ({ id: f.id, label: f.label as ServiceSummary["photos"][number]["label"], caption: f.caption?.trim() || null })),
   };
 }

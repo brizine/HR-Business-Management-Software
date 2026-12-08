@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
-import { INACTIVE_STATUSES, TEXT_SKIP_REASONS, customerName, formatPhone, inQuietHours, normalizePhone, officeOpen, textKeyword, textOffersWording, textServiceWording, textingChoices, toE164, type TextingJob, type TextingOptions } from "@crewdesk/shared";
+import { INACTIVE_STATUSES, TEXT_SKIP_REASONS, customerName, formatPhone, inQuietHours, normalizePhone, officeOpen, textKeyword, textOffersWording, textServiceWording, textingChoices, toE164, withoutSignInCode, type TextingJob, type TextingOptions } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customerContacts, customerFiles, customerTexts, customers, employees, phoneCalls, propertyContacts, textBatches, textMedia, textThreads, todoAssignees, todos } from "../db/schema";
 import { isManager } from "./auth";
@@ -324,10 +324,10 @@ export async function mediaFor(textIds: string[]) {
   return by;
 }
 
-/** Hands a saved text to the provider and records how it went. */
-async function deliver(cfg: Config, row: Row, picture?: Picture): Promise<Row> {
+/** Hands a saved text to the provider and records how it went. `words`: what to send when it isn't what's kept (a sign-in code). */
+async function deliver(cfg: Config, row: Row, picture?: Picture, words?: string): Promise<Row> {
   try {
-    const r = await provider.send(cfg, row.phone, row.body, picture);
+    const r = await provider.send(cfg, row.phone, words ?? row.body, picture);
     const [u] = await db.update(customerTexts).set({ status: r.status ?? "sent", providerId: r.id, error: null }).where(eq(customerTexts.id, row.id)).returning();
     if (u.threadId) await db.update(textThreads).set({ lastStatus: u.status }).where(and(eq(textThreads.id, u.threadId), eq(textThreads.lastAt, u.createdAt)));
     return u;
@@ -358,6 +358,24 @@ export async function sendCustomerText(companyId: string, customerId: string, bo
   if (thread.optOutAt && !thread.employeeId) return { text: null, skipped: stopNote(formatPhone(to)) };
   const row = await addText(thread, { customerId, direction: "out", body, status: "sending", source: o.source, sentById: o.by });
   return { text: await deliver(cfg, row!) };
+}
+
+/**
+ * A portal sign-in code, texted to a number on a customer's account because someone asked for it on the sign-in page.
+ * The conversation keeps the text without the code, so nobody reading it can sign in as the customer. Skipped (with a
+ * reason) when texting isn't connected or the number replied STOP.
+ */
+export async function sendSignInCode(companyId: string, customerId: string, phone: string, body: string): Promise<{ sent: boolean; skipped?: string }> {
+  const cfg = await textingConfig(companyId);
+  if (!cfg) return { sent: false, skipped: NOT_CONNECTED };
+  const [cust] = await db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  if (!cust) return { sent: false, skipped: "No customer has this number" };
+  if (cust.textOptOutAt) return { sent: false, skipped: stopNote(customerName(cust)) };
+  const thread = await threadFor(companyId, phone, { customerId });
+  if (thread.optOutAt && !thread.employeeId) return { sent: false, skipped: stopNote(formatPhone(phone)) };
+  const row = await addText(thread, { customerId, direction: "out", body: withoutSignInCode(body), status: "sending", source: "portal", sentById: null });
+  const sent = await deliver(cfg, row!, undefined, body);
+  return sent.status === "failed" ? { sent: false, skipped: sent.error ?? "Not sent" } : { sent: true };
 }
 
 /** A reply typed into a conversation: goes to that conversation's number, whoever's it is. */
@@ -519,13 +537,15 @@ async function drain(max: number) {
 /** Whether the provider is telling Crewdesk about a text it already has (its webhook and its list name the same text differently). */
 async function alreadyHave(companyId: string, phone: string, direction: "in" | "out", m: Inbound) {
   const fromHook = m.id.startsWith("evt:");
+  // A sign-in code Crewdesk sent is kept without its code, so that's what the provider's copy is matched against.
+  const kept = (direction === "out" ? withoutSignInCode(m.body) : m.body).slice(0, 2000);
   const near = sql`${customerTexts.createdAt} between ${new Date(+m.at - 180_000).toISOString()}::timestamptz and ${new Date(+m.at + 180_000).toISOString()}::timestamptz`;
   const otherKind = direction === "out"
     // A text Crewdesk sent itself (or one already noted): the provider reports those too.
     ? sql`true`
     : fromHook ? sql`${customerTexts.providerId} not like 'evt:%'` : sql`${customerTexts.providerId} like 'evt:%'`;
   const [row] = await db.select({ id: customerTexts.id }).from(customerTexts)
-    .where(and(eq(customerTexts.companyId, companyId), eq(customerTexts.phone, phone), eq(customerTexts.direction, direction), eq(customerTexts.body, m.body.slice(0, 2000)), near, otherKind)).limit(1);
+    .where(and(eq(customerTexts.companyId, companyId), eq(customerTexts.phone, phone), eq(customerTexts.direction, direction), eq(customerTexts.body, kept), near, otherKind)).limit(1);
   return !!row;
 }
 
@@ -549,7 +569,7 @@ export async function receiveText(companyId: string, m: Inbound, o: { history?: 
   }
   const fromHook = m.id.startsWith("evt:");
   const row = direction === "out"
-    ? await addText(thread, { direction: "out", body: m.body.slice(0, 2000), status: "sent", providerId: m.id, source: "talkroute", createdAt: m.at })
+    ? await addText(thread, { direction: "out", body: withoutSignInCode(m.body).slice(0, 2000), status: "sent", providerId: m.id, source: "talkroute", createdAt: m.at })
     : await addText(thread, { direction: "in", body: m.body.slice(0, 2000), status: "received", providerId: m.id, source: "office", createdAt: m.at, ...(o.history ? { readAt: new Date() } : {}) });
   if (!row) return null;
   // Its pictures: listed with it when the provider was asked, looked up when the provider called.

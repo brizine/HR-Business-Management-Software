@@ -232,6 +232,10 @@ export const VISIT_FILES_MAX = 40;
 export const PHOTO_LABELS = ["before", "after", "problem", "proof"] as const;
 export type PhotoLabel = (typeof PHOTO_LABELS)[number];
 export const PHOTO_LABEL_NAMES: Record<PhotoLabel, string> = { before: "Before", after: "After", problem: "Problem", proof: "Proof of service" };
+/** The photos a customer sees on a service summary: never a Problem photo, or one nobody labelled. */
+export const SUMMARY_PHOTO_LABELS = ["before", "after", "proof"] as const satisfies readonly PhotoLabel[];
+/** Picture types every browser shows (an iPhone's HEIC isn't one). */
+export const SUMMARY_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
 export const isPhotoLabel = (v: unknown): v is PhotoLabel => typeof v === "string" && (PHOTO_LABELS as readonly string[]).includes(v);
 export const isImageType = (t: string | null | undefined) => !!t && t.startsWith("image/");
 export const isVideoType = (t: string | null | undefined) => !!t && t.startsWith("video/");

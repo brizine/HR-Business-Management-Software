@@ -124,6 +124,11 @@ export const textingOptionsSchema = z.object({
    * on (the phone service or the carrier may already send one of its own).
    */
   stopReply: z.object({ enabled: z.boolean(), message: z.string().trim().max(320) }).refine((m) => !m.enabled || m.message.length > 0, "Write the STOP confirmation").optional(),
+  /**
+   * Whether a customer can have their portal sign-in code sent by text (to the mobile number on their account) as
+   * well as by email. Off until the office turns it on.
+   */
+  portalCodes: z.boolean().optional(),
 });
 export type TextingChoices = z.infer<typeof textingOptionsSchema>;
 /** The choices with every one filled in (what the server hands back). */
@@ -140,10 +145,23 @@ export const DEFAULT_TEXTING_CHOICES: TextingChoicesFilled = {
   offersNeedAgreement: false,
   offersInPortal: false,
   serviceTextsNeedAgreement: false,
+  portalCodes: false,
   stopReply: { enabled: false, message: "{{COMPANY_NAME}}: you're unsubscribed and won't get any more texts from us. Reply START to get them again." },
 };
 export const textingChoices = (o: TextingOptions | null | undefined): TextingChoicesFilled => ({ ...textingChoicesBase(o), serviceTextsNeedAgreement: o?.serviceTextsNeedAgreement ?? false, stopReply: o?.stopReply ?? DEFAULT_TEXTING_CHOICES.stopReply });
-const textingChoicesBase = (o: TextingOptions | null | undefined): TextingChoices => ({ autoReply: o?.autoReply ?? DEFAULT_TEXTING_CHOICES.autoReply, missedCall: o?.missedCall ?? DEFAULT_TEXTING_CHOICES.missedCall, offersNeedAgreement: o?.offersNeedAgreement ?? false, offersInPortal: o?.offersInPortal ?? false });
+const textingChoicesBase = (o: TextingOptions | null | undefined): TextingChoices => ({ autoReply: o?.autoReply ?? DEFAULT_TEXTING_CHOICES.autoReply, missedCall: o?.missedCall ?? DEFAULT_TEXTING_CHOICES.missedCall, offersNeedAgreement: o?.offersNeedAgreement ?? false, offersInPortal: o?.offersInPortal ?? false, portalCodes: o?.portalCodes ?? false });
+
+/** How long a portal sign-in code works, and how many a number can be sent by text in a day. */
+export const PORTAL_CODE_MINUTES = 15;
+export const PORTAL_TEXT_CODES_A_DAY = 5;
+/** The text that carries a portal sign-in code. */
+export const signInCodeText = (company: string, code: string) => `${code} is your ${company} sign-in code. It works for ${PORTAL_CODE_MINUTES} minutes. If you didn't ask for it, ignore this text.`;
+const SIGN_IN_CODE_RE = /^\d{6}( is your [\s\S]{1,160}? sign-in code\.)/;
+/**
+ * A sign-in code's text as Crewdesk keeps it: the same words without the code, so nobody reading the conversation
+ * can sign in with it. Any other text comes back as it is.
+ */
+export const withoutSignInCode = (body: string) => body.replace(SIGN_IN_CODE_RE, "••••••$1");
 
 /** A wall clock time in a time zone, as { day, minutes since midnight }. */
 export function clockIn(at: Date, timeZone: string): { day: TextDay; minutes: number } {

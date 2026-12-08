@@ -3,11 +3,11 @@ import Link from "next/link";
 import { useState } from "react";
 import { NOTIFY_BEFORE, type NotifyBefore } from "@crewdesk/shared";
 import { api } from "@/lib/api";
-import { longDate } from "@/components/portal";
+import { Chevron, longDate } from "@/components/portal";
 
 /** The services side of the customer portal: the next service, the Services page, reminders, a new email address, and which card pays for which property. */
 
-export type PortalService = { id: string; propertyId: string; state: "scheduled" | "waiting" | "done"; date: string | null; services: string[]; timing: string | null; round: string | null };
+export type PortalService = { id: string; propertyId: string; state: "scheduled" | "waiting" | "done"; date: string | null; services: string[]; timing: string | null; round: string | null; /** A finished one: how many photos it has to show. */ photos?: number };
 export type PortalProgram = {
   id: string; name: string; season: string | null; state: "active" | "paused" | "next_season";
   rounds: { name: string; timing: string | null; state: "done" | "scheduled" | "coming" | "missed" | "skipped" | "next_season"; date: string | null }[];
@@ -121,7 +121,13 @@ export function PropertyServices({ p, only }: { p: PortalProperty; /** One prope
         <>
           <ul className="pt-list">
             {past.map((s) => (
-              <li key={s.id} className="pt-row static"><span>{serviceText(s)}</span><span className="pt-right pt-muted">{s.date ? longDate(s.date) : ""}</span></li>
+              <li key={s.id}>
+                {/* Opens what was done, what was applied and its photos. */}
+                <Link href={`/portal/services/${s.id}`} className="pt-row" data-done={s.id}>
+                  <span><strong>{serviceText(s)}</strong><span className="pt-muted block">{s.date ? longDate(s.date) : ""}{s.photos ? ` · ${s.photos} photo${s.photos === 1 ? "" : "s"}` : ""}</span></span>
+                  <Chevron />
+                </Link>
+              </li>
             ))}
           </ul>
           {p.past.length > past.length && <button className="pt-link" onClick={() => setAll(true)}>Show all {p.past.length}</button>}

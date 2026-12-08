@@ -6,7 +6,8 @@ import { db } from "../db";
 import { automations, companies, customers, reviewRequests, serviceTypes, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
-import { messageOptions, serviceSummary } from "../lib/serviceSummary";
+import { messageOptions, serviceSummary, summaryPhoto } from "../lib/serviceSummary";
+import { sendStored } from "../lib/attachments";
 import { ensureSystemAutomations } from "../lib/systemAutomations";
 import { localDate } from "../lib/tz";
 
@@ -87,6 +88,12 @@ export const publicServiceRoutes: FastifyPluginAsync = async (app) => {
     const s = await serviceSummary(req.params.token);
     if (!s) throw new HttpError(404, "This service summary isn't available. Call us if you need a copy.");
     return s;
+  });
+  /** One of the summary's photos (only the ones the summary lists). */
+  app.get<{ Params: { token: string; fileId: string } }>("/:token/photos/:fileId", async (req, reply) => {
+    const f = await summaryPhoto({ token: req.params.token }, req.params.fileId);
+    if (!f) throw new HttpError(404, "Photo not found");
+    return sendStored(reply, f, false);
   });
 };
 

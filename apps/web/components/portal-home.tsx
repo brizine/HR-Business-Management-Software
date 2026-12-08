@@ -2,11 +2,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { formatMoney, formatPhone, type NotifyBefore } from "@crewdesk/shared";
+import { formatMoney, formatPhone, formatPhoneTyping, type NotifyBefore } from "@crewdesk/shared";
 import { API_URL, ApiError, api } from "@/lib/api";
 import { PortalPaymentMethods, type SavedMethod } from "@/components/payment-methods";
-import { PortalFrame, SignOut, StaffBanner, StatusPill, StripePay, longDate, methodText, portalApi, type OfferedMethod, type PortalCompany, type PortalPayment, type PortalPayments } from "@/components/portal";
+import { Chevron, PortalFrame, SignOut, StaffBanner, StatusPill, StripePay, longDate, methodText, portalApi, type OfferedMethod, type PortalCompany, type PortalPayment, type PortalPayments } from "@/components/portal";
 import { EmailChange, NextServiceCard, PortalNav, PropertyCards, RemindersCard, type PortalService } from "@/components/portal-services";
+
+type Access = { gateCode: string | null; pets: string | null; accessNotes: string | null };
 
 /** The portal's own pages, one for each menu: what's next and what's owed, everything about money, and their details. (Services has its own page.) */
 export type PortalView = "home" | "billing" | "account";
@@ -15,11 +17,11 @@ type Me = {
   company: PortalCompany; payments: { enabled: boolean; testMode?: boolean; autopayWording?: string };
   /** Offers by text: whether the office wants customers asked here, and the words they agree to. */
   texts?: { askOffers: boolean; offersWording: string; serviceWording?: string };
-  /** servicesOnly: a tenant's sign-in. Services, and nothing about money. */
-  viewer: { email: string; staff: boolean; servicesOnly?: boolean };
+  /** servicesOnly: a tenant's sign-in. Services, and nothing about money. phone: set (and email blank) when they signed in with a code by text. */
+  viewer: { email: string; phone?: string | null; staff: boolean; servicesOnly?: boolean };
   /** The next service across their properties. */
   nextService?: (PortalService & { address: string }) | null;
-  customers: { id: string; number: number; name: string; servicesOnly?: boolean; notifyBefore?: NotifyBefore; textOffers?: { on: boolean; number: string | null; stopped: boolean }; email: string | null; phone: string | null; billing: { street: string | null; city: string | null; state: string | null; zip: string | null }; balanceCents: number; overdueCents: number; creditCents: number; prepaidCents: number; properties: { id: string; address: string; role?: "bill_to" | "resident"; paymentMethodId?: string | null }[]; autopay: boolean; paymentMethods: SavedMethod[] }[];
+  customers: { id: string; number: number; name: string; servicesOnly?: boolean; notifyBefore?: NotifyBefore; textOffers?: { on: boolean; number: string | null; stopped: boolean }; email: string | null; phone: string | null; billing: { street: string | null; city: string | null; state: string | null; zip: string | null }; balanceCents: number; overdueCents: number; creditCents: number; prepaidCents: number; properties: { id: string; address: string; role?: "bill_to" | "resident"; paymentMethodId?: string | null; /** How the technician gets in, and what's in the yard. */ access?: Access }[]; autopay: boolean; paymentMethods: SavedMethod[] }[];
   invoices: { id: string; number: number; customerId: string; status: string; issueDate: string; dueDate: string; totalCents: number; paidCents: number; balanceCents: number; pendingCents: number; overdue: boolean; serviceAddress: string | null; methodIds?: string[] }[];
   /** Cards and bank accounts on file, by label: an invoice's `methodIds` says which it can be paid with. */
   savedMethods?: OfferedMethod[];
@@ -34,7 +36,7 @@ type Me = {
 export function PortalPage({ view }: { view: PortalView }) {
   const c = useSearchParams().get("c");
   const [me, setMe] = useState<Me | null>(null);
-  const [signedOut, setSignedOut] = useState<{ company: PortalCompany } | null>(null);
+  const [signedOut, setSignedOut] = useState<{ company: PortalCompany; signIn?: { text: boolean } } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -49,34 +51,62 @@ export function PortalPage({ view }: { view: PortalView }) {
   useEffect(() => { load(); }, [load]);
 
   if (error) return <PortalFrame company={null}><div className="pt-card"><p className="pt-note bad">{error}</p></div></PortalFrame>;
-  if (signedOut) return <PortalFrame company={signedOut.company}><SignIn company={signedOut.company} onIn={load} /></PortalFrame>;
+  if (signedOut) return <PortalFrame company={signedOut.company}><SignIn company={signedOut.company} byText={!!signedOut.signIn?.text} onIn={load} /></PortalFrame>;
   if (!me) return <PortalFrame company={null}><p className="pt-muted">Loading…</p></PortalFrame>;
   return <Signed me={me} view={view} reload={load} />;
 }
 
-function SignIn({ company, onIn }: { company: PortalCompany; onIn: () => void }) {
+/** The sign-in box: a 6-digit code by email, or by text to the mobile number on their account when the office allows that. */
+function SignIn({ company, byText, onIn }: { company: PortalCompany; byText: boolean; onIn: () => void }) {
+  const [how, setHow] = useState<"email" | "text">("email");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
-  const [step, setStep] = useState<"email" | "code">("email");
+  const [step, setStep] = useState<"start" | "code">("start");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const go = async (fn: () => Promise<void>) => { setBusy(true); setError(null); try { await fn(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } };
+  const text = byText && how === "text";
+  // The code is asked for, and checked, against the one they chose.
+  const to = text ? { phone } : { email };
+  const pick = (h: "email" | "text") => { setHow(h); setError(null); setStep("start"); setCode(""); };
 
   return (
     <div className="pt-card pt-signin">
       <h1 className="pt-h1">Your Account</h1>
-      {step === "email" ? (
-        <form onSubmit={(e) => { e.preventDefault(); go(async () => { await api("/portal/start", { body: { email, companyId: company.id } }); setStep("code"); }); }}>
-          <p className="pt-muted">See your services and pay your bills. Enter the email address {company.name} has for you (the one your invoices or service notices go to). We&apos;ll email you a code; there&apos;s no password to remember.</p>
-          <label className="pt-field">Email<input type="email" inputMode="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus /></label>
-          <button className="pt-btn primary big" disabled={busy}>{busy ? "Sending…" : "Email me a code"}</button>
+      {step === "start" ? (
+        <form onSubmit={(e) => { e.preventDefault(); go(async () => { await api("/portal/start", { body: { ...to, companyId: company.id } }); setStep("code"); }); }}>
+          {byText && (
+            <div className="pt-how" role="group" aria-label="How to get your code">
+              <button type="button" aria-pressed={how === "email"} onClick={() => pick("email")}>Email</button>
+              <button type="button" aria-pressed={how === "text"} onClick={() => pick("text")}>Text message</button>
+            </div>
+          )}
+          {text ? (
+            <>
+              <p className="pt-muted">See your services and pay your bills. Enter the mobile number {company.name} has for you. We&apos;ll text you a code; there&apos;s no password to remember.</p>
+              <label className="pt-field">Mobile number<input type="tel" inputMode="tel" autoComplete="tel-national" required value={phone} onChange={(e) => setPhone(formatPhoneTyping(e.target.value))} placeholder="(405) 555-0123" /></label>
+              <button className="pt-btn primary big" disabled={busy}>{busy ? "Sending…" : "Text me a code"}</button>
+              <p className="pt-muted small">One text with your code, each time you ask. Message and data rates may apply.</p>
+            </>
+          ) : (
+            <>
+              <p className="pt-muted">See your services and pay your bills. Enter the email address {company.name} has for you (the one your invoices or service notices go to). We&apos;ll email you a code; there&apos;s no password to remember.</p>
+              <label className="pt-field">Email<input type="email" inputMode="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus /></label>
+              <button className="pt-btn primary big" disabled={busy}>{busy ? "Sending…" : "Email me a code"}</button>
+            </>
+          )}
         </form>
       ) : (
-        <form onSubmit={(e) => { e.preventDefault(); go(async () => { await api("/portal/verify", { body: { email, code, companyId: company.id } }); onIn(); }); }}>
-          <p className="pt-muted">If <strong>{email}</strong> is on an account with us, a 6-digit code is on its way. It works for 15 minutes. (You can also just click the link in that email.)</p>
+        <form onSubmit={(e) => { e.preventDefault(); go(async () => { await api("/portal/verify", { body: { ...to, code, companyId: company.id } }); onIn(); }); }}>
+          {text
+            ? <p className="pt-muted">If <strong>{phone}</strong> is the mobile number on an account with us, a 6-digit code is on its way by text. It works for 15 minutes.</p>
+            : <p className="pt-muted">If <strong>{email}</strong> is on an account with us, a 6-digit code is on its way. It works for 15 minutes. (You can also just click the link in that email.)</p>}
           <label className="pt-field">Code<input inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} autoFocus className="pt-code" /></label>
           <button className="pt-btn primary big" disabled={busy || code.length !== 6}>{busy ? "Checking…" : "Sign in"}</button>
-          <p className="pt-muted small">No email after a minute? Check your spam folder, or <button type="button" className="pt-link" onClick={() => { setStep("email"); setCode(""); }}>try another address</button>. If none of yours work, call us and we&apos;ll add it to your account.</p>
+          {text
+            ? <p className="pt-muted small">No text after a minute? <button type="button" className="pt-link" onClick={() => { setStep("start"); setCode(""); }}>Try the number again</button>, or <button type="button" className="pt-link" onClick={() => pick("email")}>use your email instead</button>. A number that replied STOP to our texts doesn&apos;t get one.</p>
+            : <p className="pt-muted small">No email after a minute? Check your spam folder, or <button type="button" className="pt-link" onClick={() => { setStep("start"); setCode(""); }}>try another address</button>. If none of yours work, call us and we&apos;ll add it to your account.</p>}
         </form>
       )}
       {error && <p className="pt-note bad" role="alert">{error}</p>}
@@ -99,7 +129,7 @@ function Signed({ me, view, reload }: { me: Me; view: PortalView; reload: () => 
   return (
     <PortalFrame company={me.company} question={tenant || view === "account" ? "Questions about a service?" : undefined}
       nav={<PortalNav here={view} billing={!tenant} />}
-      right={<div className="pt-who">{!staff && <span className="pt-muted">{me.viewer.email}</span>}<SignOut staff={staff} /></div>}>
+      right={<div className="pt-who">{!staff && <span className="pt-muted">{me.viewer.email || me.viewer.phone}</span>}<SignOut staff={staff} /></div>}>
       {staff && <StaffBanner name={me.customers[0]?.name ?? "this customer"} />}
       {view === "home" && <HomeView me={me} reload={reload} />}
       {view === "billing" && <BillingView me={me} reload={reload} />}
@@ -187,13 +217,11 @@ function HomeView({ me, reload }: { me: Me; reload: () => void }) {
         {payers.length > 0 && (
           <li><Link href="/portal/billing#payments" className="pt-row"><span><strong>Receipts and past invoices</strong><span className="pt-muted block">What you&apos;ve paid, with a receipt for each payment</span></span><Chevron /></Link></li>
         )}
-        <li><Link href="/portal/account" className="pt-row"><span><strong>Update your details</strong><span className="pt-muted block">Phone, email, billing address and visit reminders</span></span><Chevron /></Link></li>
+        <li><Link href="/portal/account" className="pt-row"><span><strong>Update your details</strong><span className="pt-muted block">Phone, email, gate code and pets, visit reminders</span></span><Chevron /></Link></li>
       </ul>
     </>
   );
 }
-
-const Chevron = () => <svg className="pt-chev" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
 /** Billing: every invoice, estimates, level billing, prepayments, cards and automatic payments, and what's been paid. */
 function BillingView({ me, reload }: { me: Me; reload: () => void }) {
@@ -269,19 +297,67 @@ function AccountView({ me, reload }: { me: Me; reload: () => void }) {
       <h1 className="pt-h1">Your Account</h1>
       {!staff && (
         <div className="pt-card pt-signed" data-signed-in>
-          <div><div className="pt-label">Signed in as</div><div className="pt-signed-email">{me.viewer.email}</div></div>
+          <div><div className="pt-label">Signed in as</div><div className="pt-signed-email">{me.viewer.email || me.viewer.phone}</div></div>
           <SignOut staff={false} button />
         </div>
       )}
       {me.customers.map((cust) => (
         <section key={cust.id} className="pt-section">
           {many && <h2 className="pt-h2 pt-address">{cust.name} · account #{cust.number}</h2>}
-          <Details cust={cust} staff={staff} onSaved={reload} />
+          <Details cust={cust} staff={staff} byText={!!me.viewer.phone} onSaved={reload} />
+          {cust.properties.map((p) => <AccessCard key={p.id} p={p} staff={staff} onSaved={reload} />)}
           <RemindersCard cust={cust} staff={staff} onSaved={reload} textWording={me.texts?.serviceWording} />
           {me.texts?.askOffers && cust.textOffers && (cust.textOffers.number || cust.textOffers.on) && <TextOffers cust={cust} wording={me.texts.offersWording} staff={staff} onSaved={reload} />}
         </section>
       ))}
     </>
+  );
+}
+
+/**
+ * How the technician gets onto one property: the gate code, pets, and anything else to know. Whoever pays for it or
+ * lives there keeps it right; the crew reads it on the stop, and the office is told what changed.
+ */
+function AccessCard({ p, staff, onSaved }: { p: Cust["properties"][number]; staff: boolean; onSaved: () => void }) {
+  // What was just saved shows at once; the page's own copy takes over when it has caught up.
+  const [kept, setKept] = useState<Access | null>(null);
+  useEffect(() => setKept(null), [p.access?.gateCode, p.access?.pets, p.access?.accessNotes]);
+  const a: Access = kept ?? p.access ?? { gateCode: null, pets: null, accessNotes: null };
+  const [editing, setEditing] = useState(false);
+  const [f, setF] = useState({ gateCode: a.gateCode ?? "", pets: a.pets ?? "", accessNotes: a.accessNotes ?? "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const open = () => { setF({ gateCode: a.gateCode ?? "", pets: a.pets ?? "", accessNotes: a.accessNotes ?? "" }); setSaved(false); setError(null); setEditing(true); };
+  return (
+    <div className="pt-card" data-access={p.id}>
+      <div className="pt-row static" style={{ padding: 0 }}>
+        <h2 className="pt-h2" style={{ margin: 0 }}>Gate, Pets and Access</h2>
+        {!staff && !editing && <button className="pt-link" onClick={open}>Edit</button>}
+      </div>
+      <p className="pt-muted" style={{ margin: "2px 0 10px" }}>{p.address}</p>
+      {editing ? (
+        <form onSubmit={async (e) => {
+          e.preventDefault(); setBusy(true); setError(null);
+          try { const r = await api<{ access: Access }>(`/portal/properties/${p.id}/access`, { method: "PUT", body: f }); setKept(r.access); setEditing(false); setSaved(true); onSaved(); } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
+        }}>
+          <label className="pt-field">Gate code<input value={f.gateCode} maxLength={60} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => setF({ ...f, gateCode: e.target.value })} placeholder="Leave blank if there isn't one" /></label>
+          <label className="pt-field">Pets<input value={f.pets} maxLength={200} autoComplete="off" onChange={(e) => setF({ ...f, pets: e.target.value })} placeholder="Two dogs in the back yard" /></label>
+          <label className="pt-field">Anything else we should know to get in
+            <textarea rows={3} maxLength={2000} value={f.accessNotes} onChange={(e) => setF({ ...f, accessNotes: e.target.value })} placeholder="The side gate sticks. Please latch it when you leave." />
+          </label>
+          <div className="pt-actions"><button className="pt-btn primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button><button type="button" className="pt-btn" onClick={() => setEditing(false)}>Cancel</button></div>
+          {error && <p className="pt-note bad" role="alert">{error}</p>}
+        </form>
+      ) : (
+        <dl className="pt-facts">
+          <dt>Gate code</dt><dd>{a.gateCode ?? <span className="pt-muted">None on file</span>}</dd>
+          <dt>Pets</dt><dd>{a.pets ?? <span className="pt-muted">None on file</span>}</dd>
+          <dt>Getting in</dt><dd style={{ whiteSpace: "pre-wrap" }}>{a.accessNotes ?? <span className="pt-muted">Nothing on file</span>}</dd>
+        </dl>
+      )}
+      {saved && !editing && <p className="pt-note" role="status">Saved. Our technician will see it at your next visit.</p>}
+    </div>
   );
 }
 
@@ -437,7 +513,7 @@ function Prepayments({ me, customerId, staff, onPaid }: { me: Me; customerId: st
   );
 }
 
-function Details({ cust, staff, onSaved }: { cust: Me["customers"][number]; staff: boolean; onSaved: () => void }) {
+function Details({ cust, staff, byText, onSaved }: { cust: Me["customers"][number]; staff: boolean; /** Signed in with a code by text: a new email address needs an email sign-in. */ byText: boolean; onSaved: () => void }) {
   const [editing, setEditing] = useState(false);
   const [f, setF] = useState({ phone: cust.phone ?? "", billingStreet: cust.billing.street ?? "", billingCity: cust.billing.city ?? "", billingState: cust.billing.state ?? "OK", billingZip: cust.billing.zip ?? "" });
   const [error, setError] = useState<string | null>(null);
@@ -469,7 +545,8 @@ function Details({ cust, staff, onSaved }: { cust: Me["customers"][number]; staf
         </form>
       ) : (
         <dl className="pt-facts">
-          <dt>Email</dt><dd>{cust.email ?? "—"}{!staff && cust.email && !newEmail && <> <button className="pt-link" onClick={() => { setNewEmail(true); setEmailNote(null); }}>Change</button></>}</dd>
+          <dt>Email</dt><dd>{cust.email ?? "—"}{!staff && !byText && cust.email && !newEmail && <> <button className="pt-link" onClick={() => { setNewEmail(true); setEmailNote(null); }}>Change</button></>}
+            {!staff && byText && <span className="pt-muted small block">To change it, sign in with your email, or call us.</span>}</dd>
           <dt>Phone</dt><dd>{cust.phone ? formatPhone(cust.phone) : "—"}</dd>
           <dt>Billing address</dt><dd>{addr || "Same as your service address"}</dd>
           {cust.properties.length > 0 && <><dt>{cust.properties.length === 1 ? "Service address" : "Service addresses"}</dt><dd>{cust.properties.map((p) => <div key={p.id}>{p.address}</div>)}</dd></>}

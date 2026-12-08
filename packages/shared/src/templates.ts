@@ -505,11 +505,13 @@ export const visitMessageOptionsSchema = z.object({
   summaryProducts: z.boolean().default(true),
   /** The service summary page shows what the crew wrote when they finished. */
   summaryNotes: z.boolean().default(false),
+  /** The service summary shows the work order's photos labelled Before, After or Proof of service (never Problem ones, or ones with no label). */
+  summaryPhotos: z.boolean().default(true),
   /** Review requests go only after these services (none picked: after any service). */
   reviewServiceIds: z.array(z.string().uuid()).max(300).default([]),
 });
 export type VisitMessageOptions = z.infer<typeof visitMessageOptionsSchema>;
-export const DEFAULT_VISIT_MESSAGE_OPTIONS: VisitMessageOptions = { arrivalFromRoute: false, summaryProducts: true, summaryNotes: false, reviewServiceIds: [] };
+export const DEFAULT_VISIT_MESSAGE_OPTIONS: VisitMessageOptions = { arrivalFromRoute: false, summaryProducts: true, summaryNotes: false, summaryPhotos: true, reviewServiceIds: [] };
 export const visitMessageOptions = (o: Partial<VisitMessageOptions> | null | undefined): VisitMessageOptions => ({ ...DEFAULT_VISIT_MESSAGE_OPTIONS, ...(o ?? {}) });
 
 /** A review request's season: the calendar year of the day it's asked, in the company's time zone. One request per customer per season. */
@@ -521,4 +523,6 @@ export interface ServiceSummary {
   completedOn: string; /** "2:35 PM", in the company's time zone. */ completedTime: string | null; address: string; title: string; services: string[];
   by: string | null; products: { name: string; area: string | null; targets: string | null }[] | null; notes: string | null;
   next: { date: string; title: string } | null;
+  /** The photos a customer may see: the ones labelled Before, After or Proof of service, when the office shows photos. */
+  photos: { id: string; label: "before" | "after" | "proof"; caption: string | null }[];
 }

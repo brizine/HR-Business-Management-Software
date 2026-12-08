@@ -308,7 +308,8 @@ export function StripePay({ payable, dueCents, payments, start, confirm, onConfi
 /** Calls for the portal (cookie sign-in). */
 export const portalApi = {
   me: () => api<any>("/portal/me"),
-  company: (c: string | null) => api<{ company: PortalCompany; payments: PortalPayments }>(`/portal/company${c ? `?c=${encodeURIComponent(c)}` : ""}`),
+  /** signIn.text: the office lets customers have their sign-in code by text as well as by email. */
+  company: (c: string | null) => api<{ company: PortalCompany; payments: PortalPayments; signIn?: { text: boolean } }>(`/portal/company${c ? `?c=${encodeURIComponent(c)}` : ""}`),
   invoice: (id: string) => api<{ company: PortalCompany; payments: PortalPayments; viewer: { email: string; staff: boolean }; invoice: PortalInvoice }>(`/portal/invoices/${id}`),
 };
 
@@ -319,6 +320,9 @@ export function SignOut({ staff, button }: { staff: boolean; /** As a button (th
     </button>
   );
 }
+
+/** The arrow at the end of a row that opens something. */
+export const Chevron = () => <svg className="pt-chev" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
 export function StaffBanner({ name }: { name: string }) {
   return <div className="pt-staff">You&apos;re viewing <strong>{name}</strong>&apos;s portal as staff. It&apos;s read-only: paying and changing details are turned off.</div>;

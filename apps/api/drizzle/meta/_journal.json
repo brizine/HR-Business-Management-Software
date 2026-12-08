@@ -1282,6 +1282,13 @@
       "when": 1796703413721,
       "tag": "0182_job_designs",
       "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1796756615923,
+      "tag": "0183_portal_text_codes",
+      "breakpoints": true
     }
   ]
 }

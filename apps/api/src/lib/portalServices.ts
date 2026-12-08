@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { formatAddress, roundMissed, roundTiming } from "@crewdesk/shared";
 import { db } from "../db";
+import { summaryPhotoCounts } from "./serviceSummary";
 import { customerCredits, customerPaymentMethods, invoices, prepayments, properties, propertyAssignments, visitLines, visits } from "../db/schema";
 
 /**
@@ -56,6 +57,8 @@ export type PortalService = {
   /** scheduled: has a day; waiting: to be scheduled (with the window it's due in, when it has one); done. */
   state: "scheduled" | "waiting" | "done";
   date: string | null; services: string[];
+  /** For a finished one: how many photos its summary shows. */
+  photos?: number;
   /** For one still to be scheduled: roughly when ("Mar to Apr"), from its window. */
   timing: string | null;
   /** The program round it is, when it's one. */
@@ -71,6 +74,20 @@ export type PortalProperty = {
 };
 
 const PAST_LIMIT = 40;
+
+/** What someone may see at a property: from the day they came onto it; the bill-to also sees everything billed to them. */
+const maySee = (place: PortalPlace, customerIds: string[], v: { date: string | null; customerId: string }) =>
+  !v.date || v.date >= place.startDate || (place.role === "bill_to" && customerIds.includes(v.customerId));
+
+/** A finished service one of these customers may open (the same rule as the Services page's own list). Null when they may not. */
+export async function portalVisit(companyId: string, customerIds: string[], visitId: string): Promise<{ id: string; propertyId: string } | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(visitId)) return null;
+  const [v] = await db.select({ id: visits.id, propertyId: visits.propertyId, customerId: visits.customerId, date: visits.date }).from(visits)
+    .where(and(eq(visits.id, visitId), eq(visits.companyId, companyId), eq(visits.status, "completed")));
+  if (!v?.propertyId || !v.date) return null;
+  const place = (await portalPlaces(companyId, customerIds)).find((p) => p.propertyId === v.propertyId);
+  return place && maySee(place, customerIds, v) ? { id: v.id, propertyId: v.propertyId } : null;
+}
 
 /** Everything on the Services page, property by property. */
 export async function portalServices(companyId: string, customerIds: string[], today: string): Promise<PortalProperty[]> {
@@ -93,11 +110,13 @@ export async function portalServices(companyId: string, customerIds: string[], t
   const roundName = new Map<string, string>();
   for (const e of enrolled) for (const r of e.rounds) roundName.set(`${e.id}:${r.roundId}`, r.name);
 
+  const photos = await summaryPhotoCounts(companyId, rows.filter((v) => v.status === "completed").map((v) => v.id));
+
   return places.map((place) => {
-    // What they may see there: from the day they came onto the property; the bill-to also sees everything billed to them.
-    const mine = rows.filter((v) => v.propertyId === place.propertyId && (!v.date || v.date >= place.startDate || (place.role === "bill_to" && customerIds.includes(v.customerId))));
+    const mine = rows.filter((v) => v.propertyId === place.propertyId && maySee(place, customerIds, v));
     const view = (v: (typeof rows)[number], state: PortalService["state"]): PortalService => ({
       id: v.id, propertyId: place.propertyId, state, date: state === "waiting" ? null : v.date,
+      ...(state === "done" && photos.get(v.id) ? { photos: photos.get(v.id) } : {}),
       services: said.get(v.id)?.length ? said.get(v.id)! : [v.title],
       timing: state === "waiting" ? roundTiming(v.releaseOn, v.dueBy) : null,
       round: v.propertyPackageId && v.packageRoundId ? roundName.get(`${v.propertyPackageId}:${v.packageRoundId}`) ?? null : null,

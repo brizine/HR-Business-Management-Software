@@ -4,7 +4,7 @@ import { ApiError, api } from "@/lib/api";
 import { PortalFrame, SignOut, StaffBanner, type PortalCompany } from "@/components/portal";
 import { PortalNav, PropertyServices, RequestService, type PortalProperty, type PortalRequestInfo } from "@/components/portal-services";
 
-type Services = { company: PortalCompany; viewer: { email: string; staff: boolean; servicesOnly: boolean }; today: string; properties: PortalProperty[]; request?: PortalRequestInfo };
+type Services = { company: PortalCompany; viewer: { email: string; phone?: string | null; staff: boolean; servicesOnly: boolean }; today: string; properties: PortalProperty[]; request?: PortalRequestInfo };
 
 /** The portal's Services page: what's coming, the program and its rounds, and what's been done, property by property. */
 export default function PortalServicesPage() {
@@ -23,7 +23,7 @@ export default function PortalServicesPage() {
   const staff = data.viewer.staff;
   return (
     <PortalFrame company={data.company} question="Questions about a service?" nav={<PortalNav here="services" billing={!data.viewer.servicesOnly} />}
-      right={<div className="pt-who">{!staff && <span className="pt-muted">{data.viewer.email}</span>}<SignOut staff={staff} /></div>}>
+      right={<div className="pt-who">{!staff && <span className="pt-muted">{data.viewer.email || data.viewer.phone}</span>}<SignOut staff={staff} /></div>}>
       {staff && <StaffBanner name="this customer" />}
       <h1 className="pt-h1">Your Services</h1>
       {data.properties.length

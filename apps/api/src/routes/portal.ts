@@ -1,11 +1,11 @@
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { randomInt } from "node:crypto";
-import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { NOTIFY_BEFORE, PORTAL_REQUESTS_A_DAY, PORTAL_REQUEST_PHOTOS, WEBSITE_SERVICES, autopayWording, customerName, formatAddress, formatPhone, invoiceBalance, isAutopayPreference, isInactive, isOverdue, portalRequestSchema, portalRequestStateWords, textOffersWording, textServiceWording, textingChoices, websiteKindWords } from "@crewdesk/shared";
+import { NOTIFY_BEFORE, PORTAL_CODE_MINUTES, PORTAL_REQUESTS_A_DAY, PORTAL_REQUEST_PHOTOS, PORTAL_TEXT_CODES_A_DAY, WEBSITE_SERVICES, autopayWording, customerName, formatAddress, formatPhone, invoiceBalance, isAutopayPreference, isInactive, isOverdue, portalRequestSchema, portalRequestStateWords, propertyAccessSchema, signInCodeText, textOffersWording, textServiceWording, textingChoices, toE164, websiteKindWords } from "@crewdesk/shared";
 import { db } from "../db";
 import { billingSettings } from "../lib/invoices";
-import { companies, creditApplications, customerContacts, customerCredits, customerNotes, customerPaymentMethods, customers, employees, estimates, invoiceLines, invoicePayments, invoices, paymentRefunds, portalCodes, prepayments, properties, propertyAssignments, websiteRequests } from "../db/schema";
+import { companies, creditApplications, customerContacts, customerCredits, customerNotes, customerPaymentMethods, customerTexts, customers, employees, estimates, invoiceLines, invoicePayments, invoices, paymentRefunds, portalCodes, prepayments, properties, propertyAssignments, websiteRequests } from "../db/schema";
 import { billToOf, finishSetup, makeDefault, methodView, offeredMethods, offeredView, removeMethod, setAutopay, setPropertyPayment, startSetup } from "../lib/paymentMethods";
 import { authenticate, requireRole, WEB_CLIENT_HEADER, type AuthUser } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
@@ -17,12 +17,14 @@ import { invoicePdf } from "../lib/invoicePdf";
 import { queueBillingSync, syncCustomer } from "../lib/billingSync";
 import { MAX_INVOICES_PER_PAYMENT, recordPaymentIntent, startAccountPayment, startInvoicePayment, startPrepaymentPayment, stripeConfig, type SaveChoice } from "../lib/stripe";
 import { deviceOf } from "../lib/consents";
-import { offersFollowNumber, setTextOffers, setTextService, textNumberFor, textServiceWordingFor } from "../lib/texting";
+import { offersFollowNumber, sendSignInCode, setTextOffers, setTextService, textNumberFor, textServiceWordingFor } from "../lib/texting";
 import { cashLeft, nextPrepaymentNumber } from "../lib/prepayments";
 import { prepaymentView } from "./prepayments";
 import { companyForPdf, pdfInvoice, sendPdf } from "./invoices";
 import { statementFile } from "../lib/statements";
-import { nextService, portalPlaces, portalServices, servicesOnly } from "../lib/portalServices";
+import { nextService, portalPlaces, portalServices, portalVisit, servicesOnly } from "../lib/portalServices";
+import { summaryPhoto, visitSummary } from "../lib/serviceSummary";
+import { sendStored } from "../lib/attachments";
 import { receiptFile } from "../lib/receiptPdf";
 import { notify, staffWithRole } from "../lib/notify";
 import { addRequestPhoto, lastServiceAt, priceAt, requestOptions, requestState, requestableServices, straightToWaitlist, workOrderFromRequest } from "../lib/portalRequests";
@@ -40,12 +42,14 @@ import { serviceTypes, visits } from "../db/schema";
 export const PORTAL_COOKIE = "crewdesk_portal";
 const PORTAL_DAYS = 30;
 const STAFF_VIEW_MINUTES = 60;
-const CODE_MINUTES = 15;
+const CODE_MINUTES = PORTAL_CODE_MINUTES;
 const MAX_TRIES = 5;
 
 const limited = { config: { rateLimit: { max: Number(process.env.AUTH_RATE_LIMIT ?? 20), timeWindow: "15 minutes" } } };
 const uuidRe = /^[0-9a-f-]{36}$/i;
 const emailSchema = z.string().trim().toLowerCase().email("Enter the email address we send your invoices to").max(200);
+/** A mobile number as it's typed, kept as +1XXXXXXXXXX. */
+const phoneSchema = z.string().trim().max(40).transform((s, ctx) => { const n = toE164(s); if (!n) { ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Enter your 10-digit mobile number" }); return z.NEVER; } return n; });
 const codeHash = (companyId: string, email: string, code: string) => sha256(`portal-code:${companyId}:${email}:${code}`);
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -71,14 +75,31 @@ async function customerIdsFor(companyId: string, email: string) {
   return [...new Set([...direct, ...contacts].map((r) => r.id))];
 }
 
-interface Viewer { companyId: string; email: string; customerIds: string[]; staff: string | null }
+const digits10 = (col: unknown) => sql`right(regexp_replace(coalesce(${col}, ''), '\\D', '', 'g'), 10)`;
+/** Customers this mobile number may see: the ones it's on, as their phone or their other phone. */
+async function customerIdsForPhone(companyId: string, e164: string) {
+  const ten = e164.replace(/\D/g, "").slice(-10);
+  if (ten.length < 10) return [];
+  const rows = await db.select({ id: customers.id }).from(customers)
+    .where(and(eq(customers.companyId, companyId), or(sql`${digits10(customers.phone)} = ${ten}`, sql`${digits10(customers.altPhone)} = ${ten}`))).orderBy(asc(customers.number));
+  return rows.map((r) => r.id);
+}
+
+/** Whether customers can have their sign-in code by text: texting is connected and the office turned it on. */
+const textSignIn = (c: Pick<typeof companies.$inferSelect, "texting" | "textingKey" | "textingOptions">) => !!(c.texting && c.textingKey) && textingChoices(c.textingOptions).portalCodes === true;
+
+/** email: the address they signed in with ("" when it was a code by text, and then `phone` is that number). */
+interface Viewer { companyId: string; email: string; phone: string | null; customerIds: string[]; staff: string | null }
+/** Who is signed in, as the pages are told. */
+const signedInAs = (v: Viewer) => ({ email: v.email, phone: v.phone ? formatPhone(v.phone) : null, staff: !!v.staff });
 
 function setPortalCookie(reply: FastifyReply, token: string, maxAge: number) {
   reply.setCookie(PORTAL_COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge });
 }
 
-function signIn(app: FastifyInstance, reply: FastifyReply, companyId: string, email: string) {
-  const token = app.jwt.sign({ sub: email, companyId, role: "employee", purpose: "portal" }, { expiresIn: `${PORTAL_DAYS}d` });
+function signIn(app: FastifyInstance, reply: FastifyReply, companyId: string, who: { email: string } | { phone: string }) {
+  const claims = "phone" in who ? { sub: who.phone, phone: who.phone } : { sub: who.email };
+  const token = app.jwt.sign({ ...claims, companyId, role: "employee", purpose: "portal" }, { expiresIn: `${PORTAL_DAYS}d` });
   setPortalCookie(reply, token, PORTAL_DAYS * 86400);
 }
 
@@ -96,11 +117,17 @@ async function viewer(app: FastifyInstance, req: FastifyRequest): Promise<Viewer
     if (!e || e.companyId !== claims.companyId || isInactive(e.status)) throw new HttpError(401, "Please open the portal again from Crewdesk");
     const [c] = await db.select({ id: customers.id }).from(customers).where(and(eq(customers.id, claims.cust ?? ""), eq(customers.companyId, claims.companyId)));
     if (!c) throw new HttpError(404, "That customer no longer exists");
-    return { companyId: claims.companyId, email: claims.sub, customerIds: [c.id], staff: e.id };
+    return { companyId: claims.companyId, email: claims.sub, phone: null, customerIds: [c.id], staff: e.id };
+  }
+  // Signed in with a code by text: the accounts that number is on.
+  if (claims.phone) {
+    const mine = await customerIdsForPhone(claims.companyId, claims.phone);
+    if (!mine.length) throw new HttpError(401, "We can't find an account with this mobile number any more. Please call the office.");
+    return { companyId: claims.companyId, email: "", phone: claims.phone, customerIds: mine, staff: null };
   }
   const ids = await customerIdsFor(claims.companyId, claims.sub);
   if (!ids.length) throw new HttpError(401, "We can't find an account with this email any more. Please call the office.");
-  return { companyId: claims.companyId, email: claims.sub, customerIds: ids, staff: null };
+  return { companyId: claims.companyId, email: claims.sub, phone: null, customerIds: ids, staff: null };
 }
 
 /** "Save for next time" on a pay form, with the automatic payments box beside it and the device it was ticked on. */
@@ -109,6 +136,11 @@ function saveChoice(req: FastifyRequest, source: "portal" | "pay_link"): SaveCho
   // methodId: pay with a saved card or bank account the page offered (nothing new is saved then).
   const methodId = typeof b.methodId === "string" && uuidRe.test(b.methodId) ? b.methodId : undefined;
   return { save: !methodId && !!b.save, autopay: typeof b.autopay === "boolean" ? b.autopay : undefined, by: { source, ...deviceOf(req) }, methodId };
+}
+
+/** Changing the email address needs the old one: someone who signed in with a code by text hasn't shown they have it. */
+function emailSignIn(v: Viewer) {
+  if (v.phone) throw new HttpError(400, "To change your email address, sign in with your email first. Or call us and we'll change it for you.");
 }
 
 function noStaff(v: Viewer, what: string) {
@@ -153,6 +185,8 @@ async function companyInfo(companyId: string) {
     payments: stripe ? { enabled: true, publishableKey: stripe.publishableKey, testMode: stripe.mode === "test", autopayWording: autopayWording(c.name) } : { enabled: false as const },
     // Offers by text: asked in the portal only when texting is connected, the company holds offers to customers who
     // agreed to them, and the office turned the question on. Otherwise offers go to everyone and nothing is asked.
+    // A sign-in code by text, beside the one by email, when the office turned that on.
+    signIn: { text: textSignIn(c) },
     texts: { askOffers: !!(c.texting && c.textingKey) && textingChoices(c.textingOptions).offersNeedAgreement === true && textingChoices(c.textingOptions).offersInPortal === true, offersWording: textOffersWording(c.name), serviceWording: textServiceWording(c.name) },
   };
 }
@@ -230,6 +264,29 @@ async function sendCode(company: typeof companies.$inferSelect, email: string) {
   }
 }
 
+/**
+ * A sign-in code by text, to a mobile number that's on an account. One at a time, no more than one text every 30
+ * seconds and a handful a day to any number, so the sign-in page can't be used to pester someone.
+ */
+async function sendTextCode(company: typeof companies.$inferSelect, phone: string, customerIds: string[]) {
+  const mine = and(eq(portalCodes.companyId, company.id), eq(portalCodes.phone, phone), isNull(portalCodes.changeFrom));
+  const [recent] = await db.select({ createdAt: portalCodes.createdAt }).from(portalCodes).where(and(mine, gt(portalCodes.createdAt, new Date(Date.now() - 30_000))));
+  if (recent) return;
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(customerTexts)
+    .where(and(eq(customerTexts.companyId, company.id), eq(customerTexts.phone, phone), eq(customerTexts.source, "portal"), sql`${customerTexts.createdAt} > now() - interval '1 day'`));
+  if (n >= PORTAL_TEXT_CODES_A_DAY) return;
+  await db.delete(portalCodes).where(mine);
+  const code = String(randomInt(1_000_000)).padStart(6, "0");
+  // A texted code has no link (its linkHash is a throwaway nobody is given).
+  await db.insert(portalCodes).values({ companyId: company.id, phone, codeHash: codeHash(company.id, phone, code), linkHash: sha256(randomToken(24)), expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) });
+  try {
+    const r = await sendSignInCode(company.id, customerIds[0], phone, signInCodeText(company.name, code));
+    if (!r.sent) console.error(`A portal code wasn't texted: ${r.skipped}`);
+  } catch (e) {
+    console.error(`Couldn't text a portal code: ${(e as Error).message}`);
+  }
+}
+
 const portalRoutes: FastifyPluginAsync = async (app) => {
   /** Public: the company's name (and whether it takes online payments) for the sign-in page. */
   app.get<{ Querystring: { c?: string } }>("/company", async (req) => {
@@ -237,29 +294,43 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     return companyInfo(c.id);
   });
 
-  /** Emails a 6-digit code and a sign-in link. Always says "sent" so it can't be used to test addresses. */
+  /**
+   * Emails a 6-digit code and a sign-in link; or, with `phone` and where the office allows it, texts the code to
+   * that mobile number. Always says "sent" so it can't be used to test addresses or numbers.
+   */
   app.post("/start", limited, async (req) => {
-    const body = parse(z.object({ email: emailSchema, companyId: z.string().optional().nullable() }), req.body);
+    const body = parse(z.object({ email: emailSchema.optional(), phone: phoneSchema.optional(), companyId: z.string().optional().nullable() }), req.body);
     const company = await portalCompany(body.companyId);
+    if (body.phone) {
+      if (!textSignIn(company)) throw new HttpError(400, "Signing in by text isn't available. Use your email address instead");
+      const ids = await customerIdsForPhone(company.id, body.phone);
+      if (ids.length) await sendTextCode(company, body.phone, ids);
+      return { ok: true, companyId: company.id };
+    }
+    if (!body.email) throw new HttpError(400, "Enter the email address we send your invoices to");
     if ((await customerIdsFor(company.id, body.email)).length) await sendCode(company, body.email);
     return { ok: true, companyId: company.id };
   });
 
   app.post("/verify", limited, async (req, reply) => {
-    const body = parse(z.object({ email: emailSchema, code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code from the email"), companyId: z.string().optional().nullable() }), req.body);
+    const body = parse(z.object({ email: emailSchema.optional(), phone: phoneSchema.optional(), code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code we sent you"), companyId: z.string().optional().nullable() }), req.body);
     const company = await portalCompany(body.companyId);
+    // The code was sent to one or the other: the address it was emailed to, or the number it was texted to.
+    const to = body.phone ?? body.email;
+    if (!to) throw new HttpError(400, "Enter the email address or mobile number the code was sent to");
+    const byText = !!body.phone;
     const [row] = await db.select().from(portalCodes)
-      .where(and(eq(portalCodes.companyId, company.id), eq(portalCodes.email, body.email), isNull(portalCodes.changeFrom), isNull(portalCodes.usedAt), gt(portalCodes.expiresAt, new Date())))
+      .where(and(eq(portalCodes.companyId, company.id), byText ? eq(portalCodes.phone, to) : eq(portalCodes.email, to), isNull(portalCodes.changeFrom), isNull(portalCodes.usedAt), gt(portalCodes.expiresAt, new Date())))
       .orderBy(desc(portalCodes.createdAt)).limit(1);
     if (!row) throw new HttpError(400, "That code has expired. Ask for a new one");
     if (row.attempts >= MAX_TRIES) throw new HttpError(400, "Too many tries. Ask for a new code");
-    if (row.codeHash !== codeHash(company.id, body.email, body.code)) {
+    if (row.codeHash !== codeHash(company.id, to, body.code)) {
       await db.update(portalCodes).set({ attempts: row.attempts + 1 }).where(eq(portalCodes.id, row.id));
-      throw new HttpError(400, "That code isn't right. Check the newest email from us");
+      throw new HttpError(400, byText ? "That code isn't right. Check the newest text from us" : "That code isn't right. Check the newest email from us");
     }
     const [used] = await db.update(portalCodes).set({ usedAt: new Date() }).where(and(eq(portalCodes.id, row.id), isNull(portalCodes.usedAt))).returning();
     if (!used) throw new HttpError(400, "That code was already used. Ask for a new one");
-    signIn(app, reply, company.id, body.email);
+    signIn(app, reply, company.id, byText ? { phone: to } : { email: to });
     return { ok: true };
   });
 
@@ -268,8 +339,8 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     const { link } = parse(z.object({ link: z.string().min(10).max(200) }), req.body);
     const [used] = await db.update(portalCodes).set({ usedAt: new Date() })
       .where(and(eq(portalCodes.linkHash, sha256(link)), isNull(portalCodes.changeFrom), isNull(portalCodes.usedAt), gt(portalCodes.expiresAt, new Date()))).returning();
-    if (!used) throw new HttpError(400, "That sign-in link has expired or was already used. Ask for a new code");
-    signIn(app, reply, used.companyId, used.email);
+    if (!used || !used.email) throw new HttpError(400, "That sign-in link has expired or was already used. Ask for a new code");
+    signIn(app, reply, used.companyId, { email: used.email });
     return { ok: true };
   });
 
@@ -296,7 +367,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     const custs = await db.select().from(customers).where(inArray(customers.id, v.customerIds)).orderBy(asc(customers.number));
     // Properties they're currently on (as bill-to or resident), and the card each one they pay for is set to use.
     const places = await portalPlaces(v.companyId, v.customerIds);
-    const placeCards = places.length ? await db.select({ id: properties.id, paymentMethodId: properties.paymentMethodId }).from(properties).where(inArray(properties.id, places.map((p) => p.propertyId))) : [];
+    const placeCards = places.length ? await db.select({ id: properties.id, paymentMethodId: properties.paymentMethodId, gateCode: properties.gateCode, pets: properties.pets, accessNotes: properties.accessNotes }).from(properties).where(inArray(properties.id, places.map((p) => p.propertyId))) : [];
     // Tenants: here for services only. Nothing about money is sent to their page.
     const only = await servicesOnly(v.companyId, v.customerIds);
     const services = await portalServices(v.companyId, v.customerIds, today);
@@ -330,7 +401,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     }));
     return {
       ...info,
-      viewer: { email: v.email, staff: !!v.staff, servicesOnly: custs.length > 0 && custs.every((c) => only.has(c.id)) },
+      viewer: { ...signedInAs(v), servicesOnly: custs.length > 0 && custs.every((c) => only.has(c.id)) },
       // The next service across their properties, for the top of the page.
       nextService: nextService(services),
       customers: custs.map((c) => {
@@ -345,10 +416,15 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
           overdueCents: open.filter((i) => i.overdue).reduce((s, i) => s + i.balanceCents, 0),
           creditCents: openCredit.filter((x) => x.customerId === c.id).reduce((s, x) => s + x.amountCents - x.appliedCents, 0),
           prepaidCents: pps.filter((x) => x.customerId === c.id).reduce((s, x) => s + cashLeft(x), 0),
-          properties: places.filter((p) => p.customerId === c.id).map((p) => ({
-            id: p.propertyId, address: p.address, role: p.role,
-            paymentMethodId: p.role === "bill_to" ? placeCards.find((x) => x.id === p.propertyId)?.paymentMethodId ?? null : null,
-          })),
+          properties: places.filter((p) => p.customerId === c.id).map((p) => {
+            const row = placeCards.find((x) => x.id === p.propertyId);
+            return {
+              id: p.propertyId, address: p.address, role: p.role,
+              paymentMethodId: p.role === "bill_to" ? row?.paymentMethodId ?? null : null,
+              // How the technician gets in, and what's in the yard: theirs to keep right, whether they pay or live there.
+              access: { gateCode: row?.gateCode ?? null, pets: row?.pets ?? null, accessNotes: row?.accessNotes ?? null },
+            };
+          }),
           autopay: c.autopay,
           // Offers by text: whether they agreed, the number texts go to, and whether they replied STOP.
           textOffers: { on: !!c.textOffersAt, number: textNumberFor(c) ? formatPhone(textNumberFor(c)!) : null, stopped: !!c.textOptOutAt },
@@ -368,7 +444,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { id: string } }>("/invoices/:id", async (req) => {
     const v = await viewer(app, req);
     const inv = await viewerInvoice(v, req.params.id);
-    return { ...(await companyInfo(v.companyId)), viewer: { email: v.email, staff: !!v.staff }, invoice: await invoiceDetail(v.companyId, inv) };
+    return { ...(await companyInfo(v.companyId)), viewer: signedInAs(v), invoice: await invoiceDetail(v.companyId, inv) };
   });
 
   /** The Services page: what's coming, what's been done and the program, at each property they're on. */
@@ -400,7 +476,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     }));
     return {
       ...(await companyInfo(v.companyId)),
-      viewer: { email: v.email, staff: !!v.staff, servicesOnly: v.customerIds.every((id) => only.has(id)) },
+      viewer: { ...signedInAs(v), servicesOnly: v.customerIds.every((id) => only.has(id)) },
       today, properties: await portalServices(v.companyId, v.customerIds, today),
       // "Request a service": where it can be for, what can be ticked, and what they've asked for lately.
       request: {
@@ -420,6 +496,56 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
         }),
       },
     };
+  });
+
+  /** One finished service they may see: when, what was done, what was applied, and its photos. No prices. */
+  app.get<{ Params: { visitId: string } }>("/services/:visitId", async (req) => {
+    const v = await viewer(app, req);
+    const visit = await portalVisit(v.companyId, v.customerIds, req.params.visitId);
+    const summary = visit ? await visitSummary(v.companyId, visit.id) : null;
+    if (!summary) throw new HttpError(404, "We can't find that service on your account");
+    const only = await servicesOnly(v.companyId, v.customerIds);
+    return { ...(await companyInfo(v.companyId)), viewer: { ...signedInAs(v), servicesOnly: v.customerIds.every((id) => only.has(id)) }, summary };
+  });
+  app.get<{ Params: { visitId: string; fileId: string } }>("/services/:visitId/photos/:fileId", async (req, reply) => {
+    const v = await viewer(app, req);
+    const visit = await portalVisit(v.companyId, v.customerIds, req.params.visitId);
+    const f = visit ? await summaryPhoto({ companyId: v.companyId, visitId: visit.id }, req.params.fileId) : null;
+    if (!f) throw new HttpError(404, "Photo not found");
+    return sendStored(reply, f, false);
+  });
+
+  /**
+   * How the technician gets onto a property, from the people who live there or pay for it: the gate code, pets, and
+   * anything else to know. Kept on the property (where the crew's phone and the route sheet read it), with a note
+   * on the customer's timeline saying what changed, and the office is told.
+   */
+  app.put<{ Params: { propertyId: string } }>("/properties/:propertyId/access", async (req) => {
+    const v = await viewer(app, req);
+    noStaff(v, "change this");
+    const place = uuidRe.test(req.params.propertyId) ? (await portalPlaces(v.companyId, v.customerIds)).find((p) => p.propertyId === req.params.propertyId) : undefined;
+    if (!place) throw new HttpError(404, "That address isn't on your account");
+    const body = parse(propertyAccessSchema, req.body);
+    const [was] = await db.select().from(properties).where(and(eq(properties.id, place.propertyId), eq(properties.companyId, v.companyId)));
+    if (!was) throw new HttpError(404, "That address isn't on your account");
+    const FIELDS = [["gateCode", "Gate code"], ["pets", "Pets"], ["accessNotes", "Access notes"]] as const;
+    const changed = FIELDS.filter(([k]) => (was[k]?.trim() || null) !== body[k]);
+    if (changed.length) {
+      await db.update(properties).set({ gateCode: body.gateCode, pets: body.pets, accessNotes: body.accessNotes, updatedAt: new Date() }).where(eq(properties.id, was.id));
+      const [c] = await db.select().from(customers).where(eq(customers.id, place.customerId));
+      const said = (t: string | null | undefined) => (t?.trim() ? `"${t.trim()}"` : "blank");
+      await db.insert(customerNotes).values({
+        companyId: v.companyId, customerId: place.customerId, kind: "note",
+        body: [`Customer portal: updated how we get onto ${place.address}.${place.role === "resident" ? " (They're a resident there, not the one who pays.)" : ""}`,
+          ...changed.map(([k, label]) => `${label}: ${said(was[k])} → ${said(body[k])}`)].join("\n"),
+      });
+      notify(v.companyId, await staffWithRole(v.companyId, "manager", "customers"), {
+        category: "customers", title: `${c ? customerName(c) : "A customer"} updated ${changed.map(([, l]) => l.toLowerCase()).join(", ")} in the portal`,
+        body: `${place.address}. The crew sees the new details on the stop; what changed is on the customer's timeline.`,
+        link: { screen: "customer", id: place.customerId },
+      });
+    }
+    return { ok: true, access: { gateCode: body.gateCode, pets: body.pets, accessNotes: body.accessNotes } };
   });
 
   /**
@@ -589,15 +715,19 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   });
 
   /** Customers can fix their phone number and billing address. */
-  app.put<{ Params: { customerId: string } }>("/customers/:customerId", async (req) => {
+  app.put<{ Params: { customerId: string } }>("/customers/:customerId", async (req, reply) => {
     const v = await viewer(app, req);
     noStaff(v, "change the customer's details");
     if (!v.customerIds.includes(req.params.customerId)) throw new HttpError(404, "Not found");
     const opt = (max: number) => z.string().trim().max(max).optional().nullable().transform((s) => s || null);
     const body = parse(z.object({ phone: opt(40), billingStreet: opt(200), billingCity: opt(100), billingState: z.string().trim().regex(/^([A-Za-z]{2})?$/, "State is 2 letters").optional().nullable(), billingZip: z.string().trim().regex(/^(\d{5}(-\d{4})?)?$/, "ZIP is 5 digits").optional().nullable().transform((s) => s || null) }), req.body);
     const [was] = await db.select().from(customers).where(and(eq(customers.id, req.params.customerId), eq(customers.companyId, v.companyId)));
+    // Signed in with a code by text, and changing that number: the new one has to be a mobile number, since it's what signs them in from here on.
+    const moved = !!v.phone && toE164(body.phone) !== v.phone && toE164(was?.altPhone) !== v.phone;
+    if (moved && !toE164(body.phone)) throw new HttpError(400, "You're signed in with this mobile number, so enter another 10-digit mobile number to replace it. To remove it, sign in with your email first.");
     const [u] = await db.update(customers).set({ ...body, billingState: body.billingState ? body.billingState.toUpperCase() : undefined, updatedAt: new Date() })
       .where(and(eq(customers.id, req.params.customerId), eq(customers.companyId, v.companyId))).returning();
+    if (moved) signIn(app, reply, v.companyId, { phone: toE164(body.phone)! });
     // A new mobile number: the agreement to offers by text was for the old one.
     if (was) await offersFollowNumber(v.companyId, was, u, { source: "portal", ...deviceOf(req) });
     if (u.bigcapitalCustomerId) queueBillingSync(() => syncCustomer(v.companyId, u.id));
@@ -684,6 +814,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   app.post("/email/start", limited, async (req) => {
     const v = await viewer(app, req);
     noStaff(v, "change the customer's email");
+    emailSignIn(v);
     const { email } = parse(z.object({ email: emailSchema }), req.body);
     if (email === v.email) throw new HttpError(400, "That's the address you're signed in with already");
     const [company] = await db.select().from(companies).where(eq(companies.id, v.companyId));
@@ -711,6 +842,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   app.post("/email/confirm", limited, async (req, reply) => {
     const v = await viewer(app, req);
     noStaff(v, "change the customer's email");
+    emailSignIn(v);
     const body = parse(z.object({ email: emailSchema, code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code from the email") }), req.body);
     const [row] = await db.select().from(portalCodes)
       .where(and(eq(portalCodes.companyId, v.companyId), eq(portalCodes.email, body.email), eq(portalCodes.changeFrom, v.email), isNull(portalCodes.usedAt), gt(portalCodes.expiresAt, new Date())))
@@ -731,7 +863,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
       return { own, contacts };
     });
     for (const c of changed.own) if (c.bigcapitalCustomerId) queueBillingSync(() => syncCustomer(v.companyId, c.id));
-    signIn(app, reply, v.companyId, body.email);
+    signIn(app, reply, v.companyId, { email: body.email });
     const [company] = await db.select().from(companies).where(eq(companies.id, v.companyId));
     // The old address hears about it, in case it wasn't them.
     sendSystemEmail(

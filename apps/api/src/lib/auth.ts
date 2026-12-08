@@ -30,6 +30,8 @@ export interface AuthUser {
   property?: string;
   /** For "portal" tokens (customers, where sub is their email): set when staff use "View as customer". */
   staff?: string;
+  /** For "portal" tokens: the mobile number (E.164) they signed in with, when it was a code by text and not by email. */
+  phone?: string;
   /** For "portal" tokens from "View as customer": the one customer shown. */
   cust?: string;
   /** Loaded per request (not in the token): access levels by area that differ from the role. */

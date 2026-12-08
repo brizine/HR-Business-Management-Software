@@ -201,7 +201,7 @@ function TextingChoicesForm({ settings, onSaved }: { settings: Settings; onSaved
   const { busy, error, run } = useAction();
   // Compared field by field (what's saved comes back with its fields in another order).
   const same = (a: TextingChoices, b: TextingChoices) => a.autoReply.enabled === b.autoReply.enabled && a.autoReply.message === b.autoReply.message && a.missedCall.enabled === b.missedCall.enabled && a.missedCall.message === b.missedCall.message && !!a.offersNeedAgreement === !!b.offersNeedAgreement && !!a.offersInPortal === !!b.offersInPortal
-    && !!a.stopReply?.enabled === !!b.stopReply?.enabled && (a.stopReply?.message ?? "") === (b.stopReply?.message ?? "") && !!a.serviceTextsNeedAgreement === !!b.serviceTextsNeedAgreement
+    && !!a.portalCodes === !!b.portalCodes && !!a.stopReply?.enabled === !!b.stopReply?.enabled && (a.stopReply?.message ?? "") === (b.stopReply?.message ?? "") && !!a.serviceTextsNeedAgreement === !!b.serviceTextsNeedAgreement
     && TEXT_DAYS.every((d) => (a.autoReply.hours[d]?.open ?? "") === (b.autoReply.hours[d]?.open ?? "") && (a.autoReply.hours[d]?.close ?? "") === (b.autoReply.hours[d]?.close ?? ""));
   const dirty = !same(o, settings.options);
   const auto = (patch: Partial<TextingChoices["autoReply"]>) => { setSaved(false); setO({ ...o, autoReply: { ...o.autoReply, ...patch } }); };
@@ -245,6 +245,12 @@ function TextingChoicesForm({ settings, onSaved }: { settings: Settings; onSaved
         <p className="muted" style={{ margin: 0, fontSize: 13 }}>{o.serviceTextsNeedAgreement
           ? "On: an invoice, estimate, estimate reminder or receipt goes by text only when the customer's own agreement is on record (the texts box on your website's form, choosing a text before each visit in the portal, or your tick in the Texts box on their page). For a customer without it, Send says why before anything goes, so theirs goes by email or paper; invoices that send themselves use email or paper for them. The Customers list's \"Agreed to texts about their service\" filter shows who has and hasn't."
           : "Off: invoices and estimates go by text to any customer set to get them that way, unless they replied STOP. Agreements are still recorded as they come in, so they're there if you turn this on."}</p>
+      </div>
+      <div className="stack" style={{ gap: 6 }} data-portal-codes>
+        <label className="check"><input type="checkbox" checked={!!o.portalCodes} onChange={(e) => { setSaved(false); setO({ ...o, portalCodes: e.target.checked }); }} /> <strong>Portal sign-in by text:</strong> let customers get their sign-in code by text as well as by email</label>
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>{o.portalCodes
+          ? "On: the portal's sign-in page offers Text message beside Email. A code goes only when someone asks for one there, only to a mobile number that's on a customer's account, never to one that replied STOP, and no more than once every 30 seconds and five times a day to a number. The conversation keeps the text without the code in it."
+          : "Off: customers sign in with a code sent to their email address."}</p>
       </div>
       <div className="stack" style={{ gap: 6 }} data-stop-reply>
         <label className="check"><input type="checkbox" checked={stop.enabled} onChange={(e) => setStop({ enabled: e.target.checked })} /> <strong>STOP confirmation:</strong> text back once when someone replies STOP</label>
@@ -395,7 +401,7 @@ async function textPicture(file: File): Promise<File> {
   throw new Error("That picture is too big to text, even shrunk");
 }
 
-const sender = (t: Text) => (t.source === "automation" ? "automation" : t.source === "auto" ? "sent automatically" : t.source === "talkroute" ? "sent from Talkroute" : t.by ?? "office");
+const sender = (t: Text) => (t.source === "automation" ? "automation" : t.source === "portal" ? "a sign-in code they asked for" : t.source === "auto" ? "sent automatically" : t.source === "talkroute" ? "sent from Talkroute" : t.by ?? "office");
 
 /** The conversation: their texts on the left, yours on the right, the office's own notes across the middle, and anything waiting to go at the end. */
 function Bubbles({ texts, onTakeBack }: { texts: Text[]; onTakeBack?: (id: string) => void }) {
