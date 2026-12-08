@@ -9,7 +9,8 @@ import { WEBSITE_SERVICES } from "./website";
  * Lawn tips for the public website (Marketing → Website → Lawn Tips). The office builds each tip in Crewdesk with
  * the same builder as its email templates and estimate layouts (titles, paragraphs, lists, pictures, buttons, in
  * rows and columns), gives it a title and a summary, and says which seasons it is for and whether it shows. The
- * site lists the tips for the season of the day first, and gives each a page of its own at /lawn-tips/<address>/.
+ * office drags the tips into order, and the site lists them in that order (marking the ones for the season of the
+ * day "In season now"), each with a page of its own at /lawn-tips/<address>/.
  */
 
 export const TIP_SEASONS = ["spring", "summer", "fall", "winter"] as const;
@@ -21,7 +22,7 @@ export const TIP_SEASON_MONTHS: Record<TipSeason, string> = { spring: "March to 
 export const seasonOfMonth = (month: number): TipSeason => (["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "fall", "fall", "fall", "winter"] as const)[(((month - 1) % 12) + 12) % 12];
 /** The season a day ("YYYY-MM-DD") falls in. */
 export const seasonOfDay = (day: string): TipSeason => seasonOfMonth(Number(day.slice(5, 7)));
-/** Whether a tip is for this season: one with no seasons ticked is for the whole year, and isn't put first for any of them. */
+/** Whether a tip is for this season (so marked "In season now"): one with no seasons ticked is for the whole year, and is never marked. */
 export const tipInSeason = (seasons: readonly string[], season: TipSeason) => seasons.includes(season);
 /** "Spring and summer", "All year". */
 export function tipSeasonWords(seasons: readonly string[]): string {
@@ -112,13 +113,15 @@ export const tipSchema = z.object({
   slug: z.preprocess(blankToNull, z.string().trim().toLowerCase().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Use small letters, numbers and dashes for the address").max(60).nullable()).optional(),
 }).refine((t) => !!t.design || !!t.body, { path: ["body"], message: "Write the tip" });
 export type TipInput = z.infer<typeof tipSchema>;
+/** The tips dragged into a new order: their ids, top first. Any left out keep their places after these. */
+export const tipOrderSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(TIPS_MAX) });
 
 /** A tip as the office's list shows it. */
 export interface WebsiteTip {
   id: string; slug: string; title: string; summary: string; body: string; seasons: TipSeason[]; service: string | null; published: boolean;
   /** The tip in the builder. One written before the builder comes as a design made from its words. */
   design: EmailDesign;
-  /** For this season, so first on the site. */
+  /** For this season: marked "In season now" on the site. (Where it sits in the list is the office's own order.) */
   inSeason: boolean;
   /** A note from when the site was written, asking the office to check the tip's facts. It goes when the tip is saved. */
   confirmNote: string | null;

@@ -8,6 +8,7 @@ import {
 import { api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
+import { Grip, useDragOrder } from "./drag-order";
 import type { BuilderKit } from "./email-builder";
 
 // The builder the email templates, estimate layouts and invoices use; it's only fetched when a tip is opened.
@@ -35,8 +36,9 @@ const TIP_KIT: BuilderKit = {
 /**
  * Marketing → Website → Lawn Tips: the tips on the website's Lawn Tips page. The office builds each one here in
  * the same builder as its email templates (titles, paragraphs, lists, pictures, buttons, in rows and columns),
- * ticks the seasons it's for and decides whether it shows. The site puts the tips for the season of the day first
- * and gives each a page of its own: the tip alone, with no estimate form beside it.
+ * ticks the seasons it's for and decides whether it shows, and drags the tips into the order the site lists them
+ * in (so the ones that matter now sit at the top). The site marks the ones for the season of the day "In season
+ * now" and gives each a page of its own: the tip alone, with no estimate form beside it.
  */
 export function SiteTips() {
   const list = useApi<Tips>("/website/tips");
@@ -44,28 +46,41 @@ export function SiteTips() {
   const [notice, setNotice] = useState<string | null>(null);
   const d = list.data;
   const shown = d?.tips.filter((t) => t.published).length ?? 0;
+  // Dragged into a new order: saved as the tip is let go, and the website preview is rebuilt to match.
+  const order = useAction();
+  const drag = useDragOrder((d?.tips ?? []).map((t) => t.id), (ids, moved) => order.run(async () => {
+    const next = await api<Tips>("/website/tips/order", { method: "PUT", body: { ids } });
+    list.setData(next);
+    // Where it now sits on the website: counted among the tips that show (a hidden one isn't there at all).
+    const tip = next.tips.find((t) => t.id === moved);
+    const showing = next.tips.filter((t) => t.published);
+    const at = showing.findIndex((t) => t.id === moved);
+    if (tip && at < 0) setNotice(`"${tip.title}" moved. It's hidden, so it isn't on the website; it keeps this place for when you show it.`);
+    else if (tip) setNotice(`"${tip.title}" is now ${at === 0 ? "first" : at === showing.length - 1 ? "last" : `number ${at + 1}`} of ${showing.length} on the website's Lawn Tips page.`);
+  }), { disabled: !!draft });
   return (
     <div className="card stack" data-site-tips>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
         <div>
           <h2 style={{ margin: 0 }}>Lawn Tips</h2>
           <p className="muted" style={{ margin: "4px 0 0" }}>
-            The tips on your website&apos;s <strong>Lawn Tips</strong> page (in its top menu). Write them here, tick the seasons each is for, and the site lists this season&apos;s first.
+            The tips on your website&apos;s <strong>Lawn Tips</strong> page (in its top menu). Write them here, and drag them into the order you want: the site lists them top to bottom as they are here, so keep the ones that matter now at the top.
             {d ? ` It's ${TIP_SEASON_LABELS[d.season].toLowerCase()} now (${TIP_SEASON_MONTHS[d.season]}).` : ""}
           </p>
         </div>
         {!draft && d && <button type="button" className="btn primary" disabled={d.tips.length >= TIPS_MAX} onClick={() => { setNotice(null); setDraft(blank(d.season)); }}>New tip</button>}
       </div>
-      <ErrorBox error={list.error} />
+      <ErrorBox error={list.error || order.error} />
       {notice && !draft && <div className="alert ok" data-tips-notice>{notice}</div>}
       {draft && d ? (
         <TipEditor key={draft.id ?? "new"} start={draft} season={d.season} onCancel={() => setDraft(null)}
           onDone={(message) => { setDraft(null); setNotice(message); void list.reload(); }} />
       ) : d && (d.tips.length ? (
         <>
-          <ul className="tip-list">
-            {d.tips.map((t) => (
-              <li key={t.id} data-tip={t.slug}>
+          <ul className="tip-list" ref={drag.box}>
+            {drag.sorted(d.tips, (t) => t.id).map((t) => (
+              <li key={t.id} data-tip={t.slug} {...drag.row(t.id)}>
+                <Grip drag={drag} id={t.id} name={t.title} />
                 <div className="tip-main">
                   <button type="button" className="tip-title" onClick={() => { setNotice(null); setDraft(draftOf(t)); }}>{t.title}</button>
                   <span className="muted tip-summary">{t.summary}</span>
@@ -85,7 +100,7 @@ export function SiteTips() {
             ))}
           </ul>
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-            {shown} of {d.tips.length} on the website. A tip with no season ticked is for all year and comes after this season&apos;s. A new or changed tip shows in the{" "}
+            {shown} of {d.tips.length} on the website, in this order. Drag a tip by the dots on its left to move it up or down (or press the up and down arrow keys on the dots); a new tip starts at the top. A new, changed or moved tip shows in the{" "}
             <a href="/site-preview/lawn-tips/" target="_blank" rel="noreferrer">website preview</a> as soon as it is saved.
           </p>
         </>
@@ -118,7 +133,7 @@ function TipEditor({ start, season, onCancel, onDone }: { start: Draft; season: 
       <fieldset className="tip-seasons">
         <legend>Good for</legend>
         {TIP_SEASONS.map((s) => <label key={s} className="check" title={TIP_SEASON_MONTHS[s]}><input type="checkbox" checked={t.seasons.includes(s)} onChange={() => toggle(s)} /> {TIP_SEASON_LABELS[s]}{s === season ? " (now)" : ""}</label>)}
-        <span className="muted field-hint">{t.seasons.length ? "The site lists it first, marked \"In season now\", during those seasons. It stays on the site the rest of the year." : "No season ticked: it's for all year, listed after the tips for the season."}</span>
+        <span className="muted field-hint">{t.seasons.length ? "The site marks it \"In season now\" during those seasons. Where it sits in the list is up to you: drag it on the list of tips." : "No season ticked: it's for all year, and is never marked \"In season now\"."}</span>
       </fieldset>
       <div className="tip-builder" data-tip-builder>
         <span className="tip-label">The tip</span>
@@ -156,7 +171,7 @@ function TipEditor({ start, season, onCancel, onDone }: { start: Draft; season: 
           <button type="button" className="btn primary" disabled={save.busy || !t.title.trim() || !t.summary.trim() || !hasWords} onClick={() => save.run(async () => {
             const body = { title: t.title, summary: t.summary, design: t.design, seasons: t.seasons, published: t.published, slug: t.slug || null };
             if (fresh) await api("/website/tips", { body }); else await api(`/website/tips/${t.id}`, { method: "PUT", body });
-            onDone(t.published ? `Saved. "${t.title}" is on the website's Lawn Tips page${t.seasons.includes(season) ? ", among this season's tips" : ""}. The preview shows it now.` : `Saved. "${t.title}" is hidden, so it isn't on the website.`);
+            onDone(t.published ? `Saved. "${t.title}" is on the website's Lawn Tips page${fresh ? ", at the top of the list. Drag it lower if other tips matter more now" : ""}. The preview shows it now.` : `Saved. "${t.title}" is hidden, so it isn't on the website.`);
           })}>{save.busy ? "Saving…" : fresh ? "Add the tip" : "Save the tip"}</button>
           <button type="button" className="btn" onClick={() => { if (!dirty || confirm("Leave without saving your changes?")) onCancel(); }}>Cancel</button>
           <span className="muted" style={{ fontSize: 13 }}>Its page will be /lawn-tips/{address}/</span>

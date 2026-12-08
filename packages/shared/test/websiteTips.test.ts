@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   PAGE_DESIGN_CSS, TIP_BLOCK_DEFAULTS, TIP_FILL_INS, TIP_HIDDEN_BLOCKS, TIP_SUMMARY_MAX, atTipWidth, emptyTipDesign, newBlock, newRow, pageHref, renderPageDesign, seasonOfDay, seasonOfMonth,
-  tipDesignFromHtml, tipInSeason, tipPictureId, tipSchema, tipSeasonWords, tipSlug, tipText, tipWarnings, type Block, type BlockType, type EmailDesign,
+  tipDesignFromHtml, tipInSeason, tipOrderSchema, tipPictureId, tipSchema, tipSeasonWords, tipSlug, tipText, tipWarnings, type Block, type BlockType, type EmailDesign,
 } from "../src";
 
 describe("seasons", () => {
@@ -184,5 +184,16 @@ describe("a tip built in the builder", () => {
     // A picture block with nothing in it yet says nothing; a tip of only a picture is short.
     expect(tipWarnings({ title: "Watering", summary: "When to water.", design: design([block("paragraph", { html: long }), block("image")]) })).toEqual([]);
     expect(tipWarnings({ title: "Watering", summary: "When to water.", design: design([block("image", { src: PIC, alt: "A lawn" })]) })).toEqual([expect.stringMatching(/short/)]);
+  });
+});
+
+describe("the tips dragged into order", () => {
+  it("is a list of tips, top first: at least one, and no more than a company keeps", () => {
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    expect(tipOrderSchema.parse({ ids: [id(2), id(1)] }).ids).toEqual([id(2), id(1)]);
+    expect(tipOrderSchema.safeParse({ ids: [] }).success).toBe(false);
+    expect(tipOrderSchema.safeParse({ ids: ["first"] }).success).toBe(false);
+    expect(tipOrderSchema.safeParse({ ids: Array.from({ length: 61 }, (_, i) => id(i)) }).success).toBe(false);
+    expect(tipOrderSchema.safeParse({}).success).toBe(false);
   });
 });

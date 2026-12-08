@@ -150,6 +150,54 @@ describe("lawn tips for the website", () => {
     expect((await call("DELETE", `/website/tips/${six.id}`, "tech")).status).toBe(403);
   });
 
+  it("the office drags the tips into order: the list and the website follow it, and a new tip starts at the top", async () => {
+    const before = (await ok("GET", "/website/tips", "office")).tips;
+    expect(before.length).toBeGreaterThanOrEqual(4);
+    // The tip added last is at the top; the three the site came with follow in the order the site showed them.
+    expect(before.slice(0, 2).map((t: any) => t.id).sort()).toEqual([ID.water, ID.twin].sort());
+    expect(before[0].id).toBe(ID.twin);
+
+    // Turned right round: the list comes back that way, and the site lists the ones that show in the same order.
+    const turned = [...before].reverse().map((t: any) => t.id);
+    expect((await call("PUT", "/website/tips/order", "tech", { ids: turned })).status).toBe(403);
+    const after = await ok("PUT", "/website/tips/order", "office", { ids: turned });
+    expect(after.tips.map((t: any) => t.id)).toEqual(turned);
+    expect((await ok("GET", "/website/tips", "office")).tips.map((t: any) => t.id)).toEqual(turned);
+    const shows = after.tips.filter((t: any) => t.published).map((t: any) => t.slug);
+    expect((await site()).map((t: any) => t.slug)).toEqual(shows);
+    expect(shows).not.toContain("watering-in-the-heat-2");
+    // The order is the office's whatever the season: a tip for this season can sit under one that isn't.
+    const flags = after.tips.map((t: any) => t.inSeason);
+    expect(after.tips.some((t: any) => t.inSeason)).toBe(true);
+    expect(flags).not.toEqual([...flags].sort((a: boolean, b: boolean) => Number(b) - Number(a)));
+    // Crewdesk's own preview of the site is handed the same order.
+    const facts = await previewFacts();
+    if (facts && (facts.info as any)?.company?.id === companyId) expect((facts.tips as any[]).map((t) => t.slug)).toEqual(shows);
+
+    // One tip moved to the top by itself: the rest keep the order they were in.
+    const last = turned[turned.length - 1];
+    const one = await ok("PUT", "/website/tips/order", "office", { ids: [last] });
+    expect(one.tips.map((t: any) => t.id)).toEqual([last, ...turned.slice(0, -1)]);
+    // Saving a tip doesn't move it.
+    const kept = one.tips[2];
+    await ok("PUT", `/website/tips/${kept.id}`, "office", { title: kept.title, summary: kept.summary, body: kept.body, seasons: kept.seasons, published: kept.published });
+    expect((await ok("GET", "/website/tips", "office")).tips.map((t: any) => t.id)).toEqual([last, ...turned.slice(0, -1)]);
+
+    // Only this company's tips, and at least one of them.
+    const theirs = (await ok("GET", "/website/tips", "other")).tips[0].id;
+    expect((await call("PUT", "/website/tips/order", "office", { ids: [theirs] })).status).toBe(404);
+    expect((await call("PUT", "/website/tips/order", "office", { ids: ["00000000-0000-4000-8000-000000000000"] })).status).toBe(404);
+    expect((await call("PUT", "/website/tips/order", "office", { ids: [] })).status).toBe(400);
+    expect((await call("PUT", "/website/tips/order", "office", { ids: ["not-an-id"] })).status).toBe(400);
+    expect((await ok("GET", "/website/tips", "office")).tips.map((t: any) => t.id)).toEqual([last, ...turned.slice(0, -1)]);
+
+    // A new tip starts at the top; deleting it leaves the rest as they were.
+    const fresh = await ok("POST", "/website/tips", "office", tip({ title: "Mulching Leaves", slug: null }));
+    expect(fresh.tips[0].id).toBe(fresh.id);
+    await ok("DELETE", `/website/tips/${fresh.id}`, "office");
+    expect((await ok("GET", "/website/tips", "office")).tips.map((t: any) => t.id)).toEqual([last, ...turned.slice(0, -1)]);
+  });
+
   it("reads how big a picture is from the file, turning a phone photo the way it's shown", () => {
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
     expect(imageSize(png)).toEqual({ width: 1, height: 1 });

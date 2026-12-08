@@ -52,6 +52,8 @@ const publicDir = join(here, "public");
 const pending = { facts: [], photos: [] };
 const shared = {
   site: SITE, facts, jobs, tips, preview, base, api, css, script, pending,
+  // Tips kept in Crewdesk come in the order the office dragged them into: the site lists them as given.
+  tipsOrdered: tipsFrom === "Crewdesk",
   year: new Date().getFullYear(),
   // When these pages were built: an answer from Crewdesk kept in the visitor's browser only counts when it is newer.
   builtAt: Date.now(),

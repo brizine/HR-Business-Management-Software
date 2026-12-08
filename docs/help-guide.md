@@ -4086,6 +4086,11 @@ the same builder as your email templates, estimate layouts and invoices.
 
 - **The list** shows every tip with whether it's **On the website** or **Hidden**, the seasons it's for, and
   who changed it last. **See it** opens the tip in the website preview; **Edit** (or the title) opens it.
+- **The order is yours.** The website lists the tips top to bottom exactly as they are in this list, so keep
+  the ones that matter now at the top. **Drag a tip by the six dots on its left** to move it up or down (with
+  a finger too; or click the dots and press the up and down arrow keys). It is saved as you let go, the
+  green line says where the tip now sits, and the website preview follows. A new tip starts at the top; a
+  hidden tip keeps its place for when you show it again.
   The first time you open the list it starts with the three tips the site came with, so nothing on the site
   changes until you change something.
 - **New tip** (or Edit) opens the editor:
@@ -4093,9 +4098,9 @@ the same builder as your email templates, estimate layouts and invoices.
   - **Summary:** a sentence or two, 50 to 180 characters. It sits under the title on the Lawn Tips page and
     is what Google shows under the link. The count under the box turns orange outside that range.
   - **Good for:** tick the seasons the tip is for (spring is March to May, summer June to August, fall
-    September to November, winter December to February). During those seasons the site lists it **first**,
-    marked **In season now**. The rest of the year it stays on the site, lower down. With no season ticked,
-    the tip is for all year and comes after the season's own.
+    September to November, winter December to February). During those seasons the site marks it **In season
+    now**. It doesn't move the tip: where a tip sits is the order you drag the list into. With no season
+    ticked, the tip is for all year and is never marked.
   - **The tip:** the builder (see [Templates](#templates) for how it works). Drag **Title**,
     **Paragraph**, **List**, **Image**, **Button**, **Table**, **Divider**, **Spacer** or **Video** onto
     the page, or click one, and type right on the page. The **Rows** tab adds a row with two or more

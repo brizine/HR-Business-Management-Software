@@ -64,11 +64,14 @@ export async function startTips(companyId: string): Promise<boolean> {
   return db.transaction(async (tx) => {
     const [c] = await tx.select({ at: companies.websiteTipsStartedAt }).from(companies).where(eq(companies.id, companyId)).for("update");
     if (!c || c.at) return false;
-    const own = builtInTips();
+    // In the order the site has been showing them: this season's first, then by title. From here on the order is the office's.
+    const season = seasonOfDay(await companyToday(companyId));
+    const byTitle = [...builtInTips()].sort((a, b) => a.title.localeCompare(b.title));
+    const own = [...byTitle.filter((t) => tipInSeason(seasonsOf(t.seasons), season)), ...byTitle.filter((t) => !tipInSeason(seasonsOf(t.seasons), season))];
     if (own.length) {
-      await tx.insert(websiteTips).values(own.map((t) => ({
+      await tx.insert(websiteTips).values(own.map((t, i) => ({
         companyId, slug: tipSlug(t.slug) || tipSlug(t.title), title: t.title, summary: t.summary ?? "", body: cleanTipHtml(t.body),
-        seasons: seasonsOf(t.seasons), service: serviceOf(t.service), published: true, confirmNote: t.confirm ?? null,
+        seasons: seasonsOf(t.seasons), service: serviceOf(t.service), published: true, confirmNote: t.confirm ?? null, position: i + 1,
       }))).onConflictDoNothing();
     }
     await tx.update(companies).set({ websiteTipsStartedAt: new Date() }).where(eq(companies.id, companyId));
@@ -76,17 +79,17 @@ export async function startTips(companyId: string): Promise<boolean> {
   });
 }
 
-/** The office's list: tips for this season first, then the rest, each by title. Hidden ones are in it too. */
+/** The office's list, in the order the office has put the tips in (the order the site lists them). Hidden ones are in it too. */
 export async function listTips(companyId: string): Promise<{ season: TipSeason; tips: WebsiteTip[] }> {
   await startTips(companyId);
   const season = seasonOfDay(await companyToday(companyId));
   const rows = await db.select({ t: websiteTips, first: employees.firstName, last: employees.lastName }).from(websiteTips)
-    .leftJoin(employees, eq(employees.id, websiteTips.updatedById)).where(eq(websiteTips.companyId, companyId)).orderBy(asc(websiteTips.title));
+    .leftJoin(employees, eq(employees.id, websiteTips.updatedById)).where(eq(websiteTips.companyId, companyId)).orderBy(asc(websiteTips.position), asc(websiteTips.title));
   const tips = rows.map(({ t, first, last }): WebsiteTip => ({
     id: t.id, slug: t.slug, title: t.title, summary: t.summary, body: t.body, design: atTipWidth(t.design ?? tipDesignFromHtml(t.body)), seasons: seasonsOf(t.seasons), service: t.service, published: t.published,
     inSeason: tipInSeason(t.seasons, season), confirmNote: t.confirmNote, updatedAt: t.updatedAt.toISOString(), updatedBy: first ? `${first} ${last ?? ""}`.trim() : null,
   }));
-  return { season, tips: [...tips.filter((t) => t.inSeason), ...tips.filter((t) => !t.inSeason)] };
+  return { season, tips };
 }
 
 /** An address nobody else on the list has: the one asked for, or the title's, with a number after it when taken. */
@@ -166,9 +169,10 @@ async function cleaned(companyId: string, b: TipInput) {
 
 export async function addTip(companyId: string, by: string, b: TipInput) {
   await startTips(companyId);
-  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(websiteTips).where(eq(websiteTips.companyId, companyId));
+  const [{ n, top }] = await db.select({ n: sql<number>`count(*)::int`, top: sql<number | null>`min(${websiteTips.position})` }).from(websiteTips).where(eq(websiteTips.companyId, companyId));
   if (n >= TIPS_MAX) throw new HttpError(400, `Up to ${TIPS_MAX} tips. Delete one you no longer show first`);
-  const [row] = await db.insert(websiteTips).values({ companyId, ...(await cleaned(companyId, b)), slug: await freeSlug(companyId, b.slug || b.title), updatedById: by }).returning({ id: websiteTips.id });
+  // A new tip goes to the top of the list: it was most likely written because it matters now. The office drags it down if not.
+  const [row] = await db.insert(websiteTips).values({ companyId, ...(await cleaned(companyId, b)), slug: await freeSlug(companyId, b.slug || b.title), position: (top ?? 1) - 1, updatedById: by }).returning({ id: websiteTips.id });
   return row.id;
 }
 
@@ -182,18 +186,34 @@ export async function saveTip(companyId: string, id: string, by: string, b: TipI
   return id;
 }
 
+/**
+ * Puts the tips in a new order: the ones named, top first, then any left out in the order they were in. The website
+ * lists them this way.
+ */
+export async function reorderTips(companyId: string, ids: string[]) {
+  await db.transaction(async (tx) => {
+    const rows = await tx.select({ id: websiteTips.id }).from(websiteTips).where(eq(websiteTips.companyId, companyId)).orderBy(asc(websiteTips.position), asc(websiteTips.title)).for("update");
+    const mine = new Set(rows.map((r) => r.id));
+    const named = [...new Set(ids)];
+    if (named.some((id) => !mine.has(id))) throw new HttpError(404, "Tip not found");
+    const order = [...named, ...rows.map((r) => r.id).filter((id) => !named.includes(id))];
+    for (const [i, id] of order.entries()) await tx.update(websiteTips).set({ position: i + 1 }).where(eq(websiteTips.id, id));
+  });
+}
+
 export async function deleteTip(companyId: string, id: string) {
   const gone = await db.delete(websiteTips).where(and(eq(websiteTips.id, id), eq(websiteTips.companyId, companyId))).returning({ id: websiteTips.id });
   if (!gone.length) throw new HttpError(404, "Tip not found");
 }
 
 /**
- * The tips the website shows, for its build: the ones marked shown, in the office's order. Null until the office
- * has opened Lawn Tips, which tells the site to use its own.
+ * The tips the website shows, for its build: the ones marked shown, in the order the office has dragged them into
+ * (the site lists them in exactly this order). Null until the office has opened Lawn Tips, which tells the site to
+ * use its own.
  */
 export async function siteTips(companyId: string): Promise<SiteTip[] | null> {
   const [c] = await db.select({ at: companies.websiteTipsStartedAt }).from(companies).where(eq(companies.id, companyId));
   if (!c?.at) return null;
-  const rows = await db.select().from(websiteTips).where(and(eq(websiteTips.companyId, companyId), eq(websiteTips.published, true))).orderBy(asc(websiteTips.title));
+  const rows = await db.select().from(websiteTips).where(and(eq(websiteTips.companyId, companyId), eq(websiteTips.published, true))).orderBy(asc(websiteTips.position), asc(websiteTips.title));
   return rows.map((t) => ({ slug: t.slug, title: t.title, summary: t.summary, service: t.service, seasons: seasonsOf(t.seasons), body: t.body, ...(t.confirmNote ? { confirm: t.confirmNote } : {}) }));
 }

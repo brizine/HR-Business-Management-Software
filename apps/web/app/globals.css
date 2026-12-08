@@ -733,7 +733,8 @@ tr.openrow td { background: var(--bg); }
 .tip-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; }
 .tip-list > li { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; padding: 12px; border-bottom: 1px solid var(--border); }
 .tip-list > li:last-child { border-bottom: 0; }
-.tip-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.tip-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.tip-list > li > .drag-grip { margin: -2px -4px 0 -6px; }
 .tip-title { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--primary); cursor: pointer; text-align: left; }
 .tip-title:hover { text-decoration: underline; }
 .tip-summary { font-size: 13px; }

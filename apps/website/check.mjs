@@ -185,6 +185,7 @@ try {
     const tips = readFileSync(join(previewDir, "lawn-tips/index.html"), "utf8");
     const listed = [...tips.matchAll(/<article class="tip" data-seasons="([^"]*)">\s*<h3><a href="\/site-preview\/lawn-tips\/([a-z0-9-]+)\/">/g)].map((m) => ({ seasons: m[1].split(" ").filter(Boolean), slug: m[2] }));
     if (listed.length !== 3) bad("preview /lawn-tips/", `lists ${listed.length} tips, not the site's own three`);
+    if (!tips.includes('<div data-tips="season-first">')) bad("preview /lawn-tips/", "the site's own tips, which nobody has ordered, should be put with this season's first");
     // The Lawn Tips pages carry no estimate form (the owner had it taken off): the list is the tips alone, and so is each tip's own page.
     if (/<form\b/.test(tips)) bad("preview /lawn-tips/", "carries a form: the Lawn Tips page should be the list of tips alone");
     for (const t of listed) {
@@ -270,9 +271,7 @@ try {
     jobs: [{ id: "00000000-0000-4000-8000-000000000002", title: "Lawn Technician <Seasonal>", location: "Norman, OK", payRange: "$18 an hour", description: "Treat lawns on a route of your own.\n\nTraining is paid.", postedAt: "2026-12-01T15:00:00.000Z" }],
     // The office's own tips: one for every season, and one whose words try to run something.
     tips: [
-      { slug: "watering-in-the-heat", title: "Watering <b>in the Heat</b>", summary: "How much water a lawn in {{TOWNS}} needs in July.", service: "lawn-care-program", seasons: ["spring", "summer", "fall", "winter"],
-        body: '<p>Lawns in {{TOWNS}} need about an inch a week. Call {{PHONE}}{{OR_TEXT}}.</p><h3>When</h3><ul><li>Early morning</li></ul><p>See our <a href="/eco-lawn-service/">lawn service</a> and <a href="https://example.com/weather">the forecast</a>.</p><script>alert(1)</script><p onclick="steal()">Tap</p><a href="javascript:steal()">x</a>' },
-      { slug: "watering-in-the-heat", title: "A second tip at the same address", summary: "Left out.", seasons: [], body: "<p>Left out.</p>" },
+      // In the office's own order: the tip for every season is last, and the site has to leave it there.
       { slug: "", title: "Leaves", summary: "Rake them or mulch them? What fallen leaves do to a lawn over the winter.", seasons: ["autumn"], body: "<p>Mulch them.</p>" },
       // One built in Crewdesk's builder: two columns, a picture handed over, one that wasn't, and one from somewhere else.
       { slug: "how-high-to-mow", title: "How High to Mow", summary: "The mowing height that keeps Bermuda thick through an Oklahoma summer.", seasons: ["summer"],
@@ -282,6 +281,9 @@ try {
           '<div class="cdp-col" style="width:50%;padding:0px 0px 0px 0px"><div class="cd-block" style="padding:6px 0px 6px 0px"><div style="font-size:16px;font-weight:400;color:#666666;line-height:1.75;letter-spacing:0px;text-align:left"><p style="margin:0">Mow Bermuda at one to two inches in {{TOWNS}}.</p></div></div>' +
           '<div class="cd-block" style="padding:0px;text-align:center;line-height:0"><a href="/free-estimate/" style="text-decoration:none"><img src="https://crewdesk.example/api/public/email-image/00000000-0000-4000-8000-0000000000bb" alt="" width="10" height="10" loading="lazy"></a></div>' +
           '<div class="cd-block" style="padding:0px"><img src="https://elsewhere.example/pic.jpg" alt="Someone else\'s" width="5" height="5"></div></div></div></div>' },
+      { slug: "watering-in-the-heat", title: "Watering <b>in the Heat</b>", summary: "How much water a lawn in {{TOWNS}} needs in July.", service: "lawn-care-program", seasons: ["spring", "summer", "fall", "winter"],
+        body: '<p>Lawns in {{TOWNS}} need about an inch a week. Call {{PHONE}}{{OR_TEXT}}.</p><h3>When</h3><ul><li>Early morning</li></ul><p>See our <a href="/eco-lawn-service/">lawn service</a> and <a href="https://example.com/weather">the forecast</a>.</p><script>alert(1)</script><p onclick="steal()">Tap</p><a href="javascript:steal()">x</a>' },
+      { slug: "watering-in-the-heat", title: "A second tip at the same address", summary: "Left out.", seasons: [], body: "<p>Left out.</p>" },
     ],
   }));
   const factsDir = join(scratch, "facts");
@@ -309,6 +311,10 @@ try {
     const tipList = readFileSync(join(factsDir, "lawn-tips/index.html"), "utf8");
     if (tipList.includes("six-step-lawn-program") || existsSync(join(factsDir, "lawn-tips/six-step-lawn-program/index.html"))) bad("lawn tips from Crewdesk", "the site's own tips are still there");
     if ((tipList.match(/<article class="tip"/g) ?? []).length !== 3) bad("lawn tips from Crewdesk", "does not list the office's three tips (two at one address count once)");
+    // The office's tips are listed in the office's order, not with this season's first: the tip for every season stays last.
+    const asListed = [...tipList.matchAll(/<h3><a href="\/site-preview\/lawn-tips\/([a-z0-9-]+)\/">/g)].map((m) => m[1]);
+    if (asListed.join() !== "leaves,how-high-to-mow,watering-in-the-heat") bad("lawn tips from Crewdesk", `lists the tips as ${asListed.join(", ")}, not in the order the office gave them`);
+    if (!tipList.includes('<div data-tips="as-set">')) bad("lawn tips from Crewdesk", "does not tell the page's script to leave the office's order alone");
     // A tip built in the builder: its picture is the site's own copy, and pictures the site can't vouch for are gone.
     const built = join(factsDir, "lawn-tips/how-high-to-mow/index.html");
     if (!existsSync(built)) bad("lawn tips from Crewdesk", "the tip built in the builder has no page");

@@ -3803,6 +3803,8 @@ export const websiteTips = pgTable(
     seasons: text("seasons").array().notNull().default(sql`'{}'::text[]`),
     /** The service the estimate form beside the tip is about (a WEBSITE_SERVICES key), if any. */
     service: text("service"),
+    /** Where the tip sits in the list, top first: the office drags the tips into the order the website shows them in. */
+    position: integer("position").notNull().default(0),
     published: boolean("published").notNull().default(true),
     /** On a tip the site came with: what the office was asked to check. Cleared when the tip is saved. */
     confirmNote: text("confirm_note"),

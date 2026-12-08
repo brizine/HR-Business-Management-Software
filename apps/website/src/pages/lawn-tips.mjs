@@ -4,7 +4,7 @@ import { SEASON_NAMES, seasonOf } from "../site.mjs";
 
 /**
  * Lawn Tips. The tips are kept in Crewdesk (Marketing → Website → Lawn Tips), where the office writes them, says
- * which seasons each is for and whether it shows. The build takes them from Crewdesk; when Crewdesk has not been
+ * which seasons each is for and whether it shows, and drags them into the order they are listed in. The build takes them from Crewdesk; when Crewdesk has not been
  * asked, or has never been given any, the site uses its own three (src/tips.json).
  *
  * The Lawn Tips pages carry no estimate form (the owner asked for it to come off, first from the list and then from
@@ -48,16 +48,22 @@ function words(ctx, body) {
 /** Plain words (a title, a summary) with the same blanks filled in. */
 const plain = (ctx, text) => String(text ?? "").replaceAll("{{TOWNS}}", towns(ctx)).replaceAll("{{PHONE}}", ctx.facts.phone ?? "").replaceAll("{{OR_TEXT}}", "");
 
-/** In season on the day the site is built, tips for this season come first (the page's script does the same on the visitor's own day). */
+/**
+ * The order the tips are listed in. Tips kept in Crewdesk are listed exactly as the office ordered them (it drags
+ * them into place on Marketing → Website → Lawn Tips). The site's own tips, with nobody to order them, put the ones
+ * for the season first on the day the site is built (the page's script does the same on the visitor's own day).
+ * Either way a tip for the season is marked "In season now".
+ */
 const inSeason = (t, season) => t.seasons.includes(season);
-const ordered = (tips, season) => [...tips.filter((t) => inSeason(t, season)), ...tips.filter((t) => !inSeason(t, season))];
+const seasonFirst = (tips, season) => [...tips.filter((t) => inSeason(t, season)), ...tips.filter((t) => !inSeason(t, season))];
 
 export default function lawnTips(shared) {
   const tips = usable(shared.tips ?? []);
   const season = seasonOf(new Date());
+  const ordered = (list) => (shared.tipsOrdered ? list : seasonFirst(list, season));
 
   const more = (ctx, t) => {
-    const others = ordered(tips.filter((x) => x.slug !== t.slug), season).slice(0, 6);
+    const others = ordered(tips.filter((x) => x.slug !== t.slug)).slice(0, 6);
     return others.length ? html`
 <div class="more">
   <h3>More Lawn Tips</h3>
@@ -76,7 +82,7 @@ ${band(ctx, { title: "Lawn Tips" })}
 <section class="sec"><div class="wrap narrow copy">
   <h2>Helpful Tips from Your Local Lawn Experts</h2>
   <p>We specialize in turf specific to our local area. Here are lawn care answers to some of the questions we hear most from our neighbors in ${towns(ctx)}.</p>
-  ${tips.length ? html`<div data-tips>${ordered(tips, season).map((t) => html`
+  ${tips.length ? html`<div data-tips="${shared.tipsOrdered ? "as-set" : "season-first"}">${ordered(tips).map((t) => html`
   <article class="tip" data-seasons="${t.seasons.join(" ")}">
     <h3><a href="${ctx.href(pathOf(t))}">${plain(ctx, t.title)}</a> <span class="tip-now"${inSeason(t, season) ? "" : raw(" hidden")}>In season now</span></h3>
     <p>${plain(ctx, t.summary)}</p>

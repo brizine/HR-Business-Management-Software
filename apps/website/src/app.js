@@ -38,14 +38,16 @@
   });
   document.querySelectorAll("[data-year]").forEach((el) => raise(el, today.getFullYear()));
 
-  // ---- Lawn Tips: this season's tips first, marked "In season now" ----
+  // ---- Lawn Tips: this season's tips marked "In season now" ----
+  // The office's own order (data-tips="as-set") is left as it is; only the site's own tips, which nobody has
+  // ordered, are put with this season's first.
   const tipsBox = document.querySelector("[data-tips]");
   if (tipsBox) {
     const season = ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "fall", "fall", "fall", "winter"][today.getMonth()];
     const tips = [...tipsBox.querySelectorAll("[data-seasons]")];
     const now = (el) => el.dataset.seasons.split(" ").includes(season);
     tips.forEach((el) => { const mark = el.querySelector(".tip-now"); if (mark) mark.hidden = !now(el); });
-    tipsBox.append(...tips.filter(now), ...tips.filter((el) => !now(el)));
+    if (tipsBox.dataset.tips === "season-first") tipsBox.append(...tips.filter(now), ...tips.filter((el) => !now(el)));
   }
 
   // ---- Where the visit came from: noted once, sent with a request ----

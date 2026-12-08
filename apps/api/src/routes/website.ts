@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicantSchema, areaForZip, customerName, describePricing, hoursLines, portalRequestOptionsSchema, splitName, tipSchema, visitNumber,
+  WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicantSchema, areaForZip, customerName, describePricing, hoursLines, portalRequestOptionsSchema, splitName, tipOrderSchema, tipSchema, visitNumber,
   websiteGuardSchema, websiteKindWords, websiteRequestDetailsSchema, websiteRequestSchema, websiteServiceLabel, websiteSettings, websiteSettingsSchema,
   websiteSpamReason, websiteYardLabel, toE164, type PricedService, type WebsiteRequestStatus, type WebsiteSettings,
 } from "@crewdesk/shared";
@@ -18,7 +18,7 @@ import { placeProperty } from "../lib/mapCodes";
 import { notify, staffWithRole } from "../lib/notify";
 import { companyToday } from "../lib/payRates";
 import { refreshSitePreview, type SiteFacts } from "../lib/sitePreview";
-import { addTip, deleteTip, listTips, saveTip, siteTips, startTips, tipPictureFiles } from "../lib/websiteTips";
+import { addTip, deleteTip, listTips, reorderTips, saveTip, siteTips, startTips, tipPictureFiles } from "../lib/websiteTips";
 
 const AREA = "customers" as const;
 type Company = typeof companies.$inferSelect;
@@ -336,6 +336,13 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get("/tips", async (req) => {
     // From the first look on, the site reads its tips from here: the preview is built again to match.
     if (await startTips(req.user.companyId)) refreshSitePreview();
+    return listTips(req.user.companyId);
+  });
+
+  /** The tips dragged into a new order (the order the website lists them in). */
+  app.put("/tips/order", async (req) => {
+    await reorderTips(req.user.companyId, parse(tipOrderSchema, req.body).ids);
+    refreshSitePreview();
     return listTips(req.user.companyId);
   });
 
