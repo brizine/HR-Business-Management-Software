@@ -24,7 +24,7 @@ describe("reminders, the service summary and review requests", () => {
   });
 
   it("the choices start with nothing promised and nothing private shown", () => {
-    expect(DEFAULT_VISIT_MESSAGE_OPTIONS).toEqual({ arrivalFromRoute: false, summaryProducts: true, summaryNotes: false, reviewServiceIds: [] });
+    expect(DEFAULT_VISIT_MESSAGE_OPTIONS).toEqual({ arrivalFromRoute: false, summaryProducts: true, summaryNotes: false, summaryPhotos: true, reviewServiceIds: [] });
     expect(visitMessageOptions(null)).toEqual(DEFAULT_VISIT_MESSAGE_OPTIONS);
     expect(visitMessageOptions({ summaryNotes: true })).toEqual({ ...DEFAULT_VISIT_MESSAGE_OPTIONS, summaryNotes: true });
     expect(reviewSeason("2026-12-07")).toBe("2026");
