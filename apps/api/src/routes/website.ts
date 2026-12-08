@@ -3,12 +3,12 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicantSchema, areaForZip, customerName, describePricing, hoursLines, portalRequestOptionsSchema, splitName, tipOrderSchema, tipSchema, visitNumber,
+  WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicationSchema, areaForZip, customerName, describePricing, hoursLines, portalRequestOptionsSchema, splitName, tipOrderSchema, tipSchema, visitNumber,
   websiteGuardSchema, websiteKindWords, websiteRequestDetailsSchema, websiteRequestSchema, websiteServiceLabel, websiteSettings, websiteSettingsSchema,
   websiteSpamReason, websiteYardLabel, toE164, type PricedService, type WebsiteRequestStatus, type WebsiteSettings,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { applicants, companies, crmTags, customerNotes, customers, jobs, properties, propertyAssignments, serviceTypes, visits, websiteRequests } from "../db/schema";
+import { companies, crmTags, customerNotes, customers, jobs, properties, propertyAssignments, serviceTypes, visits, websiteRequests } from "../db/schema";
 import { companyDayOf, requestOptions, workOrderFromRequest } from "../lib/portalRequests";
 import { authenticate, requireRole } from "../lib/auth";
 import { recordConsent } from "../lib/consents";
@@ -16,6 +16,7 @@ import { assignCustomer, nextCustomerNumber, recordTagChanges, type Tx } from ".
 import { HttpError, notFound, parse } from "../lib/errors";
 import { placeProperty } from "../lib/mapCodes";
 import { notify, staffWithRole } from "../lib/notify";
+import { publicJobs, submitApplication } from "../lib/hiring";
 import { companyToday } from "../lib/payRates";
 import { refreshSitePreview, type SiteFacts } from "../lib/sitePreview";
 import { addTip, deleteTip, listTips, reorderTips, saveTip, siteTips, startTips, tipPictureFiles } from "../lib/websiteTips";
@@ -67,9 +68,6 @@ function publicFacts(c: Company, s: WebsiteSettings) {
   };
 }
 
-const openJobs = (companyId: string) => db.select({ id: jobs.id, title: jobs.title, department: jobs.department, location: jobs.location, description: jobs.description, payRange: jobs.payRange, postedAt: jobs.createdAt })
-  .from(jobs).where(and(eq(jobs.companyId, companyId), eq(jobs.status, "open"))).orderBy(desc(jobs.createdAt));
-
 /**
  * The facts and open jobs for the preview Crewdesk builds itself. The preview is for the owner's eyes, so it
  * shows what is set here even while requests from the public site are still switched off.
@@ -78,7 +76,7 @@ export async function previewFacts(): Promise<SiteFacts | null> {
   const c = await siteCompany();
   if (!c) return null;
   const tips = await siteTips(c.id);
-  return { info: publicFacts(c, websiteSettings(c.websiteSettings)), jobs: await openJobs(c.id), tips, pictures: tips ? await tipPictureFiles(c.id, tips) : [] };
+  return { info: publicFacts(c, websiteSettings(c.websiteSettings)), ...(await publicJobs(c.id)), tips, pictures: tips ? await tipPictureFiles(c.id, tips) : [] };
 }
 
 /** What the request says, for the customer's timeline. */
@@ -257,12 +255,13 @@ export const publicWebsiteRoutes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  /** Open jobs for the site's Careers page, each with the day it was posted. */
+  /** The job templates switched on, each with its application, and the "next available position" line while it is on. */
   app.get<{ Querystring: { company?: string } }>("/jobs", async (req, reply) => {
     const c = await siteCompany(req.query.company);
     if (!c || !websiteSettings(c.websiteSettings).enabled) return reply.code(404).send({ error: "No website is set up here" });
-    reply.header("Cache-Control", "public, max-age=60");
-    return { jobs: await openJobs(c.id) };
+    // Never an answer kept from a minute ago: the page takes jobs off and puts them on by what this says.
+    reply.header("Cache-Control", "no-cache, no-store, max-age=0");
+    return publicJobs(c.id);
   });
 
   /** The lawn tips the site shows, for its build. `tips` is null until the office keeps tips here: the site then uses its own. */
@@ -275,7 +274,7 @@ export const publicWebsiteRoutes: FastifyPluginAsync = async (app) => {
 
   /** A job application from the site: onto the Hiring board, behind the same checks as the request form. */
   app.post<{ Params: { jobId: string } }>("/jobs/:jobId/apply", perTenMinutes(requestLimit), async (req) => {
-    const body = parse(applicantSchema, req.body);
+    const body = parse(applicationSchema, req.body);
     const guard = parse(websiteGuardSchema, req.body);
     if (!UUID.test(req.params.jobId)) notFound("Job");
     const [job] = await db.select().from(jobs).where(and(eq(jobs.id, req.params.jobId), eq(jobs.status, "open")));
@@ -285,10 +284,7 @@ export const publicWebsiteRoutes: FastifyPluginAsync = async (app) => {
     // A program's application gets the same answer as a person's and goes nowhere.
     if (websiteSpamReason({ trap: guard.trap, elapsedMs: guard.elapsedMs, texts: [body.firstName, body.lastName] })) return { ok: true };
     if (guard.elapsedMs! < WEBSITE_MIN_FILL_MS) throw new HttpError(400, "Please send that once more", "too_fast");
-    await db.insert(applicants).values({ ...body, jobId: job.id, companyId: job.companyId });
-    notify(job.companyId, await staffWithRole(job.companyId, "manager", "hiring"), {
-      category: "hiring", title: `New applicant: ${job.title}`, body: `${body.firstName} ${body.lastName} applied on the website.`, link: { screen: "hiring" },
-    });
+    await submitApplication(job, body, { ip: req.ip, source: "website" });
     return { ok: true };
   });
 };

@@ -40,7 +40,7 @@ const off = process.env.SITE_FACTS === "off";
 
 const file = process.env.SITE_FACTS_FILE || undefined;
 const { facts, source } = await loadFacts({ api: factsUrl, company, off, file });
-const jobs = await loadJobs({ api: factsUrl, company, off, file });
+const { jobs, general } = await loadJobs({ api: factsUrl, company, off, file });
 const { tips, source: tipsFrom, pictures: tipPictures, picturesMissing } = await loadTips({ api: factsUrl, company, off, file });
 
 // The style sheet goes inside every page; the script gets a name that changes when it does, so browsers can keep it for good.
@@ -51,7 +51,7 @@ const script = `app.${createHash("sha256").update(js).digest("hex").slice(0, 10)
 const publicDir = join(here, "public");
 const pending = { facts: [], photos: [] };
 const shared = {
-  site: SITE, facts, jobs, tips, preview, base, api, css, script, pending,
+  site: SITE, facts, jobs, general, tips, preview, base, api, css, script, pending,
   // Tips kept in Crewdesk come in the order the office dragged them into: the site lists them as given.
   tipsOrdered: tipsFrom === "Crewdesk",
   year: new Date().getFullYear(),

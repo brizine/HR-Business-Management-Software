@@ -372,13 +372,23 @@ describe("careers on the website", () => {
     const feed = await call("GET", `/public/website/jobs?company=${ID.company}`, null);
     expect(feed.body.jobs).toHaveLength(1);
     expect(feed.body.jobs[0]).toMatchObject({ id: ID.job, title: "Lawn Technician", location: "Norman, OK", payRange: "$18 to $22 an hour" });
+    // Each comes with its application (the standard one until the office writes its own), and the line for the next opening is on.
+    expect(feed.body.jobs[0].application).toMatchObject({ signature: true, signatureRequired: true });
+    expect(feed.body.jobs[0].statement).toContain("Green Blade Lawn");
+    expect(feed.body.general).toMatchObject({ title: "Next available position" });
     expect(new Date(feed.body.jobs[0].postedAt).getTime()).toBeGreaterThan(Date.now() - 60_000);
     // Crewdesk's own careers page gets the date too.
     expect((await call("GET", `/public/${ID.company}/jobs`, null)).body.jobs[0].postedAt).toBeTruthy();
   });
 
   it("puts an application on the Hiring board, and drops a program's", async () => {
-    const who = { firstName: "Jo", lastName: "Applicant", email: "jo@example.com", phone: "405-555-0199", notes: "Two seasons of spraying." };
+    const who = {
+      firstName: "Jo", lastName: "Applicant", email: "jo@example.com", phone: "405-555-0199", notes: "Two seasons of spraying.",
+      application: {
+        answers: { street: "12 Oak St", city: "Norman, OK 73069", adult: "yes", eligible: "yes", license: "yes", emp1: "Acme Lawn, Norman, 405-555-0111", references: "Pat Smith, 405-555-0112, neighbor" },
+        signature: { w: 300, h: 100, d: "M10 50 L120 40 L200 60" },
+      },
+    };
     expect((await call("POST", `/public/website/jobs/${ID.job}/apply`, null, { ...who, elapsedMs: 200 })).body.code).toBe("too_fast");
     expect((await call("POST", `/public/website/jobs/${ID.job}/apply`, null, { ...who, firstName: "Bot", elapsedMs: 9000, trap: "x" })).body).toEqual({ ok: true });
     expect((await call("POST", `/public/website/jobs/${ID.job}/apply`, null, { ...who, firstName: "Bare" })).body).toEqual({ ok: true });
@@ -387,7 +397,7 @@ describe("careers on the website", () => {
     expect(board.map((a) => a.firstName)).toEqual(["Jo"]);
     await flushNotifications();
     const items = (await call("GET", "/notifications", "owner")).body.items as any[];
-    expect(items.some((i) => i.title === "New applicant: Lawn Technician" && i.body.includes("on the website"))).toBe(true);
+    expect(items.some((i) => i.title === "New applicant: Lawn Technician" && i.body.includes("from the website"))).toBe(true);
     expect((await call("POST", `/public/website/jobs/${ID.company}/apply`, null, { ...who, elapsedMs: 9000 })).status).toBe(404);
   });
 });

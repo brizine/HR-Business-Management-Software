@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { AutomationAction, AutomationDef, CancelEffects, CustomValues, InvoiceLayout, FormAnswers, FormChange, FormDef, FormSignature, FormSignatures, LateFeeRule, SendSchedule, TodoRule, BillingSettings, Bracket, Tier, AccountingSettings, AttendanceRules, HolidayRule, HolidayRules, NotificationLink, PtoTier, QuizQuestion, RoleAccess, FleetSettings, ReviewProgram, LawnArea, ServiceLawnArea, PropertyBuiltin, MeasureShape, MeasureImagerySettings, WeatherSettings, ChemicalNoticeSettings, TemplateDefaults, DriveModel } from "@crewdesk/shared";
+import type { ApplicationRecord, AutomationAction, AutomationDef, CancelEffects, CustomValues, InvoiceLayout, FormAnswers, FormChange, FormDef, FormSignature, FormSignatures, LateFeeRule, SendSchedule, TodoRule, BillingSettings, Bracket, Tier, AccountingSettings, AttendanceRules, HolidayRule, HolidayRules, NotificationLink, PtoTier, QuizQuestion, RoleAccess, FleetSettings, ReviewProgram, LawnArea, ServiceLawnArea, PropertyBuiltin, MeasureShape, MeasureImagerySettings, WeatherSettings, ChemicalNoticeSettings, TemplateDefaults, DriveModel } from "@crewdesk/shared";
 import {
   type AnyPgColumn,
   boolean,
@@ -386,9 +386,18 @@ export const jobs = pgTable("jobs", {
   location: text("location"),
   description: text("description").notNull().default(""),
   payRange: text("pay_range"),
+  /** open: switched on (listed on the website); closed or draft: switched off. */
   status: text("status").notNull().default("open"),
+  /** What the job asks of the person, one to a line. */
+  requirements: text("requirements").notNull().default(""),
+  /** The employment application's questions; null while it uses the standard ones. */
+  application: jsonb("application").$type<FormDef>(),
+  /** What the applicant agrees to by signing; null for the standard wording. */
+  statement: text("statement"),
+  /** The "next available position" line (the website's My Next Career button): one per company. */
+  general: boolean("general").notNull().default(false),
   createdAt: createdAt(),
-});
+}, (t) => [uniqueIndex("jobs_general_idx").on(t.companyId).where(sql`${t.general}`)]);
 
 export const applicants = pgTable("applicants", {
   id: id(),
@@ -403,8 +412,17 @@ export const applicants = pgTable("applicants", {
   notes: text("notes"),
   stage: text("stage").notNull().default("applied"),
   hiredEmployeeId: uuid("hired_employee_id").references(() => employees.id, { onDelete: "set null" }),
+  /** Where it came from: website | careers | office. */
+  source: text("source"),
+  /** The signed application: the questions as asked, the answers, the signature and the statement signed. */
+  application: jsonb("application").$type<ApplicationRecord>(),
+  signedAt: timestamp("signed_at", { withTimezone: true }),
+  signedIp: text("signed_ip"),
+  /** The application as a PDF, in file storage. */
+  pdfKey: text("pdf_key"),
+  pdfBytes: integer("pdf_bytes"),
   createdAt: createdAt(),
-});
+}, (t) => [index("applicants_job_idx").on(t.jobId)]);
 
 export interface OnboardingTaskTemplate {
   title: string;

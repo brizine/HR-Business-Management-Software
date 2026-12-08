@@ -21,6 +21,8 @@ const TYPES: Record<string, string> = {
 /** What the builder is handed: the facts as the site's own request for them would answer, and the open jobs. */
 export type SiteFacts = {
   info: unknown; jobs: unknown[];
+  /** The "next available position" line (the My Next Career button) while it is on. */
+  general?: unknown | null;
   /** The office's lawn tips; null while the site should use its own. */
   tips?: unknown[] | null;
   /** The pictures those tips use (kept in Crewdesk): written beside the facts, for the build to put in the site. */

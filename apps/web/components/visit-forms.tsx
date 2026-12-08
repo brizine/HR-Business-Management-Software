@@ -189,9 +189,11 @@ function PhotoAnswer({ visitId, label, ids, onChange, disabled }: { visitId?: st
  * shown. `visitId` is the work order it's on (photo questions keep their pictures there); without
  * one (the builder's preview) photos can't be added.
  */
-export function FormView({ def, answers, signature, signatures = {}, onAnswers, onSignature, onSignatures, disabled, visitId }: {
+export function FormView({ def, answers, signature, signatures = {}, onAnswers, onSignature, onSignatures, disabled, visitId, before }: {
   def: FormDef; answers: FormAnswers; signature: FormSignature | null; signatures?: FormSignatures;
   onAnswers?: (a: FormAnswers) => void; onSignature?: (s: FormSignature | null) => void; onSignatures?: (s: FormSignatures) => void; disabled?: boolean; visitId?: string;
+  /** Shown just above the closing signature: what the signer agrees to. */
+  before?: ReactNode;
 }) {
   const set = (id: string, v: string | string[]) => onAnswers?.({ ...answers, [id]: v });
   const off = disabled || !onAnswers;
@@ -241,6 +243,7 @@ export function FormView({ def, answers, signature, signatures = {}, onAnswers, 
           })}
         </div>
       ))}
+      {def.signature && before}
       {def.signature && (
         <div className="hwf-q">
           <span>{def.signatureLabel || "Signature"}{def.signatureRequired && <Star />}</span>
@@ -321,51 +324,21 @@ function OptionFlag({ option, tags, onChange }: { option: FormOption; tags: { id
   );
 }
 
-/** New Form / edit a form: Homeworks' builder, with Crewdesk's extra kinds of question and settings. */
-export function FormBuilder({ form }: { form?: VisitFormFull }) {
-  const router = useRouter();
-  const [name, setName] = useState(form?.name ?? "");
-  const [def, setDef] = useState<FormDef>(() => (form ? { ...form.def, sections: form.def.sections.length ? form.def.sections : [newFormSection()] } : emptyFormDef()));
-  const [autoAttach, setAutoAttach] = useState(form?.autoAttach ?? false);
-  const [serviceTypeIds, setServiceTypeIds] = useState<string[]>(form?.serviceTypeIds ?? []);
-  const [preview, setPreview] = useState(false);
-  const [saved, setSaved] = useState<string | null>(null);
-  const [warn, setWarn] = useState<string | null>(null);
+/**
+ * A form's sections and questions as they're edited: Homeworks' builder rows. The visit form builder uses it, and
+ * so does a job template's employment application (which offers no photo question and no flags on its choices).
+ */
+export function FormQuestions({ def, setDef, types = FORM_FIELD_TYPES, flags = true, tags = [] }: {
+  def: FormDef; setDef: (fn: (d: FormDef) => FormDef) => void; types?: readonly FormFieldType[]; flags?: boolean; tags?: { id: string; name: string }[];
+}) {
   /** The choices whose "when this is picked" row is open. */
   const [flagOpen, setFlagOpen] = useState<string[]>([]);
-  const save = useAction();
-  const copy = useAction();
-  const { tags } = useTags();
-  const services = useApi<{ id: string; name: string }[]>("/service-types");
-
   const setSection = (id: string, fn: (s: FormSection) => FormSection) => setDef((d) => ({ ...d, sections: d.sections.map((s) => (s.id === id ? fn(s) : s)) }));
   const setField = (sid: string, fid: string, fn: (f: FormField) => FormField) => setSection(sid, (s) => ({ ...s, fields: s.fields.map((f) => (f.id === fid ? fn(f) : f)) }));
   const setOption = (sid: string, fid: string, oid: string, patch: Partial<FormOption>) => setField(sid, fid, (x) => ({ ...x, options: x.options.map((y) => (y.id === oid ? { ...y, ...patch } : y)) }));
   const add = (sid: string, type: FormFieldType) => setSection(sid, (s) => ({ ...s, fields: [...s.fields, newFormField(type)] }));
-  const hasHtml = () => [name, def.signatureLabel, ...def.sections.flatMap((s) => [s.name, ...s.fields.flatMap((f) => [f.label, ...f.options.map((o) => o.label)])])].some((t) => containsHtml(t));
-
-  const submit = () => {
-    setSaved(null);
-    if (hasHtml()) { setWarn(FORM_HTML_MESSAGE); return; }
-    void save.run(async () => {
-      const body = { name, def, autoAttach, serviceTypeIds };
-      if (form) { await api(`/visit-forms/${form.id}`, { method: "PUT", body }); setSaved("Form saved"); }
-      else { await api("/visit-forms", { body }); router.push("/visit-forms"); }
-    });
-  };
-  const openPreview = () => { if (hasHtml()) { setWarn(FORM_HTML_MESSAGE.replace("submitting", "previewing")); return; } setPreview(true); };
-  const duplicate = () => void copy.run(async () => { const c = await api<{ id: string }>(`/visit-forms/${form!.id}/copy`, { method: "POST" }); router.push(`/visit-forms/${c.id}`); });
-  const shown = useMemo(() => cleanFormDef(def), [def]);
-  const unpicked = (services.data ?? []).filter((s) => !serviceTypeIds.includes(s.id));
-
   return (
-    <div className="card hwf-builder">
-      <div className="hwf-builder-top">
-        {form ? <button type="button" className="btn hw-soft" disabled={copy.busy} onClick={duplicate}>{copy.busy ? "Duplicating…" : "Duplicate Form"}</button> : <span />}
-        <button type="button" className="btn hw-and" onClick={openPreview}><Icon name="search" size={14} /> Preview</button>
-      </div>
-      <input type="text" className="hwf-name-input" aria-label="Form name" placeholder="Form name" maxLength={FORM_NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} />
-
+    <>
       {def.sections.map((s, si) => (
         <div key={s.id} className="hwf-section-wrap">
           <div className="hwf-section">
@@ -407,11 +380,11 @@ export function FormBuilder({ form }: { form?: VisitFormFull }) {
                               <input type="text" aria-label={f.type === "checkbox" ? "Checkbox name" : "Option"} placeholder={f.type === "checkbox" ? "Checkbox name" : "Option"} maxLength={FORM_LABEL_MAX} value={o.label}
                                 onChange={(e) => setOption(s.id, f.id, o.id, { label: e.target.value })} />
                             )}
-                            <button type="button" className={`hw-icon-btn hwf-flag-btn${o.tagId || o.todo ? " on" : ""}`} title="When this is picked: add a tag or make a to-do" aria-label={`What picking ${o.label || "this"} does`} aria-expanded={open}
-                              onClick={() => setFlagOpen((k) => (k.includes(key) ? k.filter((x) => x !== key) : [...k, key]))}>⚑</button>
+                            {flags && <button type="button" className={`hw-icon-btn hwf-flag-btn${o.tagId || o.todo ? " on" : ""}`} title="When this is picked: add a tag or make a to-do" aria-label={`What picking ${o.label || "this"} does`} aria-expanded={open}
+                              onClick={() => setFlagOpen((k) => (k.includes(key) ? k.filter((x) => x !== key) : [...k, key]))}>⚑</button>}
                             {f.type !== "yesno" && <button type="button" className="hw-icon-btn" title="Remove" aria-label={`Remove ${o.label || "option"}`} disabled={f.options.length < 2} onClick={() => setField(s.id, f.id, (x) => ({ ...x, options: x.options.filter((y) => y.id !== o.id) }))}>×</button>}
                           </div>
-                          {open && <OptionFlag option={o} tags={tags} onChange={(patch) => setOption(s.id, f.id, o.id, patch)} />}
+                          {flags && open && <OptionFlag option={o} tags={tags} onChange={(patch) => setOption(s.id, f.id, o.id, patch)} />}
                         </div>
                       );
                     })}
@@ -424,10 +397,54 @@ export function FormBuilder({ form }: { form?: VisitFormFull }) {
           </div>
           <div className="hwf-add" role="group" aria-label="Add a field">
             <strong>Add:</strong>
-            {FORM_FIELD_TYPES.map((t) => <button key={t} type="button" data-tip={FIELD_TIPS[t]} onClick={() => add(s.id, t)}>{FORM_FIELD_LABELS[t]}</button>)}
+            {types.map((t) => <button key={t} type="button" data-tip={FIELD_TIPS[t]} onClick={() => add(s.id, t)}>{FORM_FIELD_LABELS[t]}</button>)}
           </div>
         </div>
       ))}
+    </>
+  );
+}
+
+/** New Form / edit a form: Homeworks' builder, with Crewdesk's extra kinds of question and settings. */
+export function FormBuilder({ form }: { form?: VisitFormFull }) {
+  const router = useRouter();
+  const [name, setName] = useState(form?.name ?? "");
+  const [def, setDef] = useState<FormDef>(() => (form ? { ...form.def, sections: form.def.sections.length ? form.def.sections : [newFormSection()] } : emptyFormDef()));
+  const [autoAttach, setAutoAttach] = useState(form?.autoAttach ?? false);
+  const [serviceTypeIds, setServiceTypeIds] = useState<string[]>(form?.serviceTypeIds ?? []);
+  const [preview, setPreview] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [warn, setWarn] = useState<string | null>(null);
+  const save = useAction();
+  const copy = useAction();
+  const { tags } = useTags();
+  const services = useApi<{ id: string; name: string }[]>("/service-types");
+
+  const hasHtml = () => [name, def.signatureLabel, ...def.sections.flatMap((s) => [s.name, ...s.fields.flatMap((f) => [f.label, ...f.options.map((o) => o.label)])])].some((t) => containsHtml(t));
+
+  const submit = () => {
+    setSaved(null);
+    if (hasHtml()) { setWarn(FORM_HTML_MESSAGE); return; }
+    void save.run(async () => {
+      const body = { name, def, autoAttach, serviceTypeIds };
+      if (form) { await api(`/visit-forms/${form.id}`, { method: "PUT", body }); setSaved("Form saved"); }
+      else { await api("/visit-forms", { body }); router.push("/visit-forms"); }
+    });
+  };
+  const openPreview = () => { if (hasHtml()) { setWarn(FORM_HTML_MESSAGE.replace("submitting", "previewing")); return; } setPreview(true); };
+  const duplicate = () => void copy.run(async () => { const c = await api<{ id: string }>(`/visit-forms/${form!.id}/copy`, { method: "POST" }); router.push(`/visit-forms/${c.id}`); });
+  const shown = useMemo(() => cleanFormDef(def), [def]);
+  const unpicked = (services.data ?? []).filter((s) => !serviceTypeIds.includes(s.id));
+
+  return (
+    <div className="card hwf-builder">
+      <div className="hwf-builder-top">
+        {form ? <button type="button" className="btn hw-soft" disabled={copy.busy} onClick={duplicate}>{copy.busy ? "Duplicating…" : "Duplicate Form"}</button> : <span />}
+        <button type="button" className="btn hw-and" onClick={openPreview}><Icon name="search" size={14} /> Preview</button>
+      </div>
+      <input type="text" className="hwf-name-input" aria-label="Form name" placeholder="Form name" maxLength={FORM_NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} />
+
+      <FormQuestions def={def} setDef={setDef} tags={tags} />
 
       {def.signature && (
         <div className="hwf-section">
@@ -472,15 +489,15 @@ export function FormBuilder({ form }: { form?: VisitFormFull }) {
 }
 
 /** Homeworks' Visit Form Preview: the form as the crew will see it (try it; nothing is saved), with Print. */
-function FormPreview({ name, def, onClose }: { name: string; def: FormDef; onClose: () => void }) {
+export function FormPreview({ name, def, onClose, title = "Visit Form Preview", before }: { name: string; def: FormDef; onClose: () => void; title?: string; before?: ReactNode }) {
   const [answers, setAnswers] = useState<FormAnswers>({});
   const [signature, setSignature] = useState<FormSignature | null>(null);
   const [signatures, setSignatures] = useState<FormSignatures>({});
   return (
-    <Dialog title="Visit Form Preview" onClose={onClose} foot={<><button type="button" className="btn hw-soft" onClick={printForm}><Icon name="print" size={14} /> Print</button><button type="button" className="btn hw-and" onClick={onClose}>Close</button></>}>
+    <Dialog title={title} onClose={onClose} foot={<><button type="button" className="btn hw-soft" onClick={printForm}><Icon name="print" size={14} /> Print</button><button type="button" className="btn hw-and" onClick={onClose}>Close</button></>}>
       <div className="hwf-print">
         <h2 className="hwf-print-title">{name || "Visit Form"}</h2>
-        <FormView def={def} answers={answers} signature={signature} signatures={signatures} onAnswers={setAnswers} onSignature={setSignature} onSignatures={setSignatures} />
+        <FormView def={def} answers={answers} signature={signature} signatures={signatures} onAnswers={setAnswers} onSignature={setSignature} onSignatures={setSignatures} before={before} />
       </div>
     </Dialog>
   );

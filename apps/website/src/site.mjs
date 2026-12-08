@@ -215,14 +215,18 @@ export async function withPictures(tips, { dir = null, offline = false, from = n
   return { tips: out, pictures: [...got.values()].filter(Boolean), picturesMissing: missing };
 }
 
-/** Open jobs from Crewdesk's Hiring board, for the Careers page (none when it can't be asked). */
+/**
+ * The job templates switched on under Hiring in Crewdesk, for the Employment page, and the "next available
+ * position" line (the My Next Career button) while it is on. Nothing when Crewdesk can't be asked.
+ */
 export async function loadJobs({ api, company, off, file, timeoutMs = 4000 } = {}) {
-  if (file) return JSON.parse(readFileSync(file, "utf8")).jobs ?? [];
-  if (off || !api) return [];
+  const from = (d) => ({ jobs: d?.jobs ?? [], general: d?.general ?? null });
+  if (file) return from(JSON.parse(readFileSync(file, "utf8")));
+  if (off || !api) return from(null);
   try {
     const res = await fetch(`${api.replace(/\/$/, "")}/public/website/jobs${company ? `?company=${company}` : ""}`, { signal: AbortSignal.timeout(timeoutMs) });
-    return res.ok ? (await res.json()).jobs ?? [] : [];
+    return from(res.ok ? await res.json() : null);
   } catch {
-    return [];
+    return from(null);
   }
 }

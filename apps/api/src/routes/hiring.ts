@@ -1,52 +1,45 @@
-import type { FastifyPluginAsync } from "fastify";
-import { and, desc, eq } from "drizzle-orm";
-import { applicantSchema, applicantStageSchema, hireSchema, jobSchema } from "@crewdesk/shared";
+import type { FastifyPluginAsync, FastifyReply } from "fastify";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { applicantSchema, applicantStageSchema, applicationSchema, hireSchema, jobTemplateSchema } from "@crewdesk/shared";
 import { db } from "../db";
-import { applicants, companies, employees, jobs } from "../db/schema";
+import { applicants, companies, documents, employees, jobs } from "../db/schema";
 import { authenticate, canManageAccount, requireRole, roleIn } from "../lib/auth";
 import { sendInvite } from "../lib/invites";
 import { HttpError, notFound, parse } from "../lib/errors";
-import { notify, staffWithRole } from "../lib/notify";
+import { applicantCounts, applicantPdf, blankApplicationPdf, generalJob, publicJobs, submitApplication } from "../lib/hiring";
+import { refreshSitePreview } from "../lib/sitePreview";
 import { applyOnboardingTemplate } from "./onboarding";
 import { publicEmployee } from "./employees";
 
 /** Which area of the Permissions page controls access here. */
 const AREA = "hiring" as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** An applicant for a list: everything but the application's answers, which only the PDF shows. */
+const listed = ({ application, pdfKey: _key, signedIp: _ip, ...a }: typeof applicants.$inferSelect) => ({ ...a, hasApplication: !!application });
+const pdf = (reply: FastifyReply, file: { pdf: Uint8Array | Buffer; fileName: string }) =>
+  reply.type("application/pdf").header("Content-Disposition", `inline; filename="${file.fileName}"`).header("Cache-Control", "private, no-store").send(Buffer.from(file.pdf));
 
 const routes: FastifyPluginAsync = async (app) => {
   // ---- Public careers page (no auth) ----
   app.get<{ Params: { companyId: string } }>("/public/:companyId/jobs", async (req) => {
     const [company] = await db.select().from(companies).where(eq(companies.id, req.params.companyId));
     if (!company) notFound("Company");
-    const open = await db
-      .select({
-        id: jobs.id,
-        title: jobs.title,
-        department: jobs.department,
-        location: jobs.location,
-        description: jobs.description,
-        payRange: jobs.payRange,
-        postedAt: jobs.createdAt,
-      })
-      .from(jobs)
-      .where(and(eq(jobs.companyId, company.id), eq(jobs.status, "open")));
-    return { company: { id: company.id, name: company.name }, jobs: open };
+    return { company: { id: company.id, name: company.name }, ...(await publicJobs(company.id)) };
   });
 
-  app.post<{ Params: { jobId: string } }>("/public/jobs/:jobId/apply", async (req) => {
-    const body = parse(applicantSchema, req.body);
+  // Each application files a PDF, so one place can send only a handful in ten minutes (as on the website's form).
+  const applyLimit = { config: { rateLimit: { max: Number(process.env.WEBSITE_RATE_LIMIT ?? 10), timeWindow: "10 minutes" } } };
+  app.post<{ Params: { jobId: string } }>("/public/jobs/:jobId/apply", applyLimit, async (req) => {
+    const body = parse(applicationSchema, req.body);
+    if (!UUID.test(req.params.jobId)) notFound("Job");
     const [job] = await db
       .select()
       .from(jobs)
       .where(and(eq(jobs.id, req.params.jobId), eq(jobs.status, "open")));
     if (!job) notFound("Job");
-    await db.insert(applicants).values({ ...body, jobId: job.id, companyId: job.companyId });
-    notify(job.companyId, await staffWithRole(job.companyId, "manager", AREA), {
-      category: "hiring",
-      title: `New applicant: ${job.title}`,
-      body: `${body.firstName} ${body.lastName} applied.`,
-      link: { screen: "hiring" },
-    });
+    await submitApplication(job, body, { ip: req.ip, source: "careers" });
     return { ok: true };
   });
 
@@ -55,38 +48,90 @@ const routes: FastifyPluginAsync = async (app) => {
     priv.addHook("preHandler", authenticate);
     priv.addHook("preHandler", requireRole("manager", AREA));
 
-    priv.get("/jobs", async (req) =>
-      db.select().from(jobs).where(eq(jobs.companyId, req.user.companyId)).orderBy(desc(jobs.createdAt)),
-    );
+    /**
+     * The job templates: the "next available position" line first, then the newest. Each says how
+     * many applicants it has and how many of them are still waiting in Applied.
+     */
+    priv.get("/jobs", async (req) => {
+      await generalJob(req.user.companyId);
+      const rows = await db.select().from(jobs).where(eq(jobs.companyId, req.user.companyId)).orderBy(desc(jobs.general), desc(jobs.createdAt));
+      const counts = await applicantCounts(req.user.companyId);
+      return rows.map((j) => ({ ...j, applicants: counts.get(j.id)?.applicants ?? 0, fresh: counts.get(j.id)?.fresh ?? 0 }));
+    });
 
     priv.post("/jobs", async (req) => {
-      const body = parse(jobSchema, req.body);
+      const body = parse(jobTemplateSchema, req.body);
       const [row] = await db
         .insert(jobs)
         .values({ ...body, companyId: req.user.companyId })
         .returning();
+      refreshSitePreview();
       return row;
     });
 
     priv.patch<{ Params: { id: string } }>("/jobs/:id", async (req) => {
-      const body = parse(jobSchema.partial(), req.body);
+      const body = parse(jobTemplateSchema.partial(), req.body);
+      const [have] = await db.select().from(jobs).where(and(eq(jobs.id, req.params.id), eq(jobs.companyId, req.user.companyId)));
+      if (!have) notFound("Job");
+      // The "next available position" line keeps its name; its questions, wording and switch are the office's.
+      const wanted = have.general ? { status: body.status, application: body.application, statement: body.statement, description: body.description } : body;
+      const set = Object.fromEntries(Object.entries(wanted).filter(([, v]) => v !== undefined));
+      if (!Object.keys(set).length) return have;
       const [row] = await db
         .update(jobs)
-        .set(body)
-        .where(and(eq(jobs.id, req.params.id), eq(jobs.companyId, req.user.companyId)))
+        .set(set)
+        .where(eq(jobs.id, have.id))
         .returning();
-      if (!row) notFound("Job");
+      refreshSitePreview();
       return row;
+    });
+
+    /** A template made by mistake can go; one with applicants is switched off instead, so they're kept. */
+    priv.delete<{ Params: { id: string } }>("/jobs/:id", async (req) => {
+      const [have] = await db.select().from(jobs).where(and(eq(jobs.id, req.params.id), eq(jobs.companyId, req.user.companyId)));
+      if (!have) notFound("Job");
+      if (have.general) throw new HttpError(409, "This one stays: switch it off to take its button off the website");
+      const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(applicants).where(eq(applicants.jobId, have.id));
+      if (n) throw new HttpError(409, `This template has ${n} applicant${n === 1 ? "" : "s"}. Switch it off instead, and they stay on file`);
+      await db.delete(jobs).where(eq(jobs.id, have.id));
+      refreshSitePreview();
+      return { ok: true };
+    });
+
+    /** A template's application to print and fill in by hand. */
+    priv.get<{ Params: { id: string } }>("/jobs/:id/application.pdf", async (req, reply) => {
+      const [have] = await db.select().from(jobs).where(and(eq(jobs.id, req.params.id), eq(jobs.companyId, req.user.companyId)));
+      if (!have) notFound("Job");
+      return pdf(reply, await blankApplicationPdf(have));
     });
 
     priv.get<{ Querystring: { jobId?: string } }>("/applicants", async (req) => {
       const filters = [eq(applicants.companyId, req.user.companyId)];
       if (req.query.jobId) filters.push(eq(applicants.jobId, req.query.jobId));
-      return db
+      const rows = await db
         .select()
         .from(applicants)
         .where(and(...filters))
         .orderBy(desc(applicants.createdAt));
+      return rows.map(listed);
+    });
+
+    /** The applicant's signed application, as the PDF kept when they signed it. */
+    priv.get<{ Params: { id: string } }>("/applicants/:id/application.pdf", async (req, reply) => {
+      const [a] = await db.select().from(applicants).where(and(eq(applicants.id, req.params.id), eq(applicants.companyId, req.user.companyId)));
+      if (!a) notFound("Applicant");
+      if (!a.application) throw new HttpError(404, "This applicant has no application on file");
+      return pdf(reply, await applicantPdf(a));
+    });
+
+    /** Moves an applicant to another template: someone in line for the next opening, once there is one. */
+    priv.patch<{ Params: { id: string } }>("/applicants/:id/job", async (req) => {
+      const { jobId } = parse(z.object({ jobId: z.string().uuid() }), req.body);
+      const [job] = await db.select().from(jobs).where(and(eq(jobs.id, jobId), eq(jobs.companyId, req.user.companyId)));
+      if (!job) notFound("Job");
+      const [row] = await db.update(applicants).set({ jobId: job.id }).where(and(eq(applicants.id, req.params.id), eq(applicants.companyId, req.user.companyId))).returning();
+      if (!row) notFound("Applicant");
+      return listed(row);
     });
 
     priv.post<{ Params: { jobId: string } }>("/jobs/:jobId/applicants", async (req) => {
@@ -98,9 +143,9 @@ const routes: FastifyPluginAsync = async (app) => {
       if (!job) notFound("Job");
       const [row] = await db
         .insert(applicants)
-        .values({ ...body, jobId: job.id, companyId: job.companyId })
+        .values({ ...body, jobId: job.id, companyId: job.companyId, source: "office" })
         .returning();
-      return row;
+      return listed(row);
     });
 
     priv.patch<{ Params: { id: string } }>("/applicants/:id/stage", async (req) => {
@@ -111,7 +156,7 @@ const routes: FastifyPluginAsync = async (app) => {
         .where(and(eq(applicants.id, req.params.id), eq(applicants.companyId, req.user.companyId)))
         .returning();
       if (!row) notFound("Applicant");
-      return row;
+      return listed(row);
     });
 
     /**
@@ -146,7 +191,7 @@ const routes: FastifyPluginAsync = async (app) => {
             lastName: applicant.lastName,
             email: applicant.email.toLowerCase(),
             phone: applicant.phone,
-            title: body.title ?? job?.title,
+            title: body.title ?? (job?.general ? undefined : job?.title),
             department: body.department ?? job?.department,
             role: body.role,
             managerId: body.managerId ?? null,
@@ -161,6 +206,13 @@ const routes: FastifyPluginAsync = async (app) => {
           .update(applicants)
           .set({ stage: "hired", hiredEmployeeId: emp.id })
           .where(eq(applicants.id, applicant.id));
+        // Their signed application goes into their own file with them.
+        if (applicant.pdfKey) {
+          await tx.insert(documents).values({
+            companyId: req.user.companyId, employeeId: emp.id, name: "Employment application", category: "general", storageKey: applicant.pdfKey, mimeType: "application/pdf",
+            sizeBytes: applicant.pdfBytes ?? 0, signedAt: applicant.signedAt, signedName: `${applicant.firstName} ${applicant.lastName}`, signedIp: applicant.signedIp, uploadedById: req.user.sub,
+          });
+        }
         return emp;
       });
 

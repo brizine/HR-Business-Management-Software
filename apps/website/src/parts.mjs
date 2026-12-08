@@ -265,7 +265,10 @@ export const quoteAside = (ctx, { service } = {}) => html`
   ${requestForm(ctx, { look: "side", service })}
 </aside>`;
 
-/** The job application, shown once a job is picked (or straight away on a job's own page). */
+/**
+ * The employment application, shown once a job is picked (or straight away on a job's own page). The page's script
+ * draws the job's own questions into it from the job's template in Crewdesk, and the box to sign in.
+ */
 export function applyForm(ctx, { job } = {}) {
   const field = (id, name, label, attrs, optional) => html`<div class="field"><label for="${id}">${label}</label><input id="${id}" name="${name}" ${raw(attrs)}${optional ? "" : raw(" required")}><p class="err" id="${id}-err" hidden></p></div>`;
   return html`
@@ -280,9 +283,18 @@ export function applyForm(ctx, { job } = {}) {
       ${field("a-email", "email", "Email", 'type="email" autocomplete="email" inputmode="email" maxlength="254"')}
       ${field("a-phone", "phone", "Phone #", 'type="tel" autocomplete="tel" inputmode="tel" maxlength="40"', true)}
     </div>
-    <div class="field"><label for="a-notes">Tell us about your experience, and the date you are available</label><textarea id="a-notes" name="notes" maxlength="4000"></textarea></div>
+    <div class="questions" data-questions></div>
+    <div class="field"><label for="a-notes">Anything else you would like us to know</label><textarea id="a-notes" name="notes" maxlength="4000"></textarea></div>
+    <p class="statement" data-statement></p>
+    <div class="field" data-sign-field tabindex="-1">
+      <label id="a-sign-l">Applicant signature *</label>
+      <div class="signwrap"><svg class="signbox" data-sign role="img" aria-labelledby="a-sign-l"></svg><button type="button" class="signclear" data-sign-clear>Clear</button></div>
+      <p class="hint">Sign in the box with your finger or your mouse.</p>
+      <p class="err" data-sign-err hidden></p>
+    </div>
     ${trap("a")}
-    <button class="btn" type="submit">Submit Application</button>
+    <p class="err" data-apply-err role="alert" hidden></p>
+    <button class="btn" type="submit">Sign and Submit Application</button>
     ${noScript(ctx)}
   </div>
   <p class="waitnote" data-done role="status" hidden><strong>Thank you. We have received your application.</strong> We read every one and will contact you by phone or email.</p>

@@ -16,6 +16,14 @@ export interface FormPdfInput {
   def: FormDef; answers: FormAnswers; signature: FormSignature | null; signatures: FormSignatures;
   /** A photo question's pictures, by id (JPEG and PNG are drawn; other kinds are named instead). */
   photos?: Map<string, { bytes: Buffer; contentType: string }>;
+  /** Words above the closing signature: what the signer agrees to. */
+  statement?: string;
+  /** A line under the closing signature: who signed, when and from where. */
+  signedNote?: string;
+  /** A copy to fill in by hand: lines to write on and boxes to tick where the answers would be. */
+  blank?: boolean;
+  /** At the foot of every page, before "Page 1 of 3" (a signed paper says whose it is on each page). */
+  footer?: string;
 }
 
 /** Standard PDF fonts cover Windows-1252; anything else becomes "?". */
@@ -89,7 +97,7 @@ export async function visitFormPdf(i: FormPdfInput): Promise<Uint8Array> {
       const k = Math.min((boxW - 12) / sig.w, (boxH - 10) / sig.h);
       // The strokes are drawn from the box's top-left corner (the path's y runs down, as it was drawn).
       page.drawSvgPath(sig.d, { x: LEFT + (boxW - sig.w * k) / 2, y: H - y - (boxH - sig.h * k) / 2, scale: k, borderColor: INK, borderWidth: 1.1 / k });
-    } else {
+    } else if (!i.blank) {
       const was = y; y += boxH / 2 - 5; text("Not signed", LEFT + 10, 9.5, reg, MUTED); y = was;
     }
     y += boxH + 10;
@@ -101,7 +109,9 @@ export async function visitFormPdf(i: FormPdfInput): Promise<Uint8Array> {
     return pictures.get(id) ?? null;
   };
 
-  for (const s of formAnswerRows(i.def, i.answers, i.signatures)) {
+  // On paper a pick-one question is boxes to tick, like a checkbox question.
+  const def = !i.blank ? i.def : { ...i.def, sections: i.def.sections.map((s) => ({ ...s, fields: s.fields.map((f) => (f.type === "dropdown" || f.type === "yesno" ? { ...f, type: "checkbox" as const } : f)) })) };
+  for (const s of formAnswerRows(def, i.answers, i.signatures)) {
     if (s.section) {
       room(40);
       y += 6;
@@ -140,6 +150,14 @@ export async function visitFormPdf(i: FormPdfInput): Promise<Uint8Array> {
           y += img.height * k + 8;
         }
         y += 4;
+      } else if (i.blank) {
+        for (let n = r.type === "textarea" ? 3 : 1; n > 0; n--) {
+          room(24);
+          y += 18;
+          page.drawLine({ start: { x: LEFT, y: H - y }, end: { x: r.type === "textarea" || r.type === "text" ? RIGHT : LEFT + 2.6 * IN, y: H - y }, thickness: 0.6, color: LINE });
+          y += 4;
+        }
+        y += 6;
       } else {
         lines(r.value || "-", LEFT, 10.5, RIGHT - LEFT);
         y += 6;
@@ -149,8 +167,14 @@ export async function visitFormPdf(i: FormPdfInput): Promise<Uint8Array> {
   if (i.def.signature) {
     room(40);
     y += 4;
+    if (i.statement) { lines(i.statement, LEFT, 10, RIGHT - LEFT); y += 8; }
     lines((i.def.signatureLabel || "Signature") + (i.def.signatureRequired ? " *" : ""), LEFT, 9.5, RIGHT - LEFT, bold, MUTED);
     sign(i.signature);
+    if (i.signedNote) lines(i.signedNote, LEFT, 9, RIGHT - LEFT, reg, MUTED);
+  }
+  if (i.footer !== undefined) {
+    const pages = doc.getPages();
+    pages.forEach((p, n) => p.drawText(clean([i.footer, `Page ${n + 1} of ${pages.length}`].filter(Boolean).join("  ·  ")), { x: LEFT, y: 0.45 * IN, size: 8, font: reg, color: MUTED }));
   }
   return doc.save();
 }

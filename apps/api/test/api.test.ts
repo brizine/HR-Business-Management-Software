@@ -194,11 +194,20 @@ describe("hiring & onboarding", () => {
     const board = await call("GET", `/public/${me.body.company.id}/jobs`);
     expect(board.body.jobs.map((j: { id: string }) => j.id)).toContain(job.body.id);
 
-    await call("POST", `/public/jobs/${job.body.id}/apply`, undefined, {
-      firstName: "Hank", lastName: "Hire", email: `hank-${suffix}@test.dev`,
+    // The careers page asks for the template's application, signed.
+    const who = { firstName: "Hank", lastName: "Hire", email: `hank-${suffix}@test.dev` };
+    expect((await call("POST", `/public/jobs/${job.body.id}/apply`, undefined, who)).body.code).toBe("application_required");
+    const sent = await call("POST", `/public/jobs/${job.body.id}/apply`, undefined, {
+      ...who,
+      application: {
+        answers: { street: "12 Oak St", city: "Norman, OK 73069", adult: "yes", eligible: "yes", license: "yes", emp1: "Acme Lawn, Norman, 405-555-0111", references: "Pat Smith, 405-555-0112, neighbor" },
+        signature: { w: 300, h: 100, d: "M10 50 L120 40 L200 60" },
+      },
     });
+    expect(sent.status).toBe(200);
     const applicants = await call("GET", `/applicants?jobId=${job.body.id}`, ownerToken);
     expect(applicants.body).toHaveLength(1);
+    expect(applicants.body[0]).toMatchObject({ hasApplication: true, source: "careers" });
 
     const tpl = await call("POST", "/onboarding/templates", ownerToken, {
       name: "Basic", tasks: [{ title: "W-4" }, { title: "Safety walkthrough", assignee: "manager" }],
@@ -207,6 +216,9 @@ describe("hiring & onboarding", () => {
       onboardingTemplateId: tpl.body.id, startDate: "2026-11-02",
     });
     expect(hired.body.status).toBe("onboarding");
+    // Their signed application went into their own file.
+    const papers = await call("GET", `/documents?employeeId=${hired.body.id}`, ownerToken);
+    expect(papers.body.map((d: { name: string; mimeType: string }) => [d.name, d.mimeType])).toEqual([["Employment application", "application/pdf"]]);
 
     const tasks = await call("GET", `/onboarding/tasks?employeeId=${hired.body.id}`, ownerToken);
     expect(tasks.body).toHaveLength(2);

@@ -147,6 +147,14 @@ label.check input { width: auto; }
 .kanban { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 12px; overflow-x: auto; }
 .kcol { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; }
 .kcard { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-top: 8px; background: var(--bg); }
+/* Hiring: a job template as it's written, with its application's questions in the visit form builder's rows. */
+.job-editor, .job-templates, .job-apply { --hw-dark: var(--text); --hw-soft: color-mix(in srgb, var(--text) 9%, var(--surface)); --hw-line: color-mix(in srgb, var(--text) 14%, var(--surface)); }
+.job-editor { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.job-editor > label { display: grid; gap: 4px; }
+.job-editor .linkish { padding: 0; text-decoration: underline; }
+.job-editor .job-questions { max-width: 875px; padding: 0; }
+.job-statement { margin: 4px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
+.job-templates td.row { flex-wrap: wrap; }
 .progress { height: 6px; background: var(--border); border-radius: 99px; overflow: hidden; }
 .progress > div { height: 100%; background: var(--primary); }
 

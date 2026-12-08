@@ -4139,10 +4139,22 @@ the same builder as your email templates, estimate layouts and invoices.
 
 ### Jobs
 
-The site's Employment page shows your Requirements for Employment and lists the jobs that are **open** under
-Team → People → Hiring, each with an **Apply Now!** button and a page of its own. The application asks for a
-name, email, phone and a note, and puts the applicant on that job's board. With no job open, the page says
-no position is posted at this time and asks the visitor to check back.
+The site's Employment page lists the job templates that are switched **on** under Team → People → Hiring.
+Each shows its own Requirements for Employment and an **Apply Now!** button, and has a page of its own. The
+page no longer lists any job of its own: what shows is what is switched on in Crewdesk.
+
+- **With no job switched on**, the page says: "All of our positions are currently filled. To be in line for
+  the next available position, use the My Next Career button below." The **My Next Career** button opens
+  the application for the next available position, and those applicants wait in Hiring on the
+  **My Next Career** row.
+- **With a job switched on**, the button stays below the jobs, for someone the open job doesn't suit.
+- **To take the button off**, switch the My Next Career row off in Hiring. The page then asks the visitor
+  to check back or contact you.
+- **The application** asks for a name, email and phone, then the template's own questions, then shows what
+  the applicant agrees to and a box to sign in with a finger or mouse. It can't be sent until every question
+  marked * is answered and it is signed. The signed application is filed in Hiring as a PDF.
+- A job switched on or off shows on the preview straight away. Once the site is published, the list of jobs
+  follows Crewdesk within a minute; a job's own page appears the next time the site is built.
 
 ## Team
 
@@ -4325,7 +4337,46 @@ on managers.
 
 ## Hiring
 
-Job postings, a public careers page, an applicant board, and one-click hire.
+Team → People → Hiring. Job templates, the applications people sign, an applicant board for each
+template, and one-click hire.
+
+- **Job templates** are the jobs you hire for from time to time. Each keeps its title, department,
+  location, pay range, a few words about the job, its **Requirements for employment** (one to a line)
+  and its **Employment application**. **New job template** starts one; **Start from: Lawn Care Spray
+  Technician** fills in the requirements your website has always listed. A new template starts switched
+  off.
+- **On the website** is the switch on each row. **On**: the job is listed on the website's Employment
+  page (and on Crewdesk's own careers page) with Apply Now. **Off**: it comes off the site, and the
+  template and its applicants stay here for the next time you hire for it.
+- **My Next Career: next available position** is the first row and is always there. It is the
+  application behind the website's **My Next Career** button, for people who want to be in line when
+  nothing is open. Switch it off to take the button off the website. It starts switched on.
+- **The employment application** starts with standard questions (address, eligibility to work, driving,
+  work history, education, references). **Edit** a template to change, add or remove questions and
+  sections, the same way a visit form is built: short and long answers, yes/no, a list to pick from,
+  boxes to tick, a number, a date, an extra signature. **Required** means the application can't be sent
+  without it. **Preview** shows it as the applicant sees it. **Go back to the standard questions**
+  undoes your changes.
+- **What the applicant agrees to by signing** is the wording shown above the signature box.
+  `{{COMPANY}}` becomes your company's name. The wording and questions that come with Crewdesk are a
+  starting point: have whoever advises you on hiring read them. The standard application leaves out
+  date of birth, Social Security number, marital status and health questions on purpose. A background
+  check needs its own separate consent form; it is not part of this application.
+- **Every application is signed.** The applicant signs on the screen. Crewdesk keeps the answers, the
+  signature, the exact statement signed, the date and time, and the internet address it was signed from,
+  and files a PDF of the whole application. Changing a template's questions later does not change an
+  application already signed.
+- **Applicants** opens a template's board (Applied, Screening, Interview, Offer, Hired, Rejected). Each
+  card shows the phone, when and where they applied, and **Signed application (PDF)**. **Move to…** moves
+  an applicant to another template, for example from the My Next Career row to a job that has opened.
+- **Blank application** prints the template's application with lines to write on and a signature box,
+  for someone applying on paper. **Add applicant** adds a person by hand; they have no signed application.
+- **Hire** (on a card in Offer) makes the employee, starts the onboarding checklist and sends the invite,
+  as before. Their signed application is copied into their documents as "Employment application".
+- **Delete** shows on a template with no applicants. One with applicants is switched off instead, so
+  their applications stay on file.
+- **Who sees it:** managers, and anyone given Hiring on the Permissions page. Applications are not shown
+  to the crew.
 
 ## Payroll
 
