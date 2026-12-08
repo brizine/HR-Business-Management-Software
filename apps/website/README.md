@@ -69,8 +69,10 @@ than the page, and Crewdesk is asked again either way. So a flip of the switch s
 
 **Lawn Tips.** The office writes the tips in Crewdesk (Marketing → Website → Lawn Tips): a title, a summary,
 the tip's own words, the seasons it is for and whether it shows. The build asks Crewdesk for them and makes
-the Lawn Tips page and a page for each tip (`src/pages/lawn-tips.mjs`). Tips for the season of the day come
-first, marked "In season now"; the page's script does the same again on the visitor's own day. Until the
+the Lawn Tips page and a page for each tip (`src/pages/lawn-tips.mjs`). The office drags its tips into order in
+Crewdesk and the site lists them exactly as given; a tip for the season of the day is marked "In season now"
+(the page's script marks them again on the visitor's own day). The site's own tips, which nobody has ordered,
+are put with the season's first. Until the
 office has opened Lawn Tips in Crewdesk, or when Crewdesk is not asked, the site uses its own three
 (`src/tips.json`), which is also what Crewdesk starts the office's list from. A tip's words may carry three
 blanks the build fills in: `{{TOWNS}}`, `{{PHONE}}` and `{{OR_TEXT}}`. Unlike the switch and the jobs, a new
