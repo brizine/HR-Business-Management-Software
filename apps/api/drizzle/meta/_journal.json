@@ -1289,6 +1289,13 @@
       "when": 1796756615923,
       "tag": "0183_portal_text_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "7",
+      "when": 1796758235909,
+      "tag": "0184_portal_offers",
+      "breakpoints": true
     }
   ]
 }

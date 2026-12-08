@@ -17,6 +17,8 @@ export type SiteRequest = {
   customer: Person; emailMatch: Person;
   /** From the portal. */
   preferredDate?: string | null; priceCents?: number | null; photos?: { id: string; name: string }[]; canList?: boolean;
+  /** Added from an offer on the portal's Home (title blank once the offer is removed). approval: it waits for the office. */
+  offer?: { id: string | null; title: string | null; approval: boolean } | null; offerDiscountCents?: number | null;
   workOrder?: { id: string; number: number; label: string; status: string; date: string | null } | null;
   retreat?: { visitId: string | null; label: string | null; what: string; doneOn: string | null; daysAgo: number | null; guaranteed: boolean; days: number } | null;
 };
@@ -118,11 +120,11 @@ export function SiteRequests({ home, onChanged }: { home: SiteHome; onChanged: (
           <div className="site-req-head">
             <div>
               <strong>{r.name}</strong>{" "}
-              <span className={`badge ${r.kind === "waitlist" || r.retreat ? "warn" : "ok"}`}>{r.retreat ? "Says something isn't right" : websiteKindWords(r.kind).badge}</span>
+              <span className={`badge ${r.kind === "waitlist" || r.retreat ? "warn" : "ok"}`}>{r.offer ? "Added an offer" : r.retreat ? "Says something isn't right" : websiteKindWords(r.kind).badge}</span>
               <div className="muted">{sentAt(r.createdAt)}{r.status === "new" ? ` · ${waitingFor(r.createdAt)}` : ""}{r.answeredAt ? ` · answered ${sentAt(r.answeredAt)}` : ""}</div>
             </div>
             <div className="row">
-              {r.canList && <button type="button" className="btn" disabled={act.busy} title={r.retreat ? "Makes a no-charge work order with the services of that visit, on the waiting list" : "Makes a work order with what they ticked, at its price for this property, on the waiting list"} onClick={() => run(() => api(`/website/requests/${r.id}/work-order`, { method: "POST" }))}>Add to the waiting list</button>}
+              {r.canList && <button type="button" className="btn" disabled={act.busy} title={r.offer ? "Makes the work order at the price they were shown, on the waiting list" : r.retreat ? "Makes a no-charge work order with the services of that visit, on the waiting list" : "Makes a work order with what they ticked, at its price for this property, on the waiting list"} onClick={() => run(() => api(`/website/requests/${r.id}/work-order`, { method: "POST" }))}>{r.offer ? "Approve: add to the waiting list" : "Add to the waiting list"}</button>}
               {r.status === "new" && <button type="button" className="btn primary" disabled={act.busy} onClick={() => run(() => api(`/website/requests/${r.id}/answered`, { method: "POST", body: { answered: true } }))}>Mark answered</button>}
               {r.status === "answered" && <button type="button" className="btn" disabled={act.busy} onClick={() => run(() => api(`/website/requests/${r.id}/answered`, { method: "POST", body: { answered: false } }))}>Not answered yet</button>}
               {r.status === "spam" && <>
@@ -138,7 +140,8 @@ export function SiteRequests({ home, onChanged }: { home: SiteHome; onChanged: (
             {(r.services.length > 0 || r.yard) && <div><dt>Asked about</dt><dd>{[r.services.map(websiteServiceLabel).join(", "), websiteYardLabel(r.yard)].filter(Boolean).join(" · ")}</dd></div>}
             {r.retreat && <div><dt>About</dt><dd>{r.retreat.visitId ? <Link href={`/visits/${r.retreat.visitId}`}>{r.retreat.what}</Link> : r.retreat.what}{r.retreat.doneOn ? `, done ${dayWords(r.retreat.doneOn)}` : ""}{r.retreat.daysAgo != null ? ` (${r.retreat.daysAgo === 0 ? "the same day" : `${r.retreat.daysAgo} day${r.retreat.daysAgo === 1 ? "" : "s"} before they wrote`}${r.retreat.days > 0 ? `, ${r.retreat.guaranteed ? "inside" : "outside"} the ${r.retreat.days}-day guarantee` : ""})` : ""}</dd></div>}
             {r.message && <div><dt>They wrote</dt><dd style={{ whiteSpace: "pre-wrap" }}>{r.message}</dd></div>}
-            {r.kind === "portal" && !r.retreat && <div><dt>When</dt><dd>{r.preferredDate ? `On or after ${dayWords(r.preferredDate)}` : "As soon as possible"}</dd></div>}
+            {r.offer && <div data-request-offer><dt>Offer</dt><dd>{r.offer.title ?? "An offer that's since been removed"}{r.offerDiscountCents ? ` · $${(r.offerDiscountCents / 100).toFixed(2)} off` : ""}{r.priceCents == null ? " · no price was shown (the lawn isn't measured), so they're asking for one" : ""}</dd></div>}
+            {r.kind === "portal" && !r.retreat && !r.offer && <div><dt>When</dt><dd>{r.preferredDate ? `On or after ${dayWords(r.preferredDate)}` : "As soon as possible"}</dd></div>}
             {r.priceCents != null && <div><dt>Price they saw</dt><dd>${(r.priceCents / 100).toFixed(2)}</dd></div>}
             {(r.photos?.length ?? 0) > 0 && r.customer && (
               <div><dt>Photos</dt><dd className="row" style={{ gap: 8, flexWrap: "wrap" }} data-request-photos>

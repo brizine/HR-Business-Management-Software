@@ -3,13 +3,14 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicationSchema, areaForZip, customerName, describePricing, hoursLines, portalRequestOptionsSchema, splitName, tipOrderSchema, tipSchema, visitNumber,
+  WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicationSchema, areaForZip, customerName, describePricing, hoursLines, portalOfferSchema, portalRequestOptionsSchema, splitName, tipOrderSchema, tipSchema, visitNumber,
   websiteGuardSchema, websiteKindWords, websiteRequestDetailsSchema, websiteRequestSchema, websiteServiceLabel, websiteSettings, websiteSettingsSchema,
   websiteSpamReason, websiteYardLabel, toE164, type PricedService, type WebsiteRequestStatus, type WebsiteSettings,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { companies, crmTags, customerNotes, customers, jobs, properties, propertyAssignments, serviceTypes, visits, websiteRequests } from "../db/schema";
+import { companies, crmTags, customerNotes, customers, jobs, portalOffers, properties, propertyAssignments, serviceTypes, visits, websiteRequests } from "../db/schema";
 import { companyDayOf, requestOptions, workOrderFromRequest } from "../lib/portalRequests";
+import { createOffer, offersPage, updateOffer } from "../lib/portalOffers";
 import { authenticate, requireRole } from "../lib/auth";
 import { recordConsent } from "../lib/consents";
 import { assignCustomer, nextCustomerNumber, recordTagChanges, type Tx } from "../lib/crm";
@@ -383,6 +384,9 @@ const routes: FastifyPluginAsync = async (app) => {
       .from(visits).where(and(eq(visits.companyId, companyId), inArray(visits.id, visitIds))) : [];
     const today = visitIds.length ? await companyToday(companyId) : "";
     const opts = rows.some((r) => r.retreatVisitId) ? await requestOptions(companyId) : null;
+    // Added from an offer on the portal's Home: the offer by name.
+    const offerIds = [...new Set(rows.map((r) => r.offerId).filter((x): x is string => !!x))];
+    const offers = offerIds.length ? await db.select({ id: portalOffers.id, title: portalOffers.title, mode: portalOffers.mode }).from(portalOffers).where(inArray(portalOffers.id, offerIds)) : [];
     // The day each was asked, where the company is: the days since the service are counted from it.
     const askedOn = new Map<string, string>();
     for (const r of rows) if (r.retreatVisitId) askedOn.set(r.id, await companyDayOf(companyId, r.createdAt));
@@ -393,6 +397,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const daysAgo = doneOn ? Math.max(0, Math.round((Date.parse(`${askedOn.get(r.id) ?? r.createdAt.toISOString().slice(0, 10)}T00:00:00Z`) - Date.parse(`${doneOn}T00:00:00Z`)) / 86_400_000)) : null;
       return {
         ...r, customer: who(r.customerId), emailMatch: who(r.emailMatchCustomerId),
+        offer: r.offerId ? { id: r.offerId, title: offers.find((x) => x.id === r.offerId)?.title ?? null, approval: offers.find((x) => x.id === r.offerId)?.mode === "approval" } : r.offerDiscountCents != null ? { id: null, title: null, approval: false } : null,
         workOrder: wo ? { id: wo.id, number: wo.number, label: visitNumber(wo.number), status: wo.status, date: wo.date } : null,
         retreat: r.retreatVisitId ? { visitId: of?.id ?? null, label: of ? visitNumber(of.number) : null, what: of?.title ?? "A service that's since been removed", doneOn, daysAgo, guaranteed: daysAgo != null && !!opts && opts.retreatDays > 0 && daysAgo <= opts.retreatDays, days: opts?.retreatDays ?? 0 } : null,
         // The office can put it on the waiting list in one click when there's something to make it from.
@@ -407,6 +412,25 @@ const routes: FastifyPluginAsync = async (app) => {
     const r = await mine(req.user.companyId, req.params.id);
     if (r.status === "spam") throw new HttpError(400, "Let it through first");
     return workOrderFromRequest(req.user.companyId, r.id, req.user.sub);
+  });
+
+  /* Offers on the portal's Home: made, changed, switched on and off, and how each is doing. */
+  app.get("/portal-offers", async (req) => offersPage(req.user.companyId));
+  app.post("/portal-offers", async (req) => createOffer(req.user.companyId, parse(portalOfferSchema, req.body), req.user.sub));
+  const offerId = (id: string) => { if (!UUID.test(id)) notFound("Offer"); return id; };
+  app.put<{ Params: { id: string } }>("/portal-offers/:id", async (req) => updateOffer(req.user.companyId, offerId(req.params.id), parse(portalOfferSchema, req.body)));
+  /** On: customers start seeing it on its first day. Off: it's gone from their Home at once (what they added stays). */
+  app.post<{ Params: { id: string } }>("/portal-offers/:id/enabled", async (req) => {
+    const { on } = parse(z.object({ on: z.boolean() }), req.body);
+    const [row] = await db.update(portalOffers).set({ enabled: on, updatedAt: new Date() }).where(and(eq(portalOffers.id, offerId(req.params.id)), eq(portalOffers.companyId, req.user.companyId))).returning();
+    if (!row) notFound("Offer");
+    return { ok: true, enabled: row.enabled };
+  });
+  /** Removes an offer. What customers added from it stays on the requests list and the waiting list. */
+  app.delete<{ Params: { id: string } }>("/portal-offers/:id", async (req) => {
+    const gone = await db.delete(portalOffers).where(and(eq(portalOffers.id, offerId(req.params.id)), eq(portalOffers.companyId, req.user.companyId))).returning({ id: portalOffers.id });
+    if (!gone.length) notFound("Offer");
+    return { ok: true };
   });
 
   /** Requests from the portal: which services customers can ask for there, and the office's choices about them. */

@@ -4695,6 +4695,55 @@ export const webhookScans = pgTable("webhook_scans", {
  * its property, or is attached to the customer whose phone it came from. One that looks like a program's
  * work is held ("spam") with no customer made, until someone in the office lets it through or deletes it.
  */
+/**
+ * Offers on the customer portal's Home: a service put in front of the customers who don't have it yet, for a few
+ * weeks, at the price for their own lawn. Off until switched on.
+ */
+export const portalOffers = pgTable(
+  "portal_offers",
+  {
+    id: id(),
+    companyId: companyId(),
+    /** The headline on the card, and a sentence under it. */
+    title: text("title").notNull(),
+    blurb: text("blurb"),
+    serviceTypeId: uuid("service_type_id").notNull().references(() => serviceTypes.id, { onDelete: "cascade" }),
+    /** The first and last day it shows. */
+    startsOn: date("starts_on").notNull(),
+    endsOn: date("ends_on").notNull(),
+    enabled: boolean("enabled").notNull().default(false),
+    /** "waitlist": a customer's Add it goes straight onto the waiting list. "approval": it waits for the office. */
+    mode: text("mode").notNull().default("approval"),
+    /** "none", "amount" (discountValue is cents off) or "percent" (a whole percent off). */
+    discountKind: text("discount_kind").notNull().default("none"),
+    discountValue: integer("discount_value").notNull().default(0),
+    /** The discount's own last day (blank: as long as the offer shows). */
+    discountUntil: date("discount_until"),
+    /** Who sees it, narrowed: properties with any of these tags, in any of these Map Codes, on any of these packages. */
+    tagIds: uuid("tag_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
+    mapCodes: text("map_codes").array().notNull().default(sql`ARRAY[]::text[]`),
+    packageIds: uuid("package_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
+    createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("portal_offers_company_idx").on(t.companyId, t.endsOn)],
+);
+
+/** An offer shown on a customer's Home for one of their properties (once each): how many saw it. */
+export const portalOfferViews = pgTable(
+  "portal_offer_views",
+  {
+    id: id(),
+    companyId: companyId(),
+    offerId: uuid("offer_id").notNull().references(() => portalOffers.id, { onDelete: "cascade" }),
+    propertyId: uuid("property_id").notNull().references(() => properties.id, { onDelete: "cascade" }),
+    customerId: uuid("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("portal_offer_views_once_idx").on(t.offerId, t.propertyId)],
+);
+
 export const websiteRequests = pgTable(
   "website_requests",
   {
@@ -4749,11 +4798,20 @@ export const websiteRequests = pgTable(
     photos: jsonb("photos").$type<{ id: string; name: string }[]>().notNull().default([]),
     /** The price the portal showed them for what they ticked (blank: none was shown). */
     priceCents: integer("price_cents"),
+    /**
+     * From an offer on the portal's Home: the offer, the service's price they were shown with the discount taken
+     * off (before any trip charge; blank when no price was shown), and what the discount took off.
+     */
+    offerId: uuid("offer_id").references(() => portalOffers.id, { onDelete: "set null" }),
+    offerPriceCents: integer("offer_price_cents"),
+    offerDiscountCents: integer("offer_discount_cents"),
     createdAt: createdAt(),
   },
   (t) => [
     index("website_requests_company_idx").on(t.companyId, t.createdAt),
     index("website_requests_phone_idx").on(t.companyId, t.phone),
+    // An offer is added once for a property.
+    uniqueIndex("website_requests_offer_idx").on(t.offerId, t.propertyId).where(sql`${t.offerId} is not null`),
   ],
 );
 

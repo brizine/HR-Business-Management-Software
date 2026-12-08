@@ -6,7 +6,7 @@ import {
 } from "@crewdesk/shared";
 import type { FastifyRequest } from "fastify";
 import { db } from "../db";
-import { companies, customerFiles, properties, serviceTypes, visitLines, visits, websiteRequests } from "../db/schema";
+import { companies, customerFiles, portalOffers, properties, serviceTypes, visitLines, visits, websiteRequests } from "../db/schema";
 import { HttpError } from "./errors";
 import { jobSources, newRecordCustom } from "./customFields";
 import { billingSettings } from "./invoices";
@@ -101,7 +101,8 @@ export async function workOrderFromRequest(companyId: string, requestId: string,
     const picked = r.serviceTypeIds.map((id) => types.find((t) => t.id === id)).filter((t): t is ServiceType => !!t);
     if (!picked.length) throw new HttpError(400, "They didn't tick a service you offer in the portal, so there's nothing to price. Make the work order from the customer's page instead");
     lines = picked.map((t) => {
-      const price = priceAt(t, p) ?? 0;
+      // From an offer: the price they were shown when they added it, its discount taken off (not today's price).
+      const price = r.offerId && r.offerPriceCents != null && picked.length === 1 ? r.offerPriceCents : priceAt(t, p) ?? 0;
       return {
         serviceTypeId: t.id, description: t.invoiceDescription?.trim() || t.name, quantity: 1, budgetedHours: null, unitPriceCents: price, amountCents: price, taxRate: tax(t.taxable),
         lawnArea: t.defaultLawnArea, lawnAreaSqFt: null, treatedArea: asTreatedArea(t.treatedArea),
@@ -111,9 +112,13 @@ export async function workOrderFromRequest(companyId: string, requestId: string,
   }
   const trip = r.retreatVisitId ? 0 : await tripChargeCents(companyId, p.mapCode);
   const asked = dayWords(await companyDayOf(companyId, r.createdAt));
+  const [offer] = r.offerId ? await db.select({ title: portalOffers.title }).from(portalOffers).where(eq(portalOffers.id, r.offerId)) : [];
+  const dollars = (cents: number) => (cents / 100).toFixed(2);
   const notes = [
-    `Asked in the customer portal on ${asked}${r.customerId !== customerId ? ` by ${r.name} (the resident)` : ""}.`,
-    r.preferredDate ? `They'd like it on or after ${r.preferredDate}.` : "They'd like it as soon as possible.",
+    r.offerId
+      ? `Added from the portal offer${offer ? ` "${offer.title}"` : ""} on ${asked}${r.offerDiscountCents && r.offerPriceCents != null ? `: $${dollars(r.offerDiscountCents)} off the regular $${dollars(r.offerPriceCents + r.offerDiscountCents)}` : ""}.`
+      : `Asked in the customer portal on ${asked}${r.customerId !== customerId ? ` by ${r.name} (the resident)` : ""}.`,
+    r.offerId ? null : r.preferredDate ? `They'd like it on or after ${r.preferredDate}.` : "They'd like it as soon as possible.",
     r.message ? `They wrote: "${r.message}"` : null,
     r.photos.length ? `${r.photos.length} photo${r.photos.length === 1 ? "" : "s"} with the request (the customer's photos and documents).` : null,
   ].filter(Boolean).join("\n");

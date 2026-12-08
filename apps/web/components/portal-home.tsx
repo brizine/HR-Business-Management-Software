@@ -2,9 +2,10 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { formatMoney, formatPhone, formatPhoneTyping, type NotifyBefore } from "@crewdesk/shared";
+import { formatMoney, formatPhone, formatPhoneTyping, type NotifyBefore, type PortalOfferCard } from "@crewdesk/shared";
 import { API_URL, ApiError, api } from "@/lib/api";
 import { PortalPaymentMethods, type SavedMethod } from "@/components/payment-methods";
+import { OfferCards } from "@/components/portal-offers";
 import { Chevron, PortalFrame, SignOut, StaffBanner, StatusPill, StripePay, longDate, methodText, portalApi, type OfferedMethod, type PortalCompany, type PortalPayment, type PortalPayments } from "@/components/portal";
 import { EmailChange, NextServiceCard, PortalNav, PropertyCards, RemindersCard, type PortalService } from "@/components/portal-services";
 
@@ -21,6 +22,8 @@ type Me = {
   viewer: { email: string; phone?: string | null; staff: boolean; servicesOnly?: boolean };
   /** The next service across their properties. */
   nextService?: (PortalService & { address: string }) | null;
+  /** Offers the office is running for the properties they pay for. */
+  offers?: PortalOfferCard[];
   customers: { id: string; number: number; name: string; servicesOnly?: boolean; notifyBefore?: NotifyBefore; textOffers?: { on: boolean; number: string | null; stopped: boolean }; email: string | null; phone: string | null; billing: { street: string | null; city: string | null; state: string | null; zip: string | null }; balanceCents: number; overdueCents: number; creditCents: number; prepaidCents: number; properties: { id: string; address: string; role?: "bill_to" | "resident"; paymentMethodId?: string | null; /** How the technician gets in, and what's in the yard. */ access?: Access }[]; autopay: boolean; paymentMethods: SavedMethod[] }[];
   invoices: { id: string; number: number; customerId: string; status: string; issueDate: string; dueDate: string; totalCents: number; paidCents: number; balanceCents: number; pendingCents: number; overdue: boolean; serviceAddress: string | null; methodIds?: string[] }[];
   /** Cards and bank accounts on file, by label: an invoice's `methodIds` says which it can be paid with. */
@@ -207,6 +210,7 @@ function HomeView({ me, reload }: { me: Me; reload: () => void }) {
           </section>
         );
       })}
+      <OfferCards offers={me.offers ?? []} staff={staff} onAdded={reload} />
       <h2 className="pt-h2">What Would You Like to Do?</h2>
       <ul className="pt-list pt-tasks" data-tasks>
         <li><Link href="/portal/services#request" className="pt-row"><span><strong>Request a service</strong><span className="pt-muted block">Ask for a service, or tell us something isn&apos;t right</span></span><Chevron /></Link></li>

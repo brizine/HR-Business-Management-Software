@@ -94,7 +94,7 @@ export const NAV: Record<Side, NavGroup[]> = {
     },
     { key: "reports", label: "Reports", icon: "reports", items: [{ href: "/reports/operations", label: "Operations Reports", min: "manager", anyArea: ["customers", "fleet"] }] },
     // The company's public website: the requests it sends in, its open / waiting-list switch and the facts it shows.
-    { key: "marketing", label: "Marketing", icon: "megaphone", items: [{ href: "/marketing", label: "Website", min: "manager", area: "customers" }, { href: "/marketing/reviews", label: "Reminders & Reviews", min: "manager", area: "customers" }] },
+    { key: "marketing", label: "Marketing", icon: "megaphone", items: [{ href: "/marketing", label: "Website", min: "manager", area: "customers" }, { href: "/marketing/reviews", label: "Reminders & Reviews", min: "manager", area: "customers" }, { href: "/marketing/offers", label: "Portal Offers", min: "manager", area: "customers" }] },
   ],
   team: [
     { key: "dashboard", label: "Dashboard", icon: "dashboard", items: [{ href: "/dashboard", label: "Dashboard", min: "manager", area: "dashboard" }] },

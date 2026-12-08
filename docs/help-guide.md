@@ -2825,8 +2825,9 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     they're tabs under your logo. On a phone they're a bar along the bottom of the screen, where a thumb reaches,
     and every button, tick box and row is a finger's height.
     - **Home:** the next service, the balance, the invoices to pay with the Pay box, an estimate that's waiting
-      for their answer, and a short list of things to do (request a service, see services, cards and automatic
-      payments, receipts and past invoices, update details), each going straight to its place.
+      for their answer, any **offers** you're running (see **Portal Offers** under Marketing), and a short list
+      of things to do (request a service, see services, cards and automatic payments, receipts and past
+      invoices, update details), each going straight to its place.
     - **Services:** what's coming, their program and what's been done, and **Request a Service** (below).
     - **Billing:** the balance with **Statement (PDF)**, invoices to pay and paid ones, estimates, level billing,
       prepayments, **Payment Methods** with **Pay automatically**, what pays for each property, and every payment
@@ -2865,6 +2866,9 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     - **Where it stands:** under the buttons the customer sees their last few requests as **Received**, then
       **Answered** once you click **Mark answered**; or, when it became a work order, **On our list to be
       scheduled**, **Scheduled for** its day, then **Done**.
+    - A line with the badge **Added an offer** came from an offer on their Home page (see **Portal Offers**):
+      its button reads **Approve: add to the waiting list**, and the work order is made at the price they were
+      shown.
     - **Add to the waiting list** (on the request, in the office) makes the work order in one click: a line for
       each service they ticked at its price for that property, plus your trip charge if their Map Code has
       one; or, for "something isn't right", the services of that visit at **no charge**, titled "Re-treat: …".
@@ -4044,6 +4048,51 @@ messages Crewdesk can send about a service by itself, the choices they follow, a
   followed, when it was sent and when they clicked. The link in a request counts the click and then opens your
   review page. **Whether they left a review isn't known:** the review site doesn't tell Crewdesk. Pick another
   season at the top right once there's more than one.
+
+## Portal Offers
+
+**Marketing → Portal Offers** (Customers & billing managers) puts a service in front of your customers on their
+portal's Home page, for a few weeks, at the price for their own lawn: fall aeration, a grub treatment, a one-time
+clean-up. Nothing is emailed or texted by an offer; to announce one, send an email campaign that points at the
+portal.
+
+- **Making one:** **New offer**, then:
+  - **Headline** and, if you like, a sentence under it.
+  - **Service:** any service you offer. Its price for each lawn is worked out the usual way. For a service priced
+    by lawn size, a lawn that isn't measured shows **Ask for a price** instead of a price.
+  - **First and last day it shows.**
+  - **When a customer taps Add it**, one of two:
+    - **Put it straight on the waiting list:** a work order is made at the price they were shown and goes on the
+      waiting list at once. You get a notification.
+    - **Hold it for our approval first** (how a new offer starts): it lands under **Marketing → Website → To
+      answer** and nothing is scheduled until you click **Approve: add to the waiting list** there.
+  - **Discount:** none, **dollars off** or **percent off**, and optionally **only when added by** a day. The
+    discount comes off the service's price (never off a trip charge). The customer sees the regular price
+    crossed out beside the new one. After the discount's last day the offer carries on at the regular price.
+  - **Who sees it:** leave it alone to show it to everyone it fits, or narrow it to properties with a **tag**,
+    in a **Map Code**, or on a **package**. A property has to match one tick in each group you use.
+- **It's saved switched off.** Turn it **On** in the list when you're ready. It shows from its first day to its
+  last; switching it off takes it away at once.
+- **Who it shows to:** customers who pay for a property (never a tenant, a lead or a cancelled customer), for
+  each of their properties that fits and doesn't already have that service waiting, scheduled, on hold or done
+  this year. So a round of their program is never offered to them twice.
+- **What the customer sees:** a card on Home under **For Your Lawn** with the headline, the service and the
+  address, the price (with the trip charge for their Map Code, and "plus sales tax" when it's taxed), the
+  discount, and **Add it**. Tapping it asks once more ("Add Core Aeration at 123 Main St for $72.00?") before
+  anything happens. Afterwards the card says where it stands: on your list to be scheduled, scheduled for a day,
+  or waiting for you to confirm.
+- **What you get:** a note on the customer's timeline with the price they were shown, a line under **Marketing →
+  Website** with the badge **Added an offer**, and a notification. The work order's notes name the offer and the
+  discount.
+  - **The price is the one they were shown.** If you approve it a week later, after the discount has ended or the
+    service's price has changed, the work order is still made at the price on their screen when they tapped.
+  - With no price shown (an unmeasured lawn), it always waits for you, whatever the offer says: measure the lawn,
+    then make the work order from the customer's page.
+- **How it's doing**, in the list: **Would see it today** (how many properties it would show at right now),
+  **Seen** (how many of those had their customer open the portal while it showed; staff using View as customer
+  aren't counted), **Added** with the dollars added, and how many are **waiting for you**.
+- **Removing an offer** leaves what customers added from it on the requests list and the waiting list.
+- An offer a customer adds doesn't count toward the five requests a day they can send from the Services page.
 
 ## Website
 

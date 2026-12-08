@@ -24,6 +24,7 @@ import { companyForPdf, pdfInvoice, sendPdf } from "./invoices";
 import { statementFile } from "../lib/statements";
 import { nextService, portalPlaces, portalServices, portalVisit, servicesOnly } from "../lib/portalServices";
 import { summaryPhoto, visitSummary } from "../lib/serviceSummary";
+import { acceptOffer, offersFor } from "../lib/portalOffers";
 import { sendStored } from "../lib/attachments";
 import { receiptFile } from "../lib/receiptPdf";
 import { notify, staffWithRole } from "../lib/notify";
@@ -404,6 +405,8 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
       viewer: { ...signedInAs(v), servicesOnly: custs.length > 0 && custs.every((c) => only.has(c.id)) },
       // The next service across their properties, for the top of the page.
       nextService: nextService(services),
+      // Offers the office is running for the properties they pay for (a tenant has none). Staff looking isn't counted as a customer seeing one.
+      offers: await offersFor(v.companyId, custs.filter((c) => !only.has(c.id)).map((c) => c.id), today, { record: !v.staff }),
       customers: custs.map((c) => {
         const open = list.filter((i) => i.customerId === c.id && i.status !== "paid");
         return {
@@ -515,6 +518,15 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     return sendStored(reply, f, false);
   });
 
+  /** "Add it" on an offer, for one of the properties they pay for, at the price the page showed. */
+  app.post<{ Params: { offerId: string } }>("/offers/:offerId/accept", async (req) => {
+    const v = await viewer(app, req);
+    noStaff(v, "add an offer");
+    if (!uuidRe.test(req.params.offerId)) throw new HttpError(404, "That offer isn't available any more");
+    const body = parse(z.object({ propertyId: z.string().uuid(), totalCents: z.number().int().min(0).nullable() }), req.body);
+    return acceptOffer(v.companyId, v.customerIds, req.params.offerId, body);
+  });
+
   /**
    * How the technician gets onto a property, from the people who live there or pay for it: the gate code, pets, and
    * anything else to know. Kept on the property (where the crew's phone and the route sheet read it), with a note
@@ -560,7 +572,8 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     if (body.propertyId && !place) throw new HttpError(404, "That address isn't on your account");
     if (!place && places.length > 1) throw new HttpError(400, "Pick which address it's for");
     const [today] = await db.select({ n: sql<number>`count(*)::int` }).from(websiteRequests)
-      .where(and(eq(websiteRequests.companyId, v.companyId), eq(websiteRequests.kind, "portal"), eq(websiteRequests.customerId, body.customerId), sql`${websiteRequests.createdAt} > now() - interval '1 day'`));
+      .where(and(eq(websiteRequests.companyId, v.companyId), eq(websiteRequests.kind, "portal"), eq(websiteRequests.customerId, body.customerId), isNull(websiteRequests.offerDiscountCents), sql`${websiteRequests.createdAt} > now() - interval '1 day'`));
+    // (An offer they added isn't one of the day's requests: it's told apart by the discount figure it keeps, even once the offer is deleted.)
     if ((today?.n ?? 0) >= PORTAL_REQUESTS_A_DAY) throw new HttpError(429, "We have your requests from today. Please call the office if it's urgent.");
     const [c] = await db.select().from(customers).where(and(eq(customers.id, body.customerId), eq(customers.companyId, v.companyId)));
     const [p] = place ? await db.select().from(properties).where(eq(properties.id, place.propertyId)) : [];

@@ -148,7 +148,7 @@ label.check input { width: auto; }
 .kcol { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; }
 .kcard { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-top: 8px; background: var(--bg); }
 /* Hiring: a job template as it's written, with its application's questions in the visit form builder's rows. */
-.job-editor, .job-templates, .job-apply { --hw-dark: var(--text); --hw-soft: color-mix(in srgb, var(--text) 9%, var(--surface)); --hw-line: color-mix(in srgb, var(--text) 14%, var(--surface)); }
+.job-editor, .job-templates, .job-apply, .offer-page { --hw-dark: var(--text); --hw-soft: color-mix(in srgb, var(--text) 9%, var(--surface)); --hw-line: color-mix(in srgb, var(--text) 14%, var(--surface)); }
 .job-editor { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .job-editor > label { display: grid; gap: 4px; }
 .job-editor > label.check { display: flex; align-items: flex-start; gap: 8px; }
@@ -1251,6 +1251,13 @@ a.pt-row:hover { background: var(--bg); }
 /* A box's heading with a link beside it ("Payment Methods … Add a card"): the link drops under it on a narrow screen. */
 .pt-page .pt-card > .pt-row.static { flex-wrap: wrap; gap: 4px 12px; }
 .pt-page .pt-facts .pt-link { margin: 0; }
+/* An offer on Home: the lime edge of something new, its price in large figures, and a second step before it's added. */
+.pt-page .pt-offer { border-left: 4px solid var(--pt-lime); }
+.pt-page .pt-offer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.pt-page .pt-offer-title { font-size: 17px; font-weight: 700; margin: 0; color: var(--pt-dark); }
+.pt-page .pt-offer-price { font-size: 24px; margin: 6px 0 2px; color: var(--pt-dark); }
+.pt-page .pt-offer-price s { font-size: 15px; }
+.pt-page .pt-offer-confirm { background: var(--info-bg); border: 1px solid #d3e3b4; border-radius: 6px; padding: 12px; }
 /* Sign-in: by email or by text. */
 .pt-page .pt-how { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 4px 0 12px; border: 1px solid #9a9a9a; border-radius: 5px; overflow: hidden; }
 .pt-page .pt-how button { min-height: 44px; border: 0; background: var(--surface); color: var(--text); font-size: 15px; font-weight: 600; cursor: pointer; }

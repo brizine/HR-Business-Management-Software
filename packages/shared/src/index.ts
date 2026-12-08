@@ -74,3 +74,4 @@ export * from "./photoQueue";
 export * from "./kpi";
 export * from "./openApi";
 export * from "./website";
+export * from "./portalOffers";
