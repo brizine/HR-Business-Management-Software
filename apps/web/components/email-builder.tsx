@@ -345,7 +345,8 @@ function TextBar() {
       <B c="removeFormat" title="Clear formatting">T̶</B>
       <button type="button" title="Emoji" aria-label="Emoji" onClick={() => setOpen(open === "emoji" ? null : "emoji")}>☺</button>
       <button type="button" title="Insert link" aria-label="Insert link" onClick={link}>🔗</button><B c="unlink" title="Remove link">⛓</B>
-      <button type="button" className="wide" aria-haspopup="menu" aria-expanded={open === "tags"} onClick={() => setOpen(open === "tags" ? null : "tags")}>Merge tags</button>
+      {/* Where nothing is filled in for the reader (a job posting), there are no merge tags to offer. */}
+      {kit?.tags && !kit.tags.length ? null : <button type="button" className="wide" aria-haspopup="menu" aria-expanded={open === "tags"} onClick={() => setOpen(open === "tags" ? null : "tags")}>Merge tags</button>}
       {menu("emoji", EMOJI.map((e) => [e, e]))}
       {menu("chars", CHARS.map((c) => [c, c]))}
       {menu("tags", kit?.tags ? kit.tags.map((t) => [t.label, `{{${t.tag}}}`]) : [...TEMPLATE_TAGS, ...fieldTags].map((t) => [t.tag.replace(/_/g, " "), `{{${t.tag}}}`]))}
