@@ -186,7 +186,7 @@ export const prepayLinkRoutes: FastifyPluginAsync = async (app) => {
     const [c] = await db.select().from(companies).where(eq(companies.id, companyId));
     const s = await stripeConfig(companyId);
     return {
-      company: { id: c.id, name: c.name, phone: c.phone, email: c.email, website: c.website, hasLogo: !!c.logoKey, isTest: !!c.testOfCompanyId },
+      company: { id: c.id, name: c.name, phone: c.phone, email: c.email, website: c.website, hasLogo: !!c.logoKey, isTest: !!c.testOfCompanyId, canText: !!c.texting },
       payments: s ? { enabled: true, publishableKey: s.publishableKey, testMode: s.mode === "test" } : { enabled: false as const },
     };
   };

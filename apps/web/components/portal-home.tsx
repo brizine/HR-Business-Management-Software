@@ -2,12 +2,12 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { formatMoney, formatPhone, formatPhoneTyping, type NotifyBefore, type PortalOfferCard } from "@crewdesk/shared";
+import { formatMoney, formatPhone, formatPhoneTyping, type PortalOfferCard } from "@crewdesk/shared";
 import { API_URL, ApiError, api } from "@/lib/api";
 import { PortalPaymentMethods, type SavedMethod } from "@/components/payment-methods";
 import { OfferCards } from "@/components/portal-offers";
 import { Chevron, PortalFrame, SignOut, StaffBanner, StatusPill, StripePay, longDate, methodText, portalApi, type OfferedMethod, type PortalCompany, type PortalPayment, type PortalPayments } from "@/components/portal";
-import { EmailChange, NextServiceCard, PortalNav, PropertyCards, RemindersCard, type PortalService } from "@/components/portal-services";
+import { EmailChange, NextServiceCard, PortalNav, PropertyCards, type PortalService } from "@/components/portal-services";
 
 type Access = { gateCode: string | null; pets: string | null; accessNotes: string | null };
 
@@ -17,14 +17,14 @@ export type PortalView = "home" | "billing" | "account";
 type Me = {
   company: PortalCompany; payments: { enabled: boolean; testMode?: boolean; autopayWording?: string };
   /** Offers by text: whether the office wants customers asked here, and the words they agree to. */
-  texts?: { askOffers: boolean; offersWording: string; serviceWording?: string };
+  texts?: { askOffers: boolean; offersWording: string };
   /** servicesOnly: a tenant's sign-in. Services, and nothing about money. phone: set (and email blank) when they signed in with a code by text. */
   viewer: { email: string; phone?: string | null; staff: boolean; servicesOnly?: boolean };
   /** The next service across their properties. */
   nextService?: (PortalService & { address: string }) | null;
   /** Offers the office is running for the properties they pay for. */
   offers?: PortalOfferCard[];
-  customers: { id: string; number: number; name: string; servicesOnly?: boolean; notifyBefore?: NotifyBefore; textOffers?: { on: boolean; number: string | null; stopped: boolean }; email: string | null; phone: string | null; billing: { street: string | null; city: string | null; state: string | null; zip: string | null }; balanceCents: number; overdueCents: number; creditCents: number; prepaidCents: number; properties: { id: string; address: string; role?: "bill_to" | "resident"; paymentMethodId?: string | null; /** How the technician gets in, and what's in the yard. */ access?: Access }[]; autopay: boolean; paymentMethods: SavedMethod[] }[];
+  customers: { id: string; number: number; name: string; servicesOnly?: boolean; textOffers?: { on: boolean; number: string | null; stopped: boolean }; email: string | null; /** Their cell phone (the number texts go to), and another number. */ phone: string | null; altPhone?: string | null; billing: { street: string | null; city: string | null; state: string | null; zip: string | null }; balanceCents: number; overdueCents: number; creditCents: number; prepaidCents: number; properties: { id: string; address: string; role?: "bill_to" | "resident"; paymentMethodId?: string | null; /** How the technician gets in, and what's in the yard. */ access?: Access }[]; autopay: boolean; paymentMethods: SavedMethod[] }[];
   invoices: { id: string; number: number; customerId: string; status: string; issueDate: string; dueDate: string; totalCents: number; paidCents: number; balanceCents: number; pendingCents: number; overdue: boolean; serviceAddress: string | null; methodIds?: string[] }[];
   /** Cards and bank accounts on file, by label: an invoice's `methodIds` says which it can be paid with. */
   savedMethods?: OfferedMethod[];
@@ -222,7 +222,7 @@ function HomeView({ me, reload }: { me: Me; reload: () => void }) {
         {payers.length > 0 && (
           <li><Link href="/portal/billing#payments" className="pt-row"><span><strong>Receipts and past invoices</strong><span className="pt-muted block">What you&apos;ve paid, with a receipt for each payment</span></span><Chevron /></Link></li>
         )}
-        <li><Link href="/portal/account" className="pt-row"><span><strong>Update your details</strong><span className="pt-muted block">Phone, email, gate code and pets, visit reminders</span></span><Chevron /></Link></li>
+        <li><Link href="/portal/account" className="pt-row"><span><strong>Update your details</strong><span className="pt-muted block">Phone numbers, email, billing address, gate code and pets</span></span><Chevron /></Link></li>
       </ul>
     </>
   );
@@ -293,7 +293,7 @@ function BillingView({ me, reload }: { me: Me; reload: () => void }) {
   );
 }
 
-/** Account: who is signed in, their details, how they hear a visit is coming, and offers by text. */
+/** Account: who is signed in, their details, how to get onto each property, and offers by text. */
 function AccountView({ me, reload }: { me: Me; reload: () => void }) {
   const staff = me.viewer.staff;
   const many = me.customers.length > 1;
@@ -311,7 +311,6 @@ function AccountView({ me, reload }: { me: Me; reload: () => void }) {
           {many && <h2 className="pt-h2 pt-address">{cust.name} · account #{cust.number}</h2>}
           <Details cust={cust} staff={staff} byText={!!me.viewer.phone} onSaved={reload} />
           {cust.properties.map((p) => <AccessCard key={p.id} p={p} staff={staff} onSaved={reload} />)}
-          <RemindersCard cust={cust} staff={staff} onSaved={reload} textWording={me.texts?.serviceWording} />
           {me.texts?.askOffers && cust.textOffers && (cust.textOffers.number || cust.textOffers.on) && <TextOffers cust={cust} wording={me.texts.offersWording} staff={staff} onSaved={reload} />}
         </section>
       ))}
@@ -520,7 +519,7 @@ function Prepayments({ me, customerId, staff, onPaid }: { me: Me; customerId: st
 
 function Details({ cust, staff, byText, onSaved }: { cust: Me["customers"][number]; staff: boolean; /** Signed in with a code by text: a new email address needs an email sign-in. */ byText: boolean; onSaved: () => void }) {
   const [editing, setEditing] = useState(false);
-  const [f, setF] = useState({ phone: cust.phone ?? "", billingStreet: cust.billing.street ?? "", billingCity: cust.billing.city ?? "", billingState: cust.billing.state ?? "OK", billingZip: cust.billing.zip ?? "" });
+  const [f, setF] = useState({ phone: formatPhone(cust.phone), altPhone: formatPhone(cust.altPhone), billingStreet: cust.billing.street ?? "", billingCity: cust.billing.city ?? "", billingState: cust.billing.state ?? "OK", billingZip: cust.billing.zip ?? "" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [newEmail, setNewEmail] = useState(false);
@@ -537,7 +536,8 @@ function Details({ cust, staff, byText, onSaved }: { cust: Me["customers"][numbe
           e.preventDefault(); setBusy(true); setError(null);
           try { await api(`/portal/customers/${cust.id}`, { method: "PUT", body: f }); setEditing(false); onSaved(); } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
         }}>
-          <label className="pt-field">Phone<input type="tel" autoComplete="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></label>
+          <label className="pt-field">Cell Phone<input type="tel" inputMode="tel" autoComplete="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: formatPhoneTyping(e.target.value) })} placeholder="(405) 555-0123" /></label>
+          <label className="pt-field">Other Phone<input type="tel" inputMode="tel" autoComplete="off" value={f.altPhone} onChange={(e) => setF({ ...f, altPhone: formatPhoneTyping(e.target.value) })} placeholder="Home or work, if you have one" /></label>
           <label className="pt-field">Billing address<input autoComplete="address-line1" value={f.billingStreet} onChange={(e) => setF({ ...f, billingStreet: e.target.value })} placeholder="Street" /></label>
           <div className="pt-three">
             <label className="pt-field">City<input autoComplete="address-level2" value={f.billingCity} onChange={(e) => setF({ ...f, billingCity: e.target.value })} /></label>
@@ -552,7 +552,8 @@ function Details({ cust, staff, byText, onSaved }: { cust: Me["customers"][numbe
         <dl className="pt-facts">
           <dt>Email</dt><dd>{cust.email ?? "—"}{!staff && !byText && cust.email && !newEmail && <> <button className="pt-link" onClick={() => { setNewEmail(true); setEmailNote(null); }}>Change</button></>}
             {!staff && byText && <span className="pt-muted small block">To change it, sign in with your email, or call us.</span>}</dd>
-          <dt>Phone</dt><dd>{cust.phone ? formatPhone(cust.phone) : "—"}</dd>
+          <dt>Cell Phone</dt><dd>{cust.phone ? formatPhone(cust.phone) : "—"}</dd>
+          <dt>Other Phone</dt><dd>{cust.altPhone ? formatPhone(cust.altPhone) : "—"}</dd>
           <dt>Billing address</dt><dd>{addr || "Same as your service address"}</dd>
           {cust.properties.length > 0 && <><dt>{cust.properties.length === 1 ? "Service address" : "Service addresses"}</dt><dd>{cust.properties.map((p) => <div key={p.id}>{p.address}</div>)}</dd></>}
         </dl>

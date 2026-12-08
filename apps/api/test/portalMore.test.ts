@@ -441,3 +441,62 @@ describe("Send us a message", () => {
     expect((await ok(portal("GET", "/portal/messages", ID.amyCookie))).customers[0].left).toBe(0);
   });
 });
+
+describe("Your Details: a cell phone and another phone", () => {
+  const OTHER = `405552${tail}`, PAM = `405551${tail}`, PAM2 = `405550${tail}`;
+  const address = { billingStreet: "1 Home St", billingCity: "Norman", billingState: "OK", billingZip: "73069" };
+  /** How a number is saved and shown: (405) 555-0123. */
+  const shown = (n: string) => `(${n.slice(0, 3)}) ${n.slice(3, 6)}-${n.slice(6)}`;
+
+  it("the portal shows both numbers, and the foot of each page knows the company's number takes texts", async () => {
+    const amy = await signIn(email("amy"));
+    ID.amyDetails = amy;
+    const bob = (await ok(portal("GET", "/portal/me", await signIn(email("bob"))))).customers[0];
+    expect(bob).toMatchObject({ phone: "555-0100", altPhone: shown(BOB) });
+    expect((await ok(portal("GET", "/portal/me", amy))).customers[0]).toMatchObject({ phone: shown(AMY), altPhone: null });
+    // Texting is connected here, so the pages say Call/Text.
+    expect((await ok(call("GET", `/portal/company?c=${companyId}`, null))).company).toMatchObject({ phone: "(405) 555-0100", canText: true });
+  });
+
+  it("a customer changes either one, and the office sees it as Cell phone and Other phone", async () => {
+    // Typed without punctuation, saved the way the office saves a number.
+    await ok(portal("PUT", `/portal/customers/${ID.amy}`, ID.amyDetails, { phone: AMY, altPhone: OTHER, ...address }));
+    expect((await ok(portal("GET", "/portal/me", ID.amyDetails))).customers[0]).toMatchObject({ phone: shown(AMY), altPhone: shown(OTHER) });
+    expect((await call("GET", `/customers/${ID.amy}`, "office")).body).toMatchObject({ phone: shown(AMY), altPhone: shown(OTHER) });
+    // A page that sends the cell phone alone (one left open from before) leaves the other phone as it was.
+    await ok(portal("PUT", `/portal/customers/${ID.amy}`, ID.amyDetails, { phone: AMY, ...address }));
+    expect((await call("GET", `/customers/${ID.amy}`, "office")).body.altPhone).toBe(shown(OTHER));
+    // Emptying the box removes it.
+    await ok(portal("PUT", `/portal/customers/${ID.amy}`, ID.amyDetails, { phone: AMY, altPhone: "", ...address }));
+    expect((await call("GET", `/customers/${ID.amy}`, "office")).body.altPhone).toBeNull();
+    // Too long is refused; nobody changes someone else's.
+    expect((await portal("PUT", `/portal/customers/${ID.amy}`, ID.amyDetails, { phone: AMY, altPhone: "4".repeat(41), ...address })).status).toBe(400);
+    expect((await portal("PUT", `/portal/customers/${ID.otto}`, ID.amyDetails, { phone: AMY, altPhone: OTHER, ...address })).status).toBe(404);
+  });
+
+  it("someone signed in by text can move that number to the other box, or replace it in either box, but not remove it from both", async () => {
+    ID.pam = (await ok(call("POST", "/customers", "office", { firstName: "Pam", lastName: "Phones", phone: PAM, delivery: ["paper"], ...address }))).id;
+    await textChoices({ portalCodes: true });
+    const code = await textCode(PAM);
+    const pam = cookieOf(await call("POST", "/portal/verify", null, { phone: PAM, code, companyId }));
+    expect(pam).not.toBe("");
+    // Moved to the other box: still the number they signed in with, so nothing else changes.
+    const swap = await portal("PUT", `/portal/customers/${ID.pam}`, pam, { phone: "", altPhone: PAM, ...address });
+    expect(swap.status, JSON.stringify(swap.body)).toBe(200);
+    expect(cookieOf(swap)).toBe("");
+    expect((await ok(portal("GET", "/portal/me", pam))).customers[0]).toMatchObject({ phone: null, altPhone: shown(PAM) });
+    // Gone from both boxes: refused, and nothing is changed.
+    const gone = await portal("PUT", `/portal/customers/${ID.pam}`, pam, { phone: "", altPhone: "", ...address });
+    expect(gone.status).toBe(400);
+    expect(gone.body.error).toMatch(/another 10-digit mobile number/);
+    expect((await call("GET", `/customers/${ID.pam}`, "office")).body.altPhone).toBe(shown(PAM));
+    // Replaced by a new number in the other box (no cell phone): they stay signed in, under the new one.
+    const moved = await portal("PUT", `/portal/customers/${ID.pam}`, pam, { phone: "", altPhone: PAM2, ...address });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    const fresh = cookieOf(moved);
+    expect(fresh).not.toBe("");
+    expect((await ok(portal("GET", "/portal/me", fresh))).viewer.phone).toBe(`(405) 550-${tail}`);
+    expect((await portal("GET", "/portal/me", pam)).status).toBe(401);
+    await textChoices({ portalCodes: false });
+  });
+});

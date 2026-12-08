@@ -576,7 +576,8 @@ describe("Customer portal", () => {
 
   it("names the company on the sign-in page; an unknown company is not found", async () => {
     const c = await call("GET", `/portal/company?c=${companyId}`, null);
-    expect(c.body).toMatchObject({ company: { name: "Portal Co" }, payments: { enabled: true, testMode: true } });
+    // Texting isn't connected here, so the foot of the pages says Call, not Call/Text.
+    expect(c.body).toMatchObject({ company: { name: "Portal Co", canText: false }, payments: { enabled: true, testMode: true } });
     expect((await call("GET", "/portal/company?c=00000000-0000-0000-0000-000000000000", null)).status).toBe(404);
   });
 });

@@ -92,7 +92,7 @@ export async function cardLinkView(token: string) {
   const [co] = await db.select().from(companies).where(eq(companies.id, l.companyId));
   const cfg = await stripeConfig(l.companyId);
   return {
-    company: { id: co.id, name: co.name, phone: co.phone, email: co.email, website: co.website, hasLogo: !!co.logoKey, isTest: !!co.testOfCompanyId },
+    company: { id: co.id, name: co.name, phone: co.phone, email: co.email, website: co.website, hasLogo: !!co.logoKey, isTest: !!co.testOfCompanyId, canText: !!co.texting },
     payments: cfg ? { enabled: true as const, testMode: cfg.mode === "test" } : { enabled: false as const },
     purpose: (l.purpose === "card" ? "card" : "autopay") as CardLinkPurpose,
     customerName: customerName(s.c),

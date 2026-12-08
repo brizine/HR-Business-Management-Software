@@ -1,11 +1,10 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { NOTIFY_BEFORE, type NotifyBefore } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { Chevron, longDate } from "@/components/portal";
 
-/** The services side of the customer portal: the next service, the Services page, reminders, a new email address, and which card pays for which property. */
+/** The services side of the customer portal: the next service, the Services page, a new email address, and which card pays for which property. */
 
 export type PortalService = { id: string; propertyId: string; state: "scheduled" | "waiting" | "done"; date: string | null; services: string[]; timing: string | null; round: string | null; /** A finished one: how many photos it has to show. */ photos?: number };
 export type PortalProgram = {
@@ -134,32 +133,6 @@ export function PropertyServices({ p, only }: { p: PortalProperty; /** One prope
         </>
       ) : <p className="pt-muted">Nothing yet.</p>}
     </section>
-  );
-}
-
-const REMINDER_TEXT: Record<NotifyBefore, string> = { none: "Don't send me a notice", text: "Text me", email: "Email me", call: "Call me" };
-
-/** How they'd like to hear a visit is coming. */
-export function RemindersCard({ cust, staff, onSaved, textWording }: { cust: { id: string; notifyBefore?: NotifyBefore }; staff: boolean; onSaved: () => void; /** What choosing a text agrees to. */ textWording?: string }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  const set = async (notifyBefore: NotifyBefore) => {
-    setBusy(true); setError(null); setSaved(false);
-    try { await api(`/portal/customers/${cust.id}/reminders`, { method: "PUT", body: { notifyBefore } }); setSaved(true); onSaved(); } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
-  };
-  return (
-    <div className="pt-card" data-reminders>
-      <h2 className="pt-h2" style={{ marginTop: 0 }}>Before a Visit</h2>
-      <label className="pt-field">How should we let you know a visit is coming?
-        <select value={cust.notifyBefore ?? "none"} disabled={busy || staff} onChange={(e) => void set(e.target.value as NotifyBefore)}>
-          {NOTIFY_BEFORE.map((n) => <option key={n} value={n}>{REMINDER_TEXT[n]}</option>)}
-        </select>
-      </label>
-      {textWording && <p className="pt-muted small" data-text-wording>Choosing a text means: &ldquo;{textWording}&rdquo;</p>}
-      {saved && !error && <p className="pt-muted small" role="status">Saved.</p>}
-      {error && <p className="pt-note bad" role="alert">{error}</p>}
-    </div>
   );
 }
 

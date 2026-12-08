@@ -2122,9 +2122,10 @@ Homeworks' Text page.
   to texts about their service**. It's off unless you turn it on.
   - **Where an agreement comes from.** These are recorded whether the setting is on or off, so they're
     already there if you turn it on: the texts box ticked on your website's request form (with the words they
-    saw); choosing **A text** under Before a Visit in the portal; and a manager's tick, **Agreed to texts about
+    saw); and a manager's tick, **Agreed to texts about
     their service**, in the **Texts** box on the customer's page, for someone who told you so (your name, the
-    date and the time go on the record). **Service texts record** in the same box lists every change. Website
+    date and the time go on the record). (Customers who chose **A text** under Before a Visit in the portal,
+    while the portal had that box, keep the agreement they gave there.) **Service texts record** in the same box lists every change. Website
     requests that came in before this was added were recorded when it was installed.
   - **With it on,** a customer without an agreement isn't texted an invoice, estimate, reminder or receipt.
     Pressing Send with **Text** ticked says so before anything goes ("Not texted: ... hasn't agreed to texts
@@ -2800,7 +2801,7 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     invoices in order, oldest first, each up to what's left on it.
 - **Customer portal** (management.prospray.net/portal): customers type the email address on their account (or the
   email of a contact marked "copy on invoices"), get a 6-digit code or a sign-in link by email, and see their balance,
-  invoices to pay, paid invoices and PDFs, and past payments. They can pay any open invoice and fix their phone number
+  invoices to pay, paid invoices and PDFs, and past payments. They can pay any open invoice and fix their phone numbers
   and billing address (changes go to Bigcapital too). There's no password. An address that isn't on an account gets
   no email, so the portal never reveals who your customers are.
   - **A code by text** (off until you turn it on: **Portal sign-in by text**, with the texting choices under
@@ -2819,7 +2820,9 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
       covers one-time sign-in codes, since carriers register what a number sends.
   - **The look:** the portal, and every page a customer opens from a link (a pay link, a card link, a prepay offer,
     a service summary), wears your website's colours and typeface: its greens, white boxes on a grey page, lime
-    buttons with dark words, a dark foot with your number, and Open Sans. Your logo is at the top (your name is
+    buttons with dark words, a dark foot with your number, and Open Sans. The foot says **Call/Text** before
+    your number when texting is connected (so a text to it reaches your Texts inbox), and **Call** when it
+    isn't. Your logo is at the top (your name is
     written out only when there's no logo). It looks the same whatever theme the office or the customer's phone
     uses.
   - **Four menus** once they're signed in: **Home**, **Services**, **Billing** and **Account**. On a computer
@@ -2833,8 +2836,8 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     - **Billing:** the balance with **Statement (PDF)**, invoices to pay and paid ones, estimates, level billing,
       prepayments, **Payment Methods** with **Pay automatically**, what pays for each property, and every payment
       with its receipt. An open invoice keeps the menu, with **All invoices** to go back.
-    - **Account:** who is signed in and **Sign out**, **Your Details** (phone, email, billing address), **Gate,
-      Pets and Access** for each property, **Before a Visit** and, when you ask about offers by text, **Text
+    - **Account:** who is signed in and **Sign out**, **Your Details** (cell phone, other phone, email, billing
+      address), **Gate, Pets and Access** for each property and, when you ask about offers by text, **Text
       Messages**.
   - **Your next service** is at the top of the home page: the day when it's scheduled ("Tue, Dec 15"), or roughly
     when ("Around Mar to Apr") while it's still waiting for a day, with what it is and the address.
@@ -2897,8 +2900,8 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
       after sending. Staff looking through **View as customer** can't send a request or a photo. All of this
       works whether or not requests from the website are switched on. Nothing is emailed or texted to the
       customer by a request: you answer it the way you would any other.
-  - **Send us a message:** a link at the foot of every signed-in page, and a line under **What Would You Like to
-    Do?** on Home. The customer picks what it's about (a service, a bill or a payment, their account, something
+  - **Send us a message:** a lime button at the foot of every signed-in page, and a line under **What Would You
+    Like to Do?** on Home. The customer picks what it's about (a service, a bill or a payment, their account, something
     else) and writes up to 2,000 characters.
     - **Where it lands:** in your **Emails** inbox, unread, in that customer's conversation, marked **Sent from
       their customer portal**; on their timeline; and Customers & billing managers get the notification "Portal
@@ -2919,12 +2922,14 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     sheet straight away. A note on the customer's timeline says what changed, from what to what, and Customers &
     billing managers get a notification. Staff looking through **View as customer** can read them but not change
     them.
-  - **Before a Visit** (on Account): they choose how to hear a visit is coming: a text, an email, a call, or no notice. It's
-    the same setting as **Pre Visit Notification** on their page in the office. A text needs a mobile number on
-    file, a call a phone number and an email an email address. Notices still only go when the office schedules
-    with "Notify customers by their preference" ticked. The words they agree to are shown beside **A text**,
-    and choosing it is kept on their record as their agreement to texts about their service (see **Invoices
-    and estimates by text** under Texting Customers).
+  - **Your Details** (on Account): **Cell Phone**, **Other Phone**, their email and their billing address, with
+    **Edit**. They're the same two numbers as **Cell phone** and **Other phone** on their page in the office:
+    the cell phone is the one your texts go to (the other phone only when there's no cell phone that can take
+    a text). Either can be left empty. Someone who signed in with a code by text can change that number to
+    another mobile number, but can't remove it from both boxes: they're told to sign in with their email first.
+  - **How they hear a visit is coming** isn't chosen in the portal (the **Before a Visit** box that used to be
+    on Account is gone). It's **Pre Visit Notification** on their page in the office, and what each customer
+    had chosen is still there.
   - **A new email address:** **Change** beside their email, on Account. A 6-digit code goes to the **new** address; entering
     it makes the change. Their account (and their other accounts that used the old address) signs in with the new
     one from then on, your emails go there, a note goes to the old address saying it was changed, and office
@@ -2937,8 +2942,8 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     with** on the property in the office.
   - **A resident who doesn't pay (a tenant):** a customer who is on a property as its **resident**, is the bill-to
     of nothing and has no invoices, prepayments, credits or cards of their own, signs in the same way and sees
-    **services only**: the next service, the Services page from the day they moved in, how they'd like to be told
-    about visits, and their contact details. Their menu has no **Billing**: they see no balance, no invoices, no
+    **services only**: the next service, the Services page from the day they moved in, the gate code and pets
+    where they live, and their contact details. Their menu has no **Billing**: they see no balance, no invoices, no
     cards and no way to pay. The
     bill-to (the landlord) sees everything. A resident who is also the bill-to, or who has paid for something of
     their own, sees the full portal.

@@ -18,7 +18,7 @@ export default function ServiceSummaryPage({ params }: { params: Promise<{ token
   useEffect(() => { if (data) document.title = `${data.company.name}: your service`; }, [data]);
   const company = data ? { ...data.company, email: null, website: null, isTest: false } : null;
   return (
-    <PortalFrame company={company} question={data?.company.canText ? "Questions about your service? Call or text us." : "Questions about your service?"}>
+    <PortalFrame company={company} question="Questions about your service?">
       {error && <div className="pt-card" role="alert"><h1 className="pt-h2">This page isn&apos;t available</h1><p className="pt-note">{error}</p></div>}
       {!data && !error && <p className="pt-note">Loading…</p>}
       {data && <ServiceSummaryView data={data} heading="Your service is complete" photoSrc={(id) => `${API_URL}/public/service/${token}/photos/${id}`} />}

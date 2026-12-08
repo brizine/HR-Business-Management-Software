@@ -8,7 +8,8 @@ import { cardFormLook } from "@/lib/theme";
 
 /* Customer-facing pages: the portal (/portal) and invoice pay links (/pay/<token>). */
 
-export type PortalCompany = { id: string; name: string; phone: string | null; email: string | null; website: string | null; hasLogo: boolean; isTest: boolean };
+/** canText: the company's number takes texts (texting is connected), so the foot says "Call/Text". */
+export type PortalCompany = { id: string; name: string; phone: string | null; email: string | null; website: string | null; hasLogo: boolean; isTest: boolean; canText?: boolean };
 /** autopayWording: the words a customer agrees to for automatic payments, shown beside the box that turns them on. */
 export type PortalPayments = { enabled: false } | { enabled: true; publishableKey: string; testMode: boolean; autopayWording?: string };
 export type PortalPayment = { id: string; amountCents: number; refundedCents?: number; method: string; methodDetail: string | null; receivedOn: string; status: string; invoiceId?: string; invoiceNumber?: number | null };
@@ -53,10 +54,10 @@ export function PortalFrame({ company, right, children, hideLogo, nav, question 
       <main className="pt-main">{children}</main>
       {company && (company.phone || company.email || (nav && messageLink)) && (
         <footer className="pt-foot">
-          {question}{(company.phone || company.email) && <>{" "}{company.phone && <>Call <a href={`tel:${company.phone.replace(/[^\d+]/g, "")}`}>{company.phone}</a></>}
-            {company.phone && company.email && " or "}{company.email && <>email <a href={`mailto:${company.email}`}>{company.email}</a></>}.</>}
+          {(company.phone || company.email) && <div>{question}{" "}{company.phone && <>{company.canText ? "Call/Text" : "Call"} <a href={`tel:${company.phone.replace(/[^\d+]/g, "")}`}>{company.phone}</a></>}
+            {company.phone && company.email && " or "}{company.email && <>email <a href={`mailto:${company.email}`}>{company.email}</a></>}.</div>}
           {/* Signed in (the pages with the menu): a message goes straight to the office from here. */}
-          {nav && messageLink && <>{" "}<Link href="/portal/messages" data-foot-message>Send us a message</Link>.</>}
+          {nav && messageLink && <Link href="/portal/messages" className="pt-foot-btn" data-foot-message>Send us a message</Link>}
         </footer>
       )}
     </div>

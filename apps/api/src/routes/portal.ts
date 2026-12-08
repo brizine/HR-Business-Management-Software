@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest 
 import { randomInt } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { NOTIFY_BEFORE, PORTAL_CODE_MINUTES, PORTAL_MESSAGES_A_DAY, PORTAL_MESSAGE_TOPICS, PORTAL_REQUESTS_A_DAY, PORTAL_REQUEST_PHOTOS, PORTAL_TEXT_CODES_A_DAY, WEBSITE_SERVICES, autopayWording, customerName, formatAddress, formatPhone, invoiceBalance, isAutopayPreference, isInactive, isOverdue, portalMessageSchema, portalMessageSubject, portalRequestSchema, portalRequestStateWords, propertyAccessSchema, signInCodeText, textOffersWording, textServiceWording, textingChoices, toE164, websiteKindWords } from "@crewdesk/shared";
+import { NOTIFY_BEFORE, PORTAL_CODE_MINUTES, PORTAL_MESSAGES_A_DAY, PORTAL_MESSAGE_TOPICS, PORTAL_REQUESTS_A_DAY, PORTAL_REQUEST_PHOTOS, PORTAL_TEXT_CODES_A_DAY, WEBSITE_SERVICES, autopayWording, customerName, normalizePhone, formatAddress, formatPhone, invoiceBalance, isAutopayPreference, isInactive, isOverdue, portalMessageSchema, portalMessageSubject, portalRequestSchema, portalRequestStateWords, propertyAccessSchema, signInCodeText, textOffersWording, textServiceWording, textingChoices, toE164, websiteKindWords } from "@crewdesk/shared";
 import { db } from "../db";
 import { billingSettings } from "../lib/invoices";
 import { companies, creditApplications, customerContacts, customerCredits, customerNotes, customerPaymentMethods, customerTexts, customers, employees, estimates, invoiceLines, invoicePayments, invoices, paymentRefunds, portalCodes, prepayments, properties, propertyAssignments, websiteRequests } from "../db/schema";
@@ -182,7 +182,7 @@ async function companyInfo(companyId: string) {
   const [c] = await db.select().from(companies).where(eq(companies.id, companyId));
   const stripe = await stripeConfig(companyId);
   return {
-    company: { id: c.id, name: c.name, phone: c.phone, email: c.email, website: c.website, hasLogo: !!c.logoKey, isTest: !!c.testOfCompanyId },
+    company: { id: c.id, name: c.name, phone: c.phone, email: c.email, website: c.website, hasLogo: !!c.logoKey, isTest: !!c.testOfCompanyId, canText: !!c.texting },
     // autopayWording: the words a customer agrees to for automatic payments, shown wherever they can turn them on.
     payments: stripe ? { enabled: true, publishableKey: stripe.publishableKey, testMode: stripe.mode === "test", autopayWording: autopayWording(c.name) } : { enabled: false as const },
     // Offers by text: asked in the portal only when texting is connected, the company holds offers to customers who
@@ -411,7 +411,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
       customers: custs.map((c) => {
         const open = list.filter((i) => i.customerId === c.id && i.status !== "paid");
         return {
-          id: c.id, number: c.number, name: customerName(c), email: c.email, phone: c.phone,
+          id: c.id, number: c.number, name: customerName(c), email: c.email, phone: c.phone, altPhone: c.altPhone,
           servicesOnly: only.has(c.id),
           // How they're told a visit is coming (the office can still choose per visit).
           notifyBefore: c.notifyBefore,
@@ -756,20 +756,27 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     return { prepaymentId: p.id, ...(await startPrepaymentPayment(v.companyId, p.id)) };
   });
 
-  /** Customers can fix their phone number and billing address. */
+  /** Customers can fix their phone numbers (their cell phone, and another one) and billing address. */
   app.put<{ Params: { customerId: string } }>("/customers/:customerId", async (req, reply) => {
     const v = await viewer(app, req);
     noStaff(v, "change the customer's details");
     if (!v.customerIds.includes(req.params.customerId)) throw new HttpError(404, "Not found");
     const opt = (max: number) => z.string().trim().max(max).optional().nullable().transform((s) => s || null);
-    const body = parse(z.object({ phone: opt(40), billingStreet: opt(200), billingCity: opt(100), billingState: z.string().trim().regex(/^([A-Za-z]{2})?$/, "State is 2 letters").optional().nullable(), billingZip: z.string().trim().regex(/^(\d{5}(-\d{4})?)?$/, "ZIP is 5 digits").optional().nullable().transform((s) => s || null) }), req.body);
+    // Numbers are saved the way the office saves them: (405) 555-0123.
+    const number = z.string().trim().max(40).optional().nullable().transform((s) => (s ? normalizePhone(s) : null));
+    const body = parse(z.object({ phone: number, altPhone: number, billingStreet: opt(200), billingCity: opt(100), billingState: z.string().trim().regex(/^([A-Za-z]{2})?$/, "State is 2 letters").optional().nullable(), billingZip: z.string().trim().regex(/^(\d{5}(-\d{4})?)?$/, "ZIP is 5 digits").optional().nullable().transform((s) => s || null) }), req.body);
     const [was] = await db.select().from(customers).where(and(eq(customers.id, req.params.customerId), eq(customers.companyId, v.companyId)));
     // Signed in with a code by text, and changing that number: the new one has to be a mobile number, since it's what signs them in from here on.
-    const moved = !!v.phone && toE164(body.phone) !== v.phone && toE164(was?.altPhone) !== v.phone;
-    if (moved && !toE164(body.phone)) throw new HttpError(400, "You're signed in with this mobile number, so enter another 10-digit mobile number to replace it. To remove it, sign in with your email first.");
-    const [u] = await db.update(customers).set({ ...body, billingState: body.billingState ? body.billingState.toUpperCase() : undefined, updatedAt: new Date() })
+    // The other phone changes only when the page sent one (an older page, still open, sends the cell phone alone).
+    const sentOther = typeof req.body === "object" && req.body !== null && "altPhone" in req.body;
+    const { altPhone: other, ...rest } = body;
+    const otherAfter = sentOther ? other : was?.altPhone ?? null;
+    const moved = !!v.phone && toE164(body.phone) !== v.phone && toE164(otherAfter) !== v.phone;
+    const next = toE164(body.phone) ?? toE164(otherAfter);
+    if (moved && !next) throw new HttpError(400, "You're signed in with this mobile number, so enter another 10-digit mobile number to replace it. To remove it, sign in with your email first.");
+    const [u] = await db.update(customers).set({ ...rest, ...(sentOther ? { altPhone: other } : {}), billingState: body.billingState ? body.billingState.toUpperCase() : undefined, updatedAt: new Date() })
       .where(and(eq(customers.id, req.params.customerId), eq(customers.companyId, v.companyId))).returning();
-    if (moved) signIn(app, reply, v.companyId, { phone: toE164(body.phone)! });
+    if (moved) signIn(app, reply, v.companyId, { phone: next! });
     // A new mobile number: the agreement to offers by text was for the old one.
     if (was) await offersFollowNumber(v.companyId, was, u, { source: "portal", ...deviceOf(req) });
     if (u.bigcapitalCustomerId) queueBillingSync(() => syncCustomer(v.companyId, u.id));
@@ -818,7 +825,10 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     return { on: !!r.textOffersAt };
   });
 
-  /** How they're told a visit is coming: a text, an email, a phone call, or not at all. */
+  /**
+   * How they're told a visit is coming: a text, an email, a phone call, or not at all. The portal's own pages don't
+   * offer this choice any more (the office sets it on the customer); the route stays for a page that does.
+   */
   app.put<{ Params: { customerId: string } }>("/customers/:customerId/reminders", async (req) => {
     const v = await ownCustomer(req, req.params.customerId, "change this", { money: false });
     const { notifyBefore } = parse(z.object({ notifyBefore: z.enum(NOTIFY_BEFORE) }), req.body);

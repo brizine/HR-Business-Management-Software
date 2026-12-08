@@ -549,7 +549,7 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
   };
   const company = async (companyId: string) => {
     const [c] = await db.select().from(companies).where(eq(companies.id, companyId));
-    return { id: c.id, name: c.name, phone: c.phone, email: c.email, website: c.website, hasLogo: !!c.logoKey, isTest: !!c.testOfCompanyId };
+    return { id: c.id, name: c.name, phone: c.phone, email: c.email, website: c.website, hasLogo: !!c.logoKey, isTest: !!c.testOfCompanyId, canText: !!c.texting };
   };
   /**
    * Whether the customer should put a card on file before service starts: the company asks for one (Settings →

@@ -1237,6 +1237,11 @@ a.pt-row:hover { background: var(--bg); }
 /* The foot: the website's dark band, with the number and address in lime. */
 .pt-page .pt-foot { background: var(--pt-dark); color: #ffffff; font-size: 14px; padding: 22px 16px 26px; margin-top: 24px; }
 .pt-page .pt-foot a { color: var(--pt-lime); font-weight: 600; }
+/* Send us a message: the website's lime button, so it stands out on the dark foot. */
+.pt-page .pt-foot a.pt-foot-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; margin-top: 14px; padding: 10px 26px; border-radius: 5px; background: var(--pt-lime); color: #111111; font-size: 16px; font-weight: 700; text-decoration: none; }
+.pt-page .pt-foot a.pt-foot-btn:hover { background: var(--pt-lime-d); }
+.pt-page .pt-foot a.pt-foot-btn:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
+.pt-page .pt-foot > a.pt-foot-btn:first-child { margin-top: 0; }
 /* The page's own title, links that land part-way down a page, and the list of things to do on Home. */
 .pt-page .pt-h1 { color: var(--pt-dark); font-size: 24px; margin: 4px 0 12px; }
 .pt-page .pt-anchor { scroll-margin-top: 16px; }
