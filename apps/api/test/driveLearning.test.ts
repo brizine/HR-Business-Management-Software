@@ -6,7 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { LEARN_BANDS, LEARN_MIN_DRIVES, learnBand, learnedDrive, weekdayOf, type DriveModel } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
@@ -294,8 +294,10 @@ describe("learning from our crews, on the boards", () => {
     expect(back.stops.map((s: any) => s.leg.seconds)).toEqual(before.stops.map((s: any) => s.leg.seconds));
     expect(back.endLeg.seconds).toBe(before.endLeg.seconds);
     expect(back).toMatchObject({ totalDriveSeconds: before.totalDriveSeconds, learnedSeconds: null });
-    // A day already worked keeps the plan it was worked to.
-    const [done] = await db.select().from(visits).where(eq(visits.companyId, companyId)).limit(1);
-    expect(done.plannedDriveSeconds).not.toBeNull();
+    // A day already worked keeps the plan it was worked to. (The visits that were worked to a plan, picked by that:
+    // "any one visit" could be one for tomorrow, which has no plan yet, and failed now and then.)
+    const worked = await db.select().from(visits).where(and(eq(visits.companyId, companyId), isNotNull(visits.plannedStop)));
+    expect(worked.length).toBeGreaterThan(0);
+    expect(worked.filter((v) => v.plannedDriveSeconds !== null).length).toBeGreaterThan(0);
   });
 });
