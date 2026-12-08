@@ -197,6 +197,7 @@ describe("Request a service, in the customer portal", () => {
     expect(row).toMatchObject({ kind: "portal", name: "Lana Lord", street: "2 Rental Rd", services: ["Grub Control", "Flea & Tick Control"], message: "The back yard is the worst of it.", status: "new", customer: { id: ID.lana, name: "Lana Lord" }, propertyId: ID.p2 });
     const notes = (await db.execute<{ body: string }>(sql`select body from customer_notes where customer_id = ${ID.lana} order by created_at desc limit 1`)).rows;
     expect(notes[0].body).toBe('Customer portal: asked for a service.\nAsked about: Grub Control, Flea & Tick Control.\n"The back yard is the worst of it."\nWhen: as soon as possible.\nAddress: 2 Rental Rd, Norman, OK 73069.');
+    await flushNotifications(); // the office is told after the request is answered, so wait for it to be written
     const told = ((await call("GET", "/notifications", "office")).body.items as any[]).find((i) => i.title === "Portal: a customer asked for a service");
     expect(told.body).toMatch(/^Lana Lord, 2 Rental Rd, Norman, OK 73069\. Grub Control, Flea & Tick Control: The back yard/);
     // The customer: it's listed as received, and as answered once the office marks it.
