@@ -401,6 +401,7 @@
 
     const none = document.querySelector("[data-no-jobs]");
     const other = document.querySelector("[data-other-jobs]");
+    const opening = document.querySelector("[data-jobs-open]");
     const generalBox = document.querySelector("[data-general]");
     // What the page says around the jobs: every position filled, and the button for being in line for the next one.
     const settle = () => {
@@ -408,6 +409,7 @@
       const open = jobsBox.querySelectorAll("[data-job]").length;
       const line = !!careers.general;
       none.hidden = open > 0;
+      if (opening) opening.hidden = open === 0;
       none.querySelector("[data-general-on]").hidden = !line;
       none.querySelector("[data-general-off]").hidden = line;
       if (other) other.hidden = !(open > 0 && line);
@@ -428,11 +430,11 @@
         // Jobs switched off since the site was built go; jobs switched on since are added.
         jobsBox.querySelectorAll("[data-job]").forEach((card) => { if (live.has(card.dataset.job)) live.delete(card.dataset.job); else card.remove(); });
         for (const j of live.values()) {
-          const card = el("article", { class: "job", "data-job": j.id }, el("h3", null, j.title));
+          const card = el("article", { class: "job", "data-job": j.id }, el("h3", { class: "job-title" }, j.title));
           // The posting, drawn as the site's own pages draw it: the company, the opening words, each section, the closing line.
           const facts = el("p", { class: "job-facts" });
-          if (careers.company) facts.append(el("strong", null, "Company:"), ` ${careers.company}`);
-          for (const [name, value] of [["Location:", j.location], ["Pay:", j.payRange]]) if (value) { if (facts.childNodes.length) facts.append(el("br")); facts.append(el("strong", null, name), ` ${value}`); }
+          if (careers.company) facts.append(`Company: ${careers.company}`);
+          for (const [name, value] of [["Location:", j.location], ["Pay:", j.payRange]]) if (value) { if (facts.childNodes.length) facts.append(el("br")); facts.append(`${name} ${value}`); }
           if (facts.childNodes.length) card.append(facts);
           for (const t of j.intro || []) card.append(el("p", null, t));
           const parts = (j.sections || []).filter((x) => x.items && x.items.length);
@@ -442,8 +444,8 @@
             else for (const t of x.items) card.append(el("p", null, t));
           }
           if (j.closing) card.append(el("p", { class: "job-closing" }, j.closing));
-          if (parts.length) card.append(el("p", { class: "mute" }, "By clicking the Apply Now button, you have read and agree to the requirements for this position."));
-          card.append(el("button", { type: "button", class: "btn btn-lime", "data-apply": j.id, "data-title": j.title }, "Apply Now!"));
+          if (parts.length) card.append(el("p", { class: "job-agree" }, "By clicking the Apply Now button below, you have read and agree to the requirements for this position."));
+          card.append(el("p", { class: "job-apply" }, el("button", { type: "button", class: "btn btn-lime", "data-apply": j.id, "data-title": j.title }, "Apply Now!")));
           jobsBox.append(card);
         }
         settle();

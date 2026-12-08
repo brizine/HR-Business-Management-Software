@@ -22,7 +22,7 @@ const sections = (j) => (j.sections ?? []).filter((s) => s.items?.length);
  * paragraphs, and the closing line. `level` is the heading level the sections take on this page.
  */
 const posting = (ctx, j, level) => html`
-  <p class="job-facts"><strong>Company:</strong> ${ctx.site.name}${j.location ? html`<br><strong>Location:</strong> ${j.location}` : ""}${j.payRange ? html`<br><strong>Pay:</strong> ${j.payRange}` : ""}</p>
+  <p class="job-facts">Company: ${ctx.site.name}${j.location ? html`<br>Location: ${j.location}` : ""}${j.payRange ? html`<br>Pay: ${j.payRange}` : ""}</p>
   ${intro(j).map((t) => html`<p>${t}</p>`)}
   ${sections(j).map((s) => html`
   ${s.heading ? raw(`<h${level} class="job-h">${esc(s.heading)}</h${level}>`) : ""}
@@ -50,6 +50,8 @@ const careersData = (ctx, jobs, general) => {
 
 /**
  * The Employment page, and a page for each job template switched on under Hiring in Crewdesk when the site is built.
+ * It keeps the look the company's Employment page has always had: one white card, the job's title in bold, plain
+ * lines and indented bullets, the line about the Apply Now button, and the green button in the middle.
  * With none switched on the page says every position is filled, and offers the My Next Career button for being in
  * line for the next one (while that line is switched on in Crewdesk).
  */
@@ -72,20 +74,24 @@ export default function employment({ jobs, general }) {
     body: (ctx) => infoPage(ctx, {
       title: "Employment",
       card: html`
-  <h2 class="fancy">Employment Opportunities</h2>
-  <p>Pro Spray Lawn &amp; Pest is an equal opportunity employer. Career opportunities are posted on this page as they open.</p>
+  <h2>Employment Opportunities</h2>
+  <p>Pro Spray Lawn &amp; Pest is an equal opportunity employer.<span data-jobs-open${hide(!withPath.length)}> We have the following career opportunities open at this time.</span></p>
   <div class="jobs" data-jobs>
     ${withPath.map((j) => html`
     <article class="job" data-job="${j.id}">
-      <h3><a href="${ctx.href(j.path)}">${j.title}</a></h3>
+      <h3 class="job-title"><a href="${ctx.href(j.path)}">${j.title}</a></h3>
       ${posting(ctx, j, 4)}
-      ${sections(j).length ? html`<p class="mute">By clicking the Apply Now button, you have read and agree to the requirements for this position.</p>` : ""}
-      <button type="button" class="btn btn-lime" data-apply="${j.id}" data-title="${j.title}">Apply Now!</button>
+      ${sections(j).length ? html`<p class="job-agree">By clicking the Apply Now button below, you have read and agree to the requirements for this position.</p>` : ""}
+      <p class="job-apply"><button type="button" class="btn btn-lime" data-apply="${j.id}" data-title="${j.title}">Apply Now!</button></p>
     </article>`)}
   </div>
-  <p class="filled" data-no-jobs${hide(withPath.length)}><strong>All of our positions are currently filled.</strong> <span data-general-on${hide(!general)}>To be in line for the next available position, use the ${NEXT} button below.</span><span data-general-off${hide(general)}>Please check back, or <a href="${ctx.href("/contact/")}">contact us</a> to ask about future opportunities.</span></p>
-  <p data-other-jobs${hide(!withPath.length || !general)}>Not the position for you? Use the ${NEXT} button below to be in line for the next one.</p>
-  <p data-general${hide(!general)}><button type="button" class="btn btn-lime" data-apply-general>${NEXT}</button></p>
+  <div class="job" data-no-jobs${hide(withPath.length)}>
+    <p class="job-title">All of our positions are currently filled.</p>
+    <p class="job-agree" data-general-on${hide(!general)}>To be in line for the next available position, use the ${NEXT} button below.</p>
+    <p data-general-off${hide(general)}>Please check back, or <a href="${ctx.href("/contact/")}">contact us</a> to ask about future opportunities.</p>
+  </div>
+  <p class="job-agree" data-other-jobs${hide(!withPath.length || !general)}>Not the position for you? Use the ${NEXT} button below to be in line for the next one.</p>
+  <p class="job-apply" data-general${hide(!general)}><button type="button" class="btn btn-lime" data-apply-general>${NEXT}</button></p>
   ${applyForm(ctx)}
   ${careersData(ctx, withPath, general)}`,
     }),
@@ -110,12 +116,12 @@ export default function employment({ jobs, general }) {
       title: j.title,
       sub: meta(j) || `Pro Spray Lawn & Pest, ${ctx.facts.city}, ${ctx.facts.state}`,
       card: html`
-  <h2 class="fancy">About the Position</h2>
+  <h2>About the Position</h2>
   <div class="posting">
   ${posting(ctx, j, 3)}
   </div>
   <p>Pro Spray Lawn &amp; Pest is an equal opportunity employer.</p>
-  ${sections(j).length ? html`<p>By submitting the application below, you have read and agree to the requirements for this position.</p>` : ""}
+  ${sections(j).length ? html`<p class="job-agree">By submitting the application below, you have read and agree to the requirements for this position.</p>` : ""}
   ${applyForm(ctx, { job: j })}
   ${careersData(ctx, [j], null)}
   <p style="margin-top:1.5em"><a href="${ctx.href("/employment/")}">See all employment opportunities</a></p>`,

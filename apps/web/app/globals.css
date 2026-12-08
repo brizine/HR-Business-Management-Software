@@ -159,12 +159,12 @@ label.check input { width: auto; }
 .job-section textarea { width: 100%; }
 .job-preview { border: 1px solid var(--border); border-radius: 8px; padding: 16px 20px; background: var(--surface); max-width: 760px; }
 /* A job's posting as people read it (the preview here, and Crewdesk's careers page). */
-.job-posting-title { margin: 0 0 6px; }
-.job-posting-facts { margin: 0 0 12px; display: grid; gap: 2px; }
-.job-posting h3 { margin: 16px 0 6px; font-size: 16px; }
-.job-posting p { margin: 0 0 10px; line-height: 1.55; }
-.job-posting ul { margin: 0 0 10px; padding-left: 1.3em; line-height: 1.55; }
-.job-posting-closing { margin-top: 14px; }
+.job-posting .job-posting-title, .job-posting h3 { margin: 0 0 14px; font-size: 15px; font-weight: 700; line-height: 1.6; }
+.job-posting-facts { margin: 0 0 14px; display: grid; gap: 2px; }
+.job-posting h3 { margin-top: 22px; }
+.job-posting p { margin: 0 0 14px; line-height: 1.7; }
+.job-posting ul { margin: 0 0 14px; padding-left: 3em; line-height: 1.85; }
+.job-posting-closing { margin-top: 22px; }
 .job-statement { margin: 4px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
 .job-templates td.row { flex-wrap: wrap; }
 .progress { height: 6px; background: var(--border); border-radius: 99px; overflow: hidden; }

@@ -147,7 +147,7 @@ function TemplateEditor({ template, company, onClose, onSaved }: { template: Tem
             <label>Pay range<input name="payRange" placeholder="$20–$25/hr" value={payRange} onChange={(e) => setPayRange(e.target.value)} /></label>
           </div>
           <h3 style={{ marginBottom: 0 }}>The Posting</h3>
-          <p className="muted" style={{ margin: 0 }}>What the website shows for this job, in this order: the title, <strong>Company: {company}</strong>, the opening words, each section under its heading, and the closing line.</p>
+          <p className="muted" style={{ margin: 0 }}>What the website shows for this job, in this order: the title in bold, <strong>Company: {company}</strong>, the opening words, each section under its heading, the closing line, then the Apply Now! button.</p>
           <label>Opening words
             <textarea name="description" rows={5} placeholder="A few sentences about the job. Leave a blank line between paragraphs." value={description} onChange={(e) => setDescription(e.target.value)} />
           </label>

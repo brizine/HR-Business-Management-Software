@@ -4143,12 +4143,19 @@ The site's Employment page lists the job templates that are switched **on** unde
 Each shows its whole posting and an **Apply Now!** button, and has a page of its own. The page no longer
 lists any job of its own: what shows is what is switched on in Crewdesk.
 
+The page keeps the look your Employment page has always had: one white card headed Employment
+Opportunities, the job's title in bold, plain lines with the bullets set in, the line "By clicking the Apply
+Now button below, you have read and agree to the requirements for this position", and the green **Apply
+Now!** button in the middle. With a job on, the page opens "We have the following career opportunities open
+at this time."
+
 A posting is laid out in this order: the job title; **Company:** with your company's name (then **Location:**
 and **Pay:** if the template has them); the opening words; each section under its own heading, as bullets or
 a paragraph (Job Responsibilities, Qualifications, What We Offer, The Ideal Candidate); and the closing line.
 
-- **With no job switched on**, the page says: "All of our positions are currently filled. To be in line for
-  the next available position, use the My Next Career button below." The **My Next Career** button opens
+- **With no job switched on**, the page says, in the same look: "All of our positions are currently filled.
+  To be in line for the next available position, use the My Next Career button below." The green
+  **My Next Career** button sits in the middle, where Apply Now! does, and opens
   the application for the next available position, and those applicants wait in Hiring on the
   **My Next Career** row.
 - **With a job switched on**, the button stays below the jobs, for someone the open job doesn't suit.
