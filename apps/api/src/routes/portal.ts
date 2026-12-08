@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest 
 import { randomInt } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { NOTIFY_BEFORE, PORTAL_CODE_MINUTES, PORTAL_REQUESTS_A_DAY, PORTAL_REQUEST_PHOTOS, PORTAL_TEXT_CODES_A_DAY, WEBSITE_SERVICES, autopayWording, customerName, formatAddress, formatPhone, invoiceBalance, isAutopayPreference, isInactive, isOverdue, portalRequestSchema, portalRequestStateWords, propertyAccessSchema, signInCodeText, textOffersWording, textServiceWording, textingChoices, toE164, websiteKindWords } from "@crewdesk/shared";
+import { NOTIFY_BEFORE, PORTAL_CODE_MINUTES, PORTAL_MESSAGES_A_DAY, PORTAL_MESSAGE_TOPICS, PORTAL_REQUESTS_A_DAY, PORTAL_REQUEST_PHOTOS, PORTAL_TEXT_CODES_A_DAY, WEBSITE_SERVICES, autopayWording, customerName, formatAddress, formatPhone, invoiceBalance, isAutopayPreference, isInactive, isOverdue, portalMessageSchema, portalMessageSubject, portalRequestSchema, portalRequestStateWords, propertyAccessSchema, signInCodeText, textOffersWording, textServiceWording, textingChoices, toE164, websiteKindWords } from "@crewdesk/shared";
 import { db } from "../db";
 import { billingSettings } from "../lib/invoices";
 import { companies, creditApplications, customerContacts, customerCredits, customerNotes, customerPaymentMethods, customerTexts, customers, employees, estimates, invoiceLines, invoicePayments, invoices, paymentRefunds, portalCodes, prepayments, properties, propertyAssignments, websiteRequests } from "../db/schema";
@@ -25,6 +25,7 @@ import { statementFile } from "../lib/statements";
 import { nextService, portalPlaces, portalServices, portalVisit, servicesOnly } from "../lib/portalServices";
 import { summaryPhoto, visitSummary } from "../lib/serviceSummary";
 import { acceptOffer, offersFor } from "../lib/portalOffers";
+import { keepPortalMessage, portalMessages, portalMessagesToday } from "../lib/emailReplies";
 import { sendStored } from "../lib/attachments";
 import { receiptFile } from "../lib/receiptPdf";
 import { notify, staffWithRole } from "../lib/notify";
@@ -516,6 +517,34 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     const f = visit ? await summaryPhoto({ companyId: v.companyId, visitId: visit.id }, req.params.fileId) : null;
     if (!f) throw new HttpError(404, "Photo not found");
     return sendStored(reply, f, false);
+  });
+
+  /**
+   * "Send us a message": what they've written lately with the office's answers, who they can write as, and how
+   * they'll be answered (by email at the address they're signed in with or the one on the account; else by phone).
+   */
+  app.get("/messages", async (req) => {
+    const v = await viewer(app, req);
+    const custs = await db.select().from(customers).where(inArray(customers.id, v.customerIds)).orderBy(asc(customers.number));
+    const only = await servicesOnly(v.companyId, v.customerIds);
+    return {
+      ...(await companyInfo(v.companyId)),
+      viewer: { ...signedInAs(v), servicesOnly: v.customerIds.every((id) => only.has(id)) },
+      topics: PORTAL_MESSAGE_TOPICS.map((t) => ({ key: t.key, label: t.label })),
+      customers: await Promise.all(custs.map(async (c) => ({
+        id: c.id, name: customerName(c), answerTo: v.email || c.email || null, phone: c.phone ?? c.altPhone ? formatPhone((c.phone ?? c.altPhone)!) : null,
+        left: Math.max(0, PORTAL_MESSAGES_A_DAY - (await portalMessagesToday(v.companyId, c.id))),
+      }))),
+      messages: await portalMessages(v.companyId, v.customerIds),
+    };
+  });
+  /** Sends one. It lands in the office's Emails inbox, on the customer's timeline, and the people who answer are told. */
+  app.post("/messages", async (req) => {
+    const body = parse(portalMessageSchema, req.body);
+    const v = await ownCustomer(req, body.customerId, "send a message", { money: false });
+    if ((await portalMessagesToday(v.companyId, body.customerId)) >= PORTAL_MESSAGES_A_DAY) throw new HttpError(429, "We have your messages from today. Please call the office if it's urgent.");
+    const row = await keepPortalMessage(v.companyId, body.customerId, { fromEmail: v.email || null, subject: portalMessageSubject(body.topic), body: body.body });
+    return { id: row.id, at: row.receivedAt };
   });
 
   /** "Add it" on an offer, for one of the properties they pay for, at the price the page showed. */

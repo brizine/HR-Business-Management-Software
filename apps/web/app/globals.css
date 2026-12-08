@@ -1258,6 +1258,11 @@ a.pt-row:hover { background: var(--bg); }
 .pt-page .pt-offer-price { font-size: 24px; margin: 6px 0 2px; color: var(--pt-dark); }
 .pt-page .pt-offer-price s { font-size: 15px; }
 .pt-page .pt-offer-confirm { background: var(--info-bg); border: 1px solid #d3e3b4; border-radius: 6px; padding: 12px; }
+/* Send us a message: what they wrote, and the office's answer set in from the left under it. */
+.pt-page .pt-msg-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.pt-page .pt-msg-body { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pt-page .pt-msg-answer { margin-top: 12px; padding: 10px 12px; background: var(--info-bg); border-left: 4px solid var(--pt-lime); border-radius: 0 6px 6px 0; }
+.pt-page a.pt-inline { color: var(--pt-accent); font-weight: 600; }
 /* Sign-in: by email or by text. */
 .pt-page .pt-how { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 4px 0 12px; border: 1px solid #9a9a9a; border-radius: 5px; overflow: hidden; }
 .pt-page .pt-how button { min-height: 44px; border: 0; background: var(--surface); color: var(--text); font-size: 15px; font-weight: 600; cursor: pointer; }

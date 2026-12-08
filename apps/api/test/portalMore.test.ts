@@ -1,7 +1,7 @@
 /**
  * More of the customer portal: signing in with a code by text (off until the office turns it on), a finished
  * service opened from the Services page with the photos a customer may see, and the gate code, pets and access
- * notes a customer keeps right for each property.
+ * notes a customer keeps right for each property; and "Send us a message", which lands in the office's Emails inbox.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
@@ -9,7 +9,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { withoutSignInCode } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { customerNotes, customerTexts, customers, portalCodes, properties, propertyAssignments, visits } from "../src/db/schema";
+import { customerEmails, customerNotes, customerTexts, customers, portalCodes, properties, propertyAssignments, visits } from "../src/db/schema";
 import { setEmailTransport, type EmailMessage } from "../src/lib/channels";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 import { receiveText, setTextingProvider } from "../src/lib/texting";
@@ -351,5 +351,93 @@ describe("gate code, pets and access notes", () => {
     expect((await call("PUT", `/portal/properties/${ID.home}/access`, null, { gateCode: "0000" })).status).toBe(401);
     const [p] = await db.select().from(properties).where(eq(properties.id, ID.home));
     expect(p.gateCode).toBe("4321#");
+  });
+});
+
+describe("Send us a message", () => {
+  const sendIt = (cookie: string, customerId: string, body: string, topic = "billing") => portal("POST", "/portal/messages", cookie, { customerId, topic, body });
+
+  it("the page says what a message can be about, who it's from, how it'll be answered, and how many are left today", async () => {
+    const page = await ok(portal("GET", "/portal/messages", ID.amyCookie));
+    expect(page.topics).toEqual([{ key: "service", label: "A service" }, { key: "billing", label: "A bill or a payment" }, { key: "account", label: "My account or details" }, { key: "other", label: "Something else" }]);
+    expect(page.customers).toEqual([{ id: ID.amy, name: "Amy Aster", answerTo: email("amy"), phone: `(405) 555-${tail}`, left: 5 }]);
+    expect(page.messages).toEqual([]);
+    expect(page.viewer).toMatchObject({ staff: false, servicesOnly: false });
+  });
+
+  it("lands in the office's Emails inbox as unread, on the customer's timeline, and the office is told", async () => {
+    const before = (await ok(call("GET", "/email-replies/count", "office"))).unread;
+    sent.length = 0;
+    const r = await ok(sendIt(ID.amyCookie, ID.amy, "  Is invoice 1002 for the December visit?\nThanks  "));
+    ID.msg = r.id;
+    const [row] = await db.select().from(customerEmails).where(eq(customerEmails.id, r.id));
+    expect(row).toMatchObject({ customerId: ID.amy, direction: "in", status: "received", via: "portal", matchedBy: "portal", fromEmail: email("amy"), fromName: "Amy Aster",
+      subject: "A question about a bill or a payment", text: "Is invoice 1002 for the December visit?\nThanks", readAt: null });
+    expect((await ok(call("GET", "/email-replies/count", "office"))).unread).toBe(before + 1);
+    const thread = await ok(call("GET", `/email-replies/inbox/thread?key=c:${ID.amy}&peek=1`, "office"));
+    const shown = thread.emails.find((e: any) => e.id === r.id);
+    expect(shown).toMatchObject({ how: "Sent from their customer portal", subject: "A question about a bill or a payment" });
+    expect(shown.said).toMatch(/^Is invoice 1002 for the December visit\?/);
+    const timeline = await ok(call("GET", `/customers/${ID.amy}/timeline`, "office"));
+    expect(JSON.stringify(timeline)).toMatch(/Is invoice 1002 for the December visit/);
+    await flushNotifications();
+    expect(JSON.stringify(await ok(call("GET", "/notifications", "office")))).toMatch(/Portal message from Amy Aster/);
+    // The portal lists it back to them, not yet answered, with one fewer left today.
+    const page = await ok(portal("GET", "/portal/messages", ID.amyCookie));
+    expect(page.messages).toEqual([{ id: r.id, at: expect.any(String), customerId: ID.amy, subject: "A question about a bill or a payment", body: "Is invoice 1002 for the December visit?\nThanks", answers: [] }]);
+    expect(page.customers[0].left).toBe(4);
+  });
+
+  it("the office answers with Reply: it's emailed to whoever wrote, and the portal shows the answer under their message", async () => {
+    sent.length = 0;
+    const a = await call("POST", `/email-replies/${ID.msg}/reply`, "office", { body: "Yes, that one is for the December 3 visit." });
+    expect(a.status, JSON.stringify(a.body)).toBe(200);
+    const mail = sent.find((m) => m.to === email("amy"));
+    expect(mail?.subject).toBe("Re: A question about a bill or a payment");
+    expect(mail?.text).toMatch(/^Yes, that one is for the December 3 visit\./);
+    const page = await ok(portal("GET", "/portal/messages", ID.amyCookie));
+    expect(page.messages[0].answers).toEqual([{ at: expect.any(String), by: "Olive", body: "Yes, that one is for the December 3 visit." }]);
+    // The quoted thread under the office's words never comes back to the portal.
+    expect(JSON.stringify(page.messages[0].answers)).not.toMatch(/wrote:|> Is invoice/);
+  });
+
+  it("a tenant can write too; nobody writes as someone else, staff looking as the customer can't, and it has to say something", async () => {
+    const tom = await signIn(email("tom"));
+    const r = await ok(sendIt(tom, ID.tom, "The side gate was left open after the last visit.", "service"));
+    const [row] = await db.select().from(customerEmails).where(eq(customerEmails.id, r.id));
+    expect(row).toMatchObject({ customerId: ID.tom, subject: "A question about a service", fromEmail: email("tom") });
+    expect((await sendIt(tom, ID.amy, "Not mine")).status).toBe(404);
+    const staff = cookieOf(await call("POST", "/portal/view-as", "office", { customerId: ID.amy }));
+    expect((await sendIt(staff, ID.amy, "From staff")).status).toBe(403);
+    expect((await ok(portal("GET", "/portal/messages", staff))).messages.length).toBe(1);
+    for (const bad of [{ body: "   " }, { body: "x".repeat(2001) }, { topic: "weather" }]) expect((await portal("POST", "/portal/messages", ID.amyCookie, { customerId: ID.amy, topic: "other", body: "Hello", ...bad })).status, JSON.stringify(bad).slice(0, 30)).toBe(400);
+    expect((await call("POST", "/portal/messages", null, { customerId: ID.amy, topic: "other", body: "Hello" })).status).toBe(401);
+    expect((await call("GET", "/portal/messages", null)).status).toBe(401);
+  });
+
+  it("someone with no email address (signed in by text) can write; the office is told it can't be answered by email", async () => {
+    const NELL = `405553${tail}`;
+    ID.nell = (await ok(call("POST", "/customers", "office", { firstName: "Nell", lastName: "Noemail", phone: NELL, delivery: ["paper"], billingStreet: "8 Elm St", billingCity: "Norman", billingZip: "73069" }))).id;
+    await textChoices({ portalCodes: true });
+    const code = await textCode(NELL);
+    const nell = cookieOf(await call("POST", "/portal/verify", null, { phone: NELL, code, companyId }));
+    const page = await ok(portal("GET", "/portal/messages", nell));
+    expect(page.customers).toEqual([{ id: ID.nell, name: "Nell Noemail", answerTo: null, phone: `(405) 553-${tail}`, left: 5 }]);
+    const r = await ok(sendIt(nell, ID.nell, "Please call me about adding the back yard.", "other"));
+    const [row] = await db.select().from(customerEmails).where(eq(customerEmails.id, r.id));
+    expect(row).toMatchObject({ customerId: ID.nell, fromEmail: "", via: "portal", subject: "A message for the office" });
+    const a = await call("POST", `/email-replies/${r.id}/reply`, "office", { body: "Will do." });
+    expect(a.status).toBe(400);
+    expect(a.body.error).toMatch(/no email address on file.*Call or text them instead/);
+    await textChoices({ portalCodes: false });
+  });
+
+  it("stops at five a day from one customer", async () => {
+    // Amy has sent one. Four more go; the sixth is refused.
+    for (let i = 0; i < 4; i++) expect((await sendIt(ID.amyCookie, ID.amy, `Another thought ${i}`, "other")).status, `message ${i + 2}`).toBe(200);
+    const sixth = await sendIt(ID.amyCookie, ID.amy, "One more");
+    expect(sixth.status).toBe(429);
+    expect(sixth.body.error).toMatch(/call the office/);
+    expect((await ok(portal("GET", "/portal/messages", ID.amyCookie))).customers[0].left).toBe(0);
   });
 });

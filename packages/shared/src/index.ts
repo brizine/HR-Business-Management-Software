@@ -75,3 +75,4 @@ export * from "./kpi";
 export * from "./openApi";
 export * from "./website";
 export * from "./portalOffers";
+export * from "./portalMessages";

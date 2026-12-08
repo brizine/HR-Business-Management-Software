@@ -35,7 +35,7 @@ export const methodText = (p: PortalPayment) => p.methodDetail ?? METHOD[p.metho
  * The page frame: the company's logo and name, and how to reach them. `hideLogo`: the page shows the logo itself.
  * `nav`: the portal's menu, under the top bar on a wide screen and along the bottom of a phone.
  */
-export function PortalFrame({ company, right, children, hideLogo, nav, question = "Questions about a bill?" }: { company: PortalCompany | null; right?: ReactNode; children: ReactNode; hideLogo?: boolean; nav?: ReactNode; /** What the footer asks before the phone number and email. */ question?: string }) {
+export function PortalFrame({ company, right, children, hideLogo, nav, question = "Questions about a bill?", messageLink = true }: { company: PortalCompany | null; right?: ReactNode; children: ReactNode; hideLogo?: boolean; nav?: ReactNode; /** What the footer asks before the phone number and email. */ question?: string; /** Off on the message page itself: the foot doesn't point at the page it's on. */ messageLink?: boolean }) {
   useEffect(() => { if (company) document.title = `${company.name}: your account`; }, [company]);
   return (
     <div className={`pt-page${nav ? " pt-has-nav" : ""}`}>
@@ -51,10 +51,12 @@ export function PortalFrame({ company, right, children, hideLogo, nav, question 
       {nav && <div className="pt-navbar">{nav}</div>}
       {company?.isTest && <div className="pt-test">Test company: sample customers and test payments only.</div>}
       <main className="pt-main">{children}</main>
-      {company && (company.phone || company.email) && (
+      {company && (company.phone || company.email || (nav && messageLink)) && (
         <footer className="pt-foot">
-          {question} {company.phone && <>Call <a href={`tel:${company.phone.replace(/[^\d+]/g, "")}`}>{company.phone}</a></>}
-          {company.phone && company.email && " or "}{company.email && <>email <a href={`mailto:${company.email}`}>{company.email}</a></>}.
+          {question}{(company.phone || company.email) && <>{" "}{company.phone && <>Call <a href={`tel:${company.phone.replace(/[^\d+]/g, "")}`}>{company.phone}</a></>}
+            {company.phone && company.email && " or "}{company.email && <>email <a href={`mailto:${company.email}`}>{company.email}</a></>}.</>}
+          {/* Signed in (the pages with the menu): a message goes straight to the office from here. */}
+          {nav && messageLink && <>{" "}<Link href="/portal/messages" data-foot-message>Send us a message</Link>.</>}
         </footer>
       )}
     </div>

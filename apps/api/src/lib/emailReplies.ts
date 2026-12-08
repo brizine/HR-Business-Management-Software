@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import sanitizeHtml from "sanitize-html";
-import { customerName } from "@crewdesk/shared";
+import { customerName, formatPhone } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customerContacts, customerEmailFiles, customerEmails, customerMessageRecipients, customers, emailLog, employees, officeMailLeftOut, properties, propertyAssignments, propertyContacts } from "../db/schema";
 import { emailTransport, isUndeliverable, OWN_MAIL_HEADER, PUBLIC_API_URL, sendingAddress, WEB_URL } from "./channels";
@@ -618,21 +618,27 @@ export async function receiveEmail(token: string, m: Incoming): Promise<"unknown
 const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
 
 /** The office inbox's copy. Answering it writes straight to the customer. */
-async function forwardToOffice(co: { id: string; name: string; email: string | null }, row: typeof customerEmails.$inferSelect, who: string, customerId: string | null, files: { name: string; type: string; data: Buffer }[]) {
+async function forwardToOffice(co: { id: string; name: string; email: string | null }, row: typeof customerEmails.$inferSelect, who: string, customerId: string | null, files: { name: string; type: string; data: Buffer }[], extra?: string | null) {
   const transport = emailTransport();
   const to = co.email?.trim();
-  if (!transport || !to || !row.fromEmail.includes("@")) return false;
+  const portal = row.via === "portal";
+  const hasAddress = row.fromEmail.includes("@");
+  // One written in the portal goes to the office even when they have no email address (the copy says how to reach them).
+  if (!transport || !to || (!hasAddress && !portal)) return false;
   // Never round in circles: nothing is forwarded to the address it came from, or to a reply address.
   const domain = settingsOf((await db.select({ r: companies.emailReplies }).from(companies).where(eq(companies.id, co.id)))[0]?.r).domain;
   if (to.toLowerCase() === row.fromEmail || (domain && to.toLowerCase().endsWith(`@${domain}`))) return false;
   const page = customerId ? `${WEB_URL}/customers/${customerId}?email=${row.id}` : `${WEB_URL}/email-replies?open=${row.id}`;
   const about = row.answersSubject ? `In reply to "${row.answersSubject}"${row.answersSentAt ? `, sent ${row.answersSentAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : ""}.` : "";
   const words = row.text ?? row.reply ?? "";
-  const top = [`${who} <${row.fromEmail}> wrote to ${co.name}.`, about, customerId ? "It's on their timeline in Crewdesk:" : "Crewdesk couldn't tell which customer this is. Pick the customer here:", page].filter(Boolean);
+  const top = [
+    portal ? `${who}${hasAddress ? ` <${row.fromEmail}>` : ""} sent this from their customer portal.${hasAddress ? "" : ` They have no email address on file${extra ? `: ${extra}` : ", so call or text them"}.`}` : `${who} <${row.fromEmail}> wrote to ${co.name}.`,
+    about, customerId ? "It's on their timeline in Crewdesk:" : "Crewdesk couldn't tell which customer this is. Pick the customer here:", page,
+  ].filter(Boolean);
   let size = 0;
   const attachments = files.filter((f) => (size += f.data.length) <= 15 * 1024 * 1024).map((f) => ({ filename: f.name, content: f.data, contentType: f.type }));
   await transport.send({
-    to, subject: `${who}: ${row.subject || "(no subject)"}`.slice(0, 250), fromName: `${who} via Crewdesk`.slice(0, 120), replyTo: row.fromEmail,
+    to, subject: `${who}: ${row.subject || "(no subject)"}`.slice(0, 250), fromName: `${who} via Crewdesk`.slice(0, 120), replyTo: hasAddress ? row.fromEmail : undefined,
     text: `${top.join("\n")}\n\n${"-".repeat(40)}\n\n${words}`,
     html: `${top.map((l) => (l === page ? `<p><a href="${esc(page)}">${customerId ? "Open their timeline" : "Pick the customer"}</a></p>` : `<p style="color:#555">${esc(l)}</p>`)).join("")}<hr><div style="white-space:pre-wrap;font-family:inherit">${esc(words)}</div>`,
     attachments: attachments.length ? attachments : undefined,
@@ -641,6 +647,59 @@ async function forwardToOffice(co: { id: string; name: string; email: string | n
   });
   await db.update(customerEmails).set({ forwardedAt: new Date() }).where(eq(customerEmails.id, row.id));
   return true;
+}
+
+/**
+ * A message a customer wrote in their portal ("Send us a message"). It's kept like an email from them, so it's in the
+ * Emails inbox (unread) and on their timeline; a copy goes to the office inbox where copies of their emails go; and
+ * the people who answer customers are told. The office answers it with Reply, which emails whoever wrote it; someone
+ * with no email address is called or texted instead.
+ */
+export async function keepPortalMessage(companyId: string, customerId: string, o: { fromEmail: string | null; subject: string; body: string }) {
+  const [co] = await db.select().from(companies).where(eq(companies.id, companyId));
+  const [cust] = await db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  if (!co || !cust) throw new HttpError(404, "Customer not found");
+  const who = customerName(cust);
+  // Whoever is signed in is the one being answered: their sign-in address, else the address on the account.
+  const from = (o.fromEmail || cust.email || "").trim().toLowerCase();
+  const [row] = await db.insert(customerEmails).values({
+    companyId, customerId, matchedBy: "portal", via: "portal", fromEmail: from, fromName: who,
+    subject: o.subject.slice(0, 300), reply: o.body, text: o.body, status: "received", receivedAt: new Date(),
+  }).returning();
+  const phone = cust.phone ?? cust.altPhone;
+  let copied = false;
+  if (settingsOf(co.emailReplies).forward) {
+    copied = await forwardToOffice(co, row, who, cust.id, [], phone ? `their phone is ${formatPhone(phone)}` : null).catch((e) => { console.error("A portal message's copy to the office didn't go:", (e as Error).message); return false; });
+  }
+  notify(companyId, await staffWithRole(companyId, "manager", "customers"), {
+    category: "customers", title: `Portal message from ${who}`,
+    body: [o.subject, o.body.replace(/\s+/g, " ").trim()].filter(Boolean).join(": ").slice(0, 200),
+    link: { screen: "customer", id: cust.id },
+  }, { emailedAlready: copied ? co.email : null });
+  return row;
+}
+
+/** What these customers wrote in the portal lately, newest first, each with the answers the office sent from Crewdesk. */
+export async function portalMessages(companyId: string, customerIds: string[], limit = 10) {
+  if (!customerIds.length) return [];
+  const rows = await db.select().from(customerEmails)
+    .where(and(eq(customerEmails.companyId, companyId), inArray(customerEmails.customerId, customerIds), eq(customerEmails.via, "portal"), eq(customerEmails.direction, "in")))
+    .orderBy(desc(customerEmails.receivedAt)).limit(limit);
+  const answers = rows.length ? await db.select({ e: customerEmails, first: employees.firstName }).from(customerEmails).leftJoin(employees, eq(employees.id, customerEmails.byId))
+    .where(and(eq(customerEmails.companyId, companyId), eq(customerEmails.direction, "out"), eq(customerEmails.status, "sent"), inArray(customerEmails.inReplyToId, rows.map((r) => r.id))))
+    .orderBy(asc(customerEmails.receivedAt)) : [];
+  return rows.map((r) => ({
+    id: r.id, at: r.receivedAt.toISOString(), customerId: r.customerId!, subject: r.subject, body: r.text ?? r.reply ?? "",
+    // The office's own words, by first name (never the quoted thread under them).
+    answers: answers.filter((a) => a.e.inReplyToId === r.id).map((a) => ({ at: a.e.receivedAt.toISOString(), by: a.first ?? null, body: (a.e.reply ?? "").trim() })).filter((a) => a.body),
+  }));
+}
+
+/** How many messages a customer has sent from the portal in the last day. */
+export async function portalMessagesToday(companyId: string, customerId: string): Promise<number> {
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(customerEmails)
+    .where(and(eq(customerEmails.companyId, companyId), eq(customerEmails.customerId, customerId), eq(customerEmails.via, "portal"), eq(customerEmails.direction, "in"), sql`${customerEmails.createdAt} > now() - interval '1 day'`));
+  return n;
 }
 
 /* ── Reading ── */
@@ -658,7 +717,7 @@ const fileCounts = async (ids: string[]) => (ids.length
  * some other way than Reply or New email (from its own mail app, or with Email Customers on the customer's page).
  */
 const howItCame = (e: Pick<Row, "direction" | "via">, by: string | null) => (e.direction !== "in" ? (e.via === "mailapp" ? "Sent from the mail app" : e.via === "page" ? "Sent with Email Customers" : null)
-  : e.via === "office" ? "Written to the office address" : e.via === "forward" ? `Passed on by ${by ?? "the office"}` : null);
+  : e.via === "portal" ? "Sent from their customer portal" : e.via === "office" ? "Written to the office address" : e.via === "forward" ? `Passed on by ${by ?? "the office"}` : null);
 
 /**
  * Emails Crewdesk makes and sends about a customer's own account, kept with their emails once they've gone (the
@@ -949,6 +1008,8 @@ function cantReply(e: Row): string | null {
   if (e.direction !== "in") return "That's an email the office sent";
   if (e.status !== "received") return "Bring it back first: it was set aside";
   if (!e.customerId) return "Pick the customer first, so your answer and what they write back land on their timeline";
+  // Written in the portal by someone with no email address on file (they signed in with a code by text).
+  if (e.via === "portal" && !e.fromEmail) return "They have no email address on file, so this can't be answered by email. Call or text them instead";
   if (!e.fromEmail.includes("@") || isUndeliverable(e.fromEmail)) return "That address can't get email";
   if (!emailTransport()) return "Email isn't set up on this server";
   return null;

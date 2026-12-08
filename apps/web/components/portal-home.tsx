@@ -215,6 +215,7 @@ function HomeView({ me, reload }: { me: Me; reload: () => void }) {
       <ul className="pt-list pt-tasks" data-tasks>
         <li><Link href="/portal/services#request" className="pt-row"><span><strong>Request a service</strong><span className="pt-muted block">Ask for a service, or tell us something isn&apos;t right</span></span><Chevron /></Link></li>
         <li><Link href="/portal/services" className="pt-row"><span><strong>See your services</strong><span className="pt-muted block">What&apos;s coming up and what&apos;s been done</span></span><Chevron /></Link></li>
+        <li><Link href="/portal/messages" className="pt-row"><span><strong>Send us a message</strong><span className="pt-muted block">A question about a service, a bill or your account</span></span><Chevron /></Link></li>
         {payers.length > 0 && me.payments.enabled && (
           <li><Link href="/portal/billing#methods" className="pt-row"><span><strong>{payers.some((c) => c.autopay) ? "Cards and automatic payments" : "Save a card or pay automatically"}</strong><span className="pt-muted block">Your cards and bank accounts on file</span></span><Chevron /></Link></li>
         )}

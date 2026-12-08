@@ -38,7 +38,7 @@ const NAV: { key: "home" | "services" | "billing" | "account"; href: string; lab
  * The portal's menu: Home, Services, Billing and Account. Tabs under the top bar on a wide screen; on a phone, a bar
  * along the bottom, where a thumb reaches. `billing` off: a tenant's sign-in, which has nothing about money.
  */
-export function PortalNav({ here, billing = true }: { here: "home" | "services" | "billing" | "account"; billing?: boolean }) {
+export function PortalNav({ here, billing = true }: { here?: "home" | "services" | "billing" | "account"; billing?: boolean }) {
   return (
     <nav className="pt-nav" aria-label="Your account">
       {NAV.filter((n) => billing || n.key !== "billing").map((n) => (

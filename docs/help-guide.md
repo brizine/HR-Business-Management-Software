@@ -2192,7 +2192,8 @@ below), and so can **the answers you send from your own mail app** (see *Answers
 three are **off until you turn them on**; until then replies go to your office address as they always have.
 
 - **What you see:** the timeline entry **Email from (their name)** shows the part they wrote, what it was *in reply
-  to* (or **Written to the office address**, or **Passed on by (name)**), and how many files came with it. Click it, or **Show full email**, to open the email (**Reply** opens it
+  to* (or **Written to the office address**, **Passed on by (name)**, or **Sent from their customer portal** for
+  a message they wrote with *Send us a message* there), and how many files came with it. Click it, or **Show full email**, to open the email (**Reply** opens it
   ready to answer):
   - First **what they wrote**, without the old messages quoted underneath.
   - **Show full email** shows the whole email as their mail app formatted it, with the quoted thread.
@@ -2826,8 +2827,8 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     and every button, tick box and row is a finger's height.
     - **Home:** the next service, the balance, the invoices to pay with the Pay box, an estimate that's waiting
       for their answer, any **offers** you're running (see **Portal Offers** under Marketing), and a short list
-      of things to do (request a service, see services, cards and automatic payments, receipts and past
-      invoices, update details), each going straight to its place.
+      of things to do (request a service, see services, send us a message, cards and automatic payments,
+      receipts and past invoices, update details), each going straight to its place.
     - **Services:** what's coming, their program and what's been done, and **Request a Service** (below).
     - **Billing:** the balance with **Statement (PDF)**, invoices to pay and paid ones, estimates, level billing,
       prepayments, **Payment Methods** with **Pay automatically**, what pays for each property, and every payment
@@ -2896,6 +2897,21 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
       after sending. Staff looking through **View as customer** can't send a request or a photo. All of this
       works whether or not requests from the website are switched on. Nothing is emailed or texted to the
       customer by a request: you answer it the way you would any other.
+  - **Send us a message:** a link at the foot of every signed-in page, and a line under **What Would You Like to
+    Do?** on Home. The customer picks what it's about (a service, a bill or a payment, their account, something
+    else) and writes up to 2,000 characters.
+    - **Where it lands:** in your **Emails** inbox, unread, in that customer's conversation, marked **Sent from
+      their customer portal**; on their timeline; and Customers & billing managers get the notification "Portal
+      message from (name)". Where copies of customers' replies go to your office mailbox, a copy of this goes
+      there too.
+    - **Answering it:** click **Reply** on it, as with any email. Your answer is emailed to whoever wrote (the
+      address they signed in with, else the one on the account), and it also shows under their message in the
+      portal, with your first name. An answer sent some other way (a call, a text, your own mail app) doesn't
+      show there.
+    - **No email address on file** (someone who signed in with a code by text): the message still arrives, the
+      page tells them you'll call or text, and Reply says it can't be answered by email.
+    - A tenant can write too. Staff looking through **View as customer** can read the messages but not send one.
+      A customer can send five in a day; after that they're asked to call.
   - **Gate, Pets and Access** (on Account, one box for each property they're on): the customer keeps the **gate
     code**, their **pets** and **anything else we should know to get in** right themselves. Whoever pays for the
     property can change them, and so can a resident (a tenant) for where they live. They're the property's own
