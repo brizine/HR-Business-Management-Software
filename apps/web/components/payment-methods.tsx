@@ -6,7 +6,7 @@ import { CardLinkModal } from "./card-link";
 import { ConsentRecord } from "./consent-record";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
-import { isDark } from "@/lib/theme";
+import { cardFormLook } from "@/lib/theme";
 import { ErrorBox } from "@/components/ui";
 
 export type SavedMethod = {
@@ -111,7 +111,7 @@ export function useStripeSetup(o: { start: () => Promise<{ clientSecret: string;
       const r = await o.start();
       const stripe = await loadStripe(r.publishableKey);
       if (!stripe) throw new Error("Couldn't load Stripe's form. Check your connection and try again.");
-      const elements = stripe.elements({ clientSecret: r.clientSecret, appearance: { theme: isDark() ? "night" : "stripe", variables: { colorPrimary: "#1f7a3a", borderRadius: "8px" } } });
+      const elements = stripe.elements({ clientSecret: r.clientSecret, appearance: cardFormLook() });
       pending.current = { stripe, elements, id: r.setupIntentId };
       setPhase("form");
     } catch (e) { setError((e as Error).message); setPhase("idle"); }

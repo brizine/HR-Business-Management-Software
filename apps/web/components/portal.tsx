@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { loadStripe, type PaymentIntentResult, type Stripe, type StripeElements } from "@stripe/stripe-js";
 import { formatMoney } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
-import { isDark } from "@/lib/theme";
+import { cardFormLook } from "@/lib/theme";
 
 /* Customer-facing pages: the portal (/portal) and invoice pay links (/pay/<token>). */
 
@@ -31,18 +31,24 @@ export const longDate = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).to
 const METHOD: Record<string, string> = { card: "Card", ach: "Bank account", cash: "Cash", check: "Check", other: "Payment" };
 export const methodText = (p: PortalPayment) => p.methodDetail ?? METHOD[p.method] ?? "Payment";
 
-/** The page frame: the company's logo and name, and how to reach them. `hideLogo`: the page shows the logo itself. */
-export function PortalFrame({ company, right, children, hideLogo, question = "Questions about a bill?" }: { company: PortalCompany | null; right?: ReactNode; children: ReactNode; hideLogo?: boolean; /** What the footer asks before the phone number and email. */ question?: string }) {
+/**
+ * The page frame: the company's logo and name, and how to reach them. `hideLogo`: the page shows the logo itself.
+ * `nav`: the portal's menu, under the top bar on a wide screen and along the bottom of a phone.
+ */
+export function PortalFrame({ company, right, children, hideLogo, nav, question = "Questions about a bill?" }: { company: PortalCompany | null; right?: ReactNode; children: ReactNode; hideLogo?: boolean; nav?: ReactNode; /** What the footer asks before the phone number and email. */ question?: string }) {
   useEffect(() => { if (company) document.title = `${company.name}: your account`; }, [company]);
   return (
-    <div className="pt-page">
+    <div className={`pt-page${nav ? " pt-has-nav" : ""}`}>
       <header className="pt-head">
         <div className="pt-brand">
-          {company?.hasLogo && !hideLogo && <img src={`${API_URL}/public/company/${company.id}/logo?size=small`} alt="" className="pt-logo" />}
-          <span className="pt-name">{company?.name ?? ""}</span>
+          {/* The logo carries the company's name, as on its website; the name is written out only where there is no logo. */}
+          {company?.hasLogo && !hideLogo
+            ? <img src={`${API_URL}/public/company/${company.id}/logo?size=small`} alt={company.name} className="pt-logo" />
+            : <span className="pt-name">{company?.name ?? ""}</span>}
         </div>
         {right}
       </header>
+      {nav && <div className="pt-navbar">{nav}</div>}
       {company?.isTest && <div className="pt-test">Test company: sample customers and test payments only.</div>}
       <main className="pt-main">{children}</main>
       {company && (company.phone || company.email) && (
@@ -221,8 +227,7 @@ export function StripePay({ payable, dueCents, payments, start, confirm, onConfi
       setAmount(r.amountCents);
       const stripe = await loadStripe(r.publishableKey);
       if (!stripe || !r.clientSecret) throw new Error("Couldn't load the payment form. Check your connection and try again.");
-      const dark = isDark();
-      const elements = stripe.elements({ clientSecret: r.clientSecret, appearance: { theme: dark ? "night" : "stripe", variables: { colorPrimary: "#1f7a3a", borderRadius: "8px" } } });
+      const elements = stripe.elements({ clientSecret: r.clientSecret, appearance: cardFormLook() });
       pending.current = { stripe, elements };
       setPhase("form");
     } catch (e) {
@@ -307,9 +312,9 @@ export const portalApi = {
   invoice: (id: string) => api<{ company: PortalCompany; payments: PortalPayments; viewer: { email: string; staff: boolean }; invoice: PortalInvoice }>(`/portal/invoices/${id}`),
 };
 
-export function SignOut({ staff }: { staff: boolean }) {
+export function SignOut({ staff, button }: { staff: boolean; /** As a button (the Account page) rather than the top bar's link. */ button?: boolean }) {
   return (
-    <button className="pt-link" onClick={async () => { await api("/portal/sign-out", { method: "POST" }).catch(() => {}); if (staff) window.close(); window.location.href = "/portal"; }}>
+    <button className={button ? "pt-btn" : "pt-link"} onClick={async () => { await api("/portal/sign-out", { method: "POST" }).catch(() => {}); if (staff) window.close(); window.location.href = "/portal"; }}>
       {staff ? "Close" : "Sign out"}
     </button>
   );
@@ -320,5 +325,5 @@ export function StaffBanner({ name }: { name: string }) {
 }
 
 export function BackHome() {
-  return <Link href="/portal" className="pt-link">← All invoices</Link>;
+  return <Link href="/portal/billing" className="pt-link">← All invoices</Link>;
 }

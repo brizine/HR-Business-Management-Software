@@ -2,6 +2,7 @@
 import { use, useEffect, useState } from "react";
 import { ApiError, API_URL, api } from "@/lib/api";
 import { BackHome, InvoiceView, PayBox, PortalFrame, SignOut, StaffBanner, portalApi } from "@/components/portal";
+import { PortalNav } from "@/components/portal-services";
 
 /** One invoice in the portal, with the Pay button. */
 export default function PortalInvoicePage({ params }: { params: Promise<{ id: string }> }) {
@@ -18,7 +19,7 @@ export default function PortalInvoicePage({ params }: { params: Promise<{ id: st
   if (!data) return <PortalFrame company={null}><p className="pt-muted">Loading…</p></PortalFrame>;
   const staff = data.viewer.staff;
   return (
-    <PortalFrame company={data.company} right={<div className="pt-who"><SignOut staff={staff} /></div>}>
+    <PortalFrame company={data.company} nav={<PortalNav here="billing" />} right={<div className="pt-who"><SignOut staff={staff} /></div>}>
       {staff && <StaffBanner name={data.invoice.customer.name} />}
       <BackHome />
       <InvoiceView inv={data.invoice} pdfHref={`${API_URL}/portal/invoices/${id}/pdf`}

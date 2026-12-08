@@ -1082,7 +1082,7 @@ dl.facts.totals dd { min-width: 90px; font-variant-numeric: tabular-nums; }
 .notice.bad { background: var(--bad-bg); color: var(--bad); }
 
 /* ---------- Customer portal and pay links (customer-facing) ---------- */
-:root { --pt-accent: #1f7a3a; --pt-accent-ink: #ffffff; }
+:root { --pt-accent: #4e7e0c; --pt-accent-ink: #ffffff; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --pt-accent: #3fae64; --pt-accent-ink: #06140b; } }
 :root[data-theme="dark"] { --pt-accent: #3fae64; --pt-accent-ink: #06140b; }
 .pt-page { min-height: 100vh; background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
@@ -1193,6 +1193,86 @@ a.pt-row:hover { background: var(--bg); }
 .credit-list li:last-child { border-bottom: 0; }
 .credit-form { background: var(--bg); }
 .pt-credit { color: var(--ok); font-weight: 600; margin-top: 4px; }
+
+/* ───── The customer's side wears the company website's colours and typeface, whatever theme the office uses ─────
+   The portal, a pay link, a card link, a prepay offer and a service summary are all inside .pt-page. The colours are
+   the website's own (apps/website/src/styles.css): its greens, its greys, white cards on a grey page, a dark foot. */
+@font-face { font-family: "Open Sans"; src: url(/site-preview/fonts/open-sans.woff2) format("woff2"); font-weight: 300 800; font-style: normal; font-display: swap; }
+.pt-page {
+  color-scheme: light;
+  --bg: #ececec; --surface: #ffffff; --border: #d5d5d5; --text: #3a3a3a; --muted: #6a6a6a;
+  --primary: #4e7e0c; --primary-ink: #ffffff;
+  --ok: #3f6a08; --ok-bg: #eaf3d8; --warn: #8a5a00; --warn-bg: #fff3d6; --bad: #b42318; --bad-bg: #fde7e4; --info-bg: #eef5e1;
+  --pt-accent: #4e7e0c; --pt-accent-ink: #ffffff; --pt-lime: #99c93b; --pt-lime-d: #8aba2f; --pt-head: #555555; --pt-dark: #3a3a3a;
+  font-family: "Open Sans", Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.5;
+}
+.pt-page input, .pt-page select, .pt-page textarea, .pt-page button { font-family: inherit; }
+/* The top bar: the logo on white, lined up with the page's column on a wide screen. */
+.pt-page .pt-head { padding: 10px max(16px, calc((100% - 648px) / 2)); border-bottom: 0; box-shadow: 0 1px 0 var(--border), 0 2px 12px rgba(0, 0, 0, .06); position: relative; z-index: 1; }
+.pt-page .pt-logo { height: 46px; max-width: 200px; }
+.pt-page .pt-name { color: var(--pt-dark); font-size: 18px; }
+.pt-page .pt-head .pt-link { min-height: 44px; display: inline-flex; align-items: center; }
+/* The menu (Home, Services, Billing, Account): on white under the logo, the page you're on in green with a lime line under it. */
+.pt-page.pt-has-nav .pt-head { box-shadow: none; }
+.pt-page .pt-navbar { background: var(--surface); padding: 0 max(16px, calc((100% - 648px) / 2)); box-shadow: 0 1px 0 var(--border), 0 2px 12px rgba(0, 0, 0, .06); position: relative; z-index: 1; }
+.pt-page .pt-nav { gap: 26px; margin: 0; }
+.pt-page .pt-nav a { display: inline-flex; align-items: center; gap: 7px; min-height: 46px; padding: 10px 2px 9px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: #111111; font-size: 16px; }
+.pt-page .pt-nav svg { width: 19px; height: 19px; flex: none; }
+.pt-page .pt-nav a[aria-current="page"] { background: none; border-color: var(--pt-lime); color: var(--pt-accent); }
+.pt-page .pt-nav a:hover { color: var(--pt-accent); }
+/* Cards and lists: the website's white boxes with a thin line and a small corner. */
+.pt-page .pt-card, .pt-page .pt-list { border-radius: 6px; }
+.pt-page .pt-h2 { color: var(--pt-head); font-size: 18px; font-weight: 600; }
+.pt-page .pt-h3 { color: var(--pt-head); }
+.pt-page .pt-amount, .pt-page .pt-next-when { color: var(--pt-dark); }
+.pt-page .pt-staff { border: 1px solid #d3e3b4; border-radius: 6px; }
+/* Buttons: the website's lime with dark words for the one that matters; a finger's height for all of them. */
+.pt-page .pt-btn { border-radius: 5px; min-height: 44px; }
+.pt-page .pt-btn.small { min-height: 34px; padding: 4px 12px; }
+.pt-page .pt-btn.primary { background: var(--pt-lime); border-color: var(--pt-lime); color: #111111; font-weight: 700; }
+.pt-page .pt-btn.primary:hover:not(:disabled) { background: var(--pt-lime-d); border-color: var(--pt-lime-d); }
+.pt-page .pt-btn:focus-visible, .pt-page .pt-nav a:focus-visible, .pt-page .pt-link:focus-visible, .pt-page a.pt-row:focus-visible { outline: 3px solid var(--pt-accent); outline-offset: 2px; }
+.pt-page .pt-field input, .pt-page .pt-field select { border-radius: 5px; border-color: #9a9a9a; min-height: 46px; }
+.pt-page .pt-check input { width: 20px; height: 20px; }
+/* The foot: the website's dark band, with the number and address in lime. */
+.pt-page .pt-foot { background: var(--pt-dark); color: #ffffff; font-size: 14px; padding: 22px 16px 26px; margin-top: 24px; }
+.pt-page .pt-foot a { color: var(--pt-lime); font-weight: 600; }
+/* The page's own title, links that land part-way down a page, and the list of things to do on Home. */
+.pt-page .pt-h1 { color: var(--pt-dark); font-size: 24px; margin: 4px 0 12px; }
+.pt-page .pt-anchor { scroll-margin-top: 16px; }
+.pt-page .pt-tasks .pt-row { min-height: 60px; }
+.pt-page .pt-chev { color: #8a8a8a; flex: none; }
+.pt-page .pt-signed { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pt-page .pt-signed-email { font-weight: 600; overflow-wrap: anywhere; }
+.pt-page .pt-btn { white-space: nowrap; }
+.pt-page .pt-summary, .pt-page .pt-actions { flex-wrap: wrap; }
+.pt-page .pt-tick, .pt-page .pt-pick input { width: 22px; height: 22px; }
+.pt-page input[type="checkbox"], .pt-page input[type="radio"] { accent-color: var(--pt-accent); }
+/* A box's heading with a link beside it ("Payment Methods … Add a card"): the link drops under it on a narrow screen. */
+.pt-page .pt-card > .pt-row.static { flex-wrap: wrap; gap: 4px 12px; }
+.pt-page .pt-facts .pt-link { margin: 0; }
+/* Anything typed into is 16px: a phone zooms the whole page in on a smaller box, and leaves it zoomed. */
+.pt-page select, .pt-page textarea, .pt-page input:not([type="checkbox"]):not([type="radio"]) { font-size: 16px; }
+.pt-page .pt-field textarea, .pt-page .pt-date { display: block; width: 100%; margin-top: 4px; padding: 10px 12px; border: 1px solid #9a9a9a; border-radius: 5px; background: var(--surface); color: var(--text); font-weight: 400; }
+.pt-page .pt-date { max-width: 230px; min-height: 46px; margin-top: 8px; }
+@media (max-width: 640px) {
+  /* On a phone the menu is a bar along the bottom, where a thumb reaches, and the page ends above it. */
+  .pt-page.pt-has-nav .pt-head { box-shadow: 0 1px 0 var(--border), 0 2px 12px rgba(0, 0, 0, .06); }
+  .pt-page .pt-navbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; padding: 0 4px env(safe-area-inset-bottom, 0px); box-shadow: 0 -1px 0 var(--border), 0 -2px 12px rgba(0, 0, 0, .08); }
+  .pt-page .pt-nav { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; }
+  .pt-page .pt-nav a { flex-direction: column; justify-content: center; gap: 2px; min-height: 58px; padding: 5px 2px 6px; border-bottom: 0; border-top: 3px solid transparent; font-size: 12px; color: #555555; }
+  .pt-page .pt-nav svg { width: 24px; height: 24px; }
+  .pt-page.pt-has-nav .pt-foot { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+  .pt-page.pt-has-nav .pt-main:last-child { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  /* The address they signed in with is on the Account page; the top bar keeps to the logo and Sign out. */
+  .pt-page .pt-who .pt-muted { display: none; }
+}
+@media (max-width: 480px) {
+  .pt-page .pt-main { padding: 14px 12px; }
+  .pt-page .pt-logo { height: 40px; max-width: 160px; }
+  .pt-page .pt-card { padding: 14px; }
+  .pt-page .pt-actions .pt-btn { flex: 1 1 auto; }
+}
 
 @media (max-width: 480px) {
   .test-badge { padding: 2px 5px; font-size: 11px; letter-spacing: 0.5px; }

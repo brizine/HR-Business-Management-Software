@@ -15,13 +15,16 @@ export default function PortalServicesPage() {
     else setError((e as Error).message);
   });
   useEffect(() => { void load(); }, []);
+  // A link to "Request a service" (#request) lands on it once the page has loaded.
+  const ready = !!data;
+  useEffect(() => { if (ready && window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView(); }, [ready]);
   if (error) return <PortalFrame company={null}><div className="pt-card"><p className="pt-note bad">{error}</p></div></PortalFrame>;
   if (!data) return <PortalFrame company={null}><p className="pt-muted">Loading…</p></PortalFrame>;
   const staff = data.viewer.staff;
   return (
-    <PortalFrame company={data.company} question="Questions about a service?" right={<div className="pt-who">{!staff && <span className="pt-muted">{data.viewer.email}</span>}<SignOut staff={staff} /></div>}>
+    <PortalFrame company={data.company} question="Questions about a service?" nav={<PortalNav here="services" billing={!data.viewer.servicesOnly} />}
+      right={<div className="pt-who">{!staff && <span className="pt-muted">{data.viewer.email}</span>}<SignOut staff={staff} /></div>}>
       {staff && <StaffBanner name="this customer" />}
-      <PortalNav here="services" />
       <h1 className="pt-h1">Your Services</h1>
       {data.properties.length
         ? data.properties.map((p) => <PropertyServices key={p.id} p={p} only={data.properties.length === 1} />)

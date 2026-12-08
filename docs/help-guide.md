@@ -107,8 +107,8 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
 - **Light or dark mode:** at the bottom of the left menu, like Homeworks. With the menu open there are three icons:
   sun (**Light**), moon (**Dark**) and screen (**Auto**, which follows your phone or computer's own setting and
   switches with it). With the menu narrow, click the button under Help and pick one. Crewdesk remembers your
-  choice in that browser (other people and other computers keep their own). The customer portal follows the
-  customer's device.
+  choice in that browser (other people and other computers keep their own). The customer portal and the pages
+  customers open from a link are always light, in your website's colours (see **Customer portal**).
 - **Left menu:** one icon per group. Point at (or click) a group to see its pages; groups with one page open
   straight away. **Company Wiki**, **Settings**, **Help** and light or dark mode are at the bottom. The top bar's menu button widens
   the menu (click it again to narrow it); Crewdesk remembers your choice on that
@@ -1404,7 +1404,7 @@ billing; admins change prices).
     online payments are set up, else to their portal. The wording is the **Statement (Crewdesk)** template in
     Resources → Templates. It's kept on their timeline and in their Email conversation. A statement goes out only
     when you click **Send**; nothing sends them on a schedule.
-  - **In the portal**, a customer with unpaid invoices has a **Statement (PDF)** button for their own.
+  - **In the portal**, a customer with unpaid invoices has a **Statement (PDF)** button for their own, on Billing.
 - **Editing and voiding:** a draft, or a sent invoice with no payments, can be edited (send it again afterwards).
   **Void** keeps a sent invoice on record with a reason and stops it counting as owed; void its payments first.
 - **Statuses:** Draft, Unpaid, Overdue (past the due date), Partly paid, Paid, Void. The tabs (Open, Overdue, Drafts,
@@ -2800,14 +2800,31 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   invoices to pay, paid invoices and PDFs, and past payments. They can pay any open invoice and fix their phone number
   and billing address (changes go to Bigcapital too). There's no password. An address that isn't on an account gets
   no email, so the portal never reveals who your customers are.
+  - **The look:** the portal, and every page a customer opens from a link (a pay link, a card link, a prepay offer,
+    a service summary), wears your website's colours and typeface: its greens, white boxes on a grey page, lime
+    buttons with dark words, a dark foot with your number, and Open Sans. Your logo is at the top (your name is
+    written out only when there's no logo). It looks the same whatever theme the office or the customer's phone
+    uses.
+  - **Four menus** once they're signed in: **Home**, **Services**, **Billing** and **Account**. On a computer
+    they're tabs under your logo. On a phone they're a bar along the bottom of the screen, where a thumb reaches,
+    and every button, tick box and row is a finger's height.
+    - **Home:** the next service, the balance, the invoices to pay with the Pay box, an estimate that's waiting
+      for their answer, and a short list of things to do (request a service, see services, cards and automatic
+      payments, receipts and past invoices, update details), each going straight to its place.
+    - **Services:** what's coming, their program and what's been done, and **Request a Service** (below).
+    - **Billing:** the balance with **Statement (PDF)**, invoices to pay and paid ones, estimates, level billing,
+      prepayments, **Payment Methods** with **Pay automatically**, what pays for each property, and every payment
+      with its receipt. An open invoice keeps the menu, with **All invoices** to go back.
+    - **Account:** who is signed in and **Sign out**, **Your Details** (phone, email, billing address), **Before
+      a Visit** and, when you ask about offers by text, **Text Messages**.
   - **Your next service** is at the top of the home page: the day when it's scheduled ("Tue, Dec 15"), or roughly
     when ("Around Mar to Apr") while it's still waiting for a day, with what it is and the address.
-  - **Services** (the second tab) lists each property they're on: **Coming up** (scheduled visits with their day,
+  - **Services** (the second menu) lists each property they're on: **Coming up** (scheduled visits with their day,
     then ones still to be scheduled with their months), their **program** with every round (Done and the date,
     Scheduled for a day, Coming up around its months, Not done, Skipped, or Next season), and **Services done**.
     A round of their program that's still waiting for a day is said once, in the program's list, not again under
     Coming up. It shows no prices and none of your notes. Rounds they didn't take aren't listed.
-  - **Request a Service** (at the bottom of the Services tab) has two buttons.
+  - **Request a Service** (at the bottom of the Services page) has two buttons.
     - **Request a service:** the customer picks the address (asked only when they're on more than one), ticks
       what they'd like, says **When** (as soon as possible, or on or after a day they pick), writes a note, and
       can add up to four **photos** (a weed, an ant trail). Pressing **Send request** puts it on **Marketing →
@@ -2848,17 +2865,17 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
       after sending. Staff looking through **View as customer** can't send a request or a photo. All of this
       works whether or not requests from the website are switched on. Nothing is emailed or texted to the
       customer by a request: you answer it the way you would any other.
-  - **Before a Visit:** they choose how to hear a visit is coming: a text, an email, a call, or no notice. It's
+  - **Before a Visit** (on Account): they choose how to hear a visit is coming: a text, an email, a call, or no notice. It's
     the same setting as **Pre Visit Notification** on their page in the office. A text needs a mobile number on
     file, a call a phone number and an email an email address. Notices still only go when the office schedules
     with "Notify customers by their preference" ticked. The words they agree to are shown beside **A text**,
     and choosing it is kept on their record as their agreement to texts about their service (see **Invoices
     and estimates by text** under Texting Customers).
-  - **A new email address:** **Change** beside their email. A 6-digit code goes to the **new** address; entering
+  - **A new email address:** **Change** beside their email, on Account. A 6-digit code goes to the **new** address; entering
     it makes the change. Their account (and their other accounts that used the old address) signs in with the new
     one from then on, your emails go there, a note goes to the old address saying it was changed, and office
     managers get a notification. Nothing changes until the code is entered.
-  - **Receipts:** every payment in their payment history has **Receipt (PDF)**: what was paid, when and how, and
+  - **Receipts:** every payment under **Payments** on Billing has **Receipt (PDF)**: what was paid, when and how, and
     the invoices it went to. Invoices paid together in one payment are one receipt. Money taken from a
     prepayment has no receipt of its own.
   - **What pays for each property:** with more than one card or bank account on file, they pick which one pays
@@ -2867,7 +2884,8 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   - **A resident who doesn't pay (a tenant):** a customer who is on a property as its **resident**, is the bill-to
     of nothing and has no invoices, prepayments, credits or cards of their own, signs in the same way and sees
     **services only**: the next service, the Services page from the day they moved in, how they'd like to be told
-    about visits, and their contact details. They see no balance, no invoices, no cards and no way to pay. The
+    about visits, and their contact details. Their menu has no **Billing**: they see no balance, no invoices, no
+    cards and no way to pay. The
     bill-to (the landlord) sees everything. A resident who is also the bill-to, or who has paid for something of
     their own, sees the full portal.
 - **What happens when they pay:** a card payment marks the invoice **Paid** right away and emails the customer a
@@ -2876,7 +2894,7 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   Crewdesk also checks clearing bank payments with Stripe every hour in case a report goes missing. Online payments go
   to Bigcapital like any other payment (to 1030 Card Processor Clearing).
 - **Cards and bank accounts on file:** customers can keep a card or bank account with Stripe for later:
-  - In the portal, **Payment methods → Add a card or bank account**, or tick **Save this card or bank account for
+  - In the portal, **Billing → Payment Methods → Add a card or bank account**, or tick **Save this card or bank account for
     next time** when paying an invoice. They can pick the default and remove one there.
   - On the customer's page, **Cards & bank accounts on file → Add a card** saves a card they read out to you over
     the phone (or use **New card** in the Add Payment box). Bank accounts need the customer's own authorization, so
@@ -4026,7 +4044,7 @@ can tick to agree to texts. Each one arrives here with a badge saying what it is
 | Contact Us | Contact Us page | Sent a message |
 | Request Online Account | My Account page | Wants an online account |
 | Start Service | Start Service page | Wants to start service |
-| Request a Service (not on the site: in the customer portal) | The portal's Services tab | Asked in the portal |
+| Request a Service (not on the site: in the customer portal) | The portal's Services page | Asked in the portal |
 
 The estimate form on a service page records that service; Start Service records the services they ticked.
 A Contact Us message needs no street address. Every other form does.

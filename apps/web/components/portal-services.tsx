@@ -21,12 +21,32 @@ export const serviceText = (s: Pick<PortalService, "services" | "round">) => [s.
 /** When a visit that has no day yet is expected: months only, never a promised day. */
 const around = (timing: string | null) => (timing ? `around ${timing}` : "not scheduled yet");
 
-/** Home and Services, under the page's header. */
-export function PortalNav({ here }: { here: "home" | "services" }) {
+const NAV_ICON = {
+  home: "M3 11.5 12 4l9 7.5M5.5 9.8V20h4.8v-5.6h3.4V20h4.8V9.8",
+  services: "M7 3v3M17 3v3M4 9.5h16M5.5 5h13A1.5 1.5 0 0 1 20 6.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5ZM8.8 14.3l2.2 2.2 4.2-4.3",
+  billing: "M4.5 5.5h15A1.5 1.5 0 0 1 21 7v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17V7a1.5 1.5 0 0 1 1.5-1.5ZM3 10h18M6.5 14.5h4",
+  account: "M12 12.2a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20.5a7.5 7.5 0 0 1 15 0",
+};
+const NAV: { key: "home" | "services" | "billing" | "account"; href: string; label: string }[] = [
+  { key: "home", href: "/portal", label: "Home" },
+  { key: "services", href: "/portal/services", label: "Services" },
+  { key: "billing", href: "/portal/billing", label: "Billing" },
+  { key: "account", href: "/portal/account", label: "Account" },
+];
+
+/**
+ * The portal's menu: Home, Services, Billing and Account. Tabs under the top bar on a wide screen; on a phone, a bar
+ * along the bottom, where a thumb reaches. `billing` off: a tenant's sign-in, which has nothing about money.
+ */
+export function PortalNav({ here, billing = true }: { here: "home" | "services" | "billing" | "account"; billing?: boolean }) {
   return (
     <nav className="pt-nav" aria-label="Your account">
-      <Link href="/portal" aria-current={here === "home" ? "page" : undefined}>Home</Link>
-      <Link href="/portal/services" aria-current={here === "services" ? "page" : undefined}>Services</Link>
+      {NAV.filter((n) => billing || n.key !== "billing").map((n) => (
+        <Link key={n.key} href={n.href} aria-current={here === n.key ? "page" : undefined}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d={NAV_ICON[n.key]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          <span>{n.label}</span>
+        </Link>
+      ))}
     </nav>
   );
 }
@@ -209,13 +229,13 @@ export function RequestService({ info, staff, today, onSent }: { info: PortalReq
     } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
   };
   return (
-    <div className="pt-card" data-request-service>
+    <div className="pt-card pt-anchor" data-request-service id="request">
       <h2 className="pt-h2" style={{ marginTop: 0 }}>Request a Service</h2>
       {sent && <p className="pt-note" role="status">{sent}</p>}
       {!open ? (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button type="button" className="btn primary" disabled={staff} title={staff ? "Only the customer can send a request from here" : undefined} onClick={() => start("service")}>Request a service</button>
-          {canRetreat && <button type="button" className="btn" disabled={staff} title={staff ? "Only the customer can send a request from here" : undefined} onClick={() => start("retreat")}>Something isn&rsquo;t right since my last visit</button>}
+          <button type="button" className="pt-btn primary" disabled={staff} title={staff ? "Only the customer can send a request from here" : undefined} onClick={() => start("service")}>Request a service</button>
+          {canRetreat && <button type="button" className="pt-btn" disabled={staff} title={staff ? "Only the customer can send a request from here" : undefined} onClick={() => start("retreat")}>Something isn&rsquo;t right since my last visit</button>}
         </div>
       ) : (
         <form onSubmit={(e) => { e.preventDefault(); if (ready && !busy) void send(); }} data-mode={open}>
@@ -262,7 +282,7 @@ export function RequestService({ info, staff, today, onSent }: { info: PortalReq
                 <legend className="pt-muted" style={{ padding: 0, marginBottom: 4 }}>When?</legend>
                 <label className="pt-check" style={{ marginTop: 6 }}><input type="radio" name="when" checked={when === "asap"} onChange={() => setWhen("asap")} /> <span>As soon as possible</span></label>
                 <label className="pt-check" style={{ marginTop: 6 }}><input type="radio" name="when" checked={when === "date"} onChange={() => setWhen("date")} /> <span>On or after a day I pick</span></label>
-                {when === "date" && <input type="date" aria-label="On or after" value={day} min={today} onChange={(e) => setDay(e.target.value)} style={{ marginTop: 6, maxWidth: 200 }} />}
+                {when === "date" && <input type="date" className="pt-date" aria-label="On or after" value={day} min={today} onChange={(e) => setDay(e.target.value)} />}
               </fieldset>
               <label className="pt-field">Anything else we should know?
                 <textarea rows={3} maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Something else, or details about what you ticked" />
@@ -276,15 +296,15 @@ export function RequestService({ info, staff, today, onSent }: { info: PortalReq
               </label>
               {photos.length > 0 && (
                 <ul className="pt-muted small" style={{ margin: 0, paddingLeft: 18 }}>
-                  {photos.map((p, i) => <li key={`${p.name}-${i}`}>{p.name} <button type="button" className="linkbtn" onClick={() => setPhotos(photos.filter((_, k) => k !== i))}>Remove</button></li>)}
+                  {photos.map((p, i) => <li key={`${p.name}-${i}`}>{p.name} <button type="button" className="pt-link" style={{ margin: 0 }} onClick={() => setPhotos(photos.filter((_, k) => k !== i))}>Remove</button></li>)}
                 </ul>
               )}
             </div>
           )}
           {error && <p className="pt-note bad" role="alert">{error}</p>}
-          <div style={{ display: "flex", gap: 8 }}>
-            <button className="btn primary" disabled={!ready || busy}>{busy ? "Sending…" : "Send request"}</button>
-            <button type="button" className="btn" onClick={() => setOpen(null)}>Cancel</button>
+          <div className="pt-actions">
+            <button className="pt-btn primary" disabled={!ready || busy}>{busy ? "Sending…" : "Send request"}</button>
+            <button type="button" className="pt-btn" onClick={() => setOpen(null)}>Cancel</button>
           </div>
         </form>
       )}

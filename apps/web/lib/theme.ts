@@ -61,3 +61,13 @@ export function useTheme(): ThemeChoice {
     () => "auto",
   );
 }
+
+/**
+ * How Stripe's card form is drawn. On the customer's pages (the portal, a pay link) it is light and in the
+ * website's green, like the page around it; in the office it follows the office's own light or dark theme.
+ */
+export function cardFormLook(): { theme: "stripe" | "night"; variables: { colorPrimary: string; borderRadius: string; fontFamily?: string } } {
+  const customerPage = typeof document !== "undefined" && !!document.querySelector(".pt-page");
+  if (customerPage) return { theme: "stripe", variables: { colorPrimary: "#4e7e0c", borderRadius: "5px", fontFamily: '"Open Sans", Arial, Helvetica, sans-serif' } };
+  return { theme: isDark() ? "night" : "stripe", variables: { colorPrimary: "#1f7a3a", borderRadius: "8px" } };
+}
