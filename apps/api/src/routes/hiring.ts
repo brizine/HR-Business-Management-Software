@@ -26,7 +26,8 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { companyId: string } }>("/public/:companyId/jobs", async (req) => {
     const [company] = await db.select().from(companies).where(eq(companies.id, req.params.companyId));
     if (!company) notFound("Company");
-    return { company: { id: company.id, name: company.name }, ...(await publicJobs(company.id)) };
+    const { jobs: open, general } = await publicJobs(company.id);
+    return { company: { id: company.id, name: company.name }, jobs: open, general };
   });
 
   // Each application files a PDF, so one place can send only a handful in ten minutes (as on the website's form).

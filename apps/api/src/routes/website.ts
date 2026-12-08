@@ -76,7 +76,8 @@ export async function previewFacts(): Promise<SiteFacts | null> {
   const c = await siteCompany();
   if (!c) return null;
   const tips = await siteTips(c.id);
-  return { info: publicFacts(c, websiteSettings(c.websiteSettings)), ...(await publicJobs(c.id)), tips, pictures: tips ? await tipPictureFiles(c.id, tips) : [] };
+  const { jobs: open, general } = await publicJobs(c.id);
+  return { info: publicFacts(c, websiteSettings(c.websiteSettings)), jobs: open, general, tips, pictures: tips ? await tipPictureFiles(c.id, tips) : [] };
 }
 
 /** What the request says, for the customer's timeline. */

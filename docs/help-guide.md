@@ -4140,8 +4140,12 @@ the same builder as your email templates, estimate layouts and invoices.
 ### Jobs
 
 The site's Employment page lists the job templates that are switched **on** under Team → People → Hiring.
-Each shows its own Requirements for Employment and an **Apply Now!** button, and has a page of its own. The
-page no longer lists any job of its own: what shows is what is switched on in Crewdesk.
+Each shows its whole posting and an **Apply Now!** button, and has a page of its own. The page no longer
+lists any job of its own: what shows is what is switched on in Crewdesk.
+
+A posting is laid out in this order: the job title; **Company:** with your company's name (then **Location:**
+and **Pay:** if the template has them); the opening words; each section under its own heading, as bullets or
+a paragraph (Job Responsibilities, Qualifications, What We Offer, The Ideal Candidate); and the closing line.
 
 - **With no job switched on**, the page says: "All of our positions are currently filled. To be in line for
   the next available position, use the My Next Career button below." The **My Next Career** button opens
@@ -4340,11 +4344,21 @@ on managers.
 Team → People → Hiring. Job templates, the applications people sign, an applicant board for each
 template, and one-click hire.
 
-- **Job templates** are the jobs you hire for from time to time. Each keeps its title, department,
-  location, pay range, a few words about the job, its **Requirements for employment** (one to a line)
-  and its **Employment application**. **New job template** starts one; **Start from: Lawn Care Spray
-  Technician** fills in the requirements your website has always listed. A new template starts switched
-  off.
+- **Job templates** are the jobs you hire for from time to time. Each keeps its posting and its
+  **Employment application**. **New job template** starts one. A new template starts switched off.
+- **The posting** is what the website shows for the job. You write:
+  - the **Job title** (and, if you like, a department, location and pay range);
+  - the **Opening words**: a few sentences, with a blank line between paragraphs;
+  - **sections**, each with a heading and its words. A new template starts with Job Responsibilities,
+    Qualifications, What We Offer and The Ideal Candidate. **Show as bullets, one to a line** makes the
+    section a bulleted list (bullets you paste in, such as `*` or `-`, are tidied away); untick it for a
+    paragraph. The arrows move a section up or down, the bin removes it, **Add Section** adds one, and a
+    section left empty is not shown;
+  - the **Closing line**.
+  The line **Company:** with your company's name is added for you under the title. **Preview the posting**
+  shows it as the website will.
+- **Start from: Lawn Care Technician – Weed Control & Fertilization** fills in a complete example
+  posting to reword as you like.
 - **On the website** is the switch on each row. **On**: the job is listed on the website's Employment
   page (and on Crewdesk's own careers page) with Apply Now. **Off**: it comes off the site, and the
   template and its applicants stay here for the next time you hire for it.

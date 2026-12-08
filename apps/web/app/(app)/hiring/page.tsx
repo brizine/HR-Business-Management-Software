@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
   APPLICANT_STAGES, APPLICATION_FIELD_TYPES, APPLICATION_STATEMENT, EMPLOYMENT_TYPES, GENERAL_JOB_BUTTON, JOB_STARTERS, PAY_TYPES, applicationDef, applicationStatement, cleanFormDef,
-  formatPhone, isInactive, newFormSection, requirementLines, standardApplication, type FormDef,
+  designId, formatPhone, isInactive, jobParagraphs, newFormSection, newJobSections, shownSections, standardApplication, type FormDef, type JobSection,
 } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -12,6 +12,7 @@ import { Badge, Empty, ErrorBox, PageHead, formValues } from "@/components/ui";
 import { InviteResult } from "@/components/invite-result";
 import { HwToggle } from "@/components/automation-bits";
 import { Icon } from "@/components/icons";
+import { JobPosting } from "@/components/job-posting";
 import { FormPreview, FormQuestions } from "@/components/visit-forms";
 import { LabeledSelect, MenuSelect, useMenus } from "@/components/menu-select";
 import { useMenuData } from "@/lib/menus";
@@ -73,7 +74,7 @@ function HireForm({ applicant, job, templates, staff, onCancel, onHired }: {
 
 interface Template {
   id: string; title: string; department: string | null; location: string | null; description: string; payRange: string | null; status: string;
-  requirements: string; application: FormDef | null; statement: string | null; general: boolean; applicants: number; fresh: number;
+  sections: JobSection[]; closing: string; application: FormDef | null; statement: string | null; general: boolean; applicants: number; fresh: number;
 }
 
 /** The same questions, whatever order their keys were typed in. */
@@ -82,8 +83,9 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: 
 const SOURCE: Record<string, string> = { website: "on the website", careers: "on the careers page", office: "added by the office" };
 
 /**
- * A job template as it's written: what the job is, what it asks of the person, and its employment application
- * (the standard questions until they're changed here). The "next available position" line has only the application.
+ * A job template as it's written: its posting (the title, the opening words, sections under their own headings and
+ * a closing line) and its employment application (the standard questions until they're changed here). The "next
+ * available position" line has only the application.
  */
 function TemplateEditor({ template, company, onClose, onSaved }: { template: Template | null; company: string; onClose: () => void; onSaved: (t: Template) => void }) {
   const menus = useMenus();
@@ -94,17 +96,21 @@ function TemplateEditor({ template, company, onClose, onSaved }: { template: Tem
   const [location, setLocation] = useState(template?.location ?? "");
   const [payRange, setPayRange] = useState(template?.payRange ?? "");
   const [description, setDescription] = useState(template?.description ?? "");
-  const [requirements, setRequirements] = useState(template?.requirements ?? "");
+  const [sections, setSections] = useState<JobSection[]>(() => (template?.sections?.length ? template.sections : newJobSections()));
+  const [closing, setClosing] = useState(template?.closing ?? "");
+  const [posting, setPosting] = useState(false);
+  const setSection = (id: string, patch: Partial<JobSection>) => setSections((all) => all.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  const moveSection = (i: number, by: number) => setSections((all) => { const j = i + by; if (j < 0 || j >= all.length) return all; const next = [...all]; [next[i], next[j]] = [next[j], next[i]]; return next; });
   const [def, setDef] = useState<FormDef>(() => template?.application ?? standardApplication());
   const [statement, setStatement] = useState(template?.statement ?? APPLICATION_STATEMENT);
   const [preview, setPreview] = useState(false);
   const standard = useMemo(() => sameDef(def, standardApplication()), [def]);
   const asked = useMemo(() => applicationDef(cleanFormDef(def)), [def]);
-  const start = (key: string) => { const s = JOB_STARTERS.find((x) => x.key === key); if (s) { setTitle(s.title); setDescription(s.description); setRequirements(s.requirements); } };
+  const start = (key: string) => { const s = JOB_STARTERS.find((x) => x.key === key); if (s) { setTitle(s.title); setDescription(s.description); setSections(s.sections.map((x) => ({ ...x }))); setClosing(s.closing); } };
 
   const save = () => run(async () => {
     const body = {
-      ...(general ? {} : { title: title.trim(), department: department || undefined, location: location.trim() || undefined, payRange: payRange.trim() || undefined, description, requirements }),
+      ...(general ? {} : { title: title.trim(), department: department || undefined, location: location.trim() || undefined, payRange: payRange.trim() || undefined, description, sections: sections.filter((s) => s.heading.trim() || s.text.trim()), closing }),
       // Left as they came, the questions and wording stay the standard ones (and follow them if they're improved).
       application: standard ? null : cleanFormDef(def),
       statement: statement.trim() === APPLICATION_STATEMENT ? "" : statement,
@@ -140,11 +146,35 @@ function TemplateEditor({ template, company, onClose, onSaved }: { template: Tem
             <label>Location<input name="location" value={location} onChange={(e) => setLocation(e.target.value)} /></label>
             <label>Pay range<input name="payRange" placeholder="$20–$25/hr" value={payRange} onChange={(e) => setPayRange(e.target.value)} /></label>
           </div>
-          <label>About the job<textarea name="description" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-          <label>Requirements for employment
-            <textarea name="requirements" rows={7} placeholder={"One to a line, for example:\nGood driving record"} value={requirements} onChange={(e) => setRequirements(e.target.value)} />
+          <h3 style={{ marginBottom: 0 }}>The Posting</h3>
+          <p className="muted" style={{ margin: 0 }}>What the website shows for this job, in this order: the title, <strong>Company: {company}</strong>, the opening words, each section under its heading, and the closing line.</p>
+          <label>Opening words
+            <textarea name="description" rows={5} placeholder="A few sentences about the job. Leave a blank line between paragraphs." value={description} onChange={(e) => setDescription(e.target.value)} />
           </label>
-          <p className="muted" style={{ marginTop: -6 }}>One to a line. The website lists them under the job as its Requirements for Employment{requirementLines(requirements).length ? ` (${requirementLines(requirements).length} now)` : ""}.</p>
+          {sections.map((s, i) => (
+            <div className="job-section" key={s.id} data-section={s.id}>
+              <div className="job-section-head">
+                <input type="text" aria-label="Section heading" placeholder="Heading, for example Job Responsibilities" maxLength={120} value={s.heading} onChange={(e) => setSection(s.id, { heading: e.target.value })} />
+                <button type="button" className="hw-icon-btn" title="Move up" aria-label="Move section up" disabled={i === 0} onClick={() => moveSection(i, -1)}>↑</button>
+                <button type="button" className="hw-icon-btn" title="Move down" aria-label="Move section down" disabled={i === sections.length - 1} onClick={() => moveSection(i, 1)}>↓</button>
+                <button type="button" className="hw-icon-btn danger" title="Remove section" aria-label={`Remove section ${s.heading || i + 1}`} onClick={() => setSections((all) => all.filter((x) => x.id !== s.id))}><Icon name="trash" size={15} /></button>
+              </div>
+              <textarea aria-label={`${s.heading || "Section"} words`} rows={s.list ? 7 : 4} placeholder={s.list ? "One bullet to a line" : "A paragraph. Leave a blank line to start another."} value={s.text} onChange={(e) => setSection(s.id, { text: e.target.value })} />
+              <label className="check"><input type="checkbox" checked={s.list} onChange={(e) => setSection(s.id, { list: e.target.checked })} /> Show as bullets, one to a line (untick for a paragraph)</label>
+            </div>
+          ))}
+          <div className="row">
+            <button type="button" className="btn hw-and" disabled={sections.length >= 12} onClick={() => setSections((all) => [...all, { id: designId(), heading: "", list: true, text: "" }])}><Icon name="plus" size={14} /> Add Section</button>
+            <button type="button" className="btn hw-and" aria-expanded={posting} onClick={() => setPosting(!posting)}><Icon name="search" size={14} /> {posting ? "Hide the posting" : "Preview the posting"}</button>
+          </div>
+          <label>Closing line
+            <input name="closing" maxLength={500} placeholder="For example: Join our team and help us make lawns look their best!" value={closing} onChange={(e) => setClosing(e.target.value)} />
+          </label>
+          {posting && (
+            <div className="job-preview" aria-label="The posting as the website shows it">
+              <JobPosting title={title || "Job title"} company={company} location={location.trim()} payRange={payRange.trim()} intro={jobParagraphs(description)} sections={shownSections(sections)} closing={closing.trim()} />
+            </div>
+          )}
         </>
       )}
 

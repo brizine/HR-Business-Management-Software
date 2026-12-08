@@ -7,7 +7,9 @@ import {
 
 /**
  * Team → People → Hiring. A job template is a job the company hires for from time to time: its
- * title, what it asks of the person, and the employment application that goes with it. Switched
+ * posting (the title, a few opening words, then sections under their own headings such as Job
+ * Responsibilities, Qualifications and What We Offer, and a closing line) and the employment
+ * application that goes with it. Switched
  * on, it is listed on the website's Employment page with an Apply Now button; switched off, it
  * waits (with its applicants) for the next opening. One template of its own kind, the "next
  * available position" line, is what the website's My Next Career button opens when someone wants
@@ -20,7 +22,11 @@ import {
 /** The kinds of question an application can ask: a visit form's, without photos. */
 export const APPLICATION_FIELD_TYPES: FormFieldType[] = FORM_FIELD_TYPES.filter((t) => t !== "photo");
 
-export const JOB_REQUIREMENTS_MAX = 30;
+/** Bullets in one section of a posting. */
+export const JOB_LINES_MAX = 40;
+export const JOB_SECTIONS_MAX = 12;
+export const JOB_HEADING_MAX = 120;
+export const JOB_CLOSING_MAX = 500;
 export const JOB_TEXT_MAX = 6000;
 export const STATEMENT_MAX = 4000;
 
@@ -29,9 +35,30 @@ export const GENERAL_JOB_TITLE = "Next available position";
 /** What the website's button for it says. */
 export const GENERAL_JOB_BUTTON = "My Next Career";
 
-/** A template's requirements as the list it's shown as: one to a line, bullets typed by hand taken off. */
-export const requirementLines = (text: string | null | undefined): string[] =>
-  String(text ?? "").split("\n").map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)])\s*/, "").trim()).filter(Boolean).slice(0, JOB_REQUIREMENTS_MAX);
+/** A section's words as the bullets they're shown as: one to a line, bullets typed or pasted by hand taken off. */
+export const listLines = (text: string | null | undefined): string[] =>
+  String(text ?? "").split("\n").map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)])\s*/, "").trim()).filter(Boolean).slice(0, JOB_LINES_MAX);
+/** Words as the paragraphs they're shown as: a blank line starts a new one. */
+export const jobParagraphs = (text: string | null | undefined): string[] =>
+  String(text ?? "").split(/\n\s*\n/).map((t) => t.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean);
+
+/**
+ * One part of a posting under its own heading: bullets (one to a line) or a paragraph or two.
+ * "Job Responsibilities", "Qualifications", "What We Offer", "The Ideal Candidate".
+ */
+export interface JobSection { id: string; heading: string; list: boolean; text: string }
+/** A section as it's shown: its heading, and its bullets or its paragraphs. */
+export interface JobSectionShown { heading: string; list: boolean; items: string[] }
+/** A posting's sections as they're shown; a section left empty is left out. */
+export const shownSections = (sections: JobSection[] | null | undefined): JobSectionShown[] =>
+  (sections ?? []).map((s) => ({ heading: s.heading.trim(), list: !!s.list, items: s.list ? listLines(s.text) : jobParagraphs(s.text) })).filter((s) => s.items.length);
+/** The sections a new template starts with, in the order a posting usually runs. */
+export const newJobSections = (): JobSection[] => [
+  { id: "duties", heading: "Job Responsibilities", list: true, text: "" },
+  { id: "quals", heading: "Qualifications", list: true, text: "" },
+  { id: "offer", heading: "What We Offer", list: true, text: "" },
+  { id: "ideal", heading: "The Ideal Candidate", list: false, text: "" },
+];
 
 /**
  * What the applicant agrees to by signing, until the office writes its own. {{COMPANY}} is the
@@ -103,10 +130,20 @@ export function applicationDef(def: FormDef | null | undefined): FormDef {
   };
 }
 
-/** A job template as the office saves it. `application` and `statement` left empty mean the standard ones. */
+const sectionSchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
+  heading: z.string().trim().max(JOB_HEADING_MAX).default(""),
+  list: z.boolean().default(true),
+  text: z.string().max(JOB_TEXT_MAX).default(""),
+});
+/**
+ * A job template as the office saves it. `description` is the posting's opening words; `application`
+ * and `statement` left empty mean the standard ones.
+ */
 export const jobTemplateSchema = jobSchema.extend({
   description: z.string().max(JOB_TEXT_MAX).default(""),
-  requirements: z.string().max(JOB_TEXT_MAX).default(""),
+  sections: z.array(sectionSchema).max(JOB_SECTIONS_MAX).default([]),
+  closing: z.string().trim().max(JOB_CLOSING_MAX).default(""),
   application: formDefSchema.nullable().optional(),
   statement: z.preprocess((v) => (typeof v === "string" && !v.trim() ? null : v), z.string().trim().max(STATEMENT_MAX).nullable()).optional(),
 });
@@ -138,17 +175,43 @@ export function checkApplication(def: FormDef, sent: { answers?: FormAnswers; si
 }
 
 /** Ready-made templates to start from. Each starts switched off, to be read through first. */
-export const JOB_STARTERS: { key: string; title: string; description: string; requirements: string }[] = [
+export const JOB_STARTERS: { key: string; title: string; description: string; sections: JobSection[]; closing: string }[] = [
   {
-    key: "lawn-tech", title: "Lawn Care Spray Technician", description: "",
-    requirements: [
-      "Good driving record",
-      "Drug & alcohol free",
-      "Ability to work independently as well as on a team",
-      "Ability to work outside in hot and cold conditions",
-      "Ability to work a flexible schedule due to weather conditions (some weekends required)",
-      "Ability to communicate and provide a solution to customer concerns",
-      "Must be able to pass the Oklahoma State Licensing exam for service technician within 90 days of employment",
-    ].join("\n"),
+    key: "lawn-tech", title: "Lawn Care Technician – Weed Control & Fertilization",
+    description: [
+      "Are you hardworking, dependable, and enjoy working outdoors? Pro Spray is looking for a motivated Lawn Care Technician to join our growing team!",
+      "As a Lawn Care Technician, you will be responsible for providing professional lawn care services to residential and commercial customers. Your primary responsibilities will include applying fertilizer, controlling weeds, and helping customers maintain healthy, beautiful lawns.",
+    ].join("\n\n"),
+    sections: [
+      { id: "duties", heading: "Job Responsibilities", list: true, text: [
+        "Apply fertilizer, weed control, and other lawn treatment products according to company procedures.",
+        "Identify and treat common lawn weeds and turf issues.",
+        "Operate and maintain lawn care spray equipment and application vehicles.",
+        "Follow proper chemical handling, mixing, and application procedures.",
+        "Provide excellent customer service and represent Pro Spray professionally.",
+        "Maintain accurate service records and communicate completed services.",
+        "Keep equipment, vehicles, and work areas clean and organized.",
+        "Work efficiently while maintaining high-quality standards.",
+      ].join("\n") },
+      { id: "quals", heading: "Qualifications", list: true, text: [
+        "Valid driver's license with a good driving record.",
+        "Dependable, punctual, and self-motivated.",
+        "Strong work ethic and attention to detail.",
+        "Ability to work outdoors in various weather conditions.",
+        "Ability to lift 50 pounds and perform physical work throughout the day.",
+        "Previous lawn care, landscaping, or chemical application experience is a plus, but not required.",
+        "Ability to obtain required state pesticide applicator licensing.",
+      ].join("\n") },
+      { id: "offer", heading: "What We Offer", list: true, text: [
+        "Competitive pay based on experience.",
+        "Opportunities for advancement.",
+        "On-the-job training and continued education.",
+        "A positive team environment.",
+        "Opportunity to build a long-term career with a growing company.",
+      ].join("\n") },
+      { id: "ideal", heading: "The Ideal Candidate", list: false, text:
+        "We are looking for someone who takes pride in their work, enjoys being outside, and understands that customer satisfaction starts with doing the job right. We want team members who show up ready to work, take ownership of their route, and treat every customer's lawn like it is their own." },
+    ],
+    closing: "Join the Pro Spray team and help us make lawns look their best!",
   },
 ];

@@ -1,15 +1,16 @@
 "use client";
 import { use, useEffect, useState } from "react";
-import { GENERAL_JOB_BUTTON, checkApplication, type FormAnswers, type FormDef, type FormSignature, type FormSignatures } from "@crewdesk/shared";
+import { GENERAL_JOB_BUTTON, checkApplication, type FormAnswers, type FormDef, type FormSignature, type FormSignatures, type JobSectionShown } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { ErrorBox, formValues } from "@/components/ui";
+import { JobPosting } from "@/components/job-posting";
 import { FormView } from "@/components/visit-forms";
 import { phoneInput } from "@/lib/phone-input";
 
 interface PublicJob {
   id: string; title: string; department: string | null; location: string | null; description: string; payRange: string | null;
-  requirements: string[]; application: FormDef; statement: string;
+  intro: string[]; sections: JobSectionShown[]; closing: string; application: FormDef; statement: string;
 }
 
 /** The job's employment application: who is applying, the template's questions, the statement and the signature. */
@@ -70,15 +71,7 @@ export default function Careers({ params }: { params: Promise<{ companyId: strin
       <p className="muted">{data.jobs.length} open position{data.jobs.length === 1 ? "" : "s"}</p>
       {data.jobs.map((j) => (
         <div className="card" key={j.id}>
-          <h2>{j.title}</h2>
-          <div className="muted">{[j.department, j.location, j.payRange].filter(Boolean).join(" · ")}</div>
-          {j.description && <p style={{ whiteSpace: "pre-wrap" }}>{j.description}</p>}
-          {j.requirements.length > 0 && (
-            <>
-              <p><strong>Requirements for Employment:</strong></p>
-              <ul>{j.requirements.map((r, i) => <li key={i}>{r}</li>)}</ul>
-            </>
-          )}
+          <JobPosting title={j.title} company={data.company.name} location={j.location} payRange={j.payRange} intro={j.intro} sections={j.sections} closing={j.closing} />
           {applied.includes(j.id) ? <p><strong>Thank you. We have received your application.</strong></p>
             : applyTo === j.id ? <Application job={j} onDone={() => done(j.id)} onCancel={() => setApplyTo(null)} />
             : <button className="btn primary" onClick={() => setApplyTo(j.id)}>Apply</button>}

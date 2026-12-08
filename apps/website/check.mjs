@@ -221,7 +221,7 @@ try {
 
     // Employment with no word from Crewdesk: no job of the site's own, every position filled, and no button that leads nowhere.
     const jobsPage = page("employment");
-    if (/Spray Technician|Requirements for Employment/.test(jobsPage)) bad("preview /employment/", "still lists a job of the site's own");
+    if (/Technician|Job Responsibilities|Qualifications|class="job-facts"/.test(jobsPage)) bad("preview /employment/", "still lists a job of the site's own");
     if (!jobsPage.includes('data-no-jobs><strong>All of our positions are currently filled.</strong>') || !jobsPage.includes("<span data-general-on hidden>") || !jobsPage.includes("<span data-general-off>Please check back")) bad("preview /employment/", "does not say every position is filled and to check back");
     if (!jobsPage.includes("<p data-general hidden><button") || !jobsPage.includes("<p data-other-jobs hidden>")) bad("preview /employment/", "offers the My Next Career button with no application behind it");
 
@@ -278,9 +278,15 @@ try {
     },
     jobs: [{
       id: "00000000-0000-4000-8000-000000000002", title: "Lawn Technician <Seasonal>", location: "Norman, OK", payRange: "$18 an hour", description: "Treat lawns on a route of your own.\n\nTraining is paid.", postedAt: "2026-12-01T15:00:00.000Z",
-      requirements: ["Good driving record", "Works <weekends> when it rains"], application: APPLICATION, statement: "I certify that my answers are true. </script><b>",
+      intro: ["Treat lawns on a route of your own.", "Training is paid."], closing: "Join the team & help lawns look their best!",
+      sections: [
+        { heading: "Qualifications", list: true, items: ["Good driving record", "Works <weekends> when it rains"] },
+        { heading: "The Ideal Candidate", list: false, items: ["Takes pride in the work.", "Shows up ready."] },
+        { heading: "Left empty", list: true, items: [] },
+      ],
+      application: APPLICATION, statement: "I certify that my answers are true. </script><b>",
     }],
-    general: { id: "00000000-0000-4000-8000-000000000003", title: "Next available position", requirements: [], application: APPLICATION, statement: "I certify that my answers are true." },
+    general: { id: "00000000-0000-4000-8000-000000000003", title: "Next available position", intro: [], sections: [], closing: "", application: APPLICATION, statement: "I certify that my answers are true." },
     // The office's own tips: one for every season, and one whose words try to run something.
     tips: [
       // In the office's own order: the tip for every season is last, and the site has to leave it there.
@@ -319,12 +325,17 @@ try {
       if (page.includes("<Seasonal>")) bad("job page", "lets a job title break the page");
       if (!page.includes('data-job="00000000-0000-4000-8000-000000000002"')) bad("job page", "its application does not know which job it is for");
       if (!page.includes("<li>Good driving record</li>") || !page.includes("<li>Works &lt;weekends&gt; when it rains</li>")) bad("job page", "does not list what the job asks, as the office wrote it");
+      // The posting in the office's layout: the company, the opening words, each section under its heading, the closing line.
+      const laid = ['<p class="job-facts"><strong>Company:</strong> Pro Spray Lawn &amp; Pest<br><strong>Location:</strong> Norman, OK<br><strong>Pay:</strong> $18 an hour</p>', "<p>Treat lawns on a route of your own.</p>", "<p>Training is paid.</p>", '<h3 class="job-h">Qualifications</h3>', '<h3 class="job-h">The Ideal Candidate</h3>', "<p>Takes pride in the work.</p>", '<p class="job-closing">Join the team &amp; help lawns look their best!</p>'].map((t) => page.indexOf(t));
+      if (laid.some((at, i) => at < 0 || (i && at < laid[i - 1]))) bad("job page", "does not lay the posting out as company, opening words, sections under their headings, closing line");
+      if (page.includes("Left empty")) bad("job page", "shows a section with nothing in it");
+      if (!page.includes("\\u003cp>\\u003cstrong>Qualifications\\u003c/strong>\\u003c/p>\\u003cul>\\u003cli>Good driving record\\u003c/li>")) bad("job page", "does not give Google the posting's sections");
       if (!page.includes("data-questions") || !page.includes('<svg class="signbox" data-sign')) bad("job page", "its application has nowhere for the job's questions or the signature");
     }
     // The Employment page: the job with what it asks, the applications for the page's script, and the button for the next opening.
     const careersPage = readFileSync(join(factsDir, "employment/index.html"), "utf8");
     if (!careersPage.includes("data-no-jobs hidden>") || !careersPage.includes("<p data-general><button") || !careersPage.includes("<p data-other-jobs>Not the position for you?")) bad("employment with a job open", "says every position is filled, or leaves out the My Next Career button");
-    if (!careersPage.includes("<li>Good driving record</li>") || !careersPage.includes("By clicking the Apply Now button, you have read and agree to the Requirements for Employment.")) bad("employment with a job open", "does not list what the job asks");
+    if (!careersPage.includes('<h4 class="job-h">Qualifications</h4>') || !careersPage.includes("<li>Good driving record</li>") || !careersPage.includes('<p class="job-closing">Join the team &amp; help lawns look their best!</p>') || !careersPage.includes("By clicking the Apply Now button, you have read and agree to the requirements for this position.")) bad("employment with a job open", "does not show the job's whole posting");
     const handed = /<script type="application\/json" id="careers-data">([\s\S]*?)<\/script>/.exec(careersPage);
     let kept = null;
     try { kept = JSON.parse(handed[1]); } catch { kept = null; }
@@ -341,7 +352,7 @@ try {
       const filled = readFileSync(join(filledDir, "employment/index.html"), "utf8");
       if (!filled.includes('data-no-jobs><strong>All of our positions are currently filled.</strong> <span data-general-on>To be in line for the next available position, use the My Next Career button below.</span>')) bad("employment with no job open", "does not say every position is filled and to use the My Next Career button");
       if (!filled.includes('<p data-general><button type="button" class="btn btn-lime" data-apply-general>My Next Career</button></p>') || !filled.includes("<span data-general-off hidden>")) bad("employment with no job open", "has no My Next Career button");
-      if (/Spray Technician|data-apply="/.test(filled) || existsSync(join(filledDir, "employment/lawn-technician-seasonal"))) bad("employment with no job open", "still lists a job");
+      if (/Technician|class="job-facts"|data-apply="/.test(filled) || existsSync(join(filledDir, "employment/lawn-technician-seasonal"))) bad("employment with no job open", "still lists a job");
     }
     // The office's tips take the place of the site's own, cleaned and with the blanks filled in.
     const tipList = readFileSync(join(factsDir, "lawn-tips/index.html"), "utf8");

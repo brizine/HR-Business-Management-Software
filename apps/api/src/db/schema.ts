@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { ApplicationRecord, AutomationAction, AutomationDef, CancelEffects, CustomValues, InvoiceLayout, FormAnswers, FormChange, FormDef, FormSignature, FormSignatures, LateFeeRule, SendSchedule, TodoRule, BillingSettings, Bracket, Tier, AccountingSettings, AttendanceRules, HolidayRule, HolidayRules, NotificationLink, PtoTier, QuizQuestion, RoleAccess, FleetSettings, ReviewProgram, LawnArea, ServiceLawnArea, PropertyBuiltin, MeasureShape, MeasureImagerySettings, WeatherSettings, ChemicalNoticeSettings, TemplateDefaults, DriveModel } from "@crewdesk/shared";
+import type { ApplicationRecord, JobSection, AutomationAction, AutomationDef, CancelEffects, CustomValues, InvoiceLayout, FormAnswers, FormChange, FormDef, FormSignature, FormSignatures, LateFeeRule, SendSchedule, TodoRule, BillingSettings, Bracket, Tier, AccountingSettings, AttendanceRules, HolidayRule, HolidayRules, NotificationLink, PtoTier, QuizQuestion, RoleAccess, FleetSettings, ReviewProgram, LawnArea, ServiceLawnArea, PropertyBuiltin, MeasureShape, MeasureImagerySettings, WeatherSettings, ChemicalNoticeSettings, TemplateDefaults, DriveModel } from "@crewdesk/shared";
 import {
   type AnyPgColumn,
   boolean,
@@ -388,8 +388,10 @@ export const jobs = pgTable("jobs", {
   payRange: text("pay_range"),
   /** open: switched on (listed on the website); closed or draft: switched off. */
   status: text("status").notNull().default("open"),
-  /** What the job asks of the person, one to a line. */
-  requirements: text("requirements").notNull().default(""),
+  /** The posting's parts under their own headings (Job Responsibilities, Qualifications…), after the opening words in `description`. */
+  sections: jsonb("sections").$type<JobSection[]>().notNull().default([]),
+  /** The posting's last line. */
+  closing: text("closing").notNull().default(""),
   /** The employment application's questions; null while it uses the standard ones. */
   application: jsonb("application").$type<FormDef>(),
   /** What the applicant agrees to by signing; null for the standard wording. */

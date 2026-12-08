@@ -1,13 +1,14 @@
 /**
  * Job templates under Hiring, and the employment application: a template is switched on to be listed on the
- * website (with what it asks and its application), the "next available position" line is what the site's
+ * website (its posting: opening words, sections under their headings and a closing line; and its application),
+ * the "next available position" line is what the site's
  * My Next Career button opens, and an application is checked, kept with its signature, and filed as a PDF.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
-import { APPLICATION_STATEMENT, JOB_STARTERS, applicationDef, applicationStatement, checkApplication, requirementLines, standardApplication } from "@crewdesk/shared";
+import { APPLICATION_STATEMENT, JOB_STARTERS, applicationDef, applicationStatement, checkApplication, jobParagraphs, listLines, newJobSections, shownSections, standardApplication } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
 import { applicants } from "../src/db/schema";
@@ -54,10 +55,30 @@ afterAll(async () => {
 });
 
 describe("the application's rules", () => {
-  it("lists requirements one to a line, without typed bullets", () => {
-    expect(requirementLines(" - Good driving record\n\n• Drug & alcohol free\n3) Works weekends \n")).toEqual(["Good driving record", "Drug & alcohol free", "Works weekends"]);
-    expect(requirementLines(null)).toEqual([]);
-    expect(requirementLines(JOB_STARTERS[0].requirements)).toHaveLength(7);
+  it("shows a section as bullets (one to a line, typed bullets taken off) or as paragraphs", () => {
+    expect(listLines(" - Good driving record\n\n• Drug & alcohol free\n3) Works weekends \n* Lifts 50 pounds")).toEqual(["Good driving record", "Drug & alcohol free", "Works weekends", "Lifts 50 pounds"]);
+    expect(listLines(null)).toEqual([]);
+    expect(jobParagraphs("We want people who\nshow up.\n\n  Second paragraph. ")).toEqual(["We want people who show up.", "Second paragraph."]);
+    expect(shownSections([
+      { id: "a", heading: " Qualifications ", list: true, text: "* One\n* Two" },
+      { id: "b", heading: "The Ideal Candidate", list: false, text: "Takes pride.\n\nShows up." },
+      { id: "c", heading: "Left empty", list: true, text: "  \n" },
+    ])).toEqual([
+      { heading: "Qualifications", list: true, items: ["One", "Two"] },
+      { heading: "The Ideal Candidate", list: false, items: ["Takes pride.", "Shows up."] },
+    ]);
+    // A new template starts with the usual headings, waiting to be written.
+    expect(newJobSections().map((s) => s.heading)).toEqual(["Job Responsibilities", "Qualifications", "What We Offer", "The Ideal Candidate"]);
+  });
+
+  it("comes with the lawn care technician posting to start from", () => {
+    const start = JOB_STARTERS[0];
+    expect(start.title).toBe("Lawn Care Technician – Weed Control & Fertilization");
+    expect(jobParagraphs(start.description)).toHaveLength(2);
+    expect(shownSections(start.sections).map((s) => [s.heading, s.list, s.items.length])).toEqual([["Job Responsibilities", true, 8], ["Qualifications", true, 7], ["What We Offer", true, 5], ["The Ideal Candidate", false, 1]]);
+    expect(start.closing).toBe("Join the Pro Spray team and help us make lawns look their best!");
+    // Every line is the company's own: no other company's name was left in.
+    expect(JSON.stringify(start)).not.toContain("Total Turf");
   });
 
   it("always ends with a signature, and leaves out photos and the office's flags", () => {
@@ -109,7 +130,7 @@ describe("job templates", () => {
 
   it("are listed on the website only while switched on, with what they ask", async () => {
     const start = JOB_STARTERS[0];
-    const t = await ok("POST", "/jobs", "owner", { title: start.title, requirements: start.requirements, status: "closed", location: "Norman, OK" });
+    const t = await ok("POST", "/jobs", "owner", { title: start.title, description: start.description, sections: start.sections, closing: start.closing, status: "closed", location: "Norman, OK" });
     ID.tech = t.id;
     expect(t).toMatchObject({ status: "closed", general: false, application: null, statement: null });
     expect((await feed()).jobs).toEqual([]);
@@ -118,11 +139,23 @@ describe("job templates", () => {
     await ok("PATCH", `/jobs/${ID.tech}`, "owner", { status: "open" });
     const site = await feed();
     expect(site.jobs).toHaveLength(1);
-    expect(site.jobs[0]).toMatchObject({ id: ID.tech, title: "Lawn Care Spray Technician", location: "Norman, OK" });
-    expect(site.jobs[0].requirements).toHaveLength(7);
-    expect(site.jobs[0].requirements[0]).toBe("Good driving record");
+    expect(site.company).toBe("Green Blade Lawn");
+    expect(site.jobs[0]).toMatchObject({ id: ID.tech, title: "Lawn Care Technician – Weed Control & Fertilization", location: "Norman, OK", closing: "Join the Pro Spray team and help us make lawns look their best!" });
+    // The posting as it's shown: two opening paragraphs, then each section under its heading.
+    expect(site.jobs[0].intro).toHaveLength(2);
+    expect(site.jobs[0].intro[0]).toMatch(/^Are you hardworking, dependable, and enjoy working outdoors\?/);
+    expect(site.jobs[0].sections.map((s: any) => s.heading)).toEqual(["Job Responsibilities", "Qualifications", "What We Offer", "The Ideal Candidate"]);
+    expect(site.jobs[0].sections[1]).toMatchObject({ list: true });
+    expect(site.jobs[0].sections[1].items[0]).toBe("Valid driver's license with a good driving record.");
+    expect(site.jobs[0].sections[3]).toMatchObject({ list: false, items: [expect.stringMatching(/^We are looking for someone who takes pride/)] });
     // Switching it on and off again keeps everything else as it was.
-    expect((await ok("GET", "/jobs", "owner")).find((j: any) => j.id === ID.tech).requirements).toBe(start.requirements);
+    expect((await ok("GET", "/jobs", "owner")).find((j: any) => j.id === ID.tech).sections).toEqual(start.sections);
+    // Sections are the office's to reorder, reword and remove.
+    const fewer = await ok("PATCH", `/jobs/${ID.tech}`, "owner", { sections: [start.sections[1], { id: "new1", heading: "Schedule", list: false, text: "Monday to Friday." }], closing: "" });
+    expect(fewer.sections.map((s: any) => s.heading)).toEqual(["Qualifications", "Schedule"]);
+    expect((await feed()).jobs[0]).toMatchObject({ closing: "", sections: [{ heading: "Qualifications" }, { heading: "Schedule", list: false, items: ["Monday to Friday."] }] });
+    expect((await call("PATCH", `/jobs/${ID.tech}`, "owner", { sections: [{ id: "bad id!", heading: "x", list: true, text: "" }] })).status).toBe(400);
+    await ok("PATCH", `/jobs/${ID.tech}`, "owner", { sections: start.sections, closing: start.closing });
     // The preview Crewdesk builds is handed the same.
     const facts = await previewFacts();
     if (facts && (facts.info as any).company?.id === companyId) expect((facts.jobs as any[]).some((j) => j.id === ID.tech)).toBe(true);
@@ -149,8 +182,8 @@ describe("job templates", () => {
   });
 
   it("keep the line for the next opening's name, and take its button off the site when it's switched off", async () => {
-    const g = await ok("PATCH", `/jobs/${ID.general}`, "owner", { title: "Something else", requirements: "x" });
-    expect(g).toMatchObject({ title: "Next available position", requirements: "" });
+    const g = await ok("PATCH", `/jobs/${ID.general}`, "owner", { title: "Something else", sections: [{ id: "x", heading: "x", list: true, text: "x" }] });
+    expect(g).toMatchObject({ title: "Next available position", sections: [] });
     await ok("PATCH", `/jobs/${ID.general}`, "owner", { status: "closed" });
     expect((await feed()).general).toBeNull();
     expect((await apply(ID.general)).status).toBe(404);
@@ -221,7 +254,7 @@ describe("a signed application", () => {
   it("can be printed blank, to fill in by hand", async () => {
     const pdf = await call("GET", `/jobs/${ID.tech}/application.pdf`, "owner");
     expect(pdf.status).toBe(200);
-    expect(pdf.headers["content-disposition"]).toBe('inline; filename="Application-Lawn-Care-Spray-Technician.pdf"');
+    expect(pdf.headers["content-disposition"]).toBe('inline; filename="Application-Lawn-Care-Technician-Weed-Control-Fertilization.pdf"');
     expect((await PDFDocument.load(pdf.raw)).getPageCount()).toBeGreaterThanOrEqual(1);
     expect((await call("GET", `/jobs/${ID.tech}/application.pdf`, null)).status).toBe(401);
   });
@@ -237,7 +270,7 @@ describe("a signed application", () => {
     expect(gone.body.error).toContain("1 applicant");
     const spare = await ok("POST", "/jobs", "owner", { title: "Made by mistake", status: "closed" });
     await ok("DELETE", `/jobs/${spare.id}`, "owner");
-    expect((await ok("GET", "/jobs", "owner")).map((j: any) => j.title)).toEqual(["Next available position", "Lawn Care Spray Technician"]);
+    expect((await ok("GET", "/jobs", "owner")).map((j: any) => j.title)).toEqual(["Next available position", "Lawn Care Technician – Weed Control & Fertilization"]);
   });
 
   it("is not there for someone the office added by hand", async () => {

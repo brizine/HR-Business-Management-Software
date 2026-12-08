@@ -4,7 +4,7 @@
  */
 import { and, desc, eq, sql } from "drizzle-orm";
 import {
-  GENERAL_JOB_TITLE, applicationDef, applicationStatement, checkApplication, formatPhone, requirementLines,
+  GENERAL_JOB_TITLE, applicationDef, applicationStatement, checkApplication, formatPhone, jobParagraphs, shownSections,
   type ApplicationInput, type ApplicationRecord, type FormDef,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -30,22 +30,26 @@ export async function generalJob(companyId: string): Promise<Job> {
   return (await find())!;
 }
 
-/** A template as the public sees it: what the job is, what it asks, and its application. */
+/**
+ * A template as the public sees it. Its posting: the title, the opening words, each section under its heading
+ * (bullets or paragraphs) and the closing line. And its application.
+ */
 const publicJob = (j: Job, company: string) => ({
   id: j.id, title: j.title, department: j.department, location: j.location, description: j.description, payRange: j.payRange, postedAt: j.createdAt,
-  requirements: requirementLines(j.requirements), application: applicationDef(j.application), statement: applicationStatement(j.statement, company),
+  intro: jobParagraphs(j.description), sections: shownSections(j.sections), closing: j.closing,
+  application: applicationDef(j.application), statement: applicationStatement(j.statement, company),
 });
 export type PublicJob = ReturnType<typeof publicJob>;
 
 /**
- * What a careers page shows: the templates switched on, and the "next available position" line
- * while it is on (null while it's off).
+ * What a careers page shows: the templates switched on, the "next available position" line
+ * while it is on (null while it's off), and the company's name for each posting's Company line.
  */
-export async function publicJobs(companyId: string): Promise<{ jobs: PublicJob[]; general: PublicJob | null }> {
+export async function publicJobs(companyId: string): Promise<{ company: string; jobs: PublicJob[]; general: PublicJob | null }> {
   const [c] = await db.select({ name: companies.name }).from(companies).where(eq(companies.id, companyId));
   const general = await generalJob(companyId);
   const open = await db.select().from(jobs).where(and(eq(jobs.companyId, companyId), eq(jobs.status, "open"), eq(jobs.general, false))).orderBy(desc(jobs.createdAt));
-  return { jobs: open.map((j) => publicJob(j, c?.name ?? "")), general: general.status === "open" ? publicJob(general, c?.name ?? "") : null };
+  return { company: c?.name ?? "", jobs: open.map((j) => publicJob(j, c?.name ?? "")), general: general.status === "open" ? publicJob(general, c?.name ?? "") : null };
 }
 
 const stamp = (d: Date, tz: string) => d.toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: tz, timeZoneName: "short" });

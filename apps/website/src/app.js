@@ -247,8 +247,10 @@
   const jobsBox = document.querySelector("[data-jobs]");
   const applyForm = document.querySelector("[data-apply-form]");
   // Each job's application (its questions and the statement signed), by job; the page comes with the ones it was built with.
-  const careers = { jobs: new Map(), general: null };
+  const careers = { jobs: new Map(), general: null, company: "" };
   const takeCareers = (d) => {
+    // The page's own name for the company comes first; Crewdesk's is for a page that came without one.
+    if (d && d.company && !careers.company) careers.company = d.company;
     for (const j of (d && d.jobs) || []) careers.jobs.set(j.id, j);
     careers.general = (d && d.general) || null;
     if (careers.general) careers.jobs.set(careers.general.id, careers.general);
@@ -427,14 +429,20 @@
         jobsBox.querySelectorAll("[data-job]").forEach((card) => { if (live.has(card.dataset.job)) live.delete(card.dataset.job); else card.remove(); });
         for (const j of live.values()) {
           const card = el("article", { class: "job", "data-job": j.id }, el("h3", null, j.title));
-          const about = [j.location, j.payRange].filter(Boolean).join(" · ");
-          if (about) card.append(el("p", { class: "mute" }, about));
-          const first = String(j.description || "").split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean)[0];
-          if (first) card.append(el("p", null, first));
-          if (j.requirements && j.requirements.length) {
-            card.append(el("p", null, el("strong", null, "Requirements for Employment:")), el("ul", null, ...j.requirements.map((r) => el("li", null, r))));
-            card.append(el("p", { class: "mute" }, "By clicking the Apply Now button, you have read and agree to the Requirements for Employment."));
+          // The posting, drawn as the site's own pages draw it: the company, the opening words, each section, the closing line.
+          const facts = el("p", { class: "job-facts" });
+          if (careers.company) facts.append(el("strong", null, "Company:"), ` ${careers.company}`);
+          for (const [name, value] of [["Location:", j.location], ["Pay:", j.payRange]]) if (value) { if (facts.childNodes.length) facts.append(el("br")); facts.append(el("strong", null, name), ` ${value}`); }
+          if (facts.childNodes.length) card.append(facts);
+          for (const t of j.intro || []) card.append(el("p", null, t));
+          const parts = (j.sections || []).filter((x) => x.items && x.items.length);
+          for (const x of parts) {
+            if (x.heading) card.append(el("h4", { class: "job-h" }, x.heading));
+            if (x.list) card.append(el("ul", null, ...x.items.map((t) => el("li", null, t))));
+            else for (const t of x.items) card.append(el("p", null, t));
           }
+          if (j.closing) card.append(el("p", { class: "job-closing" }, j.closing));
+          if (parts.length) card.append(el("p", { class: "mute" }, "By clicking the Apply Now button, you have read and agree to the requirements for this position."));
           card.append(el("button", { type: "button", class: "btn btn-lime", "data-apply": j.id, "data-title": j.title }, "Apply Now!"));
           jobsBox.append(card);
         }
