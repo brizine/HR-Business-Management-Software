@@ -2575,6 +2575,8 @@ input.eb-text { height: 32px; border: 1px solid #ccc; border-radius: 3px; backgr
 .txt-seg { display: flex; gap: 2px; background: var(--hw-soft); border-radius: 10px; padding: 4px; }
 .txt-seg button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: transparent; color: var(--text); font-size: 13px; font-weight: 600; padding: 7px 8px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
 .txt-seg button.on { background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+/* More tabs than fit across the list in one line: three to a line, each column as wide as its widest tab needs. */
+.txt-seg-grid { display: grid; grid-template-columns: repeat(3, minmax(max-content, 1fr)); }
 .txt-dot { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; flex: none; }
 .txt-search { display: flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface); }
 .txt-search input { flex: 1; min-width: 0; border: 0; background: transparent; height: 34px; padding: 0 10px; box-shadow: none; }

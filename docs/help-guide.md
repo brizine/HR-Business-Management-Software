@@ -2040,9 +2040,10 @@ Homeworks' Text page.
   managers (they see the customer's name, not the customer's page). With nobody ticked, the Customers & billing
   managers are told. Each person can still tune it under **Notification settings → Text messages**.
 - **Text Messages** (the first tab): every conversation, newest first, with the open one beside the list.
-  - **All / Unread / Mine / Open / Done / Not a customer yet** narrows the list; the search box finds a name, a
-    number or words in a text. **Not a customer yet** lists the conversations with numbers that aren't on a
-    customer or anyone on your team.
+  - **All / Unread / Mine / Open / Done / Unknown** (two lines of three, above the search box) narrows the
+    list; the search box finds a name, a number or words in a text. **Unknown** lists the conversations with
+    numbers that aren't on a customer or anyone on your team yet (the top of such a conversation says "not a
+    customer yet"). Rest the pointer on a tab to read what it lists.
   - Click a conversation to read it. Type in the box and press **Send**. **Insert Customer / Company Info** adds a
     tag (filled in for that customer), **Insert Template** drops in a text template, and the line underneath counts
     words and characters and says when a long text will go as more than one.

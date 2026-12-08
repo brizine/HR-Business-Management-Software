@@ -519,7 +519,13 @@ export function CustomerCalls({ customerId }: { customerId: string }) {
 
 /* ───────────── Text Messages: the list and the open conversation ───────────── */
 
-const FILTERS: [TextFilter, string][] = [["all", "All"], ["unread", "Unread"], ["mine", "Mine"], ["open", "Open"], ["done", "Done"], ["unknown", "Not a customer yet"]];
+// Six tabs don't fit across the list in one line (the sixth was cut off at its edge), so they sit three to a line,
+// with names short enough for that. What each one lists is said when the pointer rests on it.
+const FILTERS: [TextFilter, string, string][] = [
+  ["all", "All", "Every conversation"], ["unread", "Unread", "Conversations with a text nobody has read"], ["mine", "Mine", "Conversations assigned to you"],
+  ["open", "Open", "Conversations not marked done"], ["done", "Done", "Conversations marked done"],
+  ["unknown", "Unknown", "Numbers that aren't on a customer or anyone on your team yet"],
+];
 
 export function TextMessagesTab() {
   const params = useSearchParams();
@@ -545,9 +551,9 @@ export function TextMessagesTab() {
       {settings.data && <div className="txt-mine"><span className="muted">Text notifications on my phone:</span> <QuietHours value={settings.data.myQuiet} label="My quiet hours" onSave={(quiet) => void api("/texting/settings/quiet", { method: "PUT", body: { quiet } }).then(() => settings.reload())} /></div>}
       <div className="card txt-pane" data-lkeep="">
         <aside className={`txt-list${open ? " has-open" : ""}`} aria-label="Conversations">
-          <div className="txt-seg" role="tablist" aria-label="Show">
-            {FILTERS.map(([k, label]) => (
-              <button key={k} type="button" role="tab" aria-selected={filter === k} className={filter === k ? "on" : ""} onClick={() => { setFilter(k); setPage(1); }}>
+          <div className="txt-seg txt-seg-grid" role="tablist" aria-label="Show">
+            {FILTERS.map(([k, label, hint]) => (
+              <button key={k} type="button" role="tab" title={hint} aria-selected={filter === k} className={filter === k ? "on" : ""} onClick={() => { setFilter(k); setPage(1); }}>
                 {label}{k === "unread" && d && d.unread > 0 ? <span className="txt-dot">{d.unread}</span> : null}
               </button>
             ))}
