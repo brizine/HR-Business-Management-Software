@@ -113,7 +113,7 @@ const PICTURE_IN_BODY = /\/public\/email-image\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f
  * kept has its size read from the file now, and kept. A picture from anywhere else isn't in the answer, so the
  * website leaves it out.
  */
-async function picturesFor(companyId: string, design: EmailDesign): Promise<Map<string, PagePicture>> {
+export async function picturesFor(companyId: string, design: EmailDesign): Promise<Map<string, PagePicture>> {
   const ids = [...new Set(designPictures(design).map(tipPictureId).filter((id): id is string => !!id))];
   const out = new Map<string, PagePicture>();
   if (!ids.length) return out;
@@ -129,7 +129,7 @@ async function picturesFor(companyId: string, design: EmailDesign): Promise<Map<
 }
 
 /** The pictures the shown tips use, as files, for the preview Crewdesk builds itself (a published site fetches them). */
-export async function tipPictureFiles(companyId: string, tips: SiteTip[]): Promise<{ id: string; type: string; data: Buffer }[]> {
+export async function tipPictureFiles(companyId: string, tips: Pick<SiteTip, "body">[]): Promise<{ id: string; type: string; data: Buffer }[]> {
   const ids = [...new Set(tips.flatMap((t) => [...t.body.matchAll(PICTURE_IN_BODY)].map((m) => m[1].toLowerCase())))];
   if (!ids.length) return [];
   const out: { id: string; type: string; data: Buffer }[] = [];

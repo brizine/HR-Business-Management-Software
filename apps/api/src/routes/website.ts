@@ -77,7 +77,8 @@ export async function previewFacts(): Promise<SiteFacts | null> {
   if (!c) return null;
   const tips = await siteTips(c.id);
   const { jobs: open, general } = await publicJobs(c.id);
-  return { info: publicFacts(c, websiteSettings(c.websiteSettings)), jobs: open, general, tips, pictures: tips ? await tipPictureFiles(c.id, tips) : [] };
+  // The pictures in the tips and in the job postings, for the build to keep copies of.
+  return { info: publicFacts(c, websiteSettings(c.websiteSettings)), jobs: open, general, tips, pictures: await tipPictureFiles(c.id, [...(tips ?? []), ...open.map((j) => ({ body: j.html }))]) };
 }
 
 /** What the request says, for the customer's timeline. */

@@ -1,5 +1,5 @@
-import { esc, html, raw, slug } from "../html.mjs";
-import { applyForm, infoPage } from "../parts.mjs";
+import { html, raw, slug } from "../html.mjs";
+import { applyForm, builtWords, infoPage } from "../parts.mjs";
 
 const paragraphs = (text) => String(text ?? "").split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean);
 const meta = (j) => [j.location, j.payRange].filter(Boolean).join(" · ");
@@ -12,31 +12,15 @@ const shortTitle = (title) => {
   return lead.length >= 8 && lead.length <= 34 ? lead : title.slice(0, 34).replace(/\s+\S*$/, "");
 };
 
-/** The opening words and sections of a job's posting, as Crewdesk hands them over. */
-const intro = (j) => j.intro ?? paragraphs(j.description);
-const sections = (j) => (j.sections ?? []).filter((s) => s.items?.length);
-
 /**
- * A job's posting, as the office wrote it on the job's template under Hiring: the company (and the location and
- * pay, when the template gives them), the opening words, each section under its own heading as bullets or
- * paragraphs, and the closing line. `level` is the heading level the sections take on this page.
+ * A job's posting. The office builds it in Crewdesk's builder (the same one as its email templates and lawn tips),
+ * so its words, typefaces, sizes, colours and pictures are as set there; Crewdesk hands it over drawn. The job's
+ * title goes above it in bold, as this page has always had it, unless the office chose to place the title itself.
  */
-const posting = (ctx, j, level) => html`
-  <p class="job-facts">Company: ${ctx.site.name}${j.location ? html`<br>Location: ${j.location}` : ""}${j.payRange ? html`<br>Pay: ${j.payRange}` : ""}</p>
-  ${intro(j).map((t) => html`<p>${t}</p>`)}
-  ${sections(j).map((s) => html`
-  ${s.heading ? raw(`<h${level} class="job-h">${esc(s.heading)}</h${level}>`) : ""}
-  ${s.list ? html`<ul>${s.items.map((t) => html`<li>${t}</li>`)}</ul>` : s.items.map((t) => html`<p>${t}</p>`)}`)}
-  ${j.closing ? html`<p class="job-closing">${j.closing}</p>` : ""}`;
-/** The posting for Google: paragraphs, headings in bold and lists. */
-const postingForSearch = (j) => {
-  const e = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  return [
-    ...intro(j).map((t) => `<p>${e(t)}</p>`),
-    ...sections(j).map((s) => `${s.heading ? `<p><strong>${e(s.heading)}</strong></p>` : ""}${s.list ? `<ul>${s.items.map((t) => `<li>${e(t)}</li>`).join("")}</ul>` : s.items.map((t) => `<p>${e(t)}</p>`).join("")}`),
-    ...(j.closing ? [`<p>${e(j.closing)}</p>`] : []),
-  ].join("") || j.title;
-};
+const posting = (ctx, j) => html`<div class="posting">${builtWords(ctx, j.html)}</div>`;
+/** The posting's words for Google, as Crewdesk hands them over: paragraphs, headings in bold and lists. */
+const postingForSearch = (j) => j.searchHtml || j.title;
+const firstWords = (j) => String(j.summary ?? "").replace(/\s+/g, " ").trim();
 
 /**
  * The applications the page's script draws: each job's questions and the statement signed, and the same for the
@@ -79,9 +63,9 @@ export default function employment({ jobs, general }) {
   <div class="jobs" data-jobs>
     ${withPath.map((j) => html`
     <article class="job" data-job="${j.id}">
-      <h3 class="job-title"><a href="${ctx.href(j.path)}">${j.title}</a></h3>
-      ${posting(ctx, j, 4)}
-      ${sections(j).length ? html`<p class="job-agree">By clicking the Apply Now button below, you have read and agree to the requirements for this position.</p>` : ""}
+      <h3 class="job-title${j.showTitle === false ? " vh" : ""}"><a href="${ctx.href(j.path)}">${j.title}</a></h3>
+      ${posting(ctx, j)}
+      <p class="job-agree">By clicking the Apply Now button below, you have read and agree to the requirements for this position.</p>
       <p class="job-apply"><button type="button" class="btn btn-lime" data-apply="${j.id}" data-title="${j.title}">Apply Now!</button></p>
     </article>`)}
   </div>
@@ -100,7 +84,7 @@ export default function employment({ jobs, general }) {
   const jobPages = withPath.map((j) => ({
     path: j.path,
     title: `${shortTitle(j.title)} Job in Norman, OK`.length <= 46 ? `${shortTitle(j.title)} Job in Norman, OK | Pro Spray` : `${shortTitle(j.title)} | Pro Spray`,
-    description: `${j.title} at Pro Spray Lawn & Pest in ${j.location || "Norman, Oklahoma"}. ${intro(j)[0] ?? "See what the job asks and apply online."}`.slice(0, 155),
+    description: `${j.title} at Pro Spray Lawn & Pest in ${j.location || "Norman, Oklahoma"}. ${firstWords(j) || "See what the job asks and apply online."}`.slice(0, 155),
     h1: j.title,
     crumb: shortTitle(j.title),
     trail: [["/employment/", "Employment"]],
@@ -117,11 +101,9 @@ export default function employment({ jobs, general }) {
       sub: meta(j) || `Pro Spray Lawn & Pest, ${ctx.facts.city}, ${ctx.facts.state}`,
       card: html`
   <h2>About the Position</h2>
-  <div class="posting">
-  ${posting(ctx, j, 3)}
-  </div>
+  ${posting(ctx, j)}
   <p>Pro Spray Lawn &amp; Pest is an equal opportunity employer.</p>
-  ${sections(j).length ? html`<p class="job-agree">By submitting the application below, you have read and agree to the requirements for this position.</p>` : ""}
+  <p class="job-agree">By submitting the application below, you have read and agree to the requirements for this position.</p>
   ${applyForm(ctx, { job: j })}
   ${careersData(ctx, [j], null)}
   <p style="margin-top:1.5em"><a href="${ctx.href("/employment/")}">See all employment opportunities</a></p>`,

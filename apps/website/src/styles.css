@@ -310,14 +310,15 @@ details p { margin: 0 0 16px; }
    the words, plain lines, bullets set in, the line about the button, and the green button in the middle. */
 .jobs { margin: 0; }
 .job + .job { border-top: 1px solid var(--line); margin-top: 30px; padding-top: 30px; }
-.job .job-title, .posting .job-h, .job .job-h { font: 700 15px/1.85 var(--sans); color: #555; }
-.job .job-title { margin: 0 0 1.25em; }
+.job .job-title { font: 700 15px/1.85 var(--sans); color: #555; margin: 0 0 1.25em; }
 .job .job-title a { color: inherit; text-decoration: none; }
 .job .job-title a:hover, .job .job-title a:focus-visible { text-decoration: underline; }
-.job .job-h, .posting .job-h { margin: 1.9em 0 .9em; }
-.job ul, .posting ul { margin: 0 0 1.25em; padding-left: 3.2em; }
-.job-facts { margin: 0 0 1.25em; }
-.job-closing { margin-top: 1.9em; }
+/* A posting is built in Crewdesk's builder: each block carries its own size, colour and spacing. It takes the
+   website's typeface where a block was given none, and nothing here may undo what a block was given. */
+.posting { font-family: var(--sans); color: #666; }
+.posting .cdp p, .posting .cdp li { font: inherit; color: inherit; }
+.posting .cdp h1, .posting .cdp h2, .posting .cdp h3, .posting .cdp h4, .posting .cdp h5, .posting .cdp h6 { font-family: inherit; clear: none; }
+.vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .card .job-agree { font: 400 16px/1.7 var(--copy); color: #777; letter-spacing: .2px; margin: 2.2em 0 .7em; }
 .card .job-apply { text-align: center; margin: 0 0 1.4em; }
 .card .job-apply .btn { min-width: 132px; }

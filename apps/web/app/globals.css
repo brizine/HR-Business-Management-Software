@@ -151,20 +151,16 @@ label.check input { width: auto; }
 .job-editor, .job-templates, .job-apply { --hw-dark: var(--text); --hw-soft: color-mix(in srgb, var(--text) 9%, var(--surface)); --hw-line: color-mix(in srgb, var(--text) 14%, var(--surface)); }
 .job-editor { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .job-editor > label { display: grid; gap: 4px; }
+.job-editor > label.check { display: flex; align-items: flex-start; gap: 8px; }
+.job-editor > label.check input { flex: none; margin-top: 3px; }
 .job-editor .linkish { padding: 0; text-decoration: underline; }
 .job-editor .job-questions { max-width: 875px; padding: 0; }
-.job-section { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
-.job-section-head { display: flex; gap: 6px; align-items: center; }
-.job-section-head input { flex: 1; min-width: 0; font-weight: 600; }
-.job-section textarea { width: 100%; }
-.job-preview { border: 1px solid var(--border); border-radius: 8px; padding: 16px 20px; background: var(--surface); max-width: 760px; }
-/* A job's posting as people read it (the preview here, and Crewdesk's careers page). */
-.job-posting .job-posting-title, .job-posting h3 { margin: 0 0 14px; font-size: 15px; font-weight: 700; line-height: 1.6; }
-.job-posting-facts { margin: 0 0 14px; display: grid; gap: 2px; }
-.job-posting h3 { margin-top: 22px; }
-.job-posting p { margin: 0 0 14px; line-height: 1.7; }
-.job-posting ul { margin: 0 0 14px; padding-left: 3em; line-height: 1.85; }
-.job-posting-closing { margin-top: 22px; }
+/* The posting's builder: the job's title as the website prints it, above the page being built. */
+.job-builder { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.job-builder-title { font: 700 15px/1.8 "Open Sans", Arial, Helvetica, sans-serif; color: #555555; padding: 8px 14px; border: 1px dashed var(--border); border-radius: 8px; background: #fff; }
+/* A job's posting on Crewdesk's own careers page: drawn as the builder set it, on white, in the website's typeface. */
+.job-html { background: #fff; color: #666666; border-radius: 8px; padding: 14px 16px; font-family: "Open Sans", Arial, Helvetica, sans-serif; }
+.job-html p, .job-html li, .job-html h1, .job-html h2, .job-html h3, .job-html h4, .job-html h5, .job-html h6 { font: inherit; color: inherit; margin: 0; }
 .job-statement { margin: 4px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
 .job-templates td.row { flex-wrap: wrap; }
 .progress { height: 6px; background: var(--border); border-radius: 99px; overflow: hidden; }

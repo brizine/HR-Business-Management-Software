@@ -4,8 +4,9 @@
  */
 import { and, desc, eq, sql } from "drizzle-orm";
 import {
-  GENERAL_JOB_TITLE, applicationDef, applicationStatement, checkApplication, formatPhone, jobParagraphs, shownSections,
-  type ApplicationInput, type ApplicationRecord, type FormDef,
+  GENERAL_JOB_TITLE, JOB_HIDDEN_BLOCKS, applicationDef, applicationStatement, asJobDesign, checkApplication, formatPhone, jobDesignFromPosting, jobSearchHtml, jobShowsTitle,
+  jobSummary, renderPageDesign, tipPictureId,
+  type ApplicationInput, type ApplicationRecord, type BlockType, type EmailDesign, type FormDef,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { applicants, companies, jobs } from "../db/schema";
@@ -13,6 +14,8 @@ import { HttpError } from "./errors";
 import { letterCompany } from "./docs";
 import { notify, staffWithRole } from "./notify";
 import { storage } from "./storage";
+import { cleanDesign } from "./templates";
+import { picturesFor } from "./websiteTips";
 import { visitFormPdf } from "./visitFormPdf";
 
 export type Job = typeof jobs.$inferSelect;
@@ -30,15 +33,41 @@ export async function generalJob(companyId: string): Promise<Job> {
   return (await find())!;
 }
 
+/* ───────────── The posting ───────────── */
+
+/** A posting's design as it's kept: its words cleaned, at the builder's width, without the blocks a page can't show. */
+function cleanJobDesign(d: EmailDesign): EmailDesign {
+  const clean = asJobDesign(cleanDesign(d));
+  return { ...clean, rows: clean.rows.map((r) => ({ ...r, columns: r.columns.map((c) => ({ ...c, blocks: c.blocks.filter((b) => !JOB_HIDDEN_BLOCKS.includes(b.type as BlockType)) })) })) };
+}
+/** The posting as the website places it. Its headings sit under the job's title; only the company's own pictures show. */
+const drawn = (design: EmailDesign, pictures: Awaited<ReturnType<typeof picturesFor>> = new Map()) =>
+  renderPageDesign(design, { topHeading: 2, ownFont: true, pictures: (src) => pictures.get(tipPictureId(src) ?? "") ?? null });
+/** What is kept for a posting built in the builder: the design, and the page drawn from it. */
+export async function builtPosting(companyId: string, design: EmailDesign): Promise<{ design: EmailDesign; body: string }> {
+  const clean = cleanJobDesign(design);
+  return { design: clean, body: drawn(clean, await picturesFor(companyId, clean)) };
+}
 /**
- * A template as the public sees it. Its posting: the title, the opening words, each section under its heading
- * (bullets or paragraphs) and the closing line. And its application.
+ * A template's posting in the builder. One written before the builder (opening words, sections, a closing line)
+ * comes as a design made from those, looking as it did.
  */
-const publicJob = (j: Job, company: string) => ({
-  id: j.id, title: j.title, department: j.department, location: j.location, description: j.description, payRange: j.payRange, postedAt: j.createdAt,
-  intro: jobParagraphs(j.description), sections: shownSections(j.sections), closing: j.closing,
-  application: applicationDef(j.application), statement: applicationStatement(j.statement, company),
-});
+export const jobDesign = (j: Job, company: string): EmailDesign =>
+  j.design ? asJobDesign(j.design) : jobDesignFromPosting({ company, location: j.location, payRange: j.payRange, description: j.description, sections: j.sections, closing: j.closing });
+
+/**
+ * A template as the public sees it: its posting as the page places it (with the title above it unless that was
+ * switched off), the same words plainly for Google, and its application.
+ */
+const publicJob = (j: Job, company: string) => {
+  const design = jobDesign(j, company);
+  const html = j.design && j.body !== null ? j.body : drawn(cleanJobDesign(design));
+  return {
+    id: j.id, title: j.title, department: j.department, location: j.location, payRange: j.payRange, postedAt: j.createdAt,
+    showTitle: jobShowsTitle(design), html, summary: jobSummary(html), searchHtml: jobSearchHtml(design),
+    application: applicationDef(j.application), statement: applicationStatement(j.statement, company),
+  };
+};
 export type PublicJob = ReturnType<typeof publicJob>;
 
 /**

@@ -7,7 +7,7 @@ import { applicants, companies, documents, employees, jobs } from "../db/schema"
 import { authenticate, canManageAccount, requireRole, roleIn } from "../lib/auth";
 import { sendInvite } from "../lib/invites";
 import { HttpError, notFound, parse } from "../lib/errors";
-import { applicantCounts, applicantPdf, blankApplicationPdf, generalJob, publicJobs, submitApplication } from "../lib/hiring";
+import { applicantCounts, applicantPdf, blankApplicationPdf, builtPosting, generalJob, jobDesign, publicJobs, submitApplication } from "../lib/hiring";
 import { refreshSitePreview } from "../lib/sitePreview";
 import { applyOnboardingTemplate } from "./onboarding";
 import { publicEmployee } from "./employees";
@@ -57,14 +57,17 @@ const routes: FastifyPluginAsync = async (app) => {
       await generalJob(req.user.companyId);
       const rows = await db.select().from(jobs).where(eq(jobs.companyId, req.user.companyId)).orderBy(desc(jobs.general), desc(jobs.createdAt));
       const counts = await applicantCounts(req.user.companyId);
-      return rows.map((j) => ({ ...j, applicants: counts.get(j.id)?.applicants ?? 0, fresh: counts.get(j.id)?.fresh ?? 0 }));
+      const [c] = await db.select({ name: companies.name }).from(companies).where(eq(companies.id, req.user.companyId));
+      // Each comes with its posting ready for the builder (the drawn page is the website's business, not the list's).
+      return rows.map(({ body: _page, ...j }) => ({ ...j, design: j.general ? null : jobDesign({ ...j, body: _page }, c?.name ?? ""), applicants: counts.get(j.id)?.applicants ?? 0, fresh: counts.get(j.id)?.fresh ?? 0 }));
     });
 
     priv.post("/jobs", async (req) => {
       const body = parse(jobTemplateSchema, req.body);
+      const posting = body.design ? await builtPosting(req.user.companyId, body.design) : { design: null, body: null };
       const [row] = await db
         .insert(jobs)
-        .values({ ...body, companyId: req.user.companyId })
+        .values({ ...body, ...posting, companyId: req.user.companyId })
         .returning();
       refreshSitePreview();
       return row;
@@ -75,7 +78,9 @@ const routes: FastifyPluginAsync = async (app) => {
       const [have] = await db.select().from(jobs).where(and(eq(jobs.id, req.params.id), eq(jobs.companyId, req.user.companyId)));
       if (!have) notFound("Job");
       // The "next available position" line keeps its name; its questions, wording and switch are the office's.
-      const wanted = have.general ? { status: body.status, application: body.application, statement: body.statement, description: body.description } : body;
+      const { design, ...rest } = body;
+      const posting = design && !have.general ? await builtPosting(req.user.companyId, design) : design === null && !have.general ? { design: null, body: null } : {};
+      const wanted = have.general ? { status: body.status, application: body.application, statement: body.statement, description: body.description } : { ...rest, ...posting };
       const set = Object.fromEntries(Object.entries(wanted).filter(([, v]) => v !== undefined));
       if (!Object.keys(set).length) return have;
       const [row] = await db

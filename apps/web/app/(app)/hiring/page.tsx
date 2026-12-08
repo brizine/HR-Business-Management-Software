@@ -1,9 +1,11 @@
 "use client";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
-  APPLICANT_STAGES, APPLICATION_FIELD_TYPES, APPLICATION_STATEMENT, EMPLOYMENT_TYPES, GENERAL_JOB_BUTTON, JOB_STARTERS, PAY_TYPES, applicationDef, applicationStatement, cleanFormDef,
-  designId, formatPhone, isInactive, jobParagraphs, newFormSection, newJobSections, shownSections, standardApplication, type FormDef, type JobSection,
+  APPLICANT_STAGES, APPLICATION_FIELD_TYPES, APPLICATION_STATEMENT, EMAIL_FONTS, EMPLOYMENT_TYPES, GENERAL_JOB_BUTTON, JOB_BLOCK_DEFAULTS, JOB_HIDDEN_BLOCKS, JOB_STARTERS, PAGE_FONTS, PAY_TYPES,
+  applicationDef, applicationStatement, cleanFormDef, designHasContent, formatPhone, isInactive, jobDesignFromPosting, jobShowsTitle, jobWarnings, newFormSection, newJobDesign, standardApplication,
+  type EmailDesign, type FormDef,
 } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -12,7 +14,7 @@ import { Badge, Empty, ErrorBox, PageHead, formValues } from "@/components/ui";
 import { InviteResult } from "@/components/invite-result";
 import { HwToggle } from "@/components/automation-bits";
 import { Icon } from "@/components/icons";
-import { JobPosting } from "@/components/job-posting";
+import type { BuilderKit } from "@/components/email-builder";
 import { FormPreview, FormQuestions } from "@/components/visit-forms";
 import { LabeledSelect, MenuSelect, useMenus } from "@/components/menu-select";
 import { useMenuData } from "@/lib/menus";
@@ -74,7 +76,7 @@ function HireForm({ applicant, job, templates, staff, onCancel, onHired }: {
 
 interface Template {
   id: string; title: string; department: string | null; location: string | null; description: string; payRange: string | null; status: string;
-  sections: JobSection[]; closing: string; application: FormDef | null; statement: string | null; general: boolean; applicants: number; fresh: number;
+  design: EmailDesign | null; application: FormDef | null; statement: string | null; general: boolean; applicants: number; fresh: number;
 }
 
 /** The same questions, whatever order their keys were typed in. */
@@ -82,10 +84,34 @@ const sameDef = (a: FormDef, b: FormDef) => JSON.stringify(applicationDef(a)) ==
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const SOURCE: Record<string, string> = { website: "on the website", careers: "on the careers page", office: "added by the office" };
 
+/** The builder is a big piece of the page: it loads when a template is opened. */
+const EmailBuilder = dynamic(() => import("@/components/email-builder").then((m) => m.EmailBuilder), { ssr: false, loading: () => <div className="tip-builder-loading">Loading the builder…</div> });
+
+/** Where the website's own typeface files are: Crewdesk serves the site's preview beside itself. */
+const SITE_FONTS = `${API_URL.replace(/\/api\/?$/, "")}/site-preview/fonts`;
+/** The website's typefaces, for the builder's page: a posting is drawn here in the typeface it will have there. */
+const FONT_FACES = [["Open Sans", "open-sans", "300 800"], ["Fauna One", "fauna-one", "400"], ["Montserrat", "montserrat", "100 900"], ["Raleway", "raleway", "100 900"], ["Playfair Display", "playfair-display", "400 900"]]
+  .map(([name, file, weight]) => `@font-face{font-family:"${name}";src:url(${SITE_FONTS}/${file}.woff2) format("woff2");font-weight:${weight};font-style:normal;font-display:swap}`).join("");
 /**
- * A job template as it's written: its posting (the title, the opening words, sections under their own headings and
- * a closing line) and its employment application (the standard questions until they're changed here). The "next
- * available position" line has only the application.
+ * The builder as a job posting uses it: the same one as the email templates and the lawn tips, starting every
+ * block in the look of the website's Employment page, with the website's own typefaces first on the list.
+ */
+const JOB_KIT: BuilderKit = {
+  title: "Job posting", blocks: [], render: () => null,
+  settings: [{ t: "section", label: "THE POSTING" }, { t: "font", k: "font", label: "Default font" }, { t: "color", k: "linkColor", label: "Link color" }],
+  hide: JOB_HIDDEN_BLOCKS, defaults: JOB_BLOCK_DEFAULTS, tags: [],
+  fonts: [...PAGE_FONTS.map(([name, stack], i): [string, string, string] => [name, stack, i ? `${name} (website)` : `${name} (your website's)`]), ...EMAIL_FONTS.map(([name, stack]): [string, string] => [name, stack])],
+  globalFont: "The posting's default font",
+  linkPrompt: "Link to (a web address, or one of your own pages such as /contact/):",
+  linkPlaceholder: "https://  or your own page, like /contact/",
+  shrinkPictures: true,
+};
+
+/**
+ * A job template as it's written: its posting, built in the same builder as the email templates and the lawn tips
+ * (so the words, their order, the typeface, sizes, colours and pictures are all the office's to change), and its
+ * employment application (the standard questions until they're changed here). The "next available position" line
+ * has only the application.
  */
 function TemplateEditor({ template, company, onClose, onSaved }: { template: Template | null; company: string; onClose: () => void; onSaved: (t: Template) => void }) {
   const menus = useMenus();
@@ -95,22 +121,18 @@ function TemplateEditor({ template, company, onClose, onSaved }: { template: Tem
   const [department, setDepartment] = useState(template?.department ?? "");
   const [location, setLocation] = useState(template?.location ?? "");
   const [payRange, setPayRange] = useState(template?.payRange ?? "");
-  const [description, setDescription] = useState(template?.description ?? "");
-  const [sections, setSections] = useState<JobSection[]>(() => (template?.sections?.length ? template.sections : newJobSections()));
-  const [closing, setClosing] = useState(template?.closing ?? "");
-  const [posting, setPosting] = useState(false);
-  const setSection = (id: string, patch: Partial<JobSection>) => setSections((all) => all.map((s) => (s.id === id ? { ...s, ...patch } : s)));
-  const moveSection = (i: number, by: number) => setSections((all) => { const j = i + by; if (j < 0 || j >= all.length) return all; const next = [...all]; [next[i], next[j]] = [next[j], next[i]]; return next; });
+  const [design, setDesign] = useState<EmailDesign>(() => template?.design ?? newJobDesign(company));
+  const warnings = useMemo(() => (general ? [] : jobWarnings(design)), [design, general]);
   const [def, setDef] = useState<FormDef>(() => template?.application ?? standardApplication());
   const [statement, setStatement] = useState(template?.statement ?? APPLICATION_STATEMENT);
   const [preview, setPreview] = useState(false);
   const standard = useMemo(() => sameDef(def, standardApplication()), [def]);
   const asked = useMemo(() => applicationDef(cleanFormDef(def)), [def]);
-  const start = (key: string) => { const s = JOB_STARTERS.find((x) => x.key === key); if (s) { setTitle(s.title); setDescription(s.description); setSections(s.sections.map((x) => ({ ...x }))); setClosing(s.closing); } };
+  const start = (key: string) => { const s = JOB_STARTERS.find((x) => x.key === key); if (s) { setTitle(s.title); setDesign(jobDesignFromPosting({ company, location: location.trim(), payRange: payRange.trim(), description: s.description, sections: s.sections, closing: s.closing })); } };
 
   const save = () => run(async () => {
     const body = {
-      ...(general ? {} : { title: title.trim(), department: department || undefined, location: location.trim() || undefined, payRange: payRange.trim() || undefined, description, sections: sections.filter((s) => s.heading.trim() || s.text.trim()), closing }),
+      ...(general ? {} : { title: title.trim(), department: department || undefined, location: location.trim() || undefined, payRange: payRange.trim() || undefined, design }),
       // Left as they came, the questions and wording stay the standard ones (and follow them if they're improved).
       application: standard ? null : cleanFormDef(def),
       statement: statement.trim() === APPLICATION_STATEMENT ? "" : statement,
@@ -147,34 +169,27 @@ function TemplateEditor({ template, company, onClose, onSaved }: { template: Tem
             <label>Pay range<input name="payRange" placeholder="$20–$25/hr" value={payRange} onChange={(e) => setPayRange(e.target.value)} /></label>
           </div>
           <h3 style={{ marginBottom: 0 }}>The Posting</h3>
-          <p className="muted" style={{ margin: 0 }}>What the website shows for this job, in this order: the title in bold, <strong>Company: {company}</strong>, the opening words, each section under its heading, the closing line, then the Apply Now! button.</p>
-          <label>Opening words
-            <textarea name="description" rows={5} placeholder="A few sentences about the job. Leave a blank line between paragraphs." value={description} onChange={(e) => setDescription(e.target.value)} />
-          </label>
-          {sections.map((s, i) => (
-            <div className="job-section" key={s.id} data-section={s.id}>
-              <div className="job-section-head">
-                <input type="text" aria-label="Section heading" placeholder="Heading, for example Job Responsibilities" maxLength={120} value={s.heading} onChange={(e) => setSection(s.id, { heading: e.target.value })} />
-                <button type="button" className="hw-icon-btn" title="Move up" aria-label="Move section up" disabled={i === 0} onClick={() => moveSection(i, -1)}>↑</button>
-                <button type="button" className="hw-icon-btn" title="Move down" aria-label="Move section down" disabled={i === sections.length - 1} onClick={() => moveSection(i, 1)}>↓</button>
-                <button type="button" className="hw-icon-btn danger" title="Remove section" aria-label={`Remove section ${s.heading || i + 1}`} onClick={() => setSections((all) => all.filter((x) => x.id !== s.id))}><Icon name="trash" size={15} /></button>
-              </div>
-              <textarea aria-label={`${s.heading || "Section"} words`} rows={s.list ? 7 : 4} placeholder={s.list ? "One bullet to a line" : "A paragraph. Leave a blank line to start another."} value={s.text} onChange={(e) => setSection(s.id, { text: e.target.value })} />
-              <label className="check"><input type="checkbox" checked={s.list} onChange={(e) => setSection(s.id, { list: e.target.checked })} /> Show as bullets, one to a line (untick for a paragraph)</label>
-            </div>
-          ))}
-          <div className="row">
-            <button type="button" className="btn hw-and" disabled={sections.length >= 12} onClick={() => setSections((all) => [...all, { id: designId(), heading: "", list: true, text: "" }])}><Icon name="plus" size={14} /> Add Section</button>
-            <button type="button" className="btn hw-and" aria-expanded={posting} onClick={() => setPosting(!posting)}><Icon name="search" size={14} /> {posting ? "Hide the posting" : "Preview the posting"}</button>
+          <p className="muted" style={{ margin: 0 }}>
+            What the website shows for this job, built in the same builder as your email templates and lawn tips. Click any line to type on it; drag <strong>Title</strong>, <strong>Paragraph</strong>, <strong>List</strong>, <strong>Image</strong> or <strong>Button</strong> onto the page; pick a block to change its font, size, color and spacing on the left.
+            Everything starts in your website&apos;s own look (Open Sans, 15 point, its greys), and is yours to change.
+          </p>
+          <label className="check"><input type="checkbox" checked={jobShowsTitle(design)} onChange={(e) => setDesign((d) => ({ ...d, p: { ...d.p, showTitle: e.target.checked } }))} /> Show the job title in bold above the posting, as your website does (untick to place and style the title yourself in the builder)</label>
+          <div className="job-builder" data-job-builder>
+            <style>{FONT_FACES}</style>
+            {jobShowsTitle(design) && <div className="job-builder-title" aria-label="The job title, as the website shows it above the posting">{title || "Job title"}</div>}
+            <EmailBuilder value={design} onChange={setDesign} kit={JOB_KIT}
+              extra={(
+                <>
+                  <div className="eb-section">ON YOUR WEBSITE</div>
+                  <div className="eb-field col"><small>
+                    The posting takes the width of your Employment page. Under it the page adds the line about the Apply Now button and the green <strong>Apply Now!</strong> button, so there is no need to add them here.
+                    Columns sit side by side on a computer and stack on a phone; the phone button above the page shows how.
+                  </small></div>
+                </>
+              )} />
           </div>
-          <label>Closing line
-            <input name="closing" maxLength={500} placeholder="For example: Join our team and help us make lawns look their best!" value={closing} onChange={(e) => setClosing(e.target.value)} />
-          </label>
-          {posting && (
-            <div className="job-preview" aria-label="The posting as the website shows it">
-              <JobPosting title={title || "Job title"} company={company} location={location.trim()} payRange={payRange.trim()} intro={jobParagraphs(description)} sections={shownSections(sections)} closing={closing.trim()} />
-            </div>
-          )}
+          <p className="muted" style={{ margin: 0 }}>Photos are made web-sized as they upload (JPEG, PNG or GIF). Give each picture a few words of <strong>Alternate text</strong>.</p>
+          {warnings.length > 0 && <ul className="tip-warnings" data-job-warnings>{warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
         </>
       )}
 
@@ -199,7 +214,7 @@ function TemplateEditor({ template, company, onClose, onSaved }: { template: Tem
       </p>
       <ErrorBox error={error} />
       <div className="row">
-        <button type="button" className="btn primary" disabled={busy || (!general && !title.trim())} onClick={save}>{busy ? "Saving…" : template ? "Save" : "Save Template"}</button>
+        <button type="button" className="btn primary" disabled={busy || (!general && (!title.trim() || !designHasContent(design)))} onClick={save}>{busy ? "Saving…" : template ? "Save" : "Save Template"}</button>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
         {!template && <span className="muted">It starts switched off: switch it on from the list when you&apos;re hiring for it.</span>}
       </div>

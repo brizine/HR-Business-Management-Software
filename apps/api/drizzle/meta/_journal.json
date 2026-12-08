@@ -1275,6 +1275,13 @@
       "when": 1796699266238,
       "tag": "0181_job_requirements_moved",
       "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "7",
+      "when": 1796703413721,
+      "tag": "0182_job_designs",
+      "breakpoints": true
     }
   ]
 }

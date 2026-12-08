@@ -25,6 +25,18 @@ export const EMAIL_FONTS: [string, string][] = [
   ["Verdana", "Verdana, Geneva, sans-serif"],
 ];
 
+/**
+ * The typefaces the company's website carries itself. A page built in the builder (a job posting) can use them,
+ * and starts in the first: the one the website's own words are set in.
+ */
+export const PAGE_FONTS: [string, string][] = [
+  ["Open Sans", "'Open Sans', Arial, Helvetica, sans-serif"],
+  ["Fauna One", "'Fauna One', Georgia, 'Times New Roman', serif"],
+  ["Montserrat", "Montserrat, Arial, Helvetica, sans-serif"],
+  ["Raleway", "Raleway, Arial, Helvetica, sans-serif"],
+  ["Playfair Display", "'Playfair Display', Georgia, serif"],
+];
+
 export const BLOCK_TYPES = ["title", "paragraph", "list", "image", "button", "table", "divider", "spacer", "social", "html", "video", "icons", "menu", "text"] as const;
 export type BlockType = (typeof BLOCK_TYPES)[number];
 /** The tiles on the builder's Content tab, in Homeworks' order and words. */
@@ -135,7 +147,9 @@ const one = <T extends string>(v: unknown, allowed: readonly T[], d: T): T => (a
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const on = (v: unknown, d = false) => (typeof v === "boolean" ? v : d);
 const STYLES = ["solid", "dashed", "dotted"] as const;
-const fontStack = (name: unknown, fallback: string) => EMAIL_FONTS.find(([n]) => n === name)?.[1] ?? fallback;
+const fontStack = (name: unknown, fallback: string) => EMAIL_FONTS.find(([n]) => n === name)?.[1] ?? PAGE_FONTS.find(([n]) => n === name)?.[1] ?? fallback;
+/** A typeface's full name for a style sheet ("'Open Sans', Arial, …"); empty for one the builder doesn't know. */
+export const fontStackOf = (name: unknown) => fontStack(name, "");
 /** A link's address: a web, email or phone address, or a tag like {{ESTIMATE_LINK}} that's filled in when sent. */
 export const safeHref = (v: unknown) => { const s = str(v).trim(); return /^(https?:\/\/|mailto:|tel:)[^\s"<>]+$/i.test(s) || /^\{\{\s*[A-Z0-9_]+\s*\}\}$/.test(s) ? s : ""; };
 const padding = (p: Props, d = 0) => `${num(p.padTop, d, 0, 120)}px ${num(p.padRight, d, 0, 120)}px ${num(p.padBottom, d, 0, 120)}px ${num(p.padLeft, d, 0, 120)}px`;
@@ -303,6 +317,8 @@ export type PageDesignOptions = {
   pictures: (src: string) => PagePicture | null;
   /** The heading the builder's H1 becomes: 2 gives <h2>, with H2 and H3 one and two below it. */
   topHeading?: 1 | 2 | 3;
+  /** The design's own default typeface is set on the whole of it (otherwise it takes the page's). */
+  ownFont?: boolean;
 };
 /** The kinds of block a web page doesn't draw: raw HTML (it could carry anything) and the email-only ones. */
 export const PAGE_HIDDEN_BLOCKS: BlockType[] = ["html", "social", "icons", "menu"];
@@ -376,7 +392,8 @@ export function renderPageDesign(d: EmailDesign, o: PageDesignOptions): string {
     return `<div class="cdp-row${on(r.p.stack, true) ? " cdp-stack" : ""}${hideClass(r.p)}" style="align-items:${valign}${bg === "transparent" ? "" : `;background:${bg}`}${bd ? `;border:${bd}` : ""}${radius ? `;border-radius:${radius}px` : ""}">${cols}</div>`;
   }).join("");
   const pageBg = col(d.p.contentBg, "transparent");
-  return rows ? `<div class="cdp"${pageBg === "transparent" ? "" : ` style="background:${pageBg}"`}>${rows}</div>` : "";
+  const style = [o.ownFont && fontStackOf(d.p.font) ? `font-family:${fontStackOf(d.p.font)}` : "", pageBg === "transparent" ? "" : `background:${pageBg}`].filter(Boolean).join(";");
+  return rows ? `<div class="cdp"${style ? ` style="${style}"` : ""}>${rows}</div>` : "";
 }
 /** The address of every picture block in a design. */
 export function designPictures(d: EmailDesign): string[] {

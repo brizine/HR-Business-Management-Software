@@ -40,7 +40,7 @@ const off = process.env.SITE_FACTS === "off";
 
 const file = process.env.SITE_FACTS_FILE || undefined;
 const { facts, source } = await loadFacts({ api: factsUrl, company, off, file });
-const { jobs, general } = await loadJobs({ api: factsUrl, company, off, file });
+const { jobs, general, pictures: jobPictures, picturesMissing: jobPicturesMissing } = await loadJobs({ api: factsUrl, company, off, file });
 const { tips, source: tipsFrom, pictures: tipPictures, picturesMissing } = await loadTips({ api: factsUrl, company, off, file });
 
 // The style sheet goes inside every page; the script gets a name that changes when it does, so browsers can keep it for good.
@@ -74,7 +74,7 @@ mkdirSync(out, { recursive: true });
 if (existsSync(publicDir)) cpSync(publicDir, out, { recursive: true });
 writeFileSync(join(out, script), js);
 // The pictures the office put in its lawn tips, kept in the site itself.
-for (const p of tipPictures) { mkdirSync(dirname(join(out, p.file)), { recursive: true }); writeFileSync(join(out, p.file), p.data); }
+for (const p of [...tipPictures, ...jobPictures]) { mkdirSync(dirname(join(out, p.file)), { recursive: true }); writeFileSync(join(out, p.file), p.data); }
 
 const write = (path, text) => {
   const file = path === "/404/" ? join(out, "404.html") : join(out, path, "index.html");
@@ -126,6 +126,7 @@ writeFileSync(join(out, "build.json"), JSON.stringify({
 
 console.log(`Website built (${preview ? "preview" : "live"}): ${pages.length} pages into ${dest}`);
 console.log(`  company facts from ${source}; ${facts.accepting === "open" ? "taking new customers" : "waiting list"}; ${jobs.length} open job${jobs.length === 1 ? "" : "s"}; ${tips.length} lawn tip${tips.length === 1 ? "" : "s"} from ${tipsFrom}`);
+if (jobPicturesMissing) console.log(`  ${jobPicturesMissing} picture${jobPicturesMissing === 1 ? "" : "s"} in the job postings could not be brought over and ${jobPicturesMissing === 1 ? "was" : "were"} left out`);
 if (picturesMissing) console.log(`  ${picturesMissing} picture${picturesMissing === 1 ? "" : "s"} in the lawn tips could not be brought over and ${picturesMissing === 1 ? "was" : "were"} left out`);
 console.log(`  outstanding: ${pending.facts.length} facts to confirm, ${pending.photos.length} photos to come`);
 if (!preview && (pending.facts.length || pending.photos.length) && process.env.SITE_ALLOW_PENDING !== "1") {

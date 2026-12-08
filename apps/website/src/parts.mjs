@@ -266,6 +266,21 @@ export const quoteAside = (ctx, { service } = {}) => html`
 </aside>`;
 
 /**
+ * Words built in Crewdesk's builder (a job's posting), ready for a page. Crewdesk cleans what the office writes
+ * before it is saved; this takes out anything that could run, all the same, and points links and pictures at the
+ * site's own pages and files.
+ */
+export function builtWords(ctx, body) {
+  return raw(String(body ?? "")
+    .replace(/<\s*(script|style|iframe|object|embed|form)\b[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
+    .replace(/<\s*\/?\s*(script|style|iframe|object|embed|form|input|button|link|meta)\b[^>]*>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/\s(href|src)\s*=\s*(["'])\s*(javascript|data|vbscript):[^"']*\2/gi, "")
+    .replace(/<a(?![^>]*\bhref\s*=)[^>]*>([\s\S]*?)<\/a>/gi, "$1")
+    .replace(/(href|src)="\/(?!\/)/g, `$1="${ctx.base}/`));
+}
+
+/**
  * The employment application, shown once a job is picked (or straight away on a job's own page). The page's script
  * draws the job's own questions into it from the job's template in Crewdesk, and the box to sign in.
  */

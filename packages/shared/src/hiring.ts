@@ -1,5 +1,10 @@
 import { z } from "zod";
+import {
+  COLUMN_DEFAULTS, DESIGN_DEFAULTS, PAGE_HIDDEN_BLOCKS, emailDesignSchema, newBlock, newRow, pageHref,
+  type Block, type BlockType, type EmailDesign, type Props,
+} from "./emailDesign";
 import { applicantSchema, jobSchema } from "./schemas";
+import { tipPictureId, tipText } from "./websiteTips";
 import {
   FORM_FIELD_TYPES, cleanFormAnswers, cleanFormDef, cleanFormSignatures, formAnswersSchema, formDefSchema, isSigned, missingRequired,
   type FormAnswers, type FormDef, type FormFieldType, type FormSignature, type FormSignatures,
@@ -130,6 +135,98 @@ export function applicationDef(def: FormDef | null | undefined): FormDef {
   };
 }
 
+/* ───────────── A posting in the builder ───────────── */
+
+/**
+ * The posting is built in the same builder as the email templates and the lawn tips, so anything about it can be
+ * changed: the words, their order, the typeface, sizes, colours and spacing, pictures, rows of columns. What its
+ * blocks start as is the look the company's Employment page has always had: the website's own typeface at the
+ * size and grey of its words, bold lines for headings, the green of its buttons.
+ */
+export const JOB_FONT = "Open Sans";
+/** How wide the posting is drawn in the builder: about the width the Employment page's card gives it. */
+export const JOB_DESIGN_WIDTH = 560;
+const JOB_TEXT: Props = { font: "", size: 15, weight: "400", lineHeight: 1.8, color: "#666666", linkColor: "#4e7e0c", paraSpacing: 19, padTop: 0, padBottom: 19, padLeft: 0, padRight: 0 };
+export const JOB_BLOCK_DEFAULTS: Partial<Record<BlockType, Props>> = {
+  title: { font: "", level: "h3", size: 15, weight: "700", color: "#555555", linkColor: "#4e7e0c", lineHeight: 1.8, padTop: 10, padBottom: 12, padLeft: 0, padRight: 0 },
+  paragraph: JOB_TEXT, text: JOB_TEXT, list: JOB_TEXT,
+  image: { autoWidth: false, width: 100, align: "center", padTop: 6, padBottom: 19, padLeft: 0, padRight: 0 },
+  button: { font: "", size: 16, weight: "700", bg: "#99c93b", color: "#111111", radius: 5, lineHeight: 1.2, cPadTop: 14, cPadBottom: 14, cPadLeft: 24, cPadRight: 24, align: "center", padTop: 0, padBottom: 19, padLeft: 0, padRight: 0 },
+  table: { font: "", size: 15, color: "#666666", lineHeight: 1.5, padLeft: 0, padRight: 0 },
+  divider: { color: "#d5d5d5", padLeft: 0, padRight: 0 },
+  spacer: { height: 24 },
+  video: { padTop: 8, padBottom: 8 },
+};
+/** The blocks a posting doesn't offer: raw HTML and the email-only ones. */
+export const JOB_HIDDEN_BLOCKS = PAGE_HIDDEN_BLOCKS;
+export const emptyJobDesign = (): EmailDesign => ({ v: 1, p: { ...DESIGN_DEFAULTS, width: JOB_DESIGN_WIDTH, bg: "#ffffff", font: JOB_FONT, linkColor: "#4e7e0c", showTitle: true }, rows: [] });
+/** Whether the website prints the job's title in bold above the posting (it does unless that's switched off). */
+export const jobShowsTitle = (d: EmailDesign | null | undefined) => d?.p.showTitle !== false;
+/** A posting's design at the builder's width and in the website's typeface unless it was given another. */
+export const asJobDesign = (d: EmailDesign): EmailDesign => ({ ...d, p: { ...d.p, width: JOB_DESIGN_WIDTH, font: typeof d.p.font === "string" && d.p.font ? d.p.font : JOB_FONT, showTitle: d.p.showTitle !== false } });
+
+const jobBlock = (type: BlockType, patch: Props = {}): Block => { const b = newBlock(type); return { ...b, p: { ...b.p, ...(JOB_BLOCK_DEFAULTS[type] ?? {}), ...patch } }; };
+const escaped = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/**
+ * A posting written as plain parts (the company line, opening words, sections under their headings, a closing
+ * line) as a design: one block for each line or list, in the website's look. It's how the ready-made example
+ * and a template from before the builder open in it.
+ */
+export function jobDesignFromPosting(j: { company?: string | null; location?: string | null; payRange?: string | null; description?: string | null; sections?: JobSection[] | null; closing?: string | null }): EmailDesign {
+  const blocks: Block[] = [];
+  const facts = [j.company ? `Company: ${j.company}` : "", j.location ? `Location: ${j.location}` : "", j.payRange ? `Pay: ${j.payRange}` : ""].filter(Boolean);
+  if (facts.length) blocks.push(jobBlock("paragraph", { html: `<p>${facts.map(escaped).join("<br>")}</p>` }));
+  for (const t of jobParagraphs(j.description)) blocks.push(jobBlock("paragraph", { html: `<p>${escaped(t)}</p>` }));
+  for (const s of shownSections(j.sections)) {
+    if (s.heading) blocks.push(jobBlock("title", { html: escaped(s.heading) }));
+    if (s.list) blocks.push(jobBlock("list", { listType: "ul", html: `<ul>${s.items.map((t) => `<li>${escaped(t)}</li>`).join("")}</ul>` }));
+    else for (const t of s.items) blocks.push(jobBlock("paragraph", { html: `<p>${escaped(t)}</p>` }));
+  }
+  if (j.closing?.trim()) blocks.push(jobBlock("paragraph", { html: `<p>${escaped(j.closing.trim())}</p>` }));
+  if (!blocks.length) return emptyJobDesign();
+  const row = newRow([12], blocks);
+  row.columns[0].p = { ...COLUMN_DEFAULTS, padTop: 0, padBottom: 0 };
+  return { ...emptyJobDesign(), rows: [row] };
+}
+/** The lines a new posting starts with, to type over. */
+export const JOB_PLACEHOLDERS = ["Write a few sentences about the job here.", "First responsibility", "Second responsibility", "First qualification", "Second qualification", "What you offer", "Describe who you are looking for."];
+/** What a new template's posting starts as: the usual headings in the website's look, with a line or two to type over. */
+export const newJobDesign = (company: string): EmailDesign => jobDesignFromPosting({
+  company, description: JOB_PLACEHOLDERS[0],
+  sections: [
+    { id: "duties", heading: "Job Responsibilities", list: true, text: `${JOB_PLACEHOLDERS[1]}\n${JOB_PLACEHOLDERS[2]}` },
+    { id: "quals", heading: "Qualifications", list: true, text: `${JOB_PLACEHOLDERS[3]}\n${JOB_PLACEHOLDERS[4]}` },
+    { id: "offer", heading: "What We Offer", list: true, text: JOB_PLACEHOLDERS[5] },
+    { id: "ideal", heading: "The Ideal Candidate", list: false, text: JOB_PLACEHOLDERS[6] },
+  ],
+});
+const blocksOf = (d: EmailDesign) => d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks));
+/** The posting's words for Google: plain paragraphs, headings in bold and lists, with nothing of how it looks. */
+export function jobSearchHtml(d: EmailDesign): string {
+  const keep = (html: string) => html.replace(/<(\/?)(p|ul|ol|li|br|strong|em)\b[^>]*>/gi, "<$1$2>").replace(/<(?!\/?(?:p|ul|ol|li|br|strong|em)>)[^>]*>/gi, "");
+  return blocksOf(d).map((b) => {
+    const html = typeof b.p.html === "string" ? b.p.html : "";
+    if (b.type === "title") { const t = tipText(html); return t ? `<p><strong>${escaped(t)}</strong></p>` : ""; }
+    return b.type === "paragraph" || b.type === "text" || b.type === "list" ? keep(html) : "";
+  }).join("");
+}
+/** The first words of a drawn posting, for the line Google shows under a link. */
+export const jobSummary = (html: string) => tipText(html).slice(0, 300);
+/** Things worth a second look before a posting goes on the website. None of them stops a save. */
+export function jobWarnings(d: EmailDesign): string[] {
+  const out: string[] = [];
+  const blocks = blocksOf(d);
+  const said = tipText(blocks.map((b) => (typeof b.p.html === "string" ? b.p.html : "")).join(" "));
+  const left = JOB_PLACEHOLDERS.filter((p) => said.includes(p));
+  if (left.length) out.push(`It still has ${left.length === 1 ? "a line" : "lines"} to type over: "${left[0]}"${left.length > 1 ? ` and ${left.length - 1} more` : ""}.`);
+  const pictures = blocks.filter((b) => b.type === "image" && String(b.p.src ?? "").trim());
+  if (pictures.some((b) => !tipPictureId(String(b.p.src)))) out.push("A picture is at another website's address, so it's left off your site. Upload the picture itself with Add image instead.");
+  if (pictures.some((b) => tipPictureId(String(b.p.src)) && !String(b.p.alt ?? "").trim())) out.push("A picture has no Alternate text. A few words saying what it shows help people who can't see it, and Google.");
+  if (blocks.some((b) => b.type === "button" && !pageHref(b.p.href))) out.push("A button has no link, so it's left off the site. (Apply Now! is added under the posting for you.)");
+  if (blocks.some((b) => JOB_HIDDEN_BLOCKS.includes(b.type as BlockType))) out.push("HTML, Social, Icons and Menu blocks are for emails: the website leaves them out.");
+  return out;
+}
+
 const sectionSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
   heading: z.string().trim().max(JOB_HEADING_MAX).default(""),
@@ -137,11 +234,14 @@ const sectionSchema = z.object({
   text: z.string().max(JOB_TEXT_MAX).default(""),
 });
 /**
- * A job template as the office saves it. `description` is the posting's opening words; `application`
- * and `statement` left empty mean the standard ones.
+ * A job template as the office saves it. `design` is its posting; `application` and `statement` left
+ * empty mean the standard ones.
  */
 export const jobTemplateSchema = jobSchema.extend({
   description: z.string().max(JOB_TEXT_MAX).default(""),
+  /** The posting as built in the builder: what the website shows is drawn from it. */
+  design: emailDesignSchema.nullable().optional(),
+  /** The posting as plain parts, as templates were written before the builder; a design takes their place. */
   sections: z.array(sectionSchema).max(JOB_SECTIONS_MAX).default([]),
   closing: z.string().trim().max(JOB_CLOSING_MAX).default(""),
   application: formDefSchema.nullable().optional(),

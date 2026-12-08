@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import {
-  BLOCK_LABELS, BLOCK_TYPES, COLUMN_DEFAULTS, EMAIL_FONTS, ROW_LAYOUTS, SOCIAL_NETWORKS, TEMPLATE_TAGS, designId, isDocBlock, linkedRow, newBlock, newRow, renderDesignBlock, unlinkRow,
+  BLOCK_LABELS, BLOCK_TYPES, COLUMN_DEFAULTS, EMAIL_FONTS, ROW_LAYOUTS, SOCIAL_NETWORKS, TEMPLATE_TAGS, designId, fontStackOf, isDocBlock, linkedRow, newBlock, newRow, renderDesignBlock, unlinkRow,
   type Block, type BlockType, type Column, type DocBlockType, type EmailDesign, type Item, type Props, type Row, type SavedRow,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -141,7 +141,7 @@ const alignIcon = (kind: string) => (
 );
 
 /** What the builder is being used for, where it isn't an email: read by the text bar, the link fields and the picture upload. */
-const KitContext = createContext<Pick<BuilderKit, "tags" | "linkPrompt" | "linkPlaceholder" | "shrinkPictures"> | null>(null);
+const KitContext = createContext<Pick<BuilderKit, "tags" | "linkPrompt" | "linkPlaceholder" | "shrinkPictures" | "fonts" | "globalFont"> | null>(null);
 
 /**
  * A photo made no bigger than a web page needs: 1,600 pixels on its long side, as a JPEG, turned the right way up.
@@ -196,7 +196,7 @@ function Fields({ fields, p, set, block, setBlock }: { fields: Field[]; p: Props
         if (f.t === "section") return <div key={i} className="eb-section">{f.label}</div>;
         if (f.t === "num") return f.when && !f.when(p) ? null : <div key={i} className="eb-field"><span>{f.label}{f.unit ? ` (${f.unit})` : ""}</span><Stepper label={f.label} value={n(p[f.k], f.min)} min={f.min} max={f.max} step={f.step} onChange={(v) => set({ [f.k]: v })} /></div>;
         if (f.t === "select") return <div key={i} className="eb-field"><span>{f.label}</span><select aria-label={f.label} value={s(p[f.k], f.options[0][0])} onChange={(e) => set({ [f.k]: e.target.value })}>{f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>;
-        if (f.t === "font") return <div key={i} className="eb-field"><span>{f.label}</span><select aria-label={f.label} value={s(p[f.k])} onChange={(e) => set({ [f.k]: e.target.value })}>{f.label === "Default font" ? null : <option value="">Global font</option>}{EMAIL_FONTS.map(([name]) => <option key={name} value={name}>{name}</option>)}</select></div>;
+        if (f.t === "font") return <div key={i} className="eb-field"><span>{f.label}</span><select aria-label={f.label} value={s(p[f.k])} onChange={(e) => set({ [f.k]: e.target.value })}>{f.label === "Default font" ? null : <option value="">{kitSays?.globalFont ?? "Global font"}</option>}{(kitSays?.fonts ?? EMAIL_FONTS).map(([name, , label]) => <option key={name} value={name}>{label ?? name}</option>)}</select></div>;
         if (f.t === "weight") return <div key={i} className="eb-field"><span>{f.label}</span><select aria-label={f.label} value={s(p[f.k], "400")} onChange={(e) => set({ [f.k]: e.target.value })}><option value="400">Regular</option><option value="700">Bold</option></select></div>;
         if (f.t === "lineheight") return <div key={i} className="eb-field"><span>{f.label}</span><select aria-label={f.label} value={String(n(p[f.k], 1.2))} onChange={(e) => set({ [f.k]: Number(e.target.value) })}>{[1, 1.2, 1.5, 1.8, 2, 2.5, 3].map((v) => <option key={v} value={v}>{v}</option>)}</select></div>;
         if (f.t === "color") return <div key={i} className="eb-field"><span>{f.label}</span><ColorInput label={f.label} value={s(p[f.k], "transparent")} onChange={(v) => set({ [f.k]: v })} /></div>;
@@ -436,6 +436,10 @@ export type BuilderKit = {
   linkPlaceholder?: string;
   /** Photos are made no bigger than a web page needs before they're uploaded. */
   shrinkPictures?: boolean;
+  /** The typefaces offered here, in place of the email-safe ones: name, style-sheet name, and what the menu calls it. */
+  fonts?: [string, string, string?][];
+  /** What a block's "no typeface of its own" choice is called here (an email's is "Global font"). */
+  globalFont?: string;
 };
 
 export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, saved, oneRow, kit }: {
@@ -559,7 +563,7 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
     const pad = `${n(p.padTop, 0)}px ${n(p.padRight, 0)}px ${n(p.padBottom, 0)}px ${n(p.padLeft, 0)}px`;
     const html = isText || isDoc ? "" : renderDesignBlock(b, value, colWidth);
     const typo: CSSProperties = {
-      fontFamily: EMAIL_FONTS.find(([name]) => name === (p.font || value.p.font))?.[1], fontSize: n(p.size, 14), fontWeight: s(p.weight, "400") as never, color: s(p.color, "#000000"), lineHeight: n(p.lineHeight, 1.2),
+      fontFamily: fontStackOf(p.font || value.p.font) || undefined, fontSize: n(p.size, 14), fontWeight: s(p.weight, "400") as never, color: s(p.color, "#000000"), lineHeight: n(p.lineHeight, 1.2),
       letterSpacing: n(p.letterSpacing, 0), textAlign: s(p.align, "left") as never, margin: 0, ["--gap" as never]: `${b.type === "paragraph" || b.type === "text" ? n(p.paraSpacing, 16) : 0}px`, ["--link" as never]: s(p.linkColor, "#0068a5"),
     };
     const dim = (mobile && p.hideOn === "mobile") || (!mobile && p.hideOn === "desktop");

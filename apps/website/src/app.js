@@ -263,6 +263,20 @@
     x.append(...kids);
     return x;
   };
+  // A posting as Crewdesk drew it from the office's builder, as nodes for the page. Crewdesk cleans the words before
+  // they are kept; anything that could run is taken out here all the same, and links to the site's own pages point at them.
+  const builtNodes = (html) => {
+    const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
+    doc.querySelectorAll("script,style,iframe,object,embed,form,input,button,link,meta,base").forEach((n) => n.remove());
+    doc.querySelectorAll("*").forEach((n) => {
+      for (const at of [...n.attributes]) {
+        const v = at.value.trim();
+        if (/^on/i.test(at.name) || ((at.name === "href" || at.name === "src") && /^(javascript|data|vbscript):/i.test(v))) n.removeAttribute(at.name);
+        else if ((at.name === "href" || at.name === "src") && /^\/(?!\/)/.test(v)) n.setAttribute(at.name, BASE + v);
+      }
+    });
+    return [...doc.body.childNodes];
+  };
   // A box to sign in with a finger, a pen or a mouse. Kept as its strokes, in the size the box was when it was signed.
   const signPad = (svg, onSigned) => {
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -430,21 +444,9 @@
         // Jobs switched off since the site was built go; jobs switched on since are added.
         jobsBox.querySelectorAll("[data-job]").forEach((card) => { if (live.has(card.dataset.job)) live.delete(card.dataset.job); else card.remove(); });
         for (const j of live.values()) {
-          const card = el("article", { class: "job", "data-job": j.id }, el("h3", { class: "job-title" }, j.title));
-          // The posting, drawn as the site's own pages draw it: the company, the opening words, each section, the closing line.
-          const facts = el("p", { class: "job-facts" });
-          if (careers.company) facts.append(`Company: ${careers.company}`);
-          for (const [name, value] of [["Location:", j.location], ["Pay:", j.payRange]]) if (value) { if (facts.childNodes.length) facts.append(el("br")); facts.append(`${name} ${value}`); }
-          if (facts.childNodes.length) card.append(facts);
-          for (const t of j.intro || []) card.append(el("p", null, t));
-          const parts = (j.sections || []).filter((x) => x.items && x.items.length);
-          for (const x of parts) {
-            if (x.heading) card.append(el("h4", { class: "job-h" }, x.heading));
-            if (x.list) card.append(el("ul", null, ...x.items.map((t) => el("li", null, t))));
-            else for (const t of x.items) card.append(el("p", null, t));
-          }
-          if (j.closing) card.append(el("p", { class: "job-closing" }, j.closing));
-          if (parts.length) card.append(el("p", { class: "job-agree" }, "By clicking the Apply Now button below, you have read and agree to the requirements for this position."));
+          const card = el("article", { class: "job", "data-job": j.id }, el("h3", { class: j.showTitle === false ? "job-title vh" : "job-title" }, j.title));
+          card.append(el("div", { class: "posting" }, ...builtNodes(j.html)));
+          card.append(el("p", { class: "job-agree" }, "By clicking the Apply Now button below, you have read and agree to the requirements for this position."));
           card.append(el("p", { class: "job-apply" }, el("button", { type: "button", class: "btn btn-lime", "data-apply": j.id, "data-title": j.title }, "Apply Now!")));
           jobsBox.append(card);
         }

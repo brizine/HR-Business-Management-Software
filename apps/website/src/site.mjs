@@ -220,13 +220,18 @@ export async function withPictures(tips, { dir = null, offline = false, from = n
  * position" line (the My Next Career button) while it is on. Nothing when Crewdesk can't be asked.
  */
 export async function loadJobs({ api, company, off, file, timeoutMs = 4000 } = {}) {
-  const from = (d) => ({ jobs: d?.jobs ?? [], general: d?.general ?? null });
-  if (file) return from(JSON.parse(readFileSync(file, "utf8")));
-  if (off || !api) return from(null);
+  // A posting is built in Crewdesk's builder and can carry pictures: the site keeps its own copies, like a tip's.
+  const from = async (d, where) => {
+    const jobs = d?.jobs ?? [];
+    const kept = await withPictures(jobs.map((j) => ({ ...j, body: j.html ?? "" })), where);
+    return { jobs: kept.tips.map(({ body, ...j }) => ({ ...j, html: body })), general: d?.general ?? null, pictures: kept.pictures, picturesMissing: kept.picturesMissing };
+  };
+  if (file) { const handed = JSON.parse(readFileSync(file, "utf8")); return from(handed, { dir: handed.pictureDir ?? null, offline: true }); }
+  if (off || !api) return from(null, { offline: true });
   try {
     const res = await fetch(`${api.replace(/\/$/, "")}/public/website/jobs${company ? `?company=${company}` : ""}`, { signal: AbortSignal.timeout(timeoutMs) });
-    return from(res.ok ? await res.json() : null);
+    return from(res.ok ? await res.json() : null, { from: new URL(api).origin });
   } catch {
-    return from(null);
+    return from(null, { offline: true });
   }
 }

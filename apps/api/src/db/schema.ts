@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { ApplicationRecord, JobSection, AutomationAction, AutomationDef, CancelEffects, CustomValues, InvoiceLayout, FormAnswers, FormChange, FormDef, FormSignature, FormSignatures, LateFeeRule, SendSchedule, TodoRule, BillingSettings, Bracket, Tier, AccountingSettings, AttendanceRules, HolidayRule, HolidayRules, NotificationLink, PtoTier, QuizQuestion, RoleAccess, FleetSettings, ReviewProgram, LawnArea, ServiceLawnArea, PropertyBuiltin, MeasureShape, MeasureImagerySettings, WeatherSettings, ChemicalNoticeSettings, TemplateDefaults, DriveModel } from "@crewdesk/shared";
+import type { ApplicationRecord, EmailDesign, JobSection, AutomationAction, AutomationDef, CancelEffects, CustomValues, InvoiceLayout, FormAnswers, FormChange, FormDef, FormSignature, FormSignatures, LateFeeRule, SendSchedule, TodoRule, BillingSettings, Bracket, Tier, AccountingSettings, AttendanceRules, HolidayRule, HolidayRules, NotificationLink, PtoTier, QuizQuestion, RoleAccess, FleetSettings, ReviewProgram, LawnArea, ServiceLawnArea, PropertyBuiltin, MeasureShape, MeasureImagerySettings, WeatherSettings, ChemicalNoticeSettings, TemplateDefaults, DriveModel } from "@crewdesk/shared";
 import {
   type AnyPgColumn,
   boolean,
@@ -388,7 +388,11 @@ export const jobs = pgTable("jobs", {
   payRange: text("pay_range"),
   /** open: switched on (listed on the website); closed or draft: switched off. */
   status: text("status").notNull().default("open"),
-  /** The posting's parts under their own headings (Job Responsibilities, Qualifications…), after the opening words in `description`. */
+  /** The posting as built in the builder; null for a template written before it (its plain parts below stand in). */
+  design: jsonb("design").$type<EmailDesign>(),
+  /** The posting as the website shows it, drawn from the design when it's saved. */
+  body: text("body"),
+  /** The posting's parts under their own headings (Job Responsibilities, Qualifications…), after the opening words in `description`: how it was written before the builder. */
   sections: jsonb("sections").$type<JobSection[]>().notNull().default([]),
   /** The posting's last line. */
   closing: text("closing").notNull().default(""),

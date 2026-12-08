@@ -4149,9 +4149,8 @@ Now button below, you have read and agree to the requirements for this position"
 Now!** button in the middle. With a job on, the page opens "We have the following career opportunities open
 at this time."
 
-A posting is laid out in this order: the job title; **Company:** with your company's name (then **Location:**
-and **Pay:** if the template has them); the opening words; each section under its own heading, as bullets or
-a paragraph (Job Responsibilities, Qualifications, What We Offer, The Ideal Candidate); and the closing line.
+The posting itself is whatever you built for the job in Hiring's builder: the page shows the job title in bold
+(unless you chose to place it yourself), then your posting with the fonts, sizes, colors and pictures you set.
 
 - **With no job switched on**, the page says, in the same look: "All of our positions are currently filled.
   To be in line for the next available position, use the My Next Career button below." The green
@@ -4353,19 +4352,33 @@ template, and one-click hire.
 
 - **Job templates** are the jobs you hire for from time to time. Each keeps its posting and its
   **Employment application**. **New job template** starts one. A new template starts switched off.
-- **The posting** is what the website shows for the job. You write:
-  - the **Job title** (and, if you like, a department, location and pay range);
-  - the **Opening words**: a few sentences, with a blank line between paragraphs;
-  - **sections**, each with a heading and its words. A new template starts with Job Responsibilities,
-    Qualifications, What We Offer and The Ideal Candidate. **Show as bullets, one to a line** makes the
-    section a bulleted list (bullets you paste in, such as `*` or `-`, are tidied away); untick it for a
-    paragraph. The arrows move a section up or down, the bin removes it, **Add Section** adds one, and a
-    section left empty is not shown;
-  - the **Closing line**.
-  The line **Company:** with your company's name is added for you under the title. **Preview the posting**
-  shows it as the website will.
-- **Start from: Lawn Care Technician – Weed Control & Fertilization** fills in a complete example
-  posting to reword as you like.
+- **The posting** is what the website shows for the job. It is built in the same builder as your email
+  templates and lawn tips, so anything about it is yours to change:
+  - click any line and type on it; drag **Title**, **Paragraph**, **List**, **Image**, **Button**,
+    **Divider** or **Spacer** onto the page, or drag a block to move it; **Rows** gives columns, for a
+    picture beside words;
+  - click a block and set its **Font family**, **Font size**, **Font weight**, colors, alignment, line
+    height and padding on the left. The trash and copy buttons delete and duplicate it;
+  - **Settings → Default font** changes the typeface of the whole posting at once.
+- **It starts in your website's own look.** Every block begins in the website's typeface (Open Sans) at
+  the website's size (15) and greys, with headings as bold lines and buttons in the website's green, so a
+  posting nobody has restyled looks like the rest of your Employment page. The font list offers the
+  website's own typefaces first (Open Sans, Fauna One, Montserrat, Raleway, Playfair Display), then the
+  standard ones. The builder draws the posting in those typefaces, as the website will.
+- **A new template** starts with the usual headings (Job Responsibilities, Qualifications, What We Offer,
+  The Ideal Candidate) and a line or two under each to type over. Crewdesk says so under the builder until
+  they are replaced. **Start from: Lawn Care Technician – Weed Control & Fertilization** lays out a
+  complete example posting instead.
+- **Show the job title in bold above the posting** is ticked to begin with: the website prints the Job
+  title above what you built, as it always has. Untick it to place and style the title yourself with a
+  Title block.
+- **Under the posting** the website adds the line about the Apply Now button and the green **Apply Now!**
+  button itself, so there is no need to add them. A button of your own needs a link, and can go to one of
+  your own pages, such as /contact/.
+- **Pictures** are uploaded with the Image block and made web-sized as they upload. Give each a few words of
+  **Alternate text**. A picture at another website's address is left off the site.
+- A template written before the builder (opening words, sections and a closing line) opens in the builder
+  laid out the same way, ready to change.
 - **On the website** is the switch on each row. **On**: the job is listed on the website's Employment
   page (and on Crewdesk's own careers page) with Apply Now. **Off**: it comes off the site, and the
   template and its applicants stay here for the next time you hire for it.

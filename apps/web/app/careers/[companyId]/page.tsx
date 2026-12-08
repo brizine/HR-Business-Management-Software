@@ -1,16 +1,16 @@
 "use client";
 import { use, useEffect, useState } from "react";
-import { GENERAL_JOB_BUTTON, checkApplication, type FormAnswers, type FormDef, type FormSignature, type FormSignatures, type JobSectionShown } from "@crewdesk/shared";
+import { GENERAL_JOB_BUTTON, PAGE_DESIGN_CSS, checkApplication, type FormAnswers, type FormDef, type FormSignature, type FormSignatures } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { ErrorBox, formValues } from "@/components/ui";
-import { JobPosting } from "@/components/job-posting";
 import { FormView } from "@/components/visit-forms";
 import { phoneInput } from "@/lib/phone-input";
 
 interface PublicJob {
   id: string; title: string; department: string | null; location: string | null; description: string; payRange: string | null;
-  intro: string[]; sections: JobSectionShown[]; closing: string; application: FormDef; statement: string;
+  /** The posting as it was built in Hiring's builder, drawn by Crewdesk (its words cleaned there). */
+  html: string; application: FormDef; statement: string;
 }
 
 /** The job's employment application: who is applying, the template's questions, the statement and the signature. */
@@ -67,11 +67,13 @@ export default function Careers({ params }: { params: Promise<{ companyId: strin
 
   return (
     <div style={{ maxWidth: 760, margin: "0 auto", padding: "32px 16px" }}>
+      <style>{PAGE_DESIGN_CSS}</style>
       <h1>Careers at {data.company.name}</h1>
       <p className="muted">{data.jobs.length} open position{data.jobs.length === 1 ? "" : "s"}</p>
       {data.jobs.map((j) => (
         <div className="card" key={j.id}>
-          <JobPosting title={j.title} company={data.company.name} location={j.location} payRange={j.payRange} intro={j.intro} sections={j.sections} closing={j.closing} />
+          <h2>{j.title}</h2>
+          <div className="job-html" dangerouslySetInnerHTML={{ __html: j.html }} />
           {applied.includes(j.id) ? <p><strong>Thank you. We have received your application.</strong></p>
             : applyTo === j.id ? <Application job={j} onDone={() => done(j.id)} onCancel={() => setApplyTo(null)} />
             : <button className="btn primary" onClick={() => setApplyTo(j.id)}>Apply</button>}
