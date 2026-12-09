@@ -41,14 +41,16 @@ if (url.protocol !== "smtps:" && url.protocol !== "smtp:") fail(`SMTP_URL starts
 if (url.protocol === "smtps:" && port === 587) fail("smtps:// with port 587 won't work.", "Use smtp:// with port 587, or smtps:// with port 465.");
 if (url.protocol === "smtp:" && port === 465) fail("smtp:// with port 465 won't work.", "Use smtps:// with port 465, or smtp:// with port 587.");
 if (!user || !url.password) fail("SMTP_URL has no username or password.", "It should look like smtps://no-reply%40yourdomain.com:PASSWORD@SERVER:465 (the username is the full email address, with @ written as %40).");
-if (!user.includes("@")) console.warn(`⚠ The username "${user}" isn't a full email address. SiteGround mailboxes sign in with the whole address (written with %40 for @).\n`);
+const postmark = /(^|\.)postmarkapp\.com$/i.test(url.hostname);
+if (!user.includes("@") && !postmark) console.warn(`⚠ The username "${user}" isn't a full email address. SiteGround mailboxes sign in with the whole address (written with %40 for @).\n`);
 const fromAddress = /<([^>]+)>/.exec(from)?.[1] ?? from;
 if (/^["']|["']$/.test(from)) console.warn("⚠ EMAIL_FROM has quote marks around it. Enter it without quotes: Crewdesk <no-reply@yourdomain.com>\n");
 if (user.includes("@") && fromAddress.toLowerCase() !== user.toLowerCase()) {
   console.warn(`⚠ EMAIL_FROM (${fromAddress}) isn't the mailbox you sign in with (${user}). Many mail servers refuse that; use the same address.\n`);
 }
 
-const transport = nodemailer.createTransport(raw, { connectionTimeout: 15_000, greetingTimeout: 15_000 } as never);
+// The waits go in the address: given an address, the mail library reads its settings only from there.
+const transport = nodemailer.createTransport(`${raw}${raw.includes("?") ? "&" : "?"}connectionTimeout=15000&greetingTimeout=15000`);
 
 console.log(`Connecting to ${url.hostname}:${port}…`);
 try {

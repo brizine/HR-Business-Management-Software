@@ -108,9 +108,23 @@ export const sendingAddress = () => { const c = configuredFrom(); return (c.matc
 /** On every email this server sends, so one that finds its way back in (an office mailbox forwarding its mail here) is known as our own. */
 export const OWN_MAIL_HEADER = "X-Crewdesk-Mail";
 
+/**
+ * An SMTP address (SMTP_URL, SMTP_BULK_URL) with a short wait for the connection. The mail service has several
+ * network addresses (some IPv6) and the mail library picks one at random for each email; one the server can't reach
+ * was waited on for the library's default 2 minutes before the next was tried, so mail went out minutes late. Now
+ * it gives up on that one after 10 seconds. A connectionTimeout already in the address is kept.
+ */
+export function withConnectionTimeout(url: string, ms = 10_000): string {
+  const at = url.indexOf("?");
+  const base = at < 0 ? url : url.slice(0, at);
+  const params = new URLSearchParams(at < 0 ? "" : url.slice(at + 1));
+  if (!params.has("connectionTimeout")) params.set("connectionTimeout", String(ms));
+  return `${base}?${params.toString()}`;
+}
+
 /** Any SMTP provider (Postmark, SendGrid, SES, Mailgun, Google Workspace…) via SMTP_URL. */
 class SmtpEmail implements EmailTransport {
-  private transporter = nodemailer.createTransport(process.env.SMTP_URL);
+  private transporter = nodemailer.createTransport(withConnectionTimeout(process.env.SMTP_URL!));
   private bulkTransporter: ReturnType<typeof nodemailer.createTransport> | null = null;
   async send(msg: EmailMessage) {
     // Test-company sign-ins use ".invalid" addresses, which can never receive mail; don't try.
@@ -124,7 +138,7 @@ class SmtpEmail implements EmailTransport {
     if (bulk) {
       const setup = bulkEmailSetup();
       if (!setup.ok) throw new Error(setup.why);
-      if (process.env.SMTP_BULK_URL) transporter = this.bulkTransporter ??= nodemailer.createTransport(process.env.SMTP_BULK_URL);
+      if (process.env.SMTP_BULK_URL) transporter = this.bulkTransporter ??= nodemailer.createTransport(withConnectionTimeout(process.env.SMTP_BULK_URL));
       if (setup.stream) headers = { ...headers, "X-PM-Message-Stream": setup.stream };
     }
     await transporter.sendMail({ ...rest, headers, from, ...(cc?.length ? { cc: cc.filter((a) => !isUndeliverable(a)) } : {}), ...(bcc?.length ? { bcc: bcc.filter((a) => !isUndeliverable(a)) } : {}) });
