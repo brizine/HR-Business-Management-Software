@@ -3,6 +3,7 @@ import { and, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { customerName } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customerContacts, customers, emailLog } from "../db/schema";
+import { smtpSetting } from "./channels";
 
 /**
  * Email deliverability: is the sending domain set up so mail lands in inboxes (SPF, DKIM, DMARC),
@@ -36,8 +37,9 @@ export function sendingSetup() {
   const address = from.match(/<([^>]+)>/)?.[1] ?? from;
   const domain = address.includes("@") ? address.split("@")[1].trim().toLowerCase() : null;
   let host: string | null = null;
-  try { host = process.env.SMTP_URL ? new URL(process.env.SMTP_URL).hostname : null; } catch { host = null; }
-  return { configured: !!process.env.SMTP_URL, from: address || null, domain, host };
+  const smtp = smtpSetting("SMTP_URL");
+  try { host = smtp ? new URL(smtp).hostname : null; } catch { host = null; }
+  return { configured: !!smtp, from: address || null, domain, host };
 }
 
 // DKIM keys live at <selector>._domainkey.<domain>; the selector depends on the mail service.

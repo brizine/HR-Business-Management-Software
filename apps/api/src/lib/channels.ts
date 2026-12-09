@@ -95,8 +95,8 @@ export const isUndeliverable = (to: string) => /\.invalid>?\s*$/i.test(to.trim()
 const isPostmark = (url: string | undefined) => !!url && /postmarkapp\.com/i.test(url);
 export function bulkEmailSetup(env: Record<string, string | undefined> = process.env, what = "Prepay offers"): { ok: true; stream: string | null } | { ok: false; why: string } {
   const stream = env.EMAIL_BULK_STREAM?.trim() || null;
-  if (env.SMTP_BULK_URL) return { ok: true, stream };
-  if (isPostmark(env.SMTP_URL) && !stream) {
+  if (smtpSetting("SMTP_BULK_URL", env)) return { ok: true, stream };
+  if (isPostmark(smtpSetting("SMTP_URL", env) ?? undefined) && !stream) {
     return { ok: false, why: `${what} go out on Postmark's Broadcast stream, which isn't set up on the server yet (SMTP_BULK_URL, or EMAIL_BULK_STREAM)` };
   }
   return { ok: true, stream };
@@ -122,9 +122,31 @@ export function withConnectionTimeout(url: string, ms = 10_000): string {
   return `${base}?${params.toString()}`;
 }
 
+/**
+ * An SMTP setting's value, tidied: spaces and quote marks around it taken off, and the setting's own name taken off
+ * the front when it was typed into the value as well ("SMTP_BULK_URL=smtp://…", which the mail library can't read).
+ * Null when it isn't set.
+ */
+export function smtpSetting(name: "SMTP_URL" | "SMTP_BULK_URL", env: Record<string, string | undefined> = process.env): string | null {
+  const unquote = (v: string) => v.trim().replace(/^(["'])(.*)\1$/s, "$2").trim();
+  const v = unquote(unquote(env[name] ?? "").replace(new RegExp(`^(export\\s+)?${name}\\s*=\\s*`, "i"), ""));
+  return v || null;
+}
+
+/** Text from the mail service with any sign-in in an SMTP address hidden, so a password or token is never shown or kept. */
+export const hideSmtpSecrets = (text: string) => text.replace(/\b(smtps?:\/\/)[^\s@'"]*@/gi, "$1•••@");
+
+/** A mail connection for an SMTP setting, or a plain-words error naming the setting (never its value). */
+function smtpTransport(name: "SMTP_URL" | "SMTP_BULK_URL") {
+  const url = smtpSetting(name);
+  if (!url || !/^smtps?:\/\//i.test(url)) throw new Error(`${name} isn't an SMTP address: its value should start with smtp:// or smtps://. Check it in the server's environment variables.`);
+  return nodemailer.createTransport(withConnectionTimeout(url));
+}
+
 /** Any SMTP provider (Postmark, SendGrid, SES, Mailgun, Google Workspace…) via SMTP_URL. */
 class SmtpEmail implements EmailTransport {
-  private transporter = nodemailer.createTransport(withConnectionTimeout(process.env.SMTP_URL!));
+  // Made on first use, so a mistyped setting shows as a plain error on the email instead of stopping the server.
+  private transporter: ReturnType<typeof nodemailer.createTransport> | null = null;
   private bulkTransporter: ReturnType<typeof nodemailer.createTransport> | null = null;
   async send(msg: EmailMessage) {
     // Test-company sign-ins use ".invalid" addresses, which can never receive mail; don't try.
@@ -133,19 +155,26 @@ class SmtpEmail implements EmailTransport {
     const configured = configuredFrom();
     const address = configured.match(/<([^>]+)>/)?.[1] ?? configured;
     const from = fromName ? { name: fromName, address } : configured;
-    let transporter = this.transporter;
     let headers: Record<string, string> = { ...rest.headers, [OWN_MAIL_HEADER]: "1" };
-    if (bulk) {
-      const setup = bulkEmailSetup();
-      if (!setup.ok) throw new Error(setup.why);
-      if (process.env.SMTP_BULK_URL) transporter = this.bulkTransporter ??= nodemailer.createTransport(withConnectionTimeout(process.env.SMTP_BULK_URL));
-      if (setup.stream) headers = { ...headers, "X-PM-Message-Stream": setup.stream };
+    try {
+      let transporter = this.transporter ??= smtpTransport("SMTP_URL");
+      if (bulk) {
+        const setup = bulkEmailSetup();
+        if (!setup.ok) throw new Error(setup.why);
+        if (smtpSetting("SMTP_BULK_URL")) transporter = this.bulkTransporter ??= smtpTransport("SMTP_BULK_URL");
+        if (setup.stream) headers = { ...headers, "X-PM-Message-Stream": setup.stream };
+      }
+      await transporter.sendMail({ ...rest, headers, from, ...(cc?.length ? { cc: cc.filter((a) => !isUndeliverable(a)) } : {}), ...(bcc?.length ? { bcc: bcc.filter((a) => !isUndeliverable(a)) } : {}) });
+    } catch (e) {
+      // What goes back is shown on pages and kept with the email: never with a sign-in in it.
+      const err = e as Error & { code?: string; responseCode?: number };
+      const clean = Object.assign(new Error(hideSmtpSecrets(err?.message ?? String(e))), { code: err?.code, responseCode: err?.responseCode });
+      throw clean;
     }
-    await transporter.sendMail({ ...rest, headers, from, ...(cc?.length ? { cc: cc.filter((a) => !isUndeliverable(a)) } : {}), ...(bcc?.length ? { bcc: bcc.filter((a) => !isUndeliverable(a)) } : {}) });
   }
 }
 
-let email: EmailTransport | null = process.env.SMTP_URL ? new SmtpEmail() : null;
+let email: EmailTransport | null = smtpSetting("SMTP_URL") ? new SmtpEmail() : null;
 
 /** The tracking image's address for one logged email. */
 export const openPixelUrl = (logId: string) => `${PUBLIC_API_URL}/public/t/o/${logId}.gif`;

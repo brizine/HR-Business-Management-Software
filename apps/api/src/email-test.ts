@@ -7,11 +7,13 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import nodemailer from "nodemailer";
 import { loadSettings } from "./lib/settings-file";
+import { hideSmtpSecrets, smtpSetting } from "./lib/channels";
 
 loadSettings(resolve(dirname(fileURLToPath(import.meta.url)), ".."));
 
 const to = process.argv[2];
-const raw = process.env.SMTP_URL?.trim();
+// Spaces, quote marks and the setting's own name typed into its value are taken off, as when Crewdesk sends.
+const raw = smtpSetting("SMTP_URL");
 const from = process.env.EMAIL_FROM ?? "Crewdesk <no-reply@example.com>";
 
 function fail(message: string, hint?: string): never {
@@ -66,7 +68,7 @@ try {
   process.exit(0);
 } catch (err) {
   const e = err as NodeJS.ErrnoException & { responseCode?: number; response?: string; command?: string };
-  const detail = e.response ?? e.message;
+  const detail = hideSmtpSecrets(e.response ?? e.message);
   console.error(`  (${e.code ?? "error"}: ${detail})`);
   const all = `${e.code ?? ""} ${detail}`;
   if (e.code === "EAUTH") fail("The mailbox refused the username or password.", `Check the password for ${user} (Email → Accounts in the site where the mailbox lives lets you change it). Use letters and numbers only, or write symbols as %40 %3A %2F %23 %3F %25.`);
