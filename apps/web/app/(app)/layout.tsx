@@ -100,6 +100,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     .filter((i) => !i.min || (i.anyArea ? i.anyArea.some((a) => can(i.min!, a)) : can(i.min, i.area)))
     .filter((i) => i.gate !== "chemical" || !!me?.access?.chemicalTracking)
     .filter((i) => i.gate !== "texting" || !!me?.access?.texting)
+    .filter((i) => i.gate !== "sprayOriginal" || !!me?.access?.sprayOriginal)
     // Payroll admins reach Pay & Tax Forms from a button on the Payroll page.
     .filter((i) => !(i.href === "/tax-forms" && can("admin", "payroll")));
   /** The saved views this person pinned go under the page each belongs to (the waiting list, the dispatch board). */

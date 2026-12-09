@@ -161,6 +161,9 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
 - **Claude** on the Permissions page: choose whether each person may connect Claude to Crewdesk, and whether it
   may only look things up, also make changes they confirm, or also send to customers (each confirmed). Owners always
   can do all three. See [Claude](#claude) below.
+- **Original Spray Mix Calculator** on the Permissions page: tick **Can open the original Spray Mix Calculator** for
+  anyone who should still use the old calculator, with its own sheets and per-acre rates. The owner always can;
+  everyone else uses the Spray Mix Calculator built on Chemical Tracking.
 - **Settings → API** (admins): keys and webhooks for other software. See [API and Webhooks](#api-and-webhooks).
 
 ## Claude
@@ -3969,11 +3972,26 @@ Operations menu, the to-do button in the top bar, **+ New → To-do**, or the **
 
 ## Spray Mix Calculator
 
-Enter the tank size in gallons and tap **Update total** to see how much of each product to add.
-Admins choose which employees can edit products, rates and mixes; every change is logged under
-**Change history**.
-Editors can change the order of the products: drag a row up or down by its handle (⠿) at the left, on a
-computer or a phone, or focus the handle and use the up and down arrow keys. The new order is saved for everyone.
+**Field → Spray Mix Calculator** on the website, and the **Spray Mix** tab in the phone app. It works from Chemical
+Tracking's products and mixes, so the amounts in the tank come from the same rates techs record with.
+1. **What you're mixing:** one of your mixes (Chemical Tracking → Mixes), or **Products I pick** (tick the sprayed
+   products; one with more than one rate lets you pick which).
+2. **How it's sprayed:** each spray method (Truck 2 gal, Truck 1.5 gal, Backpack 1 gal, ZSpray). A mix starts on its
+   own method; any of them can be picked.
+3. **Gallons in the tank:** the ground it covers is worked out from the method (100 gal at 2 gal per 1,000 sq ft
+   covers 50,000 sq ft), and each product's amount from its rate per 1,000 sq ft (0.735 oz per 1,000 × 50 = 36.75 oz).
+   The tank size is remembered for each method on that computer or phone.
+- Each product shows its rate as it was typed ("2 pt per acre = 0.735 oz liquid per 1,000"), and a mix its notes.
+- **Rates are changed in Chemical Tracking → Products and Mixes** (admins and the people they add), not here.
+- Everyone can use it. The office's **Property Measure** shows the gallons of spray a lawn takes at any spray method.
+
+**The original Spray Mix Calculator** (Field → Original Spray Mix Calculator, and the **Original calculator** button
+on the phone's Spray Mix tab) is kept working as it was, with its own mix sheets and per-acre rates, for the owner
+and the people ticked **Can open the original Spray Mix Calculator** on the Permissions page. Its rates are separate
+from Chemical Tracking's and never reach a chemical record. Among the people who can open it, admins (and the people
+set to Admin in Original Spray Mix Calculator on the Permissions page) choose which employees can edit its products,
+rates and sheets; every change is logged under **Change history**. Editors can change the order of the products:
+drag a row up or down by its handle (⠿), or focus the handle and use the up and down arrow keys.
 
 ## Product Labels
 
@@ -4125,8 +4143,8 @@ Measure turf square footage from aerial photos, choosing photos taken in winter 
    double-click. Your measurements stay in place when you switch photos, so you can trace
    on one photo and check on another.
 5. **Total Area** is everything (plain, front and back areas, minus cut-outs) in square feet and acres, with
-   **Total Front Area** and **Total Back Area** below it, and the gallons of mix needed at any Spray Mix
-   sheet's rate.
+   **Total Front Area** and **Total Back Area** below it, and the gallons of spray it takes at any spray method
+   (Chemical Tracking → Application Methods).
 6. **Print** (top of the page) prints a one-page report: the photo with your outlines and sizes, the
    totals, the list of measurements, notes and the photo's source. **Export** saves the same thing as a
    **PDF report**, or the photo with outlines and totals as a **PNG** (best quality) or **JPEG** (smaller,

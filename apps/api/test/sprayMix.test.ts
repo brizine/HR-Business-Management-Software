@@ -1,4 +1,4 @@
-/** Spray Mix Calculator sheets: everyone views; admins + chosen employees edit; every change is logged. */
+/** The original Spray Mix Calculator's sheets: the owner and people ticked on the Permissions page view; admins + chosen employees edit; every change is logged. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { computeMix } from "@crewdesk/shared";
@@ -28,6 +28,8 @@ beforeAll(async () => {
     const e = await call("POST", "/employees", "owner", { firstName: who, lastName: "Sprayer", email: email(who), password: "password123" });
     ID[who] = e.body.id;
     T[who] = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: email(who), password: "password123" } })).json().token;
+    // The original calculator is for the owner and the people ticked for it on the Permissions page.
+    await call("PUT", `/permissions/${e.body.id}`, "owner", { areas: {}, sprayOriginal: true });
   }
   const other = await app.inject({
     method: "POST",

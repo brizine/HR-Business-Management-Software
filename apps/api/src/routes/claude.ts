@@ -111,7 +111,7 @@ export const claudeAppRoutes: FastifyPluginAsync = async (app) => {
     const a = await asked(req, req.query);
     const e = await me(req);
     const [co] = await db.select({ name: companies.name, testOf: companies.testOfCompanyId }).from(companies).where(eq(companies.id, e.companyId));
-    const access = { areas: req.user.areas ?? {}, managesPermissions: !!req.user.managesPermissions, claude: !!req.user.claude, claudeChanges: !!req.user.claudeChanges, claudeSends: !!req.user.claudeSends };
+    const access = { areas: req.user.areas ?? {}, managesPermissions: !!req.user.managesPermissions, claude: !!req.user.claude, claudeChanges: !!req.user.claudeChanges, claudeSends: !!req.user.claudeSends, sprayOriginal: !!req.user.sprayOriginal };
     const tools = toolsFor({ employee: e, access });
     const changes = changeToolsFor({ employee: e, access }, { asIfAllowed: true });
     return {

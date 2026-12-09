@@ -36,7 +36,7 @@ export const PERMISSION_AREAS = [
   },
   { key: "fleet", label: "Fleet & equipment", levels: { manager: "Add and edit assets, assign repair orders, set maintenance schedules" } },
   { key: "wiki", label: "Company wiki", levels: { manager: "See manager-level pages", admin: "See and edit admin-level pages, change who can see or edit pages" } },
-  { key: "spray", label: "Spray Mix Calculator", levels: { admin: "Edit every mix and choose who else can edit" } },
+  { key: "spray", label: "Original Spray Mix Calculator", levels: { admin: "Edit its mix sheets and choose who else can edit (once they can open it: the owner and people ticked below)" } },
   { key: "dashboard", label: "Dashboard", levels: { manager: "See the dashboard" } },
   { key: "company", label: "Company settings", levels: { owner: "Page layouts, job titles and departments, two-factor rules" } },
 ] as const satisfies readonly { key: string; label: string; max?: Role; levels: Partial<Record<Role, string>> }[];

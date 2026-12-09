@@ -8,7 +8,7 @@ import { Badge, ErrorBox, PageHead } from "@/components/ui";
 import { SettingsTabs } from "@/components/settings-tabs";
 
 type Area = { key: string; label: string; max?: Role; levels: Partial<Record<Role, string>> };
-type Person = { id: string; firstName: string; lastName: string; role: Role; title: string | null; areas: Record<string, Role>; managesPermissions: boolean; claude: boolean; claudeChanges: boolean; claudeSends?: boolean };
+type Person = { id: string; firstName: string; lastName: string; role: Role; title: string | null; areas: Record<string, Role>; managesPermissions: boolean; claude: boolean; claudeChanges: boolean; claudeSends?: boolean; sprayOriginal?: boolean };
 /** The Claude row's choice: off, look things up, or also make changes (each confirmed). */
 type ClaudeLevel = "off" | "look" | "change" | "send";
 const levelOf = (p: Pick<Person, "claude" | "claudeChanges" | "claudeSends">): ClaudeLevel => (!p.claude ? "off" : p.claudeSends ? "send" : p.claudeChanges ? "change" : "look");
@@ -41,11 +41,12 @@ function PersonEditor({ person, areas, roleAccess, onSaved }: { person: Person; 
   const [draft, setDraft] = useState<Record<string, Role | "">>({});
   const [perms, setPerms] = useState(person.managesPermissions);
   const [claude, setClaude] = useState<ClaudeLevel>(levelOf(person));
+  const [original, setOriginal] = useState(!!person.sprayOriginal);
   const [saved, setSaved] = useState(false);
   const { busy, error, run } = useAction();
   // Reset only when switching to another person (saving updates `person` too).
-  useEffect(() => { setDraft(Object.fromEntries(areas.map((a) => [a.key, person.areas[a.key] ?? ""]))); setPerms(person.managesPermissions); setClaude(levelOf(person)); setSaved(false); }, [person.id, areas]); // eslint-disable-line react-hooks/exhaustive-deps
-  const changed = areas.some((a) => (draft[a.key] ?? "") !== (person.areas[a.key] ?? "")) || perms !== person.managesPermissions || claude !== levelOf(person);
+  useEffect(() => { setDraft(Object.fromEntries(areas.map((a) => [a.key, person.areas[a.key] ?? ""]))); setPerms(person.managesPermissions); setClaude(levelOf(person)); setOriginal(!!person.sprayOriginal); setSaved(false); }, [person.id, areas]); // eslint-disable-line react-hooks/exhaustive-deps
+  const changed = areas.some((a) => (draft[a.key] ?? "") !== (person.areas[a.key] ?? "")) || perms !== person.managesPermissions || claude !== levelOf(person) || original !== !!person.sprayOriginal;
 
   return (
     <div className="card stack">
@@ -124,6 +125,18 @@ function PersonEditor({ person, areas, roleAccess, onSaved }: { person: Person; 
               </div>
             </td>
           </tr>
+          <tr className={original && person.role !== "owner" ? "perm-custom" : undefined}>
+            <th scope="row">Original Spray Mix Calculator</th>
+            <td>
+              <label className="check">
+                <input type="checkbox" checked={person.role === "owner" || original} disabled={locked} onChange={(e) => { setOriginal(e.target.checked); setSaved(false); }} />
+                Can open the original Spray Mix Calculator
+              </label>
+              <div className="muted" style={{ fontSize: 12 }}>
+                The calculator as it was, with its own mix sheets and per-acre rates (Field → Original Spray Mix Calculator, and a button on the phone&apos;s Spray Mix tab). Everyone uses the Spray Mix Calculator built on Chemical Tracking&apos;s rates.
+              </div>
+            </td>
+          </tr>
         </tbody>
       </table>
       <ErrorBox error={error} />
@@ -131,10 +144,10 @@ function PersonEditor({ person, areas, roleAccess, onSaved }: { person: Person; 
         <div className="row">
           <button className="btn primary" disabled={busy || !changed} onClick={() => run(async () => {
             const areasBody = Object.fromEntries(areas.map((a) => [a.key, draft[a.key] || null]));
-            onSaved(await api<Person>(`/permissions/${person.id}`, { method: "PUT", body: { areas: areasBody, claude: claude !== "off", claudeChanges: claude === "change" || claude === "send", claudeSends: claude === "send", ...(isOwner ? { managesPermissions: perms } : {}) } }));
+            onSaved(await api<Person>(`/permissions/${person.id}`, { method: "PUT", body: { areas: areasBody, claude: claude !== "off", claudeChanges: claude === "change" || claude === "send", claudeSends: claude === "send", sprayOriginal: original, ...(isOwner ? { managesPermissions: perms } : {}) } }));
             setSaved(true);
           })}>Save access</button>
-          {changed && <button className="btn" onClick={() => { setDraft(Object.fromEntries(areas.map((a) => [a.key, person.areas[a.key] ?? ""]))); setPerms(person.managesPermissions); setClaude(levelOf(person)); }}>Undo changes</button>}
+          {changed && <button className="btn" onClick={() => { setDraft(Object.fromEntries(areas.map((a) => [a.key, person.areas[a.key] ?? ""]))); setPerms(person.managesPermissions); setClaude(levelOf(person)); setOriginal(!!person.sprayOriginal); }}>Undo changes</button>}
           {saved && !changed && <span className="muted" role="status">Saved. It takes effect right away.</span>}
         </div>
       )}
@@ -149,7 +162,7 @@ export default function Permissions() {
   const data = useApi<{ areas: Area[]; people: Person[]; roleAccess: RoleAccess }>(allowed ? "/permissions" : null);
   const [selected, setSelected] = useState<string | null>(null);
   const people = data.data?.people ?? [];
-  const customCount = (p: Person) => Object.keys(p.areas).length + (p.managesPermissions && p.role !== "owner" ? 1 : 0) + (p.claude && p.role !== "owner" ? 1 : 0);
+  const customCount = (p: Person) => Object.keys(p.areas).length + (p.managesPermissions && p.role !== "owner" ? 1 : 0) + (p.claude && p.role !== "owner" ? 1 : 0) + (p.sprayOriginal && p.role !== "owner" ? 1 : 0);
   const [filters, setFilters] = useState(NO_FILTERS);
   const setFilter = (patch: Partial<typeof NO_FILTERS>) => setFilters((f) => ({ ...f, ...patch }));
   const filtering = Object.values(filters).some(Boolean);
@@ -163,7 +176,8 @@ export default function Permissions() {
       (filters.access === "custom" && p.role !== "owner" && customCount(p) > 0) ||
       (filters.access === "role" && p.role !== "owner" && customCount(p) === 0) ||
       (filters.access === "permissions" && (p.role === "owner" || p.managesPermissions)) ||
-      (filters.access === "claude" && (p.role === "owner" || p.claude))) &&
+      (filters.access === "claude" && (p.role === "owner" || p.claude)) ||
+      (filters.access === "sprayOriginal" && (p.role === "owner" || p.sprayOriginal))) &&
     (!filters.area || !!p.areas[filters.area]));
   const person = shown.find((p) => p.id === selected) ?? shown.find((p) => p.role !== "owner" && p.id !== me?.user.id) ?? shown[0];
 
@@ -197,6 +211,7 @@ export default function Permissions() {
               <option value="role">Same as their role</option>
               <option value="permissions">Can manage Permissions</option>
               <option value="claude">Can connect Claude</option>
+              <option value="sprayOriginal">Can open the original Spray Mix Calculator</option>
             </select>
           </label>
           <label>Custom access in

@@ -34,12 +34,17 @@ function describeSheet(before: Sheet, after: Partial<Sheet>) {
 }
 
 /**
- * Spray Mix Calculator sheets. Everyone can view them and calculate their own tank
- * (that happens on the device; nothing is saved). Only admins and the
- * employees an admin picks can change products, rates and sheets.
+ * The original Spray Mix Calculator's sheets, kept working as they were for the owner and the people ticked on the
+ * Permissions page: they calculate their own tank (that happens on the device; nothing is saved), and among them
+ * admins and the employees an admin picks change products, rates and sheets.
  */
 const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
+  // The original calculator, with its own sheets and per-acre rates: the owner, and people ticked on the Permissions
+  // page. Everyone else uses the Spray Mix Calculator built on Chemical Tracking's products (routes/tankCalculator).
+  app.addHook("preHandler", async (req) => {
+    if (!req.user.sprayOriginal) throw new HttpError(403, "The original Spray Mix Calculator is for the owner and the people ticked for it on the Permissions page");
+  });
 
   async function canEdit(req: FastifyRequest) {
     if (hasRole(roleIn(req, AREA), "admin")) return true;

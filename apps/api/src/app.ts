@@ -46,6 +46,7 @@ import fuelRoutes from "./routes/fuel";
 import calendarRoutes from "./routes/calendar";
 import publicCompanyRoutes from "./routes/publicCompany";
 import sprayMixRoutes from "./routes/sprayMix";
+import tankCalculatorRoutes from "./routes/tankCalculator";
 import measurementRoutes from "./routes/measurements";
 import customerRoutes from "./routes/customers";
 import customerMessageRoutes from "./routes/customerMessages";
@@ -203,6 +204,7 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(publicWebsiteRoutes, { prefix: "/public/website" });
   await app.register(websiteRoutes, { prefix: "/website" });
   await app.register(sprayMixRoutes, { prefix: "/spray-mixes" });
+  await app.register(tankCalculatorRoutes, { prefix: "/tank-calculator" });
   await app.register(measurementRoutes, { prefix: "/measurements" });
   await app.register(customerRoutes, { prefix: "/customers" });
   await app.register(customerMessageRoutes, { prefix: "/customer-messages" });

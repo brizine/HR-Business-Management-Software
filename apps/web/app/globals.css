@@ -3585,3 +3585,12 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 @media (max-width: 900px) { .rate-line { grid-template-columns: minmax(0, 1fr); } }
 .n-helper { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; padding: 10px; border: 1px dashed var(--border); border-radius: 8px; }
 .n-helper label { width: 140px; }
+
+/* The Spray Mix Calculator (Chemical Tracking's products). Its two boxes are page-layout boxes, stacked like the rest. */
+.tank-label { font-size: 12px; color: var(--muted); font-weight: 500; }
+.tank-methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.tank-method { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface, transparent); color: inherit; cursor: pointer; }
+.tank-method span { font-size: 12px; color: var(--muted); }
+.tank-method.on { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.tank-amount { text-align: right; font-size: 18px; font-weight: 700; white-space: nowrap; }
+.tank-amount span { font-size: 12px; font-weight: 500; color: var(--muted); }

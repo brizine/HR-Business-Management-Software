@@ -44,6 +44,8 @@ export interface AuthUser {
   claudeChanges?: boolean;
   /** Loaded per request: may Claude also send to customers for them (after they confirm)? (Owners always.) */
   claudeSends?: boolean;
+  /** Loaded per request: may this person open the original Spray Mix Calculator (its own sheets)? (Owners always.) */
+  sprayOriginal?: boolean;
 }
 
 declare module "@fastify/jwt" {
@@ -120,7 +122,7 @@ export async function verifyToken(req: FastifyRequest, allowed: TokenPurpose[]) 
 }
 
 /** Per-person grants on the Permissions page that are yes/no switches, not levels in an area. */
-export const SWITCH_GRANTS = ["permissions", "claude"] as const;
+export const SWITCH_GRANTS = ["permissions", "claude", "sprayOriginal"] as const;
 
 /**
  * What a person can do: access by area that differs from their role (their role's settings in the
@@ -138,6 +140,8 @@ export async function accessOf(row: Pick<EmployeeRow, "id" | "companyId" | "role
     // The Claude switch's level: "employee" looks things up; "manager" also makes changes they confirm; "admin" also sends to customers.
     claudeChanges: row.role === "owner" || grants.some((g) => g.area === "claude" && (g.level === "manager" || g.level === "admin")),
     claudeSends: row.role === "owner" || grants.some((g) => g.area === "claude" && g.level === "admin"),
+    // The original Spray Mix Calculator (its own sheets and per-acre rates): owners, and people ticked on the Permissions page.
+    sprayOriginal: row.role === "owner" || grants.some((g) => g.area === "sprayOriginal"),
   };
 }
 

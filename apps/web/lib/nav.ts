@@ -13,7 +13,7 @@ export const SIDES: { key: Side; label: string }[] = [{ key: "operations", label
 /** `also`: pages under this item without a menu entry of their own (it stays highlighted on them). */
 /** `pin`: a saved view this person pinned to their own menu (it sits under the page it belongs to). */
 /** `anyArea`: shown to someone with the role in any one of these areas (in place of `area`). */
-export type NavItem = { href: string; label: string; min?: Role; area?: PermissionArea; anyArea?: PermissionArea[]; gate?: "chemical" | "texting"; badge?: string; also?: string[]; pin?: boolean };
+export type NavItem = { href: string; label: string; min?: Role; area?: PermissionArea; anyArea?: PermissionArea[]; gate?: "chemical" | "texting" | "sprayOriginal"; badge?: string; also?: string[]; pin?: boolean };
 export type NavGroup = { key: string; label: string; icon: string; items: NavItem[] };
 
 export const NAV: Record<Side, NavGroup[]> = {
@@ -81,6 +81,8 @@ export const NAV: Record<Side, NavGroup[]> = {
       items: [
         { href: "/measure", label: "Property Measure" },
         { href: "/spray-mix", label: "Spray Mix Calculator" },
+        // The calculator as it was (its own sheets): the owner and people ticked on the Permissions page.
+        { href: "/spray-mix/original", label: "Original Spray Mix Calculator", gate: "sprayOriginal" },
         { href: "/product-labels", label: "Product Labels" },
       ],
     },

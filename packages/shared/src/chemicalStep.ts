@@ -48,3 +48,12 @@ export function methodsFor<M extends { id: string; galPer1000: number | null }>(
   const main = methods.filter((m) => (m.galPer1000 != null) === wet);
   return main.length ? { main, other: methods.filter((m) => !main.includes(m)) } : { main: methods, other: [] as M[] };
 }
+
+/**
+ * The Spray Mix Calculator: how much ground a tank covers at a spray method's gallons per 1,000 sq ft, and the
+ * product each needs for it at its rate per 1,000 sq ft (the same rate techs record with). A 100 gal tank at
+ * 2 gal per 1,000 covers 50,000 sq ft; at 0.735 oz per 1,000 that's 36.75 oz.
+ */
+export const tankCoversSqFt = (tankGallons: number, galPer1000: number | null | undefined) =>
+  galPer1000 && galPer1000 > 0 && Number.isFinite(tankGallons) && tankGallons > 0 ? (tankGallons / galPer1000) * 1000 : null;
+export const productForTank = (ratePer1000: number, coveredSqFt: number) => (ratePer1000 * coveredSqFt) / 1000;

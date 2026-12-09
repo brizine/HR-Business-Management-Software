@@ -137,7 +137,8 @@ export default function MeasurePage() {
   const [search, setSearch] = useState("");
   const [listQuery, setListQuery] = useState("");
   const list = useApi<ListRow[]>(`/measurements${listQuery ? `?q=${encodeURIComponent(listQuery)}` : ""}`);
-  const mixes = useApi<{ sheets: { id: string; name: string; gallonsPerAcre: number }[] }>("/spray-mixes");
+  // Spray methods (Chemical Tracking): gallons of spray per 1,000 sq ft.
+  const mixes = useApi<{ methods: { id: string; name: string; galPer1000: number | null }[] }>("/tank-calculator");
   const [sheetId, setSheetId] = useState("");
   const action = useAction();
   const finder = useAction();
@@ -370,7 +371,8 @@ export default function MeasurePage() {
     if (reopened) rows.splice(Math.min(reopened.index, rows.length), 0, { shape: reopened.original, reopened: true });
     return rows;
   }, [shapes, reopened]);
-  const sheet = mixes.data?.sheets.find((s) => s.id === sheetId) ?? mixes.data?.sheets[0];
+  const sprayMethods = (mixes.data?.methods ?? []).filter((m) => m.galPer1000 != null);
+  const sheet = sprayMethods.find((s) => s.id === sheetId) ?? sprayMethods[0];
 
   // Address search
   /** Find with what was typed (an address, a maps link or "lat, lng"). */
@@ -622,11 +624,11 @@ export default function MeasurePage() {
               ))}
             </div>
             {totals.lineFt > 0 && <div>Lines: <strong>{formatFeet(totals.lineFt)}</strong></div>}
-            {!!mixes.data?.sheets.length && totals.netSqFt > 0 && (
+            {sprayMethods.length > 0 && totals.netSqFt > 0 && (
               <div className="muted" style={{ fontSize: 14 }}>
-                Spray: about <strong>{(totals.acres * (sheet?.gallonsPerAcre ?? 0)).toFixed(1)} gal</strong> at{" "}
-                <select value={sheet?.id} onChange={(e) => setSheetId(e.target.value)} style={{ width: "auto", display: "inline-block", padding: "2px 4px" }} aria-label="Spray mix sheet">
-                  {mixes.data.sheets.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.gallonsPerAcre} gal/acre)</option>)}
+                Spray: about <strong>{((totals.netSqFt / 1000) * (sheet?.galPer1000 ?? 0)).toFixed(1)} gal</strong> at{" "}
+                <select value={sheet?.id} onChange={(e) => setSheetId(e.target.value)} style={{ width: "auto", display: "inline-block", padding: "2px 4px" }} aria-label="Spray method">
+                  {sprayMethods.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.galPer1000} gal/1,000 sq ft)</option>)}
                 </select>
               </div>
             )}

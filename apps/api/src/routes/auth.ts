@@ -415,7 +415,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const [company] = await db.select().from(companies).where(eq(companies.id, user.companyId));
     // Access by area (Permissions page), so the website and app show only what this person can use.
     // Not for every signed-in person: the storage key, and the accounting connection (and its encrypted key).
-    return { user: publicEmployee(user), company: publicCompany(company), access: { areas: req.user.areas ?? {}, managesPermissions: !!req.user.managesPermissions, claude: !!req.user.claude, claudeChanges: !!req.user.claudeChanges, claudeSends: !!req.user.claudeSends, chemicalTracking: await hasChemicalAccess(req), texting: await hasTextingAccess(req) } };
+    return { user: publicEmployee(user), company: publicCompany(company), access: { areas: req.user.areas ?? {}, managesPermissions: !!req.user.managesPermissions, claude: !!req.user.claude, claudeChanges: !!req.user.claudeChanges, claudeSends: !!req.user.claudeSends, sprayOriginal: !!req.user.sprayOriginal, chemicalTracking: await hasChemicalAccess(req), texting: await hasTextingAccess(req) } };
   });
 
   /** What the Security settings page shows. */

@@ -27,6 +27,8 @@ const updateSchema = z.object({
   claudeChanges: z.boolean().optional(),
   /** And send to customers (estimates, invoices, texts, emails), each confirmed first? (Needs claudeChanges.) */
   claudeSends: z.boolean().optional(),
+  /** May this person open the original Spray Mix Calculator (its own sheets and per-acre rates)? */
+  sprayOriginal: z.boolean().optional(),
 });
 
 async function roleAccessOf(companyId: string): Promise<RoleAccess> {
@@ -63,6 +65,7 @@ async function listFor(companyId: string) {
           claude: e.role === "owner" || mine.some((g) => g.area === "claude"),
           claudeChanges: e.role === "owner" || mine.some((g) => g.area === "claude" && (g.level === "manager" || g.level === "admin")),
           claudeSends: e.role === "owner" || mine.some((g) => g.area === "claude" && g.level === "admin"),
+          sprayOriginal: e.role === "owner" || mine.some((g) => g.area === "sprayOriginal"),
         };
       }),
   };
@@ -120,9 +123,10 @@ const routes: FastifyPluginAsync = async (app) => {
     const keepClaude = body.claude ?? hadClaude;
     const claudeChanges = keepClaude && (body.claudeChanges ?? current.some((g) => g.area === "claude" && (g.level === "manager" || g.level === "admin")));
     const claudeSends = claudeChanges && (body.claudeSends ?? current.some((g) => g.area === "claude" && g.level === "admin"));
+    const keepOriginal = body.sprayOriginal ?? current.some((g) => g.area === "sprayOriginal");
     await db.transaction(async (tx) => {
       await tx.delete(employeePermissions).where(eq(employeePermissions.employeeId, target.id));
-      const values = [...rows, ...(keepPerms ? [{ area: "permissions", level: "admin" as Role }] : []), ...(keepClaude ? [{ area: "claude", level: (claudeSends ? "admin" : claudeChanges ? "manager" : "employee") as Role }] : [])];
+      const values = [...rows, ...(keepPerms ? [{ area: "permissions", level: "admin" as Role }] : []), ...(keepClaude ? [{ area: "claude", level: (claudeSends ? "admin" : claudeChanges ? "manager" : "employee") as Role }] : []), ...(keepOriginal ? [{ area: "sprayOriginal", level: "employee" as Role }] : [])];
       if (values.length) await tx.insert(employeePermissions).values(values.map((v) => ({ ...v, companyId: req.user.companyId, employeeId: target.id })));
     });
     // Claude taken away: their connections end now (they'd stop working anyway).
