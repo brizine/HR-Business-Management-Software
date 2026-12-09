@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import "leaflet/dist/leaflet.css";
-import type { MeasureShape, MeasureZone } from "@crewdesk/shared";
+import { CROP_HEIGHT, cropOf, cropSize, type MeasureShape, type MeasureZone } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { OK_LEAF_OFF, STREET_MAP, sourceLayer, type ImageryLayer } from "@/lib/imagery";
@@ -31,40 +31,68 @@ const n = (v: number) => Math.round(v).toLocaleString("en-US");
 /**
  * A still picture of a saved measurement: the photo it was traced on, with its outlines. It can't be dragged or zoomed,
  * unless `moves` is set (the lawn picture a tech opens on a phone, to pinch in on a bed or a gate).
+ * Without a `height`, the picture is cropped to the measured area with a little room around it: the box takes the
+ * area's shape (narrower for a long, thin yard) and the photo fills it.
  * `sources` are the aerial photos to pick from when the page has no session to ask for them.
  */
-export function MeasurePicture({ m, height = 240, sources, moves = false }: { m: Measurement; height?: number | string; sources?: ImagerySources; moves?: boolean }) {
+export function MeasurePicture({ m, height, sources, moves = false }: { m: Measurement; height?: number | string; sources?: ImagerySources; moves?: boolean }) {
+  const wrap = useRef<HTMLDivElement>(null);
   const el = useRef<HTMLDivElement>(null);
+  const map = useRef<import("leaflet").Map | null>(null);
   const imagery = useApi<ImageryList>(sources ? null : "/measurements/imagery");
   // The photo it was traced on when that's still offered, else the newest leaf-off one.
   const layer: ImageryLayer = (() => {
     const all = (sources ?? imagery.data?.sources ?? []).map(sourceLayer);
     return all.find((l) => `${l.label} (${l.detail})` === m.imagery) ?? (m.imagery?.startsWith(STREET_MAP.label) ? STREET_MAP : all.find((l) => l.leafOff) ?? all[0] ?? OK_LEAF_OFF);
   })();
+  const crop = height == null && !moves ? cropOf(m.shapes) : null;
+  // How wide the space for the picture is, so the cropped box can take the area's shape within it.
+  const [avail, setAvail] = useState(0);
+  useEffect(() => {
+    if (!crop || !wrap.current) return;
+    const ro = new ResizeObserver(([e]) => setAvail(Math.round(e.contentRect.width)));
+    ro.observe(wrap.current);
+    return () => ro.disconnect();
+  }, [!!crop]); // eslint-disable-line react-hooks/exhaustive-deps
+  const size = crop && avail > 0 ? cropSize(crop.aspect, avail) : null;
+
+  /** Frames the picture: the cropped area exactly, or (when it moves) the outlines with some room. */
+  const frame = (L: typeof import("leaflet"), mp: import("leaflet").Map) => {
+    if (crop) { mp.fitBounds(L.latLngBounds([crop.south, crop.west], [crop.north, crop.east]), { padding: [0, 0], maxZoom: 22 }); return; }
+    const pts = (m.shapes ?? []).flatMap((s) => s.points.map((p) => [p[0], p[1]] as [number, number]));
+    if (pts.length > 1) mp.fitBounds(L.latLngBounds(pts), { padding: [18, 18], maxZoom: 21 });
+    else mp.setView([m.pinLat ?? m.lat, m.pinLng ?? m.lng], Math.min(m.zoom, 20));
+  };
   useEffect(() => {
     if (!el.current) return;
-    let map: import("leaflet").Map | undefined;
     let cancelled = false;
     import("leaflet").then((L) => {
       if (cancelled || !el.current) return;
-      map = L.map(el.current, { zoomControl: moves, attributionControl: true, dragging: moves, scrollWheelZoom: moves, doubleClickZoom: moves, boxZoom: false, keyboard: moves, touchZoom: moves, zoomSnap: 0.25 });
+      // A cropped picture zooms to any level (not in quarter steps) so the area fills it.
+      const mp = L.map(el.current, { zoomControl: moves, attributionControl: true, dragging: moves, scrollWheelZoom: moves, doubleClickZoom: moves, boxZoom: false, keyboard: moves, touchZoom: moves, zoomSnap: crop ? 0 : 0.25 });
       (layer.kind === "wms"
         ? L.tileLayer.wms(layer.url, { layers: layer.layers, format: "image/jpeg", transparent: false, maxZoom: 22, attribution: layer.attribution })
-        : L.tileLayer(layer.url, { maxZoom: 22, maxNativeZoom: layer.maxNativeZoom, attribution: layer.attribution })).addTo(map);
-      const pts: [number, number][] = [];
+        : L.tileLayer(layer.url, { maxZoom: 22, maxNativeZoom: layer.maxNativeZoom, attribution: layer.attribution })).addTo(mp);
       for (const s of m.shapes ?? []) {
         const ll = s.points.map((p) => [p[0], p[1]] as [number, number]);
-        pts.push(...ll);
-        if (s.kind === "line") L.polyline(ll, { color: colorOf(s), weight: 3 }).addTo(map);
-        else L.polygon(ll, { color: colorOf(s), weight: 2, fillOpacity: s.kind === "cut" ? 0.35 : 0.25 }).addTo(map);
+        if (s.kind === "line") L.polyline(ll, { color: colorOf(s), weight: 3 }).addTo(mp);
+        else L.polygon(ll, { color: colorOf(s), weight: 2, fillOpacity: s.kind === "cut" ? 0.35 : 0.25 }).addTo(mp);
       }
-      if (pts.length > 1) map.fitBounds(L.latLngBounds(pts), { padding: [18, 18], maxZoom: 21 });
-      else map.setView([m.pinLat ?? m.lat, m.pinLng ?? m.lng], Math.min(m.zoom, 20));
+      frame(L, mp);
+      map.current = mp;
     });
-    return () => { cancelled = true; map?.remove(); };
+    return () => { cancelled = true; map.current?.remove(); map.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [m.id, m.updatedAt, layer.key]);
-  return <div ref={el} className="prop-image-map" style={{ height }} role="img" aria-label={`Aerial photo of ${m.name} with its measured areas`} />;
+  // The box changed size (the page was resized, or its width was just measured): fit the area to it again.
+  useEffect(() => {
+    const mp = map.current;
+    if (!mp || !size) return;
+    import("leaflet").then((L) => { if (map.current !== mp) return; mp.invalidateSize(false); frame(L, mp); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [size?.width, size?.height]);
+  const box = <div ref={el} className="prop-image-map" style={crop ? { width: size?.width ?? "100%", height: size?.height ?? CROP_HEIGHT.min } : { height: height ?? 240 }} role="img" aria-label={`Aerial photo of ${m.name} with its measured areas`} data-cropped={crop ? "" : undefined} />;
+  return crop ? <div ref={wrap} className="prop-image-wrap">{box}</div> : box;
 }
 
 /** What a measurement would put in the property's sizes. */

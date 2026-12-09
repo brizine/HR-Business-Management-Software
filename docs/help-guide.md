@@ -869,7 +869,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
 
     Changing the property's other details never moves the pin.
   - **Property Measurement Image:** the property's saved Property Measure, shown as a picture (the aerial
-    photo with the measured areas drawn on it). It folds to its heading like the pin location, and says there
+    photo with the measured areas drawn on it). The picture is cropped to the measured area with a little room
+    around it (about 8% of its longer side), so it shows the lawn, not the neighbours: it takes the area's
+    own shape, so a long, narrow yard gets a tall, narrow picture and a wide one a short, wide picture (between
+    160 and 440 pixels tall, and at least 240 wide). It folds to its heading like the pin location, and says there
     whether an image has been added. Click **Add image**, find the drawing (the ones for this address come up
     first) and click it. Its sizes go straight into Front Lawn ft, Back Lawn ft and Total ft, and anything
     measured that was marked neither front nor back goes into Other ft. You can still change any of them by hand
