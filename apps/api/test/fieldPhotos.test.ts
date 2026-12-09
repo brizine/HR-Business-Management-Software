@@ -8,6 +8,7 @@ import type { FastifyInstance } from "fastify";
 import { sql } from "drizzle-orm";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
+import { resetImageryCache } from "../src/lib/imagery";
 
 let app: FastifyInstance;
 const suffix = Date.now();
@@ -32,6 +33,8 @@ function photo(name: string, fields: Record<string, string> = {}, type = "image/
 const upload = (who: string, visitId: string, name: string, fields?: Record<string, string>) => { const p = photo(name, fields); return call("POST", `/visits/${visitId}/files`, who, p.payload, p.headers); };
 
 beforeAll(async () => {
+  // The aerial photo list as if just read from OKMaps, so the lawn picture never waits on the state's map server.
+  resetImageryCache({ at: Date.now(), error: null, found: { leafOff: [{ year: 2025, layer: "ogi:Aerial2025_Composite" }], naip: [{ year: 2025, layer: "ogi:NAIP2025_Statewide_Composite" }] } });
   app = await buildApp({ logger: false });
   const s = (await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Field Co", firstName: "Pat", lastName: "Owner", email: email("owner"), password: "password123" } })).json();
   T.owner = s.token;
