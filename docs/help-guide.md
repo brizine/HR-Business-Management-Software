@@ -4004,7 +4004,7 @@ Tracking's products and mixes, so the amounts in the tank come from the same rat
 - Each product shows the rate in use as it was typed ("2 pt per acre = 0.735 oz liquid per 1,000"), and a mix its
   notes. With more than one product, every other row is shaded yellow (also when printed), as on the original
   calculator.
-- **Print** prints only the bottom box (the products, their rates and the amounts in the tank), headed with the mix
+- **Print** (top right of the bottom box) prints only that box (the products, their rates and the amounts in the tank), headed with the mix
   (or "Products picked"), the spray method and the date.
 - **Saved rates are changed in Chemical Tracking → Products and Mixes** (admins and the people they add), not here.
 - Everyone can use it. The office's **Property Measure** shows the gallons of spray a lawn takes at any spray method.

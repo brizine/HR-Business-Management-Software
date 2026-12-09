@@ -3610,6 +3610,7 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 @media print { .tank-rates { display: none; } }
 /* Print prints only the box with the products and amounts, with a line saying what it is. */
 .tank-print-head { display: none; }
+.tank-result-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 @media print {
   body.printing-tank * { visibility: hidden; }
   body.printing-tank .tank-result, body.printing-tank .tank-result * { visibility: visible; }

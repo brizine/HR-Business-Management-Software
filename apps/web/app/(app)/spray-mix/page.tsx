@@ -96,7 +96,6 @@ export default function SprayMix() {
   return (
     <>
       <PageHead title="Spray Mix Calculator" sub="Pick what you're mixing, how it's sprayed, the gallons in the tank and the rate for each product. Rates come from Chemical Tracking, the same ones techs record with, or type one for this tank.">
-        <button className="btn noprint" onClick={printResult} title="Print the box with the products and amounts">Print</button>
         <Link className="btn noprint" href="/product-labels">Product labels</Link>
         {data.canOpenOriginal && <Link className="btn noprint" href="/spray-mix/original">Original calculator</Link>}
       </PageHead>
@@ -176,7 +175,11 @@ export default function SprayMix() {
           <div className="card stack tank-result" aria-live="polite">
             {/* On paper only: what this sheet is for. */}
             <p className="tank-print-head">Spray Mix · {mix ? mix.name : "Products picked"} · {method?.name ?? ""} · {new Date().toLocaleDateString("en-US")}</p>
-            <h2 style={{ margin: 0 }}>{covers != null ? `${formatEntered(gallons)} gal covers ${Math.round(covers).toLocaleString("en-US")} sq ft` : "Enter the gallons in the tank"}</h2>
+            {/* Print sits in this box's top right corner: it prints just this box. */}
+            <div className="tank-result-head">
+              <h2 style={{ margin: 0 }}>{covers != null ? `${formatEntered(gallons)} gal covers ${Math.round(covers).toLocaleString("en-US")} sq ft` : "Enter the gallons in the tank"}</h2>
+              <button type="button" className="btn noprint" onClick={printResult} title="Print this box: the products, their rates and the amounts in the tank">Print</button>
+            </div>
             {covers != null && <p className="muted" style={{ margin: 0 }}>{(covers / 43_560).toFixed(2)} acres at {method?.galPer1000} gal per 1,000 sq ft ({method?.name})</p>}
             {rows.length ? (
               <div className="tablewrap">
