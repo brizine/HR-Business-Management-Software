@@ -2880,11 +2880,13 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
       prepayments, **Payment Methods** with **Pay automatically**, what pays for each property, and every payment
       with its receipt. An open invoice keeps the menu, with **All invoices** to go back.
     - **Account:** who is signed in and **Sign out**, **Your Details** (cell phone, other phone, email, billing
-      address), **Gate, Pets and Access** for each property and, when you ask about offers by text, **Text
+      address), **Service Address** in its own box (a drop-down of their addresses when they have more than one)
+      with **Gate, Pets and Access** for the address picked, and, when you ask about offers by text, **Text
       Messages**.
   - **Your next service** is at the top of the home page: the day when it's scheduled ("Tue, Dec 15"), or roughly
     when ("Around Mar to Apr") while it's still waiting for a day, with what it is and the address.
-  - **Services** (the second menu) lists each property they're on: **Coming up** (scheduled visits with their day,
+  - **Services** (the second menu) shows one property at a time; with more than one, a **Service address** drop-down
+    at the top picks which (a link to the page with `?property=` and the property's id opens on that one). For it: **Coming up** (scheduled visits with their day,
     then ones still to be scheduled with their months), their **program** with every round (Done and the date,
     Scheduled for a day, Coming up around its months, Not done, Skipped, or Next season), and **Services done**.
     A round of their program that's still waiting for a day is said once, in the program's list, not again under
@@ -2958,8 +2960,9 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
       page tells them you'll call or text, and Reply says it can't be answered by email.
     - A tenant can write too. Staff looking through **View as customer** can read the messages but not send one.
       A customer can send five in a day; after that they're asked to call.
-  - **Gate, Pets and Access** (on Account, one box for each property they're on): the customer keeps the **gate
-    code**, their **pets** and **anything else we should know to get in** right themselves. Whoever pays for the
+  - **Gate, Pets and Access** (on Account, below **Service Address**: for the address picked in its drop-down): the
+    customer keeps the **gate code**, their **pets** and their **Access Notes** (anything else we should know to get
+    in) right themselves. Whoever pays for the
     property can change them, and so can a resident (a tenant) for where they live. They're the property's own
     Gate Code, Pets and Access Notes, so the crew sees the change on the stop in the phone app and on the route
     sheet straight away. A note on the customer's timeline says what changed, from what to what, and Customers &

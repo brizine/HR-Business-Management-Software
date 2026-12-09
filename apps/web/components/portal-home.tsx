@@ -310,10 +310,35 @@ function AccountView({ me, reload }: { me: Me; reload: () => void }) {
         <section key={cust.id} className="pt-section">
           {many && <h2 className="pt-h2 pt-address">{cust.name} · account #{cust.number}</h2>}
           <Details cust={cust} staff={staff} byText={!!me.viewer.phone} onSaved={reload} />
-          {cust.properties.map((p) => <AccessCard key={p.id} p={p} staff={staff} onSaved={reload} />)}
+          {cust.properties.length > 0 && <ServiceAddress cust={cust} staff={staff} onSaved={reload} />}
           {me.texts?.askOffers && cust.textOffers && (cust.textOffers.number || cust.textOffers.on) && <TextOffers cust={cust} wording={me.texts.offersWording} staff={staff} onSaved={reload} />}
         </section>
       ))}
+    </>
+  );
+}
+
+/**
+ * The service address in its own box: with more than one, a drop-down picks which, and its Gate, Pets and Access
+ * shows below it.
+ */
+function ServiceAddress({ cust, staff, onSaved }: { cust: Cust; staff: boolean; onSaved: () => void }) {
+  const [id, setId] = useState(cust.properties[0]?.id ?? "");
+  const p = cust.properties.find((x) => x.id === id) ?? cust.properties[0];
+  const many = cust.properties.length > 1;
+  return (
+    <>
+      <div className="pt-card" data-service-address={cust.id}>
+        <h2 className="pt-h2" style={{ margin: "0 0 8px" }}>{many ? "Service Addresses" : "Service Address"}</h2>
+        {many ? (
+          <label className="pt-field" style={{ margin: 0 }}>Choose an address to see its gate, pets and access
+            <select value={p.id} onChange={(e) => setId(e.target.value)}>
+              {cust.properties.map((x) => <option key={x.id} value={x.id}>{x.address}</option>)}
+            </select>
+          </label>
+        ) : <p style={{ margin: 0 }}>{p.address}</p>}
+      </div>
+      <AccessCard key={p.id} p={p} staff={staff} onSaved={onSaved} />
     </>
   );
 }
@@ -347,7 +372,7 @@ function AccessCard({ p, staff, onSaved }: { p: Cust["properties"][number]; staf
         }}>
           <label className="pt-field">Gate code<input value={f.gateCode} maxLength={60} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => setF({ ...f, gateCode: e.target.value })} placeholder="Leave blank if there isn't one" /></label>
           <label className="pt-field">Pets<input value={f.pets} maxLength={200} autoComplete="off" onChange={(e) => setF({ ...f, pets: e.target.value })} placeholder="Two dogs in the back yard" /></label>
-          <label className="pt-field">Anything else we should know to get in
+          <label className="pt-field">Access Notes <span className="pt-muted small">(anything else we should know to get in)</span>
             <textarea rows={3} maxLength={2000} value={f.accessNotes} onChange={(e) => setF({ ...f, accessNotes: e.target.value })} placeholder="The side gate sticks. Please latch it when you leave." />
           </label>
           <div className="pt-actions"><button className="pt-btn primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button><button type="button" className="pt-btn" onClick={() => setEditing(false)}>Cancel</button></div>
@@ -357,7 +382,7 @@ function AccessCard({ p, staff, onSaved }: { p: Cust["properties"][number]; staf
         <dl className="pt-facts">
           <dt>Gate code</dt><dd>{a.gateCode ?? <span className="pt-muted">None on file</span>}</dd>
           <dt>Pets</dt><dd>{a.pets ?? <span className="pt-muted">None on file</span>}</dd>
-          <dt>Getting in</dt><dd style={{ whiteSpace: "pre-wrap" }}>{a.accessNotes ?? <span className="pt-muted">Nothing on file</span>}</dd>
+          <dt>Access Notes</dt><dd style={{ whiteSpace: "pre-wrap" }}>{a.accessNotes ?? <span className="pt-muted">Nothing on file</span>}</dd>
         </dl>
       )}
       {saved && !editing && <p className="pt-note" role="status">Saved. Our technician will see it at your next visit.</p>}
@@ -555,7 +580,6 @@ function Details({ cust, staff, byText, onSaved }: { cust: Me["customers"][numbe
           <dt>Cell Phone</dt><dd>{cust.phone ? formatPhone(cust.phone) : "—"}</dd>
           <dt>Other Phone</dt><dd>{cust.altPhone ? formatPhone(cust.altPhone) : "—"}</dd>
           <dt>Billing address</dt><dd>{addr || "Same as your service address"}</dd>
-          {cust.properties.length > 0 && <><dt>{cust.properties.length === 1 ? "Service address" : "Service addresses"}</dt><dd>{cust.properties.map((p) => <div key={p.id}>{p.address}</div>)}</dd></>}
         </dl>
       )}
       {newEmail && cust.email && <EmailChange current={cust.email} onCancel={() => setNewEmail(false)} onChanged={(e) => { setNewEmail(false); setEmailNote(`Your email address is now ${e}. Use it to sign in from now on.`); onSaved(); }} />}
