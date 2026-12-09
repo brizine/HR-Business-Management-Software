@@ -7,6 +7,7 @@ import {
 import { api } from "@/lib/api";
 import { StripePay, longDate, type PortalCompany, type PortalPayments } from "@/components/portal";
 import { useStripeSetup } from "@/components/payment-methods";
+import { AutopaySwitch } from "@/components/autopay-switch";
 
 export type Deposit = { rule: DepositRule | null; words: string | null; cents: number; status: "paid" | "clearing" | "requested" | "due" | "none"; online: boolean };
 export type EstimateLine = {
@@ -501,10 +502,9 @@ function CardStep({ token, q, autopay, onSaved }: { token: string; q: string; au
           <>
             <div ref={setup.box} style={{ margin: "12px 0" }} />
             {autopay && (
-              <label className="pt-check">
-                <input type="checkbox" checked={agree} disabled={setup.phase === "saving"} onChange={(e) => setAgree(e.target.checked)} />
-                <span><strong>Pay automatically.</strong> {autopay.wording} We&apos;ll email you a receipt each time. Untick this to pay each invoice yourself.</span>
-              </label>
+              <AutopaySwitch on={agree} disabled={setup.phase === "saving"} onChange={setAgree}>
+                {autopay.wording} We&apos;ll email you a receipt each time. Turn it off to pay each invoice yourself.
+              </AutopaySwitch>
             )}
             <div className="pt-actions">
               <button className="pt-btn primary" disabled={setup.phase === "saving"} onClick={setup.submit}>{setup.phase === "saving" ? "Saving…" : "Save"}</button>

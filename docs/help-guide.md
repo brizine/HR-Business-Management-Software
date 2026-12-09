@@ -3073,9 +3073,11 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     the card or bank account, and, when the customer did it themselves, the exact words they agreed to and the
     device they did it from (its internet address and browser). It's what you show if a customer or their bank
     questions a charge. Entries are only ever added, never changed. Wherever a customer saves a card (the portal,
-    paying an invoice, the card step on an estimate) there's a box beside it with those words ("I authorize ... to
-    charge the payment method I have on file automatically for each invoice when it is sent, until I turn automatic
-    payments off"); it starts where their account stands and they can untick it. A customer whose autopay was on
+    paying an invoice, the card step on an estimate) there's a **Pay automatically** switch beside it, marked **On**
+    or **Off**, with those words ("I authorize ... to charge the payment method I have on file automatically for each
+    invoice when it is sent, until I turn automatic payments off"); it starts where their account stands and they
+    can turn it off. On the portal's Billing page the switch shows once: while a card or bank account is being
+    added, the form's own switch is the only one. A customer whose autopay was on
     before the record was kept shows "nothing yet" until the next change.
   - **A card its bank replaced:** when a card is renewed or reissued, the card networks usually pass the new
     expiry (and number) to Stripe. Crewdesk picks that up as it happens, checks cards that look recently expired

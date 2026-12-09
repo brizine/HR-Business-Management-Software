@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { cardFormLook } from "@/lib/theme";
 import { ErrorBox } from "@/components/ui";
+import { AutopaySwitch } from "./autopay-switch";
 
 export type SavedMethod = {
   id: string; type: string; label: string; brand: string | null; last4: string | null; expMonth: number | null; expYear: number | null;
@@ -271,10 +272,9 @@ export function PortalPaymentMethods({ customerId, methods, autopay, wording, st
           {testMode && <p className="pt-note warn">Test mode: card <strong>4242 4242 4242 4242</strong>, any future date and CVC. For a bank account, choose <strong>Test Institution</strong>.</p>}
           {setup.phase === "loading" ? <p className="pt-muted">Loading…</p> : <div ref={setup.box} className="pt-stripe" />}
           {wording && setup.phase !== "loading" && (
-            <label className="pt-check">
-              <input type="checkbox" checked={agree} disabled={setup.phase === "saving"} onChange={(e) => setAgree(e.target.checked)} />
-              <span><strong>Pay automatically.</strong> {wording} We&apos;ll email you a receipt each time. Untick this to pay each invoice yourself.</span>
-            </label>
+            <AutopaySwitch on={agree} disabled={setup.phase === "saving"} onChange={setAgree}>
+              {wording} We&apos;ll email you a receipt each time. Turn it off to pay each invoice yourself.
+            </AutopaySwitch>
           )}
           <div className="pt-actions">
             <button className="pt-btn primary" disabled={setup.phase !== "form"} onClick={setup.submit}>{setup.phase === "saving" ? "Saving…" : "Save"}</button>
@@ -283,11 +283,11 @@ export function PortalPaymentMethods({ customerId, methods, autopay, wording, st
           <p className="pt-muted small">Your card or bank details go straight to Stripe, our payment processor; we never see or keep them.</p>
         </div>
       )}
-      {methods.length > 0 && (
-        <label className="pt-check">
-          <input type="checkbox" checked={autopay} disabled={staff || busy} onChange={(e) => go(() => api(`/portal/customers/${customerId}/autopay`, { method: "PUT", body: { on: e.target.checked } }))} />
-          <span><strong>Pay automatically.</strong> {wording ?? "When we send you an invoice, we'll charge your default payment method."} We&apos;ll charge {def?.label ?? "your default payment method"} and email you a receipt each time. Turn this off any time.</span>
-        </label>
+      {/* While a card or bank account is being added, the form's own switch decides it: shown once, not twice. */}
+      {methods.length > 0 && setup.phase === "idle" && (
+        <AutopaySwitch on={autopay} disabled={staff || busy} onChange={(on) => go(() => api(`/portal/customers/${customerId}/autopay`, { method: "PUT", body: { on } }))}>
+          {wording ?? "When we send you an invoice, we'll charge your default payment method."} We&apos;ll charge {def?.label ?? "your default payment method"} and email you a receipt each time. Turn it off any time.
+        </AutopaySwitch>
       )}
       {(error ?? setup.error) && <p className="pt-note bad" role="alert">{error ?? setup.error}</p>}
     </div>

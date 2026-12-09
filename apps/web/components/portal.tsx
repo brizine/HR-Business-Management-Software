@@ -5,6 +5,7 @@ import { loadStripe, type PaymentIntentResult, type Stripe, type StripeElements 
 import { formatMoney } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
 import { cardFormLook } from "@/lib/theme";
+import { AutopaySwitch } from "./autopay-switch";
 
 /* Customer-facing pages: the portal (/portal) and invoice pay links (/pay/<token>). */
 
@@ -288,10 +289,9 @@ export function StripePay({ payable, dueCents, payments, start, confirm, onConfi
                 </label>
               )}
               {canSave && !picked && save && wording && (
-                <label className="pt-check">
-                  <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
-                  <span><strong>Pay future invoices automatically.</strong> {wording} We&apos;ll email you a receipt each time.</span>
-                </label>
+                <AutopaySwitch title="Pay future invoices automatically" on={auto} onChange={setAuto}>
+                  {wording} We&apos;ll email you a receipt each time.
+                </AutopaySwitch>
               )}
             </>
           ) : (
