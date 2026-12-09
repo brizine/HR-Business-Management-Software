@@ -2889,8 +2889,9 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     at the top picks which (a link to the page with `?property=` and the property's id opens on that one). For it: **Coming up** (scheduled visits with their day,
     then ones still to be scheduled with their months), their **program** with every round (Done and the date,
     Scheduled for a day, Coming up around its months, Not done, Skipped, or Next season), and **Services done**.
-    A round of their program that's still waiting for a day is said once, in the program's list, not again under
-    Coming up. It shows no prices and none of your notes. Rounds they didn't take aren't listed.
+    When nothing in a program has a day yet, **Coming up** shows its next round with its months ("Fall, around Oct
+    to Dec"), so it never says nothing is scheduled while a round is on its way; the rest of the season is in the
+    program's list. It shows no prices and none of your notes. Rounds they didn't take aren't listed.
     - **A finished service opens.** Each line under Services done goes to that service's own page: the day and
       time it was finished, the address, the tech's first name, what was done, the products applied, its photos,
       and the next service on the calendar. It's the same summary the "service complete" message links to, so

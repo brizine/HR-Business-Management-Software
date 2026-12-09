@@ -80,9 +80,18 @@ const STATE_PILL: Record<PortalProgram["rounds"][number]["state"], string> = { d
 /** One property on the Services page: what's coming, its program, and what's been done. */
 export function PropertyServices({ p, only }: { p: PortalProperty; /** One property in all: no need to head it with its address. */ only: boolean }) {
   const [all, setAll] = useState(false);
-  // A waiting round of a program listed below is said once, in the program's own list, not twice.
+  // A program's rounds are all in its own list below. Coming up has what has a day, waiting work that isn't a program
+  // round, and, for each program with nothing scheduled yet, its next round with its months ("Fall, around Oct to
+  // Dec"), so it never says nothing is coming while a round is on its way.
   const listed = (s: PortalService) => !!s.round && p.programs.some((g) => g.rounds.some((r) => r.name === s.round));
-  const coming = [...p.upcoming, ...p.waiting.filter((s) => !listed(s))];
+  const nextRounds = p.programs.flatMap((g): PortalService[] => {
+    if (g.state !== "active" || p.upcoming.some((s) => g.rounds.some((r) => r.name === s.round))) return [];
+    const r = g.rounds.find((x) => x.state === "coming");
+    if (!r) return [];
+    // The waiting work order for it (its services) when there is one, else the round itself.
+    return [p.waiting.find((s) => s.round === r.name) ?? { id: `${g.id}:${r.name}`, propertyId: p.id, state: "waiting", date: null, services: [g.name], timing: r.timing, round: r.name }];
+  });
+  const coming = [...p.upcoming, ...p.waiting.filter((s) => !listed(s)), ...nextRounds];
   const past = all ? p.past : p.past.slice(0, 8);
   return (
     <section className="pt-section" data-property={p.id}>
