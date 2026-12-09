@@ -13,7 +13,7 @@ import { HttpError } from "./errors";
 import { companyToday } from "./payRates";
 import { refreshInvoice } from "./invoices";
 import { emailTransport } from "./channels";
-import { queueBillingSync, syncCredit, syncPayment, syncPrepayment } from "./billingSync";
+import { REFUNDING, queueBillingSync, syncCredit, syncPayment, syncPrepayment } from "./billingSync";
 import { applyPrepayments, cashLeft, closeRefunded } from "./prepayments";
 import type { ConsentBy } from "./consents";
 
@@ -494,7 +494,7 @@ export async function checkPendingStripePayments(now = new Date()) {
 /* ── Refunds ── */
 
 /** Refund statuses that count as money going back to the customer (a failed or canceled refund doesn't). */
-const REFUNDING = ["pending", "requires_action", "succeeded"];
+// Which refund statuses count (money going back, or gone) is kept with the books' side: REFUNDING, from billingSync.
 export const REFUND_REASONS = ["requested_by_customer", "duplicate", "fraudulent"] as const;
 
 /**

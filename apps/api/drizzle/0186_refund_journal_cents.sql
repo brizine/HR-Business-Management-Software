@@ -1,0 +1,1 @@
+ALTER TABLE "payment_refunds" ADD COLUMN "bigcapital_journal_cents" integer;

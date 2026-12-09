@@ -293,6 +293,64 @@ describe("Bigcapital billing sync", () => {
     expect(kept2.map((r) => r.refundedOn).sort()).toEqual(["2026-03-20", "2026-03-25"]);
   });
 
+  it("a card or bank refund is its own entry on the day Stripe made it; one whose amount changes is posted again, and one that fails comes out", async () => {
+    const id = await sentInvoice(ID.rita, [{ description: "Round 4", quantity: 1, unitPriceCents: 9000, incomeAccountCode: "4000" }]);
+    const [inv] = await db.select().from(invoices).where(eq(invoices.id, id));
+    const companyId = inv.companyId;
+    const [card] = await db.insert(invoicePayments).values({ companyId, invoiceId: id, customerId: inv.customerId, receivedOn: "2026-03-13", amountCents: 9000, method: "card", methodDetail: "Visa ·· 4242", stripePaymentId: `pi_bc_${suffix}_r` }).returning();
+    await syncPayment(companyId, card.id);
+    expect(last("POST", "/payments-received")!.body).toMatchObject({ depositAccountId: 1034, entries: [{ paymentAmount: 90 }] });
+    const toBooks = (from: number) => calls.slice(from).filter((c) => c.method !== "GET" && (c.path.startsWith("/payments-received") || c.path.startsWith("/manual-journals")));
+    const steps = (from: number) => toBooks(from).map((c) => `${c.method} ${c.path.split("/")[1]}`);
+    const line = (c: Call, accountId: number) => c.body.entries.find((e: any) => e.accountId === accountId);
+    const refunded = (cents: number) => db.update(invoicePayments).set({ refundedCents: cents }).where(eq(invoicePayments.id, card.id));
+
+    // $30 refunded in Stripe's own dashboard on the 19th.
+    const [r1] = await db.insert(paymentRefunds).values({ companyId, paymentId: card.id, invoiceId: id, stripeRefundId: `re_bc_${suffix}_1`, amountCents: 3000, status: "succeeded", reason: "requested_by_customer", refundedOn: "2026-03-19" }).returning();
+    await refunded(3000);
+    let before = calls.length;
+    await syncPayment(companyId, card.id);
+    expect(steps(before)).toEqual(["POST manual-journals", "POST manual-journals", "DELETE payments-received", "POST payments-received"]);
+    let [out, came, , kept] = toBooks(before);
+    // On the 19th: out of Card Processor Clearing and out of the invoice's income.
+    expect(out.body).toMatchObject({ date: "2026-03-19", reference: `Invoice ${inv.number} refund` });
+    expect(out.body.description).toContain(`Refund to Visa ·· 4242 through Stripe (made in Stripe's dashboard): $30.00 of the $90.00 Visa ·· 4242 payment on invoice ${inv.number}`);
+    expect([line(out, 1034).credit, line(out, 1026).debit]).toEqual([30, 30]);
+    // On the payment's own day: $60 kept and $30 later refunded, the $90 that came in.
+    expect(came.body).toMatchObject({ date: "2026-03-13" });
+    expect([line(came, 1034).debit, line(came, 1026).credit]).toEqual([30, 30]);
+    expect(kept.body).toMatchObject({ depositAccountId: 1034, paymentDate: "2026-03-13", entries: [{ paymentAmount: 60 }] });
+
+    // Stripe says it was $20 after all: posted again for $20.
+    await db.update(paymentRefunds).set({ amountCents: 2000 }).where(eq(paymentRefunds.id, r1.id));
+    await refunded(2000);
+    before = calls.length;
+    await syncPayment(companyId, card.id);
+    expect(steps(before)).toEqual(["DELETE manual-journals", "DELETE manual-journals", "POST manual-journals", "POST manual-journals", "DELETE payments-received", "POST payments-received"]);
+    [, , out, came, , kept] = toBooks(before);
+    expect([out.body.date, line(out, 1034).credit, came.body.date, line(came, 1034).debit]).toEqual(["2026-03-19", 20, "2026-03-13", 20]);
+    expect(kept.body.entries).toMatchObject([{ paymentAmount: 70 }]);
+
+    // The refund fails: its entries come out, and the payment is for all of it again.
+    await db.update(paymentRefunds).set({ status: "failed" }).where(eq(paymentRefunds.id, r1.id));
+    await refunded(0);
+    before = calls.length;
+    await syncPayment(companyId, card.id);
+    expect(steps(before)).toEqual(["DELETE manual-journals", "DELETE manual-journals", "DELETE payments-received", "POST payments-received"]);
+    expect(toBooks(before)[3].body.entries).toMatchObject([{ paymentAmount: 90 }]);
+    const [gone] = await db.select().from(paymentRefunds).where(eq(paymentRefunds.id, r1.id));
+    expect(gone).toMatchObject({ bigcapitalJournalId: null, bigcapitalInJournalId: null, bigcapitalJournalCents: null });
+
+    // A bank refund still on its way, made before refunds had their own entries: the scheduled check posts it.
+    await db.insert(paymentRefunds).values({ companyId, paymentId: card.id, invoiceId: id, stripeRefundId: `re_bc_${suffix}_2`, amountCents: 4500, status: "pending", refundedOn: "2026-03-21", createdAt: new Date(Date.now() - 10 * 60_000) });
+    await refunded(4500);
+    before = calls.length;
+    await retryBillingSyncs();
+    const mine = toBooks(before).filter((c) => c.method === "POST" && c.path.startsWith("/manual-journals") && String(c.body.reference).startsWith(`Invoice ${inv.number} `));
+    expect(mine.map((c) => [c.body.date, line(c, 1034).credit ?? line(c, 1034).debit])).toEqual([["2026-03-21", 45], ["2026-03-13", 45]]);
+    expect(last("POST", "/payments-received")!.body.entries).toMatchObject([{ paymentAmount: 45 }]);
+  });
+
   it("sample customers never reach the real books (outside the test company)", async () => {
     const before = calls.length;
     const id = await sentInvoice(ID.sample, [{ description: "Round 1", quantity: 1, unitPriceCents: 4000, incomeAccountCode: "4000" }]);

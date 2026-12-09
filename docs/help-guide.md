@@ -3080,8 +3080,8 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   credit for the refunded amount goes on the invoice, so it stays paid. Otherwise the invoice owes the refunded amount
   again (**Partly paid** or **Unpaid**), for example when a customer paid with the wrong card; after a full refund you
   can **Void** the invoice if it won't be collected. A refund made in Stripe's dashboard always comes in as owed
-  again; to write it off, **Add credit** on the invoice. In Bigcapital, the payment is replaced
-  by one for what's left, or taken out if it was fully refunded. Bank refunds show **on its way** until they finish
+  again; to write it off, **Add credit** on the invoice. In Bigcapital, each refund is its own entry on the day
+  Stripe made it (see **Refunds in Bigcapital** below). Bank refunds show **on its way** until they finish
   (up to 5 business days); a refund that fails puts the payment back as paid. A bank payment still clearing can't
   be refunded until it clears. Stripe keeps its original fee on a refund.
   - **Cash, check and other payments:** **Refund** records that you paid it back, all or part: Crewdesk sends no
@@ -3090,19 +3090,24 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     The payment shows the refund as **paid back by the office**, the invoice owes the amount again unless it's
     written off, and the customer sees it on the invoice in their portal. A payment with a
     refund on it can't be voided (refund the rest instead); **Void** stays for a payment entered by mistake.
-    - **In Bigcapital, each of these refunds is its own entry, dated the day you paid it back.** It's a journal
-      that takes the amount out of **1020 Undeposited Funds** and out of the invoice's income accounts (in
-      proportion to its lines), with the customer on it and how you paid it back in its description. That's the
-      entry to match your refund check to.
-      - **The payment's own day still shows all that came in.** So the invoice keeps the right amount due, the
-        payment in Bigcapital is replaced by one for what you kept, and a second journal on that same day carries
-        the part you later paid back. The two together are the full amount of the check, so a deposit you've
-        already matched doesn't change.
-      - A **write-off** still goes on as a credit note on the invoice, as before.
-      - If Bigcapital can't take the entries, nothing there is changed: the payment shows **failed** on the
-        invoice's page and it's tried again by itself.
-      - Refunds recorded before this was added get their entries the next time the books are checked.
-      - **Card and bank refunds** are as they were: the payment is replaced by one for what's left.
+  - **Refunds in Bigcapital: each refund is its own entry, dated the day it was refunded.** Cash and checks: the
+    day you paid it back. Card and bank: the day Stripe made the refund (from Crewdesk or Stripe's dashboard; one
+    still on its way counts). It's a journal that takes the amount out of the account the payment went into
+    (**1020 Undeposited Funds** for cash and checks, **1030 Card Processor Clearing** for card and bank) and out of
+    the invoice's income accounts (in proportion to its lines), with the customer on it. Its description says how
+    it went back: the check number you entered, or the card or bank account and whether it was made in Stripe's
+    dashboard. That's the entry to match your refund check, or the refund on your Stripe payout, to.
+    - **The payment's own day still shows all that came in.** So the invoice keeps the right amount due, the
+      payment in Bigcapital is replaced by one for what was kept, and a second journal on that same day carries
+      the part later refunded. The two together are the full amount received, so a deposit or payout you've
+      already matched doesn't change.
+    - **A card or bank refund that fails** (or is cancelled) comes out of the books again, and the payment goes
+      back to the full amount. One whose amount Stripe changes is posted again for the new amount.
+    - A **write-off** still goes on as a credit note on the invoice, as before.
+    - If Bigcapital can't take the entries, nothing there is changed: the payment shows **failed** on the
+      invoice's page and it's tried again by itself.
+    - Refunds made before this was added get their entries the next time the books are checked (within a few
+      minutes).
 - **View as customer:** the button on a customer's page opens the portal exactly as they see it, in a new tab, for an
   hour. It's read-only: paying and changing details are turned off.
 - **Fees:** Stripe charges about 2.9% + 30¢ per card payment and 0.8% (up to $5) per bank payment; the fee shows on
