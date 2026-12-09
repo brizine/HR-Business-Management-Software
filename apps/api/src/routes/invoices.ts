@@ -17,7 +17,7 @@ import { addDays, billingSettings, PAY_LINK_DAYS, paperPayUrl, payLinkFor, porta
 import { autopayInvoice, chargeInvoice } from "../lib/paymentMethods";
 import { invoiceFailures } from "../lib/paymentRetry";
 import { waiveLateFee } from "../lib/billingJobs";
-import { REFUND_REASONS, refundPayment, stripeConfig } from "../lib/stripe";
+import { REFUND_REASONS, recordRefund, refundPayment, stripeConfig } from "../lib/stripe";
 import { batchPdf, billToLines, invoicePdf, type PdfCompany, type PdfInvoice } from "../lib/invoicePdf";
 import { invoiceLayoutFor, layoutExtras } from "../lib/invoiceLayouts";
 import { emailTransport } from "../lib/channels";
@@ -555,6 +555,7 @@ const routes: FastifyPluginAsync = async (app) => {
       if (!p) throw new HttpError(404, "Payment not found");
       if (p.status === "void") throw new HttpError(400, "That payment is already void");
       if (p.method === "card" || p.method === "ach") throw new HttpError(400, "Card and bank payments are refunded, not voided");
+      if (p.refundedCents > 0) throw new HttpError(400, "Part of this payment was refunded, so it can't be voided. Refund the rest instead");
       await tx.update(invoicePayments).set({ status: "void", voidedAt: new Date() }).where(eq(invoicePayments.id, p.id));
       // Paid from a prepayment: the money (and its discount on this invoice) goes back to the prepayment.
       const credits = p.method === "prepaid" ? await returnToPrepayment(tx, companyId, p) : [];
@@ -566,24 +567,31 @@ const routes: FastifyPluginAsync = async (app) => {
     });
   });
 
-  /** Refunds a card or bank payment (all or part) through Stripe. Admins only: it sends money back. */
+  /**
+   * Refunds a payment, all or part (admins only: it's money going back). A card or bank payment goes back through
+   * Stripe; a cash or check payment is recorded as paid back by the office, which hands the money over itself.
+   */
   app.post<{ Params: { id: string; paymentId: string } }>("/:id/payments/:paymentId/refund", { preHandler: requireRole("admin", AREA) }, async (req) => {
     const body = parse(z.object({
       amountCents: z.number().int().positive().optional(),
       reason: z.enum(REFUND_REASONS).default("requested_by_customer"),
       note: z.string().trim().max(450).optional().nullable(),
+      /** A cash or check payment: how the office paid it back ("Check 3105"). */
+      paidBack: z.string().trim().max(80).optional().nullable(),
       /** Don't let the invoice owe it again: add a credit for the refund and use it on this invoice. */
       writeOff: z.boolean().optional(),
     }), req.body);
-    const [p] = await db.select({ id: invoicePayments.id }).from(invoicePayments)
+    const [p] = await db.select({ id: invoicePayments.id, online: invoicePayments.stripePaymentId }).from(invoicePayments)
       .where(and(eq(invoicePayments.id, req.params.paymentId), eq(invoicePayments.invoiceId, req.params.id), eq(invoicePayments.companyId, req.user.companyId)));
     if (!p) throw new HttpError(404, "Payment not found");
-    const { writeOff, ...refund } = body;
-    const result = await refundPayment(req.user.companyId, p.id, { ...refund, note: refund.note || null, by: req.user.sub });
+    const { writeOff, paidBack, ...refund } = body;
+    const result = p.online
+      ? await refundPayment(req.user.companyId, p.id, { ...refund, note: refund.note || null, by: req.user.sub })
+      : await recordRefund(req.user.companyId, p.id, { ...refund, note: refund.note || null, paidBack: paidBack || null, by: req.user.sub });
     if (writeOff && result.status !== "failed" && result.status !== "canceled") {
       const { companyId, sub } = req.user;
       const [inv0] = await db.select().from(invoices).where(eq(invoices.id, req.params.id));
-      const [row] = await db.select({ id: paymentRefunds.id }).from(paymentRefunds).where(eq(paymentRefunds.stripeRefundId, result.refundId));
+      const [row] = "refundRowId" in result ? [{ id: result.refundRowId }] : await db.select({ id: paymentRefunds.id }).from(paymentRefunds).where(eq(paymentRefunds.stripeRefundId, result.refundId));
       const credit = await db.transaction(async (tx) => {
         const [c] = await tx.insert(customerCredits).values({
           companyId, number: await nextCreditNumber(tx, companyId), customerId: inv0.customerId, propertyId: inv0.propertyId, amountCents: result.amountCents,

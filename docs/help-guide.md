@@ -701,7 +701,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     **⋯** (print the page, view as customer, make inactive or reactivate, delete).
   - **Tabs:** **Customer details**; **Communication** (call notes and the timeline, which you can narrow to
     notes and calls, emails, estimates, payments, work orders or account changes, plus emails sent to many
-    customers); and **Photos & documents** (drop in photos, PDFs or short videos, up to 25 MB each).
+    customers); **Payments** (every payment and prepayment of theirs across the page, each refunded in place, then
+    their credits: see **The Payments box** under Billing); and **Photos & documents** (drop in photos, PDFs or
+    short videos, up to 25 MB each).
   - **Across the top:** one box, **Customer Info**, with their **account** at its right.
     - **Their account** (the dark panel): what they owe on sent invoices (**Outstanding**) in a big grey box that
       turns red, with the amount past due, once any of it is past due; then **Uninvoiced** (finished work that isn't
@@ -744,8 +746,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       **Pause** and **Cancel** on the row; to add one, **Add work order → Package Work Order**.
     - **Properties**, with when each was last serviced and next scheduled.
     - **Estimates** and **Invoices**.
-    - **Payments & Credits:** one box with their **Payments** (pick a month and year; **All payments** opens
-      Billing → Payments for them) and below them their **Credits** (each with what's left and **Void**).
+    - **Payments & Credits:** one box with their **Payments**, every payment and prepayment, newest first (pick a
+      month and year; **All payments** opens Billing → Payments for them), each with **Refund** right on its row,
+      and below them their **Credits** (each with what's left and **Void**). The **Payments** tab at the top of
+      the page is the same box, across the page.
     - **Customer stats** (collected, owed, average visit value, work orders done, past-due invoices, last and next
       service) and **To-dos**.
   - **Right column:**
@@ -773,7 +777,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   the property, all three are grey. Below them, the **Property Info** box across the top, with the property's own **account** at its right (the
   same dark panel as on a customer's page, for this property only: outstanding in a grey box that turns red once
   any is past due, then uninvoiced, credits and prepayments, with **Add payment**, **Add credit** and **Show revenue
-  projection**, which counts only this property's work orders), the
+  projection**, which counts only this property's work orders), a **Payments** box (the payments on this property's
+  invoices and the prepayments made for it, each refunded in place: see **The Payments box** under Billing), the
   **People** on it, then the **Work orders** box (the property's
   work orders coming up and done lately, with any **packages** it's on listed at the top) and its to-dos. At the
   top right, like a customer's page: the **phone**, **text** and **email** icons (for the bill-to: call them in
@@ -1366,8 +1371,37 @@ billing; admins change prices).
   address, invoice #, check # or memo), invoice #, customer, address, from and to dates, payment method, status
   (paid, clearing, refunded, partly refunded, void) and type (paid invoices or prepayments). Click a row for what it
   paid: each invoice (with **Void** for cash, checks and other payments entered by mistake, which puts the amount back
-  as owed; card and bank payments are refunded on the invoice) and any prepayment, with its actions (below).
+  as owed, and **Refund**, right there) and any prepayment, with its actions (below).
   An invoice paid in full before it was mailed comes off the **To mail** list.
+- **The Payments box** (on a customer's page: the **Payments** tab, and the **Payments & Credits** box under
+  Customer details; on a property's page: the **Payments** box): everything that customer, or that property, has
+  paid, newest first, with every refund made from the one place.
+  - **What's listed:** one row for each payment (a payment over several invoices is one row) and each prepayment:
+    the date, what it paid (the invoice numbers, or the prepayment's PP number and what it's for), how (cash, a
+    check and its number, the card or bank account), the amount, anything refunded, what's still left on the
+    account from it, and its status. A customer with more than one property also sees which property each was for.
+    A property's box lists the payments on **its** invoices and the prepayments made **for it** (one for several
+    properties shows on each); what its bill-to paid for other properties, and prepayments that aren't for one
+    property, are on the customer's page.
+  - **Refund** (admins in Customers & billing) is on every row that has money that could go back. It opens the
+    row and, when there's one thing to refund, the form for it:
+    - **A card or bank payment** goes back through Stripe: choose the amount (all or part) and the reason, add a
+      note, and the customer is emailed.
+    - **A cash, check or other payment:** Crewdesk sends no money. Pay the customer back yourself, then record it:
+      the amount, the reason, **how you paid it back** ("Check 3105") and a note. The customer isn't emailed.
+      (A payment entered by mistake is **Void**ed instead.)
+    - **A prepayment:** **Refund what's left** sends the rest back to the card or bank account, or records how you
+      paid it back for cash and checks, and closes it. **Invoices it paid** are listed under it with **Take
+      back**, which puts that money (and its discount) on the prepayment again so it can be refunded with the
+      rest; the invoice then owes it. **Take back discount** and **Void** are there too.
+    - **A payment over several invoices:** each invoice's share is refunded by itself, so the row opens with a
+      **Refund** beside each one.
+  - **Write it off** on a refund of an invoice's payment adds a credit for the refunded amount to the invoice, so
+    the customer doesn't owe it again; without it the invoice owes the amount again.
+  - Click any row (or **Details**) to see its parts, the refunds already made on it, and **Void**. Managers who
+    aren't admins see the list and can void; refunds need an admin.
+  - The same parts and forms are a payment's details on **Billing → Payments**, and the refund form is the one on
+    the invoice's page.
 - **Billing → Payments → Needs attention** (the second tab; its red number is failed payments plus cards about to
   run out):
   - **Failed payments:** every unpaid invoice whose last charge to a saved card or bank account didn't go through,
@@ -1414,7 +1448,8 @@ billing; admins change prices).
   and the search, and the total due follows. **Clear** takes both off.
 - **Customer page:** the account panel (at the right of Customer Info) shows outstanding (red once any is past due),
   uninvoiced, credits and prepayments; the **Invoices** and **Payments & Credits** boxes list theirs (**All payments**
-  opens Billing → Payments for them).
+  opens Billing → Payments for them), and the **Payments** tab is the place to refund anything they paid (see **The
+  Payments box**).
 - **Bigcapital (your books):** when Bigcapital is connected (Settings → Integrations), Crewdesk sends billing to it as it
   happens: the customer the first time one of their invoices is sent (and any later changes to their name, email, phone
   or address); each sent invoice with the same number, each line in its service's income account; edits to an unpaid
@@ -1460,7 +1495,7 @@ billing; admins change prices).
     **Also pay their open invoices** to use it on invoices already sent. What's left shows in the account panel (Prepayments),
     on Billing → Payments (Left on account), the invoice page's Billing box, and in the portal.
   - **Voiding a prepaid payment** on an invoice puts the money (and its discount) back on the prepayment.
-  - **The customer cancels** (admins, from the prepayment's row on Billing → Payments): **Take back discount** charges the full price for what was done, paid from the
+  - **The customer cancels** (admins, from the prepayment's row in the Payments box on their page or the property's, or on Billing → Payments): **Take back discount** charges the full price for what was done, paid from the
     prepayment as far as it goes (anything more shows as owed on the invoices), and no more discount is given. Then
     **Refund the rest**: back to the card or bank account through Stripe, or record how you paid it back (a check
     number) for cash and checks. Or leave the rest to pay future invoices. A refund made in Stripe's dashboard closes
@@ -2795,7 +2830,8 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     is divided between the invoices in proportion. The customer gets **one receipt** naming every invoice.
   - **Bank payments** take about 4 business days: until then every invoice in the payment shows it as on its way,
     and if the bank turns it down they all go back to unpaid.
-  - **Refunds:** refund from the invoice's page as usual. On a combined payment that refunds **that invoice's
+  - **Refunds:** refund as usual (the Payments box on the customer's or property's page, or the invoice's page).
+    On a combined payment that refunds **that invoice's
     share** (a partial refund of the one charge) and leaves the other invoices alone; you can't refund more than
     the invoice's share from it. A refund made in Stripe's own dashboard on a combined charge is put on its
     invoices in order, oldest first, each up to what's left on it.
@@ -3033,7 +3069,9 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     **Pays with** lists only cards, or only bank accounts, to match its preferred payment.
   - On the Customers list, the **Payment method on file** filter (card, bank account or none) and **Autopay**
     filter, and the **Card / bank on file** and **Autopay** columns.
-- **Refunds:** on the invoice page, **Refund** (admins in Customers & billing) next to a card or bank payment sends
+- **Refunds:** every refund for a customer or a property is made from **the Payments box** on their page (see it
+  under Billing); the same **Refund** is on the invoice page and on Billing → Payments. **Refund** (admins in
+  Customers & billing) next to a card or bank payment sends
   all or part of it back through Stripe; choose the amount and reason and add a note for your records. Refunds made
   in Stripe's own dashboard come into Crewdesk too, usually within seconds (and an hourly check catches any that
   didn't). Either way, the payment shows what was refunded, when, why and whether it was done in Crewdesk or in
@@ -3044,8 +3082,12 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   again; to write it off, **Add credit** on the invoice. In Bigcapital, the payment is replaced
   by one for what's left, or taken out if it was fully refunded. Bank refunds show **on its way** until they finish
   (up to 5 business days); a refund that fails puts the payment back as paid. A bank payment still clearing can't
-  be refunded until it clears. Stripe keeps its original fee on a refund. Cash and check payments are voided, not
-  refunded.
+  be refunded until it clears. Stripe keeps its original fee on a refund.
+  - **Cash, check and other payments:** **Refund** records that you paid it back, all or part: Crewdesk sends no
+    money and no email. Enter the amount, the reason and how you paid it back; **Write it off** works the same way.
+    The payment shows the refund as **paid back by the office**, the invoice owes the amount again unless it's
+    written off, your books follow, and the customer sees it on the invoice in their portal. A payment with a
+    refund on it can't be voided (refund the rest instead); **Void** stays for a payment entered by mistake.
 - **View as customer:** the button on a customer's page opens the portal exactly as they see it, in a new tab, for an
   hour. It's read-only: paying and changing details are turned off.
 - **Fees:** Stripe charges about 2.9% + 30¢ per card payment and 0.8% (up to $5) per bank payment; the fee shows on

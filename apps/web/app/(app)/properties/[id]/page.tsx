@@ -14,6 +14,7 @@ import { CancelEffectsList, CancelForm, CustomerPicker, PropertyFields, property
 import { CreditForm } from "@/components/credits";
 import { PropertyBox } from "@/components/property-box";
 import { AccountPanel, ReachButtons } from "@/components/customer-page";
+import { PaymentsList } from "@/components/payments-box";
 import { Popover } from "@/components/customer-list";
 import { Icon } from "@/components/icons";
 import { AddPaymentModal } from "@/components/add-payment";
@@ -206,6 +207,19 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
           {can("manager", "customers") && <PropertyAutomations key={billTo?.customerId ?? "nobody"} propertyId={id} />}
         </div>
         </>
+      )}
+      {can("manager", "customers") && (
+        <div className="card stack" style={{ marginTop: 16 }} data-property-payments>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <h2 style={{ fontSize: 16, margin: 0 }}>Payments</h2>
+            <Link className="btn no-print" href={`/payments?propertyId=${id}`}>All payments</Link>
+          </div>
+          <p className="muted" style={{ margin: 0 }}>
+            Payments on this property&apos;s invoices, and prepayments made for it: refund, void or take one back right here.
+            {billTo && <> What {billTo.name} paid for other properties, and prepayments that aren&apos;t for one property, are on <Link href={`/customers/${billTo.customerId}`}>their page</Link>.</>}
+          </p>
+          <PaymentsList scope={{ propertyId: id }} onChanged={() => setAcctVersion((v) => v + 1)} />
+        </div>
       )}
       <div style={{ marginTop: 16 }}>
         <LinkedVisits key={`wo-${endedVersion}`} propertyId={id} onBroughtBack={(m) => { setCancelNote(m); property.reload(); setEndedVersion((v) => v + 1); }} />

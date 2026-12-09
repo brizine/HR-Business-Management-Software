@@ -715,10 +715,15 @@ describe("Refunds", () => {
     expect(row.notifiedAt).toBeTruthy();
   });
 
-  it("refuses refunds of cash, checks and bank payments still clearing", async () => {
+  it("a cash payment's refund is recorded without going to Stripe; a bank payment still clearing can't be refunded yet", async () => {
     const id = await sentInvoice(ID.pat, 2000, ["paper"]);
     const cash = (await call("POST", `/invoices/${id}/payments`, "owner", { amountCents: 2000, method: "cash" })).body.payment;
-    expect((await call("POST", refundUrl(id, cash.id), "owner", {})).body.error).toMatch(/Void a cash or check payment/);
+    // The office pays cash back itself: Crewdesk records it (the invoice owes it again) and asks Stripe for nothing.
+    const asked = () => calls.filter((c) => c.method === "POST" && c.path === "/v1/refunds").length;
+    const before = asked();
+    const back = await call("POST", refundUrl(id, cash.id), "owner", { paidBack: "Cash" });
+    expect(back.body).toMatchObject({ status: "succeeded", amountCents: 2000, invoice: { status: "sent", paidCents: 0, balanceCents: 2000 } });
+    expect(asked()).toBe(before);
     const id2 = await sentInvoice(ID.pat, 2000, ["paper"]);
     const token = await tokenOf(id2);
     const pi = intents.get((await call("POST", `/pay/${token}/pay`, null)).body.paymentIntentId)!;

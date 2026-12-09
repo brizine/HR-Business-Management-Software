@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
 import { customerPaymentMethods, invoices, prepayments, properties } from "../src/db/schema";
-import { setEmailTransport } from "../src/lib/channels";
+import { setEmailTransport, type EmailMessage } from "../src/lib/channels";
 import { flushBillingSync } from "../src/lib/billingSync";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 
@@ -75,10 +75,19 @@ function fakeStripe() {
         const pi = intents.get(p.split("/")[3]);
         return pi ? send(200, piBody(pi)) : send(404, { error: { type: "invalid_request_error", message: "No such payment_intent" } });
       }
+      if (req.method === "POST" && p === "/v1/refunds") {
+        const pi = intents.get(form.get("payment_intent") ?? "");
+        if (!pi) return send(404, { error: { type: "invalid_request_error", message: "No such payment_intent" } });
+        const r = { id: `re_${suffix}x${++n}`, object: "refund", amount: Number(form.get("amount") ?? pi.amount), payment_intent: pi.id, status: "succeeded", reason: form.get("reason"), metadata: meta(form), created: Math.floor(Date.now() / 1000) };
+        refunds.push(r);
+        return send(200, r);
+      }
+      if (req.method === "GET" && p === "/v1/refunds") return send(200, { object: "list", url: "/v1/refunds", has_more: false, data: refunds.filter((r) => r.payment_intent === form.get("payment_intent")) });
       send(404, { error: { type: "invalid_request_error", message: `Unrecognized request URL (${req.method}: ${p})` } });
     });
   });
 }
+const refunds: { id: string; object: string; amount: number; payment_intent: string; status: string; reason: string | null; metadata: Record<string, string>; created: number }[] = [];
 
 let app: FastifyInstance;
 const email = (x: string) => `${x}-${suffix}@pay.test`;
@@ -344,5 +353,118 @@ describe("taking payments", () => {
     expect((await q("kind=prepayment")).rows.map((r: any) => r.customer.name)).toEqual(["Ray Payer"]);
     expect((await q("q=Mailed")).rows.map((r: any) => r.customer.name)).toEqual(["Pam Payer"]);
     expect((await call("GET", "/payments", "office")).status).toBe(200);
+  });
+});
+
+describe("the Payments box on a customer's or a property's page", () => {
+  const rows = async (q: string) => (await call("GET", `/payments?${q}`, "office")).body.rows as any[];
+  const detail = async (key: string) => (await call("GET", `/payments/detail/${key}`, "office")).body;
+  const refund = (invoiceId: string, paymentId: string, who: string, body: object) => call("POST", `/invoices/${invoiceId}/payments/${paymentId}/refund`, who, body);
+
+  beforeAll(async () => {
+    await customerWith("Uma", ["1 Refund Rd", "2 Refund Rd"]);
+    // No autopay: the card on file is charged only when the office says so.
+    await call("PUT", `/customers/${ID.Uma}/preferred-payment`, "office", { preferredPayment: "check" });
+    ID.umaA = await invoiceFor(ID.Uma, ID.Uma0, ID.fert, 6000);
+    ID.umaB = await invoiceFor(ID.Uma, ID.Uma1, ID.grub, 8500);
+  });
+
+  it("lists every payment and prepayment, for the customer or for one property, with how much of each could still go back", async () => {
+    // A check for the first property's invoice, a card on file for the second's, and cash paid ahead for fertilizer at both.
+    expect((await call("POST", "/payments", "office", { customerId: ID.Uma, amountCents: 6000, method: "check", reference: "2001", allocations: [{ invoiceId: ID.umaA, amountCents: 6000 }] })).status).toBe(200);
+    await saveCard(ID.Uma, "pm_visa");
+    const card = await call("POST", "/payments", "office", { customerId: ID.Uma, amountCents: 8500, method: "onfile", allocations: [{ invoiceId: ID.umaB, amountCents: 8500 }] });
+    expect(card.status, JSON.stringify(card.body)).toBe(200);
+    ID.umaC = await invoiceFor(ID.Uma, ID.Uma1, ID.fert, 5000);
+    const pp = await call("POST", "/payments", "office", { customerId: ID.Uma, propertyIds: [ID.Uma0, ID.Uma1], amountCents: 20000, method: "cash", prepayment: { serviceTypeIds: [ID.fert] } });
+    expect(pp.status, JSON.stringify(pp.body)).toBe(200);
+    ID.umaPp = pp.body.prepaymentId;
+    expect((await inv(ID.umaC)).status).toBe("paid");
+
+    const all = await rows(`customerId=${ID.Uma}`);
+    expect(all).toHaveLength(3);
+    const check = all.find((r) => r.methods.includes("check")), byCard = all.find((r) => r.methods.includes("card")), ahead = all.find((r) => r.kind === "prepayment");
+    expect(check).toMatchObject({ kind: "payment", amountCents: 6000, refundableCents: 6000, prepaymentNumbers: [], status: "completed" });
+    expect(byCard).toMatchObject({ kind: "payment", amountCents: 8500, refundableCents: 8500, methodDetail: "Visa ·· 4242" });
+    // The prepayment: what it hasn't used is what could go back.
+    const [row] = await db.select().from(prepayments).where(eq(prepayments.id, ID.umaPp));
+    expect(ahead).toMatchObject({ amountCents: 20000, leftCents: 15000, refundableCents: 15000, prepaymentNumbers: [row.number], prepaymentLabel: row.description, invoiceNumbers: [] });
+    ID.umaCheckKey = check.key; ID.umaCardKey = byCard.key; ID.umaPpKey = ahead.key;
+
+    // One property's: its own invoices' payments, and a prepayment that is for it (also when it's for other properties too).
+    expect((await rows(`propertyId=${ID.Uma0}`)).map((r) => r.key).sort()).toEqual([check.key, ahead.key].sort());
+    expect((await rows(`propertyId=${ID.Uma1}`)).map((r) => r.key).sort()).toEqual([byCard.key, ahead.key].sort());
+  });
+
+  it("a check that was paid back is recorded, part or all of it: nothing is sent, and the invoice owes it again unless it's written off", async () => {
+    let d = await detail(ID.umaCheckKey);
+    expect(d.invoices).toHaveLength(1);
+    const pay = d.invoices[0];
+    expect(pay).toMatchObject({ online: false, leftCents: 6000, canRefund: true, canVoid: true, refunds: [] });
+    // It's money going back: admins only.
+    expect((await refund(ID.umaA, pay.id, "office", { amountCents: 2000 })).status).toBe(403);
+    const mails: EmailMessage[] = [];
+    setEmailTransport({ send: async (m) => { mails.push(m); } });
+    calls.length = 0;
+    const r = await refund(ID.umaA, pay.id, "owner", { amountCents: 2000, reason: "requested_by_customer", note: "Missed the back yard", paidBack: "Check 3105" });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ status: "succeeded", amountCents: 2000, invoice: { status: "partial", paidCents: 4000, balanceCents: 2000 } });
+    // Crewdesk sent no money and no email: the office hands it over.
+    expect(calls.filter((c) => c.path === "/v1/refunds")).toHaveLength(0);
+    expect(mails).toHaveLength(0);
+    setEmailTransport({ send: async () => {} });
+    d = await detail(ID.umaCheckKey);
+    expect(d.invoices[0]).toMatchObject({ refundedCents: 2000, leftCents: 4000, canRefund: true, canVoid: false });
+    expect(d.invoices[0].refunds).toMatchObject([{ amountCents: 2000, status: "succeeded", how: "recorded", reason: "requested_by_customer", note: "Paid back: Check 3105 · Missed the back yard", refundedOn: today }]);
+    expect((await rows(`customerId=${ID.Uma}`)).find((x) => x.key === ID.umaCheckKey)).toMatchObject({ refundedCents: 2000, refundableCents: 4000, status: "partly_refunded" });
+    // The customer sees it on their invoice too, with the rest of its payments.
+    expect((await inv(ID.umaA)).payments[0].refunds).toHaveLength(1);
+    // Part of it has gone back, so it can't be voided; and no more than what's left can go back.
+    const no = await call("POST", `/invoices/${ID.umaA}/payments/${pay.id}/void`, "office");
+    expect(no.status).toBe(400);
+    expect(no.body.error).toMatch(/can't be voided/);
+    expect((await refund(ID.umaA, pay.id, "owner", { amountCents: 4001 })).body.error).toMatch(/more than the \$40\.00 left/);
+    // The rest, written off: a credit for it goes on the invoice, so the customer doesn't owe it again.
+    const rest = await refund(ID.umaA, pay.id, "owner", { writeOff: true, paidBack: "Cash" });
+    expect(rest.body).toMatchObject({ status: "succeeded", amountCents: 4000, invoice: { paidCents: 0, creditedCents: 4000, balanceCents: 2000 } });
+    expect((await rows(`customerId=${ID.Uma}`)).find((x) => x.key === ID.umaCheckKey)).toMatchObject({ refundedCents: 6000, refundableCents: 0, status: "refunded" });
+    expect((await refund(ID.umaA, pay.id, "owner", {})).body.error).toMatch(/already fully refunded/);
+  });
+
+  it("a card payment goes back through Stripe from the same place", async () => {
+    let d = await detail(ID.umaCardKey);
+    const pay = d.invoices[0];
+    expect(pay).toMatchObject({ online: true, leftCents: 8500, canRefund: true, canVoid: false, refunds: [] });
+    calls.length = 0;
+    const r = await refund(ID.umaB, pay.id, "owner", { amountCents: 3500, reason: "duplicate", paidBack: "ignored for a card" });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ status: "succeeded", amountCents: 3500, invoice: { status: "partial", balanceCents: 3500 } });
+    const made = calls.find((c) => c.method === "POST" && c.path === "/v1/refunds")!;
+    expect([made.form.get("amount"), made.form.get("reason"), made.form.get("metadata[crewdeskPaymentId]")]).toEqual(["3500", "duplicate", pay.id]);
+    d = await detail(ID.umaCardKey);
+    expect(d.invoices[0]).toMatchObject({ refundedCents: 3500, leftCents: 5000, canRefund: true });
+    expect(d.invoices[0].refunds).toMatchObject([{ amountCents: 3500, how: "crewdesk", note: null }]);
+    expect((await rows(`propertyId=${ID.Uma1}`)).find((x) => x.key === ID.umaCardKey)).toMatchObject({ refundableCents: 5000, status: "partly_refunded" });
+  });
+
+  it("a prepayment shows the invoices it paid: taking one back puts that money on it again, and the rest is refunded", async () => {
+    let d = await detail(ID.umaPpKey);
+    expect(d.prepayments).toHaveLength(1);
+    expect(d.prepayments[0]).toMatchObject({ leftCents: 15000, online: false, canRefund: true, services: ["Fertilizer"], properties: ["1 Refund Rd, Norman", "2 Refund Rd, Norman"] });
+    expect(d.prepayments[0].paid).toMatchObject([{ invoiceId: ID.umaC, invoiceNumber: (await inv(ID.umaC)).number, amountCents: 5000 }]);
+    const used = d.prepayments[0].paid[0];
+    // What a prepayment paid isn't a payment to refund by itself: it goes back to the prepayment first.
+    const no = await refund(ID.umaC, used.paymentId, "owner", {});
+    expect(no.status).toBe(400);
+    expect(no.body.error).toMatch(/paid from a prepayment/);
+    expect((await call("POST", `/invoices/${ID.umaC}/payments/${used.paymentId}/void`, "office")).status).toBe(200);
+    d = await detail(ID.umaPpKey);
+    expect(d.prepayments[0]).toMatchObject({ leftCents: 20000, paid: [] });
+    expect((await inv(ID.umaC)).status).toBe("sent");
+    // All of it, paid back in cash.
+    const back = await call("POST", `/prepayments/${ID.umaPp}/refund`, "owner", { reference: "Cash" });
+    expect(back.body).toMatchObject({ status: "closed", refundedCents: 20000 });
+    expect((await rows(`customerId=${ID.Uma}`)).find((x) => x.key === ID.umaPpKey)).toMatchObject({ leftCents: 0, refundableCents: 0, refundedCents: 20000, status: "refunded" });
+    expect((await detail(ID.umaPpKey)).prepayments[0]).toMatchObject({ status: "closed", canRefund: false });
   });
 });

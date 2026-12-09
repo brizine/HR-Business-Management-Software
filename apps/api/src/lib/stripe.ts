@@ -601,6 +601,39 @@ export async function refundPayment(companyId: string, paymentId: string, o: { a
   return { refundId: refund.id, status: refund.status, amountCents: refund.amount };
 }
 
+/**
+ * Records that a cash, check or "other" payment was paid back by the office (part or all of it). Nothing is sent
+ * anywhere and nobody is emailed: the office hands the money back itself, and this keeps the payment, the invoice
+ * and the books right. (A payment made by mistake is voided instead.)
+ */
+export async function recordRefund(companyId: string, paymentId: string, o: { amountCents?: number; reason: (typeof REFUND_REASONS)[number]; note?: string | null; paidBack?: string | null; by: string }) {
+  const [p] = await db.select().from(invoicePayments).where(and(eq(invoicePayments.id, paymentId), eq(invoicePayments.companyId, companyId)));
+  if (!p) throw new HttpError(404, "Payment not found");
+  if (p.stripePaymentId) throw new HttpError(400, "This payment was made online: refund it to the card or bank account instead");
+  if (p.method === "prepaid") throw new HttpError(400, "This was paid from a prepayment. Void it to put the money back on the prepayment, then refund the prepayment");
+  if (p.status !== "completed") throw new HttpError(400, "Only completed payments can be refunded");
+  const left = p.amountCents - p.refundedCents;
+  if (left <= 0) throw new HttpError(400, "This payment is already fully refunded");
+  const amount = o.amountCents ?? left;
+  if (amount < 1) throw new HttpError(400, "Enter an amount to refund");
+  if (amount > left) throw new HttpError(400, `That's more than the ${formatMoney(left)} left to refund on this payment`);
+  const today = await companyToday(companyId);
+  const row = await db.transaction(async (tx) => {
+    // The payment again, held: two people recording a refund at once can't take it past what was paid.
+    const [now] = await tx.select().from(invoicePayments).where(eq(invoicePayments.id, p.id)).for("update");
+    if (now.status !== "completed" || now.amountCents - now.refundedCents < amount) throw new HttpError(409, "This payment changed while you were refunding it. Look at it again and retry");
+    const [r] = await tx.insert(paymentRefunds).values({
+      companyId, paymentId: p.id, invoiceId: p.invoiceId, stripeRefundId: null, amountCents: amount, status: "succeeded", reason: o.reason,
+      note: [o.paidBack ? `Paid back: ${o.paidBack}` : null, o.note || null].filter(Boolean).join(" · ") || null, createdById: o.by, refundedOn: today,
+    }).returning();
+    await tx.update(invoicePayments).set({ refundedCents: now.refundedCents + amount }).where(eq(invoicePayments.id, p.id));
+    await refreshInvoice(tx, p.invoiceId);
+    return r;
+  });
+  queueBillingSync(() => syncPayment(companyId, p.id, o.by));
+  return { refundId: null, refundRowId: row.id, status: "succeeded" as const, amountCents: amount };
+}
+
 async function sendRefundEmail(companyId: string, p: typeof invoicePayments.$inferSelect, amountCents: number) {
   const transport = emailTransport();
   if (!transport) return;

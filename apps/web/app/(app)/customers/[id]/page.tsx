@@ -56,7 +56,9 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   const autoCodes = !!useApi<{ auto: boolean }>("/map-codes").data?.auto;
   const [showPast, setShowPast] = useState(false);
   const [creditVersion, setCreditVersion] = useState(0);
-  const [tab, setTab] = useState<"details" | "communication" | "files" | "automations">("details");
+  // A payment refunded, voided or taken back in the Payments box: the invoices above it are read again.
+  const [payVersion, setPayVersion] = useState(0);
+  const [tab, setTab] = useState<"details" | "communication" | "payments" | "files" | "automations">("details");
   const [panel, setPanel] = useState<null | "email" | "template" | "text">(null);
   const [paying, setPaying] = useState(false);
   const [crediting, setCrediting] = useState(false);
@@ -68,6 +70,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
     if (url.searchParams.get("tab") === "communication") { setTab("communication"); if (url.searchParams.get("texts")) setTextFocus((n) => n + 1); window.history.replaceState(window.history.state, "", url.pathname); }
     // From a property's Automations card: open at the customer's own switches.
     if (url.searchParams.get("tab") === "automations") { setTab("automations"); window.history.replaceState(window.history.state, "", url.pathname); }
+    if (url.searchParams.get("tab") === "payments") { setTab("payments"); window.history.replaceState(window.history.state, "", url.pathname); }
   }, []);
   const [open, setOpen] = useState<string | null>(null);
   // The Customer Info box's Show more / Show less, as it was last left (on this browser), for every customer.
@@ -170,12 +173,17 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
       )}
 
       <nav className="cal-seg cp-tabs no-print" aria-label="Customer sections">
-        {([["details", "Customer details"], ["communication", "Communication"], ["files", "Photos & documents"], ["automations", "Automations"]] as const).map(([k, l]) => (
+        {([["details", "Customer details"], ["communication", "Communication"], ["payments", "Payments"], ["files", "Photos & documents"], ["automations", "Automations"]] as const).map(([k, l]) => (
           <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
         ))}
       </nav>
 
       {tab === "automations" && <CustomerAutomations customerId={id} name={c.name} />}
+      {/* Payments, across the page: every payment and prepayment, each refunded in place, then their credits. */}
+      {tab === "payments" && (
+        <PaymentsAndCredits customerId={id} key={`pays-tab-${creditVersion}`} showProperty={current.length + past.length > 1} onCreditsChanged={() => setCreditVersion((v) => v + 1)}
+          onPaymentsChanged={() => { setPayVersion((v) => v + 1); setVersion((v) => v + 1); }} />
+      )}
       {tab === "communication" && (
         <div className="cp-grid" data-lcolumns="" data-lkey="communication columns">
           <div className="cp-col">
@@ -226,8 +234,9 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
               )}
             </div>
             <LinkedEstimates customerId={id} />
-            <CustomerBilling customerId={id} key={`billing-${creditVersion}`} hideSummary />
-            <PaymentsAndCredits customerId={id} key={`pays-${creditVersion}`} onCreditsChanged={() => setCreditVersion((v) => v + 1)} />
+            <CustomerBilling customerId={id} key={`billing-${creditVersion}-${payVersion}`} hideSummary />
+            <PaymentsAndCredits customerId={id} key={`pays-${creditVersion}`} showProperty={current.length + past.length > 1} onCreditsChanged={() => setCreditVersion((v) => v + 1)}
+              onPaymentsChanged={() => { setPayVersion((v) => v + 1); setVersion((v) => v + 1); }} />
             <StatsBox customerId={id} />
             <LinkedTodos customerId={id} customer={{ id, name: customerName(c) }} />
           </div>

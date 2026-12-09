@@ -6,7 +6,7 @@ import { methodKindFor, pickMethod,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import {
-  customerPaymentMethods, customers, employees, invoicePayments, invoices, packageLines, packages, prepayments, properties, propertyAssignments,
+  customerPaymentMethods, customers, employees, invoicePayments, invoices, packageLines, packages, paymentRefunds, prepayments, properties, propertyAssignments,
   propertyPackageRounds, propertyPackages, serviceTypes, visitLines, visits,
 } from "../db/schema";
 import { HttpError } from "./errors";
@@ -445,7 +445,9 @@ export async function listPayments(companyId: string, f: PaymentFilters) {
   const iso = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
   const where: ReturnType<typeof sql>[] = [];
   if (f.customerId && /^[0-9a-f-]{36}$/i.test(f.customerId)) where.push(sql`g.customer_id = ${f.customerId}::uuid`);
-  if (f.propertyId && /^[0-9a-f-]{36}$/i.test(f.propertyId)) where.push(sql`${f.propertyId}::uuid = any(g.property_ids)`);
+  // A property's payments: on its invoices, and prepayments that are for it (one for several properties is each one's).
+  if (f.propertyId && /^[0-9a-f-]{36}$/i.test(f.propertyId)) where.push(sql`(${f.propertyId}::uuid = any(g.property_ids) or exists (select 1 from prepayments pp2
+    where pp2.company_id = ${companyId} and coalesce(pp2.batch_id::text, pp2.stripe_payment_id, pp2.id::text) = g.key and ${f.propertyId}::uuid = any(pp2.property_ids)))`);
   if (iso(f.from)) where.push(sql`g.received_on >= ${iso(f.from)}::date`);
   if (iso(f.to)) where.push(sql`g.received_on <= ${iso(f.to)}::date`);
   if (f.method && /^(card|ach|check|cash|other)$/.test(f.method)) where.push(sql`${f.method} = any(g.methods)`);
@@ -470,20 +472,23 @@ export async function listPayments(companyId: string, f: PaymentFilters) {
   const grouped = sql`
     with parts as (
       select coalesce(p.batch_id::text, p.stripe_payment_id, p.id::text) as key, 'invoice' as kind, p.customer_id, i.property_id, p.received_on, p.amount_cents, p.refunded_cents,
-        p.method, p.method_detail, p.reference, p.note, p.status, i.number as invoice_number, p.recorded_by_id as by_id, p.created_at, 0 as left_cents
+        p.method, p.method_detail, p.reference, p.note, p.status, i.number as invoice_number, p.recorded_by_id as by_id, p.created_at, 0 as left_cents,
+        case when p.status = 'completed' then greatest(0, p.amount_cents - p.refunded_cents) else 0 end as refundable_cents, null::int as prepayment_number, null::text as label
       from invoice_payments p join invoices i on i.id = p.invoice_id
       where p.company_id = ${companyId} and p.method <> 'prepaid' and p.status <> 'failed'
       union all
       select coalesce(pp.batch_id::text, pp.stripe_payment_id, pp.id::text), 'prepayment', pp.customer_id, coalesce(pp.property_ids[1], pp.property_id), pp.received_on, pp.amount_cents, pp.refunded_cents,
         coalesce(pp.method, 'other'), pp.method_detail, pp.reference, pp.note, case when pp.status in ('open', 'closed') then 'completed' else pp.status end, null, pp.created_by_id, pp.created_at,
-        case when pp.status = 'open' then greatest(0, pp.amount_cents - pp.applied_cents - pp.refunded_cents) else 0 end
+        case when pp.status = 'open' then greatest(0, pp.amount_cents - pp.applied_cents - pp.refunded_cents) else 0 end,
+        case when pp.status = 'open' then greatest(0, pp.amount_cents - pp.applied_cents - pp.refunded_cents) else 0 end, pp.number, pp.description
       from prepayments pp where pp.company_id = ${companyId} and pp.received_on is not null and pp.status in ('open', 'pending', 'closed', 'void')
     ), g as (
       select key, (array_agg(customer_id))[1] as customer_id, min(received_on) as received_on, sum(amount_cents)::int as amount_cents, sum(refunded_cents)::int as refunded_cents,
         array_agg(distinct method) as methods, max(method_detail) as method_detail, max(reference) as reference, max(note) as memo,
         coalesce(array_agg(distinct invoice_number) filter (where invoice_number is not null), '{}') as invoice_numbers,
         coalesce(array_agg(distinct property_id) filter (where property_id is not null), '{}') as property_ids,
-        bool_or(kind = 'prepayment') as has_prepay, bool_or(kind = 'invoice') as has_invoice, sum(left_cents)::int as left_cents,
+        bool_or(kind = 'prepayment') as has_prepay, bool_or(kind = 'invoice') as has_invoice, sum(left_cents)::int as left_cents, sum(refundable_cents)::int as refundable_cents,
+        coalesce(array_agg(distinct prepayment_number) filter (where prepayment_number is not null), '{}') as prepayment_numbers, max(label) as label,
         case when bool_and(status = 'void') then 'void' when bool_or(status = 'pending') then 'pending'
           when sum(refunded_cents) > 0 and sum(refunded_cents) >= sum(amount_cents) then 'refunded' when sum(refunded_cents) > 0 then 'partly_refunded' else 'completed' end as status,
         (array_agg(by_id) filter (where by_id is not null))[1] as by_id, max(created_at) as created_at
@@ -492,6 +497,7 @@ export async function listPayments(companyId: string, f: PaymentFilters) {
   const rows = (await db.execute<{
     key: string; customer_id: string; received_on: string; amount_cents: number; refunded_cents: number; methods: string[]; method_detail: string | null; reference: string | null; memo: string | null;
     invoice_numbers: number[]; property_ids: string[]; has_prepay: boolean; has_invoice: boolean; left_cents: number; status: string; by_id: string | null; created_at: string;
+    refundable_cents: number; prepayment_numbers: number[]; label: string | null;
   }>(sql`${grouped} select * from g ${cond} order by g.received_on desc, g.created_at desc limit ${limit + 1} offset ${offset}`)).rows;
   const [tot] = (await db.execute<{ n: number; cents: number }>(sql`${grouped} select count(*)::int as n, coalesce(sum(case when g.status <> 'void' then g.amount_cents - g.refunded_cents else 0 end), 0)::int as cents from g ${cond}`)).rows;
   const page = rows.slice(0, limit);
@@ -511,6 +517,8 @@ export async function listPayments(companyId: string, f: PaymentFilters) {
         addresses: (r.property_ids ?? []).map((id) => ps.find((p) => p.id === id)).filter(Boolean).map((p) => ({ id: p!.id, address: addressOf(p!) })),
         invoiceNumbers: (r.invoice_numbers ?? []).map(Number).sort((a, b) => a - b), methods: r.methods ?? [], methodDetail: r.method_detail, reference: r.reference, memo: r.memo,
         amountCents: Number(r.amount_cents), refundedCents: Number(r.refunded_cents), leftCents: Number(r.left_cents), status: r.status,
+        // What could still go back to the customer: what's left of a completed payment, and what a prepayment hasn't used.
+        refundableCents: Number(r.refundable_cents), prepaymentNumbers: (r.prepayment_numbers ?? []).map(Number).sort((a, b) => a - b), prepaymentLabel: r.label,
         kind: r.has_prepay && r.has_invoice ? "both" : r.has_prepay ? "prepayment" : "payment", recordedBy: e ? `${e.firstName} ${e.lastName}`.trim() : null,
       };
     }),
@@ -533,16 +541,36 @@ export async function paymentDetail(companyId: string, key: string) {
   const pkgNames = new Map((pkgIds.length ? await db.select({ id: packages.id, name: packages.name }).from(packages).where(inArray(packages.id, pkgIds)) : []).map((x) => [x.id, x.name]));
   const propIds = [...new Set(pps.flatMap((p) => prepaymentProperties(p)))];
   const addr = new Map((propIds.length ? await db.select({ id: properties.id, street: properties.street, city: properties.city }).from(properties).where(inArray(properties.id, propIds)) : []).map((x) => [x.id, addressOf(x)]));
+  const payIds = pays.map((x) => x.p.id);
+  const refunds = payIds.length ? await db.select().from(paymentRefunds).where(inArray(paymentRefunds.paymentId, payIds)).orderBy(asc(paymentRefunds.createdAt)) : [];
+  // The invoices each prepayment has paid: taking one back puts that money on the prepayment again, to refund with the rest.
+  const ppIds = pps.map((p) => p.id);
+  const paidFrom = ppIds.length ? await db.select({ p: invoicePayments, number: invoices.number }).from(invoicePayments).innerJoin(invoices, eq(invoices.id, invoicePayments.invoiceId))
+    .where(and(eq(invoicePayments.companyId, companyId), inArray(invoicePayments.prepaymentId, ppIds), eq(invoicePayments.method, "prepaid"), eq(invoicePayments.status, "completed")))
+    .orderBy(asc(invoicePayments.receivedOn), asc(invoicePayments.createdAt)) : [];
   return {
     customerId: pays[0]?.p.customerId ?? pps[0].customerId,
-    invoices: pays.map(({ p, number }) => ({
-      id: p.id, invoiceId: p.invoiceId, invoiceNumber: number, amountCents: p.amountCents, refundedCents: p.refundedCents, method: p.method, methodDetail: p.methodDetail,
-      status: p.status, receivedOn: p.receivedOn, reference: p.reference, note: p.note, canVoid: p.status === "completed" && p.method !== "card" && p.method !== "ach", canRefund: (p.method === "card" || p.method === "ach") && p.status === "completed",
-    })),
+    invoices: pays.map(({ p, number }) => {
+      const left = p.status === "completed" ? Math.max(0, p.amountCents - p.refundedCents) : 0;
+      return {
+        id: p.id, invoiceId: p.invoiceId, invoiceNumber: number, amountCents: p.amountCents, refundedCents: p.refundedCents, method: p.method, methodDetail: p.methodDetail,
+        status: p.status, receivedOn: p.receivedOn, reference: p.reference, note: p.note,
+        // Paid online (a card or bank account through Stripe): a refund goes back the same way. Cash, a check or
+        // "other": the office pays it back itself and records it.
+        online: !!p.stripePaymentId, leftCents: left,
+        canVoid: p.status === "completed" && p.method !== "card" && p.method !== "ach" && p.refundedCents === 0, canRefund: left > 0,
+        refunds: refunds.filter((r) => r.paymentId === p.id).map((r) => ({
+          id: r.id, amountCents: r.amountCents, refundedOn: r.refundedOn, status: r.status, reason: r.reason, note: r.note,
+          how: r.stripeRefundId ? (r.createdById ? "crewdesk" : "stripe") : "recorded",
+        })),
+      };
+    }),
     prepayments: pps.filter((p) => p.receivedOn).map((p) => ({
       id: p.id, number: p.number, description: p.description, amountCents: p.amountCents, discountCents: p.discountCents, coversCents: p.coversCents, appliedCents: p.appliedCents,
       appliedDiscountCents: p.appliedDiscountCents, refundedCents: p.refundedCents, leftCents: cashLeft(p), status: p.status, method: p.method, methodDetail: p.methodDetail,
-      discountReversed: p.discountReversed,
+      discountReversed: p.discountReversed, receivedOn: p.receivedOn,
+      online: (p.method === "card" || p.method === "ach") && !!p.stripePaymentId, canRefund: p.status === "open" && cashLeft(p) > 0,
+      paid: paidFrom.filter((x) => x.p.prepaymentId === p.id).map(({ p: x, number }) => ({ paymentId: x.id, invoiceId: x.invoiceId, invoiceNumber: number, amountCents: x.amountCents, receivedOn: x.receivedOn })),
       services: p.serviceTypeIds.map((id) => names.get(id) ?? "A service"), packages: p.packageIds.map((id) => pkgNames.get(id) ?? "A package"),
       properties: prepaymentProperties(p).map((id) => addr.get(id) ?? "A property"),
     })),

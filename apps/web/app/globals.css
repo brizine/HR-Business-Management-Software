@@ -3266,6 +3266,13 @@ button.hp-card:hover { border-color: var(--primary); }
 .pay-table tr.pay-row.open td { background: var(--bg-soft, rgba(0,0,0,.03)); }
 .pay-table tr.pay-row.void td { opacity: .55; }
 .pay-table tr.pay-detail > td { background: var(--bg-soft, rgba(0,0,0,.03)); padding: 10px 16px 14px; }
+/* The Payments box (a customer's or a property's): in a narrow box or on a phone the table keeps its shape and scrolls
+   sideways inside the box, with each row's Refund held in view at the right. */
+[data-payments-list] .pay-table { min-width: 540px; }
+[data-payments-list] .pay-table td.nowrap { white-space: nowrap; }
+[data-payments-list] .pay-table tr.pay-row > td:last-child { position: sticky; right: 0; background: var(--surface); }
+[data-payments-list] .pay-table tr.pay-row.open > td:last-child { background: linear-gradient(var(--bg-soft, rgba(0,0,0,.03)), var(--bg-soft, rgba(0,0,0,.03))), var(--surface); }
+[data-payments-list] .pay-table tr.pay-detail [data-payment-parts] { position: sticky; left: 0; max-width: calc(100vw - 96px); }
 
 /* Notes for the tech: the Arrived pop-up, the work order's box and the crew's list. */
 .tech-notes-pop { width: min(520px, 100%); }
