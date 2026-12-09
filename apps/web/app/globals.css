@@ -3573,3 +3573,15 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .file-grid.strip .file-tile img, .file-grid.strip .file-icon { height: 64px; }
 .file-grid.strip .file-cap { font-size: 11px; padding: 0 5px 4px; }
 .field-note .badge.warn { margin-right: 2px; }
+
+/* A rate typed the way the label prints it: amount, unit, per acre or per 1,000 sq ft, and what it comes to. */
+.rate-entry { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rate-entry-label { font-size: 12px; color: var(--muted); font-weight: 500; }
+.rate-entry-row { display: grid; grid-template-columns: minmax(70px, 1fr) minmax(90px, auto) minmax(120px, auto); gap: 6px; }
+.rate-entry-row:has(> :nth-child(2):last-child) { grid-template-columns: minmax(70px, 1fr) minmax(90px, auto); }
+.rate-entry-note { font-size: 13px; }
+.rate-rows { display: grid; gap: 12px; }
+.rate-line { display: grid; grid-template-columns: minmax(280px, 2fr) minmax(170px, 1fr) minmax(150px, 1fr) auto auto; gap: 10px; align-items: start; }
+@media (max-width: 900px) { .rate-line { grid-template-columns: minmax(0, 1fr); } }
+.n-helper { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; padding: 10px; border: 1px dashed var(--border); border-radius: 8px; }
+.n-helper label { width: 140px; }

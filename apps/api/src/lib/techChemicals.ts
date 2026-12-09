@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { TREATED_AREA_LABELS, asTreatedArea, type TreatedArea, DEFAULT_APPLICATION_METHODS, costOn, costPerUseUnitCents, lineSqFt, type ChemicalCompletion } from "@crewdesk/shared";
+import { TREATED_AREA_LABELS, asTreatedArea, type TreatedArea, DEFAULT_APPLICATION_METHODS, costOn, costPerUseUnitCents, familyOf, lineSqFt, type ChemicalCompletion } from "@crewdesk/shared";
 import { db } from "../db";
 import { currentLabels } from "./productLabels";
 import { applicationMethods, chemicalMixItems, chemicalMixes, productCosts, productRates, products, properties, serviceTypes, visitLines, visitProducts, visits } from "../db/schema";
@@ -24,20 +24,35 @@ export async function methodsFor(companyId: string, run: Run = db, opts: { all?:
   return opts.all ? rows : rows.filter((m) => m.active);
 }
 type Method = Awaited<ReturnType<typeof methodsFor>>[number];
-type Rate = typeof productRates.$inferSelect;
 
-/** A product's rate with a method: the rate set for that method, else its first rate. */
-function rateFor(rates: Rate[], methodId: string) {
-  return rates.find((r) => r.applicationMethodId === methodId) ?? rates[0] ?? null;
+
+/**
+ * Whether a product is sprayed or spread dry: a rate set on a spray method makes it sprayed, one on a dry method
+ * spread; a product whose rates are for any method goes by its unit (liquids are sprayed, the rest spread). The
+ * tech sees that kind's methods first (the spray volumes for a sprayed product), the others under Other.
+ */
+export function appliedAs(useUnit: string, rates: { applicationMethodId?: string | null; carrierGalPer1000: number | null }[], methods: { id: string; galPer1000: number | null }[]): "spray" | "dry" {
+  const kinds = rates.map((r) => {
+    const m = r.applicationMethodId ? methods.find((x) => x.id === r.applicationMethodId) : null;
+    if (m) return m.galPer1000 == null ? "dry" : "spray";
+    return r.carrierGalPer1000 != null ? "spray" : null;
+  });
+  if (kinds.includes("spray")) return "spray";
+  if (kinds.includes("dry")) return "dry";
+  return familyOf(useUnit) === "volume" ? "spray" : "dry";
 }
 
-/** The method a rate is usually applied with: its own method, else one with the same spray volume, else a dry one. */
-function defaultMethod(methods: Method[], rate: { applicationMethodId?: string | null; carrierGalPer1000: number | null } | null) {
+/**
+ * The method a rate is usually applied with: its own method, else one with the same spray volume, else the first
+ * of the product's kind (a rate for any method on a sprayed product: the first spray method).
+ */
+function defaultMethod(methods: Method[], rate: { applicationMethodId?: string | null; carrierGalPer1000: number | null } | null, kind: "spray" | "dry" = "dry") {
   const own = rate?.applicationMethodId ? methods.find((m) => m.id === rate.applicationMethodId) : null;
   if (own) return own;
   const carrier = rate?.carrierGalPer1000 ?? null;
   if (carrier) return methods.find((m) => m.galPer1000 != null && Math.abs(m.galPer1000 - carrier) < 0.01) ?? methods.find((m) => m.galPer1000 != null) ?? methods[0] ?? null;
-  return methods.find((m) => m.galPer1000 == null) ?? methods[0] ?? null;
+  const wet = kind === "spray";
+  return methods.find((m) => (m.galPer1000 != null) === wet) ?? methods[0] ?? null;
 }
 
 /**
@@ -86,7 +101,7 @@ export async function chemicalOptions(visitId: string, companyId: string) {
   const serviceIds = [...new Set(lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x))];
   const byService = await serviceProductLines(serviceIds, day);
   const methods = await methodsFor(companyId);
-  const catalog = await db.select({ id: products.id, name: products.name, unit: products.useUnit, productType: products.productType })
+  const catalog = await db.select({ id: products.id, name: products.name, unit: products.useUnit, productType: products.productType, labelMaxPer1000: products.labelMaxPer1000 })
     .from(products).where(and(eq(products.companyId, companyId), eq(products.active, true))).orderBy(asc(products.name));
   const rates = catalog.length ? await db.select().from(productRates).where(inArray(productRates.productId, catalog.map((c) => c.id))).orderBy(asc(productRates.sortOrder)) : [];
   // Each product's current label, so the tech can open it from the step.
@@ -94,11 +109,15 @@ export async function chemicalOptions(visitId: string, companyId: string) {
 
   const productInfo = catalog.map((c) => {
     const own = rates.filter((r) => r.productId === c.id);
+    const applied = appliedAs(c.unit, own, methods);
     return {
       ...c,
+      // Sprayed or spread: the tech sees that kind's methods first. The label max warns before an over-rate is saved.
+      applied,
       ratePer1000: own[0]?.amountPer1000 ?? null,
-      defaultMethodId: defaultMethod(methods, own[0] ?? null)?.id ?? null,
-      byMethod: Object.fromEntries(methods.map((m) => [m.id, rateFor(own, m.id)?.amountPer1000 ?? null])),
+      defaultMethodId: defaultMethod(methods, own[0] ?? null, applied)?.id ?? null,
+      // Only a method the product has its own rate for changes the rate (a stronger backpack rate); the others keep it.
+      byMethod: Object.fromEntries(methods.map((m) => [m.id, own.find((r) => r.applicationMethodId === m.id)?.amountPer1000 ?? null])),
       labelId: labels.get(c.id)?.id ?? null,
     };
   });
@@ -113,10 +132,11 @@ export async function chemicalOptions(visitId: string, companyId: string) {
       };
     }
     const rate = rates.find((r) => r.id === p.productRateId) ?? null;
-    const method = defaultMethod(methods, rate ?? { carrierGalPer1000: p.carrierGalPer1000 });
+    const method = defaultMethod(methods, rate ?? { carrierGalPer1000: p.carrierGalPer1000 }, productInfo.find((x) => x.id === p.productId)?.applied);
     // The service's chosen rate, unless it's for another method and the product has one for this method.
     const forMethod = method ? rates.find((r) => r.productId === p.productId && r.applicationMethodId === method.id) : null;
-    const ratePer1000 = rate?.applicationMethodId === method?.id ? p.amountPer1000 : forMethod?.amountPer1000 ?? p.amountPer1000;
+    // A rate for any method is the service's rate whatever the method.
+    const ratePer1000 = !rate?.applicationMethodId || rate.applicationMethodId === method?.id ? p.amountPer1000 : forMethod?.amountPer1000 ?? p.amountPer1000;
     return {
       productId: p.productId, productName: p.productName, unit: p.unit, fromService: true, used: true, mixName: null as string | null,
       methodId: method?.id ?? null, ratePer1000, amount: area ? (ratePer1000 * area) / 1000 : null, treatedArea: asTreatedArea(l.treatedArea),

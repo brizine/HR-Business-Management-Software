@@ -2,21 +2,22 @@
 import { useState } from "react";
 import {
   MIX_UNITS, ODAFF_RULE, PEST_TARGET_MAX, PRODUCT_TYPES, PRODUCT_TYPE_LABELS,
-  SIGNAL_WORDS, SIGNAL_WORD_LABELS, costPerUseUnitCents, formatMoney, formatRateAmount, rateCostPer1000Cents,
-  type ProductType,
+  SIGNAL_WORDS, SIGNAL_WORD_LABELS, costPerUseUnitCents, describeRate, familyOf, formatMoney, formatRateAmount, overLabelMax, rateCostPer1000Cents, round3,
+  type EnteredAmount, type EnteredRate, type ProductType,
 } from "@crewdesk/shared";
+import { RateEntry, SizeEntry, blankDraft, draftFrom, draftPer1000, fitDraft, fitSize, rateBody, sizeBody, sizeDraftFrom, sizeInUseUnit, type RateDraft } from "@/components/rate-entry";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
 import { API_URL, api, fmtDate } from "@/lib/api";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { toCents } from "@/components/invoices";
 
-interface Rate { id: string; name: string; amountPer1000: number; method: string; carrierGalPer1000: number | null; applicationMethodId: string | null }
+interface Rate { id: string; name: string; amountPer1000: number; entered: EnteredRate | null; method: string; carrierGalPer1000: number | null; applicationMethodId: string | null }
 export interface Method { id: string; name: string; galPer1000: number | null; active: boolean; sortOrder: number; timesUsed: number }
 interface Cost { id: string; costPerPurchaseUnitCents: number; vendor: string | null; effectiveFrom: string }
 interface Product {
   id: string; name: string; productType: string; epaRegNo: string | null; restrictedUse: boolean; signalWord: string;
   reiHours: number | null; targets: string[]; useUnit: string; purchaseUnitName: string | null; purchaseUnitSize: number | null;
-  labelMaxPer1000: number | null; customerNote: string | null; trackRecords: boolean; active: boolean;
+  labelMaxPer1000: number | null; labelMaxEntered: EnteredRate | null; purchaseSizeEntered: EnteredAmount | null; customerNote: string | null; trackRecords: boolean; active: boolean;
   requiredAdjuvant: string | null; requiredDriftAgent: string | null;
   rates: Rate[]; costs: Cost[]; currentCost: Omit<Cost, "id"> | null; costPerUseUnitCents: number | null;
   /** Its current label (the newest uploaded), if any. */
@@ -52,7 +53,7 @@ export default function Products() {
       <div className="card tablewrap">
         {rows.length ? (
           <table>
-            <thead><tr><th>Product</th><th>Type</th><th>Rates per 1,000 sq ft</th><th>Cost</th><th>Records</th>{admin && <th />}</tr></thead>
+            <thead><tr><th>Product</th><th>Type</th><th>Rates</th><th>Cost</th><th>Records</th>{admin && <th />}</tr></thead>
             <tbody>{rows.map((p) => (
               <tr key={p.id} style={{ opacity: p.active ? 1 : 0.6 }}>
                 <td>
@@ -62,7 +63,7 @@ export default function Products() {
                 <td>{PRODUCT_TYPE_LABELS[p.productType as ProductType] ?? p.productType}</td>
                 <td>{p.rates.length ? p.rates.map((r) => {
                   const c = rateCostPer1000Cents(r.amountPer1000, p.costPerUseUnitCents);
-                  return <div key={r.id}>{r.name}: {formatRateAmount(r.amountPer1000, p.useUnit)}{c != null && <span className="muted"> · {money(c)}</span>}</div>;
+                  return <div key={r.id}>{r.name}: {describeRate(r, p.useUnit)}{c != null && <span className="muted"> · {money(c)}</span>}</div>;
                 }) : <span className="muted">No rates yet</span>}</td>
                 <td>{p.currentCost ? (
                   <>
@@ -89,38 +90,82 @@ export default function Products() {
 const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(/[,\s]/g, "")));
 const str = (n: number | null | undefined) => (n == null ? "" : String(n));
 
+interface RateRow { id?: string; name: string; draft: RateDraft; methodId: string }
+
+/**
+ * A product: what chemical records need, then its rates and cost. Rates are typed the way the label prints them,
+ * per acre (the industry's way, the default for a new rate) or per 1,000 sq ft, in pints, quarts, fl oz, lb or oz;
+ * Crewdesk keeps each as product per 1,000 sq ft in the "Measured in" unit, which is what techs see in the field.
+ */
 function ProductForm({ product, onDone, onClose }: { product: Product | null; onDone: (saved?: Product) => void; onClose: () => void }) {
   const p = product;
   const [f, setF] = useState({
     name: p?.name ?? "", productType: (p?.productType ?? "herbicide") as ProductType, epaRegNo: p?.epaRegNo ?? "", restrictedUse: p?.restrictedUse ?? false,
     signalWord: p?.signalWord ?? "none", reiHours: str(p?.reiHours), targets: p?.targets ?? ([] as string[]),
-    useUnit: p?.useUnit ?? "ounces liquid", purchaseUnitName: p?.purchaseUnitName ?? "", purchaseUnitSize: str(p?.purchaseUnitSize),
-    labelMaxPer1000: str(p?.labelMaxPer1000), customerNote: p?.customerNote ?? "", trackRecords: p?.trackRecords ?? true, active: p?.active ?? true,
+    useUnit: p?.useUnit ?? "ounces liquid", purchaseUnitName: p?.purchaseUnitName ?? "",
+    customerNote: p?.customerNote ?? "", trackRecords: p?.trackRecords ?? true, active: p?.active ?? true,
     requiredAdjuvant: p?.requiredAdjuvant ?? "", requiredDriftAgent: p?.requiredDriftAgent ?? "",
   });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+  const useUnit = f.useUnit;
   const methods = useApi<Method[]>("/chemical-tracking/methods");
   const methodList = (methods.data ?? []).filter((m) => m.active || (p?.rates ?? []).some((r) => r.applicationMethodId === m.id));
-  const [rates, setRates] = useState(p?.rates.length
-    ? p.rates.map((r) => ({ id: r.id as string | undefined, name: r.name, amount: str(r.amountPer1000), methodId: r.applicationMethodId ?? "" }))
-    : [{ id: undefined as string | undefined, name: "", amount: "", methodId: "" }]);
+  // A new rate or label max starts per acre, the way labels print them.
+  const perAcre = (d: RateDraft): RateDraft => ({ ...d, per: "acre" });
+  const [labelMax, setLabelMax] = useState<RateDraft>(() => (p ? draftFrom(p.labelMaxEntered, p.labelMaxPer1000, useUnit) : perAcre(blankDraft(useUnit))));
+  const [size, setSize] = useState(() => sizeDraftFrom(p?.purchaseSizeEntered, p?.purchaseUnitSize, useUnit));
+  const [rates, setRates] = useState<RateRow[]>(() => (p?.rates.length
+    ? p.rates.map((r) => ({ id: r.id, name: r.name, draft: draftFrom(r.entered, r.amountPer1000, useUnit), methodId: r.applicationMethodId ?? "" }))
+    : [{ name: "", draft: perAcre(blankDraft(useUnit)), methodId: "" }]));
   const [cost, setCost] = useState({ amount: "", vendor: "", from: new Date().toISOString().slice(0, 10) });
+  const [nitrogen, setNitrogen] = useState({ pct: "", lbN: "1" });
   /** A new product's label, uploaded as soon as the product is saved. */
   const [labelFile, setLabelFile] = useState<File | null>(null);
   const { busy, error, run, setError } = useAction();
-  const unit = short(f.useUnit);
-  const perUse = p?.currentCost ? costPerUseUnitCents(p.currentCost.costPerPurchaseUnitCents, num(f.purchaseUnitSize)) : null;
+  const unit = short(useUnit);
+  const perUse = p?.currentCost ? costPerUseUnitCents(p.currentCost.costPerPurchaseUnitCents, sizeInUseUnit(size, useUnit)) : null;
+  const maxPer1000 = draftPer1000(labelMax, useUnit);
+  /** "Measured in" changed: every rate is sent as typed from now on, and a unit the new one can't take moves to its own. */
+  const changeUnit = (u: string) => {
+    set("useUnit", u);
+    setLabelMax((d) => fitDraft(d, u));
+    setSize((d) => fitSize(d, u));
+    setRates((list) => list.map((r) => ({ ...r, draft: fitDraft(r.draft, u) })));
+  };
+  const nPct = num(nitrogen.pct), nLb = num(nitrogen.lbN);
+  const fromN = nPct && nPct > 0 && nLb && nLb > 0 ? nLb / (nPct / 100) : null;
+  const addFromN = () => {
+    if (fromN == null) return;
+    const row: RateRow = { name: `${nLb} lb N`, draft: { amount: String(round3(fromN)), unit: "lb", per: "1000" }, methodId: methodList.find((m) => m.galPer1000 == null)?.id ?? "" };
+    const blank = rates.findIndex((r) => !r.draft.amount.trim() && !r.name.trim());
+    setRates(blank >= 0 ? rates.map((r, i) => (i === blank ? row : r)) : [...rates, row]);
+  };
 
   const save = () => run(async () => {
     if (!f.name.trim()) return setError("Name the product");
-    const usedRates = rates.filter((r) => r.name.trim() || r.amount.trim());
-    const nameOf = (id: string) => methodList.find((m) => m.id === id)?.name ?? "";
-    if (usedRates.some((r) => !r.methodId)) return setError("Pick how each rate is applied");
+    const usedRates = rates.filter((r) => r.name.trim() || r.draft.amount.trim());
+    if (usedRates.some((r) => draftPer1000(r.draft, useUnit) == null)) return setError("Enter each rate in a unit this product is measured by");
+    // A rate with no name is called by its method, else Standard (then Rate 2, Rate 3…), never twice the same.
+    const taken = new Set(usedRates.map((r) => r.name.trim().toLowerCase()).filter(Boolean));
+    const nameFor = (r: RateRow, i: number) => {
+      if (r.name.trim()) return r.name.trim();
+      const base = methodList.find((m) => m.id === r.methodId)?.name ?? (i === 0 ? "Standard" : `Rate ${i + 1}`);
+      let name = base, k = 2;
+      while (taken.has(name.toLowerCase())) name = `${base} ${k++}`;
+      taken.add(name.toLowerCase());
+      return name;
+    };
+    const max = rateBody(labelMax), held = sizeBody(size);
     const body = {
       ...f,
-      reiHours: num(f.reiHours), purchaseUnitSize: num(f.purchaseUnitSize), labelMaxPer1000: num(f.labelMaxPer1000),
-      // The method sets the spray volume; a rate with no name is called by its method.
-      rates: usedRates.map((r) => ({ ...(r.id ? { id: r.id } : {}), name: r.name.trim() || nameOf(r.methodId), amountPer1000: num(r.amount) ?? 0, applicationMethodId: r.methodId })),
+      reiHours: num(f.reiHours),
+      labelMaxEntered: max.entered, labelMaxPer1000: max.per1000,
+      purchaseSizeEntered: held.entered, purchaseUnitSize: held.size,
+      // The method is the one it's usually applied with (the water); none: any method, the same rate.
+      rates: usedRates.map((r, i) => {
+        const b = rateBody(r.draft);
+        return { ...(r.id ? { id: r.id } : {}), name: nameFor(r, i), entered: b.entered, ...(b.per1000 != null ? { amountPer1000: b.per1000 } : {}), applicationMethodId: r.methodId || null };
+      }),
     };
     const saved = await api<Product>(p ? `/products/${p.id}` : "/products", { method: p ? "PUT" : "POST", body });
     if (!p && cost.amount.trim()) {
@@ -144,6 +189,7 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
     onDone(saved);
   });
   const removeCost = (id: string) => run(async () => { if (p) onDone(await api<Product>(`/products/${p.id}/costs/${id}`, { method: "DELETE" })); });
+  const heldSize = sizeInUseUnit(size, useUnit);
 
   return (
     // data-lkey: one page layout for this form, whether it's a new product or any product being edited.
@@ -178,29 +224,50 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
       </fieldset>
 
       <fieldset className="contacts">
-        <legend>Application rates <span className="muted">(per 1,000 sq ft, for each way it&apos;s applied)</span></legend>
+        <legend>Application rates <span className="muted">(type them as the label prints them: per acre or per 1,000 sq ft)</span></legend>
         <div className="formgrid">
-          <label>Measured in<select value={f.useUnit} onChange={(e) => set("useUnit", e.target.value)}>{MIX_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
-          <label>Label max per application ({unit} / 1,000)<input inputMode="decimal" value={f.labelMaxPer1000} onChange={(e) => set("labelMaxPer1000", e.target.value)} /></label>
+          <label><span>Measured in <span className="muted">(the unit techs see rates and amounts in)</span></span>
+            <select value={useUnit} onChange={(e) => changeUnit(e.target.value)}>{MIX_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}</select>
+          </label>
+          <RateEntry name="Label max" label={<>Label max per application <span className="muted">(optional)</span></>} value={labelMax} onChange={setLabelMax} useUnit={useUnit} />
         </div>
-        {rates.map((r, i) => {
-          const c = rateCostPer1000Cents(num(r.amount) ?? 0, perUse);
-          const upd = (patch: Partial<typeof r>) => setRates(rates.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-          return (
-            <div key={r.id ?? `new-${i}`} className="row" data-lgroup="rate">
-              <label style={{ width: 210 }}>Applied with<select value={r.methodId} onChange={(e) => upd({ methodId: e.target.value })}>
-                <option value="">Pick a method…</option>
-                {methodList.map((m) => <option key={m.id} value={m.id}>{m.name}{m.active ? "" : " (off)"}</option>)}
-              </select></label>
-              <label style={{ width: 130 }}>Amount ({unit})<input inputMode="decimal" value={r.amount} onChange={(e) => upd({ amount: e.target.value })} /></label>
-              <label style={{ width: 220 }}><span>Name <span className="muted">(optional)</span></span><input value={r.name} onChange={(e) => upd({ name: e.target.value })} placeholder="e.g. High, Round 1" /></label>
-              <div style={{ alignSelf: "flex-end", minWidth: 110 }} className="muted">{c != null && num(r.amount) ? `${money(c)} / 1,000` : ""}</div>
-              {rates.length > 1 && <button type="button" className="btn" style={{ alignSelf: "flex-end" }} onClick={() => setRates(rates.filter((_, j) => j !== i))}>Remove</button>}
-            </div>
-          );
-        })}
-        <div><button type="button" className="btn" onClick={() => setRates([...rates, { id: undefined, name: "", amount: "", methodId: "" }])}>Add a rate</button></div>
-        <p className="muted" style={{ margin: 0 }}>Techs pick how they applied it; the rate for that method fills in. Methods and their spray volumes are on the Application methods tab.</p>
+        <div className="rate-rows">
+          {rates.map((r, i) => {
+            const per1000 = draftPer1000(r.draft, useUnit);
+            const c = per1000 != null ? rateCostPer1000Cents(per1000, perUse) : null;
+            const over = per1000 != null && overLabelMax(per1000, maxPer1000);
+            const upd = (patch: Partial<RateRow>) => setRates(rates.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+            return (
+              <div key={r.id ?? `new-${i}`} className="rate-line" data-lgroup="rate">
+                <RateEntry name={`Rate ${i + 1}`} label="Rate" value={r.draft} onChange={(d) => upd({ draft: d })} useUnit={useUnit} />
+                <label>Usually applied with<select value={r.methodId} onChange={(e) => upd({ methodId: e.target.value })}>
+                  <option value="">Any method</option>
+                  {methodList.map((m) => <option key={m.id} value={m.id}>{m.name}{m.active ? "" : " (off)"}</option>)}
+                </select></label>
+                <label><span>Name <span className="muted">(optional)</span></span><input value={r.name} onChange={(e) => upd({ name: e.target.value })} placeholder="e.g. High, Spot spray" /></label>
+                <div className="muted" style={{ alignSelf: "center", minWidth: 110 }}>
+                  {over ? <span className="bad-text">over the label max</span> : c != null && per1000 ? `${money(c)} / 1,000` : ""}
+                </div>
+                {rates.length > 1 ? <button type="button" className="btn" style={{ alignSelf: "center" }} onClick={() => setRates(rates.filter((_, j) => j !== i))}>Remove</button> : <span />}
+              </div>
+            );
+          })}
+        </div>
+        <div><button type="button" className="btn" onClick={() => setRates([...rates, { name: "", draft: perAcre(blankDraft(useUnit)), methodId: "" }])}>Add a rate</button></div>
+        {f.productType === "fertilizer" && familyOf(useUnit) === "weight" && (
+          <div className="n-helper">
+            <strong style={{ width: "100%" }}>Rate from nitrogen</strong>
+            <label>Nitrogen (N) %<input inputMode="decimal" value={nitrogen.pct} onChange={(e) => setNitrogen({ ...nitrogen, pct: e.target.value })} placeholder="e.g. 24" /></label>
+            <label>lb of N per 1,000 sq ft<input inputMode="decimal" value={nitrogen.lbN} onChange={(e) => setNitrogen({ ...nitrogen, lbN: e.target.value })} /></label>
+            <span className="muted" style={{ alignSelf: "center" }}>{fromN != null ? `= ${round3(fromN)} lb of product per 1,000 sq ft` : "the first number of the analysis (24-0-11: 24)"}</span>
+            <button type="button" className="btn" disabled={fromN == null} onClick={addFromN}>Add as a rate</button>
+          </div>
+        )}
+        <p className="muted" style={{ margin: 0 }}>
+          A rate is the product itself (not the water) for that area. Techs pick how they sprayed it in the field: the spray volume changes, the rate doesn&apos;t.
+          Add another rate only when you use a different amount, like a stronger backpack spot rate or a High and a Low.
+          Techs see each rate per 1,000 sq ft in {unit}. Spray volumes are on the Application Methods tab.
+        </p>
       </fieldset>
 
       <label><span>Note for the customer <span className="muted">(in the after-application notice: email, text or printed door hanger)</span></span><textarea rows={2} value={f.customerNote} onChange={(e) => set("customerNote", e.target.value)} placeholder="e.g. Water in within 24 hours. Keep pets off until dry." /></label>
@@ -209,13 +276,13 @@ function ProductForm({ product, onDone, onClose }: { product: Product | null; on
         <legend>Cost <span className="muted">(optional: for the cost of each work order and budgets)</span></legend>
         <div className="formgrid">
           <label>Bought as<input value={f.purchaseUnitName} onChange={(e) => set("purchaseUnitName", e.target.value)} placeholder="e.g. 2.5 gal jug, 50 lb bag" /></label>
-          <label>Which holds ({unit})<input inputMode="decimal" value={f.purchaseUnitSize} onChange={(e) => set("purchaseUnitSize", e.target.value)} placeholder="e.g. 320" /></label>
+          <SizeEntry label={<>Which holds <span className="muted">(e.g. 2.5 gallons)</span></>} value={size} onChange={setSize} useUnit={useUnit} />
         </div>
         {p && p.costs.length > 0 && (
           <table>
             <thead><tr><th>From</th><th>Cost</th><th>Per {unit}</th><th>Vendor</th><th /></tr></thead>
             <tbody>{p.costs.map((c) => {
-              const per = costPerUseUnitCents(c.costPerPurchaseUnitCents, num(f.purchaseUnitSize));
+              const per = costPerUseUnitCents(c.costPerPurchaseUnitCents, heldSize);
               const current = p.currentCost?.effectiveFrom === c.effectiveFrom && p.currentCost.costPerPurchaseUnitCents === c.costPerPurchaseUnitCents;
               return (
                 <tr key={c.id}>

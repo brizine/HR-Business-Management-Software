@@ -49,7 +49,7 @@ async function loadMixes(serviceIds: string[], run: Db | Tx): Promise<LinkRow[]>
     id: `${r.sm.id}:${r.item.productId}`, serviceTypeId: r.sm.serviceTypeId, productId: r.item.productId, productRateId: null,
     startDate: r.sm.startDate, endDate: r.sm.endDate,
     productName: r.p.name, epaRegNo: r.p.epaRegNo, unit: r.p.unit, purchaseUnitSize: r.p.purchaseUnitSize, trackRecords: r.p.trackRecords,
-    rateName: r.mixName, amountPer1000: r.item.ratePer1000, carrierGalPer1000: r.gal ?? null, method: r.gal == null ? "push_spreader" : "truck_spray",
+    rateName: r.mixName, amountPer1000: r.item.ratePer1000, entered: r.item.entered, carrierGalPer1000: r.gal ?? null, method: r.gal == null ? "push_spreader" : "truck_spray",
     applicationMethodId: r.methodId, applicationMethodName: r.methodName,
     mixId: r.sm.mixId, mixName: r.mixName, serviceMixId: r.sm.id,
   }));
@@ -61,7 +61,7 @@ function load(serviceIds: string[], run: Db | Tx) {
       id: serviceProducts.id, serviceTypeId: serviceProducts.serviceTypeId, productId: serviceProducts.productId, productRateId: serviceProducts.productRateId,
       startDate: serviceProducts.startDate, endDate: serviceProducts.endDate,
       productName: products.name, epaRegNo: products.epaRegNo, unit: products.useUnit, purchaseUnitSize: products.purchaseUnitSize, trackRecords: products.trackRecords,
-      rateName: productRates.name, amountPer1000: productRates.amountPer1000, carrierGalPer1000: productRates.carrierGalPer1000, method: productRates.method,
+      rateName: productRates.name, amountPer1000: productRates.amountPer1000, entered: productRates.entered, carrierGalPer1000: productRates.carrierGalPer1000, method: productRates.method,
       applicationMethodId: productRates.applicationMethodId, applicationMethodName: applicationMethods.name,
     })
     .from(serviceProducts)

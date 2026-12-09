@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { TREATED_AREAS } from "./treatedArea";
+import { enteredRateSchema } from "./rateEntry";
 
 /**
  * Chemical application records for Oklahoma (ODAFF): OAC 35:30-17-21(a) lists what a commercial
@@ -150,8 +151,10 @@ export const chemicalMixSchema = z.object({
   active: z.boolean().default(true),
   items: z.array(z.object({
     productId: z.string().uuid("Pick a product"),
-    ratePer1000: z.number().positive("Enter the rate").max(1_000_000),
-  })).min(1, "Add at least one product").max(20),
+    /** Per 1,000 sq ft in the product's unit; worked out from `entered` (per acre or in another unit) when that's sent. */
+    ratePer1000: z.number().positive("Enter the rate").max(1_000_000).optional(),
+    entered: enteredRateSchema.nullable().optional(),
+  }).refine((i) => !!i.entered || i.ratePer1000 != null, { message: "Enter the rate", path: ["ratePer1000"] })).min(1, "Add at least one product").max(20),
 });
 export type ChemicalMixInput = z.infer<typeof chemicalMixSchema>;
 

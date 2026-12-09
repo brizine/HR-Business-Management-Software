@@ -1,6 +1,9 @@
 import { useState } from "react";
-import { Alert, Pressable, View } from "react-native";
-import { TREATED_AREAS, TREATED_AREA_LABELS, formatRateAmount, type TreatedArea } from "@crewdesk/shared";
+import { Alert, Platform, Pressable, View } from "react-native";
+import {
+  TREATED_AREAS, TREATED_AREA_LABELS, amountInSpray, amountOn, checkApplied, fmtGallons, fmtStepAmount, fmtStepRate, formatRateAmount,
+  methodsFor, perGallonOf, sprayFor, type TreatedArea,
+} from "@crewdesk/shared";
 import { openLabel } from "@/lib/labels";
 import { Chips } from "./chips";
 import { Button, Divider, Input, Row, Txt, useTheme } from "./ui";
@@ -14,22 +17,30 @@ export interface ChemicalOptions {
   areas?: { treatedArea: TreatedArea; label: string; areaSqFt: number | null; site: string | null }[];
   methods: { id: string; name: string; galPer1000: number | null }[];
   items: { productId: string; productName: string; unit: string; used: boolean; methodId: string | null; ratePer1000: number; amount: number | null; mixName?: string | null; treatedArea?: TreatedArea }[];
-  /** labelId: its current label, to open from the step (older servers leave it out). */
-  products: { id: string; name: string; unit: string; ratePer1000: number | null; defaultMethodId: string | null; byMethod: Record<string, number | null>; labelId?: string | null }[];
+  /**
+   * labelId: its current label, to open from the step. applied: sprayed or spread (its methods show first).
+   * labelMaxPer1000: the most the label allows, to warn before an over-rate is saved. byMethod: a method's own rate
+   * (older servers send every method, falling back to the first rate). Older servers leave the newer ones out.
+   */
+  products: { id: string; name: string; unit: string; ratePer1000: number | null; defaultMethodId: string | null; byMethod: Record<string, number | null>; labelId?: string | null; applied?: "spray" | "dry"; labelMaxPer1000?: number | null }[];
   /** Products that go in one tank together: added in one tap. */
   mixes?: { id: string; name: string; notes: string | null; methodId: string | null; items: { productId: string; ratePer1000: number }[] }[];
 }
-interface Item { productId: string; name: string; unit: string; used: boolean; methodId: string; rate: string; amount: string; edited: boolean; mixName: string | null; treatedArea: TreatedArea }
+/** base: the rate it started at (the service's, the mix's), which it goes back to when it leaves a method with its own rate. spray: gallons of spray, as shown or typed. */
+interface Item { productId: string; name: string; unit: string; used: boolean; methodId: string; rate: string; base: number; amount: string; spray: string; edited: boolean; mixName: string | null; treatedArea: TreatedArea; allMethods: boolean }
 type AreaDraft = { size: string; site: string };
 const AREA_CHOICES = TREATED_AREAS.map((a) => ({ value: a, label: TREATED_AREA_LABELS[a] }));
+const OTHER = "__other";
 
 const num = (v: string) => (v.trim() === "" ? NaN : Number(v.replace(/,/g, "")));
-const fmt = (n: number | null | undefined, d = 3) => (n == null || !Number.isFinite(n) ? "" : String(Math.round(n * 10 ** d) / 10 ** d));
+const short = (unit: string) => formatRateAmount(1, unit).replace(/^1 /, "");
 
 /**
- * The tech's chemicals step when completing a chemical work order: each product is prefilled as used,
- * with how it was applied (an application method from Chemical Tracking) and the amount for this lawn. If nothing
- * changed, Save is the only tap. Any product can be added (spot treatments).
+ * The tech's chemicals step when completing a chemical work order. The area treated comes first (every amount is
+ * worked out from it), then each product prefilled as used, with how it was applied (the spray volumes for a sprayed
+ * product: Other shows the rest), its rate per 1,000 sq ft, the amount used and, when sprayed, the gallons of spray.
+ * Typing the gallons sprayed works the amount out from the mix strength. If nothing changed, Mark completed is the only
+ * tap. Any product can be added (spot treatments). A rate over the label maximum is shown in red and asked about.
  */
 export function ChemicalsStep({ options, busy, onSave, onCancel }: {
   options: ChemicalOptions; busy: boolean;
@@ -43,41 +54,59 @@ export function ChemicalsStep({ options, busy, onSave, onCancel }: {
   // Older servers send one area and site; it's the lawn's.
   const given = options.areas?.length ? options.areas : [{ treatedArea: "lawn" as TreatedArea, label: TREATED_AREA_LABELS.lawn, areaSqFt: options.areaSqFt, site: options.site }];
   const first = given[0].treatedArea;
-  const [areas, setAreas] = useState<Record<string, AreaDraft>>(() => Object.fromEntries(given.map((a) => [a.treatedArea, { size: fmt(a.areaSqFt, 0), site: a.site ?? "" }])));
+  const [areas, setAreas] = useState<Record<string, AreaDraft>>(() => Object.fromEntries(given.map((a) => [a.treatedArea, { size: a.areaSqFt == null ? "" : String(Math.round(a.areaSqFt)), site: a.site ?? "" }])));
   const sizeOf = (k: TreatedArea) => areas[k]?.size ?? "";
   const [notes, setNotes] = useState("");
   const [search, setSearch] = useState("");
-  const rateFor = (productId: string, methodId: string | null, fallback: number | null) => {
-    const p = options.products.find((x) => x.id === productId);
-    return ((methodId ? p?.byMethod[methodId] : null) ?? p?.ratePer1000 ?? fallback) ?? 0;
+  const product = (id: string) => options.products.find((x) => x.id === id);
+  const galOf = (methodId: string) => options.methods.find((m) => m.id === methodId)?.galPer1000 ?? null;
+  /** An item with its amount (and the gallons of spray that carried it) worked out from its rate and area. */
+  const worked = (x: Item, size = sizeOf(x.treatedArea)): Item => {
+    if (x.edited) return { ...x, spray: fmtGallons(sprayFor(num(x.amount), num(x.rate), galOf(x.methodId))) };
+    const amount = Number.isFinite(num(size)) ? amountOn(num(x.rate), num(size)) : NaN;
+    return { ...x, amount: fmtStepAmount(amount), spray: fmtGallons(sprayFor(amount, num(x.rate), galOf(x.methodId))) };
   };
-  const amountFor = (rate: number, a: string) => (Number.isFinite(num(a)) ? (rate * num(a)) / 1000 : NaN);
+  const make = (p: { productId: string; name: string; unit: string; methodId: string; rate: number; mixName: string | null; treatedArea: TreatedArea; amount?: number | null }, size: string): Item => {
+    const it: Item = { productId: p.productId, name: p.name, unit: p.unit, used: true, methodId: p.methodId, rate: fmtStepRate(p.rate), base: p.rate, amount: "", spray: "", edited: false, mixName: p.mixName, treatedArea: p.treatedArea, allMethods: false };
+    return worked(it, size);
+  };
   const [items, setItems] = useState<Item[]>(() => options.items.map((i) => {
     const treatedArea = i.treatedArea ?? first;
-    return {
-      productId: i.productId, name: i.productName, unit: i.unit, used: true, methodId: i.methodId ?? options.methods[0]?.id ?? "",
-      rate: fmt(i.ratePer1000), amount: fmt(i.amount ?? amountFor(i.ratePer1000, fmt(given.find((a) => a.treatedArea === treatedArea)?.areaSqFt, 0))), edited: false, mixName: i.mixName ?? null, treatedArea,
-    };
+    const size = given.find((a) => a.treatedArea === treatedArea)?.areaSqFt;
+    return make({ productId: i.productId, name: i.productName, unit: i.unit, methodId: i.methodId ?? options.methods[0]?.id ?? "", rate: i.ratePer1000, mixName: i.mixName ?? null, treatedArea }, size == null ? "" : String(size));
   }));
   const update = (n: number, patch: Partial<Item>) => setItems((list) => list.map((x, j) => (j === n ? { ...x, ...patch } : x)));
+  /** A method with its own rate for the product changes the rate; leaving one goes back to the starting rate; others keep it. */
   const changeMethod = (n: number, methodId: string) => {
-    const it = items[n];
-    const rate = rateFor(it.productId, methodId, num(it.rate));
-    update(n, { methodId, rate: fmt(rate), amount: it.edited ? it.amount : fmt(amountFor(rate, sizeOf(it.treatedArea))) });
+    if (methodId === OTHER) return update(n, { allMethods: true });
+    setItems((list) => list.map((x, j) => {
+      if (j !== n) return x;
+      const own = product(x.productId)?.byMethod?.[methodId];
+      const left = product(x.productId)?.byMethod?.[x.methodId];
+      const rate = own ?? (left != null ? x.base : num(x.rate));
+      return worked({ ...x, methodId, rate: fmtStepRate(rate) });
+    }));
   };
   const changeSize = (k: TreatedArea, size: string) => {
     setAreas((a) => ({ ...a, [k]: { ...(a[k] ?? { site: "" }), size } }));
-    setItems((list) => list.map((x) => (x.edited || x.treatedArea !== k ? x : { ...x, amount: fmt(amountFor(num(x.rate), size)) })));
+    setItems((list) => list.map((x) => (x.treatedArea !== k ? x : worked(x, size))));
   };
   /** Products moved to another treated area: that area's size works out their amounts (a new area starts blank, to fill in). */
   const moveTo = (pick: (x: Item) => boolean, treatedArea: TreatedArea) => {
     if (!areas[treatedArea]) setAreas((a) => ({ ...a, [treatedArea]: { size: "", site: "" } }));
-    setItems((list) => list.map((x) => (pick(x) ? { ...x, treatedArea, amount: x.edited ? x.amount : fmt(amountFor(num(x.rate), sizeOf(treatedArea))) } : x)));
+    setItems((list) => list.map((x) => (pick(x) ? worked({ ...x, treatedArea }, sizeOf(treatedArea)) : x)));
   };
+  /** Gallons sprayed: the product in that much spray, at the strength the tank was mixed for. */
+  const changeSpray = (n: number, spray: string) => setItems((list) => list.map((x, j) => {
+    if (j !== n) return x;
+    const amount = amountInSpray(num(spray), num(x.rate), galOf(x.methodId));
+    return { ...x, spray, amount: amount == null || !Number.isFinite(amount) ? x.amount : fmtStepAmount(amount), edited: true };
+  }));
   const add = (id: string) => {
-    const p = options.products.find((x) => x.id === id)!;
-    const rate = rateFor(id, p.defaultMethodId, p.ratePer1000);
-    setItems((list) => [...list, { productId: id, name: p.name, unit: p.unit, used: true, methodId: p.defaultMethodId ?? options.methods[0]?.id ?? "", rate: fmt(rate), amount: fmt(amountFor(rate, sizeOf(first))), edited: false, mixName: null, treatedArea: first }]);
+    const p = product(id)!;
+    const methodId = p.defaultMethodId ?? options.methods[0]?.id ?? "";
+    const rate = p.byMethod?.[methodId] ?? p.ratePer1000 ?? 0;
+    setItems((list) => [...list, make({ productId: id, name: p.name, unit: p.unit, methodId, rate, mixName: null, treatedArea: first }, sizeOf(first))]);
     setSearch("");
   };
   /** A whole mix in one tap: each product at the mix's rate, applied the mix's way (a product already listed takes the mix's). */
@@ -87,12 +116,11 @@ export function ChemicalsStep({ options, busy, onSave, onCancel }: {
     setItems((list) => {
       let next = [...list];
       for (const mi of m.items) {
-        const p = options.products.find((x) => x.id === mi.productId);
+        const p = product(mi.productId);
         if (!p) continue;
         const at = next.findIndex((x) => x.productId === p.id);
         const treatedArea = at >= 0 ? next[at].treatedArea : first;
-        const row: Item = { productId: p.id, name: p.name, unit: p.unit, used: true, methodId: m.methodId ?? p.defaultMethodId ?? options.methods[0]?.id ?? "",
-          rate: fmt(mi.ratePer1000), amount: fmt(amountFor(mi.ratePer1000, sizeOf(treatedArea))), edited: false, mixName: m.name, treatedArea };
+        const row = make({ productId: p.id, name: p.name, unit: p.unit, methodId: m.methodId ?? p.defaultMethodId ?? options.methods[0]?.id ?? "", rate: mi.ratePer1000, mixName: m.name, treatedArea }, sizeOf(treatedArea));
         next = at >= 0 ? next.map((x, j) => (j === at ? row : x)) : [...next, row];
       }
       return next;
@@ -104,15 +132,40 @@ export function ChemicalsStep({ options, busy, onSave, onCancel }: {
     ? options.products.filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()) && !items.some((i) => i.productId === p.id)).slice(0, 6)
     : [];
   const bad = items.some((i) => i.used && (!i.methodId || !Number.isFinite(num(i.amount)) || !Number.isFinite(num(i.rate))));
-  const methodOptions = options.methods.map((m) => ({ value: m.id, label: m.name }));
   const mixNames = [...new Set(items.filter((i) => i.mixName).map((i) => i.mixName!))];
   // The areas with something on them (or the work order's own, when nothing's used yet), in the usual order.
   const inUse = TREATED_AREAS.filter((k) => items.some((i) => i.used && i.treatedArea === k) || (given.some((a) => a.treatedArea === k) && !items.some((i) => i.used)));
   const shown = inUse.length ? inUse : [first];
   const sizeValue = (k: TreatedArea) => (Number.isFinite(num(sizeOf(k))) && num(sizeOf(k)) > 0 ? num(sizeOf(k)) : null);
-  const labelOf = (productId: string) => options.products.find((p) => p.id === productId)?.labelId ?? null;
+  const labelOf = (productId: string) => product(productId)?.labelId ?? null;
   const showLabel = (labelId: string) => openLabel(labelId).catch((e) => Alert.alert("Couldn't open the label", (e as Error).message));
-  const productRow = (it: Item, n: number, inMix = false) => (
+  const checkOf = (it: Item) => checkApplied({ ratePer1000: num(it.rate), amount: num(it.amount), areaSqFt: sizeValue(it.treatedArea), labelMaxPer1000: product(it.productId)?.labelMaxPer1000 });
+  const overList = items.filter((i) => i.used && checkOf(i).over);
+
+  const save = () => onSave(notes, {
+    areaSqFt: sizeValue(shown[0]), site: areas[shown[0]]?.site.trim() || null,
+    areas: shown.map((k) => ({ treatedArea: k, areaSqFt: sizeValue(k), site: areas[k]?.site.trim() || null })),
+    items: items.map((i) => ({ productId: i.productId, used: i.used, methodId: i.methodId, ratePer1000: i.used ? num(i.rate) : 0, amount: i.used ? num(i.amount) : 0, mixName: i.mixName, treatedArea: i.treatedArea })),
+  });
+  /** Over the label maximum: said plainly and asked once; the record keeps what was really applied. */
+  const markCompleted = () => {
+    if (!overList.length) return save();
+    const names = overList.map((i) => i.name).join(", ");
+    const msg = `${names} ${overList.length === 1 ? "is" : "are"} over the label's maximum rate. Save what was applied anyway?`;
+    if (Platform.OS === "web") { if ((globalThis as { confirm?: (m: string) => boolean }).confirm?.(msg)) save(); return; }
+    Alert.alert("Over the label max", msg, [{ text: "Go back", style: "cancel" }, { text: "Save anyway", style: "destructive", onPress: save }]);
+  };
+
+  const productRow = (it: Item, n: number, inMix = false) => {
+    const unit = short(it.unit);
+    const p = product(it.productId);
+    const { main, other } = methodsFor(options.methods, p?.applied);
+    const choices = it.allMethods || !other.length ? options.methods : [...main, ...other.filter((m) => m.id === it.methodId)];
+    const methodOptions = [...choices.map((m) => ({ value: m.id, label: m.name })), ...(choices.length < options.methods.length ? [{ value: OTHER, label: "Other…" }] : [])];
+    const gal = galOf(it.methodId);
+    const check = checkOf(it);
+    const perGal = perGallonOf(num(it.rate), gal);
+    return (
         <View key={`${it.productId}-${n}`} style={{ gap: 6, opacity: it.used ? 1 : 0.55 }}>
           <Divider />
           <Row>
@@ -130,25 +183,47 @@ export function ChemicalsStep({ options, busy, onSave, onCancel }: {
           {it.used ? (
             <>
               {!inMix ? <Chips label={`${it.name} treated area`} options={AREA_CHOICES} value={it.treatedArea} onChange={(a) => moveTo((x) => x === it, a)} /> : null}
-              <Chips label="How it was applied" options={methodOptions} value={it.methodId} onChange={(m) => changeMethod(n, m)} />
+              <Txt muted style={{ fontSize: 13 }}>How it was applied</Txt>
+              <Chips label={`${it.name} how it was applied`} options={methodOptions} value={it.methodId} onChange={(m) => changeMethod(n, m)} />
               <Row>
-                <View style={{ flex: 1 }}><Input label={`Rate per 1,000 sq ft (${formatRateAmount(1, it.unit).replace(/^1 /, "")})`} keyboardType="decimal-pad" value={it.rate}
-                  onChangeText={(v) => update(n, { rate: v, amount: it.edited ? it.amount : fmt(amountFor(num(v), sizeOf(it.treatedArea))) })} /></View>
-                <View style={{ flex: 1 }}><Input label="Amount used" keyboardType="decimal-pad" value={it.amount} onChangeText={(v) => update(n, { amount: v, edited: true })} /></View>
+                <View style={{ flex: 1 }}><Input label={`Rate per 1,000 sq ft (${unit})`} keyboardType="decimal-pad" value={it.rate}
+                  onChangeText={(v) => setItems((list) => list.map((x, j) => (j === n ? worked({ ...x, rate: v }) : x)))} /></View>
+                <View style={{ flex: 1 }}><Input label={`Amount used (${unit})`} keyboardType="decimal-pad" value={it.amount}
+                  onChangeText={(v) => setItems((list) => list.map((x, j) => (j === n ? { ...x, amount: v, edited: true, spray: fmtGallons(sprayFor(num(v), num(x.rate), galOf(x.methodId))) } : x)))} /></View>
               </Row>
+              {gal ? (
+                <Row>
+                  <View style={{ flex: 1 }}><Input label="Spray used (gal)" keyboardType="decimal-pad" value={it.spray} onChangeText={(v) => changeSpray(n, v)} /></View>
+                  <View style={{ flex: 1, justifyContent: "flex-end", paddingBottom: 10 }}>
+                    <Txt muted style={{ fontSize: 13 }}>{perGal != null && Number.isFinite(perGal) ? `Mix ${fmtStepRate(perGal)} ${unit} per gal of water (${gal} gal per 1,000)` : ""}</Txt>
+                  </View>
+                </Row>
+              ) : null}
+              {check.differs && check.actual != null ? <Txt muted style={{ fontSize: 13 }}>Works out to {fmtStepRate(check.actual)} {unit} per 1,000 sq ft on {sizeOf(it.treatedArea)} sq ft.</Txt> : null}
+              {check.over ? <Txt style={{ color: t.bad, fontWeight: "700", fontSize: 13 }}>Over the label max of {fmtStepRate(p?.labelMaxPer1000)} {unit} per 1,000 sq ft.</Txt> : null}
             </>
           ) : null}
         </View>
-  );
+    );
+  };
 
   return (
     <View style={{ gap: 8 }}>
       <Txt style={{ fontWeight: "600" }}>Chemicals applied</Txt>
-      <Txt muted>Check what you applied, where and how. Change anything that was different.</Txt>
+      <Txt muted>Check the area, then what you applied and how. Change anything that was different.</Txt>
+      {shown.map((k) => (
+        <View key={k} style={{ gap: 4 }}>
+          {shown.length > 1 ? <Txt style={{ fontWeight: "600" }}>{TREATED_AREA_LABELS[k]}</Txt> : null}
+          <Row>
+            <View style={{ flex: 1 }}><Input label="Area treated (sq ft)" keyboardType="number-pad" value={sizeOf(k)} onChangeText={(v) => changeSize(k, v)} /></View>
+            <View style={{ flex: 1 }}><Input label="Site" value={areas[k]?.site ?? ""} onChangeText={(v) => setAreas((a) => ({ ...a, [k]: { ...(a[k] ?? { size: "" }), site: v } }))} placeholder={TREATED_AREA_LABELS[k]} /></View>
+          </Row>
+        </View>
+      ))}
       {items.map((it, n) => (it.mixName ? null : productRow(it, n)))}
       {mixNames.map((mixName) => {
         const used = items.some((i) => i.mixName === mixName && i.used);
-        const notes = options.mixes?.find((m) => m.name === mixName)?.notes;
+        const mixNotes = options.mixes?.find((m) => m.name === mixName)?.notes;
         return (
           <View key={mixName} style={{ gap: 6 }}>
             <Divider />
@@ -159,7 +234,7 @@ export function ChemicalsStep({ options, busy, onSave, onCancel }: {
                 <Txt style={{ color: used ? "#fff" : t.text, fontWeight: "600" }}>{used ? "Used" : "Not used"}</Txt>
               </Pressable>
             </Row>
-            {notes ? <Txt muted>{notes}</Txt> : null}
+            {mixNotes ? <Txt muted>{mixNotes}</Txt> : null}
             {used ? <Chips label={`Mix ${mixName} treated area`} options={AREA_CHOICES} value={items.find((i) => i.mixName === mixName)!.treatedArea} onChange={(a) => moveTo((x) => x.mixName === mixName, a)} /> : null}
             <View style={{ paddingLeft: 10, borderLeftWidth: 3, borderLeftColor: t.border, gap: 6 }}>
               {items.map((it, n) => (it.mixName === mixName ? productRow(it, n, true) : null))}
@@ -186,23 +261,10 @@ export function ChemicalsStep({ options, busy, onSave, onCancel }: {
           <Txt style={{ color: t.primary }}>+ {p.name}</Txt>
         </Pressable>
       ))}
-      {shown.map((k) => (
-        <View key={k} style={{ gap: 4 }}>
-          {shown.length > 1 ? <Txt style={{ fontWeight: "600" }}>{TREATED_AREA_LABELS[k]}</Txt> : null}
-          <Row>
-            <View style={{ flex: 1 }}><Input label="Area treated (sq ft)" keyboardType="number-pad" value={sizeOf(k)} onChangeText={(v) => changeSize(k, v)} /></View>
-            <View style={{ flex: 1 }}><Input label="Site" value={areas[k]?.site ?? ""} onChangeText={(v) => setAreas((a) => ({ ...a, [k]: { ...(a[k] ?? { size: "" }), site: v } }))} placeholder={TREATED_AREA_LABELS[k]} /></View>
-          </Row>
-        </View>
-      ))}
       <Input label="Notes about the work (optional)" value={notes} onChangeText={setNotes} multiline placeholder="Applied round 3; gate was open" />
+      {overList.length ? <Txt style={{ color: t.bad, fontWeight: "600" }}>Over the label max: {overList.map((i) => i.name).join(", ")}. You'll be asked before it's saved.</Txt> : null}
       <Row>
-        <View style={{ flex: 1 }}><Button title="Mark completed" busy={busy} disabled={bad}
-          onPress={() => onSave(notes, {
-            areaSqFt: sizeValue(shown[0]), site: areas[shown[0]]?.site.trim() || null,
-            areas: shown.map((k) => ({ treatedArea: k, areaSqFt: sizeValue(k), site: areas[k]?.site.trim() || null })),
-            items: items.map((i) => ({ productId: i.productId, used: i.used, methodId: i.methodId, ratePer1000: i.used ? num(i.rate) : 0, amount: i.used ? num(i.amount) : 0, mixName: i.mixName, treatedArea: i.treatedArea })),
-          })} /></View>
+        <View style={{ flex: 1 }}><Button title="Mark completed" busy={busy} disabled={bad} onPress={markCompleted} /></View>
         <View style={{ flex: 1 }}><Button title="Cancel" kind="secondary" onPress={onCancel} /></View>
       </Row>
       {bad ? <Txt muted>Pick how each product was applied and enter its rate and amount.</Txt> : null}

@@ -201,6 +201,14 @@ describe("mixes", () => {
     expect(made.body).toMatchObject({ name: "Pre-em + surfactant", methodName: "Truck 2gal/1000ft" });
     expect(made.body.items.map((i: any) => [i.productName, i.ratePer1000])).toEqual([["Sample Pre-Emergent", 0.55], ["Sample Surfactant", 0.25]]);
     ID.mix = made.body.id; ID.truck = truck;
+    // A rate typed the way the label prints it: per acre, kept as typed; over the label max per acre: refused; pounds into ounces liquid: refused.
+    const acre = await call("POST", "/chemical-tracking/mixes", "owner", { ...mix, name: "Per-acre mix", items: [{ productId: ID.surf, entered: { amount: 16, unit: "fl oz", per: "acre" } }] });
+    expect(acre.status, JSON.stringify(acre.body)).toBe(200);
+    expect(acre.body.items[0].ratePer1000).toBeCloseTo(16 / 43.56, 6);
+    expect(acre.body.items[0].entered).toEqual({ amount: 16, unit: "fl oz", per: "acre" });
+    expect((await call("POST", "/chemical-tracking/mixes", "owner", { ...mix, name: "Too strong", items: [{ productId: ID.surf, entered: { amount: 1, unit: "qt", per: "acre" } }] })).status).toBe(400);
+    expect((await call("POST", "/chemical-tracking/mixes", "owner", { ...mix, name: "Wrong unit", items: [{ productId: ID.surf, entered: { amount: 1, unit: "lb", per: "acre" } }] })).status).toBe(400);
+    expect((await call("DELETE", `/chemical-tracking/mixes/${acre.body.id}`, "owner")).status).toBe(200);
   });
 
   it("are offered to the tech, and the record keeps each product with the mix's name", async () => {

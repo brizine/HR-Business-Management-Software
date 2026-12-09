@@ -84,7 +84,7 @@ export default function Methods() {
           </table>
         ) : list.loading ? <Empty>Loading…</Empty> : <Empty>No methods yet.</Empty>}
       </div>
-      <p className="muted">Changing a method's spray volume updates the product rates set for it from now on. Records already made keep the method and volume they were made with.</p>
+      <p className="muted">A method only sets the water. Changing its spray volume changes the water recorded from now on; product rates stay the same. Records already made keep the method and volume they were made with.</p>
     </>
   );
 }

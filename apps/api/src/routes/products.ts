@@ -28,7 +28,7 @@ async function saveRates(tx: Tx, productId: string, companyId: string, rates: Pr
     // With a Chemical Tracking method, its spray volume is the rate's (dry methods: none).
     const m = methods.find((x) => x.id === r.applicationMethodId);
     const values = {
-      name: r.name, amountPer1000: r.amountPer1000, sortOrder: i, applicationMethodId: m?.id ?? null,
+      name: r.name, amountPer1000: r.amountPer1000, entered: r.entered ?? null, sortOrder: i, applicationMethodId: m?.id ?? null,
       method: m ? (m.galPer1000 == null ? "push_spreader" : "truck_spray") : r.method,
       carrierGalPer1000: m ? m.galPer1000 : r.carrierGalPer1000,
     };

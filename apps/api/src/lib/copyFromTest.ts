@@ -104,7 +104,7 @@ async function copyIn(tx: Tx, testId: string, realId: string, byId: string): Pro
   const productMap = new Map<string, string>();
   const rateMap = new Map<string, string>();
   const rateRow = (r: (typeof testRates)[number], productId: string, sortOrder: number) => ({
-    productId, name: r.name, amountPer1000: r.amountPer1000, method: r.method, carrierGalPer1000: r.carrierGalPer1000, applicationMethodId: method(r.applicationMethodId), sortOrder,
+    productId, name: r.name, amountPer1000: r.amountPer1000, entered: r.entered, method: r.method, carrierGalPer1000: r.carrierGalPer1000, applicationMethodId: method(r.applicationMethodId), sortOrder,
   });
   for (const p of testProducts) {
     const mine = testRates.filter((r) => r.productId === p.id);
@@ -158,7 +158,7 @@ async function copyIn(tx: Tx, testId: string, realId: string, byId: string): Pro
     realMixes.set(nameKey(m.name), row);
     out.mixes.add.push(m.name);
     const items = mixItems.filter((i) => i.mixId === m.id);
-    if (items.length) await tx.insert(chemicalMixItems).values(items.map((i) => ({ mixId: row.id, productId: productMap.get(i.productId)!, ratePer1000: i.ratePer1000, sortOrder: i.sortOrder })));
+    if (items.length) await tx.insert(chemicalMixItems).values(items.map((i) => ({ mixId: row.id, productId: productMap.get(i.productId)!, ratePer1000: i.ratePer1000, entered: i.entered, sortOrder: i.sortOrder })));
   }
 
   /* The services, after the real company's own, each with the chemicals it applies. */

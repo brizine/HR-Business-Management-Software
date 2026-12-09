@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MIX_UNITS } from "./sprayMix";
+import { describeEntered, enteredAmountSchema, enteredProblem, enteredRateSchema, overLabelMax, per1000From, round3, toUseUnit, type EnteredRate } from "./rateEntry";
 
 /**
  * Products: the chemicals and fertilizers the company applies, each listed once with what
@@ -67,14 +68,16 @@ export const productRateSchema = z.object({
   /** Kept when editing so links to this rate (services, records) survive. */
   id: z.string().uuid().optional(),
   name: text(60).min(1, "Name the rate (e.g. High, Round 1)"),
-  /** Product per 1,000 sq ft, in the product's use unit. */
-  amountPer1000: amount.refine((n) => n > 0, "Enter the amount per 1,000 sq ft"),
+  /** Product per 1,000 sq ft, in the product's use unit. Worked out from `entered` when that's sent. */
+  amountPer1000: amount.optional(),
+  /** The rate as typed, per acre or per 1,000 sq ft in any unit of the product's kind ("2 pt per acre"). */
+  entered: enteredRateSchema.nullable().optional(),
   method: z.enum(APPLICATION_METHODS).default("truck_spray"),
   /** Spray volume (water + product) per 1,000 sq ft, in gallons; null for dry products. */
   carrierGalPer1000: amount.nullable().default(null),
-  /** The Chemical Tracking application method this rate is for (its spray volume becomes the carrier). */
+  /** The method it's usually applied with (its spray volume becomes the carrier); none: any method, same rate. */
   applicationMethodId: z.string().uuid().nullable().default(null),
-});
+}).refine((r) => !!r.entered || (r.amountPer1000 ?? 0) > 0, { message: "Enter the rate per 1,000 sq ft or per acre", path: ["amountPer1000"] });
 export type ProductRateInput = z.infer<typeof productRateSchema>;
 
 export const productSchema = z
@@ -94,8 +97,12 @@ export const productSchema = z
     /** What it's bought in, e.g. "2.5 gal jug", and how many use units that holds (320). */
     purchaseUnitName: optText(60),
     purchaseUnitSize: amount.refine((n) => n > 0, "Enter how much one purchase unit holds").nullable().default(null),
-    /** Label maximum per application, per 1,000 sq ft, in the use unit. */
+    /** Label maximum per application, per 1,000 sq ft, in the use unit (worked out from labelMaxEntered when sent). */
     labelMaxPer1000: amount.nullable().default(null),
+    /** The label maximum as typed ("4 pt per acre"). */
+    labelMaxEntered: enteredRateSchema.nullable().default(null),
+    /** What one purchase unit holds, as typed ("2.5 gal"); purchaseUnitSize is worked out from it. */
+    purchaseSizeEntered: enteredAmountSchema.nullable().default(null),
     /** In the after-application notice (email, text or printed): watering-in, keep pets off … */
     customerNote: optText(2000),
     /** Record every application of it (state chemical records). */
@@ -108,14 +115,42 @@ export const productSchema = z
   })
   .superRefine((p, ctx) => {
     const names = new Set<string>();
+    const max = p.labelMaxEntered ? per1000From(p.labelMaxEntered, p.useUnit) : p.labelMaxPer1000;
+    if (p.labelMaxEntered && max == null) ctx.addIssue({ code: "custom", path: ["labelMaxEntered"], message: `Label max: ${enteredProblem(p.labelMaxEntered, p.useUnit)}` });
+    if (p.purchaseSizeEntered && toUseUnit(p.purchaseSizeEntered.amount, p.purchaseSizeEntered.unit, p.useUnit) == null) {
+      ctx.addIssue({ code: "custom", path: ["purchaseSizeEntered"], message: `What it holds: ${enteredProblem(p.purchaseSizeEntered, p.useUnit)}` });
+    }
     p.rates.forEach((r, i) => {
       const key = r.name.toLowerCase();
       if (names.has(key)) ctx.addIssue({ code: "custom", path: ["rates", i, "name"], message: "Two rates have the same name" });
       names.add(key);
-      if (p.labelMaxPer1000 != null && r.amountPer1000 > p.labelMaxPer1000) ctx.addIssue({ code: "custom", path: ["rates", i, "amountPer1000"], message: "Above the label maximum per application" });
+      const rate = r.entered ? per1000From(r.entered, p.useUnit) : r.amountPer1000 ?? null;
+      if (r.entered && rate == null) ctx.addIssue({ code: "custom", path: ["rates", i, "entered"], message: `${r.name}: ${enteredProblem(r.entered, p.useUnit)}` });
+      else if (rate != null && overLabelMax(rate, max)) ctx.addIssue({ code: "custom", path: ["rates", i, "amountPer1000"], message: `${r.name}: above the label maximum per application` });
     });
-  });
+  })
+  // What was typed per acre or in another unit is kept as typed; the numbers Crewdesk works with come from it.
+  .transform((p) => ({
+    ...p,
+    labelMaxPer1000: p.labelMaxEntered ? per1000From(p.labelMaxEntered, p.useUnit) : p.labelMaxPer1000,
+    purchaseUnitSize: p.purchaseSizeEntered ? toUseUnit(p.purchaseSizeEntered.amount, p.purchaseSizeEntered.unit, p.useUnit) : p.purchaseUnitSize,
+    rates: p.rates.map((r) => ({ ...r, entered: r.entered ?? null, amountPer1000: (r.entered ? per1000From(r.entered, p.useUnit) : r.amountPer1000) ?? 0 })),
+  }));
 export type ProductInput = z.infer<typeof productSchema>;
+
+/**
+ * A rate as the office reads it: as typed, with what it comes to per 1,000 sq ft when that's different
+ * ("2 pt per acre = 0.735 oz liquid per 1,000"), else just "1.1 oz liquid per 1,000".
+ */
+export function describeRate(r: { amountPer1000: number; entered?: EnteredRate | null }, unit: string) {
+  const per1000 = `${formatRateAmount(r.amountPer1000, unit)} per 1,000`;
+  const e = r.entered;
+  if (!e) return per1000;
+  const same = e.per === "1000" && toUseUnit(1, e.unit, unit) === 1;
+  return same ? per1000 : `${describeEntered(e).replace("per 1,000 sq ft", "per 1,000")} = ${per1000}`;
+}
+/** A rate's amount per 1,000 sq ft, shown to 3 decimals the way it's compared. */
+export const ratePer1000Text = (n: number) => String(round3(n));
 
 export const productCostSchema = z.object({
   /** What one purchase unit costs, in cents. */

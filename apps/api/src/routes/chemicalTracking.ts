@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, asc, count, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
-import { DEFAULT_PEST_TARGETS, applicationMethodSchema, chemicalMixSchema, hasRole, type ChemicalMixInput, noticeSettings, noticeSettingsSchema, pestTargetsSchema, serviceProductsSchema, uniqueTargets, type Role } from "@crewdesk/shared";
+import { DEFAULT_PEST_TARGETS, applicationMethodSchema, chemicalMixSchema, enteredProblem, overLabelMax, per1000From, round3, hasRole, type ChemicalMixInput, noticeSettings, noticeSettingsSchema, pestTargetsSchema, serviceProductsSchema, uniqueTargets, type Role } from "@crewdesk/shared";
 import { db } from "../db";
 import { applicationMethods, applicationRecords, applicatorCerts, chemicalAccess, chemicalMixItems, chemicalMixes, serviceMixes, chemicalNotices, companies, employees, productRates, products, serviceProducts, serviceTypes, visitProducts } from "../db/schema";
 import { authenticate } from "../lib/auth";
@@ -109,10 +109,13 @@ const routes: FastifyPluginAsync = async (app) => {
       .innerJoin(products, eq(products.id, chemicalMixItems.productId)).where(inArray(chemicalMixItems.mixId, mixes.map((x) => x.m.id))).orderBy(asc(chemicalMixItems.sortOrder)) : [];
     return mixes.map(({ m, methodName }) => ({
       ...m, methodName,
-      items: items.filter((x) => x.i.mixId === m.id).map((x) => ({ productId: x.i.productId, productName: x.name, unit: x.unit, ratePer1000: x.i.ratePer1000, productActive: x.active })),
+      items: items.filter((x) => x.i.mixId === m.id).map((x) => ({ productId: x.i.productId, productName: x.name, unit: x.unit, ratePer1000: x.i.ratePer1000, entered: x.i.entered, productActive: x.active })),
     }));
   };
-  /** Checks a mix's method and products are this company's, and the rates are within each label's maximum. */
+  /**
+   * Checks a mix's method and products are this company's, and the rates are within each label's maximum. Gives back
+   * each product's rate per 1,000 sq ft in its own unit (worked out from a rate typed per acre or in another unit).
+   */
   const checkMix = async (companyId: string, body: ChemicalMixInput) => {
     const [m] = await db.select({ id: applicationMethods.id }).from(applicationMethods).where(and(eq(applicationMethods.id, body.applicationMethodId), eq(applicationMethods.companyId, companyId)));
     if (!m) throw new HttpError(400, "Pick one of your application methods");
@@ -120,36 +123,40 @@ const routes: FastifyPluginAsync = async (app) => {
     if (new Set(ids).size !== ids.length) throw new HttpError(400, "A product is in the mix twice");
     const ps = await db.select().from(products).where(and(inArray(products.id, ids), eq(products.companyId, companyId)));
     if (ps.length !== ids.length) throw new HttpError(400, "One of the products isn't in your product list");
-    for (const i of body.items) {
+    return body.items.map((i) => {
       const p = ps.find((x) => x.id === i.productId)!;
-      if (p.labelMaxPer1000 != null && i.ratePer1000 > p.labelMaxPer1000) throw new HttpError(400, `${p.name}: ${i.ratePer1000} is more than the label allows (${p.labelMaxPer1000} per 1,000 sq ft)`);
-    }
+      const rate = i.entered ? per1000From(i.entered, p.useUnit) : i.ratePer1000 ?? null;
+      if (rate == null || !(rate > 0)) throw new HttpError(400, `${p.name}: ${i.entered ? enteredProblem(i.entered, p.useUnit) ?? "enter the rate" : "enter the rate"}`);
+      if (overLabelMax(rate, p.labelMaxPer1000)) throw new HttpError(400, `${p.name}: ${round3(rate)} is more than the label allows (${round3(p.labelMaxPer1000!)} per 1,000 sq ft)`);
+      return { productId: i.productId, ratePer1000: rate, entered: i.entered ?? null };
+    });
   };
-  const saveItems = async (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], mixId: string, items: ChemicalMixInput["items"]) => {
+  type MixItemRow = Awaited<ReturnType<typeof checkMix>>[number];
+  const saveItems = async (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], mixId: string, items: MixItemRow[]) => {
     await tx.delete(chemicalMixItems).where(eq(chemicalMixItems.mixId, mixId));
-    await tx.insert(chemicalMixItems).values(items.map((i, n) => ({ mixId, productId: i.productId, ratePer1000: i.ratePer1000, sortOrder: n })));
+    await tx.insert(chemicalMixItems).values(items.map((i, n) => ({ mixId, productId: i.productId, ratePer1000: i.ratePer1000, entered: i.entered, sortOrder: n })));
   };
 
   app.get("/mixes", async (req) => mixRows(req.user.companyId));
   app.post("/mixes", async (req) => {
     const body = parse(chemicalMixSchema, req.body);
-    await checkMix(req.user.companyId, body);
+    const items = await checkMix(req.user.companyId, body);
     const [{ n }] = await db.select({ n: sql<number>`coalesce(max(${chemicalMixes.sortOrder}), -1)::int` }).from(chemicalMixes).where(eq(chemicalMixes.companyId, req.user.companyId));
     const id = await db.transaction(async (tx) => {
       const [row] = await tx.insert(chemicalMixes).values({ companyId: req.user.companyId, name: body.name, applicationMethodId: body.applicationMethodId, notes: body.notes ?? null, active: body.active, sortOrder: n + 1, updatedById: req.user.sub }).returning();
-      await saveItems(tx, row.id, body.items);
+      await saveItems(tx, row.id, items);
       return row.id;
     });
     return (await mixRows(req.user.companyId)).find((m) => m.id === id);
   });
   app.put<{ Params: { id: string } }>("/mixes/:id", async (req) => {
     const body = parse(chemicalMixSchema, req.body);
-    await checkMix(req.user.companyId, body);
+    const items = await checkMix(req.user.companyId, body);
     const ok = await db.transaction(async (tx) => {
       const [row] = await tx.update(chemicalMixes).set({ name: body.name, applicationMethodId: body.applicationMethodId, notes: body.notes ?? null, active: body.active, updatedById: req.user.sub, updatedAt: new Date() })
         .where(and(eq(chemicalMixes.id, req.params.id), eq(chemicalMixes.companyId, req.user.companyId))).returning();
       if (!row) return false;
-      await saveItems(tx, row.id, body.items);
+      await saveItems(tx, row.id, items);
       return true;
     });
     if (!ok) throw new HttpError(404, "Mix not found");
@@ -181,12 +188,12 @@ const routes: FastifyPluginAsync = async (app) => {
           id: smId, mixId: f.mixId!, mixName: f.mixName!, methodName: f.applicationMethodName, startDate: f.startDate, endDate: f.endDate, applies: f.applies,
           mixActive: mixState.find((m) => m.id === f.mixId)?.active ?? true,
           costPer1000Cents: ls.some((l) => l.costPer1000Cents == null) ? null : ls.reduce((s, l) => s + (l.costPer1000Cents ?? 0), 0),
-          items: ls.map((l) => ({ productId: l.productId, productName: l.productName, amountPer1000: l.amountPer1000, unit: l.unit })),
+          items: ls.map((l) => ({ productId: l.productId, productName: l.productName, amountPer1000: l.amountPer1000, entered: l.entered, unit: l.unit })),
         };
       }),
       products: (lines.get(r.id) ?? []).filter((l) => !l.serviceMixId).map((l) => ({
         id: l.id, productId: l.productId, productRateId: l.productRateId, startDate: l.startDate, endDate: l.endDate,
-        productName: l.productName, rateName: l.rateName, amountPer1000: l.amountPer1000, unit: l.unit, costPer1000Cents: l.costPer1000Cents, applies: l.applies,
+        productName: l.productName, rateName: l.rateName, amountPer1000: l.amountPer1000, entered: l.entered, unit: l.unit, costPer1000Cents: l.costPer1000Cents, applies: l.applies,
         methodName: l.applicationMethodName,
       })),
       ...materialSummary(lines.get(r.id)),

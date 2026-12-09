@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { ApplicationRecord, EmailDesign, JobSection, AutomationAction, AutomationDef, CancelEffects, CustomValues, InvoiceLayout, FormAnswers, FormChange, FormDef, FormSignature, FormSignatures, LateFeeRule, SendSchedule, TodoRule, BillingSettings, Bracket, Tier, AccountingSettings, AttendanceRules, HolidayRule, HolidayRules, NotificationLink, PtoTier, QuizQuestion, RoleAccess, FleetSettings, ReviewProgram, LawnArea, ServiceLawnArea, PropertyBuiltin, MeasureShape, MeasureImagerySettings, WeatherSettings, ChemicalNoticeSettings, TemplateDefaults, DriveModel } from "@crewdesk/shared";
+import type { ApplicationRecord, EmailDesign, JobSection, AutomationAction, AutomationDef, CancelEffects, CustomValues, InvoiceLayout, FormAnswers, FormChange, FormDef, FormSignature, FormSignatures, LateFeeRule, SendSchedule, TodoRule, BillingSettings, Bracket, Tier, AccountingSettings, AttendanceRules, HolidayRule, HolidayRules, NotificationLink, PtoTier, QuizQuestion, RoleAccess, FleetSettings, ReviewProgram, LawnArea, ServiceLawnArea, PropertyBuiltin, MeasureShape, MeasureImagerySettings, WeatherSettings, ChemicalNoticeSettings, TemplateDefaults, DriveModel, EnteredRate, EnteredAmount } from "@crewdesk/shared";
 import {
   type AnyPgColumn,
   boolean,
@@ -1171,6 +1171,10 @@ export const products = pgTable(
     /** How many use units one purchase unit holds. */
     purchaseUnitSize: doublePrecision("purchase_unit_size"),
     labelMaxPer1000: doublePrecision("label_max_per_1000"),
+    /** The label maximum as typed ("4 pt per acre"); labelMaxPer1000 is worked out from it. */
+    labelMaxEntered: jsonb("label_max_entered").$type<EnteredRate>(),
+    /** What one purchase unit holds, as typed ("2.5 gal"); purchaseUnitSize is worked out from it. */
+    purchaseSizeEntered: jsonb("purchase_size_entered").$type<EnteredAmount>(),
     /** In the after-application notice (email, text or printed): watering-in, keep pets off … */
     customerNote: text("customer_note"),
     trackRecords: boolean("track_records").notNull().default(true),
@@ -1193,6 +1197,8 @@ export const productRates = pgTable(
     productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     amountPer1000: doublePrecision("amount_per_1000").notNull(),
+    /** The rate as typed, per acre or per 1,000 sq ft ("2 pt per acre"); amountPer1000 is worked out from it. */
+    entered: jsonb("entered").$type<EnteredRate>(),
     method: text("method").notNull().default("truck_spray"),
     carrierGalPer1000: doublePrecision("carrier_gal_per_1000"),
     /** The application method this rate is for (Chemical Tracking); its spray volume is the carrier. */
@@ -4178,6 +4184,8 @@ export const chemicalMixItems = pgTable(
     productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
     /** Per 1,000 sq ft, in the product's unit. */
     ratePer1000: doublePrecision("rate_per_1000").notNull(),
+    /** The rate as typed, per acre or per 1,000 sq ft; ratePer1000 is worked out from it. */
+    entered: jsonb("entered").$type<EnteredRate>(),
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [index("chemical_mix_items_mix_idx").on(t.mixId)],

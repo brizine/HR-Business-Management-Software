@@ -1,5 +1,5 @@
 "use client";
-import { appliesOn, costPerUseUnitCents, formatMoney, formatRateAmount } from "@crewdesk/shared";
+import { appliesOn, costPerUseUnitCents, describeRate, formatMoney, formatRateAmount, type EnteredRate } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 
@@ -16,12 +16,12 @@ export type ServiceChemicals = { site: string; links: ProductDraft[]; mixes: Mix
 /** A service as Chemical Tracking lists it. */
 export interface ChemicalService {
   id: string; name: string; active: boolean; chemical: boolean; applicationSite: string | null;
-  products: { id: string; productId: string; productRateId: string; startDate: string | null; endDate: string | null; productName: string; rateName: string; amountPer1000: number; unit: string; costPer1000Cents: number | null; applies: boolean; methodName: string | null }[];
+  products: { id: string; productId: string; productRateId: string; startDate: string | null; endDate: string | null; productName: string; rateName: string; amountPer1000: number; entered?: EnteredRate | null; unit: string; costPer1000Cents: number | null; applies: boolean; methodName: string | null }[];
   mixes: { id: string; mixId: string; mixName: string; methodName: string | null; startDate: string | null; endDate: string | null; applies: boolean; mixActive: boolean; costPer1000Cents: number | null; items: { productId: string; productName: string; amountPer1000: number; unit: string }[] }[];
   materialPer1000Cents: number | null; materialMissingCost: number;
 }
 interface MixOption { id: string; name: string; active: boolean; methodName: string | null; items: { productId: string; productName: string; ratePer1000: number; unit: string }[] }
-interface Catalog { id: string; name: string; useUnit: string; purchaseUnitSize: number | null; active: boolean; currentCost: { costPerPurchaseUnitCents: number } | null; rates: { id: string; name: string; amountPer1000: number; applicationMethodId: string | null }[] }
+interface Catalog { id: string; name: string; useUnit: string; purchaseUnitSize: number | null; active: boolean; currentCost: { costPerPurchaseUnitCents: number } | null; rates: { id: string; name: string; amountPer1000: number; entered?: EnteredRate | null; applicationMethodId: string | null }[] }
 
 export const emptyChemicals = (chemical = true): ServiceChemicals => ({ site: chemical ? "Turf" : "", links: [], mixes: [] });
 /** What a service applies now, as the editor holds it. */
@@ -93,10 +93,10 @@ export function ServiceChemicalsEditor({ value, onChange, source }: { value: Ser
                 {products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </select>
             </label>
-            <label style={{ width: 240 }}>Rate per 1,000 sq ft
+            <label style={{ width: 320 }}>Rate
               <select value={l.productRateId} onChange={(e) => upd({ productRateId: e.target.value })} disabled={!p}>
                 {!p?.rates.length && <option value="">No rates yet</option>}
-                {p?.rates.map((r) => <option key={r.id} value={r.id}>{r.name}: {formatRateAmount(r.amountPer1000, p.useUnit)}</option>)}
+                {p?.rates.map((r) => <option key={r.id} value={r.id}>{r.name}: {describeRate(r, p.useUnit)}</option>)}
               </select>
             </label>
             <label style={{ width: 150 }}>From <span className="muted">(optional)</span><input type="date" value={l.startDate} onChange={(e) => upd({ startDate: e.target.value })} /></label>

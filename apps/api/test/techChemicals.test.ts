@@ -97,7 +97,10 @@ describe("the tech's chemicals step", () => {
     expect(o.items[0].amount).toBeCloseTo((0.6 * lawn) / 1000, 6);
     const pre = o.products.find((p: any) => p.id === ID.pre);
     expect(pre.byMethod[ID.pack]).toBe(0.7);
-    expect(pre.byMethod[ID.dry]).toBe(0.6); // no rate for that method: its first rate
+    expect(pre.byMethod[ID.dry]).toBeNull(); // no rate of its own for that method: the tech's rate stays as it is
+    // Sprayed or spread decides which methods the tech sees first.
+    expect(pre.applied).toBe("spray");
+    expect(o.products.find((p: any) => p.id === ID.fert).applied).toBe("dry");
     expect(o.products.some((p: any) => p.id === ID.other)).toBe(false);
     expect(JSON.stringify(o)).not.toMatch(/cost/i);
   });
@@ -173,6 +176,25 @@ describe("the tech's chemicals step", () => {
     const wo = (await call("POST", "/visits", "owner", workOrder(ID.round))).body.id;
     expect((await call("GET", `/visits/${wo}/chemicals`, "tech")).body.methods.map((m: any) => m.name)).not.toContain("ZSpray (Green Tips)");
     expect((await call("DELETE", `/chemical-tracking/methods/${zspray.id}`, "owner")).status).toBe(200);
+  });
+
+  it("a rate for any method, typed per acre: the first spray method, the rate per 1,000 sq ft, the label max to warn with", async () => {
+    const any = (await call("POST", "/products", "owner", { name: "Sample Any-Way Herbicide", productType: "herbicide", useUnit: "ounces liquid",
+      labelMaxEntered: { amount: 3, unit: "pt", per: "acre" }, rates: [{ name: "Standard", entered: { amount: 2, unit: "pt", per: "acre" } }] })).body;
+    const svc = (await call("POST", "/service-types", "owner", { name: "Any-Way Round", pricing: "flat", priceCents: 5000, incomeAccountCode: "4000", chemical: true })).body.id;
+    await call("PUT", `/chemical-tracking/services/${svc}/products`, "owner", { products: [{ productId: any.id, productRateId: any.rates[0].id }] });
+    const wo = (await call("POST", "/visits", "owner", workOrder(svc))).body.id;
+    const o = (await call("GET", `/visits/${wo}/chemicals`, "tech")).body;
+    expect(o.items).toHaveLength(1);
+    expect(o.items[0].methodId).toBe(ID.truck);
+    expect(o.items[0].ratePer1000).toBeCloseTo(32 / 43.56, 6);
+    const p = o.products.find((x: any) => x.id === any.id);
+    expect(p).toMatchObject({ applied: "spray", defaultMethodId: ID.truck });
+    expect(p.labelMaxPer1000).toBeCloseTo(48 / 43.56, 6);
+    expect(Object.values(p.byMethod).every((v) => v === null)).toBe(true);
+    await call("DELETE", `/visits/${wo}`, "owner");
+    await call("PUT", `/chemical-tracking/services/${svc}/products`, "owner", { products: [] });
+    await call("PUT", `/products/${any.id}`, "owner", { ...any, active: false });
   });
 
   it("doesn't ask for chemicals on a work order without chemical services", async () => {

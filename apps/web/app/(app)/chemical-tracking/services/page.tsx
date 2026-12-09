@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { formatMoney, formatRateAmount } from "@crewdesk/shared";
+import { describeRate, formatMoney } from "@crewdesk/shared";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { ServiceChemicalsEditor, chemicalsOf, saveServiceChemicals, useChemicalCatalog, type ChemicalService, type ServiceChemicals } from "@/components/service-products";
@@ -34,7 +34,7 @@ export default function Services() {
                 <td>{s.mixes.map((m) => (
                   <div key={m.id} style={{ opacity: m.applies ? 1 : 0.6 }}><strong>Mix: {m.mixName}</strong> <span className="muted">{m.items.map((i) => i.productName).join(", ")}{m.methodName ? ` · ${m.methodName}` : ""}{m.startDate || m.endDate ? ` · ${m.startDate ?? "…"} to ${m.endDate ?? "…"}` : ""}</span>{!m.mixActive && <> <span className="badge">mix off</span></>}</div>
                 ))}{s.products.length ? s.products.map((l) => (
-                  <div key={l.id} style={{ opacity: l.applies ? 1 : 0.6 }}>{l.productName} <span className="muted">{formatRateAmount(l.amountPer1000, l.unit)}{l.methodName ? ` · ${l.methodName}` : ""}{l.startDate || l.endDate ? ` · ${l.startDate ?? "…"} to ${l.endDate ?? "…"}` : ""}</span></div>
+                  <div key={l.id} style={{ opacity: l.applies ? 1 : 0.6 }}>{l.productName} <span className="muted">{describeRate(l, l.unit)}{l.methodName ? ` · ${l.methodName}` : ""}{l.startDate || l.endDate ? ` · ${l.startDate ?? "…"} to ${l.endDate ?? "…"}` : ""}</span></div>
                 )) : s.mixes.length ? null : <span className="muted">none</span>}</td>
                 <td>{s.materialPer1000Cents != null ? formatMoney(Math.round(s.materialPer1000Cents)) : ""}{s.materialMissingCost ? <div className="badge warn">{s.materialMissingCost} without a cost</div> : null}</td>
                 <td><button className="btn" onClick={() => setEditing(s.id)}>Edit</button></td>

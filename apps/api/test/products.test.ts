@@ -132,4 +132,44 @@ describe("products", () => {
     expect((await call("GET", "/chemical-tracking/targets", "owner")).body.targets).toEqual(expect.arrayContaining(["White grubs", "Henbit"]));
     expect((await call("GET", `/products/${p.body.id}`, "owner")).body.targets).toEqual(["White grubs", "Henbit", "Armyworms"]);
   });
+
+  it("takes rates as the label prints them, per acre or per 1,000 sq ft, and keeps them as typed", async () => {
+    const liquid = {
+      name: "Acre Broadleaf", productType: "herbicide", useUnit: "ounces liquid", purchaseUnitName: "2.5 gal jug",
+      purchaseSizeEntered: { amount: 2.5, unit: "gal" }, labelMaxEntered: { amount: 4, unit: "pt", per: "acre" },
+      rates: [
+        { name: "Standard", entered: { amount: 2, unit: "pt", per: "acre" } },
+        { name: "Spot", entered: { amount: 1.2, unit: "fl oz", per: "1000" } },
+      ],
+    };
+    const made = await call("POST", "/products", "owner", liquid);
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    // 2 pt = 32 fl oz per acre = 0.7346 fl oz per 1,000 sq ft; the label max 4 pt per acre = 1.4692; a 2.5 gal jug holds 320 fl oz.
+    expect(made.body.rates.map((r: any) => [r.name, Math.round(r.amountPer1000 * 10000) / 10000, r.entered, r.applicationMethodId])).toEqual([
+      ["Standard", 0.7346, { amount: 2, unit: "pt", per: "acre" }, null], // no method: any method, the same rate
+      ["Spot", 1.2, { amount: 1.2, unit: "fl oz", per: "1000" }, null],
+    ]);
+    expect(made.body.labelMaxPer1000).toBeCloseTo(64 / 43.56, 6);
+    expect(made.body.labelMaxEntered).toEqual({ amount: 4, unit: "pt", per: "acre" });
+    expect(made.body.purchaseUnitSize).toBe(320);
+    expect(made.body.purchaseSizeEntered).toEqual({ amount: 2.5, unit: "gal" });
+    // Right at the label max, typed per acre against a max typed per acre: fine; a little over: refused.
+    expect((await call("POST", "/products", "owner", { ...liquid, name: "At Max", rates: [{ name: "Max", entered: { amount: 4, unit: "pt", per: "acre" } }] })).status).toBe(200);
+    expect((await call("POST", "/products", "owner", { ...liquid, name: "At Max 2", labelMaxEntered: null, labelMaxPer1000: 1.469, rates: [{ name: "Max", entered: { amount: 4, unit: "pt", per: "acre" } }] })).status).toBe(200);
+    const over = await call("POST", "/products", "owner", { ...liquid, name: "Over", rates: [{ name: "Heavy", entered: { amount: 4.1, unit: "pt", per: "acre" } }] });
+    expect(over.status).toBe(400);
+    expect(JSON.stringify(over.body)).toMatch(/Heavy: above the label maximum/);
+    // Pounds can't be poured into ounces liquid.
+    const wrong = await call("POST", "/products", "owner", { ...liquid, name: "Wrong", rates: [{ name: "Dry", entered: { amount: 2, unit: "lb", per: "acre" } }] });
+    expect(wrong.status).toBe(400);
+    expect(JSON.stringify(wrong.body)).toMatch(/measured by volume/);
+    // Measured in gallons instead: the typed rates are worked out again in gallons.
+    const gal = await call("PUT", `/products/${made.body.id}`, "owner", { ...liquid, useUnit: "gallons", rates: made.body.rates });
+    expect(gal.status, JSON.stringify(gal.body)).toBe(200);
+    expect(gal.body.rates[0].amountPer1000).toBeCloseTo(32 / 43.56 / 128, 8);
+    expect(gal.body.purchaseUnitSize).toBe(2.5);
+    // A granular, by weight, per 1,000 sq ft.
+    const fert = await call("POST", "/products", "owner", { name: "Acre Fert 24-0-11", productType: "fertilizer", useUnit: "pounds dry", purchaseSizeEntered: { amount: 50, unit: "lb" }, rates: [{ name: "1 lb N", entered: { amount: 4.17, unit: "lb", per: "1000" } }, { name: "Per acre", entered: { amount: 180, unit: "lb", per: "acre" } }] });
+    expect(fert.body.rates.map((r: any) => Math.round(r.amountPer1000 * 1000) / 1000)).toEqual([4.17, 4.132]);
+  });
 });

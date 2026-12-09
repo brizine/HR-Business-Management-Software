@@ -1,16 +1,16 @@
 "use client";
 import { useState } from "react";
-import { formatRateAmount } from "@crewdesk/shared";
+import { describeRate, formatRateAmount, overLabelMax, round3, type EnteredRate } from "@crewdesk/shared";
+import { RateEntry, draftFrom, draftPer1000, fitDraft, rateBody, type RateDraft } from "@/components/rate-entry";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import type { Method } from "../products/page";
 
-interface MixItem { productId: string; productName: string; unit: string; ratePer1000: number; productActive: boolean }
+interface MixItem { productId: string; productName: string; unit: string; ratePer1000: number; entered: EnteredRate | null; productActive: boolean }
 interface Mix { id: string; name: string; applicationMethodId: string | null; methodName: string | null; notes: string | null; active: boolean; items: MixItem[] }
-interface Product { id: string; name: string; useUnit: string; active: boolean; labelMaxPer1000: number | null; rates: { amountPer1000: number; applicationMethodId: string | null }[] }
+interface Product { id: string; name: string; useUnit: string; active: boolean; labelMaxPer1000: number | null; rates: { amountPer1000: number; entered: EnteredRate | null; applicationMethodId: string | null }[] }
 
-const num = (v: string) => (v.trim() === "" ? NaN : Number(v.replace(/[,\s]/g, "")));
 const short = (unit: string) => formatRateAmount(1, unit).replace(/^1 /, "");
 const r3 = (n: number) => +n.toFixed(3);
 
@@ -35,7 +35,7 @@ export default function Mixes() {
       <div className="card tablewrap">
         {rows.length ? (
           <table>
-            <thead><tr><th>Mix</th><th>Applied with</th><th>Products per 1,000 sq ft</th><th /></tr></thead>
+            <thead><tr><th>Mix</th><th>Applied with</th><th>Products and rates</th><th /></tr></thead>
             <tbody>{rows.map((m) => {
               const g = gal(m.applicationMethodId);
               return (
@@ -43,7 +43,7 @@ export default function Mixes() {
                   <td><strong>{m.name}</strong>{!m.active && <> <span className="badge">off</span></>}{m.notes && <div className="muted">{m.notes}</div>}</td>
                   <td>{m.methodName ?? <span className="badge warn">no method</span>}</td>
                   <td>{m.items.map((i) => (
-                    <div key={i.productId}>{i.productName} <span className="muted">{formatRateAmount(i.ratePer1000, i.unit)}{g ? ` · ${r3(i.ratePer1000 / g)} ${short(i.unit)} per gal of spray` : ""}</span>{!i.productActive && <> <span className="badge">retired</span></>}</div>
+                    <div key={i.productId}>{i.productName} <span className="muted">{describeRate({ amountPer1000: i.ratePer1000, entered: i.entered }, i.unit)}{g ? ` · ${r3(i.ratePer1000 / g)} ${short(i.unit)} per gal of spray` : ""}</span>{!i.productActive && <> <span className="badge">retired</span></>}</div>
                   ))}</td>
                   <td><button className="btn" onClick={() => setEditing(m)}>Edit</button></td>
                 </tr>
@@ -62,22 +62,28 @@ function MixForm({ mix, methods, onDone }: { mix: Mix | null; methods: Method[];
   const [methodId, setMethodId] = useState(mix?.applicationMethodId ?? methods.find((m) => m.active && m.galPer1000 != null)?.id ?? "");
   const [notes, setNotes] = useState(mix?.notes ?? "");
   const [active, setActive] = useState(mix?.active ?? true);
-  const [items, setItems] = useState(mix?.items.map((i) => ({ productId: i.productId, rate: String(i.ratePer1000) })) ?? [{ productId: "", rate: "" }]);
+  const [items, setItems] = useState<{ productId: string; draft: RateDraft | null }[]>(mix?.items.map((i) => ({ productId: i.productId, draft: draftFrom(i.entered, i.ratePer1000, i.unit) })) ?? [{ productId: "", draft: null }]);
   const { busy, error, run, setError } = useAction();
   const products = (catalog.data ?? []).filter((p) => p.active || items.some((i) => i.productId === p.id));
   const usable = methods.filter((m) => m.active || m.id === methodId);
   const g = methods.find((m) => m.id === methodId)?.galPer1000 ?? null;
-  /** A product's own rate for this method (else its first rate), to start from. */
-  const startRate = (id: string, method: string) => {
+  /** A product's own rate for this method (else its first rate), as it was typed, to start from. */
+  const startRate = (id: string, method: string): RateDraft | null => {
     const p = catalog.data?.find((x) => x.id === id);
-    const r = p?.rates.find((x) => x.applicationMethodId === method) ?? p?.rates[0];
-    return r ? String(r.amountPer1000) : "";
+    if (!p) return null;
+    const r = p.rates.find((x) => x.applicationMethodId === method) ?? p.rates[0];
+    return fitDraft(draftFrom(r?.entered, r?.amountPer1000 ?? null, p.useUnit), p.useUnit);
   };
+  const useUnitOf = (id: string) => catalog.data?.find((x) => x.id === id)?.useUnit ?? null;
   const upd = (n: number, patch: Partial<(typeof items)[number]>) => setItems(items.map((x, j) => (j === n ? { ...x, ...patch } : x)));
   const save = () => run(async () => {
     const used = items.filter((i) => i.productId);
-    if (used.some((i) => !(num(i.rate) > 0))) return setError("Enter the rate for each product");
-    const body = { name, applicationMethodId: methodId, notes, active, items: used.map((i) => ({ productId: i.productId, ratePer1000: num(i.rate) })) };
+    if (used.some((i) => !i.draft || !((draftPer1000(i.draft, useUnitOf(i.productId) ?? "") ?? 0) > 0))) return setError("Enter the rate for each product");
+    // Each rate as typed (per acre or per 1,000 sq ft); an untouched older one as it was.
+    const body = { name, applicationMethodId: methodId, notes, active, items: used.map((i) => {
+      const b = rateBody(i.draft!);
+      return { productId: i.productId, ...(b.entered ? { entered: b.entered } : { ratePer1000: b.per1000 }) };
+    }) };
     await api(mix ? `/chemical-tracking/mixes/${mix.id}` : "/chemical-tracking/mixes", { method: mix ? "PUT" : "POST", body });
     onDone();
   });
@@ -95,27 +101,31 @@ function MixForm({ mix, methods, onDone }: { mix: Mix | null; methods: Method[];
         </label>
       </div>
       <fieldset className="contacts">
-        <legend>Products <span className="muted">(rate per 1,000 sq ft)</span></legend>
+        <legend>Products <span className="muted">(rates per acre or per 1,000 sq ft, as the label prints them)</span></legend>
         {items.map((it, n) => {
           const p = catalog.data?.find((x) => x.id === it.productId);
-          const over = p?.labelMaxPer1000 != null && num(it.rate) > p.labelMaxPer1000;
+          const per1000 = p && it.draft ? draftPer1000(it.draft, p.useUnit) : null;
+          const over = per1000 != null && overLabelMax(per1000, p?.labelMaxPer1000);
           return (
             <div key={n} className="row" data-lgroup="product">
               <label style={{ flex: 1, minWidth: 220 }}>Product
-                <select value={it.productId} onChange={(e) => upd(n, { productId: e.target.value, rate: it.rate || startRate(e.target.value, methodId) })}>
+                <select value={it.productId} onChange={(e) => upd(n, { productId: e.target.value, draft: startRate(e.target.value, methodId) })}>
                   <option value="">Pick a product…</option>
                   {products.map((x) => <option key={x.id} value={x.id} disabled={x.id !== it.productId && items.some((i) => i.productId === x.id)}>{x.name}</option>)}
                 </select>
               </label>
-              <label style={{ width: 170 }}>Rate{p ? ` (${short(p.useUnit)})` : ""}<input inputMode="decimal" value={it.rate} onChange={(e) => upd(n, { rate: e.target.value })} /></label>
-              <div className="muted" style={{ alignSelf: "flex-end", minWidth: 150 }}>
-                {over ? <span className="bad-text">over the label max ({p!.labelMaxPer1000})</span> : p && g && num(it.rate) > 0 ? `${r3(num(it.rate) / g)} ${short(p.useUnit)} per gal` : ""}
+              <div style={{ width: 330 }}>
+                {p && it.draft ? <RateEntry name={`${p.name} rate`} label="Rate" value={it.draft} onChange={(d) => upd(n, { draft: d })} useUnit={p.useUnit} />
+                  : <label>Rate<input disabled placeholder="Pick a product first" /></label>}
+              </div>
+              <div className="muted" style={{ alignSelf: "flex-end", minWidth: 150, paddingBottom: 8 }}>
+                {over ? <span className="bad-text">over the label max ({round3(p!.labelMaxPer1000!)} {short(p!.useUnit)} per 1,000)</span> : p && g && per1000 ? `${r3(per1000 / g)} ${short(p.useUnit)} per gal of water` : ""}
               </div>
               {items.length > 1 && <button type="button" className="btn" style={{ alignSelf: "flex-end" }} onClick={() => setItems(items.filter((_, j) => j !== n))}>Remove</button>}
             </div>
           );
         })}
-        <div><button type="button" className="btn" onClick={() => setItems([...items, { productId: "", rate: "" }])}>Add a product</button></div>
+        <div><button type="button" className="btn" onClick={() => setItems([...items, { productId: "", draft: null }])}>Add a product</button></div>
       </fieldset>
       <label>Notes for the tech <span className="muted">(optional)</span><input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Add the surfactant last" /></label>
       <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active <span className="muted">(untick to hide it from techs)</span></label>

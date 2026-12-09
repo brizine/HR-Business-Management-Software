@@ -3985,9 +3985,9 @@ Every product you apply can have its label on file, so whoever mixes or applies 
   renamed target changes on every product ticked with it, and one taken off the list stays on the products that have
   it. Then the re-entry interval, any adjuvant or drift agent the label requires, the RUP mark, the label itself, and
   whether every application is recorded. Then what it's measured in, the label's maximum per application and its
-  rates for each application method; the **Note for the customer** (it goes in the after-application notice by
-  email, text or printed door hanger, not on route sheets); and, optionally, what it's bought as and its cost, for
-  the cost of each work order and budgets.
+  rates (see **Product Rates and the Chemicals Step** below); the **Note for the customer** (it goes in the
+  after-application notice by email, text or printed door hanger, not on route sheets); and, optionally, what it's
+  bought as and its cost, for the cost of each work order and budgets.
 - **Uploading (Chemical Tracking → Products, admins and the people they add):** when you **Add product**, pick the
   label (a PDF or a photo) under **Product label**; it's uploaded when you save. For a product already on the list,
   open its **Edit** and use **Upload the label** (or **Upload a newer label**). Older labels are kept: each chemical
@@ -3998,6 +3998,48 @@ Every product you apply can have its label on file, so whoever mixes or applies 
   phone app it's the **📄 Product labels** button on the Spray Mix tab, and each product in the chemicals step (when
   completing a chemical work order) has a **📄 Label** link. A label opens through a link that works for 5 minutes,
   so the phone's own viewer can show it.
+
+## Product Rates and the Chemicals Step
+
+A rate is the product itself (not the water) for an area of lawn. Labels print rates **per acre** (the industry's
+way) or **per 1,000 sq ft**; techs work per 1,000 sq ft in the field, because a backpack holds a gallon or two.
+Crewdesk takes the rate either way and shows techs per 1,000 sq ft.
+
+- **Measured in** (Chemical Tracking → Products → Add product or Edit): the unit techs see rates and amounts in:
+  ounces liquid for liquids, pounds dry for granulars. Set it first.
+- **Label max per application** and each **Rate**: type the number, its unit (fl oz, pints, quarts, gallons, mL;
+  lb, oz, grams) and **per acre** or **per 1,000 sq ft**, as the label prints it. A new rate starts per acre. Under
+  it Crewdesk shows what it comes to per 1,000 sq ft in the "Measured in" unit (2 pt per acre = 0.735 oz liquid per
+  1,000 sq ft: 32 fl oz ÷ 43.56). It keeps what you typed, so it reads back the same way, and the product list and
+  Services tab show both ("2 pt per acre = 0.735 oz liquid per 1,000"). A rate over the label max isn't saved.
+  Changing **Measured in** later works every typed rate out again in the new unit.
+- **Usually applied with:** leave it on **Any method** for most products: the water doesn't change the rate, and techs
+  pick how they sprayed it in the field. Set a method only for a rate that belongs to one way of applying it (a
+  stronger backpack spot rate). Add a second rate only when you really use a different amount (a High and a Low).
+- **Rate from nitrogen** (fertilizers measured by weight): type the N % (the first number of the analysis: 24-0-11
+  is 24) and the pounds of N per 1,000 sq ft, and **Add as a rate** adds the pounds of product (1 lb N from a
+  24-0-11 = 4.17 lb).
+- **Which holds** (Cost): what one jug, bag or box holds, in any unit of its kind ("2.5 gallons" for a 2.5 gal jug);
+  Crewdesk shows it in the "Measured in" unit (320 oz liquid) and works out the cost per oz and per 1,000 sq ft.
+- **Mixes** take rates the same way, per acre or per 1,000 sq ft, and show how much goes in each gallon of water.
+- **Application Methods** only set the water (gallons of spray per 1,000 sq ft, or Dry). Changing a method's spray
+  volume changes the water recorded from now on; product rates stay the same.
+
+**The chemicals step** (phone app and website, when a chemical work order is marked **Completed**):
+1. **Area treated (sq ft)** comes first, filled from the property's lawn size (or the line's front, back or other
+   size). Every amount is worked out from it; change it and the amounts follow.
+2. Each product the service applies is listed and marked **Used**, with its treated area, **how it was applied**,
+   its **Rate per 1,000 sq ft** and the **Amount used** (rate × area ÷ 1,000), each with its unit, amounts to 2
+   decimals.
+3. **How it was applied:** a sprayed product shows every spray method (each of your spray volumes); a granular shows
+   the spreader. **Other…** shows the rest. Picking another spray method keeps the rate (only the water changes),
+   unless the product has a rate of its own for that method.
+4. **Spray used (gal)** shows the gallons of spray that carried it, with the mix strength (ounces per gallon of
+   water). Type the gallons actually sprayed and the amount is worked out from the mix. When a typed amount or
+   gallons differ from the rate, it says what that works out to per 1,000 sq ft.
+5. A rate (or what the amount works out to) **over the label max** shows in red, and **Mark completed** asks before
+   saving it. The record keeps what was really applied.
+6. **Add a mix** or **Add a product** for anything else, then **Mark completed**.
 
 ## Weather
 
