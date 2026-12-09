@@ -56,6 +56,7 @@ export * from "./weather";
 export * from "./rateEntry";
 export * from "./products";
 export * from "./chemicalStep";
+export * from "./tankRates";
 export * from "./chemicalRecords";
 export * from "./chemicalNotices";
 export * from "./templates";

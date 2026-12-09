@@ -3985,15 +3985,28 @@ Operations menu, the to-do button in the top bar, **+ New → To-do**, or the **
 
 **Field → Spray Mix Calculator** on the website, and the **Spray Mix** tab in the phone app. It works from Chemical
 Tracking's products and mixes, so the amounts in the tank come from the same rates techs record with.
-1. **What you're mixing:** one of your mixes (Chemical Tracking → Mixes), or **Products I pick** (tick the sprayed
-   products; one with more than one rate lets you pick which).
+1. **What you're mixing:** your saved tank mixes are listed as buttons, each with its products underneath. Pick
+   one and its products come in together, each at the mix's rate, on the mix's spray method. Mixes are made in
+   Chemical Tracking → Mixes (a name, its products and rates, and how it's sprayed); with none saved yet, the page
+   says so. Or pick **Products I pick** and tick the products yourself: they're spread in columns across the box.
+   Every product that can go in a tank is listed, including wettable granules measured in dry ounces (Celsius WG,
+   say) and products with no rate saved yet; only products whose every rate is for the spreader are left out.
 2. **How it's sprayed:** each spray method (Truck 2 gal, Truck 1.5 gal, Backpack 1 gal, ZSpray). A mix starts on its
    own method; any of them can be picked.
 3. **Gallons in the tank:** the ground it covers is worked out from the method (100 gal at 2 gal per 1,000 sq ft
    covers 50,000 sq ft), and each product's amount from its rate per 1,000 sq ft (0.735 oz per 1,000 × 50 = 36.75 oz).
    The tank size is remembered for each method on that computer or phone.
-- Each product shows its rate as it was typed ("2 pt per acre = 0.735 oz liquid per 1,000"), and a mix its notes.
-- **Rates are changed in Chemical Tracking → Products and Mixes** (admins and the people they add), not here.
+4. **Rate for each product:** many labels give a range, so every product in the tank has its own rate choice: the
+   **mix rate** (for a product in a saved mix), any **rate saved on the product** (Low, High, a spray method's own),
+   or **Type a rate**: an amount, its unit (fl oz, pints, quarts, gallons, mL; oz, lb, grams) and per acre or per
+   1,000 sq ft, for this tank only. Typing starts from the rate in use. A product's label maximum shows under it, and
+   a rate over it says **Over the label maximum** in red. Nothing picked or typed here is saved.
+- Each product shows the rate in use as it was typed ("2 pt per acre = 0.735 oz liquid per 1,000"), and a mix its
+  notes. With more than one product, every other row is shaded yellow (also when printed), as on the original
+  calculator.
+- **Print** prints only the bottom box (the products, their rates and the amounts in the tank), headed with the mix
+  (or "Products picked"), the spray method and the date.
+- **Saved rates are changed in Chemical Tracking → Products and Mixes** (admins and the people they add), not here.
 - Everyone can use it. The office's **Property Measure** shows the gallons of spray a lawn takes at any spray method.
 
 **The original Spray Mix Calculator** (Field → Original Spray Mix Calculator, and the **Original calculator** button

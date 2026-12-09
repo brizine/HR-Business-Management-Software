@@ -33,10 +33,17 @@ beforeAll(async () => {
   const methods = (await call("GET", "/chemical-tracking/methods", "owner")).body as { id: string; name: string }[];
   ID.truck = methods.find((m) => m.name === "Truck 2gal/1000ft")!.id;
   ID.pack = methods.find((m) => m.name === "Backpack 1gal/1000ft")!.id;
+  ID.spreader = methods.find((m) => m.name === "Spreader (not mixed)")!.id;
   const herb = (await call("POST", "/products", "owner", { name: "Tank Broadleaf", productType: "herbicide", useUnit: "ounces liquid", rates: [{ name: "Standard", entered: { amount: 2, unit: "pt", per: "acre" } }] })).body;
   const surf = (await call("POST", "/products", "owner", { name: "Tank Surfactant", productType: "adjuvant", useUnit: "ounces liquid", rates: [{ name: "Standard", amountPer1000: 0.25 }] })).body;
   await call("POST", "/products", "owner", { name: "Tank Granular", productType: "fertilizer", useUnit: "pounds dry", rates: [{ name: "Spring", amountPer1000: 4 }] });
   await call("POST", "/products", "owner", { name: "Tank No Rate", productType: "herbicide", useUnit: "ounces liquid" });
+  // A wettable granule measured in dry ounces with a label range (Celsius WG, say), rates for any method.
+  ID.celsius = (await call("POST", "/products", "owner", { name: "Tank Celsius WG", productType: "herbicide", useUnit: "ounces dry",
+    labelMaxEntered: { amount: 4.9, unit: "oz", per: "acre" },
+    rates: [{ name: "Low", entered: { amount: 2.5, unit: "oz", per: "acre" } }, { name: "High", entered: { amount: 4.9, unit: "oz", per: "acre" } }] })).body.id;
+  // A fertilizer only ever put down with the spreader.
+  await call("POST", "/products", "owner", { name: "Tank Spread Only", productType: "fertilizer", useUnit: "pounds dry", rates: [{ name: "Spring", amountPer1000: 3, applicationMethodId: ID.spreader }] });
   await call("POST", "/products", "owner", { name: "Tank Retired", productType: "herbicide", useUnit: "ounces liquid", active: false, rates: [{ name: "Old", amountPer1000: 1 }] });
   ID.herb = herb.id; ID.surf = surf.id;
   ID.mix = (await call("POST", "/chemical-tracking/mixes", "owner", { name: "Broadleaf + surfactant", applicationMethodId: ID.truck, notes: "Surfactant last", items: [{ productId: herb.id, entered: { amount: 2, unit: "pt", per: "acre" } }, { productId: surf.id, ratePer1000: 0.25 }] })).body.id;
@@ -53,7 +60,7 @@ describe("the Spray Mix Calculator (Chemical Tracking's rates)", () => {
   it("everyone gets the active products with rates, the mixes and the spray methods; no costs", async () => {
     const r = await call("GET", "/tank-calculator", "tech");
     expect(r.status).toBe(200);
-    expect(r.body.products.map((p: any) => [p.name, p.applied])).toEqual([["Tank Broadleaf", "spray"], ["Tank Granular", "dry"], ["Tank Surfactant", "spray"]]);
+    expect(r.body.products.map((p: any) => [p.name, p.applied])).toEqual([["Tank Broadleaf", "spray"], ["Tank Celsius WG", "dry"], ["Tank Granular", "dry"], ["Tank Spread Only", "dry"], ["Tank Surfactant", "spray"]]);
     const herb = r.body.products.find((p: any) => p.id === ID.herb);
     expect(herb.rates[0].ratePer1000).toBeCloseTo(32 / 43.56, 8);
     expect(herb.rates[0].entered).toEqual({ amount: 2, unit: "pt", per: "acre" });
@@ -65,6 +72,20 @@ describe("the Spray Mix Calculator (Chemical Tracking's rates)", () => {
     expect(JSON.stringify(r.body)).not.toMatch(/cost/i);
     expect((await call("GET", "/tank-calculator", "owner")).body).toMatchObject({ canOpenOriginal: true, canChangeRates: true });
     expect((await call("GET", "/tank-calculator", "other")).body.products).toEqual([]);
+  });
+
+  it("offers every product that can go in a tank, with its rates and label maximum, so a rate can be picked or typed", async () => {
+    const r = (await call("GET", "/tank-calculator", "tech")).body;
+    // Out of the tank only when every rate is for a method that isn't sprayed (the spreader).
+    expect(r.products.filter((p: any) => p.tank).map((p: any) => p.name)).toEqual(["Tank Broadleaf", "Tank Celsius WG", "Tank Granular", "Tank Surfactant"]);
+    const cel = r.products.find((p: any) => p.id === ID.celsius);
+    expect(cel.rates.map((x: any) => [x.name, Math.round(x.ratePer1000 * 1000) / 1000])).toEqual([["Low", 0.057], ["High", 0.112]]);
+    expect(cel.labelMaxPer1000).toBeCloseTo(4.9 / 43.56, 8);
+    expect(cel.labelMaxEntered).toEqual({ amount: 4.9, unit: "oz", per: "acre" });
+    // A product with no rate saved yet comes apart from the rest (older phone apps need a rate): one can be typed.
+    expect(r.noRates.map((p: any) => [p.name, p.tank, p.rates])).toEqual([["Tank No Rate", true, []]]);
+    expect(r.products.some((p: any) => p.name === "Tank No Rate" || p.name === "Tank Retired")).toBe(false);
+    expect((await call("GET", "/tank-calculator", "other")).body.noRates).toEqual([]);
   });
 
   it("works a tank out from the same rate techs record with", () => {

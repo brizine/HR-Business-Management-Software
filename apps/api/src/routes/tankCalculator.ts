@@ -19,24 +19,31 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get("/", async (req) => {
     const companyId = req.user.companyId;
     const methods = await methodsFor(companyId);
-    const catalog = await db.select({ id: products.id, name: products.name, unit: products.useUnit, labelMaxPer1000: products.labelMaxPer1000 })
+    const catalog = await db.select({ id: products.id, name: products.name, unit: products.useUnit, labelMaxPer1000: products.labelMaxPer1000, labelMaxEntered: products.labelMaxEntered })
       .from(products).where(and(eq(products.companyId, companyId), eq(products.active, true))).orderBy(asc(products.name));
     const rates = catalog.length ? await db.select().from(productRates).where(inArray(productRates.productId, catalog.map((c) => c.id))).orderBy(asc(productRates.sortOrder)) : [];
     const labels = await currentLabels(companyId, catalog.map((c) => c.id));
     const mixes = await db.select().from(chemicalMixes).where(and(eq(chemicalMixes.companyId, companyId), eq(chemicalMixes.active, true))).orderBy(asc(chemicalMixes.sortOrder), asc(chemicalMixes.name));
     const items = mixes.length ? await db.select().from(chemicalMixItems).where(inArray(chemicalMixItems.mixId, mixes.map((m) => m.id))).orderBy(asc(chemicalMixItems.sortOrder)) : [];
     const byId = new Map(catalog.map((c) => [c.id, c]));
+    const sprayed = new Set(methods.filter((m) => m.galPer1000 != null).map((m) => m.id));
+    const all = catalog.map((c) => {
+      const own = rates.filter((r) => r.productId === c.id);
+      return {
+        ...c,
+        applied: appliedAs(c.unit, own, methods),
+        // It can go in a tank unless every rate it has is for a method that isn't sprayed (a spreader). A wettable
+        // granule measured in dry ounces with rates for any method (Celsius WG, say) still goes in.
+        tank: !own.length || own.some((r) => !r.applicationMethodId || sprayed.has(r.applicationMethodId)),
+        labelId: labels.get(c.id)?.id ?? null,
+        rates: own.map((r) => ({ id: r.id, name: r.name, ratePer1000: r.amountPer1000, entered: r.entered, methodId: r.applicationMethodId })),
+      };
+    });
     return {
       methods: methods.map((m) => ({ id: m.id, name: m.name, galPer1000: m.galPer1000 })),
-      products: catalog.map((c) => {
-        const own = rates.filter((r) => r.productId === c.id);
-        return {
-          ...c,
-          applied: appliedAs(c.unit, own, methods),
-          labelId: labels.get(c.id)?.id ?? null,
-          rates: own.map((r) => ({ id: r.id, name: r.name, ratePer1000: r.amountPer1000, entered: r.entered, methodId: r.applicationMethodId })),
-        };
-      }).filter((p) => p.rates.length),
+      products: all.filter((p) => p.rates.length),
+      /** Products with no rate saved yet: a rate can be typed for the tank. Apart, as older phone apps need a rate. */
+      noRates: all.filter((p) => !p.rates.length),
       mixes: mixes.map((m) => ({
         id: m.id, name: m.name, notes: m.notes, methodId: m.applicationMethodId,
         items: items.filter((i) => i.mixId === m.id && byId.has(i.productId)).map((i) => {
