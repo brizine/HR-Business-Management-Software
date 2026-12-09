@@ -1392,7 +1392,7 @@ billing; admins change prices).
       The customer isn't emailed.
       (A payment entered by mistake is **Void**ed instead.)
     - **A prepayment:** **Refund what's left** sends the rest back to the card or bank account, or records how you
-      paid it back for cash and checks, and closes it. **Invoices it paid** are listed under it with **Take
+      paid it back and the day you did for cash and checks, and closes it. **Invoices it paid** are listed under it with **Take
       back**, which puts that money (and its discount) on the prepayment again so it can be refunded with the
       rest; the invoice then owes it. **Take back discount** and **Void** are there too.
     - **A payment over several invoices:** each invoice's share is refunded by itself, so the row opens with a
@@ -1499,7 +1499,7 @@ billing; admins change prices).
   - **The customer cancels** (admins, from the prepayment's row in the Payments box on their page or the property's, or on Billing → Payments): **Take back discount** charges the full price for what was done, paid from the
     prepayment as far as it goes (anything more shows as owed on the invoices), and no more discount is given. Then
     **Refund the rest**: back to the card or bank account through Stripe, or record how you paid it back (a check
-    number) for cash and checks. Or leave the rest to pay future invoices. A refund made in Stripe's dashboard closes
+    number) and the day you paid it back for cash and checks. Or leave the rest to pay future invoices. A refund made in Stripe's dashboard closes
     it too.
   - **Void** a pay link nobody used, or a cash or check prepayment entered by mistake (only before it has paid an
     invoice).
@@ -1508,7 +1508,10 @@ billing; admins change prices).
     income account (price-list services use their own account; for an entered amount, choose the account, 4000 Lawn
     Treatment Programs by default). Each invoice it pays is closed in Bigcapital with a credit note on the same income
     account, applied to the invoice, so the income isn't counted twice. The prepay discount goes to 4900 as a credit
-    note, and a refund is a journal taking the refunded amount back out of income.
+    note. Each refund is its own journal, on the day it was refunded (the day you paid it back for cash and
+    checks; the day Stripe made it for card and bank), taking the amount back out of income and out of the account
+    the money came into. A Stripe refund that fails or is cancelled comes out again; one whose amount Stripe
+    changes is posted again. Refunds made before this was added keep the one entry they already had.
 - **Settings → Customers & billing** (admins): the **next invoice number** (at switch-over, set it to follow Service
   Autopilot's last number), your usual **terms** (due on receipt, net 7/10/15/30), and whether a customer's credit is
   **used automatically** on their invoices when they're sent (on by default). The **footer**, who checks are
@@ -3108,6 +3111,8 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
       invoice's page and it's tried again by itself.
     - Refunds made before this was added get their entries the next time the books are checked (within a few
       minutes).
+    - **Prepayment refunds** are their own entries on the day they were refunded too (see **Bigcapital (income when
+      received)** under Prepayments). A prepayment's own day isn't touched: it already counted all that came in.
 - **View as customer:** the button on a customer's page opens the portal exactly as they see it, in a new tab, for an
   hour. It's read-only: paying and changing details are turned off.
 - **Fees:** Stripe charges about 2.9% + 30¢ per card payment and 0.8% (up to $5) per bank payment; the fee shows on

@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { billToEmail, customerName, formatMoney, paymentMethodLabel, systemTemplate } from "@crewdesk/shared";
 import { db } from "../db";
 import { recordAutomationEvent } from "./automationEvents";
-import { companies, customerPaymentMethods, customers, invoicePayments, invoices, paymentRefunds, prepayments } from "../db/schema";
+import { companies, customerPaymentMethods, customers, invoicePayments, invoices, paymentRefunds, prepaymentRefunds, prepayments } from "../db/schema";
 import { bankFailure, chargeFailure, methodWorked, recordPaymentFailure } from "./paymentFailures";
 import { billToEmailFor } from "./billTo";
 import { localDate } from "./tz";
@@ -756,20 +756,47 @@ async function applyPrepaymentIntent(companyId: string, pi: Stripe.PaymentIntent
   return { status: next === "open" ? "completed" : "pending", prepaymentId: u.id };
 }
 
-/** Refunds made in Stripe's dashboard on a prepayment: the rest is refunded (closed) once nothing is left. */
+/**
+ * Makes a prepayment's refunds match Stripe's (made in Crewdesk or in Stripe's dashboard), one by one with the day
+ * Stripe made each: the rest is refunded (closed) once nothing is left.
+ */
 async function syncPrepaymentRefunds(companyId: string, paymentIntentId: string) {
   const [p] = await db.select().from(prepayments).where(and(eq(prepayments.companyId, companyId), eq(prepayments.stripePaymentId, paymentIntentId)));
   if (!p) return { ignored: true as const };
   const { stripe } = await stripeFor(companyId);
-  let total = 0;
-  for await (const r of stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 })) if (REFUNDING.includes(r.status ?? "pending")) total += r.amount;
-  // Only what hasn't paid invoices can be refunded from it.
-  const refunded = Math.min(total, p.amountCents - p.appliedCents);
+  const [co] = await db.select({ tz: companies.timezone }).from(companies).where(eq(companies.id, companyId));
+  const list: Stripe.Refund[] = [];
+  for await (const r of stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 })) list.push(r);
+  list.sort((a, b) => a.created - b.created);
+  const have = await db.select().from(prepaymentRefunds).where(eq(prepaymentRefunds.prepaymentId, p.id));
+  let changed = false;
+  // One kept from before refunds were kept one by one (no Stripe id) gives way to Stripe's own, each on its day.
+  for (const r of have.filter((x) => !x.stripeRefundId && x.status !== "replaced")) {
+    await db.update(prepaymentRefunds).set({ status: "replaced" }).where(eq(prepaymentRefunds.id, r.id));
+    changed = true;
+  }
+  // Only what hasn't paid invoices can be refunded from it: a refund in Stripe for more counts what was left, oldest first.
+  let room = Math.max(0, p.amountCents - p.appliedCents);
+  let refunded = 0;
+  for (const r of list) {
+    const status = r.status ?? "pending";
+    const counts = REFUNDING.includes(status);
+    const share = counts ? Math.min(r.amount, room) : r.amount;
+    if (counts) { room -= share; refunded += share; }
+    const known = have.find((x) => x.stripeRefundId === r.id);
+    if (known && known.status === status && known.amountCents === share) continue;
+    changed = true;
+    if (known) await db.update(prepaymentRefunds).set({ status, amountCents: share }).where(eq(prepaymentRefunds.id, known.id));
+    else await db.insert(prepaymentRefunds).values({
+      companyId, prepaymentId: p.id, stripeRefundId: r.id, amountCents: share, status, refundedOn: localDate(new Date(r.created * 1000), co?.tz ?? "America/Chicago"),
+    }).onConflictDoUpdate({ target: prepaymentRefunds.stripeRefundId, set: { status, amountCents: share } });
+  }
   if (refunded !== p.refundedCents) {
     const left = p.amountCents - p.appliedCents - refunded;
     await db.update(prepayments).set({ refundedCents: refunded, ...(left <= 0 && p.status === "open" ? { status: "closed", closedAt: new Date() } : {}) }).where(eq(prepayments.id, p.id));
-    queueBillingSync(() => syncPrepayment(companyId, p.id));
+    changed = true;
   }
+  if (changed) queueBillingSync(() => syncPrepayment(companyId, p.id));
   return { refundedCents: refunded };
 }
 
@@ -777,24 +804,37 @@ async function syncPrepaymentRefunds(companyId: string, paymentIntentId: string)
  * Refunds what's left of a prepayment and closes it: back to the card or bank account through
  * Stripe, or (cash, check) recorded as paid back by the office.
  */
-export async function refundPrepaymentRest(companyId: string, prepaymentId: string, o: { reference?: string | null }) {
+export async function refundPrepaymentRest(companyId: string, prepaymentId: string, o: {
+  reference?: string | null;
+  /** Paid back by the office: the day it was (today when left out). Through Stripe, it's the day Stripe made it. */
+  refundedOn?: string | null; by?: string | null;
+}) {
   const [p] = await db.select().from(prepayments).where(and(eq(prepayments.id, prepaymentId), eq(prepayments.companyId, companyId)));
   if (!p) throw new HttpError(404, "Prepayment not found");
   if (p.status !== "open") throw new HttpError(400, p.status === "closed" ? "It's already closed" : "Only a paid prepayment can be refunded");
   const left = cashLeft(p);
   if (left <= 0) throw new HttpError(400, "Nothing is left on this prepayment to refund");
   let reference = o.reference || null;
+  const [co] = await db.select({ tz: companies.timezone }).from(companies).where(eq(companies.id, companyId));
+  const today = await companyToday(companyId);
+  let refund: { refundedOn: string; stripeRefundId?: string | null; status?: string; reference?: string | null; by?: string | null };
   if ((p.method === "card" || p.method === "ach") && p.stripePaymentId) {
     const { stripe } = await stripeFor(companyId);
     try {
       const r = await stripe.refunds.create({ payment_intent: p.stripePaymentId, amount: left, reason: "requested_by_customer", metadata: { crewdeskCompanyId: companyId, crewdeskPrepaymentId: p.id } },
         { idempotencyKey: `pp-refund-${p.id}-${p.refundedCents}-${left}` });
       reference = reference ?? `Stripe refund ${r.id}`;
+      refund = { refundedOn: localDate(new Date(r.created * 1000), co?.tz ?? "America/Chicago"), stripeRefundId: r.id, status: r.status ?? "pending", by: o.by ?? null };
     } catch (e) {
       throw new HttpError(400, `Stripe didn't make the refund: ${(e as Error).message}`);
     }
+  } else {
+    const on = o.refundedOn || today;
+    if (on > today) throw new HttpError(400, "The day you paid it back can't be in the future");
+    if (p.receivedOn && on < p.receivedOn) throw new HttpError(400, "The day you paid it back can't be before the prepayment came in");
+    refund = { refundedOn: on, reference: o.reference || null, by: o.by ?? null };
   }
-  const u = await db.transaction((tx) => closeRefunded(tx, p.id, left, reference));
+  const u = await db.transaction((tx) => closeRefunded(tx, p.id, left, reference, refund));
   queueBillingSync(() => syncPrepayment(companyId, p.id));
   await sendPrepayEmail(companyId, p.id, "refund", left).catch((e) => console.error("Prepayment refund email failed:", (e as Error).message));
   return u;

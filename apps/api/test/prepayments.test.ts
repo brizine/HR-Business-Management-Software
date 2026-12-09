@@ -178,6 +178,59 @@ describe("Prepayments", () => {
     expect(await inv(ID.i100)).toMatchObject({ balanceCents: 10000 });
   });
 
+  it("each refund is its own entry on the day it was refunded: the day the office paid it back, or the day Stripe made it", async () => {
+    const today = (await call("GET", "/my-day", "office")).body.today as string;
+    const day = (d: number) => new Date(Date.parse(`${today}T12:00:00Z`) + d * 86_400_000).toISOString().slice(0, 10);
+    const journals = () => calls.filter((c) => c.method !== "GET" && c.path.startsWith("/manual-journals"));
+    const r = await take({ coversCents: 6000, how: "cash", description: "Spring cleanup" });
+    await flushBillingSync();
+    await pool.query("update prepayments set received_on = $1 where id = $2", [day(-10), r.body.id]);
+    // The day it was paid back: not in the future, and not before the prepayment came in.
+    expect((await call("POST", `/prepayments/${r.body.id}/refund`, "owner", { refundedOn: day(1) })).body.error).toMatch(/can't be in the future/);
+    expect((await call("POST", `/prepayments/${r.body.id}/refund`, "owner", { refundedOn: day(-11) })).body.error).toMatch(/before the prepayment came in/);
+    calls.length = 0;
+    expect((await call("POST", `/prepayments/${r.body.id}/refund`, "owner", { reference: "Check 4410", refundedOn: day(-3) })).body).toMatchObject({ status: "closed", refundedCents: 6000 });
+    await flushBillingSync();
+    let js = journals();
+    expect(js.map((c) => c.method)).toEqual(["POST"]);
+    expect(js[0].body).toMatchObject({ date: day(-3), reference: `Prepayment PP-${r.body.number} refund`, description: `Prepayment PP-${r.body.number}: $60.00 refunded paid back by the office: Check 4410` });
+    expect(js[0].body.entries).toEqual([expect.objectContaining({ accountId: 1026, debit: 60 }), expect.objectContaining({ accountId: 1002, credit: 60 })]);
+    expect((await pool.query("select amount_cents, status, refunded_on::text as on, reference, stripe_refund_id, bigcapital_journal_id is not null as posted from prepayment_refunds where prepayment_id = $1", [r.body.id])).rows)
+      .toEqual([{ amount_cents: 6000, status: "succeeded", on: day(-3), reference: "Check 4410", stripe_refund_id: null, posted: true }]);
+
+    // A refund Stripe made (put in here by hand, as the webhook would): its own entry on its day.
+    const o = await take({ coversCents: 5000, how: "cash", description: "Fall aeration" });
+    await flushBillingSync();
+    const companyId = (await pool.query("select company_id from prepayments where id = $1", [o.body.id])).rows[0].company_id;
+    await pool.query("insert into prepayment_refunds (company_id, prepayment_id, stripe_refund_id, amount_cents, status, refunded_on) values ($1, $2, $3, 2000, 'succeeded', $4)", [companyId, o.body.id, `re_pp_${Date.now()}`, day(-1)]);
+    const refunded = (cents: number) => pool.query("update prepayments set refunded_cents = $1 where id = $2", [cents, o.body.id]);
+    const sync = async () => { calls.length = 0; expect((await call("POST", `/prepayments/${o.body.id}/sync`, "office")).status).toBe(200); return journals(); };
+    await refunded(2000);
+    js = await sync();
+    expect(js.map((c) => c.method)).toEqual(["POST"]);
+    expect(js[0].body).toMatchObject({ date: day(-1), description: `Prepayment PP-${o.body.number}: $20.00 refunded to their card through Stripe (made in Stripe's dashboard)` });
+    expect(await sync()).toEqual([]);
+    // Stripe changes the amount: posted again for the new one.
+    await pool.query("update prepayment_refunds set amount_cents = 1500 where prepayment_id = $1", [o.body.id]);
+    await refunded(1500);
+    js = await sync();
+    expect(js.map((c) => c.method)).toEqual(["DELETE", "POST"]);
+    expect(js[1].body).toMatchObject({ date: day(-1) });
+    expect(js[1].body.entries[1]).toMatchObject({ accountId: 1002, credit: 15 });
+    // It fails: out of the books again.
+    await pool.query("update prepayment_refunds set status = 'failed' where prepayment_id = $1", [o.body.id]);
+    await refunded(0);
+    expect((await sync()).map((c) => c.method)).toEqual(["DELETE"]);
+
+    // One journal for everything refunded, kept from before refunds had their own: it goes, and the refunds' own stay.
+    await pool.query("update prepayments set bigcapital_refund_id = '777', bigcapital_refund_cents = 6000 where id = $1", [r.body.id]);
+    calls.length = 0;
+    await call("POST", `/prepayments/${r.body.id}/sync`, "office");
+    expect(journals().map((c) => `${c.method} ${c.path}`)).toEqual(["DELETE /manual-journals/777"]);
+    // Out of the way of the tests that follow (they use this customer's prepayments).
+    expect((await call("POST", `/prepayments/${o.body.id}/void`, "owner", { reason: "Test done" })).body).toMatchObject({ status: "void" });
+  });
+
   it("a property's prepayment only pays that property's invoices; 'use now' pays open invoices right away", async () => {
     const b = await sentInvoice(3000, ID.propB);
     const r = await take({ coversCents: 6000, propertyId: ID.propB, how: "cash", useNow: true, description: "Cedar Ln fall services" });

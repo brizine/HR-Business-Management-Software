@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { coveredShare, formatMoney, prepaySplit } from "@crewdesk/shared";
-import { creditApplications, customerCredits, invoiceLines, invoicePayments, invoices, prepayments } from "../db/schema";
+import { creditApplications, customerCredits, invoiceLines, invoicePayments, invoices, prepaymentRefunds, prepayments } from "../db/schema";
 import type { Tx } from "./crm";
 import { HttpError } from "./errors";
 import { refreshInvoice } from "./invoices";
@@ -145,9 +145,17 @@ export async function reverseDiscount(tx: Tx, companyId: string, prepaymentId: s
   return { voidedCredits: credits.map((c) => c.id), ...made, discountTakenBackCents: credits.reduce((s, c) => s + c.appliedCents, 0) };
 }
 
-/** Records the rest as refunded (the caller has sent the money back) and closes the prepayment. */
-export async function closeRefunded(tx: Tx, prepaymentId: string, refundCents: number, reference: string | null) {
+/**
+ * Records the rest as refunded (the caller has sent the money back) and closes the prepayment, keeping the refund
+ * itself with its day (and Stripe's refund id when it went back that way).
+ */
+export async function closeRefunded(tx: Tx, prepaymentId: string, refundCents: number, reference: string | null,
+  refund: { refundedOn: string; stripeRefundId?: string | null; status?: string; reference?: string | null; by?: string | null }) {
   const [p] = await tx.select().from(prepayments).where(eq(prepayments.id, prepaymentId)).for("update");
+  await tx.insert(prepaymentRefunds).values({
+    companyId: p.companyId, prepaymentId: p.id, stripeRefundId: refund.stripeRefundId ?? null, amountCents: refundCents, status: refund.status ?? "succeeded",
+    refundedOn: refund.refundedOn, reference: refund.reference ?? null, createdById: refund.by ?? null,
+  }).onConflictDoNothing();
   const note = [p.note, `Refunded ${formatMoney(refundCents)}${reference ? ` (${reference})` : ""}`].filter(Boolean).join(" · ");
   const [u] = await tx.update(prepayments).set({ refundedCents: p.refundedCents + refundCents, status: "closed", closedAt: new Date(), note }).where(eq(prepayments.id, p.id)).returning();
   return u;

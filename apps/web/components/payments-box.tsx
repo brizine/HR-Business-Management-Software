@@ -31,6 +31,7 @@ export type InvoicePart = {
 export type PrepaymentPart = {
   id: string; number: number; description: string; amountCents: number; discountCents: number; coversCents: number; appliedCents: number; appliedDiscountCents: number;
   refundedCents: number; leftCents: number; status: string; method: string | null; methodDetail: string | null; discountReversed: boolean; online: boolean; canRefund: boolean;
+  receivedOn?: string | null;
   services: string[]; packages: string[]; properties: string[];
   paid: { paymentId: string; invoiceId: string; invoiceNumber: number | null; amountCents: number; receivedOn: string }[];
 };
@@ -132,6 +133,9 @@ export function RefundForm({ invoiceId, payment, onDone, onClose }: {
 /** Refunds what's left of a prepayment and closes it: back to the card or bank account, or paid back by the office and recorded. */
 function PrepaymentRefundForm({ p, onDone, onClose }: { p: PrepaymentPart; onDone: (message: string) => void; onClose: () => void }) {
   const [reference, setReference] = useState("");
+  // The day it was paid back: the date of its entry in the books. Left as it came, the server uses the company's today.
+  const [day, setDay] = useState(localToday());
+  const [dayPicked, setDayPicked] = useState(false);
   const { busy, error, run } = useAction();
   const discount = p.discountCents > 0 && !p.discountReversed;
   return (
@@ -141,7 +145,7 @@ function PrepaymentRefundForm({ p, onDone, onClose }: { p: PrepaymentPart; onDon
         ? `Refund ${formatMoney(p.leftCents)} to ${p.methodDetail ?? "their card or bank account"}? This sends the money back, closes PP-${p.number} and can't be undone.`
         : `Record that ${formatMoney(p.leftCents)} was paid back and close PP-${p.number}? Crewdesk sends no money: you pay the customer back yourself.`)) return;
       run(async () => {
-        await api(`/prepayments/${p.id}/refund`, { body: { reference: p.online ? null : reference.trim() || null } });
+        await api(`/prepayments/${p.id}/refund`, { body: { reference: p.online ? null : reference.trim() || null, ...(p.online ? {} : { refundedOn: dayPicked && day ? day : null }) } });
         onDone(`Refunded ${formatMoney(p.leftCents)}; PP-${p.number} is closed.`);
       });
     }}>
@@ -155,7 +159,13 @@ function PrepaymentRefundForm({ p, onDone, onClose }: { p: PrepaymentPart; onDon
       </p>
       {p.appliedCents > 0 && <p className="muted" style={{ margin: 0 }}>The {formatMoney(p.appliedCents)} it has paid on invoices isn&apos;t part of this. To give that back too, take those invoices back first (under <em>Invoices it paid</em>).</p>}
       {discount && <p className="warn-text" style={{ margin: 0 }}>It came with a {formatMoney(p.discountCents)} discount for paying ahead. If the customer is cancelling, use <em>Take back discount</em> first: that changes what&apos;s left.</p>}
-      {!p.online && <label>How you paid it back<input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={80} placeholder="Check 3105, cash…" /></label>}
+      {!p.online && (
+        <div className="formgrid">
+          <label>How you paid it back<input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={80} placeholder="Check 3105, cash…" /></label>
+          <label>Day you paid it back<input type="date" value={day} max={localToday()} min={p.receivedOn ?? undefined} onChange={(e) => { setDay(e.target.value); setDayPicked(true); }} required />
+            <span className="muted" style={{ fontSize: 12 }}>The date of its entry in your books</span></label>
+        </div>
+      )}
       <ErrorBox error={error} />
       <div className="row">
         <button className="btn danger" disabled={busy}>{busy ? "Refunding…" : `Refund ${formatMoney(p.leftCents)} and close it`}</button>

@@ -795,6 +795,14 @@ describe("Prepayments online", () => {
     expect(await webhook("refund.created", pi.id, WEBHOOK_SECRET, re)).toBe(200);
     const list = (await call("GET", `/prepayments?customerId=${ID.other}`, "office")).body.prepayments;
     expect(list.find((x: any) => x.id === pp2.id)).toMatchObject({ status: "closed", refundedCents: 9500, cashLeftCents: 0 });
+    // Each refund is kept with Stripe's id and the day Stripe made it (and who, when it was made from Crewdesk).
+    const kept = async (id: string) => (await db.execute(sql`select stripe_refund_id, amount_cents, status, refunded_on::text as on, created_by_id is not null as by from prepayment_refunds where prepayment_id = ${id}`)).rows;
+    const day = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/);
+    expect(await kept(ID.ppOnline)).toEqual([{ stripe_refund_id: expect.stringMatching(/^re_/), amount_cents: 28500, status: "succeeded", on: day, by: true }]);
+    expect(await kept(pp2.id)).toEqual([{ stripe_refund_id: re.id, amount_cents: 9500, status: "succeeded", on: day, by: false }]);
+    // Stripe says the same again: nothing changes.
+    expect(await webhook("refund.updated", pi.id, WEBHOOK_SECRET, re)).toBe(200);
+    expect(await kept(pp2.id)).toHaveLength(1);
   });
 
   it("customers can prepay any amount in the portal, and see what they've prepaid", async () => {

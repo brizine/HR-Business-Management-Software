@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { customerName, formatTaxRate, splitIncome, type PostingKind } from "@crewdesk/shared";
 import { db } from "../db";
-import { accountingPostings, bigcapitalLinks, companies, creditApplications, customerCredits, customers, invoiceLines, invoicePayments, invoices, paymentRefunds, prepayments, serviceTypes } from "../db/schema";
+import { accountingPostings, bigcapitalLinks, companies, creditApplications, customerCredits, customers, invoiceLines, invoicePayments, invoices, paymentRefunds, prepaymentRefunds, prepayments, serviceTypes } from "../db/schema";
 import { accountingConfig } from "./accounting";
 import { companyToday } from "./payRates";
 import { billingSettings } from "./invoices";
@@ -386,7 +386,9 @@ async function syncRefundEntries(conn: Conn, companyId: string, p: typeof invoic
 
 /**
  * Prepayments count as income when they're received. Bigcapital gets a journal for the money in
- * (bank or card clearing → each covered service's income account) and one for any refund back out.
+ * (bank or card clearing → each covered service's income account) and one for each refund back out, on the day it
+ * was refunded (paid back by the office, or made by Stripe). A Stripe refund that fails or is cancelled comes out
+ * again, and one whose amount changes is posted again.
  * Each invoice it pays is closed with a credit note on the same income account (see syncPrepaidUse).
  * Nothing goes until it's paid; voiding removes both journals.
  */
@@ -407,7 +409,15 @@ async function syncPrepaymentNow(companyId: string, prepaymentId: string, by: st
     await record(companyId, "prepayment", p.id, { status: "skipped", amountCents: p.amountCents, error: "Sample customers stay out of the real books", by });
     return "skipped";
   }
+  const refunds = await db.select().from(prepaymentRefunds).where(eq(prepaymentRefunds.prepaymentId, p.id)).orderBy(asc(prepaymentRefunds.createdAt), asc(prepaymentRefunds.id));
+  const dropRefund = async (r: (typeof refunds)[number]) => {
+    if (!r.bigcapitalJournalId) return;
+    await conn.bc.deleteJournal(r.bigcapitalJournalId);
+    await db.update(prepaymentRefunds).set({ bigcapitalJournalId: null, bigcapitalJournalCents: null }).where(eq(prepaymentRefunds.id, r.id));
+    r.bigcapitalJournalId = null; r.bigcapitalJournalCents = null;
+  };
   const removeJournals = async () => {
+    for (const r of refunds) await dropRefund(r);
     for (const [key, id] of [["bigcapitalRefundId", p.bigcapitalRefundId], ["bigcapitalReceiptId", p.bigcapitalReceiptId]] as const) {
       if (!id) continue;
       await conn.bc.deleteJournal(id);
@@ -440,22 +450,29 @@ async function syncPrepaymentNow(companyId: string, prepaymentId: string, by: st
       if (!id) throw new BigcapitalError("Bigcapital didn't return the journal's id");
       await db.update(prepayments).set({ bigcapitalReceiptId: id, bigcapitalAsIncome: true }).where(eq(prepayments.id, p.id));
     }
-    if (p.refundedCents !== p.bigcapitalRefundCents) {
-      if (p.bigcapitalRefundId) {
-        await conn.bc.deleteJournal(p.bigcapitalRefundId);
-        await db.update(prepayments).set({ bigcapitalRefundId: null, bigcapitalRefundCents: 0 }).where(eq(prepayments.id, p.id));
-      }
-      if (p.refundedCents > 0) {
-        const parts = splitIncome(p.refundedCents, incomeOf(p).map((x) => [x.code, x.cents] as [string, number]));
-        const id = await conn.bc.createJournal({
-          date: await companyToday(companyId), reference: `${ref} refund`, description: `${ref}: ${dollarsText(p.refundedCents)} refunded`,
-          lines: [
-            ...(await Promise.all(parts.map(async (part, i) => ({ accountId: await conn.account(part.code), debitCents: part.cents, ...(i === 0 ? { contactId: customerBcId } : {}), note: "Prepayment refunded" })))),
-            { accountId: deposit, creditCents: p.refundedCents, note: "Refunded" },
-          ],
-        });
-        await db.update(prepayments).set({ bigcapitalRefundId: id, bigcapitalRefundCents: p.refundedCents }).where(eq(prepayments.id, p.id));
-      }
+    // One journal for everything refunded, from before each refund was kept with its own day: the refunds below take its place.
+    if (p.bigcapitalRefundId) {
+      await conn.bc.deleteJournal(p.bigcapitalRefundId);
+      await db.update(prepayments).set({ bigcapitalRefundId: null, bigcapitalRefundCents: 0 }).where(eq(prepayments.id, p.id));
+    }
+    // Each refund is its own journal on the day it was refunded. Out first: one that failed, was cancelled or was
+    // replaced, or one posted for another amount.
+    const counts = (r: (typeof refunds)[number]) => REFUNDING.includes(r.status) && r.amountCents > 0;
+    for (const r of refunds) if (r.bigcapitalJournalId && (!counts(r) || (r.bigcapitalJournalCents ?? r.amountCents) !== r.amountCents)) await dropRefund(r);
+    for (const r of refunds.filter((x) => counts(x) && !x.bigcapitalJournalId)) {
+      const parts = splitIncome(r.amountCents, incomeOf(p).map((x) => [x.code, x.cents] as [string, number]));
+      const how = r.stripeRefundId
+        ? `to ${p.methodDetail ?? (p.method === "ach" ? "their bank account" : "their card")} through Stripe${r.createdById ? "" : " (made in Stripe's dashboard)"}`
+        : `paid back by the office${r.reference ? `: ${r.reference}` : ""}`;
+      const id = await conn.bc.createJournal({
+        date: r.refundedOn, reference: `${ref} refund`, description: `${ref}: ${dollarsText(r.amountCents)} refunded ${how}`,
+        lines: [
+          ...(await Promise.all(parts.map(async (part, i) => ({ accountId: await conn.account(part.code), debitCents: part.cents, ...(i === 0 ? { contactId: customerBcId } : {}), note: "Prepayment refunded" })))),
+          { accountId: deposit, creditCents: r.amountCents, note: r.stripeRefundId ? "Refunded through Stripe" : "Paid back by the office" },
+        ],
+      });
+      if (!id) throw new BigcapitalError("Bigcapital didn't return the refund journal's id");
+      await db.update(prepaymentRefunds).set({ bigcapitalJournalId: id, bigcapitalJournalCents: r.amountCents }).where(eq(prepaymentRefunds.id, r.id));
     }
     await record(companyId, "prepayment", p.id, { status: "posted", externalId: p.bigcapitalReceiptId, amountCents: p.amountCents, error: null, by });
     return "posted";
@@ -669,6 +686,16 @@ export async function retryBillingSyncs(limit = 25) {
       and(sql`not (${counting})`, or(isNotNull(paymentRefunds.bigcapitalJournalId), isNotNull(paymentRefunds.bigcapitalInJournalId))),
     ))).limit(limit);
   for (const r of refundsToPost) { tried++; await syncPayment(r.companyId, r.id); }
+  // The same for prepayments' refunds.
+  const ppCounting = and(inArray(prepaymentRefunds.status, REFUNDING), sql`${prepaymentRefunds.amountCents} > 0`);
+  const ppRefundsToPost = await db.selectDistinct({ companyId: prepaymentRefunds.companyId, id: prepaymentRefunds.prepaymentId }).from(prepaymentRefunds)
+    .innerJoin(prepayments, eq(prepayments.id, prepaymentRefunds.prepaymentId)).innerJoin(customers, eq(customers.id, prepayments.customerId))
+    .where(and(eq(customers.sample, false), lt(prepaymentRefunds.createdAt, stale), inArray(prepayments.status, ["open", "closed"]), or(
+      and(ppCounting, or(isNull(prepaymentRefunds.bigcapitalJournalId),
+        sql`${prepaymentRefunds.bigcapitalJournalCents} is not null and ${prepaymentRefunds.bigcapitalJournalCents} <> ${prepaymentRefunds.amountCents}`)),
+      and(sql`not (${ppCounting})`, isNotNull(prepaymentRefunds.bigcapitalJournalId)),
+    ))).limit(limit);
+  for (const p of ppRefundsToPost) { tried++; await syncPrepayment(p.companyId, p.id); }
   for (const p of oldPrepayments) { tried++; await syncPrepayment(p.companyId, p.id); }
   for (const p of oldUses) { tried++; await syncPayment(p.companyId, p.id); }
   for (const c of unsentCredits) { tried++; await syncCredit(c.companyId, c.id); }

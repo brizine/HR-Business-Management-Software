@@ -134,8 +134,12 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** Refunds what's left and closes it (admins): to the card or bank, or recorded as paid back by check or cash. */
   app.post<{ Params: { id: string } }>("/:id/refund", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    const { reference } = parse(z.object({ reference: z.string().trim().max(80).optional().nullable() }), req.body ?? {});
-    return refundPrepaymentRest(req.user.companyId, req.params.id, { reference: reference || null });
+    const { reference, refundedOn } = parse(z.object({
+      reference: z.string().trim().max(80).optional().nullable(),
+      /** Paid back by the office: the day it was (today when left out). The date of its entry in the books. */
+      refundedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Give the day as a date").optional().nullable(),
+    }), req.body ?? {});
+    return refundPrepaymentRest(req.user.companyId, req.params.id, { reference: reference || null, refundedOn: refundedOn || null, by: req.user.sub });
   });
 
   /** Voids a pay link nobody used, or a cash/check prepayment entered by mistake (nothing used from it). */

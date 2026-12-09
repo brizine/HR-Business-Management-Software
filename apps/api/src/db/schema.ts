@@ -2502,6 +2502,35 @@ export const prepayments = pgTable(
 );
 
 /**
+ * Each refund of a prepayment: through Stripe (to the card or bank account, from Crewdesk or Stripe's dashboard) or
+ * paid back by the office (cash, a check). The prepayment's refundedCents is their total; each is its own entry in
+ * Bigcapital on the day it was refunded.
+ */
+export const prepaymentRefunds = pgTable(
+  "prepayment_refunds",
+  {
+    id: id(),
+    companyId: companyId(),
+    prepaymentId: uuid("prepayment_id").notNull().references(() => prepayments.id, { onDelete: "cascade" }),
+    /** Stripe's refund id (re_…); empty when the office paid it back. */
+    stripeRefundId: text("stripe_refund_id"),
+    /** What it took off the prepayment (a refund in Stripe for more than was left counts only what was left). */
+    amountCents: integer("amount_cents").notNull(),
+    /** Stripe's status ("pending", "requires_action", "succeeded", "failed", "canceled"); "succeeded" when the office paid it back; "replaced" for one carried over from before refunds were kept one by one. */
+    status: text("status").notNull(),
+    refundedOn: date("refunded_on").notNull(),
+    /** How the office paid it back ("Check 3105"). */
+    reference: text("reference"),
+    createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
+    /** Its journal in Bigcapital, and the amount it was made for. */
+    bigcapitalJournalId: text("bigcapital_journal_id"),
+    bigcapitalJournalCents: integer("bigcapital_journal_cents"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("prepayment_refunds_prepayment_idx").on(t.prepaymentId), uniqueIndex("prepayment_refunds_stripe_idx").on(t.stripeRefundId)],
+);
+
+/**
  * Credit given to a customer (a missed service, goodwill, a billing correction, a refund written
  * off…). It lowers what they owe once it's used on invoices; what isn't used yet stays on their
  * account. Optionally for one property's invoices only.

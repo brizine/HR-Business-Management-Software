@@ -178,7 +178,8 @@ describe("stage 5C: correcting times, callbacks and Close Out Day", () => {
     expect((await call("POST", "/closeout", "tech", { date: day })).status).toBe(403);
 
     // The times are corrected: the flag goes. A finish on the wrong day is flagged too, until it's put right.
-    await ok("PUT", `/visits/${quick}/times`, "office", { startedAt: at(today, "13:30"), completedAt: at(today, "14:00") });
+    // A few minutes ago: today, the day after it (a fixed time of day would be in the future before it comes, and refused).
+    await ok("PUT", `/visits/${quick}/times`, "office", { startedAt: new Date(Date.now() - 40 * 60_000).toISOString(), completedAt: new Date(Date.now() - 10 * 60_000).toISOString() });
     expect((await ok("GET", `/closeout?date=${day}`, "office")).completed.find((r: any) => r.id === quick).odd).toMatch(/different day/);
     await ok("PUT", `/visits/${quick}/times`, "office", { startedAt: at(day, "17:00"), completedAt: at(day, "17:30") });
     // The finished work is invoiced from the page's own list.
