@@ -523,7 +523,7 @@ function Prepayments({ me, customerId, staff, onPaid }: { me: Me; customerId: st
       {online && !staff && (
         <div className="pt-card">
           {!own ? (
-            <button className="pt-link" style={{ margin: 0 }} onClick={() => setOwn(true)}>Prepay toward future services</button>
+            <div className="pt-actions" style={{ margin: 0 }}><button className="pt-btn primary" data-prepay onClick={() => setOwn(true)}>Prepay toward future services</button></div>
           ) : (
             <>
               <p className="pt-muted" style={{ marginTop: 0 }}>Pay ahead any amount; it pays your next invoices as the work is done.</p>

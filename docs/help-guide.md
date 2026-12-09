@@ -1490,7 +1490,8 @@ billing; admins change prices).
     leaves; **Use $…** puts it in the amount. The discount is a set amount, spread over the invoices the prepayment
     pays, so it runs out with the prepaid money; anything after that is billed at full price.
   - **How they pay:** any payment method in the box (card or bank on file, a new card, check, cash or other).
-    Customers can also **prepay any amount** in the portal, and pay a prepay offer from the office there.
+    Customers can also **prepay any amount** in the portal (the **Prepay toward future services** button on Billing),
+    and pay a prepay offer from the office there.
   - **It only pays for what's ticked:** each invoice's lines for those services (at those properties), open ones now
     and the rest as they're sent.
   - **Using it:** a paid prepayment pays the customer's invoices as they're sent (a property's prepayment only that
@@ -3000,8 +3001,11 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   Crewdesk also checks clearing bank payments with Stripe every hour in case a report goes missing. Online payments go
   to Bigcapital like any other payment (to 1030 Card Processor Clearing).
 - **Cards and bank accounts on file:** customers can keep a card or bank account with Stripe for later:
-  - In the portal, **Billing → Payment Methods → Add a card or bank account**, or tick **Save this card or bank account for
-    next time** when paying an invoice. They can pick the default and remove one there.
+  - In the portal, **Billing → Payment Methods → Add a Card or Bank Account** (a button under their saved ones), or
+    tick **Save this card or bank account for next time** when paying an invoice. They can pick the default and remove
+    one there. The card and bank form never offers Stripe's **Link** (saving details behind an email code): it was
+    confusing, so customers just type their card or pick their bank. The same goes for the invoice pay page, the card
+    link and an estimate's card step.
   - On the customer's page, **Cards & bank accounts on file → Add a card** saves a card they read out to you over
     the phone (or use **New card** in the Add Payment box). Bank accounts need the customer's own authorization, so
     they add those in the portal.

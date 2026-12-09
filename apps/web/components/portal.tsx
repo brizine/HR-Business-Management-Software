@@ -191,7 +191,8 @@ export function StripePay({ payable, dueCents, payments, start, confirm, onConfi
   useEffect(() => {
     if (phase !== "form" || !box.current || !pending.current) return;
     const { elements } = pending.current;
-    elements.create("payment", { layout: "tabs" }).mount(box.current);
+    // Card or bank account only: Stripe's Link (saved details by email code) is left off, as it confused customers.
+    elements.create("payment", { layout: "tabs", wallets: { link: "never" } }).mount(box.current);
     s.current = pending.current;
     pending.current = null;
   }, [phase]);

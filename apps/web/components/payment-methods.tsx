@@ -101,7 +101,8 @@ export function useStripeSetup(o: { start: () => Promise<{ clientSecret: string;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (phase !== "form" || !box.current || !pending.current) return;
-    pending.current.elements.create("payment", { layout: "tabs" }).mount(box.current);
+    // Card or bank account only: Stripe's Link (saved details by email code) is left off, as it confused customers.
+    pending.current.elements.create("payment", { layout: "tabs", wallets: { link: "never" } }).mount(box.current);
     s.current = pending.current;
     pending.current = null;
   }, [phase]);
@@ -247,7 +248,6 @@ export function PortalPaymentMethods({ customerId, methods, autopay, wording, st
     <div className="pt-card">
       <div className="pt-row static" style={{ padding: 0 }}>
         <h2 className="pt-h2" style={{ margin: 0 }}>Payment Methods</h2>
-        {!staff && setup.phase === "idle" && <button className="pt-link" onClick={setup.begin}>Add a card or bank account</button>}
       </div>
       {methods.length ? (
         <ul className="pt-list" style={{ marginTop: 8 }}>
@@ -264,6 +264,8 @@ export function PortalPaymentMethods({ customerId, methods, autopay, wording, st
           ))}
         </ul>
       ) : <p className="pt-muted">Save a card or bank account to pay faster next time, or to pay automatically.</p>}
+      {/* A button the customer can't miss; it opens the card or bank form right here. */}
+      {!staff && setup.phase === "idle" && <div className="pt-actions"><button className="pt-btn primary" data-add-method onClick={setup.begin}>Add a Card or Bank Account</button></div>}
       {setup.phase !== "idle" && (
         <div style={{ marginTop: 8 }}>
           {testMode && <p className="pt-note warn">Test mode: card <strong>4242 4242 4242 4242</strong>, any future date and CVC. For a bank account, choose <strong>Test Institution</strong>.</p>}
