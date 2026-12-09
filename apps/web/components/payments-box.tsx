@@ -65,7 +65,7 @@ export function RefundLines({ refunds }: { refunds: RefundRow[] }) {
  */
 export function RefundForm({ invoiceId, payment, onDone, onClose }: {
   invoiceId: string;
-  payment: { id: string; amountCents: number; refundedCents: number; method: string; methodDetail?: string | null; online?: boolean; stripePaymentId?: string | null };
+  payment: { id: string; amountCents: number; refundedCents: number; method: string; methodDetail?: string | null; online?: boolean; stripePaymentId?: string | null; receivedOn?: string | null };
   onDone: (message: string) => void; onClose: () => void;
 }) {
   const online = payment.online ?? !!payment.stripePaymentId;
@@ -74,6 +74,10 @@ export function RefundForm({ invoiceId, payment, onDone, onClose }: {
   const [reason, setReason] = useState("requested_by_customer");
   const [note, setNote] = useState("");
   const [paidBack, setPaidBack] = useState("");
+  // The day it was paid back: the date of its own entry in the books.
+  const [paidBackOn, setPaidBackOn] = useState(localToday());
+  // Left as it came, the server uses the company's own today (this computer's clock may be in another time zone).
+  const [dayPicked, setDayPicked] = useState(false);
   const [writeOff, setWriteOff] = useState(false);
   const { busy, error, run } = useAction();
   const cents = Math.round(Number(amount) * 100);
@@ -86,7 +90,7 @@ export function RefundForm({ invoiceId, payment, onDone, onClose }: {
         ? `Refund ${formatMoney(cents)} to ${payment.methodDetail ?? "the customer"}? This sends the money back and can't be undone.`
         : `Record that ${formatMoney(cents)} of this ${what} payment was paid back? Crewdesk sends no money: you pay the customer back yourself.`)) return;
       run(async () => {
-        await api(`/invoices/${invoiceId}/payments/${payment.id}/refund`, { body: { amountCents: cents, reason, note: note || null, writeOff, ...(online ? {} : { paidBack: paidBack || null }) } });
+        await api(`/invoices/${invoiceId}/payments/${payment.id}/refund`, { body: { amountCents: cents, reason, note: note || null, writeOff, ...(online ? {} : { paidBack: paidBack || null, paidBackOn: dayPicked && paidBackOn ? paidBackOn : null }) } });
         onDone(online ? `Refunded ${formatMoney(cents)}${payment.methodDetail ? ` to ${payment.methodDetail}` : ""}.` : `Recorded: ${formatMoney(cents)} paid back.`);
       });
     }}>
@@ -106,7 +110,13 @@ export function RefundForm({ invoiceId, payment, onDone, onClose }: {
         <label>Amount ($)<input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /><span className="muted" style={{ fontSize: 12 }}>Up to {formatMoney(left)}</span></label>
         <label>Reason<select value={reason} onChange={(e) => setReason(e.target.value)}>{Object.entries(REFUND_REASON_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
       </div>
-      {!online && <label>How you paid it back<input value={paidBack} onChange={(e) => setPaidBack(e.target.value)} maxLength={80} placeholder="Check 3105, cash…" /></label>}
+      {!online && (
+        <div className="formgrid">
+          <label>How you paid it back<input value={paidBack} onChange={(e) => setPaidBack(e.target.value)} maxLength={80} placeholder="Check 3105, cash…" /></label>
+          <label>Day you paid it back<input type="date" value={paidBackOn} max={localToday()} min={payment.receivedOn ?? undefined} onChange={(e) => { setPaidBackOn(e.target.value); setDayPicked(true); }} required />
+            <span className="muted" style={{ fontSize: 12 }}>The date of its entry in your books</span></label>
+        </div>
+      )}
       <label>Note (for your records)<input value={note} onChange={(e) => setNote(e.target.value)} maxLength={450} placeholder="Missed the back yard, double payment…" /></label>
       <label className="check"><input type="checkbox" checked={writeOff} onChange={(e) => setWriteOff(e.target.checked)} /> Write it off: the customer won&apos;t owe this again (adds a credit for the refund to this invoice)</label>
       {!writeOff && <p className="muted" style={{ margin: 0 }}>Without writing it off, the invoice owes the refunded amount again (for example, a payment made with the wrong card).</p>}

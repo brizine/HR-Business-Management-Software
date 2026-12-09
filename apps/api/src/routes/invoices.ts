@@ -578,16 +578,18 @@ const routes: FastifyPluginAsync = async (app) => {
       note: z.string().trim().max(450).optional().nullable(),
       /** A cash or check payment: how the office paid it back ("Check 3105"). */
       paidBack: z.string().trim().max(80).optional().nullable(),
+      /** A cash or check payment: the day it was paid back (today when left out). Its entry in the books has this date. */
+      paidBackOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Give the day as a date").optional().nullable(),
       /** Don't let the invoice owe it again: add a credit for the refund and use it on this invoice. */
       writeOff: z.boolean().optional(),
     }), req.body);
     const [p] = await db.select({ id: invoicePayments.id, online: invoicePayments.stripePaymentId }).from(invoicePayments)
       .where(and(eq(invoicePayments.id, req.params.paymentId), eq(invoicePayments.invoiceId, req.params.id), eq(invoicePayments.companyId, req.user.companyId)));
     if (!p) throw new HttpError(404, "Payment not found");
-    const { writeOff, paidBack, ...refund } = body;
+    const { writeOff, paidBack, paidBackOn, ...refund } = body;
     const result = p.online
       ? await refundPayment(req.user.companyId, p.id, { ...refund, note: refund.note || null, by: req.user.sub })
-      : await recordRefund(req.user.companyId, p.id, { ...refund, note: refund.note || null, paidBack: paidBack || null, by: req.user.sub });
+      : await recordRefund(req.user.companyId, p.id, { ...refund, note: refund.note || null, paidBack: paidBack || null, on: paidBackOn || null, by: req.user.sub });
     if (writeOff && result.status !== "failed" && result.status !== "canceled") {
       const { companyId, sub } = req.user;
       const [inv0] = await db.select().from(invoices).where(eq(invoices.id, req.params.id));

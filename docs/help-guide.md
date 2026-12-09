@@ -1388,7 +1388,8 @@ billing; admins change prices).
     - **A card or bank payment** goes back through Stripe: choose the amount (all or part) and the reason, add a
       note, and the customer is emailed.
     - **A cash, check or other payment:** Crewdesk sends no money. Pay the customer back yourself, then record it:
-      the amount, the reason, **how you paid it back** ("Check 3105") and a note. The customer isn't emailed.
+      the amount, the reason, **how you paid it back** ("Check 3105"), **the day you paid it back** and a note.
+      The customer isn't emailed.
       (A payment entered by mistake is **Void**ed instead.)
     - **A prepayment:** **Refund what's left** sends the rest back to the card or bank account, or records how you
       paid it back for cash and checks, and closes it. **Invoices it paid** are listed under it with **Take
@@ -3084,16 +3085,24 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   (up to 5 business days); a refund that fails puts the payment back as paid. A bank payment still clearing can't
   be refunded until it clears. Stripe keeps its original fee on a refund.
   - **Cash, check and other payments:** **Refund** records that you paid it back, all or part: Crewdesk sends no
-    money and no email. Enter the amount, the reason and how you paid it back; **Write it off** works the same way.
+    money and no email. Enter the amount, the reason, how you paid it back and **the day you paid it back**
+    (today unless you change it; not before the payment came in); **Write it off** works the same way.
     The payment shows the refund as **paid back by the office**, the invoice owes the amount again unless it's
     written off, and the customer sees it on the invoice in their portal. A payment with a
     refund on it can't be voided (refund the rest instead); **Void** stays for a payment entered by mistake.
-    - **In Bigcapital:** the same as a card refund. The payment is replaced by one for what's left (its note says
-      what was paid and what was refunded), or taken out when all of it went back; a write-off goes on as a credit
-      note. The replacement keeps the payment's own date and its account, **1020 Undeposited Funds**. Nothing
-      separate is posted for the money you handed back, so when your refund check (or the cash) shows up at the
-      bank, put it against **Undeposited Funds**: that clears the difference between what you deposited and what
-      the books now say was received.
+    - **In Bigcapital, each of these refunds is its own entry, dated the day you paid it back.** It's a journal
+      that takes the amount out of **1020 Undeposited Funds** and out of the invoice's income accounts (in
+      proportion to its lines), with the customer on it and how you paid it back in its description. That's the
+      entry to match your refund check to.
+      - **The payment's own day still shows all that came in.** So the invoice keeps the right amount due, the
+        payment in Bigcapital is replaced by one for what you kept, and a second journal on that same day carries
+        the part you later paid back. The two together are the full amount of the check, so a deposit you've
+        already matched doesn't change.
+      - A **write-off** still goes on as a credit note on the invoice, as before.
+      - If Bigcapital can't take the entries, nothing there is changed: the payment shows **failed** on the
+        invoice's page and it's tried again by itself.
+      - Refunds recorded before this was added get their entries the next time the books are checked.
+      - **Card and bank refunds** are as they were: the payment is replaced by one for what's left.
 - **View as customer:** the button on a customer's page opens the portal exactly as they see it, in a new tab, for an
   hour. It's read-only: paying and changing details are turned off.
 - **Fees:** Stripe charges about 2.9% + 30¢ per card payment and 0.8% (up to $5) per bank payment; the fee shows on

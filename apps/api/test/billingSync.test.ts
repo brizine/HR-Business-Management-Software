@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { DEFAULT_ACCOUNTING_SETTINGS } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { accountingPostings, invoicePayments, invoices } from "../src/db/schema";
+import { accountingPostings, invoicePayments, invoices, paymentRefunds } from "../src/db/schema";
 import { flushBillingSync, retryBillingSyncs, syncPayment } from "../src/lib/billingSync";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 
@@ -14,6 +14,7 @@ import { flushNotifications, setPushTransport } from "../src/lib/notify";
 type Call = { method: string; path: string; body: any };
 const calls: Call[] = [];
 let failInvoices = false;
+let failJournals = false;
 let taxFeatureOff = true;
 const taxRates: { id: number; name: string; code: string; rate: number }[] = [];
 let nextId = 500;
@@ -53,6 +54,11 @@ function fake() {
         return send(200, { id: Number(path.split("/")[2]) });
       }
       if (path.startsWith("/payments-received")) {
+        if (req.method === "POST") return send(201, { id: nextId++ });
+        return send(200, { id: Number(path.split("/")[2]) });
+      }
+      if (path.startsWith("/manual-journals")) {
+        if (failJournals) return send(500, { message: "Bigcapital is restarting" });
         if (req.method === "POST") return send(201, { id: nextId++ });
         return send(200, { id: Number(path.split("/")[2]) });
       }
@@ -228,30 +234,63 @@ describe("Bigcapital billing sync", () => {
     expect(calls.slice(quiet).filter((c) => c.path.startsWith("/payments-received"))).toEqual([]);
   });
 
-  it("a check the office paid back: recording the refund replaces the payment in the books with what's left, then takes it out", async () => {
-    const id = await sentInvoice(ID.rita, [{ description: "Round 3", quantity: 1, unitPriceCents: 8000, incomeAccountCode: "4000" }]);
+  it("a check the office paid back: each refund is its own entry on the day it was paid back, and the payment's day still shows all that came in", async () => {
+    const id = await sentInvoice(ID.rita, [{ description: "Round 3", quantity: 1, unitPriceCents: 6000, incomeAccountCode: "4000" }, { description: "Cleanup", quantity: 1, unitPriceCents: 2000, incomeAccountCode: "4200" }]);
     const p = await call("POST", `/invoices/${id}/payments`, "owner", { amountCents: 8000, method: "check", reference: "2207", receivedOn: "2026-03-14" });
     await flushBillingSync();
     expect(last("POST", "/payments-received")!.body).toMatchObject({ depositAccountId: 1002, referenceNo: "Check 2207", entries: [{ paymentAmount: 80 }] });
     const refund = (body: object) => call("POST", `/invoices/${id}/payments/${p.body.payment.id}/refund`, "owner", body);
-    const toBooks = (from: number) => calls.slice(from).filter((c) => c.method !== "GET" && c.path.startsWith("/payments-received"));
-    // $30 of it paid back: the $80 payment goes and one for $50 takes its place, saying what was refunded.
+    const toBooks = (from: number) => calls.slice(from).filter((c) => c.method !== "GET" && (c.path.startsWith("/payments-received") || c.path.startsWith("/manual-journals")));
+    const line = (c: Call, accountId: number) => c.body.entries.find((e: any) => e.accountId === accountId);
+
+    // $30 of it paid back on the 20th, with check 3105.
     let before = calls.length;
-    expect((await refund({ amountCents: 3000, paidBack: "Check 3105" })).status).toBe(200);
+    expect((await refund({ amountCents: 3000, paidBack: "Check 3105", paidBackOn: "2026-03-20", note: "Missed the back yard" })).status).toBe(200);
     await flushBillingSync();
     let sent = toBooks(before);
-    expect(sent.map((c) => c.method)).toEqual(["DELETE", "POST"]);
-    expect(sent[1].body).toMatchObject({ depositAccountId: 1002, referenceNo: "Check 2207", paymentDate: "2026-03-14", entries: [{ paymentAmount: 50 }] });
-    expect(sent[1].body.statement).toContain("$80.00 paid, $30.00 refunded");
+    // Its own entries first, then the payment for what was kept.
+    expect(sent.map((c) => `${c.method} ${c.path.split("/")[1]}`)).toEqual(["POST manual-journals", "POST manual-journals", "DELETE payments-received", "POST payments-received"]);
+    const [out, came, , kept] = sent;
+    // The refund, on the day it was paid back: out of Undeposited Funds, and out of the invoice's income accounts in proportion ($60 : $20).
+    expect(out.body).toMatchObject({ date: "2026-03-20", publish: true });
+    expect(out.body.description).toContain("Refund paid back to the customer: $30.00 of the $80.00 check 2207 payment on invoice");
+    expect(out.body.description).toContain("Paid back: Check 3105 · Missed the back yard");
+    expect(line(out, 1002)).toMatchObject({ credit: 30 });
+    expect([line(out, 1026).debit, line(out, 1048).debit]).toEqual([22.5, 7.5]);
+    expect(out.body.entries.filter((e: any) => e.contactId)).toHaveLength(1);
+    // The payment's own day: a payment for the $50 kept, and an entry for the $30 that was later paid back. Together, the $80 that came in.
+    expect(came.body).toMatchObject({ date: "2026-03-14" });
+    expect(line(came, 1002)).toMatchObject({ debit: 30 });
+    expect([line(came, 1026).credit, line(came, 1048).credit]).toEqual([22.5, 7.5]);
+    expect(kept.body).toMatchObject({ depositAccountId: 1002, referenceNo: "Check 2207", paymentDate: "2026-03-14", entries: [{ paymentAmount: 50 }] });
     expect((await call("GET", `/invoices/${id}`, "owner")).body.sync.payments[p.body.payment.id]).toMatchObject({ status: "posted" });
-    // The rest paid back too: nothing of the payment is left in the books.
+    // Asked again with nothing changed: nothing more goes.
     before = calls.length;
-    expect((await refund({ paidBack: "Cash" })).status).toBe(200);
+    await syncPayment((await db.select().from(invoices).where(eq(invoices.id, id)))[0].companyId, p.body.payment.id);
+    expect(toBooks(before)).toEqual([]);
+
+    // The rest paid back while Bigcapital can't take a journal: the books are left as they were, and it's marked failed.
+    failJournals = true;
+    before = calls.length;
+    expect((await refund({ paidBack: "Cash", paidBackOn: "2026-03-25" })).status).toBe(200);
     await flushBillingSync();
+    expect(toBooks(before).filter((c) => c.path.startsWith("/payments-received"))).toEqual([]);
+    expect((await call("GET", `/invoices/${id}`, "owner")).body.sync.payments[p.body.payment.id]).toMatchObject({ status: "failed" });
+    // Tried again on schedule once it's back: the second refund's entries on its own day, and nothing of the payment is left.
+    failJournals = false;
+    await db.update(accountingPostings).set({ updatedAt: new Date(Date.now() - 10 * 60_000) }).where(eq(accountingPostings.sourceId, p.body.payment.id));
+    before = calls.length;
+    await retryBillingSyncs();
     sent = toBooks(before);
-    expect(sent.map((c) => c.method)).toEqual(["DELETE"]);
+    expect(sent.map((c) => `${c.method} ${c.path.split("/")[1]}`)).toEqual(["POST manual-journals", "POST manual-journals", "DELETE payments-received"]);
+    expect(sent[0].body).toMatchObject({ date: "2026-03-25" });
+    expect(line(sent[0], 1002)).toMatchObject({ credit: 50 });
+    expect(sent[1].body).toMatchObject({ date: "2026-03-14" });
     const [row] = await db.select().from(invoicePayments).where(eq(invoicePayments.id, p.body.payment.id));
     expect(row).toMatchObject({ refundedCents: 8000, bigcapitalPaymentId: null });
+    const kept2 = await db.select().from(paymentRefunds).where(eq(paymentRefunds.paymentId, p.body.payment.id));
+    expect(kept2.every((r) => r.bigcapitalJournalId && r.bigcapitalInJournalId)).toBe(true);
+    expect(kept2.map((r) => r.refundedOn).sort()).toEqual(["2026-03-20", "2026-03-25"]);
   });
 
   it("sample customers never reach the real books (outside the test company)", async () => {
@@ -260,8 +299,13 @@ describe("Bigcapital billing sync", () => {
     const detail = await call("GET", `/invoices/${id}`, "owner");
     expect(detail.body.sync.invoice).toMatchObject({ status: "skipped" });
     expect(calls.slice(before).filter((c) => c.method !== "GET")).toEqual([]);
-    await call("POST", `/invoices/${id}/payments`, "owner", { amountCents: 4000, method: "cash" });
+    const paid = await call("POST", `/invoices/${id}/payments`, "owner", { amountCents: 4000, method: "cash" });
     await flushBillingSync();
+    expect(calls.slice(before).filter((c) => c.method !== "GET")).toEqual([]);
+    // Nor does a refund of their cash, paid back by the office.
+    expect((await call("POST", `/invoices/${id}/payments/${paid.body.payment.id}/refund`, "owner", { amountCents: 1500, paidBack: "Cash" })).status).toBe(200);
+    await flushBillingSync();
+    await retryBillingSyncs();
     expect(calls.slice(before).filter((c) => c.method !== "GET")).toEqual([]);
   });
 

@@ -403,10 +403,14 @@ describe("the Payments box on a customer's or a property's page", () => {
     expect(pay).toMatchObject({ online: false, leftCents: 6000, canRefund: true, canVoid: true, refunds: [] });
     // It's money going back: admins only.
     expect((await refund(ID.umaA, pay.id, "office", { amountCents: 2000 })).status).toBe(403);
+    // The day it was paid back is the date of its entry in the books: not in the future, and not before the payment came in.
+    expect((await refund(ID.umaA, pay.id, "owner", { amountCents: 2000, paidBackOn: plus(today, 1) })).body.error).toMatch(/can't be in the future/);
+    expect((await refund(ID.umaA, pay.id, "owner", { amountCents: 2000, paidBackOn: plus(today, -30) })).body.error).toMatch(/can't be before the payment came in/);
+    expect((await refund(ID.umaA, pay.id, "owner", { amountCents: 2000, paidBackOn: "yesterday" })).status).toBe(400);
     const mails: EmailMessage[] = [];
     setEmailTransport({ send: async (m) => { mails.push(m); } });
     calls.length = 0;
-    const r = await refund(ID.umaA, pay.id, "owner", { amountCents: 2000, reason: "requested_by_customer", note: "Missed the back yard", paidBack: "Check 3105" });
+    const r = await refund(ID.umaA, pay.id, "owner", { amountCents: 2000, reason: "requested_by_customer", note: "Missed the back yard", paidBack: "Check 3105", paidBackOn: today });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body).toMatchObject({ status: "succeeded", amountCents: 2000, invoice: { status: "partial", paidCents: 4000, balanceCents: 2000 } });
     // Crewdesk sent no money and no email: the office hands it over.

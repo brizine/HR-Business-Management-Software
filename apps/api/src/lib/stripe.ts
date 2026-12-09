@@ -606,7 +606,11 @@ export async function refundPayment(companyId: string, paymentId: string, o: { a
  * anywhere and nobody is emailed: the office hands the money back itself, and this keeps the payment, the invoice
  * and the books right. (A payment made by mistake is voided instead.)
  */
-export async function recordRefund(companyId: string, paymentId: string, o: { amountCents?: number; reason: (typeof REFUND_REASONS)[number]; note?: string | null; paidBack?: string | null; by: string }) {
+export async function recordRefund(companyId: string, paymentId: string, o: {
+  amountCents?: number; reason: (typeof REFUND_REASONS)[number]; note?: string | null; paidBack?: string | null;
+  /** The day it was paid back (today when left out): the date of its entry in the books. */
+  on?: string | null; by: string;
+}) {
   const [p] = await db.select().from(invoicePayments).where(and(eq(invoicePayments.id, paymentId), eq(invoicePayments.companyId, companyId)));
   if (!p) throw new HttpError(404, "Payment not found");
   if (p.stripePaymentId) throw new HttpError(400, "This payment was made online: refund it to the card or bank account instead");
@@ -618,13 +622,16 @@ export async function recordRefund(companyId: string, paymentId: string, o: { am
   if (amount < 1) throw new HttpError(400, "Enter an amount to refund");
   if (amount > left) throw new HttpError(400, `That's more than the ${formatMoney(left)} left to refund on this payment`);
   const today = await companyToday(companyId);
+  const on = o.on || today;
+  if (on > today) throw new HttpError(400, "The day you paid it back can't be in the future");
+  if (on < p.receivedOn) throw new HttpError(400, "The day you paid it back can't be before the payment came in");
   const row = await db.transaction(async (tx) => {
     // The payment again, held: two people recording a refund at once can't take it past what was paid.
     const [now] = await tx.select().from(invoicePayments).where(eq(invoicePayments.id, p.id)).for("update");
     if (now.status !== "completed" || now.amountCents - now.refundedCents < amount) throw new HttpError(409, "This payment changed while you were refunding it. Look at it again and retry");
     const [r] = await tx.insert(paymentRefunds).values({
       companyId, paymentId: p.id, invoiceId: p.invoiceId, stripeRefundId: null, amountCents: amount, status: "succeeded", reason: o.reason,
-      note: [o.paidBack ? `Paid back: ${o.paidBack}` : null, o.note || null].filter(Boolean).join(" · ") || null, createdById: o.by, refundedOn: today,
+      note: [o.paidBack ? `Paid back: ${o.paidBack}` : null, o.note || null].filter(Boolean).join(" · ") || null, createdById: o.by, refundedOn: on,
     }).returning();
     await tx.update(invoicePayments).set({ refundedCents: now.refundedCents + amount }).where(eq(invoicePayments.id, p.id));
     await refreshInvoice(tx, p.invoiceId);

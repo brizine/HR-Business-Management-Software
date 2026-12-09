@@ -2582,6 +2582,13 @@ export const paymentRefunds = pgTable(
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     /** When the customer was emailed about it. */
     notifiedAt: timestamp("notified_at", { withTimezone: true }),
+    /**
+     * A refund the office paid back itself (cash, a check; no Stripe refund id) has its own entries in Bigcapital:
+     * the journal on the day it was paid back, and the one on the payment's own day for the part that was later
+     * paid back (the payment there is replaced by one for what was kept, so that day still shows all that came in).
+     */
+    bigcapitalJournalId: text("bigcapital_journal_id"),
+    bigcapitalInJournalId: text("bigcapital_in_journal_id"),
     createdAt: createdAt(),
   },
   (t) => [index("payment_refunds_payment_idx").on(t.paymentId), uniqueIndex("payment_refunds_stripe_idx").on(t.stripeRefundId, t.paymentId)],
