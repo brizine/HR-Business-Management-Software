@@ -3086,8 +3086,14 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   - **Cash, check and other payments:** **Refund** records that you paid it back, all or part: Crewdesk sends no
     money and no email. Enter the amount, the reason and how you paid it back; **Write it off** works the same way.
     The payment shows the refund as **paid back by the office**, the invoice owes the amount again unless it's
-    written off, your books follow, and the customer sees it on the invoice in their portal. A payment with a
+    written off, and the customer sees it on the invoice in their portal. A payment with a
     refund on it can't be voided (refund the rest instead); **Void** stays for a payment entered by mistake.
+    - **In Bigcapital:** the same as a card refund. The payment is replaced by one for what's left (its note says
+      what was paid and what was refunded), or taken out when all of it went back; a write-off goes on as a credit
+      note. The replacement keeps the payment's own date and its account, **1020 Undeposited Funds**. Nothing
+      separate is posted for the money you handed back, so when your refund check (or the cash) shows up at the
+      bank, put it against **Undeposited Funds**: that clears the difference between what you deposited and what
+      the books now say was received.
 - **View as customer:** the button on a customer's page opens the portal exactly as they see it, in a new tab, for an
   hour. It's read-only: paying and changing details are turned off.
 - **Fees:** Stripe charges about 2.9% + 30¢ per card payment and 0.8% (up to $5) per bank payment; the fee shows on

@@ -228,6 +228,32 @@ describe("Bigcapital billing sync", () => {
     expect(calls.slice(quiet).filter((c) => c.path.startsWith("/payments-received"))).toEqual([]);
   });
 
+  it("a check the office paid back: recording the refund replaces the payment in the books with what's left, then takes it out", async () => {
+    const id = await sentInvoice(ID.rita, [{ description: "Round 3", quantity: 1, unitPriceCents: 8000, incomeAccountCode: "4000" }]);
+    const p = await call("POST", `/invoices/${id}/payments`, "owner", { amountCents: 8000, method: "check", reference: "2207", receivedOn: "2026-03-14" });
+    await flushBillingSync();
+    expect(last("POST", "/payments-received")!.body).toMatchObject({ depositAccountId: 1002, referenceNo: "Check 2207", entries: [{ paymentAmount: 80 }] });
+    const refund = (body: object) => call("POST", `/invoices/${id}/payments/${p.body.payment.id}/refund`, "owner", body);
+    const toBooks = (from: number) => calls.slice(from).filter((c) => c.method !== "GET" && c.path.startsWith("/payments-received"));
+    // $30 of it paid back: the $80 payment goes and one for $50 takes its place, saying what was refunded.
+    let before = calls.length;
+    expect((await refund({ amountCents: 3000, paidBack: "Check 3105" })).status).toBe(200);
+    await flushBillingSync();
+    let sent = toBooks(before);
+    expect(sent.map((c) => c.method)).toEqual(["DELETE", "POST"]);
+    expect(sent[1].body).toMatchObject({ depositAccountId: 1002, referenceNo: "Check 2207", paymentDate: "2026-03-14", entries: [{ paymentAmount: 50 }] });
+    expect(sent[1].body.statement).toContain("$80.00 paid, $30.00 refunded");
+    expect((await call("GET", `/invoices/${id}`, "owner")).body.sync.payments[p.body.payment.id]).toMatchObject({ status: "posted" });
+    // The rest paid back too: nothing of the payment is left in the books.
+    before = calls.length;
+    expect((await refund({ paidBack: "Cash" })).status).toBe(200);
+    await flushBillingSync();
+    sent = toBooks(before);
+    expect(sent.map((c) => c.method)).toEqual(["DELETE"]);
+    const [row] = await db.select().from(invoicePayments).where(eq(invoicePayments.id, p.body.payment.id));
+    expect(row).toMatchObject({ refundedCents: 8000, bigcapitalPaymentId: null });
+  });
+
   it("sample customers never reach the real books (outside the test company)", async () => {
     const before = calls.length;
     const id = await sentInvoice(ID.sample, [{ description: "Round 1", quantity: 1, unitPriceCents: 4000, incomeAccountCode: "4000" }]);
