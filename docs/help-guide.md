@@ -2881,7 +2881,7 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
       with its receipt. An open invoice keeps the menu, with **All invoices** to go back.
     - **Account:** who is signed in and **Sign out**, **Your Details** (cell phone, other phone, email, billing
       address), **Service Address** in its own box (a drop-down of their addresses when they have more than one)
-      with **Gate, Pets and Access** for the address picked, and, when you ask about offers by text, **Text
+      with **Gates, Pets & Access** for the address picked, and, when you ask about offers by text, **Text
       Messages**.
   - **Your next service** is at the top of the home page: the day when it's scheduled ("Tue, Dec 15"), or roughly
     when ("Around Mar to Apr") while it's still waiting for a day, with what it is and the address.
@@ -2960,7 +2960,7 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
       page tells them you'll call or text, and Reply says it can't be answered by email.
     - A tenant can write too. Staff looking through **View as customer** can read the messages but not send one.
       A customer can send five in a day; after that they're asked to call.
-  - **Gate, Pets and Access** (on Account, below **Service Address**: for the address picked in its drop-down): the
+  - **Gates, Pets & Access** (on Account, below **Service Address**: for the address picked in its drop-down): the
     customer keeps the **gate code**, their **pets** and their **Access Notes** (anything else we should know to get
     in) right themselves. Whoever pays for the
     property can change them, and so can a resident (a tenant) for where they live. They're the property's own

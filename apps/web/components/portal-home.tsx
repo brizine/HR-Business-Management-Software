@@ -319,7 +319,7 @@ function AccountView({ me, reload }: { me: Me; reload: () => void }) {
 }
 
 /**
- * The service address in its own box: with more than one, a drop-down picks which, and its Gate, Pets and Access
+ * The service address in its own box: with more than one, a drop-down picks which, and its Gates, Pets & Access
  * shows below it.
  */
 function ServiceAddress({ cust, staff, onSaved }: { cust: Cust; staff: boolean; onSaved: () => void }) {
@@ -331,7 +331,7 @@ function ServiceAddress({ cust, staff, onSaved }: { cust: Cust; staff: boolean; 
       <div className="pt-card" data-service-address={cust.id}>
         <h2 className="pt-h2" style={{ margin: "0 0 8px" }}>{many ? "Service Addresses" : "Service Address"}</h2>
         {many ? (
-          <label className="pt-field" style={{ margin: 0 }}>Choose an address to see its gate, pets and access
+          <label className="pt-field" style={{ margin: 0 }}>Choose an address to see its gates, pets & access
             <select value={p.id} onChange={(e) => setId(e.target.value)}>
               {cust.properties.map((x) => <option key={x.id} value={x.id}>{x.address}</option>)}
             </select>
@@ -361,7 +361,7 @@ function AccessCard({ p, staff, onSaved }: { p: Cust["properties"][number]; staf
   return (
     <div className="pt-card" data-access={p.id}>
       <div className="pt-row static" style={{ padding: 0 }}>
-        <h2 className="pt-h2" style={{ margin: 0 }}>Gate, Pets and Access</h2>
+        <h2 className="pt-h2" style={{ margin: 0 }}>Gates, Pets & Access</h2>
         {!staff && !editing && <button className="pt-link" onClick={open}>Edit</button>}
       </div>
       <p className="pt-muted" style={{ margin: "2px 0 10px" }}>{p.address}</p>
