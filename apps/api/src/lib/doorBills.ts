@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, gte, inArray, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
-import { billToEmail, customerName, formatAddress, isAutopayPreference, lineAmount, toE164, visitNumber } from "@crewdesk/shared";
+import { billToEmail, coveredShare, customerName, formatAddress, formatMoney, isAutopayPreference, lineAmount, prepaySplit, toE164, visitNumber } from "@crewdesk/shared";
 import type { PDFDocument } from "pdf-lib";
 import { db } from "../db";
-import { invoices, prepayments, properties, visitAssignees, visits } from "../db/schema";
+import { customerCredits, invoices, prepayments, properties, visitAssignees, visits } from "../db/schema";
+import { creditLeft } from "./credits";
 import { addDays, billingSettings, portalUrl } from "./invoices";
 import { invoiceLayoutFor, layoutExtras } from "./invoiceLayouts";
 import { addInvoicePages, billToLines, type PdfCompany, type PdfInvoice } from "./invoicePdf";
 import { payingFor } from "./paymentMethods";
-import { cashLeft, prepaymentProperties } from "./prepayments";
+import { cashLeft, discountLeft, prepaymentProperties } from "./prepayments";
 import { summaryTokenFor, summaryUrl } from "./serviceSummary";
 import { stripeConfig } from "./stripe";
 import { textingConfig } from "./texting";
@@ -21,17 +22,22 @@ import { textingConfig } from "./texting";
  * mailed again (see doorDelivered).
  *
  * Only for someone who lives at the property (no billing address of their own, or that address): a bill-to living
- * elsewhere still gets theirs by mail. Nor for a customer whose prepayment or autopay card pays it: there's nothing
- * for them to pay at the door.
+ * elsewhere still gets theirs by mail. Nor for a customer whose autopay card pays it. A prepaid customer gets theirs
+ * too (it's the record that the work was done): it shows their prepayment, and any credit on their account, paying it,
+ * the way sending the invoice will use them, and what's left to pay (usually nothing).
  */
 
 type Visit = typeof visits.$inferSelect;
 type Planned = Awaited<ReturnType<typeof import("../routes/visits").plannedInvoices>>["planned"][number];
+/** A bill with what goes into it: the planned invoice, and the credits and prepayments that will pay it. */
+type Bill = DoorBill & { plan: Planned; usedCredits: { number: number; amountCents: number }[]; usedPrepaid: { number: number; cents: number }[] };
 
 export interface DoorBill {
   visitId: string; number: string; employeeIds: string[]; customerId: string; customerName: string; address: string;
   /** The service day it's for. */
   date: string; totalCents: number;
+  /** What their prepayment and account credit will pay of it, and what's left for them to pay. */
+  prepaidCents: number; creditCents: number; dueCents: number;
   /** When it was last printed (null: not yet). */
   printedAt: string | null;
 }
@@ -61,9 +67,17 @@ async function plan(companyId: string, rows: Visit[], o: { force?: boolean } = {
   const texting = !!(await textingConfig(companyId));
   const online = !!(await stripeConfig(companyId));
   const payerIds = [...new Set(plans.map((p) => p.payerId))];
-  const prepaid = payerIds.length ? (await db.select().from(prepayments).where(and(eq(prepayments.companyId, companyId), inArray(prepayments.customerId, payerIds), eq(prepayments.status, "open")))).filter((p) => cashLeft(p) > 0) : [];
+  // What will pay each bill when its invoice is sent: open credit first (when the company uses it automatically), then
+  // prepayments, oldest first. Kept as it's used up, so two bills on one prepayment don't both count all of it.
+  const prepaid = payerIds.length ? (await db.select().from(prepayments).where(and(eq(prepayments.companyId, companyId), inArray(prepayments.customerId, payerIds), eq(prepayments.status, "open")))
+    .orderBy(asc(prepayments.receivedOn), asc(prepayments.number))).filter((p) => cashLeft(p) > 0) : [];
+  const left = new Map(prepaid.map((p) => [p.id, { cash: cashLeft(p), discount: discountLeft(p) }]));
+  const credits = payerIds.length && (await billingSettings(companyId)).autoApplyCredits ? (await db.select().from(customerCredits)
+    .where(and(eq(customerCredits.companyId, companyId), inArray(customerCredits.customerId, payerIds), eq(customerCredits.status, "open"), isNull(customerCredits.prepaymentId)))
+    .orderBy(asc(customerCredits.issuedOn), asc(customerCredits.number))).filter((c) => creditLeft(c) > 0) : [];
+  const creditsLeft = new Map(credits.map((c) => [c.id, creditLeft(c)]));
   const crew = rows.length ? await db.select({ visitId: visitAssignees.visitId, id: visitAssignees.employeeId }).from(visitAssignees).where(inArray(visitAssignees.visitId, rows.map((v) => v.id))) : [];
-  const bills: (DoorBill & { plan: Planned })[] = [];
+  const bills: Bill[] = [];
   const skipped: DoorBillSkip[] = [];
   for (const p of plans) {
     const v = p.visits[0];
@@ -79,10 +93,6 @@ async function plan(companyId: string, rows: Visit[], o: { force?: boolean } = {
         skipped.push({ ...who, reason: `Their bills go to ${[payer.billingStreet, payer.billingCity].filter(Boolean).join(", ")}, so it's mailed there` });
         continue;
       }
-      if (prepaid.some((pp) => pp.customerId === payer.id && (!prepaymentProperties(pp).length || (!!v.propertyId && prepaymentProperties(pp).includes(v.propertyId))))) {
-        skipped.push({ ...who, reason: "Prepaid: their prepayment pays it" });
-        continue;
-      }
       if (online) {
         const paying = await payingFor(companyId, { customerId: payer.id, propertyId: v.propertyId });
         if (isAutopayPreference(paying.preferred) && paying.method) {
@@ -91,9 +101,35 @@ async function plan(companyId: string, rows: Visit[], o: { force?: boolean } = {
         }
       }
     }
+    // Credit, then prepayments, as sending the invoice uses them.
+    const total = p.totals.totalCents;
+    let room = total;
+    const usedCredits: { number: number; amountCents: number }[] = [];
+    for (const c of credits.filter((x) => x.customerId === payer.id && (!x.propertyId || x.propertyId === v.propertyId))) {
+      const amount = Math.min(creditsLeft.get(c.id) ?? 0, room);
+      if (amount <= 0) continue;
+      creditsLeft.set(c.id, (creditsLeft.get(c.id) ?? 0) - amount);
+      usedCredits.push({ number: c.number, amountCents: amount });
+      room -= amount;
+    }
+    const usedPrepaid: { number: number; cents: number }[] = [];
+    const lines = p.items.map((l) => ({ serviceTypeId: l.serviceTypeId ?? null, amountCents: lineAmount(l) }));
+    for (const pp of prepaid.filter((x) => x.customerId === payer.id && (!prepaymentProperties(x).length || (!!v.propertyId && prepaymentProperties(x).includes(v.propertyId))))) {
+      const has = left.get(pp.id)!;
+      // One for certain services pays only their share of the bill.
+      const share = pp.serviceTypeIds?.length ? Math.min(room, coveredShare({ totalCents: total, lines }, pp.serviceTypeIds)) : room;
+      const { cashCents, discountCents } = prepaySplit(share, has.cash, has.discount);
+      if (cashCents <= 0) continue;
+      left.set(pp.id, { cash: has.cash - cashCents, discount: has.discount - discountCents });
+      usedPrepaid.push({ number: pp.number, cents: cashCents + discountCents });
+      room -= cashCents + discountCents;
+    }
+    const creditCents = usedCredits.reduce((s, c) => s + c.amountCents, 0);
+    const prepaidCents = usedPrepaid.reduce((s, x) => s + x.cents, 0);
     bills.push({
       ...who, employeeIds: crew.filter((c) => c.visitId === v.id).map((c) => c.id), customerId: payer.id,
-      date: v.date ?? "", totalCents: p.totals.totalCents, printedAt: v.doorBillPrintedAt?.toISOString() ?? null, plan: p,
+      date: v.date ?? "", totalCents: total, prepaidCents, creditCents, dueCents: Math.max(0, total - prepaidCents - creditCents),
+      printedAt: v.doorBillPrintedAt?.toISOString() ?? null, plan: p, usedCredits, usedPrepaid,
     });
   }
   return { bills, skipped };
@@ -102,11 +138,11 @@ async function plan(companyId: string, rows: Visit[], o: { force?: boolean } = {
 /** A day's door bills, and the stops with no cell phone or email that don't get one (and why). */
 export async function doorBillsFor(companyId: string, date: string) {
   const { bills, skipped } = await plan(companyId, await dayWork(companyId, date));
-  return { bills: bills.map(({ plan: _p, ...b }) => b), skipped };
+  return { bills: bills.map(({ plan: _p, usedCredits: _c, usedPrepaid: _u, ...b }) => b), skipped };
 }
 
 /** The bill as a page in the company's invoice layout: the work order's number in place of an invoice number. */
-async function pdfData(companyId: string, b: DoorBill & { plan: Planned }): Promise<PdfInvoice> {
+async function pdfData(companyId: string, b: Bill): Promise<PdfInvoice> {
   const { visits: [v], payer, items, totals, notes } = b.plan;
   const [prop] = v.propertyId ? await db.select().from(properties).where(eq(properties.id, v.propertyId)) : [];
   const settings = await billingSettings(companyId);
@@ -121,8 +157,12 @@ async function pdfData(companyId: string, b: DoorBill & { plan: Planned }): Prom
   return {
     layout, ...extras, serviceDates: [day],
     number: null, reference: { label: "Work order", value: visitNumber(v.number) }, status: "sent", issueDate: day, dueDate: addDays(day, termsDays), poNumber: null,
-    notes: `${notes}\nLeft at your door on the day of your service.`.slice(0, 2000),
-    subtotalCents: totals.subtotalCents, discountCents: totals.discountCents, taxCents: totals.taxCents, taxName: settings.taxName, totalCents: totals.totalCents, paidCents: 0, termsDays,
+    notes: [notes, "Left at your door on the day of your service.", b.prepaidCents > 0 && (b.dueCents > 0 ? `Your prepayment pays ${formatMoney(b.prepaidCents)} of it: ${formatMoney(b.dueCents)} is left to pay.` : "Paid from your prepayment: nothing to pay.")]
+      .filter(Boolean).join("\n").slice(0, 2000),
+    subtotalCents: totals.subtotalCents, discountCents: totals.discountCents, taxCents: totals.taxCents, taxName: settings.taxName, totalCents: totals.totalCents, termsDays,
+    // What their prepayment (and credit on their account) will pay when the invoice is sent.
+    paidCents: b.prepaidCents, paidLabel: b.usedPrepaid.length ? `Prepaid (${b.usedPrepaid.map((x) => `PP-${x.number}`).join(", ")})` : undefined,
+    creditedCents: b.creditCents, credits: b.usedCredits,
     customerName: b.customerName, customerNumber: payer?.number ?? 0, billTo: payer ? billToLines(payer, prop) : [], serviceAddress: prop ? formatAddress(prop) : null,
     lines: items.map((l) => ({ description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents, amountCents: lineAmount(l), taxRate: l.taxRate, serviceDate: l.serviceDate })),
     payOnline: online ? portalUrl(companyId).replace(/^https?:\/\//, "").replace(/\?.*$/, "") : null,
@@ -131,7 +171,7 @@ async function pdfData(companyId: string, b: DoorBill & { plan: Planned }): Prom
 }
 
 /** Kept on each work order: printed now, for this much (so the invoice made afterwards knows it was left on the door). */
-async function markPrinted(bills: (DoorBill & { plan: Planned })[]) {
+async function markPrinted(bills: Bill[]) {
   const at = new Date();
   for (const b of bills) await db.update(visits).set({ doorBillPrintedAt: at, doorBillCents: b.totalCents }).where(eq(visits.id, b.visitId));
 }

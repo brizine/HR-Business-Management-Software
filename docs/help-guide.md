@@ -3241,7 +3241,11 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   - **Who gets one:** a stop whose bill-to customer has no cell phone that can get texts and no email address, and
     who lives at the property (no billing address of their own, or that same address). Under the list, **other
     stops with no cell phone or email** says who doesn't get one and why: their bills go to an address elsewhere (so
-    they're mailed there), they have a **prepayment** that pays it, or **autopay** charges their card or bank account.
+    they're mailed there), or **autopay** charges their card or bank account.
+  - **Prepaid customers** get one too, as the record that the work was done: it shows **Prepaid (PP-12)** paying it
+    (and any credit on their account, when credit is used automatically), exactly as sending the invoice will, and
+    what's left to pay, usually **$0.00** with "Paid from your prepayment: nothing to pay". The list marks them
+    **(prepaid)**.
   - **What it shows:** your invoice layout (Resources → Templates → Invoice Layout), with the **work order number**
     where the invoice number goes, since the invoice isn't made until after the service. It comes to exactly what
     that invoice will: the same lines, wording, discount and tax. It shows what they owe from before when your layout

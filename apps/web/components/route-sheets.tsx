@@ -6,7 +6,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "./ui";
 
 type Techs = { people: { id: string; name: string }[]; unassigned: number };
-type DoorBill = { visitId: string; number: string; employeeIds: string[]; customerName: string; address: string; totalCents: number; printedAt: string | null };
+type DoorBill = { visitId: string; number: string; employeeIds: string[]; customerName: string; address: string; totalCents: number; prepaidCents: number; dueCents: number; printedAt: string | null };
 type DoorBills = { bills: DoorBill[]; skipped: { visitId: string; number: string; customerName: string; address: string; reason: string }[] };
 
 /**
@@ -124,6 +124,7 @@ function RouteSheetsDialog({ start, onClose }: { start: string; onClose: () => v
                 <input type="checkbox" checked={billsChosen.has(b.visitId)} onChange={(e) => toggleBill(b.visitId, e.target.checked)} />
                 <span>
                   <strong>{b.customerName}</strong> · {b.address} · {b.number} · {formatMoney(b.totalCents)}
+                  {b.prepaidCents > 0 && <span className="muted">{b.dueCents > 0 ? ` (prepaid ${formatMoney(b.prepaidCents)}, ${formatMoney(b.dueCents)} to pay)` : " (prepaid)"}</span>}
                   {b.printedAt && <span className="muted"> (printed {at(b.printedAt)})</span>}
                   {billsChosen.has(b.visitId) && !sheetPrints(b) && <span className="warn-text"> (their tech&apos;s sheet isn&apos;t ticked, so it won&apos;t print)</span>}
                 </span>

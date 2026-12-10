@@ -3,7 +3,8 @@
  * service prints with the morning's route sheets, after their tech's sheet, to leave on the door. It's printed before
  * the work is done or invoiced, so it shows the work order's number, and it comes to what the invoice made afterwards
  * does. That invoice then counts as delivered at the door and isn't mailed. Nobody whose bill goes elsewhere (a bill-to
- * living somewhere else) or is already paid for (a prepayment) gets one.
+ * living somewhere else) gets one. A prepaid customer does (it's the record the work was done), showing their
+ * prepayment paying it.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
@@ -75,11 +76,13 @@ describe("door hanger bills", () => {
     ID.prepaid = await wo(C[2], "Round 3");
     ID.emailed = await wo(C[3], "Round 3");
     const day = await ok("GET", `/visits/route-sheet?date=${today}`, "owner");
-    expect(day.doorBills.bills).toEqual([expect.objectContaining({ visitId: ID.door, customerName: C[0].name, totalCents: 4500, employeeIds: [ID.ann], printedAt: null, number: expect.stringMatching(/^WO-/) })]);
-    expect(day.doorBills.skipped.map((s: any) => [s.visitId, s.reason])).toEqual(expect.arrayContaining([
-      [ID.elsewhere, expect.stringContaining("9 Faraway Ln")],
-      [ID.prepaid, expect.stringContaining("Prepaid")],
+    expect(day.doorBills.bills).toHaveLength(2);
+    expect(day.doorBills.bills).toEqual(expect.arrayContaining([
+      expect.objectContaining({ visitId: ID.door, customerName: C[0].name, totalCents: 4500, prepaidCents: 0, dueCents: 4500, employeeIds: [ID.ann], printedAt: null, number: expect.stringMatching(/^WO-/) }),
+      // Prepaid: printed all the same (it's the record the work was done), with their prepayment paying it.
+      expect.objectContaining({ visitId: ID.prepaid, customerName: C[2].name, totalCents: 4500, prepaidCents: 4500, dueCents: 0 }),
     ]));
+    expect(day.doorBills.skipped.map((s: any) => [s.visitId, s.reason])).toEqual([[ID.elsewhere, expect.stringContaining("9 Faraway Ln")]]);
     expect(day.doorBills.skipped.some((s: any) => s.visitId === ID.emailed)).toBe(false);
     // A tech's own sheet doesn't carry them.
     expect((await ok("GET", `/visits/route-sheet?date=${today}`, "ann")).doorBills).toBeUndefined();
@@ -103,7 +106,11 @@ describe("door hanger bills", () => {
     const [other] = await db.select().from(visits).where(eq(visits.id, ID.elsewhere));
     expect(other.doorBillPrintedAt).toBeNull();
     // Listed as printed now (so printing again doesn't tick it).
-    expect((await ok("GET", `/visits/route-sheet?date=${today}`, "owner")).doorBills.bills[0].printedAt).toBeTruthy();
+    expect((await ok("GET", `/visits/route-sheet?date=${today}`, "owner")).doorBills.bills.find((x: any) => x.visitId === ID.door).printedAt).toBeTruthy();
+    // A prepaid customer's bill shows the prepayment paying it, and nothing to pay.
+    const pre = await pdfWords(`/visits/route-sheet.pdf?date=${today}&doorBills=${ID.prepaid}`);
+    const page = pre.pages.find((p) => pre.on(p).includes("Work order"))!;
+    expect(pre.on(page)).toEqual(expect.arrayContaining(["Prepaid (PP-9001)", "-$45.00", "$0.00", "Paid from your prepayment: nothing to pay."]));
     // A tech can't print them.
     const tech = await pdfWords(`/visits/route-sheet.pdf?date=${today}&doorBills=${ID.door}`, "ann");
     expect(tech.pages.some((p) => tech.on(p).includes("Work order"))).toBe(false);
