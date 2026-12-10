@@ -349,11 +349,12 @@ export async function sendCustomerText(companyId: string, customerId: string, bo
   if (!cfg) return { text: null, skipped: NOT_CONNECTED };
   const [cust] = await db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
   if (!cust) throw new HttpError(404, "Customer not found");
-  if (cust.textOptOutAt) return { text: null, skipped: `${customerName(cust)} replied STOP, so they can't be texted until they reply START` };
-  // Another number typed in by the office, else the customer's mobile.
+  // Another number typed in by the office (or a contact's), else the customer's mobile.
   const to = o.to ? toE164(o.to) : textNumberFor(cust);
   if (o.to && !to) return { text: null, skipped: `${o.to} isn't a phone number that can get texts` };
   if (!to) return { text: null, skipped: `${customerName(cust)} has no mobile number on file` };
+  // Their STOP is for their own number; another number's STOP is kept on its conversation (checked below).
+  if (cust.textOptOutAt && to === textNumberFor(cust)) return { text: null, skipped: `${customerName(cust)} replied STOP, so they can't be texted until they reply START` };
   const thread = await threadFor(companyId, to, { customerId });
   if (thread.optOutAt && !thread.employeeId) return { text: null, skipped: stopNote(formatPhone(to)) };
   const row = await addText(thread, { customerId, direction: "out", body, status: "sending", source: o.source, sentById: o.by });
@@ -580,20 +581,22 @@ export async function receiveText(companyId: string, m: Inbound, o: { history?: 
   }
   if (direction === "out") return row;
   const kw = textKeyword(m.body);
-  const [before] = thread.customerId && kw ? await db.select({ out: customers.textOptOutAt }).from(customers).where(eq(customers.id, thread.customerId)) : [];
-  const wasOut = !!(before?.out ?? thread.optOutAt);
+  // The customer's own number (a contact's, filed under them, stops only that contact: below).
+  const [before] = thread.customerId && kw ? await db.select({ out: customers.textOptOutAt, phone: customers.phone, altPhone: customers.altPhone }).from(customers).where(eq(customers.id, thread.customerId)) : [];
+  const theirs = !!before && [toE164(before.phone), toE164(before.altPhone)].includes(phone);
+  const wasOut = !!((theirs ? before?.out : null) ?? thread.optOutAt);
   // The number's own STOP is kept on its conversation (not for the team's numbers), so it holds while it's nobody's.
   if (kw && !thread.employeeId) await db.update(textThreads).set({ optOutAt: kw === "stop" ? m.at : null }).where(eq(textThreads.id, thread.id));
-  if (thread.customerId && kw) await db.update(customers).set({ textOptOutAt: kw === "stop" ? m.at : null }).where(eq(customers.id, thread.customerId));
+  if (thread.customerId && kw && theirs) await db.update(customers).set({ textOptOutAt: kw === "stop" ? m.at : null }).where(eq(customers.id, thread.customerId));
   // STOP also takes back any agreement to offers by text. START turns texts back on, but not offers: those need agreeing to again.
-  if (thread.customerId && kw === "stop" && !o.history) {
+  if (thread.customerId && kw === "stop" && theirs && !o.history) {
     const taken = await db.update(customers).set({ textOffersAt: null }).where(and(eq(customers.id, thread.customerId), isNotNull(customers.textOffersAt))).returning({ id: customers.id });
     if (taken.length) await recordConsent({ companyId, customerId: thread.customerId, kind: "text_offers", granted: false, by: { source: "text" }, wording: "Replied STOP." });
     const service = await db.update(customers).set({ textServiceAt: null }).where(and(eq(customers.id, thread.customerId), isNotNull(customers.textServiceAt))).returning({ id: customers.id });
     if (service.length) await recordConsent({ companyId, customerId: thread.customerId, kind: "text_service", granted: false, by: { source: "text" }, wording: "Replied STOP." });
   }
-  // A property contact (a tenant, say) who gets service notifications by text can stop them the same way.
-  if (kw) await db.update(propertyContacts).set({ textOptOutAt: kw === "stop" ? m.at : null }).where(and(eq(propertyContacts.companyId, companyId), sql`${digits10(propertyContacts.cellPhone)} = ${phone.replace(/\D/g, "").slice(-10)}`));
+  // A customer's contact (a spouse) or a property's (a tenant) with this cell phone stops (or starts) for themselves.
+  if (kw && !thread.employeeId) { const { contactsReplied } = await import("./contactTexting"); await contactsReplied(companyId, phone, kw, m.at); }
   if (o.history) return row;
   const who = await threadName(thread);
   const told = await tellAbout(companyId, thread);
@@ -888,13 +891,21 @@ export async function serviceTextsHeld(companyId: string): Promise<boolean> {
  * Why a text about a customer's service (an invoice, an estimate, a receipt) can't go, when the company holds those
  * to customers who agreed: they haven't, or it's going to a number other than the one they agreed for. Null: it can.
  */
-export async function serviceTextBlock(companyId: string, customerId: string, to?: string | null): Promise<string | null> {
+export async function serviceTextBlock(companyId: string, customerId: string, to?: string | null, o: { asked?: boolean } = {}): Promise<string | null> {
   if (!(await serviceTextsHeld(companyId))) return null;
   const [c] = await db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
   if (!c) return null;
-  if (!c.textServiceAt) return `${customerName(c)} ${TEXT_SKIP_REASONS.no_service_consent.replace(/^Hasn't/, "hasn't")} (tick it in the Texts box on their page once they've said yes)`;
   const other = to ? toE164(to) : null;
-  if (other && other !== textNumberFor(c)) return `there's no record that ${formatPhone(other)} agreed to texts about their service`;
+  // Another number: one of their contacts who agreed, or someone who asked for this copy (on the record when it goes).
+  if (other && other !== textNumberFor(c)) {
+    if (o.asked) return null;
+    const { contactWithNumber } = await import("./contactTexting");
+    const k = await contactWithNumber(companyId, c.id, other);
+    if (k?.agreed) return null;
+    if (k) return `${k.name} ${k.optedOut ? "replied STOP" : "hasn't agreed to texts about the service"} (switch on Agreed to texts beside them once they've said yes)`;
+    return `there's no record that ${formatPhone(other)} agreed to texts about their service (tick "They asked for it" when they did)`;
+  }
+  if (!c.textServiceAt) return `${customerName(c)} ${TEXT_SKIP_REASONS.no_service_consent.replace(/^Hasn't/, "hasn't")} (switch on Agreed to texts beside them once they've said yes)`;
   return null;
 }
 

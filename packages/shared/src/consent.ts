@@ -4,7 +4,8 @@
  * shown later if a charge or a text is questioned.
  */
 
-export const CONSENT_KINDS = ["autopay", "text_offers", "text_service"] as const;
+/** "text_copy": someone (a relative who called to pay, say) asked for a copy of one invoice or estimate by text. */
+export const CONSENT_KINDS = ["autopay", "text_offers", "text_service", "text_copy"] as const;
 
 /** The words a customer agrees to for texts about their own service (reminders, updates, invoices and estimates). */
 export const textServiceWording = (company: string) =>
@@ -45,6 +46,8 @@ export type ConsentView = {
   byName: string | null; ip: string | null; userAgent: string | null; wording: string | null; method: string | null;
   /** The property it was about, when it was one property's own way of paying. */
   property: string | null;
+  /** A text agreement's number, and the contact's name when it was one of their contacts (not the customer). */
+  phone?: string | null; contact?: string | null;
 };
 
 /** One line for a record: "Agreed by the customer, in the portal". */

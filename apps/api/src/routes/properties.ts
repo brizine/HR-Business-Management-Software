@@ -1,10 +1,11 @@
 import type { FastifyPluginAsync } from "fastify";
 import { aliasedTable, and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
-import { NOTICE_CHANNELS, NO_CARD_REASONS, assignmentSchema, bringBackResultText, bringBackSchema, cancelSchema, customerName, endAssignmentSchema, formatAddress, lawnTotal, propertyContactSchema, propertyCreateSchema, propertySchema, splitPropertyValues, type CustomValues } from "@crewdesk/shared";
+import { NOTICE_CHANNELS, NO_CARD_REASONS, assignmentSchema, bringBackResultText, bringBackSchema, cancelSchema, customerName, endAssignmentSchema, formatAddress, lawnTotal, propertyContactSchema, propertyCreateSchema, propertySchema, splitPropertyValues, toE164, type CustomValues } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, propertyColumnChanges, updatedCustom } from "../lib/customFields";
 import { contactColumns } from "../lib/propertyContacts";
+import { propertyContactNumberChanged, setContactTextService } from "../lib/contactTexting";
 import { locateAddress } from "../lib/dispatch";
 import { assignMapCode, placeProperty } from "../lib/mapCodes";
 import { automations, cancellationReasons, cancellations, customers, measurements, properties, propertyAssignments, propertyContacts } from "../db/schema";
@@ -165,6 +166,8 @@ const routes: FastifyPluginAsync = async (app) => {
         assignmentId: propertyAssignments.id, role: propertyAssignments.role, startDate: propertyAssignments.startDate, endDate: propertyAssignments.endDate,
         customerId: customers.id, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName,
         email: customers.email, billingEmail: customers.billingEmail, phone: customers.phone, altPhone: customers.altPhone, status: customers.status, number: customers.number, preferredPayment: customers.preferredPayment,
+        // Their agreement to texts about the service (a switch beside them under People), and a STOP.
+        textServiceAt: customers.textServiceAt, textOptOutAt: customers.textOptOutAt,
         // An address on one of their contacts: the envelope writes to any address on the file.
         contactEmail: sql<string | null>`(select k.email from customer_contacts k where k.customer_id = ${customers.id} and k.email is not null and k.email <> '' order by k.sort_order limit 1)`,
       })
@@ -319,9 +322,17 @@ const routes: FastifyPluginAsync = async (app) => {
     const c = await contactOn(req.user.companyId, req.params.id, req.params.contactId);
     if (c.startDate && c.endDate && body.startDate && body.startDate > c.endDate) throw new HttpError(400, "They can't move in after they moved out");
     const cols = contactColumns(body);
-    // A different cell phone hasn't replied STOP.
-    const [row] = await db.update(propertyContacts).set({ ...cols, ...(cols.cellPhone !== c.cellPhone ? { textOptOutAt: null } : {}) }).where(eq(propertyContacts.id, c.id)).returning();
+    const newNumber = (toE164(cols.cellPhone) ?? "") !== (toE164(c.cellPhone) ?? "");
+    // A different cell phone hasn't replied STOP, and hasn't agreed to texts either (that was the old number).
+    if (newNumber) await propertyContactNumberChanged(db, req.user.companyId, c, { source: "office", employeeId: req.user.sub });
+    const [row] = await db.update(propertyContacts).set({ ...cols, ...(newNumber ? { textOptOutAt: null, textServiceAt: null } : {}) }).where(eq(propertyContacts.id, c.id)).returning();
     return row;
+  });
+  /** The office records that a property's contact agreed to texts about the service (they said so), or takes it back. */
+  app.put<{ Params: { id: string; contactId: string } }>("/:id/contacts/:contactId/texts", async (req) => {
+    const { on } = parse(z.object({ on: z.boolean() }), req.body);
+    const c = await contactOn(req.user.companyId, req.params.id, req.params.contactId);
+    return setContactTextService(req.user.companyId, { kind: "property", id: c.id, parentId: c.propertyId }, on, { source: "office", employeeId: req.user.sub });
   });
   /** Moved out: they stay on the property's history. `back: true` puts them on it again. */
   app.post<{ Params: { id: string; contactId: string } }>("/:id/contacts/:contactId/end", async (req) => {

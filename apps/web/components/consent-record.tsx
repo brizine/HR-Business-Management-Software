@@ -1,5 +1,5 @@
 "use client";
-import { consentSummary, type ConsentView } from "@crewdesk/shared";
+import { consentSummary, formatPhone, type ConsentView } from "@crewdesk/shared";
 
 /**
  * The record of what a customer agreed to (automatic payments, offers by text): each change with its date and
@@ -17,7 +17,8 @@ export function ConsentRecord({ label, consents, none }: { label: string; consen
       <ul className="plain-list" style={{ marginTop: 6 }}>
         {consents.map((c) => (
           <li key={c.id} style={{ display: "block" }}>
-            <strong>{consentSummary(c)}</strong> <span className="muted">· {when(c.at)}{c.method ? ` · ${c.method}` : ""}{c.property ? ` · ${c.property}` : ""}</span>
+            {(c.contact || c.kind === "text_copy") && <span className="badge" style={{ marginRight: 6 }}>{c.kind === "text_copy" ? "One copy" : c.contact}</span>}
+            <strong>{consentSummary(c)}</strong> <span className="muted">· {when(c.at)}{c.phone ? ` · ${formatPhone(c.phone)}` : ""}{c.method ? ` · ${c.method}` : ""}{c.property ? ` · ${c.property}` : ""}</span>
             {c.wording && <div className="muted">{c.granted && c.source !== "office" && c.source !== "crewdesk" && c.source !== "text" ? <>Agreed to: &ldquo;{c.wording}&rdquo;</> : c.wording}</div>}
             {c.ip && <div className="muted">From {c.ip}{c.userAgent ? ` · ${c.userAgent}` : ""}</div>}
           </li>

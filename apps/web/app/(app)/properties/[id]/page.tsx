@@ -23,6 +23,7 @@ import { NewEmailCard } from "@/components/email-replies";
 import { ContactForm, ContactRow, PastContact, type PropertyContact } from "@/components/property-contacts";
 import { PropertyAutomations } from "@/components/automations";
 import { PropertyPhotos } from "@/components/field-notes";
+import { TextsAgreed } from "@/components/contact-texting";
 
 export default function PropertyDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -168,6 +169,9 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
                     <span className={`badge ${a.role === "bill_to" ? "ok" : ""}`}>{PROPERTY_ROLE_LABELS[a.role as PropertyRole]}</span>{livesHere && <> <span className="badge" data-also-resident>Resident</span></>}{" "}
                     <Link href={`/customers/${a.customerId}`}><strong>{a.name}</strong></Link> <span className="muted">since {fmtDate(a.startDate)}</span>
                     <div className="muted">{[a.email, a.phone && formatPhone(a.phone)].filter(Boolean).join(" · ")}</div>
+                    <div className="row people-texts">
+                      <TextsAgreed who={a.name} at={a.textServiceAt} optedOut={a.textOptOutAt} cell={a.phone || a.altPhone} path={`/texting/customers/${a.customerId}/service`} onChanged={property.reload} />
+                    </div>
                     {a.role === "resident" && (
                       <button className="btn" style={{ marginTop: 4 }} disabled={action.busy} onClick={() => confirm(`${a.name} no longer lives here?`) && action.run(async () => {
                         await api(`/properties/${id}/assignments/${a.assignmentId}/end`, { body: {} }); property.reload();
@@ -185,7 +189,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
                   </li>
                 );
               })}
-              {contacts.map((c) => <ContactRow key={c.id} propertyId={id} contact={c} canEdit={active} onChanged={property.reload} />)}
+              {contacts.map((c) => <ContactRow key={c.id} propertyId={id} contact={c} canEdit={active} onChanged={property.reload} textingFor={texting.data?.connected ? billTo?.customerId : null} />)}
             </ul>
             {past.length + pastContacts.length > 0 && (
               <>

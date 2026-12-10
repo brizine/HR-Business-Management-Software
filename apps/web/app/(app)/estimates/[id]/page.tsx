@@ -7,6 +7,7 @@ import { API_URL, api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead } from "@/components/ui";
 import { EstimateForm, EstimateStatus } from "@/components/estimates";
+import { TextToOther, otherNumber, type TextPicks } from "@/components/invoices";
 
 /** One estimate: what it says, its status and the customer's answer, and the next steps (send, record an answer, make a work order or invoice). */
 export default function EstimateDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -220,15 +221,19 @@ function DepositBox({ e, onChange }: { e: any; onChange: (msg: string) => void }
 
 function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) => void; onClose: () => void }) {
   const st = e.sendTo ?? { email: e.customer.email, mobile: null, delivery: [], textOptOut: false, texting: false };
-  const canText = st.texting && !st.textOptOut;
+  // Their own STOP stops texts to their number; a different one (someone who asked) can still be texted.
+  const canText = st.texting;
   // Text is the default whenever they can get one; email when a text can't go, or when they asked for both.
-  const textable = canText && !!st.mobile;
+  const textable = canText && !!st.mobile && !st.textOptOut;
+  const picks: TextPicks = st.textPicks ?? { held: false, contacts: [] };
   const [byText, setByText] = useState<boolean>(textable);
   const [byEmail, setByEmail] = useState<boolean>(!textable || (!!st.email && st.delivery.includes("email") && st.delivery.includes("text")));
   // Paper: ticked for a customer who gets things by mail. It goes in the To mail pile, to print with the rest.
   const [byPaper, setByPaper] = useState<boolean>(st.delivery.includes("paper"));
   const [to, setTo] = useState("");
   const [phone, setPhone] = useState("");
+  const [asked, setAsked] = useState(false);
+  const other = otherNumber(phone, st.mobile, picks);
   const [message, setMessage] = useState("");
   const { busy, error, run } = useAction();
   const via = [...(byText ? ["text"] : []), ...(byEmail ? ["email"] : []), ...(byPaper ? ["paper"] : [])];
@@ -237,7 +242,8 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
     <form className="card stack" onSubmit={(ev) => {
       ev.preventDefault();
       run(async () => {
-        const r = await api<{ textError: string | null }>(`/estimates/${e.id}/send`, { body: { via, emailTo: byEmail ? to || undefined : undefined, textTo: byText ? phone || undefined : undefined, message: message || undefined } });
+        if (byText && other.needsAsk && !asked) throw new Error(`Tick "They asked for this copy" if they did. ${formatPhone(phone)} has no agreement to texts on file.`);
+        const r = await api<{ textError: string | null }>(`/estimates/${e.id}/send`, { body: { via, emailTo: byEmail ? to || undefined : undefined, textTo: byText ? phone || undefined : undefined, textAsked: byText && other.needsAsk ? asked : undefined, message: message || undefined } });
         onDone(r.textError ? (byEmail ? `Sent by email, but the text didn't go: ${r.textError}` : `The text didn't go: ${r.textError}. Send it again, or by email.`) : byPaper ? "It's in the To mail pile (Billing → Estimates → To mail): print it from there, then mark it mailed." : undefined);
       });
     }}>
@@ -249,8 +255,13 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
             <input type="checkbox" checked={byText} disabled={!canText} onChange={(ev) => setByText(ev.target.checked)} /> Text
           </label>
           {!st.texting && <span className="muted" style={{ fontSize: 12 }}>Texting isn&apos;t connected (Settings → Integrations).</span>}
-          {st.texting && st.textOptOut && <span className="muted" style={{ fontSize: 12 }}>They replied STOP to texts.</span>}
-          {byText && <label>Mobile<input type="tel" placeholder={st.mobile ? formatPhone(st.mobile) : "Their mobile number"} value={phone} onChange={(ev) => setPhone(ev.target.value)} required={!st.mobile} /><span className="muted" style={{ fontSize: 12 }}>{st.mobile ? `Blank: ${formatPhone(st.mobile)}` : "This customer has no mobile number on file"}</span></label>}
+          {st.texting && st.textOptOut && <span className="muted" style={{ fontSize: 12 }}>They replied STOP to texts: text a different number, or send it by email.</span>}
+          {byText && (
+            <>
+              <TextToOther phone={phone} setPhone={setPhone} placeholder={st.mobile ? formatPhone(st.mobile) : "Their mobile number"} picks={picks} other={other} asked={asked} setAsked={setAsked} customer={e.customer?.name ?? "the customer"} label="Mobile" />
+              <span className="muted" style={{ fontSize: 12 }}>{st.mobile ? `Blank: ${formatPhone(st.mobile)}` : "This customer has no mobile number on file"}</span>
+            </>
+          )}
         </div>
         <div className="stack" style={{ gap: 6 }}>
           <label className="check"><input type="checkbox" checked={byEmail} onChange={(ev) => setByEmail(ev.target.checked)} /> Email</label>

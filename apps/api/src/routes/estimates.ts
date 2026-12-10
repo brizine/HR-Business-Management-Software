@@ -148,7 +148,8 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
     needsMailing: e.needsMailing && (e.status === "sent" || e.status === "changes"), mailedAt: e.mailedAt,
     textedTo: e.textedTo, textedAt: e.textedAt, sentVia: e.sentVia ?? [], remindersSent: e.remindersSent, lastRemindedOn: e.lastRemindedOn,
     // What the Send screen offers: the customer's mobile and how they like to get things, and whether texting is connected.
-    sendTo: { email: cust.email, mobile: textNumberFor(cust), delivery: cust.delivery ?? [], textOptOut: !!cust.textOptOutAt, texting: !!(await textingConfig(e.companyId)) },
+    sendTo: { email: cust.email, mobile: textNumberFor(cust), delivery: cust.delivery ?? [], textOptOut: !!cust.textOptOutAt, texting: !!(await textingConfig(e.companyId)),
+      textPicks: await (await import("../lib/contactTexting")).textPicks(e.companyId, cust.id, e.propertyId) },
     visitId: e.visitId, invoiceId: e.invoiceId, custom: e.custom,
     startedAt: e.startedAt, propertyPackageId: e.propertyPackageId, layoutId: e.layoutId, textLayoutId: e.textLayoutId,
     madeWorkOrders: (await db.select({ id: visits.id, number: visits.number, title: visits.title, status: visits.status, date: visits.date }).from(visits).where(eq(visits.estimateId, e.id)).orderBy(asc(visits.number))), depositMode: e.depositMode, depositKind: e.depositKind, depositValue: e.depositValue, link: e.token ? `${WEB_URL}/estimate/${e.token}` : null,
@@ -219,9 +220,10 @@ export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: s
   const phone = byText ? (body.textTo ? toE164(body.textTo) : textNumberFor(cust)) : null;
   if (byText) {
     if (!(await textingConfig(companyId))) throw new HttpError(400, "Texting isn't connected (Settings → Integrations)");
-    if (cust.textOptOutAt) throw new HttpError(400, `${customerName(cust)} replied STOP to texts, so they can't be texted until they reply START. Send it by email`);
     if (!phone) throw new HttpError(400, body.textTo ? `${body.textTo} isn't a phone number that can get texts` : "This customer has no mobile number. Add one, enter where to text it, or send it by email");
-    const held = await serviceTextBlock(companyId, cust.id, body.textTo);
+    // Their STOP is for their own number (another number's is checked as it's texted).
+    if (cust.textOptOutAt && phone === textNumberFor(cust)) throw new HttpError(400, `${customerName(cust)} replied STOP to texts, so they can't be texted until they reply START. Send it by email`);
+    const held = await serviceTextBlock(companyId, cust.id, body.textTo, { asked: body.textAsked });
     if (held) throw new HttpError(400, `Not texted: ${held}. Send it by email`);
   }
   const [u] = await db.update(estimates).set({
@@ -244,7 +246,9 @@ export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: s
   let textError: string | null = null;
   if (byText) {
     const tpl = wording ? wording.text : chosen.text ?? { body: systemTemplate("estimate_text")!.body };
-    const r = await sendTemplateText({ companyId, template: tpl, ctx: { estimateId: u.id }, by, to: phone, service: true }).catch((err) => ({ sent: false, error: (err as Error).message, skipped: undefined }));
+    const { askedFor } = await import("./invoices");
+    const asked = !!body.textAsked && !!phone && (await askedFor(companyId, cust, phone, `estimate ${u.number}`, by));
+    const r = await sendTemplateText({ companyId, template: tpl, ctx: { estimateId: u.id }, by, to: phone, service: true, asked }).catch((err) => ({ sent: false, error: (err as Error).message, skipped: undefined }));
     if (!r.sent) textError = ("error" in r && r.error) || r.skipped || "The text didn't go";
   }
   return { ...(await estimateView(u, { office: true })), textError };

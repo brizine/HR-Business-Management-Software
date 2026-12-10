@@ -694,8 +694,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     the link all bring the same list up.
 - **Add customer:** Residential, Commercial or HOA (commercial and HOA accounts are listed by company name),
   contact details, billing address, how invoices are sent (email, paper, text; any of them), how they heard
-  about you, tags, notes and **Other contacts** (a spouse, property manager or accounts payable; tick **Copy on
-  invoices** for anyone who should get a copy). Commercial accounts can be marked **Needs a PO number**. Tick
+  about you, tags, notes and **Other contacts** (a spouse, property manager or accounts payable, each with a
+  **Cell phone**, an **Other phone** and an **Email**; tick **Copy on invoices** for anyone who should get a copy,
+  and **Service notifications** for anyone who should hear about the service as the customer does). Commercial accounts can be marked **Needs a PO number**. Tick
   **Add their service address now** to create their first property with them as bill-to (or untick **Service
   address is the billing address** to type a different one). Choose **Lead** for someone who hasn't bought yet.
 - **Customer page**, laid out like Homeworks':
@@ -736,8 +737,11 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       estimates, receipts and late-fee notices still go by Invoice delivery),
       **Pre Visit Notification** (no notice, text, email or call ahead), the **Don't
       require a card on file for this customer** switch, your **custom fields** for customers, and **Other contacts** (a
-      spouse, property manager or accounts payable, with their email and phone; **gets invoices** marks one copied on
-      their invoices). **Show more** adds
+      spouse, property manager or accounts payable, with their cell phone, other phone and email; **gets invoices**
+      marks one copied on their invoices, **Service notifications** one who hears about the service too). Beside the
+      customer's cell phone and beside each contact is an **Agreed to texts** switch (see *Texts and the people on an
+      account* below), and a contact with a cell phone has a **Text** button that opens their conversation (kept with
+      the customer's texts). **Show more** adds
       customer #, other phone, county, how they heard about us, customer since, tax exempt and discount (Show more or
       Show less stays as you last left it, on every customer's page, on that browser). Like the Property Info box,
       **Edit details** turns these into boxes to type in right there, custom fields and other contacts included (**Add a
@@ -809,14 +813,18 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **Receive service notifications for this property:** tick it and the contact hears about the service at this
     address, the same news the customer can get: when a visit here is **scheduled**, **moved to another day** or
     **sent back to the waiting list** (when the office ticks "Notify customers by their preference"), and the
-    **notice after a chemical application** (once those are on under Chemical Tracking → Customer notices). It
-    goes by their Form of Contact; with none picked, by email, else a text to their cell. Someone reached only by
+    **notice after a chemical application** (once those are on under Chemical Tracking → Customer notices), plus the
+    **reminder before a work order**, **On my way** and Crewdesk's **Service completed** message when those
+    automations are on. It goes by their Form of Contact; with none picked, by email, else a text to their cell. Someone reached only by
     phone is not sent anything: they are listed for the office to call. The window says how they will be reached
     before you save.
     - It does not depend on what the customer chose. A landlord can want no notices while the tenant gets them.
-    - They never get invoices, statements, estimates, bulk emails or automations.
+    - They never get invoices, statements, estimates or bulk emails by themselves, nor any other automation.
+    - **Agreed to texts** (a switch under each contact) records that they said yes to texts about the service. When
+      texts about the service are held to people who agreed (Settings → Integrations → Texting), a contact without
+      it is emailed instead, if they have an email. **Text** opens their conversation, kept with the bill-to's texts.
     - A contact who replies **STOP** to a text gets no more texts until they reply START (or their cell phone
-      number is changed). Untick the box to stop everything.
+      number is changed), and their agreement ends. A new cell phone ends it too. Untick the box to stop everything.
     - The notify box on the waiting list and the dispatch board counts them ("2 property contacts"), and the
       Customer notices log shows who each notice went to.
   - **Change** edits a contact, **Moved out** keeps them in the property's history and stops their
@@ -2196,10 +2204,34 @@ Homeworks' Text page.
     first. Invoices that send themselves fall back to email or paper for those customers, and an estimate
     reminder or a receipt leaves the text out (its email still goes, when they get one).
   - Replying **STOP** ends the agreement, and so does a new mobile number, since they agreed for the old one.
+  - **Someone else asked for a copy** (a relative who called to pay): in the Send box, type their number under
+    **Text a different number instead** (or tap one of the customer's contacts listed under it). For a number with
+    no agreement on file, tick **They asked for this copy**: it goes, and the customer's record says who asked, at
+    what number, for which invoice or estimate, with your name and the date. It's for that one text: nothing else
+    goes to that number by itself. A contact who agreed to texts needs no tick. The customer's own STOP doesn't stop
+    a copy to someone else's number (that number's own STOP does).
   - The Customers list's **Agreed to texts about their service** filter finds who has agreed, so you can see
     who would be left out before you turn it on.
-  - It doesn't change texts you type to one customer, On my way, visit reminders or other automations: those
-    follow their own switches and STOP.
+  - It doesn't change texts you type to one customer, or automations sent to the customer: those follow their own
+    switches and STOP. It does hold the service notifications sent to **contacts** (below): a contact without an
+    agreement gets them by email when they have one, else not at all (the step's details say so).
+- **Texts and the people on an account:** the customer, their **Other contacts** (customer page) and the property's
+  contacts (property page, **People**) each have their own **Agreed to texts** switch. Switch it on once that person
+  has said yes to texts about the service; it needs their cell phone, and someone who replied STOP has to reply
+  START first. Each change goes on the customer's **Service texts record** (the property's bill-to's, for a
+  property's contact) with their name, the number, your name and the date. The same switch is in the Texts box on
+  the customer's page for the customer themselves.
+  - **Service notifications to contacts:** a contact ticked for **Service notifications** (Other contacts) or
+    **Receive service notifications for this property** (People) hears what the customer hears about the service:
+    the **reminder before a work order**, **On my way**, Crewdesk's **Service completed** message, a visit
+    **scheduled, moved or sent back to the waiting list**, and the **notice after a chemical application**. They get
+    a short message of their own (not the customer's template, which may carry the customer's account links). A
+    customer's contact is texted at their cell phone, else emailed; a property's contact goes by their Form of
+    Contact. Only automations you've turned on send anything.
+  - **A contact's STOP is theirs:** it stops texts to them and ends their agreement; the customer's own texts go on.
+  - **From the website:** a request whose texts box was ticked switches the agreement on for that person by itself,
+    with the words they saw, when the number on the form is the one they're texted at. (One that matched their
+    other phone doesn't: the agreement was for the number typed.) Unticked, it stays off.
 - **Pictures:** a picture a customer texts shows in the conversation (click it to see it full size) and is also
   put with the customer's **photos and documents**, captioned "Texted to us" with the date. To text one back,
   press **Picture** under the message box and pick a JPG, PNG or GIF; whatever is typed in the box goes with it.

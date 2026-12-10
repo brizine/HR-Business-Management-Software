@@ -17,6 +17,7 @@ import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { assignCustomer, checkTags, customerInCompany, nextCustomerNumber, recordTagChanges, type Tx } from "../lib/crm";
 import { offersFollowNumber } from "../lib/texting";
+import { saveCustomerContacts } from "../lib/contactTexting";
 import { offersForNewCustomer, recordConsent } from "../lib/consents";
 import { queueBillingSync, syncCustomer } from "../lib/billingSync";
 
@@ -208,7 +209,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const number = await nextCustomerNumber(tx, companyId);
       const [c] = await tx.insert(customers).values({ ...body, custom, tagIds, companyId, number, createdById: sub, textOffersAt: textOffers ? new Date() : null }).returning();
       if (textOffers) await recordConsent({ companyId, customerId: c.id, kind: "text_offers", granted: true, by: { source: "office", employeeId: sub }, method: "Ticked as the customer was added" }, tx);
-      if (contacts.length) await tx.insert(customerContacts).values(contacts.map((k, i) => ({ ...k, companyId, customerId: c.id, sortOrder: i })));
+      if (contacts.length) await saveCustomerContacts(tx, companyId, c.id, contacts.map(({ id: _id, ...k }) => k), { source: "office", employeeId: sub });
       await recordTagChanges(tx, { companyId, before: [], after: tagIds, customerId: c.id, source: "hand", byId: sub });
       if (property) {
         const { tagIds: propTags, ...typed } = property;
@@ -272,8 +273,8 @@ const routes: FastifyPluginAsync = async (app) => {
       let u = (await offersFollowNumber(companyId, c, saved, { source: "office", employeeId: sub }, tx)) ? { ...saved, textOffersAt: null } : saved;
       // A lead made a customer here: offers by text are ticked, as they are when a lead accepts an estimate.
       if (c.status === "lead" && nextStatus === "active" && (await offersForNewCustomer(tx, { companyId, customerId: c.id }))) u = { ...u, textOffersAt: new Date() };
-      await tx.delete(customerContacts).where(eq(customerContacts.customerId, c.id));
-      if (contacts.length) await tx.insert(customerContacts).values(contacts.map((k, i) => ({ ...k, companyId, customerId: c.id, sortOrder: i })));
+      // Each contact still there keeps its id, so its text agreement and STOP stay with it.
+      await saveCustomerContacts(tx, companyId, c.id, contacts, { source: "office", employeeId: sub });
       await recordTagChanges(tx, { companyId, before: c.tagIds, after: tagIds, customerId: c.id, source: "hand", byId: sub });
       return u;
     });

@@ -467,12 +467,14 @@ export async function sendTemplateText(o: {
   companyId: string; template: Pick<TemplateRow, "body">; ctx: TemplateContext; by: string | null; source?: "office" | "automation"; to?: string | null; vars?: TemplateVars;
   /** About their own service (an invoice, an estimate, a receipt): held to customers who agreed to those texts, when the company chose that. */
   service?: boolean;
+  /** Someone asked for this copy at `to` (it's on the record): it isn't held. */
+  asked?: boolean;
 }) {
   const customerId = await customerFor(o.companyId, o.ctx);
   if (!customerId) return { sent: false, skipped: "No customer" };
   if (o.service) {
     const { serviceTextBlock } = await import("./texting");
-    const held = await serviceTextBlock(o.companyId, customerId, o.to);
+    const held = await serviceTextBlock(o.companyId, customerId, o.to, { asked: o.asked });
     if (held) return { sent: false, skipped: held, phone: null, error: null };
   }
   const body = fillTemplateText(o.template.body, { ...(await templateVars(o.companyId, { ...o.ctx, forText: true })), ...(await ownCardLinks(o.companyId, customerId, o.ctx, [o.template.body], o.vars)), ...(o.vars ?? {}) });

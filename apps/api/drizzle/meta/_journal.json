@@ -1338,6 +1338,13 @@
       "when": 1796915784784,
       "tag": "0190_email_trash",
       "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1796917976979,
+      "tag": "0191_contact_texting",
+      "breakpoints": true
     }
   ]
 }

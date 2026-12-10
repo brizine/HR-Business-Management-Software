@@ -150,10 +150,12 @@ async function fileRequest(tx: Tx, company: Company, r: Request) {
       await recordTagChanges(tx, { companyId, before: customer.tagIds, after, customerId: customer.id, source: "website", byId: null });
     }
   }
-  // They ticked the texts box: that's their agreement to texts about their service, kept on their record.
-  if (r.textConsent && !customer.textServiceAt && !customer.textOptOutAt && (toE164(customer.phone) ?? toE164(customer.altPhone))) {
+  // They ticked the texts box: that's their agreement to texts about their service, kept on their record. It's for the
+  // number they typed, so it counts when that's the number they're texted at (not when it matched their other phone).
+  const texted = toE164(customer.phone) ?? toE164(customer.altPhone);
+  if (r.textConsent && !customer.textServiceAt && !customer.textOptOutAt && texted && texted === toE164(r.phone)) {
     await tx.update(customers).set({ textServiceAt: r.textConsentAt ?? new Date() }).where(eq(customers.id, customer.id));
-    await recordConsent({ companyId, customerId: customer.id, kind: "text_service", granted: true, by: { source: "website" }, wording: r.textConsentWording ?? null, method: "Ticked the texts box on the request form" }, tx);
+    await recordConsent({ companyId, customerId: customer.id, kind: "text_service", granted: true, by: { source: "website" }, wording: r.textConsentWording ?? null, method: "Ticked the texts box on the request form", phone: texted }, tx);
   }
   const [note] = await tx.insert(customerNotes).values({ companyId, customerId: customer.id, kind: "note", body: requestNote(r) }).returning();
   return {

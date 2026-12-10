@@ -123,7 +123,7 @@ describe("texts about a customer's service, held to customers who agreed (a choi
     const second = await draft(ID.tia);
     const no = await call("POST", `/invoices/${second}/send`, "office", { via: ["text"] });
     expect(no.status).toBe(400);
-    expect(no.body.error).toBe("Not texted: Tia Text hasn't agreed to texts about their service (tick it in the Texts box on their page once they've said yes). Send it by email or paper");
+    expect(no.body.error).toBe("Not texted: Tia Text hasn't agreed to texts about their service (switch on Agreed to texts beside them once they've said yes). Send it by email or paper");
     expect(await inv(second)).toMatchObject({ status: "draft", number: null });
     expect(texts.length).toBe(n);
     // Her page now shows the tick; the office records that she said yes.

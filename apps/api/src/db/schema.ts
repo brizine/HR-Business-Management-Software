@@ -1496,8 +1496,16 @@ export const customerContacts = pgTable(
     name: text("name").notNull(),
     relation: text("relation"),
     email: text("email"),
+    /** Their cell phone (the number texts go to). */
     phone: text("phone"),
+    otherPhone: text("other_phone"),
     getsInvoices: boolean("gets_invoices").notNull().default(false),
+    /** Gets the customer's service notifications too (the reminder before a visit, On my way, and the rest), as the customer does. */
+    notify: boolean("notify").notNull().default(false),
+    /** When they agreed to texts about the service (null: no agreement on file). Changes are on the customer's consent record. */
+    textServiceAt: timestamp("text_service_at", { withTimezone: true }),
+    /** They replied STOP to a text: no more texts to them until they reply START. */
+    textOptOutAt: timestamp("text_opt_out_at", { withTimezone: true }),
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [index("customer_contacts_customer_idx").on(t.customerId)],
@@ -1626,6 +1634,8 @@ export const propertyContacts = pgTable(
     notes: text("notes"),
     /** Gets this property's service notifications (pre-visit and after a chemical application). */
     notify: boolean("notify").notNull().default(false),
+    /** When they agreed to texts about the service (null: no agreement on file). Changes are on the bill-to's consent record. */
+    textServiceAt: timestamp("text_service_at", { withTimezone: true }),
     /** They replied STOP to a text: no more texts until they reply START. */
     textOptOutAt: timestamp("text_opt_out_at", { withTimezone: true }),
     startDate: date("start_date"),
@@ -1736,8 +1746,16 @@ export const customerConsents = pgTable(
     customerId: uuid("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
     /** Set when it's about one property's own way of paying. */
     propertyId: uuid("property_id").references((): AnyPgColumn => properties.id, { onDelete: "set null" }),
-    /** "autopay" or "text_offers". */
+    /**
+     * "autopay", "text_offers", "text_service", or "text_copy" (someone who called asked for a copy of one invoice or
+     * estimate by text, at the number below).
+     */
     kind: text("kind").notNull(),
+    /** The number a text agreement was for (blank on older rows: the customer's own). */
+    phone: text("phone"),
+    /** Set when it was one of their contacts who agreed, not the customer. */
+    customerContactId: uuid("customer_contact_id").references((): AnyPgColumn => customerContacts.id, { onDelete: "set null" }),
+    propertyContactId: uuid("property_contact_id").references((): AnyPgColumn => propertyContacts.id, { onDelete: "set null" }),
     /** True: agreed (turned on). False: taken back (turned off). */
     granted: boolean("granted").notNull(),
     /** Where it happened: "portal", "estimate", "pay_link", "office", "text" (a STOP reply) or "crewdesk" (a rule of Crewdesk's own). */

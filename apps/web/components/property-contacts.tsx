@@ -6,6 +6,7 @@ import { useAction } from "@/lib/hooks";
 import { Icon } from "./icons";
 import { useMenus } from "./menu-select";
 import { ErrorBox } from "./ui";
+import { TextPerson, TextsAgreed } from "./contact-texting";
 
 /**
  * Contacts on a property who aren't customers: a tenant, an on-site manager, a neighbor with the
@@ -18,6 +19,8 @@ export interface PropertyContact {
   id: string; name: string; firstName: string | null; lastName: string | null; nickname: string | null; relation: string; email: string | null;
   homePhone: string | null; workPhone: string | null; cellPhone: string | null; otherPhone: string | null; fax: string | null; phone: string | null;
   formOfContact: FormOfContact | null; birthday: string | null; notes: string | null; notify: boolean; textOptOutAt: string | null;
+  /** When they agreed to texts about the service (null: no agreement on file). */
+  textServiceAt?: string | null;
   startDate: string | null; endDate: string | null;
 }
 
@@ -120,7 +123,10 @@ export function ContactForm({ propertyId, contact: c, onDone }: { propertyId: st
 }
 
 /** One contact in the People list: who they are, how to reach them, and Change / Moved out / Delete. */
-export function ContactRow({ propertyId, contact: c, canEdit, onChanged }: { propertyId: string; contact: PropertyContact; canEdit: boolean; onChanged: () => void }) {
+export function ContactRow({ propertyId, contact: c, canEdit, onChanged, textingFor }: {
+  propertyId: string; contact: PropertyContact; canEdit: boolean; onChanged: () => void;
+  /** The bill-to, when texting is connected: their contact's texts are kept with them. */ textingFor?: string | null;
+}) {
   const [editing, setEditing] = useState(false);
   const act = useAction();
   const numbers = [...CONTACT_PHONES.map(([k, label]) => [label, c[k]] as const), ["Fax", c.fax] as const].filter(([, v]) => v);
@@ -141,6 +147,10 @@ export function ContactRow({ propertyId, contact: c, canEdit, onChanged }: { pro
         </div>
       )}
       {c.notes && <div style={{ whiteSpace: "pre-wrap" }}>{c.notes}</div>}
+      <div className="row people-texts">
+        <TextsAgreed who={c.name} at={c.textServiceAt} optedOut={c.textOptOutAt} cell={c.cellPhone} path={`/properties/${propertyId}/contacts/${c.id}/texts`} onChanged={onChanged} />
+        {textingFor && c.cellPhone && !c.textOptOutAt && <TextPerson customerId={textingFor} phone={c.cellPhone} who={c.name} />}
+      </div>
       {canEdit && (
         <div className="row" style={{ marginTop: 4 }}>
           <button type="button" className="btn" onClick={() => setEditing(true)}>Change</button>

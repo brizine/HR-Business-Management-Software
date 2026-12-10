@@ -3652,3 +3652,8 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
   body.printing-tank .tank-result { position: absolute; left: 0; top: 0; width: 100%; border: 0; box-shadow: none; }
   body.printing-tank .tank-print-head { display: block; margin: 0; font-weight: 600; }
 }
+
+/* A customer's people and texts: the "Agreed to texts" switch and the Text button beside each person. */
+.people-texts { gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.texts-agreed { display: inline-flex; align-items: center; gap: 6px; }
+.text-picks .btn.sm { font-size: 12px; }

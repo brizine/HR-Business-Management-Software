@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import {
-  AUTOMATION_ACTIONS, BEFORE_HOUR, NOT_ANSWERED_DAYS, ON_MY_WAY_HOURS, ON_MY_WAY_TRIGGER, PROPERTY_SUBJECTS, TEXT_HOURS, TODO_DUE_TIME, actionDef, contactWays, customerName, fillTags, isInactive, isTextAction, pickWays, reviewSeason, triggerDef, triggerLabel, visitMessageOptions,
+  AUTOMATION_ACTIONS, BEFORE_HOUR, NOT_ANSWERED_DAYS, ON_MY_WAY_HOURS, ON_MY_WAY_TRIGGER, PROPERTY_SUBJECTS, SERVICE_DONE_AUTOMATION_KEY, TEXT_HOURS, TODO_DUE_TIME, actionDef, contactWays, customerName, fillTags, isInactive, isTextAction, pickWays, reviewSeason, triggerDef, triggerLabel, visitMessageOptions,
   type ActionDef, type AutomationAction, type AutomationCond, type AutomationDef, type AutomationSubject, type TriggerKey,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -724,33 +724,45 @@ export async function doAction(a: Automation, run: Run, act: AutomationAction, c
 }
 
 /**
- * On my way: the property's contacts ticked for service notifications (a tenant, say) are told as well, each by
- * their own form of contact, whatever the customer's own preference is (a landlord may want nothing while the
- * tenant wants a text). Not when it's turned off for the customer or the property. They get a plain sentence, not
- * the customer's template, which may carry the customer's own account links.
+ * Service notifications reach the people ticked for them as well: the property's contacts (a tenant) and the
+ * customer's own contacts (a spouse), each the way they're reached, whatever the customer's own preference is (a
+ * landlord may want nothing while the tenant wants a text). That's On my way, the reminder before a work order, and
+ * Crewdesk's "Service completed" message. Not when it's turned off for the customer or the property. They get a plain
+ * sentence, not the customer's template, which may carry the customer's own account links.
  */
+function contactNotice(a: Automation, run: Run): "on_the_way" | "reminder" | "done" | null {
+  if (run.triggerKey === ON_MY_WAY_TRIGGER) return "on_the_way";
+  if (run.triggerKey === "before_visit") return "reminder";
+  if (run.triggerKey === "complete_visit" && a.systemKey === SERVICE_DONE_AUTOMATION_KEY) return "done";
+  return null;
+}
 async function alsoTellContacts(a: Automation, run: Run, act: AutomationAction, result: Outcome): Promise<Outcome> {
+  const which = contactNotice(a, run);
   const def = actionDef(act.action);
-  if (def?.to !== "customer" || !(def.channel || def.preferred)) return result;
+  if (!which || def?.to !== "customer" || !(def.channel || def.preferred)) return result;
   if (result.detail === OFF_FOR_CUSTOMER || result.detail === OFF_FOR_PROPERTY || result.detail === "No customer") return result;
   const propertyId = await subjectPropertyId(run);
   const contacts = propertyId ? await contactsToNotify(a.companyId, [propertyId]) : [];
   if (!contacts.length) return result;
   const company = await companyInfo(a.companyId);
   const v = await templateVars(a.companyId, await contextFor(run));
-  const sentence = `${v.EMPLOYEE_FIRST_NAME ? `${v.EMPLOYEE_FIRST_NAME} from ${company.name}` : company.name} is on the way to ${v.EVENT_PROPERTY_ADDRESS || "your address"}.`;
+  const where = v.EVENT_PROPERTY_ADDRESS || "your address";
+  const sentence = which === "on_the_way" ? `${v.EMPLOYEE_FIRST_NAME ? `${v.EMPLOYEE_FIRST_NAME} from ${company.name}` : company.name} is on the way to ${where}.`
+    : which === "reminder" ? `${company.name}: a reminder that your service at ${where} is on ${v.EVENT_DATE}, ${!v.EVENT_ARRIVAL_WINDOW || v.EVENT_ARRIVAL_WINDOW === "during the day" ? "during the day" : `arriving ${v.EVENT_ARRIVAL_WINDOW}`}.`
+    : `${company.name}: the service at ${where} is done for today.`;
+  const subject = which === "on_the_way" ? `${company.name} is on the way` : which === "reminder" ? `${company.name}: service reminder` : `${company.name}: service done`;
   const said: string[] = [];
   let went = 0;
   for (const k of contacts) {
     const r = await reachContact(a.companyId, k, company, {
-      subject: `${company.name} is on the way`, body: `Hello {first_name},\n\n${sentence}\n\nThank you,\n${company.name}`, text: `${sentence} Reply STOP to opt out.`,
+      subject, body: `Hello {first_name},\n\n${sentence}\n\nThank you,\n${company.name}`, text: `${sentence} Reply STOP to opt out.`,
     }, { by: null, source: "automation" });
     if (r.status === "sent") { went++; said.push(`${contactLabel(k)} by ${r.channel}`); }
     else if (r.status === "call") said.push(`${contactLabel(k)} is reached by phone (not sent)`);
     else said.push(`${contactLabel(k)} not told${r.detail ? `: ${r.detail}` : ""}`);
   }
   // Someone was told, so the step did something even when the customer themselves got nothing.
-  return { status: went && result.status === "skipped" ? "done" : result.status, detail: `${result.detail}. Also the property's contacts: ${said.join("; ")}`.slice(0, 900) };
+  return { status: went && result.status === "skipped" ? "done" : result.status, detail: `${result.detail}. Also their contacts: ${said.join("; ")}`.slice(0, 900) };
 }
 
 /* ───────────── Runs and steps ───────────── */
@@ -805,7 +817,7 @@ async function processStep(step: Step, run: Run, a: Automation, co: Co, now: Dat
     return;
   }
   let result = await doAction(a, run, step.action, co, step.dueAt ?? now);
-  if (run.triggerKey === ON_MY_WAY_TRIGGER && step.kind === "action") result = await alsoTellContacts(a, run, step.action, result);
+  if (step.kind === "action") result = await alsoTellContacts(a, run, step.action, result);
   await mark(result);
   if (step.kind === "action" && result.status === "done" && a.def.kind === "simple") await subAction(a, run, now);
   await finishIfDone(run.id, now);

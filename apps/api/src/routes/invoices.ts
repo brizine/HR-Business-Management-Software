@@ -119,7 +119,20 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&
  * prepayment, texts the pay link, emails the PDF with a pay link and/or puts it in the print queue, then autopay. Used
  * by "Send" and by the auto-send schedule (`by` is null then).
  */
-export async function sendInvoice(companyId: string, invoiceId: string, body: { via: InvoiceSendVia[]; emailTo?: string; textTo?: string | null; message?: string }, by: string | null, opts: { auto?: boolean } = {}) {
+/**
+ * An invoice or estimate texted to a number someone asked for it at: unless the number is the customer's own or a
+ * contact's who agreed, their asking goes on the customer's record (it's what lets this one text go). True when it
+ * may go as asked.
+ */
+export async function askedFor(companyId: string, cust: { id: string; phone: string | null; altPhone: string | null }, phone: string, what: string, by: string | null) {
+  if (phone === textNumberFor(cust)) return false;
+  const { contactWithNumber, recordTextCopy } = await import("../lib/contactTexting");
+  if ((await contactWithNumber(companyId, cust.id, phone))?.agreed) return false;
+  await recordTextCopy(companyId, cust.id, phone, what, { source: "office", employeeId: by });
+  return true;
+}
+
+export async function sendInvoice(companyId: string, invoiceId: string, body: { via: InvoiceSendVia[]; emailTo?: string; textTo?: string | null; textAsked?: boolean; message?: string }, by: string | null, opts: { auto?: boolean } = {}) {
   const [first] = await db.select().from(invoices).where(and(eq(invoices.id, invoiceId), eq(invoices.companyId, companyId)));
   if (!first) throw new HttpError(404, "Invoice not found");
   if (first.status === "void") throw new HttpError(400, "A void invoice can't be sent");
@@ -136,10 +149,11 @@ export async function sendInvoice(companyId: string, invoiceId: string, body: { 
   const phone = wantsText ? (body.textTo ? toE164(body.textTo) : textNumberFor(cust)) : null;
   if (wantsText) {
     if (!(await textingConfig(companyId))) throw new HttpError(400, "Texting isn't connected (Settings → Integrations). Send it by email or paper");
-    if (cust.textOptOutAt) throw new HttpError(400, `${customerName(cust)} replied STOP to texts, so they can't be texted until they reply START. Send it by email or paper`);
     if (!phone) throw new HttpError(400, body.textTo ? `${body.textTo} isn't a phone number that can get texts` : "This customer has no mobile number. Add one, enter where to text it, or send it by email or paper");
+    // Their STOP is for their own number (another number's is checked as it's texted).
+    if (cust.textOptOutAt && phone === textNumberFor(cust)) throw new HttpError(400, `${customerName(cust)} replied STOP to texts, so they can't be texted until they reply START. Send it by email or paper`);
     // A company that holds these texts to customers who agreed to them: said now, not after the invoice is numbered.
-    const held = await serviceTextBlock(companyId, cust.id, body.textTo);
+    const held = await serviceTextBlock(companyId, cust.id, body.textTo, { asked: body.textAsked });
     if (held) throw new HttpError(400, `Not texted: ${held}. Send it by email or paper`);
   }
 
@@ -194,7 +208,9 @@ export async function sendInvoice(companyId: string, invoiceId: string, body: { 
   if (wantsText) {
     const chosen = await messageTemplates(companyId, "invoice");
     const tpl = chosen.text ?? { body: systemTemplate("invoice_text")!.body };
-    const r = await sendTemplateText({ companyId, template: tpl, ctx: { invoiceId: inv.id }, by, to: phone, service: true })
+    // Someone who asked for this copy at a number not on file with an agreement: their asking goes on the record.
+    const asked = !!body.textAsked && !!phone && (await askedFor(companyId, cust, phone, `invoice ${inv.number}`, by));
+    const r = await sendTemplateText({ companyId, template: tpl, ctx: { invoiceId: inv.id }, by, to: phone, service: true, asked })
       .catch((err) => ({ sent: false, error: (err as Error).message, skipped: undefined as string | undefined }));
     if (!r.sent) textError = r.error || r.skipped || "The text didn't go";
   }
@@ -463,7 +479,9 @@ const routes: FastifyPluginAsync = async (app) => {
       doorBills: await (await import("../lib/doorBills")).doorBillsOnInvoice(companyId, inv.id),
       // billEmail: where this invoice is emailed (its property's bill to email, else the customer's, else their email).
       customer: { id: cust.id, number: cust.number, name: customerName(cust), email: cust.email, billEmail: billToEmail(cust, prop), delivery: cust.delivery, poRequired: cust.poRequired, status: cust.status,
-        billTo: billToLines(cust, prop), copies, mobile: textNumberFor(cust), textOptOut: !!cust.textOptOutAt },
+        billTo: billToLines(cust, prop), copies, mobile: textNumberFor(cust), textOptOut: !!cust.textOptOutAt,
+        // Who else it can be texted to (their contacts with a cell phone), and whether a number needs an agreement.
+        textPicks: await (await import("../lib/contactTexting")).textPicks(companyId, cust.id, inv.propertyId) },
       texting: !!(await textingConfig(companyId)),
       property: prop ? { id: prop.id, street: prop.street, name: prop.name, address: formatAddress(prop), lawnSqFt: prop.lawnSqFt, frontSqFt: prop.frontSqFt, backSqFt: prop.backSqFt, otherSqFt: prop.otherSqFt, custom: prop.custom } : null,
     };

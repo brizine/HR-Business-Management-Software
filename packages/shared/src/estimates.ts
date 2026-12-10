@@ -102,6 +102,8 @@ export const sendEstimateSchema = z.object({
   emailTo: z.string().trim().toLowerCase().email("Enter a valid email").max(254).optional().or(z.literal("").transform(() => undefined)),
   /** Text this number instead of the customer's mobile. */
   textTo: z.preprocess(blankToNull, z.string().trim().max(30).nullable()).optional(),
+  /** Someone asked for this copy by text at that number (a relative who called to pay, say): it goes on the record and may go. */
+  textAsked: z.boolean().optional(),
   /** Added to the email (texts keep to the template). */
   message: optText(2000),
 });

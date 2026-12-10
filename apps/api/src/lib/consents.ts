@@ -1,8 +1,8 @@
 import type { FastifyRequest } from "fastify";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { NEW_CUSTOMER_OFFERS_WORDING, toE164, type ConsentKind, type ConsentSource, type ConsentView } from "@crewdesk/shared";
 import { db } from "../db";
-import { customerConsents, customers, employees, properties, websiteRequests } from "../db/schema";
+import { customerConsents, customerContacts, customers, employees, properties, propertyContacts, websiteRequests } from "../db/schema";
 
 /**
  * The record of what a customer agreed to (automatic payments, offers by text) and when they took it back:
@@ -18,9 +18,12 @@ export const deviceOf = (req: FastifyRequest) => ({ ip: req.ip || null, userAgen
 
 export async function recordConsent(o: {
   companyId: string; customerId: string; propertyId?: string | null; kind: ConsentKind; granted: boolean; by: ConsentBy; wording?: string | null; method?: string | null;
+  /** The number a text agreement was for, and the contact it was (when it wasn't the customer). */
+  phone?: string | null; customerContactId?: string | null; propertyContactId?: string | null;
 }, tx: Pick<typeof db, "insert"> = db) {
   const [row] = await tx.insert(customerConsents).values({
     companyId: o.companyId, customerId: o.customerId, propertyId: o.propertyId ?? null, kind: o.kind, granted: o.granted, source: o.by.source,
+    phone: o.phone ?? null, customerContactId: o.customerContactId ?? null, propertyContactId: o.propertyContactId ?? null,
     byEmployeeId: o.by.employeeId ?? null, ip: o.by.ip ?? null, userAgent: o.by.userAgent?.slice(0, 300) ?? null, wording: o.wording?.slice(0, 1000) ?? null, method: o.method?.slice(0, 120) ?? null,
   }).returning();
   return row;
@@ -45,14 +48,17 @@ export async function offersForNewCustomer(tx: Pick<typeof db, "select" | "updat
   return true;
 }
 
-/** A customer's record for one kind, newest first. */
-export async function consentsFor(companyId: string, customerId: string, kind: ConsentKind, limit = 50): Promise<ConsentView[]> {
-  const rows = await db.select({ c: customerConsents, first: employees.firstName, last: employees.lastName, street: properties.street }).from(customerConsents)
+/** A customer's record for some kinds (their contacts' rows included), newest first. */
+export async function consentsFor(companyId: string, customerId: string, kind: ConsentKind | ConsentKind[], limit = 50): Promise<ConsentView[]> {
+  const kinds = Array.isArray(kind) ? kind : [kind];
+  const rows = await db.select({ c: customerConsents, first: employees.firstName, last: employees.lastName, street: properties.street, ck: customerContacts.name, pk: propertyContacts.name }).from(customerConsents)
     .leftJoin(employees, eq(employees.id, customerConsents.byEmployeeId)).leftJoin(properties, eq(properties.id, customerConsents.propertyId))
-    .where(and(eq(customerConsents.companyId, companyId), eq(customerConsents.customerId, customerId), eq(customerConsents.kind, kind)))
+    .leftJoin(customerContacts, eq(customerContacts.id, customerConsents.customerContactId)).leftJoin(propertyContacts, eq(propertyContacts.id, customerConsents.propertyContactId))
+    .where(and(eq(customerConsents.companyId, companyId), eq(customerConsents.customerId, customerId), inArray(customerConsents.kind, kinds)))
     .orderBy(desc(customerConsents.createdAt), desc(customerConsents.id)).limit(limit);
   return rows.map((r) => ({
     id: r.c.id, kind: r.c.kind as ConsentKind, granted: r.c.granted, source: r.c.source as ConsentSource, at: r.c.createdAt.toISOString(),
     byName: r.first || r.last ? [r.first, r.last].filter(Boolean).join(" ") : null, ip: r.c.ip, userAgent: r.c.userAgent, wording: r.c.wording, method: r.c.method, property: r.street ?? null,
+    phone: r.c.phone, contact: r.ck ?? r.pk ?? null,
   }));
 }

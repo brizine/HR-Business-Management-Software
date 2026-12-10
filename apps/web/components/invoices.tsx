@@ -230,6 +230,50 @@ export function InvoiceFields({ value, onChange, lockCustomer, fresh }: { value:
   );
 }
 
+/** Who else a Send box can text: the customer's contacts with a cell phone, and whether a number needs an agreement. */
+export type TextPicks = { held: boolean; contacts: { name: string; relation: string | null; phone: string; agreed: boolean; optedOut: boolean }[] };
+const ten = (v: string | null | undefined) => (v ?? "").replace(/\D/g, "").slice(-10);
+/**
+ * A number typed in place of the customer's: whether it's someone else's, the contact it belongs to, and whether
+ * (with texts held to people who agreed) the office has to say that they asked for this copy.
+ */
+export function otherNumber(phone: string, mobile: string | null | undefined, picks: TextPicks) {
+  const n = ten(phone);
+  const isOther = n.length === 10 && n !== ten(mobile);
+  const contact = isOther ? picks.contacts.find((k) => ten(k.phone) === n) ?? null : null;
+  return { isOther, contact, needsAsk: isOther && picks.held && !contact?.agreed };
+}
+/** "Text a different number instead": their contacts a tap away, and "They asked for this copy" for anyone else. */
+export function TextToOther({ phone, setPhone, placeholder, picks, other, asked, setAsked, customer, label = "Text a different number instead (optional)" }: {
+  phone: string; setPhone: (v: string) => void; placeholder: string; picks: TextPicks; other: ReturnType<typeof otherNumber>;
+  asked: boolean; setAsked: (v: boolean) => void; customer: string; label?: string;
+}) {
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <div className="formgrid">
+        <label>{label}<input type="tel" value={phone} onChange={(e) => { setPhone(formatPhoneTyping(e.target.value)); setAsked(false); }} placeholder={placeholder} /></label>
+      </div>
+      {picks.contacts.length > 0 && (
+        <div className="row text-picks" style={{ gap: 6, flexWrap: "wrap", fontSize: 13 }}>
+          <span className="muted">Their contacts:</span>
+          {picks.contacts.map((k) => (
+            <button key={`${k.name}-${k.phone}`} type="button" className="btn sm" disabled={k.optedOut} onClick={() => { setPhone(formatPhone(k.phone)); setAsked(false); }}
+              title={k.optedOut ? `${k.name} replied STOP` : k.agreed ? `${k.name} agreed to texts` : picks.held ? `${k.name} hasn't agreed to texts: tick "They asked for this copy" if they did` : undefined}>
+              {k.name}{k.relation ? ` (${k.relation.toLowerCase()})` : ""} {formatPhone(k.phone)}{k.optedOut ? " · replied STOP" : k.agreed ? " · agreed" : ""}
+            </button>
+          ))}
+        </div>
+      )}
+      {other.needsAsk && (
+        <label className="check">
+          <input type="checkbox" checked={asked} onChange={(e) => setAsked(e.target.checked)} /> They asked for this copy at {formatPhone(phone)}
+          <span className="muted"> (kept on {customer}&apos;s record, with the date and your name: their asking is their agreement for this one text)</span>
+        </label>
+      )}
+    </div>
+  );
+}
+
 /**
  * Choose how to send: a text with the pay link (ticked whenever the customer can get one), email (to the customer, or
  * another address) and/or paper (print queue). Email is ticked when a text can't go, when they asked for both, or when
@@ -241,8 +285,10 @@ export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: 
   // Where it's emailed: the property's bill to email, else the customer's, else their email.
   const billEmail: string | null = cust.billEmail ?? cust.email ?? null;
   const pref: string[] = cust.delivery ?? [];
-  const canText = !!invoice.texting && !cust.textOptOut;
-  const textable = canText && !!cust.mobile;
+  // Their own STOP stops texts to their number; a different one (a relative who asked) can still be texted.
+  const canText = !!invoice.texting;
+  const textable = canText && !!cust.mobile && !cust.textOptOut;
+  const picks: TextPicks = cust.textPicks ?? { held: false, contacts: [] };
   const [text, setText] = useState(textable);
   const [email, setEmail] = useState(!!billEmail && (!textable || (pref.includes("email") && pref.includes("text")) || !!cust.copies?.length));
   // The bills printed for its work orders to hang on the door, and whether they come to this invoice's total.
@@ -250,20 +296,23 @@ export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: 
   const [left, setLeft] = useState(!!door?.matches);
   const [paper, setPaper] = useState(!door?.matches && (pref.includes("paper") || (!textable && !billEmail)));
   const [phone, setPhone] = useState("");
+  const [asked, setAsked] = useState(false);
+  const other = otherNumber(phone, cust.mobile, picks);
   const [to, setTo] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const resend = !!invoice.number;
-  const why = !invoice.texting ? "texting isn't connected (Settings → Integrations)" : cust.textOptOut ? "they replied STOP to texts" : null;
+  const why = !invoice.texting ? "texting isn't connected (Settings → Integrations)" : cust.textOptOut ? "they replied STOP: text a different number, or send it by email or paper" : null;
   return (
     <form className="card stack" onSubmit={async (e) => {
       e.preventDefault();
       const via = [text && "text", email && "email", paper && "paper", left && "door"].filter(Boolean) as string[];
       if (!via.length) return setError(door ? "Choose text, email, paper or left on the door" : "Choose text, email or paper");
+      if (text && other.needsAsk && !asked) return setError(`Tick "They asked for this copy" if they did. ${formatPhone(phone)} has no agreement to texts on file.`);
       setBusy(true); setError(null);
       try {
-        const r = await api<{ textError?: string | null }>(`/invoices/${invoice.id}/send`, { body: { via, textTo: text ? phone || undefined : undefined, emailTo: email ? to || undefined : undefined, message: message || undefined } });
+        const r = await api<{ textError?: string | null }>(`/invoices/${invoice.id}/send`, { body: { via, textTo: text ? phone || undefined : undefined, textAsked: text && other.needsAsk ? asked : undefined, emailTo: email ? to || undefined : undefined, message: message || undefined } });
         const went = [text && !r.textError && "texted", email && "emailed", paper && "added to the print queue", left && "marked as left on the door"].filter(Boolean);
         onDone(r.textError ? `${went.length ? `Sent (${went.join(" and ")}), but the` : "Sent, but the"} text didn't go: ${r.textError}` : `Sent: ${went.join(" and ")}.`);
       } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
@@ -271,11 +320,7 @@ export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: 
       <h2 style={{ fontSize: 16, margin: 0 }}>{resend ? "Send Again" : "Send Invoice"}</h2>
       {!resend && <p className="muted" style={{ margin: 0 }}>Sending gives the invoice its number.</p>}
       <label className="check"><input type="checkbox" checked={text} disabled={!canText} onChange={(e) => setText(e.target.checked)} /> Text the pay link to {cust.mobile ? formatPhone(cust.mobile) : <em>no mobile number on file</em>}{why && <span className="muted"> (not now: {why})</span>}</label>
-      {text && (
-        <div className="formgrid">
-          <label>Text a different number instead (optional)<input type="tel" value={phone} onChange={(e) => setPhone(formatPhoneTyping(e.target.value))} placeholder={cust.mobile ? formatPhone(cust.mobile) : "Mobile number"} /></label>
-        </div>
-      )}
+      {text && <TextToOther phone={phone} setPhone={setPhone} placeholder={cust.mobile ? formatPhone(cust.mobile) : "Mobile number"} picks={picks} other={other} asked={asked} setAsked={setAsked} customer={cust.name} />}
       <label className="check"><input type="checkbox" checked={email} onChange={(e) => setEmail(e.target.checked)} /> Email the PDF to {billEmail ?? <em>no email on file</em>}{cust.copies?.length ? `, copying ${cust.copies.map((c: any) => c.email).join(", ")}` : ""}</label>
       {email && (
         <div className="formgrid">

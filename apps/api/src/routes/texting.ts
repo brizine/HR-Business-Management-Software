@@ -413,6 +413,13 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post("/threads/open", async (req) => {
     const b = parse(z.object({ customerId: z.string().uuid().optional(), employeeId: z.string().uuid().optional(), phone: z.string().trim().max(30).optional() }), req.body);
     const { companyId } = req.user;
+    // One of a customer's contacts (a spouse, a tenant): their number, filed under the customer.
+    if (b.customerId && b.phone) {
+      const c = await customerInCompany(db, companyId, b.customerId);
+      const to = toE164(b.phone);
+      if (!to) throw new HttpError(400, "That isn't a mobile number that can get texts");
+      return { id: (await threadFor(companyId, to, { customerId: c.id })).id };
+    }
     if (b.customerId) {
       const c = await customerInCompany(db, companyId, b.customerId);
       const to = textNumberFor(c);
@@ -445,7 +452,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const held = await offersHeld(companyId);
     const record = await consentsFor(companyId, c.id, "text_offers", 10);
     const serviceHeld = await serviceTextsHeld(companyId);
-    const serviceRecord = await consentsFor(companyId, c.id, "text_service", 10);
+    const serviceRecord = await consentsFor(companyId, c.id, ["text_service", "text_copy"], 20);
     return {
       connected: !!cfg, number: textNumberFor(c), optedOut: c.textOptOutAt,
       // Offers by text: whether this customer agreed (and when), and the record of each time that changed. Shown for a
@@ -471,6 +478,13 @@ const routes: FastifyPluginAsync = async (app) => {
     const { companyId, sub } = req.user;
     const c = await customerInCompany(db, companyId, req.params.id);
     return setTextService(companyId, c.id, parse(z.object({ on: z.boolean() }), req.body).on, { source: "office", employeeId: sub });
+  });
+  /** The same for one of the customer's contacts (a spouse, say). */
+  app.put<{ Params: { id: string; contactId: string } }>("/customers/:id/contacts/:contactId/service", manager, async (req) => {
+    const { companyId, sub } = req.user;
+    const c = await customerInCompany(db, companyId, req.params.id);
+    const { setContactTextService } = await import("../lib/contactTexting");
+    return setContactTextService(companyId, { kind: "customer", id: req.params.contactId, parentId: c.id }, parse(z.object({ on: z.boolean() }), req.body).on, { source: "office", employeeId: sub });
   });
 
   app.post<{ Params: { id: string } }>("/customers/:id", manager, async (req) => {

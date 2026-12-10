@@ -71,14 +71,20 @@ const zip = z.string().trim().regex(/^\d{5}(-\d{4})?$/, "Enter a 5-digit ZIP").o
 const sqFt = z.number().nonnegative().max(50_000_000).nullable().optional();
 
 export const customerContactSchema = z.object({
+  /** Kept when the contact is saved again (their text agreement stays with them). Left out: a new contact. */
+  id: z.string().uuid().optional(),
   name: z.string().trim().min(1, "Enter the contact's name").max(120),
   /** e.g. "Spouse", "Property manager", "Accounts payable". */
   relation: optText(60),
   email: optEmail,
+  /** Their cell phone: the number texts go to. */
   phone: optPhone,
+  otherPhone: optPhone,
   /** Copied on invoices and estimates. */
   getsInvoices: z.boolean().default(false),
-});
+  /** Gets the customer's service notifications too (by text to their cell phone, else by email). */
+  notify: z.boolean().default(false),
+}).refine((k) => !k.notify || !!k.phone || !!k.email, { message: "Add a cell phone or an email for a contact who gets service notifications", path: ["notify"] });
 export type CustomerContactInput = z.infer<typeof customerContactSchema>;
 
 const customerFields = z.object({

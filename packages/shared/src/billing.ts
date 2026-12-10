@@ -325,6 +325,8 @@ export const sendInvoiceSchema = z.object({
   via: z.array(z.enum(INVOICE_SEND_VIA)).min(1, "Choose text, email or paper").max(4),
   /** Text this number instead of the customer's mobile. */
   textTo: z.preprocess((v) => (typeof v === "string" && !v.trim() ? null : v), z.string().trim().max(30).nullable()).optional(),
+  /** Someone asked for this copy by text at that number (a relative who called to pay, say): it goes on the record and may go. */
+  textAsked: z.boolean().optional(),
   /** Send the email to this address instead of the customer's (contacts marked "copy on invoices" still get it). */
   emailTo: z.string().trim().toLowerCase().email().max(254).optional().or(z.literal("").transform(() => undefined)),
   message: z.string().trim().max(2000).optional().transform((v) => v || undefined),

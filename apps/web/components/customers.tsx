@@ -101,13 +101,16 @@ export interface CustomerFormValue {
   title: string; county: string; discountPercent: string; termsDays: string; invoiceNotes: string;
 }
 
+/** A blank "other contact" for the forms. */
+export const NEW_CONTACT: CustomerContactInput = { name: "", relation: "", email: "", phone: "", otherPhone: "", getsInvoices: false, notify: false };
+
 export function customerFormValue(c?: any): CustomerFormValue {
   return {
     kind: c?.kind ?? "residential", firstName: blank(c?.firstName), lastName: blank(c?.lastName), companyName: blank(c?.companyName),
     email: blank(c?.email), billingEmail: blank(c?.billingEmail), phone: blank(c?.phone), altPhone: blank(c?.altPhone), billingStreet: blank(c?.billingStreet),
     billingCity: blank(c?.billingCity), billingState: c?.billingState ?? "OK", billingZip: blank(c?.billingZip), delivery: c?.delivery ?? defaultDelivery({}), preferredContact: c?.preferredContact ?? [],
     source: blank(c?.source), poRequired: !!c?.poRequired, notes: blank(c?.notes), status: c?.status === "lead" ? "lead" : "active",
-    tagIds: c?.tagIds ?? [], contacts: (c?.contacts ?? []).map((k: any) => ({ name: k.name, relation: k.relation ?? "", email: k.email ?? "", phone: k.phone ?? "", getsInvoices: !!k.getsInvoices })),
+    tagIds: c?.tagIds ?? [], contacts: (c?.contacts ?? []).map((k: any) => ({ id: k.id, name: k.name, relation: k.relation ?? "", email: k.email ?? "", phone: k.phone ?? "", otherPhone: k.otherPhone ?? "", getsInvoices: !!k.getsInvoices, notify: !!k.notify })),
     custom: c?.custom ?? {}, newRecord: !c, deliveryAuto: !c,
     taxExempt: !!c?.taxExempt, taxExemptNumber: blank(c?.taxExemptNumber), taxRate: c?.taxRate != null ? String(c.taxRate) : "",
     title: blank(c?.title), county: blank(c?.county), discountPercent: c?.discountPercent ? String(c.discountPercent) : "",
@@ -214,13 +217,15 @@ export function CustomerFields({ value, onChange, tags, showStatus }: { value: C
           <div key={i} className="formgrid contact-row">
             <label>Name<input value={k.name} required onChange={(e) => setContact(i, { name: e.target.value })} /></label>
             <label>Relation<input value={k.relation ?? ""} onChange={(e) => setContact(i, { relation: e.target.value })} placeholder="Spouse" /></label>
+            <label>Cell phone<input type="tel" value={k.phone ?? ""} onChange={(e) => setContact(i, { phone: formatPhoneTyping(e.target.value) })} /></label>
+            <label>Other phone<input type="tel" value={k.otherPhone ?? ""} onChange={(e) => setContact(i, { otherPhone: formatPhoneTyping(e.target.value) })} /></label>
             <label>Email<input type="email" value={k.email ?? ""} onChange={(e) => setContact(i, { email: e.target.value })} /></label>
-            <label>Phone<input type="tel" value={k.phone ?? ""} onChange={(e) => setContact(i, { phone: formatPhoneTyping(e.target.value) })} /></label>
             <label className="check"><input type="checkbox" checked={k.getsInvoices} onChange={(e) => setContact(i, { getsInvoices: e.target.checked })} /> Copy on invoices</label>
+            <label className="check" title="Reminders before a visit, On my way and the other service notifications the customer gets: by text to their cell phone (once they've agreed to texts), else by email"><input type="checkbox" checked={!!k.notify} onChange={(e) => setContact(i, { notify: e.target.checked })} /> Service notifications</label>
             <button type="button" className="btn" onClick={() => set({ contacts: value.contacts.filter((_, j) => j !== i) })}>Remove</button>
           </div>
         ))}
-        <button type="button" className="btn" onClick={() => set({ contacts: [...value.contacts, { name: "", relation: "", email: "", phone: "", getsInvoices: false }] })}>Add a contact</button>
+        <button type="button" className="btn" onClick={() => set({ contacts: [...value.contacts, NEW_CONTACT] })}>Add a contact</button>
       </fieldset>
       <CustomFieldInputs target="customer" values={value.custom} onChange={(custom) => set({ custom })} fresh={value.newRecord} />
     </div>

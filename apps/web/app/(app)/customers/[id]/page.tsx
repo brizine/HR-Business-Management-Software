@@ -15,7 +15,7 @@ import { Icon } from "@/components/icons";
 import { CustomerBilling } from "@/components/invoices";
 import { CreditForm } from "@/components/credits";
 import { CustomerLevelBilling } from "@/components/level-billing";
-import { CancelEffectsList, CancelForm, CustomerFields, PropertyFields, TagChips, TagPicker, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
+import { CancelEffectsList, CancelForm, CustomerFields, NEW_CONTACT, PropertyFields, TagChips, TagPicker, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { FieldInput, NewFieldModal, fieldsChanged, useCustomFields } from "@/components/custom-fields";
 import { CopyPhones, CustomerEmails, EmailComposer } from "@/components/customer-messages";
 import { NewEmailCard } from "@/components/email-replies";
@@ -30,6 +30,7 @@ import { CardExemptToggle } from "@/components/waitlist";
 import { CustomerForms } from "@/components/visit-forms";
 import { BringBackPicker } from "@/components/bring-back";
 import { AccountPanel, CallNotes, ReachButtons, CustomerNotesBox, InvoiceDefaultsBox, PaymentsAndCredits, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
+import { TextPerson, TextsAgreed } from "@/components/contact-texting";
 
 /**
  * A customer's page, laid out like Homeworks': Send, Create and More menus; tabs for details,
@@ -305,6 +306,7 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
   const save = useAction();
   const act = useAction();
   const fieldList = useCustomFields("customer");
+  const textingOn = !!useApi<{ connected: boolean }>("/texting/settings").data?.connected;
   const fields = fieldList.data ?? [];
   const [addingField, setAddingField] = useState(false);
   const [reason, setReason] = useState("");
@@ -377,7 +379,12 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
             {input("lastName", "Last name", { placeholder: "Last", autoComplete: "off" })}
           </div>
         ), { wide: !!editing })}
-        {item("Cell Phone", c.phone ? <a href={`tel:${c.phone}`}>{formatPhone(c.phone)}</a> : null, editing && phoneInput("phone", "Cell Phone"))}
+        {item("Cell Phone", c.phone ? (
+          <>
+            <a href={`tel:${c.phone}`}>{formatPhone(c.phone)}</a>
+            <div className="people-texts"><TextsAgreed who={person || c.name} at={c.textServiceAt} optedOut={c.textOptOutAt} cell={c.phone || c.altPhone} path={`/texting/customers/${c.id}/service`} onChanged={onSaved} /></div>
+          </>
+        ) : null, editing && phoneInput("phone", "Cell Phone"))}
         {item("Email", c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : null, editing && input("email", "Email", { type: "email", autoComplete: "off" }))}
         {/* Invoices, receipts and billing notices go here; blank: their email. A property can have its own (Property Info). */}
         {item("Bill to email", c.billingEmail ? <a href={`mailto:${c.billingEmail}`}>{c.billingEmail}</a> : c.email ? <span className="muted">Same as email</span> : null,
@@ -444,27 +451,36 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
                   <div key={i} className="cinfo-contact">
                     <input aria-label="Contact name" placeholder="Name" autoComplete="off" value={k.name} onChange={(e) => setContact({ name: e.target.value })} />
                     <input aria-label="Relation" placeholder="Relation (e.g. Spouse)" value={k.relation ?? ""} onChange={(e) => setContact({ relation: e.target.value })} />
+                    <input type="tel" aria-label="Contact cell phone" placeholder="Cell phone" autoComplete="off" value={k.phone ?? ""} onChange={(e) => setContact({ phone: formatPhoneTyping(e.target.value) })} />
+                    <input type="tel" aria-label="Contact other phone" placeholder="Other phone" autoComplete="off" value={k.otherPhone ?? ""} onChange={(e) => setContact({ otherPhone: formatPhoneTyping(e.target.value) })} />
                     <input type="email" aria-label="Contact email" placeholder="Email" autoComplete="off" value={k.email ?? ""} onChange={(e) => setContact({ email: e.target.value })} />
-                    <input type="tel" aria-label="Contact phone" placeholder="Phone" autoComplete="off" value={k.phone ?? ""} onChange={(e) => setContact({ phone: formatPhoneTyping(e.target.value) })} />
                     <label className="check"><input type="checkbox" checked={k.getsInvoices} onChange={(e) => setContact({ getsInvoices: e.target.checked })} /> Copy on invoices</label>
+                    <label className="check" title="Reminders before a visit, On my way and the other service notifications the customer gets: by text to their cell phone (once they've agreed to texts), else by email"><input type="checkbox" checked={!!k.notify} onChange={(e) => setContact({ notify: e.target.checked })} /> Service notifications</label>
                     <button type="button" className="btn" onClick={() => set({ contacts: editing.contacts.filter((_, j) => j !== i) })}>Remove</button>
                   </div>
                 );
               })}
-              <div><button type="button" className="btn" onClick={() => set({ contacts: [...editing.contacts, { name: "", relation: "", email: "", phone: "", getsInvoices: false }] })}>Add a contact</button></div>
+              <div><button type="button" className="btn" onClick={() => set({ contacts: [...editing.contacts, NEW_CONTACT] })}>Add a contact</button></div>
             </div>
           ) : c.contacts.length ? (
             <ul className="plain-list cinfo-contacts">
               {c.contacts.map((k: any) => (
-                <li key={k.id}>
+                <li key={k.id} data-contact={k.name}>
                   <strong>{k.name}</strong>{k.relation && <span className="muted"> · {k.relation}</span>}{k.getsInvoices && <span className="badge" style={{ marginLeft: 6 }}>gets invoices</span>}
-                  {(k.email || k.phone) && (
+                  {k.notify && <span className="badge ok" style={{ marginLeft: 6 }} title="Gets the customer's service notifications: by text to their cell phone once they've agreed to texts, else by email">Service notifications</span>}
+                  {(k.email || k.phone || k.otherPhone) && (
                     <div className="muted">
-                      {k.email && <a href={`mailto:${k.email}`}>{k.email}</a>}
-                      {k.email && k.phone && " · "}
-                      {k.phone && <a href={`tel:${k.phone}`}>{formatPhone(k.phone)}</a>}
+                      {[
+                        k.phone && <span key="c">Cell <a href={`tel:${k.phone}`}>{formatPhone(k.phone)}</a></span>,
+                        k.otherPhone && <span key="o">Other <a href={`tel:${k.otherPhone}`}>{formatPhone(k.otherPhone)}</a></span>,
+                        k.email && <a key="e" href={`mailto:${k.email}`}>{k.email}</a>,
+                      ].filter(Boolean).flatMap((x, i) => (i ? [" · ", x] : [x]))}
                     </div>
                   )}
+                  <div className="row people-texts">
+                    <TextsAgreed who={k.name} at={k.textServiceAt} optedOut={k.textOptOutAt} cell={k.phone} path={`/texting/customers/${c.id}/contacts/${k.id}/service`} onChanged={onSaved} />
+                    {textingOn && k.phone && !k.textOptOutAt && <TextPerson customerId={c.id} phone={k.phone} who={k.name} />}
+                  </div>
                 </li>
               ))}
             </ul>

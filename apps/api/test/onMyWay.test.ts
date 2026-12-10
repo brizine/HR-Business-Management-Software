@@ -211,7 +211,7 @@ describe("On my way", () => {
     clockAt("09:00");
     const r = await tap(s);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(r.body.told[0]).toMatch(/^Message sent to Sam Sage by email .* successfully\. Also the property's contacts: Tina Tenant \(tenant\) by text$/);
+    expect(r.body.told[0]).toMatch(/^Message sent to Sam Sage by email .* successfully\. Also their contacts: Tina Tenant \(tenant\) by text$/);
     expect(mails().filter((m) => m.to === email("sam"))).toHaveLength(1);
     expect(texts).toEqual([{ to: expect.stringMatching(/4055550133$/), body: "Tess from Way Co is on the way to 50 Tenant Trl, Norman, OK 73069. Reply STOP to opt out." }]);
     // Cal prefers a call, but a tenant at Cal's address still hears.
@@ -220,8 +220,20 @@ describe("On my way", () => {
     texts.length = 0;
     clockAt("09:05");
     const told = (await tap(c)).body.told;
-    expect(told[0]).toBe("Cal Cole prefers a phone call, so nothing was sent. Also the property's contacts: Ren Renter (tenant) by text");
+    expect(told[0]).toBe("Cal Cole prefers a phone call, so nothing was sent. Also their contacts: Ren Renter (tenant) by text");
     expect(texts.map((t) => t.to)).toEqual([expect.stringMatching(/4055550144$/)]);
+  });
+
+  it("the customer's own contact ticked for service notifications (a spouse) is told too, by text to their cell", async () => {
+    expect((await call("PUT", `/customers/${ID.sam}`, "office", { firstName: "Sam", lastName: "Sage", email: email("sam"),
+      contacts: [{ name: "Willa Sage", relation: "Spouse", phone: "(405) 555-0155", notify: true }, { name: "Accounts", email: email("acct") }] })).status).toBe(200);
+    const s = await stop("sam", ID.samHome, "Round 7");
+    texts.length = 0;
+    clockAt("09:10");
+    const told = (await tap(s)).body.told;
+    expect(told[0]).toMatch(/Also their contacts: Tina Tenant \(tenant\) by text; Willa Sage \(spouse\) by text$/);
+    expect(texts.map((t) => t.to).sort()).toEqual([expect.stringMatching(/4055550133$/), expect.stringMatching(/4055550155$/)].sort());
+    expect(texts.find((t) => t.to.endsWith("4055550155"))!.body).toBe("Tess from Way Co is on the way to 50 Tenant Trl, Norman, OK 73069. Reply STOP to opt out.");
   });
 
   it("turned off for the property or for the customer: nothing is sent to anyone, and the stop is still marked", async () => {
