@@ -87,7 +87,14 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
                 {inv.emailedAt && <li>Emailed {fmtDateTime(inv.emailedAt)} to {inv.emailedTo}</li>}
                 {inv.needsMailing && <li>Waiting to be printed and mailed (<Link href="/invoices?status=mail">To mail</Link>)</li>}
                 {inv.mailedAt && <li>Mailed {fmtDate(inv.mailedAt)}</li>}
-                {inv.number && !inv.emailedAt && !inv.needsMailing && !inv.mailedAt && <li className="muted">{inv.payments.some((p: any) => p.status === "completed") ? "Not mailed: it was paid before it went out." : "Numbered, not delivered."}</li>}
+                {inv.leftAtDoorOn && <li>Left on the door {fmtDate(inv.leftAtDoorOn)} (its bill was printed with the route sheets)</li>}
+                {inv.doorBills && !inv.leftAtDoorOn && (
+                  <li className={inv.doorBills.matches ? undefined : "warn-text"}>
+                    A bill was printed to leave on the door ({inv.doorBills.workOrders.map((w: any) => `${w.number}, ${formatMoney(w.cents)}`).join("; ")})
+                    {inv.doorBills.matches ? "." : `, but this invoice comes to ${formatMoney(inv.totalCents)}: mail it, or let them know.`}
+                  </li>
+                )}
+                {inv.number && !inv.emailedAt && !inv.needsMailing && !inv.mailedAt && !inv.leftAtDoorOn && <li className="muted">{inv.payments.some((p: any) => p.status === "completed") ? "Not mailed: it was paid before it went out." : "Numbered, not delivered."}</li>}
                 {inv.onlinePayments && inv.number && inv.status !== "void" && inv.status !== "paid" && (
                   inv.payLink
                     ? <li className="row" style={{ gap: 8 }}>Pay link works until {fmtDate(inv.payLink.expiresAt)} <CopyButton text={inv.payLink.url} label="Copy pay link" /></li>

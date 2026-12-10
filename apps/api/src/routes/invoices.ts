@@ -184,6 +184,11 @@ export async function sendInvoice(companyId: string, invoiceId: string, body: { 
     await db.update(invoices).set({ emailedAt: new Date(), emailedTo: [to, ...copies].join(", ") }).where(eq(invoices.id, inv.id));
   }
   if (body.via.includes("paper")) await db.update(invoices).set({ needsMailing: true }).where(eq(invoices.id, inv.id));
+  // Its bill was left on the door at the service: delivered then (the day its door bill was for), so nothing to mail.
+  if (body.via.includes("door")) {
+    const { doorDelivered } = await import("../lib/doorBills");
+    await db.update(invoices).set({ leftAtDoorOn: (await doorDelivered(companyId, inv.id))?.on ?? (await companyToday(companyId)) }).where(eq(invoices.id, inv.id));
+  }
   // The invoice text chosen in Resources → Templates (Crewdesk's own unless another was picked). A text that doesn't go is reported back.
   let textError: string | null = null;
   if (wantsText) {
@@ -454,6 +459,8 @@ const routes: FastifyPluginAsync = async (app) => {
       availableCreditCents: inv.status === "sent" || inv.status === "partial" ? openCredits.filter((c) => !c.propertyId || c.propertyId === inv.propertyId).reduce((sum, c) => sum + c.leftCents, 0) : 0,
       openCredits: inv.status === "sent" || inv.status === "partial" ? openCredits.filter((c) => !c.propertyId || c.propertyId === inv.propertyId).map((c) => ({ id: c.id, number: c.number, description: c.description, leftCents: c.leftCents })) : [],
       payLink: payLinkFor(inv), onlinePayments: !!(await stripeConfig(companyId)),
+      // The bills printed for its work orders to leave on the door, and whether they come to this invoice's total.
+      doorBills: await (await import("../lib/doorBills")).doorBillsOnInvoice(companyId, inv.id),
       // billEmail: where this invoice is emailed (its property's bill to email, else the customer's, else their email).
       customer: { id: cust.id, number: cust.number, name: customerName(cust), email: cust.email, billEmail: billToEmail(cust, prop), delivery: cust.delivery, poRequired: cust.poRequired, status: cust.status,
         billTo: billToLines(cust, prop), copies, mobile: textNumberFor(cust), textOptOut: !!cust.textOptOutAt },

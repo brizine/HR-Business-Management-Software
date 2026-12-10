@@ -1,6 +1,6 @@
 "use client";
 import { use, useEffect, useState } from "react";
-import type { ServiceSummary } from "@crewdesk/shared";
+import { formatMoney, type ServiceSummary } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
 import { PortalFrame } from "@/components/portal";
 import { ServiceSummaryView } from "@/components/service-summary";
@@ -21,6 +21,25 @@ export default function ServiceSummaryPage({ params }: { params: Promise<{ token
     <PortalFrame company={company} question="Questions about your service?">
       {error && <div className="pt-card" role="alert"><h1 className="pt-h2">This page isn&apos;t available</h1><p className="pt-note">{error}</p></div>}
       {!data && !error && <p className="pt-note">Loading…</p>}
+      {data?.bill && (
+        <div className="pt-card pt-bill" data-service-bill>
+          <h2 className="pt-h2" style={{ marginTop: 0 }}>Your bill: invoice {data.bill.number}</h2>
+          {data.bill.dueCents > 0 ? (
+            <>
+              <p className="pt-note">Still to pay: <strong>{formatMoney(data.bill.dueCents)}</strong></p>
+              {data.bill.payUrl
+                ? <a className="pt-btn" href={data.bill.payUrl}>Pay {formatMoney(data.bill.dueCents)} online</a>
+                : <p className="pt-note">Pay by check with the stub on your bill, or call us to pay by card.</p>}
+            </>
+          ) : <p className="pt-note">Paid. Thank you!</p>}
+        </div>
+      )}
+      {data?.billPending && (
+        <div className="pt-card pt-bill" data-service-bill>
+          <h2 className="pt-h2" style={{ marginTop: 0 }}>Your bill</h2>
+          <p className="pt-note">It isn&apos;t ready to pay online yet. Check back here later, or pay by check with the stub on the bill we left at your door.</p>
+        </div>
+      )}
       {data && <ServiceSummaryView data={data} heading="Your service is complete" photoSrc={(id) => `${API_URL}/public/service/${token}/photos/${id}`} />}
     </PortalFrame>
   );

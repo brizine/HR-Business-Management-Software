@@ -1349,7 +1349,9 @@ billing; admins change prices).
   type another number. **Email** sends the PDF to the invoice's **bill to email** (its property's, else the customer's,
   else their email), or another address you type, and to any contacts marked "copy on invoices" (replies go to the company email in Company Info); it starts ticked when a text
   can't go, when the customer is set to get both, or when contacts get copies. **Paper** adds it to the **To mail**
-  list; it starts ticked when the customer is set to paper or nothing else can go. Tick any mix. The text's wording
+  list; it starts ticked when the customer is set to paper or nothing else can go. **Left on the door** shows when a
+  door hanger bill was printed for its work orders with the route sheets (see Route sheets): ticked in place of Paper
+  when that bill matches the invoice, it marks the invoice as delivered and nothing is mailed. Tick any mix. The text's wording
   is the invoice text in Resources → Templates (Crewdesk's own unless you pick another); if the text doesn't go, the
   invoice still counts as sent and the page says why. **Send again** re-sends a corrected or lost invoice.
 - **Paper invoices:** Billing → Invoices → **To mail** lists what's waiting, in ZIP order. **Print selected (PDF)**
@@ -3233,6 +3235,27 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   - every **note**: notes for the tech (those in effect that day), the work order's notes, access notes, the gate
     code, pets and the property's notes.
   Skipped work orders are left off. A tech only ever gets their own sheet.
+- **Door hanger bills:** for customers you can't send a bill to (no cell phone to text and no email address), the
+  **Route sheets** box lists **Door hanger bills**: the bill for each of their stops that day, to leave on the door.
+  Each prints right after its tech's route sheet, in stop order, so the tech takes the stack and hangs them as they go.
+  - **Who gets one:** a stop whose bill-to customer has no cell phone that can get texts and no email address, and
+    who lives at the property (no billing address of their own, or that same address). Under the list, **other
+    stops with no cell phone or email** says who doesn't get one and why: their bills go to an address elsewhere (so
+    they're mailed there), they have a **prepayment** that pays it, or **autopay** charges their card or bank account.
+  - **What it shows:** your invoice layout (Resources → Templates → Invoice Layout), with the **work order number**
+    where the invoice number goes, since the invoice isn't made until after the service. It comes to exactly what
+    that invoice will: the same lines, wording, discount and tax. It shows what they owe from before when your layout
+    shows a previous balance, the due date from their terms, and the tear-off stub to send back with a check. When
+    online payments are connected, the stub's **QR code** opens that service's page: what was done and, once the
+    invoice is sent, a **Pay online** button.
+  - **Ticked to start:** every bill not printed yet. One already printed shows when, and starts unticked, so printing
+    the sheets again doesn't print it twice (tick it to reprint). A bill prints only with its tech's sheet.
+  - **One at a time:** a work order's page has **Print door bill** (before it's completed and invoiced), for any
+    customer.
+  - **Afterwards:** when that work order's invoice is sent, it counts as delivered at the door: the auto-send
+    schedule marks it **Left on the door** instead of adding it to **To mail**, and the **Send** box ticks **Left on
+    the door** in place of Paper. That's only when the bill printed matches the invoice: if the work changed after
+    printing (a service added on site), the invoice page says so, and it's mailed as before.
 - **Before heading out (phone app):** **My work orders → My route sheet** shows the same sheet for **Today** or
   **Tomorrow**, so a tech can read every stop's notes before the day starts. Tap an address for directions, or a
   phone number to call.

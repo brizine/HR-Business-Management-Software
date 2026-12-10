@@ -2,7 +2,9 @@ import { randomBytes } from "node:crypto";
 import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { SUMMARY_PHOTO_LABELS, SUMMARY_PHOTO_TYPES, formatAddress, treatedAreaLabel, visitMessageOptions, type ServiceSummary, type VisitMessageOptions } from "@crewdesk/shared";
 import { db } from "../db";
-import { applicationRecordProducts, applicationRecords, companies, employees, properties, visitFiles, visitLines, visits } from "../db/schema";
+import { applicationRecordProducts, applicationRecords, companies, employees, invoices, properties, visitFiles, visitLines, visits } from "../db/schema";
+import { paperPayUrl } from "./invoices";
+import { stripeConfig } from "./stripe";
 import { WEB_URL } from "./channels";
 import { localDate } from "./tz";
 
@@ -34,10 +36,19 @@ export const summaryUrl = (token: string) => `${WEB_URL}/service/${token}`;
 export async function summaryLinkFor(v: { id: string; status: string; summaryToken: string | null }): Promise<string | null> {
   if (v.status !== "completed") return null;
   if (v.summaryToken) return summaryUrl(v.summaryToken);
-  // Two messages at once: whichever wrote first wins, and both use that one.
-  await db.update(visits).set({ summaryToken: randomBytes(12).toString("base64url") }).where(and(eq(visits.id, v.id), isNull(visits.summaryToken)));
-  const [row] = await db.select({ t: visits.summaryToken }).from(visits).where(eq(visits.id, v.id));
-  return row?.t ? summaryUrl(row.t) : null;
+  const t = await summaryTokenFor(v.id);
+  return t ? summaryUrl(t) : null;
+}
+
+/**
+ * A work order's summary link code, made now if it has none: also before the work is done, for the QR code on a
+ * bill printed to leave on the door (the page shows the service once it's finished).
+ */
+export async function summaryTokenFor(visitId: string): Promise<string | null> {
+  // Two at once: whichever wrote first wins, and both use that one.
+  await db.update(visits).set({ summaryToken: randomBytes(12).toString("base64url") }).where(and(eq(visits.id, visitId), isNull(visits.summaryToken)));
+  const [row] = await db.select({ t: visits.summaryToken }).from(visits).where(eq(visits.id, visitId));
+  return row?.t ?? null;
 }
 
 /** The finished work order a summary link opens. Null for a link that isn't one, or one whose work order isn't completed (any more). */
@@ -51,7 +62,22 @@ async function visitByToken(token: string) {
 /** The summary a link opens (no sign-in: the link's own code is the key). */
 export async function serviceSummary(token: string): Promise<ServiceSummary | null> {
   const v = await visitByToken(token);
-  return v ? summaryOf(v) : null;
+  const s = v ? await summaryOf(v) : null;
+  return s && v ? { ...s, ...(await billOf(v)) } : null;
+}
+
+/**
+ * The bill for a finished service, for its page: once its invoice is sent, what's still owed and a link to pay it
+ * (the invoice's own pay page). Before that, only that it's coming, when a bill was left on the door for it.
+ */
+async function billOf(v: typeof visits.$inferSelect): Promise<Pick<ServiceSummary, "bill" | "billPending">> {
+  const [inv] = v.invoiceId ? await db.select().from(invoices).where(eq(invoices.id, v.invoiceId)) : [];
+  if (inv && inv.number != null && inv.status !== "draft" && inv.status !== "void") {
+    const dueCents = Math.max(0, inv.totalCents - inv.paidCents - inv.creditedCents);
+    const payUrl = dueCents > 0 && (await stripeConfig(v.companyId)) ? await paperPayUrl(inv) : null;
+    return { bill: { number: inv.number, dueCents, payUrl } };
+  }
+  return v.doorBillPrintedAt ? { billPending: true } : {};
 }
 
 /** The same summary for a finished work order, for the portal (which has already checked the customer may see it). */

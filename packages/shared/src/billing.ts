@@ -313,12 +313,16 @@ export function invoiceTotals(lines: { quantity: number; unitPriceCents: number;
 
 export const lineAmount = (l: { quantity: number; unitPriceCents: number }) => Math.round(l.quantity * l.unitPriceCents);
 
-/** How an invoice can go: a text with the pay link, an email with the PDF and pay link, or paper (the print queue). */
-export const INVOICE_SEND_VIA = ["text", "email", "paper"] as const;
+/**
+ * How an invoice can go: a text with the pay link, an email with the PDF and pay link, paper (the print queue), or
+ * "door": its bill was already left on the customer's door at the service (printed with the route sheets), so it
+ * counts as delivered and isn't mailed.
+ */
+export const INVOICE_SEND_VIA = ["text", "email", "paper", "door"] as const;
 export type InvoiceSendVia = (typeof INVOICE_SEND_VIA)[number];
 export const sendInvoiceSchema = z.object({
   /** How to deliver it this time (the Send box ticks text when the customer can get texts). */
-  via: z.array(z.enum(INVOICE_SEND_VIA)).min(1, "Choose text, email or paper").max(3),
+  via: z.array(z.enum(INVOICE_SEND_VIA)).min(1, "Choose text, email or paper").max(4),
   /** Text this number instead of the customer's mobile. */
   textTo: z.preprocess((v) => (typeof v === "string" && !v.trim() ? null : v), z.string().trim().max(30).nullable()).optional(),
   /** Send the email to this address instead of the customer's (contacts marked "copy on invoices" still get it). */

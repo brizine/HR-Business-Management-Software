@@ -19,6 +19,7 @@ import { useAuth } from "@/lib/auth";
 import { CustomFacts, CustomFieldsCard } from "@/components/custom-fields";
 import { SeriesBox, type SeriesInfo } from "@/components/visit-series";
 import { BringBackPicker } from "@/components/bring-back";
+import { openPdfTab } from "@/components/route-sheets";
 
 type Detail = Visit & Omit<VisitExtras, "id" | "number" | "status" | "startedAt" | "completedAt"> & {
   seriesLeft: number; series: SeriesInfo | null; today: string; canManage: boolean; isCrew: boolean;
@@ -59,6 +60,10 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
         {v.canManage && !editing && !gone && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
         {v.canManage && v.status === "cancelled" && !v.cancelled?.with && <button className="btn primary" onClick={() => setBringing(!bringing)}>Bring back…</button>}
         {v.canManage && held && !v.held?.paused && <button className="btn primary" disabled={act.busy} onClick={unhold}>Put on the waiting list</button>}
+        {canInvoice && v.status !== "completed" && (
+          <button className="btn" disabled={act.busy} title="This work order's bill, to leave on the customer's door (for a customer with no cell phone or email). When its invoice is sent, it counts as delivered and isn't mailed."
+            onClick={() => act.run(() => openPdfTab(`/visits/${v.id}/door-bill.pdf`, `door-bill-${visitNumber(v.number)}.pdf`, "Couldn't make the bill"))}>Print door bill</button>
+        )}
         {canInvoice && (
           <button className="btn primary" disabled={act.busy} onClick={() => act.run(async () => { const r = await api<{ invoiceId: string }>(`/visits/${v.id}/invoice`, { method: "POST" }); router.push(`/invoices/${r.invoiceId}`); })}>Create invoice</button>
         )}

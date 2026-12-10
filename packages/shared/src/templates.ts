@@ -525,4 +525,11 @@ export interface ServiceSummary {
   next: { date: string; title: string } | null;
   /** The photos a customer may see: the ones labelled Before, After or Proof of service, when the office shows photos. */
   photos: { id: string; label: "before" | "after" | "proof"; caption: string | null }[];
+  /**
+   * Its bill, on the page a link or the QR code on a bill left at the door opens: what's still owed and the link to pay
+   * it online (none when online payments aren't set up, or nothing is owed).
+   */
+  bill?: { number: number; dueCents: number; payUrl: string | null } | null;
+  /** A bill was left on the door for it, but the invoice hasn't been sent yet: it can be paid here once it is. */
+  billPending?: boolean;
 }

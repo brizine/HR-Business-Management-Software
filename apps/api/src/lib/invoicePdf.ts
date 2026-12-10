@@ -41,6 +41,11 @@ export interface PdfInvoice {
   serviceDates?: string[];
   /** The custom fields the layout shows as details: "cf:<field id>" to its value, in words. */
   fields?: Record<string, string>;
+  /**
+   * Shown in place of the invoice number while there's none (a bill printed before its invoice is made: "Work order",
+   * "WO-1234").
+   */
+  reference?: { label: string; value: string };
   /** The layout it prints in (Crewdesk's own when there's none). */
   layout?: InvoiceLayout;
   /** What the fill-ins in the footer and text blocks become. */
@@ -161,7 +166,7 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
   const termsOwnLine = lay.header.details.some((d) => d.key === "terms" && d.show);
   const detail = (key: string): string | null => {
     switch (key) {
-      case "number": return inv.number != null ? String(inv.number) : "Draft";
+      case "number": return inv.number != null ? String(inv.number) : inv.reference?.value ?? "Draft";
       case "date": return usDate(inv.issueDate);
       case "due": return termsOwnLine ? usDate(inv.dueDate) : `${usDate(inv.dueDate)} (${termsLabel(inv.termsDays)})`;
       case "terms": return termsLabel(inv.termsDays);
@@ -175,7 +180,7 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
   for (const d of lay.header.details) {
     const v = d.show ? detail(d.key) : null;
     if (v == null) continue;
-    pen.text(d.label, R - 120, fy, { size: z(9), color: MUTED, right: true });
+    pen.text(d.key === "number" && inv.number == null && inv.reference ? inv.reference.label : d.label, R - 120, fy, { size: z(9), color: MUTED, right: true });
     pen.text(fit(v, reg, z(9), 114), R, fy, { size: z(9), right: true });
     fy += z(12);
   }
@@ -261,7 +266,7 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
         const rows = wrap(l.description, reg, z(9.5), descWidth);
         if (ty + rows.length * step > limit) {
           nextPage();
-          pen.text(`${sentence(lay.header.title)} ${inv.number ?? "(draft)"} continued`, L, ty, { size: z(9), color: MUTED }); ty += z(18); header();
+          pen.text(`${sentence(lay.header.title)} ${inv.number ?? inv.reference?.value ?? "(draft)"} continued`, L, ty, { size: z(9), color: MUTED }); ty += z(18); header();
         }
         if (lay.table.stripes && i % 2 === 1) page.drawRectangle({ x: L - 4, y: H - (ty + rows.length * step + 1), width: R - L + 8, height: rows.length * step + 4, color: STRIPE });
         if (dateCol && l.serviceDate) pen.text(usDate(l.serviceDate), L, ty, { size: z(9.5) });
@@ -388,7 +393,7 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
   const row = (label: string, v: string, strong = false) => { sp.text(label, sx, ry, { size: 9, color: MUTED }); sp.text(v, R, ry, { size: strong ? 12 : 10, bold: strong, right: true }); ry += strong ? 18 : 14; };
   row("Customer", inv.customerName);
   row("Customer #", String(inv.customerNumber));
-  row("Invoice #", inv.number != null ? String(inv.number) : "Draft");
+  row(inv.number == null && inv.reference ? inv.reference.label : "Invoice #", inv.number != null ? String(inv.number) : inv.reference?.value ?? "Draft");
   row("Due date", usDate(inv.dueDate));
   row("Amount due", formatMoney(toPay), true);
   if (lay.stub.enclosed) {

@@ -2257,6 +2257,8 @@ export const invoices = pgTable(
     payFailHandledAt: timestamp("pay_fail_handled_at", { withTimezone: true }),
     payFailHandledById: uuid("pay_fail_handled_by_id").references(() => employees.id, { onDelete: "set null" }),
     mailedAt: timestamp("mailed_at", { withTimezone: true }),
+    /** Delivered as the bill left on the customer's door at the service (printed with the route sheets), so it isn't mailed. */
+    leftAtDoorOn: date("left_at_door_on"),
     /** For the online pay link (Phase 1 portal). */
     payToken: text("pay_token"),
     /** The pay link stops working after this (30 days from the last send); signing in to the portal still works. */
@@ -3005,6 +3007,9 @@ export const visits = pgTable(
     completionNotes: text("completion_notes"),
     /** The link to its service summary page (no sign-in), made the first time a message needs it. */
     summaryToken: text("summary_token").unique(),
+    /** Its bill was printed to hang on the door (with the route sheets, for a customer with no cell phone or email), and what it came to. */
+    doorBillPrintedAt: timestamp("door_bill_printed_at", { withTimezone: true }),
+    doorBillCents: integer("door_bill_cents"),
     seriesId: uuid("series_id"),
     /** From crm_tags (the company's one tag list). */
     tagIds: uuid("tag_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),

@@ -15,6 +15,7 @@ import { localParts } from "./tz";
 import { hasBillableSql } from "./levelBilling";
 import { HttpError } from "./errors";
 import { randomToken } from "./crypto";
+import { doorDelivered } from "./doorBills";
 
 /**
  * Billing jobs the scheduler runs: late fees (each step once, the day it comes due) and
@@ -199,7 +200,10 @@ async function sendFor(companyId: string, due: (typeof customers.$inferSelect)[]
     // can't go and they have an email), paper otherwise.
     const text = c.delivery.includes("text") && texting && !c.textOptOutAt && !!textNumberFor(c) && !(held && !c.textServiceAt);
     const email = !!billToEmail(c, inv.propertyId ? propEmail.get(inv.propertyId) : null) && (c.delivery.includes("email") || (c.delivery.includes("text") && !text && !c.delivery.includes("paper")));
-    const via = [...(text ? ["text" as const] : []), ...(email ? ["email" as const] : []), ...(c.delivery.includes("paper") || (!email && !text) ? ["paper" as const] : [])];
+    // Paper it would have been, but its bill was already left on the door at the service: that's its paper copy.
+    const paper = c.delivery.includes("paper") || (!email && !text);
+    const door = paper && !!(await doorDelivered(companyId, inv.id));
+    const via = [...(text ? ["text" as const] : []), ...(email ? ["email" as const] : []), ...(door ? ["door" as const] : paper ? ["paper" as const] : [])];
     try {
       const r = await sendInvoice(companyId, inv.id, { via }, null, { auto: true });
       if (r.textError) untexted.push(`${customerName(c)} (invoice ${r.number}): ${r.textError}`);

@@ -233,7 +233,8 @@ export function InvoiceFields({ value, onChange, lockCustomer, fresh }: { value:
 /**
  * Choose how to send: a text with the pay link (ticked whenever the customer can get one), email (to the customer, or
  * another address) and/or paper (print queue). Email is ticked when a text can't go, when they asked for both, or when
- * contacts get copies; paper when they asked for it or nothing else can go.
+ * contacts get copies; paper when they asked for it or nothing else can go. When its bill was already left on the door
+ * (printed with the route sheets, for the same amount), "Left on the door" is ticked instead of paper.
  */
 export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: (msg?: string) => void; onClose: () => void }) {
   const cust = invoice.customer;
@@ -244,7 +245,10 @@ export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: 
   const textable = canText && !!cust.mobile;
   const [text, setText] = useState(textable);
   const [email, setEmail] = useState(!!billEmail && (!textable || (pref.includes("email") && pref.includes("text")) || !!cust.copies?.length));
-  const [paper, setPaper] = useState(pref.includes("paper") || (!textable && !billEmail));
+  // The bills printed for its work orders to hang on the door, and whether they come to this invoice's total.
+  const door: { matches: boolean; workOrders: { number: string; printedAt: string; cents: number }[] } | null = invoice.doorBills ?? null;
+  const [left, setLeft] = useState(!!door?.matches);
+  const [paper, setPaper] = useState(!door?.matches && (pref.includes("paper") || (!textable && !billEmail)));
   const [phone, setPhone] = useState("");
   const [to, setTo] = useState("");
   const [message, setMessage] = useState("");
@@ -255,12 +259,12 @@ export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: 
   return (
     <form className="card stack" onSubmit={async (e) => {
       e.preventDefault();
-      const via = [text && "text", email && "email", paper && "paper"].filter(Boolean) as string[];
-      if (!via.length) return setError("Choose text, email or paper");
+      const via = [text && "text", email && "email", paper && "paper", left && "door"].filter(Boolean) as string[];
+      if (!via.length) return setError(door ? "Choose text, email, paper or left on the door" : "Choose text, email or paper");
       setBusy(true); setError(null);
       try {
         const r = await api<{ textError?: string | null }>(`/invoices/${invoice.id}/send`, { body: { via, textTo: text ? phone || undefined : undefined, emailTo: email ? to || undefined : undefined, message: message || undefined } });
-        const went = [text && !r.textError && "texted", email && "emailed", paper && "added to the print queue"].filter(Boolean);
+        const went = [text && !r.textError && "texted", email && "emailed", paper && "added to the print queue", left && "marked as left on the door"].filter(Boolean);
         onDone(r.textError ? `${went.length ? `Sent (${went.join(" and ")}), but the` : "Sent, but the"} text didn't go: ${r.textError}` : `Sent: ${went.join(" and ")}.`);
       } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
     }}>
@@ -280,6 +284,13 @@ export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: 
         </div>
       )}
       <label className="check"><input type="checkbox" checked={paper} onChange={(e) => setPaper(e.target.checked)} /> Paper: add it to the print queue to mail</label>
+      {door && (
+        <label className="check">
+          <input type="checkbox" checked={left} onChange={(e) => setLeft(e.target.checked)} /> Left on the door: its bill was printed with the route sheets
+          {" "}({door.workOrders.map((w) => `${w.number} on ${fmtDate(w.printedAt)}`).join(", ")}), so it isn&apos;t mailed
+          {!door.matches && <span className="warn-text"> (that bill came to {formatMoney(door.workOrders.reduce((s, w) => s + w.cents, 0))}, not this invoice&apos;s {formatMoney(invoice.totalCents)}: mail this one)</span>}
+        </label>
+      )}
       <ErrorBox error={error} />
       <div className="row"><button className="btn primary" disabled={busy}>{resend ? "Send again" : "Send"}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
     </form>

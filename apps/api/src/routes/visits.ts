@@ -27,6 +27,7 @@ import { crewNotes, notesForVisits, officeNotes, packageServices } from "../lib/
 import { routeSheets, techsWithWork } from "../lib/routeSheets";
 import { plannedStops, withArrivals } from "../lib/routePlan";
 import { routeSheetPdf } from "../lib/routeSheetPdf";
+import { doorBillFor, doorBillPages, doorBillsFor } from "../lib/doorBills";
 import { addDays, billingSettings } from "../lib/invoices";
 import { fieldsFor, jobSources, newRecordCustom, updatedCustom } from "../lib/customFields";
 import { companyToday } from "../lib/payRates";
@@ -295,6 +296,52 @@ export async function payersFor(companyId: string, rows: Visit[]): Promise<Map<s
 }
 
 /**
+ * What invoicing these work orders would make, worked out without making it: one invoice per payer and property, with
+ * each work order's line items (the ones its level billing agreement doesn't cover), worded as invoices word them, and
+ * the totals with the payer's own discount. Invoicing uses it, and so does the bill printed to hang on the door before
+ * the service (so the bill and the invoice made afterwards come to the same). `billable`: the work orders that have
+ * something left to invoice.
+ */
+export async function plannedInvoices(companyId: string, rows: Visit[], o: { each?: boolean } = {}) {
+  const ids = rows.map((v) => v.id);
+  // On level billing, the lines its agreement covers are billed by the agreement's monthly invoices, not here.
+  const levels = await agreementsById(rows.map((v) => (v.billing === "level" ? v.levelAgreementId : null)));
+  const lines = ids.length ? (await db.select({ l: visitLines, account: serviceTypes.incomeAccountCode, name: serviceTypes.name, invoiceText: serviceTypes.invoiceDescription }).from(visitLines).leftJoin(serviceTypes, eq(serviceTypes.id, visitLines.serviceTypeId))
+    .where(inArray(visitLines.visitId, ids)).orderBy(asc(visitLines.sortOrder)))
+    .filter((x) => !isCovered(rows.find((v) => v.id === x.l.visitId)!, x.l, levels)) : [];
+  const billable = new Set(lines.map((x) => x.l.visitId));
+  // The names of the company's own size fields, for a line's "(side yard only)" note.
+  const sizeNames = lines.some((x) => x.l.lawnArea.startsWith("cf:")) ? areaNames(await fieldsFor(companyId, "property")) : null;
+  const payers = await payersFor(companyId, rows);
+  const groups = new Map<string, Visit[]>();
+  for (const v of [...rows].filter((r) => billable.has(r.id)).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""))) {
+    // `each`: a bill for each work order on its own (a door bill), not one for all of a payer's at a property.
+    const key = o.each ? v.id : `${payers.get(v.id)}:${v.propertyId ?? ""}`;
+    groups.set(key, [...(groups.get(key) ?? []), v]);
+  }
+  const payerRows = new Map((payers.size ? await db.select().from(customers).where(inArray(customers.id, [...new Set(payers.values())])) : []).map((c) => [c.id, c]));
+  // A line still carrying the service's plain name (with its "back lawn only" note, if any) gets the service's invoice
+  // description with the same note; one that was reworded keeps its words.
+  const worded = (l: typeof visitLines.$inferSelect, name: string | null, invoiceText: string | null) =>
+    (invoiceText?.trim() && name && [name.trim(), withAreaNote(name.trim(), l, sizeNames)].includes(l.description.trim()) ? withAreaNote(invoiceText.trim(), l, sizeNames) : l.description);
+  const planned = [...groups.values()].map((group) => {
+    // Each line carries its work order's date (the invoice's Service Date column).
+    const items = group.flatMap((v) => lines.filter((x) => x.l.visitId === v.id).map(({ l, account, name, invoiceText }) => ({
+      serviceTypeId: l.serviceTypeId, description: worded(l, name, invoiceText), serviceDate: serviceDay(v),
+      quantity: l.quantity, unitPriceCents: l.unitPriceCents, incomeAccountCode: account ?? "4000", taxRate: l.taxRate, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt,
+    })));
+    const payerId = payers.get(group[0].id)!;
+    const payer = payerRows.get(payerId);
+    // The customer's own defaults (discount %, days to pay, notes on invoices), else the company's.
+    const pct = payer?.discountPercent ?? 0;
+    const totals = invoiceTotals(items, pct > 0 ? "percent" : "none", pct);
+    const woNote = `Work order${group.length > 1 ? "s" : ""} ${group.map((v) => visitNumber(v.number)).join(", ")}`;
+    return { visits: group, items, payerId, payer, pct, totals, woNote, notes: payer?.invoiceNotes ? `${woNote}\n${payer.invoiceNotes}`.slice(0, 2000) : woNote };
+  });
+  return { planned, billable };
+}
+
+/**
  * Draft invoices for finished work orders: one per payer and property (the auto-send schedule uses this too, with no
  * `sub`). The payer is the property's bill-to on the service date (see payersFor); `billedTo` names them when that
  * isn't the work order's own customer.
@@ -311,49 +358,21 @@ export async function invoiceVisitsFor(companyId: string, sub: string | null, id
     if (v.billing === "none") throw new HttpError(400, `${visitNumber(v.number)} is set to "Don't invoice"`);
     if (v.invoiceId && live.some((x) => x.id === v.invoiceId)) throw new HttpError(400, `${visitNumber(v.number)} is already on an invoice`);
   }
-  // On level billing, the lines its agreement covers are billed by the agreement's monthly invoices, not here.
-  const levels = await agreementsById(rows.map((v) => (v.billing === "level" ? v.levelAgreementId : null)));
-  const lines = (await db.select({ l: visitLines, account: serviceTypes.incomeAccountCode, name: serviceTypes.name, invoiceText: serviceTypes.invoiceDescription }).from(visitLines).leftJoin(serviceTypes, eq(serviceTypes.id, visitLines.serviceTypeId))
-    .where(inArray(visitLines.visitId, ids)).orderBy(asc(visitLines.sortOrder)))
-    .filter((x) => !isCovered(rows.find((v) => v.id === x.l.visitId)!, x.l, levels));
+  const { planned, billable } = await plannedInvoices(companyId, rows);
   for (const v of rows) {
-    if (!lines.some((x) => x.l.visitId === v.id)) {
+    if (!billable.has(v.id)) {
       throw new HttpError(400, v.billing === "level" ? `${visitNumber(v.number)}'s services are all billed by its level billing agreement` : `${visitNumber(v.number)} has no line items to invoice`);
     }
   }
-  // The names of the company's own size fields, for a line's "(side yard only)" note.
-  const sizeNames = lines.some((x) => x.l.lawnArea.startsWith("cf:")) ? areaNames(await fieldsFor(companyId, "property")) : null;
   const today = await companyToday(companyId);
   const settings = await billingSettings(companyId);
-  const payers = await payersFor(companyId, rows);
-  const groups = new Map<string, Visit[]>();
-  for (const v of [...rows].sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""))) {
-    const key = `${payers.get(v.id)}:${v.propertyId ?? ""}`;
-    groups.set(key, [...(groups.get(key) ?? []), v]);
-  }
   return db.transaction(async (tx) => {
     const made: { id: string; visits: number; totalCents: number; customerId: string; billedTo: string | null }[] = [];
-    for (const group of groups.values()) {
-      const several = group.length > 1;
-      // A line still carrying the service's plain name (with its "back lawn only" note, if any) gets the service's invoice
-      // description with the same note; one that was reworded keeps its words.
-      const worded = (l: typeof visitLines.$inferSelect, name: string | null, invoiceText: string | null) =>
-        (invoiceText?.trim() && name && [name.trim(), withAreaNote(name.trim(), l, sizeNames)].includes(l.description.trim()) ? withAreaNote(invoiceText.trim(), l, sizeNames) : l.description);
-      // Each line carries its work order's date (the invoice's Service Date column).
-      const items = group.flatMap((v) => lines.filter((x) => x.l.visitId === v.id).map(({ l, account, name, invoiceText }) => ({
-        serviceTypeId: l.serviceTypeId, description: worded(l, name, invoiceText), serviceDate: serviceDay(v),
-        quantity: l.quantity, unitPriceCents: l.unitPriceCents, incomeAccountCode: account ?? "4000", taxRate: l.taxRate, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt,
-      })));
-      const payerId = payers.get(group[0].id)!;
-      const [payer] = await tx.select().from(customers).where(eq(customers.id, payerId));
-      // The customer's own defaults (discount %, days to pay, notes on invoices), else the company's.
-      const pct = payer?.discountPercent ?? 0;
-      const totals = invoiceTotals(items, pct > 0 ? "percent" : "none", pct);
+    for (const { visits: group, items, payerId, payer, pct, totals, notes } of planned) {
       const custom = await newRecordCustom(companyId, "invoice", undefined, [{ target: "workorder", values: group[0].custom }, { target: "customer", values: payer?.custom }]);
-      const woNote = `Work order${several ? "s" : ""} ${group.map((v) => visitNumber(v.number)).join(", ")}`;
       const [inv] = await tx.insert(invoices).values({
         custom, companyId, customerId: payerId, propertyId: group[0].propertyId, issueDate: today, dueDate: addDays(today, payer?.termsDays ?? settings.termsDays),
-        notes: payer?.invoiceNotes ? `${woNote}\n${payer.invoiceNotes}`.slice(0, 2000) : woNote, discountKind: pct > 0 ? "percent" : "none", discountValue: pct, ...totals, createdById: sub,
+        notes, discountKind: pct > 0 ? "percent" : "none", discountValue: pct, ...totals, createdById: sub,
       }).returning();
       await tx.insert(invoiceLines).values(items.map((l, i) => ({ ...l, invoiceId: inv.id, amountCents: lineAmount(l), sortOrder: i })));
       await tx.update(visits).set({ invoiceId: inv.id, updatedAt: new Date() }).where(inArray(visits.id, group.map((v) => v.id)));
@@ -733,15 +752,35 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get<{ Querystring: { date?: string; employeeId?: string } }>("/route-sheet", async (req) => {
     const o = await sheetsAsked(req);
     const sheets = await routeSheets(req.user.companyId, o.date, o);
-    return { date: o.date, sheets, ...(o.office ? { techs: await techsWithWork(req.user.companyId, o.date) } : {}) };
+    // The office also sees the day's door hanger bills (and who has no cell phone or email but gets none).
+    return { date: o.date, sheets, ...(o.office ? { techs: await techsWithWork(req.user.companyId, o.date), doorBills: await doorBillsFor(req.user.companyId, o.date) } : {}) };
   });
-  app.get<{ Querystring: { date?: string; employeeId?: string } }>("/route-sheet.pdf", async (req, reply) => {
+  /** `doorBills`: the work orders (comma-separated) whose door hanger bill prints after their tech's sheet (the office only). */
+  app.get<{ Querystring: { date?: string; employeeId?: string; doorBills?: string } }>("/route-sheet.pdf", async (req, reply) => {
     const o = await sheetsAsked(req);
     const [co] = await db.select({ name: companies.name }).from(companies).where(eq(companies.id, req.user.companyId));
-    const pdf = await routeSheetPdf(co?.name ?? "", await routeSheets(req.user.companyId, o.date, o));
+    const billIds = o.office ? (req.query.doorBills ?? "").split(",").filter((x) => /^[0-9a-f-]{36}$/i.test(x)) : [];
+    const { companyForPdf } = await import("./invoices");
+    const after = billIds.length ? await doorBillPages(req.user.companyId, await companyForPdf(req.user.companyId), o.date, billIds) : undefined;
+    const pdf = await routeSheetPdf(co?.name ?? "", await routeSheets(req.user.companyId, o.date, o), { after });
     reply.header("Content-Type", "application/pdf");
     reply.header("Content-Disposition", `inline; filename="route-sheets-${o.date}.pdf"`);
     return Buffer.from(pdf);
+  });
+  /** One work order's door hanger bill, printed from its page (the office only; marked printed). */
+  app.get<{ Params: { id: string } }>("/:id/door-bill.pdf", async (req, reply) => {
+    if (!canManageVisits(req)) throw new HttpError(403, "Only the office can print bills");
+    const v = await findVisit(req, req.params.id);
+    const made = await doorBillFor(req.user.companyId, v.id);
+    if ("error" in made) throw new HttpError(400, made.error!);
+    const { companyForPdf } = await import("./invoices");
+    const { PDFDocument } = await import("pdf-lib");
+    const doc = await PDFDocument.create();
+    doc.setTitle(`Bill for ${visitNumber(v.number)}`);
+    await made.addTo(doc, await companyForPdf(req.user.companyId));
+    reply.header("Content-Type", "application/pdf");
+    reply.header("Content-Disposition", `inline; filename="door-bill-${visitNumber(v.number)}.pdf"`);
+    return Buffer.from(await doc.save());
   });
 
   /* ── Notes for the tech: shown when they tap Arrived ── */

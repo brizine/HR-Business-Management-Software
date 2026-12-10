@@ -17,7 +17,7 @@ type Row = { runs: Run[]; h: number };
  * Route sheets as a PDF: each tech's day on its own pages, stops in route order with a box to tick,
  * the address, who's there and their phone numbers, each service with its size, and every note.
  */
-export async function routeSheetPdf(company: string, sheets: RouteSheet[]): Promise<Uint8Array> {
+export async function routeSheetPdf(company: string, sheets: RouteSheet[], o: { after?: (doc: PDFDocument, stopIds: string[]) => Promise<void> } = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(`Route sheets ${sheets[0]?.date ?? ""} - ${company}`);
   const reg = await doc.embedFont(StandardFonts.Helvetica);
@@ -27,7 +27,11 @@ export async function routeSheetPdf(company: string, sheets: RouteSheet[]): Prom
     pen.text("No work orders on this day.", L, TOP, { size: 12 });
     return doc.save();
   }
-  for (const s of sheets) drawSheet(doc, reg, bold, company, s);
+  for (const s of sheets) {
+    drawSheet(doc, reg, bold, company, s);
+    // Anything that goes with the sheet (its door hanger bills), in its stop order.
+    if (o.after) await o.after(doc, s.stops.map((x) => x.visitId));
+  }
   return doc.save();
 }
 
