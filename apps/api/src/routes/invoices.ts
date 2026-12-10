@@ -81,8 +81,8 @@ export async function pdfInvoice(companyId: string, invoiceId: string, opts: { c
     lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents, amountCents: l.amountCents, taxRate: l.taxRate, serviceDate: l.serviceDate })),
     copy: opts.copy,
     payOnline: online ? portalUrl(companyId).replace(/^https?:\/\//, "").replace(/\?.*$/, "") : null,
-    // The QR code on the stub opens this invoice's own pay page.
-    payUrl: online && layout.stub.show && layout.stub.payOnline && layout.stub.qr ? await paperPayUrl(inv) : null,
+    // The QR code on the stub (or in the bottom footer's corner) opens this invoice's own pay page.
+    payUrl: online && (layout.stub.show ? layout.stub.payOnline && layout.stub.qr : layout.pageFooter.show && layout.pageFooter.qr) ? await paperPayUrl(inv) : null,
     zip: cust.billingStreet ? cust.billingZip ?? "" : prop?.zip ?? "",
   };
 }

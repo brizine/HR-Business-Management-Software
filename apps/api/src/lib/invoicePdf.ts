@@ -1,6 +1,6 @@
 import { drawQr } from "./qrPdf";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
-import { DEFAULT_INVOICE_LAYOUT, LAYOUT_INK, LAYOUT_SIZE_SCALE, LOGO_BOX, PAGE_FOOTER_LINES, fillTags, formatAddress, formatMoney, formatTaxRate, termsLabel, type InvoiceLayout, type TemplateVars } from "@crewdesk/shared";
+import { DEFAULT_INVOICE_LAYOUT, LAYOUT_INK, LAYOUT_SIZE_SCALE, LOGO_BOX, PAGE_FOOTER_LINES, PAGE_FOOTER_QR, PAGE_FOOTER_QR_LINES, fillTags, formatAddress, formatMoney, formatTaxRate, termsLabel, type InvoiceLayout, type TemplateVars } from "@crewdesk/shared";
 
 /**
  * Invoice PDFs, laid out for a standard #10 double-window envelope: the company's return address
@@ -217,12 +217,21 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
   // Without the stub, a footer can be pinned to the bottom of the page instead (every page, or the first only).
   const pf = lay.pageFooter;
   const pfSize = z({ small: 8.5, normal: 10, large: 12 }[pf.size]), pfStep = pfSize * 1.3;
-  const pfLines = !lay.stub.show && pf.show && pf.text ? wrap(fill(pf.text), reg, pfSize, R - L).slice(0, PAGE_FOOTER_LINES) : [];
+  const pfOn = !lay.stub.show && pf.show;
+  const pfLines = pfOn && pf.text ? wrap(fill(pf.text), reg, pfSize, R - L).slice(0, PAGE_FOOTER_LINES) : [];
   while (pfLines.length && !pfLines[pfLines.length - 1].trim()) pfLines.pop();
-  /** Where the bottom footer starts: its last line ends half an inch from the bottom of the paper. */
-  const pfTop = H - 0.5 * IN - pfLines.length * pfStep;
+  // Its QR code in the bottom left corner (while there's something to pay online), with the company's own wording beside it.
+  const pfQr = pfOn && pf.qr && inv.payUrl && toPay > 0 ? PAGE_FOOTER_QR : 0;
+  const qrGap = 10;
+  const sideLines = pfOn && pf.qr && pf.qrText ? wrap(fill(pf.qrText), reg, pfSize, R - L - (pfQr ? pfQr + qrGap : 0)).slice(0, PAGE_FOOTER_QR_LINES) : [];
+  while (sideLines.length && !sideLines[sideLines.length - 1].trim()) sideLines.pop();
+  /** The QR code's row, at the very bottom: as tall as the code or its wording, whichever is taller. */
+  const rowH = Math.max(pfQr, sideLines.length * pfStep);
+  /** Where the bottom footer starts: it ends half an inch from the bottom of the paper, its wording above the QR code's row. */
+  const pfTop = H - 0.5 * IN - rowH - (rowH && pfLines.length ? 8 : 0) - pfLines.length * pfStep;
+  const footed = pfLines.length > 0 || rowH > 0;
   /** How far down the middle can run on a page, which stops a little above the bottom footer when the page has one. */
-  const bottomOf = (footed: boolean) => (footed && pfLines.length ? Math.min(H - 0.8 * IN, pfTop - (pf.rule ? 8 : 0) - 0.2 * IN) : H - 0.8 * IN);
+  const bottomOf = (onPage: boolean) => (onPage && footed ? Math.min(H - 0.8 * IN, pfTop - (pf.rule ? 8 : 0) - 0.2 * IN) : H - 0.8 * IN);
   let limit = lay.stub.show ? st - 0.28 * IN : bottomOf(true);
   const pages = [page];
   const nextPage = () => { page = doc.addPage([W, H]); pages.push(page); pen = new Pen(page, reg, bold); ty = 0.6 * IN; limit = bottomOf(pf.pages === "every"); };
@@ -362,13 +371,19 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
     before = s;
   }
 
-  // The bottom-of-page footer, in the stub's place.
-  if (pfLines.length) {
+  // The bottom-of-page footer, in the stub's place: its wording, then the QR code's row at the very bottom.
+  if (footed) {
     const x = pf.align === "center" ? W / 2 : pf.align === "right" ? R : L;
+    const rowTop = H - 0.5 * IN - rowH;
+    const sideX = L + (pfQr ? pfQr + qrGap - 4 : 0);
+    const sideTop = rowTop + (rowH - sideLines.length * pfStep) / 2;
     for (const p of pf.pages === "every" ? pages : [firstPage]) {
       const fp = new Pen(p, reg, bold);
       if (pf.rule) fp.line(L, pfTop - 6, R);
       pfLines.forEach((t, i) => fp.text(t, x, pfTop + i * pfStep, { size: pfSize, color: MUTED, center: pf.align === "center", right: pf.align === "right" }));
+      // The code's own white edge sits just outside the margin, so the code itself lines up with the words above.
+      if (pfQr) drawQr(p, inv.payUrl!, L - 4, rowTop, pfQr);
+      sideLines.forEach((t, i) => fp.text(t, sideX, sideTop + i * pfStep, { size: pfSize, color: MUTED }));
     }
   }
 

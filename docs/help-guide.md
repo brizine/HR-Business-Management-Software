@@ -1619,6 +1619,12 @@ the left.
   page only**. Fill-ins work in it too. The lines above stop short of it, and more go onto the next page. It's
   separate from the Footer, which follows the totals. Switch the stub back on and the stub takes its place (your
   bottom footer is kept for when you switch it off again).
+  - **QR code in the bottom left corner:** under **QR code**, switch on **A QR code in the bottom left corner, to
+    pay this invoice**. A phone's camera opens that invoice's own pay page, as the stub's code does. **Beside the QR
+    code** is wording of your own (up to 6 lines, fill-ins work), printed to the right of the code: how to pay,
+    your phone number, a thank-you, anything you like. The footer's own wording sits just above the code. The code
+    prints when online payments are connected and the invoice still has something to pay; on one that's paid, your
+    wording stays and moves into the corner. It prints on the same pages as the footer.
 
 ### Late Fees
 

@@ -353,6 +353,39 @@ describe("the invoice PDF and its layout", () => {
     expect(rows[0]).toMatch(/size=12 /);
   });
 
+  it("the bottom footer can carry a QR code to pay in its bottom left corner, with wording of your own beside it", async () => {
+    const at = { stub: { show: false }, pageFooter: { show: true, text: "Thank you for your business!", qr: true, qrText: "Scan with your phone's camera to pay online.\nQuestions? Call {{COMPANY_PHONE}}" } };
+    const pay = { payUrl: "https://pay.example/inv/abc", payOnline: "pay.example", vars: { COMPANY_PHONE: "(405) 555-0100" } };
+    const ops = await draw("plain", at, pay);
+    // The code's squares, in the bottom left corner: at the left margin, ending half an inch up from the bottom.
+    const modules = ops.filter((o) => /^p1 box /.test(o));
+    expect(modules.length).toBeGreaterThan(50);
+    const xs = modules.map((o) => num(o, "x")), ys = modules.map((o) => num(o, "y"));
+    expect(Math.min(...xs)).toBeGreaterThan(36 - 1);
+    expect(Math.min(...xs)).toBeLessThan(36 + 6);
+    expect(Math.max(...xs)).toBeLessThan(36 + 64);
+    expect(Math.min(...ys)).toBeGreaterThan(36);
+    expect(Math.max(...ys)).toBeLessThan(36 + 64 + 1);
+    // The wording beside it, to its right and level with it, with its fill-ins filled in; the footer's own wording above.
+    const side = op(ops, "Scan with your phone's camera to pay online.");
+    expect(num(side, "x")).toBeGreaterThan(Math.max(...xs));
+    expect(num(side, "y")).toBeGreaterThan(Math.min(...ys));
+    expect(num(side, "y")).toBeLessThan(Math.max(...ys) + 8);
+    expect(words(ops)).toContain("Questions? Call (405) 555-0100");
+    expect(num(op(ops, "Thank you for your business!"), "y")).toBeGreaterThan(Math.max(...ys));
+    // Nothing left to pay (or no pay page): no code, and the wording moves to the corner.
+    const paid = await draw("plain", at, { ...pay, paidCents: 11000 });
+    expect(paid.some((o) => /^p1 box /.test(o))).toBe(false);
+    expect(num(op(paid, "Scan with your phone's camera to pay online."), "x")).toBe(36);
+    // Off, or with the stub on: neither prints.
+    const off = await draw("plain", { ...at, pageFooter: { ...at.pageFooter, qr: false } }, pay);
+    expect(off.some((o) => /^p1 box /.test(o))).toBe(false);
+    expect(words(off)).not.toContain("Scan with your phone's camera to pay online.");
+    expect(words(off)).toContain("Thank you for your business!");
+    const stubbed = await draw("plain", { pageFooter: at.pageFooter }, pay);
+    expect(words(stubbed)).not.toContain("Questions? Call (405) 555-0100");
+  });
+
   it("what doesn't fit goes onto another page instead of being lost", async () => {
     const pages = (ops: string[]) => new Set(ops.map((o) => o.split(" ")[0])).size;
     const footer = Array.from({ length: 40 }, (_, i) => `Footer line ${i + 1} with enough words to be a line of its own on the page.`).join("\n");

@@ -90,6 +90,9 @@ export const PAGE_FOOTER_PAGES = ["every", "first"] as const;
 export const PAGE_FOOTER_PAGE_LABELS: Record<(typeof PAGE_FOOTER_PAGES)[number], string> = { every: "Every page", first: "The first page only" };
 /** The most lines the bottom-of-page footer prints, so it can't take more room than the stub did. */
 export const PAGE_FOOTER_LINES = 8;
+/** The bottom footer's QR code: its size (points, 72 to the inch: big enough for any phone to read), and the most lines of wording beside it. */
+export const PAGE_FOOTER_QR = 64;
+export const PAGE_FOOTER_QR_LINES = 6;
 export const MAX_DETAILS = 16;
 /** The ink the invoice was always printed in: the accent until another colour is picked. */
 export const LAYOUT_INK = "#1a1f29";
@@ -175,6 +178,13 @@ const layoutSchema = z.object({
     pages: pick(PAGE_FOOTER_PAGES, "every"),
     /** A thin line above it. */
     rule: flag(true),
+    /**
+     * A QR code in the bottom left corner that opens the invoice's own pay page, with wording of the company's own
+     * beside it (fill-ins allowed). Off until turned on. Like the stub's, it prints while there's something to pay
+     * online.
+     */
+    qr: flag(false),
+    qrText: para(500),
   }).default({}),
   stub: z.object({
     show: flag(true),
@@ -270,7 +280,7 @@ export const sameLayout = (a: unknown, b: unknown) => JSON.stringify(cleanInvoic
 export const INVOICE_LAYOUT_TAGS: TemplateTag[] = TEMPLATE_TAGS.filter((t) => (!t.needs || t.needs === "invoice") && !["UNSUBSCRIBE", "MESSAGE", "CALL_NOTES"].includes(t.tag));
 /** The fill-ins a layout uses, so their values are only looked up when needed. */
 export const layoutTags = (l: InvoiceLayout) =>
-  usedTags(l.footer.show ? l.footer.text : "", !l.stub.show && l.pageFooter.show ? l.pageFooter.text : "", ...l.blocks.map((b) => b.text));
+  usedTags(l.footer.show ? l.footer.text : "", !l.stub.show && l.pageFooter.show ? l.pageFooter.text : "", !l.stub.show && l.pageFooter.show && l.pageFooter.qr ? l.pageFooter.qrText : "", ...l.blocks.map((b) => b.text));
 /** Fill-ins typed into a layout that an invoice can't fill (they'd print as nothing). */
 export function unknownLayoutTags(l: InvoiceLayout): string[] {
   const ok = new Set(INVOICE_LAYOUT_TAGS.map((t) => t.tag));

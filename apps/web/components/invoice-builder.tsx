@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import {
   BALANCE_PLACES, BALANCE_PLACE_LABELS, COLUMN_LOCKED, CUSTOM_FIELD_TARGET_LABELS, DETAIL_HELP, INVOICE_LAYOUT_TAGS, LAYOUT_FONTS, LAYOUT_FONT_LABELS, LAYOUT_INK, LAYOUT_SIZES, LAYOUT_SIZE_LABELS,
-  LAYOUT_SIZE_SCALE, LOGO_BOX, LOGO_PLACES, LOGO_PLACE_LABELS, MAX_DETAILS, MAX_TEXT_BLOCKS, NOTE_PLACES, NOTE_PLACE_LABELS, PAGE_FOOTER_LINES, PAGE_FOOTER_PAGES, PAGE_FOOTER_PAGE_LABELS, SECTION_NAMES,
+  LAYOUT_SIZE_SCALE, LOGO_BOX, LOGO_PLACES, LOGO_PLACE_LABELS, MAX_DETAILS, MAX_TEXT_BLOCKS, NOTE_PLACES, NOTE_PLACE_LABELS, PAGE_FOOTER_LINES, PAGE_FOOTER_PAGES, PAGE_FOOTER_QR, PAGE_FOOTER_QR_LINES, PAGE_FOOTER_PAGE_LABELS, SECTION_NAMES,
   STUB_INCHES, TABLE_HEADS, TABLE_HEAD_LABELS, TEXT_ALIGNS, TOTAL_NAMES, cleanInvoiceLayout, fillTags, formatMoney, formatTaxRate, isFieldKey, newTextBlock, sameLayout, termsLabel, totalHideable,
   unknownLayoutTags, type CustomFieldTarget, type InvoiceLayout, type LayoutTextBlock,
 } from "@crewdesk/shared";
@@ -55,7 +55,7 @@ const PARTS: { key: Fixed; label: string; icon: string; help: string; locked?: b
   { key: "notes", label: "Notes", icon: "M6 3h9l4 4v14H6zM9 10h7M9 14h7M9 18h4", help: "The notes typed on each invoice, beside or under the totals." },
   { key: "footer", label: "Footer", icon: "M4 3h16v18H4zM7 15h10M7 18h7", help: "Wording after the totals on every invoice: a thank-you, your guarantee, how to reach you." },
   { key: "stub", label: "Payment Stub", icon: "M4 4h16v16H4zM4 13h2M8 13h2M12 13h2M16 13h2M7 16h5M14 16h3", locked: true, help: "The tear-off part at the bottom of the first page, to mail back with a check. It stays on the bottom third, where the page folds." },
-  { key: "pageFooter", label: "Bottom Footer", icon: "M4 3h16v18H4zM7 18h10", help: "Wording pinned to the very bottom of the page, in the stub's place. It prints only while the payment stub is off." },
+  { key: "pageFooter", label: "Bottom Footer", icon: "M4 3h16v18H4zM7 18h10", help: "Wording pinned to the very bottom of the page, in the stub's place, and if you like a QR code to pay in its bottom left corner with your own wording beside it. It prints only while the payment stub is off." },
 ];
 const TEXT_ICON = "M5 5h14M12 5v15M9 20h6";
 const LOCK = "M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4";
@@ -233,10 +233,17 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
   const st = H - l.stub.fromBottom * IN;
   const pf = l.pageFooter;
   const pfSize = z(TEXT_SIZE[pf.size]), pfStep = pfSize * 1.3;
-  const pfText = !l.stub.show && pf.show ? fill(pf.text).replace(/\s+$/, "") : "";
+  const pfOn = !l.stub.show && pf.show;
+  const pfText = pfOn ? fill(pf.text).replace(/\s+$/, "") : "";
   const pfLines = pfText ? Math.min(PAGE_FOOTER_LINES, countLines(pfText, font, u(pfSize), u(R - L))) : 0;
-  const pfTop = H - 0.5 * IN - pfLines * pfStep;
-  const limit = l.stub.show ? st - 0.28 * IN : pfLines ? Math.min(H - 0.8 * IN, pfTop - (pf.rule ? 8 : 0) - 0.2 * IN) : H - 0.8 * IN;
+  // Its QR code in the bottom left corner, with the company's own wording beside it (as the PDF sets them).
+  const pfQr = pfOn && pf.qr && inv.payUrl ? PAGE_FOOTER_QR : 0;
+  const qrText = pfOn && pf.qr ? fill(pf.qrText).replace(/\s+$/, "") : "";
+  const sideLines = qrText ? Math.min(PAGE_FOOTER_QR_LINES, countLines(qrText, font, u(pfSize), u(R - L - (pfQr ? pfQr + 10 : 0)))) : 0;
+  const rowH = Math.max(pfQr, sideLines * pfStep);
+  const pfTop = H - 0.5 * IN - rowH - (rowH && pfLines ? 8 : 0) - pfLines * pfStep;
+  const footed = pfLines > 0 || rowH > 0;
+  const limit = l.stub.show ? st - 0.28 * IN : footed ? Math.min(H - 0.8 * IN, pfTop - (pf.rule ? 8 : 0) - 0.2 * IN) : H - 0.8 * IN;
 
   // The lines' columns, from the right edge in, as the PDF sets them.
   const taxed = inv.lines.some((x) => (x.taxRate ?? 0) > 0);
@@ -434,9 +441,17 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
       </div>
       {overflow && <div className="ib-more" style={{ top: u(limit - 16) }}>Runs onto a second page: switch to PDF to see it</div>}
       {/* The bottom footer, in the stub's place. */}
-      {pfLines > 0 ? (
+      {footed ? (
         <PagePart id="pageFooter" {...P} label="Bottom Footer" style={at(L, pfTop - (pf.rule ? 6 : 0), { width: u(R - L) })}>
-          <div style={{ ...text(pfSize, { color: MUTED }), whiteSpace: "pre-wrap", lineHeight: `${u(pfStep)}px`, textAlign: pf.align, borderTop: pf.rule ? `${u(0.7)}px solid ${RULE}` : undefined, paddingTop: pf.rule ? u(6) : 0, maxHeight: u(pfStep * PAGE_FOOTER_LINES + 7), overflow: "hidden" }}>{pfText}</div>
+          <div style={{ borderTop: pf.rule ? `${u(0.7)}px solid ${RULE}` : undefined, paddingTop: pf.rule ? u(6) : 0 }}>
+            {pfLines > 0 && <div style={{ ...text(pfSize, { color: MUTED }), whiteSpace: "pre-wrap", lineHeight: `${u(pfStep)}px`, textAlign: pf.align, maxHeight: u(pfStep * PAGE_FOOTER_LINES + 1), overflow: "hidden" }}>{pfText}</div>}
+            {rowH > 0 && (
+              <div data-footer-qr style={{ display: "flex", alignItems: "center", gap: u(pfQr ? 10 : 0), height: u(rowH), marginTop: pfLines ? u(8) : 0, marginLeft: pfQr ? u(-4) : 0 }}>
+                {pfQr > 0 && <QrCode value={inv.payUrl!} size={u(pfQr)} />}
+                {sideLines > 0 && <div style={{ ...text(pfSize, { color: MUTED }), whiteSpace: "pre-wrap", lineHeight: `${u(pfStep)}px`, maxHeight: u(pfStep * PAGE_FOOTER_QR_LINES + 1), overflow: "hidden", minWidth: 0 }}>{qrText}</div>}
+              </div>
+            )}
+          </div>
         </PagePart>
       ) : !l.stub.show && structure ? <div className="ib-ghost" style={at(L, H - 0.9 * IN, { width: u(R - L) })}>Bottom footer (off)</div> : null}
       {/* The tear-off stub, on the bottom third of the first page. */}
@@ -656,7 +671,7 @@ export function InvoiceBuilder() {
   /* What's on, for the tiles */
   const on: Record<Fixed, boolean> = {
     top: true, details: l.header.details.some((x) => x.show) || l.header.amountDue.show, billto: true, service: l.serviceAddress.show, lines: true, totals: true,
-    balance: l.totals.balance.show, notes: l.notes.show, footer: l.footer.show && !!l.footer.text.trim(), stub: l.stub.show, pageFooter: !l.stub.show && l.pageFooter.show && !!l.pageFooter.text.trim(),
+    balance: l.totals.balance.show, notes: l.notes.show, footer: l.footer.show && !!l.footer.text.trim(), stub: l.stub.show, pageFooter: !l.stub.show && l.pageFooter.show && (!!l.pageFooter.text.trim() || l.pageFooter.qr),
   };
   const badTags = unknownLayoutTags(cleanInvoiceLayout(l));
 
@@ -876,6 +891,13 @@ export function InvoiceBuilder() {
             <Toggle label="Print a footer at the bottom of the page" checked={pf.show} onChange={(show) => setPf({ show })} />
             {pf.show && <>
               <FillIn label="Bottom footer" value={pf.text} max={800} onChange={(text) => setPf({ text }, false)} placeholder="Thank you for your business! Questions? Call {{COMPANY_PHONE}}" />
+              <Section>QR CODE</Section>
+              <Toggle label="A QR code in the bottom left corner, to pay this invoice" checked={pf.qr} onChange={(qr) => setPf({ qr })}
+                title="A phone's camera opens the invoice's own pay page. It prints on invoices that are sent and still owed, when online payments are connected" />
+              {pf.qr && <>
+                <FillIn label="Beside the QR code" value={pf.qrText} max={500} rows={3} onChange={(qrText) => setPf({ qrText }, false)} placeholder={"Scan with your phone's camera to pay online.\nQuestions? Call {{COMPANY_PHONE}}"} />
+                <Note>Your wording sits to the right of the code, up to {PAGE_FOOTER_QR_LINES} lines, and stays there on an invoice with nothing left to pay (the code is left off then).</Note>
+              </>}
               <Section>LOOK</Section>
               <Align label="Align" value={pf.align} onChange={(align) => setPf({ align })} />
               <Pick label="Size" value={pf.size} options={LAYOUT_SIZES} labels={LAYOUT_SIZE_LABELS} onChange={(size) => setPf({ size })} />
