@@ -93,7 +93,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
     // Emails from customers that still need a customer picked (when replies come into Crewdesk).
     const [{ unmatchedEmails }] = isManager(req, "customers")
-      ? await db.select({ unmatchedEmails: sql<number>`count(*)::int` }).from(customerEmails).where(and(eq(customerEmails.companyId, companyId), eq(customerEmails.status, "received"), isNull(customerEmails.customerId)))
+      ? await db.select({ unmatchedEmails: sql<number>`count(*)::int` }).from(customerEmails).where(and(eq(customerEmails.companyId, companyId), eq(customerEmails.status, "received"), isNull(customerEmails.customerId), isNull(customerEmails.trashedAt)))
       : [{ unmatchedEmails: 0 }];
 
     // Payments that failed on invoices still unpaid (the newest six), and how many cards are running out or failing.

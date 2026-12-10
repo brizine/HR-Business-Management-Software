@@ -3773,8 +3773,9 @@ export const customerEmails = pgTable(
     messageId: text("message_id"),
     refs: text("refs"),
     /**
-     * In: "received", "auto" (an out-of-office or a bounce: kept, never shown on a timeline), "spam", or "discarded"
-     * (by the office). Out: "sending", then "sent" (one that didn't go isn't kept).
+     * In: "received", "auto" (an out-of-office or a bounce: kept, never shown on a timeline) or "spam". ("discarded",
+     * set aside by the office and kept off the timeline, was folded into the Trash.) Out: "sending", then "sent" (one
+     * that didn't go isn't kept).
      */
     status: text("status").notNull().default("received"),
     /** How the customer was found: "code" (the reply address), "sender" (their address) or "office" (picked by hand). */
@@ -3805,6 +3806,12 @@ export const customerEmails = pgTable(
     readAt: timestamp("read_at", { withTimezone: true }),
     /** When a copy went to the office inbox. */
     forwardedAt: timestamp("forwarded_at", { withTimezone: true }),
+    /**
+     * Put in the Trash on the Emails page, and who by. It's gone from the inbox's lists and counts there, and nothing
+     * else: it stays on the customer's timeline. Only an email in the Trash can be deleted for good.
+     */
+    trashedAt: timestamp("trashed_at", { withTimezone: true }),
+    trashedById: uuid("trashed_by_id").references(() => employees.id, { onDelete: "set null" }),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: createdAt(),
   },

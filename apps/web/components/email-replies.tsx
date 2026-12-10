@@ -42,7 +42,12 @@ export type EmailFull = {
   sent?: SentInfo | null; cc?: string[];
   /** Out: who sent it, the email it answers, and whether it's a new email the office started (not an answer). */
   sentBy: string | null; inReplyTo: { id: string; from: string; at: string } | null; started: boolean;
+  /** In the Trash on the Emails page (it's still on the timeline): since when, and who put it there. */
+  trashed: Trashed | null;
+  /** Whether this person may delete it for good (admins, once it's in the Trash). */
+  canDelete?: boolean;
 };
+type Trashed = { at: string; by: string | null };
 /** What a new email to a customer starts from. */
 type NewEmail = {
   customer: Who; can: boolean; why: string | null;
@@ -337,7 +342,12 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
               </div>
               {e.status === "auto" && <div className="notice" style={{ margin: 0 }}>Crewdesk took this for an automatic reply (an out-of-office or a delivery notice), so it isn&apos;t on a timeline. If a person wrote it, bring it back.</div>}
               {e.status === "spam" && <div className="notice" style={{ margin: 0 }}>The mail service marked this as spam, so it isn&apos;t on a timeline. If it&apos;s real, bring it back.</div>}
-              {e.status === "discarded" && <div className="notice" style={{ margin: 0 }}>Set aside by the office. It isn&apos;t on a timeline.</div>}
+              {e.trashed && (
+                <div className="notice" style={{ margin: 0 }}>
+                  In the Trash on the Emails page since {day(e.trashed.at)}{e.trashed.by ? `, put there by ${e.trashed.by}` : ""}.
+                  {e.customer && (e.status === "received" || e.status === "sent") ? " It's still on the customer's timeline." : ""}
+                </div>
+              )}
             </div>
             {picking && (
               <div className="card" style={{ margin: 0 }}>
@@ -400,16 +410,21 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
             {writing && e.compose && !e.compose.can && <p className="notice warn" style={{ margin: 0 }}>{e.compose.why}.</p>}
 
             <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "space-between" }}>
-              {!out ? (
-                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                  {!writing && <button type="button" className="btn primary" disabled={!e.compose?.can} title={e.compose?.can ? "Write your answer here. It goes to them by email and is kept on the timeline." : e.compose?.why ?? undefined} onClick={() => { setNote(null); setWriting(true); }}>Reply</button>}
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                {!out && !writing && <button type="button" className="btn primary" disabled={!e.compose?.can} title={e.compose?.can ? "Write your answer here. It goes to them by email and is kept on the timeline." : e.compose?.why ?? undefined} onClick={() => { setNote(null); setWriting(true); }}>Reply</button>}
+                {!out && (
                   <a className="btn" href={`mailto:${e.fromEmail}?subject=${encodeURIComponent(/^re:/i.test(e.subject) ? e.subject : `Re: ${e.subject}`)}${e.mailAppBcc ? `&bcc=${encodeURIComponent(e.mailAppBcc)}` : ""}`}
                     title={e.mailAppBcc ? "Opens your own email program with Crewdesk's copy address in Bcc. Leave it there and your answer is kept here too." : "Opens your own email program. An answer sent that way isn't kept in Crewdesk."}>Answer in your mail app</a>
-                  {e.status === "received"
-                    ? <button type="button" className="btn" disabled={busy} title="Takes it off the timeline and out of the list. It's kept, and can be brought back." onClick={() => run(async () => { await api(`/email-replies/${e.id}/discard`, { method: "POST" }); await changed(); })}>Set aside</button>
-                    : <button type="button" className="btn" disabled={busy} onClick={() => run(async () => { await api(`/email-replies/${e.id}/restore`, { method: "POST" }); await changed(); })}>Bring it back</button>}
-                </div>
-              ) : <span />}
+                )}
+                {!out && !e.trashed && (e.status === "auto" || e.status === "spam") && <button type="button" className="btn" disabled={busy} title="A person wrote it: onto the timeline, and into the inbox." onClick={() => run(async () => { await api(`/email-replies/${e.id}/restore`, { method: "POST" }); await changed(); })}>Bring it back</button>}
+                {!e.trashed
+                  ? <button type="button" className="btn" disabled={busy} title={`Takes it off the Emails page.${e.customer ? " It stays on the customer's timeline." : ""}`} onClick={() => run(async () => { await api(`/email-replies/${e.id}/trash`, { method: "POST" }); await changed(); })}><Icon name="trash" size={14} /> Move to Trash</button>
+                  : <button type="button" className="btn" disabled={busy} onClick={() => run(async () => { await api(`/email-replies/${e.id}/untrash`, { method: "POST" }); await changed(); })}>Take out of Trash</button>}
+                {e.trashed && e.canDelete && (
+                  <button type="button" className="btn danger" disabled={busy} title="Deletes it from Crewdesk: off the customer's timeline too, with its files."
+                    onClick={() => { if (confirm(`Delete this email for good?\n\n${e.customer ? "It comes off the customer's timeline too, with its files. " : "Its files go with it. "}This can't be undone.`)) void run(async () => { await api(`/email-replies/${e.id}`, { method: "DELETE" }); onChanged?.(); onClose(); }); }}>Delete forever</button>
+                )}
+              </div>
               {e.forwardedAt && <span className="muted" style={{ fontSize: 13 }}>A copy went to the office inbox.</span>}
             </div>
             {!out && !writing && e.compose && !e.compose.can && e.status === "received" && <p className="muted" style={{ margin: 0, fontSize: 13 }}>To reply from here: {e.compose.why!.charAt(0).toLowerCase() + e.compose.why!.slice(1)}.</p>}
@@ -422,7 +437,7 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
 
 /* ───────────── The inbox: every customer's emails, a conversation each ───────────── */
 
-type InboxFilter = "all" | "unread" | "unmatched" | "auto" | "discarded" | "sent";
+type InboxFilter = "all" | "unread" | "unmatched" | "auto" | "trash" | "sent";
 type ThreadRow = {
   /** "c:<customer id>", or "a:<address>" while no customer is picked. */ key: string; at: string; count: number; unread: number; customer: Who | null; name: string; address: string | null;
   last: { id: string; out: boolean; from: string; subject: string; said: string; status: string; files: boolean; /** An invoice, a receipt or a notice Crewdesk sent: what it is. */ sent?: string | null };
@@ -433,15 +448,26 @@ type ThreadEmail = {
   answers: { subject: string; sentAt: string | null } | null; how: string | null; files: EmailFull["files"]; unread: boolean; answered: boolean; canReply: boolean; why: string | null;
   /** An invoice, an estimate, a receipt or a notice Crewdesk sent, and who pressed Send (nobody: it went on its own). */
   sent?: SentInfo | null; by?: string | null;
+  /** In the Trash: since when, and who put it there. */
+  trashed?: Trashed | null;
 };
-type Thread = { key: string; customer: Who | null; name: string; address: string | null; earlier: boolean; emails: ThreadEmail[] };
+type Thread = {
+  key: string; customer: Who | null; name: string; address: string | null; earlier: boolean; emails: ThreadEmail[];
+  /** Out of the Trash: how many of the conversation's emails are in it. */ inTrash: number;
+  /** Whether this person may delete for good what's in the Trash (admins). */ canDelete: boolean;
+};
+/** Said at the top of the list after a conversation went in the Trash (or came out), with Undo where it can be undone. */
+type ListNote = { text: string; undo?: () => Promise<unknown> };
 
 const FILTERS: [InboxFilter, string][] = [["all", "All"], ["unread", "Unread"], ["unmatched", "Needs a customer"]];
-/** Emails kept off the timelines have lists of their own, a click away under the main one. */
-const KEPT: [InboxFilter, string][] = [["auto", "Automatic replies & spam"], ["discarded", "Set aside"]];
+/** Emails kept off the timelines have a list of their own, a click away under the main one. */
+const KEPT: [InboxFilter, string][] = [["auto", "Automatic replies & spam"]];
+/** What the office put in the Trash: off this page only, still on the customers' timelines. */
+const TRASH: [InboxFilter, string] = ["trash", "Trash"];
 /** What Crewdesk sent on the office's behalf has a list of its own too: it's in each conversation, but doesn't fill the main list. */
 const SENT: [InboxFilter, string] = ["sent", "Invoices, estimates, receipts & notices sent"];
-const asFilter = (s: string | null): InboxFilter => (s === "unread" || s === "unmatched" || s === "auto" || s === "discarded" || s === "sent" ? s : "all");
+// "discarded" was the Set aside list, now the Trash.
+const asFilter = (s: string | null): InboxFilter => (s === "discarded" ? "trash" : s === "unread" || s === "unmatched" || s === "auto" || s === "trash" || s === "sent" ? s : "all");
 const shortWhen = (iso: string) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
 const inboxUrl = (key: string | null, filter: InboxFilter) => {
   const q = [filter !== "all" ? `show=${filter}` : "", key ? `c=${encodeURIComponent(key)}` : ""].filter(Boolean).join("&");
@@ -469,6 +495,8 @@ export function EmailInbox() {
   // A new email being started from the list: who it's to comes first.
   const [writing, setWriting] = useState(false);
   const [sentNote, setSentNote] = useState<string | null>(null);
+  const [listNote, setListNote] = useState<ListNote | null>(null);
+  const act = useAction();
   const dirty = useRef(false);
   const list = useApi<InboxList>(`/email-replies/inbox?filter=${filter}&page=${page}${search ? `&q=${encodeURIComponent(search)}` : ""}`);
   const reloadList = list.reload;
@@ -486,7 +514,7 @@ export function EmailInbox() {
     let gone = false;
     api<EmailFull>(`/email-replies/${asked}`).then((e) => {
       if (gone) return;
-      const f: InboxFilter = e.status === "auto" || e.status === "spam" ? "auto" : e.status === "discarded" ? "discarded" : "all";
+      const f: InboxFilter = e.trashed ? "trash" : e.status === "auto" || e.status === "spam" ? "auto" : "all";
       const key = e.customer ? `c:${e.customer.id}` : `a:${e.fromEmail}`;
       setFilter(f); setPage(1); setOpen(key); setFocus(e.id);
       router.replace(inboxUrl(key, f), { scroll: false });
@@ -496,7 +524,7 @@ export function EmailInbox() {
 
   // An email that's been started isn't thrown away by picking something else.
   const leave = useCallback((then: () => void) => { if (!dirty.current || confirm("Throw away the email you started?")) { dirty.current = false; then(); } }, []);
-  const show = (key: string | null, f: InboxFilter, note: string | null = null) => { setWriting(false); setSentNote(note); setOpen(key); setFocus(null); if (f !== filter) { setFilter(f); setPage(1); } router.replace(inboxUrl(key, f), { scroll: false }); };
+  const show = (key: string | null, f: InboxFilter, note: string | null = null) => { setWriting(false); setSentNote(note); setOpen(key); setFocus(null); if (f !== filter) { setFilter(f); setPage(1); setListNote(null); } router.replace(inboxUrl(key, f), { scroll: false }); };
   const pick = (key: string | null, f: InboxFilter = filter) => leave(() => show(key, f));
   const setDirty = useCallback((v: boolean) => { dirty.current = v; }, []);
   const changed = useCallback(() => { void reloadList(); emailsChanged(); }, [reloadList]);
@@ -504,7 +532,23 @@ export function EmailInbox() {
   const first = d && d.total ? (d.page - 1) * d.pageSize + 1 : 0, last = d ? Math.min(d.page * d.pageSize, d.total) : 0;
   const pages = d ? Math.max(1, Math.ceil(d.total / d.pageSize)) : 1;
   const row = d?.threads.find((t) => t.key === open);
-  const kept = [...KEPT, SENT].find(([k]) => k === filter);
+  const kept = [...KEPT, SENT, TRASH].find(([k]) => k === filter);
+  /** A conversation from the list into the Trash (what this list shows of it), with Undo for just those emails. */
+  const binned = (t: { key: string; name: string; customer: Who | null }, ids: string[]): ListNote => ({
+    text: `The conversation with ${t.name} is in the Trash.${t.customer ? " It's still on the customer's timeline." : ""}`,
+    undo: () => api("/email-replies/inbox/untrash", { body: { key: t.key, ids } }),
+  });
+  const trashRow = (t: ThreadRow) => {
+    const go = () => act.run(async () => {
+      const r = await api<{ trashed: number; ids: string[] }>("/email-replies/inbox/trash", { body: { key: t.key, filter } });
+      if (open === t.key) show(null, filter);
+      setListNote(binned(t, r.ids));
+      changed();
+    });
+    // Only an email being written in that conversation is lost by it.
+    if (open === t.key) leave(() => { void go(); }); else void go();
+  };
+  const undo = (n: ListNote) => act.run(async () => { await n.undo!(); setListNote({ text: "Taken back out of the Trash." }); changed(); });
   return (
     <>
       {d && !d.on && <p className="notice" style={{ margin: 0 }}>Replies aren&apos;t coming into Crewdesk yet. It&apos;s set up under <Link href="/settings/integrations#email-replies">Settings → Integrations → Email replies</Link>.</p>}
@@ -523,8 +567,16 @@ export function EmailInbox() {
             <input type="search" placeholder="Search names, subjects and emails..." aria-label="Search names, subjects and emails" value={q} onChange={(e) => { setQ(e.target.value); if (!e.target.value) { setSearch(""); setPage(1); } }} />
             <button type="submit" aria-label="Search"><Icon name="search" size={16} /></button>
           </form>
-          {kept && <div className="em-kept"><strong>{kept[1]}</strong> <button type="button" className="linkbtn" onClick={() => pick(null, "all")}>Back to the inbox</button></div>}
-          <ErrorBox error={list.error} />
+          {kept && <div className="em-kept"><strong>{kept[0] === "trash" ? <><Icon name="trash" size={14} /> {kept[1]}</> : kept[1]}</strong> <button type="button" className="linkbtn" onClick={() => pick(null, "all")}>Back to the inbox</button></div>}
+          {filter === "trash" && <p className="muted em-kept-note">Off the Emails page only: every email here is still on its customer&apos;s timeline. Take one out to put it back.</p>}
+          {listNote && (
+            <p className="notice em-list-note" role="status">
+              <span>{listNote.text}</span>
+              {listNote.undo && <button type="button" className="linkbtn" disabled={act.busy} onClick={() => void undo(listNote)}>Undo</button>}
+              <button type="button" className="linkbtn" aria-label="Close this note" onClick={() => setListNote(null)}>✕</button>
+            </p>
+          )}
+          <ErrorBox error={list.error ?? act.error} />
           <ul className="txt-rows">
             {(d?.threads ?? []).map((t) => (
               <li key={t.key}>
@@ -538,10 +590,16 @@ export function EmailInbox() {
                   </span>
                   {t.unread > 0 && <span className="txt-dot" aria-label={`${t.unread} unread`}>{t.unread}</span>}
                 </button>
+                {filter !== "trash" && (
+                  <button type="button" className="em-row-trash" disabled={act.busy} onClick={() => trashRow(t)}
+                    title={`Move to the Trash: off the Emails page.${t.customer ? " It stays on the customer's timeline." : ""}`} aria-label={`Move the conversation with ${t.name} to the Trash`}>
+                    <Icon name="trash" size={15} />
+                  </button>
+                )}
               </li>
             ))}
           </ul>
-          {d && !d.threads.length && <p className="muted txt-empty">{search ? "No conversations match." : filter === "unread" ? "Nothing unread." : filter === "unmatched" ? "Nothing is waiting. Every email that came in is with its customer." : filter === "auto" ? "No automatic replies or spam." : filter === "discarded" ? "Nothing has been set aside." : filter === "sent" ? "No invoice, estimate, receipt or notice has been emailed yet." : `Nothing from customers yet. The invoices, estimates, receipts and notices Crewdesk emailed are under “${SENT[1]}”, below.`}</p>}
+          {d && !d.threads.length && <p className="muted txt-empty">{search ? "No conversations match." : filter === "unread" ? "Nothing unread." : filter === "unmatched" ? "Nothing is waiting. Every email that came in is with its customer." : filter === "auto" ? "No automatic replies or spam." : filter === "trash" ? "The Trash is empty." : filter === "sent" ? "No invoice, estimate, receipt or notice has been emailed yet." : `Nothing from customers yet. The invoices, estimates, receipts and notices Crewdesk emailed are under “${SENT[1]}”, below.`}</p>}
           {!d && list.loading && <p className="muted txt-empty">Loading…</p>}
           {d && d.total > d.pageSize && (
             <div className="txt-pager">
@@ -555,13 +613,15 @@ export function EmailInbox() {
           )}
           {!kept && <div className="em-also muted">Also kept: <button type="button" className="linkbtn" onClick={() => pick(null, SENT[0])}>{SENT[1]}</button></div>}
           {!kept && <div className="em-also muted">Kept off timelines: {KEPT.map(([k, label], i) => <span key={k}>{i ? " · " : ""}<button type="button" className="linkbtn" onClick={() => pick(null, k)}>{label}</button></span>)}</div>}
+          {!kept && <div className="em-also"><button type="button" className="linkbtn em-trash-link" onClick={() => pick(null, TRASH[0])}><Icon name="trash" size={14} /> {TRASH[1]}</button></div>}
         </aside>
         <section className={`txt-thread${open || writing ? " is-open" : ""}`} aria-label={writing ? "New email" : "Conversation"}>
           {writing
             ? <NewEmailPane onDirty={setDirty} leave={leave} onBack={() => pick(null)} onSent={(customerId, to) => { dirty.current = false; changed(); show(`c:${customerId}`, "all", `Sent to ${to}.`); }} />
             : open
             ? <EmailConversation key={`${filter === "unread" ? "all" : filter}|${open}`} threadKey={open} filter={filter} focus={focus} version={row ? `${row.at}|${row.count}` : undefined} dirty={dirty} leave={leave} startNote={sentNote}
-                onBack={() => pick(null)} onChanged={changed} onMoved={(key) => { changed(); pick(key, filter === "unmatched" ? "all" : filter); }} />
+                onBack={() => pick(null)} onChanged={changed} onMoved={(key) => { changed(); pick(key, filter === "unmatched" ? "all" : filter); }}
+                onTrashed={(n) => { dirty.current = false; show(null, filter); setListNote(n); changed(); }} binned={binned} onShowTrash={() => pick(open, "trash")} />
             : <div className="txt-hello"><span className="txt-avatar big" aria-hidden="true"><Icon name="mail" size={26} /></span><strong>Select a conversation to read it.</strong><span className="muted">A customer&apos;s emails and the answers sent from Crewdesk are kept together.</span></div>}
         </section>
       </div>
@@ -606,7 +666,10 @@ function ReplyTo({ id, onDirty, onCancel, onSent }: { id: string; onDirty: (dirt
 }
 
 /** One email in a conversation: who, when, what was written (without the quoted thread), its files, and what can be done with it. */
-function EmailCard({ e, fresh, focused, busy, onReply, onOpen, onAside, onRestore }: { e: ThreadEmail; fresh: boolean; focused: boolean; busy: boolean; onReply: () => void; onOpen: () => void; onAside: () => void; onRestore: () => void }) {
+function EmailCard({ e, fresh, focused, busy, onReply, onOpen, onTrash, onUntrash, onDelete, onRestore }: {
+  e: ThreadEmail; fresh: boolean; focused: boolean; busy: boolean; onReply: () => void; onOpen: () => void;
+  onTrash: () => void; onUntrash: () => void; /** Admins, for one in the Trash. */ onDelete?: () => void; onRestore: () => void;
+}) {
   const [all, setAll] = useState(false);
   const long = e.said.length > 1500 || e.said.split("\n").length > 16;
   return (
@@ -622,11 +685,11 @@ function EmailCard({ e, fresh, focused, busy, onReply, onOpen, onAside, onRestor
         {e.answered && <span className="badge ok">Answered</span>}
         {e.status === "auto" && <span className="badge">Automatic reply</span>}
         {e.status === "spam" && <span className="badge warn">Spam</span>}
-        {e.status === "discarded" && <span className="badge">Set aside</span>}
       </div>
       <div className="em-msg-subject">{e.subject || "(no subject)"}</div>
       {e.answers && <div className="muted" style={{ fontSize: 13 }}>In reply to “{e.answers.subject}”{e.answers.sentAt ? `, sent ${day(e.answers.sentAt)}` : ""}</div>}
       {!e.answers && e.how && <div className="muted" style={{ fontSize: 13 }}>{e.how}</div>}
+      {e.trashed && <div className="muted em-trashed" style={{ fontSize: 13 }}><Icon name="trash" size={13} /> In the Trash since {day(e.trashed.at)}{e.trashed.by ? `, put there by ${e.trashed.by}` : ""}</div>}
       <div className={`em-msg-said${long && !all ? " clamp" : ""}`}>{e.said || <span className="muted">(no words)</span>}</div>
       {long && <div><button type="button" className="linkbtn" onClick={() => setAll(!all)}>{all ? "Show less" : "Show all of it"}</button></div>}
       {e.files.length > 0 && (
@@ -645,17 +708,23 @@ function EmailCard({ e, fresh, focused, busy, onReply, onOpen, onAside, onRestor
         {!e.out && e.canReply && <button type="button" className="linkbtn" onClick={onReply}>Reply</button>}
         <button type="button" className="linkbtn" title={e.sent ? "The email as the customer got it." : "The whole email with the quoted thread, as their mail app formatted it. Moving it to another customer is there too."} onClick={onOpen}>Show full email</button>
         {e.sent?.link && <Link href={e.sent.link.href}>{e.sent.link.label}</Link>}
-        {!e.out && e.status === "received" && <button type="button" className="linkbtn" disabled={busy} title="Takes it off the timeline and out of the inbox. It's kept, and can be brought back." onClick={onAside}>Set aside</button>}
-        {!e.out && e.status !== "received" && <button type="button" className="linkbtn" disabled={busy} onClick={onRestore}>Bring it back</button>}
+        {!e.out && !e.trashed && (e.status === "auto" || e.status === "spam") && <button type="button" className="linkbtn" disabled={busy} title="A person wrote it: onto the timeline, and into the inbox." onClick={onRestore}>Bring it back</button>}
+        {!e.trashed
+          ? <button type="button" className="linkbtn" disabled={busy} title="Moves it to the Trash: off the Emails page. It stays on the customer's timeline." onClick={onTrash}>Trash</button>
+          : <button type="button" className="linkbtn" disabled={busy} onClick={onUntrash}>Take out of Trash</button>}
+        {e.trashed && onDelete && <button type="button" className="linkbtn em-danger" disabled={busy} title="Deletes it from Crewdesk: off the customer's timeline too, with its files." onClick={onDelete}>Delete forever</button>}
       </div>
     </article>
   );
 }
 
-function EmailConversation({ threadKey, filter, focus, version, dirty, leave, startNote, onBack, onChanged, onMoved }: {
+function EmailConversation({ threadKey, filter, focus, version, dirty, leave, startNote, onBack, onChanged, onMoved, onTrashed, binned, onShowTrash }: {
   threadKey: string; filter: InboxFilter; /** The email to open at. */ focus: string | null; /** Changes when the list shows something new in this conversation. */ version?: string;
   /** Said under the conversation as it opens ("Sent to …", after a new email). */ startNote?: string | null;
   dirty: { current: boolean }; leave: (then: () => void) => void; onBack: () => void; onChanged: () => void; onMoved: (key: string) => void;
+  /** The whole conversation went in the Trash, came out, or was deleted: it closes, and the list says so. */ onTrashed: (note: ListNote) => void;
+  binned: (t: { key: string; name: string; customer: Who | null }, ids: string[]) => ListNote;
+  /** Opens this conversation's emails in the Trash. */ onShowTrash: () => void;
 }) {
   const path = `/email-replies/inbox/thread?key=${encodeURIComponent(threadKey)}&filter=${filter}`;
   const [state, setState] = useState<{ t: Thread; emails: ThreadEmail[]; earlier: boolean } | null>(null);
@@ -718,7 +787,28 @@ function EmailConversation({ threadKey, filter, focus, version, dirty, leave, st
   const lastIn = theirs.find((e) => e.status === "received");
   const waiting = !t.customer && (filter === "all" || filter === "unread" || filter === "unmatched");
   // A new email can be started for the conversation's customer (not from the lists of what's kept off timelines).
-  const canStart = !!t.customer && filter !== "auto" && filter !== "discarded";
+  const canStart = !!t.customer && filter !== "auto" && filter !== "trash";
+  const inTrash = filter === "trash";
+  const n = state.earlier ? `${emails.length}+` : String(emails.length);
+  const trashAll = () => leave(() => run(async () => {
+    const r = await api<{ trashed: number; ids: string[] }>("/email-replies/inbox/trash", { body: { key: threadKey, filter } });
+    onTrashed(binned({ key: threadKey, name: t.name, customer: t.customer }, r.ids));
+  }));
+  const untrashAll = () => run(async () => {
+    const r = await api<{ restored: number }>("/email-replies/inbox/untrash", { body: { key: threadKey } });
+    onTrashed({ text: `${r.restored} email${r.restored === 1 ? "" : "s"} with ${t.name} taken out of the Trash.` });
+  });
+  const deleteAll = () => {
+    if (!confirm(`Delete ${t.inTrash === 1 ? "the email" : `all ${t.inTrash} emails`} of this conversation in the Trash for good?\n\n${t.customer ? "They come off the customer's timeline too, with their files. " : "Their files go with them. "}This can't be undone.`)) return;
+    void run(async () => {
+      const r = await api<{ deleted: number }>("/email-replies/inbox/delete", { body: { key: threadKey } });
+      onTrashed({ text: `${r.deleted} email${r.deleted === 1 ? "" : "s"} with ${t.name} deleted for good.` });
+    });
+  };
+  const deleteOne = (id: string) => {
+    if (!confirm(`Delete this email for good?\n\n${t.customer ? "It comes off the customer's timeline too, with its files. " : "Its files go with it. "}This can't be undone.`)) return;
+    void run(async () => { await api(`/email-replies/${id}`, { method: "DELETE" }); await after(id); });
+  };
   const after = async (id?: string) => {
     if (id) setState((s) => (s ? { ...s, emails: s.emails.filter((e) => e.id !== id) } : s));
     await load();
@@ -741,10 +831,16 @@ function EmailConversation({ threadKey, filter, focus, version, dirty, leave, st
         </div>
         <div className="txt-head-tools">
           {waiting && <button type="button" className="btn sm primary" aria-expanded={picking} onClick={() => setPicking(!picking)}>Pick the customer</button>}
-          {lastIn && filter !== "auto" && filter !== "discarded" && (
+          {lastIn && filter !== "auto" && !inTrash && (
             <button type="button" className="btn sm" disabled={busy} title="Leaves it in Unread, for later or for someone else."
               onClick={() => leave(() => run(async () => { await api(`/email-replies/${lastIn.id}/unread`, { method: "POST" }); told.current(); onBack(); }))}>Mark unread</button>
           )}
+          {!inTrash && emails.length > 0 && (
+            <button type="button" className="btn sm" disabled={busy} onClick={trashAll} aria-label="Move this conversation to the Trash"
+              title={`Moves ${t.customer ? `the ${n} email${n === "1" ? "" : "s"} shown here` : "it"} to the Trash: off the Emails page.${t.customer ? " They stay on the customer's timeline." : ""}`}><Icon name="trash" size={14} /> Trash</button>
+          )}
+          {inTrash && emails.length > 0 && <button type="button" className="btn sm" disabled={busy} onClick={untrashAll}>Take out of Trash</button>}
+          {inTrash && emails.length > 0 && t.canDelete && <button type="button" className="btn sm danger" disabled={busy} onClick={deleteAll}>Delete forever</button>}
         </div>
       </header>
       {picking && waiting && (
@@ -758,11 +854,16 @@ function EmailConversation({ threadKey, filter, focus, version, dirty, leave, st
       )}
       <div className="em-thread" ref={body}>
         {state.earlier && <div style={{ textAlign: "center" }}><button type="button" className="btn sm" disabled={busy} onClick={earlier}>Show earlier emails</button></div>}
+        {!inTrash && t.inTrash > 0 && (
+          <p className="muted em-in-trash"><Icon name="trash" size={13} /> {t.inTrash === 1 ? "1 more email of this conversation is" : `${t.inTrash} more emails of this conversation are`} in the Trash. <button type="button" className="linkbtn" onClick={() => leave(onShowTrash)}>Show {t.inTrash === 1 ? "it" : "them"}</button></p>
+        )}
         {!emails.length && <p className="muted" style={{ margin: "auto", textAlign: "center" }}>Nothing is left here. <button type="button" className="linkbtn" onClick={onBack}>Back to the list</button></p>}
         {emails.map((e) => (
           <EmailCard key={e.id} e={e} fresh={fresh.current.has(e.id)} focused={focus === e.id} busy={busy}
             onReply={() => leave(() => { setNote(null); setStarting(false); setReplyTo(e.id); })} onOpen={() => setDialog(e.id)}
-            onAside={() => run(async () => { await api(`/email-replies/${e.id}/discard`, { method: "POST" }); await after(e.id); })}
+            onTrash={() => run(async () => { await api(`/email-replies/${e.id}/trash`, { method: "POST" }); await after(e.id); })}
+            onUntrash={() => run(async () => { await api(`/email-replies/${e.id}/untrash`, { method: "POST" }); await after(e.id); })}
+            onDelete={t.canDelete ? () => deleteOne(e.id) : undefined}
             onRestore={() => run(async () => { await api(`/email-replies/${e.id}/restore`, { method: "POST" }); await after(e.id); })} />
         ))}
       </div>
@@ -781,7 +882,7 @@ function EmailConversation({ threadKey, filter, focus, version, dirty, leave, st
                 {canStart && <button type="button" className={`btn${latest ? "" : " primary"}`} title="A new email to this customer, under a subject of its own." onClick={() => { setNote(null); setStarting(true); }}>New email</button>}
                 {latest
                   ? <span className="muted" style={{ fontSize: 13, overflowWrap: "anywhere" }}>Reply goes to {latest.from}, about “{latest.subject || "(no subject)"}”</span>
-                  : <span className="muted" style={{ fontSize: 13 }}>{filter === "auto" || filter === "discarded" ? "Bring an email back to answer it from here." : waiting ? "Pick the customer to answer from here, so your answer and what they write back land on their timeline." : theirs[0]?.why ? `${theirs[0].why}.` : "Nothing here to answer."}</span>}
+                  : <span className="muted" style={{ fontSize: 13 }}>{filter === "auto" ? "Bring an email back to answer it from here." : inTrash ? "Take an email out of the Trash to answer it from here." : waiting ? "Pick the customer to answer from here, so your answer and what they write back land on their timeline." : theirs[0]?.why ? `${theirs[0].why}.` : "Nothing here to answer."}</span>}
               </div>
             )}
       </footer>

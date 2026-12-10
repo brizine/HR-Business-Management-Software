@@ -3527,6 +3527,20 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .em-conv-tag { justify-self: start; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); }
 .em-kept { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 13px; padding: 0 4px; }
 .em-also { font-size: 12px; padding: 0 4px; }
+/* The Trash: a can on each conversation (shown on hover, always on a touch screen), the link to it, and its notes. */
+.em-inbox .txt-rows li { position: relative; }
+.em-inbox .txt-rows button.em-row-trash { position: absolute; right: 6px; bottom: 6px; width: auto; padding: 5px; border-radius: 8px; color: var(--muted); background: var(--surface); box-shadow: 0 0 0 1px var(--border); opacity: 0; transition: opacity .12s; }
+.em-inbox .txt-rows li:hover button.em-row-trash, .em-inbox .txt-rows button.em-row-trash:focus-visible { opacity: 1; }
+.em-inbox .txt-rows button.em-row-trash:hover { color: var(--bad); background: var(--surface); }
+@media (hover: none) { .em-inbox .txt-rows button.em-row-trash { opacity: 1; } .em-inbox .txt-rows li:has(.em-row-trash) .txt-row-preview { padding-right: 34px; } }
+.em-trash-link { display: inline-flex; align-items: center; gap: 5px; }
+.em-kept strong { display: inline-flex; align-items: center; gap: 5px; }
+.em-kept-note { margin: 0; padding: 0 4px; font-size: 12px; }
+.em-list-note { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 0; font-size: 13px; }
+.em-list-note > span { flex: 1 1 180px; }
+.em-in-trash { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; justify-content: center; margin: 0; font-size: 13px; }
+.em-trashed { display: inline-flex; align-items: center; gap: 5px; }
+.linkbtn.em-danger { color: var(--bad); }
 .em-pick { padding: 12px 16px; border-bottom: 1px solid var(--hw-line, var(--border)); }
 .em-thread { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
 .em-msg { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); grid-template-columns: minmax(0, 1fr); flex: none; }

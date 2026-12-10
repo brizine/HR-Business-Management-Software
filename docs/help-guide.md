@@ -2475,15 +2475,33 @@ three are **off until you turn them on**; until then replies go to your office a
       aren't the customer), anything sent by **text** (those are under **Text**), and receipts and notices
       emailed before this was added. **Sent by Crewdesk** (the tab above) still logs every email, as before.
   - **Show full email** on an email opens it whole (the quoted thread, the formatting, **Move to another
-    customer**, **Answer in your mail app**). **Set aside** takes it off the timeline and out of the inbox.
+    customer**, **Answer in your mail app**, **Move to Trash**).
   - **Mark unread** leaves the conversation in Unread, for later or for someone else.
+  - **Trash** takes emails off the Emails page, and nothing else: they stay on the customer's **timeline**,
+    and they're still in your own mailbox (Crewdesk never signs in to it; it only gets copies).
+    - **One email:** **Trash** under it in the conversation, or **Move to Trash** in its full view.
+    - **A whole conversation:** the trash can on its row in the list (it shows when you point at the row; it's
+      always there on a phone or tablet), or **Trash** at the top of the open conversation. What goes in is what
+      that list shows of it: in the main list its emails, your answers and the invoices and notices sent to
+      them; in **Automatic replies & spam**, those. **Undo** in the note at the top of the list takes them
+      back out.
+    - **The Trash** is under the list. Each email there says when it went in and who put it there. **Take out
+      of Trash** puts it back where it was (a whole conversation at once from the top of it). An email in the
+      Trash can't be answered until it's taken out.
+    - When a customer whose conversation is in the Trash writes again, the conversation is back in the list
+      with just the new email, and a line says how many more are in the Trash (**Show them**).
+    - **Delete forever** (in the Trash, for Customers & billing admins only) removes an email from Crewdesk
+      altogether: off the timeline too, with its files. It asks first, and it can't be undone. At the top of a
+      conversation in the Trash it deletes all of that conversation's emails in the Trash. Nothing empties the
+      Trash by itself.
+    - What was **Set aside** before is in the Trash now, and so back on its customer's timeline.
   - **Needs a customer** holds the emails Crewdesk couldn't place, because nobody or more than one customer has
     the sender's address (My Day shows **"emails from customers need a customer picked"** when there are any).
     Everything from one address is one conversation. **Pick the customer** puts all of it on that customer's
     timeline; after that it can be answered.
   - **Kept off timelines** (under the list): **Automatic replies & spam** (out-of-office replies, delivery
     failures and what the mail service marked as spam are kept here and shown nowhere else; **Bring it back** if
-    a person wrote it) and **Set aside**.
+    a person wrote it). The **Trash** is under it.
   - The tabs above the inbox open **Sent by Crewdesk** (every email Crewdesk sent) and **Email Templates**.
     Until email replies (or office-address emails) are turned on, or there's an email to show (one you sent a
     customer from their page), the envelope opens Sent by Crewdesk as before.

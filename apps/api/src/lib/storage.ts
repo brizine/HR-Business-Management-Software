@@ -1,6 +1,6 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { decryptFile, encryptFile } from "./crypto";
 import { folderPath } from "./paths";
 
@@ -8,6 +8,8 @@ import { folderPath } from "./paths";
 export interface BlobStore {
   put(key: string, data: Buffer, contentType?: string): Promise<void>;
   get(key: string): Promise<Buffer>;
+  /** Gone for good. A key that isn't there is no error. */
+  remove(key: string): Promise<void>;
 }
 
 /**
@@ -33,6 +35,9 @@ export class LocalStore implements BlobStore {
   async get(key: string) {
     return readFile(this.path(key));
   }
+  async remove(key: string) {
+    await rm(this.path(key), { force: true });
+  }
 }
 
 /** Any S3-compatible bucket: Amazon S3, Cloudflare R2, Backblaze B2, Wasabi… */
@@ -51,6 +56,9 @@ export class S3Store implements BlobStore {
     const res = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: this.prefix + key }));
     return Buffer.from(await res.Body!.transformToByteArray());
   }
+  async remove(key: string) {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: this.prefix + key }));
+  }
 }
 
 export const blobStore: BlobStore = process.env.S3_BUCKET
@@ -68,5 +76,8 @@ export const storage = {
   },
   async get(key: string) {
     return decryptFile(await blobStore.get(key), key);
+  },
+  async remove(key: string) {
+    await blobStore.remove(key);
   },
 };

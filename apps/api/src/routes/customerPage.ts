@@ -227,7 +227,7 @@ const routes: FastifyPluginAsync = async (app) => {
           body: `${e.subject ? `${e.subject}\n` : ""}${e.said || "(no words)"}${e.sent.attached.length ? `\n📎 ${e.sent.attached.join(", ")}` : ""}`, href: e.sent.link?.href ?? null, hrefLabel: e.sent.link?.label ?? null });
         // Sent from Crewdesk: an answer to one of theirs, or a new email the office started (its subject leads).
         else if (e.out) items.push({ kind: "email", id: `out-${e.id}`, emailId: e.id, at: iso(e.at), title: `${e.started ? "Email" : "Reply"} sent to ${e.to}`, by: e.how ? `${e.by ?? e.from} · ${e.how}` : e.by, body: `${e.started && e.subject ? `${e.subject}\n` : ""}${e.said || "(no words)"}${files}` });
-        else items.push({ kind: "email", id: `in-${e.id}`, emailId: e.id, canReply: true, at: iso(e.at), title: `Email from ${e.from}`, by: e.answers ? `In reply to "${e.answers}"` : e.how,
+        else items.push({ kind: "email", id: `in-${e.id}`, emailId: e.id, canReply: !e.trashed, at: iso(e.at), title: `Email from ${e.from}`, by: e.answers ? `In reply to "${e.answers}"` : e.how,
           body: [e.subject && !/^re:/i.test(e.subject) ? `${e.subject}\n` : "", e.said || "(no words)", files].join(""), tone: "ok" });
       }
     }

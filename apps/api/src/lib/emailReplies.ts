@@ -118,7 +118,7 @@ export async function replySettings(companyId: string) {
     await db.update(companies).set({ emailRepliesToken: randomBytes(24).toString("base64url") }).where(and(eq(companies.id, companyId), isNull(companies.emailRepliesToken)));
     token = (await db.select({ token: companies.emailRepliesToken }).from(companies).where(eq(companies.id, companyId)))[0]?.token ?? null;
   }
-  const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(customerEmails).where(and(eq(customerEmails.companyId, companyId), eq(customerEmails.status, "received"), isNull(customerEmails.customerId)));
+  const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(customerEmails).where(and(eq(customerEmails.companyId, companyId), eq(customerEmails.status, "received"), isNull(customerEmails.customerId), isNull(customerEmails.trashedAt)));
   const s = settingsOf(c.r);
   // The week's forwarded mail: how much was taken in, and how much was left in the office mailbox alone.
   const week = new Date(Date.now() - 7 * 86_400_000);
@@ -773,6 +773,8 @@ export async function emailsForTimeline(customerId: string, limit: number) {
     // Out: a new email the office started, not an answer to one of theirs.
     started: e.direction === "out" && !e.inReplyToId,
     sent: sentInfo(e),
+    // In the Trash on the Emails page: still shown here, answered once it's taken out.
+    trashed: !!e.trashedAt,
   }));
 }
 
@@ -786,7 +788,7 @@ export async function invoicesWithKeptEmail(customerId: string, invoiceIds: stri
 
 /* ── The inbox: emails gathered into conversations ── */
 
-export type InboxFilter = "all" | "unread" | "unmatched" | "auto" | "discarded" | "sent";
+export type InboxFilter = "all" | "unread" | "unmatched" | "auto" | "trash" | "sent";
 const INBOX_PAGE = 30;
 const THREAD_PAGE = 40;
 const SAID_MAX = 20_000;
@@ -796,18 +798,21 @@ const SAID_MAX = 20_000;
  * picked, everything one address sent. Its key says which: "c:<customer id>" or "a:<address>".
  */
 const keyOf = sql`coalesce('c:' || e.customer_id::text, 'a:' || e.from_email)`;
-/** The emails a filter is about: the ones on timelines, the ones waiting for a customer, or the ones kept off them. */
-const covered = (f: InboxFilter) => (f === "auto" ? sql`e.status in ('auto', 'spam')`
-  : f === "discarded" ? sql`e.status = 'discarded'`
-  : f === "unmatched" ? sql`e.status = 'received' and e.customer_id is null`
-  : sql`e.status in ('received', 'sent')`);
+/**
+ * The emails a filter is about: the ones on timelines, the ones waiting for a customer, the ones kept off timelines,
+ * or the ones in the Trash (any of those: the Trash takes them off this page only).
+ */
+const covered = (f: InboxFilter) => (f === "trash" ? sql`e.trashed_at is not null and e.status in ('received', 'sent', 'auto', 'spam')`
+  : f === "auto" ? sql`e.trashed_at is null and e.status in ('auto', 'spam')`
+  : f === "unmatched" ? sql`e.trashed_at is null and e.status = 'received' and e.customer_id is null`
+  : sql`e.trashed_at is null and e.status in ('received', 'sent')`);
 const oneLine = (t: string, n: number) => { const l = t.replace(/\s+/g, " ").trim(); return l.length > n ? `${l.slice(0, n).trimEnd()}…` : l; };
 
 /** What the top bar and the menu show: conversations with something unread, and emails waiting for a customer. */
 export async function inboxCounts(companyId: string) {
   const { rows } = await db.execute(sql`
-    select (count(distinct ${keyOf}) filter (where e.status = 'received' and e.direction = 'in' and e.read_at is null))::int as unread,
-           (count(*) filter (where e.status = 'received' and e.direction = 'in' and e.customer_id is null))::int as unmatched,
+    select (count(distinct ${keyOf}) filter (where e.status = 'received' and e.direction = 'in' and e.read_at is null and e.trashed_at is null))::int as unread,
+           (count(*) filter (where e.status = 'received' and e.direction = 'in' and e.customer_id is null and e.trashed_at is null))::int as unmatched,
            count(*)::int as n
     from customer_emails e where e.company_id = ${companyId}`);
   const r = rows[0] as { unread: number; unmatched: number; n: number } | undefined;
@@ -838,7 +843,7 @@ export async function inboxList(companyId: string, o: { filter: InboxFilter; q?:
       from customer_emails e where e.company_id = ${companyId} and ${covered(o.filter)}
     ), g0 as (
       select k, max(received_at) filter (where not sys) as said_at, max(received_at) filter (where sys) as sys_at, count(*)::int as n, bool_or(hit) as hit,
-             (count(*) filter (where direction = 'in' and status = 'received' and read_at is null))::int as unread
+             (count(*) filter (where direction = 'in' and status = 'received' and read_at is null ${o.filter === "trash" ? sql`and false` : sql``}))::int as unread
       from m group by k
     ), g as (
       select g0.*, ${o.filter === "sent" ? sql`sys_at` : sql`coalesce(said_at, sys_at)`} as last_at from g0
@@ -852,7 +857,7 @@ export async function inboxList(companyId: string, o: { filter: InboxFilter; q?:
     join lateral (select * from m where m.k = g.k and ${o.filter === "sent" ? sql`m.sys` : sql`(g.said_at is null or not m.sys)`} order by m.received_at desc, m.id desc limit 1) l on true
     left join lateral (select from_email, from_name from m where m.k = g.k and m.direction = 'in' order by m.received_at desc limit 1) w on true
     left join customers c on c.id = l.customer_id
-    where g.hit ${o.filter === "unread" ? sql`and g.unread > 0` : sql``} ${o.filter === "sent" ? sql`and g.sys_at is not null` : like ? sql`` : sql`and g.said_at is not null`}
+    where g.hit ${o.filter === "unread" ? sql`and g.unread > 0` : sql``} ${o.filter === "sent" ? sql`and g.sys_at is not null` : like || o.filter === "trash" ? sql`` : sql`and g.said_at is not null`}
     order by g.last_at desc, g.k
     limit ${INBOX_PAGE} offset ${(page - 1) * INBOX_PAGE}`);
   type R = {
@@ -889,7 +894,12 @@ function inConversation(key: string) {
   if (!a || a.length > 320) throw new HttpError(400, "That conversation wasn't found");
   return and(isNull(customerEmails.customerId), eq(customerEmails.fromEmail, a))!;
 }
-const statusesOf = (f: InboxFilter) => (f === "auto" ? ["auto", "spam"] : f === "discarded" ? ["discarded"] : f === "unmatched" ? ["received"] : ["received", "sent"]);
+/** The statuses an email can be put in the Trash in (not one still being sent). */
+const TRASHABLE = ["received", "sent", "auto", "spam"];
+/** A conversation's emails a filter shows (the thread's side of `covered`). */
+const shownIn = (f: InboxFilter) => (f === "trash"
+  ? and(isNotNull(customerEmails.trashedAt), inArray(customerEmails.status, TRASHABLE))!
+  : and(isNull(customerEmails.trashedAt), inArray(customerEmails.status, f === "auto" ? ["auto", "spam"] : f === "unmatched" ? ["received"] : ["received", "sent"]))!);
 
 /**
  * One conversation: its emails, oldest first (the newest page; `before` asks for the ones ahead of it). What they
@@ -897,7 +907,7 @@ const statusesOf = (f: InboxFilter) => (f === "auto" ? ["auto", "spam"] : f === 
  * unread as read, unless `peek`.
  */
 export async function inboxThread(companyId: string, key: string, o: { filter: InboxFilter; before?: Date | null; peek?: boolean }) {
-  const where = [eq(customerEmails.companyId, companyId), inConversation(key), inArray(customerEmails.status, statusesOf(o.filter))];
+  const where = [eq(customerEmails.companyId, companyId), inConversation(key), shownIn(o.filter)];
   if (o.before) where.push(lt(customerEmails.receivedAt, o.before));
   const got = await db.select({ e: customerEmails, by: staffName }).from(customerEmails).leftJoin(employees, eq(employees.id, customerEmails.byId))
     .where(and(...where)).orderBy(desc(customerEmails.receivedAt), desc(customerEmails.id)).limit(THREAD_PAGE + 1);
@@ -912,15 +922,20 @@ export async function inboxThread(companyId: string, key: string, o: { filter: I
   const theirs = [...rows].reverse().find((r) => r.e.direction === "in")?.e;
   const fresh = rows.filter((r) => r.e.direction === "in" && r.e.status === "received" && !r.e.readAt).map((r) => r.e.id);
   // The whole conversation is read once it's opened, the emails further back than this page too.
-  if (!o.peek && !o.before && o.filter !== "auto" && o.filter !== "discarded") {
+  if (!o.peek && !o.before && o.filter !== "auto" && o.filter !== "trash") {
     await db.update(customerEmails).set({ readAt: new Date() })
-      .where(and(eq(customerEmails.companyId, companyId), inConversation(key), eq(customerEmails.direction, "in"), eq(customerEmails.status, "received"), isNull(customerEmails.readAt)));
+      .where(and(eq(customerEmails.companyId, companyId), inConversation(key), eq(customerEmails.direction, "in"), eq(customerEmails.status, "received"), isNull(customerEmails.readAt), isNull(customerEmails.trashedAt)));
   }
+  // How many of the conversation's emails are in the Trash (out of it, they're one click away). In it: who put each there.
+  const [binned] = await db.select({ n: sql<number>`count(*)::int` }).from(customerEmails)
+    .where(and(eq(customerEmails.companyId, companyId), inConversation(key), shownIn("trash")));
+  const binners = o.filter === "trash" ? await namesOf(rows.map((r) => r.e.trashedById)) : new Map<string, string>();
   return {
     key, customer: c ? { id: c.id, name: customerName(c) } : null,
     name: c ? customerName(c) : theirs?.fromName || theirs?.fromEmail || key.slice(2),
     address: c ? null : key.slice(2),
     earlier: got.length > THREAD_PAGE,
+    inTrash: binned?.n ?? 0,
     emails: rows.map(({ e, by }) => {
       const said = (e.reply ?? e.text ?? "").trim();
       const why = e.direction === "in" ? cantReply(e) : null;
@@ -940,6 +955,7 @@ export async function inboxThread(companyId: string, key: string, o: { filter: I
         files: files.filter((f) => f.emailId === e.id && !(f.contentId && /^image\//.test(f.contentType) && e.html?.toLowerCase().includes(`cid:${f.contentId.toLowerCase()}`)))
           .map((f) => ({ id: f.id, name: f.fileName, contentType: f.contentType, sizeBytes: f.sizeBytes })),
         unread: fresh.includes(e.id), answered: answered.has(e.id), canReply: e.direction === "in" && !why, why,
+        trashed: e.trashedAt ? { at: e.trashedAt, by: e.trashedById ? binners.get(e.trashedById) ?? null : null } : null,
       };
     }),
   };
@@ -1006,7 +1022,8 @@ export function cleanHtml(html: string, inline: Map<string, string>): string {
 /** Why this email can't be answered from Crewdesk, or null when it can. */
 function cantReply(e: Row): string | null {
   if (e.direction !== "in") return "That's an email the office sent";
-  if (e.status !== "received") return "Bring it back first: it was set aside";
+  if (e.status !== "received") return "Bring it back first: it was taken for an automatic reply or spam";
+  if (e.trashedAt) return "Take it out of the Trash first";
   if (!e.customerId) return "Pick the customer first, so your answer and what they write back land on their timeline";
   // Written in the portal by someone with no email address on file (they signed in with a code by text).
   if (e.via === "portal" && !e.fromEmail) return "They have no email address on file, so this can't be answered by email. Call or text them instead";
@@ -1084,6 +1101,8 @@ export async function readEmail(companyId: string, id: string, employeeId?: stri
     sentBy: out ? by?.n ?? e.fromName : null,
     started: out && !e.inReplyToId,
     inReplyTo: parent ? { id: parent.id, from: parent.fromName || parent.fromEmail, at: parent.receivedAt } : null,
+    // In the Trash on the Emails page (it's still on the timeline): since when, and who put it there.
+    trashed: e.trashedAt ? { at: e.trashedAt, by: e.trashedById ? (await namesOf([e.trashedById])).get(e.trashedById) ?? null : null } : null,
   };
 }
 
@@ -1380,10 +1399,78 @@ export async function assignEmail(companyId: string, id: string, customerId: str
   return { id: e.id, customer: { id: c.id, name: customerName(c) } };
 }
 
-/** Sets an email aside ("discarded"), or brings one back ("received": also for an out-of-office that a person did write). */
-export async function setEmailStatus(companyId: string, id: string, status: "discarded" | "received") {
+/** Brings back one Crewdesk kept off the timeline (an out-of-office or spam that a person did write). */
+export async function setEmailStatus(companyId: string, id: string, status: "received") {
   const e = await emailInCompany(companyId, id);
   if (e.direction !== "in") throw new HttpError(400, "That's an email the office sent");
   await db.update(customerEmails).set({ status }).where(eq(customerEmails.id, e.id));
   return { id: e.id, status };
+}
+
+/* ── The Trash: off the Emails page, still on the timeline; deleted for good only from there ── */
+
+/** Staff names by id (who put an email in the Trash). */
+async function namesOf(ids: (string | null)[]) {
+  const want = [...new Set(ids.filter((x): x is string => !!x))];
+  const rows = want.length ? await db.select({ id: employees.id, n: staffName }).from(employees).where(inArray(employees.id, want)) : [];
+  return new Map(rows.map((r) => [r.id, r.n ?? ""]));
+}
+
+/** Puts one email in the Trash: gone from the Emails page's lists and counts, still on the customer's timeline. */
+export async function trashEmail(companyId: string, id: string, employeeId: string) {
+  const e = await emailInCompany(companyId, id);
+  if (!TRASHABLE.includes(e.status)) throw new HttpError(400, "That email is still being sent");
+  if (!e.trashedAt) await db.update(customerEmails).set({ trashedAt: new Date(), trashedById: employeeId }).where(eq(customerEmails.id, e.id));
+  return { id: e.id };
+}
+
+/** Takes one email out of the Trash, back where it was on the Emails page. */
+export async function untrashEmail(companyId: string, id: string) {
+  const e = await emailInCompany(companyId, id);
+  await db.update(customerEmails).set({ trashedAt: null, trashedById: null }).where(eq(customerEmails.id, e.id));
+  return { id: e.id };
+}
+
+/** Puts a conversation in the Trash: the emails of it that `filter` shows (what's on screen), not the ones in other lists. */
+export async function trashConversation(companyId: string, key: string, filter: InboxFilter, employeeId: string) {
+  if (filter === "trash") throw new HttpError(400, "That conversation is already in the Trash");
+  const done = await db.update(customerEmails).set({ trashedAt: new Date(), trashedById: employeeId })
+    .where(and(eq(customerEmails.companyId, companyId), inConversation(key), shownIn(filter))).returning({ id: customerEmails.id });
+  // Which ones went in, so Undo takes out just those.
+  return { trashed: done.length, ids: done.map((r) => r.id) };
+}
+
+/** Takes a conversation out of the Trash: everything of it, or (Undo) just the emails named. */
+export async function untrashConversation(companyId: string, key: string, ids?: string[]) {
+  const done = await db.update(customerEmails).set({ trashedAt: null, trashedById: null })
+    .where(and(eq(customerEmails.companyId, companyId), inConversation(key), shownIn("trash"), ids ? inArray(customerEmails.id, ids.length ? ids : [randomUUID()]) : undefined)).returning({ id: customerEmails.id });
+  return { restored: done.length };
+}
+
+/**
+ * Deletes emails for good: from the timeline as well, with their files. Only ones in the Trash; an answer to one of
+ * them stays, no longer linked to it.
+ */
+async function deleteForGood(companyId: string, ids: string[]) {
+  if (!ids.length) return 0;
+  const files = await db.select({ emailId: customerEmailFiles.emailId, key: customerEmailFiles.storageKey }).from(customerEmailFiles).where(inArray(customerEmailFiles.emailId, ids));
+  const gone = new Set((await db.delete(customerEmails)
+    .where(and(eq(customerEmails.companyId, companyId), inArray(customerEmails.id, ids), isNotNull(customerEmails.trashedAt))).returning({ id: customerEmails.id })).map((r) => r.id));
+  // The rows are gone (their file rows with them). A stored file that won't go is only space: nothing points to it.
+  for (const f of files) if (gone.has(f.emailId)) await storage.remove(f.key).catch(() => undefined);
+  return gone.size;
+}
+
+/** Deletes one email in the Trash for good. */
+export async function deleteEmail(companyId: string, id: string) {
+  const e = await emailInCompany(companyId, id);
+  if (!e.trashedAt) throw new HttpError(400, "Only an email in the Trash can be deleted. Put it in the Trash first");
+  return { deleted: await deleteForGood(companyId, [e.id]) };
+}
+
+/** Deletes for good everything of a conversation that's in the Trash. */
+export async function deleteConversation(companyId: string, key: string) {
+  const ids = await db.select({ id: customerEmails.id }).from(customerEmails)
+    .where(and(eq(customerEmails.companyId, companyId), inConversation(key), shownIn("trash")));
+  return { deleted: await deleteForGood(companyId, ids.map((r) => r.id)) };
 }

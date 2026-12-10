@@ -9,6 +9,7 @@
  * visit form tests.)
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app";
@@ -387,15 +388,31 @@ describe("The email in full", () => {
   it("is the company's alone", async () => {
     expect((await call("GET", `/email-replies/${id}`, "other")).status).toBe(404);
     expect((await call("GET", `/email-replies/${id}`, "tech")).status).toBe(403);
-    expect((await call("POST", `/email-replies/${id}/discard`, "other")).status).toBe(404);
+    expect((await call("POST", `/email-replies/${id}/trash`, "other")).status).toBe(404);
+    expect((await call("POST", `/email-replies/${id}/trash`, "tech")).status).toBe(403);
   });
 
-  it("can be set aside and brought back", async () => {
+  it("goes in the Trash off the Emails page only: it stays on the timeline, and comes back out", async () => {
     const before = (await timeline("ann")).length;
-    expect((await call("POST", `/email-replies/${id}/discard`, "office")).body.status).toBe("discarded");
-    expect((await timeline("ann")).length).toBe(before - 1);
-    expect(((await call("GET", "/email-replies/inbox?filter=discarded", "office")).body.threads as any[]).map((t) => t.last.id)).toContain(id);
-    expect((await call("POST", `/email-replies/${id}/restore`, "office")).body.status).toBe("received");
+    const listed = async (filter: string) => ((await call("GET", `/email-replies/inbox?filter=${filter}`, "office")).body.threads as any[]).flatMap((t) => [t.last.id]);
+    expect(await listed("all")).toContain(id);
+    expect((await call("POST", `/email-replies/${id}/trash`, "office")).status).toBe(200);
+    expect((await timeline("ann")).length).toBe(before);
+    // Still on the timeline; answered once it's out of the Trash.
+    expect((await timeline("ann")).find((i) => i.emailId === id)?.canReply).toBe(false);
+    expect(await listed("all")).not.toContain(id);
+    expect(await listed("trash")).toContain(id);
+    // The Set aside list's old name opens the Trash.
+    expect(await listed("discarded")).toContain(id);
+    const e = (await call("GET", `/email-replies/${id}`, "office")).body;
+    expect(e.trashed).toMatchObject({ by: "office Person" });
+    expect(e.compose.why).toMatch(/Take it out of the Trash first/);
+    // Only admins may delete for good.
+    expect(e.canDelete).toBe(false);
+    expect((await call("GET", `/email-replies/${id}`, "owner")).body.canDelete).toBe(true);
+    expect((await call("POST", `/email-replies/${id}/untrash`, "office")).status).toBe(200);
+    expect(await listed("all")).toContain(id);
+    expect((await call("GET", `/email-replies/${id}`, "office")).body.trashed).toBeNull();
     expect((await timeline("ann")).length).toBe(before);
   });
 
@@ -433,7 +450,7 @@ describe("Answering from Crewdesk", () => {
     expect(r.body.error).toMatch(/Pick the customer first/);
     expect((await call("POST", `/email-replies/${stray}/reply`, "tech", { body: "Yes we do." })).status).toBe(403);
     expect((await call("POST", `/email-replies/${stray}/reply`, "other", { body: "Yes we do." })).status).toBe(404);
-    await call("POST", `/email-replies/${stray}/discard`, "office");
+    await call("POST", `/email-replies/${stray}/trash`, "office");
   });
 
   it("sends the answer to whoever wrote, under their email, with their words quoted", async () => {
@@ -592,17 +609,17 @@ describe("Answering from Crewdesk", () => {
     expect(await mine("ann")).toBe(had);
   });
 
-  it("answers only what a person sent in: not one set aside, and not an answer of the office's own", async () => {
-    await call("POST", `/email-replies/${theirs}/discard`, "office");
-    const aside = await call("POST", `/email-replies/${theirs}/reply`, "office", { body: "Hello?" });
-    expect(aside.status).toBe(400);
-    expect(aside.body.error).toMatch(/Bring it back first/);
-    await call("POST", `/email-replies/${theirs}/restore`, "office");
-    expect((await call("POST", `/email-replies/${answer}/reply`, "office", { body: "Hello?" })).status).toBe(400);
-    expect((await call("POST", `/email-replies/${answer}/discard`, "office")).status).toBe(400);
-    expect((await call("POST", `/email-replies/${answer}/assign`, "office", { customerId: ID.bob })).status).toBe(400);
-    // The answer stays on the timeline even while the email it answers is set aside.
+  it("answers only what a person sent in: not one in the Trash, and not an answer of the office's own", async () => {
+    await call("POST", `/email-replies/${theirs}/trash`, "office");
+    const binned = await call("POST", `/email-replies/${theirs}/reply`, "office", { body: "Hello?" });
+    expect(binned.status).toBe(400);
+    expect(binned.body.error).toMatch(/Take it out of the Trash first/);
+    // Both are still on the timeline while the email is in the Trash.
+    expect((await timeline("ann")).some((i) => i.emailId === theirs)).toBe(true);
     expect((await timeline("ann")).some((i) => i.emailId === answer)).toBe(true);
+    await call("POST", `/email-replies/${theirs}/untrash`, "office");
+    expect((await call("POST", `/email-replies/${answer}/reply`, "office", { body: "Hello?" })).status).toBe(400);
+    expect((await call("POST", `/email-replies/${answer}/assign`, "office", { customerId: ID.bob })).status).toBe(400);
   });
 });
 
@@ -716,7 +733,7 @@ describe("The inbox", () => {
     expect(await keys("near the oak", "unmatched")).toEqual([]);
   });
 
-  it("keeps automatic replies and what was set aside in lists of their own", async () => {
+  it("keeps automatic replies and what's in the Trash in lists of their own", async () => {
     const auto = `evauto-${suffix}`;
     await post({ MessageID: auto, From: email("eve"), Subject: "Out of office", TextBody: "Back Monday.", Headers: [{ Name: "Auto-Submitted", Value: "auto-replied" }] });
     const id = (await rowFor(auto)).id;
@@ -727,11 +744,13 @@ describe("The inbox", () => {
     // Looking through that list marks nothing read.
     expect((await rowFor(auto)).read_at).toBeNull();
 
-    await call("POST", `/email-replies/${first}/discard`, "office");
-    expect((await thread(`c:${ID.eve}`, "&peek=1")).emails.some((e: any) => e.id === first)).toBe(false);
-    expect((await thread(`c:${ID.eve}`, "&filter=discarded")).emails).toMatchObject([{ id: first, status: "discarded" }]);
-    expect(((await inbox("discarded")).threads as any[]).find((t) => t.key === `c:${ID.eve}`)).toMatchObject({ count: 1, last: { id: first } });
-    await call("POST", `/email-replies/${first}/restore`, "office");
+    await call("POST", `/email-replies/${first}/trash`, "office");
+    const left = await thread(`c:${ID.eve}`, "&peek=1");
+    expect(left.emails.some((e: any) => e.id === first)).toBe(false);
+    expect(left.inTrash).toBe(1);
+    expect((await thread(`c:${ID.eve}`, "&filter=trash")).emails).toMatchObject([{ id: first, status: "received", canReply: false, trashed: { by: "office Person" } }]);
+    expect(((await inbox("trash")).threads as any[]).find((t) => t.key === `c:${ID.eve}`)).toMatchObject({ count: 1, unread: 0, last: { id: first } });
+    await call("POST", `/email-replies/${first}/untrash`, "office");
     expect((await thread(`c:${ID.eve}`, "&peek=1")).emails[0].id).toBe(first);
   });
 
@@ -773,6 +792,111 @@ describe("The inbox", () => {
     expect((await call("GET", "/email-replies/inbox", "tech")).status).toBe(403);
     expect((await call("GET", `/email-replies/inbox/thread?key=c:${ID.eve}`, "tech")).status).toBe(403);
     expect((await call("GET", "/email-replies/inbox/thread?key=nonsense", "office")).status).toBe(400);
+  });
+});
+
+describe("The Trash", () => {
+  const inbox = async (filter = "all", more = "", who = "office") => (await call("GET", `/email-replies/inbox?filter=${filter}${more}`, who)).body;
+  const thread = async (key: string, more = "", who = "office") => (await call("GET", `/email-replies/inbox/thread?key=${encodeURIComponent(key)}${more}`, who)).body;
+  const keys = async (filter: string) => ((await inbox(filter)).threads as any[]).map((t) => t.key);
+  let key = "", asked = "", answered = "", auto = "";
+
+  beforeAll(async () => {
+    await call("PUT", "/email-replies/settings", "owner", { on: true });
+    ID.gus = (await call("POST", "/customers", "office", { firstName: "Gus", lastName: "Trash", email: email("gus"), delivery: ["email"] })).body.id;
+    key = `c:${ID.gus}`;
+    await invoiceTo("gus");
+    await post({ MessageID: `gus1-${suffix}`, From: email("gus"), Subject: "Weeds", TextBody: "Lots of clover.", Attachments: [{ Name: "clover.pdf", Content: Buffer.from("%PDF clover").toString("base64"), ContentType: "application/pdf" }] });
+    asked = (await rowFor(`gus1-${suffix}`)).id;
+    const r = await call("POST", `/email-replies/${asked}/reply`, "office", { body: "We'll spot treat it." });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    answered = (await last()).id;
+    await post({ MessageID: `gusauto-${suffix}`, From: email("gus"), Subject: "Out of office", TextBody: "Away.", Headers: [{ Name: "Auto-Submitted", Value: "auto-replied" }] });
+    auto = (await rowFor(`gusauto-${suffix}`)).id;
+  });
+
+  it("takes a whole conversation off the Emails page: what that list shows, its invoices too, and nothing off the timeline", async () => {
+    const shown = (await thread(key, "&peek=1")).emails.map((e: any) => e.id);
+    expect(shown).toEqual(expect.arrayContaining([asked, answered]));
+    expect(shown.length).toBe(3);
+    const before = await timeline("gus");
+    await call("POST", `/email-replies/${asked}/unread`, "office");
+    const unread = (await call("GET", "/email-replies/count", "office")).body.unread;
+    expect((await call("POST", "/email-replies/inbox/trash", "tech", { key })).status).toBe(403);
+    expect((await call("POST", "/email-replies/inbox/trash", "other", { key })).body.trashed).toBe(0);
+    const binned = (await call("POST", "/email-replies/inbox/trash", "office", { key, filter: "all" })).body;
+    expect(binned).toMatchObject({ trashed: 3 });
+    expect([...binned.ids].sort()).toEqual([...shown].sort());
+    // Undo takes out just the ones that went in.
+    await call("POST", `/email-replies/${auto}/trash`, "office");
+    expect((await call("POST", "/email-replies/inbox/untrash", "office", { key, ids: binned.ids })).body).toEqual({ restored: 3 });
+    expect((await thread(key, "&filter=trash")).emails.map((e: any) => e.id)).toEqual([auto]);
+    await call("POST", `/email-replies/${auto}/untrash`, "office");
+    expect((await call("POST", "/email-replies/inbox/trash", "office", { key, filter: "all" })).body.trashed).toBe(3);
+    expect(await keys("all")).not.toContain(key);
+    expect(await keys("sent")).not.toContain(key);
+    expect((await call("GET", "/email-replies/count", "office")).body.unread).toBe(unread - 1);
+    expect(await keys("trash")).toContain(key);
+    expect((await thread(key, "&filter=trash")).emails.map((e: any) => e.id).sort()).toEqual([...shown].sort());
+    // The out-of-office is in a list of its own, and stays there.
+    expect((await thread(key, "&filter=auto")).emails.map((e: any) => e.id)).toEqual([auto]);
+    // Everything that was on the timeline still is.
+    expect((await timeline("gus")).map((i) => i.emailId)).toEqual(before.map((i) => i.emailId));
+  });
+
+  it("brings the conversation back when they write again, with only what's new; the rest is a click away", async () => {
+    await post({ MessageID: `gus2-${suffix}`, From: email("gus"), Subject: "Re: Weeds", TextBody: "Thanks!" });
+    const again = (await rowFor(`gus2-${suffix}`)).id;
+    expect(await keys("all")).toContain(key);
+    const t = await thread(key, "&peek=1");
+    expect(t.emails.map((e: any) => e.id)).toEqual([again]);
+    expect(t.inTrash).toBe(3);
+  });
+
+  it("takes everything of a conversation out of the Trash", async () => {
+    expect((await call("POST", "/email-replies/inbox/untrash", "office", { key })).body).toEqual({ restored: 3 });
+    expect((await thread(key, "&peek=1")).emails).toHaveLength(4);
+    expect(await keys("trash")).not.toContain(key);
+  });
+
+  it("deletes for good only what's in the Trash, and only for an admin: off the timeline too, with its files", async () => {
+    expect((await call("DELETE", `/email-replies/${asked}`, "owner")).status).toBe(400);
+    await call("POST", `/email-replies/${asked}/trash`, "office");
+    expect((await call("DELETE", `/email-replies/${asked}`, "office")).status).toBe(403);
+    expect((await call("DELETE", `/email-replies/${asked}`, "other")).status).toBe(404);
+    const file = (await pool.query("select storage_key from customer_email_files where email_id = $1", [asked])).rows[0].storage_key as string;
+    const { storage } = await import("../src/lib/storage");
+    expect((await storage.get(file)).length).toBeGreaterThan(0);
+    expect((await call("DELETE", `/email-replies/${asked}`, "owner")).body).toEqual({ deleted: 1 });
+    expect((await call("GET", `/email-replies/${asked}`, "owner")).status).toBe(404);
+    expect((await timeline("gus")).some((i) => i.emailId === asked)).toBe(false);
+    expect((await pool.query("select count(*)::int as n from customer_email_files where email_id = $1", [asked])).rows[0].n).toBe(0);
+    await expect(storage.get(file)).rejects.toThrow();
+    // The office's answer to it stays (on the timeline as well), no longer linked to it.
+    expect((await call("GET", `/email-replies/${answered}`, "owner")).body.inReplyTo).toBeNull();
+    expect((await timeline("gus")).some((i) => i.emailId === answered)).toBe(true);
+  });
+
+  it("finds what the office had set aside before in the Trash, back on its customer's timeline", async () => {
+    const { rows } = await pool.query("insert into customer_emails (company_id, customer_id, from_email, subject, text, status) values ($1, $2, $3, 'Old one', 'Set aside long ago', 'discarded') returning id", [ID.company, ID.gus, email("gus")]);
+    const sql = readFileSync(new URL("../drizzle/0190_email_trash.sql", import.meta.url), "utf8").split("--> statement-breakpoint").at(-1)!;
+    await pool.query(sql);
+    const e = (await call("GET", `/email-replies/${rows[0].id}`, "office")).body;
+    expect(e).toMatchObject({ status: "received" });
+    expect(e.trashed).not.toBeNull();
+    expect((await timeline("gus")).some((i) => i.emailId === rows[0].id)).toBe(true);
+    expect((await thread(key, "&filter=trash")).emails.map((x: any) => x.id)).toContain(rows[0].id);
+    await call("POST", "/email-replies/inbox/delete", "owner", { key });
+  });
+
+  it("deletes a conversation's Trash for good, and leaves what isn't in it", async () => {
+    await call("POST", `/email-replies/${answered}/trash`, "office");
+    expect((await call("POST", "/email-replies/inbox/delete", "office", { key })).status).toBe(403);
+    expect((await call("POST", "/email-replies/inbox/delete", "owner", { key })).body).toEqual({ deleted: 1 });
+    const ids = (await pool.query("select id from customer_emails where customer_id = $1", [ID.gus])).rows.map((r) => r.id);
+    expect(ids).not.toContain(answered);
+    expect(ids).toContain(auto);
+    expect(ids.length).toBe(3);
   });
 });
 
