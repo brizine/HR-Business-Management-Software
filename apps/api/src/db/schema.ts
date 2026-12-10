@@ -4954,3 +4954,24 @@ export const dayCloseouts = pgTable(
   },
   (t) => [uniqueIndex("day_closeouts_day_idx").on(t.companyId, t.date)],
 );
+
+/**
+ * Settings → Company Defaults: each change to a company-wide default, whoever made it and wherever (the Company
+ * Defaults page, the dispatch board, Payroll, a Put back). The value before and after, as the page shows it.
+ */
+export const settingsChanges = pgTable(
+  "settings_changes",
+  {
+    id: id(),
+    companyId: companyId(),
+    /** The setting's key (see COMPANY_DEFAULTS). */
+    key: text("key").notNull(),
+    before: jsonb("before"),
+    after: jsonb("after"),
+    changedById: uuid("changed_by_id").references(() => employees.id, { onDelete: "set null" }),
+    /** Where it was changed: "Company Defaults", "Put back", "Dispatch board", "Payroll", … */
+    via: text("via").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("settings_changes_company_idx").on(t.companyId, t.at)],
+);

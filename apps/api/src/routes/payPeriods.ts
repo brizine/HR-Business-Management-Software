@@ -2,6 +2,7 @@ import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import { INACTIVE_STATUSES, hasRole, isInactive, payScheduleSchema, upcomingPeriods, type PayFrequency } from "@crewdesk/shared";
+import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { companies, employees, payPeriodApprovers, payPeriods } from "../db/schema";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
@@ -51,7 +52,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get("/schedule", { preHandler: requireRole("admin", AREA) }, async (req) => schedule(req.user.companyId));
 
   /** The owner sets how often people are paid, when payday is, and who approves each period. */
-  app.put("/schedule", { preHandler: requireRole("owner", AREA) }, async (req) => {
+  app.put("/schedule", { preHandler: requireRole("owner", AREA) }, async (req) => trackDefaults(req.user, "Payroll", ["paySchedule"], async () => {
     const body = parse(payScheduleSchema, req.body);
     const ids = [...new Set(body.approverIds)];
     const valid = ids.length
@@ -69,7 +70,7 @@ const routes: FastifyPluginAsync = async (app) => {
       if (ids.length) await tx.insert(payPeriodApprovers).values(ids.map((employeeId) => ({ companyId: req.user.companyId, employeeId })));
     });
     return schedule(req.user.companyId);
-  });
+  }));
 
   /** For the sidebar: is this person an approver, and how many periods are waiting. */
   app.get("/me", async (req) => {

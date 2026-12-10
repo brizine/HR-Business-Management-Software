@@ -179,12 +179,6 @@ export function SettingsDialog({ board, isAdmin, onClose, onSaved }: { board: Bo
     catch (e) { setTried({ ok: false, message: (e as Error).message }); }
     setTrying(false);
   };
-  const [curbside, setCurbside] = useState(board.settings.curbside);
-  const [start, setStart] = useState(board.settings.startAddress ?? "");
-  const [end, setEnd] = useState(board.settings.endAddress ?? "");
-  const [load, setLoad] = useState(String(board.day?.loadMinutes ?? 0));
-  const [lunch, setLunch] = useState(String(board.day?.lunchMinutes ?? 0));
-  const [lunchAt, setLunchAt] = useState(board.day?.lunchAt ?? "12:00");
   const [people, setPeople] = useState(board.people.map((p) => ({ id: p.id, name: p.name, dailyHours: String(p.dailyHours), weeklyHours: p.weeklyHours == null ? "" : String(p.weeklyHours), excluded: p.excluded })));
   const { busy, error, run } = useAction();
   const set = (id: string, patch: Partial<(typeof people)[number]>) => setPeople(people.map((p) => (p.id === id ? { ...p, ...patch } : p)));
@@ -192,12 +186,13 @@ export function SettingsDialog({ board, isAdmin, onClose, onSaved }: { board: Bo
     <Dialog title="Routing and Capacity" onClose={onClose} wide footer={<>
       <button type="button" className="dx-btn" onClick={onClose}>{isAdmin ? "Cancel" : "Close"}</button>
       {isAdmin && <button type="button" className="dx-btn dark" disabled={busy} onClick={() => run(async () => {
-        await api("/dispatch/settings", { method: "PUT", body: { routing, roadUrl: roadUrl.trim() || null, curbside, startAddress: start.trim(), endAddress: end.trim(), loadMinutes: load.trim() || 0, lunchMinutes: lunch.trim() || 0, lunchAt: lunchAt || "12:00", trafficProvider: provider, trafficCap: cap.trim() || TRAFFIC_DEFAULT_CAP, ...(trafficKey.trim() ? { trafficKey: trafficKey.trim() } : {}) } });
+        await api("/dispatch/settings", { method: "PUT", body: { routing, roadUrl: roadUrl.trim() || null, trafficProvider: provider, trafficCap: cap.trim() || TRAFFIC_DEFAULT_CAP, ...(trafficKey.trim() ? { trafficKey: trafficKey.trim() } : {}) } });
         await api("/dispatch/capacity", { method: "PUT", body: { employees: people.map((p) => ({ id: p.id, dailyHours: Number(p.dailyHours) || 0, weeklyHours: p.weeklyHours.trim() === "" ? null : Number(p.weeklyHours), excluded: p.excluded })) } });
         onSaved(); onClose();
       })}>{busy ? "Saving…" : "Save"}</button>}
     </>}>
       {!isAdmin && <p className="dx-note">Only an admin can change these.</p>}
+      <p className="dx-note" data-defaults-link>The crew&apos;s day (loading up and lunch), where routes start and end, curbside arrival and learning from your crews&apos; drives are in <Link className="dx-link" href="/settings/defaults#scheduling">Settings → Company Defaults → Scheduling</Link>, with the company&apos;s other defaults.</p>
       <fieldset className="dx-set" disabled={!isAdmin}>
         <legend>Drive times</legend>
         <label className="dx-radio"><input type="radio" checked={routing === "estimate"} onChange={() => setRouting("estimate")} /> <span><strong>Estimates</strong>: the straight line stretched to road length, at in-town speeds. Nothing leaves Crewdesk.</span></label>
@@ -224,31 +219,9 @@ export function SettingsDialog({ board, isAdmin, onClose, onSaved }: { board: Bo
           </div>
         )}
         {roads && <label className="dx-field col">Routing server (OSRM-compatible)<input className="dx-input" value={roadUrl} onChange={(e) => setRoadUrl(e.target.value)} placeholder={DEFAULT_ROAD_URL} /><small className="dx-muted">Left empty, the public OpenStreetMap routing server is used. It's free and meant for light use; if it's down, Crewdesk falls back to estimates.</small></label>}
-        <label className={`dx-check-line${roads ? "" : " dx-muted"}`}>
-          <Check checked={curbside} disabled={!isAdmin || !roads} label="New routes arrive curbside" onChange={setCurbside} />
-          <span><strong>Curbside arrival</strong> on new routes: the drive is planned so the truck pulls up on each stop&apos;s own side of the street. It can add a little driving. Any one route can still be switched while you order it.{!roads && " Needs Real roads: estimates don't know which side of the street a stop is on."}</span>
-        </label>
-      </fieldset>
-      <fieldset className="dx-set" disabled={!isAdmin}>
-        <legend>Where routes start and end</legend>
-        <p className="dx-muted">Left empty, routes use the business address{board.depot ? ` (${board.depot.address})` : ""}. Either can still be changed on any one route.</p>
-        <div className="dx-two-col">
-          <label className="dx-field col">Start address<input className="dx-input" value={start} onChange={(e) => setStart(e.target.value)} placeholder={board.depot?.address ?? "Business address"} /></label>
-          <label className="dx-field col">End address<input className="dx-input" value={end} onChange={(e) => setEnd(e.target.value)} placeholder={board.depot?.address ?? "Business address"} /></label>
-        </div>
-        {!board.depot && <p className="dx-note warn">The business address isn't on the map yet. Check it under Settings → Company.</p>}
-      </fieldset>
-      <fieldset className="dx-set" disabled={!isAdmin}>
-        <legend>The crew&apos;s day</legend>
-        <p className="dx-muted">Time in the day that isn&apos;t a stop or a drive. It moves the arrival times and when the crew is back; it doesn&apos;t count against a crew&apos;s budgeted hours. Each crew&apos;s usual start time is on the <Link className="dx-link" href="/crews">Crews</Link> page, and any one day&apos;s can be changed on the board. <Link className="dx-link" href="/dispatch/plan-vs-actual">Planned vs actual arrivals</Link> shows how the plan compares with what happened.</p>
-        <div className="dx-two-col">
-          <label className="dx-field col">Loading up before leaving (minutes)<input className="dx-input narrow" inputMode="numeric" value={load} onChange={(e) => setLoad(e.target.value)} aria-label="Loading up before leaving, in minutes" /></label>
-          <label className="dx-field col">Lunch (minutes; 0 for none)<input className="dx-input narrow" inputMode="numeric" value={lunch} onChange={(e) => setLunch(e.target.value)} aria-label="Lunch, in minutes" /></label>
-          <label className="dx-field col">Lunch is taken after the stop that ends at or past<input className="dx-input time" type="time" value={lunchAt} onChange={(e) => setLunchAt(e.target.value)} aria-label="Lunch time" /></label>
-        </div>
       </fieldset>
       <fieldset className="dx-set">
-        <legend>Learn from our crews</legend>
+        <legend>What we&apos;ve learned from our crews</legend>
         <LearnBox dx info={board.settings.learning} routing={board.settings.routing} isAdmin={isAdmin} onChanged={() => onSaved()} />
       </fieldset>
       <fieldset className="dx-set" disabled={!isAdmin}>

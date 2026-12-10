@@ -8,7 +8,7 @@ import { notify, staffWithRole } from "./notify";
 import { localParts } from "./tz";
 
 /**
- * Reminders for estimates nobody has answered (Settings → Customers & billing → Estimates): once a day, for each
+ * Reminders for estimates nobody has answered (Settings → Company Defaults → Estimates): once a day, for each
  * company that turned them on, each pending estimate that's due one gets it, the way(s) it was last sent, with the
  * Estimate reminders templates. Never one past its good-until date, nor for one sent more than 120 days ago (so
  * turning reminders on doesn't wake up old ones), nor a sample customer's outside a test company.

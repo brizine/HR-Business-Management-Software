@@ -412,7 +412,7 @@ export async function assignThread(companyId: string, threadId: string, employee
   if (!thread) throw new HttpError(404, "Conversation not found");
   if (employeeId) {
     const allowed = await textPeople(companyId);
-    if (!allowed.some((p) => p.id === employeeId)) throw new HttpError(400, "Pick someone who answers texts (a Customers & billing manager, or a person ticked under Settings → Integrations)");
+    if (!allowed.some((p) => p.id === employeeId)) throw new HttpError(400, "Pick someone who answers texts (a Customers & billing manager, or a person ticked under Settings → Company Defaults → Customer Messages)");
   }
   await db.update(textThreads).set({ assignedId: employeeId }).where(eq(textThreads.id, thread.id));
   if (employeeId && employeeId !== by) {

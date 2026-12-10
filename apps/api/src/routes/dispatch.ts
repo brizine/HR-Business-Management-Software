@@ -5,6 +5,7 @@ import {
   MAP_AREAS_MAX, capacitySchema, crewStartSchema, dispatchAssignSchema, dispatchKeysSchema, dispatchNoteSchema, dispatchRescheduleSchema, dispatchSettingsSchema, dispatchToWaitlistSchema,
   TRAFFIC_PROVIDERS, dispatchEditPreviewSchema, dispatchEditSchema, dispatchLockSchema, hasRole, laneOrderSchema, mapAreaSchema, rainDaySchema, routePreviewSchema, routeSaveSchema, type DispatchSettings,
 } from "@crewdesk/shared";
+import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { dispatchRoutes, dispatchStops, employees, mapAreas } from "../db/schema";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
@@ -209,10 +210,10 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /* ── Settings ── */
 
-  app.put("/settings", admin, async (req) => {
+  app.put("/settings", admin, async (req) => trackDefaults(req.user, "Dispatch board", ["crewDay", "routeEnds", "driveTimes", "curbside", "learnDriveTimes"], async () => {
     const s = await saveDispatchSettings(req.user.companyId, parse(dispatchSettingsSchema, req.body));
     return { routing: s.routing, curbside: s.curbside, roadUrl: s.roadUrl, startAddress: s.start?.address ?? null, endAddress: s.end?.address ?? null, day: s.day, traffic: await trafficInfo(req.user.companyId, s, true), learning: await learningInfo(req.user.companyId, s, true) };
-  });
+  }));
   /** Works out again, now, what the crews' own drives show (it is otherwise done each night), and brings the coming routes in line. */
   app.post("/settings/learn", admin, async (req) => {
     const fit = await relearn(req.user.companyId);

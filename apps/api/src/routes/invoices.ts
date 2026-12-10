@@ -5,6 +5,7 @@ import {
   DEFAULT_BILLING_SETTINGS, autoSendSettingsSchema, billingSettingsSchema, bundleDiscountSchema, customerName, effectiveLateFeeRules, lateFeeSettingsSchema, estimateDepositSettingsSchema, estimateReminderSettingsSchema, formatAddress, formatMoney, invoiceSchema, invoiceTotals, isOverdue, lineAmount, paymentSchema, taxBreakdown,
   billToEmail, invoiceBalance, sendInvoiceSchema, systemTemplate, termsLabel, toE164, voidSchema, type InvoiceInput, type InvoiceLayout, type InvoiceSendVia,
 } from "@crewdesk/shared";
+import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { newRecordCustom, updatedCustom } from "../lib/customFields";
 import { companies, creditApplications, customerContacts, customerCredits, customers, invoiceLateFees, invoiceLines, invoicePayments, invoices, paymentRefunds, prepayments, properties, serviceTypes, levelBillingAgreements, visits } from "../db/schema";
@@ -308,7 +309,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.get("/settings", async (req) => billingSettings(req.user.companyId));
 
-  app.put("/settings", { preHandler: requireRole("admin", AREA) }, async (req) => {
+  app.put("/settings", { preHandler: requireRole("admin", AREA) }, async (req) => trackDefaults(req.user, "Company Defaults", ["terms", "nextInvoiceNumber", "autoApplyCredits", "salesTax"], async () => {
     const body = parse(billingSettingsSchema, req.body);
     const [{ max }] = await db.select({ max: sql<number | null>`max(${invoices.number})` }).from(invoices).where(eq(invoices.companyId, req.user.companyId));
     if (max != null && body.nextInvoiceNumber <= max) throw new HttpError(400, `Invoice ${max} has already been used; the next number must be higher`);
@@ -318,33 +319,34 @@ const routes: FastifyPluginAsync = async (app) => {
       ...body, lateFees: body.lateFees ?? current.lateFees, autoSend: body.autoSend ?? current.autoSend, estimateDeposit: body.estimateDeposit ?? current.estimateDeposit, requireCardOnFile: body.requireCardOnFile ?? current.requireCardOnFile,
       startPackagesOnAccept: body.startPackagesOnAccept ?? current.startPackagesOnAccept, estimateReminders: body.estimateReminders ?? current.estimateReminders,
       twoTechPercent: body.twoTechPercent ?? current.twoTechPercent, bundleDiscount: body.bundleDiscount === undefined ? current.bundleDiscount : body.bundleDiscount,
+      lateFeeAutoCharge: body.lateFeeAutoCharge ?? current.lateFeeAutoCharge, newCustomerDelivery: body.newCustomerDelivery ?? current.newCustomerDelivery,
     };
     await db.update(companies).set({ billing: next }).where(eq(companies.id, req.user.companyId));
     return next;
-  });
+  }));
 
   /** The company's default late fee rules (customers use these unless set otherwise). */
-  app.put("/settings/late-fees", { preHandler: requireRole("admin", AREA) }, async (req) => {
+  app.put("/settings/late-fees", { preHandler: requireRole("admin", AREA) }, async (req) => trackDefaults(req.user, "Company Defaults", ["lateFees"], async () => {
     const lateFees = parse(lateFeeSettingsSchema, req.body);
     if (lateFees.enabled && !lateFees.rules.length) throw new HttpError(400, "Add at least one late fee step, or turn late fees off");
     const current = await billingSettings(req.user.companyId);
     await db.update(companies).set({ billing: { ...current, lateFees } }).where(eq(companies.id, req.user.companyId));
     return lateFees;
-  });
+  }));
 
   /** The company's default auto-send schedule. */
-  app.put("/settings/auto-send", { preHandler: requireRole("admin", AREA) }, async (req) => {
+  app.put("/settings/auto-send", { preHandler: requireRole("admin", AREA) }, async (req) => trackDefaults(req.user, "Company Defaults", ["autoSend"], async () => {
     const autoSend = parse(autoSendSettingsSchema, req.body);
     const current = await billingSettings(req.user.companyId);
     await db.update(companies).set({ billing: { ...current, autoSend } }).where(eq(companies.id, req.user.companyId));
     return autoSend;
-  });
+  }));
 
   /**
    * Estimates: start an accepted package right away (or wait for the office), reminders for unanswered ones, and the
    * bundle discount (`null` takes the rule away; estimates already made keep the rule they were made under).
    */
-  app.put("/settings/estimates", { preHandler: requireRole("admin", AREA) }, async (req) => {
+  app.put("/settings/estimates", { preHandler: requireRole("admin", AREA) }, async (req) => trackDefaults(req.user, "Company Defaults", ["startPackagesOnAccept", "estimateReminders", "bundleDiscount"], async () => {
     const b = parse(z.object({ startPackagesOnAccept: z.boolean().optional(), estimateReminders: estimateReminderSettingsSchema.optional(), bundleDiscount: bundleDiscountSchema.nullable().optional() }), req.body);
     const current = await billingSettings(req.user.companyId);
     const next = {
@@ -353,15 +355,15 @@ const routes: FastifyPluginAsync = async (app) => {
     };
     await db.update(companies).set({ billing: next }).where(eq(companies.id, req.user.companyId));
     return { startPackagesOnAccept: !!next.startPackagesOnAccept, estimateReminders: next.estimateReminders, bundleDiscount: next.bundleDiscount ?? null };
-  });
+  }));
 
   /** Who needs a deposit to accept an estimate, from what total, and how much. */
-  app.put("/settings/estimate-deposit", { preHandler: requireRole("admin", AREA) }, async (req) => {
+  app.put("/settings/estimate-deposit", { preHandler: requireRole("admin", AREA) }, async (req) => trackDefaults(req.user, "Company Defaults", ["estimateDeposit"], async () => {
     const estimateDeposit = parse(estimateDepositSettingsSchema, req.body);
     const current = await billingSettings(req.user.companyId);
     await db.update(companies).set({ billing: { ...current, estimateDeposit } }).where(eq(companies.id, req.user.companyId));
     return estimateDeposit;
-  });
+  }));
 
   /** A new draft. Its due date follows the company's terms unless given. */
   app.post("/", async (req) => {

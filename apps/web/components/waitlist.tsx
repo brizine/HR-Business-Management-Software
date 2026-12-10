@@ -267,7 +267,7 @@ export function AddFilter({ rows, crews, tags, onAdd, kinds = FILTER_KINDS }: { 
               <TagChip tag={t} /> <span className="muted">{opts.tagCounts.get(t.id) ?? 0}</span>
             </label>
           ))}
-          {!shownTags.length && <p className="muted" style={{ margin: 0 }}>{tags.length ? "No tags match." : "No tags yet (Settings → Customers & billing)."}</p>}
+          {!shownTags.length && <p className="muted" style={{ margin: 0 }}>{tags.length ? "No tags match." : "No tags yet (Settings → Lists & Fields → Tags)."}</p>}
         </div>
         <span className="muted" style={{ fontSize: 12 }}>Shows work orders with any ticked tag, on the work order, the customer or the property.</span>
       </div>
@@ -1075,19 +1075,6 @@ export function CardExemptToggle({ what, on, reason, placeholder, busy, exemptin
           <button className="btn sm primary" disabled={busy || !draft.trim()}>Save reason</button><button type="button" className="btn sm" onClick={() => { setExempting(false); setDraft(""); }}>Cancel</button>
         </form>
       )}
-    </div>
-  );
-}
-
-/** Settings: a card (or bank account) on file before scheduling. */
-export function CardOnFileCard({ value, onSaved }: { value: boolean; onSaved: (v: boolean) => void }) {
-  const act = useAction();
-  return (
-    <div className="card stack">
-      <h2 style={{ margin: 0 }}>Card on File Required</h2>
-      <p className="muted" style={{ margin: 0 }}>Work orders for customers with no card or bank account on file show &quot;Needs card&quot; on the waiting list and can&apos;t be scheduled until one is added. You can turn it off for one customer or property (with why) on their page.</p>
-      <label className="check"><input type="checkbox" checked={value} disabled={act.busy} onChange={(e) => act.run(async () => { await api("/waitlist/settings", { method: "PUT", body: { requireCardOnFile: e.target.checked } }); onSaved(e.target.checked); })} /> Require a card or bank account on file before scheduling</label>
-      <ErrorBox error={act.error} />
     </div>
   );
 }

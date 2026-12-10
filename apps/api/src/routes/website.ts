@@ -6,7 +6,9 @@ import {
   WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicationSchema, areaForZip, customerName, describePricing, hoursLines, portalOfferSchema, portalRequestOptionsSchema, splitName, tipOrderSchema, tipSchema, visitNumber,
   websiteGuardSchema, websiteKindWords, websiteRequestDetailsSchema, websiteRequestSchema, websiteServiceLabel, websiteSettings, websiteSettingsSchema,
   websiteSpamReason, websiteYardLabel, toE164, type PricedService, type WebsiteRequestStatus, type WebsiteSettings,
+  type DeliveryMethod, type NewCustomerDelivery,
 } from "@crewdesk/shared";
+import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { companies, crmTags, customerNotes, customers, jobs, portalOffers, properties, propertyAssignments, serviceTypes, visits, websiteRequests } from "../db/schema";
 import { companyDayOf, requestOptions, workOrderFromRequest } from "../lib/portalRequests";
@@ -19,6 +21,7 @@ import { placeProperty } from "../lib/mapCodes";
 import { notify, staffWithRole } from "../lib/notify";
 import { publicJobs, submitApplication } from "../lib/hiring";
 import { companyToday } from "../lib/payRates";
+import { billingSettings } from "../lib/invoices";
 import { refreshSitePreview, type SiteFacts } from "../lib/sitePreview";
 import { addTip, deleteTip, listTips, reorderTips, saveTip, siteTips, startTips, tipPictureFiles } from "../lib/websiteTips";
 
@@ -132,8 +135,8 @@ async function fileRequest(tx: Tx, company: Company, r: Request) {
     [customer] = await tx.insert(customers).values({
       companyId, number, firstName, lastName, phone: r.phone, email: r.email, source: "Website", status: "lead",
       billingStreet: r.street || null, billingCity: city, billingState: state, billingZip: r.zip,
-      // Texts only where they agreed to them.
-      delivery: r.textConsent ? ["text"] : ["email"],
+      // The company's choice for new customers where they gave what it needs; texts only where they agreed to them.
+      delivery: websiteDelivery(r, (await billingSettings(companyId, tx)).newCustomerDelivery),
     }).returning();
     // A message from the Contact Us page may come without an address: a lead, and no property.
     if (r.street) {
@@ -295,6 +298,13 @@ export const publicWebsiteRoutes: FastifyPluginAsync = async (app) => {
 };
 
 /** The office's side (Marketing → Website): the settings the site reads, and the requests it sends. */
+/** How a new customer from the website gets invoices: the company's choice when they gave what it needs, and texts only with their agreement. */
+function websiteDelivery(r: { textConsent?: boolean | null; email?: string | null; street?: string | null }, prefer: NewCustomerDelivery = "auto"): DeliveryMethod[] {
+  if (prefer === "paper" && r.street) return ["paper"];
+  if (prefer === "email" && r.email) return ["email"];
+  return r.textConsent ? ["text"] : ["email"];
+}
+
 const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
   app.addHook("preHandler", requireRole("manager", AREA));
@@ -445,7 +455,7 @@ const routes: FastifyPluginAsync = async (app) => {
       services: types.map((t) => ({ id: t.id, name: t.name, offered: t.portalRequest, price: describePricing(t as unknown as PricedService), bySize: t.pricing !== "flat" })),
     };
   });
-  app.put("/portal-requests", async (req) => {
+  app.put("/portal-requests", async (req) => trackDefaults(req.user, "Website page", ["portalRequests"], async () => {
     const { companyId } = req.user;
     const body = parse(portalRequestOptionsSchema.extend({ serviceTypeIds: z.array(z.string().uuid()).max(200) }), req.body);
     const { serviceTypeIds, ...options } = body;
@@ -455,7 +465,7 @@ const routes: FastifyPluginAsync = async (app) => {
       if (serviceTypeIds.length) await tx.update(serviceTypes).set({ portalRequest: true }).where(and(eq(serviceTypes.companyId, companyId), inArray(serviceTypes.id, serviceTypeIds), eq(serviceTypes.kind, "service")));
     });
     return { ok: true };
-  });
+  }));
 
   const mine = async (companyId: string, id: string) => {
     const [r] = UUID.test(id) ? await db.select().from(websiteRequests).where(and(eq(websiteRequests.id, id), eq(websiteRequests.companyId, companyId))) : [];

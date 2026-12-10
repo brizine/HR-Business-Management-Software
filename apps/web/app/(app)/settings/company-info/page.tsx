@@ -8,6 +8,7 @@ import { ErrorBox, PageHead, formValues } from "@/components/ui";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { TestCompanyCard } from "@/components/test-company";
 import { ManualEditorCard } from "@/components/manual-editor";
+import { SampleCustomersTool } from "@/components/sample-customers";
 import { BusinessAddressFields, businessAddressValues } from "@/components/business-address-fields";
 import { phoneInput } from "@/lib/phone-input";
 import { MAX_WEATHER_LINKS, formatPhone, weatherLinkSchema, type WeatherLink } from "@crewdesk/shared";
@@ -208,6 +209,13 @@ export default function CompanyInfo() {
             <div className="row"><button className="btn primary" disabled={busy}>Save company info</button>{saved && <span className="muted" role="status">Saved.</span>}</div>
           ) : <p className="muted" style={{ margin: 0 }}>Only the owner can change company info.</p>}
         </form>
+      )}
+      {/* Tools: things to try Crewdesk out with (admins in Customers & billing). */}
+      {can("admin", "customers") && (
+        <div className="card stack" data-tools>
+          <h2 style={{ fontSize: 16, margin: 0 }}>Tools</h2>
+          <SampleCustomersTool />
+        </div>
       )}
       {d?.canEdit && <WeatherLinksCard />}
       {d?.canEdit && <TestCompanyCard />}

@@ -5,6 +5,7 @@ import {
   INACTIVE_STATUSES, TEXT_FILTERS, TEXT_HISTORY_DAYS, TEXT_MAX, TEXT_MEDIA_MAX_BYTES, TEXT_MEDIA_TYPES, TEXT_SKIP_REASONS, TEXT_THREAD_STATUSES, customerName, formatPhone, textBodySchema, textGroupSchema,
   textQuickReplySchema, textQuietSchema, textSendSchema, textingChoices, textingOptionsSchema, toE164, hasRole, parseCustomerFilters, type TextFilter,
 } from "@crewdesk/shared";
+import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { companies, crewMembers, crews, customerTexts, customers, employees, phoneCalls, properties, propertyAssignments, pushTokens, textBatches, textGroupMembers, textGroups, textMedia, textQuickReplies, textThreads } from "../db/schema";
 import { authenticate, isManager, requireRole, roleIn } from "../lib/auth";
@@ -102,11 +103,11 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /** The after-hours reply and the missed-call text. */
-  app.put("/settings/options", admin, async (req) => {
+  app.put("/settings/options", admin, async (req) => trackDefaults(req.user, "Integrations", ["serviceTextsNeedAgreement", "offersByText", "stopReply", "afterHoursReply", "missedCallText", "portalCodes"], async () => {
     const body = parse(textingOptionsSchema, req.body);
     await db.update(companies).set({ textingOptions: sql`coalesce(${companies.textingOptions}, '{}'::jsonb) || ${JSON.stringify(body)}::jsonb` }).where(eq(companies.id, req.user.companyId));
     return { ok: true };
-  });
+  }));
 
   /** Quiet hours for incoming-text notifications: your own, or (admins) someone else's. */
   app.put("/settings/quiet", async (req) => {
@@ -128,13 +129,13 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Copy customers into Talkroute's contacts, so their names show in its apps. */
   app.post("/settings/contacts", admin, async (req) => startContactsCopy(req.user.companyId));
 
-  app.put("/settings/notify", admin, async (req) => {
+  app.put("/settings/notify", admin, async (req) => trackDefaults(req.user, "Integrations", ["textsNotify"], async () => {
     const { employeeIds } = parse(z.object({ employeeIds: z.array(z.string().uuid()).max(200) }), req.body);
     const { companyId } = req.user;
     const ok = employeeIds.length ? await db.select({ id: employees.id }).from(employees).where(and(eq(employees.companyId, companyId), inArray(employees.id, employeeIds))) : [];
     await db.update(companies).set({ textingNotifyIds: ok.map((r) => r.id) }).where(eq(companies.id, companyId));
     return { ok: true, count: ok.length };
-  });
+  }));
 
   /** A test text to your own mobile number, to see the connection work end to end. */
   app.post("/settings/test", admin, async (req) => {

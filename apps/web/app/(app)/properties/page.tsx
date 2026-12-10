@@ -136,7 +136,7 @@ export default function Properties() {
           <button type="button" className="btn" disabled={!chosen || bulk.busy} onClick={() => switchThem(true)}>Turn on for these</button>
           <span className="row" style={{ gap: 6, borderLeft: "1px solid var(--line)", paddingLeft: 10 }} data-bulk-tags="">
             <Popover label="Add tag ▾" open={tagMenu === "add"} setOpen={(o) => setTagMenu(o ? "add" : null)}>
-              <div className="cl-menu">{tags.filter((t) => !t.archived).map((t) => <button key={t.id} type="button" disabled={bulk.busy} onClick={() => tagThem(t, "add")}>{t.name}</button>)}{!tags.some((t) => !t.archived) && <span className="muted">No tags yet (Settings → Customers).</span>}</div>
+              <div className="cl-menu">{tags.filter((t) => !t.archived).map((t) => <button key={t.id} type="button" disabled={bulk.busy} onClick={() => tagThem(t, "add")}>{t.name}</button>)}{!tags.some((t) => !t.archived) && <span className="muted">No tags yet (Settings → Lists & Fields → Tags).</span>}</div>
             </Popover>
             <Popover label="Remove tag ▾" open={tagMenu === "remove"} setOpen={(o) => setTagMenu(o ? "remove" : null)}>
               <div className="cl-menu">{tags.map((t) => <button key={t.id} type="button" disabled={bulk.busy} onClick={() => tagThem(t, "remove")}>{t.name}</button>)}{!tags.length && <span className="muted">No tags yet.</span>}</div>

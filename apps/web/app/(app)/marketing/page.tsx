@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead } from "@/components/ui";
-import { SiteFacts, PortalRequestChoices, SiteRequests, SiteSwitches, type SiteHome } from "@/components/website";
+import { SiteFacts, SiteRequests, SiteSwitches, type SiteHome } from "@/components/website";
 import { SiteTips } from "@/components/website-tips";
 
 /**
@@ -30,7 +30,13 @@ export default function WebsitePage() {
         <>
           <SiteSwitches home={d} onSaved={home.reload} />
           <SiteRequests home={d} onChanged={home.reload} />
-          <PortalRequestChoices />
+          <div className="card row" style={{ justifyContent: "space-between" }} data-portal-requests-moved>
+            <div>
+              <strong>Requests from the Customer Portal</strong>
+              <div className="muted">Which services customers can ask for in their portal, whether they see prices, the guarantee, and whether plain requests go straight on the waiting list.</div>
+            </div>
+            <Link className="btn" href="/settings/defaults#portalRequests">Settings → Company Defaults</Link>
+          </div>
           <SiteFacts home={d} onSaved={home.reload} />
           <SiteTips />
         </>

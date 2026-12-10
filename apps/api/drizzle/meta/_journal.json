@@ -1345,6 +1345,13 @@
       "when": 1796917976979,
       "tag": "0191_contact_texting",
       "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1796945579936,
+      "tag": "0192_settings_changes",
+      "breakpoints": true
     }
   ]
 }

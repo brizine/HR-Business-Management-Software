@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KIND_LABELS, CUSTOMER_KINDS, DELIVERY_LABELS, DELIVERY_METHODS, TAG_COLORS, cancelEffectsText, customDefault, defaultDelivery, followPropertyTotal, formatPhoneTyping,
   type CancelEffects, type CustomerContactInput, type CustomValues,
+  type NewCustomerDelivery,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useMenus } from "@/components/menu-select";
@@ -122,9 +123,11 @@ export function customerFormValue(c?: any): CustomerFormValue {
 /** Name, contact details, billing address, delivery, source, tags and extra contacts. */
 export function CustomerFields({ value, onChange, tags, showStatus }: { value: CustomerFormValue; onChange: (v: CustomerFormValue) => void; tags: Tag[]; showStatus?: boolean }) {
   const sources = useMenus().leadSources;
+  // How new customers get invoices (Settings → Company Defaults), picked for them until someone chooses.
+  const prefer = useApi<{ newCustomerDelivery?: NewCustomerDelivery }>(value.deliveryAuto ? "/invoices/settings" : null).data?.newCustomerDelivery;
   const set = (patch: Partial<CustomerFormValue>) => {
     const next = { ...value, ...patch };
-    onChange(next.deliveryAuto && !patch.delivery ? { ...next, delivery: defaultDelivery(next) } : next);
+    onChange(next.deliveryAuto && !patch.delivery ? { ...next, delivery: defaultDelivery(next, prefer) } : next);
   };
   const text = (key: keyof CustomerFormValue, label: string, props: Record<string, unknown> = {}) => (
     <label>{label}<input value={value[key] as string} onChange={(e) => set({ [key]: e.target.value } as Partial<CustomerFormValue>)} {...props} /></label>

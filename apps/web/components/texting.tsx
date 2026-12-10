@@ -3,8 +3,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  DEFAULT_TEXTING_CHOICES, TEXT_DAYS, TEXT_DAY_LABELS, TEXT_HISTORY_DAYS, TEXT_KINDS, TEXT_KIND_LABELS, TEXT_MAX, TEXT_MEDIA_MAX_BYTES, formatPhone, textInitials, textOffersWording, textSegments, textWords,
-  type ConsentView, type TextDay, type TextFilter, type TextKind, type TextingChoices, type TextingJob,
+  TEXT_HISTORY_DAYS, TEXT_KINDS, TEXT_KIND_LABELS, TEXT_MAX, TEXT_MEDIA_MAX_BYTES, formatPhone, textInitials, textSegments, textWords,
+  type ConsentView, type TextFilter, type TextKind, type TextingChoices, type TextingJob,
 } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -25,6 +25,7 @@ import { BoxTools } from "@/components/box-tools";
  * Settings → Integrations, with who's told when a text comes in, and a customer's texts on their page.
  */
 
+export type TextingSettings = Settings;
 type Settings = {
   available: boolean; connected: boolean; provider: string; fromNumber?: string; connectedAt?: string; accountName?: string | null; webhook?: boolean; hookAt?: string | null;
   notify: { picked: boolean; people: { id: string; name: string }[] };
@@ -124,8 +125,13 @@ export function TextingCard() {
         </div>
       ) : d ? <p className="muted" style={{ margin: 0 }}>Only the owner can connect texting.</p> : null}
       <ErrorBox error={error} />
-      {d && admin && <NotifyPicker settings={d} onSaved={s.reload} />}
-      {d?.connected && admin && <TextingChoicesForm settings={d} onSaved={s.reload} />}
+      {/* Who's told about texts, and the texting rules (after-hours reply, missed calls, STOP, agreement), are company defaults now. */}
+      {d && admin && (
+        <p className="muted" style={{ margin: 0, fontSize: 13 }} data-texting-moved>
+          Who&apos;s told about new texts, the after-hours reply, the missed-call text, the STOP confirmation and who can be texted invoices and offers are in{" "}
+          <Link href="/settings/defaults#messages">Settings → Company Defaults → Customer Messages</Link>. Sign-in by text is under Portal there.
+        </p>
+      )}
       {d?.connected && admin && <TextingJobs settings={d} reload={s.reload} />}
       {d && !admin && d.notify.people.length > 0 && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Told when a text comes in: {d.notify.people.map((p) => p.name).join(", ")}.</p>}
     </div>
@@ -133,7 +139,7 @@ export function TextingCard() {
 }
 
 /** Who's told (phone and inbox) when a text comes in. The people picked can also read and answer texts. */
-function NotifyPicker({ settings, onSaved }: { settings: Settings; onSaved: () => void }) {
+export function NotifyPicker({ settings, onSaved }: { settings: Settings; onSaved: () => void }) {
   const people = useApi<{ picked: string[]; people: { id: string; name: string; role: string; hasApp: boolean; quiet: Quiet }[] }>("/texting/settings/people");
   const [ids, setIds] = useState<string[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -194,92 +200,6 @@ function QuietHours({ value, onSave, label }: { value: Quiet; onSave: (q: Quiet)
   );
 }
 
-/** The after-hours reply (with the office's hours) and the missed-call text. */
-function TextingChoicesForm({ settings, onSaved }: { settings: Settings; onSaved: () => void }) {
-  const { me } = useAuth();
-  const [o, setO] = useState<TextingChoices>(settings.options);
-  const [saved, setSaved] = useState(false);
-  const { busy, error, run } = useAction();
-  // Compared field by field (what's saved comes back with its fields in another order).
-  const same = (a: TextingChoices, b: TextingChoices) => a.autoReply.enabled === b.autoReply.enabled && a.autoReply.message === b.autoReply.message && a.missedCall.enabled === b.missedCall.enabled && a.missedCall.message === b.missedCall.message && !!a.offersNeedAgreement === !!b.offersNeedAgreement && !!a.offersInPortal === !!b.offersInPortal
-    && !!a.portalCodes === !!b.portalCodes && !!a.stopReply?.enabled === !!b.stopReply?.enabled && (a.stopReply?.message ?? "") === (b.stopReply?.message ?? "") && !!a.serviceTextsNeedAgreement === !!b.serviceTextsNeedAgreement
-    && TEXT_DAYS.every((d) => (a.autoReply.hours[d]?.open ?? "") === (b.autoReply.hours[d]?.open ?? "") && (a.autoReply.hours[d]?.close ?? "") === (b.autoReply.hours[d]?.close ?? ""));
-  const dirty = !same(o, settings.options);
-  const auto = (patch: Partial<TextingChoices["autoReply"]>) => { setSaved(false); setO({ ...o, autoReply: { ...o.autoReply, ...patch } }); };
-  const day = (d: TextDay, h: { open: string; close: string } | null) => auto({ hours: { ...o.autoReply.hours, [d]: h } });
-  const stop = o.stopReply ?? DEFAULT_TEXTING_CHOICES.stopReply;
-  const setStop = (patch: Partial<typeof stop>) => { setSaved(false); setO({ ...o, stopReply: { ...stop, ...patch } }); };
-  return (
-    <div className="stack" style={{ gap: 12, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
-      <div className="stack" style={{ gap: 6 }}>
-        <label className="check"><input type="checkbox" checked={o.autoReply.enabled} onChange={(e) => auto({ enabled: e.target.checked })} /> <strong>After-hours reply:</strong> answer a text by itself when the office is closed</label>
-        {o.autoReply.enabled && (
-          <>
-            <textarea rows={2} maxLength={480} aria-label="After-hours reply" value={o.autoReply.message} onChange={(e) => auto({ message: e.target.value })} />
-            <div className="txt-hours" role="group" aria-label="Office hours">
-              {TEXT_DAYS.map((d) => {
-                const h = o.autoReply.hours[d];
-                return (
-                  <div key={d} className="txt-hours-row">
-                    <label className="check"><input type="checkbox" checked={!!h} onChange={(e) => day(d, e.target.checked ? { open: "08:00", close: "17:00" } : null)} /> {TEXT_DAY_LABELS[d]}</label>
-                    {h ? <><input type="time" aria-label={`${TEXT_DAY_LABELS[d]} opens`} value={h.open} onChange={(e) => day(d, { ...h, open: e.target.value })} /><span>to</span><input type="time" aria-label={`${TEXT_DAY_LABELS[d]} closes`} value={h.close} onChange={(e) => day(d, { ...h, close: e.target.value })} /></> : <span className="muted">Closed</span>}
-                  </div>
-                );
-              })}
-            </div>
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>Sent once per conversation every 8 hours, never to someone who replied STOP or to your own team. Tags like {"{{CUSTOMER_FIRST_NAME}}"} and {"{{COMPANY_NAME}}"} are filled in.</p>
-          </>
-        )}
-      </div>
-      <div className="stack" style={{ gap: 6 }}>
-        <label className="check"><input type="checkbox" checked={o.missedCall.enabled} onChange={(e) => { setSaved(false); setO({ ...o, missedCall: { ...o.missedCall, enabled: e.target.checked } }); }} /> <strong>Missed-call text:</strong> text someone whose call wasn&apos;t answered</label>
-        {o.missedCall.enabled && (
-          <>
-            <textarea rows={2} maxLength={480} aria-label="Missed-call text" value={o.missedCall.message} onChange={(e) => { setSaved(false); setO({ ...o, missedCall: { ...o.missedCall, message: e.target.value } }); }} />
-            {!settings.calls && <p className="notice" style={{ margin: 0 }}>Talkroute isn&apos;t telling Crewdesk about calls on this connection. Disconnect and connect again to turn that on.</p>}
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>Goes when a call to your number is missed or goes to voicemail, at most once per number every 8 hours.</p>
-          </>
-        )}
-      </div>
-      <div className="stack" style={{ gap: 6 }} data-service-texts>
-        <label className="check"><input type="checkbox" checked={!!o.serviceTextsNeedAgreement} onChange={(e) => { setSaved(false); setO({ ...o, serviceTextsNeedAgreement: e.target.checked }); }} /> <strong>Invoices and estimates by text:</strong> only to customers who have agreed to texts about their service</label>
-        <p className="muted" style={{ margin: 0, fontSize: 13 }}>{o.serviceTextsNeedAgreement
-          ? "On: an invoice, estimate, estimate reminder or receipt goes by text only when the customer's own agreement is on record (the texts box on your website's form, or your tick in the Texts box on their page). For a customer without it, Send says why before anything goes, so theirs goes by email or paper; invoices that send themselves use email or paper for them. The Customers list's \"Agreed to texts about their service\" filter shows who has and hasn't."
-          : "Off: invoices and estimates go by text to any customer set to get them that way, unless they replied STOP. Agreements are still recorded as they come in, so they're there if you turn this on."}</p>
-      </div>
-      <div className="stack" style={{ gap: 6 }} data-portal-codes>
-        <label className="check"><input type="checkbox" checked={!!o.portalCodes} onChange={(e) => { setSaved(false); setO({ ...o, portalCodes: e.target.checked }); }} /> <strong>Portal sign-in by text:</strong> let customers get their sign-in code by text as well as by email</label>
-        <p className="muted" style={{ margin: 0, fontSize: 13 }}>{o.portalCodes
-          ? "On: the portal's sign-in page offers Text message beside Email. A code goes only when someone asks for one there, only to a mobile number that's on a customer's account, never to one that replied STOP, and no more than once every 30 seconds and five times a day to a number. The conversation keeps the text without the code in it."
-          : "Off: customers sign in with a code sent to their email address."}</p>
-      </div>
-      <div className="stack" style={{ gap: 6 }} data-stop-reply>
-        <label className="check"><input type="checkbox" checked={stop.enabled} onChange={(e) => setStop({ enabled: e.target.checked })} /> <strong>STOP confirmation:</strong> text back once when someone replies STOP</label>
-        {stop.enabled && <textarea rows={2} maxLength={320} aria-label="STOP confirmation" value={stop.message} onChange={(e) => setStop({ message: e.target.value })} />}
-        <p className="muted" style={{ margin: 0, fontSize: 13 }}>{stop.enabled
-          ? "One text, the moment they reply STOP, and nothing after it until they reply START. A second STOP in a row gets no answer. Check first that Talkroute or the carrier isn't already sending its own, or they'll get two."
-          : "Off: a STOP is honoured without an answer from Crewdesk. Their number is switched off either way, whether or not it's on a customer yet."}</p>
-      </div>
-      <div className="stack" style={{ gap: 6 }}>
-        <label className="check"><input type="checkbox" checked={!!o.offersNeedAgreement} onChange={(e) => { setSaved(false); setO({ ...o, offersNeedAgreement: e.target.checked }); }} /> <strong>Offers by text:</strong> only send offers to customers who have agreed to offers by text</label>
-        {!o.offersNeedAgreement
-          ? <p className="muted" style={{ margin: 0, fontSize: 13 }}>Off: a text to several customers goes to every one of them who can be texted, whatever it&apos;s about. Your texting authorization (the box on your website&apos;s request form, and your terms) is what covers it. Customers who replied STOP are always left out.</p>
-          : (
-            <>
-              <p className="muted" style={{ margin: 0, fontSize: 13 }}>On: before a text goes to several customers you say whether it&apos;s about their service or an offer. An offer goes only to customers with their own agreement on record; the rest are left out and listed. Tick it for a customer who told you so, in the Texts box on their page.</p>
-              <label className="check" style={{ marginLeft: 22 }}><input type="checkbox" checked={!!o.offersInPortal} onChange={(e) => { setSaved(false); setO({ ...o, offersInPortal: e.target.checked }); }} /> Ask customers in the portal whether they&apos;d like offers and news by text</label>
-              {o.offersInPortal && <p className="muted" style={{ margin: "0 0 0 22px", fontSize: 13 }}>The portal shows a box they can tick, with these words: &ldquo;{textOffersWording(me?.company.name ?? "your company")}&rdquo; Their answer is kept with the date, time and device.</p>}
-            </>
-          )}
-      </div>
-      <ErrorBox error={error} />
-      <div className="row" style={{ gap: 8 }}>
-        <button className="btn primary" disabled={busy || !dirty} onClick={() => run(async () => { await api("/texting/settings/options", { method: "PUT", body: o }); setSaved(true); onSaved(); })}>{busy ? "Saving…" : "Save texting choices"}</button>
-        {saved && !dirty && <span className="muted" role="status">Saved.</span>}
-      </div>
-    </div>
-  );
-}
 
 const jobLine = (j: TextingJob, what: string) => (j.error ? `Stopped: ${j.error}` : j.finishedAt ? `${what.replace("{n}", j.added.toLocaleString())} · ${when(j.finishedAt)}` : `Working… ${j.done.toLocaleString()} of ${j.total.toLocaleString()}`);
 

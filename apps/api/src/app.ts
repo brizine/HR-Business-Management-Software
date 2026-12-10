@@ -99,6 +99,7 @@ import prepayOfferRoutes from "./routes/prepayOffers";
 import { stripeSettingsRoutes, stripeWebhookRoutes } from "./routes/stripe";
 import { payLinkRoutes, portalRoutes } from "./routes/portal";
 import websiteRoutes, { publicWebsiteRoutes } from "./routes/website";
+import companyDefaultsRoutes from "./routes/companyDefaults";
 
 export interface AppOptions {
   logger?: boolean;
@@ -203,6 +204,7 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(publicCompanyRoutes, { prefix: "/public/company" });
   await app.register(publicWebsiteRoutes, { prefix: "/public/website" });
   await app.register(websiteRoutes, { prefix: "/website" });
+  await app.register(companyDefaultsRoutes, { prefix: "/company-defaults" });
   await app.register(sprayMixRoutes, { prefix: "/spray-mixes" });
   await app.register(tankCalculatorRoutes, { prefix: "/tank-calculator" });
   await app.register(measurementRoutes, { prefix: "/measurements" });

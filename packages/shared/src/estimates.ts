@@ -134,7 +134,7 @@ export function estimatePrices(lines: { serviceTypeId?: string | null; descripti
 }
 
 /**
- * Reminders for estimates nobody has answered (Settings → Customers & billing): off until turned on. The first goes
+ * Reminders for estimates nobody has answered (Settings → Company Defaults → Estimates): off until turned on. The first goes
  * this many days after it was sent, then one every so many days, up to a number; each goes the way(s) the estimate
  * was sent. They stop once it's answered or past its "good until" date.
  */
@@ -217,7 +217,7 @@ type TotalLine = {
 /* ───────────── Discounts ───────────── */
 
 /**
- * The bundle discount (Settings → Customers & billing → Estimates): a percent off when the customer takes this many
+ * The bundle discount (Settings → Company Defaults → Estimates): a percent off when the customer takes this many
  * different services or more. There is no rule until the office sets one. An estimate keeps the rule it was made
  * under, so changing the rule later never changes an estimate that's already with a customer.
  */

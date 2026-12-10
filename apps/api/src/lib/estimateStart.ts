@@ -12,7 +12,7 @@ import { companyToday } from "./payRates";
  * An accepted estimate with a package on it, started: the property goes on the package at the quoted prices (each
  * round a waiting-list work order in its window), and each add-on the customer took becomes a one-time work order on
  * the waiting list (one per visit). Started by the office, or automatically when the customer accepts if the company
- * set that up (Settings → Customers & billing).
+ * set that up (Settings → Company Defaults → Estimates).
  */
 export async function startFromEstimate(companyId: string, estimateId: string, me: string | null) {
   const { enrollPackage } = await import("../routes/packages");

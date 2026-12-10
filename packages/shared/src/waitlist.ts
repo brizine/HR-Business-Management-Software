@@ -108,7 +108,7 @@ export function historyMinutes(durations: number[]): { minutes: number | null; u
   return { minutes: Math.round(avg), used: kept.length, leftOut: recent.length - kept.length };
 }
 
-/** Two techs on one stop take this share of one tech's time, unless the company sets its own (Settings → Customers & Billing). */
+/** Two techs on one stop take this share of one tech's time, unless the company sets its own (Settings → Company Defaults → Scheduling). */
 export const DEFAULT_TWO_TECH_PERCENT = 60;
 
 /**

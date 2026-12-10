@@ -2,6 +2,7 @@ import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import { clockInSchema, hasRole, locationPingsSchema, periodContaining, type PayFrequency, effectivePto, entryHours, formatDistance, locationPolicySchema, summarizeHours, timeEntryEditSchema, yearsOfService } from "@crewdesk/shared";
 import { z } from "zod";
+import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { companies, employees, jobSites, locationPings, ptoLedger, ptoPolicies, shifts, timeEntries } from "../db/schema";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
@@ -57,14 +58,14 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ...(await locationPolicies(req.user.companyId)), activeSites: sites.length };
   });
 
-  app.put("/location-policy", { preHandler: requireRole("admin", AREA) }, async (req) => {
+  app.put("/location-policy", { preHandler: requireRole("admin", AREA) }, async (req) => trackDefaults(req.user, "Job Sites", ["clockLocation"], async () => {
     const body = parse(locationPolicySchema, req.body);
     await db
       .update(companies)
       .set({ clockInLocation: body.clockIn, clockOutLocation: body.clockOut })
       .where(eq(companies.id, req.user.companyId));
     return body;
-  });
+  }));
 
   /** Tells the Time clock admins (the employee's manager, if they're one) about a punch flagged as away from every job site. */
   async function reportOffSite(req: FastifyRequest, action: "in" | "out", check: PunchCheck) {

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { optionalTaxRateSchema, taxFor, taxRateSchema } from "./tax";
 import { DEFAULT_SEND_SCHEDULE, autoSendSettingsSchema, lateFeeSettingsSchema } from "./billingRules";
 import { formatMoney } from "./money";
+import { NEW_CUSTOMER_DELIVERY } from "./customers";
 import { lawnAreaFields, serviceLawnArea } from "./lawnArea";
 import { TREATED_AREAS } from "./treatedArea";
 import { DEFAULT_ESTIMATE_DEPOSIT, estimateDepositSettingsSchema } from "./deposits";
@@ -374,6 +375,13 @@ export const billingSettingsSchema = z.object({
   twoTechPercent: z.number().int().min(20).max(100).optional(),
   /** The bundle discount on estimates: nothing until the office sets it. */
   bundleDiscount: bundleDiscountSchema.nullable().optional(),
+  /**
+   * When a late fee is added, charge what's owed to the card or bank account on file of a customer on autopay (the
+   * same charge autopay makes; one that fails goes to the failed payments and their retries). Off unless turned on.
+   */
+  lateFeeAutoCharge: z.boolean().optional(),
+  /** How a new customer gets invoices unless someone chooses (see NEW_CUSTOMER_DELIVERY). */
+  newCustomerDelivery: z.enum(NEW_CUSTOMER_DELIVERY).optional(),
 });
 export type BillingSettings = z.infer<typeof billingSettingsSchema>;
 export const DEFAULT_BILLING_SETTINGS: BillingSettings = {

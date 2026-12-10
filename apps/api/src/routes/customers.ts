@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { toE164, BULK_MAX, NO_CANCEL_EFFECTS, bringBackResultText, bringBackSchema, NO_CARD_REASONS, addCancelEffects, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
+import { defaultDelivery, toE164, BULK_MAX, NO_CANCEL_EFFECTS, bringBackResultText, bringBackSchema, NO_CARD_REASONS, addCancelEffects, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
 import { placeProperty } from "../lib/mapCodes";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, updatedCustom } from "../lib/customFields";
@@ -196,6 +196,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const { property, contacts, textOffers, ...body } = parse(customerSchema, req.body);
     const { companyId, sub } = req.user;
     if (textOffers && !toE164(body.phone) && !toE164(body.altPhone)) throw new HttpError(400, "Offers by text need a mobile number");
+    // Not said: the company's choice for new customers (Settings → Company Defaults), where they have what it needs.
+    if ((req.body as { delivery?: unknown } | null)?.delivery === undefined) body.delivery = defaultDelivery(body, (await billingSettings(companyId)).newCustomerDelivery);
     const today = await companyToday(companyId);
     const raw = req.body as { custom?: unknown; property?: { custom?: unknown } };
     const custom = await newRecordCustom(companyId, "customer", raw?.custom);

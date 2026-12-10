@@ -62,7 +62,7 @@ export const NAV: Record<Side, NavGroup[]> = {
         { href: "/price-list", label: "Products & Services", min: "manager", area: "customers" },
         { href: "/chemical-tracking", label: "Chemical Tracking", gate: "chemical" },
         { href: "/custom-fields", label: "Custom Fields", min: "admin" },
-        { href: "/settings/customers", label: "Tags", min: "admin", area: "customers" },
+        { href: "/settings/lists/tags", label: "Tags", min: "admin", area: "customers" },
         { href: "/map-codes", label: "Map Codes", min: "manager", area: "customers" },
         // What Crewdesk says to customers, and when. These were the Marketing group (as in Homeworks).
         // Estimate Templates, Estimate Layouts and Invoice Layout are tabs of Templates.

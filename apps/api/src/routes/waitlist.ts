@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   BACK_REASON_LABELS, DEFAULT_TWO_TECH_PERCENT, NOTIFY_BEFORE, PINNED_VIEWS_MAX, hasRole, savedViewPinSchema, savedViewSchema, savedViewUpdateSchema, waitBackSchema, waitBulkSchema, waitScheduleSchema,
 } from "@crewdesk/shared";
+import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { companies, crewMembers, crews, customers, properties, savedViewPins, savedViews, visitAssignees, visits } from "../db/schema";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
@@ -164,13 +165,13 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /** The company settings: card on file required before scheduling; the share of one tech's time two techs take. */
-  app.put("/settings", { preHandler: requireRole("admin", AREA) }, async (req) => {
+  app.put("/settings", { preHandler: requireRole("admin", AREA) }, async (req) => trackDefaults(req.user, "Waiting list", ["requireCardOnFile", "twoTechPercent"], async () => {
     const b = parse(z.object({ requireCardOnFile: z.boolean().optional(), twoTechPercent: z.number().int().min(20, "Two techs take at least 20% of one tech's time").max(100, "Two techs take at most 100% of one tech's time").optional() }), req.body);
     const current = await billingSettings(req.user.companyId);
     const next = { ...current, ...(b.requireCardOnFile !== undefined ? { requireCardOnFile: b.requireCardOnFile } : {}), ...(b.twoTechPercent !== undefined ? { twoTechPercent: b.twoTechPercent } : {}) };
     await db.update(companies).set({ billing: next }).where(eq(companies.id, req.user.companyId));
     return { requireCardOnFile: !!next.requireCardOnFile, twoTechPercent: next.twoTechPercent ?? DEFAULT_TWO_TECH_PERCENT };
-  });
+  }));
 
   /** The running two-tech figure from the company's own stops (last 30 days, 90 days, 12 months), to compare with the setting. */
   app.get("/crew-factor", async (req) => learnedCrewFactor(req.user.companyId));

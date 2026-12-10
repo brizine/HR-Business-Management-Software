@@ -78,6 +78,7 @@ export * from "./photoQueue";
 export * from "./kpi";
 export * from "./openApi";
 export * from "./website";
+export * from "./companyDefaults";
 export * from "./portalOffers";
 export * from "./portalMessages";
 export * from "./workOrderBilling";

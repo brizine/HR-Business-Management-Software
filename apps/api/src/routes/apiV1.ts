@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest 
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { API_SCOPES, CUSTOMER_KINDS, WEBHOOK_EVENTS, defaultDelivery, webhookCreateSchema, type ApiScope, type Role } from "@crewdesk/shared";
+import { billingSettings } from "../lib/invoices";
 import { db } from "../db";
 import { apiActivity, crmTags, serviceTypes, webhookSubscriptions } from "../db/schema";
 import { keyUser, type KeyUser } from "../lib/apiKeys";
@@ -186,7 +187,8 @@ const ENDPOINTS: Endpoint[] = [
     run: async (ctx, { body }) => {
       const tagIds = await Promise.all((body.tags ?? []).map((t: string) => named(ctx.who.company.id, "tag", t)));
       const p = body.property;
-      const delivery = body.phone || body.email || p ? defaultDelivery({ phone: body.phone, email: body.email, billingStreet: p?.street }) : null;
+      const prefer = (await billingSettings(ctx.who.company.id)).newCustomerDelivery;
+      const delivery = body.phone || body.email || p ? defaultDelivery({ phone: body.phone, email: body.email, billingStreet: p?.street }, prefer) : null;
       if (!delivery) throw new ApiError(400, "Give an email, a phone or an address, so invoices have somewhere to go.");
       const made = await ctx.call("POST", "/customers", {
         body: {

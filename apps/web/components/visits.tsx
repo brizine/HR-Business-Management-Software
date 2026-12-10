@@ -469,7 +469,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
           <label key={e.id} className="check"><input type="checkbox" checked={crew.includes(e.id)} onChange={() => setCrew((c) => (c.includes(e.id) ? c.filter((x) => x !== e.id) : [...c, e.id]))} /> {e.firstName} {e.lastName}{e.title ? <span className="muted"> · {e.title}</span> : null}</label>
         ))}
       </div>
-      <TagPicker value={tagIds} onChange={setTagIds} tags={tags} label="Tags (the company's tag list: Settings → Customers)" />
+      <TagPicker value={tagIds} onChange={setTagIds} tags={tags} label="Tags (the company's tag list: Settings → Lists & Fields → Tags)" />
       <label>Notes for the crew (optional)<textarea maxLength={5000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Gate code, where to start, what to watch for" /></label>
       <CustomFieldInputs target="workorder" values={custom} onChange={setCustom} fresh={!visit} />
       {roundMoves && (

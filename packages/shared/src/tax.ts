@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Sales tax, like Homeworks': off until the company turns it on (Settings → Customers & billing).
+ * Sales tax, like Homeworks': off until the company turns it on (Settings → Company Defaults → Billing).
  * Then a price-list item marked taxable gets the tax rate on each line it's on. The rate comes from
  * the property, else the customer, else the company default; a tax-exempt customer pays none. Each
  * line keeps its own rate (changeable), and the invoice's tax is the lines' tax added up and rounded

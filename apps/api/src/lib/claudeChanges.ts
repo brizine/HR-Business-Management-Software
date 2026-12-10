@@ -149,7 +149,8 @@ export const WRITE_TOOLS: WriteTool[] = [
     ...manager,
     plan: async (ctx, a) => {
       const tagIds = await names(ctx, "tag", a.tags ?? []);
-      const delivery = a.phone || a.email || a.street ? defaultDelivery({ phone: a.phone, email: a.email, billingStreet: a.street }) : null;
+      const prefer = (await billingSettings(ctx.who.employee.companyId)).newCustomerDelivery;
+      const delivery = a.phone || a.email || a.street ? defaultDelivery({ phone: a.phone, email: a.email, billingStreet: a.street }, prefer) : null;
       if (!delivery) throw new ToolError("Give an email, a phone or an address, so invoices have somewhere to go.");
       const name = [a.first_name, a.last_name].filter(Boolean).join(" ") || a.company_name;
       if (!name) throw new ToolError("Give a name or a company name.");

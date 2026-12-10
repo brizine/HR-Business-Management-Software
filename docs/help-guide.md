@@ -338,6 +338,51 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
     check it on **Preview**, then **Save the manual**; **Reset to the standard manual** undoes all edits. Help and
     the assistant use the edited copy. When Crewdesk's standard manual is updated, a notice offers the **Standard
     manual** tab so you can copy in what's new.
+  - **Tools** (admins in Customers & billing): **Sample customers** (see Customers).
+- **Company Defaults:** how Crewdesk works for your company unless a customer, property or route says otherwise, all on
+  one page (it used to be Customers & Billing; old links open it). Managers see the settings of the areas they manage;
+  who can change each one is below.
+  - **Sections** on the left: **Billing** (payment terms, next invoice number, using credits automatically, sales tax),
+    **Late Fees** (the steps, and charging them to autopay customers), **Sending Invoices** (sending by themselves, and
+    how new customers get invoices), **Estimates** (deposits, starting packages when accepted, reminders, the bundle
+    discount), **Cards & Autopay** (a card on file before scheduling), **Scheduling** (the crew's day, where routes
+    start and end, drive times, curbside arrival, learning from your crews' drives, two techs on one stop),
+    **Customer Messages** (invoices and estimates by text need agreement, offers by text need agreement, the STOP
+    confirmation, the after-hours reply, the missed-call text, who's told about new texts), **Portal** (sign in by
+    text, request a service) and **Team** (pay schedule, clocking in and out, time-off policies). A number beside a
+    section counts its settings changed from Crewdesk's standard.
+  - **Search** at the top finds a setting by its name, what it's set to, or words like "net 30", "lunch" or "STOP".
+    **Only ones changed from Crewdesk's standard** hides the rest.
+  - **Each setting** is one line saying what it's set to now, with a tag for what a change reaches: **New records
+    only** (for example, new terms reach invoices sent from then on; ones already sent keep their due date),
+    **Open records too** (for example, a new deposit rule reaches estimates already sent and not yet answered) or
+    **Right away**. **Edit** opens just that setting, with an example where one helps; **Save** or **Cancel** closes
+    it. Settings that have their own screen (two techs on one stop, who's told about texts, request a service, the
+    pay schedule) open that screen here, with **Done**. Time-off policies open the Time Off page.
+  - **Changed** marks a setting that isn't at Crewdesk's standard; rest the pointer on it to see the standard.
+    **Put back** returns it (after asking). Put back only switches the setting back: late fee steps, messages and
+    the like are kept for next time.
+  - **Customers who have their own:** where customers can differ (their own terms, late fees, auto-send schedule,
+    tax, or being excused from a card on file), the line says how many, and clicking it lists them with links.
+    Charging late fees shows how many customers are on autopay with a card or bank account on file; the two texting
+    agreements show how many customers have agreed.
+  - **Change history** (top right, or **Changed … by …** under a setting): who changed what, when, from what to
+    what, and where (this page, Put back, the dispatch board, Payroll, Job Sites, Integrations or the Website page).
+    Changes are kept from when this page was added.
+  - **Who can change what:** the owner changes everything. Admins in Customers & billing change Billing, Late Fees,
+    Sending Invoices, Estimates, Cards & Autopay, Scheduling, Customer Messages and Portal sign-in; managers there
+    can also change Request a service. The pay schedule is the owner's, clocking in and out is for admins in Time
+    clock, and time-off policies for admins in Time off. Anyone else who can see a setting sees **View only**.
+  - **Charge late fees to autopay customers** (off until you turn it on): when a late fee is added, a customer on
+    autopay with a card or bank account on file is charged the balance with the fee, the same charge autopay makes.
+    One that fails goes to **Payments → Needs attention** and your failed-payment retries, like any autopay charge.
+    The late-fee email then says what was charged instead of asking them to pay. Customers who pay another way
+    aren't charged.
+  - **How new customers get invoices:** Crewdesk's standard is by text when they have a cell phone, else email,
+    else paper. Pick **Text**, **Email** or **Paper by mail** to make that the first choice when the customer has
+    what it needs (a cell phone, an email, a billing address). It's picked as they're added (the form shows it and
+    it can be changed there), from the website's request form (texts only with their agreement), from Claude and
+    from the API. Customers already set up keep theirs.
 - **Layout Editor** (owner): drag boxes and fields to rearrange pages, hide items, edit drop-down
   menus (job titles, departments and so on). On a page laid out in columns (a customer's page, on Customer
   details and Communication), each box moves on its own: drag it by its edge or name up or down its column, or
@@ -626,7 +671,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **Header row:** the **Customers | Properties** tabs, **Export** (a spreadsheet of every matching customer, with
     the columns you show, in your order), **Print** and **+ New** (customer, lead or property). Custom fields are
     in Settings → Lists & Fields → Custom Fields, the test company is in the menu under your name, and sample customers are in
-    Settings → Customers & billing.
+    Settings → Company Info → Tools.
   - **Status tabs with counts:** **Customers**, **Leads**, **Inactive**, **All**. They replace Homeworks' big
     boxes, and the counts follow your search and filters.
   - **Quick search:** name, phone, email, service address or customer number.
@@ -874,7 +919,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     - It does not depend on what the customer chose. A landlord can want no notices while the tenant gets them.
     - They never get invoices, statements, estimates or bulk emails by themselves, nor any other automation.
     - **Agreed to texts** (a switch under each contact) records that they said yes to texts about the service. When
-      texts about the service are held to people who agreed (Settings → Integrations → Texting), a contact without
+      texts about the service are held to people who agreed (Settings → Company Defaults → Customer Messages), a contact without
       it is emailed instead, if they have an email. **Text** opens their conversation, kept with the bill-to's texts.
     - A contact who replies **STOP** to a text gets no more texts until they reply START (or their cell phone
       number is changed), and their agreement ends. A new cell phone ends it too. Untick the box to stop everything.
@@ -1040,7 +1085,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   or removed is recorded with who did it and when.
 - **Reasons for going inactive** (Settings → Lists & Fields → Drop-down Lists, admins): add, rename, reorder (drag one by its handle, the six dots), mark as the customer's or
   your decision, require a comment, or make a reason inactive so it's no longer offered.
-- **Sample customers** (admins, Settings → Customers & billing): **Load sample customers** adds 10 made-up accounts
+- **Sample customers** (admins, Settings → Company Info → **Tools**): **Load sample customers** adds 10 made-up accounts
   plus 2 tenants, tagged Sample, covering the tricky cases (paper invoices, a landlord with tenants, a property
   manager, a PO-number account, an HOA, two properties, a prepay customer and a lead outside the service area).
   Their emails use example.com, so nothing reaches a real person. **Remove sample customers** deletes them all.
@@ -1542,7 +1587,7 @@ billing; admins change prices).
   where it goes: **on open invoices now** (oldest first), **kept on the account for the next invoice**, or on one
   invoice. A credit lowers what's owed: the invoice shows it ("Credit CR-3 −$20.00" on the PDF, "Credit: …" in the
   portal), and a fully credited invoice counts as paid. Credit kept on the account goes on the customer's next
-  invoice automatically when it's sent (turn that off in Settings → Customers & billing). A property's credit is only
+  invoice automatically when it's sent (turn that off in Settings → Company Defaults → Billing → **Use credits automatically**). A property's credit is only
   used on that property's invoices.
   - **On an invoice:** the **Credits** box lists the credit on it; **Take off** puts it back on the account; **Use
     credit** puts account credit on this invoice (choose the credit and amount).
@@ -1588,9 +1633,10 @@ billing; admins change prices).
     checks; the day Stripe made it for card and bank), taking the amount back out of income and out of the account
     the money came into. A Stripe refund that fails or is cancelled comes out again; one whose amount Stripe
     changes is posted again. Refunds made before this was added keep the one entry they already had.
-- **Settings → Customers & billing** (admins): the **next invoice number** (at switch-over, set it to follow Service
-  Autopilot's last number), your usual **terms** (due on receipt, net 7/10/15/30), and whether a customer's credit is
-  **used automatically** on their invoices when they're sent (on by default). The **footer**, who checks are
+- **Settings → Company Defaults → Billing** (admins): the **next invoice number** (at switch-over, set it to follow Service
+  Autopilot's last number), your usual **payment terms** (due on receipt, net 7/10/15/30/45/60), and whether a customer's credit is
+  **used automatically** on their invoices when they're sent (on by default). A change to the terms reaches invoices sent from
+  then on; invoices already sent keep their due date, and customers with their own terms keep theirs. The **footer**, who checks are
   **payable to** and everything else about how the invoice looks are in **Invoice Layout** (below).
 
 ### Invoice Layout
@@ -1691,7 +1737,7 @@ the left.
 
 ### Late Fees
 
-Late fees are **off** until an admin turns them on in **Settings → Customers & billing → Late fees**.
+Late fees are **off** until an admin turns them on in **Settings → Company Defaults → Late Fees → Late fee steps**.
 
 - **Steps.** Add up to six steps, each "N days after the invoice is sent, add $X" (or X% of the invoice). For example:
   $15 at 30 days, then 2% at 60 days. Each step is added **once**, as a "Late fee" line on the invoice. It's worked
@@ -1711,7 +1757,7 @@ Late fees are **off** until an admin turns them on in **Settings → Customers &
 
 ### Auto-Sending Invoices
 
-Auto-send is **off** until an admin turns it on in **Settings → Customers & billing → Auto-send invoices**.
+Auto-send is **off** until an admin turns it on in **Settings → Company Defaults → Sending Invoices → Send invoices automatically**.
 
 - **Schedule.** Choose daily (every day, or weekdays only), weekly (pick the days), or monthly (a date such as the 1st
   or the last day, or a weekday such as the first Monday). Also choose the hour it runs.
@@ -1781,7 +1827,7 @@ them in **Billing → Level Billing**.
 Sales tax is **off** until you turn it on, so nothing is taxed today. It's built in so you're ready to sell
 products or taxable services later.
 
-- **Turn it on** in **Settings → Customers & billing → Sales tax**: tick **Charge sales tax**, name it ("Sales tax"),
+- **Turn it on** in **Settings → Company Defaults → Billing → Sales tax**: tick **Charge sales tax**, name it ("Sales tax"),
   and set the **Default tax rate** (up to 3 decimals, like 8.625%).
 - **What gets taxed:** on the **Price list**, tick **This is taxable** on items like bags of mulch, seed or products
   left with the customer. Lines for those items get the rate; other lines get none.
@@ -1838,7 +1884,7 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   - The totals show the subtotal, discount, tax and total, and (for the office only) the amount per visit, budgeted
     hours, our cost and the estimated profit and margin. Add **Terms**, **Notes for the customer** and **Internal
     notes**.
-- **Bundle discount** (off until an admin sets it): in Settings → Customers & billing → **Estimates**, tick **Bundle
+- **Bundle discount** (off until an admin sets it): in Settings → Company Defaults → Estimates → **Bundle discount**, tick **Bundle
   discount** and give a percent and how many services earn it, for example 10% for 3 or more. From then on a new
   estimate gets it by itself once that many **different services** are on it. A package counts as one service
   however many rounds it has; two lines for the same service count once. On the form, a tick box under the totals
@@ -1878,7 +1924,7 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   estimate shows when it was seen. Signed-in customers also see their estimates in the portal. An answer given
   online shows the name they typed, the date and time, and **online from** the internet address of the device it
   came from (hover for the browser), so there's a record of who accepted and where from.
-- **A card on file:** when Settings → Customers & billing requires a card or bank account before scheduling, online
+- **A card on file:** when Settings → Company Defaults → Cards & Autopay requires a card or bank account before scheduling, online
   payments are set up, and the customer and property aren't exempt, the page asks them to add one right after
   accepting. Until one is on file, their work waits on the waiting list as **Needs card**. Exempt a customer or a
   property on their page. The card step has the automatic-payments box and its words beside it; their choice goes
@@ -1907,9 +1953,9 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   (all its rounds) or leaves it; if they take it, it goes on the property too. Each add-on service they chose
   becomes a one-time work order on the waiting list (one per visit). The estimate links to them, and to **Bill it
   with level billing**. To start packages as soon as the customer accepts, tick **Start a package as soon as the
-  customer accepts its estimate** in Settings → Customers & billing → **Estimates**.
+  customer accepts its estimate** in Settings → Company Defaults → Estimates → **Start packages when accepted**.
 - **Save as Template** keeps an estimate's package, add-ons, notes, terms and deposit as an estimate template.
-- **Reminders:** off until an admin turns them on in Settings → Customers & billing → **Estimates**. Set when the
+- **Reminders:** off until an admin turns them on in Settings → Company Defaults → Estimates → **Reminders for unanswered estimates**. Set when the
   first goes (days after sending), how often after that, and how many. Each goes the way the estimate was sent
   (email, text or both) with the **Estimate reminders** templates. They stop when the customer answers or the
   estimate passes its good-until date, and the office hears what went.
@@ -1971,7 +2017,7 @@ one, estimates use Crewdesk's standard look.
 
 #### Deposits on estimates
 
-Deposits are **off** until an admin sets them in **Settings → Customers & billing → Deposits on estimates**.
+Deposits are **off** until an admin sets them in **Settings → Company Defaults → Estimates → Deposits on estimates**.
 
 - **Who and how much:** require a deposit from **new customers** (no invoices sent to them yet) or **every customer**.
   Set it as a $ amount or a % of the total they accept, and optionally only on estimates of at least a set total.
@@ -2157,7 +2203,7 @@ Homeworks' Text page.
   - A number Talkroute lists as *not registered for business texting* can connect, but carriers may block its texts
     until it's registered with Talkroute (10DLC).
   - Texts sent from Talkroute's own app or website show up in the Crewdesk conversation too.
-- **Who's told when a text comes in:** on the same card, tick the people. Each one gets a notification on their
+- **Who's told when a text comes in:** in **Settings → Company Defaults → Customer Messages → Who's told about new texts**, tick the people. Each one gets a notification on their
   phone (and in their Crewdesk inbox) for every incoming text; tapping it opens the conversation. The people ticked
   can read and answer texts on Resources → Text and in the phone app even if they aren't Customers & billing
   managers (they see the customer's name, not the customer's page). With nobody ticked, the Customers & billing
@@ -2221,8 +2267,7 @@ Homeworks' Text page.
   covers it is your texting authorization: the box customers tick on your website's request form, and your
   terms. A customer who replies **STOP** is always left out, of offers and everything else.
   - **Holding offers to customers who agreed (optional):** if you'd rather each customer agree to offers
-    themselves, turn on **Settings → Integrations → Texting → Offers by text: only send offers to customers who
-    have agreed to offers by text**. It's off unless you turn it on. With it on:
+    themselves, turn on **Settings → Company Defaults → Customer Messages → Offers by text need agreement**. It's off unless you turn it on. With it on:
     - Before a text goes to more than one customer (or typed number), or to a group, you say **What is this
       text?** **About their service** (a delay, a schedule change, a reminder) still goes to everyone who can be
       texted. **An offer or news** goes only to customers who agreed; the rest are left out and listed ("Hasn't
@@ -2241,8 +2286,7 @@ Homeworks' Text page.
 - **Invoices and estimates by text, only to customers who agreed (optional):** as it comes, an invoice, an
   estimate, an estimate reminder or a receipt goes by text to any customer set to get them that way, unless
   they replied STOP. If you'd rather those go by text only to customers whose own agreement is on record, turn
-  on **Settings → Integrations → Texting → Invoices and estimates by text: only to customers who have agreed
-  to texts about their service**. It's off unless you turn it on.
+  on **Settings → Company Defaults → Customer Messages → Invoices and estimates by text need agreement**. It's off unless you turn it on.
   - **Where an agreement comes from.** These are recorded whether the setting is on or off, so they're
     already there if you turn it on: the texts box ticked on your website's request form (with the words they
     saw); and a manager's tick, **Agreed to texts about
@@ -2305,21 +2349,21 @@ Homeworks' Text page.
 - **Quiet hours:** each person can tick **Quiet hours** at the top of Resources → Text and set a start and end
   (9:00 PM to 7:00 AM, say). During them, texts still land in their Crewdesk inbox but their phone doesn't buzz.
   Admins can set them for each person under Settings → Integrations.
-- **After-hours reply** (Settings → Integrations): tick it, write the reply, and set the hours the office is open
+- **After-hours reply** (Settings → Company Defaults → Customer Messages): tick it, write the reply, and set the hours the office is open
   each day. A text that arrives while the office is closed gets that reply by itself, once per conversation every
   8 hours, and never to someone who replied STOP or to your own team.
-- **Missed-call text** (Settings → Integrations): tick it and write the text. When a call to your number is missed
+- **Missed-call text** (Settings → Company Defaults → Customer Messages): tick it and write the text. When a call to your number is missed
   or goes to voicemail, the caller is texted (at most once per number every 8 hours).
 - **STOP from anyone.** A reply of STOP switches texts off for that number whether or not it's on a customer yet.
   The conversation says so, a reply can't be sent, and a text to the typed number is left out ("Replied STOP").
   If the number later becomes a lead or customer, or is filed under one, the STOP comes with it and their page
   says they can't be texted until they reply START.
-- **STOP confirmation** (Settings → Integrations): tick it and write the text to send back once when someone
+- **STOP confirmation** (Settings → Company Defaults → Customer Messages): tick it and write the text to send back once when someone
   replies STOP ("you're unsubscribed… reply START to get them again"). It's off until you turn it on. It goes
   once per STOP: a second STOP in a row gets no answer, and nothing goes to your own team's numbers. Before
   turning it on, text STOP to your number from a spare phone and see whether Talkroute or the carrier already
   answers; if one does, leave this off so people don't get two.
-- **Portal sign-in by text** (Settings → Integrations, off until you turn it on): lets customers get their
+- **Portal sign-in by text** (Settings → Company Defaults → Portal → **Sign in by text**, off until you turn it on): lets customers get their
   portal sign-in code by text as well as by email. See **A code by text** under Customer portal.
 - **Calls & voicemails** on a customer's page (Communication): calls to and from their number on your Talkroute
   line, missed ones marked, and each voicemail with what was said (when Talkroute wrote it out) and **Play the
@@ -2970,8 +3014,7 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   invoices to pay, paid invoices and PDFs, and past payments. They can pay any open invoice and fix their phone numbers
   and billing address (changes go to Bigcapital too). There's no password. An address that isn't on an account gets
   no email, so the portal never reveals who your customers are.
-  - **A code by text** (off until you turn it on: **Portal sign-in by text**, with the texting choices under
-    Settings → Integrations): the sign-in page then offers **Text message** beside **Email**. The customer types
+  - **A code by text** (off until you turn it on: **Sign in by text**, in Settings → Company Defaults → Portal): the sign-in page then offers **Text message** beside **Email**. The customer types
     the mobile number on their account (their phone or their other phone) and gets the 6-digit code by text. It
     signs them in to every account that number is on.
     - A text goes only when someone asks for one on that page, only to a number that's on a customer, never to
@@ -3049,7 +3092,7 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
       they'd like it and how many photos came with it. It's always the work order of whoever pays for the
       property, even when a resident asked. The button shows only when there's something to make it from: a
       note with nothing ticked is a message to answer.
-    - **Your choices** are in **Requests from the Customer Portal**, under the list on Marketing → Website:
+    - **Your choices** are in **Settings → Company Defaults → Portal → Request a service** (Marketing → Website links there):
       - **Services customers can ask for:** tick the ones to offer. Until you tick any, customers tick from
         the website form's list of services and every request is a note for you to answer.
       - **Show prices** (off unless you turn it on): the customer who pays sees each service's price for their
@@ -3592,8 +3635,8 @@ the list, then **Edit work orders** to schedule them.
     within two minutes of each other share their time by lawn size (an hour shared by a 10,000 and a 5,000 sq ft
     lawn: about 38 and 22 minutes). The work order shows what it counts as beside its time on site.
   - **Two techs on one stop:** a second tech doesn't halve the time on a property, but it shortens it. Stop times
-    are counted in one tech's minutes, using **Two techs take __% of one tech's time** (Settings → Customers &
-    billing, 60% to start; three or more count as two). At 60%, a 24-minute stop with two techs counts as 40 for one
+    are counted in one tech's minutes, using **Two techs take __% of one tech's time** (Settings → Company Defaults →
+    Scheduling, 60% to start; three or more count as two). At 60%, a 24-minute stop with two techs counts as 40 for one
     tech, and a yard one tech does in 40 minutes is planned at 24 for two. How many techs: the people on the work
     order (when it was completed, for past stops), else its crew's headcount; with neither, one. Putting a work order
     with nobody on it onto a crew's day plans it for that crew. The lawn-size estimate is one tech's; typed hours are
@@ -3617,7 +3660,7 @@ the list, then **Edit work orders** to schedule them.
 - **More (on a selection):** set the **priority**, **Skip** (with why), or **Delete** (admins; ones on an invoice stay).
 - **Back to waiting list:** on a scheduled work order, choose why (rain, wind, no access, customer asked, other) with
   a note. It goes back with its date cleared, and the reason shows on the list.
-- **Card on file** (Settings → Customers & billing, off to start): when it's on, work orders for a property with no
+- **Card on file** (Settings → Company Defaults → Cards & Autopay, off to start): when it's on, work orders for a property with no
   card or bank account on file show **Needs card** and can't be scheduled. Turn it off
   for one customer (in their **Customer Info** box) or one property (in its **Property Info** box): switch on **Don't require a card on
   file for this customer** (or **property**), and a box opens for the reason (net 30, pays by check). It takes
@@ -3714,7 +3757,8 @@ times out from the straight-line distance instead, with nothing leaving Crewdesk
 are estimated, and curbside arrival is greyed out). If the routing service can't be reached, Crewdesk uses
 estimates for that route so one can always be built. The free public OpenStreetMap service is used unless you
 enter another server's address; it is meant for light use, so a busy company may want its own. The same window
-sets where routes start and end (your company address unless you type another) and each person's daily hours.
+sets each person's daily hours. Drive times (estimates or real roads), where routes start and end (your company address
+unless you type another) and curbside arrival on new routes are also in Settings → Company Defaults → Scheduling.
 A third choice, **Real roads with traffic**, also times each drive for the hour the crew makes it. It is off until
 an admin turns it on: see **Drive Times With Traffic** below.
 
@@ -3727,8 +3771,8 @@ Both boards work out about when a crew reaches each stop and when it gets back: 
   Dispatch Board click **starts 7:30 am** in the crew's heading and type the time; **Back to 7:30 am** returns to
   the usual one. On New Dispatch, click the time under **Start location** while building a route (a new route for
   one crew starts at that crew's time). A day's time can be set before the crew has any stops.
-- **Loading up and lunch** (admins): **Day plan** at the top of the Dispatch Board, or **View → Routing and
-  capacity…** on New Dispatch. **Loading up** is the minutes at the shop before the truck leaves. **Lunch** is how
+- **Loading up and lunch** (admins): **Settings → Company Defaults → Scheduling → The crew's day** (the Dispatch
+  Board's **Day plan** shows it, and both boards link there). **Loading up** is the minutes at the shop before the truck leaves. **Lunch** is how
   long it is and the time it's due: it's put after the first stop that ends at or past that time. Both start at 0,
   so nothing changes until you set them. They move arrival times and the time back; they don't count against a
   crew's budgeted hours.
@@ -3806,8 +3850,8 @@ changes nothing until there is enough history.
   a route that was re-planned between the two taps; a gap of more than 4 hours; and drives far off the rest (a
   long break or an errand on the way, or a tap made late). Two work orders at one address aren't a drive. The
   settings say how many were left out.
-- **Turning it on (admins):** Dispatch Board → **Day plan** → **Learn from our crews**, or New Dispatch →
-  **View → Routing and capacity…** → **Learn from our crews**. It shows what has been learned in a sentence
+- **Turning it on (admins):** Settings → Company Defaults → Scheduling → **Learn from our crews' drives**. What has
+  been learned shows on the Dispatch Board's **Day plan** and in New Dispatch's **View → Routing and capacity…**. It shows what has been learned in a sentence
   ("getting from one stop to the next takes about 2 min beyond the drive, and the drive itself takes 20% longer
   than the map says"), how far off the plan was on those drives with and without the correction, and the drive
   by time of day. Press **Correct drive times from our crews**. Turned on before there is enough history, it
@@ -3940,8 +3984,8 @@ map. It shows work orders and to-dos.
   holds up to 100 stops.
 - **Curbside arrival** (a tick box in the yellow bar while you order a route): the drive is planned so the truck
   pulls up on each stop's own side of the street. The route remembers it. It needs **Real roads** under
-  **View → Routing and capacity**; the same window has **Curbside arrival on new routes**, which decides whether
-  the box starts ticked (an admin sets it). Both dispatch boards share the routes, so a choice made on one shows
+  **View → Routing and capacity** (or Settings → Company Defaults → Scheduling → Drive times); **Curbside arrival**
+  in Settings → Company Defaults → Scheduling decides whether the box starts ticked (an admin sets it). Both dispatch boards share the routes, so a choice made on one shows
   on the other.
 - **Moving a stop** to another day, another crew or the waitlist takes it off its route, and the rest renumber.
   Stops with no route show **00**.

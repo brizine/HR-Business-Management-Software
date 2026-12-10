@@ -27,6 +27,18 @@ export const statusWord = (status: string | null | undefined) => (status === "ca
 export const DELIVERY_METHODS = ["text", "email", "paper"] as const;
 export type DeliveryMethod = (typeof DELIVERY_METHODS)[number];
 export const DELIVERY_LABELS: Record<DeliveryMethod, string> = { email: "Email", paper: "Paper (mail)", text: "Text" };
+/**
+ * How a new customer gets invoices unless someone chooses (Settings → Company Defaults). "auto" is Crewdesk's rule: by
+ * text with a cell phone, else email, else paper. The others are used when the customer has what that way needs.
+ */
+export const NEW_CUSTOMER_DELIVERY = ["auto", "text", "email", "paper"] as const;
+export type NewCustomerDelivery = (typeof NEW_CUSTOMER_DELIVERY)[number];
+export const NEW_CUSTOMER_DELIVERY_LABELS: Record<NewCustomerDelivery, string> = {
+  auto: "Text when they have a cell phone, else email, else paper",
+  text: "Text (email or paper when there's no cell phone)",
+  email: "Email (text or paper when there's no email)",
+  paper: "Paper by mail (text or email when there's no address)",
+};
 
 /**
  * Preferred contact: how a customer would rather hear from the company about anything that isn't an invoice
@@ -131,8 +143,12 @@ const customerFields = z.object({
  * How a customer gets invoices and estimates unless someone chooses: by text when they have a cell
  * phone (text is the default), else by email, else on paper mailed to their billing address.
  */
-export function defaultDelivery(c: { phone?: unknown; email?: unknown; billingEmail?: unknown; billingStreet?: unknown }): DeliveryMethod[] {
+export function defaultDelivery(c: { phone?: unknown; email?: unknown; billingEmail?: unknown; billingStreet?: unknown }, prefer: NewCustomerDelivery = "auto"): DeliveryMethod[] {
   const has = (v: unknown) => typeof v === "string" && !!v.trim();
+  // The company's own choice (Settings → Company Defaults), when the customer has what it needs; else Crewdesk's rule.
+  if (prefer === "text" && has(c.phone)) return ["text"];
+  if (prefer === "email" && (has(c.email) || has(c.billingEmail))) return ["email"];
+  if (prefer === "paper" && has(c.billingStreet)) return ["paper"];
   return has(c.phone) ? ["text"] : has(c.email) || has(c.billingEmail) ? ["email"] : has(c.billingStreet) ? ["paper"] : ["text"];
 }
 

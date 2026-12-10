@@ -49,7 +49,7 @@ export default function SalesTax() {
         <button className="btn no-print" disabled={!r} onClick={csv}><Icon name="download" size={14} /> Export CSV</button>
       </PageHead>
       {r && !r.taxEnabled && (
-        <div className="notice no-print">Sales tax is off, so no invoice has tax yet.{can("admin", "customers") ? <> Turn it on in <Link href="/settings/customers">Settings → Customers &amp; billing</Link>.</> : ""}</div>
+        <div className="notice no-print">Sales tax is off, so no invoice has tax yet.{can("admin", "customers") ? <> Turn it on in <Link href="/settings/defaults#salesTax">Settings → Company Defaults → Billing</Link>.</> : ""}</div>
       )}
       <div className="card filters no-print">
         <label>From<input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>

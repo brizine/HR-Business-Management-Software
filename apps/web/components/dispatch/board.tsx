@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BACK_REASONS, BACK_REASON_LABELS, NO_DAY_PLAN, TRAFFIC_PROVIDER_NAMES, clock12, clockText, formatMoney, milesText, routeTimeline, type DayPlan, type DispatchRouting, type LearningInfo, type Leg } from "@crewdesk/shared";
+import { describeDefault, BACK_REASONS, BACK_REASON_LABELS, NO_DAY_PLAN, TRAFFIC_PROVIDER_NAMES, clock12, clockText, formatMoney, milesText, routeTimeline, type DayPlan, type DispatchRouting, type LearningInfo, type Leg } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
@@ -111,27 +111,16 @@ function StartTime({ value, usual, disabled, onSave }: { value: string; usual: s
   );
 }
 
-/** Loading up and lunch: the parts of every crew's day that aren't stops or drives. */
+/** Loading up and lunch: the parts of every crew's day that aren't stops or drives (set in Settings → Company Defaults). */
 function DayPlanBox({ day, isAdmin, learning, routing, onSaved }: { day: DayPlan; isAdmin: boolean; learning?: LearningInfo; routing: DispatchRouting; onSaved: (text: string) => void }) {
   const [open, setOpen] = useState(false);
-  const [load, setLoad] = useState(String(day.loadMinutes));
-  const [lunch, setLunch] = useState(String(day.lunchMinutes));
-  const [lunchAt, setLunchAt] = useState(day.lunchAt);
-  const act = useAction();
-  useEffect(() => { if (open) { setLoad(String(day.loadMinutes)); setLunch(String(day.lunchMinutes)); setLunchAt(day.lunchAt); } }, [open, day]);
   return (
     <Popover open={open} setOpen={setOpen} label="Day plan" align="right" className="cl-pop-wide" title="Loading up and lunch, and learning from the crews' own drives, for arrival times">
-      <form className="stack" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); act.run(async () => {
-        await api("/dispatch/settings", { method: "PUT", body: { loadMinutes: load.trim() || 0, lunchMinutes: lunch.trim() || 0, lunchAt: lunchAt || "12:00" } });
-        setOpen(false); onSaved("Day plan saved. Arrival times now count it.");
-      }); }}>
+      <div className="stack" style={{ gap: 8 }}>
         <p className="muted" style={{ margin: 0 }}>Time in the day that isn&apos;t a stop or a drive. It moves the arrival times and when each crew is back; it doesn&apos;t count against budgeted hours. Each crew&apos;s usual start time is on the <Link href="/crews">Crews</Link> page. To change one day, click &ldquo;starts&rdquo; beside the crew.</p>
-        <label>Loading up before leaving (minutes)<input inputMode="numeric" value={load} disabled={!isAdmin} onChange={(e) => setLoad(e.target.value)} /></label>
-        <label>Lunch (minutes; 0 for none)<input inputMode="numeric" value={lunch} disabled={!isAdmin} onChange={(e) => setLunch(e.target.value)} /></label>
-        <label>Lunch comes after the stop that ends at or past<input type="time" value={lunchAt} disabled={!isAdmin} onChange={(e) => setLunchAt(e.target.value)} /></label>
-        <ErrorBox error={act.error} />
-        {isAdmin ? <div className="row"><button className="btn primary sm" disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</button></div> : <p className="muted" style={{ margin: 0 }}>Only an admin can change these.</p>}
-      </form>
+        <p style={{ margin: 0 }} data-day-plan>{describeDefault("crewDay", day)}.</p>
+        <p className="muted" style={{ margin: 0 }}>{isAdmin ? "Change it" : "It's set"} in <Link href="/settings/defaults#crewDay">Settings → Company Defaults → Scheduling</Link>.</p>
+      </div>
       {learning && (
         <div className="stack" style={{ gap: 6, marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--line, #e5e7eb)" }}>
           <strong>Learn from our crews</strong>

@@ -53,7 +53,8 @@ export const locateAddress = (address: string) => locator(address);
  * routes planned for curbside arrival. (DISPATCH_DEFAULTS=plain starts a company on estimates with
  * no curbside arrival instead. The tests run that way, so they never call an outside routing server.)
  */
-const startsWith = () => (process.env.DISPATCH_DEFAULTS === "plain" ? { routing: "estimate" as const, curbside: false } : { routing: "road" as const, curbside: true });
+/** What a company starts with before it has saved its own (plain estimates for test runs that ask for them). */
+export const startsWith = () => (process.env.DISPATCH_DEFAULTS === "plain" ? { routing: "estimate" as const, curbside: false } : { routing: "road" as const, curbside: true });
 
 /** The company's dispatch settings. The business address is located once and remembered. */
 export async function dispatchSettings(companyId: string): Promise<DispatchSettings> {
