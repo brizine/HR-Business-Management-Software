@@ -8,7 +8,7 @@ import { MarkdownLite } from "./markdown-lite";
 type Guide = { markdown: string; custom: boolean; standardChanged: boolean };
 
 /**
- * Layout Editor: the owner edits the company's user manual (Help → User Manual, and what the help
+ * Settings → Company Info: the owner edits the company's user manual (Help → User Manual, and what the help
  * assistant answers from). Blank or "Reset" goes back to Crewdesk's standard manual.
  */
 export function ManualEditorCard() {

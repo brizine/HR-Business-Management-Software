@@ -21,10 +21,10 @@ const levelsFor = (area: Area): Role[] => (["employee", "manager", "admin", "own
 const shownLevel = (area: Area, level: Role): Role => levelsFor(area).filter((l) => hasRole(level, l)).pop() ?? "employee";
 
 /**
- * Settings → Layout Editor: what each role can do in each area of the software. Everyone with the
- * role gets it; the Permissions page can still give one person something different.
+ * Settings → Permissions (owner): what each role can do in each area of the software. Everyone with the
+ * role gets it; the people above it on that page can still be given something different, one at a time.
  */
-export function RoleAccessCard() {
+export function RoleAccessCard({ onSaved }: { /** Saved: the page's people show what their role now gets. */ onSaved?: (roleAccess: RoleAccess) => void } = {}) {
   const { signIn } = useAuth();
   const { label } = useMenuData();
   const data = useApi<{ areas: Area[]; roleAccess: RoleAccess }>("/permissions");
@@ -52,6 +52,7 @@ export function RoleAccessCard() {
       result = await api(`/permissions/roles/${r}`, { method: "PUT", body: { areas: draft[r] ?? {} } });
     }
     data.setData({ ...data.data!, roleAccess: result.roleAccess });
+    onSaved?.(result.roleAccess);
     setSaved(true);
     await signIn(); // in case your own menus change
   });
@@ -62,7 +63,7 @@ export function RoleAccessCard() {
         <h2 style={{ margin: 0 }}>Role Access</h2>
         <p className="muted" style={{ margin: "4px 0 0" }}>
           What each role can do in each area of the software. Everyone with that role gets it right away, on the website and the mobile app.
-          {" "}Owners always have full access. To give one person something different, use <a href="/settings/permissions">Permissions</a>.
+          {" "}Owners always have full access. To give one person something different, pick them above.
         </p>
       </div>
       <div className="tablewrap">

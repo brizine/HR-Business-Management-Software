@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Badge, ErrorBox, PageHead } from "@/components/ui";
 import { SettingsTabs } from "@/components/settings-tabs";
+import { RoleAccessCard } from "@/components/role-access-card";
 
 type Area = { key: string; label: string; max?: Role; levels: Partial<Record<Role, string>> };
 type Person = { id: string; firstName: string; lastName: string; role: Role; title: string | null; areas: Record<string, Role>; managesPermissions: boolean; claude: boolean; claudeChanges: boolean; claudeSends?: boolean; sprayOriginal?: boolean };
@@ -71,7 +72,7 @@ function PersonEditor({ person, areas, roleAccess, onSaved }: { person: Person; 
         <tbody>
           {areas.map((a) => {
             const value = draft[a.key] ?? "";
-            // What their role gets here (Settings → Layout Editor → Role access), unless set for them.
+            // What their role gets here (Role Access, at the bottom of this page), unless set for them.
             const roleLevel = roleDefaultLevel(person.role, roleAccess, a.key as PermissionArea);
             const effective = (value || roleLevel) as Role;
             const capped = hasRole(effective, a.max ?? "owner") ? (a.max ?? "owner") : effective;
@@ -234,6 +235,8 @@ export default function Permissions() {
           </nav>
           {person && <PersonEditor person={person} areas={data.data.areas} roleAccess={data.data.roleAccess} onSaved={(p) => data.setData({ ...data.data!, people: people.map((x) => (x.id === p.id ? p : x)) })} />}
         </div>
+        {/* What each role gets (owner only): the people above start from it. */}
+        {me?.user.role === "owner" && <RoleAccessCard onSaved={(roleAccess) => data.setData({ ...data.data!, roleAccess })} />}
         </>
       )}
     </>

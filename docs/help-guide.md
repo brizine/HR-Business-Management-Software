@@ -334,6 +334,10 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
     that's already saved. Uploading the original file again gives a sharper result.
   - **Weather links** (owner): the other weather sites listed in the top bar's weather box. See **Weather**
     under "Finding your way".
+  - **User Manual** (owner), at the bottom: **Edit the user manual** to change anything or add company procedures,
+    check it on **Preview**, then **Save the manual**; **Reset to the standard manual** undoes all edits. Help and
+    the assistant use the edited copy. When Crewdesk's standard manual is updated, a notice offers the **Standard
+    manual** tab so you can copy in what's new.
 - **Layout Editor** (owner): drag boxes and fields to rearrange pages, hide items, edit drop-down
   menus (job titles, departments and so on). On a page laid out in columns (a customer's page, on Customer
   details and Communication), each box moves on its own: drag it by its edge or name up or down its column, or
@@ -367,12 +371,9 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
     **Open**, to see it all.
   - **Printed**, every box is at full length, folded ones too, without the buttons.
 
-  Also: set **Role access**, and edit the **User Manual**
-  (**Edit the user manual**: change anything or add company procedures, check it on **Preview**,
-  then **Save the manual**; **Reset to the standard manual** undoes all edits). Help and the
-  assistant use the edited copy. When Crewdesk's standard manual is updated, a notice offers the
-  **Standard manual** tab so you can copy in what's new.
 - **Permissions:** per-person access by area, with search and filters.
+  - **Role Access** (owner), at the bottom: what each role (Basic, Manager, Admin) can do in each area. Everyone
+    with that role gets it right away; to give one person something different, pick them in the list above.
 - **Customers** (admins in Customers & billing): the tag list and the reasons for going inactive (see Customers & Properties).
 - **Integrations** (payroll admins): connections to other systems; today, **Accounting (Bigcapital)**.
 

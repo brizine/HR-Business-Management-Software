@@ -7,6 +7,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead, formValues } from "@/components/ui";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { TestCompanyCard } from "@/components/test-company";
+import { ManualEditorCard } from "@/components/manual-editor";
 import { BusinessAddressFields, businessAddressValues } from "@/components/business-address-fields";
 import { phoneInput } from "@/lib/phone-input";
 import { MAX_WEATHER_LINKS, formatPhone, weatherLinkSchema, type WeatherLink } from "@crewdesk/shared";
@@ -150,7 +151,7 @@ function LogoCard({ info, onChange }: { info: Info; onChange: (i: Info) => Promi
 
 /** Settings → Company info: name, legal details, contact details and time zone. Everyone can view; the owner edits. */
 export default function CompanyInfo() {
-  const { signIn } = useAuth();
+  const { signIn, can } = useAuth();
   const info = useApi<Info>("/company");
   const { busy, error, run } = useAction();
   const [saved, setSaved] = useState(false);
@@ -210,6 +211,8 @@ export default function CompanyInfo() {
       )}
       {d?.canEdit && <WeatherLinksCard />}
       {d?.canEdit && <TestCompanyCard />}
+      {/* The company's own user manual (owner). */}
+      {can("owner", "company") && <ManualEditorCard />}
     </>
   );
 }
