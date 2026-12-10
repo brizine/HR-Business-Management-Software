@@ -90,14 +90,28 @@ export const PAGE_FOOTER_PAGES = ["every", "first"] as const;
 export const PAGE_FOOTER_PAGE_LABELS: Record<(typeof PAGE_FOOTER_PAGES)[number], string> = { every: "Every page", first: "The first page only" };
 /** The most lines the bottom-of-page footer prints, so it can't take more room than the stub did. */
 export const PAGE_FOOTER_LINES = 8;
-/** The bottom footer's QR code: its size (points, 72 to the inch: big enough for any phone to read), and the most lines of wording beside it. */
+/** The bottom footer's QR code: its size in points (72 to the inch), big enough for any phone to read, as on the stub. */
 export const PAGE_FOOTER_QR = 64;
-export const PAGE_FOOTER_QR_LINES = 6;
+/** The gap between the bottom footer's pay-online wording and its own wording to the right of it. */
+export const PAGE_FOOTER_GAP = 18;
 export const MAX_DETAILS = 16;
 /** The ink the invoice was always printed in: the accent until another colour is picked. */
 export const LAYOUT_INK = "#1a1f29";
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/).transform((v) => v.toLowerCase());
+/**
+ * The bottom footer's first QR code (Dec 10, a day's life): a switch for it and wording of its own beside it. Its
+ * switch now turns on the pay-online row the stub has, and its wording joins the footer's own.
+ */
+function firstFooterQr(v: unknown) {
+  if (!v || typeof v !== "object" || !("qrText" in v)) return v;
+  const { qrText, ...o } = v as Record<string, unknown>;
+  if (o.payOnline === undefined) o.payOnline = o.qr === true;
+  if (o.payOnline) o.qr = true;
+  const extra = typeof qrText === "string" ? qrText.trim() : "";
+  if (extra) o.text = [typeof o.text === "string" ? o.text.trim() : "", extra].filter(Boolean).join("\n");
+  return o;
+}
 /** A label or a line of wording: one line, trimmed. */
 const word = (max: number, fallback: string) => z.string().max(5000).transform((v) => v.replace(/\s+/g, " ").trim().slice(0, max)).catch(fallback).default(fallback);
 const flag = (fallback: boolean) => z.boolean().catch(fallback).default(fallback);
@@ -170,7 +184,7 @@ const layoutSchema = z.object({
    * Wording pinned to the bottom of the page, where the stub would be. It prints only while the
    * stub is off. Off until turned on.
    */
-  pageFooter: z.object({
+  pageFooter: z.preprocess(firstFooterQr, z.object({
     show: flag(false),
     text: para(800),
     align: pick(TEXT_ALIGNS, "center"),
@@ -179,13 +193,15 @@ const layoutSchema = z.object({
     /** A thin line above it. */
     rule: flag(true),
     /**
-     * A QR code in the bottom left corner that opens the invoice's own pay page, with wording of the company's own
-     * beside it (fill-ins allowed). Off until turned on. Like the stub's, it prints while there's something to pay
-     * online.
+     * How to pay online, as the stub says it: the portal's address under its own wording, with the QR code that opens
+     * the invoice's own pay page in the bottom left corner and its wording beside it. It all sits in one row at the
+     * very bottom, and the footer's own wording goes to the right of it. Off until turned on.
      */
-    qr: flag(false),
-    qrText: para(500),
-  }).default({}),
+    payOnline: flag(false),
+    payOnlineLabel: word(60, "Or pay online (card or bank account)"),
+    qr: flag(true),
+    qrLabel: word(60, "Scan to pay this invoice"),
+  })).default({}),
   stub: z.object({
     show: flag(true),
     /** How far up from the bottom of the page the tear-off line is, in inches (where the paper is perforated). */
@@ -280,7 +296,7 @@ export const sameLayout = (a: unknown, b: unknown) => JSON.stringify(cleanInvoic
 export const INVOICE_LAYOUT_TAGS: TemplateTag[] = TEMPLATE_TAGS.filter((t) => (!t.needs || t.needs === "invoice") && !["UNSUBSCRIBE", "MESSAGE", "CALL_NOTES"].includes(t.tag));
 /** The fill-ins a layout uses, so their values are only looked up when needed. */
 export const layoutTags = (l: InvoiceLayout) =>
-  usedTags(l.footer.show ? l.footer.text : "", !l.stub.show && l.pageFooter.show ? l.pageFooter.text : "", !l.stub.show && l.pageFooter.show && l.pageFooter.qr ? l.pageFooter.qrText : "", ...l.blocks.map((b) => b.text));
+  usedTags(l.footer.show ? l.footer.text : "", !l.stub.show && l.pageFooter.show ? l.pageFooter.text : "", ...l.blocks.map((b) => b.text));
 /** Fill-ins typed into a layout that an invoice can't fill (they'd print as nothing). */
 export function unknownLayoutTags(l: InvoiceLayout): string[] {
   const ok = new Set(INVOICE_LAYOUT_TAGS.map((t) => t.tag));

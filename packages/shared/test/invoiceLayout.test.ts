@@ -107,23 +107,23 @@ describe("invoice layout", () => {
   });
 
   it("the bottom-of-page footer is off until turned on, and its fill-ins are looked up only while the stub is off", () => {
-    expect(DEFAULT_INVOICE_LAYOUT.pageFooter).toEqual({ show: false, text: "", align: "center", size: "small", pages: "every", rule: true, qr: false, qrText: "" });
+    expect(DEFAULT_INVOICE_LAYOUT.pageFooter).toEqual({ show: false, text: "", align: "center", size: "small", pages: "every", rule: true, payOnline: false, payOnlineLabel: "Or pay online (card or bank account)", qr: true, qrLabel: "Scan to pay this invoice" });
     expect(cleanInvoiceLayout({ pageFooter: { show: true, text: "  Thanks!  ", align: "sideways", pages: "odd" } }).pageFooter)
-      .toEqual({ show: true, text: "Thanks!", align: "center", size: "small", pages: "every", rule: true, qr: false, qrText: "" });
+      .toEqual({ show: true, text: "Thanks!", align: "center", size: "small", pages: "every", rule: true, payOnline: false, payOnlineLabel: "Or pay online (card or bank account)", qr: true, qrLabel: "Scan to pay this invoice" });
     const l = cleanInvoiceLayout({ stub: { show: false }, pageFooter: { show: true, text: "Questions? Call {{COMPANY_PHONE}}" } });
     expect(layoutTags(l)).toContain("COMPANY_PHONE");
     expect(layoutTags({ ...l, stub: { ...l.stub, show: true } })).not.toContain("COMPANY_PHONE");
     expect(layoutTags({ ...l, pageFooter: { ...l.pageFooter, show: false } })).not.toContain("COMPANY_PHONE");
   });
 
-  it("the bottom footer's QR code is off until turned on, and the wording beside it takes fill-ins", () => {
-    const l = cleanInvoiceLayout({ stub: { show: false }, pageFooter: { show: true, qr: true, qrText: `  Scan to pay.\nCall {{COMPANY_PHONE}}  ${"x".repeat(600)}` } });
-    expect(l.pageFooter.qr).toBe(true);
-    expect(l.pageFooter.qrText.startsWith("Scan to pay.\nCall {{COMPANY_PHONE}}")).toBe(true);
-    expect(l.pageFooter.qrText.length).toBe(500);
-    expect(layoutTags(l)).toContain("COMPANY_PHONE");
-    expect(layoutTags({ ...l, pageFooter: { ...l.pageFooter, qr: false } })).not.toContain("COMPANY_PHONE");
-    expect(cleanInvoiceLayout({ pageFooter: { qr: "yes" } }).pageFooter.qr).toBe(false);
+  it("the bottom footer's pay-online row is off until turned on, worded as the stub's; the first version's wording joins the footer's", () => {
+    expect(DEFAULT_INVOICE_LAYOUT.pageFooter).toMatchObject({ payOnline: false, payOnlineLabel: "Or pay online (card or bank account)", qr: true, qrLabel: "Scan to pay this invoice" });
+    expect(cleanInvoiceLayout({ pageFooter: { payOnline: "yes", payOnlineLabel: "  Pay   online  " } }).pageFooter).toMatchObject({ payOnline: false, payOnlineLabel: "Pay online" });
+    // Saved by the first version (a QR switch and wording of its own beside it).
+    const first = cleanInvoiceLayout({ stub: { show: false }, pageFooter: { show: true, text: "Thank you!", qr: true, qrText: "Questions? Call {{COMPANY_PHONE}}" } }).pageFooter;
+    expect(first).toMatchObject({ payOnline: true, qr: true, text: "Thank you!\nQuestions? Call {{COMPANY_PHONE}}" });
+    expect(first).not.toHaveProperty("qrText");
+    expect(cleanInvoiceLayout({ pageFooter: { show: true, qr: false, qrText: "" } }).pageFooter).toMatchObject({ payOnline: false });
   });
 
   it("the previous balance lines are off until turned on, named as asked; with them on, the invoice's own Total can go", () => {

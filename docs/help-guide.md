@@ -1619,12 +1619,14 @@ the left.
   page only**. Fill-ins work in it too. The lines above stop short of it, and more go onto the next page. It's
   separate from the Footer, which follows the totals. Switch the stub back on and the stub takes its place (your
   bottom footer is kept for when you switch it off again).
-  - **QR code in the bottom left corner:** under **QR code**, switch on **A QR code in the bottom left corner, to
-    pay this invoice**. A phone's camera opens that invoice's own pay page, as the stub's code does. **Beside the QR
-    code** is wording of your own (up to 6 lines, fill-ins work), printed to the right of the code: how to pay,
-    your phone number, a thank-you, anything you like. The footer's own wording sits just above the code. The code
-    prints when online payments are connected and the invoice still has something to pay; on one that's paid, your
-    wording stays and moves into the corner. It prints on the same pages as the footer.
+  - **Pay online, as on the stub:** under **Pay online**, switch on **Say how to pay online**. It's the stub's own
+    pay-online corner, with the same choices: **As** (the line above your portal's address), **A QR code to pay
+    this invoice** and **Beside it** (the line under the address). Turned on for the first time, it starts in your
+    stub's wording. It all sits in one row at the very bottom: the QR code in the bottom left corner (a phone's
+    camera opens that invoice's own pay page), the wording and address beside it, and the bottom footer's own
+    wording to the right of that, in as many lines as fit beside the code (about 5 at Small), so the footer takes
+    no more room up the page than the code. The code prints when online payments are connected and the invoice
+    still has something to pay; on one that's paid, the address and your wording stay and move over into the corner.
 
 ### Late Fees
 

@@ -353,8 +353,8 @@ describe("the invoice PDF and its layout", () => {
     expect(rows[0]).toMatch(/size=12 /);
   });
 
-  it("the bottom footer can carry a QR code to pay in its bottom left corner, with wording of your own beside it", async () => {
-    const at = { stub: { show: false }, pageFooter: { show: true, text: "Thank you for your business!", qr: true, qrText: "Scan with your phone's camera to pay online.\nQuestions? Call {{COMPANY_PHONE}}" } };
+  it("the bottom footer can say how to pay online as the stub does, in one row at the bottom, its own wording to the right", async () => {
+    const at = { stub: { show: false }, pageFooter: { show: true, text: "Thank you for your business!\nQuestions? Call {{COMPANY_PHONE}}", payOnline: true } };
     const pay = { payUrl: "https://pay.example/inv/abc", payOnline: "pay.example", vars: { COMPANY_PHONE: "(405) 555-0100" } };
     const ops = await draw("plain", at, pay);
     // The code's squares, in the bottom left corner: at the left margin, ending half an inch up from the bottom.
@@ -363,27 +363,42 @@ describe("the invoice PDF and its layout", () => {
     const xs = modules.map((o) => num(o, "x")), ys = modules.map((o) => num(o, "y"));
     expect(Math.min(...xs)).toBeGreaterThan(36 - 1);
     expect(Math.min(...xs)).toBeLessThan(36 + 6);
-    expect(Math.max(...xs)).toBeLessThan(36 + 64);
     expect(Math.min(...ys)).toBeGreaterThan(36);
     expect(Math.max(...ys)).toBeLessThan(36 + 64 + 1);
-    // The wording beside it, to its right and level with it, with its fill-ins filled in; the footer's own wording above.
-    const side = op(ops, "Scan with your phone's camera to pay online.");
-    expect(num(side, "x")).toBeGreaterThan(Math.max(...xs));
-    expect(num(side, "y")).toBeGreaterThan(Math.min(...ys));
-    expect(num(side, "y")).toBeLessThan(Math.max(...ys) + 8);
+    // Beside it, the stub's own wording, as the stub sets it: the label, the address in bold, what the code does.
+    const label = op(ops, "Or pay online (card or bank account)"), address = op(ops, "pay.example"), scan = op(ops, "Scan to pay this invoice");
+    for (const o of [label, address, scan]) expect(num(o, "x")).toBeGreaterThan(Math.max(...xs));
+    expect(num(label, "x")).toBe(num(address, "x"));
+    expect(address).toMatch(/font=Helvetica-Bold/);
+    expect(num(label, "y")).toBeGreaterThan(num(address, "y"));
+    expect(num(address, "y")).toBeGreaterThan(num(scan, "y"));
+    // The footer's own wording to the right of all that, level with it: nothing above the top of the code.
+    const thanks = op(ops, "Thank you for your business!");
+    expect(num(thanks, "x")).toBeGreaterThan(num(label, "x") + 150);
+    expect(num(thanks, "y")).toBeLessThan(Math.max(...ys) + 1);
     expect(words(ops)).toContain("Questions? Call (405) 555-0100");
-    expect(num(op(ops, "Thank you for your business!"), "y")).toBeGreaterThan(Math.max(...ys));
-    // Nothing left to pay (or no pay page): no code, and the wording moves to the corner.
+    // The footer is no taller than the code: its thin line sits just above the code's top.
+    const rule = ops.filter((o) => /^p1 line /.test(o)).map((o) => Number(o.match(/line [-0-9.]+,([-0-9.]+) to/)![1])).filter((y) => y < 200);
+    expect(rule).toHaveLength(1);
+    expect(rule[0]).toBeGreaterThan(Math.max(...ys));
+    expect(rule[0]).toBeLessThan(Math.max(...ys) + 12);
+    // Its wording can be changed, and the code left off, as on the stub.
+    const reworded = await draw("plain", { ...at, pageFooter: { ...at.pageFooter, payOnlineLabel: "Pay online at", qrLabel: "Point your phone's camera here" } }, pay);
+    expect(words(reworded)).toEqual(expect.arrayContaining(["Pay online at", "Point your phone's camera here"]));
+    const noCode = await draw("plain", { ...at, pageFooter: { ...at.pageFooter, qr: false } }, pay);
+    expect(noCode.some((o) => /^p1 box /.test(o))).toBe(false);
+    expect(words(noCode)).not.toContain("Scan to pay this invoice");
+    expect(num(op(noCode, "Or pay online (card or bank account)"), "x")).toBe(36);
+    // Nothing left to pay: no code, the wording moves into the corner (as on the stub).
     const paid = await draw("plain", at, { ...pay, paidCents: 11000 });
     expect(paid.some((o) => /^p1 box /.test(o))).toBe(false);
-    expect(num(op(paid, "Scan with your phone's camera to pay online."), "x")).toBe(36);
-    // Off, or with the stub on: neither prints.
-    const off = await draw("plain", { ...at, pageFooter: { ...at.pageFooter, qr: false } }, pay);
-    expect(off.some((o) => /^p1 box /.test(o))).toBe(false);
-    expect(words(off)).not.toContain("Scan with your phone's camera to pay online.");
-    expect(words(off)).toContain("Thank you for your business!");
+    expect(num(op(paid, "Or pay online (card or bank account)"), "x")).toBe(36);
+    // No online payments: the footer is its wording alone. And with the stub on, none of it.
+    const offline = await draw("plain", at, { vars: pay.vars });
+    expect(words(offline)).not.toContain("Or pay online (card or bank account)");
+    expect(words(offline)).toContain("Thank you for your business!");
     const stubbed = await draw("plain", { pageFooter: at.pageFooter }, pay);
-    expect(words(stubbed)).not.toContain("Questions? Call (405) 555-0100");
+    expect(words(stubbed)).not.toContain("Thank you for your business!");
   });
 
   it("what doesn't fit goes onto another page instead of being lost", async () => {
