@@ -41,8 +41,11 @@ export interface PdfInvoice {
   serviceDates?: string[];
   /** The custom fields the layout shows as details: "cf:<field id>" to its value, in words. */
   fields?: Record<string, string>;
-  /** What the paid line says, in place of the layout's (a door bill: "Prepaid (PP-12)"); shown even where the layout hides it. */
-  paidLabel?: string;
+  /**
+   * The paid lines, in place of the layout's one (a door bill: "Prepaid (PP-12)", "Charged to Visa ending 4242"); shown
+   * even where the layout hides its paid line. They add up to `paidCents`.
+   */
+  paidLines?: { label: string; cents: number }[];
   /**
    * Shown in place of the invoice number while there's none (a bill printed before its invoice is made: "Work order",
    * "WO-1234").
@@ -288,7 +291,8 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
       }
       if (cfg.total.show || !balTotals) totals.push([cfg.total.label, formatMoney(inv.totalCents), true]);
       if (cfg.credit.show) for (const cr of inv.credits ?? []) totals.push([`${cfg.credit.label} CR-${cr.number}`, `-${formatMoney(cr.amountCents)}`, false]);
-      if ((cfg.paid.show || inv.paidLabel) && inv.paidCents) totals.push([inv.paidLabel ?? cfg.paid.label, `-${formatMoney(inv.paidCents)}`, false]);
+      if (inv.paidLines?.length) for (const l of inv.paidLines) totals.push([l.label, `-${formatMoney(l.cents)}`, false]);
+      else if (cfg.paid.show && inv.paidCents) totals.push([cfg.paid.label, `-${formatMoney(inv.paidCents)}`, false]);
       // Under the totals, the balance lines say what this invoice still comes to ("Today's Amount"), so they take the place of its own "Amount due".
       if (!balTotals && (inv.paidCents || inv.credits?.length)) totals.push([cfg.due.label, formatMoney(due), true]);
       const balance: [string, string, boolean][] = balTotals

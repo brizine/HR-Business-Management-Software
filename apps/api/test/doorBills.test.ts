@@ -110,7 +110,7 @@ describe("door hanger bills", () => {
     // A prepaid customer's bill shows the prepayment paying it, and nothing to pay.
     const pre = await pdfWords(`/visits/route-sheet.pdf?date=${today}&doorBills=${ID.prepaid}`);
     const page = pre.pages.find((p) => pre.on(p).includes("Work order"))!;
-    expect(pre.on(page)).toEqual(expect.arrayContaining(["Prepaid (PP-9001)", "-$45.00", "$0.00", "Paid from your prepayment: nothing to pay."]));
+    expect(pre.on(page)).toEqual(expect.arrayContaining(["Prepaid (PP-9001)", "-$45.00", "$0.00", "Paid by your prepayment: nothing to pay."]));
     // A tech can't print them.
     const tech = await pdfWords(`/visits/route-sheet.pdf?date=${today}&doorBills=${ID.door}`, "ann");
     expect(tech.pages.some((p) => tech.on(p).includes("Work order"))).toBe(false);

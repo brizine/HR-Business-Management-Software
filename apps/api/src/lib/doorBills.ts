@@ -22,9 +22,9 @@ import { textingConfig } from "./texting";
  * mailed again (see doorDelivered).
  *
  * Only for someone who lives at the property (no billing address of their own, or that address): a bill-to living
- * elsewhere still gets theirs by mail. Nor for a customer whose autopay card pays it. A prepaid customer gets theirs
- * too (it's the record that the work was done): it shows their prepayment, and any credit on their account, paying it,
- * the way sending the invoice will use them, and what's left to pay (usually nothing).
+ * elsewhere still gets theirs by mail. Prepaid and autopay customers get theirs too (it's the record that the work was
+ * done): it shows what will pay it, the way sending the invoice will (any credit on their account, then their
+ * prepayment, then their autopay card or bank account for the rest), and what's left to pay (usually nothing).
  */
 
 type Visit = typeof visits.$inferSelect;
@@ -36,8 +36,10 @@ export interface DoorBill {
   visitId: string; number: string; employeeIds: string[]; customerId: string; customerName: string; address: string;
   /** The service day it's for. */
   date: string; totalCents: number;
-  /** What their prepayment and account credit will pay of it, and what's left for them to pay. */
-  prepaidCents: number; creditCents: number; dueCents: number;
+  /** What their account credit, prepayment and autopay (card or bank account on file) will pay of it, and what's left for them to pay. */
+  prepaidCents: number; creditCents: number; autopayCents: number; dueCents: number;
+  /** The card or bank account autopay charges ("Visa ending 4242"), when it does. */
+  autopayMethod: string | null;
   /** When it was last printed (null: not yet). */
   printedAt: string | null;
 }
@@ -45,6 +47,12 @@ export interface DoorBill {
 export interface DoorBillSkip { visitId: string; number: string; customerName: string; address: string; reason: string }
 
 const street = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+/** A saved card or bank account in words that print on paper: "Visa ending 4242", "Chase account ending 6789". */
+const methodName = (m: { type: string; brand: string | null; last4: string | null; bankName: string | null }) => {
+  const end = m.last4 ? ` ending ${m.last4}` : "";
+  if (m.type === "card") return `${m.brand ? m.brand.charAt(0).toUpperCase() + m.brand.slice(1) : "Card"}${end}`;
+  return `${m.bankName ?? "Bank"} account${end}`;
+};
 
 /** The work orders on a day that could be billed: not skipped, finished or on hold, invoiced, nor set to "Don't invoice". */
 async function dayWork(companyId: string, date: string) {
@@ -93,13 +101,6 @@ async function plan(companyId: string, rows: Visit[], o: { force?: boolean } = {
         skipped.push({ ...who, reason: `Their bills go to ${[payer.billingStreet, payer.billingCity].filter(Boolean).join(", ")}, so it's mailed there` });
         continue;
       }
-      if (online) {
-        const paying = await payingFor(companyId, { customerId: payer.id, propertyId: v.propertyId });
-        if (isAutopayPreference(paying.preferred) && paying.method) {
-          skipped.push({ ...who, reason: "Autopay: it's charged to their card or bank account on file" });
-          continue;
-        }
-      }
     }
     // Credit, then prepayments, as sending the invoice uses them.
     const total = p.totals.totalCents;
@@ -124,11 +125,21 @@ async function plan(companyId: string, rows: Visit[], o: { force?: boolean } = {
       usedPrepaid.push({ number: pp.number, cents: cashCents + discountCents });
       room -= cashCents + discountCents;
     }
+    // Then autopay charges the rest to the card or bank account on file, as it does once the invoice is sent.
+    let autopayCents = 0, autopayMethod: string | null = null;
+    if (online && room > 0) {
+      const paying = await payingFor(companyId, { customerId: payer.id, propertyId: v.propertyId });
+      if (isAutopayPreference(paying.preferred) && paying.method) {
+        autopayCents = room;
+        autopayMethod = methodName(paying.method);
+        room = 0;
+      }
+    }
     const creditCents = usedCredits.reduce((s, c) => s + c.amountCents, 0);
     const prepaidCents = usedPrepaid.reduce((s, x) => s + x.cents, 0);
     bills.push({
       ...who, employeeIds: crew.filter((c) => c.visitId === v.id).map((c) => c.id), customerId: payer.id,
-      date: v.date ?? "", totalCents: total, prepaidCents, creditCents, dueCents: Math.max(0, total - prepaidCents - creditCents),
+      date: v.date ?? "", totalCents: total, prepaidCents, creditCents, autopayCents, autopayMethod, dueCents: Math.max(0, room),
       printedAt: v.doorBillPrintedAt?.toISOString() ?? null, plan: p, usedCredits, usedPrepaid,
     });
   }
@@ -157,17 +168,27 @@ async function pdfData(companyId: string, b: Bill): Promise<PdfInvoice> {
   return {
     layout, ...extras, serviceDates: [day],
     number: null, reference: { label: "Work order", value: visitNumber(v.number) }, status: "sent", issueDate: day, dueDate: addDays(day, termsDays), poNumber: null,
-    notes: [notes, "Left at your door on the day of your service.", b.prepaidCents > 0 && (b.dueCents > 0 ? `Your prepayment pays ${formatMoney(b.prepaidCents)} of it: ${formatMoney(b.dueCents)} is left to pay.` : "Paid from your prepayment: nothing to pay.")]
-      .filter(Boolean).join("\n").slice(0, 2000),
+    notes: [notes, "Left at your door on the day of your service.", payNote(b)].filter(Boolean).join("\n").slice(0, 2000),
     subtotalCents: totals.subtotalCents, discountCents: totals.discountCents, taxCents: totals.taxCents, taxName: settings.taxName, totalCents: totals.totalCents, termsDays,
-    // What their prepayment (and credit on their account) will pay when the invoice is sent.
-    paidCents: b.prepaidCents, paidLabel: b.usedPrepaid.length ? `Prepaid (${b.usedPrepaid.map((x) => `PP-${x.number}`).join(", ")})` : undefined,
+    // What their prepayment and autopay (and credit on their account) will pay when the invoice is sent.
+    paidCents: b.prepaidCents + b.autopayCents,
+    paidLines: [
+      ...(b.prepaidCents > 0 ? [{ label: `Prepaid (${b.usedPrepaid.map((x) => `PP-${x.number}`).join(", ")})`, cents: b.prepaidCents }] : []),
+      ...(b.autopayCents > 0 ? [{ label: `Charged to ${b.autopayMethod}`, cents: b.autopayCents }] : []),
+    ],
     creditedCents: b.creditCents, credits: b.usedCredits,
     customerName: b.customerName, customerNumber: payer?.number ?? 0, billTo: payer ? billToLines(payer, prop) : [], serviceAddress: prop ? formatAddress(prop) : null,
     lines: items.map((l) => ({ description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents, amountCents: lineAmount(l), taxRate: l.taxRate, serviceDate: l.serviceDate })),
     payOnline: online ? portalUrl(companyId).replace(/^https?:\/\//, "").replace(/\?.*$/, "") : null,
     payUrl: online && token ? summaryUrl(token) : null,
   };
+}
+
+/** What the bill says about paying it, when something other than the customer pays some or all of it. */
+function payNote(b: Bill): string | null {
+  const by = [b.prepaidCents > 0 && "your prepayment", b.autopayCents > 0 && `autopay (your ${b.autopayMethod?.includes("account") ? "bank account" : "card"} on file)`].filter(Boolean).join(" and ");
+  if (!by) return null;
+  return b.dueCents > 0 ? `Paid in part by ${by}: ${formatMoney(b.dueCents)} is left to pay.` : `Paid by ${by}: nothing to pay.`;
 }
 
 /** Kept on each work order: printed now, for this much (so the invoice made afterwards knows it was left on the door). */

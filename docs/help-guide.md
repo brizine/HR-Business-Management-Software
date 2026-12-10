@@ -3241,11 +3241,13 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   - **Who gets one:** a stop whose bill-to customer has no cell phone that can get texts and no email address, and
     who lives at the property (no billing address of their own, or that same address). Under the list, **other
     stops with no cell phone or email** says who doesn't get one and why: their bills go to an address elsewhere (so
-    they're mailed there), or **autopay** charges their card or bank account.
-  - **Prepaid customers** get one too, as the record that the work was done: it shows **Prepaid (PP-12)** paying it
-    (and any credit on their account, when credit is used automatically), exactly as sending the invoice will, and
-    what's left to pay, usually **$0.00** with "Paid from your prepayment: nothing to pay". The list marks them
-    **(prepaid)**.
+    they're mailed there).
+  - **Prepaid and autopay customers** get one too, as the record that the work was done. It shows what will pay it,
+    exactly as sending the invoice will: any credit on their account (when credit is used automatically), then
+    **Prepaid (PP-12)**, then **Charged to Visa ending 4242** (their autopay card or bank account) for the rest, and
+    what's left to pay, usually **$0.00** with "Paid by your prepayment: nothing to pay" or "Paid by autopay (your
+    card on file): nothing to pay". The list marks them **(prepaid)** or **(autopay)**. If an autopay charge is
+    declined when the invoice is sent, it's handled like any failed payment (Billing → the needs-attention list).
   - **What it shows:** your invoice layout (Resources → Templates → Invoice Layout), with the **work order number**
     where the invoice number goes, since the invoice isn't made until after the service. It comes to exactly what
     that invoice will: the same lines, wording, discount and tax. It shows what they owe from before when your layout

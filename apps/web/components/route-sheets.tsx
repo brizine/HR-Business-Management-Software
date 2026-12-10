@@ -6,7 +6,13 @@ import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "./ui";
 
 type Techs = { people: { id: string; name: string }[]; unassigned: number };
-type DoorBill = { visitId: string; number: string; employeeIds: string[]; customerName: string; address: string; totalCents: number; prepaidCents: number; dueCents: number; printedAt: string | null };
+type DoorBill = { visitId: string; number: string; employeeIds: string[]; customerName: string; address: string; totalCents: number; prepaidCents: number; autopayCents: number; dueCents: number; printedAt: string | null };
+/** "(prepaid)", "(autopay)", "(prepaid $20.00, $25.00 to pay)": what pays a door bill, when the customer doesn't. */
+const paidBy = (b: DoorBill) => {
+  const by = [b.prepaidCents > 0 && "prepaid", b.autopayCents > 0 && "autopay"].filter(Boolean).join(" + ");
+  if (!by) return null;
+  return b.dueCents > 0 ? ` (${by} ${formatMoney(b.prepaidCents + b.autopayCents)}, ${formatMoney(b.dueCents)} to pay)` : ` (${by})`;
+};
 type DoorBills = { bills: DoorBill[]; skipped: { visitId: string; number: string; customerName: string; address: string; reason: string }[] };
 
 /**
@@ -124,7 +130,7 @@ function RouteSheetsDialog({ start, onClose }: { start: string; onClose: () => v
                 <input type="checkbox" checked={billsChosen.has(b.visitId)} onChange={(e) => toggleBill(b.visitId, e.target.checked)} />
                 <span>
                   <strong>{b.customerName}</strong> · {b.address} · {b.number} · {formatMoney(b.totalCents)}
-                  {b.prepaidCents > 0 && <span className="muted">{b.dueCents > 0 ? ` (prepaid ${formatMoney(b.prepaidCents)}, ${formatMoney(b.dueCents)} to pay)` : " (prepaid)"}</span>}
+                  {paidBy(b) && <span className="muted">{paidBy(b)}</span>}
                   {b.printedAt && <span className="muted"> (printed {at(b.printedAt)})</span>}
                   {billsChosen.has(b.visitId) && !sheetPrints(b) && <span className="warn-text"> (their tech&apos;s sheet isn&apos;t ticked, so it won&apos;t print)</span>}
                 </span>
