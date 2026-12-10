@@ -31,7 +31,7 @@ export default function AgreementPage() {
 
   return (
     <>
-      <PageHead title={`${v.label} ${v.name}`} before={<Link className="btn" href="/level-billing" aria-label="Back to level billing">←</Link>}
+      <PageHead title={`${v.label} ${v.name}`} back="/level-billing"
         sub={<><Link href={`/customers/${v.customer.id}`}>{v.customer.name}</Link> · {v.property?.address ?? "Any of the customer's properties"}{v.reference ? ` · ${v.reference}` : ""}</>}>
         <LevelStageBadge a={v} />
         {running && <button type="button" className="btn" onClick={() => setAsk("edit")} title="Change the services, price, discount or number of invoices (more invoices extends it)">Edit or Extend</button>}

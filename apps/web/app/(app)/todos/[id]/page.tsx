@@ -46,7 +46,7 @@ export default function TodoSheet({ params }: { params: Promise<{ id: string }> 
 
   return (
     <>
-      <PageHead title={t.title} before={<Link className="btn no-print" href="/todos" aria-label="Back to to-dos">←</Link>}
+      <PageHead title={t.title} back="/todos"
         sub={<>{t.doneAt ? "Done" : state === "overdue" ? "Overdue" : "Open"} · {todoWhen(t)}{t.repeatLabel ? ` · ${t.repeatLabel}` : ""}</>}>
         {editing && canEdit && (
           <>

@@ -53,7 +53,7 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
 
   return (
     <>
-      <PageHead title={`${visitNumber(v.number)} ${v.title}`} before={<Link className="btn" href="/visits" aria-label="Back to work orders">←</Link>}
+      <PageHead title={`${visitNumber(v.number)} ${v.title}`} back="/visits"
         sub={<><VisitStatus v={v} />{v.kind === "callback" && <> <CallbackBadge kind={v.kind} /></>} · {visitWhen(v)}{v.seriesId ? ` · ${v.repeatLabel ?? "repeats"}` : ""}{v.tags?.length ? <> · <VisitTags v={v} /></> : null}</>}>
         {mapUrl && <a className="btn" href={mapUrl} target="_blank" rel="noopener noreferrer">Directions</a>}
         {v.canManage && !editing && !gone && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}

@@ -27,7 +27,7 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
 
   return (
     <>
-      <PageHead title={`Estimate ${e.number}`} before={<Link className="btn" href="/estimates" aria-label="Back to estimates">←</Link>}
+      <PageHead title={`Estimate ${e.number}`} back="/estimates"
         sub={<><Link href={`/customers/${e.customer.id}`}>{e.customer.name}</Link> · <EstimateStatus status={e.status} expired={e.expired} />{e.title ? ` · ${e.title}` : ""}</>}>
         {editable && <button className="btn primary" onClick={() => setPanel(panel === "send" ? null : "send")}>{e.sentAt ? "Send again" : "Send"}</button>}
         {editable && <button className="btn" onClick={() => setPanel(panel === "edit" ? null : "edit")}>Edit</button>}

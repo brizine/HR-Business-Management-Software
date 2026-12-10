@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { use } from "react";
 import { ErrorBox, PageHead } from "@/components/ui";
 import { FormBuilder, type VisitFormFull } from "@/components/visit-forms";
@@ -11,7 +10,7 @@ export default function VisitFormPage({ params }: { params: Promise<{ id: string
   const form = useApi<VisitFormFull>(`/visit-forms/${id}`);
   return (
     <div className="hw hwf" data-lkeep="">
-      <PageHead title="Visit Form" before={<Link className="btn" href="/visit-forms" aria-label="Back to visit forms">←</Link>} />
+      <PageHead title="Visit Form" back="/visit-forms" />
       <ErrorBox error={form.error} />
       {form.data && <FormBuilder key={form.data.id} form={form.data} />}
     </div>

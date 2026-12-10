@@ -100,7 +100,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
 
   return (
     <>
-      <PageHead title={c.name} before={<Link className="btn no-print" href="/customers" aria-label="Back to customers">←</Link>}
+      <PageHead title={c.name} back="/customers"
         sub={<>#{c.number} · {CUSTOMER_KIND_LABELS[c.kind as CustomerKind]} · <Badge value={c.status} text={statusWord(c.status)} />{c.sample && <> · <span className="tag tag-gray">Sample</span></>}</>}>
         {/* The envelope writes to any address on their file (the email box offers them all). */}
         <ReachButtons name={c.name} phone={c.phone || c.altPhone} email={c.email || c.billingEmail || c.contacts?.find((k: any) => k.email)?.email}

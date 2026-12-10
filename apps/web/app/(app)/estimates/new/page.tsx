@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { customerName } from "@crewdesk/shared";
@@ -23,8 +22,8 @@ export default function NewEstimate() {
   }, []);
   return (
     <>
-      <PageHead title="New Estimate" before={<Link className="btn" href="/estimates" aria-label="Back to estimates">←</Link>} />
-      {preset && <EstimateForm preset={preset} onCancel={() => router.back()} onSaved={(e) => router.push(`/estimates/${e.id}`)} />}
+      <PageHead title="New Estimate" back="/estimates" />
+      {preset && <EstimateForm preset={preset} onCancel={() => router.back()} onSaved={(e) => router.replace(`/estimates/${e.id}`)} />}
     </>
   );
 }

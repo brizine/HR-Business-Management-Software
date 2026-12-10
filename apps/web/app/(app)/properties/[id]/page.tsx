@@ -63,7 +63,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
 
   return (
     <>
-      <PageHead title={p.street} before={<Link className="btn" href="/properties" aria-label="Back to properties">←</Link>}
+      <PageHead title={p.street} back="/properties"
         sub={<>{[p.name, [p.city, p.state, p.zip].filter(Boolean).join(" ")].filter(Boolean).join(" · ")} · <Badge value={p.status} text={statusWord(p.status)} />{p.sample && <> · <span className="tag tag-gray">Sample</span></>}
           {p.needsCard && <> · <span className="badge warn" data-tip={`${p.needsCard}. Its work can't be scheduled until one is added, or the requirement is turned off for it (Property Info).`}>Needs card on file</span></>}</>}>
         {/* Call, text and email the bill-to (the customer who gets this property's invoices), on any number or address on their file. */}

@@ -64,7 +64,7 @@ export default function NewWorkOrder() {
   const types = WORK_ORDER_TYPES.filter((t) => !(fromEstimate && t === "package"));
   return (
     <>
-      <PageHead title="New Work Order" before={<Link className="btn" href="/visits" aria-label="Back to work orders">←</Link>} />
+      <PageHead title="New Work Order" back="/visits" />
       {added ? (
         <div className="card stack">
           <p className="notice" role="status" style={{ margin: 0 }}>
@@ -92,7 +92,7 @@ export default function NewWorkOrder() {
           </div>
           {type === "package"
             ? <PackageWorkOrder customer={preset.customer} propertyId={fromProperty} onCancel={() => router.back()} onDone={(e, created) => setAdded({ name: e.packageName, property: e.property, created })} />
-            : type && <VisitForm type={type} preset={preset} onCancel={() => router.back()} onSaved={(v) => router.push(`/visits/${v.id}`)} />}
+            : type && <VisitForm type={type} preset={preset} onCancel={() => router.back()} onSaved={(v) => router.replace(`/visits/${v.id}`)} />}
         </>
       )}
     </>

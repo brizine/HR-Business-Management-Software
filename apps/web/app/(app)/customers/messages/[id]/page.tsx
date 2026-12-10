@@ -66,7 +66,7 @@ export default function MessageDetail({ params }: { params: Promise<{ id: string
   const share = (k: number) => (c.sent ? ` (${Math.round((k / c.sent) * 100)}%)` : "");
   return (
     <>
-      <PageHead title={m.subject} before={<Link className="btn" href="/customers/messages" aria-label="Back to bulk emails">←</Link>}
+      <PageHead title={m.subject} back="/customers/messages"
         sub={<>{m.status === "scheduled" && m.sendAt ? `Scheduled for ${new Date(m.sendAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : MESSAGE_STATUS[m.status] ?? m.status} · {fmtDate(m.createdAt)}{m.byName ? ` by ${m.byName}` : ""}{m.audience ? ` · ${m.audience}` : ""}</>}>
         {m.status === "scheduled" && (
           <button className="btn danger" disabled={stop.busy} onClick={() => confirm("Take it back? It won't be sent to anyone.") && stop.run(async () => { await api(`/customer-messages/${id}/stop`, { method: "POST" }); msg.reload(); })}>Take it back</button>

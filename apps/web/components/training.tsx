@@ -85,7 +85,7 @@ export function CourseForm({ course, onSaved }: { course?: Course; onSaved?: (c:
       run(async () => {
         const saved = await api<Course>(course ? `/training/courses/${course.id}` : "/training/courses", { method: course ? "PUT" : "POST", body: c });
         setSaved(true);
-        if (course) onSaved?.(saved); else router.push(`/training/${saved.id}/edit`);
+        if (course) onSaved?.(saved); else router.replace(`/training/${saved.id}/edit`);
       });
     }}>
       <h2 style={{ margin: 0 }}>{course ? "Course Settings" : "New Course"}</h2>

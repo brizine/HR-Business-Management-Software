@@ -48,7 +48,8 @@ export function WikiEditor({ page, parentId }: { page?: any; parentId?: string |
     const saved = creating
       ? await api("/wiki/pages", { body: { title, body, ...access, ...placement, notify, note: note || undefined } })
       : await api(`/wiki/pages/${page.id}`, { method: "PATCH", body: { title, body, ...access, ...placement, notify, note: note || undefined, baseUpdatedAt: page.updatedAt } });
-    router.push(`/wiki/${saved.id}`);
+    // A new page takes the blank form's place, so going back doesn't open an empty form again.
+    if (creating) router.replace(`/wiki/${saved.id}`); else router.push(`/wiki/${saved.id}`);
   });
 
   return (

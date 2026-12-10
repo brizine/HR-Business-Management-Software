@@ -48,7 +48,7 @@ function Report() {
   if (!def) return <><PageHead title="Report" /><Empty>There&apos;s no report by that name. <Link href="/reports/operations">Back to Operations Reports</Link></Empty></>;
   return (
     <div className="rp" data-report={name}>
-      <PageHead title={def.title} sub={def.about} before={<Link className="btn sm rp-noprint" href="/reports/operations">← Reports</Link>}>
+      <PageHead title={def.title} sub={def.about} back="/reports/operations">
         <button type="button" className="btn rp-noprint" disabled={!r?.rows.length} onClick={() => window.print()}>Print</button>
         <button type="button" className="btn rp-noprint" disabled={!r?.rows.length} onClick={download} data-report-download>Download spreadsheet</button>
       </PageHead>

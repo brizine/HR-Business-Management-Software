@@ -104,6 +104,12 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   you're on (in bold), such as **Jane Example / Invoice 1043 / Price list / Invoices**. Click one to go back to
   it. It shows your last three pages before this one; opening a page that's already in the trail moves it to the
   end. The trail is yours alone, kept in this browser (the test company has its own).
+- **Back arrow (←):** before the title of every page. It takes you back to the page you were on, like your
+  browser's back button, with that page's filters and tabs as you left them. On a page you opened fresh (a new
+  tab, or a link in an email or text) there's nothing to go back to, so it goes to the page above instead: a
+  customer goes to **Customers**, an invoice to **Invoices**, a report to its list of reports. A page from the
+  menu opened fresh has no arrow until you move on from it. After you save a new estimate, invoice, work order,
+  agreement, course or wiki page, the arrow goes back past the blank form to where you started it.
 - **Light or dark mode:** at the bottom of the left menu, like Homeworks. With the menu open there are three icons:
   sun (**Light**), moon (**Dark**) and screen (**Auto**, which follows your phone or computer's own setting and
   switches with it). With the menu narrow, click the button under Help and pick one. Crewdesk remembers your

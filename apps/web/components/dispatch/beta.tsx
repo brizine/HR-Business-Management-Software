@@ -18,6 +18,7 @@ import {
 import { DispatchMap, type MapFlag, type MapHandle, type MapLine, type MapPin } from "./map";
 import { useMapWindow, useShared, type LinkMessage, type WindowRole } from "./map-window";
 import { Check, Dialog, Ico, MenuItem, MiniCal, Pop, Seg, Toasts, anchorOf, useToasts } from "./beta-parts";
+import { BackArrow } from "../back-arrow";
 import {
   AssignDialog, ConfirmDialog, EventMenu, FieldNoteMark, NotesButton, RescheduleDialog, SkipDialog, StatusPill, TypeIcon, WaitlistDialog, WorkView, pad2, type EventAction,
 } from "./beta-dialogs";
@@ -762,6 +763,7 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
       {/* ── Header ── */}
       <div className="dx-head">
         <div className="dx-head-left">
+          <BackArrow className="dx-sq text" />
           <div className="dx-group">
             <button type="button" className="dx-group-btn" aria-label={`Change view, currently ${prefs.mode[0].toUpperCase()}${prefs.mode.slice(1)}`} disabled={routing} onClick={(e) => setMenu({ what: "mode", at: anchorOf(e.currentTarget) })}><Ico name="calendar" /><strong>{prefs.mode[0].toUpperCase() + prefs.mode.slice(1)}</strong><Ico name="down" size={14} /></button>
             <button type="button" className="dx-group-btn date" aria-label="Pick a date to jump to" disabled={routing} onClick={(e) => setMenu({ what: "date", at: anchorOf(e.currentTarget) })}>{rangeLabel}</button>

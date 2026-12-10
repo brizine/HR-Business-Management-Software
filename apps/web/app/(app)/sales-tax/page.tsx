@@ -43,7 +43,7 @@ export default function SalesTax() {
   };
   return (
     <>
-      <PageHead title="Sales Tax Report" before={<Link className="btn no-print" href="/invoices" aria-label="Back to invoices">←</Link>}
+      <PageHead title="Sales Tax Report" back="/invoices"
         sub="Invoices sent in the dates, by when they're dated. Drafts and void invoices stay out.">
         <button className="btn no-print" onClick={() => window.print()}><Icon name="print" size={14} /> Print</button>
         <button className="btn no-print" disabled={!r} onClick={csv}><Icon name="download" size={14} /> Export CSV</button>

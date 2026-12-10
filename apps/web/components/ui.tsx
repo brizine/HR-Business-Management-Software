@@ -3,13 +3,20 @@ import { useEffect, type ReactNode } from "react";
 import { nameCurrent } from "@/lib/trail";
 import type { LabelMenu } from "@crewdesk/shared";
 import { useMenuData } from "@/lib/menus";
+import { BackArrow } from "./back-arrow";
 
-export function PageHead({ title, sub, children, before }: { title: string; sub?: ReactNode; children?: ReactNode; before?: ReactNode }) {
+/**
+ * A page's title, with the back arrow before it. `back` is where the arrow goes on a page opened fresh
+ * (it goes back to the page you came from otherwise); left out, it's the page one step up the address.
+ * `back={false}` leaves the arrow off.
+ */
+export function PageHead({ title, sub, children, before, back }: { title: string; sub?: ReactNode; children?: ReactNode; before?: ReactNode; back?: string | false }) {
   // Names this page in the breadcrumb trail.
   useEffect(() => { nameCurrent(window.location.pathname, title); }, [title]);
   return (
     <div className="pagehead">
       <div className="pagehead-title">
+        {back !== false && <BackArrow to={back} />}
         {before}
         <div>
           <h1>{title}</h1>

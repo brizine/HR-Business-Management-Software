@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { customerName } from "@crewdesk/shared";
@@ -68,9 +67,9 @@ export default function NewAgreement() {
   if (!can("manager", "customers")) return <><PageHead title="New Level Billing Agreement" /><p className="muted">Level billing needs Customers &amp; billing access.</p></>;
   return (
     <>
-      <PageHead title="New Level Billing Agreement" before={<Link className="btn" href="/level-billing" aria-label="Back to level billing">←</Link>}
+      <PageHead title="New Level Billing Agreement" back="/level-billing"
         sub="Bills the same amount every month for the services it covers, however many visits happen." />
-      {preset && today && <AgreementForm preset={preset} today={today} onCancel={() => router.back()} onSaved={(a) => router.push(`/level-billing/${a.id}`)} />}
+      {preset && today && <AgreementForm preset={preset} today={today} onCancel={() => router.back()} onSaved={(a) => router.replace(`/level-billing/${a.id}`)} />}
     </>
   );
 }

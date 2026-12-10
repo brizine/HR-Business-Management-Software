@@ -7,6 +7,7 @@ import { useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
 import { Markdown } from "@/components/markdown";
 import { AccessBadges, WikiShell, updatedLine } from "@/components/wiki";
+import { BackArrow } from "@/components/back-arrow";
 
 export default function WikiPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -23,7 +24,7 @@ export default function WikiPage({ params }: { params: Promise<{ id: string }> }
             </nav>
           )}
           <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
-            <h1 id="wiki-title" style={{ margin: 0 }}>{p.title}</h1>
+            <div className="pagehead-title"><BackArrow /><h1 id="wiki-title" style={{ margin: 0 }}>{p.title}</h1></div>
             <div className="row">
               {p.canEdit && <Link className="btn" href={`/wiki/${id}/edit`}>Edit</Link>}
               {p.canEdit && <Link className="btn" href={`/wiki/${id}/history`}>History</Link>}

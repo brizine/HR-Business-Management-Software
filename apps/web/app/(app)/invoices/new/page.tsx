@@ -24,12 +24,12 @@ export default function NewInvoice() {
     if (!body) return setError(problem ?? "Check the invoice");
     run(async () => {
       const inv = await api<{ id: string }>("/invoices", { body });
-      router.push(`/invoices/${inv.id}${thenSend ? "?send=1" : ""}`);
+      router.replace(`/invoices/${inv.id}${thenSend ? "?send=1" : ""}`);
     });
   };
   return (
     <>
-      <PageHead title="New Invoice" before={<Link className="btn" href="/invoices" aria-label="Back to invoices">←</Link>} />
+      <PageHead title="New Invoice" back="/invoices" />
       <form className="card stack" onSubmit={(e) => { e.preventDefault(); save(true); }}>
         <InvoiceFields value={value} onChange={setValue} fresh />
         <ErrorBox error={error} />
