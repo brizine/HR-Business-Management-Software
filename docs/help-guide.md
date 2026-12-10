@@ -374,7 +374,15 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
 - **Permissions:** per-person access by area, with search and filters.
   - **Role Access** (owner), at the bottom: what each role (Basic, Manager, Admin) can do in each area. Everyone
     with that role gets it right away; to give one person something different, pick them in the list above.
-- **Customers** (admins in Customers & billing): the tag list and the reasons for going inactive (see Customers & Properties).
+- **Lists & Fields:** the lists and fields Crewdesk's forms pick from, in four parts (each shown to those who can use it;
+  the tab opens the first one you can):
+  - **Drop-down Lists:** the **Reasons for going inactive** (admins in Customers & billing) and, for the owner, every
+    drop-down menu with choices you can change: lists you keep (job titles, departments, contact types, document
+    categories, asset types, spray mix measurements) and the wording of the fixed choices (role, employee status, pay
+    type and the rest). The layout editor's **Edit drop-down menus** still shows just the page you're on.
+  - **Tags** (admins in Customers & billing): the one tag list for customers, properties and work orders.
+  - **Map Codes** (Customers & billing managers): your service area, drawn as outlines (see **Map Codes**).
+  - **Custom Fields** (admins): your own fields (see **Custom Fields**).
 - **Integrations:** connections to other systems, each section shown to those who can use it: **Accounting
   (Bigcapital)** (payroll admins), **Online Payments (Stripe)** (Customers & billing admins), **Texting (Talkroute)**
   and **Email replies** (Customers & billing managers), **Claude** (everyone given Claude, plus the owner and people
@@ -614,7 +622,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
 - **Customers** (Operations → Customers), laid out like Homeworks' Customers page but compact:
   - **Header row:** the **Customers | Properties** tabs, **Export** (a spreadsheet of every matching customer, with
     the columns you show, in your order), **Print** and **+ New** (customer, lead or property). Custom fields are
-    in Settings → Custom Fields, the test company is in the menu under your name, and sample customers are in
+    in Settings → Lists & Fields → Custom Fields, the test company is in the menu under your name, and sample customers are in
     Settings → Customers & billing.
   - **Status tabs with counts:** **Customers**, **Leads**, **Inactive**, **All**. They replace Homeworks' big
     boxes, and the counts follow your search and filters.
@@ -847,7 +855,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     **FAX**, **Form of Contact** and **Birthday**, plus **Moved In** and **Notes**. Only a first or last name is
     needed. They get no invoices and need no account, and nothing is added to your customer list.
   - **Contact Type** is a drop-down of your own choices (Tenant, Property manager, Owner, Spouse, Family member,
-    Neighbor, Other to start). The owner changes the list with **Edit drop-down menus** in the layout editor;
+    Neighbor, Other to start). The owner changes the list under Settings → Lists & Fields → **Drop-down Lists** (or **Edit drop-down menus** in the layout editor);
     renaming a type renames it on every contact that has it.
   - **Form of Contact** is how they would rather be reached: a phone call, a text or an email. It needs the
     matching detail (a cell phone for a text, an email address for an email).
@@ -977,8 +985,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       their Autopay record saying why. Their cards stay on file.
     - **Money on their account is never refunded automatically.** Prepaid money and credits stay where they are
       and the customer is listed under **Billing → Payments → Needs attention** (below) for you to decide.
-    - They get the red **Cancelled** tag (made the first time it's needed; archive it under Settings → Customers
-      if you don't want it used). **Reactivate** takes the tag off.
+    - They get the red **Cancelled** tag (made the first time it's needed; archive it under Settings → Lists &
+      Fields → Tags if you don't want it used). **Reactivate** takes the tag off.
   - Making one **property** inactive does the same for that property only: its work orders, packages and its own
     autopay. The customer and their other properties carry on.
   - **Cancelled work orders and Bring back.** The work that ends is kept so its prices and job notes are there
@@ -1023,10 +1031,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       Work orders cancelled before December 2026 were deleted at the time, so they aren't on these lists; a
       package cancelled back then can still be brought back, with new work orders made for its rounds.
   - Nothing is sent to the customer when they're made inactive.
-- **Tags** (Settings → Customers, admins): add tags with a name, color and description, **Archive** ones no
+- **Tags** (Settings → Lists & Fields → Tags, admins): add tags with a name, color and description, **Archive** ones no
   longer used (they stay where they are but can't be added), or **Merge** one tag into another. Every tag added
   or removed is recorded with who did it and when.
-- **Reasons for going inactive** (Settings → Customers, admins): add, rename, reorder (drag one by its handle, the six dots), mark as the customer's or
+- **Reasons for going inactive** (Settings → Lists & Fields → Drop-down Lists, admins): add, rename, reorder (drag one by its handle, the six dots), mark as the customer's or
   your decision, require a comment, or make a reason inactive so it's no longer offered.
 - **Sample customers** (admins, Settings → Customers & billing): **Load sample customers** adds 10 made-up accounts
   plus 2 tenants, tagged Sample, covering the tricky cases (paper invoices, a landlord with tenants, a property
@@ -1037,7 +1045,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
 
 ### Map Codes
 
-**Resources → Map Codes** (also a tab in Settings) is where your service area is drawn. Each area is an
+**Resources → Map Codes** (also in Settings → Lists & Fields) is where your service area is drawn. Each area is an
 **outline** on the map with a **code** (801), an optional **name** (Central Norman) and a **colour**. A
 property's **Map Code** is the code of the outline its map pin is inside. Customers & billing managers can look;
 only **admins and owners** draw, turn automatic map codes on, or run the pin catch-up.
@@ -1225,8 +1233,8 @@ billing; admins change prices).
     **Cancel** takes them off too, and keeps them marked Cancelled with their prices and notes, so **Bring back…**
     on the cancelled package can start it again with the rounds still to come (see *Cancelled work orders and
     Bring back* under Customers & Properties). Work orders that already have a date are left alone and a note says how
-    many, so you can decide about each. **Cancel always asks why:** a reason from your list (Settings → Customers →
-    Reasons for going inactive), a date and a comment (required for some reasons). The reason shows on the
+    many, so you can decide about each. **Cancel always asks why:** a reason from your list (Settings → Lists & Fields →
+    Drop-down Lists), a date and a comment (required for some reasons). The reason shows on the
     cancelled package, and the customer and property stay active. **Edit** changes the renewal choice, crew (also on its waiting work
     orders, and the ones on hold) and notes. **Edit prices** changes what the property pays for its rounds: for good,
     from next season, or for this season only (see *Changing a property's package prices* below).
@@ -1876,7 +1884,7 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
 - **Record their answer** if they tell you by phone; **Undo answer** puts a mistake back to pending.
 - **A lead who accepts becomes a customer.** Whether they accept online or you record it, a lead's status changes
   to **Active** and they get the green **New customer** tag (made the first time it's needed; archive it under
-  Settings → Customers if you don't want it used). The notification says so. Someone who was already a customer is
+  Settings → Lists & Fields → Tags if you don't want it used). The notification says so. Someone who was already a customer is
   left as they are, and a lead who declines or asks for changes stays a lead.
 - **Offers by text are ticked when a lead becomes a customer.** However it happens (they accept an estimate, you
   change their status on their page, or you mark several active from the Customers list), Crewdesk ticks
@@ -3303,7 +3311,7 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   - **Crew:** pick a **crew** to fill in its people, then tick or untick anyone (or skip the crew and just tick
     people). They get a notification, and a reminder the morning it's scheduled.
   - **Tags:** from the company's tag list (the same tags as customers and properties, kept in Settings →
-    Customers), such as Callback, Warranty or Estimate.
+    Lists & Fields → Tags), such as Callback, Warranty or Estimate.
   - **Notes for the crew:** gate, where to start, what to watch for.
 - **Who sees what:** Customers & billing managers see, schedule and invoice every work order. Everyone else sees
   the ones they're on, without prices.

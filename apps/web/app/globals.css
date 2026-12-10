@@ -388,6 +388,7 @@ tr.openrow td { background: var(--bg); }
 .logo-preview { width: 160px; height: 90px; padding: 8px; border: 1px dashed var(--border); border-radius: 8px; display: flex; align-items: center; justify-content: center; background: var(--bg); flex: none; }
 .logo-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .settings-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.lists-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 16px; padding-top: 10px; border-top: 1px solid var(--border); }
 .contact-fieldset { border: 0; padding: 0; margin: 14px 0 0; min-width: 0; }
 .contact-fieldset legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
 @media (max-width: 600px) { .contact-fieldset label[style] { grid-column: auto !important; } }

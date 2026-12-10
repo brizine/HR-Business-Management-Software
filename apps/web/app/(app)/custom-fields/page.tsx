@@ -11,6 +11,8 @@ import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { Grip, useDragOrder } from "@/components/drag-order";
 import { Icon } from "@/components/icons";
 import { NewFieldModal } from "@/components/custom-fields";
+import { SettingsTabs } from "@/components/settings-tabs";
+import { ListsTabs } from "@/components/lists-tabs";
 
 /**
  * Custom fields (Homeworks' Custom Fields page): every field with its type, what it applies to, its
@@ -55,6 +57,8 @@ export default function CustomFields() {
       <PageHead title="Custom Fields" sub={list.data ? `${all.length} field${all.length === 1 ? "" : "s"} · your own fields on customers, properties, work orders, to-dos, invoices and equipment` : undefined}>
         {admin && <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> New field</button>}
       </PageHead>
+      <SettingsTabs />
+      <ListsTabs />
       {!admin && <div className="notice">Only owners and admins can add or change custom fields.</div>}
       <div className="card filters">
         <label>Applies to

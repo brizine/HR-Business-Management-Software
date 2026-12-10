@@ -247,7 +247,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
   }, [rate, billingSet.data, services.data, detail.data]); // eslint-disable-line react-hooks/exhaustive-deps
   // A new work order for a property in a map code with a trip charge gets a Trip charge line (it can be changed or
   // removed like any line); a different property swaps it for that one's.
-  // Only while trip charges are switched on for the company (Settings → Map Codes).
+  // Only while trip charges are switched on for the company (Settings → Lists & Fields → Map Codes).
   const mapCodeCharges = useApi<{ tripCharges: boolean; codes: { code: string; tripChargeCents: number }[] }>(visit ? null : "/map-codes/summary");
   const trip = mapCodeCharges.data?.tripCharges ? tripChargeFor(mapCodeCharges.data.codes, property?.mapCode) : 0;
   useEffect(() => {
@@ -366,7 +366,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
                   {usesLawnArea(s) && <LineAreaPicker label={`Line ${i + 1} lawn area`} value={l.area} onChange={(a) => setArea(i, a)} property={property} sizes={sizes} />}
                   {s && <TreatedAreaPicker label={`Line ${i + 1} chemical treated area`} value={l.treatedArea} onChange={(treatedArea) => setLine(i, { treatedArea })} />}
                   {s && unpriced && <div className="muted" style={{ fontSize: 12 }}>Add the lawn size to price it</div>}
-                  {l.trip && <div className="muted" style={{ fontSize: 12 }}>Map Code {property?.mapCode}&apos;s trip charge (Settings → Map Codes). Remove the line to leave it off.</div>}
+                  {l.trip && <div className="muted" style={{ fontSize: 12 }}>Map Code {property?.mapCode}&apos;s trip charge (Settings → Lists &amp; Fields → Map Codes). Remove the line to leave it off.</div>}
                   {covered(l) && <div style={{ fontSize: 12 }}><span className="badge lb">{level!.label}</span> Included in level billing: not invoiced from this work order</div>}
                 </td>
                 <td><input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} /></td>

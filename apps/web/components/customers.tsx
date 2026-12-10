@@ -44,7 +44,7 @@ export function TagPicker({ value, onChange, tags, label = "Tags" }: { value: st
             {on ? "✓ " : ""}{t.name}
           </button>
         );
-      }) : <span className="muted">No tags yet. Admins add them in Settings → Customers.</span>}
+      }) : <span className="muted">No tags yet. Admins add them in Settings → Lists & Fields → Tags.</span>}
     </fieldset>
   );
 }

@@ -38,7 +38,7 @@ type Prefs = {
   layout: "list" | "split" | "map"; list: "table" | "board"; mode: Mode; date: string | null; customTo: string | null;
   filters: Filters; order: string[]; hidden: string[]; inlineNotes: boolean; card: string[];
   color: ColorMode; showOrder: boolean; showTrucks: boolean; satellite: boolean; areas: string[];
-  /** Shade the map code areas (Settings → Map Codes) on the map. */
+  /** Shade the map code areas (Settings → Lists & Fields → Map Codes) on the map. */
   mapCodes: boolean;
   eta: EtaWindow; route: { start: PointChoice; end: PointChoice; startTime: string }; skipUnrouteAsk: boolean;
 };
@@ -712,7 +712,7 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
               {tags.map((t) => <option key={t.id} value={t.id}>{t.name}{t.archived ? " (archived: can only be taken off)" : ""}</option>)}
             </select>
           </label>
-          {!tags.length && <p className="dx-muted">No tags yet. Add them in Settings → Customers.</p>}
+          {!tags.length && <p className="dx-muted">No tags yet. Add them in Settings → Lists & Fields → Tags.</p>}
         </Dialog>
       )}
       {dialog?.kind === "discard" && <Dialog title="Discard Route Changes?" onClose={() => setDialog(null)} footer={<><button type="button" className="dx-btn" onClick={() => setDialog(null)}>Stay on this page</button><button type="button" className="dx-btn danger" onClick={() => { setDialog(null); route.exit(); }}>Discard changes</button></>}>

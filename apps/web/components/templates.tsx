@@ -36,7 +36,7 @@ const NEEDS_LABELS: Record<TagNeeds, string> = { invoice: "an invoice", estimate
 export function TagMenu({ onPick, label = "Insert tag" }: { onPick: (tag: string) => void; label?: string }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  // Crewdesk's tags, then the company's own fields (Settings → Custom Fields).
+  // Crewdesk's tags, then the company's own fields (Settings → Lists & Fields → Custom Fields).
   const own = useFieldTags();
   const shown = [...TEMPLATE_TAGS, ...own].filter((t) => !q.trim() || `${t.label} ${t.tag} ${t.group}`.toLowerCase().includes(q.trim().toLowerCase()));
   return (
