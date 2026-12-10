@@ -153,7 +153,7 @@ export async function buildApp(opts: AppOptions = {}) {
   await app.register(apiRoutes, { prefix: opts.prefix ?? "" });
   // Claude's connector lives at the site's root, where Claude looks: /mcp, /oauth/* and /.well-known/*.
   await app.register(claudePublicRoutes, { apiPrefix: opts.prefix ?? "", root: app });
-  // The open API (keys from Settings → API): /api/v1 in production.
+  // The open API (keys from Settings → Integrations → API): /api/v1 in production.
   await app.register(apiV1Routes, { prefix: `${opts.prefix ?? ""}/v1`, apiPrefix: opts.prefix ?? "", root: app });
   return app;
 }

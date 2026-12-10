@@ -13,7 +13,7 @@ import {
 
 /**
  * Claude's custom connector. At the site's root (where Claude looks): the discovery documents, the OAuth
- * endpoints and the MCP server at /mcp. Under the API: what the Allow page and Settings → Claude use.
+ * endpoints and the MCP server at /mcp. Under the API: what the Allow page and Settings → Integrations → Claude use.
  */
 
 const strings = (b: unknown): Record<string, string> =>
@@ -92,7 +92,7 @@ function abilityNow(scope: string, access: { claudeChanges: boolean; claudeSends
   return { can: RANK[granted] <= RANK[may] ? granted : may, reconnect: RANK[may] > RANK[granted] };
 }
 
-/** Under the API, signed in: the Allow page, and Settings → Claude (connections and what they did). */
+/** Under the API, signed in: the Allow page, and Settings → Integrations → Claude (connections and what they did). */
 export const claudeAppRoutes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
 

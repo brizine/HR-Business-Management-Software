@@ -122,7 +122,7 @@ function PersonEditor({ person, areas, roleAccess, onSaved }: { person: Person; 
               )}
               <div className="muted" style={{ fontSize: 12 }}>
                 Claude acts as them and sees only what this page lets them see. Changes (adding customers, work orders, notes, drafts) and sending (estimates, invoices, texts and emails to a customer)
-                are each shown to them first and done only once they confirm. Turning Claude off disconnects it right away. (Settings → Claude)
+                are each shown to them first and done only once they confirm. Turning Claude off disconnects it right away. (Settings → Integrations → Claude)
               </div>
             </td>
           </tr>

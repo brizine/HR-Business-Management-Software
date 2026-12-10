@@ -1,5 +1,5 @@
 /**
- * The open API: keys made in Settings → API (shown once, hashed, scoped, revocable, expiring), each acting
+ * The open API: keys made in Settings → Integrations → API (shown once, hashed, scoped, revocable, expiring), each acting
  * as the admin who made it; the v1 endpoints (reads, adding customers, tagging); the log of changes; the
  * OpenAPI document; and webhooks out (events found, queued once, signed, retried, private networks refused).
  */

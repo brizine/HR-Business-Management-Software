@@ -72,7 +72,7 @@ export default function Developers() {
           <p>Every address below starts with <code>{base}</code>.</p>
           <h2>Getting started</h2>
           <ol>
-            <li>An admin makes a key in Crewdesk under <strong>Settings → API</strong>, ticking only what the program needs. Copy it then: it&apos;s shown once.</li>
+            <li>An admin makes a key in Crewdesk under <strong>Settings → Integrations → API</strong>, ticking only what the program needs. Copy it then: it&apos;s shown once.</li>
             <li>Send it with every request: <code>Authorization: Bearer cdk_…</code></li>
             <li>Try it: <pre className="dev-code">{`curl ${base}/me \\\n  -H "Authorization: Bearer cdk_…"`}</pre></li>
           </ol>
@@ -80,9 +80,9 @@ export default function Developers() {
             Answers are JSON. Amounts are whole cents (<code>4675</code> is $46.75); dates are <code>YYYY-MM-DD</code>; times are ISO 8601 in UTC. Lists take <code>limit</code> and
             <code> offset</code> and say the <code>total</code>. A problem answers 400 (with <code>issues</code> saying which field), 401 (no key, or it&apos;s revoked or expired),
             403 (the key may not do that), 404 or 429 (more than 120 calls a minute with one key), always as <code>{`{ "error": "…" }`}</code>.
-            A key acts as the admin who made it: it stops working if they stop being an admin, and every change made with it is listed in Settings → API.
+            A key acts as the admin who made it: it stops working if they stop being an admin, and every change made with it is listed in Settings → Integrations → API.
           </p>
-          <p className="muted">For Claude, use the Claude connector instead (Settings → Claude): it signs in as each person, with no key to copy.</p>
+          <p className="muted">For Claude, use the Claude connector instead (Settings → Integrations → Claude): it signs in as each person, with no key to copy.</p>
         </section>
         <section id="scopes">
           <h2>Scopes</h2>
@@ -113,7 +113,7 @@ export default function Developers() {
         <section id="webhooks">
           <h2>Webhooks</h2>
           <p>
-            Crewdesk posts each event to the addresses that asked for it, a minute or so after it happens. Add webhooks under Settings → API, or from a program with a key that has
+            Crewdesk posts each event to the addresses that asked for it, a minute or so after it happens. Add webhooks under Settings → Integrations → API, or from a program with a key that has
             <code> webhooks:manage</code> (<code>POST /webhooks</code>; Zapier&apos;s way). Answer with any 2xx within 10 seconds. Anything else is tried again after 1 minute, 5, 30,
             then 2, 6, 12 and 24 hours, then given up; a webhook still failing after 3 days is turned off. Each event is sent once to each webhook (the <code>id</code> stays the same on retries).
           </p>

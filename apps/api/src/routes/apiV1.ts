@@ -497,11 +497,11 @@ export function openApi(site: string, apiPrefix: string) {
     openapi: "3.1.0",
     info: {
       title: "Crewdesk API", version: "1.0.0",
-      description: "Read and change Crewdesk from other software. Make a key in Crewdesk under Settings → API and send it as `Authorization: Bearer cdk_…`. A key acts as the admin who made it, narrowed to its scopes. Amounts are in cents; dates are YYYY-MM-DD; times are ISO 8601 in UTC.",
+      description: "Read and change Crewdesk from other software. Make a key in Crewdesk under Settings → Integrations → API and send it as `Authorization: Bearer cdk_…`. A key acts as the admin who made it, narrowed to its scopes. Amounts are in cents; dates are YYYY-MM-DD; times are ISO 8601 in UTC.",
     },
     servers: [{ url: `${site}${apiPrefix}/v1` }],
     security: [{ apiKey: [] }],
-    components: { securitySchemes: { apiKey: { type: "http", scheme: "bearer", bearerFormat: "cdk_…", description: "An API key from Settings → API." } } },
+    components: { securitySchemes: { apiKey: { type: "http", scheme: "bearer", bearerFormat: "cdk_…", description: "An API key from Settings → Integrations → API." } } },
     tags: [...new Set(ENDPOINTS.map((e) => e.group))].map((name) => ({ name })),
     paths, webhooks,
     "x-scopes": API_SCOPES,

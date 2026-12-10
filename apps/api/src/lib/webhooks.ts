@@ -258,7 +258,7 @@ export async function sendTest(companyId: string, subscriptionId: string) {
   return deliver(row.id);
 }
 
-/** The latest deliveries for a subscription (Settings → API). */
+/** The latest deliveries for a subscription (Settings → Integrations → API). */
 export async function recentDeliveries(companyId: string, subscriptionId: string, limit = 25) {
   return db.select({ id: webhookDeliveries.id, eventType: webhookDeliveries.eventType, status: webhookDeliveries.status, attempts: webhookDeliveries.attempts, lastStatus: webhookDeliveries.lastStatus, lastError: webhookDeliveries.lastError, createdAt: webhookDeliveries.createdAt, deliveredAt: webhookDeliveries.deliveredAt, nextAttemptAt: webhookDeliveries.nextAttemptAt })
     .from(webhookDeliveries).where(and(eq(webhookDeliveries.companyId, companyId), eq(webhookDeliveries.subscriptionId, subscriptionId))).orderBy(desc(webhookDeliveries.createdAt)).limit(limit);

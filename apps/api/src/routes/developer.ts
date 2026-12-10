@@ -9,7 +9,7 @@ import { notFound, parse } from "../lib/errors";
 import { newSigningSecret, recentDeliveries, retryDelivery, sealSecret, sendTest } from "../lib/webhooks";
 
 /**
- * Settings → API (admins): API keys (made here, shown once, revoked here), webhooks (add, change, turn
+ * Settings → Integrations → API (admins): API keys (made here, shown once, revoked here), webhooks (add, change, turn
  * off, send a test, see deliveries and try one again), and the log of changes made with keys.
  */
 const routes: FastifyPluginAsync = async (app) => {

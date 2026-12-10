@@ -170,7 +170,7 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
 - **Original Spray Mix Calculator** on the Permissions page: tick **Can open the original Spray Mix Calculator** for
   anyone who should still use the old calculator, with its own sheets and per-acre rates. The owner always can;
   everyone else uses the Spray Mix Calculator built on Chemical Tracking.
-- **Settings → API** (admins): keys and webhooks for other software. See [API and Webhooks](#api-and-webhooks).
+- **Settings → Integrations → API** (admins): keys and webhooks for other software. See [API and Webhooks](#api-and-webhooks).
 
 ## Claude
 
@@ -186,12 +186,12 @@ they say yes.
 customers**. Claude acts as the person who connected it: it sees only what they can
 see in Crewdesk (a tech only gets their own schedule), and the check is made fresh on every question.
 
-**Connecting** (once, on each Claude account): **Settings → Claude** shows the steps and the address to copy.
+**Connecting** (once, on each Claude account): **Settings → Integrations → Claude** shows the steps and the address to copy.
 1. In Claude (claude.ai, the desktop app or the phone app), open **Settings → Connectors** and choose **Add custom
    connector**. Name it **Crewdesk** and paste the address (it ends in **/mcp**).
 2. Click **Connect**. Crewdesk opens: sign in if asked (two-factor as usual), check it says it's you, and click
    **Allow**. You go back to Claude, connected.
-3. In Claude Code, run the command shown on Settings → Claude, then type `/mcp` to sign in.
+3. In Claude Code, run the command shown under Settings → Integrations → Claude, then type `/mcp` to sign in.
 4. If your Claude account is on a Team or Enterprise plan, an owner there may need to allow custom connectors first.
 
 **What Claude can look up:** customers and properties (contact details, notes, tags, balances, open invoices,
@@ -229,14 +229,14 @@ text, the text message), plus what else happens (an invoice's new number, autopa
 changed after the preview, or the customer's email or number changes, the code no longer works and Claude has to
 show you the new version first.
 
-**Settings → Claude** also lists the connections (yours; everyone's for the owner and people who manage
+**Settings → Integrations → Claude** also lists the connections (yours; everyone's for the owner and people who manage
 permissions) with **Disconnect** and what each can do, and **What Claude looked up and changed**: each question
 it asked Crewdesk, each change or message it showed you to confirm, and each change it made or thing it sent (in
 green), when, for whom, and what came back.
 
 **Connected before changes or sending were allowed?** A connection keeps what the person was allowed when they
 connected it. After their access is raised, disconnect Crewdesk in Claude (Settings → Connectors) and connect
-again; Settings → Claude shows "Reconnect in Claude to let it do more" until then. Lowering someone's access (or
+again; Settings → Integrations → Claude shows "Reconnect in Claude to let it do more" until then. Lowering someone's access (or
 turning sending off) takes effect right away, without reconnecting.
 
 **A connection ends** when it's disconnected there, when the person's **Claude** access is turned off
@@ -248,7 +248,7 @@ on your computer can connect.
 ## API and Webhooks
 
 Connect other software to Crewdesk (Zapier, your website's forms, accounting or marketing tools) under
-**Settings → API** (admins). The full reference, with every endpoint, its inputs and an example answer, is at
+**Settings → Integrations → API** (admins). The full reference, with every endpoint, its inputs and an example answer, is at
 **/developers** (management.prospray.net/developers); programs can read the same thing as an OpenAPI document at
 /api/v1/openapi.json. For Claude, use the Claude connector instead (see [Claude](#claude)).
 
@@ -375,7 +375,12 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
   - **Role Access** (owner), at the bottom: what each role (Basic, Manager, Admin) can do in each area. Everyone
     with that role gets it right away; to give one person something different, pick them in the list above.
 - **Customers** (admins in Customers & billing): the tag list and the reasons for going inactive (see Customers & Properties).
-- **Integrations** (payroll admins): connections to other systems; today, **Accounting (Bigcapital)**.
+- **Integrations:** connections to other systems, each section shown to those who can use it: **Accounting
+  (Bigcapital)** (payroll admins), **Online Payments (Stripe)** (Customers & billing admins), **Texting (Talkroute)**
+  and **Email replies** (Customers & billing managers), **Claude** (everyone given Claude, plus the owner and people
+  who manage permissions; see [Claude](#claude)) and **API and Webhooks** (admins; see [API and Webhooks](#api-and-webhooks)).
+  The tab shows for anyone who can see one of them. Old links to Settings → Claude and Settings → API open these
+  sections.
 
 ## Notifications
 

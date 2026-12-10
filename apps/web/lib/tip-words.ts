@@ -283,7 +283,7 @@ const SETTINGS_TABS: Record<string, string> = {
   "invoice layout": "What your invoices show, what each part is called and how they look",
   "map codes": "Your service area drawn as outlines; a property takes the code of the outline its pin is in",
   "custom fields": "Your own boxes on customers, properties, work orders and more",
-  integrations: "Connect Stripe, Talkroute texting, Bigcapital and other services",
+  integrations: "Connect Stripe, Talkroute texting, Bigcapital, email replies, Claude and other software (the API)",
 };
 const CHEMICAL_TABS: Record<string, string> = {
   records: "Every chemical application: what was applied where, by whom, in what weather",

@@ -13,7 +13,7 @@ import { canChange, canSend, type Connected } from "./oauth";
  * Crewdesk's MCP server (Model Context Protocol, Streamable HTTP, answered as plain JSON): what Claude
  * calls once it's connected. Read-only for now. Each tool runs Crewdesk's own routes as the person who
  * connected, so Claude sees exactly what they'd see in the app and no more; tools their role can't use
- * aren't offered at all. Every call is logged (Settings → Claude).
+ * aren't offered at all. Every call is logged (Settings → Integrations → Claude).
  */
 
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];

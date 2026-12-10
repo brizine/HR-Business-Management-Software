@@ -83,7 +83,7 @@ function Connect() {
                   </div>
                 )}
                 <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-                  Everything it looks up, changes or sends is logged under Settings → Claude, where you can disconnect it at any time. You&apos;ll go back to {req.app.host === "this computer" ? "Claude Code on this computer" : req.app.host}.
+                  Everything it looks up, changes or sends is logged under Settings → Integrations → Claude, where you can disconnect it at any time. You&apos;ll go back to {req.app.host === "this computer" ? "Claude Code on this computer" : req.app.host}.
                 </p>
                 <ErrorBox error={act.error} />
                 <div className="row">

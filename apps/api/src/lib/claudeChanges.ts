@@ -21,7 +21,7 @@ import { companyToday } from "./payRates";
  *  2. With that code and the same details: it's done (through Crewdesk's own routes, as the person, so
  *     every rule in the app applies). A code fits only those details, from that connection, for 10–20 minutes.
  *
- * Both calls are logged (Settings → Claude). Nothing here charges cards, refunds, voids, deletes, sends to
+ * Both calls are logged (Settings → Integrations → Claude). Nothing here charges cards, refunds, voids, deletes, sends to
  * customers or changes permissions. Sending is in claudeSends.ts, for people allowed to send.
  */
 
