@@ -13,6 +13,7 @@ import { CustomerPicker } from "./customers";
 import { Icon } from "./icons";
 import { CustomFieldInputs } from "./custom-fields";
 import { ErrorBox } from "./ui";
+import { BoxTools } from "@/components/box-tools";
 
 export interface Todo {
   id: string; title: string; notes: string | null; color: string;
@@ -697,9 +698,10 @@ export function LinkedTodos({ customerId, propertyId, customer }: { customerId?:
   const more = (t: Todo) => (t.seriesId && !t.doneAt && later.get(t.seriesId) ? `${later.get(t.seriesId)} more coming` : undefined);
   return (
     <div className="card">
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ margin: 0 }}>To-dos{open.data?.items.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {open.data.items.length} open</span> : null}</h2>
+      <div className="row box-head">
+        <h2 style={{ margin: 0 }}>To-dos</h2>{open.data?.items.length ? <span className="box-count"> · {open.data.items.length} open</span> : null}
         {!adding && <button type="button" className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add to-do</button>}
+        <BoxTools name="To-dos" />
       </div>
       {adding && <div style={{ marginTop: 12 }}><TodoForm preset={{ customer: customer ?? undefined, propertyId: customer ? propertyId : undefined }} today={today} onSaved={() => setAdding(false)} onCancel={() => setAdding(false)} /></div>}
       {editing && <div style={{ marginTop: 12 }}><TodoForm todo={editing} today={today} onSaved={() => setEditing(null)} onCancel={() => setEditing(null)} /></div>}

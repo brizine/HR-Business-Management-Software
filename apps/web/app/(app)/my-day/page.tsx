@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ESTIMATE_STATUS_LABELS, INVOICE_STATUS_LABELS, PAYMENT_METHOD_LABELS, VISIT_STATUS_LABELS, formatMoney, type PaymentMethod } from "@crewdesk/shared";
 import { fmtDate } from "@/lib/api";
+import { BoxTools } from "@/components/box-tools";
 import { useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { ErrorBox, PageHead } from "@/components/ui";
@@ -272,9 +273,10 @@ function Box({ title, more, count, note, children }: { title: string; more: [str
   const items = children.filter(Boolean);
   return (
     <section className="myday-box">
-      <div className="row myday-boxhead">
+      <div className="row myday-boxhead box-head">
         <h2>{title}{count ? <span className="badge" style={{ marginLeft: 6 }}>{count}</span> : null}{note ? <span style={{ marginLeft: 8, fontSize: 13, fontWeight: 400 }}>{note}</span> : null}</h2>
         <Link href={more[0]}>{more[1]}</Link>
+        <BoxTools name={title} />
       </div>
       <div className="card myday-list">{items.length ? <ul className="plain-list">{items}</ul> : <p className="muted myday-empty">No records found</p>}</div>
     </section>
@@ -339,9 +341,10 @@ function EmailHealthBox() {
   const mark = (ok: boolean | null) => <span className={ok ? "ok-text" : ok === false ? "bad-text" : "muted"} aria-hidden>{ok ? "✓" : ok === false ? "✗" : "?"}</span>;
   return (
     <section className="myday-box">
-      <div className="row myday-boxhead">
+      <div className="row myday-boxhead box-head">
         <h2>Email Deliverability{d && <span className={`badge ${HEALTH[d.status][1]}`} style={{ marginLeft: 6 }}>{HEALTH[d.status][0]}</span>}</h2>
         <Link href="/help#email-deliverability">How to improve it</Link>
+        <BoxTools name="Email Deliverability" />
       </div>
       <div className="card myday-health">
         {h.error && <ErrorBox error={h.error} />}

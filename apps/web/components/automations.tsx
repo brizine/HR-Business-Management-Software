@@ -8,6 +8,7 @@ import {
   type ActionKey, type AutomationCond, type AutomationDef, type SubAction,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
+import { BoxTools } from "@/components/box-tools";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
@@ -613,9 +614,10 @@ export function PropertyAutomations({ propertyId }: { propertyId: string }) {
   };
   return (
     <div className="card hw prop-auto" data-property-automations="">
-      <div>
+      <div className="box-head">
         <h2 style={{ fontSize: 16, margin: 0 }}>Automations</h2>
-        <p className="muted" style={{ margin: "4px 0 0" }}>On / Off for this property only: what an automation does about a work order, estimate, invoice, payment or to-do here (messages, payment retries, to-dos for the office).</p>
+        <BoxTools name="Automations" />
+        <p className="muted box-sub" style={{ margin: "4px 0 0" }}>On / Off for this property only: what an automation does about a work order, estimate, invoice, payment or to-do here (messages, payment retries, to-dos for the office).</p>
       </div>
       <ErrorBox error={list.error ?? error} />
       {note && <p className="notice" role="status" style={{ margin: 0 }}>{note}</p>}

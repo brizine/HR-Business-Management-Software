@@ -7,9 +7,15 @@ import { useAuth } from "@/lib/auth";
 import { MenuEditors } from "./menu-editors";
 import { menusForPage } from "@crewdesk/shared";
 import {
-  COLS_KEY, HIDDEN_KEY, WIDTHS, WIDTH_KEY, WIDTH_LABELS, applyLayout, besideWidths, boxDrop, columnAt, dropsAfter, isEmptyLayout, moveWithin, pageKey, readCols, readWidths,
-  writeCols, writeWidths, type PageLayout, type PageLayouts,
+  COLS_KEY, HEIGHT_CHOICES, HEIGHT_KEY, HEIGHT_MAX, HEIGHT_MIN, HEIGHT_PRESETS, HIDDEN_KEY, WIDTHS, WIDTH_KEY, WIDTH_LABELS, applyLayout, besideWidths, boxDrop, columnAt,
+  dropsAfter, isEmptyLayout, moveWithin, pageKey, presetOf, readCols, readHeights, readWidths, writeCols, writeHeights, writeWidths, type PageLayout, type PageLayouts,
 } from "@/lib/layout-engine";
+
+/** A height as the editor says it: its preset's name, or its size. */
+const heightName = (h: number | null) => {
+  const p = presetOf(h);
+  return p ? HEIGHT_CHOICES.find(([k]) => k === p)![1] : `${h} px`;
+};
 
 const EDITOR_FLAG = "crewdesk.layoutEditor";
 /** Unsaved editor changes, kept for this tab so a reload doesn't lose them. */
@@ -317,6 +323,60 @@ export function PageLayoutRoot({ children }: { children: ReactNode }) {
     requestAnimationFrame(() => setHovered((h) => (h ? { el: h.el, rect: h.el.getBoundingClientRect() } : null)));
   };
 
+  /** A box's height: "auto" (as tall as what's in it), or pixels it stays within, scrolling inside. */
+  const setHeight = (target: HTMLElement, h: number | "auto") => {
+    setDraft((d) => {
+      const current = page in d ? d[page] : saved[page] ?? {};
+      const heights = readHeights(current);
+      heights.set(target.dataset.lid!, h);
+      return { ...d, [page]: { ...current, [HEIGHT_KEY]: writeHeights(heights) } };
+    });
+    setNote(h === "auto"
+      ? `“${target.dataset.lname}” is now as tall as what's in it.`
+      : `“${target.dataset.lname}” is now ${heightName(h)}${presetOf(h) ? ` (${h} px)` : ""}: what doesn't fit scrolls inside it.`);
+    requestAnimationFrame(() => setHovered((hv) => (hv ? { el: hv.el, rect: hv.el.getBoundingClientRect() } : null)));
+  };
+
+  // Dragging a box's bottom edge sets its height: it follows the pointer (snapping to Short, Medium and Tall when
+  // close), and is kept on letting go.
+  const [resizing, setResizing] = useState<{ el: HTMLElement; h: number; fits: boolean } | null>(null);
+  const startResize = (e: React.PointerEvent<HTMLDivElement>, box: HTMLElement) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    const startY = e.clientY;
+    const startH = Math.round(box.getBoundingClientRect().height);
+    const before = { h: box.dataset.lheight ?? null, css: box.style.getPropertyValue("--lbox-height") };
+    // How tall it is with nothing cut off: past that, it shows everything.
+    const full = (() => { const keep = box.style.maxHeight; box.style.maxHeight = "none"; const v = box.scrollHeight; box.style.maxHeight = keep; return v; })();
+    let h = startH;
+    const move = (ev: PointerEvent) => {
+      let next = Math.min(HEIGHT_MAX, Math.max(HEIGHT_MIN, Math.round((startH + ev.clientY - startY) / 10) * 10));
+      for (const v of Object.values(HEIGHT_PRESETS)) if (Math.abs(v - next) <= 16) next = v;
+      h = next;
+      box.dataset.lheight = String(h);
+      box.style.setProperty("--lbox-height", `${h}px`);
+      setResizing({ el: box, h, fits: h >= full });
+      setHovered({ el: box, rect: box.getBoundingClientRect() });
+    };
+    const up = (ev: PointerEvent) => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      setResizing(null);
+      if (ev.type === "pointercancel" || Math.abs(ev.clientY - startY) < 4) {
+        // A click, or cancelled: it stays as it was.
+        if (before.h) { box.dataset.lheight = before.h; box.style.setProperty("--lbox-height", before.css); } else { delete box.dataset.lheight; box.style.removeProperty("--lbox-height"); }
+        return;
+      }
+      setHeight(box, h);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  };
+
   // Unsaved changes live in this tab alone: closing it (or the browser) with some would lose them without a word.
   const unsaved = editor.on && dirtyPages.length > 0;
   useEffect(() => {
@@ -360,7 +420,7 @@ export function PageLayoutRoot({ children }: { children: ReactNode }) {
             <strong>Layout Editor</strong> · {pageName}
             {unsaved && <span className="layout-editor-unsaved" role="status"> · Not saved yet: only this tab shows {dirtyPages.length === 1 ? "this change" : `the changes on these ${dirtyPages.length} pages`}. Click Save for everyone to see {dirtyPages.length === 1 ? "it" : "them"}.</span>}
             <div className="layout-editor-hint">
-              {note ?? "Drag boxes anywhere on the page: drop on another box's left or right edge to sit beside it, or top or bottom to go above or below. On a page with columns (a customer's page), drop a box in either column, above or below another. Drag items within their box. Point at a box to set its width or hide it. Only you see changes until you save."}
+              {note ?? "Drag boxes anywhere on the page: drop on another box's left or right edge to sit beside it, or top or bottom to go above or below. On a page with columns (a customer's page), drop a box in either column, above or below another. Drag items within their box. Point at a box to set its width or height (or drag the handle on its bottom edge), or hide it. A box with a height scrolls inside. Only you see changes until you save."}
             </div>
           </div>
           <div className="row" style={{ flexWrap: "nowrap" }}>
@@ -402,8 +462,10 @@ export function PageLayoutRoot({ children }: { children: ReactNode }) {
       {editor.on && hovered && hovered.el.isConnected && createPortal(
         <div
           className="layout-toolbar"
-          // A box's toolbar sits on its top edge (so reaching it doesn't cross the box's items); an item's just inside.
-          style={{ top: Math.max(hovered.rect.top + (hovered.el.dataset.lkind === "box" ? -16 : 2), 4), left: Math.max(hovered.rect.right - (hovered.el.dataset.lkind === "box" ? 300 : 72), 4) }}
+          // A box's toolbar sits on its top edge at its right (so reaching it doesn't cross the box's items); an item's just inside.
+          style={hovered.el.dataset.lkind === "box"
+            ? { top: Math.max(hovered.rect.top - 16, 4), right: Math.max(document.documentElement.clientWidth - hovered.rect.right, 4) }
+            : { top: Math.max(hovered.rect.top + 2, 4), left: Math.max(hovered.rect.right - 72, 4) }}
           role="toolbar"
           aria-label={`Layout of ${hovered.el.dataset.lname}`}
         >
@@ -416,11 +478,41 @@ export function PageLayoutRoot({ children }: { children: ReactNode }) {
               ))}
             </>
           )}
+          {hovered.el.dataset.lkind === "box" && (
+            <>
+              <span className="layout-toolbar-label">Height</span>
+              {HEIGHT_CHOICES.map(([k, label]) => {
+                const now = presetOf(hovered.el.dataset.lheight ? Number(hovered.el.dataset.lheight) : null);
+                return (
+                  <button key={k} type="button" className="layout-hide-btn" aria-pressed={now === k}
+                    title={k === "auto" ? "As tall as what's in it" : `${HEIGHT_PRESETS[k]} px: what doesn't fit scrolls inside`}
+                    aria-label={`Height ${label}`} onClick={() => setHeight(hovered.el, k === "auto" ? "auto" : HEIGHT_PRESETS[k])}>{label}</button>
+                );
+              })}
+            </>
+          )}
           <button type="button" className="layout-hide-btn" onClick={() => toggleHidden(hovered.el)}
             aria-label={`${hovered.el.dataset.lhidden === "1" ? "Show" : "Hide"} ${hovered.el.dataset.lname}`}>
             {hovered.el.dataset.lhidden === "1" ? "👁 Show" : "🚫 Hide"}
           </button>
         </div>,
+        document.body,
+      )}
+      {editor.on && hovered && hovered.el.isConnected && hovered.el.dataset.lkind === "box" && hovered.el.dataset.lhidden !== "1" && createPortal(
+        <>
+          <div
+            className={`layout-resize-handle${resizing ? " dragging" : ""}`}
+            style={{ top: (resizing ? hovered.rect.top + resizing.h : hovered.rect.bottom) - 6, left: hovered.rect.left, width: hovered.rect.width }}
+            role="separator" aria-orientation="horizontal" aria-label={`Height of ${hovered.el.dataset.lname}: drag up or down`}
+            title="Drag up or down to set this box's height"
+            onPointerDown={(e) => startResize(e, hovered.el)}
+          />
+          {resizing && (
+            <div className="layout-resize-label" style={{ top: hovered.rect.top + resizing.h, left: hovered.rect.left + hovered.rect.width / 2 }}>
+              {heightName(resizing.h)}{presetOf(resizing.h) ? ` · ${resizing.h} px` : ""}{resizing.fits ? " · shows all of it now" : ""}
+            </div>
+          )}
+        </>,
         document.body,
       )}
     </Ctx.Provider>

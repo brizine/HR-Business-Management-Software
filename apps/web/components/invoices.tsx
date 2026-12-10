@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  INCOME_ACCOUNTS, INVOICE_STATUS_LABELS, formatMoney, formatPhone, formatPhoneTyping, invoiceTotals, lineAmount, lineTaxRate, priceFor, taxRateFor, type EstimateDepositSettings, type InvoiceStatus, lineTextFor, rewordForArea, withAreaNote,
+  INCOME_ACCOUNTS, INVOICE_STATUS_LABELS, formatMoney, formatPhone, formatPhoneTyping, invoiceTotals, lineAmount, lineTaxRate, priceFor, taxRateFor, type EstimateDepositSettings, type InvoiceStatus, lineTextFor, rewordForArea, withAreaNote, visitNumber,
 } from "@crewdesk/shared";
 import Link from "next/link";
 import { api, fmtDate, today } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
+import { BoxTools, useBoxTab } from "@/components/box-tools";
 import { CustomerPicker } from "@/components/customers";
 import { LineAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, wholeLawn, type AreaDraft } from "@/components/line-area";
 
@@ -363,16 +364,49 @@ export function useServices(all = false) {
   return useMemo(() => ({ ...r, list: r.data ?? [] }), [r]);
 }
 
-/** Customer page: what they owe, and their invoices. */
+const INV_TABS = ["all", "open", "paid", "draft", "uninvoiced"] as const;
+type InvTab = (typeof INV_TABS)[number];
+type InvoiceSummary = { outstandingCents: number; pastDueCents: number; draftCount: number; paidThisYearCents: number; creditCents: number; prepaidCents: number; counts?: { all: number; open: number; paid: number; draft: number } };
+/** A work order waiting to be invoiced, as the work order list gives it. */
+type Waiting = { id: string; number: number; title: string; date: string | null; totalCents: number | null; billableCents?: number | null; property?: { address: string } | null };
+
+/**
+ * Customer page: what they owe, and their invoices, in tabs: All, Open (owed), Paid, Drafts, and Not invoiced yet (work
+ * orders done but on no invoice: its total is the account box's Uninvoiced, and Make draft invoices bills them). Each
+ * invoice lists the work orders it billed. The tab last used is remembered for each person.
+ */
 export function CustomerBilling({ customerId, hideSummary }: { customerId: string; hideSummary?: boolean }) {
-  const summary = useApi<{ outstandingCents: number; pastDueCents: number; draftCount: number; paidThisYearCents: number; creditCents: number; prepaidCents: number }>(`/invoices/customer-summary/${customerId}`);
-  const list = useApi<{ rows: any[] }>(`/invoices?status=all&customerId=${customerId}&limit=50`);
+  const summary = useApi<InvoiceSummary>(`/invoices/customer-summary/${customerId}`);
+  const [tab, setTab] = useBoxTab<InvTab>("customer-invoices", "all", INV_TABS);
+  const [limit, setLimit] = useState(50);
+  const list = useApi<{ rows: any[]; total: number }>(tab === "uninvoiced" ? null : `/invoices?status=${tab}&customerId=${customerId}&limit=${limit}&workOrders=1`);
+  const waiting = useApi<{ items: Waiting[]; more: boolean }>(`/visits?customerId=${customerId}&invoiceable=true&order=recent&limit=200`);
+  const [made, setMade] = useState<React.ReactNode>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const s = summary.data;
+  const counts = s?.counts;
+  const todo = waiting.data?.items ?? [];
+  const todoCents = todo.reduce((t, v) => t + (v.billableCents ?? v.totalCents ?? 0), 0);
+  const rows = tab === "uninvoiced" ? [] : list.data?.rows ?? [];
+  const tabs: [InvTab, string, number | undefined][] = [
+    ["all", "All", counts?.all], ["open", "Open", counts?.open], ["paid", "Paid", counts?.paid], ["draft", "Drafts", counts?.draft], ["uninvoiced", "Not invoiced yet", waiting.data ? todo.length : undefined],
+  ];
+  const makeDrafts = async () => {
+    setBusy(true); setError(null);
+    try {
+      const r = await api<{ invoices: { id: string }[]; summary: string }>("/visits/invoice", { body: { ids: todo.map((v) => v.id) } });
+      setMade(<>Made {r.summary}. <Link href={r.invoices.length === 1 ? `/invoices/${r.invoices[0].id}` : "/invoices?status=draft"}>Review and send {r.invoices.length === 1 ? "it" : "them"}</Link></>);
+      waiting.reload(); summary.reload(); list.reload();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
   return (
-    <div className="card stack">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+    <div className="card stack" data-lheight-default="medium">
+      <div className="row box-head">
         <h2 style={{ fontSize: 16, margin: 0 }}>{hideSummary ? "Invoices" : "Billing"}</h2>
+        {counts && <span className="box-count" data-box-count>{counts.all} {counts.all === 1 ? "invoice" : "invoices"}{counts.open ? ` · ${counts.open} open` : ""}</span>}
         <Link className="btn" href={`/invoices/new?customerId=${customerId}`}>New invoice</Link>
+        <BoxTools name={hideSummary ? "Invoices" : "Billing"} />
       </div>
       {s && !hideSummary && (
         <div className="money-box">
@@ -384,13 +418,54 @@ export function CustomerBilling({ customerId, hideSummary }: { customerId: strin
             : <div><div className="v">{s.draftCount}</div><div className="l">Draft invoices</div></div>}
         </div>
       )}
-      {list.data?.rows.length ? (
+      <div className="cl-stats" role="tablist" aria-label="Invoices">
+        {tabs.map(([k, l, n]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => { setTab(k); setLimit(50); setMade(null); }}>
+            {l} <b>{n ?? "…"}</b>
+          </button>
+        ))}
+      </div>
+      {made && <p className="notice" role="status" style={{ margin: 0 }}>{made}</p>}
+      <ErrorBox error={error} />
+      {tab === "uninvoiced" ? (
+        todo.length ? (
+          <>
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <span className="muted">Done, but on no invoice yet: <strong>{formatMoney(todoCents)}</strong> (the account box&apos;s Uninvoiced).</span>
+              <button type="button" className="btn primary" disabled={busy} title="Makes draft invoices for these (one per property), for you to look over and send" onClick={makeDrafts}>
+                {busy ? "Making…" : `Make draft invoice${todo.length === 1 ? "" : "s"}`}
+              </button>
+            </div>
+            <div className="tablewrap">
+              <table>
+                <thead><tr><th>Done</th><th>Work order</th><th style={{ textAlign: "right" }}>To invoice</th></tr></thead>
+                <tbody>{todo.map((v) => (
+                  <tr key={v.id} data-uninvoiced>
+                    <td className="nowrap">{v.date ? fmtDate(v.date) : "—"}</td>
+                    <td><Link href={`/visits/${v.id}`}>{visitNumber(v.number)}</Link> {v.title}{v.property && <div className="muted" style={{ fontSize: 12 }}>{v.property.address}</div>}</td>
+                    <td style={{ textAlign: "right" }}>{formatMoney(v.billableCents ?? v.totalCents ?? 0)}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </>
+        ) : waiting.loading ? null : <p className="muted" style={{ margin: 0 }}>Every finished work order is on an invoice.</p>
+      ) : rows.length ? (
         <div className="tablewrap">
           <table>
             <thead><tr><th>#</th><th>Date</th><th>Due</th><th style={{ textAlign: "right" }}>Total</th><th style={{ textAlign: "right" }}>Balance</th><th>Status</th></tr></thead>
-            <tbody>{list.data.rows.map((r) => (
+            <tbody>{rows.map((r) => (
               <tr key={r.id}>
-                <td><Link href={`/invoices/${r.id}`}><strong>{r.number ?? "Draft"}</strong></Link></td>
+                <td>
+                  <Link href={`/invoices/${r.id}`}><strong>{r.number ?? "Draft"}</strong></Link>
+                  {r.workOrders?.length > 0 && (
+                    <div className="inv-wos" data-invoice-wos>
+                      {r.workOrders.map((w: { id: string; number: number; title: string; date: string | null }) => (
+                        <Link key={w.id} href={`/visits/${w.id}`} title={`${visitNumber(w.number)} ${w.title}`}>{w.title}{w.date ? ` · ${fmtShort(w.date)}` : ""}</Link>
+                      ))}
+                    </div>
+                  )}
+                </td>
                 <td>{fmtDate(r.issueDate)}</td><td>{fmtDate(r.dueDate)}</td>
                 <td style={{ textAlign: "right" }}>{formatMoney(r.totalCents)}</td>
                 <td style={{ textAlign: "right" }}>{r.status === "void" ? "—" : formatMoney(r.balanceCents)}</td>
@@ -398,8 +473,17 @@ export function CustomerBilling({ customerId, hideSummary }: { customerId: strin
               </tr>
             ))}</tbody>
           </table>
+          {(list.data?.total ?? 0) > rows.length && (
+            <button type="button" className="linkbtn" onClick={() => setLimit(limit + 50)}>{list.loading ? "Loading…" : `Show more (${(list.data?.total ?? 0) - rows.length} more)`}</button>
+          )}
         </div>
-      ) : list.loading ? null : <p className="muted" style={{ margin: 0 }}>No invoices yet.</p>}
+      ) : list.loading ? null : <p className="muted" style={{ margin: 0 }}>{tab === "all" ? "No invoices yet." : `No ${tab === "draft" ? "draft" : tab} invoices.`}</p>}
     </div>
   );
 }
+
+/** "Dec 2" (the year only when it isn't this year). */
+const fmtShort = (d: string) => {
+  const date = new Date(`${d}T12:00:00`);
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(date.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+};

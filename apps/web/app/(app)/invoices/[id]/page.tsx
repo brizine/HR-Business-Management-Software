@@ -13,6 +13,7 @@ import { InvoiceFailures } from "@/components/payment-attention";
 import { InvoiceFields, InvoiceStatus, SendPanel, invoiceBody, invoiceFormValue, useBillingSettings } from "@/components/invoices";
 import { CustomFieldsCard } from "@/components/custom-fields";
 import { RefundForm, RefundLines } from "@/components/payments-box";
+import { BoxTools } from "@/components/box-tools";
 
 export default function InvoiceDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -69,7 +70,7 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
           </div>
           <div className="grid cols-2">
             <div className="card">
-              <h2 style={{ fontSize: 16, marginTop: 0 }}>Details</h2>
+              <div className="box-head"><h2 style={{ fontSize: 16, marginTop: 0 }}>Details</h2><BoxTools name="Details" /></div>
               <dl className="facts">
                 <dt>Bill to</dt><dd><strong>{inv.customer.name}</strong> <span className="muted">#{inv.customer.number}</span>{inv.customer.billTo.map((l: string) => <div key={l}>{l}</div>)}</dd>
                 <dt>Service address</dt><dd>{inv.property ? <Link href={`/properties/${inv.property.id}`}>{inv.property.address}</Link> : "—"}</dd>
@@ -80,7 +81,7 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
               </dl>
             </div>
             <div className="card">
-              <h2 style={{ fontSize: 16, marginTop: 0 }}>Delivery</h2>
+              <div className="box-head"><h2 style={{ fontSize: 16, marginTop: 0 }}>Delivery</h2><BoxTools name="Delivery" /></div>
               <ul className="plain-list">
                 {!inv.number && <li className="muted">Not sent yet. Sending numbers it.</li>}
                 {inv.autoSentAt && <li>Sent automatically {fmtDateTime(inv.autoSentAt)} (auto-send schedule)</li>}
@@ -124,7 +125,7 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
           {addingCredit && <CreditForm customerId={inv.customer.id} properties={inv.property ? [{ id: inv.property.id, address: inv.property.address }] : []} invoiceId={id}
             onDone={() => { setAddingCredit(false); invoice.reload(); }} onClose={() => setAddingCredit(false)} />}
           <div className="card">
-            <h2 style={{ fontSize: 16, marginTop: 0 }}>Payments</h2>
+            <div className="box-head"><h2 style={{ fontSize: 16, marginTop: 0 }}>Payments</h2><BoxTools name="Payments" /></div>
             {inv.payments.length ? (
               <ul className="plain-list">
                 {inv.payments.map((p: any) => (
@@ -198,7 +199,7 @@ function LateFeesBox({ inv, onChange }: { inv: any; onChange: () => void }) {
   const sent = inv.sentOn ?? inv.issueDate;
   return (
     <div className="card">
-      <h2 style={{ fontSize: 16, marginTop: 0 }}>Late Fees</h2>
+      <div className="box-head"><h2 style={{ fontSize: 16, marginTop: 0 }}>Late Fees</h2><BoxTools name="Late Fees" /></div>
       {rules.length > 0 && inv.status !== "void" && (
         <p className="muted" style={{ marginTop: 0 }}>If it isn&apos;t paid: {rules.map((r) => `${describeLateFeeRule(r)} (${fmtDate(addDays(sent, r.days))})`).join("; ")}. These were set when it was sent.</p>
       )}

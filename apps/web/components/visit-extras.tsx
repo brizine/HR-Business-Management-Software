@@ -5,6 +5,7 @@ import { VISIT_STATUS_LABELS, visitNumber, type VisitStatus } from "@crewdesk/sh
 import { api, fmtDate, fmtDateTime, today } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { ErrorBox } from "./ui";
+import { BoxTools } from "@/components/box-tools";
 
 /** What a work order's page knows for these: its times and who corrected them, and its callbacks. */
 export type VisitExtras = {
@@ -87,9 +88,10 @@ export function CallbackBox({ v, canManage, onMade }: { v: VisitExtras; canManag
   if (!isCallback && !list.length && !canMake) return null;
   return (
     <div className="card stack" data-callbacks>
-      <div className="row" style={{ justifyContent: "space-between" }}>
+      <div className="row box-head">
         <h2 style={{ margin: 0 }}>{isCallback ? "Callback" : "Callbacks"}</h2>
         {canMake && !open && <button type="button" className="btn" onClick={() => setOpen(true)}>Make a callback…</button>}
+        <BoxTools name="Callbacks" />
       </div>
       {isCallback && (
         <p style={{ margin: 0 }}>

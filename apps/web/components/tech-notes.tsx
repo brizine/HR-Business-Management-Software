@@ -4,6 +4,7 @@ import { TECH_NOTE_SCOPES, type TechNoteScope } from "@crewdesk/shared";
 import { api, fmtDateTime } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "./ui";
+import { BoxTools } from "@/components/box-tools";
 
 /** A note as the crew sees it on a work order (in effect today). */
 export interface CrewTechNote { id: string; body: string; scope: string; scopeLabel: string; dates: string }
@@ -82,9 +83,10 @@ export function TechNotesBox({ visitId }: { visitId: string }) {
   if (!d) return info.error ? <div className="card"><ErrorBox error={info.error} /></div> : null;
   return (
     <div className="card stack">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+      <div className="row box-head">
         <h2 style={{ fontSize: 16, margin: 0 }}>Notes for the Tech</h2>
         {d.canEdit && !draft && <button type="button" className="btn" onClick={() => setDraft(blank())}>Add a note</button>}
+        <BoxTools name="Notes for the Tech" />
       </div>
       <p className="muted" style={{ margin: 0, fontSize: 13 }}>They pop up when the tech taps Arrived, and show on the work order while they&apos;re there.</p>
       {!d.notes.length && !draft && <p className="muted" style={{ margin: 0 }}>None yet.</p>}

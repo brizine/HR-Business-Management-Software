@@ -15,6 +15,7 @@ import { PropertyMap } from "./property-map";
 import { PropertyPaymentFields } from "@/components/payment-methods";
 import { ErrorBox } from "./ui";
 import { CardExemptToggle } from "./waitlist";
+import { BoxTools } from "@/components/box-tools";
 
 /**
  * The Property box. Everything in it is one item in one grid, so the layout editor can move or hide
@@ -95,12 +96,13 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
 
   return (
     <div className="card stack">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+      <div className="row box-head">
         <h2 style={{ fontSize: 16, margin: 0 }}>Property Info</h2>
         <div className="row">
           {active && !editing && fields.length > 0 && <button type="button" className="btn" title="Change this property's details: Map Code, sizes, Gate Code and your own fields" onClick={() => setEditing({ ...values })}>Edit details</button>}
           {admin && !editing && <button type="button" className="btn" title="Add your own field to every property" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add custom field</button>}
         </div>
+        <BoxTools name="Property Info" />
       </div>
       <div className="info-split">
       <div className="info-main">

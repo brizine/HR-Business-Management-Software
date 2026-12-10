@@ -348,6 +348,24 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
   - **One layout for the real company and the test company.** A layout saved while you're in the test company
     is the real company's too, and the other way round.
   - Other people see a saved layout the next time they open or reload Crewdesk.
+  - **Box heights.** Point at a box: beside **Width** is **Height**: **Auto** (as tall as what's in it),
+    **Short** (280 px), **Medium** (480 px) or **Tall** (760 px). Or drag the **handle on the box's bottom edge**
+    up or down: it snaps to Short, Medium and Tall when close, and keeps any height in between (the label while
+    dragging says which, and when the box shows all of it). A box with a height stays within it and **scrolls
+    inside** (its heading row stays at the top as it does), so a long Timeline doesn't push everything under it
+    down the page. Heights are saved for everyone like widths, on each page. Boxes that grow long start at
+    **Medium** until you set them otherwise: Timeline, Work Orders, Invoices, Payments & Credits, Estimates,
+    Texts, Calls & Voicemails and Emails to Customers on a customer's page, and Work Orders and Payments on a
+    property's page; set one to **Auto** to let it grow again.
+- **Open and Fold** (everyone): boxes on the customer, property, work order, invoice and estimate pages and on My
+  Day have two small buttons by their heading.
+  - **Open** (the arrows) shows the box in a window over the page with nothing cut off; **Esc**, the **×** or a
+    click outside puts it back, with the page where it was.
+  - **Fold** (the arrow) folds the box to its heading row; click it again to unfold. Folding is remembered for you,
+    for that box on that page (on that browser), so a box you rarely need stays out of the way.
+  - **On a phone** a box with a height is shorter still (at most about half the screen) and the button says
+    **Open**, to see it all.
+  - **Printed**, every box is at full length, folded ones too, without the buttons.
 
   Also: set **Role access**, and edit the **User Manual**
   (**Edit the user manual**: change anything or add company procedures, check it on **Preview**,
@@ -752,13 +770,29 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       detail can be moved or hidden.
   - **Left column:**
     - **Customer notes:** office-only notes you can save right there.
-    - **Work orders:** tabs for **One time** work orders coming up, **Recurring** ones (with how often and
-      what's next), the **Packages** the customer's properties are on, and **History**. **Add work order** asks
-      what type to add (see **Work orders → Making one**). On the Packages tab each package shows its property
-      and a line such as *7 rounds · 2 done · 4 on the waiting list* (click it for the rounds), with **Edit**,
-      **Pause** and **Cancel** on the row; to add one, **Add work order → Package Work Order**.
+    - **Work orders:** tabs for **All** (everything coming up, then everything done), **One time** work orders
+      coming up, **Recurring** ones (with how often and what's next), the **Packages** the customer's properties
+      are on, and **History**. **Add work order** asks what type to add (see **Work orders → Making one**). On the
+      Packages tab each package shows its property and a line such as *7 rounds · 2 done · 4 on the waiting list*
+      (click it for the rounds), with **Edit**, **Pause** and **Cancel** on the row; to add one, **Add work order →
+      Package Work Order**.
+      - **How each was billed.** On History (and in All), each done work order says how it was billed, and the
+        badge opens the invoice: **Invoice 1042 · Paid**, **Invoice 1042 · Prepaid** (a prepayment paid it),
+        **Invoice 1042 · $45.00 owed**, **Draft invoice · not sent yet**, **Not invoiced yet**, **Level billing
+        LB-2** (its agreement's monthly invoice bills it) or **Not billed** (set to don't invoice). Skipped ones say
+        **Skipped**. **Show older work orders** at the bottom reads further back, 40 at a time.
+      - **Coming up:** a work order a prepayment will pay for says **Prepaid (PP-3)** (a prepayment with money left,
+        for its property or any, and for a service on it or any); one on level billing says **Level billing LB-2**.
+      - The tab you were on is remembered for you, on every customer's page.
     - **Properties**, with when each was last serviced and next scheduled.
-    - **Estimates** and **Invoices**.
+    - **Estimates**.
+    - **Invoices:** tabs for **All**, **Open** (still owed), **Paid**, **Drafts** and **Not invoiced yet**, each
+      with how many it holds; the heading says how many invoices they have and how many are open. Each invoice
+      lists the work orders it billed under its number (*Round 3 · Dec 2*), each opening that work order.
+      **Not invoiced yet** lists the work orders that are done but on no invoice (a voided invoice's ones too),
+      with what each comes to; its total is the account box's **Uninvoiced**. **Make draft invoices** there makes
+      the drafts (one per property) for you to look over and send. **Show more** at the bottom lists 50 more. The
+      tab you were on is remembered for you.
     - **Payments & Credits:** one box with their **Payments**, every payment and prepayment, newest first (pick a
       month and year; **All payments** opens Billing → Payments for them), each with **Refund** right on its row,
       and below them their **Credits** (each with what's left and **Void**). The **Payments** tab at the top of
@@ -793,7 +827,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   projection**, which counts only this property's work orders), a **Payments** box (the payments on this property's
   invoices and the prepayments made for it, each refunded in place: see **The Payments box** under Billing), the
   **People** on it, then the **Work orders** box (the property's
-  work orders coming up and done lately, with any **packages** it's on listed at the top) and its to-dos. At the
+  work orders coming up and done lately, with any **packages** it's on listed at the top; each one done says how it
+  was billed, like *Invoice 1042 · Paid* or *Not invoiced yet*, and opens the invoice) and its to-dos. At the
   top right, like a customer's page: the **phone**, **text** and **email** icons (for the bill-to: call them in
   Talkroute, open their texts, or write them an email), **Edit**, **Create ▾** (work order, payment, estimate,
   invoice, to-do and **credit** for this property; an estimate or invoice starts with this property picked) and

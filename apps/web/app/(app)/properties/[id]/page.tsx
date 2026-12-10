@@ -24,6 +24,7 @@ import { ContactForm, ContactRow, PastContact, type PropertyContact } from "@/co
 import { PropertyAutomations } from "@/components/automations";
 import { PropertyPhotos } from "@/components/field-notes";
 import { TextsAgreed } from "@/components/contact-texting";
+import { BoxTools } from "@/components/box-tools";
 
 export default function PropertyDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -148,7 +149,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
             onAddCredit={() => { setCrediting(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} /> : undefined} />
         <div className="grid cols-2">
           <div className="card">
-            <div className="row" style={{ justifyContent: "space-between" }}>
+            <div className="row box-head">
               <h2 style={{ fontSize: 16, margin: 0 }}>People</h2>
               {active && (
                 <div className="row">
@@ -156,6 +157,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
                   <button className="btn" title="Put an existing customer on this property: as the bill-to who gets the invoices, or as a resident" onClick={() => { setAssigning(!assigning); setAddingContact(false); }}>Add a customer</button>
                 </div>
               )}
+              <BoxTools name="People" />
             </div>
             {!billTo && <p className="warn-text">No bill-to yet: nobody gets invoices for this property.</p>}
             {addingContact && <ContactForm propertyId={id} onDone={(saved) => { setAddingContact(false); if (saved) property.reload(); }} />}
@@ -213,10 +215,11 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
         </>
       )}
       {can("manager", "customers") && (
-        <div className="card stack" style={{ marginTop: 16 }} data-property-payments>
-          <div className="row" style={{ justifyContent: "space-between" }}>
+        <div className="card stack" data-lheight-default="medium" style={{ marginTop: 16 }} data-property-payments>
+          <div className="row box-head">
             <h2 style={{ fontSize: 16, margin: 0 }}>Payments</h2>
             <Link className="btn no-print" href={`/payments?propertyId=${id}`}>All payments</Link>
+            <BoxTools name="Payments" />
           </div>
           <p className="muted" style={{ margin: 0 }}>
             Payments on this property&apos;s invoices, and prepayments made for it: refund, void or take one back right here.
@@ -232,7 +235,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
       <div style={{ marginTop: 16 }}><PropertyPhotos propertyId={id} /></div>
       {p.cancellations.length > 0 && (
         <div className="card" style={{ marginTop: 16 }}>
-          <h2 style={{ fontSize: 16, marginTop: 0 }}>Made Inactive</h2>
+          <div className="box-head"><h2 style={{ fontSize: 16, marginTop: 0 }}>Made Inactive</h2><BoxTools name="Made Inactive" /></div>
           <ul className="plain-list">
             {p.cancellations.map((x: any) => (
               <li key={x.id}>

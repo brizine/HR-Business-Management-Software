@@ -16,6 +16,7 @@ import { Icon } from "./icons";
 import { GroupTextBox } from "./group-text";
 import { NewFromNumber, filedNote, type Filed } from "./new-from-number";
 import { TagMenu } from "./templates";
+import { BoxTools } from "@/components/box-tools";
 
 /**
  * Texting from the company's own number (Talkroute), laid out like Homeworks' Resources → Text:
@@ -443,8 +444,8 @@ export function CustomerTexts({ customerId, focus }: { customerId: string; focus
   useEffect(() => { if (conv.data) changed(); }, [conv.data?.texts.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const d = conv.data;
   return (
-    <div className="card" ref={card}>
-      <h2 className="cp-h">Texts{d?.number ? <span className="muted" style={{ fontWeight: 400 }}> · {formatPhone(d.number)}</span> : null}</h2>
+    <div className="card" data-lheight-default="medium" ref={card}>
+      <div className="box-head"><h2 className="cp-h">Texts{d?.number ? <span className="muted" style={{ fontWeight: 400 }}> · {formatPhone(d.number)}</span> : null}</h2><BoxTools name="Texts" /></div>
       <ErrorBox error={conv.error} />
       {d && (
         <>
@@ -502,8 +503,8 @@ export function CustomerCalls({ customerId }: { customerId: string }) {
   const rows = data.data?.rows ?? [];
   if (!rows.length) return null;
   return (
-    <div className="card">
-      <h2 className="cp-h">Calls &amp; Voicemails</h2>
+    <div className="card" data-lheight-default="medium">
+      <div className="box-head"><h2 className="cp-h">Calls &amp; Voicemails</h2><BoxTools name="Calls & Voicemails" /></div>
       <ErrorBox error={error} />
       <ul className="txt-calls">
         {rows.map((c) => (

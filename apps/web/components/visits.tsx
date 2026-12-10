@@ -6,6 +6,7 @@ import {
   DEFAULT_TODO_COLOR, PRIORITIES, PRIORITY_LABELS, TODO_COLORS, VISIT_BILLING, VISIT_BILLING_LABELS, VISIT_SCHEDULING, VISIT_SCHEDULING_LABELS, WORK_ORDER_TYPE_LABELS, TRIP_CHARGE_LABEL, tripChargeFor,
   formatMoney, formatTodoTime, isInactive, lineAmount, lineTaxRate, priceFor, rewordForArea, taxFor as taxForLines, taxRateFor, visitLineHours, visitNumber, withAreaNote,
   asTreatedArea, type CustomValues, type Priority, type TreatedArea, type VisitBilling, type VisitScheduling,
+  workOrderBilling,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -21,6 +22,7 @@ import { PropertyPackageRows } from "./packages";
 import { RepeatRuleFields, draftToRule, followStart, ruleDraft, rulePreview, type RuleDraft } from "./repeat-rule";
 import { ErrorBox } from "./ui";
 import { TechNotesPopup, type CrewTechNote } from "./tech-notes";
+import { BoxTools } from "@/components/box-tools";
 
 export interface VisitLine { id?: string; serviceTypeId: string | null; description: string; quantity: number; budgetedHours: number | null; unitPriceCents: number | null; amountCents: number | null; taxRate?: number; lawnArea?: string | null; lawnAreaSqFt?: number | null; treatedArea?: string | null; covered?: boolean }
 export interface Visit {
@@ -41,7 +43,7 @@ export interface Visit {
   /** "On my way": when it was tapped today and by whom; and whether the button is offered (it's switched on, a stop of today's still open, not tapped yet). */
   onTheWay?: { at: string; by: string | null } | null; canOnMyWay?: boolean;
   property: { id: string; name: string | null; address: string; gateCode: string | null; pets: string | null; accessNotes: string | null; lawnSqFt: number | null; frontSqFt?: number | null; backSqFt?: number | null; otherSqFt?: number | null; contacts?: { name: string; nickname: string | null; relation: string; phone: string | null; cellPhone: string | null; homePhone: string | null; workPhone: string | null; otherPhone: string | null; email: string | null; formOfContact: string | null; notes: string | null }[]; lat: number | null; lng: number | null; custom?: CustomValues } | null;
-  invoice: { id: string; number: number | null; status: string; billedTo?: { id: string; name: string } | null } | null;
+  invoice: { id: string; number: number | null; status: string; billedTo?: { id: string; name: string } | null; /** Managers: still owed on it, and whether a prepayment paid towards it. */ balanceCents?: number | null; prepaid?: boolean } | null;
   lines: VisitLine[]; assignees: { id: string; firstName: string; lastName: string }[];
   finishedBy: string | null; createdBy: string | null;
   /** Its visit forms (Resources → Visit Forms), and whether each has been submitted. */
@@ -512,14 +514,15 @@ export function LinkedVisits({ customerId, propertyId, onBroughtBack }: { custom
         <Link href={`/visits/${v.id}`}><strong>{visitNumber(v.number)}</strong> {v.title}</Link>
         <div className="muted" style={{ fontSize: 13 }}>{[visitWhen(v), crewNames(v) || "No crew", v.totalCents != null ? formatMoney(v.totalCents) : null].filter(Boolean).join(" · ")}</div>
       </div>
-      <VisitStatus v={v} />
+      {v.status === "completed" && v.invoiced !== undefined ? <BillingBadge v={v} /> : <VisitStatus v={v} />}
     </li>
   );
   return (
-    <div className="card">
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ margin: 0 }}>Work Orders{upcoming.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {upcoming.length} open</span> : null}</h2>
+    <div className="card" data-lheight-default="medium">
+      <div className="row box-head">
+        <h2 style={{ margin: 0 }}>Work Orders</h2>{upcoming.length ? <span className="box-count"> · {upcoming.length} open</span> : null}
         <Link className="btn" href={`/visits/new?${customerId ? `customerId=${customerId}` : ""}${propertyId ? `&propertyId=${propertyId}` : ""}`} title="Asks what type to add: Waiting List, Package, One Time or Recurring"><Icon name="plus" size={14} /> Add work order</Link>
+        <BoxTools name="Work Orders" />
       </div>
       {propertyId && <PropertyPackageRows propertyId={propertyId} onChanged={() => { coming.reload(); recent.reload(); }} />}
       {upcoming.length || done.length ? (
@@ -544,6 +547,15 @@ export function LinkedVisits({ customerId, propertyId, onBroughtBack }: { custom
       )}
     </div>
   );
+}
+
+/** A done work order's billing as a badge, linked to its invoice: "Invoice 1042 · Paid", "Not invoiced yet" (skipped: Skipped). */
+export function BillingBadge({ v }: { v: Visit }) {
+  if (v.status === "skipped") return <span className="muted">Skipped</span>;
+  const b = workOrderBilling(v);
+  if (!b) return <span className="muted">{v.statusLabel}</span>;
+  const badge = <span className={`badge ${b.tone}`} data-billing={b.tone || "none"}>{b.text}</span>;
+  return b.invoiceId ? <Link href={`/invoices/${b.invoiceId}`} title="Open the invoice">{badge}</Link> : badge;
 }
 
 /** A work order's tags as colored chips. */

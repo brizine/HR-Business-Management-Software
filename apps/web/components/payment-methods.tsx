@@ -9,6 +9,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { cardFormLook } from "@/lib/theme";
 import { ErrorBox } from "@/components/ui";
 import { AutopaySwitch } from "./autopay-switch";
+import { BoxTools } from "@/components/box-tools";
 
 export type SavedMethod = {
   id: string; type: string; label: string; brand: string | null; last4: string | null; expMonth: number | null; expYear: number | null;
@@ -151,7 +152,7 @@ export function PaymentMethodsCard({ customerId, customerName, onNotice }: { cus
   if (!d.stripe) return null;
   return (
     <div className="card">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+      <div className="row box-head">
         <h2 style={{ fontSize: 16, margin: 0 }}>Cards &amp; Bank Accounts on File</h2>
         {setup.phase === "idle" && (
           <span className="row" style={{ gap: 8 }}>
@@ -159,6 +160,7 @@ export function PaymentMethodsCard({ customerId, customerName, onNotice }: { cus
             <button className="btn" onClick={setup.begin}>Add a card</button>
           </span>
         )}
+        <BoxTools name="Cards & Bank Accounts" />
       </div>
       {linking && <CardLinkModal customerId={customerId} customerName={customerName ?? "this customer"} onClose={() => setLinking(false)} onSent={(m) => { setLinking(false); onNotice?.(m); }} />}
       {d.stripe.mode === "test" && <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Stripe test mode: use card 4242 4242 4242 4242, any future date and CVC.</p>}

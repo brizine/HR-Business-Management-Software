@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { CustomerPicker } from "./customers";
 import { ErrorBox } from "./ui";
+import { BoxTools } from "@/components/box-tools";
 
 /**
  * Level billing agreements (Billing → Level Billing): the same amount every month, however many visits happen.
@@ -274,9 +275,10 @@ export function CustomerLevelBilling({ customerId }: { customerId: string }) {
   const old = rows.length - shown.length;
   return (
     <div className="card stack">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+      <div className="row box-head">
         <h2 style={{ fontSize: 16, margin: 0 }}>Level Billing</h2>
         <Link className="btn" href={`/level-billing/new?customerId=${customerId}`}>Add</Link>
+        <BoxTools name="Level Billing" />
       </div>
       {shown.length ? (
         <ul className="plain-list">{shown.map((a) => (

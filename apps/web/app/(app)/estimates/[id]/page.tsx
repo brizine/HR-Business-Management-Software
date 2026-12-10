@@ -8,6 +8,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead } from "@/components/ui";
 import { EstimateForm, EstimateStatus } from "@/components/estimates";
 import { TextToOther, otherNumber, type TextPicks } from "@/components/invoices";
+import { BoxTools } from "@/components/box-tools";
 
 /** One estimate: what it says, its status and the customer's answer, and the next steps (send, record an answer, make a work order or invoice). */
 export default function EstimateDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -134,12 +135,12 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
             </div>
           </div>
           <div className="grid cols-2">
-            <div className="card"><h2 style={{ fontSize: 16, marginTop: 0 }}>Terms</h2><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{e.terms || <span className="muted">None</span>}</p></div>
-            <div className="card"><h2 style={{ fontSize: 16, marginTop: 0 }}>Notes for the Customer</h2><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{e.customerNotes || <span className="muted">None</span>}</p></div>
+            <div className="card"><div className="box-head"><h2 style={{ fontSize: 16, marginTop: 0 }}>Terms</h2><BoxTools name="Terms" /></div><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{e.terms || <span className="muted">None</span>}</p></div>
+            <div className="card"><div className="box-head"><h2 style={{ fontSize: 16, marginTop: 0 }}>Notes for the Customer</h2><BoxTools name="Notes for the Customer" /></div><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{e.customerNotes || <span className="muted">None</span>}</p></div>
           </div>
           {e.prepay ? <PrepayBox e={e} /> : e.deposit && <DepositBox e={e} onChange={(msg) => done(msg)} />}
           <div className="card">
-            <h2 style={{ fontSize: 16, marginTop: 0 }}>For the Office</h2>
+            <div className="box-head"><h2 style={{ fontSize: 16, marginTop: 0 }}>For the Office</h2><BoxTools name="For the Office" /></div>
             <dl className="facts">
               <dt>Internal notes</dt><dd style={{ whiteSpace: "pre-wrap" }}>{e.internalNotes || "—"}</dd>
               {e.requestedAt && <><dt>Asked for</dt><dd>{new Date(e.requestedAt).toLocaleString()}</dd></>}
@@ -166,7 +167,7 @@ function PrepayBox({ e }: { e: any }) {
   const paid = e.deposit && (e.deposit.status === "paid" || e.deposit.status === "clearing");
   return (
     <div className="card">
-      <h2 style={{ fontSize: 16, marginTop: 0 }}>Prepay Offer</h2>
+      <div className="box-head"><h2 style={{ fontSize: 16, marginTop: 0 }}>Prepay Offer</h2><BoxTools name="Prepay Offer" /></div>
       <dl className="facts">
         <dt>Offer</dt><dd>{p.offerId ? <Link href={`/prepay-offers/${p.offerId}`}>{p.offerName ?? "Prepay offer"}</Link> : "—"}</dd>
         <dt>Prepay discount</dt><dd>{p.savings} ({formatMoney(p.discountCents)} on what&apos;s chosen now)</dd>
@@ -192,7 +193,7 @@ function DepositBox({ e, onChange }: { e: any; onChange: (msg: string) => void }
   const pp = d.prepayment;
   return (
     <div className="card">
-      <h2 style={{ fontSize: 16, marginTop: 0 }}>Deposit</h2>
+      <div className="box-head"><h2 style={{ fontSize: 16, marginTop: 0 }}>Deposit</h2><BoxTools name="Deposit" /></div>
       <dl className="facts">
         {d.words && <><dt>Rule</dt><dd>{d.words}{e.depositMode === "custom" ? " (this estimate's own)" : " (company default)"}</dd></>}
         <dt>Amount</dt><dd>{d.cents > 0 ? formatMoney(d.cents) : "None at this total"}</dd>

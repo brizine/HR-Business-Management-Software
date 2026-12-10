@@ -13,6 +13,7 @@ import { ConfirmDialog } from "./automation-bits";
 import { useTags } from "./customers";
 import { Icon } from "./icons";
 import { shrink } from "./visit-files";
+import { BoxTools } from "@/components/box-tools";
 
 /**
  * Resources → Visit Forms, laid out like Homeworks: the forms list, the form builder (sections of
@@ -758,9 +759,10 @@ export function CustomerForms({ customerId }: { customerId: string }) {
   if (!rows.length) return null;
   return (
     <div className="card hwf-wo">
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 className="cp-h">Visit Forms<span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {list.data!.total} submitted</span></h2>
+      <div className="row box-head">
+        <h2 className="cp-h">Visit Forms</h2><span className="box-count"> · {list.data!.total} submitted</span>
         {list.data!.total > rows.length && <Link href={`/visit-forms?tab=submitted&customerId=${customerId}`}>See all</Link>}
+        <BoxTools name="Visit Forms" />
       </div>
       <ol className="hwf-wo-list">
         {rows.map((r) => (

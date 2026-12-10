@@ -12,6 +12,7 @@ import { LayoutPicks } from "@/components/estimate-layout-editor";
 import { CustomerPicker } from "@/components/customers";
 import { ServiceOptions, dollars, toCents, useBillingSettings, type ServiceType } from "@/components/invoices";
 import { LineAreaPicker, TreatedAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, wholeLawn, type AreaDraft } from "@/components/line-area";
+import { BoxTools } from "@/components/box-tools";
 
 /** Draft, Pending, Accepted, Declined, Changes requested (and Expired), colored. */
 export function EstimateStatus({ status, expired }: { status: string; expired?: boolean }) {
@@ -471,10 +472,11 @@ export function LinkedEstimates({ customerId }: { customerId: string }) {
   const list = useApi<{ rows: any[] }>(`/estimates?customerId=${customerId}&limit=20`);
   const rows = list.data?.rows ?? [];
   return (
-    <div className="card">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+    <div className="card" data-lheight-default="medium">
+      <div className="row box-head">
         <h2 style={{ fontSize: 16, margin: 0 }}>Estimates</h2>
         <Link className="btn" href={`/estimates/new?customerId=${customerId}`}>New estimate</Link>
+        <BoxTools name="Estimates" />
       </div>
       {rows.length ? (
         <div className="tablewrap">

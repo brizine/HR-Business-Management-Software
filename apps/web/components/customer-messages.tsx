@@ -5,6 +5,7 @@ import { BOUNCE_KIND_LABELS, MESSAGE_FIELDS, MESSAGE_SEND_TO, MESSAGE_SEND_TO_LA
 import { api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
+import { BoxTools } from "@/components/box-tools";
 
 /** Who a Send is for: the ticked customers, or everyone the list matches. */
 export type Selection = { ids: string[] } | { match: { status: string; q?: string; filters: unknown[] } };
@@ -200,8 +201,8 @@ export function CustomerEmails({ customerId }: { customerId: string }) {
   const d = data.data;
   if (!d || (!d.messages.length && !d.emailOptOutAt && !d.bounced)) return null;
   return (
-    <div className="card">
-      <h2 style={{ fontSize: 16, marginTop: 0 }}>Emails to Customers</h2>
+    <div className="card" data-lheight-default="medium">
+      <div className="box-head"><h2 style={{ fontSize: 16, marginTop: 0 }}>Emails to Customers</h2><BoxTools name="Emails to Customers" /></div>
       {d.emailOptOutAt && (
         <p className="row" style={{ gap: 8 }}>
           <span className="badge">Unsubscribed {fmtDate(d.emailOptOutAt)}</span>

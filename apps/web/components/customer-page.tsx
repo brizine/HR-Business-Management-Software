@@ -2,12 +2,12 @@
 import { BringBackPicker, useBringBack } from "@/components/bring-back";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { formatMoney, formatPhone, isInactive, visitNumber } from "@crewdesk/shared";
+import { formatMoney, formatPhone, isInactive, upcomingBilling, visitNumber, type PrepaymentForRow } from "@crewdesk/shared";
 import { api, fmtDate, today as localToday } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
 import { customerBody, customerFormValue } from "@/components/customers";
-import { visitWhen, type Visit } from "@/components/visits";
+import { BillingBadge, visitWhen, type Visit } from "@/components/visits";
 import { PackageRows, usePackagesOn } from "@/components/packages";
 import { CustomerSeriesList, type SeriesInfo } from "@/components/visit-series";
 import { CustomerBillingRules, describeCustomerRules } from "@/components/billing-rules";
@@ -17,6 +17,7 @@ import { CreditsSection } from "@/components/credits";
 import { PaymentsList } from "@/components/payments-box";
 import { Icon } from "@/components/icons";
 import { EmailDialog } from "@/components/email-replies";
+import { BoxTools, useBoxTab } from "@/components/box-tools";
 
 /**
  * Boxes on a customer's page, laid out like Homeworks': the account summary with a revenue
@@ -114,7 +115,7 @@ export function StatsBox({ customerId }: { customerId: string }) {
   if (!s) return null;
   return (
     <div className="card">
-      <h2 className="cp-h">Customer Stats</h2>
+      <div className="box-head"><h2 className="cp-h">Customer Stats</h2><BoxTools name="Customer Stats" /></div>
       <dl className="facts cp-facts">
         <dt>Total collected</dt><dd>{formatMoney(s.collectedCents)}</dd>
         <dt>Balance owed</dt><dd>{formatMoney(s.balanceCents)}</dd>
@@ -135,7 +136,7 @@ export function CustomerNotesBox({ customer, onSaved }: { customer: any; onSaved
   const changed = text !== (customer.notes ?? "");
   return (
     <div className="card stack">
-      <div><h2 className="cp-h">Customer Notes</h2><span className="muted" style={{ fontSize: 12 }}>For the office. The customer never sees these.</span></div>
+      <div className="box-head"><h2 className="cp-h">Customer Notes</h2><BoxTools name="Customer Notes" /><span className="muted box-sub" style={{ fontSize: 12 }}>For the office. The customer never sees these.</span></div>
       <textarea rows={4} value={text} maxLength={5000} onChange={(e) => setText(e.target.value)} aria-label="Customer notes" />
       <ErrorBox error={error} />
       <div className="row" style={{ justifyContent: "flex-end" }}>
@@ -159,11 +160,12 @@ export function CallNotes({ customerId, customerName, onSaved }: { customerId: s
   const { busy, error, run } = useAction();
   return (
     <div className="card stack" data-ltitle="Call Notes">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+      <div className="row box-head">
         <div><h2 className="cp-h">Call Notes</h2><span className="muted" style={{ fontSize: 12 }}>For the office. The customer never sees these.</span></div>
         <div className="cal-seg" role="radiogroup" aria-label="Kind">
           {([["call", "Call"], ["note", "Note"]] as const).map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={kind === k} aria-pressed={kind === k} style={{ width: "auto", padding: "0 10px" }} onClick={() => setKind(k)}>{l}</button>)}
         </div>
+        <BoxTools name="Call Notes" />
       </div>
       <textarea rows={3} value={body} maxLength={5000} onChange={(e) => setBody(e.target.value)} aria-label="Call note" placeholder={kind === "call" ? "What was the call about?" : "Note"} />
       <label className="check"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Notify someone</label>
@@ -214,14 +216,15 @@ export function Timeline({ customerId, version, kinds, title = "Timeline", filte
     if (id && /^[0-9a-f-]{36}$/i.test(id)) setEmail({ id });
   }, [customerId]);
   return (
-    <div className="card">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+    <div className="card" data-lheight-default="medium">
+      <div className="row box-head">
         <h2 className="cp-h">{title}</h2>
         {filter && (
           <select value={pick} onChange={(e) => { setPick(e.target.value); setLimit(10); }} aria-label="Show" style={{ width: "auto" }}>
             {TIMELINE_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         )}
+        <BoxTools name={title} />
       </div>
       {items.length ? (
         <ol className="cp-timeline">
@@ -251,12 +254,17 @@ export function Timeline({ customerId, version, kinds, title = "Timeline", filte
   );
 }
 
+const WO_TABS = ["all", "upcoming", "repeating", "packages", "history", "cancelled"] as const;
+type WoTab = (typeof WO_TABS)[number];
+
 /**
- * The customer's work orders (Homeworks calls this box Jobs): one-time ones coming up, recurring series, the
- * packages their properties are on, and history. Add work order asks which type to add.
+ * The customer's work orders (Homeworks calls this box Jobs): all of them, one-time ones coming up, recurring series,
+ * the packages their properties are on, and history (each done one with how it was billed: its invoice and what's owed
+ * on it, or not invoiced yet). Ones coming up say when a prepayment or level billing covers them. Add work order asks
+ * which type to add. The tab it was last on is remembered for each person.
  */
 export function WorkOrdersBox({ customerId, inactive, onBroughtBack }: { customerId: string; /** Made inactive: what was cancelled is shown, and comes back once they're reactivated. */ inactive?: boolean; onBroughtBack?: (message: string) => void }) {
-  const [tab, setTab] = useState<"upcoming" | "repeating" | "packages" | "history" | "cancelled">("upcoming");
+  const [tab, setTab] = useBoxTab<WoTab>("customer-work-orders", "upcoming", WO_TABS);
   // What was cancelled with them (or with a property or a package of theirs) and can be brought back.
   const kept = useBringBack({ customerId });
   const cancelled = kept.data?.items.length ?? 0;
@@ -265,36 +273,52 @@ export function WorkOrdersBox({ customerId, inactive, onBroughtBack }: { custome
   const seriesList = useApi<{ series: SeriesInfo[] }>(`/visits/series?customerId=${customerId}`);
   const recurring = seriesList.data?.series ?? [];
   const open = useApi<{ items: Visit[] }>(`/visits?customerId=${customerId}&status=active`);
-  const past = useApi<{ items: Visit[] }>(`/visits?customerId=${customerId}&order=recent&limit=40`);
-  const upcoming = (open.data?.items ?? []).filter((v) => !v.seriesId);
-  const history = (past.data?.items ?? []).filter((v) => v.status === "completed" || v.status === "skipped");
-  const row = (v: Visit, extra?: string) => (
-    <tr key={v.id}>
-      <td className="nowrap">{v.date ? fmtDate(v.date) : "Waitlist"}</td>
-      <td><Link href={`/visits/${v.id}`}>{visitNumber(v.number)}</Link> {v.title}</td>
-      <td className="muted">{extra ?? visitWhen(v)}</td>
-      <td className="num">{v.totalCents != null ? formatMoney(v.totalCents) : "—"}</td>
-    </tr>
+  // Done and skipped, newest first; Show more reads further back.
+  const [historyLimit, setHistoryLimit] = useState(40);
+  const past = useApi<{ items: Visit[]; more: boolean }>(`/visits?customerId=${customerId}&status=done&order=recent&limit=${historyLimit}`);
+  // Their prepayments with money left: work orders coming up that one will pay for say so.
+  const prepaid = useApi<{ prepayments: PrepaymentForRow[] }>(`/prepayments?customerId=${customerId}`).data?.prepayments ?? [];
+  const coming = open.data?.items ?? [];
+  const upcoming = coming.filter((v) => !v.seriesId);
+  const history = past.data?.items ?? [];
+  const more = !!past.data?.more;
+  const row = (v: Visit) => {
+    const done = v.status === "completed" || v.status === "skipped";
+    const badge = done ? null : upcomingBilling(v, prepaid);
+    return (
+      <tr key={v.id}>
+        <td className="nowrap">{v.date ? fmtDate(v.date) : "Waitlist"}</td>
+        <td><Link href={`/visits/${v.id}`}>{visitNumber(v.number)}</Link> {v.title}</td>
+        <td className="muted">{done ? <BillingBadge v={v} /> : <>{visitWhen(v)}{badge && <> <span className={`badge ${badge.tone}`} data-upcoming-billing>{badge.text}</span></>}</>}</td>
+        <td className="num">{v.totalCents != null ? formatMoney(v.totalCents) : "—"}</td>
+      </tr>
+    );
+  };
+  const showMore = more && (
+    <tr><td colSpan={4}><button type="button" className="linkbtn" onClick={() => setHistoryLimit(historyLimit + 40)}>{past.loading ? "Loading…" : "Show older work orders"}</button></td></tr>
   );
   const tabs = [
-    ["upcoming", "One time", upcoming.length], ["repeating", "Recurring", recurring.length],
+    ["all", "All", coming.length + history.length, more],
+    ["upcoming", "One time", upcoming.length, false], ["repeating", "Recurring", recurring.length, false],
     // Only for those who can see packages (Customers & billing managers).
-    ...(packages.manager ? [["packages", "Packages", packages.current.length] as const] : []),
-    ["history", "History", history.length],
-    ...(cancelled ? [["cancelled", "Cancelled", cancelled] as const] : []),
+    ...(packages.manager ? [["packages", "Packages", packages.current.length, false] as const] : []),
+    ["history", "History", history.length, more],
+    ...(cancelled ? [["cancelled", "Cancelled", cancelled, false] as const] : []),
   ] as const;
+  const shown: WoTab = tabs.some(([k]) => k === tab) ? tab : "upcoming";
   return (
-    <div className="card">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+    <div className="card" data-lheight-default="medium">
+      <div className="row box-head">
         <h2 className="cp-h">Work Orders</h2>
         <Link className="btn" href={`/visits/new?customerId=${customerId}`} title="Asks what type to add: Waiting List, Package, One Time or Recurring">Add work order</Link>
+        <BoxTools name="Work Orders" />
       </div>
       <div className="cl-stats" role="tablist" aria-label="Work orders" style={{ marginTop: 8 }}>
-        {tabs.map(([k, l, n]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l} <b>{n}</b></button>
+        {tabs.map(([k, l, n, plus]) => (
+          <button key={k} type="button" role="tab" aria-selected={shown === k} className={shown === k ? "on" : ""} onClick={() => setTab(k)}>{l} <b>{n}{plus ? "+" : ""}</b></button>
         ))}
       </div>
-      {tab === "cancelled" ? (
+      {shown === "cancelled" ? (
         <div style={{ marginTop: 10 }}>
           <BringBackPicker bare scope={{ customerId }} readOnly={inactive}
             note={inactive
@@ -302,16 +326,25 @@ export function WorkOrdersBox({ customerId, inactive, onBroughtBack }: { custome
               : "Cancelled work, kept with its prices and notes. Tick what should come back: packages restart with the rounds still to come, work orders go back on the waiting list."}
             onDone={(m) => { if (m) onBroughtBack?.(m); }} />
         </div>
-      ) : tab === "packages" ? (
+      ) : shown === "packages" ? (
         packages.current.length + packages.past.length > 0 || !packages.loaded ? (
           // Pausing or cancelling a package takes work orders off the waiting list: the other tabs follow.
           <PackageRows on={packages} showProperty onChanged={() => { open.reload(); past.reload(); seriesList.reload(); }} />
         ) : <Empty>No packages. To put one on a property, click Add work order, then Package Work Order.</Empty>
       ) : (
         <div className="tablewrap">
-          {tab === "upcoming" && (upcoming.length ? <table><tbody>{upcoming.map((v) => row(v))}</tbody></table> : <Empty>No one time work orders coming up.</Empty>)}
-          {tab === "repeating" && (recurring.length ? <CustomerSeriesList series={recurring} /> : <Empty>No recurring work orders.</Empty>)}
-          {tab === "history" && (history.length ? <table><tbody>{history.map((v) => row(v, v.status === "skipped" ? "Skipped" : "Done"))}</tbody></table> : <Empty>Nothing done yet.</Empty>)}
+          {shown === "all" && (coming.length + history.length ? (
+            <table><tbody>
+              {coming.length > 0 && <tr className="wo-group"><th colSpan={4}>Coming up ({coming.length})</th></tr>}
+              {coming.map(row)}
+              {history.length > 0 && <tr className="wo-group"><th colSpan={4}>Done</th></tr>}
+              {history.map(row)}
+              {showMore}
+            </tbody></table>
+          ) : <Empty>No work orders yet.</Empty>)}
+          {shown === "upcoming" && (upcoming.length ? <table><tbody>{upcoming.map(row)}</tbody></table> : <Empty>No one time work orders coming up.</Empty>)}
+          {shown === "repeating" && (recurring.length ? <CustomerSeriesList series={recurring} /> : <Empty>No recurring work orders.</Empty>)}
+          {shown === "history" && (history.length ? <table><tbody>{history.map(row)}{showMore}</tbody></table> : <Empty>Nothing done yet.</Empty>)}
         </div>
       )}
     </div>
@@ -323,8 +356,10 @@ export function WorkOrdersBox({ customerId, inactive, onBroughtBack }: { custome
  * back right there (All payments opens Billing → Payments for them), then their credits. data-lkey: it took the
  * Payments box's place, so layouts saved with that box keep it.
  */
-export function PaymentsAndCredits({ customerId, showProperty, onCreditsChanged, onPaymentsChanged }: {
+export function PaymentsAndCredits({ customerId, showProperty, onCreditsChanged, onPaymentsChanged, fullLength }: {
   customerId: string;
+  /** The box is the page (the Payments tab): no starting height. */
+  fullLength?: boolean;
   /** They have more than one property: say which each payment was for. */
   showProperty?: boolean;
   onCreditsChanged?: () => void;
@@ -334,10 +369,11 @@ export function PaymentsAndCredits({ customerId, showProperty, onCreditsChanged,
   // A refund that's written off adds a credit: the credits below are read again.
   const [changed, setChanged] = useState(0);
   return (
-    <div className="card stack" data-lkey="Payments">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+    <div className="card stack" data-lkey="Payments" data-lheight-default={fullLength ? undefined : "medium"}>
+      <div className="row box-head">
         <h2 className="cp-h">Payments &amp; Credits</h2>
         <Link className="btn no-print" href={`/payments?customerId=${customerId}`}>All payments</Link>
+        <BoxTools name="Payments & Credits" />
       </div>
       <PaymentsList scope={{ customerId }} showProperty={showProperty} onChanged={() => { setChanged((v) => v + 1); onPaymentsChanged?.(); }} />
       <CreditsSection key={changed} customerId={customerId} onChange={onCreditsChanged} />
@@ -352,9 +388,10 @@ export function InvoiceDefaultsBox({ customer, onEdit, onSaved }: { customer: an
   const rules = describeCustomerRules(customer, settings ?? undefined);
   return (
     <div className="card">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+      <div className="row box-head">
         <h2 className="cp-h">Invoice Settings</h2>
         <button type="button" className="linkbtn" onClick={onEdit}>Change</button>
+        <BoxTools name="Invoice Settings" />
       </div>
       <dl className="facts cp-facts">
         <dt>Days to pay</dt><dd>{customer.termsDays != null ? `${customer.termsDays} days` : `Your usual terms${settings ? ` (${settings.termsDays} days)` : ""}`}</dd>
@@ -379,9 +416,10 @@ export function PortalBox({ customer, onViewAs, busy }: { customer: any; onViewA
   const emails = [customer.email, ...customer.contacts.filter((k: any) => k.email).map((k: any) => `${k.email} (${k.name})`)].filter(Boolean);
   return (
     <div className="card">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+      <div className="row box-head">
         <h2 className="cp-h">Customer Portal</h2>
         <button type="button" className="btn" disabled={busy} onClick={onViewAs}>View as customer</button>
+        <BoxTools name="Customer Portal" />
       </div>
       <p className="muted" style={{ margin: "6px 0" }}>They sign in with a code emailed to {emails.length > 1 ? "any of these" : "this address"}; there&apos;s no password.</p>
       {emails.length ? <ul className="plain-list">{emails.map((e) => <li key={e}>{e}</li>)}</ul> : <p className="bad-text" style={{ margin: 0 }}>No email on file, so they can&apos;t sign in yet.</p>}

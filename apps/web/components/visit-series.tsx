@@ -7,6 +7,7 @@ import { api, fmtDate } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { RepeatRuleFields, draftToRule, ruleDraft, type RuleDraft } from "./repeat-rule";
 import { ErrorBox } from "./ui";
+import { BoxTools } from "@/components/box-tools";
 
 /**
  * A recurring work order series on a work order's page: how it repeats, how it ends, what's left, and the
@@ -71,9 +72,10 @@ export function SeriesBox({ series: s, visitId, visitDate, today, canManage, onC
   };
   return (
     <div className="card stack series-box">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+      <div className="row box-head">
         <h2 style={{ margin: 0 }}>Recurring Series</h2>
         <SeriesBadge s={s} />
+        <BoxTools name="Recurring Series" />
       </div>
       {note && <p className="notice" role="status" style={{ margin: 0 }}>{note}</p>}
       <dl className="facts">

@@ -5,6 +5,7 @@ import { API_URL, api, fmtDateTime } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { Icon } from "./icons";
 import { ErrorBox } from "./ui";
+import { BoxTools } from "@/components/box-tools";
 
 export interface VisitFile { id: string; fileName: string; contentType: string; sizeBytes: number; caption: string | null; uploadedById: string | null; uploadedBy: string | null; createdAt: string;
   /** Work order photos only: what it shows (before, after, problem, proof). To-do files have none. */
@@ -101,9 +102,10 @@ export function VisitFiles({ visitId, base, canAdd, canManage, meId, onCount }: 
 
   return (
     <div className="card stack">
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ margin: 0 }}>Photos &amp; Documents{all.length ? <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {all.length}</span> : null}</h2>
+      <div className="row box-head">
+        <h2 style={{ margin: 0 }}>Photos &amp; Documents</h2>{all.length ? <span className="box-count"> · {all.length}</span> : null}
         {canAdd && <button type="button" className="btn" disabled={!!busy} onClick={() => input.current?.click()}><Icon name="plus" size={14} /> Add</button>}
+        <BoxTools name="Photos & Documents" />
       </div>
       {canAdd && (
         <div className={`file-drop${over ? " over" : ""}`} onClick={() => input.current?.click()} role="button" tabIndex={0}

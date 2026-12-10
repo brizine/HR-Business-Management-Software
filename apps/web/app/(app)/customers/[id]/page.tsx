@@ -31,6 +31,7 @@ import { CustomerForms } from "@/components/visit-forms";
 import { BringBackPicker } from "@/components/bring-back";
 import { AccountPanel, CallNotes, ReachButtons, CustomerNotesBox, InvoiceDefaultsBox, PaymentsAndCredits, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
 import { TextPerson, TextsAgreed } from "@/components/contact-texting";
+import { BoxTools } from "@/components/box-tools";
 
 /**
  * A customer's page, laid out like Homeworks': Send, Create and More menus; tabs for details,
@@ -182,7 +183,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
       {tab === "automations" && <CustomerAutomations customerId={id} name={c.name} />}
       {/* Payments, across the page: every payment and prepayment, each refunded in place, then their credits. */}
       {tab === "payments" && (
-        <PaymentsAndCredits customerId={id} key={`pays-tab-${creditVersion}`} showProperty={current.length + past.length > 1} onCreditsChanged={() => setCreditVersion((v) => v + 1)}
+        <PaymentsAndCredits fullLength customerId={id} key={`pays-tab-${creditVersion}`} showProperty={current.length + past.length > 1} onCreditsChanged={() => setCreditVersion((v) => v + 1)}
           onPaymentsChanged={() => { setPayVersion((v) => v + 1); setVersion((v) => v + 1); }} />
       )}
       {tab === "communication" && (
@@ -212,9 +213,10 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             <WorkOrdersBox key={`wo-${endedVersion}`} customerId={id} inactive={c.status === "cancelled"} onBroughtBack={(m) => { setNotice(m); reloadAll(); }} />
             <CustomerForms customerId={id} />
             <div className="card">
-              <div className="row" style={{ justifyContent: "space-between" }}>
+              <div className="row box-head">
                 <h2 className="cp-h">Properties</h2>
                 {c.status !== "cancelled" && <button className="btn no-print" onClick={() => setAddingProperty(!addingProperty)}>Add a property</button>}
+                <BoxTools name="Properties" />
               </div>
               {addingProperty && <AddProperty customerId={id} tags={tags} onDone={(made) => {
                 setAddingProperty(false); reload();
@@ -250,7 +252,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             <CustomerLevelBilling customerId={id} />
             {c.cancellations.length > 0 && (
               <div className="card">
-                <h2 className="cp-h">Made Inactive</h2>
+                <div className="box-head"><h2 className="cp-h">Made Inactive</h2><BoxTools name="Made Inactive" /></div>
                 <ul className="plain-list">
                   {c.cancellations.map((x: any) => (
                     <li key={x.id}>

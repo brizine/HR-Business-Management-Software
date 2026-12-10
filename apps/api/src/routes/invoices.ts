@@ -7,7 +7,7 @@ import {
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { newRecordCustom, updatedCustom } from "../lib/customFields";
-import { companies, creditApplications, customerContacts, customerCredits, customers, invoiceLateFees, invoiceLines, invoicePayments, invoices, paymentRefunds, prepayments, properties, serviceTypes, levelBillingAgreements } from "../db/schema";
+import { companies, creditApplications, customerContacts, customerCredits, customers, invoiceLateFees, invoiceLines, invoicePayments, invoices, paymentRefunds, prepayments, properties, serviceTypes, levelBillingAgreements, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
@@ -33,7 +33,7 @@ import { applyPrepayments, returnToPrepayment } from "../lib/prepayments";
 
 const AREA = "customers" as const;
 
-type ListQuery = { status?: string; q?: string; customerId?: string; limit?: string; offset?: string; /** A tag on the customer or on the property. */ tag?: string; /** The property's Map Code ("none": no code). */ mapCode?: string };
+type ListQuery = { status?: string; q?: string; customerId?: string; limit?: string; offset?: string; /** A tag on the customer or on the property. */ tag?: string; /** The property's Map Code ("none": no code). */ mapCode?: string; /** "1": each row lists the work orders it billed. */ workOrders?: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
@@ -268,9 +268,17 @@ const routes: FastifyPluginAsync = async (app) => {
       .limit(limit).offset(offset);
     const [agg] = await db.select({ count: sql<number>`count(*)::int`, due: sql<number>`coalesce(sum(case when ${invoices.status} in ('sent','partial') then ${balance} else 0 end), 0)::int` })
       .from(invoices).innerJoin(customers, eq(customers.id, invoices.customerId)).leftJoin(properties, eq(properties.id, invoices.propertyId)).where(and(...where));
+    // The work orders each one billed (a customer's or property's invoices box links to them).
+    const billed = req.query.workOrders === "1" && rows.length
+      ? await db.select({ invoiceId: visits.invoiceId, id: visits.id, number: visits.number, title: visits.title, date: visits.date }).from(visits)
+        .where(and(eq(visits.companyId, companyId), inArray(visits.invoiceId, rows.map((r) => r.id)))).orderBy(asc(visits.date), asc(visits.number))
+      : [];
     return {
       total: agg?.count ?? rows.length, dueCents: agg?.due ?? 0, today,
-      rows: rows.map(({ kind, firstName, lastName, companyName, ...r }) => ({ ...r, customerName: customerName({ kind, firstName, lastName, companyName }), balanceCents: invoiceBalance(r), overdue: isOverdue(r, today) })),
+      rows: rows.map(({ kind, firstName, lastName, companyName, ...r }) => ({
+        ...r, customerName: customerName({ kind, firstName, lastName, companyName }), balanceCents: invoiceBalance(r), overdue: isOverdue(r, today),
+        ...(req.query.workOrders === "1" ? { workOrders: billed.filter((v) => v.invoiceId === r.id).map(({ invoiceId: _i, ...v }) => v) } : {}),
+      })),
     };
   });
 
@@ -283,12 +291,19 @@ const routes: FastifyPluginAsync = async (app) => {
       outstanding: sql<number>`coalesce(sum(case when ${invoices.status} in ('sent','partial') then ${balance} else 0 end), 0)::int`,
       pastDue: sql<number>`coalesce(sum(case when ${invoices.status} in ('sent','partial') and ${invoices.dueDate} < ${today} then ${balance} else 0 end), 0)::int`,
       drafts: sql<number>`count(*) filter (where ${invoices.status} = 'draft')::int`,
+      all: sql<number>`count(*)::int`,
+      open: sql<number>`count(*) filter (where ${invoices.status} in ('sent','partial'))::int`,
+      paid: sql<number>`count(*) filter (where ${invoices.status} = 'paid')::int`,
     }).from(invoices).where(and(eq(invoices.companyId, companyId), eq(invoices.customerId, req.params.customerId)));
     const [p] = await db.select({ paid: sql<number>`coalesce(sum(${invoicePayments.amountCents} - ${invoicePayments.refundedCents}), 0)::int` }).from(invoicePayments)
       .where(and(eq(invoicePayments.companyId, companyId), eq(invoicePayments.customerId, req.params.customerId), eq(invoicePayments.status, "completed"), sql`${invoicePayments.receivedOn} >= ${`${today.slice(0, 4)}-01-01`}`));
     const credit = await creditsFor(companyId, req.params.customerId);
     const prepaid = await prepaymentsFor(companyId, req.params.customerId);
-    return { outstandingCents: s.outstanding, pastDueCents: s.pastDue, draftCount: s.drafts, paidThisYearCents: p.paid, creditCents: credit.availableCents, prepaidCents: prepaid.prepaidCents };
+    return {
+      outstandingCents: s.outstanding, pastDueCents: s.pastDue, draftCount: s.drafts, paidThisYearCents: p.paid, creditCents: credit.availableCents, prepaidCents: prepaid.prepaidCents,
+      /** How many of their invoices each tab of their Invoices box holds. */
+      counts: { all: s.all, open: s.open, paid: s.paid, draft: s.drafts },
+    };
   });
 
   app.get("/settings", async (req) => billingSettings(req.user.companyId));

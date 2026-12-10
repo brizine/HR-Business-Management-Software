@@ -7,6 +7,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { Icon } from "./icons";
 import { Empty, ErrorBox } from "./ui";
 import { PhotoFacts, type PhotoLocation } from "./visit-files";
+import { BoxTools } from "@/components/box-tools";
 
 /** One note from the field, with what the office can do about it. */
 function NoteCard({ n, onChanged }: { n: FieldNoteView; onChanged: () => void }) {
@@ -135,7 +136,7 @@ export function PropertyPhotos({ propertyId, strip = false }: { propertyId: stri
   }
   return (
     <div className="card stack" id="photos" data-property-photos>
-      <h2 style={{ margin: 0, fontSize: 16 }}>Photos{list.data?.total ? <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}> · {list.data.total}</span> : null}</h2>
+      <div className="box-head"><h2 style={{ margin: 0, fontSize: 16 }}>Photos</h2>{list.data?.total ? <span className="box-count"> · {list.data.total}</span> : null}<BoxTools name="Photos" /></div>
       <ErrorBox error={list.error} />
       {list.data && !all.length && <p className="muted" style={{ margin: 0 }}>No photos yet. Photos the crew adds to a work order at this property collect here.</p>}
       {labelled.length > 0 && (

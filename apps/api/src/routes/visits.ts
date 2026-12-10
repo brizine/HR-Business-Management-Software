@@ -16,7 +16,7 @@ import {
 } from "@crewdesk/shared";
 import { db } from "../db";
 import type { Tx } from "../lib/crm";
-import { cancellations, companies, techNoteViews, techNotes, crews, crmTags, customers, employees, estimates, invoiceLines, invoices, properties, propertyAssignments, propertyContacts, propertyPackages, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
+import { cancellations, companies, techNoteViews, techNotes, crews, crmTags, customers, employees, estimates, invoiceLines, invoicePayments, invoices, properties, propertyAssignments, propertyContacts, propertyPackages, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
 import { addFormHistory, applyFlags, autoFormIds, emailCopiesAfter, emailEntry, entryPdf, formHistory, formsByVisit, formsFor, formsLocked, formsStillNeeded, syncVisitForms } from "../lib/visitForms";
 import { authenticate, isManager } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
@@ -84,8 +84,12 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
     email: propertyContacts.email, formOfContact: propertyContacts.formOfContact, notes: propertyContacts.notes,
   })
     .from(propertyContacts).where(and(inArray(propertyContacts.propertyId, propIds), isNull(propertyContacts.endDate))).orderBy(asc(propertyContacts.sortOrder), asc(propertyContacts.createdAt)) : [];
-  const inv = invIds.length ? await db.select({ id: invoices.id, number: invoices.number, status: invoices.status, customerId: invoices.customerId, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName })
+  const inv = invIds.length ? await db.select({ id: invoices.id, number: invoices.number, status: invoices.status, customerId: invoices.customerId, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName,
+    totalCents: invoices.totalCents, paidCents: invoices.paidCents, creditedCents: invoices.creditedCents })
     .from(invoices).innerJoin(customers, eq(customers.id, invoices.customerId)).where(inArray(invoices.id, invIds)) : [];
+  // Invoices a prepayment paid towards (their work orders show as prepaid).
+  const prepaidInv = showPrices && invIds.length ? new Set((await db.selectDistinct({ id: invoicePayments.invoiceId }).from(invoicePayments)
+    .where(and(inArray(invoicePayments.invoiceId, invIds), eq(invoicePayments.method, "prepaid"), eq(invoicePayments.status, "completed")))).map((x) => x.id)) : new Set<string>();
   const es = people.length ? await db.select({ id: employees.id, firstName: employees.firstName, lastName: employees.lastName }).from(employees).where(inArray(employees.id, people)) : [];
   // The work orders' own tags, and their properties' (a stop shows both).
   const tagIdsAll = [...new Set([...rows.flatMap((v) => v.tagIds ?? []), ...ps.flatMap((p) => p.tagIds ?? [])])];
@@ -139,7 +143,12 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
         /** Photos from every work order at this property (its gallery). */
         photoCount: photoCounts.get(p.id) ?? 0 } : null,
       // `billedTo`: who the invoice went to when that isn't the work order's customer (the bill-to on the service date).
-      invoice: i ? { id: i.id, number: i.number, status: i.status, billedTo: showPrices && i.status !== "void" && i.customerId !== v.customerId ? { id: i.customerId, name: customerName(i) } : null } : null,
+      invoice: i ? {
+        id: i.id, number: i.number, status: i.status, billedTo: showPrices && i.status !== "void" && i.customerId !== v.customerId ? { id: i.customerId, name: customerName(i) } : null,
+        /** What's still owed on it, and whether a prepayment paid towards it (managers only). */
+        balanceCents: showPrices ? Math.max(0, i.totalCents - i.paidCents - i.creditedCents) : null,
+        prepaid: prepaidInv.has(i.id),
+      } : null,
       crew: cr.find((x) => x.id === v.crewId) ?? null,
       fileCount: fileCounts.find((x) => x.visitId === v.id)?.n ?? 0,
       /** Its visit forms, and whether each has been submitted. */
@@ -398,6 +407,8 @@ const routes: FastifyPluginAsync = async (app) => {
     if (q.status !== "cancelled") where.push(ne(visits.status, "cancelled"));
     if (q.status !== "held") where.push(ne(visits.status, "held"));
     if (q.status === "active") where.push(inArray(visits.status, ["open", "on_site"]));
+    // Done: finished or skipped (a History list, newest first with order=recent).
+    if (q.status === "done") where.push(inArray(visits.status, ["completed", "skipped"]));
     if (q.customerId) where.push(eq(visits.customerId, q.customerId));
     if (q.crewId) where.push(q.crewId === "none" ? isNull(visits.crewId) : eq(visits.crewId, q.crewId));
     if (q.tagId && /^[0-9a-f-]{36}$/i.test(q.tagId)) where.push(sql`${q.tagId}::uuid = any(${visits.tagIds})`);

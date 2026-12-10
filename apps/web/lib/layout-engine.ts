@@ -18,6 +18,38 @@ export const WIDTH_LABELS: Record<number, string> = { 25: "¼", 33: "⅓", 50: "
 const snapWidth = (w: number) => WIDTHS.reduce((best, x) => (Math.abs(x - w) < Math.abs(best - w) ? x : best), 100);
 
 /**
+ * A box's height, set in the layout editor: "auto" (as tall as its content), or a height in pixels it stays within,
+ * scrolling inside. A box that can grow long (data-lheight-default on it) starts at its default until one is set.
+ */
+export const HEIGHT_KEY = "__height";
+export const HEIGHT_PRESETS = { short: 280, medium: 480, tall: 760 } as const;
+export type HeightPreset = keyof typeof HEIGHT_PRESETS;
+export const HEIGHT_CHOICES: [HeightPreset | "auto", string][] = [["auto", "Auto"], ["short", "Short"], ["medium", "Medium"], ["tall", "Tall"]];
+export const HEIGHT_MIN = 160;
+export const HEIGHT_MAX = 1600;
+export function readHeights(layout: PageLayout | undefined) {
+  return new Map((layout?.[HEIGHT_KEY] ?? []).map((v) => {
+    const i = v.lastIndexOf("|");
+    const raw = v.slice(i + 1);
+    const h: number | "auto" = raw === "auto" ? "auto" : Math.round(Number(raw));
+    return [v.slice(0, i), h] as const;
+  }).filter(([, h]) => h === "auto" || (Number.isFinite(h) && h >= HEIGHT_MIN && h <= HEIGHT_MAX)));
+}
+export function writeHeights(heights: Map<string, number | "auto">) {
+  return [...heights].map(([id, h]) => `${id}|${h}`);
+}
+/** The height a box has now: what was set for it, else its own default (in pixels), else none (as tall as its content). */
+export function heightOf(box: HTMLElement, heights: Map<string, number | "auto">): number | null {
+  const set = heights.get(box.dataset.lid ?? "");
+  if (set === "auto") return null;
+  if (typeof set === "number") return set;
+  const def = box.dataset.lheightDefault as HeightPreset | undefined;
+  return def && def in HEIGHT_PRESETS ? HEIGHT_PRESETS[def] : null;
+}
+/** The preset a height matches, for the editor's buttons. */
+export const presetOf = (h: number | null): HeightPreset | "auto" | null => (h == null ? "auto" : (Object.entries(HEIGHT_PRESETS).find(([, v]) => v === h)?.[0] as HeightPreset | undefined) ?? null);
+
+/**
  * …and this one the column each box in a column section sits in, as "<box id>|<column>" (1 is the left). A column
  * section (marked data-lcolumns, e.g. the customer page's two columns) keeps its columns: each box stacks in its
  * own column at its own height, and can move up or down in it, or to another column.
@@ -102,7 +134,7 @@ export function pageKey(pathname: string) {
 /** Inside a box, these hold items that can be reordered. */
 const ITEM_CONTAINERS = ".formgrid, .filters, .row, .stack, .grid, .settings-tabs, .tabs";
 /** Never treated as boxes or items. */
-const SKIP = "script, style, template, .layout-editor-bar, .mix-window-backdrop, [role=dialog]";
+const SKIP = "script, style, template, .layout-editor-bar, .mix-window-backdrop, [role=dialog], .box-tools, .box-expand-backdrop";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 
@@ -186,7 +218,7 @@ function children(container: Element) {
     const el = c as HTMLElement;
     if (c.matches(".pagehead")) return true;
     if (c.matches(SKIP)) return false;
-    return el.offsetParent !== null || el.dataset.lhidden === "1" || (el.dataset.lflat === "1" && el.children.length > 0);
+    return el.offsetParent !== null || el.dataset.lhidden === "1" || el.dataset.lexpanded === "1" || (el.dataset.lflat === "1" && el.children.length > 0);
   });
 }
 
@@ -239,6 +271,7 @@ export function applyLayout(root: HTMLElement, saved: PageLayout | undefined, ed
   }));
   const hidden = new Set(layout?.[HIDDEN_KEY] ?? []);
   const widths = readWidths(layout);
+  const heights = readHeights(layout);
   const tagChildren = (container: Element, key: string, kind: "box" | "item") => tagList(children(container) as HTMLElement[], key, kind);
   const tagList = (kids: HTMLElement[], key: string, kind: "box" | "item") => {
     if (kids.length < 2) return [];
@@ -299,7 +332,7 @@ export function applyLayout(root: HTMLElement, saved: PageLayout | undefined, ed
     const w = b.matches(".pagehead, [data-lcolumns]") ? 100 : widths.get(b.dataset.lid!) ?? (b.dataset.lhalf === "1" ? 50 : 100);
     b.dataset.lwidth = String(w);
     b.style.flex = w === 100 ? "0 0 100%" : `0 0 calc(${w}% - ${(16 * (1 - w / 100)).toFixed(2)}px)`;
-    if (!b.matches(".pagehead, [data-lcolumns]")) tagItems(b);
+    if (!b.matches(".pagehead, [data-lcolumns]")) { tagItems(b); sizeBox(b, heights); }
   }
 
   // Column sections: their columns step aside, and every box in them is one of the section's boxes, kept in the
@@ -320,11 +353,33 @@ export function applyLayout(root: HTMLElement, saved: PageLayout | undefined, ed
       c.dataset.lcolumn = String(cols.get(c.dataset.lid!) ?? (Number(c.dataset.lhome) || 1));
       c.style.alignSelf = "start";
       tagItems(c);
+      sizeBox(c, heights);
       watchSize(c);
     }
     respan(section);
   }
   return { containers };
+}
+
+/**
+ * Gives a box its height: within it, what doesn't fit scrolls, and its heading row stays at the top while it does.
+ * An expanded box (opened in a window over the page) has no limit.
+ */
+function sizeBox(box: HTMLElement, heights: Map<string, number | "auto">) {
+  const h = heightOf(box, heights);
+  const head = box.querySelector(HEADING);
+  // The box's own child that holds its heading (the heading itself, or the row it sits in) stays put as it scrolls.
+  let row: Element | null = head;
+  while (row && row.parentElement !== box) row = row.parentElement;
+  for (const old of Array.from(box.querySelectorAll(":scope > [data-lhead]"))) if (old !== row) delete (old as HTMLElement).dataset.lhead;
+  if (row) (row as HTMLElement).dataset.lhead = "1";
+  if (h) {
+    if (box.dataset.lheight !== String(h)) box.dataset.lheight = String(h);
+    box.style.setProperty("--lbox-height", `${h}px`);
+  } else if (box.dataset.lheight) {
+    delete box.dataset.lheight;
+    box.style.removeProperty("--lbox-height");
+  }
 }
 
 /** The new order of a container after dropping `moving` just before or after `target`. */
@@ -364,5 +419,5 @@ export function besideWidths(widths: Map<string, number>, moving: HTMLElement, t
   return next;
 }
 
-export const isEmptyLayout = (l: PageLayout | undefined) => !l || !Object.entries(l).some(([k, v]) => (k !== HIDDEN_KEY && k !== WIDTH_KEY && k !== COLS_KEY) || v.length);
+export const isEmptyLayout = (l: PageLayout | undefined) => !l || !Object.entries(l).some(([k, v]) => (k !== HIDDEN_KEY && k !== WIDTH_KEY && k !== COLS_KEY && k !== HEIGHT_KEY) || v.length);
 export type { PageLayouts };
