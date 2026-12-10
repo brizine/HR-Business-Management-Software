@@ -4652,6 +4652,13 @@ template, and one-click hire.
 - **Under the posting** the website adds the line about the Apply Now button and the green **Apply Now!**
   button itself, so there is no need to add them. A button of your own needs a link, and can go to one of
   your own pages, such as /contact/.
+- **Preview posting**, under the builder, shows the job as your website's Employment page will show it:
+  the grey page and white card, the job title in bold (unless you switched it off), your posting, the line
+  about the Apply Now button and the green **Apply Now!** button, all in the website's own styles. It
+  shows the changes you haven't saved yet, and saves nothing. **Computer** and **Phone** switch between a
+  computer's width and a phone's, so you can see columns stack. **Apply Now!** in the preview (or
+  **Preview application** at the bottom) opens the application, as it does on the website. A link in the
+  posting opens the website's preview in a new tab.
 - **Pictures** are uploaded with the Image block and made web-sized as they upload. Give each a few words of
   **Alternate text**. A picture at another website's address is left off the site.
 - A template written before the builder (opening words, sections and a closing line) opens in the builder
@@ -4666,7 +4673,7 @@ template, and one-click hire.
   work history, education, references). **Edit** a template to change, add or remove questions and
   sections, the same way a visit form is built: short and long answers, yes/no, a list to pick from,
   boxes to tick, a number, a date, an extra signature. **Required** means the application can't be sent
-  without it. **Preview** shows it as the applicant sees it. **Go back to the standard questions**
+  without it. **Preview application** shows it as the applicant sees it. **Go back to the standard questions**
   undoes your changes.
 - **What the applicant agrees to by signing** is the wording shown above the signature box.
   `{{COMPANY}}` becomes your company's name. The wording and questions that come with Crewdesk are a

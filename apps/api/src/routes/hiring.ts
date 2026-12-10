@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { applicantSchema, applicantStageSchema, applicationSchema, hireSchema, jobTemplateSchema } from "@crewdesk/shared";
+import { applicantSchema, applicantStageSchema, applicationSchema, emailDesignSchema, hireSchema, jobTemplateSchema } from "@crewdesk/shared";
 import { db } from "../db";
 import { applicants, companies, documents, employees, jobs } from "../db/schema";
 import { authenticate, canManageAccount, requireRole, roleIn } from "../lib/auth";
@@ -60,6 +60,15 @@ const routes: FastifyPluginAsync = async (app) => {
       const [c] = await db.select({ name: companies.name }).from(companies).where(eq(companies.id, req.user.companyId));
       // Each comes with its posting ready for the builder (the drawn page is the website's business, not the list's).
       return rows.map(({ body: _page, ...j }) => ({ ...j, design: j.general ? null : jobDesign({ ...j, body: _page }, c?.name ?? ""), applicants: counts.get(j.id)?.applicants ?? 0, fresh: counts.get(j.id)?.fresh ?? 0 }));
+    });
+
+    /**
+     * A posting being written, drawn exactly as the website's Employment page will show it (the same cleaning, the
+     * same pictures at their sizes), for the editor's Preview. Nothing is saved.
+     */
+    priv.post("/jobs/preview", async (req) => {
+      const { design } = parse(z.object({ design: emailDesignSchema }), req.body);
+      return { body: (await builtPosting(req.user.companyId, design)).body };
     });
 
     priv.post("/jobs", async (req) => {

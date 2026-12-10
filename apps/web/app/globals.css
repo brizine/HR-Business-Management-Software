@@ -148,7 +148,7 @@ label.check input { width: auto; }
 .kcol { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; }
 .kcard { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-top: 8px; background: var(--bg); }
 /* Hiring: a job template as it's written, with its application's questions in the visit form builder's rows. */
-.job-editor, .job-templates, .job-apply, .offer-page { --hw-dark: var(--text); --hw-soft: color-mix(in srgb, var(--text) 9%, var(--surface)); --hw-line: color-mix(in srgb, var(--text) 14%, var(--surface)); }
+.job-editor, .job-templates, .job-apply, .job-preview, .offer-page { --hw-dark: var(--text); --hw-soft: color-mix(in srgb, var(--text) 9%, var(--surface)); --hw-line: color-mix(in srgb, var(--text) 14%, var(--surface)); }
 .job-editor { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .job-editor > label { display: grid; gap: 4px; }
 .job-editor > label.check { display: flex; align-items: flex-start; gap: 8px; }
@@ -158,6 +158,15 @@ label.check input { width: auto; }
 /* The posting's builder: the job's title as the website prints it, above the page being built. */
 .job-builder { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 .job-builder-title { font: 700 15px/1.8 "Open Sans", Arial, Helvetica, sans-serif; color: #555555; padding: 8px 14px; border: 1px dashed var(--border); border-radius: 8px; background: #fff; }
+/* Preview posting: the job as the website draws it, in a frame at a computer's width (shrunk to fit) or a phone's. */
+.job-preview { width: min(1100px, 100%); }
+.job-preview-bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.job-preview-bar .wl-seg button { display: inline-flex; align-items: center; gap: 6px; }
+.job-preview-stage { overflow: hidden; background: color-mix(in srgb, var(--text) 6%, var(--surface)); border-radius: 8px; padding: 0; min-height: 120px; }
+.job-preview-stage > p { padding: 16px; margin: 0; }
+.job-preview-screen { overflow: hidden; margin: 0 auto; background: #fff; }
+.job-preview-screen.phone { margin: 16px auto; border: 1px solid var(--border); border-radius: 18px; box-shadow: 0 4px 16px rgba(0,0,0,.12); }
+.job-preview-screen iframe { display: block; border: 0; transform-origin: 0 0; background: #fff; }
 /* A job's posting on Crewdesk's own careers page: drawn as the builder set it, on white, in the website's typeface. */
 .job-html { background: #fff; color: #666666; border-radius: 8px; padding: 14px 16px; font-family: "Open Sans", Arial, Helvetica, sans-serif; }
 .job-html p, .job-html li, .job-html h1, .job-html h2, .job-html h3, .job-html h4, .job-html h5, .job-html h6 { font: inherit; color: inherit; margin: 0; }

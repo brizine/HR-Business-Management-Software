@@ -276,6 +276,28 @@ describe("job templates", () => {
     await ok("PATCH", `/jobs/${ID.tech}`, "owner", { design: example() });
   });
 
+  it("draw a posting being written for the editor's preview exactly as the website will show it, saving nothing", async () => {
+    const before = (await feed()).jobs[0].html as string;
+    const d = example();
+    const blocks = blocksOf(d);
+    blocks[1].p = { ...blocks[1].p, size: 20, color: "#224488" };
+    const html: Block = { ...newBlock("html"), p: { ...newBlock("html").p, html: "<marquee>Hello</marquee>" } };
+    const changed: EmailDesign = { ...d, rows: [{ ...d.rows[0], columns: [{ ...d.rows[0].columns[0], blocks: [...blocks, html] }] }] };
+    const { body } = await ok("POST", "/jobs/preview", "owner", { design: changed });
+    expect(body).toContain("font-size:20px;font-weight:400;color:#224488");
+    expect(body).not.toContain("marquee");
+    // Nothing is kept: the website still has the posting as it was saved.
+    expect((await feed()).jobs[0].html).toBe(before);
+    // Once saved, the website is handed the very same drawing.
+    await ok("PATCH", `/jobs/${ID.tech}`, "owner", { design: changed });
+    expect((await feed()).jobs[0].html).toBe(body);
+    await ok("PATCH", `/jobs/${ID.tech}`, "owner", { design: example() });
+    // Only for whoever can edit the templates; and only for a posting.
+    expect((await call("POST", "/jobs/preview", "crew", { design: d })).status).toBe(403);
+    expect((await call("POST", "/jobs/preview", null, { design: d })).status).toBe(401);
+    expect((await call("POST", "/jobs/preview", "owner", { design: "a posting" })).status).toBe(400);
+  });
+
   it("open a template written before the builder as a design made from its parts, looking as it did", async () => {
     const start = JOB_STARTERS[0];
     const old = await ok("POST", "/jobs", "owner", { title: "Office Assistant", description: "Answer the phones.\n\nKeep the schedule.", sections: [start.sections[1]], closing: "Join us!", status: "open" });

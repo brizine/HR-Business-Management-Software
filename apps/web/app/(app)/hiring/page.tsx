@@ -16,6 +16,7 @@ import { HwToggle } from "@/components/automation-bits";
 import { Icon } from "@/components/icons";
 import type { BuilderKit } from "@/components/email-builder";
 import { FormPreview, FormQuestions } from "@/components/visit-forms";
+import { JobPostingPreview } from "@/components/job-posting-preview";
 import { LabeledSelect, MenuSelect, useMenus } from "@/components/menu-select";
 import { useMenuData } from "@/lib/menus";
 import { phoneInput } from "@/lib/phone-input";
@@ -126,6 +127,7 @@ function TemplateEditor({ template, company, onClose, onSaved }: { template: Tem
   const [def, setDef] = useState<FormDef>(() => template?.application ?? standardApplication());
   const [statement, setStatement] = useState(template?.statement ?? APPLICATION_STATEMENT);
   const [preview, setPreview] = useState(false);
+  const [postingPreview, setPostingPreview] = useState(false);
   const standard = useMemo(() => sameDef(def, standardApplication()), [def]);
   const asked = useMemo(() => applicationDef(cleanFormDef(def)), [def]);
   const start = (key: string) => { const s = JOB_STARTERS.find((x) => x.key === key); if (s) { setTitle(s.title); setDesign(jobDesignFromPosting({ company, location: location.trim(), payRange: payRange.trim(), description: s.description, sections: s.sections, closing: s.closing })); } };
@@ -190,6 +192,10 @@ function TemplateEditor({ template, company, onClose, onSaved }: { template: Tem
           </div>
           <p className="muted" style={{ margin: 0 }}>Photos are made web-sized as they upload (JPEG, PNG or GIF). Give each picture a few words of <strong>Alternate text</strong>.</p>
           {warnings.length > 0 && <ul className="tip-warnings" data-job-warnings>{warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+          <div className="row">
+            <button type="button" className="btn hw-and" onClick={() => setPostingPreview(true)}><Icon name="search" size={14} /> Preview posting</button>
+            <span className="muted">See the job as your website&apos;s Employment page will show it, before you save.</span>
+          </div>
         </>
       )}
 
@@ -202,7 +208,7 @@ function TemplateEditor({ template, company, onClose, onSaved }: { template: Tem
         <FormQuestions def={def} setDef={setDef} types={APPLICATION_FIELD_TYPES} flags={false} />
         <div className="row">
           <button type="button" className="btn hw-and" onClick={() => setDef((d) => ({ ...d, sections: [...d.sections, newFormSection()] }))}><Icon name="plus" size={14} /> Add New Section</button>
-          <button type="button" className="btn hw-and" onClick={() => setPreview(true)}><Icon name="search" size={14} /> Preview</button>
+          <button type="button" className="btn hw-and" onClick={() => setPreview(true)}><Icon name="search" size={14} /> Preview application</button>
         </div>
       </div>
       <label>What the applicant agrees to by signing
@@ -218,6 +224,9 @@ function TemplateEditor({ template, company, onClose, onSaved }: { template: Tem
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
         {!template && <span className="muted">It starts switched off: switch it on from the list when you&apos;re hiring for it.</span>}
       </div>
+      {postingPreview && !general && (
+        <JobPostingPreview title={title.trim()} design={design} showTitle={jobShowsTitle(design)} onApply={() => setPreview(true)} onClose={() => setPostingPreview(false)} />
+      )}
       {preview && (
         <FormPreview title="Application Preview" name={`Employment Application: ${general ? "Next available position" : title || "New job"}`} def={asked} onClose={() => setPreview(false)}
           before={<p className="job-statement">{applicationStatement(statement, company)}</p>} />
