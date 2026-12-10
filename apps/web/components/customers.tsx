@@ -2,10 +2,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
-  CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KIND_LABELS, CUSTOMER_KINDS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES, TAG_COLORS, cancelEffectsText, customDefault, defaultDelivery, followPropertyTotal, formatPhoneTyping,
+  CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KIND_LABELS, CUSTOMER_KINDS, DELIVERY_LABELS, DELIVERY_METHODS, TAG_COLORS, cancelEffectsText, customDefault, defaultDelivery, followPropertyTotal, formatPhoneTyping,
   type CancelEffects, type CustomerContactInput, type CustomValues,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
+import { useMenus } from "@/components/menu-select";
 import { useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
@@ -120,6 +121,7 @@ export function customerFormValue(c?: any): CustomerFormValue {
 
 /** Name, contact details, billing address, delivery, source, tags and extra contacts. */
 export function CustomerFields({ value, onChange, tags, showStatus }: { value: CustomerFormValue; onChange: (v: CustomerFormValue) => void; tags: Tag[]; showStatus?: boolean }) {
+  const sources = useMenus().leadSources;
   const set = (patch: Partial<CustomerFormValue>) => {
     const next = { ...value, ...patch };
     onChange(next.deliveryAuto && !patch.delivery ? { ...next, delivery: defaultDelivery(next) } : next);
@@ -160,7 +162,7 @@ export function CustomerFields({ value, onChange, tags, showStatus }: { value: C
         {phone("altPhone", "Other phone")}
         <label>How they heard about us
           <input list="lead-sources" value={value.source} onChange={(e) => set({ source: e.target.value })} />
-          <datalist id="lead-sources">{LEAD_SOURCES.map((s) => <option key={s} value={s} />)}</datalist>
+          <datalist id="lead-sources">{sources.map((s) => <option key={s} value={s} />)}</datalist>
         </label>
       </div>
       <div className="formgrid">

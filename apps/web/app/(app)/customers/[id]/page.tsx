@@ -3,9 +3,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
 import {
-  CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, customerName, statusWord, PROPERTY_ROLE_LABELS,
+  CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, DELIVERY_LABELS, DELIVERY_METHODS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, customerName, statusWord, PROPERTY_ROLE_LABELS,
   cancelEffectsText, formatAddress, formatCustomValue, formatPhone, formatPhoneTyping, type CancelEffects, type ContactMethod, type CustomerKind, type DeliveryMethod, type NotifyBefore, type PropertyRole,
 } from "@crewdesk/shared";
+import { useMenus } from "@/components/menu-select";
 import { api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
@@ -302,6 +303,7 @@ function PropertyTable({ rows, tags, past, autoCodes }: { rows: any[]; tags: any
  * soon as they're changed.
  */
 function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: { customer: any; tags: any[]; more: boolean; setMore: (v: boolean) => void; onSaved: () => void; /** Their account, at the box's right. */ aside?: React.ReactNode }) {
+  const sources = useMenus().leadSources;
   const { can } = useAuth();
   const admin = can("admin");
   const [editing, setEditing] = useState<ReturnType<typeof customerFormValue> | null>(null);
@@ -496,7 +498,7 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
             {item("Heard about us", c.source, editing && (
               <>
                 {input("source", "Heard about us", { list: "info-lead-sources" })}
-                <datalist id="info-lead-sources">{LEAD_SOURCES.map((x) => <option key={x} value={x} />)}</datalist>
+                <datalist id="info-lead-sources">{sources.map((x) => <option key={x} value={x} />)}</datalist>
               </>
             ))}
             {item("Customer since", fmtDate(c.createdAt))}

@@ -11,13 +11,14 @@ export type ListTabKey = (typeof LIST_TABS)[number]["key"];
 
 /**
  * Who sees each part of Lists & Fields (and so who gets its tab: anyone who sees one). The drop-down lists page has
- * the reasons for going inactive (Customers & billing admins) and the menus (the owner).
+ * the reasons for going inactive (Customers & billing admins), the to-do categories (To-dos managers) and the menus (the owner).
  */
-export function useListSections(): Record<ListTabKey, boolean> & { reasons: boolean; dropDowns: boolean } {
+export function useListSections(): Record<ListTabKey, boolean> & { reasons: boolean; dropDowns: boolean; todoCategories: boolean } {
   const { can } = useAuth();
   const reasons = can("admin", "customers");
   const dropDowns = can("owner", "company");
-  return { menus: reasons || dropDowns, reasons, dropDowns, tags: can("admin", "customers"), mapCodes: can("manager", "customers"), customFields: can("admin") };
+  const todoCategories = can("manager", "todos");
+  return { menus: reasons || dropDowns || todoCategories, reasons, dropDowns, todoCategories, tags: can("admin", "customers"), mapCodes: can("manager", "customers"), customFields: can("admin") };
 }
 
 /** The pages of Lists & Fields (so its tab is lit on each). */

@@ -10,6 +10,7 @@ import { useApi } from "@/lib/hooks";
 import { Badge } from "./ui";
 import { TagChips, type Tag } from "./customers";
 import { Icon } from "./icons";
+import { useMenus } from "@/components/menu-select";
 
 /** A small drop-down panel under a button; closes on a click outside or Escape. */
 export function Popover({ label, children, open, setOpen, align = "left", className = "", buttonClass = "btn", title }: {
@@ -114,7 +115,10 @@ export function FilterEditor({ initial, custom, tags, services, onApply, onCance
   onApply: (r: CustomerFilter) => void; onCancel: () => void; onRemove?: () => void;
 }) {
   const [r, setR] = useState<CustomerFilter>(initial ?? { f: "", op: "" });
-  const field = r.f ? filterField(r.f, custom) : undefined;
+  const sources = useMenus().leadSources;
+  const found = r.f ? filterField(r.f, custom) : undefined;
+  // "Lead source" offers the company's own list (Settings → Lists & Fields → Drop-down Lists → How They Heard About Us).
+  const field = found?.key === "source" ? { ...found, options: sources.map((v) => [v, v] as const) } : found;
   const ops = field ? (FILTER_OPS[field.kind] as readonly (readonly [string, string])[]) : [];
   const pick = (f: string) => {
     const fd = filterField(f, custom);

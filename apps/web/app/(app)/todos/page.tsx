@@ -1,6 +1,7 @@
 "use client";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { customerName, formatMonthDay, isInactive, todoState } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -169,38 +170,21 @@ function Todos() {
         </div>
       ))}
       {list.data?.more && <p className="muted">Showing the first {items.length}. Narrow it down with the filters.</p>}
-      {manager && <TodoLists categories={categories} />}
+      {manager && <TodoLists />}
     </>
   );
 }
 
-/** Managers: the to-do categories and the off-seasons repeating series pause in (rename or remove). */
-function TodoLists({ categories }: { categories: ReturnType<typeof useApi<Category[]>> }) {
+/** Managers: the off-seasons repeating series pause in (remove). The to-do categories are under Settings → Lists & Fields. */
+function TodoLists() {
   const seasons = useApi<Season[]>("/off-seasons");
   const act = useAction();
-  const rename = (c: Category) => {
-    const name = prompt("Rename the category", c.name)?.trim();
-    if (name && name !== c.name) act.run(async () => { await api(`/todos/categories/${c.id}`, { method: "PUT", body: { name } }); await categories.reload(); });
-  };
-  const removeCat = (c: Category) => confirm(`Remove "${c.name}"? Its to-dos stay, with no category.`) && act.run(async () => { await api(`/todos/categories/${c.id}`, { method: "DELETE" }); await categories.reload(); });
   const removeSeason = (s: Season) => confirm(`Remove the "${s.name}" off-season? Series already made keep their dates; ones still being topped up stop pausing.`) && act.run(async () => { await api(`/off-seasons/${s.id}`, { method: "DELETE" }); await seasons.reload(); });
   return (
     <details className="card todo-lists">
-      <summary><strong>Categories and off-seasons</strong> <span className="muted">· add new ones from the to-do form</span></summary>
-      <div className="grid cols-2" style={{ marginTop: 12 }}>
-        <div className="stack">
-          <h3 style={{ margin: 0 }}>To-do Categories</h3>
-          {categories.data?.length ? (
-            <ul className="plain-list">
-              {categories.data.map((c) => (
-                <li key={c.id} className="row" style={{ justifyContent: "space-between" }}>
-                  <span>{c.name} <span className="muted">· {c.todoCount ?? 0} to-do{c.todoCount === 1 ? "" : "s"}</span></span>
-                  <span className="row" style={{ gap: 8 }}><button type="button" className="linkbtn" onClick={() => rename(c)}>Rename</button><button type="button" className="linkbtn" onClick={() => removeCat(c)}>Remove</button></span>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="muted" style={{ margin: 0 }}>None yet.</p>}
-        </div>
+      <summary><strong>Off-seasons</strong> <span className="muted">· add new ones from the to-do form</span></summary>
+      <p className="muted" style={{ margin: "10px 0 0" }}>To-do categories are kept under <Link href="/settings/lists#todo-categories">Settings → Lists &amp; Fields → Drop-down Lists</Link>.</p>
+      <div style={{ marginTop: 12 }}>
         <div className="stack">
           <h3 style={{ margin: 0 }}>Off-Seasons</h3>
           {seasons.data?.length ? (

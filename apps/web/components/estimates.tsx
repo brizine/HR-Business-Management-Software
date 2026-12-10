@@ -3,9 +3,10 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   asTreatedArea, type TreatedArea,
-  ESTIMATE_STATUS_LABELS, INCOME_ACCOUNTS, LEAD_SOURCES, formatPhoneTyping, bundleDiscountLabel, depositCents, describeDepositRule, estimateDiscountLabel, estimateLineAmount, estimateTotals, formatMoney, lineMaterialCents, lineTaxRate, priceFor, taxRateFor, type EstimateStatus as Status, lineTextFor, rewordForArea, withAreaNote,
+  ESTIMATE_STATUS_LABELS, INCOME_ACCOUNTS, formatPhoneTyping, bundleDiscountLabel, depositCents, describeDepositRule, estimateDiscountLabel, estimateLineAmount, estimateTotals, formatMoney, lineMaterialCents, lineTaxRate, priceFor, taxRateFor, type EstimateStatus as Status, lineTextFor, rewordForArea, withAreaNote,
 } from "@crewdesk/shared";
 import { api, fmtDate, today } from "@/lib/api";
+import { useMenus } from "@/components/menu-select";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
 import { LayoutPicks } from "@/components/estimate-layout-editor";
@@ -47,6 +48,7 @@ const fromLine = (l: any): Line => ({
  * Adding them makes the lead and the property (with them as its bill-to) and carries on with the estimate.
  */
 function NewLead({ onAdded, onCancel }: { onAdded: (c: { id: string; name: string; propertyId: string | null }) => void; onCancel: () => void }) {
+  const sources = useMenus().leadSources;
   const [f, setF] = useState({ firstName: "", lastName: "", phone: "", email: "", street: "", city: "", state: "OK", zip: "", source: "" });
   const add = useAction();
   const field = (k: keyof typeof f, label: string, more: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
@@ -80,7 +82,7 @@ function NewLead({ onAdded, onCancel }: { onAdded: (c: { id: string; name: strin
         <label>How they heard about us
           <select value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })}>
             <option value="">Not asked</option>
-            {LEAD_SOURCES.map((x) => <option key={x} value={x}>{x}</option>)}
+            {sources.map((x) => <option key={x} value={x}>{x}</option>)}
           </select>
         </label>
       </div>

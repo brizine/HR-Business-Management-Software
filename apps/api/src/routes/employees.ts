@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
 import bcrypt from "bcryptjs";
-import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { EMPLOYEE_PRIVATE_CONTACT_FIELDS, payRateSchema, rateOn, employeeContactSchema, employeeMenusSchema, employeeSchema, hasRole, isInactive, menuRenameSchema, pageLayoutsUpdateSchema, MENU_LISTS, STORED_LISTS, defaultLabel, defaultList, menuLabelsSchema, menuListRenameSchema, menuListSchema, type Role, type StoredList } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
-import { assets, companies, documents, employees, jobs, mixProducts, mixSheets, payPeriods, payRates, propertyContacts, recoveryCodes } from "../db/schema";
+import { assets, companies, customers, documents, employees, jobs, mixProducts, mixSheets, payPeriods, payRates, propertyContacts, recoveryCodes } from "../db/schema";
 import { companyToday, setRate, syncCurrentPay } from "../lib/payRates";
 import { authenticate, canManageAccount, requireRole, signOutEverywhere, roleIn } from "../lib/auth";
 import { sendInvite } from "../lib/invites";
@@ -89,6 +89,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const units = await db.select({ v: mixProducts.unit }).from(mixProducts).innerJoin(mixSheets, eq(mixSheets.id, mixProducts.sheetId)).where(eq(mixSheets.companyId, companyId));
     const types = await db.select({ v: assets.type }).from(assets).where(eq(assets.companyId, companyId));
     const contactTypes = await db.select({ v: propertyContacts.relation }).from(propertyContacts).where(eq(propertyContacts.companyId, companyId));
+    const sources = await db.select({ v: customers.source, n: sql<number>`count(*)::int` }).from(customers).where(eq(customers.companyId, companyId)).groupBy(customers.source);
     const count = (vals: (string | null)[]) => vals.reduce<Record<string, number>>((n, v) => (v ? { ...n, [v]: (n[v] ?? 0) + 1 } : n), {});
     const lists = Object.fromEntries(STORED_LISTS.map((k) => [k, c.menuLists[k] ?? defaultList(k)])) as Record<StoredList, string[]>;
     return {
@@ -103,6 +104,7 @@ const routes: FastifyPluginAsync = async (app) => {
         mixUnits: count(units.map((d) => d.v)),
         assetTypes: count(types.map((d) => d.v)),
         contactTypes: count(contactTypes.map((d) => d.v)),
+        leadSources: Object.fromEntries(sources.filter((r) => r.v).map((r) => [r.v!, r.n])),
       },
     };
   }
@@ -132,7 +134,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return menus(req.user.companyId);
   });
 
-  /** Replaces one of the other editable lists (document categories, Spray Mix measurements, asset types). */
+  /** Replaces one of the other editable lists (document categories, Spray Mix measurements, asset types, contact types, how they heard about us). */
   app.put<{ Params: { key: string } }>("/menus/lists/:key", { preHandler: requireRole("owner", "company") }, async (req) => {
     const key = storedListKey(req.params.key);
     const { values } = parse(menuListSchema, req.body);
@@ -156,6 +158,7 @@ const routes: FastifyPluginAsync = async (app) => {
       if (key === "documentCategories") await tx.update(documents).set({ category: to }).where(and(eq(documents.companyId, companyId), eq(documents.category, from)));
       if (key === "assetTypes") await tx.update(assets).set({ type: to }).where(and(eq(assets.companyId, companyId), eq(assets.type, from)));
       if (key === "contactTypes") await tx.update(propertyContacts).set({ relation: to }).where(and(eq(propertyContacts.companyId, companyId), eq(propertyContacts.relation, from)));
+      if (key === "leadSources") await tx.update(customers).set({ source: to }).where(and(eq(customers.companyId, companyId), eq(customers.source, from)));
       if (key === "mixUnits") {
         const sheetIds = (await tx.select({ id: mixSheets.id }).from(mixSheets).where(eq(mixSheets.companyId, companyId))).map((r) => r.id);
         if (sheetIds.length) await tx.update(mixProducts).set({ unit: to }).where(and(inArray(mixProducts.sheetId, sheetIds), eq(mixProducts.unit, from)));

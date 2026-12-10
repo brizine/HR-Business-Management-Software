@@ -6,8 +6,9 @@ import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
 import { Grip, useDragOrder } from "@/components/drag-order";
 import { TagChip, useTags, type Tag } from "@/components/customers";
+import type { Category } from "@/components/todos";
 
-/** Settings → Lists & Fields: the tag list and the reasons for going inactive (admins in Customers & billing). */
+/** Settings → Lists & Fields: the tag list and the reasons for going inactive (admins in Customers & billing), and the to-do categories (To-dos managers). */
 
 /** The tag list: staff pick from it; archive, merge, recolor. */
 export function TagsCard() {
@@ -143,5 +144,56 @@ function ReasonForm({ reason, onDone }: { reason: any | null; onDone: () => void
       <ErrorBox error={error} />
       <div className="row"><button className="btn primary" disabled={busy}>Save</button><button type="button" className="btn" onClick={onDone}>Cancel</button></div>
     </form>
+  );
+}
+
+/**
+ * The to-do categories (To-dos managers): add, rename (every to-do in it follows) and remove (its to-dos stay, with no
+ * category). New ones can still be added from the to-do form.
+ */
+export function TodoCategoriesCard() {
+  const list = useApi<Category[]>("/todos/categories");
+  const [name, setName] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const act = useAction();
+  const add = () => act.run(async () => { await api("/todos/categories", { method: "POST", body: { name: name.trim() } }); setName(""); await list.reload(); });
+  const rename = () => renaming && act.run(async () => { await api(`/todos/categories/${renaming.id}`, { method: "PUT", body: { name: renaming.name.trim() } }); setRenaming(null); await list.reload(); });
+  const remove = (c: Category) => confirm(`Remove "${c.name}"? Its to-dos stay, with no category.`) && act.run(async () => { await api(`/todos/categories/${c.id}`, { method: "DELETE" }); await list.reload(); });
+  const rows = list.data ?? [];
+  return (
+    <div className="card stack" id="todo-categories">
+      <div>
+        <h2 style={{ fontSize: 16, margin: 0 }}>To-do Categories</h2>
+        <p className="muted" style={{ margin: "4px 0 0" }}>The categories a to-do can be filed under. Renaming one renames it on every to-do; removing one leaves its to-dos with no category.</p>
+      </div>
+      {rows.length ? (
+        <ul className="plain-list" data-todo-categories>
+          {rows.map((c) => (
+            <li key={c.id} className="row" style={{ justifyContent: "space-between" }}>
+              {renaming?.id === c.id ? (
+                <form className="row" style={{ gap: 8, flex: 1 }} onSubmit={(e) => { e.preventDefault(); if (renaming.name.trim()) rename(); }}>
+                  <input autoFocus maxLength={60} value={renaming.name} onChange={(e) => setRenaming({ ...renaming, name: e.target.value })} aria-label={`New name for ${c.name}`} style={{ flex: 1, minWidth: 160 }} />
+                  <button className="btn primary sm" disabled={act.busy || !renaming.name.trim()}>Save</button>
+                  <button type="button" className="btn sm" onClick={() => setRenaming(null)}>Cancel</button>
+                </form>
+              ) : (
+                <>
+                  <span>{c.name} <span className="muted">· {c.todoCount ?? 0} to-do{c.todoCount === 1 ? "" : "s"}</span></span>
+                  <span className="row" style={{ gap: 6 }}>
+                    <button type="button" className="btn sm" onClick={() => setRenaming({ id: c.id, name: c.name })}>Rename</button>
+                    <button type="button" className="btn sm bad-text" onClick={() => remove(c)}>Remove</button>
+                  </span>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : list.loading ? null : <Empty>No categories yet.</Empty>}
+      <form className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (name.trim()) add(); }}>
+        <input maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Shop, Office, Equipment…" aria-label="New category" style={{ flex: 1, minWidth: 160 }} />
+        <button className="btn primary" disabled={act.busy || !name.trim()}>Add category</button>
+      </form>
+      <ErrorBox error={act.error ?? list.error} />
+    </div>
   );
 }

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { APPLICANT_STAGES, ASSET_TYPES, EMPLOYEE_STATUSES, EMPLOYMENT_TYPES, PAY_TYPES, WORK_ORDER_STATUSES } from "./schemas";
 import { ROLES } from "./roles";
 import { MIX_UNITS } from "./sprayMix";
-import { PROPERTY_CONTACT_TYPES } from "./customers";
+import { LEAD_SOURCES, PROPERTY_CONTACT_TYPES } from "./customers";
 
 /**
  * Drop-down menus the owner can edit (Settings → Company, and the layout editor's Edit drop-down
@@ -27,6 +27,8 @@ export const MENU_LISTS = [
   { key: "mixUnits", label: "Spray Mix Measurements", noun: "measurement", kind: "list", defaults: [...MIX_UNITS], pages: ["/spray-mix"] },
   { key: "assetTypes", label: "Asset Types", noun: "asset type", kind: "list", defaults: [...ASSET_TYPES], pages: ["/fleet", "/fleet/:id"] },
   { key: "contactTypes", label: "Contact Types", noun: "contact type", kind: "list", defaults: [...PROPERTY_CONTACT_TYPES], pages: ["/properties/:id"] },
+  /** "How they heard about us" on a customer (and a new lead on an estimate); the Customers page filters by it. */
+  { key: "leadSources", label: "How They Heard About Us", noun: "source", kind: "list", defaults: [...LEAD_SOURCES], pages: ["/customers", "/customers/:id", "/estimates/new"] },
   { key: "assetStatus", label: "Asset Status", kind: "labels", values: ["active", "in_shop", "out_of_service", "retired"], pages: ["/fleet", "/fleet/:id"] },
   { key: "workOrderStatus", label: "Repair Order Status", kind: "labels", values: WORK_ORDER_STATUSES, pages: ["/work-orders", "/fleet/:id"] },
   { key: "workOrderPriority", label: "Repair Order Priority", kind: "labels", values: ["low", "medium", "high", "critical"], pages: ["/work-orders", "/fleet/:id"] },
@@ -34,7 +36,7 @@ export const MENU_LISTS = [
 
 export type MenuKey = (typeof MENU_LISTS)[number]["key"];
 /** Lists stored in companies.menu_lists (job titles and departments have their own columns). */
-export const STORED_LISTS = ["documentCategories", "mixUnits", "assetTypes", "contactTypes"] as const;
+export const STORED_LISTS = ["documentCategories", "mixUnits", "assetTypes", "contactTypes", "leadSources"] as const;
 export type StoredList = (typeof STORED_LISTS)[number];
 export type LabelMenu = Extract<(typeof MENU_LISTS)[number], { kind: "labels" }>["key"];
 export const LABEL_MENUS = MENU_LISTS.filter((m) => m.kind === "labels").map((m) => m.key) as LabelMenu[];

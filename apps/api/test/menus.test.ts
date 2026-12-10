@@ -49,6 +49,21 @@ describe("drop-down menus", () => {
     expect((await call("POST", "/employees/menus/lists/assetTypes/rename", "owner", { from: "vehicle", to: "trailer" })).status).toBe(409);
   });
 
+  it("how they heard about us is a list the owner keeps: renaming a source renames it on the customers who have it", async () => {
+    const m = (await call("GET", "/employees/menus", "lead")).body;
+    expect(m.leadSources).toEqual(["Google search", "Google map", "Facebook", "Website", "Referral", "Door hanger", "Yard sign", "Truck", "Repeat customer", "Other"]);
+    const cust = await call("POST", "/customers", "owner", { firstName: "Hal", lastName: "Heard", delivery: ["paper"], billingStreet: "1 Heard St", billingCity: "Norman", billingState: "OK", billingZip: "73069", source: "Yard sign" });
+    expect(cust.status).toBe(200);
+    expect((await call("GET", "/employees/menus", "owner")).body.usage.leadSources["Yard sign"]).toBe(1);
+    expect((await call("PUT", "/employees/menus/lists/leadSources", "lead", { values: ["Radio"] })).status).toBe(403);
+    const kept = await call("PUT", "/employees/menus/lists/leadSources", "owner", { values: ["Google search", "Yard sign", "Nextdoor"] });
+    expect(kept.body.leadSources).toEqual(["Google search", "Yard sign", "Nextdoor"]);
+    const renamed = await call("POST", "/employees/menus/lists/leadSources/rename", "owner", { from: "Yard sign", to: "Yard signs" });
+    expect(renamed.body.leadSources).toEqual(["Google search", "Yard signs", "Nextdoor"]);
+    expect(renamed.body.usage.leadSources).toEqual({ "Yard signs": 1 });
+    expect((await call("GET", `/customers/${cust.body.id}`, "owner")).body.source).toBe("Yard signs");
+  });
+
   it("rewords fixed choices without changing them", async () => {
     expect((await call("PUT", "/employees/menus/labels/employeeStatus", "lead", { labels: { terminated: "Separated" } })).status).toBe(403);
     const saved = await call("PUT", "/employees/menus/labels/employeeStatus", "owner", { labels: { terminated: "Separated", active: "", bogus: "x", inactive: "inactive" } });

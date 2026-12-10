@@ -376,10 +376,13 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
     with that role gets it right away; to give one person something different, pick them in the list above.
 - **Lists & Fields:** the lists and fields Crewdesk's forms pick from, in four parts (each shown to those who can use it;
   the tab opens the first one you can):
-  - **Drop-down Lists:** the **Reasons for going inactive** (admins in Customers & billing) and, for the owner, every
-    drop-down menu with choices you can change: lists you keep (job titles, departments, contact types, document
-    categories, asset types, spray mix measurements) and the wording of the fixed choices (role, employee status, pay
-    type and the rest). The layout editor's **Edit drop-down menus** still shows just the page you're on.
+  - **Drop-down Lists:** the **Reasons for going inactive** (admins in Customers & billing), the **To-do Categories**
+    (To-dos managers: add, rename, which renames it on every to-do, and remove, which leaves its to-dos with no
+    category) and, for the owner, every drop-down menu with choices you can change: lists you keep (job titles,
+    departments, contact types, **How They Heard About Us**, document categories, asset types, spray mix measurements)
+    and the wording of the fixed choices (role, employee status, pay type and the rest). Renaming a choice in a list
+    you keep changes it everywhere it's used (renaming a source changes it on every customer who has it). The layout
+    editor's **Edit drop-down menus** still shows just the page you're on.
   - **Tags** (admins in Customers & billing): the one tag list for customers, properties and work orders.
   - **Map Codes** (Customers & billing managers): your service area, drawn as outlines (see **Map Codes**).
   - **Custom Fields** (admins): your own fields (see **Custom Fields**).
@@ -774,7 +777,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       customer's cell phone and beside each contact is an **Agreed to texts** switch (see *Texts and the people on an
       account* below), and a contact with a cell phone has a **Text** button that opens their conversation (kept with
       the customer's texts). **Show more** adds
-      customer #, other phone, county, how they heard about us, customer since, tax exempt and discount (Show more or
+      customer #, other phone, county, how they heard about us (suggested from your list under Settings → Lists & Fields →
+      Drop-down Lists, or type another), customer since, tax exempt and discount (Show more or
       Show less stays as you last left it, on every customer's page, on that browser). Like the Property Info box,
       **Edit details** turns these into boxes to type in right there, custom fields and other contacts included (**Add a
       contact**, **Remove**, tick **Copy on invoices**); **Save details** saves
@@ -4096,8 +4100,8 @@ Operations menu, the to-do button in the top bar, **+ New → To-do**, or the **
   and the budgeted hours for each day. Each one shows its category, ↻ for a series, **working** while someone's
   timer runs, and 📎 / 💬 counts of photos and notes. Filters: **Show** (To do or Done), **For** (managers:
   everyone, me, nobody assigned, or one person), **Through** (the next 2 weeks, month, 3 months or everything),
-  **Category** and **Search**. Managers can rename or remove categories and off-seasons under **Categories and
-  off-seasons** at the bottom. Removing a category keeps its to-dos.
+  **Category** and **Search**. Managers remove off-seasons under **Off-seasons** at the bottom, and keep the to-do
+  categories (add, rename, remove) under Settings → Lists & Fields → **Drop-down Lists**. Removing a category keeps its to-dos.
 - **Ticking off:** tick the box by a to-do (here, in the top bar's list, or on the phone). Untick it to undo.
   Done ones move to **Show: Done**, with who did it and when.
 - **The to-do sheet** (Homeworks' "Work Order" view of a to-do): **Open to-do sheet** on a to-do, or click one in
