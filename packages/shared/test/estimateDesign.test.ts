@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_ESTIMATE_LAYOUT, cleanEstimateDesign, designAccent, designHas, estimateDesignSchema, estimateStarters, layoutToDesign, newBlock, renderDesign, standardEstimateDesign,
+  DEFAULT_ESTIMATE_LAYOUT, cleanEstimateDesign, clearOnPhone, designAccent, designHas, estimateDesignSchema, estimateStarters, hasPhoneSettings, layoutToDesign, newBlock, newEstimateBlock,
+  phoneDesign, renderDesign, setOnPhone, standardEstimateDesign,
 } from "../src";
 
 const company = { logoUrl: "https://crew.example.test/api/public/company/0a0a0a0a-0000-4000-8000-000000000000/logo", name: "Acme Lawn", phone: "(405) 555-0100", email: "office@acme.test", color: "#204080" };
@@ -45,5 +46,50 @@ describe("estimate designs", () => {
   it("an email made from a design leaves the estimate's blocks out", () => {
     const html = renderDesign(standardEstimateDesign());
     expect(html).not.toContain("est_");
+  });
+});
+
+describe("phone-only settings (an estimate layout's Mobile view)", () => {
+  const block = () => newEstimateBlock("est_header", { titleSize: 26, align: "left", hideOn: "" });
+
+  it("a change on the Mobile view is kept for phones, and one set back to the computer's is dropped", () => {
+    let b = setOnPhone(block(), { titleSize: 18, align: "center" });
+    expect(b.p).toMatchObject({ titleSize: 26, align: "left" });
+    expect(b.m).toEqual({ titleSize: 18, align: "center" });
+    // Settings that already say which screen they're for stay one setting.
+    b = setOnPhone(b, { hideOn: "mobile" });
+    expect(b.p.hideOn).toBe("mobile");
+    expect(b.m).not.toHaveProperty("hideOn");
+    // The same as the computer's: no longer a phone setting.
+    b = setOnPhone(b, { align: "left" });
+    expect(b.m).toEqual({ titleSize: 18 });
+    expect(clearOnPhone(b, ["titleSize"]).m).toBeUndefined();
+  });
+
+  it("a phone shows the computer's settings with the phone's over them, everywhere in the design", () => {
+    const d = standardEstimateDesign();
+    expect(hasPhoneSettings(d)).toBe(false);
+    const b = d.rows[0].columns[0].blocks[0];
+    d.rows[0].columns[0].blocks[0] = setOnPhone(b, { padLeft: 4 });
+    d.rows[0].columns[0] = setOnPhone(d.rows[0].columns[0], { padRight: 2 });
+    const withPhone = setOnPhone(d, { bg: "#eeeeee" });
+    expect(hasPhoneSettings(withPhone)).toBe(true);
+    const phone = phoneDesign(withPhone);
+    expect(phone.p.bg).toBe("#eeeeee");
+    expect(phone.rows[0].columns[0].p.padRight).toBe(2);
+    expect(phone.rows[0].columns[0].blocks[0].p.padLeft).toBe(4);
+    expect(hasPhoneSettings(phone)).toBe(false);
+    // The computer's design is untouched.
+    expect(withPhone.rows[0].columns[0].blocks[0].p.padLeft).toBe(b.p.padLeft);
+  });
+
+  it("a saved layout keeps its phone settings, without ones that already say which screen they're for", () => {
+    const d = standardEstimateDesign();
+    d.rows[0].columns[0].blocks[0] = { ...d.rows[0].columns[0].blocks[0], m: { titleSize: 18, hideOn: "mobile" } };
+    d.rows[0] = { ...d.rows[0], m: { stack: false } };
+    const saved = estimateDesignSchema.parse(JSON.parse(JSON.stringify(d)));
+    expect(saved.rows[0].columns[0].blocks[0].m).toEqual({ titleSize: 18 });
+    expect(saved.rows[0].m).toBeUndefined();
+    expect(cleanEstimateDesign(saved, null).rows[0].columns[0].blocks[0].m).toEqual({ titleSize: 18 });
   });
 });

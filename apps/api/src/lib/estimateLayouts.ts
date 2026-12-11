@@ -1,7 +1,7 @@
 import { and, eq, inArray, or } from "drizzle-orm";
 import {
-  ESTIMATE_WORD_KEYS, cleanEstimateDesign, fillTags, isDocBlock, renderDesignBlock, standardEstimateDesign, withSavedRows,
-  type Block, type EmailDesign, type TemplateVars,
+  ESTIMATE_WORD_KEYS, cleanEstimateDesign, fillTags, isDocBlock, phoneDesign, renderDesignBlock, standardEstimateDesign, withSavedRows,
+  type Block, type EmailDesign, type Props, type TemplateVars,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, emailImages, estimateLayouts } from "../db/schema";
@@ -44,14 +44,13 @@ export function cleanDocText(html: string, single: boolean) {
   const clean = cleanBlockText(html);
   return single ? clean.replace(/<\/p>\s*<p[^>]*>/g, "<br>").replace(/<\/?p[^>]*>/g, "").trim() : clean;
 }
-const docWords = (b: Block, fill: (v: string, html: boolean) => string): Block => ({
-  ...b,
-  p: {
-    ...b.p,
-    ...Object.fromEntries(Object.entries(RICH).filter(([k]) => typeof b.p[k] === "string").map(([k, single]) => [k, fill(cleanDocText(b.p[k] as string, single), true)])),
-    ...Object.fromEntries(PLAIN.filter((k) => typeof b.p[k] === "string").map((k) => [k, fill((b.p[k] as string).replace(/<[^>]*>/g, "").slice(0, 300), false)])),
-  },
+const wordsOf = (p: Props, fill: (v: string, html: boolean) => string): Props => ({
+  ...p,
+  ...Object.fromEntries(Object.entries(RICH).filter(([k]) => typeof p[k] === "string").map(([k, single]) => [k, fill(cleanDocText(p[k] as string, single), true)])),
+  ...Object.fromEntries(PLAIN.filter((k) => typeof p[k] === "string").map((k) => [k, fill((p[k] as string).replace(/<[^>]*>/g, "").slice(0, 300), false)])),
 });
+/** An estimate block's words cleaned and filled in, its phone-only words (the layout's Mobile view) too. */
+const docWords = (b: Block, fill: (v: string, html: boolean) => string): Block => ({ ...b, p: wordsOf(b.p, fill), ...(b.m ? { m: wordsOf(b.m, fill) } : {}) });
 /** A design as it's saved: every block's words cleaned (no scripts, no outside styles). */
 export const cleanEstimateDesignForSave = (d: EmailDesign): EmailDesign => {
   const c = cleanDesign(d);
@@ -94,19 +93,27 @@ export const estimateVars = (e: { companyId: string; id: string; customerId: str
  */
 export function shownDesign(d: EmailDesign, vars: TemplateVars) {
   const width = Math.min(900, Math.max(320, typeof d.p.width === "number" ? d.p.width : 680));
+  // On a phone the columns are one under another, a phone's width wide.
+  const phoneD = phoneDesign(d), PHONE = 360;
+  const designPhone = !!(d.m && Object.keys(d.m).length);
   return {
     ...d,
-    rows: d.rows.map((r) => {
+    rows: d.rows.map((r, ri) => {
       const total = r.columns.reduce((s, c) => s + c.span, 0) || 12;
       return {
         ...r,
-        columns: r.columns.map((c) => {
+        columns: r.columns.map((c, ci) => {
           const inner = Math.round(width * c.span / total) - (Number(c.p.padLeft) || 0) - (Number(c.p.padRight) || 0);
+          const pc = phoneD.rows[ri].columns[ci];
+          const innerPhone = PHONE - (Number(pc.p.padLeft) || 0) - (Number(pc.p.padRight) || 0);
           return {
             ...c,
-            blocks: c.blocks.map((b): Block & { html?: string } => (isDocBlock(b.type)
-              ? docWords(b, (v, html) => fillTags(v, vars, { html }))
-              : { id: b.id, type: b.type, p: { hideOn: b.p.hideOn ?? "" }, html: fillTags(renderDesignBlock(b, d, inner), vars, { html: true }) })),
+            blocks: c.blocks.map((b, bi): Block & { html?: string; htmlPhone?: string } => {
+              if (isDocBlock(b.type)) return docWords(b, (v, html) => fillTags(v, vars, { html }));
+              const html = fillTags(renderDesignBlock(b, d, inner), vars, { html: true });
+              const phone = designPhone || !!(b.m && Object.keys(b.m).length) || !!(c.m && Object.keys(c.m).length);
+              return { id: b.id, type: b.type, p: { hideOn: b.p.hideOn ?? "" }, html, ...(phone ? { htmlPhone: fillTags(renderDesignBlock(pc.blocks[bi], phoneD, innerPhone), vars, { html: true }) } : {}) };
+            }),
           };
         }),
       };

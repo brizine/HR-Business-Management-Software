@@ -345,4 +345,40 @@ describe("estimate layouts", () => {
     expect((await call("PUT", `/estimate-layouts/${est}/default`, "office", { for: "nonsense", on: true })).status).toBe(400);
     for (const id of [est, offerEmail, offerText]) await call("DELETE", `/estimate-layouts/${id}`, "office");
   });
+  it("a layout's phone-only settings (its Mobile view) are kept, cleaned, filled in for the page, and left off the PDF", async () => {
+    const d = design({ para: "<p>Computer words</p>", blocks: [newEstimateBlock("est_header", { title: "COMPUTER TITLE" }), newEstimateBlock("est_program"), newEstimateBlock("est_accept")] });
+    d.rows[0].columns[0].blocks[0].m = { html: "<p>Phone words for {{CUSTOMER_FIRST_NAME}}</p><script>alert(1)</script>" };
+    d.rows[1].columns[0].blocks[0].m = { title: "PHONE TITLE {{CUSTOMER_FIRST_NAME}}", titleSize: 18, hideOn: "mobile" };
+    d.rows[1].columns[0].m = { padLeft: 4 };
+    const saved = await call("POST", "/estimate-layouts", "office", { name: "Phone look", design: d });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const sd = saved.body.design;
+    // Saved: the phone words cleaned like the computer's; a screen setting isn't a phone setting.
+    expect(sd.rows[0].columns[0].blocks[0].m.html).toContain("Phone words");
+    expect(sd.rows[0].columns[0].blocks[0].m.html).not.toContain("script");
+    expect(sd.rows[1].columns[0].blocks[0].m).toEqual({ title: "PHONE TITLE {{CUSTOMER_FIRST_NAME}}", titleSize: 18 });
+    expect(sd.rows[1].columns[0].m).toEqual({ padLeft: 4 });
+    // The customer's page: the phone settings come with it, filled in; the builder's block has its phone HTML.
+    const e = await call("POST", "/estimates", "office", { customerId: ID.amy, propertyId: ID.amyProp, title: "Phones", lines: [{ description: "Fertilizer", quantity: 1, unitPriceCents: 6000 }], layoutId: saved.body.id });
+    expect(e.status, JSON.stringify(e.body)).toBe(200);
+    expect((await call("POST", `/estimates/${e.body.id}/send`, "office", { via: ["email"] })).status).toBe(200);
+    const token = await tokenOf(e.body.id);
+    const shown = (await call("GET", `/public/estimates/${token}`, null)).body.design;
+    const para = shown.rows[0].columns[0].blocks[0];
+    expect(para.html).toContain("Computer words");
+    expect(para.htmlPhone).toContain("Phone words for Amy");
+    expect(para.htmlPhone).not.toContain("script");
+    const header = shown.rows[1].columns[0].blocks.find((b: any) => b.type === "est_header");
+    expect(header.p.title).toContain("COMPUTER TITLE");
+    expect(header.m).toMatchObject({ title: "PHONE TITLE Amy", titleSize: 18 });
+    expect(shown.rows[1].columns[0].m).toEqual({ padLeft: 4 });
+    // The PDF follows the computer's.
+    const words = pdfText((await call("GET", `/public/estimates/${token}/pdf`, null)).raw);
+    expect(words).toContain("COMPUTER TITLE");
+    expect(words).not.toContain("PHONE TITLE");
+    // A layout without phone settings sends no phone HTML.
+    const plain = await call("POST", "/estimate-layouts", "office", { name: "No phone", design: design() });
+    expect(JSON.stringify(plain.body.design)).not.toContain('"m":');
+    for (const id of [saved.body.id, plain.body.id]) await call("DELETE", `/estimate-layouts/${id}`, "office");
+  });
 });

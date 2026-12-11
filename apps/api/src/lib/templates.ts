@@ -3,7 +3,7 @@ import sanitizeHtml from "sanitize-html";
 import {
   DESIGN_CSS, EMPTY_TEMPLATE_DEFAULTS, arrivalWindowText, eventKey, estimateDiscountOf, estimatePrices, prepaySavingsText, MESSAGE_KINDS, PAYMENT_METHOD_LABELS, SYSTEM_TEMPLATES, beeToDesign, customerName, designHasContent, fillTags, formatAddress, formatMoney, formatPhone,
   FIELD_TAG_TARGETS, customFieldTags, formatCustomValue, htmlToDesign, htmlToText, isDesignedBody, propertyFieldValues, renderDesign, unknownTagsWith, usedTags, withSavedRows,
-  type CustomValues, type EmailDesign, type FieldTag, type MessageKind, type PaymentMethod, type Row, type SavedRow, type TemplateDefaults, type TemplateVars,
+  type Block, type CustomValues, type EmailDesign, type FieldTag, type MessageKind, type PaymentMethod, type Props, type Row, type SavedRow, type TemplateDefaults, type TemplateVars,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { assets, companies, customFields, customerNotes, customers, emailSavedRows, employees, estimateLines, estimates, invoicePayments, serviceTypes, invoices, properties, propertyAssignments, templates, todos, visitAssignees, visits, workOrders } from "../db/schema";
@@ -66,11 +66,13 @@ function cleanRawHtml(html: string): string {
 }
 /** A design as saved: every block's words cleaned (the settings are read safely when it's turned into an email). */
 export function cleanDesign(d: EmailDesign): EmailDesign {
+  // A block's words, and its phone-only words (an estimate layout's Mobile view) the same way.
+  const words = (b: Block, p: Props): Props => (typeof p.html === "string"
+    ? { ...p, html: b.type === "html" ? cleanRawHtml(p.html) : b.type === "title" ? cleanBlockText(p.html).replace(/<\/?(p|ul|ol|li)[^>]*>/g, " ").trim() : cleanBlockText(p.html) }
+    : p);
   return {
     ...d,
-    rows: d.rows.map((r) => ({ ...r, columns: r.columns.map((c) => ({ ...c, blocks: c.blocks.map((b) => (typeof b.p.html === "string"
-      ? { ...b, p: { ...b.p, html: b.type === "html" ? cleanRawHtml(b.p.html) : b.type === "title" ? cleanBlockText(b.p.html).replace(/<\/?(p|ul|ol|li)[^>]*>/g, " ").trim() : cleanBlockText(b.p.html) } }
-      : b)) })) })),
+    rows: d.rows.map((r) => ({ ...r, columns: r.columns.map((c) => ({ ...c, blocks: c.blocks.map((b) => ({ ...b, p: words(b, b.p), ...(b.m ? { m: words(b, b.m) } : {}) })) })) })),
   };
 }
 /** What a template is saved as when it was made in the builder: the cleaned design, and the email HTML made from it. */

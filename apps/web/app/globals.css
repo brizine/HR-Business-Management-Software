@@ -2723,6 +2723,13 @@ input.eb-text { height: 32px; border: 1px solid #ccc; border-radius: 3px; backgr
 .eb-modes .eb-seg { box-shadow: 0 1px 3px rgba(0, 0, 0, .25); border-radius: 3px; }
 .eb-page { flex: 1 0 auto; width: 100%; margin: 0 auto; padding-bottom: 60px; }
 .eb-page.mobile { box-shadow: 0 0 0 1px #ddd; }
+/* An estimate layout's Mobile view: what it does, the settings with a phone value, and the blocks that have some. */
+.eb-phone-banner { align-self: center; margin: 22px auto 10px; max-width: 360px; padding: 8px 12px; border-radius: 4px; background: #eef4ff; border: 1px solid #c9d8f5; color: #29406b; font-size: 12px; line-height: 1.45; text-align: center; }
+.eb-phone-own { position: relative; box-shadow: inset 3px 0 0 #3b6fd8; background: #f6f9ff; }
+.eb-phone-own > .eb-field { border-bottom: 0; }
+.eb-phone-mark { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 20px 10px; border-bottom: 1px solid #e3e3e3; font-size: 11px; color: #3b6fd8; font-weight: 600; }
+.eb-phone-mark button { border: 0; background: transparent; color: #3b6fd8; text-decoration: underline; cursor: pointer; font-size: 11px; padding: 0; }
+.eb-block.phone-own { outline: 1px dashed #3b6fd8; outline-offset: -1px; }
 .eb-history { position: sticky; bottom: 10px; align-self: flex-end; display: flex; gap: 4px; z-index: 6; height: 0; transform: translateY(-34px); }
 .eb-history button { width: 32px; height: 28px; border: 1px solid #ccc; border-radius: 3px; background: #fff; color: #333; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); padding: 0; }
 .eb-history button:disabled { color: #bbb; cursor: default; }

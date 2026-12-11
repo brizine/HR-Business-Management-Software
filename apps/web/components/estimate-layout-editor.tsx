@@ -156,6 +156,8 @@ export function EstimateLayoutEditor({ initial, name: initialName, busy, error, 
     hide: ESTIMATE_HIDDEN_BLOCKS,
     settings: SETTINGS,
     views: [{ key: "pdf", title: "PDF", icon: "", render: (d) => <PdfPreview design={d} offer={offer} /> }],
+    // The Mobile view changes phones only; the PDF follows the Desktop view.
+    phoneSettings: true,
   };
   return (
     <div className="stack">

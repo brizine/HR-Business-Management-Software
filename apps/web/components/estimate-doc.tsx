@@ -1,7 +1,7 @@
 "use client";
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  EMAIL_FONTS, ESTIMATE_WORD_KEYS, SAMPLE_TEMPLATE_VARS, blockAlign, estimateWord, bundleDiscountLabel, depositCents, designAccent, estimateDiscountLabel, estimateTotals, fillTags, formatMoney, formatTaxRate, isDocBlock, prepayDiscountCents, standardEstimateDesign, visitsText,
+  EMAIL_FONTS, ESTIMATE_WORD_KEYS, SAMPLE_TEMPLATE_VARS, blockAlign, estimateWord, bundleDiscountLabel, depositCents, designAccent, estimateDiscountLabel, estimateTotals, fillTags, formatMoney, formatTaxRate, isDocBlock, phoneDesign, prepayDiscountCents, standardEstimateDesign, visitsText,
   type Block, type DepositRule, type EmailDesign, type Props,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -16,8 +16,11 @@ export type EstimateLine = {
   /** A package round: roughly when it's done ("Feb to Mar"). */
   timing?: string | null;
 };
-/** A block as the server sends it: the email builder's come with their HTML already made and filled in. */
-export type ShownBlock = Block & { html?: string };
+/**
+ * A block as the server sends it: the email builder's come with their HTML already made and filled in (and, when the
+ * layout's Mobile view changed them, their phone HTML too).
+ */
+export type ShownBlock = Block & { html?: string; htmlPhone?: string };
 export type ShownDesign = Omit<EmailDesign, "rows"> & { rows: (Omit<EmailDesign["rows"][number], "columns"> & { columns: (Omit<EmailDesign["rows"][number]["columns"][number], "blocks"> & { blocks: ShownBlock[] })[] })[] };
 export type EstimateData = {
   /** A card on file is needed before service starts (and they have none yet). */
@@ -399,6 +402,20 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
 /* ───────────── The design ───────────── */
 
 /** A block made by the email builder, as it will look, kept apart from this page's own styles in its own shadow tree. */
+/** Whether the page is on a phone-sized screen (620 pixels wide or less), kept up to date as it turns or resizes. */
+function usePhoneScreen() {
+  const query = "(max-width: 620px)";
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const q = window.matchMedia(query);
+    const on = () => setPhone(q.matches);
+    on();
+    q.addEventListener("change", on);
+    return () => q.removeEventListener("change", on);
+  }, []);
+  return phone;
+}
+
 function ShownHtml({ html }: { html: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -414,7 +431,10 @@ function ShownHtml({ html }: { html: string }) {
  * A design drawn as a page: rows (their color the full width) of columns (side by side, one under another on a
  * phone when the row says), holding blocks. `doc` draws the estimate's own blocks.
  */
-export function DesignView({ design, doc }: { design: ShownDesign; doc: (b: ShownBlock) => ReactNode }) {
+export function DesignView({ design: own, doc }: { design: ShownDesign; doc: (b: ShownBlock) => ReactNode }) {
+  // On a phone, the settings changed on the layout's Mobile view are used (the same breakpoint as the page's styles).
+  const phone = usePhoneScreen();
+  const design = useMemo(() => (phone ? phoneDesign(own) : own), [phone, own]);
   const width = Math.min(900, Math.max(320, n(design.p.width, 680)));
   const left = design.p.align === "left";
   const hide = (p: Props) => (p.hideOn === "mobile" ? " est-hide-m" : p.hideOn === "desktop" ? " est-hide-d" : "");
@@ -436,7 +456,7 @@ export function DesignView({ design, doc }: { design: ShownDesign; doc: (b: Show
                   <div key={c.id} className="est-dcol" style={{ flex: `${c.span} 1 0`, background: colr(c.p.bg, "transparent"), padding: padOf(c.p), border: cb ? `${cb}px ${s(c.p.borderStyle, "solid")} ${colr(c.p.borderColor, "transparent")}` : undefined }}>
                     {c.blocks.map((b) => (isDocBlock(b.type)
                       ? <div key={b.id} className={`est-dblock${hide(b.p)}`} style={{ padding: padOf(b.p) }}>{doc(b)}</div>
-                      : b.html ? <ShownHtml key={b.id} html={b.html} /> : null))}
+                      : b.html ? <ShownHtml key={b.id} html={phone && b.htmlPhone ? b.htmlPhone : b.html} /> : null))}
                   </div>
                 );
               })}

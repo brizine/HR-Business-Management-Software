@@ -71,10 +71,50 @@ export const SOCIAL_NETWORKS: Record<string, { label: string; color: string; mar
 
 export type Props = Record<string, string | number | boolean>;
 export type Item = Record<string, string>;
-export type Block = { id: string; type: BlockType | DocBlockType; p: Props; items?: Item[]; cells?: string[][] };
-export type Column = { id: string; span: number; p: Props; blocks: Block[] };
-export type Row = { id: string; p: Props; columns: Column[] };
-export type EmailDesign = { v: 1; p: Props; rows: Row[] };
+/**
+ * `m`: settings for phones only (an estimate layout's Mobile view), over `p` on a phone's screen. Left out, a phone
+ * shows the same settings as a computer.
+ */
+export type Block = { id: string; type: BlockType | DocBlockType; p: Props; m?: Props; items?: Item[]; cells?: string[][] };
+export type Column = { id: string; span: number; p: Props; m?: Props; blocks: Block[] };
+export type Row = { id: string; p: Props; m?: Props; columns: Column[] };
+export type EmailDesign = { v: 1; p: Props; m?: Props; rows: Row[] };
+
+/** Settings that already say which screen they're for (Hide on, Stack on mobile…): one copy serves both. */
+export const SCREEN_KEYS: readonly string[] = ["hideOn", "stack", "fullMobile"];
+/** Settings as a phone shows them: the computer's, with the phone's own over them. */
+export const onPhone = (p: Props, m?: Props): Props => (m && Object.keys(m).length ? { ...p, ...m } : p);
+/** Whether anything in the design has phone-only settings. */
+export const hasPhoneSettings = (d: EmailDesign) =>
+  !!(d.m && Object.keys(d.m).length) || d.rows.some((r) => !!(r.m && Object.keys(r.m).length) || r.columns.some((c) => !!(c.m && Object.keys(c.m).length) || c.blocks.some((b) => !!(b.m && Object.keys(b.m).length))));
+/** The design as a phone shows it: every part's phone settings applied, and none left over. */
+export function phoneDesign<D extends EmailDesign>(d: D): D {
+  const strip = <T extends { p: Props; m?: Props }>(x: T): T => { const { m, ...rest } = x; return { ...rest, p: onPhone(x.p, m) } as T; };
+  return {
+    ...strip(d),
+    rows: d.rows.map((r) => ({ ...strip(r), columns: r.columns.map((c) => ({ ...strip(c), blocks: c.blocks.map(strip) })) })),
+  } as D;
+}
+/**
+ * A change made on the phone's view, kept apart from the computer's: written to `m`, except settings that already
+ * say which screen they're for (written to `p`). A phone setting set back to the computer's is dropped.
+ */
+export function setOnPhone<T extends { p: Props; m?: Props }>(x: T, patch: Props): T {
+  const p = { ...x.p }, m = { ...(x.m ?? {}) };
+  for (const [k, v] of Object.entries(patch)) {
+    if (SCREEN_KEYS.includes(k)) p[k] = v;
+    else if (x.p[k] === v) delete m[k];
+    else m[k] = v;
+  }
+  return { ...x, p, m: Object.keys(m).length ? m : undefined };
+}
+/** Phone settings put back to the computer's. */
+export function clearOnPhone<T extends { p: Props; m?: Props }>(x: T, keys: string[]): T {
+  if (!x.m) return x;
+  const m = { ...x.m };
+  for (const k of keys) delete m[k];
+  return { ...x, m: Object.keys(m).length ? m : undefined };
+}
 
 /* ───────────── Saving ───────────── */
 

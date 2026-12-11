@@ -2039,6 +2039,13 @@ one, estimates use Crewdesk's standard look.
   Buttons**. Under **Content** are the usual ones: title, paragraph, list, image, button, table, divider, spacer,
   social, video, icons, menu and text. Drag any of them onto the page, into columns from the **Rows** tab, and
   click one to change it (colors, sizes, padding, headings, which prices show, hide on desktop or mobile).
+- **Desktop and Mobile views:** design on **Desktop** first: everything there shows on computers and phones, and on
+  the PDF. Then click **Mobile** (the phone button above the page): anything you change there (padding, sizes,
+  colors, alignment, words) is for phones only, and leaves Desktop and the PDF as they are. A setting changed for
+  phones is marked **Phones only** with **Use the computer's** to put it back, and a block with phone settings has a
+  dashed outline on the Mobile view. Blocks and rows are added, moved and deleted on Desktop (so both screens have
+  the same blocks); to leave one off phones use its **Hide on: Mobile**. It's all one layout, saved once: a customer
+  opening the estimate on a phone (620 pixels wide or less) sees the phone settings, anyone else the Desktop ones.
 - **Changing any words:** every estimate block has its fixed words in boxes under **Wording** (Accept Buttons also
   has **After a Button Is Pressed** and **On the PDF**): the header's "Estimate 1001 for …" line and the PDF's
   "ESTIMATE", "Prepared for" and number labels; the offer box's "Prepay now" and "Pay as we go"; the Program and

@@ -1,7 +1,8 @@
 "use client";
-import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import {
-  BLOCK_LABELS, BLOCK_TYPES, COLUMN_DEFAULTS, EMAIL_FONTS, ROW_LAYOUTS, SOCIAL_NETWORKS, TEMPLATE_TAGS, designId, fontStackOf, isDocBlock, linkedRow, newBlock, newRow, renderDesignBlock, unlinkRow,
+  BLOCK_LABELS, BLOCK_TYPES, COLUMN_DEFAULTS, EMAIL_FONTS, ROW_LAYOUTS, SOCIAL_NETWORKS, TEMPLATE_TAGS, clearOnPhone, designId, fontStackOf, isDocBlock, linkedRow, newBlock, newRow, onPhone,
+  phoneDesign, renderDesignBlock, setOnPhone, unlinkRow,
   type Block, type BlockType, type Column, type DocBlockType, type EmailDesign, type Item, type Props, type Row, type SavedRow,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -191,13 +192,17 @@ function ImageField({ value, onChange, label }: { value: string; onChange: (v: s
   );
 }
 
-function Fields({ fields, p, set, block, setBlock }: { fields: Field[]; p: Props; set: (patch: Props) => void; block?: Block; setBlock?: (b: Block) => void }) {
+/** The settings a field changes (its marker on the Mobile view covers them all). */
+const keysOf = (f: Field): string[] =>
+  f.t === "section" || f.t === "items" || f.t === "cells" ? [] : f.t === "padding" ? ["Top", "Right", "Bottom", "Left"].map((side) => `${f.prefix}${side}`) : f.t === "border" ? ["borderStyle", "borderWidth", "borderColor"] : [f.k];
+/** On an estimate layout's Mobile view: the thing's phone-only settings, and putting some back to the computer's. */
+type PhoneEdit = { own: Props; reset: (keys: string[]) => void };
+
+function Fields({ fields, p, set, block, setBlock, phone }: { fields: Field[]; p: Props; set: (patch: Props) => void; block?: Block; setBlock?: (b: Block) => void; phone?: PhoneEdit }) {
   const kitSays = useContext(KitContext);
   const fieldTags = useFieldTags();
   const [more, setMore] = useState<Record<string, boolean>>({});
-  return (
-    <>
-      {fields.map((f, i) => {
+  const one = (f: Field, i: number): ReactNode => {
         if (f.t === "section") return <div key={i} className="eb-section">{f.label}</div>;
         if (f.t === "num") return f.when && !f.when(p) ? null : <div key={i} className="eb-field"><span>{f.label}{f.unit ? ` (${f.unit})` : ""}</span><Stepper label={f.label} value={n(p[f.k], f.min)} min={f.min} max={f.max} step={f.step} onChange={(v) => set({ [f.k]: v })} /></div>;
         if (f.t === "select") return <div key={i} className="eb-field"><span>{f.label}</span><select aria-label={f.label} value={s(p[f.k], f.options[0][0])} onChange={(e) => set({ [f.k]: e.target.value })}>{f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>;
@@ -250,6 +255,21 @@ function Fields({ fields, p, set, block, setBlock }: { fields: Field[]; p: Props
         if (f.t === "items" && block && setBlock) return <ItemsField key={i} kind={f.kind} block={block} setBlock={setBlock} />;
         if (f.t === "cells" && block && setBlock) return <CellsField key={i} block={block} setBlock={setBlock} />;
         return null;
+  };
+  return (
+    <>
+      {fields.map((f, i) => {
+        const el = one(f, i);
+        if (!phone || !el) return el;
+        // On the Mobile view: lists and tables are the same on both screens; a setting with a phone value says so.
+        if (f.t === "items" || f.t === "cells") return <div key={i} className="eb-field col"><small>Change this on the Desktop view: phones show the same.</small></div>;
+        const own = keysOf(f).filter((k) => k in phone.own);
+        return own.length ? (
+          <div key={i} className="eb-phone-own">
+            {el}
+            <div className="eb-phone-mark"><span>Phones only</span><button type="button" onClick={() => phone.reset(own)}>Use the computer&apos;s</button></div>
+          </div>
+        ) : el;
       })}
     </>
   );
@@ -464,6 +484,11 @@ export type BuilderKit = {
   fonts?: [string, string, string?][];
   /** What a block's "no typeface of its own" choice is called here (an email's is "Global font"). */
   globalFont?: string;
+  /**
+   * The Mobile view changes phones only (an estimate layout, shown on a page): settings changed there are kept for
+   * phones, over the Desktop ones. Blocks are added, moved and deleted on Desktop.
+   */
+  phoneSettings?: boolean;
 };
 
 export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, saved, oneRow, kit }: {
@@ -485,6 +510,11 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
   const [sel, setSel] = useState<Sel>(null);
   const [mode, setMode] = useState("d");
   const mobile = mode === "m";
+  /** The Mobile view changes phones only (see BuilderKit.phoneSettings): the stage shows the phone's settings. */
+  const phoneEdit = mobile && !!kit?.phoneSettings;
+  const shown = useMemo(() => (phoneEdit ? phoneDesign(value) : value), [phoneEdit, value]);
+  /** Blocks with phone-only settings (marked on the Mobile view). */
+  const phoneOwn = useMemo(() => new Set(value.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks.filter((b) => b.m && Object.keys(b.m).length).map((b) => b.id)))), [value]);
   const view = kit?.views?.find((v) => v.key === mode);
   const kitBlock = (t: string) => kit?.blocks.find((k) => k.type === t);
   const labelOf = (t: Block["type"]) => (isDocBlock(t) ? kitBlock(t)?.label ?? t : BLOCK_LABELS[t]);
@@ -512,6 +542,7 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
 
   /** Adds a block where it makes sense: after the picked block, in the picked row, or at the end. */
   const addBlock = (type: BlockType | DocBlockType) => {
+    if (phoneEdit) return;
     // A block there's only one of (an estimate's program): picked instead of added again.
     if (kitBlock(type)?.once && has(type)) { const at = value.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).find((b) => b.type === type); if (at) setSel({ kind: "block", id: at.id }); return; }
     const b = make(type);
@@ -521,22 +552,23 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
     apply(at ? putBlock(value, at.colId, at.index, b) : { ...value, rows: [newRow([12], [b])] });
     setSel({ kind: "block", id: b.id });
   };
-  const addSaved = (sr: SavedRow, index = value.rows.length) => { const r = linkedRow(sr); apply({ ...value, rows: [...value.rows.slice(0, index), r, ...value.rows.slice(index)] }); setSel({ kind: "row", id: r.id }); };
+  const addSaved = (sr: SavedRow, index = value.rows.length) => { if (phoneEdit) return; const r = linkedRow(sr); apply({ ...value, rows: [...value.rows.slice(0, index), r, ...value.rows.slice(index)] }); setSel({ kind: "row", id: r.id }); };
   /** Keeps the picked row by name, and ties this copy to it. */
   const saveRow = (r: Row) => {
     const name = (naming ?? "").trim();
     if (!name || !saved) return;
     void saving.run(async () => { const sr = await saved.onSave(unlinkRow(r), name); setNaming(null); apply(patchRow(value, r.id, () => ({ ...linkedRow(sr), id: r.id }))); setSel({ kind: "row", id: r.id }); });
   };
-  const addRow = (spans: number[], index = value.rows.length) => { const r = newRow(spans); apply({ ...value, rows: [...value.rows.slice(0, index), r, ...value.rows.slice(index)] }); setSel({ kind: "row", id: r.id }); };
-  const removeSel = () => { if (!sel || (oneRow && sel.kind === "row")) return; apply(sel.kind === "block" ? dropBlock(value, sel.id) : { ...value, rows: value.rows.filter((r) => r.id !== sel.id) }); setSel(null); };
+  const addRow = (spans: number[], index = value.rows.length) => { if (phoneEdit) return; const r = newRow(spans); apply({ ...value, rows: [...value.rows.slice(0, index), r, ...value.rows.slice(index)] }); setSel({ kind: "row", id: r.id }); };
+  const removeSel = () => { if (!sel || phoneEdit || (oneRow && sel.kind === "row")) return; apply(sel.kind === "block" ? dropBlock(value, sel.id) : { ...value, rows: value.rows.filter((r) => r.id !== sel.id) }); setSel(null); };
   const duplicateSel = () => {
+    if (phoneEdit) return;
     if (picked) { const b = copyBlock(picked.block); apply(putBlock(value, picked.col.id, picked.index + 1, b)); setSel({ kind: "block", id: b.id }); }
     else if (pickedRow && !oneRow) { const r = copyRow(pickedRow); const i = value.rows.indexOf(pickedRow); apply({ ...value, rows: [...value.rows.slice(0, i + 1), r, ...value.rows.slice(i + 1)] }); setSel({ kind: "row", id: r.id }); }
   };
 
   /* Dragging */
-  const start = (d: Drag) => (e: DragEvent) => { drag.current = d; e.dataTransfer.effectAllowed = "copyMove"; e.dataTransfer.setData("text/plain", d.kind); e.stopPropagation(); };
+  const start = (d: Drag) => (e: DragEvent) => { if (phoneEdit) { e.preventDefault(); return; } drag.current = d; e.dataTransfer.effectAllowed = "copyMove"; e.dataTransfer.setData("text/plain", d.kind); e.stopPropagation(); };
   const end = () => { drag.current = null; setDrop(null); };
   const overColumn = (colId: string) => (e: DragEvent<HTMLDivElement>) => {
     const d = drag.current;
@@ -560,7 +592,7 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
     const d = drag.current, at = drop;
     e.preventDefault(); e.stopPropagation();
     end();
-    if (!d || !at) return;
+    if (!d || !at || phoneEdit) return;
     if ("colId" in at && (d.kind === "new" || d.kind === "block")) {
       if (d.kind === "new") { if (kitBlock(d.type)?.once && has(d.type)) return; const b = make(d.type); apply(putBlock(value, at.colId, at.index, b)); setSel({ kind: "block", id: b.id }); return; }
       const from = findBlock(value, d.id);
@@ -585,14 +617,14 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
     const isDoc = isDocBlock(b.type);
     const p = b.p;
     const pad = `${n(p.padTop, 0)}px ${n(p.padRight, 0)}px ${n(p.padBottom, 0)}px ${n(p.padLeft, 0)}px`;
-    const html = isText || isDoc ? "" : renderDesignBlock(b, value, colWidth);
+    const html = isText || isDoc ? "" : renderDesignBlock(b, shown, colWidth);
     const typo: CSSProperties = {
-      fontFamily: fontStackOf(p.font || value.p.font) || undefined, fontSize: n(p.size, 14), fontWeight: s(p.weight, "400") as never, color: s(p.color, "#000000"), lineHeight: n(p.lineHeight, 1.2),
+      fontFamily: fontStackOf(p.font || shown.p.font) || undefined, fontSize: n(p.size, 14), fontWeight: s(p.weight, "400") as never, color: s(p.color, "#000000"), lineHeight: n(p.lineHeight, 1.2),
       letterSpacing: n(p.letterSpacing, 0), textAlign: s(p.align, "left") as never, margin: 0, ["--gap" as never]: `${b.type === "paragraph" || b.type === "text" ? n(p.paraSpacing, 16) : 0}px`, ["--link" as never]: s(p.linkColor, "#0068a5"),
     };
     const dim = (mobile && p.hideOn === "mobile") || (!mobile && p.hideOn === "desktop");
     return (
-      <div key={b.id} data-block={b.id} data-type={b.type} className={`eb-block${on ? " on" : ""}${dim ? " dim" : ""}`}
+      <div key={b.id} data-block={b.id} data-type={b.type} className={`eb-block${on ? " on" : ""}${dim ? " dim" : ""}${phoneEdit && phoneOwn.has(b.id) ? " phone-own" : ""}`}
         onClick={(e) => { e.stopPropagation(); setSel({ kind: "block", id: b.id }); setTab("content"); }}
         // Words in the kit's own blocks: a click opens their box in the panel (and never presses a button in the sample).
         onClickCapture={isDoc ? (e) => {
@@ -602,16 +634,16 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
           setSel({ kind: "block", id: b.id }); setTab("content");
           setTimeout(() => focusWord(word), 60);
         } : undefined}>
-        {isDoc ? <div className="eb-doc" style={{ padding: pad }}>{kit?.render(b, value, colWidth - n(p.padLeft, 0) - n(p.padRight, 0))}</div>
+        {isDoc ? <div className="eb-doc" style={{ padding: pad }}>{kit?.render(b, shown, colWidth - n(p.padLeft, 0) - n(p.padRight, 0))}</div>
           : isText
           ? <div style={{ padding: pad }} onFocus={() => { setTyping(true); setSel({ kind: "block", id: b.id }); }} onBlur={() => setTyping(false)}>
-            <Editable tag={b.type === "title" ? s(p.level, "h1") : "div"} className="eb-text" style={typo} html={s(p.html)} singleLine={b.type === "title"} onCommit={(v) => apply(patchBlock(value, b.id, (x) => ({ ...x, p: { ...x.p, html: v } })))} />
+            <Editable tag={b.type === "title" ? s(p.level, "h1") : "div"} className="eb-text" style={typo} html={s(p.html)} singleLine={b.type === "title"} onCommit={(v) => apply(patchBlock(value, b.id, (x) => (phoneEdit ? setOnPhone(x, { html: v }) : { ...x, p: { ...x.p, html: v } })))} />
           </div>
           : html ? <Shown html={html} />
-            : b.type === "image" ? <ImageDrop onUrl={(url) => apply(patchBlock(value, b.id, (x) => ({ ...x, p: { ...x.p, src: url } })))} />
+            : b.type === "image" ? <ImageDrop onUrl={(url) => apply(patchBlock(value, b.id, (x) => (phoneEdit ? setOnPhone(x, { src: url }) : { ...x, p: { ...x.p, src: url } })))} />
               : <div className="eb-empty"><Glyph d={isDocBlock(b.type) ? kitBlock(b.type)?.icon ?? "" : TILE_ICONS[b.type]} /><strong>{labelOf(b.type)}</strong></div>}
-        {on && <span className="eb-handle" draggable onDragStart={start({ kind: "block", id: b.id })} onDragEnd={end} title="Drag to move" aria-label="Drag to move"><Glyph d={ICON.move} size={16} /></span>}
-        {on && <span className="eb-tools"><button type="button" title="Delete" aria-label="Delete block" onClick={(e) => { e.stopPropagation(); removeSel(); }}><Glyph d={ICON.trash} size={16} /></button><button type="button" title="Duplicate" aria-label="Duplicate block" onClick={(e) => { e.stopPropagation(); duplicateSel(); }}><Glyph d={ICON.copy} size={16} /></button></span>}
+        {on && !phoneEdit && <span className="eb-handle" draggable onDragStart={start({ kind: "block", id: b.id })} onDragEnd={end} title="Drag to move" aria-label="Drag to move"><Glyph d={ICON.move} size={16} /></span>}
+        {on && !phoneEdit && <span className="eb-tools"><button type="button" title="Delete" aria-label="Delete block" onClick={(e) => { e.stopPropagation(); removeSel(); }}><Glyph d={ICON.trash} size={16} /></button><button type="button" title="Duplicate" aria-label="Duplicate block" onClick={(e) => { e.stopPropagation(); duplicateSel(); }}><Glyph d={ICON.copy} size={16} /></button></span>}
         {on && isText && typing && <TextBar />}
         {on && <span className="eb-tag">{labelOf(b.type)}</span>}
       </div>
@@ -626,7 +658,7 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
     const tied = typeof r.p.saved === "string";
     return (
       <div key={r.id} data-row={r.id} className={`eb-row-wrap${on ? " on" : ""}${dim ? " dim" : ""}${tied ? " tied" : ""}`} style={{ background: s(r.p.bg, "transparent") }} onClick={(e) => { e.stopPropagation(); setSel({ kind: "row", id: r.id }); setTab("rows"); }}>
-        <div className="eb-row-box" style={{ width: stageWidth, maxWidth: "100%", margin: value.p.align === "left" ? "0" : "0 auto", background: s(r.p.contentBg, "transparent") === "transparent" ? s(value.p.contentBg, "transparent") : s(r.p.contentBg), border: bw ? `${bw}px ${s(r.p.borderStyle, "solid")} ${s(r.p.borderColor, "transparent")}` : undefined, borderRadius: n(r.p.radius, 0), flexDirection: stack ? "column" : "row", alignItems: r.p.valign === "middle" ? "center" : r.p.valign === "bottom" ? "flex-end" : "stretch" }}>
+        <div className="eb-row-box" style={{ width: stageWidth, maxWidth: "100%", margin: shown.p.align === "left" ? "0" : "0 auto", background: s(r.p.contentBg, "transparent") === "transparent" ? s(shown.p.contentBg, "transparent") : s(r.p.contentBg), border: bw ? `${bw}px ${s(r.p.borderStyle, "solid")} ${s(r.p.borderColor, "transparent")}` : undefined, borderRadius: n(r.p.radius, 0), flexDirection: stack ? "column" : "row", alignItems: r.p.valign === "middle" ? "center" : r.p.valign === "bottom" ? "flex-end" : "stretch" }}>
           {r.columns.map((c) => {
             const cw = Math.round((stack ? stageWidth : stageWidth * c.span / total)) - n(c.p.padLeft, 0) - n(c.p.padRight, 0);
             const cb = n(c.p.borderWidth, 0);
@@ -634,7 +666,7 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
               <div key={c.id} className="eb-col" data-col={c.id} onDragOver={tied ? undefined : overColumn(c.id)} onDrop={tied ? undefined : onDrop}
                 style={{ width: stack ? "100%" : `${c.span / total * 100}%`, background: s(c.p.bg, "transparent"), padding: `${n(c.p.padTop, 0)}px ${n(c.p.padRight, 0)}px ${n(c.p.padBottom, 0)}px ${n(c.p.padLeft, 0)}px`, border: cb ? `${cb}px ${s(c.p.borderStyle, "solid")} ${s(c.p.borderColor, "transparent")}` : undefined }}>
                 {/* A saved row is shown as it is; it's changed in one place (Edit saved row), not here. */}
-                {tied ? c.blocks.map((b) => <Shown key={b.id} html={renderDesignBlock(b, value, cw)} />)
+                {tied ? c.blocks.map((b) => <Shown key={b.id} html={renderDesignBlock(b, shown, cw)} />)
                   : c.blocks.map((b, i) => <div key={b.id} data-block={b.id} className="eb-slot">{drop && "colId" in drop && drop.colId === c.id && drop.index === i && line}{block(b, c, r, cw)}</div>)}
                 {c.blocks.length > 0 && drop && "colId" in drop && drop.colId === c.id && drop.index === c.blocks.length && line}
                 {/* An empty column keeps its drop area while something is dragged over it (swapping it out would lose the drop). */}
@@ -643,8 +675,8 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
             );
           })}
         </div>
-        <span className="eb-row-tag" draggable onDragStart={start({ kind: "moverow", id: r.id })} onDragEnd={end} title="Click to pick the row; drag to move it">{tied ? `Saved row: ${String(r.p.savedName ?? "")}` : "Row"}</span>
-        {on && !oneRow && <span className="eb-tools row"><button type="button" title="Delete" aria-label="Delete row" onClick={(e) => { e.stopPropagation(); removeSel(); }}><Glyph d={ICON.trash} size={16} /></button><button type="button" title="Duplicate" aria-label="Duplicate row" onClick={(e) => { e.stopPropagation(); duplicateSel(); }}><Glyph d={ICON.copy} size={16} /></button></span>}
+        <span className="eb-row-tag" draggable={!phoneEdit} onDragStart={start({ kind: "moverow", id: r.id })} onDragEnd={end} title="Click to pick the row; drag to move it">{tied ? `Saved row: ${String(r.p.savedName ?? "")}` : "Row"}</span>
+        {on && !oneRow && !phoneEdit && <span className="eb-tools row"><button type="button" title="Delete" aria-label="Delete row" onClick={(e) => { e.stopPropagation(); removeSel(); }}><Glyph d={ICON.trash} size={16} /></button><button type="button" title="Duplicate" aria-label="Duplicate row" onClick={(e) => { e.stopPropagation(); duplicateSel(); }}><Glyph d={ICON.copy} size={16} /></button></span>}
       </div>
     );
   };
@@ -653,18 +685,23 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
   const head = (title: string) => (
     <div className="eb-prop-head">
       <strong>{title}</strong>
-      <span>{!(oneRow && sel?.kind === "row") && <><button type="button" title="Delete" aria-label="Delete" onClick={removeSel}><Glyph d={ICON.trash} size={18} /></button><button type="button" title="Duplicate" aria-label="Duplicate" onClick={duplicateSel}><Glyph d={ICON.copy} size={18} /></button></>}<button type="button" title="Close" aria-label="Close properties" onClick={() => setSel(null)}><Glyph d={ICON.close} size={18} /></button></span>
+      <span>{!(oneRow && sel?.kind === "row") && !phoneEdit && <><button type="button" title="Delete" aria-label="Delete" onClick={removeSel}><Glyph d={ICON.trash} size={18} /></button><button type="button" title="Duplicate" aria-label="Duplicate" onClick={duplicateSel}><Glyph d={ICON.copy} size={18} /></button></>}<button type="button" title="Close" aria-label="Close properties" onClick={() => setSel(null)}><Glyph d={ICON.close} size={18} /></button></span>
     </div>
   );
   const setBlockProps = (b: Block) => (patch: Props) => {
     // Changing a list between bullets and numbers changes its words' wrapper too.
-    const html = b.type === "list" && typeof patch.listType === "string" ? s(b.p.html).replace(/<(\/?)(ul|ol)\b/g, `<$1${patch.listType}`) : undefined;
-    apply(patchBlock(value, b.id, (x) => ({ ...x, p: { ...x.p, ...patch, ...(html !== undefined ? { html } : {}) } })));
+    const words = phoneEdit ? onPhone(b.p, b.m).html : b.p.html;
+    const html = b.type === "list" && typeof patch.listType === "string" ? s(words).replace(/<(\/?)(ul|ol)\b/g, `<$1${patch.listType}`) : undefined;
+    const all = { ...patch, ...(html !== undefined ? { html } : {}) };
+    apply(patchBlock(value, b.id, (x) => (phoneEdit ? setOnPhone(x, all) : { ...x, p: { ...x.p, ...all } })));
   };
+  /** The thing's settings as the panel shows them (the phone's on the Mobile view), and its marker's reset. */
+  const panelP = (x: { p: Props; m?: Props }) => (phoneEdit ? onPhone(x.p, x.m) : x.p);
+  const phoneOf = (x: { m?: Props }, reset: (keys: string[]) => void): PhoneEdit | undefined => (phoneEdit ? { own: x.m ?? {}, reset } : undefined);
   const columnsEditor = (r: Row) => (
     <>
       <div className="eb-section">COLUMNS STRUCTURE</div>
-      <div className="eb-field col">
+      {phoneEdit ? <div className="eb-field col"><small>Columns are added, removed and resized on the Desktop view. On phones they sit one under another (switch that off with Stack on mobile).</small></div> : <div className="eb-field col">
         <div className="eb-colbar">{r.columns.map((c, i) => <span key={c.id} style={{ flex: c.span }}>{c.span}</span>)}</div>
         <div className="eb-row">
           <button type="button" className="eb-primary" disabled={r.columns.length >= 6} onClick={() => apply(patchRow(value, r.id, (x) => { const k = x.columns.length + 1; const span = Math.floor(12 / k); return { ...x, columns: [...x.columns.map((c) => ({ ...c, span })), { id: designId(), span: 12 - span * (k - 1), p: { ...COLUMN_DEFAULTS }, blocks: [] }] }; }))}>Add new column</button>
@@ -672,11 +709,12 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
             <option value="">Change layout…</option>{ROW_LAYOUTS.map((l) => <option key={l.join("-")} value={l.join("-")}>{l.map((x) => `${Math.round(x / 12 * 100)}%`).join(" + ")}</option>)}
           </select>
         </div>
-      </div>
+      </div>}
       {r.columns.map((c, i) => (
         <div key={c.id}>
-          <div className="eb-section sub">COLUMN {i + 1}{r.columns.length > 1 && <button type="button" className="eb-x" title="Delete this column" aria-label={`Delete column ${i + 1}`} onClick={() => apply(patchRow(value, r.id, (x) => { const rest = x.columns.filter((y) => y.id !== c.id); const give = Math.floor(c.span / rest.length); return { ...x, columns: rest.map((y, j) => ({ ...y, span: y.span + give + (j === rest.length - 1 ? c.span - give * rest.length : 0), blocks: j === 0 ? [...y.blocks, ...c.blocks] : y.blocks })) }; }))}>×</button>}</div>
-          <Fields fields={COLUMN_FIELDS} p={c.p} set={(patch) => apply(patchRow(value, r.id, (x) => ({ ...x, columns: x.columns.map((y) => (y.id === c.id ? { ...y, p: { ...y.p, ...patch } } : y)) })))} />
+          <div className="eb-section sub">COLUMN {i + 1}{r.columns.length > 1 && !phoneEdit && <button type="button" className="eb-x" title="Delete this column" aria-label={`Delete column ${i + 1}`} onClick={() => apply(patchRow(value, r.id, (x) => { const rest = x.columns.filter((y) => y.id !== c.id); const give = Math.floor(c.span / rest.length); return { ...x, columns: rest.map((y, j) => ({ ...y, span: y.span + give + (j === rest.length - 1 ? c.span - give * rest.length : 0), blocks: j === 0 ? [...y.blocks, ...c.blocks] : y.blocks })) }; }))}>×</button>}</div>
+          <Fields fields={COLUMN_FIELDS} p={panelP(c)} set={(patch) => apply(patchRow(value, r.id, (x) => ({ ...x, columns: x.columns.map((y) => (y.id === c.id ? (phoneEdit ? setOnPhone(y, patch) : { ...y, p: { ...y.p, ...patch } }) : y)) })))}
+            phone={phoneOf(c, (keys) => apply(patchRow(value, r.id, (x) => ({ ...x, columns: x.columns.map((y) => (y.id === c.id ? clearOnPhone(y, keys) : y)) }))))} />
         </div>
       ))}
     </>
@@ -707,7 +745,8 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
               <>
                 {head(isDocBlock(picked.block.type) ? labelOf(picked.block.type).toUpperCase() : "CONTENT PROPERTIES")}
                 {isDocBlock(picked.block.type) && kitBlock(picked.block.type)?.help && <p className="eb-note" style={{ margin: "0 0 8px" }}>{kitBlock(picked.block.type)!.help}</p>}
-                <Fields fields={isDocBlock(picked.block.type) ? kitBlock(picked.block.type)?.fields ?? [] : FIELDS[picked.block.type]} p={picked.block.p} set={setBlockProps(picked.block)} block={picked.block} setBlock={(b) => apply(patchBlock(value, b.id, () => b))} />
+                <Fields fields={isDocBlock(picked.block.type) ? kitBlock(picked.block.type)?.fields ?? [] : FIELDS[picked.block.type]} p={panelP(picked.block)} set={setBlockProps(picked.block)} block={picked.block} setBlock={(b) => apply(patchBlock(value, b.id, () => b))}
+                  phone={phoneOf(picked.block, (keys) => apply(patchBlock(value, picked.block.id, (x) => clearOnPhone(x, keys))))} />
               </>
             ) : pickedRow && typeof pickedRow.p.saved === "string" ? (
               <>
@@ -724,7 +763,7 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
             ) : pickedRow ? (
               <>
                 {head("ROW PROPERTIES")}
-                {saved && (
+                {saved && !phoneEdit && (
                   <div className="eb-field col">
                     {naming === null ? <button type="button" className="eb-primary" onClick={() => { saving.setError(null); setNaming(""); }}>Save this row to reuse</button> : (
                       <>
@@ -736,8 +775,11 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
                     )}
                   </div>
                 )}
-                <Fields fields={ROW_FIELDS} p={pickedRow.p} set={(patch) => apply(patchRow(value, pickedRow.id, (x) => ({ ...x, p: { ...x.p, ...patch } })))} />{columnsEditor(pickedRow)}
+                <Fields fields={ROW_FIELDS} p={panelP(pickedRow)} set={(patch) => apply(patchRow(value, pickedRow.id, (x) => (phoneEdit ? setOnPhone(x, patch) : { ...x, p: { ...x.p, ...patch } })))}
+                  phone={phoneOf(pickedRow, (keys) => apply(patchRow(value, pickedRow.id, (x) => clearOnPhone(x, keys))))} />{columnsEditor(pickedRow)}
               </>
+            ) : phoneEdit && (tab === "content" || tab === "rows") ? (
+              <div className="eb-rows"><p className="eb-note"><strong>Mobile view.</strong> Click anything on the phone to change how it looks on phones: its padding, sizes, colors, alignment and words. Those changes are for phones only and are marked <strong>Phones only</strong>. Blocks and rows are added, moved and deleted on the <strong>Desktop</strong> view; to leave something off phones, use its <strong>Hide on: Mobile</strong>.</p></div>
             ) : tab === "content" ? (
               <div className="eb-tiles">
                 {kit && kit.blocks.length > 0 && <div className="eb-tiles-head">{kit.title.toUpperCase()}</div>}
@@ -765,15 +807,16 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
                 ) : ROW_LAYOUTS.map((l) => <button key={l.join("-")} type="button" className="eb-rowtile" draggable onDragStart={start({ kind: "row", spans: l })} onDragEnd={end} onClick={() => addRow(l)} title="Drag onto the email, or click to add this row at the end" aria-label={`Row: ${l.map((x) => `${Math.round(x / 12 * 100)}%`).join(" + ")}`}>{l.map((x, i) => <span key={i} style={{ flex: x }}><i /></span>)}</button>)}
               </div>
             ) : (
-              <><Fields fields={kit?.settings ?? SETTINGS_FIELDS} p={value.p} set={(patch) => apply({ ...value, p: { ...value.p, ...patch } })} />{extra}</>
+              <><Fields fields={kit?.settings ?? SETTINGS_FIELDS} p={panelP(value)} set={(patch) => apply(phoneEdit ? setOnPhone(value, patch) : { ...value, p: { ...value.p, ...patch } })} phone={phoneOf(value, (keys) => apply(clearOnPhone(value, keys)))} />{extra}</>
             )}
           </div>
         </aside>
-        <div className="eb-stage" style={{ background: s(value.p.bg, "#ffffff") }} onClick={() => setSel(null)} onDragOver={overStage} onDrop={onDrop}>
+        <div className="eb-stage" style={{ background: s(shown.p.bg, "#ffffff") }} onClick={() => setSel(null)} onDragOver={overStage} onDrop={onDrop}>
           <div className="eb-modes"><Segmented label="Stage mode" value={mode} onChange={(v) => { setMode(v); if (v !== "d" && v !== "m") setSel(null); }} options={[["d", <Glyph key="d" d={ICON.desktop} size={16} />, "Desktop"], ["m", <Glyph key="m" d={ICON.mobile} size={16} />, "Mobile"], ...(kit?.views ?? []).map((v) => [v.key, <span key={v.key} className="eb-mode-word">{v.title}</span>, v.title] as [string, ReactNode, string])]} /></div>
+          {phoneEdit && <div className="eb-phone-banner" onClick={(e) => e.stopPropagation()}>Changes on this view are for <strong>phones only</strong>. The Desktop view and the PDF stay as they are.</div>}
           {view ? <div className="eb-view" onClick={(e) => e.stopPropagation()}>{view.render(value)}</div> : (
           <div className={`eb-page${mobile ? " mobile" : ""}`} style={mobile ? { width: 360 } : undefined}>
-            {value.rows.map((r, i) => <div key={r.id}>{drop && "rowIndex" in drop && drop.rowIndex === i && line}{rowEl(r)}</div>)}
+            {shown.rows.map((r, i) => <div key={r.id}>{drop && "rowIndex" in drop && drop.rowIndex === i && line}{rowEl(r)}</div>)}
             {drop && "rowIndex" in drop && drop.rowIndex === value.rows.length && value.rows.length > 0 && line}
             {!value.rows.length && <div className={`eb-dropzone first${drop ? " over" : ""}`} style={{ width: Math.min(stageWidth, 500), maxWidth: "100%" }}>{drop ? "Drop it here" : "Drop content blocks here"}</div>}
           </div>
