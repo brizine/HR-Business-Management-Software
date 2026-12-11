@@ -321,7 +321,7 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
                 return (
                   <tr key={i} style={{ background: l.table.stripes && i % 2 === 1 ? STRIPE : undefined }}>
                     {dateCol && <td style={{ ...td, paddingLeft: u(4) }}>{x.serviceDate ? usDate(x.serviceDate) : ""}</td>}
-                    <td style={{ ...td, whiteSpace: "normal", paddingLeft: dateCol ? 0 : u(4), paddingRight: u(shown[0]?.key === "qty" ? 0 : 12) }}>{x.description}</td>
+                    <td style={{ ...td, whiteSpace: "pre-line", overflowWrap: "anywhere", paddingLeft: dateCol ? 0 : u(4), paddingRight: u(shown[0]?.key === "qty" ? 0 : 12) }}>{x.description}</td>
                     {shown.map((col, j) => <td key={col.key} style={{ ...td, textAlign: "right", paddingRight: j === shown.length - 1 ? u(4) : 0 }}>{cell(col.key, x)}</td>)}
                   </tr>
                 );
@@ -347,7 +347,7 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
       const notes = notesOn ? (
         <PagePart id="notes" {...P} label="Notes" style={{ position: "relative", textAlign: l.notes.align, ...(beside ? { paddingTop: u(6) } : { marginTop: u(6) }) }}>
           {l.notes.label && <div style={{ ...text(z(9), { bold: true }), lineHeight: `${u(z(11))}px` }}>{l.notes.label}</div>}
-          <div style={{ ...text(z(9)), whiteSpace: "pre-wrap", lineHeight: `${u(z(11))}px` }}>{inv.notes}</div>
+          <div style={{ ...text(z(9)), whiteSpace: "pre-wrap", overflowWrap: "anywhere", lineHeight: `${u(z(11))}px` }}>{inv.notes}</div>
         </PagePart>
       ) : l.notes.show ? null : ghost("Notes (off)");
       return beside && notesOn
@@ -357,7 +357,7 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
     footer: () => {
       const words = l.footer.show ? fill(l.footer.text).trim() : "";
       if (!words) return ghost(l.footer.show ? "Footer (no words yet)" : "Footer (off)");
-      return <PagePart id="footer" {...P} label="Footer" style={{ position: "relative" }}><div style={{ ...text(z(8.5), { color: MUTED }), whiteSpace: "pre-wrap", lineHeight: `${u(z(10))}px`, textAlign: l.footer.align }}>{words}</div></PagePart>;
+      return <PagePart id="footer" {...P} label="Footer" style={{ position: "relative" }}><div style={{ ...text(z(8.5), { color: MUTED }), whiteSpace: "pre-wrap", overflowWrap: "anywhere", lineHeight: `${u(z(10))}px`, textAlign: l.footer.align }}>{words}</div></PagePart>;
     },
   };
   const textBlock = (b: LayoutTextBlock) => {
@@ -367,7 +367,7 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
     if (!words) return <PagePart id={id} {...P} label="Text" style={{ position: "relative" }}><div className="ib-ghost">Text: type its words on the left</div></PagePart>;
     return (
       <PagePart id={id} {...P} label="Text" style={{ position: "relative" }}>
-        <div style={{ ...text(size, { bold: b.bold }), whiteSpace: "pre-wrap", lineHeight: `${u(size * 1.3)}px`, textAlign: b.align, padding: b.box ? u(8) : 0, border: b.box ? `${u(0.8)}px solid ${RULE}` : undefined }}>{words}</div>
+        <div style={{ ...text(size, { bold: b.bold }), whiteSpace: "pre-wrap", overflowWrap: "anywhere", lineHeight: `${u(size * 1.3)}px`, textAlign: b.align, padding: b.box ? u(8) : 0, border: b.box ? `${u(0.8)}px solid ${RULE}` : undefined }}>{words}</div>
       </PagePart>
     );
   };

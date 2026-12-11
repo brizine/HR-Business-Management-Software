@@ -1695,6 +1695,9 @@ the left.
 - **The stub's right-hand column:** under the Payment Stub's **Right-hand Column**, rename "Customer", "Customer #",
   "Invoice #", "Due date" and "Amount due". Nothing on the stub is cut short: a long customer name, label,
   payable-to name or address wraps onto the lines under it within its own column, and what's below moves down.
+- **Long descriptions:** a line's description wraps within the Description column, keeping its own line breaks. A
+  word too long for the column (a web address, a long code) is broken where it must be rather than running into Qty
+  and Price, on the printed invoice and on the invoice page online; notes, the footer and text blocks do the same.
 - **Small words:** **Top of the Page** has the word after the title on a copy ("INVOICE (COPY)"). **Details** has
   **Words in the Details**: the terms ("Due on receipt", and "Net {days}", where {days} is the number of days, as in
   "Net 30") and the word in place of a draft's number. The terms print in brackets after the due date; longer

@@ -60,17 +60,12 @@ export interface PdfInvoice {
 export const usDate = (iso: string) => { const [y, m, d] = iso.split("-"); return `${Number(m)}/${Number(d)}/${y}`; };
 export const qty = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
+/**
+ * The text in lines no wider than `width`, keeping its own line breaks: broken between words, and inside a word only
+ * when that word alone is wider than the room (a web address, a long code), so nothing runs into the next column.
+ */
 export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
-  const out: string[] = [];
-  for (const para of safe(text).split("\n")) {
-    let line = "";
-    for (const word of para.split(/\s+/)) {
-      const next = line ? `${line} ${word}` : word;
-      if (font.widthOfTextAtSize(next, size) > width && line) { out.push(line); line = word; } else line = next;
-    }
-    out.push(line);
-  }
-  return out;
+  return safe(text).split("\n").flatMap((para) => wrapToWidth(para, width, (s) => font.widthOfTextAtSize(s, size)));
 }
 
 export class Pen {

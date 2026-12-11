@@ -1301,6 +1301,8 @@ a.pt-row:hover { background: var(--bg); }
 .pt-lines th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.4px; border-bottom: 1px solid var(--border); padding: 6px 0; }
 .pt-lines td { padding: 8px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
 .pt-lines .num { text-align: right; white-space: nowrap; padding-left: 12px; font-variant-numeric: tabular-nums; }
+/* A long word in a description (a web address, a code) breaks rather than pushing the amounts off the page. */
+.pt-lines td:not(.num) { overflow-wrap: anywhere; }
 .pt-lines tfoot td { border-bottom: 0; padding: 4px 0; }
 .pt-lines tr.total td { font-weight: 700; padding-top: 8px; }
 .pt-pay .pt-stripe { margin: 8px 0 12px; min-height: 60px; }

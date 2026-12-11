@@ -143,6 +143,17 @@ describe("the invoice PDF and its layout", () => {
     expect(num(invoiceNo, " y")).toBeLessThan(lowest - 10);
   });
 
+  it("a description wraps in its own column, and a word too long for it (a web address) breaks rather than running into Qty", async () => {
+    const desc = "See https://greenacres.example.com/customers/1102/programs/spring-2027-fertilizer-and-weed-control for the plan";
+    const ops = await draw("plain", undefined, { lines: [{ description: desc, quantity: 1, unitPriceCents: 6500, amountCents: 6500 }] });
+    const reg = await (await PDFDocument.create()).embedFont(StandardFonts.Helvetica);
+    const mine = ops.filter((o) => / text /.test(o) && num(o, "size") === 9.5 && words([o]).every((t) => t.length > 2 && desc.includes(t)));
+    expect(mine.length).toBeGreaterThan(2);
+    expect(words(mine).join("").replace(/ /g, "")).toBe(desc.replace(/ /g, ""));
+    const qty = ops.find((o) => / text "1" /.test(o) && num(o, "size") === 9.5)!;
+    for (const o of mine) expect(num(o, " x") + reg.widthOfTextAtSize(words([o])[0], 9.5)).toBeLessThan(num(qty, " x"));
+  });
+
   it("columns can be renamed, hidden and reordered; the description takes the room", async () => {
     const cols = (change: Record<string, object>) => ({ table: { columns: base.table.columns.map((c) => ({ ...c, ...(change[c.key] ?? {}) })) } });
     const renamed = words(await draw("plain", cols({ description: { label: "Service" }, qty: { label: "Hours" } })));
