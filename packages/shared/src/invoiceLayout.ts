@@ -399,6 +399,91 @@ export function termsLines(dueDate: string | null, terms: string, width: number,
   return measure(one) <= width ? [one] : [dueDate, ...wrapToWidth(`(${terms})`, width, measure)];
 }
 
+/**
+ * A label and its value side by side across a column `width` wide (label at the left, value at the right), neither
+ * cut short. When they don't fit on one line, whichever is shorter keeps its line and the other wraps in the room
+ * left beside it; when both are long, each wraps in half the column.
+ */
+export function labelValueLines(
+  label: string, value: string, width: number, measureLabel: (s: string) => number, measureValue: (s: string) => number, gap = 8,
+): { label: string[]; value: string[] } {
+  const lw = measureLabel(label), vw = measureValue(value), half = (width - gap) / 2;
+  if (lw + gap + vw <= width) return { label: [label], value: [value] };
+  if (vw <= half) return { label: wrapToWidth(label, width - gap - vw, measureLabel), value: [value] };
+  if (lw <= half) return { label: [label], value: wrapToWidth(value, width - gap - lw, measureValue) };
+  return { label: wrapToWidth(label, half, measureLabel), value: wrapToWidth(value, half, measureValue) };
+}
+
+/** One thing drawn on the payment stub, in points from the top left of the page. */
+export type StubOp =
+  | { kind: "text"; text: string; x: number; y: number; size: number; bold?: boolean; muted?: boolean; right?: boolean; center?: boolean }
+  | { kind: "qr"; x: number; y: number; size: number }
+  | { kind: "rule"; x1: number; x2: number; y: number };
+export type StubInput = {
+  stub: InvoiceLayout["stub"];
+  payableTo: string; companyName: string; companyLines: string[];
+  /** "Pay online at …" (null: not offered), and this invoice's own pay page for the QR code. */
+  payOnline: string | null; payUrl: string | null; toPayCents: number;
+  /** The right-hand column, top to bottom; the strong row is the amount due. */
+  rows: { label: string; value: string; strong?: boolean }[];
+  /** The page in points: its width and height, the left and right margins, an inch, and where the stub starts. */
+  page: { W: number; H: number; L: number; R: number; IN: number; st: number };
+};
+
+/**
+ * Where everything on the tear-off stub goes, the same for the PDF and the editor's sample page. Nothing is cut
+ * short: a long name, address, label or value wraps onto the lines under it, in its own column. When everything fits
+ * it's drawn exactly where it always was.
+ */
+export function stubPlan(input: StubInput, measure: (s: string, size: number, bold: boolean) => number): StubOp[] {
+  const { stub, page: { W, H, L, R, IN, st } } = input;
+  const ops: StubOp[] = [];
+  const put = (text: string, x: number, y: number, size: number, o: { bold?: boolean; muted?: boolean; right?: boolean; center?: boolean } = {}) => ops.push({ kind: "text", text, x, y, size, ...o });
+  if (stub.detach) put(stub.detach, W / 2, st + 4, 7.5, { muted: true, center: true });
+
+  // Left: who to pay and where to mail it, then how to pay online. The column runs to the middle of the page.
+  let sy = st + 26;
+  const para = (text: string, x: number, size: number, o: { bold?: boolean; muted?: boolean }, advance: number) => {
+    const lines = wrapToWidth(text, W / 2 - x, (t) => measure(t, size, !!o.bold));
+    lines.forEach((line, i) => { put(line, x, sy, size, o); sy += i < lines.length - 1 ? size + 2 : advance; });
+  };
+  para(stub.payableLabel, L, 8.5, { muted: true }, 11);
+  para(input.payableTo, L, 10.5, { bold: true }, 14);
+  para(stub.mailLabel, L, 8.5, { muted: true }, 11);
+  para(input.companyName, L, 10, {}, 12);
+  for (const line of input.companyLines) para(line, L, 10, {}, 12);
+  if (stub.payOnline && input.payOnline) {
+    sy += 8;
+    // A QR code that opens this invoice's pay page, when there's room for one a phone can read.
+    const room = H - 0.35 * IN - sy;
+    const qr = stub.qr && input.payUrl && input.toPayCents > 0 && room >= 46 ? Math.min(64, room) : 0;
+    if (qr) ops.push({ kind: "qr", x: L - 4, y: sy - 2, size: qr });
+    const tx = qr ? L + qr + 4 : L;
+    para(stub.payOnlineLabel, tx, 8.5, { muted: true }, 11);
+    para(input.payOnline, tx, 10, { bold: true }, 14);
+    if (qr) para(stub.qrLabel, tx, 8.5, { muted: true }, 11);
+  }
+
+  // Right: the customer and the invoice, label at the left of the column and value at the right.
+  const sx = W / 2 + 20, width = R - sx;
+  let ry = st + 26;
+  for (const r of input.rows) {
+    const size = r.strong ? 12 : 10;
+    const { label, value } = labelValueLines(r.label, r.value, width, (t) => measure(t, 9, false), (t) => measure(t, size, !!r.strong));
+    label.forEach((line, i) => put(line, sx, ry + i * 11, 9, { muted: true }));
+    value.forEach((line, i) => put(line, R, ry + i * (size + 2), size, { bold: r.strong, right: true }));
+    ry += (r.strong ? 18 : 14) + Math.max((label.length - 1) * 11, (value.length - 1) * (size + 2));
+  }
+  if (stub.enclosed) {
+    // "Amount enclosed" and a line to write it on, at least 60 points long.
+    const lines = wrapToWidth(stub.enclosedLabel, width - 66, (t) => measure(t, 9, false));
+    lines.forEach((line, i) => put(line, sx, ry + 6 + i * 11, 9, { muted: true }));
+    const widest = Math.max(...lines.map((t) => measure(t, 9, false)));
+    ops.push({ kind: "rule", x1: sx + Math.max(85, widest + 6), x2: R, y: ry + 18 + (lines.length - 1) * 11 });
+  }
+  return ops;
+}
+
 /** The terms in the layout's words: "Due on receipt", or "Net 30" ({days} is the number of days). */
 export function layoutTerms(l: InvoiceLayout, days: number) {
   return days === 0 ? l.header.termsReceipt || "Due on receipt" : (l.header.termsNet || "Net {days}").replace(/\{days\}/g, String(days));

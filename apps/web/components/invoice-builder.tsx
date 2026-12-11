@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import {
   BALANCE_PLACES, BALANCE_PLACE_LABELS, COLUMN_LOCKED, CUSTOM_FIELD_TARGET_LABELS, DEFAULT_INVOICE_LAYOUT, DETAIL_HELP, DETAIL_VALUE_WIDTH, INVOICE_LAYOUT_TAGS, LAYOUT_FONTS, LAYOUT_FONT_LABELS, LAYOUT_INK, LAYOUT_SIZES, LAYOUT_SIZE_LABELS,
   LAYOUT_SIZE_SCALE, LOGO_BOX, LOGO_PLACES, LOGO_PLACE_LABELS, MAX_DETAILS, MAX_TEXT_BLOCKS, NOTE_PLACES, NOTE_PLACE_LABELS, PAGE_FOOTER_LINES, PAGE_FOOTER_PAGES, PAGE_FOOTER_GAP, PAGE_FOOTER_QR, PAGE_FOOTER_PAGE_LABELS, SECTION_NAMES,
-  STUB_INCHES, TABLE_HEADS, TABLE_HEAD_LABELS, TEXT_ALIGNS, TOTAL_NAMES, cleanInvoiceLayout, fillTags, formatMoney, formatTaxRate, isFieldKey, layoutTerms, newTextBlock, sameLayout, termsLines, totalHideable, wrapToWidth,
+  STUB_INCHES, TABLE_HEADS, TABLE_HEAD_LABELS, TEXT_ALIGNS, TOTAL_NAMES, cleanInvoiceLayout, fillTags, formatMoney, formatTaxRate, isFieldKey, layoutTerms, newTextBlock, sameLayout, stubPlan, termsLines, totalHideable, wrapToWidth,
   unknownLayoutTags, type CustomFieldTarget, type InvoiceLayout, type LayoutTextBlock,
 } from "@crewdesk/shared";
 import { API_URL, api, apiBlob, fmtDateTime } from "@/lib/api";
@@ -146,10 +146,10 @@ const TEXT_SIZE = { small: 8.5, normal: 10, large: 12 } as const;
 const usDate = (iso: string) => { const [y, m, d] = iso.split("-"); return `${Number(m)}/${Number(d)}/${y}`; };
 /** How wide text runs at a size (in the same units as the size), measured in the browser with the page's typeface. */
 let measureCtx: CanvasRenderingContext2D | null | undefined;
-function textWidth(s: string, size: number, family: string) {
+function textWidth(s: string, size: number, family: string, bold = false) {
   if (measureCtx === undefined) measureCtx = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
   if (!measureCtx) return s.length * size * 0.5;
-  measureCtx.font = `${size}px ${family}`;
+  measureCtx.font = `${bold ? "700 " : ""}${size}px ${family}`;
   return measureCtx.measureText(s).width;
 }
 const qty = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
@@ -484,36 +484,27 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
       {l.stub.show && (
         <PagePart id="stub" {...P} label="Payment Stub" locked style={at(L - 10, st, { width: u(R - L + 20), height: u(H - st - 0.3 * IN) })}>
           <div style={{ borderTop: `${u(0.7)}px dashed ${MUTED}` }} />
-          {l.stub.detach && <div style={{ ...text(7.5, { color: MUTED }), textAlign: "center", marginTop: u(4) }}>{l.stub.detach}</div>}
-          <div style={{ position: "absolute", left: u(10), top: u(26) }}>
-            <div style={{ ...text(8.5, { color: MUTED }), height: u(11) }}>{l.stub.payableLabel}</div>
-            <div style={{ ...text(10.5, { bold: true }), height: u(14) }}>{l.stub.payableTo.trim() || c.legalName || c.name}</div>
-            <div style={{ ...text(8.5, { color: MUTED }), height: u(11) }}>{l.stub.mailLabel}</div>
-            <div style={{ ...text(10), height: u(12) }}>{c.name}</div>
-            {c.lines.map((x) => <div key={x} style={{ ...text(10), height: u(12) }}>{x}</div>)}
-            {l.stub.payOnline && inv.payOnline && (() => {
-              // The QR code prints when there's room under the address for one a phone can read (as on the PDF).
-              const room = H - 0.35 * IN - (st + 26 + 48 + 12 * c.lines.length + 8);
-              const qr = l.stub.qr && inv.payUrl && room >= 46 ? Math.min(64, room) : 0;
-              return (
-                <div style={{ display: "flex", gap: u(4), marginTop: u(8), marginLeft: qr ? u(-4) : 0 }} data-stub-qr={qr ? "1" : undefined}>
-                  {qr > 0 && <QrCode value={inv.payUrl!} size={u(qr)} />}
-                  <div>
-                    <div style={{ ...text(8.5, { color: MUTED }), height: u(11) }}>{l.stub.payOnlineLabel}</div>
-                    <div style={{ ...text(10, { bold: true }), height: u(14) }}>{inv.payOnline}</div>
-                    {qr > 0 && <div style={text(8.5, { color: MUTED })}>{l.stub.qrLabel}</div>}
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
-          <div style={{ position: "absolute", left: u(W / 2 + 20 - (L - 10)), right: u(10), top: u(26) }}>
-            {([[l.stub.customerLabel || "Customer", inv.customerName], [l.stub.customerNoLabel || "Customer #", String(inv.customerNumber)], [l.stub.invoiceNoLabel || "Invoice #", inv.number != null ? String(inv.number) : l.header.draftWord || "Draft"], [l.stub.dueLabel || "Due date", usDate(inv.dueDate)]] as const).map(([label, v]) => (
-              <div key={label} style={{ display: "flex", justifyContent: "space-between", height: u(14) }}><span style={text(9, { color: MUTED })}>{label}</span><span style={text(10)}>{v}</span></div>
-            ))}
-            <div style={{ display: "flex", justifyContent: "space-between", height: u(18) }}><span style={text(9, { color: MUTED })}>{l.stub.amountLabel || "Amount due"}</span><span style={text(12, { bold: true })}>{formatMoney(toPay)}</span></div>
-            {l.stub.enclosed && <div style={{ display: "flex", alignItems: "flex-end", gap: u(8), marginTop: u(6) }}><span style={text(9, { color: MUTED })}>{l.stub.enclosedLabel}</span><span style={{ flex: 1, borderBottom: `${u(0.7)}px solid ${RULE}`, height: u(12) }} /></div>}
-          </div>
+          {/* Laid out by the same plan as the PDF: long names, addresses and values wrap, never cut short. */}
+          {stubPlan({
+            stub: l.stub,
+            payableTo: l.stub.payableTo.trim() || c.legalName || c.name, companyName: c.name, companyLines: c.lines,
+            payOnline: inv.payOnline ?? null, payUrl: inv.payUrl ?? null, toPayCents: toPay,
+            rows: [
+              { label: l.stub.customerLabel || "Customer", value: inv.customerName },
+              { label: l.stub.customerNoLabel || "Customer #", value: String(inv.customerNumber) },
+              { label: l.stub.invoiceNoLabel || "Invoice #", value: inv.number != null ? String(inv.number) : l.header.draftWord || "Draft" },
+              { label: l.stub.dueLabel || "Due date", value: usDate(inv.dueDate) },
+              { label: l.stub.amountLabel || "Amount due", value: formatMoney(toPay), strong: true },
+            ],
+            page: { W, H, L, R, IN, st },
+          }, (t, size, b) => textWidth(t, size, font, b)).map((op, i) => {
+            // The part starts 10 points left of the margin, at the tear-off line.
+            const x = (n: number) => u(n - (L - 10)), y = (n: number) => u(n - st);
+            if (op.kind === "qr") return <div key={i} style={{ position: "absolute", left: x(op.x), top: y(op.y) }} data-stub-qr="1"><QrCode value={inv.payUrl!} size={u(op.size)} /></div>;
+            if (op.kind === "rule") return <div key={i} style={{ position: "absolute", left: x(op.x1), top: y(op.y), width: u(op.x2 - op.x1), borderTop: `${u(0.7)}px solid ${RULE}` }} />;
+            const place: CSSProperties = op.right ? { right: u(R + 10 - op.x) } : op.center ? { left: x(op.x), transform: "translateX(-50%)" } : { left: x(op.x) };
+            return <div key={i} style={{ ...text(op.size, { bold: op.bold, color: op.muted ? MUTED : undefined }), position: "absolute", top: y(op.y), ...place }}>{op.text}</div>;
+          })}
         </PagePart>
       )}
     </div>

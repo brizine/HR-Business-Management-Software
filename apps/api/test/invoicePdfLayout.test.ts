@@ -115,6 +115,34 @@ describe("the invoice PDF and its layout", () => {
     for (const line of lines) expect(num(line, " x")).toBeGreaterThan(labelRight);
   });
 
+  it("the payment stub wraps long names and values in their own column, never cut short or run together", async () => {
+    const name = "Bartholomew and Genevieve Montgomery-Fitzwilliam Family Trust";
+    const payable = "Green Acres Lawn and Pest Control Services of Central Oklahoma LLC";
+    const ops = await draw("plain", { stub: { show: true, payableTo: payable, customerLabel: "Account holder" } }, { customerName: name });
+    const stubOps = ops.filter((o) => / text /.test(o) && num(o, " y") < 3.67 * 72);
+    const text = words(stubOps).join(" ");
+    expect(text).toContain(name);
+    expect(text).toContain(payable);
+    expect(words(stubOps).some((x) => x.endsWith("..."))).toBe(false);
+    const reg = await (await PDFDocument.create()).embedFont(StandardFonts.Helvetica);
+    const bold = await (await PDFDocument.create()).embedFont(StandardFonts.HelveticaBold);
+    const partOf = (whole: string) => stubOps.filter((o) => words([o]).every((t) => t.length > 3 && whole.includes(t)));
+    // Payable to: wrapped in the left column, which ends at the middle of the page.
+    const payLines = partOf(payable);
+    expect(payLines.length).toBeGreaterThan(1);
+    for (const o of payLines) expect(num(o, " x") + bold.widthOfTextAtSize(words([o])[0], num(o, "size"))).toBeLessThanOrEqual(306.5);
+    // The customer: wrapped at the right of its column, clear of its label.
+    const label = stubOps.find((o) => words([o])[0] === "Account holder")!;
+    const labelRight = num(label, " x") + reg.widthOfTextAtSize("Account holder", num(label, "size"));
+    const nameLines = partOf(name);
+    expect(nameLines.length).toBeGreaterThan(1);
+    for (const o of nameLines) expect(num(o, " x")).toBeGreaterThan(labelRight);
+    // The rows under it moved down to make room: the invoice number sits below the customer's last line.
+    const lowest = Math.min(...nameLines.map((o) => num(o, " y")));
+    const invoiceNo = stubOps.find((o) => words([o])[0] === "Invoice #")!;
+    expect(num(invoiceNo, " y")).toBeLessThan(lowest - 10);
+  });
+
   it("columns can be renamed, hidden and reordered; the description takes the room", async () => {
     const cols = (change: Record<string, object>) => ({ table: { columns: base.table.columns.map((c) => ({ ...c, ...(change[c.key] ?? {}) })) } });
     const renamed = words(await draw("plain", cols({ description: { label: "Service" }, qty: { label: "Hours" } })));

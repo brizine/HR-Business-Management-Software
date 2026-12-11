@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   COLUMN_KEYS, DEFAULT_INVOICE_LAYOUT, DETAIL_KEYS, INVOICE_LAYOUT_TAGS, LAYOUT_INK, MAX_TEXT_BLOCKS, TOTAL_KEYS,
-  cleanInvoiceLayout, invoiceLayoutSchema, layoutFieldIds, layoutTags, newTextBlock, resolveInvoiceLayout, sameLayout, termsLines, totalHideable, unknownLayoutTags,
-  wrapToWidth,
+  cleanInvoiceLayout, invoiceLayoutSchema, labelValueLines, layoutFieldIds, layoutTags, newTextBlock, resolveInvoiceLayout, sameLayout, stubPlan, termsLines,
+  totalHideable, unknownLayoutTags, wrapToWidth,
 } from "../src/invoiceLayout";
 
 const FIELD = "cf:11111111-2222-3333-4444-555555555555";
@@ -169,5 +169,53 @@ describe("details that never get cut short", () => {
     // On their own line: wrapped, nothing dropped.
     expect(termsLines(null, "Pay all within 30 days of the date", 16, chars)).toEqual(["Pay all within", "30 days of the", "date"]);
     for (const line of termsLines("12/20/2026", "Pay all within 30 days of the date", 12, chars)) expect(line.length).toBeLessThanOrEqual(12);
+  });
+});
+
+describe("the payment stub never cuts anything short", () => {
+  const chars = (t: string) => t.length;
+
+  it("keeps a label and value on one line when they fit, and wraps the longer one when they don't", () => {
+    expect(labelValueLines("Customer", "Jo Lee", 30, chars, chars, 2)).toEqual({ label: ["Customer"], value: ["Jo Lee"] });
+    // A long value wraps in the room the label leaves.
+    expect(labelValueLines("Customer", "Bartholomew Montgomery Trust", 24, chars, chars, 2)).toEqual({ label: ["Customer"], value: ["Bartholomew", "Montgomery", "Trust"] });
+    // A long label wraps beside a short value.
+    expect(labelValueLines("Account holder number", "1102", 16, chars, chars, 2)).toEqual({ label: ["Account", "holder", "number"], value: ["1102"] });
+    // Both long: half each.
+    const both = labelValueLines("Account holder name", "Bartholomew Montgomery", 22, chars, chars, 2);
+    for (const line of [...both.label, ...both.value]) expect(line.length).toBeLessThanOrEqual(10);
+  });
+
+  const page = { W: 612, H: 792, L: 36, R: 576, IN: 72, st: 540 };
+  const input = (over: Partial<Parameters<typeof stubPlan>[0]> = {}): Parameters<typeof stubPlan>[0] => ({
+    stub: DEFAULT_INVOICE_LAYOUT.stub, payableTo: "Green Acres", companyName: "Green Acres", companyLines: ["1 Main St", "Norman, OK 73069"],
+    payOnline: "pay.example.com", payUrl: "https://pay.example.com/x", toPayCents: 6000,
+    rows: [{ label: "Customer", value: "Jo Lee" }, { label: "Amount due", value: "$60.00", strong: true }], page, ...over,
+  });
+  const width = (t: string, size: number) => t.length * size * 0.5;
+  const texts = (ops: ReturnType<typeof stubPlan>) => ops.flatMap((o) => (o.kind === "text" ? [o] : []));
+
+  it("lays a long payable-to name and a long customer name out in their own columns, moving what's under them down", () => {
+    const short = stubPlan(input(), width);
+    const long = stubPlan(input({ payableTo: "Green Acres Lawn and Pest Control Services of Central Oklahoma LLC", rows: [{ label: "Customer", value: "Bartholomew and Genevieve Montgomery-Fitzwilliam Family Trust" }, { label: "Amount due", value: "$60.00", strong: true }] }), width);
+    const t = texts(long);
+    // Left column: every line ends by the middle of the page.
+    for (const o of t.filter((o) => !o.right && !o.center && o.x < page.W / 2)) expect(o.x + width(o.text, o.size)).toBeLessThanOrEqual(page.W / 2);
+    // Right column: values right-aligned, clear of the label.
+    const label = t.find((o) => o.text === "Customer")!;
+    for (const o of t.filter((o) => o.right && o.size === 10)) expect(o.x - width(o.text, o.size)).toBeGreaterThan(label.x + width("Customer", 9));
+    expect(t.filter((o) => o.right && o.size === 10).map((o) => o.text).join(" ")).toBe("Bartholomew and Genevieve Montgomery-Fitzwilliam Family Trust");
+    // What's under them moved down.
+    const at = (ops: ReturnType<typeof stubPlan>, text: string) => texts(ops).find((o) => o.text === text)!.y;
+    expect(at(long, "Amount due")).toBeGreaterThan(at(short, "Amount due"));
+    expect(at(long, DEFAULT_INVOICE_LAYOUT.stub.mailLabel)).toBeGreaterThan(at(short, DEFAULT_INVOICE_LAYOUT.stub.mailLabel));
+  });
+
+  it("starts the amount-enclosed line after its label, however long the label is", () => {
+    const ops = stubPlan(input({ stub: { ...DEFAULT_INVOICE_LAYOUT.stub, enclosedLabel: "Amount you are sending with this stub" } }), width);
+    const label = texts(ops).filter((o) => o.text && "Amount you are sending with this stub".includes(o.text) && o.size === 9);
+    const rule = ops.find((o) => o.kind === "rule")!;
+    expect(rule.kind === "rule" && rule.x1).toBeGreaterThan(Math.max(...label.map((o) => o.x + width(o.text, 9))));
+    expect(rule.kind === "rule" && rule.x2 - rule.x1).toBeGreaterThanOrEqual(60);
   });
 });

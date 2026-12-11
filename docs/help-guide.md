@@ -1693,7 +1693,8 @@ the left.
 - **Lining text up:** the **Service Address**, **Notes**, **Footer**, **Bottom Footer** and text blocks each have
   **Align** (left, center, right); the PDF and the page follow.
 - **The stub's right-hand column:** under the Payment Stub's **Right-hand Column**, rename "Customer", "Customer #",
-  "Invoice #", "Due date" and "Amount due".
+  "Invoice #", "Due date" and "Amount due". Nothing on the stub is cut short: a long customer name, label,
+  payable-to name or address wraps onto the lines under it within its own column, and what's below moves down.
 - **Small words:** **Top of the Page** has the word after the title on a copy ("INVOICE (COPY)"). **Details** has
   **Words in the Details**: the terms ("Due on receipt", and "Net {days}", where {days} is the number of days, as in
   "Net 30") and the word in place of a draft's number. The terms print in brackets after the due date; longer

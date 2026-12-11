@@ -1,6 +1,6 @@
 import { drawQr } from "./qrPdf";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
-import { DEFAULT_INVOICE_LAYOUT, DETAIL_VALUE_WIDTH, LAYOUT_INK, LAYOUT_SIZE_SCALE, LOGO_BOX, PAGE_FOOTER_GAP, PAGE_FOOTER_LINES, PAGE_FOOTER_QR, fillTags, formatAddress, formatMoney, formatTaxRate, layoutTerms, termsLines, wrapToWidth, type InvoiceLayout, type TemplateVars } from "@crewdesk/shared";
+import { DEFAULT_INVOICE_LAYOUT, DETAIL_VALUE_WIDTH, LAYOUT_INK, LAYOUT_SIZE_SCALE, LOGO_BOX, PAGE_FOOTER_GAP, PAGE_FOOTER_LINES, PAGE_FOOTER_QR, fillTags, formatAddress, formatMoney, formatTaxRate, layoutTerms, stubPlan, termsLines, wrapToWidth, type InvoiceLayout, type TemplateVars } from "@crewdesk/shared";
 
 /**
  * Invoice PDFs, laid out for a standard #10 double-window envelope: the company's return address
@@ -400,35 +400,24 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
   if (!lay.stub.show) return;
   const sp = new Pen(firstPage, reg, bold);
   sp.line(L - 10, st, R + 10, { dashed: true, color: MUTED });
-  if (lay.stub.detach) sp.text(lay.stub.detach, W / 2, st + 4, { size: 7.5, color: MUTED, center: true });
-  let sy = st + 26;
-  sp.text(lay.stub.payableLabel, L, sy, { size: 8.5, color: MUTED }); sy += 11;
-  sp.text(lay.stub.payableTo || c.legalName || c.name, L, sy, { size: 10.5, bold: true }); sy += 14;
-  sp.text(lay.stub.mailLabel, L, sy, { size: 8.5, color: MUTED }); sy += 11;
-  sp.text(c.name, L, sy, { size: 10 }); sy += 12;
-  for (const l of companyLines(c)) { sp.text(l, L, sy, { size: 10 }); sy += 12; }
-  if (lay.stub.payOnline && inv.payOnline) {
-    sy += 8;
-    // A QR code that opens this invoice's pay page, when there's room for one a phone can read.
-    const room = H - 0.35 * IN - sy;
-    const qr = lay.stub.qr && inv.payUrl && toPay > 0 && room >= 46 ? Math.min(64, room) : 0;
-    if (qr) drawQr(firstPage, inv.payUrl!, L - 4, sy - 2, qr);
-    const tx = qr ? L + qr + 4 : L;
-    sp.text(lay.stub.payOnlineLabel, tx, sy, { size: 8.5, color: MUTED }); sy += 11;
-    sp.text(inv.payOnline, tx, sy, { size: 10, bold: true });
-    if (qr) { sy += 14; sp.text(lay.stub.qrLabel, tx, sy, { size: 8.5, color: MUTED }); }
-  }
-  const sx = W / 2 + 20;
-  let ry = st + 26;
-  const row = (label: string, v: string, strong = false) => { sp.text(label, sx, ry, { size: 9, color: MUTED }); sp.text(v, R, ry, { size: strong ? 12 : 10, bold: strong, right: true }); ry += strong ? 18 : 14; };
-  row(lay.stub.customerLabel || "Customer", inv.customerName);
-  row(lay.stub.customerNoLabel || "Customer #", String(inv.customerNumber));
-  row(inv.number == null && inv.reference ? inv.reference.label : lay.stub.invoiceNoLabel || "Invoice #", inv.number != null ? String(inv.number) : inv.reference?.value ?? (lay.header.draftWord || "Draft"));
-  row(lay.stub.dueLabel || "Due date", usDate(inv.dueDate));
-  row(lay.stub.amountLabel || "Amount due", formatMoney(toPay), true);
-  if (lay.stub.enclosed) {
-    sp.text(lay.stub.enclosedLabel, sx, ry + 6, { size: 9, color: MUTED });
-    sp.line(sx + 85, ry + 18, R);
+  // Laid out by the same plan as the editor's sample page: long names, addresses and values wrap, never cut short.
+  const plan = stubPlan({
+    stub: lay.stub,
+    payableTo: lay.stub.payableTo || c.legalName || c.name, companyName: c.name, companyLines: companyLines(c),
+    payOnline: inv.payOnline ?? null, payUrl: inv.payUrl ?? null, toPayCents: toPay,
+    rows: [
+      { label: lay.stub.customerLabel || "Customer", value: inv.customerName },
+      { label: lay.stub.customerNoLabel || "Customer #", value: String(inv.customerNumber) },
+      { label: inv.number == null && inv.reference ? inv.reference.label : lay.stub.invoiceNoLabel || "Invoice #", value: inv.number != null ? String(inv.number) : inv.reference?.value ?? (lay.header.draftWord || "Draft") },
+      { label: lay.stub.dueLabel || "Due date", value: usDate(inv.dueDate) },
+      { label: lay.stub.amountLabel || "Amount due", value: formatMoney(toPay), strong: true },
+    ],
+    page: { W, H, L, R, IN, st },
+  }, (t, size, b) => (b ? bold : reg).widthOfTextAtSize(safe(t), size));
+  for (const op of plan) {
+    if (op.kind === "text") sp.text(op.text, op.x, op.y, { size: op.size, bold: op.bold, color: op.muted ? MUTED : undefined, right: op.right, center: op.center });
+    else if (op.kind === "qr") drawQr(firstPage, inv.payUrl!, op.x, op.y, op.size);
+    else sp.line(op.x1, op.y, op.x2);
   }
 }
 
