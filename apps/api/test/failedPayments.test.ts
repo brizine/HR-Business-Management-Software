@@ -473,6 +473,9 @@ describe("Crewdesk's own Failed payment automation", () => {
 
 describe("late fees charged to autopay customers (Settings → Company Defaults)", () => {
   it("charges an autopay customer's card when a fee is added; a decline goes to the failed payments; others aren't charged", async () => {
+    // This company's automations are switched off first, so the payments here leave nothing for another test file's
+    // automation run (they share one database) to pick up.
+    await db.update(automations).set({ enabled: false }).where(eq(automations.companyId, companyId));
     // The late fee steps are on before the invoices go out (an invoice keeps the steps it was sent with), and the charge is turned on.
     expect((await call("PUT", "/company-defaults/lateFees", "owner", { value: { enabled: true, emailCustomer: true, rules: [{ days: 30, kind: "amount", value: 1500 }] } })).status).toBe(200);
     expect((await call("PUT", "/company-defaults/lateFeeAutoCharge", "owner", { value: true })).body).toMatchObject({ value: true, standard: false });
