@@ -2020,6 +2020,13 @@ one, estimates use Crewdesk's standard look.
   Buttons**. Under **Content** are the usual ones: title, paragraph, list, image, button, table, divider, spacer,
   social, video, icons, menu and text. Drag any of them onto the page, into columns from the **Rows** tab, and
   click one to change it (colors, sizes, padding, headings, which prices show, hide on desktop or mobile).
+- **The title:** click the **Estimate Header** block and type in **Title** at the top of its settings. Left blank,
+  each estimate shows its own title (from the estimate or its template, or "Estimate" and its number). Typed, every
+  estimate using the layout shows those words instead; add **Merge tags** such as {{ESTIMATE_TITLE}} (the estimate's
+  own title) or {{CUSTOMER_FIRST_NAME}} to fill them in for each estimate, e.g. *{{ESTIMATE_TITLE}} for
+  {{CUSTOMER_FIRST_NAME}}*. Bold and colors work too; **Title size**, **Title color** and **Align** are under it. On
+  the builder's page (and its **PDF**), merge tags in the estimate's blocks are filled in from the made-up estimate,
+  so you see what a customer would.
 - **Accept Buttons:** click the block to change each button's words (Accept, Pay As We Go, Ask for changes,
   Decline), the Accept button's color and its words' color (blank uses the Accent color), the other buttons'
   colors, the rounded corners, and on a prepay offer whether both choices show with their prices, the line under

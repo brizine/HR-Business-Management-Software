@@ -101,7 +101,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const c = await companyForPdf(req.user.companyId);
     if (!c) throw new HttpError(404, "Company not found");
     // The company's own details, and made-up ones for the customer and the estimate.
-    const vars = { ...SAMPLE_TEMPLATE_VARS, ...(await templateVars(req.user.companyId, {})), CUSTOMER_FIRST_NAME: "Pat", CUSTOMER_NAME: "Pat Sample", ESTIMATE_VALID_UNTIL: `January 31, ${new Date().getFullYear() + 1}`, PREPAY_SAVINGS: "5%" };
+    const vars = { ...SAMPLE_TEMPLATE_VARS, ...(await templateVars(req.user.companyId, {})), CUSTOMER_FIRST_NAME: "Pat", CUSTOMER_NAME: "Pat Sample", ESTIMATE_VALID_UNTIL: `January 31, ${new Date().getFullYear() + 1}`, PREPAY_SAVINGS: "5%",
+      ESTIMATE_NUMBER: "1001", ESTIMATE_TITLE: `Your ${new Date().getFullYear() + 1} Lawn Program` };
     const design = pdfDesign(cleanEstimateDesignForSave(b.design), vars);
     return sendPdf(reply, await estimatePdf(c, { ...sample(design, b.offer), loadImage: imageLoader(req.user.companyId) }), "Estimate-sample.pdf");
   });

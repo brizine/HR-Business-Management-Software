@@ -183,6 +183,35 @@ describe("estimate layouts", () => {
     expect(pw).not.toContain("{{");
   });
 
+  it("a title typed in the layout takes the place of the estimate's own, merge tags filled in; blank keeps the estimate's", async () => {
+    const titled = await call("POST", "/estimate-layouts", "office", { name: "Titled", design: design({ blocks: [
+      newEstimateBlock("est_header", { title: '<p>Your <strong>{{ESTIMATE_TITLE}}</strong>, {{CUSTOMER_FIRST_NAME}}<script>alert(1)</script></p>' }),
+      newEstimateBlock("est_program", { heading: "Your Program" }), newEstimateBlock("est_accept"),
+    ] }) });
+    expect(titled.status, JSON.stringify(titled.body)).toBe(200);
+    const saved = titled.body.design.rows[1].columns[0].blocks[0].p.title;
+    expect(saved).toBe("Your <strong>{{ESTIMATE_TITLE}}</strong>, {{CUSTOMER_FIRST_NAME}}");
+    const cur = (await call("GET", `/estimates/${ID.est}`, "office")).body;
+    const pick = (layoutId: string) => call("PUT", `/estimates/${ID.est}`, "office", { customerId: ID.amy, propertyId: ID.amyProp, title: cur.title, customerNotes: cur.customerNotes, lines: cur.lines, layoutId, textLayoutId: cur.textLayoutId });
+    expect((await pick(titled.body.id)).status).toBe(200);
+    const token = await tokenOf(ID.est);
+    const header = (d: any) => d.rows.flatMap((r: any) => r.columns.flatMap((c: any) => c.blocks)).find((b: any) => b.type === "est_header").p;
+    expect(header((await call("GET", `/public/estimates/${token}`, null)).body.design).title).toBe("Your <strong>Spring program</strong>, Amy");
+    let words = pdfText((await call("GET", `/public/estimates/${token}/pdf`, null)).raw);
+    expect(words).toMatch(/Your\s+Spring program\s*,\s*Amy/);
+    expect(words).not.toContain("{{");
+    // Back on a layout whose header has no title of its own: the estimate's title.
+    expect((await pick(cur.layoutId)).status).toBe(200);
+    expect(header((await call("GET", `/public/estimates/${token}`, null)).body.design).title).toBe("");
+    words = pdfText((await call("GET", `/public/estimates/${token}/pdf`, null)).raw);
+    expect(words).toContain("Spring program");
+    expect(words).not.toMatch(/Your\s+Spring program/);
+    // The builder's PDF view fills the title's merge tags with the made-up estimate's.
+    const prev = await call("POST", "/estimate-layouts/preview-pdf", "office", { design: titled.body.design, offer: false });
+    expect(pdfText(prev.raw)).toMatch(/Your\s+Your \d{4} Lawn Program\s*,\s*Pat/);
+    await call("DELETE", `/estimate-layouts/${titled.body.id}`, "office");
+  });
+
   it("templates and prepay offers carry layouts to the estimates they make; a deleted layout falls back to the default", async () => {
     const tpl = await call("POST", "/estimate-templates", "office", { name: "With looks", lines: [{ description: "Aeration", unitPriceCents: 9000, optional: false }], layoutId: ID.email, textLayoutId: ID.phone });
     expect(tpl.status, JSON.stringify(tpl.body)).toBe(200);

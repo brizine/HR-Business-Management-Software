@@ -29,6 +29,8 @@ const PRICES: Field[] = [
 ];
 const FIELDS: Record<DocBlockType, Field[]> = {
   est_header: [
+    { t: "rich", k: "title", label: "Title", single: true, placeholder: "Each estimate's own title",
+      hint: "Blank: each estimate's own title (or \"Estimate\" and its number). Typed here, every estimate with this layout shows these words; add {{ESTIMATE_TITLE}} from Merge tags to keep the estimate's own title in them. Bold, colors and merge tags are on the toolbar while you type." },
     { t: "toggle", k: "number", label: "Estimate number and customer" }, { t: "toggle", k: "dates", label: "Date and good-until date" }, { t: "toggle", k: "address", label: "Service address" },
     { t: "toggle", k: "company", label: "Your name and address (PDF)" },
     { t: "select", k: "amount", label: "Beside the title", options: [["total", "The total"], ["none", "Nothing"]] }, { t: "align3", k: "align", label: "Align" },

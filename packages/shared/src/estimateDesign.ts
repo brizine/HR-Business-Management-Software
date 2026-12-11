@@ -20,7 +20,7 @@ export const ESTIMATE_BLOCK_LABELS: Record<DocBlockType, string> = {
   est_notes: "Notes", est_terms: "Terms", est_accept: "Accept Buttons",
 };
 export const ESTIMATE_BLOCK_HELP: Record<DocBlockType, string> = {
-  est_header: "The estimate's title, number, dates and service address (and, once answered, how it was answered).",
+  est_header: "The estimate's title (its own, or words typed here), number, dates and service address (and, once answered, how it was answered).",
   est_offer: "On a prepay offer: the deadline, the saving and the two prices. Not on other estimates.",
   est_program: "The packages and services that are always included.",
   est_addons: "What the customer can tick: services, and packages ticked whole.",
@@ -36,7 +36,7 @@ export const ESTIMATE_TEXT_COLOR = "#1d2230", ESTIMATE_MUTED = "#667085";
 const pad = (n: number): Props => ({ padTop: n, padRight: n, padBottom: n, padLeft: n });
 const heading = (text: string): Props => ({ heading: text, headingColor: ESTIMATE_TEXT_COLOR, headingSize: 18 });
 export const ESTIMATE_BLOCK_DEFAULTS: Record<DocBlockType, Props> = {
-  est_header: { number: true, dates: true, address: true, company: true, amount: "total", titleSize: 26, titleColor: ESTIMATE_TEXT_COLOR, color: ESTIMATE_MUTED, align: "left", ...pad(10), hideOn: "" },
+  est_header: { title: "", number: true, dates: true, address: true, company: true, amount: "total", titleSize: 26, titleColor: ESTIMATE_TEXT_COLOR, color: ESTIMATE_MUTED, align: "left", ...pad(10), hideOn: "" },
   est_offer: { heading: "", bg: "", color: "", radius: 10, ...pad(10), hideOn: "" },
   est_program: { ...heading(""), roundPrices: true, seasonTotal: true, lineDetails: true, roundTiming: true, ...pad(10), hideOn: "" },
   est_addons: { ...heading("Add-ons"), sub: "Tick any you'd like added.", roundPrices: true, seasonTotal: true, lineDetails: true, roundTiming: true, ...pad(10), hideOn: "" },

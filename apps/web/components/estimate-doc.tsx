@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  EMAIL_FONTS, bundleDiscountLabel, depositCents, designAccent, estimateDiscountLabel, estimateTotals, formatMoney, formatTaxRate, isDocBlock, prepayDiscountCents, standardEstimateDesign, visitsText,
+  EMAIL_FONTS, SAMPLE_TEMPLATE_VARS, bundleDiscountLabel, depositCents, designAccent, estimateDiscountLabel, estimateTotals, fillTags, formatMoney, formatTaxRate, isDocBlock, prepayDiscountCents, standardEstimateDesign, visitsText,
   type Block, type DepositRule, type EmailDesign, type Props,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -45,7 +45,7 @@ const colr = (v: unknown, d: string) => (typeof v === "string" && /^(#[0-9a-f]{3
 /** Whether formatted words have anything to read in them. */
 const hasWords = (html: unknown) => s(html).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim() !== "";
 /** Formatted words from a block's settings (cleaned and filled in by the server; the layout editor's own on its sample). */
-const Rich = ({ html, as = "span", style, className }: { html: string; as?: "span" | "h2" | "p" | "strong"; style?: CSSProperties; className?: string }) => {
+const Rich = ({ html, as = "span", style, className }: { html: string; as?: "span" | "h1" | "h2" | "p" | "strong"; style?: CSSProperties; className?: string }) => {
   const Tag = as;
   return <Tag className={className} style={style} dangerouslySetInnerHTML={{ __html: html }} />;
 };
@@ -127,7 +127,9 @@ export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
           <div className="est-hdr-row" style={{ textAlign: align, flexDirection: align === "center" ? "column" : "row", alignItems: align === "center" ? "center" : "flex-start" }}>
             <div>
               {on(p.number) && <div className="est-hdr-label" style={{ color: colr(p.color, "#667085") }}>Estimate {e.number} for {e.customer.name}</div>}
-              <h1 className="est-hdr-title" style={{ color: colr(p.titleColor, "#1d2230"), fontSize: n(p.titleSize, 26) }}>{e.title || `Estimate ${e.number}`}</h1>
+              {hasWords(p.title)
+                ? <Rich as="h1" className="est-hdr-title" style={{ color: colr(p.titleColor, "#1d2230"), fontSize: n(p.titleSize, 26) }} html={s(p.title)} />
+                : <h1 className="est-hdr-title" style={{ color: colr(p.titleColor, "#1d2230"), fontSize: n(p.titleSize, 26) }}>{e.title || `Estimate ${e.number}`}</h1>}
               {facts && <div style={{ color: colr(p.color, "#667085") }}>{facts}</div>}
             </div>
             {showAmount && <div className="pt-amount est-hdr-amount">{formatMoney(c.prepaid ? c.prepaid.cents : t.totalCents)}</div>}
@@ -472,10 +474,24 @@ export function sampleEstimateData(company: PortalCompany, offer: boolean): Esti
     },
   };
 }
-/** One of the estimate's blocks drawn with the sample, for the builder's stage. */
+/** The block's words with their merge tags filled in from the sample estimate, as a customer would see them. */
+const SAMPLE_WORDS = ["title", "heading", "sub", "acceptSub", "paygSub", "note", "acceptText", "paygText", "changesText", "declineText"];
+function sampleWords(b: Block, data: EstimateData): Block {
+  const e = data.estimate;
+  const vars = {
+    ...SAMPLE_TEMPLATE_VARS, COMPANY_NAME: data.company.name || SAMPLE_TEMPLATE_VARS.COMPANY_NAME, CUSTOMER_NAME: e.customer.name,
+    CUSTOMER_FIRST_NAME: e.customer.name.split(" ")[0], ESTIMATE_NUMBER: String(e.number), ESTIMATE_TITLE: e.title ?? "",
+    ESTIMATE_TOTAL: formatMoney(e.totalCents), ESTIMATE_VALID_UNTIL: e.validUntil ? longDate(e.validUntil) : "", PREPAY_SAVINGS: e.prepay?.savings ?? "5%",
+  };
+  const p = { ...b.p };
+  for (const k of SAMPLE_WORDS) if (typeof p[k] === "string" && (p[k] as string).includes("{{")) p[k] = fillTags(p[k] as string, vars, { html: !k.endsWith("Text") });
+  return { ...b, p };
+}
+
+/** One of the estimate's blocks drawn with the sample, for the builder's stage (merge tags filled in from it). */
 export function SampleBlock({ b, design, data }: { b: Block; design: EmailDesign; data: EstimateData }) {
   const c = useEstimate(data, { token: "preview", via: "email", preview: true, onData: () => {} });
-  return <div className="est-doc sample" style={designStyle(design)}><EstBlock b={b} c={c} /></div>;
+  return <div className="est-doc sample" style={designStyle(design)}><EstBlock b={sampleWords(b, data)} c={c} /></div>;
 }
 
 /**

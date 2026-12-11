@@ -72,8 +72,8 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
     const text = (t: string, o: { size?: number; bold?: boolean; color?: RGB; align?: string; w?: number; lh?: number } = {}) =>
       plainChunks(t, { fonts, family: fam, size: o.size ?? size, color: o.color ?? INK, lineHeight: o.lh ?? 1.35, align: o.align ?? "left", width: o.w ?? width, gap: 4, bold: o.bold });
     /** Formatted words (bold, italic, colors, links) from a block's settings. */
-    const rich = (html: string, o: { size?: number; bold?: boolean; color?: RGB; w?: number; lh?: number } = {}) =>
-      textChunks(htmlParas(html, { bold: o.bold, linkColor: accent }), { fonts, family: fam, size: o.size ?? size, color: o.color ?? INK, lineHeight: o.lh ?? 1.3, align: "left", width: o.w ?? width, gap: 4 });
+    const rich = (html: string, o: { size?: number; bold?: boolean; color?: RGB; w?: number; lh?: number; align?: string } = {}) =>
+      textChunks(htmlParas(html, { bold: o.bold, linkColor: accent }), { fonts, family: fam, size: o.size ?? size, color: o.color ?? INK, lineHeight: o.lh ?? 1.3, align: o.align ?? "left", width: o.w ?? width, gap: 4 });
     const hasWords = (html: unknown) => str(html).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim() !== "";
     const head = (t: unknown): Chunk[] => (hasWords(t) ? [...rich(str(t), { size: num(p.headingSize, 18, 10, 40) * k, bold: true, color: color(p.headingColor) ?? INK, lh: 1.25 }), { h: 4, draw: () => {} }] : []);
     const put = (page: PDFPage, s: string, x: number, y: number, o: { size?: number; bold?: boolean; color?: RGB; right?: boolean } = {}) => {
@@ -112,7 +112,9 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
           }
         } });
         const align = str(p.align) || "left";
-        if (e.title) out.push(...text(e.title, { size: num(p.titleSize, 26, 14, 48) * k, bold: true, color: color(p.titleColor) ?? INK, align, lh: 1.2 }));
+        const titleLook = { size: num(p.titleSize, 26, 14, 48) * k, bold: true, color: color(p.titleColor) ?? INK, align, lh: 1.2 };
+        if (hasWords(p.title)) out.push(...rich(str(p.title), titleLook));
+        else if (e.title) out.push(...text(e.title, titleLook));
         if (p.address !== false && e.serviceAddress) out.push(...text(`Service address: ${e.serviceAddress}`, { size: 9, color: color(p.color) ?? GREY, align }));
         if (e.accepted) out.push({ h: 4, draw: () => {} }, ...text(`Accepted${e.accepted.name ? ` by ${e.accepted.name}` : ""} on ${longDay(e.accepted.at.slice(0, 10))}${e.prepay?.prepaidCents != null ? `, prepaid ${formatMoney(e.prepay.prepaidCents)}` : ""}.`, { bold: true, color: accent, align }));
         return out;
