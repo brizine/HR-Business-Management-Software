@@ -22,7 +22,12 @@ const uses = sql<number>`(
   + (select count(*) from prepay_offers o where o.layout_id = estimate_layouts.id or o.text_layout_id = estimate_layouts.id)
   + (select count(*) from estimates e where (e.layout_id = estimate_layouts.id or e.text_layout_id = estimate_layouts.id) and e.status in ('draft','sent','changes'))
 )::int`;
-const view = async (r: Row, n?: number) => ({ id: r.id, name: r.name, design: await designOf(r), isDefault: r.isDefault, isTextDefault: r.isTextDefault, updatedAt: r.updatedAt, uses: n ?? 0 });
+const view = async (r: Row, n?: number) => ({
+  id: r.id, name: r.name, design: await designOf(r), isDefault: r.isDefault, isTextDefault: r.isTextDefault,
+  isOfferDefault: r.isOfferDefault, isOfferTextDefault: r.isOfferTextDefault, updatedAt: r.updatedAt, uses: n ?? 0,
+});
+/** Which default a tick sets: estimates (email, text) or the estimates a prepay offer makes (email, text). */
+const DEFAULT_COLS = { email: "isDefault", text: "isTextDefault", offerEmail: "isOfferDefault", offerText: "isOfferTextDefault" } as const;
 
 /** A made-up estimate to preview a design with: a season program, an add-on package and an add-on service. */
 const SAMPLE_NOTES = "Thank you for choosing us! Every application is guaranteed.";
@@ -87,9 +92,9 @@ const routes: FastifyPluginAsync = async (app) => {
   });
   /** Makes it the company's default for email (and PDFs) or for text, or stops it being. */
   app.put<{ Params: { id: string } }>("/:id/default", async (req) => {
-    const b = parse(z.object({ for: z.enum(["email", "text"]), on: z.boolean() }), req.body);
+    const b = parse(z.object({ for: z.enum(["email", "text", "offerEmail", "offerText"]), on: z.boolean() }), req.body);
     const r = await find(req.user.companyId, req.params.id);
-    const col = b.for === "email" ? "isDefault" : "isTextDefault";
+    const col = DEFAULT_COLS[b.for];
     await db.transaction(async (tx) => {
       if (b.on) await tx.update(estimateLayouts).set({ [col]: false }).where(and(eq(estimateLayouts.companyId, r.companyId), ne(estimateLayouts.id, r.id)));
       await tx.update(estimateLayouts).set({ [col]: b.on, updatedAt: new Date() }).where(eq(estimateLayouts.id, r.id));

@@ -15,7 +15,7 @@ import { cleanBlockText, cleanDesign, savedRows, templateVars } from "./template
  * own blocks (see packages/shared/src/estimateDesign.ts). Which one an estimate uses, and that design filled in for
  * its customer.
  */
-type Picks = { companyId: string; layoutId?: string | null; textLayoutId?: string | null };
+type Picks = { companyId: string; layoutId?: string | null; textLayoutId?: string | null; prepayOfferId?: string | null };
 
 /** Layouts picked on a form must be the company's. */
 export async function checkLayouts(companyId: string, ...ids: (string | null | undefined)[]) {
@@ -61,14 +61,25 @@ export const cleanEstimateDesignForSave = (d: EmailDesign): EmailDesign => {
 /**
  * The design for an estimate opened from an email (and its PDF), or from a text: its own layout, else the company's
  * default for that; a text falls back to the email one. Crewdesk's standard design when there's none.
+ *
+ * An estimate a prepay offer made looks first to the defaults for offers: from an email, its own layout, else the
+ * offers' email default, else the estimates' one; from a text, its own, else the offers' text default, else the
+ * offer's email layout (its own or the offers' default), and only then the estimates' text and email defaults. So
+ * an offer never borrows a regular estimate's layout while it has one of its own to use.
  */
 export async function designFor(e: Picks, via: "email" | "text"): Promise<EmailDesign> {
   const ids = [e.layoutId, e.textLayoutId].filter((x): x is string => !!x);
   const rows = await db.select().from(estimateLayouts)
-    .where(and(eq(estimateLayouts.companyId, e.companyId), or(eq(estimateLayouts.isDefault, true), eq(estimateLayouts.isTextDefault, true), ...(ids.length ? [inArray(estimateLayouts.id, ids)] : []))));
+    .where(and(eq(estimateLayouts.companyId, e.companyId), or(
+      eq(estimateLayouts.isDefault, true), eq(estimateLayouts.isTextDefault, true), eq(estimateLayouts.isOfferDefault, true), eq(estimateLayouts.isOfferTextDefault, true),
+      ...(ids.length ? [inArray(estimateLayouts.id, ids)] : []),
+    )));
   const own = (id?: string | null) => (id ? rows.find((r) => r.id === id) : undefined);
-  const emailOne = own(e.layoutId) ?? rows.find((r) => r.isDefault);
-  const pick = via === "text" ? own(e.textLayoutId) ?? rows.find((r) => r.isTextDefault) ?? emailOne : emailOne;
+  const offer = !!e.prepayOfferId;
+  const offerEmail = offer ? own(e.layoutId) ?? rows.find((r) => r.isOfferDefault) : undefined;
+  const emailOne = offerEmail ?? own(e.layoutId) ?? rows.find((r) => r.isDefault);
+  const textOne = own(e.textLayoutId) ?? (offer ? rows.find((r) => r.isOfferTextDefault) ?? offerEmail : undefined) ?? rows.find((r) => r.isTextDefault) ?? emailOne;
+  const pick = via === "text" ? textOne : emailOne;
   if (!pick) return standardEstimateDesign();
   // Saved rows (a header, a footer) follow their latest version.
   return withSavedRows(await designOf(pick), await savedRows(e.companyId)).design;

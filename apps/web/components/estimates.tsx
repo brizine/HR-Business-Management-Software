@@ -437,7 +437,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
         <label>Terms<textarea rows={4} value={terms} onChange={(e) => setTerms(e.target.value)} placeholder="Good for 30 days. Price includes all materials." /></label>
         <label>Notes for the customer<textarea rows={4} value={customerNotes} onChange={(e) => setCustomerNotes(e.target.value)} /></label>
       </div>
-      <div className="grid cols-2"><LayoutPicks layoutId={looks.layoutId} textLayoutId={looks.textLayoutId} onChange={setLooks} /></div>
+      <div className="grid cols-2"><LayoutPicks offer={!!estimate?.prepay} layoutId={looks.layoutId} textLayoutId={looks.textLayoutId} onChange={setLooks} /></div>
       <div className="row est-deposit" style={{ alignItems: "flex-end" }}>
         <label>Deposit to accept
           <select value={depositMode} onChange={(e) => setDepositMode(e.target.value)} style={{ width: "auto" }}>

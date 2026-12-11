@@ -12,7 +12,7 @@ import { EmailBuilder, type BuilderKit, type Field } from "@/components/email-bu
 import { SampleBlock, sampleEstimateData } from "@/components/estimate-doc";
 import type { PortalCompany } from "@/components/portal";
 
-export type SavedLayout = { id: string; name: string; design: EmailDesign; isDefault: boolean; isTextDefault: boolean; updatedAt: string; uses: number };
+export type SavedLayout = { id: string; name: string; design: EmailDesign; isDefault: boolean; isTextDefault: boolean; isOfferDefault: boolean; isOfferTextDefault: boolean; updatedAt: string; uses: number };
 type RowsInfo = { rows: (SavedRow & { usedIn?: number })[]; brandColor: string | null; companyName: string; logoUrl: string | null };
 
 /* ───────────── The estimate's blocks in the builder ───────────── */
@@ -218,25 +218,28 @@ export function StarterPicker({ onPick }: { onPick: (d: EmailDesign, name: strin
 
 /**
  * Picking an estimate's look (Resources → Templates → Estimate Layouts): one for when it's opened from an email (and its PDF),
- * one for when it's opened from a text. Blank: the company's default.
+ * one for when it's opened from a text. Blank: the company's default (for a prepay offer, the defaults for offers first).
  */
-export function LayoutPicks({ layoutId, textLayoutId, onChange }: { layoutId: string; textLayoutId: string; onChange: (v: { layoutId: string; textLayoutId: string }) => void }) {
+export function LayoutPicks({ layoutId, textLayoutId, onChange, offer = false }: { layoutId: string; textLayoutId: string; onChange: (v: { layoutId: string; textLayoutId: string }) => void; offer?: boolean }) {
   const list = useApi<SavedLayout[]>("/estimate-layouts");
   const rows = list.data ?? [];
-  const emailDefault = rows.find((l) => l.isDefault)?.name;
-  const textDefault = rows.find((l) => l.isTextDefault)?.name ?? (layoutId ? "the email one" : emailDefault);
+  // The same order the server picks in (see designFor).
+  const offerEmail = offer ? rows.find((l) => l.isOfferDefault)?.name : undefined;
+  const emailDefault = offerEmail ?? rows.find((l) => l.isDefault)?.name;
+  const textDefault = (offer ? rows.find((l) => l.isOfferTextDefault)?.name ?? (layoutId ? "the email one" : offerEmail) : undefined)
+    ?? rows.find((l) => l.isTextDefault)?.name ?? (layoutId ? "the email one" : emailDefault);
   return (
     <>
       <label>Layout from an email
         <select value={layoutId} onChange={(e) => onChange({ layoutId: e.target.value, textLayoutId })}>
-          <option value="">Company default{emailDefault ? ` (${emailDefault})` : " (Crewdesk's standard)"}</option>
+          <option value="">{offer ? "Default for offers" : "Company default"}{emailDefault ? ` (${emailDefault})` : " (Crewdesk's standard)"}</option>
           {rows.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select>
         <span className="muted field-hint">The page the email&apos;s link opens, and the PDF. <Link href="/estimate-layouts">Estimate Layouts</Link></span>
       </label>
       <label>Layout from a text
         <select value={textLayoutId} onChange={(e) => onChange({ layoutId, textLayoutId: e.target.value })}>
-          <option value="">Company default{textDefault ? ` (${textDefault})` : " (Crewdesk's standard)"}</option>
+          <option value="">{offer ? "Default for offers" : "Company default"}{textDefault ? ` (${textDefault})` : " (Crewdesk's standard)"}</option>
           {rows.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select>
         <span className="muted field-hint">The page a text&apos;s link opens, on a phone.</span>

@@ -99,7 +99,7 @@ export function OfferForm({ offer, onDone, onCancel }: { offer: Offer | null; on
         <label className="check"><input type="checkbox" checked={via.includes("text")} onChange={() => toggle("text")} /> Text</label>
         <span className="muted field-hint">Each customer gets it the ways they can (an email address, a mobile number that hasn&apos;t opted out).</span>
       </div>
-      <div className="grid cols-2"><LayoutPicks layoutId={looks.layoutId} textLayoutId={looks.textLayoutId} onChange={setLooks} /></div>
+      <div className="grid cols-2"><LayoutPicks offer layoutId={looks.layoutId} textLayoutId={looks.textLayoutId} onChange={setLooks} /></div>
       <p className="muted" style={{ margin: "-6px 0 0", fontSize: 13 }}>Left on the default, each estimate uses the template&apos;s layouts, else the company&apos;s defaults.</p>
       <div className="grid cols-2">
         <label>Email template

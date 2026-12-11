@@ -2096,11 +2096,16 @@ one, estimates use Crewdesk's standard look.
 - **On the PDF:** the same blocks, colors, pictures and columns. A video, clickable social links and anything that
   can't be on paper are left off or simplified. Blocks hidden on desktop are left off the PDF too. The Estimate
   Header adds your name and address and the customer's (untick **Your name and address (PDF)** to leave yours off).
-- **Defaults:** on the list, tick **Default for email** on one layout and **Default for text** on one. Anything
-  without its own layout uses them (a text uses the email default if there's no text default).
+- **Defaults:** the list has two sets of ticks. Under **Default for estimates**, tick **Email** on one layout and
+  **Text** on one: any regular estimate without its own layout uses them (a text uses the email default if there's
+  no text default). Under **Default for prepay offers**, do the same for the estimates a prepay offer makes, so an
+  offer can have its own look without picking it on every offer. An offer opened from a text with no offers' text
+  default uses its email layout; with no offer defaults at all, offers use the estimates' defaults as before. One
+  layout can be ticked in several places. The PDF always follows the email layout.
 - **Picking one:** estimate templates, estimates and prepay offers each have **Layout from an email** (the page the
   email's link opens, and the PDF) and **Layout from a text** (the page a text's link opens). An estimate started
-  from a template takes the template's; a prepay offer's estimates take the offer's, else the template's.
+  from a template takes the template's; a prepay offer's estimates take the offer's, else the template's, else the
+  defaults for prepay offers. On an offer the blank choice reads **Default for offers** and names the layout it means.
 - **Copy** starts a new layout from one; **Delete** puts whatever used it back on the default. A layout without
   **Accept Buttons** gets them at the bottom.
 

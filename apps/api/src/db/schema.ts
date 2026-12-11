@@ -2067,6 +2067,9 @@ export const estimateLayouts = pgTable(
     /** The company's default for estimates opened from an email (and PDFs), and for ones opened from a text. */
     isDefault: boolean("is_default").notNull().default(false),
     isTextDefault: boolean("is_text_default").notNull().default(false),
+    /** The same, for the estimates a prepay offer makes (none ticked: they use the ones above). */
+    isOfferDefault: boolean("is_offer_default").notNull().default(false),
+    isOfferTextDefault: boolean("is_offer_text_default").notNull().default(false),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: createdAt(),

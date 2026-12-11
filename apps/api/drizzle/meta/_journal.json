@@ -1359,6 +1359,13 @@
       "when": 1796955600579,
       "tag": "0193_role_notification_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 194,
+      "version": "7",
+      "when": 1797020246020,
+      "tag": "0194_offer_layout_defaults",
+      "breakpoints": true
     }
   ]
 }

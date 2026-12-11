@@ -1,0 +1,2 @@
+ALTER TABLE "estimate_layouts" ADD COLUMN "is_offer_default" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "estimate_layouts" ADD COLUMN "is_offer_text_default" boolean DEFAULT false NOT NULL;

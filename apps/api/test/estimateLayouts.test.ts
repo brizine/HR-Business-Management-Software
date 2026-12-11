@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { DEFAULT_ESTIMATE_LAYOUT, cleanEstimateDesign, estimateStarters, newBlock, newEstimateBlock, newRow, standardEstimateDesign, type EmailDesign } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { estimateLayouts, estimates } from "../src/db/schema";
+import { estimateLayouts, estimates, prepayOffers } from "../src/db/schema";
 import { setEmailTransport, type EmailMessage } from "../src/lib/channels";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 import { TEXT_QUEUE, setTextingProvider } from "../src/lib/texting";
@@ -304,5 +304,45 @@ describe("estimate layouts", () => {
     const token = await tokenOf(ID.est);
     expect((await call("GET", `/public/estimates/${token}?v=t`, null)).body.design.rows[0].columns[0].blocks[0].html).toContain("Hi Amy!");
     expect((await call("GET", `/estimates/${ID.est}`, "office")).body.textLayoutId).toBeNull();
+  });
+  it("prepay offers have their own default layouts, apart from regular estimates'", async () => {
+    const make = async (name: string, title: string) => {
+      const r = await call("POST", "/estimate-layouts", "office", { name, design: design({ blocks: [newEstimateBlock("est_header", { title }), newEstimateBlock("est_program"), newEstimateBlock("est_accept")] }) });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body.id as string;
+    };
+    const est = await make("Estimates look", "EST LOOK"), offerEmail = await make("Offer look", "OFFER LOOK"), offerText = await make("Offer phone look", "OFFER PHONE LOOK");
+    const tick = (id: string, which: string, on = true) => call("PUT", `/estimate-layouts/${id}/default`, "office", { for: which, on });
+    await tick(est, "email"); await tick(est, "text");
+    // Each tick is its own: an offer default leaves the estimates' defaults alone, and one layout can be several.
+    expect((await tick(offerEmail, "offerEmail")).body).toMatchObject({ isDefault: false, isTextDefault: false, isOfferDefault: true, isOfferTextDefault: false });
+    expect((await call("GET", `/estimate-layouts/${est}`, "office")).body).toMatchObject({ isDefault: true, isTextDefault: true, isOfferDefault: false });
+    const titleOf = async (id: string, text = false) => {
+      const d = (await call("GET", `/public/estimates/${await tokenOf(id)}${text ? "?v=t" : ""}`, null)).body.design;
+      return d.rows.flatMap((r: any) => r.columns.flatMap((c: any) => c.blocks)).find((b: any) => b.type === "est_header").p.title as string;
+    };
+    // A regular estimate and one an offer made, neither with a layout of its own.
+    const mk = async () => (await call("POST", "/estimates", "office", { customerId: ID.amy, propertyId: ID.amyProp, title: "Looks", lines: [{ description: "Fertilizer", quantity: 1, unitPriceCents: 6000 }] })).body.id as string;
+    const regular = await mk(), offered = await mk();
+    const [offer] = await db.select().from(prepayOffers).where(eq(prepayOffers.name, "Looks offer"));
+    await db.update(estimates).set({ prepayOfferId: offer.id, layoutId: null, textLayoutId: null }).where(eq(estimates.id, offered));
+    for (const id of [regular, offered]) expect((await call("POST", `/estimates/${id}/send`, "office", { via: ["email"] })).status).toBe(200);
+    expect(await titleOf(regular)).toContain("EST LOOK");
+    expect(await titleOf(regular, true)).toContain("EST LOOK");
+    expect(await titleOf(offered)).toContain("OFFER LOOK");
+    // From a text with no text default for offers: the offer's email layout, not the estimates' text one.
+    expect(await titleOf(offered, true)).toContain("OFFER LOOK");
+    await tick(offerText, "offerText");
+    expect(await titleOf(offered, true)).toContain("OFFER PHONE LOOK");
+    expect(await titleOf(regular, true)).toContain("EST LOOK");
+    // An offer estimate's own layout still comes first; with no offer defaults it uses the estimates' ones, as before.
+    await db.update(estimates).set({ layoutId: est }).where(eq(estimates.id, offered));
+    expect(await titleOf(offered)).toContain("EST LOOK");
+    await db.update(estimates).set({ layoutId: null }).where(eq(estimates.id, offered));
+    await tick(offerEmail, "offerEmail", false); await tick(offerText, "offerText", false);
+    expect(await titleOf(offered)).toContain("EST LOOK");
+    expect(await titleOf(offered, true)).toContain("EST LOOK");
+    expect((await call("PUT", `/estimate-layouts/${est}/default`, "office", { for: "nonsense", on: true })).status).toBe(400);
+    for (const id of [est, offerEmail, offerText]) await call("DELETE", `/estimate-layouts/${id}`, "office");
   });
 });
