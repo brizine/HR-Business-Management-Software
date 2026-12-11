@@ -2027,13 +2027,14 @@ one, estimates use Crewdesk's standard look.
   {{CUSTOMER_FIRST_NAME}}*. Bold and colors work too; **Title size**, **Title color** and **Align** are under it. On
   the builder's page (and its **PDF**), merge tags in the estimate's blocks are filled in from the made-up estimate,
   so you see what a customer would.
-- **Accept Buttons:** click the block to change each button's words (Accept, Pay As We Go, Ask for changes,
-  Decline), the Accept button's color and its words' color (blank uses the Accent color), the other buttons'
-  colors, the rounded corners, and on a prepay offer whether both choices show with their prices, the line under
-  each, and the line under the buttons. Those lines, the blocks' headings, the offer box's first line and the
-  add-ons' line have the same text toolbar as words on the page while you type in them (bold, italic, colors,
-  highlight, links, emoji and **Merge tags** such as {{COMPANY_PHONE}}); the button words have a **Merge tags…**
-  list under them.
+- **Accept Buttons:** click the block to change each button's words (Accept, Pre Pay, Pay As We Go, Ask for
+  changes, Decline). On a prepay offer the prepay choice and its button say **Pre Pay** (or the words in **Pre Pay**;
+  if that's blank and you changed **Accept**, your Accept words), and regular estimates say **Accept**. Also: the
+  Accept and Pre Pay button's color and its words' color (blank uses the Accent color), the other buttons' colors,
+  the rounded corners, and on a prepay offer whether both choices show with their prices, the line under each, and
+  the line under the buttons. Those lines, the blocks' headings, the offer box's first line and the add-ons' line
+  have the same text toolbar as words on the page while you type in them (bold, italic, colors, highlight, links,
+  emoji and **Merge tags** such as {{COMPANY_PHONE}}); the button words have a **Merge tags…** list under them.
 - **Words** are typed right on the page, with bold, colors, links and **Merge tags** such as
   {{CUSTOMER_FIRST_NAME}} and {{PREPAY_SAVINGS}}, filled in for each customer. **Images** upload from your
   computer; your logo is in Settings → **Company Info**.

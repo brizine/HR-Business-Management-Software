@@ -145,7 +145,7 @@ describe("estimate layouts", () => {
     expect(blocks.find((b: any) => b.type === "est_addons").p).toMatchObject({ heading: "Add More", sub: "Tick what you'd like." });
     // The Accept buttons' own words and color, filled in; settings left alone keep their defaults.
     const accept = blocks.find((b: any) => b.type === "est_accept").p;
-    expect(accept).toMatchObject({ acceptText: "Renew Now Amy", bg: "#aa2200", paygText: "Pay As We Go", declineText: "Decline" });
+    expect(accept).toMatchObject({ acceptText: "Renew Now Amy", prepayText: "", bg: "#aa2200", paygText: "Pay As We Go", declineText: "Decline" });
     // Formatted words keep their bold and colors, lose anything that runs, and one-line ones lose their paragraphs.
     expect(accept.note).toBe('<p><strong>Questions?</strong> Call <span style="color:#aa2200">(405) 555-0100</span>.</p>');
     expect(accept.paygSub).toBe("Billed <em>each</em> visit<br />no fees");
@@ -186,7 +186,7 @@ describe("estimate layouts", () => {
   it("a title typed in the layout takes the place of the estimate's own, merge tags filled in; blank keeps the estimate's", async () => {
     const titled = await call("POST", "/estimate-layouts", "office", { name: "Titled", design: design({ blocks: [
       newEstimateBlock("est_header", { title: '<p>Your <strong>{{ESTIMATE_TITLE}}</strong>, {{CUSTOMER_FIRST_NAME}}<script>alert(1)</script></p>' }),
-      newEstimateBlock("est_program", { heading: "Your Program" }), newEstimateBlock("est_accept"),
+      newEstimateBlock("est_program", { heading: "Your Program" }), newEstimateBlock("est_accept", { prepayText: "Pre Pay, {{CUSTOMER_FIRST_NAME}}!" }),
     ] }) });
     expect(titled.status, JSON.stringify(titled.body)).toBe(200);
     const saved = titled.body.design.rows[1].columns[0].blocks[0].p.title;
@@ -196,7 +196,10 @@ describe("estimate layouts", () => {
     expect((await pick(titled.body.id)).status).toBe(200);
     const token = await tokenOf(ID.est);
     const header = (d: any) => d.rows.flatMap((r: any) => r.columns.flatMap((c: any) => c.blocks)).find((b: any) => b.type === "est_header").p;
-    expect(header((await call("GET", `/public/estimates/${token}`, null)).body.design).title).toBe("Your <strong>Spring program</strong>, Amy");
+    const filled = (await call("GET", `/public/estimates/${token}`, null)).body.design;
+    expect(header(filled).title).toBe("Your <strong>Spring program</strong>, Amy");
+    // The Pre Pay words (plain, like the other button words) are filled in too.
+    expect(filled.rows.flatMap((r: any) => r.columns.flatMap((c: any) => c.blocks)).find((b: any) => b.type === "est_accept").p.prepayText).toBe("Pre Pay, Amy!");
     let words = pdfText((await call("GET", `/public/estimates/${token}/pdf`, null)).raw);
     expect(words).toMatch(/Your\s+Spring program\s*,\s*Amy/);
     expect(words).not.toContain("{{");

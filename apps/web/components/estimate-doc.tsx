@@ -275,18 +275,21 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
   const nameField = <label className="pt-field">Your name<input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus={!c.preview} /></label>;
   const noteField = <label className="pt-field">Anything we should know? (optional)<textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>;
   const what = e.title ? `"${e.title}"` : `estimate ${e.number}`;
+  // The prepay choice: its own words, else Accept's if they were changed, else "Pre Pay".
+  const accepted = s(p.acceptText).trim();
+  const prepayWord = s(p.prepayText).trim() || (accepted && accepted !== "Accept" ? accepted : "Pre Pay");
   if (offer) return (
     <div className="est-accept pt-pay">
       {mode === null && (
         <>
           {on(p.choices) && (
             <ul className="pt-list prepay-choices">
-              {data.payments.enabled && <li className="pt-row static"><span><strong>{word("acceptText", "Accept")}</strong><span className="pt-muted block">{lines("acceptSub", `Prepay now and save ${formatMoney(c.prepayOff)}.`)}</span></span><span className="pt-right"><strong>{formatMoney(c.prepayCents)}</strong></span></li>}
+              {data.payments.enabled && <li className="pt-row static"><span><strong>{prepayWord}</strong><span className="pt-muted block">{lines("acceptSub", `Prepay now and save ${formatMoney(c.prepayOff)}.`)}</span></span><span className="pt-right"><strong>{formatMoney(c.prepayCents)}</strong></span></li>}
               <li className="pt-row static"><span><strong>{word("paygText", "Pay As We Go")}</strong><span className="pt-muted block">{lines("paygSub", "Billed as each service is done.")}</span></span><span className="pt-right"><strong>{formatMoney(t.totalCents)}</strong></span></li>
             </ul>
           )}
           <div className="pt-actions" style={{ flexWrap: "wrap" }}>
-            {data.payments.enabled && <button className="pt-btn primary big" style={primary} onClick={() => setMode("accept")}>{word("acceptText", "Accept")}</button>}
+            {data.payments.enabled && <button className="pt-btn primary big" style={primary} onClick={() => setMode("accept")}>{prepayWord}</button>}
             <button className={`pt-btn big${data.payments.enabled ? "" : " primary"}`} style={data.payments.enabled ? other : primary} onClick={() => setMode("payg")}>{word("paygText", "Pay As We Go")}</button>
           </div>
           {!data.payments.enabled && <p className="pt-muted small">To prepay and save {offer.savings}, call or email us.</p>}
@@ -294,7 +297,7 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
       )}
       {mode === "accept" && (
         <div>
-          <h2 className="pt-h2">Accept and Prepay</h2>
+          <h2 className="pt-h2">{prepayWord}</h2>
           <p className="pt-muted">Type your name to accept {what}{e.terms ? " and its terms" : ""}, then pay {formatMoney(c.prepayCents)} (you save {formatMoney(c.prepayOff)}). It goes toward your invoices as each service is done, and it&apos;s accepted once the payment goes through.</p>
           {nameField}{noteField}
           {!name.trim() && <p className="pt-muted small">Type your name to continue to the payment.</p>}
@@ -475,7 +478,7 @@ export function sampleEstimateData(company: PortalCompany, offer: boolean): Esti
   };
 }
 /** The block's words with their merge tags filled in from the sample estimate, as a customer would see them. */
-const SAMPLE_WORDS = ["title", "heading", "sub", "acceptSub", "paygSub", "note", "acceptText", "paygText", "changesText", "declineText"];
+const SAMPLE_WORDS = ["title", "heading", "sub", "acceptSub", "paygSub", "note", "acceptText", "prepayText", "paygText", "changesText", "declineText"];
 function sampleWords(b: Block, data: EstimateData): Block {
   const e = data.estimate;
   const vars = {

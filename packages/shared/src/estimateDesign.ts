@@ -50,6 +50,8 @@ export const ESTIMATE_BLOCK_DEFAULTS: Record<DocBlockType, Props> = {
    */
   est_accept: {
     acceptText: "Accept", paygText: "Pay As We Go", changesText: "Ask for changes", declineText: "Decline",
+    // On a prepay offer, the prepay choice and its button (blank: "Pre Pay", or the Accept words if they were changed).
+    prepayText: "",
     bg: "", color: "", otherBg: "#ffffff", otherColor: "#1d2230", radius: 8,
     choices: true, acceptSub: "", paygSub: "", note: "", ...pad(10), hideOn: "",
   },

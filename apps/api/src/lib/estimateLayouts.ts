@@ -39,7 +39,7 @@ export const designOf = async (row: typeof estimateLayouts.$inferSelect) => clea
  * HTML with bold, colors and links only; one-line ones lose their paragraphs. The button words are plain.
  */
 const RICH: Record<string, boolean> = { title: true, heading: true, sub: true, acceptSub: true, paygSub: true, note: false };
-const PLAIN = ["acceptText", "paygText", "changesText", "declineText"] as const;
+const PLAIN = ["acceptText", "prepayText", "paygText", "changesText", "declineText"] as const;
 export function cleanDocText(html: string, single: boolean) {
   const clean = cleanBlockText(html);
   return single ? clean.replace(/<\/p>\s*<p[^>]*>/g, "<br>").replace(/<\/?p[^>]*>/g, "").trim() : clean;
