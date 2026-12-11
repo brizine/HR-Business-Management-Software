@@ -32,11 +32,11 @@ export const lateFeeSettingsSchema = z.object({
 export type LateFeeSettings = z.infer<typeof lateFeeSettingsSchema>;
 
 /**
- * The fee one step adds. Every step works from the original invoice total (before any late fees),
- * so fees never compound.
+ * The fee one step adds: a set amount, or a percent of the whole balance still owed on the invoice the day the
+ * step comes due (earlier late fees included, payments and credits taken off).
  */
-export function lateFeeAmount(rule: LateFeeRule, originalTotalCents: number): number {
-  return rule.kind === "amount" ? Math.round(rule.value) : Math.round((originalTotalCents * rule.value) / 100);
+export function lateFeeAmount(rule: LateFeeRule, balanceCents: number): number {
+  return rule.kind === "amount" ? Math.round(rule.value) : Math.round((Math.max(0, balanceCents) * rule.value) / 100);
 }
 
 /** The steps whose day has come (sent date + days, on or before today) that haven't been added yet. */

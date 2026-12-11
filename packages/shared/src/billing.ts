@@ -375,11 +375,6 @@ export const billingSettingsSchema = z.object({
   twoTechPercent: z.number().int().min(20).max(100).optional(),
   /** The bundle discount on estimates: nothing until the office sets it. */
   bundleDiscount: bundleDiscountSchema.nullable().optional(),
-  /**
-   * When a late fee is added, charge what's owed to the card or bank account on file of a customer on autopay (the
-   * same charge autopay makes; one that fails goes to the failed payments and their retries). Off unless turned on.
-   */
-  lateFeeAutoCharge: z.boolean().optional(),
   /** How a new customer gets invoices unless someone chooses (see NEW_CUSTOMER_DELIVERY). */
   newCustomerDelivery: z.enum(NEW_CUSTOMER_DELIVERY).optional(),
 });

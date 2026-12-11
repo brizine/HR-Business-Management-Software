@@ -319,7 +319,7 @@ const routes: FastifyPluginAsync = async (app) => {
       ...body, lateFees: body.lateFees ?? current.lateFees, autoSend: body.autoSend ?? current.autoSend, estimateDeposit: body.estimateDeposit ?? current.estimateDeposit, requireCardOnFile: body.requireCardOnFile ?? current.requireCardOnFile,
       startPackagesOnAccept: body.startPackagesOnAccept ?? current.startPackagesOnAccept, estimateReminders: body.estimateReminders ?? current.estimateReminders,
       twoTechPercent: body.twoTechPercent ?? current.twoTechPercent, bundleDiscount: body.bundleDiscount === undefined ? current.bundleDiscount : body.bundleDiscount,
-      lateFeeAutoCharge: body.lateFeeAutoCharge ?? current.lateFeeAutoCharge, newCustomerDelivery: body.newCustomerDelivery ?? current.newCustomerDelivery,
+      newCustomerDelivery: body.newCustomerDelivery ?? current.newCustomerDelivery,
     };
     await db.update(companies).set({ billing: next }).where(eq(companies.id, req.user.companyId));
     return next;

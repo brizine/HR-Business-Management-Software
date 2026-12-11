@@ -343,7 +343,7 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
   one page (it used to be Customers & Billing; old links open it). Managers see the settings of the areas they manage;
   who can change each one is below.
   - **Sections** on the left: **Billing** (payment terms, next invoice number, using credits automatically, sales tax),
-    **Late Fees** (the steps, and charging them to autopay customers), **Sending Invoices** (sending by themselves, and
+    **Late Fees** (the steps), **Sending Invoices** (sending by themselves, and
     how new customers get invoices), **Estimates** (deposits, starting packages when accepted, reminders, the bundle
     discount), **Cards & Autopay** (a card on file before scheduling), **Scheduling** (the crew's day, where routes
     start and end, drive times, curbside arrival, learning from your crews' drives, two techs on one stop),
@@ -364,8 +364,7 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
     the like are kept for next time.
   - **Customers who have their own:** where customers can differ (their own terms, late fees, auto-send schedule,
     tax, or being excused from a card on file), the line says how many, and clicking it lists them with links.
-    Charging late fees shows how many customers are on autopay with a card or bank account on file; the two texting
-    agreements show how many customers have agreed.
+    The two texting agreements show how many customers have agreed.
   - **Change history** (top right, or **Changed … by …** under a setting): who changed what, when, from what to
     what, and where (this page, Put back, the dispatch board, Payroll, Job Sites, Integrations or the Website page).
     Changes are kept from when this page was added.
@@ -373,11 +372,6 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
     Sending Invoices, Estimates, Cards & Autopay, Scheduling, Customer Messages and Portal sign-in; managers there
     can also change Request a service. The pay schedule is the owner's, clocking in and out is for admins in Time
     clock, and time-off policies for admins in Time off. Anyone else who can see a setting sees **View only**.
-  - **Charge late fees to autopay customers** (off until you turn it on): when a late fee is added, a customer on
-    autopay with a card or bank account on file is charged the balance with the fee, the same charge autopay makes.
-    One that fails goes to **Payments → Needs attention** and your failed-payment retries, like any autopay charge.
-    The late-fee email then says what was charged instead of asking them to pay. Customers who pay another way
-    aren't charged.
   - **How new customers get invoices:** Crewdesk's standard is by text when they have a cell phone, else email,
     else paper. Pick **Text**, **Email** or **Paper by mail** to make that the first choice when the customer has
     what it needs (a cell phone, an email, a billing address). It's picked as they're added (the form shows it and
@@ -1739,10 +1733,14 @@ the left.
 
 Late fees are **off** until an admin turns them on in **Settings → Company Defaults → Late Fees → Late fee steps**.
 
-- **Steps.** Add up to six steps, each "N days after the invoice is sent, add $X" (or X% of the invoice). For example:
-  $15 at 30 days, then 2% at 60 days. Each step is added **once**, as a "Late fee" line on the invoice. It's worked
-  out from the **original** invoice total, so fees never pile on fees. The customer's discount doesn't reduce a
-  late fee, and it isn't taxed. Late fees post to income account **4950** in Bigcapital.
+- **Steps.** Add up to six steps, each "N days after the invoice is sent, add $X" (or X% of the balance). For example:
+  1.5% at 30, 60 and 90 days. Each step is added **once**, as a "Late fee" line on the invoice.
+- **A percent is of the whole balance** still owed on the invoice the day the step comes due: earlier late fees
+  count, and payments and credits come off. A $100 invoice left unpaid with 1.5% at 30, 60 and 90 days gets $1.50,
+  then $1.52 (1.5% of $101.50), then $1.55 (1.5% of $103.02). One with $50 paid before the first step gets 1.5% of
+  $50. A set amount ($15) is always that amount.
+- **The fee stays on the invoice** and is paid with it, however the customer pays. Nothing is charged to a card
+  because a fee was added. The customer's discount doesn't reduce a late fee, and it isn't taxed. Late fees post to income account **4950** in Bigcapital.
 - **When they're counted from.** Days count from the day the invoice was **first sent**, not its invoice date.
 - **Rules are set at sending.** An invoice gets the steps in force on the day it's first sent. Changing the steps
   later only affects invoices sent after that. Invoices sent before late fees were turned on never get them.

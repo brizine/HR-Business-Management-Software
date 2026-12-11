@@ -44,7 +44,7 @@ export function CompanyDefaults() {
   const [list, setList] = useState<DefaultKey | null>(null);
   const [note, setNote] = useState<{ key: DefaultKey; text: string } | null>(null);
   const putBack = useAction();
-  // Open the setting named in the address (#late-fees, #lateFeeAutoCharge) once the page has loaded.
+  // Open the setting named in the address (#lateFees, #terms) once the page has loaded.
   useEffect(() => {
     if (!data.data) return;
     const id = decodeURIComponent(window.location.hash.slice(1));
@@ -289,13 +289,6 @@ function Editor(p: EditorProps) {
       const l = v as CompanyDefaultValues["lateFees"];
       return <LateFeesEditor {...f} initial={{ enabled: l.enabled, emailCustomer: l.emailCustomer, rules: l.rules.length ? l.rules.map(toDraft) : [{ days: "30", kind: "amount", value: "" }] } as T} />;
     }
-    case "lateFeeAutoCharge":
-      return <Form<boolean> {...f} initial={v}>{(x, set) => (
-        <>
-          <Check checked={x} onChange={set}>When a late fee is added, charge an autopay customer&apos;s balance to their card or bank account on file</Check>
-          <Hint>Only customers on autopay (preferred payment Autopay) with a card or bank account on file. The charge is the same one autopay makes: one that fails shows under Payments → Needs attention and follows your failed-payment retries. The late-fee email tells them what was charged. Customers who pay by check, cash or online aren&apos;t charged.</Hint>
-        </>
-      )}</Form>;
     case "autoSend":
       return <Form<CompanyDefaultValues["autoSend"]> {...f} initial={v}>{(x, set) => (
         <>
@@ -542,7 +535,7 @@ function LateFeesEditor({ row, initial, onSaved, onCancel }: { row: Row; initial
           <LateFeeRulesEditor rules={x.rules} onChange={(rules) => set({ ...x, rules })} />
           <Check checked={x.emailCustomer} onChange={(on) => set({ ...x, emailCustomer: on })}>Email the customer when a fee is added (with the new balance and a pay link)</Check>
         </>}
-        <Hint>Customers use these unless their page says otherwise. To charge fees to autopay customers&apos; cards, see the next setting.</Hint>
+        <Hint>A percent is worked out on the whole balance still owed on the invoice that day, earlier late fees included. The fee stays on the invoice and is paid with it. Customers use these steps unless their page says otherwise.</Hint>
       </>
     )}</FormMapped>
   );

@@ -91,21 +91,34 @@ describe("late fees", () => {
     expect(await applyLateFees()).toBe(2);
     expect(await applyLateFees()).toBe(0);
     const a = await inv(ID.annInv);
-    // $15 (30 days) + 2% of the original $180 = $3.60 (60 days); the discount doesn't touch them.
-    expect(a.lines.filter((l: any) => l.isLateFee).map((l: any) => [l.description, l.unitPriceCents])).toEqual([["Late fee: 30 days after the invoice was sent", 1500], ["Late fee: 60 days after the invoice was sent", 360]]);
-    expect(a).toMatchObject({ totalCents: 19860, discountCents: 2000 });
-    expect(a.lateFees.map((f: any) => [f.days, f.amountCents])).toEqual([[30, 1500], [60, 360]]);
+    // $15 (30 days), then 2% of the whole balance by then, $195 = $3.90 (60 days); the discount doesn't touch them.
+    expect(a.lines.filter((l: any) => l.isLateFee).map((l: any) => [l.description, l.unitPriceCents])).toEqual([["Late fee: 30 days after the invoice was sent", 1500], ["Late fee: 60 days after the invoice was sent", 390]]);
+    expect(a).toMatchObject({ totalCents: 19890, discountCents: 2000 });
+    expect(a.lateFees.map((f: any) => [f.days, f.amountCents])).toEqual([[30, 1500], [60, 390]]);
     expect((await inv(ID.bobInv)).totalCents).toBe(20000);
     expect((await inv(ID.calInv)).totalCents).toBe(8500);
     const mail = sent.find((m) => m.to === email("ann"))!;
     expect(mail.subject).toMatch(/Late fee added: invoice \d+ from Rules Co/);
-    expect(mail.text).toContain("The balance is now $198.60");
+    expect(mail.text).toContain("The balance is now $198.90");
     // The notice is kept with Ann's emails (her conversation in the Email inbox), with the invoice a click away.
     expect((await pool.query("select about_type, about_id, about_label, by_id from customer_emails where to_address = $1 and via = 'late-fee'", [email("ann")])).rows)
       .toEqual([{ about_type: "invoice", about_id: ID.annInv, about_label: expect.stringMatching(/^Invoice \d+$/), by_id: null }]);
     await flushNotifications();
     const items = (await call("GET", "/notifications", "office")).body;
-    expect((items.items ?? items)[0].title).toMatch(/Late fees added to 2 invoices \(\$23\.60\)/);
+    expect((items.items ?? items)[0].title).toMatch(/Late fees added to 2 invoices \(\$23\.90\)/);
+  });
+
+  it("a percent is of what's still owed: payments come off, earlier fees count; the fee stays on the invoice", async () => {
+    const eve = (await call("POST", "/customers", "office", { firstName: "Eve", lastName: "Elm", email: email("eve") })).body.id as string;
+    const id = await sentInvoice(eve, 10000, plus(today, -61));
+    await call("POST", `/invoices/${id}/payments`, "office", { amountCents: 5000, method: "check" });
+    await applyLateFees();
+    const e = await inv(id);
+    // $100 less $50 paid = $50 owed; $15 at 30 days makes $65; 2% of $65 = $1.30 at 60 days.
+    expect(e.lateFees.map((f: any) => [f.days, f.amountCents])).toEqual([[30, 1500], [60, 130]]);
+    expect(e).toMatchObject({ totalCents: 11630, status: "partial" });
+    // Nothing was charged to a card: the fees wait on the invoice with the rest of it.
+    expect(e.payments.map((p: any) => p.amountCents)).toEqual([5000]);
   });
 
   it("editing an invoice keeps its late fee lines as they are; a fee that's been paid can't be waived", async () => {
@@ -113,9 +126,9 @@ describe("late fees", () => {
     const lines = a.lines.map((l: any) => ({ description: l.description, quantity: l.quantity, unitPriceCents: l.isLateFee ? 99999 : 30000, incomeAccountCode: l.incomeAccountCode, isLateFee: l.isLateFee }));
     expect((await call("PUT", `/invoices/${ID.annInv}`, "office", { customerId: ID.ann, issueDate: a.issueDate, dueDate: a.dueDate, discountKind: "percent", discountValue: 10, lines })).status).toBe(200);
     const b = await inv(ID.annInv);
-    expect(b.lines.map((l: any) => [l.description, l.unitPriceCents, l.isLateFee])).toEqual([["Lawn service", 30000, false], ["Late fee: 30 days after the invoice was sent", 1500, true], ["Late fee: 60 days after the invoice was sent", 360, true]]);
-    // $300 less 10% = $270, plus the $18.60 in fees.
-    expect(b.totalCents).toBe(28860);
+    expect(b.lines.map((l: any) => [l.description, l.unitPriceCents, l.isLateFee])).toEqual([["Lawn service", 30000, false], ["Late fee: 30 days after the invoice was sent", 1500, true], ["Late fee: 60 days after the invoice was sent", 390, true]]);
+    // $300 less 10% = $270, plus the $18.90 in fees.
+    expect(b.totalCents).toBe(28890);
     await call("POST", `/invoices/${ID.annInv}/payments`, "office", { amountCents: b.totalCents, method: "check" });
     const r = await call("POST", `/invoices/${ID.annInv}/late-fees/${b.lateFees[0].id}/waive`, "office");
     expect(r.status).toBe(400);

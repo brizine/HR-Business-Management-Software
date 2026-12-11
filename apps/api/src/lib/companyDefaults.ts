@@ -2,12 +2,12 @@ import { and, asc, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm
 import { z } from "zod";
 import {
   COMPANY_DEFAULTS, DEFAULT_BILLING_SETTINGS, DISPATCH_ROUTING, NEW_CUSTOMER_DELIVERY, NO_DAY_PLAN, autoSendSettingsSchema, bundleDiscountSchema, customerName,
-  defaultSetting, describeDefault, dispatchSettingsSchema, estimateDepositSettingsSchema, estimateReminderSettingsSchema, hasRole, isAutopayPreference,
+  defaultSetting, describeDefault, dispatchSettingsSchema, estimateDepositSettingsSchema, estimateReminderSettingsSchema, hasRole,
   lateFeeSettingsSchema, locationPolicySchema, portalRequestOptionsSchema, roleInArea, sameValue, standardDefault, taxRateSchema, termsLabel, textingChoices,
   textingOptionsSchema, type CompanyDefaultValues, type DefaultKey, type DefaultSetting, type DispatchSettings, type LocationPolicy, type PayFrequency,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { companies, customerPaymentMethods, customers, employees, invoices, payPeriodApprovers, properties, ptoPolicies, serviceTypes, settingsChanges } from "../db/schema";
+import { companies, customers, employees, invoices, payPeriodApprovers, properties, ptoPolicies, serviceTypes, settingsChanges } from "../db/schema";
 import type { AuthUser } from "./auth";
 import { HttpError, parse } from "./errors";
 import { billingSettings } from "./invoices";
@@ -22,7 +22,7 @@ import { requestOptions } from "./portalRequests";
 
 type Values = CompanyDefaultValues;
 type Source = "billing" | "dispatch" | "texting" | "portal" | "pay" | "time" | "timeOff";
-const BILLING_KEYS = ["terms", "nextInvoiceNumber", "autoApplyCredits", "salesTax", "lateFees", "lateFeeAutoCharge", "autoSend", "newCustomerDelivery",
+const BILLING_KEYS = ["terms", "nextInvoiceNumber", "autoApplyCredits", "salesTax", "lateFees", "autoSend", "newCustomerDelivery",
   "estimateDeposit", "startPackagesOnAccept", "estimateReminders", "bundleDiscount", "requireCardOnFile", "twoTechPercent"] as const;
 const DISPATCH_KEYS = ["crewDay", "routeEnds", "driveTimes", "curbside", "learnDriveTimes"] as const;
 const TEXTING_KEYS = ["serviceTextsNeedAgreement", "offersByText", "stopReply", "afterHoursReply", "missedCallText", "textsNotify", "portalCodes"] as const;
@@ -46,7 +46,7 @@ export async function readDefaults(companyId: string, keys: readonly DefaultKey[
     Object.assign(out, {
       terms: b.termsDays, nextInvoiceNumber: b.nextInvoiceNumber, autoApplyCredits: b.autoApplyCredits !== false,
       salesTax: { taxEnabled: !!b.taxEnabled, taxName: b.taxName || "Sales tax", defaultTaxRate: b.defaultTaxRate ?? 0 },
-      lateFees: { ...DEFAULT_BILLING_SETTINGS.lateFees!, ...(b.lateFees ?? {}) }, lateFeeAutoCharge: !!b.lateFeeAutoCharge,
+      lateFees: { ...DEFAULT_BILLING_SETTINGS.lateFees!, ...(b.lateFees ?? {}) },
       autoSend: { ...DEFAULT_BILLING_SETTINGS.autoSend!, ...(b.autoSend ?? {}) }, newCustomerDelivery: b.newCustomerDelivery ?? "auto",
       estimateDeposit: { ...DEFAULT_BILLING_SETTINGS.estimateDeposit!, ...(b.estimateDeposit ?? {}) }, startPackagesOnAccept: !!b.startPackagesOnAccept,
       estimateReminders: { ...DEFAULT_BILLING_SETTINGS.estimateReminders!, ...(b.estimateReminders ?? {}) }, bundleDiscount: b.bundleDiscount ?? null,
@@ -108,7 +108,6 @@ const SCHEMAS: Partial<Record<DefaultKey, z.ZodTypeAny>> = {
   autoApplyCredits: z.boolean(),
   salesTax: z.object({ taxEnabled: z.boolean(), taxName: z.string().trim().min(1, "Name the tax").max(40), defaultTaxRate: taxRateSchema }),
   lateFees: lateFeeSettingsSchema.refine((l) => !l.enabled || l.rules.length > 0, "Add at least one late fee step, or turn late fees off"),
-  lateFeeAutoCharge: z.boolean(),
   autoSend: autoSendSettingsSchema,
   newCustomerDelivery: z.enum(NEW_CUSTOMER_DELIVERY),
   estimateDeposit: estimateDepositSettingsSchema,
@@ -156,7 +155,7 @@ async function writeDefault(companyId: string, key: DefaultKey, raw: unknown) {
     case "autoApplyCredits": return saveBilling(companyId, { autoApplyCredits: v });
     case "salesTax": return saveBilling(companyId, v);
     case "lateFees": case "autoSend": case "estimateDeposit": case "estimateReminders": case "startPackagesOnAccept": case "bundleDiscount":
-    case "requireCardOnFile": case "twoTechPercent": case "lateFeeAutoCharge": case "newCustomerDelivery":
+    case "requireCardOnFile": case "twoTechPercent": case "newCustomerDelivery":
       return saveBilling(companyId, { [key]: v });
     case "crewDay": return saveDispatchSettings(companyId, v as Values["crewDay"]);
     case "routeEnds": return saveDispatchSettings(companyId, v as Values["routeEnds"]);
@@ -285,16 +284,6 @@ const EXCEPTIONS: Partial<Record<DefaultKey, Exceptions>> = {
         ...cs.map((c) => ({ id: c.id, kind: "customer" as const, name: person(c), detail: c.why ?? "Excused" })),
         ...ps.map((p) => ({ id: p.id, kind: "property" as const, name: p.name || p.street, detail: p.why ?? "Excused" })),
       ];
-    },
-  },
-  lateFeeAutoCharge: {
-    words: (n) => `${n} customer${n === 1 ? " is" : "s are"} on autopay with a card or bank account on file`,
-    rows: async (companyId) => {
-      const rows = await db.selectDistinct({ ...custCols, pref: customers.preferredPayment }).from(customers)
-        .innerJoin(customerPaymentMethods, eq(customerPaymentMethods.customerId, customers.id))
-        .where(and(eq(customers.companyId, companyId), notCancelled)).orderBy(asc(customers.lastName), asc(customers.firstName));
-      return rows.filter((c) => isAutopayPreference(c.pref))
-        .map((c) => ({ id: c.id, kind: "customer" as const, name: person(c), detail: c.pref === "autopay_ach" ? "Autopay (bank account)" : "Autopay" }));
     },
   },
   serviceTextsNeedAgreement: {

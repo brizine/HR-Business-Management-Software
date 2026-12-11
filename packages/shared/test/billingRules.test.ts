@@ -6,10 +6,14 @@ const S = (o: Partial<SendSchedule>): SendSchedule => ({ frequency: "weekly", we
 
 describe("late fees", () => {
   const rules = [{ days: 30, kind: "amount" as const, value: 1500 }, { days: 60, kind: "percent" as const, value: 1.5 }, { days: 90, kind: "amount" as const, value: 1500 }];
-  it("each step works from the original total (no compounding)", () => {
+  it("a set amount is that amount; a percent is of the balance owed that day", () => {
     expect(lateFeeAmount(rules[0], 20000)).toBe(1500);
     expect(lateFeeAmount(rules[1], 20000)).toBe(300);
     expect(lateFeeAmount(rules[1], 33333)).toBe(500);
+    // 1.5% on a balance that already has an earlier fee on it.
+    expect(lateFeeAmount(rules[1], 10150)).toBe(152);
+    expect(lateFeeAmount(rules[1], 0)).toBe(0);
+    expect(lateFeeAmount(rules[1], -500)).toBe(0);
   });
   it("steps come due on the invoice date + days, once each", () => {
     expect(dueLateFeeRules(rules, "2026-01-01", "2026-01-30", [])).toEqual([]);

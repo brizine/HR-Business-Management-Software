@@ -16,7 +16,6 @@ import { hasBillableSql } from "./levelBilling";
 import { HttpError } from "./errors";
 import { randomToken } from "./crypto";
 import { doorDelivered } from "./doorBills";
-import { autopayInvoice } from "./paymentMethods";
 
 /**
  * Billing jobs the scheduler runs: late fees (each step once, the day it comes due) and
@@ -41,13 +40,14 @@ async function retotal(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], 
 
 /**
  * Adds the late fees that have come due: on open invoices that got late fee rules when they were
- * sent, each step once (a "Late fee" line), worked out from the original total. The customer gets an
- * email with the new balance (if the company wants that), and the office a summary.
+ * sent, each step once (a "Late fee" line). A percent step is worked out on what's still owed on the
+ * invoice that day, earlier late fees included. The fee stays on the invoice and is paid with it. The
+ * customer gets an email with the new balance (if the company wants that), and the office a summary.
  */
 export async function applyLateFees(now = new Date()) {
   const open = await db.select({ inv: invoices, tz: companies.timezone }).from(invoices).innerJoin(companies, eq(companies.id, invoices.companyId))
     .where(and(inArray(invoices.status, ["sent", "partial"]), isNotNull(invoices.lateFeeRules)));
-  const added: Record<string, { invoiceId: string; number: number | null; cents: number; customer: string; charged: boolean }[]> = {};
+  const added: Record<string, { invoiceId: string; number: number | null; cents: number; customer: string }[]> = {};
   for (const { inv, tz } of open) {
     const rules = (inv.lateFeeRules ?? []) as LateFeeRule[];
     if (!rules.length) continue;
@@ -59,15 +59,15 @@ export async function applyLateFees(now = new Date()) {
     const [{ pending }] = await db.select({ pending: sql<number>`coalesce(sum(${invoicePayments.amountCents}), 0)::int` }).from(invoicePayments)
       .where(and(eq(invoicePayments.invoiceId, inv.id), eq(invoicePayments.status, "pending")));
     if (invoiceBalance(inv) - pending <= 0) continue;
-    const original = inv.totalCents - done.filter((d) => !d.waivedAt).reduce((s, d) => s + d.amountCents, 0);
     let addedHere = 0;
     for (const rule of due) {
-      const cents = lateFeeAmount(rule, original);
       const made = await db.transaction(async (tx) => {
-        await tx.select({ id: invoices.id }).from(invoices).where(eq(invoices.id, inv.id)).for("update");
+        // What's owed now (after earlier steps, payments and credits; a bank payment on its way counts as paid).
+        const [now] = await tx.select().from(invoices).where(eq(invoices.id, inv.id)).for("update");
+        const cents = lateFeeAmount(rule, Math.max(0, invoiceBalance(now) - pending));
         const [row] = await tx.insert(invoiceLateFees).values({ companyId: inv.companyId, invoiceId: inv.id, days: rule.days, amountCents: Math.max(0, cents) })
           .onConflictDoNothing().returning();
-        if (!row || cents <= 0) return false;
+        if (!row || cents <= 0) return 0;
         const [{ last }] = await tx.select({ last: sql<number>`coalesce(max(${invoiceLines.sortOrder}), -1)::int` }).from(invoiceLines).where(eq(invoiceLines.invoiceId, inv.id));
         const [line] = await tx.insert(invoiceLines).values({
           invoiceId: inv.id, description: `Late fee: ${rule.days} days after the invoice was sent`, quantity: 1, unitPriceCents: cents, amountCents: cents,
@@ -75,34 +75,25 @@ export async function applyLateFees(now = new Date()) {
         }).returning();
         await tx.update(invoiceLateFees).set({ lineId: line.id }).where(eq(invoiceLateFees.id, row.id));
         await retotal(tx, inv.id);
-        return true;
+        return cents;
       });
-      if (made) addedHere += cents;
+      if (made) addedHere += made;
     }
     if (!addedHere) continue;
     queueBillingSync(() => syncInvoice(inv.companyId, inv.id));
     const [cust] = await db.select().from(customers).where(eq(customers.id, inv.customerId));
+    (added[inv.companyId] ??= []).push({ invoiceId: inv.id, number: inv.number, cents: addedHere, customer: customerName(cust) });
     const settings = await billingSettings(inv.companyId);
-    // Charge late fees to autopay customers (Settings → Company Defaults): the same charge autopay makes, so one that
-    // fails is kept with the failed payments and their retries. Customers not on autopay, or with nothing on file, aren't charged.
-    let charged: { method: string; cents: number; bank: boolean } | null = null;
-    if (settings.lateFeeAutoCharge) {
-      const r = await autopayInvoice(inv.companyId, inv.id);
-      if (r?.ok) charged = { method: r.method, cents: r.amountCents, bank: r.methodType === "ach" };
-    }
-    (added[inv.companyId] ??= []).push({ invoiceId: inv.id, number: inv.number, cents: addedHere, customer: customerName(cust), charged: !!charged });
     // Told by email when they get invoices by email or by text (text is the default) and have an email on file.
     if ((settings.lateFees ?? DEFAULT_BILLING_SETTINGS.lateFees!).emailCustomer && (await billToEmailFor(cust, inv.propertyId)) && (cust.delivery.includes("email") || cust.delivery.includes("text"))) {
-      await emailLateFee(inv.id, addedHere, charged).catch((e) => console.error("Late fee email failed:", (e as Error).message));
+      await emailLateFee(inv.id, addedHere).catch((e) => console.error("Late fee email failed:", (e as Error).message));
     }
   }
   for (const [companyId, list] of Object.entries(added)) {
     const total = list.reduce((s, x) => s + x.cents, 0);
-    const charged = list.filter((x) => x.charged).length;
     notify(companyId, await staffWithRole(companyId, "manager", "customers"), {
       category: "billing", title: `Late fees added to ${list.length} invoice${list.length === 1 ? "" : "s"} (${formatMoney(total)})`,
-      body: list.slice(0, 6).map((x) => `Invoice ${x.number} (${x.customer}): ${formatMoney(x.cents)}${x.charged ? ", charged to autopay" : ""}`).join("; ") + (list.length > 6 ? "; …" : "")
-        + (charged ? `. ${charged} charged to the card or bank account on file.` : ""),
+      body: list.slice(0, 6).map((x) => `Invoice ${x.number} (${x.customer}): ${formatMoney(x.cents)}`).join("; ") + (list.length > 6 ? "; …" : ""),
       link: { screen: "invoices" },
     });
   }
@@ -110,7 +101,7 @@ export async function applyLateFees(now = new Date()) {
 }
 
 /** "A late fee was added" email, with the new balance and a pay link. */
-async function emailLateFee(invoiceId: string, cents: number, charged: { method: string; cents: number; bank: boolean } | null = null) {
+async function emailLateFee(invoiceId: string, cents: number) {
   const transport = emailTransport();
   if (!transport) return;
   const [row] = await db.select({ inv: invoices, cust: customers, co: companies }).from(invoices).innerJoin(customers, eq(customers.id, invoices.customerId))
@@ -120,19 +111,17 @@ async function emailLateFee(invoiceId: string, cents: number, charged: { method:
   const { cust, co } = row;
   let inv = row.inv;
   let payUrl: string | null = null;
-  if (!charged && await stripeConfig(inv.companyId)) {
+  if (await stripeConfig(inv.companyId)) {
     [inv] = await db.update(invoices).set({ payToken: inv.payToken ?? randomToken(24), payTokenExpiresAt: new Date(Date.now() + PAY_LINK_DAYS * 86_400_000) }).where(eq(invoices.id, inv.id)).returning();
     payUrl = payLinkFor(inv)?.url ?? null;
   }
   const balance = formatMoney(invoiceBalance(inv));
-  // Charged to their autopay card or bank account: they're told what was charged, with nothing left to pay.
-  const paid = charged ? `As you're on automatic payments, ${formatMoney(charged.cents)} (the balance with the fee) was charged to your ${charged.method}${charged.bank ? ". Bank payments take a few business days to clear" : ""}.` : null;
-  const text = [`Hello ${customerName(cust)},`, "", `A late fee of ${formatMoney(cents)} was added to invoice ${inv.number}, which is past due. ${paid ?? `The balance is now ${balance}.`}`, "",
-    ...(paid ? [] : [payUrl ? `Pay online (card or bank account): ${payUrl}` : `See and pay your invoices at ${portalUrl(inv.companyId)}`, ""]),
-    `${paid ? "Questions?" : "Already paid? Thank you, and please ignore this. Questions?"} Just reply${co.phone ? ` or call ${co.phone}` : ""}.`, "", co.name].join("\n");
-  const html = `<p>Hello ${esc(customerName(cust))},</p><p>A late fee of <strong>${formatMoney(cents)}</strong> was added to invoice ${inv.number}, which is past due. ${paid ? esc(paid) : `The balance is now <strong>${balance}</strong>.`}</p>
-${paid ? "" : payUrl ? `<p><a href="${esc(payUrl)}" style="display:inline-block;background:#1f7a3a;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:600">Pay online</a></p>` : `<p>See and pay your invoices at <a href="${esc(portalUrl(inv.companyId))}">${esc(portalUrl(inv.companyId))}</a>.</p>`}
-<p>${paid ? "Questions?" : "Already paid? Thank you, and please ignore this. Questions?"} Just reply${co.phone ? ` or call ${esc(co.phone)}` : ""}.</p><p>${esc(co.name)}</p>`;
+  const text = [`Hello ${customerName(cust)},`, "", `A late fee of ${formatMoney(cents)} was added to invoice ${inv.number}, which is past due. The balance is now ${balance}.`, "",
+    payUrl ? `Pay online (card or bank account): ${payUrl}` : `See and pay your invoices at ${portalUrl(inv.companyId)}`, "",
+    `Already paid? Thank you, and please ignore this. Questions? Just reply${co.phone ? ` or call ${co.phone}` : ""}.`, "", co.name].join("\n");
+  const html = `<p>Hello ${esc(customerName(cust))},</p><p>A late fee of <strong>${formatMoney(cents)}</strong> was added to invoice ${inv.number}, which is past due. The balance is now <strong>${balance}</strong>.</p>
+${payUrl ? `<p><a href="${esc(payUrl)}" style="display:inline-block;background:#1f7a3a;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:600">Pay online</a></p>` : `<p>See and pay your invoices at <a href="${esc(portalUrl(inv.companyId))}">${esc(portalUrl(inv.companyId))}</a>.</p>`}
+<p>Already paid? Thank you, and please ignore this. Questions? Just reply${co.phone ? ` or call ${esc(co.phone)}` : ""}.</p><p>${esc(co.name)}</p>`;
   await transport.send({ to, subject: `Late fee added: invoice ${inv.number} from ${co.name}`, text, html, fromName: co.name, replyTo: co.email ?? undefined,
     track: { companyId: inv.companyId, customerId: cust.id, keep: { kind: "late-fee", about: { type: "invoice", id: inv.id }, label: inv.number ? `Invoice ${inv.number}` : null } } });
 }

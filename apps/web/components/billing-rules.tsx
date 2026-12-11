@@ -39,7 +39,7 @@ export function LateFeeRulesEditor({ rules, onChange }: { rules: RuleDraft[]; on
       {rules.length < 6 && (
         <div><button type="button" className="btn" onClick={() => onChange([...rules, { days: String((Number(rules.at(-1)?.days) || 0) + 30), kind: "amount", value: "" }])}>Add a step</button></div>
       )}
-      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Each step adds its fee once, worked out from the original invoice total, so fees never stack on fees. Paid invoices get none.</p>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Each step adds its fee once. A percent is worked out on the whole balance still owed on the invoice that day, earlier late fees included. Paid invoices get none.</p>
     </div>
   );
 }

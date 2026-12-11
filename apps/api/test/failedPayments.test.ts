@@ -17,7 +17,6 @@ import { flushBillingSync } from "../src/lib/billingSync";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 import { runAutomations } from "../src/lib/automations";
 import { retryPayment } from "../src/lib/paymentRetry";
-import { applyLateFees } from "../src/lib/billingJobs";
 
 /* ── A pretend Stripe ── */
 const WEBHOOK_SECRET = "whsec_fp_secret";
@@ -468,47 +467,5 @@ describe("Crewdesk's own Failed payment automation", () => {
     const ok = await call("POST", "/automations", "owner", simple("customer_payment_declined"));
     expect(ok.status).toBe(200);
     expect(ok.body.problems).toEqual([]);
-  });
-});
-
-describe("late fees charged to autopay customers (Settings → Company Defaults)", () => {
-  it("charges an autopay customer's card when a fee is added; a decline goes to the failed payments; others aren't charged", async () => {
-    // This company's automations are switched off first, so the payments here leave nothing for another test file's
-    // automation run (they share one database) to pick up.
-    await db.update(automations).set({ enabled: false }).where(eq(automations.companyId, companyId));
-    // The late fee steps are on before the invoices go out (an invoice keeps the steps it was sent with), and the charge is turned on.
-    expect((await call("PUT", "/company-defaults/lateFees", "owner", { value: { enabled: true, emailCustomer: true, rules: [{ days: 30, kind: "amount", value: 1500 }] } })).status).toBe(200);
-    expect((await call("PUT", "/company-defaults/lateFeeAutoCharge", "owner", { value: true })).body).toMatchObject({ value: true, standard: false });
-    const Q = { gus: `pm_gus_${suffix}`, hal: `pm_hal_${suffix}`, ivy: `pm_ivy_${suffix}` };
-    PMS[Q.gus] = card(Q.gus, "visa", "1111", 3, today.getUTCFullYear() + 3);
-    PMS[Q.hal] = card(Q.hal, "visa", "2222", 3, today.getUTCFullYear() + 3);
-    PMS[Q.ivy] = card(Q.ivy, "visa", "3333", 3, today.getUTCFullYear() + 3);
-    declining.set(Q.hal, "insufficient_funds");
-    for (const [k, first] of [["gus", "Gus"], ["hal", "Hal"], ["ivy", "Ivy"]]) ID[k] = (await call("POST", "/customers", "owner", { firstName: first, lastName: "Late", email: email(k) })).body.id;
-    // Sent before a card was on file, so nothing was charged then.
-    const inv = { gus: await sentInvoice(ID.gus, 10000), hal: await sentInvoice(ID.hal, 10000), ivy: await sentInvoice(ID.ivy, 10000) };
-    for (const k of ["gus", "hal", "ivy"] as const) await save(ID[k], Q[k]);
-    await call("PUT", `/customers/${ID.gus}/preferred-payment`, "owner", { preferredPayment: "autopay" });
-    await call("PUT", `/customers/${ID.hal}/preferred-payment`, "owner", { preferredPayment: "autopay" });
-    expect((await call("PUT", `/customers/${ID.ivy}/preferred-payment`, "owner", { preferredPayment: "card" })).body).toMatchObject({ autopay: false });
-    const ago = new Date(Date.now() - 31 * DAY).toISOString().slice(0, 10);
-    for (const k of ["gus", "hal", "ivy"] as const) await db.update(invoices).set({ sentOn: ago }).where(eq(invoices.id, inv[k].id));
-    sent.length = 0;
-    await applyLateFees();
-    // Gus: the fee went on and the balance with it was charged to his card.
-    const g = (await call("GET", `/invoices/${inv.gus.id}`, "office")).body;
-    expect(g).toMatchObject({ totalCents: 11500, status: "paid" });
-    expect(intentFor(inv.gus.id)).toMatchObject({ amount: 11500, status: "succeeded", metadata: { autopay: "1" } });
-    const toGus = sent.find((m) => m.to === email("gus") && /Late fee added/.test(m.subject))!;
-    expect(toGus.text).toMatch(/\$115\.00 \(the balance with the fee\) was charged to your Visa ·· 1111/);
-    expect(toGus.text).not.toMatch(/Pay online/);
-    // Hal: declined, kept with the failed payments (an autopay charge), and the email asks him to pay.
-    expect((await call("GET", `/invoices/${inv.hal.id}`, "office")).body).toMatchObject({ totalCents: 11500, status: "sent" });
-    expect((await failuresOf(inv.hal.id)).at(-1)).toMatchObject({ source: "autopay", amountCents: 11500 });
-    expect(await rowFor(inv.hal.id)).toBeDefined();
-    expect(sent.find((m) => m.to === email("hal") && /Late fee added/.test(m.subject))!.text).toMatch(/The balance is now \$115\.00/);
-    // Ivy pays by card when she chooses (not autopay): the fee is added, nothing is charged.
-    expect((await call("GET", `/invoices/${inv.ivy.id}`, "office")).body).toMatchObject({ totalCents: 11500, status: "sent" });
-    expect([...intents.values()].some((i) => i.metadata.crewdeskInvoiceId === inv.ivy.id)).toBe(false);
   });
 });

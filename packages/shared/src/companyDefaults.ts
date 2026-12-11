@@ -19,7 +19,7 @@ import { TEXT_DAYS, type TextingChoices } from "./texting";
 
 export const DEFAULT_SECTIONS = [
   { key: "billing", label: "Billing", blurb: "Invoice numbers, terms, credits and sales tax." },
-  { key: "lateFees", label: "Late Fees", blurb: "Fees on unpaid invoices, and charging them to autopay customers." },
+  { key: "lateFees", label: "Late Fees", blurb: "Fees added to unpaid invoices as they get older. A fee stays on the invoice and is paid with it." },
   { key: "sending", label: "Sending Invoices", blurb: "Sending by themselves, and how new customers get invoices." },
   { key: "estimates", label: "Estimates", blurb: "Deposits, reminders, packages and the bundle discount." },
   { key: "cards", label: "Cards & Autopay", blurb: "A card or bank account on file before work is scheduled." },
@@ -72,12 +72,8 @@ export const COMPANY_DEFAULTS = [
   /* ── Late fees ── */
   { key: "lateFees", section: "lateFees", label: "Late fee steps", area: "customers", role: "admin", reach: "new",
     reachWords: "Invoices sent from now on. An invoice already sent keeps the steps it was sent with, so a customer is never charged a fee they weren't told about.",
-    example: "Add a $15 step at 30 days today: invoices sent from today get it once they're 30 days old; last month's invoices don't.",
+    example: "1.5% at 30, 60 and 90 days on a $100 invoice left unpaid: $1.50 at 30 days, $1.52 at 60 (1.5% of $101.50) and $1.55 at 90 (1.5% of $103.02). A percent is always worked out on the whole balance still owed that day.",
     keywords: "late fee penalty overdue past due interest" },
-  { key: "lateFeeAutoCharge", section: "lateFees", label: "Charge late fees to autopay customers", area: "customers", role: "admin", reach: "open",
-    reachWords: "Fees added from now on, on any invoice, including ones already sent. Only customers on autopay are charged.",
-    example: "An autopay customer's card was declined in May. When June's late fee is added, the balance with the fee is charged to their card; if that fails too, it goes to the failed payments like any autopay charge.",
-    keywords: "auto charge autocharge card on file autopay late fee charge" },
   /* ── Sending invoices ── */
   { key: "autoSend", section: "sending", label: "Send invoices automatically", area: "customers", role: "admin", reach: "open",
     reachWords: "Every customer on the company schedule, from the next send day, including draft invoices already waiting. Customers with their own schedule keep it.",
@@ -170,7 +166,6 @@ export type CompanyDefaultValues = {
   autoApplyCredits: boolean;
   salesTax: { taxEnabled: boolean; taxName: string; defaultTaxRate: number };
   lateFees: LateFeeSettings;
-  lateFeeAutoCharge: boolean;
   autoSend: AutoSendSettings;
   newCustomerDelivery: NewCustomerDelivery;
   estimateDeposit: EstimateDepositSettings;
@@ -214,7 +209,6 @@ export function describeDefault<K extends DefaultKey>(key: K, value: CompanyDefa
       if (!l.enabled || !l.rules.length) return "Off: no late fees";
       return `${l.rules.map(describeLateFeeRule).join("; ")}${l.emailCustomer ? ". The customer is emailed" : ""}`;
     }
-    case "lateFeeAutoCharge": return v ? "On: when a fee is added, an autopay customer's balance is charged to their card or bank account on file" : "Off: late fees wait to be paid like the rest of the invoice";
     case "autoSend": {
       const a = v as AutoSendSettings;
       return a.enabled ? `${describeSchedule(a.schedule)} at ${hourWords(a.hour)}${a.invoiceWorkOrders ? ", invoicing finished work orders first" : ""}` : "Off: invoices are sent by hand";
@@ -285,7 +279,7 @@ export function describeDefault<K extends DefaultKey>(key: K, value: CompanyDefa
 export function standardDefault<K extends DefaultKey>(key: K, current: CompanyDefaultValues[K]): { value: CompanyDefaultValues[K] } | null {
   const c = current as never as Record<string, unknown>;
   const out: Partial<{ [P in DefaultKey]: unknown }> = {
-    terms: 0, autoApplyCredits: true, salesTax: { ...c, taxEnabled: false }, lateFees: { ...c, enabled: false }, lateFeeAutoCharge: false,
+    terms: 0, autoApplyCredits: true, salesTax: { ...c, taxEnabled: false }, lateFees: { ...c, enabled: false },
     autoSend: { ...c, enabled: false }, newCustomerDelivery: "auto", estimateDeposit: { ...c, requireFor: "none" }, startPackagesOnAccept: false,
     estimateReminders: { ...c, enabled: false }, bundleDiscount: null, requireCardOnFile: false, crewDay: NO_DAY_PLAN,
     routeEnds: { startAddress: null, endAddress: null }, driveTimes: { routing: "road", roadUrl: null }, curbside: true, learnDriveTimes: false, twoTechPercent: 60,
