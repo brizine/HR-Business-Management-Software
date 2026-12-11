@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import {
   BALANCE_PLACES, BALANCE_PLACE_LABELS, COLUMN_LOCKED, CUSTOM_FIELD_TARGET_LABELS, DEFAULT_INVOICE_LAYOUT, DETAIL_HELP, DETAIL_VALUE_WIDTH, INVOICE_LAYOUT_TAGS, LAYOUT_FONTS, LAYOUT_FONT_LABELS, LAYOUT_INK, LAYOUT_SIZES, LAYOUT_SIZE_LABELS,
   LAYOUT_SIZE_SCALE, LOGO_BOX, LOGO_PLACES, LOGO_PLACE_LABELS, MAX_DETAILS, MAX_TEXT_BLOCKS, NOTE_PLACES, NOTE_PLACE_LABELS, PAGE_FOOTER_LINES, PAGE_FOOTER_PAGES, PAGE_FOOTER_GAP, PAGE_FOOTER_QR, PAGE_FOOTER_PAGE_LABELS, SECTION_NAMES,
-  STUB_INCHES, TABLE_HEADS, TABLE_HEAD_LABELS, TEXT_ALIGNS, TOTAL_NAMES, cleanInvoiceLayout, fillTags, formatMoney, formatTaxRate, isFieldKey, layoutTerms, newTextBlock, sameLayout, termsLines, totalHideable,
+  STUB_INCHES, TABLE_HEADS, TABLE_HEAD_LABELS, TEXT_ALIGNS, TOTAL_NAMES, cleanInvoiceLayout, fillTags, formatMoney, formatTaxRate, isFieldKey, layoutTerms, newTextBlock, sameLayout, termsLines, totalHideable, wrapToWidth,
   unknownLayoutTags, type CustomFieldTarget, type InvoiceLayout, type LayoutTextBlock,
 } from "@crewdesk/shared";
 import { API_URL, api, apiBlob, fmtDateTime } from "@/lib/api";
@@ -232,13 +232,13 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
       default: return inv.fields?.[key]?.trim() || null;
     }
   };
-  // The terms are never cut short: the same rule as the PDF puts them on the lines under the due date when they don't
-  // fit beside it (measured with the page's typeface, as the PDF measures with its own).
+  // Nothing in the details is cut short: the same rule as the PDF wraps a value too wide for its column, and puts the
+  // terms under the due date when they don't fit beside it (measured with the page's typeface, as the PDF does).
   const width9 = (s: string) => textWidth(s, z(9), font);
   const valueLines = (key: string, v: string): string[] =>
     key === "terms" ? termsLines(null, layoutTerms(l, inv.termsDays), DETAIL_VALUE_WIDTH, width9)
     : key === "due" && !termsOwnLine ? termsLines(usDate(inv.dueDate), layoutTerms(l, inv.termsDays), DETAIL_VALUE_WIDTH, width9)
-    : [v];
+    : wrapToWidth(v, DETAIL_VALUE_WIDTH, width9);
   const details = l.header.details.filter((x) => x.show).map((x) => ({ ...x, value: detail(x.key) }))
     .flatMap((x) => (x.value == null ? [] : [{ ...x, lines: valueLines(x.key, x.value) }]));
   const fy = top + z(26);
@@ -418,7 +418,7 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
             <span style={{ ...text(z(9), { color: MUTED }), marginRight: u(6) }}>{x.label}</span>
             <span style={{ width: u(DETAIL_VALUE_WIDTH), textAlign: "right" }}>
               {x.lines.map((line, i) => (
-                <div key={i} style={{ ...text(z(9)), height: i < x.lines.length - 1 ? u(z(11)) : undefined, overflow: "hidden", textOverflow: "ellipsis" }}>{line}</div>
+                <div key={i} style={{ ...text(z(9)), height: i < x.lines.length - 1 ? u(z(11)) : undefined }}>{line}</div>
               ))}
             </span>
           </div>

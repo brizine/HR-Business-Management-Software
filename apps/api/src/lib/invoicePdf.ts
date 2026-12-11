@@ -1,6 +1,6 @@
 import { drawQr } from "./qrPdf";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
-import { DEFAULT_INVOICE_LAYOUT, DETAIL_VALUE_WIDTH, LAYOUT_INK, LAYOUT_SIZE_SCALE, LOGO_BOX, PAGE_FOOTER_GAP, PAGE_FOOTER_LINES, PAGE_FOOTER_QR, fillTags, formatAddress, formatMoney, formatTaxRate, layoutTerms, termsLines, type InvoiceLayout, type TemplateVars } from "@crewdesk/shared";
+import { DEFAULT_INVOICE_LAYOUT, DETAIL_VALUE_WIDTH, LAYOUT_INK, LAYOUT_SIZE_SCALE, LOGO_BOX, PAGE_FOOTER_GAP, PAGE_FOOTER_LINES, PAGE_FOOTER_QR, fillTags, formatAddress, formatMoney, formatTaxRate, layoutTerms, termsLines, wrapToWidth, type InvoiceLayout, type TemplateVars } from "@crewdesk/shared";
 
 /**
  * Invoice PDFs, laid out for a standard #10 double-window envelope: the company's return address
@@ -105,13 +105,6 @@ export const FONTS = {
 const WHITE = rgb(1, 1, 1), STRIPE = rgb(0.955, 0.96, 0.968);
 export const hexRgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
-/** The text, cut short with "..." when it's wider than its room. */
-function fit(text: string, font: PDFFont, size: number, width: number) {
-  let t = safe(text);
-  if (font.widthOfTextAtSize(t, size) <= width) return t;
-  while (t.length > 1 && font.widthOfTextAtSize(`${t}...`, size) > width) t = t.slice(0, -1);
-  return `${t.trimEnd()}...`;
-}
 /** "11/20/2026", or the first and last day when the work took several. */
 function serviceDateText(dates: string[] | undefined): string | null {
   const d = [...new Set(dates ?? [])].sort();
@@ -181,13 +174,13 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
       default: return inv.fields?.[key]?.trim() || null;
     }
   };
-  // The terms are never cut short: when the due date and its terms don't fit on one line, the terms go on the lines
-  // under the date (wrapped as far as they need). Other values keep to one line.
+  // Nothing in the details is cut short: a value too wide for its column wraps onto the lines under it. When the due
+  // date and its terms don't fit on one line, the date stands alone and the terms go under it.
   const width9 = (s: string) => reg.widthOfTextAtSize(safe(s), z(9));
   const valueLines = (key: string, v: string): string[] =>
     key === "terms" ? termsLines(null, layoutTerms(lay, inv.termsDays), DETAIL_VALUE_WIDTH, width9)
     : key === "due" && !termsOwnLine ? termsLines(usDate(inv.dueDate), layoutTerms(lay, inv.termsDays), DETAIL_VALUE_WIDTH, width9)
-    : [fit(v, reg, z(9), DETAIL_VALUE_WIDTH)];
+    : wrapToWidth(v, DETAIL_VALUE_WIDTH, width9);
   let fy = top + z(26);
   for (const d of lay.header.details) {
     const v = d.show ? detail(d.key) : null;

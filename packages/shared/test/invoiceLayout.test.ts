@@ -153,7 +153,7 @@ describe("invoice layout", () => {
   });
 });
 
-describe("terms that never get cut short", () => {
+describe("details that never get cut short", () => {
   const chars = (t: string) => t.length; // one unit per letter, so the room is counted in letters
 
   it("wraps between words, and breaks a word only when it alone is wider than the room", () => {

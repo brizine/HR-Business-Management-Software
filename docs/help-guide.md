@@ -1697,8 +1697,8 @@ the left.
 - **Small words:** **Top of the Page** has the word after the title on a copy ("INVOICE (COPY)"). **Details** has
   **Words in the Details**: the terms ("Due on receipt", and "Net {days}", where {days} is the number of days, as in
   "Net 30") and the word in place of a draft's number. The terms print in brackets after the due date; longer
-  terms go on the lines under the date, so they're never cut short (or switch on the **Terms** line to give them a
-  line of their own). **Lines** has the word on a later page ("Invoice 1001 continued").
+  terms go on the lines under the date (or switch on the **Terms** line to give them a line of their own). Nothing
+  in the details is cut short: a long value, such as a custom field, wraps onto the lines under it. **Lines** has the word on a later page ("Invoice 1001 continued").
 - **The invoice page online:** the page customers open from an invoice's link or the portal now uses this layout's
   title, labels, column names and totals rows (rows switched off are left off it too, and the notes keep their
   heading and alignment). On the **Settings** tab, under **The Invoice Page Online**, switch off or rename its

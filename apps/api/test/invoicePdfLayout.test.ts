@@ -4,6 +4,7 @@
  * can change shows up on the page. No database: these only draw.
  */
 import { readFileSync } from "node:fs";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { cleanInvoiceLayout, resolveInvoiceLayout, type InvoiceLayout } from "@crewdesk/shared";
 import { addInvoicePages, type PdfInvoice } from "../src/lib/invoicePdf";
@@ -101,9 +102,17 @@ describe("the invoice PDF and its layout", () => {
     const w = words(await draw("plain", layout, { fields: { [key]: "North 4" } }));
     expect(w).toEqual(expect.arrayContaining(["Route", "North 4"]));
     expect(words(await draw("plain", layout))).not.toContain("Route");
-    // A value too long for its room is cut short rather than run over the label.
-    const long = words(await draw("plain", layout, { fields: { [key]: "A very long value that could never fit beside its label" } }));
-    expect(long.find((x) => x.startsWith("A very long"))).toMatch(/\.\.\.$/);
+    // A value too long for its room wraps onto the lines under it, whole, and never runs over its label.
+    const value = "A very long value that could never fit beside its label";
+    const longOps = await draw("plain", layout, { fields: { [key]: value } });
+    expect(words(longOps).join(" ")).toContain(value);
+    expect(words(longOps).some((x) => x.endsWith("..."))).toBe(false);
+    const font = await (await PDFDocument.create()).embedFont(StandardFonts.Helvetica);
+    const label = op(longOps, "Route");
+    const labelRight = num(label, " x") + font.widthOfTextAtSize("Route", num(label, "size"));
+    const lines = longOps.filter((o) => / text /.test(o) && words([o]).every((t) => t.length > 3 && value.includes(t)));
+    expect(lines.length).toBeGreaterThan(1);
+    for (const line of lines) expect(num(line, " x")).toBeGreaterThan(labelRight);
   });
 
   it("columns can be renamed, hidden and reordered; the description takes the room", async () => {

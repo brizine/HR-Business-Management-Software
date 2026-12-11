@@ -316,6 +316,15 @@ describe("invoice layout", () => {
     expect(words.some((t) => /^\d+\/\d+\/\d{4} \(/.test(t))).toBe(false);
     expect(words.some((t) => t.endsWith("..."))).toBe(false);
 
+    // Any other detail too wide for its column wraps too: a long custom field, whole.
+    await db.update(invoices).set({ custom: { [ID.job]: "Spring program, back lawn and the strip by the alley" } }).where(eq(invoices.id, ID.inv));
+    await publish({ ...base, header: { ...base.header, details: [...withTerms(false).filter((d) => d.key !== `cf:${ID.job}`), { key: `cf:${ID.job}`, label: "Job", show: true }] } });
+    words = await printed(ID.inv);
+    expect(words.join(" ")).toContain("Spring program, back lawn and the strip by the alley");
+    expect(words.filter((t) => /Spring|alley/.test(t)).length).toBeGreaterThan(1);
+    expect(words.some((t) => t.endsWith("..."))).toBe(false);
+    await db.update(invoices).set({ custom: { [ID.job]: "J-204" } }).where(eq(invoices.id, ID.inv));
+
     // Short terms still sit beside the date.
     await publish({ ...base, header: { ...base.header, termsNet: "Net {days}", details: withTerms(false) } });
     words = await printed(ID.inv);
