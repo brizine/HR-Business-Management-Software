@@ -215,9 +215,12 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
         } }];
       }
       case "est_notes": case "est_terms": {
+        // Words typed in the layout (merge tags filled in), else the estimate's own notes or terms.
+        const look = { size: 9.5, color: color(p.color) ?? (b.type === "est_terms" ? GREY : INK), align: blockAlignment };
+        if (hasWords(p.body)) return [...head(p.heading), ...rich(str(p.body), look)];
         const body = b.type === "est_notes" ? e.customerNotes : e.terms;
         if (!body?.trim()) return [];
-        return [...head(p.heading), ...text(body, { size: 9.5, color: color(p.color) ?? (b.type === "est_terms" ? GREY : INK), align: blockAlignment })];
+        return [...head(p.heading), ...text(body, look)];
       }
       case "est_accept": {
         if (e.accepted) return [];

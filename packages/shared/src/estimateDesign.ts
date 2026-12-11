@@ -25,8 +25,8 @@ export const ESTIMATE_BLOCK_HELP: Record<DocBlockType, string> = {
   est_program: "The packages and services that are always included.",
   est_addons: "What the customer can tick: services, and packages ticked whole.",
   est_totals: "Subtotal, discount, tax and total (and on an offer, the prepay price).",
-  est_notes: "The estimate's notes for the customer.",
-  est_terms: "The estimate's terms.",
+  est_notes: "The estimate's notes for the customer, or words typed here for every estimate.",
+  est_terms: "The estimate's terms, or words typed here for every estimate.",
   est_accept: "Accept, Pay As We Go and the rest. An estimate without this block gets it at the bottom.",
 };
 /** Blocks the email builder has that an estimate leaves out (an HTML block can't be drawn on the PDF). */
@@ -41,8 +41,8 @@ export const ESTIMATE_BLOCK_DEFAULTS: Record<DocBlockType, Props> = {
   est_program: { ...heading(""), align: "left", roundPrices: true, seasonTotal: true, lineDetails: true, roundTiming: true, ...pad(10), hideOn: "" },
   est_addons: { ...heading("Add-ons"), sub: "Tick any you'd like added.", align: "left", roundPrices: true, seasonTotal: true, lineDetails: true, roundTiming: true, ...pad(10), hideOn: "" },
   est_totals: { subtotal: true, align: "full", ...pad(10), hideOn: "" },
-  est_notes: { ...heading("Notes"), color: ESTIMATE_TEXT_COLOR, align: "left", ...pad(10), hideOn: "" },
-  est_terms: { ...heading("Terms"), color: ESTIMATE_MUTED, align: "left", ...pad(10), hideOn: "" },
+  est_notes: { ...heading("Notes"), body: "", color: ESTIMATE_TEXT_COLOR, align: "left", ...pad(10), hideOn: "" },
+  est_terms: { ...heading("Terms"), body: "", color: ESTIMATE_MUTED, align: "left", ...pad(10), hideOn: "" },
   /**
    * The answer buttons: their words, colors (blank: the design's accent, words in a color readable on it) and
    * corners; on a prepay offer, the two choices with their prices above them and the line underneath (blank: the

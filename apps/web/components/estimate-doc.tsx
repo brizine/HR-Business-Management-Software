@@ -45,7 +45,7 @@ const colr = (v: unknown, d: string) => (typeof v === "string" && /^(#[0-9a-f]{3
 /** Whether formatted words have anything to read in them. */
 const hasWords = (html: unknown) => s(html).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim() !== "";
 /** Formatted words from a block's settings (cleaned and filled in by the server; the layout editor's own on its sample). */
-const Rich = ({ html, as = "span", style, className, word }: { html: string; as?: "span" | "h1" | "h2" | "p" | "strong"; style?: CSSProperties; className?: string; word?: string }) => {
+const Rich = ({ html, as = "span", style, className, word }: { html: string; as?: "span" | "h1" | "h2" | "p" | "div" | "strong"; style?: CSSProperties; className?: string; word?: string }) => {
   const Tag = as;
   return <Tag className={className} style={style} data-word={word} dangerouslySetInnerHTML={{ __html: html }} />;
 };
@@ -185,9 +185,12 @@ export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
         </>
       );
     case "est_notes": case "est_terms": {
+      // Words typed in the layout (merge tags filled in), else the estimate's own notes or terms.
+      const look: CSSProperties = { color: colr(p.color, "#1d2230"), margin: 0, textAlign };
+      if (hasWords(p.body)) return <>{head(p.heading)}<Rich as="div" className="est-rich-note" word="body" style={look} html={s(p.body)} /></>;
       const text = b.type === "est_notes" ? e.customerNotes : e.terms;
-      if (!text) return c.preview ? <p className="est-doc-placeholder">{b.type === "est_notes" ? "The estimate's notes show here." : "The estimate's terms show here."}</p> : null;
-      return <>{head(p.heading)}<p style={{ whiteSpace: "pre-wrap", color: colr(p.color, "#1d2230"), margin: 0, textAlign }}>{text}</p></>;
+      if (!text) return c.preview ? <p className="est-doc-placeholder" data-word="body">{b.type === "est_notes" ? "The estimate's notes show here." : "The estimate's terms show here."}</p> : null;
+      return <>{head(p.heading)}<p data-word="body" style={{ whiteSpace: "pre-wrap", ...look }}>{text}</p></>;
     }
     case "est_accept":
       return <Accept c={c} p={p} />;
@@ -500,16 +503,17 @@ export function sampleEstimateData(company: PortalCompany, offer: boolean): Esti
   };
 }
 /** The block's words with their merge tags filled in from the sample estimate, as a customer would see them. */
-const SAMPLE_WORDS = ["title", "heading", "sub", "acceptSub", "paygSub", "note", "acceptText", "prepayText", "paygText", "changesText", "declineText", ...ESTIMATE_WORD_KEYS];
+const SAMPLE_WORDS = ["title", "heading", "sub", "acceptSub", "paygSub", "note", "body", "acceptText", "prepayText", "paygText", "changesText", "declineText", ...ESTIMATE_WORD_KEYS];
 function sampleWords(b: Block, data: EstimateData): Block {
   const e = data.estimate;
   const vars = {
     ...SAMPLE_TEMPLATE_VARS, COMPANY_NAME: data.company.name || SAMPLE_TEMPLATE_VARS.COMPANY_NAME, CUSTOMER_NAME: e.customer.name,
     CUSTOMER_FIRST_NAME: e.customer.name.split(" ")[0], ESTIMATE_NUMBER: String(e.number), ESTIMATE_TITLE: e.title ?? "",
     ESTIMATE_TOTAL: formatMoney(e.totalCents), ESTIMATE_VALID_UNTIL: e.validUntil ? longDate(e.validUntil) : "", PREPAY_SAVINGS: e.prepay?.savings ?? "5%",
+    ESTIMATE_NOTES: e.customerNotes ?? "", ESTIMATE_TERMS: e.terms ?? "",
   };
   const p = { ...b.p };
-  const rich = new Set(["title", "heading", "sub", "acceptSub", "paygSub", "note"]);
+  const rich = new Set(["title", "heading", "sub", "acceptSub", "paygSub", "note", "body"]);
   for (const k of SAMPLE_WORDS) if (typeof p[k] === "string" && (p[k] as string).includes("{{")) p[k] = fillTags(p[k] as string, vars, { html: rich.has(k) });
   return { ...b, p };
 }

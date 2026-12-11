@@ -2052,6 +2052,14 @@ one, estimates use Crewdesk's standard look.
   - **The sentences on the steps** (Accept Buttons): after Accept, after Accept with a deposit, after Pre Pay and Pay As
     We Go on an offer, and "Type your name to continue to the payment". Blank: the standard sentence with the live
     amounts; typed, your words take their place (use merge tags such as {{ESTIMATE_TITLE}}).
+- **The text under Notes and Terms:** click the **Notes** or **Terms** block and type in **Text**. Left blank, each
+  estimate shows its own notes or terms (typed on the estimate or its template). Typed, every estimate using the
+  layout shows those words instead; add **Merge tags** such as {{ESTIMATE_NOTES}} or {{ESTIMATE_TERMS}} (the
+  estimate's own) or {{CUSTOMER_FIRST_NAME}} to fill them in for each estimate. Bold, colors, links and paragraphs
+  work; the PDF follows. Clicking the text on the page puts the cursor in **Text**.
+- **Leaving off the subtotal:** click the **Totals** block and switch off **Subtotal line** (under **Show**). The
+  Total then shows alone, on the page and the PDF; a discount or sales tax still shows on its own line. (On invoices,
+  the Totals part of **Invoice Layout** has the same switch.)
 - **Click the words on the page:** in the builder, clicking words in an estimate block (a heading, a button, "Total",
   "Prepay now"…) opens that block's settings with the cursor in those words' box, the words selected, so typing
   replaces them.

@@ -25,6 +25,8 @@ const uses = sql<number>`(
 const view = async (r: Row, n?: number) => ({ id: r.id, name: r.name, design: await designOf(r), isDefault: r.isDefault, isTextDefault: r.isTextDefault, updatedAt: r.updatedAt, uses: n ?? 0 });
 
 /** A made-up estimate to preview a design with: a season program, an add-on package and an add-on service. */
+const SAMPLE_NOTES = "Thank you for choosing us! Every application is guaranteed.";
+const SAMPLE_TERMS = "Service renews automatically each year. To make changes or cancel, call or email us.";
 function sample(design: EmailDesign, offer: boolean): PdfEstimate {
   const round = (d: string, timing: string) => ({ description: d, quantity: 1, unitPriceCents: 5200, visits: 1, taxRate: 0, amountCents: 5200, optional: false, included: true, recommended: false, packageId: "p1", packageName: "Eco Lawn Program", timing });
   const shrub = (d: string, timing: string) => ({ description: d, quantity: 1, unitPriceCents: 6500, visits: 1, taxRate: 0, amountCents: 6500, optional: true, included: false, recommended: true, packageId: "p2", packageName: "Tree & Shrub Program", timing });
@@ -38,7 +40,7 @@ function sample(design: EmailDesign, offer: boolean): PdfEstimate {
       { description: "Grub control", quantity: 1, unitPriceCents: 8500, visits: 1, taxRate: 0, amountCents: 8500, optional: true, included: false, recommended: false },
     ],
     subtotalCents: 20800, discountCents: 0, discountPercent: 0, taxCents: 0, totalCents: 20800, taxName: "Sales tax",
-    customerNotes: "Thank you for choosing us! Every application is guaranteed.", terms: "Service renews automatically each year. To make changes or cancel, call or email us.",
+    customerNotes: SAMPLE_NOTES, terms: SAMPLE_TERMS,
     acceptUrl: "https://example.com/estimate/sample", accepted: null,
     prepay: offer ? { savings: "5%", discountCents: 1040, prepaidCents: null } : null,
     design,
@@ -102,7 +104,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!c) throw new HttpError(404, "Company not found");
     // The company's own details, and made-up ones for the customer and the estimate.
     const vars = { ...SAMPLE_TEMPLATE_VARS, ...(await templateVars(req.user.companyId, {})), CUSTOMER_FIRST_NAME: "Pat", CUSTOMER_NAME: "Pat Sample", ESTIMATE_VALID_UNTIL: `January 31, ${new Date().getFullYear() + 1}`, PREPAY_SAVINGS: "5%",
-      ESTIMATE_NUMBER: "1001", ESTIMATE_TITLE: `Your ${new Date().getFullYear() + 1} Lawn Program` };
+      ESTIMATE_NUMBER: "1001", ESTIMATE_TITLE: `Your ${new Date().getFullYear() + 1} Lawn Program`, ESTIMATE_NOTES: SAMPLE_NOTES, ESTIMATE_TERMS: SAMPLE_TERMS };
     const design = pdfDesign(cleanEstimateDesignForSave(b.design), vars);
     return sendPdf(reply, await estimatePdf(c, { ...sample(design, b.offer), loadImage: imageLoader(req.user.companyId) }), "Estimate-sample.pdf");
   });

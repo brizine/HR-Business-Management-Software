@@ -205,7 +205,10 @@ function Fields({ fields, p, set, block, setBlock }: { fields: Field[]; p: Props
         if (f.t === "weight") return <div key={i} className="eb-field"><span>{f.label}</span><select aria-label={f.label} value={s(p[f.k], "400")} onChange={(e) => set({ [f.k]: e.target.value })}><option value="400">Regular</option><option value="700">Bold</option></select></div>;
         if (f.t === "lineheight") return <div key={i} className="eb-field"><span>{f.label}</span><select aria-label={f.label} value={String(n(p[f.k], 1.2))} onChange={(e) => set({ [f.k]: Number(e.target.value) })}>{[1, 1.2, 1.5, 1.8, 2, 2.5, 3].map((v) => <option key={v} value={v}>{v}</option>)}</select></div>;
         if (f.t === "color") return <div key={i} className="eb-field"><span>{f.label}</span><ColorInput label={f.label} value={s(p[f.k], "transparent")} onChange={(v) => set({ [f.k]: v })} /></div>;
-        if (f.t === "toggle") return <label key={i} className="eb-field"><span>{f.label}</span><input type="checkbox" className="eb-toggle" checked={typeof p[f.k] === "boolean" ? !!p[f.k] : p[f.k] === undefined ? !!f.def : !!p[f.k]} onChange={(e) => set({ [f.k]: e.target.checked })} /></label>;
+        if (f.t === "toggle") {
+          const sw = <label key={i} className="eb-field"><span>{f.label}</span><input type="checkbox" className="eb-toggle" checked={typeof p[f.k] === "boolean" ? !!p[f.k] : p[f.k] === undefined ? !!f.def : !!p[f.k]} onChange={(e) => set({ [f.k]: e.target.checked })} /></label>;
+          return f.hint ? <div key={i} className="eb-field col eb-toggle-hint">{sw}<small>{f.hint}</small></div> : sw;
+        }
         if (f.t === "text") return (
           <div key={i} className="eb-field col">
             <label className="eb-addon"><span>{f.label}</span><input type="text" aria-label={f.label} data-word={f.k} value={s(p[f.k])} placeholder={f.placeholder} onChange={(e) => set({ [f.k]: e.target.value })} /></label>

@@ -56,6 +56,8 @@ export const TEMPLATE_TAGS: TemplateTag[] = [
   { tag: "FAILED_PAYMENT_REASON", label: "Why the payment failed", group: "Invoice", needs: "invoice", example: "Declined by the card's bank" },
   { tag: "ESTIMATE_NUMBER", label: "Estimate #", group: "Estimate", needs: "estimate", example: "1007" },
   { tag: "ESTIMATE_TITLE", label: "Estimate title", group: "Estimate", needs: "estimate", example: "Core aeration and overseeding" },
+  { tag: "ESTIMATE_NOTES", label: "Estimate's notes for the customer", group: "Estimate", needs: "estimate", example: "Thank you for choosing us! Every application is guaranteed." },
+  { tag: "ESTIMATE_TERMS", label: "Estimate's terms", group: "Estimate", needs: "estimate", example: "Service renews automatically each year. To make changes or cancel, call or email us." },
   { tag: "ESTIMATE_TOTAL", label: "Estimate total", group: "Estimate", needs: "estimate", example: "$240.00" },
   { tag: "ESTIMATE_PRICES", label: "Price per application", group: "Estimate", needs: "estimate", example: "Fertilizer & weed control $65.00 per application (7 applications); Grub control $85.00 (optional)" },
   { tag: "PREPAY_SAVINGS", label: "Prepay discount", group: "Estimate", needs: "estimate", example: "5%" },

@@ -247,6 +247,43 @@ describe("estimate layouts", () => {
     await call("DELETE", `/estimate-layouts/${worded.body.id}`, "office");
   });
 
+  it("Notes and Terms can show words typed in the layout (the estimate's own as a merge tag), and the subtotal can be left off", async () => {
+    const typed = await call("POST", "/estimate-layouts", "office", { name: "Typed notes", design: design({ blocks: [
+      newEstimateBlock("est_header"), newEstimateBlock("est_program"),
+      newEstimateBlock("est_totals", { subtotal: false }),
+      newEstimateBlock("est_notes", { body: "<p>Thanks, {{CUSTOMER_FIRST_NAME}}!</p><p>{{ESTIMATE_NOTES}}</p>" }),
+      newEstimateBlock("est_terms", { body: "<p><strong>No contracts.</strong> Cancel any time.</p><script>alert(1)</script>" }),
+      newEstimateBlock("est_accept"),
+    ] }) });
+    expect(typed.status, JSON.stringify(typed.body)).toBe(200);
+    const blocksOf = (d: any) => d.rows.flatMap((r: any) => r.columns.flatMap((c: any) => c.blocks));
+    const cur = (await call("GET", `/estimates/${ID.est}`, "office")).body;
+    const put = (layoutId: string, customerNotes: string | null, terms: string | null) =>
+      call("PUT", `/estimates/${ID.est}`, "office", { customerId: ID.amy, propertyId: ID.amyProp, title: cur.title, customerNotes, terms, lines: cur.lines, layoutId, textLayoutId: cur.textLayoutId });
+    expect((await put(typed.body.id, "See you in spring.", "Own terms here")).status).toBe(200);
+    const token = await tokenOf(ID.est);
+    const shown = blocksOf((await call("GET", `/public/estimates/${token}`, null)).body.design);
+    // Filled in for this estimate: the customer's name and the estimate's own notes; nothing unsafe kept.
+    expect(shown.find((b: any) => b.type === "est_notes").p.body).toBe("<p>Thanks, Amy!</p><p>See you in spring.</p>");
+    const terms = shown.find((b: any) => b.type === "est_terms").p.body;
+    expect(terms).toContain("<strong>No contracts.</strong> Cancel any time.");
+    expect(terms).not.toContain("script");
+    expect(shown.find((b: any) => b.type === "est_totals").p.subtotal).toBe(false);
+    const words = pdfText((await call("GET", `/public/estimates/${token}/pdf`, null)).raw);
+    for (const w of ["Thanks, Amy!", "See you in spring.", "No contracts.", "Cancel any time."]) expect(words, w).toContain(w);
+    for (const w of ["Own terms here", "Subtotal"]) expect(words, w).not.toContain(w);
+    // Blank text: each estimate's own notes and terms, as before (and the subtotal shows by default).
+    const blank = await call("POST", "/estimate-layouts", "office", { name: "Own notes", design: design({ blocks: [
+      newEstimateBlock("est_header"), newEstimateBlock("est_program"), newEstimateBlock("est_totals"), newEstimateBlock("est_notes"), newEstimateBlock("est_terms"), newEstimateBlock("est_accept"),
+    ] }) });
+    expect((await put(blank.body.id, "See you in spring.", "Own terms here")).status).toBe(200);
+    const own = pdfText((await call("GET", `/public/estimates/${token}/pdf`, null)).raw);
+    for (const w of ["See you in spring.", "Own terms here", "Subtotal"]) expect(own, w).toContain(w);
+    expect(own).not.toContain("No contracts.");
+    expect((await put(cur.layoutId, cur.customerNotes ?? null, cur.terms ?? null)).status).toBe(200);
+    for (const id of [typed.body.id, blank.body.id]) await call("DELETE", `/estimate-layouts/${id}`, "office");
+  });
+
   it("templates and prepay offers carry layouts to the estimates they make; a deleted layout falls back to the default", async () => {
     const tpl = await call("POST", "/estimate-templates", "office", { name: "With looks", lines: [{ description: "Aeration", unitPriceCents: 9000, optional: false }], layoutId: ID.email, textLayoutId: ID.phone });
     expect(tpl.status, JSON.stringify(tpl.body)).toBe(200);

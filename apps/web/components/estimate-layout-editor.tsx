@@ -40,6 +40,12 @@ const words = (type: DocBlockType, title = "WORDING"): Field[] => {
   return out;
 };
 const ALIGN: Field = { t: "align3", k: "align", label: "Align" };
+/** The words under Notes or Terms: each estimate's own, or typed here for every estimate with the layout. */
+const bodyText = (what: "notes" | "terms", tag: string): Field[] => [
+  { t: "section", label: "TEXT" },
+  { t: "rich", k: "body", label: "Text", placeholder: `Each estimate's own ${what}`,
+    hint: `Blank: each estimate's own ${what} (typed on the estimate or its template). Typed here, every estimate with this layout shows these words instead; add ${tag} from Merge tags to keep the estimate's own ${what} in them. Bold, colors, links and merge tags are on the toolbar while you type.` },
+];
 
 const FIELDS: Record<DocBlockType, Field[]> = {
   est_header: [
@@ -59,12 +65,13 @@ const FIELDS: Record<DocBlockType, Field[]> = {
   est_program: [...HEAD, ALIGN, ...PRICES, ...words("est_program"), ...PAD],
   est_addons: [...HEAD, { t: "rich", k: "sub", label: "Line under the heading", single: true, placeholder: "No line" }, ALIGN, ...PRICES, ...words("est_addons"), ...PAD],
   est_totals: [
-    { t: "toggle", k: "subtotal", label: "Subtotal" },
+    { t: "section", label: "SHOW" },
+    { t: "toggle", k: "subtotal", label: "Subtotal line", hint: "Off: the Total shows alone (when there's no sales tax, the subtotal only repeats it). A discount still shows on its own line." },
     { t: "select", k: "align", label: "Where the totals sit", options: [["full", "Across the block"], ["left", "Left"], ["center", "Center"], ["right", "Right"]] },
     ...words("est_totals"), ...PAD,
   ],
-  est_notes: [...HEAD, ALIGN, { t: "color", k: "color", label: "Text color" }, ...PAD],
-  est_terms: [...HEAD, ALIGN, { t: "color", k: "color", label: "Text color" }, ...PAD],
+  est_notes: [...HEAD, ...bodyText("notes", "{{ESTIMATE_NOTES}}"), ALIGN, { t: "color", k: "color", label: "Text color" }, ...PAD],
+  est_terms: [...HEAD, ...bodyText("terms", "{{ESTIMATE_TERMS}}"), ALIGN, { t: "color", k: "color", label: "Text color" }, ...PAD],
   est_accept: [
     { t: "section", label: "BUTTONS" },
     { t: "toggle", k: "showChanges", label: "Ask for changes button", def: true },

@@ -319,6 +319,7 @@ export async function templateVars(companyId: string, ctx: TemplateContext): Pro
       PREPAY_SAVINGS: prepaySavingsText(est.prepayDiscountKind, est.prepayDiscountValue),
       ESTIMATE_PRICES: estimatePrices(shown.map(({ l, serviceName }) => ({ ...l, serviceName, optional: l.optional && !chosen })), estimateDiscountOf(est)),
       ESTIMATE_NUMBER: String(est.number ?? ""), ESTIMATE_TITLE: est.title ?? "", ESTIMATE_TOTAL: formatMoney(est.totalCents), ESTIMATE_VALID_UNTIL: longDate(est.validUntil),
+      ESTIMATE_NOTES: est.customerNotes ?? "", ESTIMATE_TERMS: est.terms ?? "",
       ESTIMATE_LINK: est.token ? `${WEB_URL}/estimate/${est.token}${ctx.forText ? "?v=t" : ""}` : "", ESTIMATE_EDIT_LINK: `${WEB_URL}/estimates/${est.id}`,
       ESTIMATE_CHANGES: est.status === "changes" ? est.responseComment ?? "" : "",
     });

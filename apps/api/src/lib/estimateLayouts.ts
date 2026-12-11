@@ -38,7 +38,7 @@ export const designOf = async (row: typeof estimateLayouts.$inferSelect) => clea
  * The estimate blocks' words: formatted ones (headings, the offer's first line, the lines around the buttons) are
  * HTML with bold, colors and links only; one-line ones lose their paragraphs. The button words are plain.
  */
-const RICH: Record<string, boolean> = { title: true, heading: true, sub: true, acceptSub: true, paygSub: true, note: false };
+const RICH: Record<string, boolean> = { title: true, heading: true, sub: true, acceptSub: true, paygSub: true, note: false, body: false };
 const PLAIN = ["acceptText", "prepayText", "paygText", "changesText", "declineText", ...ESTIMATE_WORD_KEYS];
 export function cleanDocText(html: string, single: boolean) {
   const clean = cleanBlockText(html);
