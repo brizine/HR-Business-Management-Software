@@ -288,6 +288,30 @@ describe("invoice layout", () => {
     // Put Crewdesk's own words back for anything after this.
     await call("POST", "/invoice-layout/publish", "owner", { layout: base });
   });
+  it("the Mobile view's own words reach the invoice page on a phone only; the computer's page and the PDF keep theirs", async () => {
+    const base = (await state()).published as InvoiceLayout;
+    const m = { title: "Bill", "pdf.show": false, "totals.total.label": "All in", "notes.align": "center", pay: "Pay now", hideOn: "mobile", junk: "x" };
+    // Kept with the draft, cleaned (only the page's own words), and published with the layout.
+    const draft = await call("PUT", "/invoice-layout/draft", "owner", { layout: { ...base, m } });
+    expect(draft.status, JSON.stringify(draft.body)).toBe(200);
+    expect(draft.body.draft.m).toEqual({ title: "Bill", "pdf.show": false, "totals.total.label": "All in", "notes.align": "center", pay: "Pay now" });
+    const done = await call("POST", "/invoice-layout/publish", "owner", { layout: { ...base, m } });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    // The PDF prints as before: the phone's words are the online page's only.
+    const words = await printed(ID.inv);
+    expect(words).not.toContain("Bill");
+    expect(words).not.toContain("All in");
+    const token = `layoutphonetoken${suffix}`;
+    await db.update(invoices).set({ status: "sent", payToken: token, payTokenExpiresAt: new Date(Date.now() + 86_400_000) }).where(eq(invoices.id, ID.inv));
+    const page = (await app.inject({ method: "GET", url: `/pay/${token}` })).json().invoice;
+    expect(page.words).toMatchObject({ title: "Invoice", pdf: { show: true }, pay: "Pay" });
+    expect(page.words.totals.total.label).toBe("Total");
+    expect(page.wordsPhone).toMatchObject({ title: "Bill", pdf: { show: false }, pay: "Pay now", notes: { align: "center" } });
+    expect(page.wordsPhone.totals.total).toEqual({ show: true, label: "All in" });
+    // Without phone words, a phone is sent none (it shows the computer's).
+    await call("POST", "/invoice-layout/publish", "owner", { layout: base });
+    expect((await app.inject({ method: "GET", url: `/pay/${token}` })).json().invoice.wordsPhone).toBeNull();
+  });
   it("long terms are never cut short: they go on the lines under the due date, or wrap on a line of their own", async () => {
     const base = (await state()).published as InvoiceLayout;
     const publish = async (layout: InvoiceLayout) => {

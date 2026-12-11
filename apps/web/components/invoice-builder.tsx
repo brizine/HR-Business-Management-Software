@@ -3,13 +3,14 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import {
   BALANCE_PLACES, BALANCE_PLACE_LABELS, COLUMN_LOCKED, CUSTOM_FIELD_TARGET_LABELS, DEFAULT_INVOICE_LAYOUT, DETAIL_HELP, DETAIL_VALUE_WIDTH, INVOICE_LAYOUT_TAGS, LAYOUT_FONTS, LAYOUT_FONT_LABELS, LAYOUT_INK, LAYOUT_SIZES, LAYOUT_SIZE_LABELS,
   LAYOUT_SIZE_SCALE, LOGO_BOX, LOGO_PLACES, LOGO_PLACE_LABELS, MAX_DETAILS, MAX_TEXT_BLOCKS, NOTE_PLACES, NOTE_PLACE_LABELS, PAGE_FOOTER_LINES, PAGE_FOOTER_PAGES, PAGE_FOOTER_GAP, PAGE_FOOTER_QR, PAGE_FOOTER_PAGE_LABELS, SECTION_NAMES,
-  STUB_INCHES, TABLE_HEADS, TABLE_HEAD_LABELS, TEXT_ALIGNS, TOTAL_NAMES, cleanInvoiceLayout, fillTags, formatMoney, formatTaxRate, isFieldKey, layoutTerms, newTextBlock, sameLayout, stubPlan, termsLines, totalHideable, wrapToWidth,
-  unknownLayoutTags, type CustomFieldTarget, type InvoiceLayout, type LayoutTextBlock,
+  STUB_INCHES, TABLE_HEADS, TABLE_HEAD_LABELS, TEXT_ALIGNS, TOTAL_KEYS, TOTAL_NAMES, cleanInvoiceLayout, fillTags, formatMoney, formatTaxRate, invoicePageWords, invoicePhoneWords, isFieldKey, layoutTerms, newTextBlock, pageWordAt, sameLayout,
+  stubPlan, termsLines, totalHideable, wrapToWidth, unknownLayoutTags, type CustomFieldTarget, type InvoiceLayout, type InvoicePageWords, type LayoutTextBlock,
 } from "@crewdesk/shared";
 import { API_URL, api, apiBlob, fmtDateTime } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ColorInput, Glyph, Segmented, Stepper } from "./email-builder";
 import { Grip, useDragOrder } from "./drag-order";
+import { InvoiceView, type PortalInvoice } from "./portal";
 import { QrCode } from "./qr";
 import { ErrorBox } from "./ui";
 
@@ -58,6 +59,38 @@ const PARTS: { key: Fixed; label: string; icon: string; help: string; locked?: b
   { key: "pageFooter", label: "Bottom Footer", icon: "M4 3h16v18H4zM7 18h10", help: "Wording pinned to the very bottom of the page, in the stub's place, and if you like how to pay online as the stub says it, with its QR code in the bottom left corner and your wording to the right. It prints only while the payment stub is off." },
 ];
 const TEXT_ICON = "M5 5h14M12 5v15M9 20h6";
+
+/* ───────────── The Mobile view: the invoice page online, on a phone ───────────── */
+
+type PhonePart = "summary" | "facts" | "lines" | "totals" | "notes" | "buttons";
+const PHONE_PARTS: { key: PhonePart; label: string; help: string }[] = [
+  { key: "summary", label: "Amount and Title", help: "The title above the amount due, and what shows under the amount once the invoice is paid or cancelled." },
+  { key: "facts", label: "Details", help: "The customer, the service address, the date and the PO number." },
+  { key: "lines", label: "Lines", help: "The headings over the lines." },
+  { key: "totals", label: "Totals", help: "The rows under the lines. Each shows only on invoices that have it." },
+  { key: "notes", label: "Notes", help: "The notes typed on each invoice." },
+  { key: "buttons", label: "Buttons", help: "The pay button and the Download PDF button." },
+];
+/** Which of the online page's words each part of it holds (see PHONE_PAGE_FIELDS). */
+const inPhonePart = (part: PhonePart, key: string) => (part === "totals" ? key.startsWith("totals.") : ({
+  summary: ["title", "paidNote", "voidNote"], facts: ["customer", "customerNumber", "date", "po", "service.show", "service.label"], lines: ["description", "amount"],
+  notes: ["notes.show", "notes.label", "notes.align"], buttons: ["pay", "pdf.show", "pdf.label"],
+} as Record<string, string[]>)[part]?.includes(key) ?? false);
+/** The invoice the page view draws, as the page customers open online has it (one made-up payment for what's been paid). */
+function onlineInvoice(d: Data, words: InvoicePageWords, wordsPhone: InvoicePageWords): PortalInvoice {
+  const i = d.invoice;
+  const credited = i.creditedCents ?? (i.credits ?? []).reduce((sum, c) => sum + c.amountCents, 0);
+  const balance = Math.max(0, i.totalCents - i.paidCents - credited);
+  return {
+    id: "sample", number: i.number ?? 1001, status: balance === 0 ? "paid" : i.paidCents > 0 ? "partial" : "open", issueDate: i.issueDate, dueDate: i.dueDate, poNumber: i.poNumber, notes: i.notes,
+    subtotalCents: i.subtotalCents, discountCents: i.discountCents, taxCents: i.taxCents, taxName: i.taxName, totalCents: i.totalCents, paidCents: i.paidCents, balanceCents: balance, pendingCents: 0, overdue: false,
+    customer: { id: "sample", number: i.customerNumber, name: i.customerName }, serviceAddress: i.serviceAddress,
+    lines: i.lines.map((x) => ({ description: x.description, quantity: x.quantity, unitPriceCents: x.unitPriceCents, amountCents: x.amountCents, serviceDate: x.serviceDate ?? null })),
+    payments: i.paidCents > 0 ? [{ id: "paid", amountCents: i.paidCents, refundedCents: 0, method: "card", methodDetail: "Visa ending 4242", receivedOn: i.issueDate, status: "completed" }] : [],
+    credits: (i.credits ?? []).map((c) => ({ id: `credit-${c.number}`, number: c.number, description: `Credit memo ${c.number}`, amountCents: c.amountCents })),
+    words, wordsPhone,
+  };
+}
 const LOCK = "M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4";
 /** A pin: a part that stays in place (it can't be dragged), though everything in it can still be changed. */
 const PIN = "M12 17v5M9 3h6l-1 6 3 3H7l3-3z";
@@ -519,7 +552,9 @@ export function InvoiceBuilder() {
   const [layout, setLayout] = useState<InvoiceLayout | null>(null);
   const [tab, setTab] = useState<"content" | "order" | "settings">("content");
   const [sel, setSel] = useState<Part | null>(null);
-  const [mode, setMode] = useState<"page" | "pdf">("page");
+  const [mode, setMode] = useState<"page" | "mobile" | "pdf">("page");
+  /** The part of the online page picked on the Mobile view. */
+  const [phonePart, setPhonePart] = useState<PhonePart | null>(null);
   const [structure, setStructure] = useState(false);
   const [previewWith, setPreviewWith] = useState("");
   const [data, setData] = useState<Data | null>(null);
@@ -700,6 +735,79 @@ export function InvoiceBuilder() {
   const description = l.table.columns.find((col) => col.key === "description")!;
   const dateCol = l.table.columns.find((col) => col.key === "date")!;
   const setCol = (key: string, patch: { show?: boolean; label?: string }, tidy = true) => apply({ ...l, table: { ...l.table, columns: l.table.columns.map((col) => (col.key === key ? { ...col, ...patch } : col)) } }, tidy);
+
+  /* The Mobile view: the online page's words and switches for phones only, over the computer's. */
+  const pageWords = invoicePageWords(l);
+  const phoneWords = invoicePhoneWords(l) ?? pageWords;
+  const own = l.m ?? {};
+  const setPhone = (key: string, value: string | boolean, tidy = true) => {
+    const m = { ...own };
+    if (pageWordAt(pageWords, key) === value) delete m[key]; else m[key] = value;
+    apply({ ...l, m: Object.keys(m).length ? m : undefined }, tidy);
+  };
+  const resetPhone = (keys: string[]) => {
+    const m = { ...own };
+    for (const k of keys) delete m[k];
+    apply({ ...l, m: Object.keys(m).length ? m : undefined });
+  };
+  /** A setting with a phone value of its own says so, with the way back to the computer's. */
+  const phoneMark = (keys: string[], el: ReactNode, key: string) => {
+    const mine = keys.filter((k) => k in own);
+    return mine.length ? (
+      <div key={key} className="eb-phone-own">
+        {el}
+        <div className="eb-phone-mark"><span>Phones only</span><button type="button" onClick={() => resetPhone(mine)}>Use the computer&apos;s</button></div>
+      </div>
+    ) : <div key={key}>{el}</div>;
+  };
+  const phoneWord = (key: string, label: string, max: number, hint?: ReactNode, placeholder?: string) =>
+    phoneMark([key], <Words label={label} max={max} value={String(pageWordAt(phoneWords, key) ?? "")} placeholder={placeholder} hint={hint} onChange={(v) => setPhone(key, v, false)} />, key);
+  const phoneFlag = (key: string, label: string) => phoneMark([key], <Toggle label={label} checked={pageWordAt(phoneWords, key) === true} onChange={(v) => setPhone(key, v)} />, key);
+  const phoneProperties = (p: PhonePart): ReactNode => {
+    switch (p) {
+      case "summary": return <>
+        {phoneWord("title", "Title", 30, `Above the amount: "${phoneWords.title} 1001".`)}
+        {phoneWord("paidNote", "Once it's paid", 80, undefined, "Paid in full. Thank you!")}
+        {phoneWord("voidNote", "If it's cancelled", 80, undefined, "This invoice was cancelled.")}
+      </>;
+      case "facts": return <>
+        {phoneWord("customer", "Customer", 40)}
+        {phoneWord("customerNumber", "Customer number", 40, "After the customer's name.")}
+        {phoneWord("date", "Date", 40)}
+        {phoneWord("po", "PO number", 40, "On invoices that have one.")}
+        {phoneFlag("service.show", "Service address")}
+        {phoneWords.service.show && phoneWord("service.label", "Called", 40)}
+      </>;
+      case "lines": return <>
+        {phoneWord("description", "Description heading", 24)}
+        {phoneWord("amount", "Amount heading", 24)}
+      </>;
+      case "totals": return <>
+        {TOTAL_KEYS.map((k) => (
+          <div key={k}>
+            <Section>{TOTAL_NAMES[k].toUpperCase()}</Section>
+            {totalHideable(l, k) && phoneFlag(`totals.${k}.show`, "Show this row")}
+            {phoneWord(`totals.${k}.label`, "Called", 40, k === "tax" ? "Left blank, it's the name sales tax has in Settings." : undefined)}
+          </div>
+        ))}
+      </>;
+      case "notes": return <>
+        {phoneFlag("notes.show", "Show the notes")}
+        {phoneWords.notes.show && <>
+          {phoneWord("notes.label", "Heading", 40, "Left blank, there's no heading.")}
+          {phoneMark(["notes.align"], <Align label="Align" value={phoneWords.notes.align} onChange={(v) => setPhone("notes.align", v)} />, "notes.align")}
+        </>}
+      </>;
+      case "buttons": return <>
+        {phoneWord("pay", "Pay button", 30, `Before the amount: "${phoneWords.pay} $120.00".`)}
+        {phoneFlag("pdf.show", "Download PDF button")}
+        {phoneWords.pdf.show && phoneWord("pdf.label", "Called", 40)}
+      </>;
+    }
+  };
+  const phonePartInfo = phonePart ? PHONE_PARTS.find((x) => x.key === phonePart) : null;
+  const phoneCount = Object.keys(own).length;
+  const online = data ? onlineInvoice(data, pageWords, phoneWords) : null;
 
   const properties = (p: Part): ReactNode => {
     if (isText(p)) {
@@ -1003,7 +1111,25 @@ export function InvoiceBuilder() {
               ))}
             </div>
             <div className="eb-panel">
-              {sel ? (
+              {mode === "mobile" ? (phonePartInfo ? (
+                <>
+                  <div className="eb-prop-head">
+                    <strong>{phonePartInfo.label.toUpperCase()}</strong>
+                    <span><button type="button" title="Close" aria-label="Close properties" onClick={() => setPhonePart(null)}><Glyph d={ICON.close} size={18} /></button></span>
+                  </div>
+                  <p className="eb-note ib-note">{phonePartInfo.help} What you change here is for phones only.</p>
+                  {phoneProperties(phonePartInfo.key)}
+                </>
+              ) : (
+                <div className="eb-rows ib-order">
+                  <p className="eb-note"><strong>Mobile view.</strong> This is the invoice page customers open from an invoice&apos;s link or the portal, as a phone shows it. Click a part of it to change its words and what shows, for phones only: a change is marked <strong>Phones only</strong>, with <strong>Use the computer&apos;s</strong> to put it back. Computers keep the page as the layout has it, and the PDF and printed invoices don&apos;t change.</p>
+                  {phoneCount > 0 && <p className="eb-note">{phoneCount} setting{phoneCount === 1 ? " is" : "s are"} for phones only. <button type="button" className="eb-plain" onClick={() => apply({ ...l, m: undefined })}>Use the computer&apos;s for all</button></p>}
+                  {PHONE_PARTS.map((x) => {
+                    const mine = Object.keys(own).filter((k) => inPhonePart(x.key, k)).length;
+                    return <button key={x.key} type="button" className="eb-savedtile" onClick={() => setPhonePart(x.key)}><span className="eb-savedname"><strong>{x.label}</strong><small>{mine ? `${mine} for phones only` : "As on a computer"}</small></span></button>;
+                  })}
+                </div>
+              )) : sel ? (
                 <>
                   <div className="eb-prop-head">
                     <strong>{selName}</strong>
@@ -1048,7 +1174,7 @@ export function InvoiceBuilder() {
                   <Pick label="Text size" value={l.page.size} options={LAYOUT_SIZES} labels={LAYOUT_SIZE_LABELS} onChange={(size) => apply({ ...l, page: { ...l.page, size } })} />
                   <Note>The same layout is used for emailed invoices, the ones you print to mail, and the copies customers download.</Note>
                   <Section>THE INVOICE PAGE ONLINE</Section>
-                  <Note>The page customers open from an invoice&apos;s link or the portal uses this layout&apos;s title, labels, columns and totals rows (rows switched off here are left off it too).</Note>
+                  <Note>The page customers open from an invoice&apos;s link or the portal uses this layout&apos;s title, labels, columns and totals rows (rows switched off here are left off it too). The Mobile view above the page changes its words and rows for phones only.</Note>
                   <Toggle label="Download PDF button" checked={l.web.pdfButton} onChange={(pdfButton) => apply({ ...l, web: { ...l.web, pdfButton } })} />
                   {l.web.pdfButton && <Words label="Called" max={40} value={l.web.pdfLabel} onChange={(pdfLabel) => typed({ ...l, web: { ...l.web, pdfLabel } })} />}
                   <Words label="Pay button" max={30} value={l.web.payLabel} onChange={(payLabel) => typed({ ...l, web: { ...l.web, payLabel } })} hint={`Before the amount: "${l.web.payLabel || "Pay"} $120.00".`} />
@@ -1058,9 +1184,24 @@ export function InvoiceBuilder() {
               )}
             </div>
           </aside>
-          <div ref={stage} className="eb-stage ib-stage" onClick={() => setSel(null)}>
-            <div className="eb-modes"><Segmented label="Show" value={mode} onChange={(v) => setMode(v as "page" | "pdf")} options={[["page", <span key="p" className="eb-mode-word">Page</span>, "The page: click a part to change it"], ["pdf", <span key="f" className="eb-mode-word">PDF</span>, "The real PDF, as customers get it"]]} /></div>
-            {mode === "pdf" ? (
+          <div ref={stage} className="eb-stage ib-stage" onClick={() => { setSel(null); setPhonePart(null); }}>
+            <div className="eb-modes"><Segmented label="Show" value={mode} onChange={(v) => { setMode(v as "page" | "mobile" | "pdf"); setSel(null); setPhonePart(null); }} options={[["page", <span key="p" className="eb-mode-word">Page</span>, "The page: click a part to change it"], ["mobile", <span key="m" className="eb-mode-word">Mobile</span>, "The invoice page online, on a phone: changes here are for phones only"], ["pdf", <span key="f" className="eb-mode-word">PDF</span>, "The real PDF, as customers get it"]]} /></div>
+            {mode === "mobile" ? (dataError ? <ErrorBox error={dataError} /> : !online ? <p className="muted" style={{ paddingTop: 40 }}>Getting the invoice…</p> : (
+              <div className="ib-phone-wrap">
+                <div className="eb-phone-banner" onClick={(e) => e.stopPropagation()}>Changes on this view are for <strong>phones only</strong>: the invoice page customers open on a phone. The Page view, the PDF and printed invoices stay as they are.</div>
+                {phonePart && <style>{`.ib-phone [data-phone-part="${phonePart}"]{outline:2px solid #3aaee0;outline-offset:3px}`}</style>}
+                <div className="ib-phone" onClickCapture={(e) => {
+                  e.preventDefault(); e.stopPropagation();
+                  const part = (e.target as HTMLElement).closest("[data-phone-part]")?.getAttribute("data-phone-part") as PhonePart | null;
+                  setSel(null); setPhonePart(part ?? null); setTab("content");
+                }}>
+                  <div className="pt-page ib-phone-page"><main className="pt-main">
+                    <InvoiceView phone inv={online} pdfHref="#"
+                      pay={online.balanceCents > 0 ? <div className="pt-card pt-pay" data-phone-part="buttons"><button type="button" className="pt-btn primary big">{phoneWords.pay || "Pay"} {formatMoney(online.balanceCents)}</button></div> : null} />
+                  </main></div>
+                </div>
+              </div>
+            )) : mode === "pdf" ? (
               <div className="eb-view" onClick={(e) => e.stopPropagation()}>
                 <div className="el-pdf">
                   <ErrorBox error={pdfError} />

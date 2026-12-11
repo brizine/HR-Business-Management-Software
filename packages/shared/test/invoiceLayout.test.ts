@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  COLUMN_KEYS, DEFAULT_INVOICE_LAYOUT, DETAIL_KEYS, INVOICE_LAYOUT_TAGS, LAYOUT_INK, MAX_TEXT_BLOCKS, TOTAL_KEYS,
-  cleanInvoiceLayout, invoiceLayoutSchema, labelValueLines, layoutFieldIds, layoutTags, newTextBlock, resolveInvoiceLayout, sameLayout, stubPlan, termsLines,
+  COLUMN_KEYS, DEFAULT_INVOICE_LAYOUT, DETAIL_KEYS, INVOICE_LAYOUT_TAGS, LAYOUT_INK, MAX_TEXT_BLOCKS, PHONE_PAGE_FIELDS, TOTAL_KEYS,
+  cleanInvoiceLayout, invoicePageWords, invoicePhoneWords, pageWordAt, invoiceLayoutSchema, labelValueLines, layoutFieldIds, layoutTags, newTextBlock, resolveInvoiceLayout, sameLayout, stubPlan, termsLines,
   totalHideable, unknownLayoutTags, wrapToWidth,
 } from "../src/invoiceLayout";
 
@@ -217,5 +217,45 @@ describe("the payment stub never cuts anything short", () => {
     const rule = ops.find((o) => o.kind === "rule")!;
     expect(rule.kind === "rule" && rule.x1).toBeGreaterThan(Math.max(...label.map((o) => o.x + width(o.text, 9))));
     expect(rule.kind === "rule" && rule.x2 - rule.x1).toBeGreaterThanOrEqual(60);
+  });
+});
+
+describe("the online invoice page on a phone (the layout editor's Mobile view)", () => {
+  it("keeps only the page's own words and switches, each the right kind; blank words go back to the computer's", () => {
+    const l = cleanInvoiceLayout({ m: { title: "  Bill   to pay ", "pdf.show": false, "notes.align": "center", "totals.due.label": "Due now", hideOn: "mobile", bogus: "x", "service.show": "no", "notes.align2": "left", date: "", "notes.label": "", "totals.tax.label": "", pay: "x".repeat(50) } });
+    expect(l.m).toEqual({ title: "Bill to pay", "pdf.show": false, "notes.align": "center", "totals.due.label": "Due now", "notes.label": "", "totals.tax.label": "", pay: "x".repeat(30) });
+    expect(cleanInvoiceLayout({ m: { bogus: 1 } }).m).toBeUndefined();
+    expect(cleanInvoiceLayout({ m: "nonsense" }).m).toBeUndefined();
+    expect(DEFAULT_INVOICE_LAYOUT.m).toBeUndefined();
+    expect(JSON.stringify(DEFAULT_INVOICE_LAYOUT)).not.toContain('"m"');
+  });
+
+  it("phones get the computer's words with the Mobile view's own over them; none set, there are none", () => {
+    expect(invoicePhoneWords(DEFAULT_INVOICE_LAYOUT)).toBeNull();
+    const l = cleanInvoiceLayout({ header: { title: "STATEMENT OF WORK" }, m: { title: "Bill", "pdf.show": false, "totals.due.label": "Due now", "notes.align": "right" } });
+    const computer = invoicePageWords(l), phone = invoicePhoneWords(l)!;
+    expect(computer.title).toBe("Statement of work");
+    expect(phone.title).toBe("Bill");
+    expect(phone.pdf).toEqual({ show: false, label: "Download PDF" });
+    expect(phone.totals.due).toEqual({ show: true, label: "Due now" });
+    expect(phone.notes.align).toBe("right");
+    // Everything else is the computer's, and the computer's is untouched.
+    expect({ ...phone, title: computer.title, pdf: computer.pdf, totals: computer.totals, notes: computer.notes }).toEqual(computer);
+    expect(computer.pdf.show).toBe(true);
+    expect(pageWordAt(phone, "totals.due.label")).toBe("Due now");
+    expect(pageWordAt(phone, "pdf.show")).toBe(false);
+    expect(pageWordAt(phone, "nope.nothing")).toBeUndefined();
+    // A phone-only change is a change to the layout; the PDF's parts are the same.
+    expect(sameLayout(l, { ...l, m: undefined })).toBe(false);
+    expect({ ...l, m: undefined }).toEqual({ ...cleanInvoiceLayout({ header: { title: "STATEMENT OF WORK" } }), m: undefined });
+  });
+
+  it("every phone field is a word, a switch or an alignment the page has", () => {
+    const words = invoicePageWords(DEFAULT_INVOICE_LAYOUT);
+    for (const f of PHONE_PAGE_FIELDS) {
+      const v = pageWordAt(words, f.key);
+      expect(typeof v, f.key).toBe(f.kind === "flag" ? "boolean" : "string");
+    }
+    expect(PHONE_PAGE_FIELDS.filter((f) => f.key.startsWith("totals.")).length).toBe(TOTAL_KEYS.length * 2);
   });
 });

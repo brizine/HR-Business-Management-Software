@@ -66,3 +66,17 @@ export function useNewForm(open: () => void) {
     return () => window.removeEventListener("crewdesk:new", check);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 }
+
+/** Whether the page is on a phone-sized screen (620 pixels wide or less), kept up to date as it turns or resizes. */
+export function usePhoneScreen() {
+  const query = "(max-width: 620px)";
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const q = window.matchMedia(query);
+    const on = () => setPhone(q.matches);
+    on();
+    q.addEventListener("change", on);
+    return () => q.removeEventListener("change", on);
+  }, []);
+  return phone;
+}

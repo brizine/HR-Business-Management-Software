@@ -1679,7 +1679,8 @@ the left.
   the details, the service address, the lines, the totals, the previous balance, the notes, the footer, the payment
   stub or the bottom footer. Tiles marked **OFF** are parts that are switched off; click one to switch it on. **X**
   closes the part and goes back to the tiles.
-- **Page** shows the invoice to click on; **PDF** shows the real PDF, made by the same code as every invoice.
+- **Page** shows the invoice to click on; **Mobile** shows the invoice page online as a phone shows it (below);
+  **PDF** shows the real PDF, made by the same code as every invoice.
   **Show structure** outlines each part and the middle of the page, and shows the parts that are off. **Undo** and
   **Redo** are at the bottom right.
 
@@ -1708,6 +1709,13 @@ the left.
   heading and alignment). On the **Settings** tab, under **The Invoice Page Online**, switch off or rename its
   **Download PDF** button, change the **Pay button**'s word ("Pay $120.00"), and the line under the amount once it's
   paid ("Paid in full. Thank you!") or if it's cancelled.
+- **Mobile view:** most customers open an invoice's link on a phone. **Mobile** shows that page in a phone-sized frame
+  with the invoice on screen. Click a part of it (the amount and title, the details, the lines, the totals, the notes
+  or the buttons) to change its words and what shows, for phones only: a shorter title, "Due" for "Amount due", no
+  Download PDF button, the notes centered. A change is marked **Phones only**, with **Use the computer's** to put it
+  back (**Use the computer's for all** puts every one back). Computers keep the page as the rest of the layout has
+  it, and the PDF and printed invoices never change. It's part of the same layout: kept in the draft and reaching
+  customers when you **Publish**. A customer whose screen is 620 pixels wide or less sees the phone words.
 - **Draft, then Publish:** nothing reaches an invoice until you click **Publish**. Until then your work is kept as a
   draft (it's saved as you go, so you can leave and come back). **Discard changes** goes back to what invoices print
   in now. **Start from** opens Crewdesk's own layout (keeping your footer and payable-to name) or any layout you've

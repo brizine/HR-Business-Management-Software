@@ -3,7 +3,8 @@ import Link from "next/link";
 import { use, useEffect, useRef, useState } from "react";
 import { formatMoney } from "@crewdesk/shared";
 import { ApiError, API_URL, api } from "@/lib/api";
-import { InvoiceView, PayBox, PortalFrame, StripePay, longDate, type PortalCompany, type PortalInvoice, type PortalPayments, type OfferedMethod } from "@/components/portal";
+import { usePhoneScreen } from "@/lib/hooks";
+import { InvoiceView, PayBox, PortalFrame, StripePay, invoiceWords, longDate, type PortalCompany, type PortalInvoice, type PortalPayments, type OfferedMethod } from "@/components/portal";
 
 /** Everything the customer still owes, as far as the link shows it. */
 type AccountInvoice = { id: string; number: number | null; issueDate: string; dueDate: string; balanceCents: number; payableCents: number; overdue: boolean; linked: boolean; methodIds?: string[] };
@@ -24,6 +25,7 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
   const [openError, setOpenError] = useState<string | null>(null);
   /** The invoices left unticked (everything with a balance is ticked to start). */
   const [skipped, setSkipped] = useState<string[]>([]);
+  const phone = usePhoneScreen();
   // Once the account box has been on the page it stays, so its thank-you isn't lost when everything is paid.
   const hadAccount = useRef(false);
   useEffect(() => {
@@ -91,7 +93,7 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
           )}
           {openError && <p className="pt-note bad">{openError}</p>}
           {/* One payment for the ticked invoices. Changing the ticks starts the payment box over. */}
-          <StripePay key={picked.map((i) => i.id).join(",")} payable={data.payments.enabled && pickedCents > 0} dueCents={pickedCents} payments={data.payments} canSave autopayOn={data.invoice.customer.autopay} saved={savedForPicked} payWord={data.invoice.words?.pay}
+          <StripePay key={picked.map((i) => i.id).join(",")} payable={data.payments.enabled && pickedCents > 0} dueCents={pickedCents} payments={data.payments} canSave autopayOn={data.invoice.customer.autopay} saved={savedForPicked} payWord={invoiceWords(data.invoice, phone)?.pay}
             start={(o) => api(`/pay/${token}/account/pay`, { body: { invoiceIds: picked.map((i) => i.id), ...o } })}
             confirm={(paymentIntentId) => api<Confirmed>(`/pay/${token}/account/confirm`, { body: { paymentIntentId } })}
             onConfirmed={(r: Confirmed | undefined) => { if (r?.invoice) setData((cur) => (cur ? { ...cur, invoice: r.invoice, account: r.account } : cur)); }} />

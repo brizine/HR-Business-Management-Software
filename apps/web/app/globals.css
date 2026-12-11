@@ -2726,6 +2726,17 @@ input.eb-text { height: 32px; border: 1px solid #ccc; border-radius: 3px; backgr
 /* An estimate layout's Mobile view: what it does, the settings with a phone value, and the blocks that have some. */
 .eb-phone-banner { align-self: center; margin: 22px auto 10px; max-width: 360px; padding: 8px 12px; border-radius: 4px; background: #eef4ff; border: 1px solid #c9d8f5; color: #29406b; font-size: 12px; line-height: 1.45; text-align: center; }
 .eb-phone-own { position: relative; box-shadow: inset 3px 0 0 #3b6fd8; background: #f6f9ff; }
+/* The invoice layout's Mobile view: the online invoice page in a phone-sized frame, its parts clickable. The page's own
+   phone rules (max-width 520px) are repeated here, since the editor itself is on a wide screen. */
+.ib-phone-wrap { align-self: center; display: flex; flex-direction: column; align-items: center; padding-bottom: 40px; }
+.ib-phone { width: 375px; max-width: 100%; border: 1px solid #c4cad3; border-radius: 18px; overflow: hidden; background: #ffffff; box-shadow: 0 6px 24px rgba(0, 0, 0, .14); }
+.ib-phone .ib-phone-page { min-height: 0; }
+.ib-phone .pt-main { padding: 12px; }
+.ib-phone [data-phone-part] { cursor: pointer; }
+.ib-phone [data-phone-part]:hover { outline: 2px dashed #9db8e8; outline-offset: 3px; }
+.ib-phone .pt-facts { grid-template-columns: 1fr; gap: 0; }
+.ib-phone .pt-facts dt { margin-top: 8px; }
+.ib-phone .pt-amount { font-size: 30px; }
 .eb-phone-own > .eb-field { border-bottom: 0; }
 .eb-phone-mark { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 20px 10px; border-bottom: 1px solid #e3e3e3; font-size: 11px; color: #3b6fd8; font-weight: 600; }
 .eb-phone-mark button { border: 0; background: transparent; color: #3b6fd8; text-decoration: underline; cursor: pointer; font-size: 11px; padding: 0; }

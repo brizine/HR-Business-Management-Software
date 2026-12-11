@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest 
 import { randomInt } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { NOTIFY_BEFORE, PORTAL_CODE_MINUTES, PORTAL_MESSAGES_A_DAY, PORTAL_MESSAGE_TOPICS, PORTAL_REQUESTS_A_DAY, PORTAL_REQUEST_PHOTOS, PORTAL_TEXT_CODES_A_DAY, WEBSITE_SERVICES, autopayWording, customerName, normalizePhone, formatAddress, formatPhone, invoiceBalance, invoicePageWords, isAutopayPreference, isInactive, isOverdue, portalMessageSchema, portalMessageSubject, portalRequestSchema, portalRequestStateWords, propertyAccessSchema, signInCodeText, textOffersWording, textServiceWording, textingChoices, toE164, websiteKindWords } from "@crewdesk/shared";
+import { NOTIFY_BEFORE, PORTAL_CODE_MINUTES, PORTAL_MESSAGES_A_DAY, PORTAL_MESSAGE_TOPICS, PORTAL_REQUESTS_A_DAY, PORTAL_REQUEST_PHOTOS, PORTAL_TEXT_CODES_A_DAY, WEBSITE_SERVICES, autopayWording, customerName, normalizePhone, formatAddress, formatPhone, invoiceBalance, invoicePageWords, invoicePhoneWords, isAutopayPreference, isInactive, isOverdue, portalMessageSchema, portalMessageSubject, portalRequestSchema, portalRequestStateWords, propertyAccessSchema, signInCodeText, textOffersWording, textServiceWording, textingChoices, toE164, websiteKindWords } from "@crewdesk/shared";
 import { db } from "../db";
 import { billingSettings } from "../lib/invoices";
 import { invoiceLayoutFor } from "../lib/invoiceLayouts";
@@ -209,6 +209,7 @@ async function invoiceDetail(companyId: string, inv: typeof invoices.$inferSelec
   const refunds = await db.select().from(paymentRefunds).where(and(eq(paymentRefunds.invoiceId, inv.id), inArray(paymentRefunds.status, ["pending", "requires_action", "succeeded"])))
     .orderBy(asc(paymentRefunds.createdAt));
   const today = await companyToday(companyId);
+  const layout = await invoiceLayoutFor(companyId);
   return {
     id: inv.id, number: inv.number, status: inv.status, issueDate: inv.issueDate, dueDate: inv.dueDate, poNumber: inv.poNumber, notes: inv.notes,
     subtotalCents: inv.subtotalCents, discountCents: inv.discountCents, taxCents: inv.taxCents, taxName: (await billingSettings(companyId)).taxName,
@@ -222,8 +223,9 @@ async function invoiceDetail(companyId: string, inv: typeof invoices.$inferSelec
     refunds: refunds.map((r) => ({ id: r.id, paymentId: r.paymentId, amountCents: r.amountCents, refundedOn: r.refundedOn, status: r.status })),
     // Cards and bank accounts on file they can pay this one with (label only).
     savedMethods: inv.status === "void" || inv.status === "paid" ? [] : (await offeredMethods(companyId, [inv])).map(offeredView),
-    // The page's labels, rows and buttons, from the invoice layout (as the PDF has them).
-    words: invoicePageWords(await invoiceLayoutFor(companyId)),
+    // The page's labels, rows and buttons, from the invoice layout (as the PDF has them), and on a phone the ones
+    // the layout's Mobile view set (null: a phone shows the same).
+    words: invoicePageWords(layout), wordsPhone: invoicePhoneWords(layout),
   };
 }
 

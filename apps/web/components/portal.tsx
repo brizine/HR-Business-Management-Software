@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { loadStripe, type PaymentIntentResult, type Stripe, type StripeElements } from "@stripe/stripe-js";
 import { formatMoney, type InvoicePageWords } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
+import { usePhoneScreen } from "@/lib/hooks";
 import { cardFormLook } from "@/lib/theme";
 import { AutopaySwitch } from "./autopay-switch";
 
@@ -29,7 +30,11 @@ export type PortalInvoice = {
   savedMethods?: OfferedMethod[];
   /** Labels, rows and buttons from the invoice layout (as the PDF has them). */
   words?: InvoicePageWords;
+  /** The same on a phone, where the layout's Mobile view changed them (null: a phone shows `words`). */
+  wordsPhone?: InvoicePageWords | null;
 };
+/** The invoice page's words for this screen: on a phone, the layout's Mobile view's own where it set any. */
+export const invoiceWords = (inv: Pick<PortalInvoice, "words" | "wordsPhone">, phone: boolean) => (phone && inv.wordsPhone ? inv.wordsPhone : inv.words);
 
 export const longDate = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const METHOD: Record<string, string> = { card: "Card", ach: "Bank account", cash: "Cash", check: "Check", other: "Payment" };
@@ -77,15 +82,16 @@ export function StatusPill({ inv }: { inv: { status: string; overdue: boolean; p
 }
 
 /** One invoice: lines, totals, payments, PDF, and the pay box. */
-export function InvoiceView({ inv, pdfHref, pay }: { inv: PortalInvoice; pdfHref: string; pay?: ReactNode }) {
-  // The layout's words; an invoice from before the page followed the layout reads as it always did.
-  const w = inv.words;
+export function InvoiceView({ inv, pdfHref, pay, phone: forPhone }: { inv: PortalInvoice; pdfHref: string; pay?: ReactNode; /** Drawn as on a phone whatever the screen (the layout editor's Mobile view). */ phone?: boolean }) {
+  // The layout's words (on a phone, its Mobile view's); an invoice from before the page followed the layout reads as it always did.
+  const onPhone = usePhoneScreen();
+  const w = invoiceWords(inv, forPhone ?? onPhone);
   const tot = (k: keyof InvoicePageWords["totals"], std: string) => ({ show: w?.totals[k]?.show !== false, label: w?.totals[k]?.label || std });
   const subtotal = tot("subtotal", "Subtotal"), discount = tot("discount", "Discount"), tax = tot("tax", ""), total = tot("total", "Total");
   const credit = tot("credit", "Credit"), paid = tot("paid", "Paid"), due = tot("due", "Balance");
   return (
     <div className="pt-invoice">
-      <div className="pt-card pt-summary">
+      <div className="pt-card pt-summary" data-phone-part="summary">
         <div>
           <div className="pt-label">{w?.title ?? "Invoice"} {inv.number}</div>
           <div className="pt-amount">{formatMoney(inv.status === "void" ? 0 : inv.balanceCents)}</div>
@@ -98,20 +104,20 @@ export function InvoiceView({ inv, pdfHref, pay }: { inv: PortalInvoice; pdfHref
       {inv.pendingCents > 0 && <p className="pt-note info">A bank payment of {formatMoney(inv.pendingCents)} is on its way. Bank payments take about 4 business days to clear; we&apos;ll email a receipt when it does.</p>}
       {pay}
       <div className="pt-card">
-        <dl className="pt-facts">
+        <dl className="pt-facts" data-phone-part="facts">
           <dt>{w?.customer ?? "Customer"}</dt><dd>{inv.customer.name} <span className="pt-muted">· {w ? w.customerNumber : "account #"}{w ? " " : ""}{inv.customer.number}</span></dd>
           {inv.serviceAddress && w?.service.show !== false && <><dt>{w?.service.label ?? "Service address"}</dt><dd>{inv.serviceAddress}</dd></>}
           <dt>{w?.date ?? "Invoice date"}</dt><dd>{longDate(inv.issueDate)}</dd>
           {inv.poNumber && <><dt>{w?.po ?? "PO number"}</dt><dd>{inv.poNumber}</dd></>}
         </dl>
         <table className="pt-lines">
-          <thead><tr><th>{w?.description ?? "Service"}</th><th className="num">{w?.amount ?? "Amount"}</th></tr></thead>
-          <tbody>
+          <thead data-phone-part="lines"><tr><th>{w?.description ?? "Service"}</th><th className="num">{w?.amount ?? "Amount"}</th></tr></thead>
+          <tbody data-phone-part="lines">
             {inv.lines.map((l, i) => (
               <tr key={i}><td>{l.serviceDate && <div className="pt-muted">Service date: {longDate(l.serviceDate)}</div>}{l.description}{l.quantity !== 1 && <div className="pt-muted">{l.quantity} × {formatMoney(l.unitPriceCents)}</div>}</td><td className="num">{formatMoney(l.amountCents)}</td></tr>
             ))}
           </tbody>
-          <tfoot>
+          <tfoot data-phone-part="totals">
             {subtotal.show && (inv.discountCents > 0 || (inv.taxCents ?? 0) > 0) && <tr><td>{subtotal.label}</td><td className="num">{formatMoney(inv.subtotalCents)}</td></tr>}
             {discount.show && inv.discountCents > 0 && <tr><td>{discount.label}</td><td className="num">−{formatMoney(inv.discountCents)}</td></tr>}
             {tax.show && (inv.taxCents ?? 0) > 0 && <tr><td>{tax.label || inv.taxName || "Sales tax"}</td><td className="num">{formatMoney(inv.taxCents!)}</td></tr>}
@@ -128,12 +134,12 @@ export function InvoiceView({ inv, pdfHref, pay }: { inv: PortalInvoice; pdfHref
           </tfoot>
         </table>
         {inv.notes && w?.notes.show !== false && (
-          <div style={{ textAlign: w?.notes.align ?? "left" }}>
+          <div style={{ textAlign: w?.notes.align ?? "left" }} data-phone-part="notes">
             {w?.notes.label && <strong className="block">{w.notes.label}</strong>}
             <p className="pt-muted" style={{ whiteSpace: "pre-wrap", marginTop: w?.notes.label ? 4 : undefined }}>{inv.notes}</p>
           </div>
         )}
-        {w?.pdf.show !== false && <a className="pt-btn" href={pdfHref} target="_blank" rel="noopener noreferrer">{w?.pdf.label ?? "Download PDF"}</a>}
+        {w?.pdf.show !== false && <a className="pt-btn" data-phone-part="buttons" href={pdfHref} target="_blank" rel="noopener noreferrer">{w?.pdf.label ?? "Download PDF"}</a>}
       </div>
     </div>
   );
@@ -158,7 +164,8 @@ export function PayBox({ inv, payments, start, confirm, onPaid }: {
   start: (o: SaveChoice) => Promise<Started>; confirm: (paymentIntentId: string) => Promise<Confirmed>; onPaid: (inv: PortalInvoice) => void;
 }) {
   const due = inv.balanceCents - inv.pendingCents;
-  return <StripePay payable={payments.enabled && inv.status !== "paid" && inv.status !== "void" && due > 0} dueCents={due} payments={payments} canSave autopayOn={inv.customer.autopay} saved={inv.savedMethods} payWord={inv.words?.pay}
+  const phone = usePhoneScreen();
+  return <StripePay payable={payments.enabled && inv.status !== "paid" && inv.status !== "void" && due > 0} dueCents={due} payments={payments} canSave autopayOn={inv.customer.autopay} saved={inv.savedMethods} payWord={invoiceWords(inv, phone)?.pay}
     start={start} confirm={confirm} onConfirmed={(r) => r?.invoice && onPaid(r.invoice)} />;
 }
 

@@ -5,6 +5,7 @@ import {
   type Block, type DepositRule, type EmailDesign, type Props,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
+import { usePhoneScreen } from "@/lib/hooks";
 import { StripePay, longDate, type PortalCompany, type PortalPayments } from "@/components/portal";
 import { useStripeSetup } from "@/components/payment-methods";
 import { AutopaySwitch } from "@/components/autopay-switch";
@@ -402,20 +403,6 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
 /* ───────────── The design ───────────── */
 
 /** A block made by the email builder, as it will look, kept apart from this page's own styles in its own shadow tree. */
-/** Whether the page is on a phone-sized screen (620 pixels wide or less), kept up to date as it turns or resizes. */
-function usePhoneScreen() {
-  const query = "(max-width: 620px)";
-  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
-  useEffect(() => {
-    const q = window.matchMedia(query);
-    const on = () => setPhone(q.matches);
-    on();
-    q.addEventListener("change", on);
-    return () => q.removeEventListener("change", on);
-  }, []);
-  return phone;
-}
-
 function ShownHtml({ html }: { html: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {

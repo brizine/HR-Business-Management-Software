@@ -118,6 +118,40 @@ const flag = (fallback: boolean) => z.boolean().catch(fallback).default(fallback
 const pick = <T extends readonly [string, ...string[]]>(values: T, fallback: T[number]) => z.enum(values).catch(fallback).default(fallback);
 const para = (max: number) => z.string().max(50_000).transform((v) => v.replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").trim().slice(0, max)).catch("").default("");
 
+/* ───────────── The online page on a phone ───────────── */
+
+/**
+ * What the layout editor's Mobile view can change for phones only: the words and switches of the invoice page
+ * customers open from a link or the portal, by where they sit in `invoicePageWords`. The PDF never uses them.
+ */
+export const PHONE_PAGE_FIELDS: readonly { key: string; kind: "word" | "flag" | "align"; max?: number }[] = [
+  { key: "title", kind: "word", max: 30 }, { key: "paidNote", kind: "word", max: 80 }, { key: "voidNote", kind: "word", max: 80 },
+  { key: "customer", kind: "word", max: 40 }, { key: "customerNumber", kind: "word", max: 40 }, { key: "date", kind: "word", max: 40 }, { key: "po", kind: "word", max: 40 },
+  { key: "service.show", kind: "flag" }, { key: "service.label", kind: "word", max: 40 },
+  { key: "description", kind: "word", max: 24 }, { key: "amount", kind: "word", max: 24 },
+  ...TOTAL_KEYS.flatMap((k) => [{ key: `totals.${k}.show`, kind: "flag" as const }, { key: `totals.${k}.label`, kind: "word" as const, max: 40 }]),
+  { key: "notes.show", kind: "flag" }, { key: "notes.label", kind: "word", max: 40 }, { key: "notes.align", kind: "align" },
+  { key: "pdf.show", kind: "flag" }, { key: "pdf.label", kind: "word", max: 40 }, { key: "pay", kind: "word", max: 30 },
+];
+export type PhonePageWords = Record<string, string | boolean>;
+/** Words that may be left blank on a phone: no notes heading, or the tax's own name. Any other blank word is the computer's. */
+const PHONE_BLANK_OK = new Set(["notes.label", "totals.tax.label"]);
+/** Phone-only page words as saved: only the ones the page has, each the right kind, one line, trimmed. */
+function cleanPhoneWords(v: unknown): PhonePageWords | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const out: PhonePageWords = {};
+  for (const f of PHONE_PAGE_FIELDS) {
+    const x = (v as Record<string, unknown>)[f.key];
+    if (f.kind === "flag" && typeof x === "boolean") out[f.key] = x;
+    else if (f.kind === "align" && (TEXT_ALIGNS as readonly unknown[]).includes(x)) out[f.key] = x as string;
+    else if (f.kind === "word" && typeof x === "string") {
+      const w = x.replace(/\s+/g, " ").trim().slice(0, f.max);
+      if (w || PHONE_BLANK_OK.has(f.key)) out[f.key] = w;
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** A list that keeps its good entries: one that isn't right is dropped, not the whole list. */
 const listOf = <S extends z.ZodTypeAny>(item: S) => z.array(z.unknown()).max(200).catch([]).default([])
   .transform((list) => list.flatMap((x) => { const r = item.safeParse(x); return r.success ? [r.data as z.infer<S>] : []; }));
@@ -244,6 +278,8 @@ const layoutSchema = z.object({
     paidNote: word(80, "Paid in full. Thank you!"),
     voidNote: word(80, "This invoice was cancelled."),
   }).default({}),
+  /** The online page's own words and switches on a phone (the editor's Mobile view), over the ones above. */
+  m: z.unknown().optional().transform(cleanPhoneWords),
 });
 export type InvoiceLayout = z.infer<typeof layoutSchema>;
 export type LayoutDetail = InvoiceLayout["header"]["details"][number];
@@ -360,6 +396,29 @@ export function invoicePageWords(l: InvoiceLayout) {
   };
 }
 export type InvoicePageWords = ReturnType<typeof invoicePageWords>;
+
+/** One of the page's words or switches, by its key in `PHONE_PAGE_FIELDS` ("totals.due.label"). */
+export function pageWordAt(w: InvoicePageWords, key: string): string | boolean | undefined {
+  let at: unknown = w;
+  for (const part of key.split(".")) at = at && typeof at === "object" ? (at as Record<string, unknown>)[part] : undefined;
+  return typeof at === "string" || typeof at === "boolean" ? at : undefined;
+}
+/**
+ * The page's words on a phone: the computer's, with the Mobile view's own over them. Null when the layout has no
+ * phone-only words (a phone shows the computer's).
+ */
+export function invoicePhoneWords(l: InvoiceLayout): InvoicePageWords | null {
+  const own = l.m && Object.keys(l.m).length ? l.m : null;
+  if (!own) return null;
+  const w = JSON.parse(JSON.stringify(invoicePageWords(l))) as InvoicePageWords;
+  for (const [key, value] of Object.entries(own)) {
+    const parts = key.split(".");
+    let at = w as unknown as Record<string, unknown>;
+    for (const part of parts.slice(0, -1)) at = at[part] as Record<string, unknown>;
+    if (at && typeof at === "object") at[parts[parts.length - 1]] = value;
+  }
+  return w;
+}
 
 /** How wide (in points) a detail's value may run on the page: the column right of the labels. */
 export const DETAIL_VALUE_WIDTH = 114;
