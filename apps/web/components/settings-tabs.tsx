@@ -41,7 +41,7 @@ export function useSettingsParts() {
 export function SettingsMenu() {
   const parts = useSettingsParts();
   return (
-    <nav className="settings-home" aria-label="Settings">
+    <nav className="settings-home" aria-label="Settings" data-lkeep>
       {parts.map((p) => (
         <Link key={p.label} href={p.href} className="card settings-home-item">
           <strong>{p.label}</strong>
