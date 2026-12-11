@@ -361,6 +361,44 @@ export function invoicePageWords(l: InvoiceLayout) {
 }
 export type InvoicePageWords = ReturnType<typeof invoicePageWords>;
 
+/** How wide (in points) a detail's value may run on the page: the column right of the labels. */
+export const DETAIL_VALUE_WIDTH = 114;
+
+/**
+ * Lines no wider than `width`, as `measure` reckons it: broken between words, and inside a word only when that word
+ * alone is wider than the room. Nothing is dropped or cut short.
+ */
+export function wrapToWidth(text: string, width: number, measure: (s: string) => number): string[] {
+  const out: string[] = [];
+  const breakWord = (word: string) => {
+    let cur = "";
+    for (const ch of word) {
+      if (cur && measure(cur + ch) > width) { out.push(cur); cur = ch; } else cur += ch;
+    }
+    return cur;
+  };
+  let line = "";
+  for (const word of text.trim().split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word;
+    if (measure(next) <= width) { line = next; continue; }
+    if (line) out.push(line);
+    line = measure(word) <= width ? word : breakWord(word);
+  }
+  out.push(line);
+  return out;
+}
+
+/**
+ * The lines of a detail that holds the terms, never cut short. With a due date: "12/20/2026 (Net 30)" when it fits on
+ * one line, otherwise the date, then the terms in brackets on the lines under it. Without (Terms on its own line):
+ * the terms, wrapped as far as they need.
+ */
+export function termsLines(dueDate: string | null, terms: string, width: number, measure: (s: string) => number): string[] {
+  if (dueDate == null) return wrapToWidth(terms, width, measure);
+  const one = `${dueDate} (${terms})`;
+  return measure(one) <= width ? [one] : [dueDate, ...wrapToWidth(`(${terms})`, width, measure)];
+}
+
 /** The terms in the layout's words: "Due on receipt", or "Net 30" ({days} is the number of days). */
 export function layoutTerms(l: InvoiceLayout, days: number) {
   return days === 0 ? l.header.termsReceipt || "Due on receipt" : (l.header.termsNet || "Net {days}").replace(/\{days\}/g, String(days));

@@ -288,4 +288,38 @@ describe("invoice layout", () => {
     // Put Crewdesk's own words back for anything after this.
     await call("POST", "/invoice-layout/publish", "owner", { layout: base });
   });
+  it("long terms are never cut short: they go on the lines under the due date, or wrap on a line of their own", async () => {
+    const base = (await state()).published as InvoiceLayout;
+    const publish = async (layout: InvoiceLayout) => {
+      const done = await call("POST", "/invoice-layout/publish", "owner", { layout });
+      expect(done.status, JSON.stringify(done.body)).toBe(200);
+    };
+    const withTerms = (show: boolean) => base.header.details.map((d) => (d.key === "terms" ? { ...d, show } : d.key === "due" ? { ...d, show: true } : d));
+    // The terms are the days from the issue date to the due date.
+    const [{ issueDate }] = await db.select({ issueDate: invoices.issueDate }).from(invoices).where(eq(invoices.id, ID.inv));
+    const due = new Date(`${issueDate}T12:00:00Z`); due.setUTCDate(due.getUTCDate() + 30);
+    await db.update(invoices).set({ dueDate: due.toISOString().slice(0, 10) }).where(eq(invoices.id, ID.inv));
+
+    // Riding along with the due date: too long to sit beside it, so they go under it, whole.
+    await publish({ ...base, header: { ...base.header, termsNet: "Payment is due within {days} days", details: withTerms(false) } });
+    let words = await printed(ID.inv);
+    const at = words.findIndex((t) => t.startsWith("(Payment"));
+    expect(at, words.join(" | ")).toBeGreaterThan(0);
+    expect(words[at - 1]).toMatch(/^\d+\/\d+\/\d{4}$/);
+    expect(words.join(" ")).toContain("(Payment is due within 30 days)");
+    expect(words.some((t) => /Payment|within|days\)/.test(t) && t.endsWith("..."))).toBe(false);
+
+    // On their own line: wrapped as far as they need; the due date stands alone.
+    await publish({ ...base, header: { ...base.header, termsNet: "Pay all within {days} days of the date", details: withTerms(true) } });
+    words = await printed(ID.inv);
+    expect(words.join(" ")).toContain("Pay all within 30 days of the date");
+    expect(words.some((t) => /^\d+\/\d+\/\d{4} \(/.test(t))).toBe(false);
+    expect(words.some((t) => t.endsWith("..."))).toBe(false);
+
+    // Short terms still sit beside the date.
+    await publish({ ...base, header: { ...base.header, termsNet: "Net {days}", details: withTerms(false) } });
+    words = await printed(ID.inv);
+    expect(words.some((t) => /^\d+\/\d+\/\d{4} \(Net 30\)$/.test(t))).toBe(true);
+    await publish(base);
+  });
 });

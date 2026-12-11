@@ -1,6 +1,6 @@
 import { drawQr } from "./qrPdf";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
-import { DEFAULT_INVOICE_LAYOUT, LAYOUT_INK, LAYOUT_SIZE_SCALE, LOGO_BOX, PAGE_FOOTER_GAP, PAGE_FOOTER_LINES, PAGE_FOOTER_QR, fillTags, formatAddress, formatMoney, formatTaxRate, layoutTerms, type InvoiceLayout, type TemplateVars } from "@crewdesk/shared";
+import { DEFAULT_INVOICE_LAYOUT, DETAIL_VALUE_WIDTH, LAYOUT_INK, LAYOUT_SIZE_SCALE, LOGO_BOX, PAGE_FOOTER_GAP, PAGE_FOOTER_LINES, PAGE_FOOTER_QR, fillTags, formatAddress, formatMoney, formatTaxRate, layoutTerms, termsLines, type InvoiceLayout, type TemplateVars } from "@crewdesk/shared";
 
 /**
  * Invoice PDFs, laid out for a standard #10 double-window envelope: the company's return address
@@ -181,13 +181,21 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
       default: return inv.fields?.[key]?.trim() || null;
     }
   };
+  // The terms are never cut short: when the due date and its terms don't fit on one line, the terms go on the lines
+  // under the date (wrapped as far as they need). Other values keep to one line.
+  const width9 = (s: string) => reg.widthOfTextAtSize(safe(s), z(9));
+  const valueLines = (key: string, v: string): string[] =>
+    key === "terms" ? termsLines(null, layoutTerms(lay, inv.termsDays), DETAIL_VALUE_WIDTH, width9)
+    : key === "due" && !termsOwnLine ? termsLines(usDate(inv.dueDate), layoutTerms(lay, inv.termsDays), DETAIL_VALUE_WIDTH, width9)
+    : [fit(v, reg, z(9), DETAIL_VALUE_WIDTH)];
   let fy = top + z(26);
   for (const d of lay.header.details) {
     const v = d.show ? detail(d.key) : null;
     if (v == null) continue;
     pen.text(d.key === "number" && inv.number == null && inv.reference ? inv.reference.label : d.label, R - 120, fy, { size: z(9), color: MUTED, right: true });
-    pen.text(fit(v, reg, z(9), 114), R, fy, { size: z(9), right: true });
-    fy += z(12);
+    const lines = valueLines(d.key, v);
+    lines.forEach((line, i) => pen.text(line, R, fy + i * z(11), { size: z(9), right: true }));
+    fy += z(12) + (lines.length - 1) * z(11);
   }
   if (balTop) {
     // Owed from before, this invoice, and the two together, the last one as large as the amount due it stands in for.

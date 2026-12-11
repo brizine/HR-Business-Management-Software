@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   COLUMN_KEYS, DEFAULT_INVOICE_LAYOUT, DETAIL_KEYS, INVOICE_LAYOUT_TAGS, LAYOUT_INK, MAX_TEXT_BLOCKS, TOTAL_KEYS,
-  cleanInvoiceLayout, invoiceLayoutSchema, layoutFieldIds, layoutTags, newTextBlock, resolveInvoiceLayout, sameLayout, totalHideable, unknownLayoutTags,
+  cleanInvoiceLayout, invoiceLayoutSchema, layoutFieldIds, layoutTags, newTextBlock, resolveInvoiceLayout, sameLayout, termsLines, totalHideable, unknownLayoutTags,
+  wrapToWidth,
 } from "../src/invoiceLayout";
 
 const FIELD = "cf:11111111-2222-3333-4444-555555555555";
@@ -149,5 +150,24 @@ describe("invoice layout", () => {
     expect(sameLayout(DEFAULT_INVOICE_LAYOUT, {})).toBe(true);
     expect(sameLayout(DEFAULT_INVOICE_LAYOUT, { header: { title: "INVOICE " } })).toBe(true);
     expect(sameLayout(DEFAULT_INVOICE_LAYOUT, { header: { title: "BILL" } })).toBe(false);
+  });
+});
+
+describe("terms that never get cut short", () => {
+  const chars = (t: string) => t.length; // one unit per letter, so the room is counted in letters
+
+  it("wraps between words, and breaks a word only when it alone is wider than the room", () => {
+    expect(wrapToWidth("Pay within 30 days", 20, chars)).toEqual(["Pay within 30 days"]);
+    expect(wrapToWidth("Pay within 30 days", 10, chars)).toEqual(["Pay within", "30 days"]);
+    expect(wrapToWidth("Supercalifragilistic due", 8, chars)).toEqual(["Supercal", "ifragili", "stic due"]);
+    expect(wrapToWidth("  Net   30 ", 10, chars)).toEqual(["Net 30"]);
+  });
+
+  it("keeps the terms beside the due date when they fit, and puts them under it when they don't", () => {
+    expect(termsLines("12/20/2026", "Net 30", 30, chars)).toEqual(["12/20/2026 (Net 30)"]);
+    expect(termsLines("12/20/2026", "Pay within 30 days", 16, chars)).toEqual(["12/20/2026", "(Pay within 30", "days)"]);
+    // On their own line: wrapped, nothing dropped.
+    expect(termsLines(null, "Pay all within 30 days of the date", 16, chars)).toEqual(["Pay all within", "30 days of the", "date"]);
+    for (const line of termsLines("12/20/2026", "Pay all within 30 days of the date", 12, chars)) expect(line.length).toBeLessThanOrEqual(12);
   });
 });
