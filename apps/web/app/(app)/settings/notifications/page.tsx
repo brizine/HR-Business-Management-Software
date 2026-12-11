@@ -37,7 +37,7 @@ function TestPush() {
   const [result, setResult] = useState<TestResult | null>(null);
   const phone = (p: string) => (p === "ios" ? "iPhone" : p === "android" ? "Android phone" : p);
   return (
-    <div className="card stack">
+    <div className="card stack" id="test-push">
       <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
         <div>
           <h2 style={{ margin: 0 }}>Test Push Notifications</h2>
@@ -78,7 +78,10 @@ function Settings() {
         title="Notification Settings"
         sub={employeeId ? `For ${emp.data ? `${emp.data.firstName} ${emp.data.lastName}` : "…"}` : "Choose what reaches you, and how"}
       />
-      <SettingsTabs />
+      <SettingsTabs items={[
+        { label: "How You're Told", target: "how-told" }, { label: "What You're Told", target: "what-told" },
+        { label: "Test Push", target: "test-push" }, { label: "Company Settings", target: "company-notifications" },
+      ]} />
       {admin && <PersonPicker employeeId={employeeId} />}
       <NotificationSettings key={employeeId ?? "me"} employeeId={employeeId} />
       {!employeeId && <TestPush />}

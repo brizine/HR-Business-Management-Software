@@ -185,10 +185,10 @@ export default function Permissions() {
   return (
     <>
       <PageHead title="Permissions" sub="Who can do what in Crewdesk. Everyone starts with what their role gives them; change any area for any person here." />
-      <SettingsTabs />
+      <SettingsTabs items={[{ label: "People", target: "people" }, { label: "Role Access", target: "role-access" }]} />
       {!allowed ? <p className="muted">Only the owner, and people they give Permissions access, can see this page.</p> : !data.data ? <ErrorBox error={data.error} /> : (
         <>
-        <form className="card filters" role="search" aria-label="Filter people" onSubmit={(e) => e.preventDefault()}>
+        <form className="card filters" id="people" role="search" aria-label="Filter people" onSubmit={(e) => e.preventDefault()}>
           <label>Search
             <input type="search" placeholder="Name or job title…" value={filters.q} onChange={(e) => setFilter({ q: e.target.value })} />
           </label>
@@ -236,7 +236,7 @@ export default function Permissions() {
           {person && <PersonEditor person={person} areas={data.data.areas} roleAccess={data.data.roleAccess} onSaved={(p) => data.setData({ ...data.data!, people: people.map((x) => (x.id === p.id ? p : x)) })} />}
         </div>
         {/* What each role gets (owner only): the people above start from it. */}
-        {me?.user.role === "owner" && <RoleAccessCard onSaved={(roleAccess) => data.setData({ ...data.data!, roleAccess })} />}
+        {me?.user.role === "owner" && <div id="role-access"><RoleAccessCard onSaved={(roleAccess) => data.setData({ ...data.data!, roleAccess })} /></div>}
         </>
       )}
     </>

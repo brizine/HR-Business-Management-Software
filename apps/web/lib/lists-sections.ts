@@ -20,6 +20,3 @@ export function useListSections(): Record<ListTabKey, boolean> & { reasons: bool
   const todoCategories = can("manager", "todos");
   return { menus: reasons || dropDowns || todoCategories, reasons, dropDowns, todoCategories, tags: can("admin", "customers"), mapCodes: can("manager", "customers"), customFields: can("admin") };
 }
-
-/** The pages of Lists & Fields (so its tab is lit on each). */
-export const isListsPage = (path: string) => LIST_TABS.some((t) => path === t.href);

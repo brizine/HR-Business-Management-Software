@@ -32,7 +32,7 @@ export function ManualEditorCard() {
   });
 
   return (
-    <div className="card stack">
+    <div className="card stack" id="user-manual">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2 style={{ margin: 0 }}>User Manual</h2>
         <button className="btn" onClick={() => setOpen(!open)}>{open ? "Close" : "Edit the user manual"}</button>

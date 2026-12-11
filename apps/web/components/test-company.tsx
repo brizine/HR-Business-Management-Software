@@ -37,7 +37,7 @@ export function TestCompanyCard() {
   const s = status.data;
   if (!s || s.isTest || (!s.canCreate && !(s.exists && s.canOpen))) return null;
   return (
-    <div className="card stack">
+    <div className="card stack" id="test-company">
       <h2 style={{ fontSize: 16, margin: 0 }}>Test Company</h2>
       <p className="muted" style={{ margin: 0 }}>
         A separate company for trying things out with sample customers, test-mode payments and a test Bigcapital organization,

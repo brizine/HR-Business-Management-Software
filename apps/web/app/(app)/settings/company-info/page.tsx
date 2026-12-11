@@ -118,7 +118,7 @@ function LogoCard({ info, onChange }: { info: Info; onChange: (i: Info) => Promi
     return res.blob();
   };
   return (
-    <div className="card row" style={{ alignItems: "center", gap: 16 }}>
+    <div className="card row" id="logo" style={{ alignItems: "center", gap: 16 }}>
       <div className="logo-preview">
         {info.hasLogo
           ? <img src={`${API_URL}/company/logo?size=small${version}`} alt={`${info.name} logo`} />
@@ -166,10 +166,13 @@ export default function CompanyInfo() {
   return (
     <>
       <PageHead title="Company Info" sub={d?.canEdit ? "Your company's details. The name shows in the top bar until you add a logo, which takes its place; the legal name, EIN and address print on tax forms." : "Your company's details."} />
-      <SettingsTabs />
+      <SettingsTabs items={[
+        { label: "Logo", target: "logo" }, { label: "Company Details", target: "details" }, { label: "Tools", target: "tools" },
+        { label: "Weather Links", target: "weather-links" }, { label: "Test Company", target: "test-company" }, { label: "User Manual", target: "user-manual" },
+      ]} />
       {d && <LogoCard info={d} onChange={async (next) => { info.setData(next); await signIn(); }} />}
       {!d ? <ErrorBox error={info.error} /> : (
-        <form className="card stack" onChange={() => setSaved(false)} onSubmit={(e) => {
+        <form className="card stack" id="details" onChange={() => setSaved(false)} onSubmit={(e) => {
           e.preventDefault();
           const v = formValues(e.currentTarget);
           run(async () => {
@@ -212,7 +215,7 @@ export default function CompanyInfo() {
       )}
       {/* Tools: things to try Crewdesk out with (admins in Customers & billing). */}
       {can("admin", "customers") && (
-        <div className="card stack" data-tools>
+        <div className="card stack" id="tools" data-tools>
           <h2 style={{ fontSize: 16, margin: 0 }}>Tools</h2>
           <SampleCustomersTool />
         </div>

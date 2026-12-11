@@ -344,7 +344,7 @@ function ProfileMenu() {
           <Link role="menuitem" href="/wiki" onClick={close}>Company Wiki</Link>
           <Link role="menuitem" href="/settings/notifications" onClick={close}>Notification settings</Link>
           <Link role="menuitem" href="/settings/security" onClick={close}>Security</Link>
-          <Link role="menuitem" href="/settings/security" onClick={close}>All settings</Link>
+          <Link role="menuitem" href="/settings" onClick={close}>All settings</Link>
           <Link role="menuitem" href="/help" onClick={close}>Help</Link>
           {me.company.isTest && <button type="button" role="menuitem" onClick={() => { setOpen(false); backToRealCompany(); }}>Back to the real company</button>}
           {!me.company.isTest && testCo?.exists && testCo.canOpen && (
@@ -390,11 +390,11 @@ function useSearchResults(q: string, visibleItems: (s: Side) => NavItem[]) {
         const item = visible.find((i) => i.href === href);
         return item ? [{ kind: "quick", id: href, title: item.label, sub: null, href }] : [];
       });
-      return [...quick, { kind: "account", id: "settings", title: "Account settings", sub: null, href: "/settings/security" }];
+      return [...quick, { kind: "account", id: "settings", title: "Account settings", sub: null, href: "/settings" }];
     }
     // Weather is a tab inside Chemical Tracking, so it has no menu item of its own: still found by name by those who can open it.
     const weather = chemical ? [{ href: "/chemical-tracking/weather", label: "Weather" }] : [];
-    const all = [...visible, ...weather, { href: "/notifications", label: "Notifications" }, { href: "/wiki", label: "Company Wiki" }, { href: "/help", label: "Help" }, { href: "/settings/security", label: "Settings" }];
+    const all = [...visible, ...weather, { href: "/notifications", label: "Notifications" }, { href: "/wiki", label: "Company Wiki" }, { href: "/help", label: "Help" }, { href: "/settings", label: "Settings" }];
     const lower = term.toLowerCase();
     // Pages match from the start of a word ("pay" finds Payroll, "pra" doesn't find Spray Mix).
     const starts = (label: string) => label.toLowerCase().split(/[\s&/-]+/).some((w) => w.startsWith(lower)) || label.toLowerCase().startsWith(lower);
@@ -620,14 +620,14 @@ export function Rail(props: {
         {wide ? (
           <>
             <Link href="/wiki" className={`rail-link ${path.startsWith("/wiki") ? "active" : ""}`} onClick={pick}><Icon name="book" size={18} /><span>Company Wiki</span></Link>
-            <Link href="/settings/security" className={`rail-link ${path.startsWith("/settings") ? "active" : ""}`} onClick={pick}><Icon name="settings" size={18} /><span>Settings</span></Link>
+            <Link href="/settings" className={`rail-link ${path.startsWith("/settings") ? "active" : ""}`} onClick={pick}><Icon name="settings" size={18} /><span>Settings</span></Link>
             <button type="button" className={`rail-link rail-help ${help.open ? "open" : ""}`} aria-expanded={help.open} onClick={() => { pick(); help.toggle(); }}><Icon name="help" size={18} /><span>Help</span></button>
             <ThemeSwitch />
           </>
         ) : (
           <>
             <Link href="/wiki" className={`rail-btn ${path.startsWith("/wiki") ? "active" : ""}`} title="Company Wiki"><Icon name="book" /><span>Wiki</span></Link>
-            <Link href="/settings/security" className={`rail-btn ${path.startsWith("/settings") ? "active" : ""}`} title="Settings"><Icon name="settings" /><span>Settings</span></Link>
+            <Link href="/settings" className={`rail-btn ${path.startsWith("/settings") ? "active" : ""}`} title="Settings"><Icon name="settings" /><span>Settings</span></Link>
             <button type="button" className={`rail-btn rail-help ${help.open ? "open" : ""}`} aria-expanded={help.open} title="Help: ask a question or open the User Manual" onClick={help.toggle}><Icon name="help" /><span>Help</span></button>
             <div className="rail-slot">
               <button type="button" className="rail-btn" aria-haspopup="menu" aria-expanded={openGroup === THEME_SLOT} title="Light or dark mode"

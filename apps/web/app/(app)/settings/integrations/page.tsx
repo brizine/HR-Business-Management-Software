@@ -22,8 +22,11 @@ export default function Integrations() {
   const firstShown = (["accounting", "stripe", "texting", "emailReplies", "claude", "api"] as const).find((k) => show[k]);
   return (
     <>
-      <SettingsTabs />
       <PageHead title="Integrations" sub="Connections to the other systems Crewdesk works with." />
+      <SettingsTabs items={[
+        { label: "Accounting", target: "accounting" }, { label: "Online Payments", target: "stripe" }, { label: "Texting", target: "texting" },
+        { label: "Email Replies", target: "email-replies-section" }, { label: "Claude", target: "claude" }, { label: "API", target: "api" },
+      ]} />
       {!firstShown && <p className="muted">Your access doesn&apos;t include any of the connections here.</p>}
       {show.accounting && (
         <>

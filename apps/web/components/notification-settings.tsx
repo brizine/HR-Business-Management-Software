@@ -27,7 +27,7 @@ export function NotificationSettings({ employeeId }: { employeeId?: string }) {
 
   return (
     <>
-      <div className="card">
+      <div className="card" id="how-told">
         <h2>How {self ? "You" : `${employee.firstName}`} Get{self ? "" : "s"} Notified</h2>
         <div className="formgrid">
           <div>
@@ -74,7 +74,7 @@ export function NotificationSettings({ employeeId }: { employeeId?: string }) {
         </div>
       </div>
 
-      <div className="card tablewrap">
+      <div className="card tablewrap" id="what-told">
         <table>
           <thead>
             <tr>
@@ -123,7 +123,7 @@ export function CompanyNotificationSettings() {
   const { busy, error, run } = useAction();
   if (!data) return null;
   return (
-    <div className="card">
+    <div className="card" id="company-notifications">
       <h2>Company Settings</h2>
       <label className="check">
         <input type="checkbox" checked={data.smsEnabled} disabled={!can("owner", "company") || busy}

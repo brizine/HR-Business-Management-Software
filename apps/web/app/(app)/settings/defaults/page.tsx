@@ -10,8 +10,7 @@ export default function CompanyDefaultsPage() {
   return (
     <>
       <PageHead title="Company Defaults" sub="How Crewdesk works for your company unless a customer, property or route says otherwise. Each setting says what a change reaches; Edit opens just that one." />
-      <SettingsTabs />
-      {canSee ? <CompanyDefaults /> : <p className="muted">Company defaults are for managers and admins.</p>}
+      {canSee ? <CompanyDefaults /> : <><SettingsTabs /><p className="muted">Company defaults are for managers and admins.</p></>}
     </>
   );
 }

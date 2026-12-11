@@ -1,7 +1,6 @@
 "use client";
 import { PageHead } from "@/components/ui";
-import { SettingsTabs } from "@/components/settings-tabs";
-import { ListsTabs } from "@/components/lists-tabs";
+import { SettingsTabs, useListsItems } from "@/components/settings-tabs";
 import { MenuEditors } from "@/components/menu-editors";
 import { ReasonsCard, TodoCategoriesCard } from "@/components/lists-settings";
 import { useListSections } from "@/lib/lists-sections";
@@ -18,8 +17,7 @@ export default function DropDownLists() {
   return (
     <>
       <PageHead title="Drop-down Lists" sub="The choices in Crewdesk's drop-down menus. Changes save as you make them and apply everywhere the menu is used." />
-      <SettingsTabs />
-      <ListsTabs />
+      <SettingsTabs items={useListsItems()} />
       {!show.menus && <p className="muted">Only the owner, admins in Customers &amp; billing and To-dos managers can change these lists.</p>}
       {show.reasons && <ReasonsCard />}
       {show.todoCategories && <TodoCategoriesCard />}

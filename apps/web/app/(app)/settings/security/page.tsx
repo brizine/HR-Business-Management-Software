@@ -25,7 +25,7 @@ function TwoFactorCard() {
   if (!s) return null;
 
   return (
-    <div className="card">
+    <div className="card" id="two-factor">
       <h2>Two-Factor Sign-In</h2>
       {mode === "setup" ? (
         <TwoFactorSetup onDone={() => { setMode("idle"); status.reload(); }} />
@@ -81,7 +81,7 @@ function PasswordCard() {
   const [done, setDone] = useState(false);
   const { busy, error, run, setError } = useAction();
   return (
-    <div className="card">
+    <div className="card" id="password">
       <h2>Password</h2>
       <form className="stack" onSubmit={(e) => {
         e.preventDefault();
@@ -115,7 +115,7 @@ function SessionsCard() {
   const router = useRouter();
   const { busy, error, run } = useAction();
   return (
-    <div className="card">
+    <div className="card" id="devices">
       <h2>Signed-In Devices</h2>
       <p className="muted" style={{ marginTop: 0 }}>Lost a phone, or signed in on a shared computer? This signs you out of Crewdesk everywhere, including here, and stops notifications to your phones until you sign in again.</p>
       <ErrorBox error={error} />
@@ -135,7 +135,7 @@ function PolicyCard() {
   const { busy, error, run } = useAction();
   if (!data) return null;
   return (
-    <div className="card">
+    <div className="card" id="two-factor-rule">
       <h2>Company: Who Must Use Two-Factor</h2>
       <div className="row">
         <select value={data.twoFactorRequiredFor} disabled={!can("owner", "company") || busy} style={{ width: 280 }} onChange={(e) => {
@@ -163,8 +163,11 @@ function PolicyCard() {
 export default function Security() {
   return (
     <>
-      <PageHead title="Settings" />
-      <SettingsTabs />
+      <PageHead title="Security" sub="Two-factor sign-in, your password, and the devices you're signed in on." />
+      <SettingsTabs items={[
+        { label: "Two-Factor Sign-In", target: "two-factor" }, { label: "Password", target: "password" },
+        { label: "Signed-In Devices", target: "devices" }, { label: "Who Must Use Two-Factor", target: "two-factor-rule" },
+      ]} />
       <TwoFactorCard />
       <PasswordCard />
       <SessionsCard />

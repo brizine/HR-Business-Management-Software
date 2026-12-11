@@ -310,6 +310,21 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
 
 ## Settings
 
+**Settings** (in the left menu, or **All settings** under your name) opens a page with a button for each part, with a
+line about each: My Info, Security, Notifications, Company Info, Company Defaults, Layout Editor, Permissions, Lists &
+Fields and Integrations (each shown to those who can use it). Opening a part replaces those buttons with the part's
+own, along the top of its page:
+
+- **All Settings** comes first and goes back to the page of parts.
+- The rest are the part's own: its pages (Lists & Fields: Drop-down Lists, Tags, Map Codes, Custom Fields), or the
+  sections down its page (Company Defaults: Billing, Late Fees and the rest; Integrations: Accounting, Online
+  Payments, Texting, Email Replies, Claude, API; Security, Notifications, Company Info and Permissions have theirs
+  too). A section's button jumps to it, and the button of the section you're reading is lit. Only sections that are
+  on the page for you get a button.
+- The row stays under the top bar as you scroll. On a phone it's one line you can slide sideways.
+
+The parts:
+
 - **My Info:** your contact details, address, emergency contact and photo.
 - **Security:** two-factor, password, signed-in devices.
 - **Notifications:** what alerts you get and how. For each kind (time off, time clock &
@@ -342,7 +357,7 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
 - **Company Defaults:** how Crewdesk works for your company unless a customer, property or route says otherwise, all on
   one page (it used to be Customers & Billing; old links open it). Managers see the settings of the areas they manage;
   who can change each one is below.
-  - **Sections** on the left: **Billing** (payment terms, next invoice number, using credits automatically, sales tax),
+  - **Sections**, as the buttons along the top: **Billing** (payment terms, next invoice number, using credits automatically, sales tax),
     **Late Fees** (the steps), **Sending Invoices** (sending by themselves, and
     how new customers get invoices), **Estimates** (deposits, starting packages when accepted, reminders, the bundle
     discount), **Cards & Autopay** (a card on file before scheduling), **Scheduling** (the crew's day, where routes
@@ -414,7 +429,7 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
   - **Role Access** (owner), at the bottom: what each role (Basic, Manager, Admin) can do in each area. Everyone
     with that role gets it right away; to give one person something different, pick them in the list above.
 - **Lists & Fields:** the lists and fields Crewdesk's forms pick from, in four parts (each shown to those who can use it;
-  the tab opens the first one you can):
+  its button opens the first one you can, and each part is a button along the top of the others):
   - **Drop-down Lists:** the **Reasons for going inactive** (admins in Customers & billing), the **To-do Categories**
     (To-dos managers: add, rename, which renames it on every to-do, and remove, which leaves its to-dos with no
     category) and, for the owner, every drop-down menu with choices you can change: lists you keep (job titles,
@@ -429,7 +444,7 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
   (Bigcapital)** (payroll admins), **Online Payments (Stripe)** (Customers & billing admins), **Texting (Talkroute)**
   and **Email replies** (Customers & billing managers), **Claude** (everyone given Claude, plus the owner and people
   who manage permissions; see [Claude](#claude)) and **API and Webhooks** (admins; see [API and Webhooks](#api-and-webhooks)).
-  The tab shows for anyone who can see one of them. Old links to Settings → Claude and Settings → API open these
+  Its button shows for anyone who can see one of them; its sections are the buttons along the top. Old links to Settings → Claude and Settings → API open these
   sections.
 
 ## Notifications

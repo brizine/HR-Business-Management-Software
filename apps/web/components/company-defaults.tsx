@@ -16,6 +16,7 @@ import { NotifyPicker, type TextingSettings } from "@/components/texting";
 import { TwoTechCard } from "@/components/waitlist";
 import { PortalRequestChoices } from "@/components/website";
 import { PaySchedule } from "@/components/pay-schedule";
+import { SettingsTabs, type SettingsItem } from "@/components/settings-tabs";
 
 /**
  * Settings → Company Defaults: every company-wide default by section, each in one line with an Edit button that opens
@@ -54,7 +55,7 @@ export function CompanyDefaults() {
 
   const replace = useCallback((row: Row) => data.setData((d) => (d ? { ...d, settings: d.settings.map((r) => (r.key === row.key ? row : r)) } : d)), [data]);
   const refresh = useCallback(async (key: DefaultKey) => replace(await api<Row>(`/company-defaults/${key}`)), [replace]);
-  if (!data.data) return <ErrorBox error={data.error} />;
+  if (!data.data) return <><SettingsTabs /><ErrorBox error={data.error} /></>;
   const d = data.data;
   const rows = new Map(d.settings.map((r) => [r.key, r]));
   const shown = (s: DefaultSetting) => {
@@ -65,27 +66,21 @@ export function CompanyDefaults() {
   const sections = DEFAULT_SECTIONS.filter((s) => d.sections.includes(s.key));
   const anyShown = SETTINGS.some(shown);
 
+  // The sections are this page's buttons along the top (each with how many of its settings are changed).
+  const items: SettingsItem[] = sections.map((s) => {
+    const changed = SETTINGS.filter((x) => x.section === s.key && rows.get(x.key as DefaultKey)?.standard === false).length;
+    return { label: s.label, target: s.key, badge: changed, title: `${changed} changed from Crewdesk's standard` };
+  });
+
   return (
     <div className="defaults">
+      <SettingsTabs items={items} />
       <div className="defaults-top">
         <input type="search" className="defaults-search" placeholder="Search settings (e.g. late fee, net 30, lunch, STOP)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search settings" />
         <label className="check"><input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} /> Only ones changed from Crewdesk&apos;s standard ({changedCount})</label>
         <button type="button" className="btn" onClick={() => setHistory({})}>Change history</button>
       </div>
       <div className="defaults-layout">
-        <nav className="defaults-nav" aria-label="Sections">
-          {sections.map((s) => {
-            const mine = SETTINGS.filter((x) => x.section === s.key && rows.has(x.key as DefaultKey));
-            const changed = mine.filter((x) => rows.get(x.key as DefaultKey)?.standard === false).length;
-            const visible = mine.some(shown);
-            return (
-              <a key={s.key} href={`#${s.key}`} className={visible ? "" : "defaults-nav-dim"}
-                onClick={(e) => { e.preventDefault(); document.getElementById(s.key)?.scrollIntoView({ behavior: "smooth", block: "start" }); replaceHash(s.key); }}>
-                <span>{s.label}</span>{changed > 0 && <span className="defaults-nav-count" title={`${changed} changed from Crewdesk's standard`}>{changed}</span>}
-              </a>
-            );
-          })}
-        </nav>
         <div className="defaults-main">
           {!anyShown && <p className="muted card">No settings match{q ? ` "${q}"` : ""}{onlyChanged ? " among the changed ones" : ""}.</p>}
           {sections.map((s) => {
@@ -147,10 +142,6 @@ export function CompanyDefaults() {
       {list && <ExceptionsDialog settingKey={list} onClose={() => setList(null)} />}
     </div>
   );
-}
-/** Keeps the section in the address (so a refresh or a shared link lands there) without jumping. */
-function replaceHash(hash: string) {
-  try { window.history.replaceState(null, "", `#${hash}`); } catch { /* not allowed: nothing to do */ }
 }
 
 /* ── Change history and who has their own ── */

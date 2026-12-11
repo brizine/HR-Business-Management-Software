@@ -55,7 +55,7 @@ export function useCanGoBack(): boolean {
 }
 
 /** Addresses that are only a folder of other pages, not a page of their own. */
-const NOT_PAGES = new Set(["/settings", "/reports", "/chemical-tracking/records"]);
+const NOT_PAGES = new Set(["/reports", "/chemical-tracking/records"]);
 
 /**
  * The page above this one, for a page opened fresh: one step up its address, past anything that isn't
