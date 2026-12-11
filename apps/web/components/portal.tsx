@@ -90,7 +90,7 @@ export function InvoiceView({ inv, pdfHref, pay }: { inv: PortalInvoice; pdfHref
           <div className="pt-label">{w?.title ?? "Invoice"} {inv.number}</div>
           <div className="pt-amount">{formatMoney(inv.status === "void" ? 0 : inv.balanceCents)}</div>
           <div className="pt-sub">
-            {inv.status === "paid" ? "Paid in full. Thank you!" : inv.status === "void" ? "This invoice was cancelled." : <>Due {longDate(inv.dueDate)}{inv.overdue ? " (past due)" : ""}</>}
+            {inv.status === "paid" ? w?.paidNote ?? "Paid in full. Thank you!" : inv.status === "void" ? w?.voidNote ?? "This invoice was cancelled." : <>Due {longDate(inv.dueDate)}{inv.overdue ? " (past due)" : ""}</>}
           </div>
         </div>
         <StatusPill inv={inv} />

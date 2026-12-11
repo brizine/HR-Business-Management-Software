@@ -217,7 +217,7 @@ describe("estimate layouts", () => {
 
   it("every block's words can be changed, buttons hidden and text lined up, on the page and the PDF", async () => {
     const worded = await call("POST", "/estimate-layouts", "office", { name: "Worded", design: design({ blocks: [
-      newEstimateBlock("est_header", { preparedFor: "Made for", docTitle: "QUOTE", serviceLabel: "Where" }),
+      newEstimateBlock("est_header", { preparedFor: "Made for", docTitle: "QUOTE", serviceLabel: "Where", declinedNote: "Sorry to see you go, {{CUSTOMER_FIRST_NAME}}.", acceptedThanks: "Talk soon!" }),
       newEstimateBlock("est_program", { heading: "Your Program", align: "center", descHead: "Service", amountHead: "Cost" }),
       newEstimateBlock("est_totals", { subtotalLabel: "Sum for {{CUSTOMER_FIRST_NAME}}", totalLabel: "Grand <b>total</b>", align: "left" }),
       newEstimateBlock("est_notes", { align: "right" }),
@@ -235,6 +235,8 @@ describe("estimate layouts", () => {
     expect(shown.find((b: any) => b.type === "est_totals").p).toMatchObject({ subtotalLabel: "Sum for Amy", totalLabel: "Grand total", align: "left" });
     expect(shown.find((b: any) => b.type === "est_accept").p).toMatchObject({ showChanges: false, showDecline: false, changesHeading: "Tweak it" });
     expect(shown.find((b: any) => b.type === "est_program").p.align).toBe("center");
+    // The messages once it's answered, and the sentences on the steps, are words too (filled in like the rest).
+    expect(shown.find((b: any) => b.type === "est_header").p).toMatchObject({ declinedNote: "Sorry to see you go, Amy.", acceptedThanks: "Talk soon!" });
     const words = pdfText((await call("GET", `/public/estimates/${token}/pdf`, null)).raw);
     for (const w of ["QUOTE", "Made for", "Where: ", "Service", "Cost", "Sum for Amy", "Grand total", "Approve online", "Signed"]) expect(words, w).toContain(w);
     for (const w of ["ESTIMATE", "Prepared for", "Subtotal", "Accept online", "Accepted by"]) expect(words, w).not.toContain(w);

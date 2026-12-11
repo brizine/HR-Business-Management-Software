@@ -1,6 +1,6 @@
 import { drawQr } from "./qrPdf";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
-import { DEFAULT_INVOICE_LAYOUT, LAYOUT_INK, LAYOUT_SIZE_SCALE, LOGO_BOX, PAGE_FOOTER_GAP, PAGE_FOOTER_LINES, PAGE_FOOTER_QR, fillTags, formatAddress, formatMoney, formatTaxRate, termsLabel, type InvoiceLayout, type TemplateVars } from "@crewdesk/shared";
+import { DEFAULT_INVOICE_LAYOUT, LAYOUT_INK, LAYOUT_SIZE_SCALE, LOGO_BOX, PAGE_FOOTER_GAP, PAGE_FOOTER_LINES, PAGE_FOOTER_QR, fillTags, formatAddress, formatMoney, formatTaxRate, layoutTerms, type InvoiceLayout, type TemplateVars } from "@crewdesk/shared";
 
 /**
  * Invoice PDFs, laid out for a standard #10 double-window envelope: the company's return address
@@ -166,15 +166,15 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
     page.drawImage(logo, { x: R - logoW, y: H - top - logoH, width: logoW, height: logoH });
     top += logoH + 8;
   }
-  pen.text(inv.copy ? `${lay.header.title} (COPY)` : lay.header.title, R, top, { bold: true, size: z(18), right: true, color: accent });
+  pen.text(inv.copy ? `${lay.header.title} (${lay.header.copyWord || "COPY"})` : lay.header.title, R, top, { bold: true, size: z(18), right: true, color: accent });
   // The terms ride along with the due date unless they have their own line.
   const termsOwnLine = lay.header.details.some((d) => d.key === "terms" && d.show);
   const detail = (key: string): string | null => {
     switch (key) {
-      case "number": return inv.number != null ? String(inv.number) : inv.reference?.value ?? "Draft";
+      case "number": return inv.number != null ? String(inv.number) : inv.reference?.value ?? (lay.header.draftWord || "Draft");
       case "date": return usDate(inv.issueDate);
-      case "due": return termsOwnLine ? usDate(inv.dueDate) : `${usDate(inv.dueDate)} (${termsLabel(inv.termsDays)})`;
-      case "terms": return termsLabel(inv.termsDays);
+      case "due": return termsOwnLine ? usDate(inv.dueDate) : `${usDate(inv.dueDate)} (${layoutTerms(lay, inv.termsDays)})`;
+      case "terms": return layoutTerms(lay, inv.termsDays);
       case "customerNumber": return String(inv.customerNumber);
       case "po": return inv.poNumber || null;
       case "serviceDate": return serviceDateText(inv.serviceDates);
@@ -284,7 +284,7 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
         const rows = wrap(l.description, reg, z(9.5), descWidth);
         if (ty + rows.length * step > limit) {
           nextPage();
-          pen.text(`${sentence(lay.header.title)} ${inv.number ?? inv.reference?.value ?? "(draft)"} continued`, L, ty, { size: z(9), color: MUTED }); ty += z(18); header();
+          pen.text(`${sentence(lay.header.title)} ${inv.number ?? inv.reference?.value ?? `(${(lay.header.draftWord || "Draft").toLowerCase()})`} ${lay.table.continuedWord || "continued"}`, L, ty, { size: z(9), color: MUTED }); ty += z(18); header();
         }
         if (lay.table.stripes && i % 2 === 1) page.drawRectangle({ x: L - 4, y: H - (ty + rows.length * step + 1), width: R - L + 8, height: rows.length * step + 4, color: STRIPE });
         if (dateCol && l.serviceDate) pen.text(usDate(l.serviceDate), L, ty, { size: z(9.5) });
@@ -422,7 +422,7 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
   const row = (label: string, v: string, strong = false) => { sp.text(label, sx, ry, { size: 9, color: MUTED }); sp.text(v, R, ry, { size: strong ? 12 : 10, bold: strong, right: true }); ry += strong ? 18 : 14; };
   row(lay.stub.customerLabel || "Customer", inv.customerName);
   row(lay.stub.customerNoLabel || "Customer #", String(inv.customerNumber));
-  row(inv.number == null && inv.reference ? inv.reference.label : lay.stub.invoiceNoLabel || "Invoice #", inv.number != null ? String(inv.number) : inv.reference?.value ?? "Draft");
+  row(inv.number == null && inv.reference ? inv.reference.label : lay.stub.invoiceNoLabel || "Invoice #", inv.number != null ? String(inv.number) : inv.reference?.value ?? (lay.header.draftWord || "Draft"));
   row(lay.stub.dueLabel || "Due date", usDate(inv.dueDate));
   row(lay.stub.amountLabel || "Amount due", formatMoney(toPay), true);
   if (lay.stub.enclosed) {

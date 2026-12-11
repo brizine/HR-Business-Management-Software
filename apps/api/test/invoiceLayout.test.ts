@@ -261,10 +261,11 @@ describe("invoice layout", () => {
     const layout: InvoiceLayout = {
       ...base,
       notes: { ...base.notes, align: "right", label: "From us" },
+      header: { ...base.header, termsNet: "Pay within {days} days", termsReceipt: "Pay on arrival", copyWord: "DUPLICATE" },
       serviceAddress: { ...base.serviceAddress, align: "center", label: "Job site" },
       stub: { ...base.stub, show: true, customerLabel: "Name", customerNoLabel: "Acct", invoiceNoLabel: "Bill #", dueLabel: "Pay by", amountLabel: "Owing" },
       totals: { ...base.totals, rows: base.totals.rows.map((r) => (r.key === "total" ? { ...r, label: "Grand total" } : r.key === "paid" ? { ...r, show: false } : r)) },
-      web: { pdfButton: false, pdfLabel: "Get a copy", payLabel: "Settle" },
+      web: { ...base.web, pdfButton: false, pdfLabel: "Get a copy", payLabel: "Settle", paidNote: "All squared away!" },
     };
     const done = await call("POST", "/invoice-layout/publish", "owner", { layout });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
@@ -272,13 +273,16 @@ describe("invoice layout", () => {
     const words = await printed(ID.inv);
     expect(words).toEqual(expect.arrayContaining(["Name", "Acct", "Bill #", "Pay by", "Owing", "Grand total", "From us"]));
     expect(words).not.toContain("Due date");
+    // The terms in the layout's words, wherever they print.
+    expect(words.some((t) => /Pay within \d+ days|Pay on arrival/.test(t))).toBe(true);
+    expect(words.some((t) => /Net \d+|Due on receipt/.test(t))).toBe(false);
     // The page customers open from the invoice's link.
     const token = `layoutpaytoken${suffix}`;
     await db.update(invoices).set({ status: "sent", payToken: token, payTokenExpiresAt: new Date(Date.now() + 86_400_000) }).where(eq(invoices.id, ID.inv));
     const page = await app.inject({ method: "GET", url: `/pay/${token}` });
     expect(page.statusCode, page.body).toBe(200);
     const w = page.json().invoice.words;
-    expect(w).toMatchObject({ title: "Invoice", service: { show: true, label: "Job site" }, notes: { label: "From us", align: "right" }, pdf: { show: false, label: "Get a copy" }, pay: "Settle" });
+    expect(w).toMatchObject({ title: "Invoice", service: { show: true, label: "Job site" }, notes: { label: "From us", align: "right" }, pdf: { show: false, label: "Get a copy" }, pay: "Settle", paidNote: "All squared away!", voidNote: "This invoice was cancelled." });
     expect(w.totals.total).toEqual({ show: true, label: "Grand total" });
     expect(w.totals.paid.show).toBe(false);
     // Put Crewdesk's own words back for anything after this.

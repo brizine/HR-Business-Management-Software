@@ -136,7 +136,7 @@ export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
             </div>
             {showAmount && <div className="pt-amount est-hdr-amount">{formatMoney(c.prepaid ? c.prepaid.cents : t.totalCents)}</div>}
           </div>
-          <Notes c={c} />
+          <Notes c={c} p={p} />
         </div>
       );
     }
@@ -203,18 +203,20 @@ const totalsBox = (p: Props): CSSProperties => {
 };
 
 /** How it was answered (accepted, prepaid, declined, ended), under the header. */
-function Notes({ c }: { c: Ctx }) {
+function Notes({ c, p = {} }: { c: Ctx; p?: Props }) {
   const { e, offer, prepaid, dep } = c;
+  // The facts (who, when, how much) lead in; the layout's words follow (blank: the standard ones).
+  const w = (k: string, std: string) => estimateWord(p, k, std);
   return (
     <>
       {e.status === "accepted" && offer && <p className="pt-note ok" role="status">{prepaid
-        ? `Prepaid ${formatMoney(prepaid.cents)}${prepaid.status === "clearing" ? " from your bank (clearing)" : ""} on ${longDate(localDay(e.respondedAt!))}${e.responseName ? ` by ${e.responseName}` : ""}. Thank you!`
-        : `Accepted${e.responseName ? ` by ${e.responseName}` : ""} on ${longDate(localDay(e.respondedAt!))}: pay as we go, billed as each service is done. Thank you!`}</p>}
-      {e.status === "accepted" && !offer && <p className="pt-note ok" role="status">Accepted{e.responseName ? ` by ${e.responseName}` : ""} on {longDate(localDay(e.respondedAt!))}{dep?.status === "paid" ? `, with a ${formatMoney(dep.cents)} deposit` : dep?.status === "clearing" ? `, with a ${formatMoney(dep.cents)} deposit from your bank (clearing)` : ""}. Thank you! We&apos;ll be in touch to schedule.</p>}
+        ? `Prepaid ${formatMoney(prepaid.cents)}${prepaid.status === "clearing" ? " from your bank (clearing)" : ""} on ${longDate(localDay(e.respondedAt!))}${e.responseName ? ` by ${e.responseName}` : ""}. ${w("prepaidThanks", "Thank you!")}`
+        : `Accepted${e.responseName ? ` by ${e.responseName}` : ""} on ${longDate(localDay(e.respondedAt!))}: ${w("paygAccepted", "pay as we go, billed as each service is done. Thank you!")}`}</p>}
+      {e.status === "accepted" && !offer && <p className="pt-note ok" role="status">Accepted{e.responseName ? ` by ${e.responseName}` : ""} on {longDate(localDay(e.respondedAt!))}{dep?.status === "paid" ? `, with a ${formatMoney(dep.cents)} deposit` : dep?.status === "clearing" ? `, with a ${formatMoney(dep.cents)} deposit from your bank (clearing)` : ""}. {w("acceptedThanks", "Thank you! We'll be in touch to schedule.")}</p>}
       {c.paidNote && <p className="pt-note ok" role="status">{c.paidNote}</p>}
-      {e.status === "declined" && <p className="pt-note warn" role="status">You declined this estimate. Changed your mind? Call or email us.</p>}
-      {e.status === "changes" && <p className="pt-note warn" role="status">You asked for changes{e.responseComment ? `: "${e.responseComment}"` : ""}. We&apos;ll send an updated estimate. You can still accept this one as it is.</p>}
-      {e.expired && <p className="pt-note warn">{offer ? `This offer ended on ${longDate(offer.deadline ?? e.validUntil!)}. Call or email us.` : "This estimate has expired. Call or email us for an updated one."}</p>}
+      {e.status === "declined" && <p className="pt-note warn" role="status">{w("declinedNote", "You declined this estimate. Changed your mind? Call or email us.")}</p>}
+      {e.status === "changes" && <p className="pt-note warn" role="status">You asked for changes{e.responseComment ? `: "${e.responseComment}"` : ""}. {w("changesNote", "We'll send an updated estimate. You can still accept this one as it is.")}</p>}
+      {e.expired && <p className="pt-note warn">{offer ? `This offer ended on ${longDate(offer.deadline ?? e.validUntil!)}. ${w("offerEndedNote", "Call or email us.")}` : w("expiredNote", "This estimate has expired. Call or email us for an updated one.")}</p>}
     </>
   );
 }
@@ -318,9 +320,9 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
       {mode === "accept" && (
         <div>
           <h2 className="pt-h2">{prepayWord}</h2>
-          <p className="pt-muted">Type your name to accept {what}{e.terms ? " and its terms" : ""}, then pay {formatMoney(c.prepayCents)} (you save {formatMoney(c.prepayOff)}). It goes toward your invoices as each service is done, and it&apos;s accepted once the payment goes through.</p>
+          <p className="pt-muted">{word("prepayIntro", `Type your name to accept ${what}${e.terms ? " and its terms" : ""}, then pay ${formatMoney(c.prepayCents)} (you save ${formatMoney(c.prepayOff)}). It goes toward your invoices as each service is done, and it's accepted once the payment goes through.`)}</p>
           {nameField}{noteField}
-          {!name.trim() && <p className="pt-muted small">Type your name to continue to the payment.</p>}
+          {!name.trim() && <p className="pt-muted small">{word("nameFirst", "Type your name to continue to the payment.")}</p>}
           {c.preview && name.trim() && <p className="pt-muted small">(A preview: the card or bank form would show here.)</p>}
           <div className="pt-actions" style={row}>{back}</div>
         </div>
@@ -328,7 +330,7 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
       {mode === "payg" && (
         <form onSubmit={(ev) => { ev.preventDefault(); respond("accept"); }}>
           <h2 className="pt-h2">{word("paygText", "Pay As We Go")}</h2>
-          <p className="pt-muted">Type your name to accept {what} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}, billed as each service is done.</p>
+          <p className="pt-muted">{word("paygIntro", `Type your name to accept ${what} for ${formatMoney(t.totalCents)}${e.terms ? " and its terms" : ""}, billed as each service is done.`)}</p>
           {nameField}{noteField}
           <div className="pt-actions" style={row}><button className="pt-btn primary" style={primary} disabled={busy || !name.trim()}>{busy ? "Saving…" : word("paygText", "Pay As We Go")}</button>{back}</div>
         </form>
@@ -355,16 +357,16 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
       {mode === "accept" && c.payDeposit && (
         <div>
           <h2 className="pt-h2">{word("acceptHeading", "Accept the Estimate")}</h2>
-          <p className="pt-muted">Type your name to accept {what} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}, then pay the {formatMoney(c.depNow)} deposit. It&apos;s accepted once the deposit goes through.</p>
+          <p className="pt-muted">{word("depositIntro", `Type your name to accept ${what} for ${formatMoney(t.totalCents)}${e.terms ? " and its terms" : ""}, then pay the ${formatMoney(c.depNow)} deposit. It's accepted once the deposit goes through.`)}</p>
           {nameField}{noteField}
-          {!name.trim() && <p className="pt-muted small">Type your name to continue to the payment.</p>}
+          {!name.trim() && <p className="pt-muted small">{word("nameFirst", "Type your name to continue to the payment.")}</p>}
           <div className="pt-actions" style={row}>{back}</div>
         </div>
       )}
       {mode === "accept" && !c.payDeposit && (
         <form onSubmit={(ev) => { ev.preventDefault(); respond("accept"); }}>
           <h2 className="pt-h2">{word("acceptHeading", "Accept the Estimate")}</h2>
-          <p className="pt-muted">Type your name to accept {what} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}.</p>
+          <p className="pt-muted">{word("acceptIntro", `Type your name to accept ${what} for ${formatMoney(t.totalCents)}${e.terms ? " and its terms" : ""}.`)}</p>
           {nameField}{noteField}
           <div className="pt-actions" style={row}><button className="pt-btn primary" style={primary} disabled={busy || !name.trim()}>{busy ? "Saving…" : word("acceptText", "Accept")}</button>{back}</div>
         </form>

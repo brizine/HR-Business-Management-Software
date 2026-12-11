@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import {
   BALANCE_PLACES, BALANCE_PLACE_LABELS, COLUMN_LOCKED, CUSTOM_FIELD_TARGET_LABELS, DEFAULT_INVOICE_LAYOUT, DETAIL_HELP, INVOICE_LAYOUT_TAGS, LAYOUT_FONTS, LAYOUT_FONT_LABELS, LAYOUT_INK, LAYOUT_SIZES, LAYOUT_SIZE_LABELS,
   LAYOUT_SIZE_SCALE, LOGO_BOX, LOGO_PLACES, LOGO_PLACE_LABELS, MAX_DETAILS, MAX_TEXT_BLOCKS, NOTE_PLACES, NOTE_PLACE_LABELS, PAGE_FOOTER_LINES, PAGE_FOOTER_PAGES, PAGE_FOOTER_GAP, PAGE_FOOTER_QR, PAGE_FOOTER_PAGE_LABELS, SECTION_NAMES,
-  STUB_INCHES, TABLE_HEADS, TABLE_HEAD_LABELS, TEXT_ALIGNS, TOTAL_NAMES, cleanInvoiceLayout, fillTags, formatMoney, formatTaxRate, isFieldKey, newTextBlock, sameLayout, termsLabel, totalHideable,
+  STUB_INCHES, TABLE_HEADS, TABLE_HEAD_LABELS, TEXT_ALIGNS, TOTAL_NAMES, cleanInvoiceLayout, fillTags, formatMoney, formatTaxRate, isFieldKey, layoutTerms, newTextBlock, sameLayout, totalHideable,
   unknownLayoutTags, type CustomFieldTarget, type InvoiceLayout, type LayoutTextBlock,
 } from "@crewdesk/shared";
 import { API_URL, api, apiBlob, fmtDateTime } from "@/lib/api";
@@ -214,10 +214,10 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
   const serviceDates = [...new Set(inv.serviceDates ?? [])].sort();
   const detail = (key: string): string | null => {
     switch (key) {
-      case "number": return inv.number != null ? String(inv.number) : "Draft";
+      case "number": return inv.number != null ? String(inv.number) : l.header.draftWord || "Draft";
       case "date": return usDate(inv.issueDate);
-      case "due": return termsOwnLine ? usDate(inv.dueDate) : `${usDate(inv.dueDate)} (${termsLabel(inv.termsDays)})`;
-      case "terms": return termsLabel(inv.termsDays);
+      case "due": return termsOwnLine ? usDate(inv.dueDate) : `${usDate(inv.dueDate)} (${layoutTerms(l, inv.termsDays)})`;
+      case "terms": return layoutTerms(l, inv.termsDays);
       case "customerNumber": return String(inv.customerNumber);
       case "po": return inv.poNumber || null;
       case "serviceDate": return serviceDates.length ? (serviceDates.length === 1 ? usDate(serviceDates[0]) : `${usDate(serviceDates[0])} - ${usDate(serviceDates[serviceDates.length - 1])}`) : null;
@@ -488,7 +488,7 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
             })()}
           </div>
           <div style={{ position: "absolute", left: u(W / 2 + 20 - (L - 10)), right: u(10), top: u(26) }}>
-            {([[l.stub.customerLabel || "Customer", inv.customerName], [l.stub.customerNoLabel || "Customer #", String(inv.customerNumber)], [l.stub.invoiceNoLabel || "Invoice #", inv.number != null ? String(inv.number) : "Draft"], [l.stub.dueLabel || "Due date", usDate(inv.dueDate)]] as const).map(([label, v]) => (
+            {([[l.stub.customerLabel || "Customer", inv.customerName], [l.stub.customerNoLabel || "Customer #", String(inv.customerNumber)], [l.stub.invoiceNoLabel || "Invoice #", inv.number != null ? String(inv.number) : l.header.draftWord || "Draft"], [l.stub.dueLabel || "Due date", usDate(inv.dueDate)]] as const).map(([label, v]) => (
               <div key={label} style={{ display: "flex", justifyContent: "space-between", height: u(14) }}><span style={text(9, { color: MUTED })}>{label}</span><span style={text(10)}>{v}</span></div>
             ))}
             <div style={{ display: "flex", justifyContent: "space-between", height: u(18) }}><span style={text(9, { color: MUTED })}>{l.stub.amountLabel || "Amount due"}</span><span style={text(12, { bold: true })}>{formatMoney(toPay)}</span></div>
@@ -723,6 +723,7 @@ export function InvoiceBuilder() {
           ))}
           <Section>TITLE</Section>
           <Words label="Title" max={30} value={l.header.title} placeholder="INVOICE" onChange={(title) => typed({ ...l, header: { ...l.header, title } })} hint="The accent color (Settings) colors it." />
+          <Words label="On a copy" max={20} value={l.header.copyWord} placeholder="COPY" onChange={(copyWord) => typed({ ...l, header: { ...l.header, copyWord } })} hint={`After the title on a copy: "${l.header.title || "INVOICE"} (${l.header.copyWord || "COPY"})".`} />
         </>
       );
       case "details": return (
@@ -754,6 +755,10 @@ export function InvoiceBuilder() {
               </select>
             )}
           </div>
+          <Section>WORDS IN THE DETAILS</Section>
+          <Words label="Terms, due on receipt" max={40} value={l.header.termsReceipt} placeholder="Due on receipt" onChange={(termsReceipt) => typed({ ...l, header: { ...l.header, termsReceipt } })} />
+          <Words label="Terms, with days to pay" max={40} value={l.header.termsNet} placeholder="Net {days}" onChange={(termsNet) => typed({ ...l, header: { ...l.header, termsNet } })} hint={`{days} is the number of days: "${layoutTerms(l, 30)}". They print in brackets after the due date, where there's room for only a few words; switch on Terms above to give them a line of their own.`} />
+          <Words label="In place of a draft's number" max={20} value={l.header.draftWord} placeholder="Draft" onChange={(draftWord) => typed({ ...l, header: { ...l.header, draftWord } })} />
           <Section>AMOUNT DUE</Section>
           {l.totals.balance.show && l.totals.balance.place === "top" ? <Note>The previous balance lines print here instead. Change that under Previous Balance.</Note> : <>
             <Toggle label="Show the amount due" checked={l.header.amountDue.show} onChange={(show) => apply({ ...l, header: { ...l.header, amountDue: { ...l.header.amountDue, show } } })} />
@@ -790,6 +795,7 @@ export function InvoiceBuilder() {
           <Section>LOOK</Section>
           <Pick label="Headings" value={l.table.head} options={TABLE_HEADS} labels={TABLE_HEAD_LABELS} onChange={(head) => apply({ ...l, table: { ...l.table, head } })} />
           <Toggle label="Shade every other line" checked={l.table.stripes} onChange={(stripes) => apply({ ...l, table: { ...l.table, stripes } })} />
+          <Words label="On a later page" max={30} value={l.table.continuedWord} placeholder="continued" onChange={(continuedWord) => typed({ ...l, table: { ...l.table, continuedWord } })} hint={`Above the lines when they run onto another page: "${l.header.title ? l.header.title[0] + l.header.title.slice(1).toLowerCase() : "Invoice"} 1001 ${l.table.continuedWord || "continued"}".`} />
           <Note>The colored bar uses the accent color (Settings). The service address above the lines is its own part: click it on the page.</Note>
         </>
       );
@@ -1035,6 +1041,8 @@ export function InvoiceBuilder() {
                   <Toggle label="Download PDF button" checked={l.web.pdfButton} onChange={(pdfButton) => apply({ ...l, web: { ...l.web, pdfButton } })} />
                   {l.web.pdfButton && <Words label="Called" max={40} value={l.web.pdfLabel} onChange={(pdfLabel) => typed({ ...l, web: { ...l.web, pdfLabel } })} />}
                   <Words label="Pay button" max={30} value={l.web.payLabel} onChange={(payLabel) => typed({ ...l, web: { ...l.web, payLabel } })} hint={`Before the amount: "${l.web.payLabel || "Pay"} $120.00".`} />
+                  <Words label="Once it's paid" max={80} value={l.web.paidNote} placeholder="Paid in full. Thank you!" onChange={(paidNote) => typed({ ...l, web: { ...l.web, paidNote } })} />
+                  <Words label="If it's cancelled" max={80} value={l.web.voidNote} placeholder="This invoice was cancelled." onChange={(voidNote) => typed({ ...l, web: { ...l.web, voidNote } })} />
                 </>
               )}
             </div>

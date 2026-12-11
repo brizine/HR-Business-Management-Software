@@ -149,6 +149,13 @@ const layoutSchema = z.object({
     /** Which of the company's own lines show at the top left. */
     company: z.object({ address: flag(true), phone: flag(true), email: flag(true), website: flag(false) }).default({}),
     title: word(30, "INVOICE"),
+    /** After the title on a copy: "INVOICE (COPY)". */
+    copyWord: word(20, "COPY"),
+    /** In place of a number on an invoice that hasn't been sent. */
+    draftWord: word(20, "Draft"),
+    /** The terms: when it's due on receipt, and with days to pay ({days} is the number). */
+    termsReceipt: word(40, "Due on receipt"),
+    termsNet: word(40, "Net {days}"),
     details: listOf(detailSchema),
     amountDue: z.object({ show: flag(true), label: word(30, "Amount due") }).default({}),
   }).default({}),
@@ -158,6 +165,8 @@ const layoutSchema = z.object({
     head: pick(TABLE_HEADS, "line"),
     /** Every other line lightly shaded. */
     stripes: flag(false),
+    /** At the top of the lines on a later page: "Invoice 1001 continued". */
+    continuedWord: word(30, "continued"),
   }).default({}),
   totals: z.object({
     rows: listOf(totalSchema),
@@ -231,6 +240,9 @@ const layoutSchema = z.object({
     pdfLabel: word(40, "Download PDF"),
     /** The pay button's word, before the amount ("Pay $120.00"). */
     payLabel: word(30, "Pay"),
+    /** Under the amount once it's paid, or cancelled. */
+    paidNote: word(80, "Paid in full. Thank you!"),
+    voidNote: word(80, "This invoice was cancelled."),
   }).default({}),
 });
 export type InvoiceLayout = z.infer<typeof layoutSchema>;
@@ -343,6 +355,13 @@ export function invoicePageWords(l: InvoiceLayout) {
     notes: { show: l.notes.show, label: l.notes.label, align: l.notes.align },
     pdf: { show: l.web.pdfButton, label: l.web.pdfLabel || "Download PDF" },
     pay: l.web.payLabel || "Pay",
+    paidNote: l.web.paidNote || "Paid in full. Thank you!",
+    voidNote: l.web.voidNote || "This invoice was cancelled.",
   };
 }
 export type InvoicePageWords = ReturnType<typeof invoicePageWords>;
+
+/** The terms in the layout's words: "Due on receipt", or "Net 30" ({days} is the number of days). */
+export function layoutTerms(l: InvoiceLayout, days: number) {
+  return days === 0 ? l.header.termsReceipt || "Due on receipt" : (l.header.termsNet || "Net {days}").replace(/\{days\}/g, String(days));
+}

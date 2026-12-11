@@ -1694,10 +1694,16 @@ the left.
   **Align** (left, center, right); the PDF and the page follow.
 - **The stub's right-hand column:** under the Payment Stub's **Right-hand Column**, rename "Customer", "Customer #",
   "Invoice #", "Due date" and "Amount due".
+- **Small words:** **Top of the Page** has the word after the title on a copy ("INVOICE (COPY)"). **Details** has
+  **Words in the Details**: the terms ("Due on receipt", and "Net {days}", where {days} is the number of days, as in
+  "Net 30") and the word in place of a draft's number. The terms print in brackets after the due date, where long
+  words are cut short; switch on the **Terms** line to give them a line of their own. **Lines** has the word on a
+  later page ("Invoice 1001 continued").
 - **The invoice page online:** the page customers open from an invoice's link or the portal now uses this layout's
   title, labels, column names and totals rows (rows switched off are left off it too, and the notes keep their
   heading and alignment). On the **Settings** tab, under **The Invoice Page Online**, switch off or rename its
-  **Download PDF** button and change the **Pay button**'s word ("Pay $120.00").
+  **Download PDF** button, change the **Pay button**'s word ("Pay $120.00"), and the line under the amount once it's
+  paid ("Paid in full. Thank you!") or if it's cancelled.
 - **Draft, then Publish:** nothing reaches an invoice until you click **Publish**. Until then your work is kept as a
   draft (it's saved as you go, so you can leave and come back). **Discard changes** goes back to what invoices print
   in now. **Start from** opens Crewdesk's own layout (keeping your footer and payable-to name) or any layout you've
@@ -2036,6 +2042,12 @@ one, estimates use Crewdesk's standard look.
   "Subtotal", "Total", "Prepay discount", "If you prepay", "Prepaid"; and the Accept steps' headings, boxes, Back and
   Send, and the PDF's "Accept online" and signature lines. A box left blank shows its standard words greyed and
   keeps them. Words can hold **Merge tags**. A box says when it's on the page only or the PDF only.
+  - **Once it's answered** (Estimate Header): the words after "Accepted by … on …" (and on offers after "Prepaid $… on
+    …" and "Accepted … on …:"), the message when it's declined, after "You asked for changes: …", when it has expired,
+    and after "This offer ended on …". The facts (who, when, how much) always lead in.
+  - **The sentences on the steps** (Accept Buttons): after Accept, after Accept with a deposit, after Pre Pay and Pay As
+    We Go on an offer, and "Type your name to continue to the payment". Blank: the standard sentence with the live
+    amounts; typed, your words take their place (use merge tags such as {{ESTIMATE_TITLE}}).
 - **Click the words on the page:** in the builder, clicking words in an estimate block (a heading, a button, "Total",
   "Prepay now"…) opens that block's settings with the cursor in those words' box, the words selected, so typing
   replaces them.
