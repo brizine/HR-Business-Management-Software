@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { loadStripe, type PaymentIntentResult, type Stripe, type StripeElements } from "@stripe/stripe-js";
-import { formatMoney } from "@crewdesk/shared";
+import { formatMoney, type InvoicePageWords } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
 import { cardFormLook } from "@/lib/theme";
 import { AutopaySwitch } from "./autopay-switch";
@@ -27,6 +27,8 @@ export type PortalInvoice = {
   credits?: { id: string; number: number; description: string; amountCents: number }[];
   /** The saved cards and bank accounts this invoice can be paid with. */
   savedMethods?: OfferedMethod[];
+  /** Labels, rows and buttons from the invoice layout (as the PDF has them). */
+  words?: InvoicePageWords;
 };
 
 export const longDate = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -76,11 +78,16 @@ export function StatusPill({ inv }: { inv: { status: string; overdue: boolean; p
 
 /** One invoice: lines, totals, payments, PDF, and the pay box. */
 export function InvoiceView({ inv, pdfHref, pay }: { inv: PortalInvoice; pdfHref: string; pay?: ReactNode }) {
+  // The layout's words; an invoice from before the page followed the layout reads as it always did.
+  const w = inv.words;
+  const tot = (k: keyof InvoicePageWords["totals"], std: string) => ({ show: w?.totals[k]?.show !== false, label: w?.totals[k]?.label || std });
+  const subtotal = tot("subtotal", "Subtotal"), discount = tot("discount", "Discount"), tax = tot("tax", ""), total = tot("total", "Total");
+  const credit = tot("credit", "Credit"), paid = tot("paid", "Paid"), due = tot("due", "Balance");
   return (
     <div className="pt-invoice">
       <div className="pt-card pt-summary">
         <div>
-          <div className="pt-label">Invoice {inv.number}</div>
+          <div className="pt-label">{w?.title ?? "Invoice"} {inv.number}</div>
           <div className="pt-amount">{formatMoney(inv.status === "void" ? 0 : inv.balanceCents)}</div>
           <div className="pt-sub">
             {inv.status === "paid" ? "Paid in full. Thank you!" : inv.status === "void" ? "This invoice was cancelled." : <>Due {longDate(inv.dueDate)}{inv.overdue ? " (past due)" : ""}</>}
@@ -92,36 +99,41 @@ export function InvoiceView({ inv, pdfHref, pay }: { inv: PortalInvoice; pdfHref
       {pay}
       <div className="pt-card">
         <dl className="pt-facts">
-          <dt>Customer</dt><dd>{inv.customer.name} <span className="pt-muted">· account #{inv.customer.number}</span></dd>
-          {inv.serviceAddress && <><dt>Service address</dt><dd>{inv.serviceAddress}</dd></>}
-          <dt>Invoice date</dt><dd>{longDate(inv.issueDate)}</dd>
-          {inv.poNumber && <><dt>PO number</dt><dd>{inv.poNumber}</dd></>}
+          <dt>{w?.customer ?? "Customer"}</dt><dd>{inv.customer.name} <span className="pt-muted">· {w ? w.customerNumber : "account #"}{w ? " " : ""}{inv.customer.number}</span></dd>
+          {inv.serviceAddress && w?.service.show !== false && <><dt>{w?.service.label ?? "Service address"}</dt><dd>{inv.serviceAddress}</dd></>}
+          <dt>{w?.date ?? "Invoice date"}</dt><dd>{longDate(inv.issueDate)}</dd>
+          {inv.poNumber && <><dt>{w?.po ?? "PO number"}</dt><dd>{inv.poNumber}</dd></>}
         </dl>
         <table className="pt-lines">
-          <thead><tr><th>Service</th><th className="num">Amount</th></tr></thead>
+          <thead><tr><th>{w?.description ?? "Service"}</th><th className="num">{w?.amount ?? "Amount"}</th></tr></thead>
           <tbody>
             {inv.lines.map((l, i) => (
               <tr key={i}><td>{l.serviceDate && <div className="pt-muted">Service date: {longDate(l.serviceDate)}</div>}{l.description}{l.quantity !== 1 && <div className="pt-muted">{l.quantity} × {formatMoney(l.unitPriceCents)}</div>}</td><td className="num">{formatMoney(l.amountCents)}</td></tr>
             ))}
           </tbody>
           <tfoot>
-            {(inv.discountCents > 0 || (inv.taxCents ?? 0) > 0) && <tr><td>Subtotal</td><td className="num">{formatMoney(inv.subtotalCents)}</td></tr>}
-            {inv.discountCents > 0 && <tr><td>Discount</td><td className="num">−{formatMoney(inv.discountCents)}</td></tr>}
-            {(inv.taxCents ?? 0) > 0 && <tr><td>{inv.taxName || "Sales tax"}</td><td className="num">{formatMoney(inv.taxCents!)}</td></tr>}
-            <tr className="total"><td>Total</td><td className="num">{formatMoney(inv.totalCents)}</td></tr>
-            {(inv.credits ?? []).map((c) => <tr key={c.id}><td>Credit: {c.description}</td><td className="num">−{formatMoney(c.amountCents)}</td></tr>)}
-            {inv.payments.filter((p) => p.status === "completed").map((p) => (
-              <tr key={p.id}><td>Paid {longDate(p.receivedOn)} · {methodText(p)}</td><td className="num">−{formatMoney(p.amountCents)}</td></tr>
+            {subtotal.show && (inv.discountCents > 0 || (inv.taxCents ?? 0) > 0) && <tr><td>{subtotal.label}</td><td className="num">{formatMoney(inv.subtotalCents)}</td></tr>}
+            {discount.show && inv.discountCents > 0 && <tr><td>{discount.label}</td><td className="num">−{formatMoney(inv.discountCents)}</td></tr>}
+            {tax.show && (inv.taxCents ?? 0) > 0 && <tr><td>{tax.label || inv.taxName || "Sales tax"}</td><td className="num">{formatMoney(inv.taxCents!)}</td></tr>}
+            {total.show && <tr className="total"><td>{total.label}</td><td className="num">{formatMoney(inv.totalCents)}</td></tr>}
+            {credit.show && (inv.credits ?? []).map((c) => <tr key={c.id}><td>{credit.label}: {c.description}</td><td className="num">−{formatMoney(c.amountCents)}</td></tr>)}
+            {paid.show && inv.payments.filter((p) => p.status === "completed").map((p) => (
+              <tr key={p.id}><td>{paid.label} {longDate(p.receivedOn)} · {methodText(p)}</td><td className="num">−{formatMoney(p.amountCents)}</td></tr>
             ))}
             {(inv.refunds ?? []).map((r) => {
               const p = inv.payments.find((x) => x.id === r.paymentId);
               return <tr key={r.id}><td>Refunded {longDate(r.refundedOn)}{p ? ` to ${methodText(p)}` : ""}{r.status === "pending" ? " (on its way)" : ""}</td><td className="num">+{formatMoney(r.amountCents)}</td></tr>;
             })}
-            {(inv.paidCents > 0 || (inv.refunds?.length ?? 0) > 0 || (inv.credits?.length ?? 0) > 0) && inv.status !== "void" && <tr className="total"><td>Balance</td><td className="num">{formatMoney(inv.balanceCents)}</td></tr>}
+            {due.show && (inv.paidCents > 0 || (inv.refunds?.length ?? 0) > 0 || (inv.credits?.length ?? 0) > 0) && inv.status !== "void" && <tr className="total"><td>{due.label}</td><td className="num">{formatMoney(inv.balanceCents)}</td></tr>}
           </tfoot>
         </table>
-        {inv.notes && <p className="pt-muted" style={{ whiteSpace: "pre-wrap" }}>{inv.notes}</p>}
-        <a className="pt-btn" href={pdfHref} target="_blank" rel="noopener noreferrer">Download PDF</a>
+        {inv.notes && w?.notes.show !== false && (
+          <div style={{ textAlign: w?.notes.align ?? "left" }}>
+            {w?.notes.label && <strong className="block">{w.notes.label}</strong>}
+            <p className="pt-muted" style={{ whiteSpace: "pre-wrap", marginTop: w?.notes.label ? 4 : undefined }}>{inv.notes}</p>
+          </div>
+        )}
+        {w?.pdf.show !== false && <a className="pt-btn" href={pdfHref} target="_blank" rel="noopener noreferrer">{w?.pdf.label ?? "Download PDF"}</a>}
       </div>
     </div>
   );
@@ -146,7 +158,7 @@ export function PayBox({ inv, payments, start, confirm, onPaid }: {
   start: (o: SaveChoice) => Promise<Started>; confirm: (paymentIntentId: string) => Promise<Confirmed>; onPaid: (inv: PortalInvoice) => void;
 }) {
   const due = inv.balanceCents - inv.pendingCents;
-  return <StripePay payable={payments.enabled && inv.status !== "paid" && inv.status !== "void" && due > 0} dueCents={due} payments={payments} canSave autopayOn={inv.customer.autopay} saved={inv.savedMethods}
+  return <StripePay payable={payments.enabled && inv.status !== "paid" && inv.status !== "void" && due > 0} dueCents={due} payments={payments} canSave autopayOn={inv.customer.autopay} saved={inv.savedMethods} payWord={inv.words?.pay}
     start={start} confirm={confirm} onConfirmed={(r) => r?.invoice && onPaid(r.invoice)} />;
 }
 
@@ -154,8 +166,10 @@ export function PayBox({ inv, payments, start, confirm, onPaid }: {
 export type SaveChoice = { save: boolean; autopay?: boolean; /** Pay with this saved card or bank account. */ methodId?: string };
 
 /** Stripe's card / bank form for any amount: `start` makes the payment, `confirm` tells Crewdesk how it went. */
-export function StripePay({ payable, dueCents, payments, start, confirm, onConfirmed, canSave, autopayOn, saved }: {
+export function StripePay({ payable, dueCents, payments, start, confirm, onConfirmed, canSave, autopayOn, saved, payWord: ownWord }: {
   payable: boolean; dueCents: number; payments: PortalPayments;
+  /** The pay button's word, before the amount. */
+  payWord?: string;
   start: (o: SaveChoice) => Promise<Started>; confirm: (paymentIntentId: string) => Promise<any>; onConfirmed: (result: any) => void;
   /** Offer "save this card or bank account for next time". */
   canSave?: boolean;
@@ -164,6 +178,8 @@ export function StripePay({ payable, dueCents, payments, start, confirm, onConfi
   /** Cards and bank accounts on file they can pay with instead of typing one in (the first is picked to start). */
   saved?: OfferedMethod[];
 }) {
+  // The pay button's word: this form's own, else the invoice layout's (portal and pay links), else "Pay".
+  const payWord = ownWord || (payments as { payWord?: string }).payWord || "Pay";
   /** The saved one picked, or "new" for Stripe's form. */
   const [pick, setPick] = useState<string>(saved?.[0]?.id ?? "new");
   const picked = saved?.find((m) => m.id === pick) ?? null;
@@ -281,7 +297,7 @@ export function StripePay({ payable, dueCents, payments, start, confirm, onConfi
                   </label>
                 </fieldset>
               )}
-              <button className="pt-btn primary big" disabled={phase === "loading"} onClick={begin}>{phase === "loading" ? (picked ? "Paying…" : "Loading…") : `Pay ${formatMoney(dueCents)}${picked ? ` with ${picked.label}` : ""}`}</button>
+              <button className="pt-btn primary big" disabled={phase === "loading"} onClick={begin}>{phase === "loading" ? (picked ? "Paying…" : "Loading…") : `${payWord} ${formatMoney(dueCents)}${picked ? ` with ${picked.label}` : ""}`}</button>
               {canSave && !picked && (
                 <label className="pt-check">
                   <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
@@ -296,9 +312,9 @@ export function StripePay({ payable, dueCents, payments, start, confirm, onConfi
             </>
           ) : (
             <>
-              <h2 className="pt-h2">Pay {formatMoney(amount)}</h2>
+              <h2 className="pt-h2">{payWord} {formatMoney(amount)}</h2>
               <div ref={box} className="pt-stripe" />
-              <button className="pt-btn primary big" disabled={phase === "paying"} onClick={submit}>{phase === "paying" ? "Paying…" : `Pay ${formatMoney(amount)}`}</button>
+              <button className="pt-btn primary big" disabled={phase === "paying"} onClick={submit}>{phase === "paying" ? "Paying…" : `${payWord} ${formatMoney(amount)}`}</button>
               <p className="pt-muted small">Card or US bank account. Your card or bank details go straight to Stripe, our payment processor; we never see or keep them.</p>
             </>
           )}

@@ -91,7 +91,7 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
           )}
           {openError && <p className="pt-note bad">{openError}</p>}
           {/* One payment for the ticked invoices. Changing the ticks starts the payment box over. */}
-          <StripePay key={picked.map((i) => i.id).join(",")} payable={data.payments.enabled && pickedCents > 0} dueCents={pickedCents} payments={data.payments} canSave autopayOn={data.invoice.customer.autopay} saved={savedForPicked}
+          <StripePay key={picked.map((i) => i.id).join(",")} payable={data.payments.enabled && pickedCents > 0} dueCents={pickedCents} payments={data.payments} canSave autopayOn={data.invoice.customer.autopay} saved={savedForPicked} payWord={data.invoice.words?.pay}
             start={(o) => api(`/pay/${token}/account/pay`, { body: { invoiceIds: picked.map((i) => i.id), ...o } })}
             confirm={(paymentIntentId) => api<Confirmed>(`/pay/${token}/account/confirm`, { body: { paymentIntentId } })}
             onConfirmed={(r: Confirmed | undefined) => { if (r?.invoice) setData((cur) => (cur ? { ...cur, invoice: r.invoice, account: r.account } : cur)); }} />

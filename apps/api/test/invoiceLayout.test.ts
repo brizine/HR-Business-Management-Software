@@ -7,7 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { DEFAULT_INVOICE_LAYOUT, newTextBlock, type InvoiceLayout } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
-import { pool } from "../src/db";
+import { eq } from "drizzle-orm";
+import { db, pool } from "../src/db";
+import { invoices } from "../src/db/schema";
 import { addInvoicePages } from "../src/lib/invoicePdf";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 import { companyForPdf, pdfInvoice } from "../src/routes/invoices";
@@ -252,5 +254,34 @@ describe("invoice layout", () => {
     expect(theirs).toMatchObject({ everPublished: false, versions: [], draft: null });
     expect(theirs.published.blocks).toEqual([]);
     expect(theirs.fields.some((f: any) => f.name === "Job #")).toBe(false);
+  });
+
+  it("the stub's labels, notes and service address alignment, and the invoice page online follow the layout", async () => {
+    const base = (await state()).published as InvoiceLayout;
+    const layout: InvoiceLayout = {
+      ...base,
+      notes: { ...base.notes, align: "right", label: "From us" },
+      serviceAddress: { ...base.serviceAddress, align: "center", label: "Job site" },
+      stub: { ...base.stub, show: true, customerLabel: "Name", customerNoLabel: "Acct", invoiceNoLabel: "Bill #", dueLabel: "Pay by", amountLabel: "Owing" },
+      totals: { ...base.totals, rows: base.totals.rows.map((r) => (r.key === "total" ? { ...r, label: "Grand total" } : r.key === "paid" ? { ...r, show: false } : r)) },
+      web: { pdfButton: false, pdfLabel: "Get a copy", payLabel: "Settle" },
+    };
+    const done = await call("POST", "/invoice-layout/publish", "owner", { layout });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(done.body.published).toMatchObject({ notes: { align: "right" }, serviceAddress: { align: "center" }, web: { pdfButton: false, payLabel: "Settle" }, stub: { invoiceNoLabel: "Bill #" } });
+    const words = await printed(ID.inv);
+    expect(words).toEqual(expect.arrayContaining(["Name", "Acct", "Bill #", "Pay by", "Owing", "Grand total", "From us"]));
+    expect(words).not.toContain("Due date");
+    // The page customers open from the invoice's link.
+    const token = `layoutpaytoken${suffix}`;
+    await db.update(invoices).set({ status: "sent", payToken: token, payTokenExpiresAt: new Date(Date.now() + 86_400_000) }).where(eq(invoices.id, ID.inv));
+    const page = await app.inject({ method: "GET", url: `/pay/${token}` });
+    expect(page.statusCode, page.body).toBe(200);
+    const w = page.json().invoice.words;
+    expect(w).toMatchObject({ title: "Invoice", service: { show: true, label: "Job site" }, notes: { label: "From us", align: "right" }, pdf: { show: false, label: "Get a copy" }, pay: "Settle" });
+    expect(w.totals.total).toEqual({ show: true, label: "Grand total" });
+    expect(w.totals.paid.show).toBe(false);
+    // Put Crewdesk's own words back for anything after this.
+    await call("POST", "/invoice-layout/publish", "owner", { layout: base });
   });
 });

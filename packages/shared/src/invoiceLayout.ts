@@ -152,7 +152,7 @@ const layoutSchema = z.object({
     details: listOf(detailSchema),
     amountDue: z.object({ show: flag(true), label: word(30, "Amount due") }).default({}),
   }).default({}),
-  serviceAddress: z.object({ show: flag(true), label: word(40, "Service address") }).default({}),
+  serviceAddress: z.object({ show: flag(true), label: word(40, "Service address"), align: pick(TEXT_ALIGNS, "left") }).default({}),
   table: z.object({
     columns: listOf(columnSchema),
     head: pick(TABLE_HEADS, "line"),
@@ -175,7 +175,7 @@ const layoutSchema = z.object({
       payTotal: flag(true),
     }).default({}),
   }).default({}),
-  notes: z.object({ show: flag(true), label: word(40, ""), place: pick(NOTE_PLACES, "beside") }).default({}),
+  notes: z.object({ show: flag(true), label: word(40, ""), place: pick(NOTE_PLACES, "beside"), align: pick(TEXT_ALIGNS, "left") }).default({}),
   footer: z.object({ show: flag(true), text: para(1000), align: pick(TEXT_ALIGNS, "left") }).default({}),
   blocks: listOf(textBlockSchema),
   /** The middle sections, top to bottom: "lines", "totals", "footer" and each text block as "text:<id>". */
@@ -218,6 +218,19 @@ const layoutSchema = z.object({
     qrLabel: word(60, "Scan to pay this invoice"),
     enclosed: flag(true),
     enclosedLabel: word(40, "Amount enclosed"),
+    /** The stub's right-hand column. */
+    customerLabel: word(30, "Customer"),
+    customerNoLabel: word(30, "Customer #"),
+    invoiceNoLabel: word(30, "Invoice #"),
+    dueLabel: word(30, "Due date"),
+    amountLabel: word(30, "Amount due"),
+  }).default({}),
+  /** The invoice page customers open from a link or the portal: its buttons. Its labels follow the rest of the layout. */
+  web: z.object({
+    pdfButton: flag(true),
+    pdfLabel: word(40, "Download PDF"),
+    /** The pay button's word, before the amount ("Pay $120.00"). */
+    payLabel: word(30, "Pay"),
   }).default({}),
 });
 export type InvoiceLayout = z.infer<typeof layoutSchema>;
@@ -305,3 +318,31 @@ export function unknownLayoutTags(l: InvoiceLayout): string[] {
 
 /** The custom-field details a layout shows, by field id. */
 export const layoutFieldIds = (l: InvoiceLayout) => l.header.details.filter((d) => d.show && isFieldKey(d.key)).map((d) => d.key.slice(3));
+
+/**
+ * The words the invoice page customers open (from a link or the portal) shows, from the published layout: the same
+ * title, labels, columns and totals rows as the PDF, and its buttons. Rows switched off in the layout are left off
+ * the page too.
+ */
+export function invoicePageWords(l: InvoiceLayout) {
+  const detail = (k: DetailKey) => l.header.details.find((d) => d.key === k);
+  const col = (k: ColumnKey) => l.table.columns.find((c) => c.key === k);
+  const tot = (k: TotalKey) => l.totals.rows.find((t) => t.key === k);
+  const label = (x: { label: string } | undefined, std: string) => x?.label || std;
+  const title = l.header.title.trim() ? l.header.title.trim()[0].toUpperCase() + l.header.title.trim().slice(1).toLowerCase() : "Invoice";
+  return {
+    title,
+    customer: label(detail("customerNumber"), "Customer #").replace(/\s*#\s*$/, "") || "Customer",
+    customerNumber: label(detail("customerNumber"), "Customer #"),
+    date: label(detail("date"), "Date"),
+    po: label(detail("po"), "PO #"),
+    service: { show: l.serviceAddress.show, label: l.serviceAddress.label || "Service address" },
+    description: label(col("description"), "Description"),
+    amount: label(col("amount"), "Amount"),
+    totals: Object.fromEntries(TOTAL_KEYS.map((k) => [k, { show: tot(k)?.show !== false, label: label(tot(k), TOTAL_LABELS[k]) }])) as Record<TotalKey, { show: boolean; label: string }>,
+    notes: { show: l.notes.show, label: l.notes.label, align: l.notes.align },
+    pdf: { show: l.web.pdfButton, label: l.web.pdfLabel || "Download PDF" },
+    pay: l.web.payLabel || "Pay",
+  };
+}
+export type InvoicePageWords = ReturnType<typeof invoicePageWords>;

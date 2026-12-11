@@ -2,9 +2,10 @@ import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest 
 import { randomInt } from "node:crypto";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { NOTIFY_BEFORE, PORTAL_CODE_MINUTES, PORTAL_MESSAGES_A_DAY, PORTAL_MESSAGE_TOPICS, PORTAL_REQUESTS_A_DAY, PORTAL_REQUEST_PHOTOS, PORTAL_TEXT_CODES_A_DAY, WEBSITE_SERVICES, autopayWording, customerName, normalizePhone, formatAddress, formatPhone, invoiceBalance, isAutopayPreference, isInactive, isOverdue, portalMessageSchema, portalMessageSubject, portalRequestSchema, portalRequestStateWords, propertyAccessSchema, signInCodeText, textOffersWording, textServiceWording, textingChoices, toE164, websiteKindWords } from "@crewdesk/shared";
+import { NOTIFY_BEFORE, PORTAL_CODE_MINUTES, PORTAL_MESSAGES_A_DAY, PORTAL_MESSAGE_TOPICS, PORTAL_REQUESTS_A_DAY, PORTAL_REQUEST_PHOTOS, PORTAL_TEXT_CODES_A_DAY, WEBSITE_SERVICES, autopayWording, customerName, normalizePhone, formatAddress, formatPhone, invoiceBalance, invoicePageWords, isAutopayPreference, isInactive, isOverdue, portalMessageSchema, portalMessageSubject, portalRequestSchema, portalRequestStateWords, propertyAccessSchema, signInCodeText, textOffersWording, textServiceWording, textingChoices, toE164, websiteKindWords } from "@crewdesk/shared";
 import { db } from "../db";
 import { billingSettings } from "../lib/invoices";
+import { invoiceLayoutFor } from "../lib/invoiceLayouts";
 import { companies, creditApplications, customerContacts, customerCredits, customerNotes, customerPaymentMethods, customerTexts, customers, employees, estimates, invoiceLines, invoicePayments, invoices, paymentRefunds, portalCodes, prepayments, properties, propertyAssignments, websiteRequests } from "../db/schema";
 import { billToOf, finishSetup, makeDefault, methodView, offeredMethods, offeredView, removeMethod, setAutopay, setPropertyPayment, startSetup } from "../lib/paymentMethods";
 import { authenticate, requireRole, WEB_CLIENT_HEADER, type AuthUser } from "../lib/auth";
@@ -184,7 +185,8 @@ async function companyInfo(companyId: string) {
   return {
     company: { id: c.id, name: c.name, phone: c.phone, email: c.email, website: c.website, hasLogo: !!c.logoKey, isTest: !!c.testOfCompanyId, canText: !!c.texting },
     // autopayWording: the words a customer agrees to for automatic payments, shown wherever they can turn them on.
-    payments: stripe ? { enabled: true, publishableKey: stripe.publishableKey, testMode: stripe.mode === "test", autopayWording: autopayWording(c.name) } : { enabled: false as const },
+    // payWord: the pay buttons' word, from the invoice layout ("Pay $120.00").
+    payments: stripe ? { enabled: true, publishableKey: stripe.publishableKey, testMode: stripe.mode === "test", autopayWording: autopayWording(c.name), payWord: (await invoiceLayoutFor(companyId)).web.payLabel || "Pay" } : { enabled: false as const },
     // Offers by text: asked in the portal only when texting is connected, the company holds offers to customers who
     // agreed to them, and the office turned the question on. Otherwise offers go to everyone and nothing is asked.
     // A sign-in code by text, beside the one by email, when the office turned that on.
@@ -220,6 +222,8 @@ async function invoiceDetail(companyId: string, inv: typeof invoices.$inferSelec
     refunds: refunds.map((r) => ({ id: r.id, paymentId: r.paymentId, amountCents: r.amountCents, refundedOn: r.refundedOn, status: r.status })),
     // Cards and bank accounts on file they can pay this one with (label only).
     savedMethods: inv.status === "void" || inv.status === "paid" ? [] : (await offeredMethods(companyId, [inv])).map(offeredView),
+    // The page's labels, rows and buttons, from the invoice layout (as the PDF has them).
+    words: invoicePageWords(await invoiceLayoutFor(companyId)),
   };
 }
 

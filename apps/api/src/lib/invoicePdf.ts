@@ -275,7 +275,8 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
   const sections: Record<string, () => (() => void) | null> = {
     lines: () => () => {
       if (lay.serviceAddress.show && inv.serviceAddress) {
-        pen.text([lay.serviceAddress.label, inv.serviceAddress].filter(Boolean).join(": "), L, ty, { size: z(9), color: MUTED }); ty += z(16);
+        const sa = lay.serviceAddress.align;
+        pen.text([lay.serviceAddress.label, inv.serviceAddress].filter(Boolean).join(": "), sa === "center" ? (L + R) / 2 : sa === "right" ? R : L, ty, { size: z(9), color: MUTED, center: sa === "center", right: sa === "right" }); ty += z(16);
       }
       header();
       const step = z(12);
@@ -329,7 +330,8 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
       let ny = beside ? totalsTop : end + 6, moved = false;
       const noteLine = (t: string, o: { bold?: boolean } = {}) => {
         if (ny >= limit - 10) { nextPage(); ny = ty; moved = true; }
-        pen.text(t, L, ny, { size: z(9), bold: o.bold }); ny += z(11);
+        const na = lay.notes.align;
+        pen.text(t, na === "center" ? L + noteWidth / 2 : na === "right" ? L + noteWidth : L, ny, { size: z(9), bold: o.bold, center: na === "center", right: na === "right" }); ny += z(11);
       };
       if (lay.notes.label) noteLine(lay.notes.label, { bold: true });
       for (const n of notes) noteLine(n);
@@ -418,11 +420,11 @@ export async function addInvoicePages(doc: PDFDocument, c: PdfCompany, inv: PdfI
   const sx = W / 2 + 20;
   let ry = st + 26;
   const row = (label: string, v: string, strong = false) => { sp.text(label, sx, ry, { size: 9, color: MUTED }); sp.text(v, R, ry, { size: strong ? 12 : 10, bold: strong, right: true }); ry += strong ? 18 : 14; };
-  row("Customer", inv.customerName);
-  row("Customer #", String(inv.customerNumber));
-  row(inv.number == null && inv.reference ? inv.reference.label : "Invoice #", inv.number != null ? String(inv.number) : inv.reference?.value ?? "Draft");
-  row("Due date", usDate(inv.dueDate));
-  row("Amount due", formatMoney(toPay), true);
+  row(lay.stub.customerLabel || "Customer", inv.customerName);
+  row(lay.stub.customerNoLabel || "Customer #", String(inv.customerNumber));
+  row(inv.number == null && inv.reference ? inv.reference.label : lay.stub.invoiceNoLabel || "Invoice #", inv.number != null ? String(inv.number) : inv.reference?.value ?? "Draft");
+  row(lay.stub.dueLabel || "Due date", usDate(inv.dueDate));
+  row(lay.stub.amountLabel || "Amount due", formatMoney(toPay), true);
   if (lay.stub.enclosed) {
     sp.text(lay.stub.enclosedLabel, sx, ry + 6, { size: 9, color: MUTED });
     sp.line(sx + 85, ry + 18, R);

@@ -222,7 +222,7 @@ describe("Pay links and payments", () => {
     expect(view.status).toBe(200);
     expect(view.body.invoice).toMatchObject({ balanceCents: 8500, customer: { name: "Pat Payer" } });
     // With the words a customer agrees to for automatic payments (shown beside "save this card").
-    expect(view.body.payments).toEqual({ enabled: true, publishableKey: "pk_test_abcdefghij", testMode: true, autopayWording: expect.stringMatching(/^I authorize Portal Co to charge the payment method I have on file automatically/) });
+    expect(view.body.payments).toEqual({ enabled: true, publishableKey: "pk_test_abcdefghij", testMode: true, autopayWording: expect.stringMatching(/^I authorize Portal Co to charge the payment method I have on file automatically/), payWord: "Pay" });
     expect((await call("GET", `/pay/${token}/pdf`, null)).headers["content-type"]).toBe("application/pdf");
     const start = await call("POST", `/pay/${token}/pay`, null);
     expect(start.status).toBe(200);

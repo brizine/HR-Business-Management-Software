@@ -1688,7 +1688,16 @@ the left.
   layout you have now.
 - **What can't move:** your address at the top left and the customer's address under it stay where a **#10
   double-window envelope** shows them, and the tear-off stub stays at the bottom of the first page (you set how
-  tall it is, to match your paper's perforation). Everything else is yours to change.
+  tall it is, to match your paper's perforation). These parts have a **pin** on their tile: they can't be dragged,
+  but their words and settings can still be changed. Everything else is yours to change.
+- **Lining text up:** the **Service Address**, **Notes**, **Footer**, **Bottom Footer** and text blocks each have
+  **Align** (left, center, right); the PDF and the page follow.
+- **The stub's right-hand column:** under the Payment Stub's **Right-hand Column**, rename "Customer", "Customer #",
+  "Invoice #", "Due date" and "Amount due".
+- **The invoice page online:** the page customers open from an invoice's link or the portal now uses this layout's
+  title, labels, column names and totals rows (rows switched off are left off it too, and the notes keep their
+  heading and alignment). On the **Settings** tab, under **The Invoice Page Online**, switch off or rename its
+  **Download PDF** button and change the **Pay button**'s word ("Pay $120.00").
 - **Draft, then Publish:** nothing reaches an invoice until you click **Publish**. Until then your work is kept as a
   draft (it's saved as you go, so you can leave and come back). **Discard changes** goes back to what invoices print
   in now. **Start from** opens Crewdesk's own layout (keeping your footer and payable-to name) or any layout you've

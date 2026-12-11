@@ -59,6 +59,8 @@ const PARTS: { key: Fixed; label: string; icon: string; help: string; locked?: b
 ];
 const TEXT_ICON = "M5 5h14M12 5v15M9 20h6";
 const LOCK = "M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4";
+/** A pin: a part that stays in place (it can't be dragged), though everything in it can still be changed. */
+const PIN = "M12 17v5M9 3h6l-1 6 3 3H7l3-3z";
 const ICON = {
   content: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", order: "M3 5h18v5H3zM3 14h18v5H3z", settings: "M4 4h16v16H4zM7 8h10M7 12h10M7 16h6",
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6", copy: "M8 8h11v12H8zM5 16V4h10",
@@ -168,7 +170,7 @@ function PagePart({ id, sel, pick, label, locked, style, className, children }: 
   return (
     <div data-part={id} className={`ib-part${on ? " on" : ""}${className ? ` ${className}` : ""}`} style={style} onClick={(e) => { e.stopPropagation(); pick(id); }}>
       {children}
-      <span className="ib-tag">{locked && <Glyph d={LOCK} size={10} />} {label}</span>
+      <span className="ib-tag" title={locked ? "Stays in place for the envelope window or the fold; its words and settings can still be changed" : undefined}>{locked && <Glyph d={PIN} size={10} />} {label}</span>
     </div>
   );
 }
@@ -285,7 +287,7 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
     lines: () => (
       <>
         {l.serviceAddress.show && inv.serviceAddress
-          ? <PagePart id="service" {...P} label="Service Address" style={{ position: "relative", height: u(z(16)) }}><div style={text(z(9), { color: MUTED })}>{[l.serviceAddress.label, inv.serviceAddress].filter(Boolean).join(": ")}</div></PagePart>
+          ? <PagePart id="service" {...P} label="Service Address" style={{ position: "relative", height: u(z(16)) }}><div style={{ ...text(z(9), { color: MUTED }), textAlign: l.serviceAddress.align }}>{[l.serviceAddress.label, inv.serviceAddress].filter(Boolean).join(": ")}</div></PagePart>
           : ghost("Service address (off)")}
         <PagePart id="lines" {...P} label="Lines" style={{ position: "relative" }}>
           <table className="ib-table" style={{ width: `calc(100% + ${u(8)}px)`, margin: `0 ${-u(4)}px` }}>
@@ -327,7 +329,7 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
         </PagePart>
       );
       const notes = notesOn ? (
-        <PagePart id="notes" {...P} label="Notes" style={{ position: "relative", ...(beside ? { paddingTop: u(6) } : { marginTop: u(6) }) }}>
+        <PagePart id="notes" {...P} label="Notes" style={{ position: "relative", textAlign: l.notes.align, ...(beside ? { paddingTop: u(6) } : { marginTop: u(6) }) }}>
           {l.notes.label && <div style={{ ...text(z(9), { bold: true }), lineHeight: `${u(z(11))}px` }}>{l.notes.label}</div>}
           <div style={{ ...text(z(9)), whiteSpace: "pre-wrap", lineHeight: `${u(z(11))}px` }}>{inv.notes}</div>
         </PagePart>
@@ -486,10 +488,10 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
             })()}
           </div>
           <div style={{ position: "absolute", left: u(W / 2 + 20 - (L - 10)), right: u(10), top: u(26) }}>
-            {([["Customer", inv.customerName], ["Customer #", String(inv.customerNumber)], ["Invoice #", inv.number != null ? String(inv.number) : "Draft"], ["Due date", usDate(inv.dueDate)]] as const).map(([label, v]) => (
+            {([[l.stub.customerLabel || "Customer", inv.customerName], [l.stub.customerNoLabel || "Customer #", String(inv.customerNumber)], [l.stub.invoiceNoLabel || "Invoice #", inv.number != null ? String(inv.number) : "Draft"], [l.stub.dueLabel || "Due date", usDate(inv.dueDate)]] as const).map(([label, v]) => (
               <div key={label} style={{ display: "flex", justifyContent: "space-between", height: u(14) }}><span style={text(9, { color: MUTED })}>{label}</span><span style={text(10)}>{v}</span></div>
             ))}
-            <div style={{ display: "flex", justifyContent: "space-between", height: u(18) }}><span style={text(9, { color: MUTED })}>Amount due</span><span style={text(12, { bold: true })}>{formatMoney(toPay)}</span></div>
+            <div style={{ display: "flex", justifyContent: "space-between", height: u(18) }}><span style={text(9, { color: MUTED })}>{l.stub.amountLabel || "Amount due"}</span><span style={text(12, { bold: true })}>{formatMoney(toPay)}</span></div>
             {l.stub.enclosed && <div style={{ display: "flex", alignItems: "flex-end", gap: u(8), marginTop: u(6) }}><span style={text(9, { color: MUTED })}>{l.stub.enclosedLabel}</span><span style={{ flex: 1, borderBottom: `${u(0.7)}px solid ${RULE}`, height: u(12) }} /></div>}
           </div>
         </PagePart>
@@ -764,6 +766,7 @@ export function InvoiceBuilder() {
         <>
           <Toggle label="Show the service address" checked={l.serviceAddress.show} onChange={(show) => apply({ ...l, serviceAddress: { ...l.serviceAddress, show } })} />
           {l.serviceAddress.show && <Words label="Called" max={40} value={l.serviceAddress.label} onChange={(label) => typed({ ...l, serviceAddress: { ...l.serviceAddress, label } })} hint="Blank: just the address." />}
+          {l.serviceAddress.show && <Align label="Align" value={l.serviceAddress.align} onChange={(align) => apply({ ...l, serviceAddress: { ...l.serviceAddress, align } })} />}
         </>
       );
       case "lines": return (
@@ -838,6 +841,7 @@ export function InvoiceBuilder() {
           {l.notes.show && <>
             <Words label="Heading" max={40} value={l.notes.label} placeholder="None" onChange={(label) => typed({ ...l, notes: { ...l.notes, label } })} hint="Optional: a word or two above the notes." />
             <Pick label="Notes sit" value={l.notes.place} options={NOTE_PLACES} labels={NOTE_PLACE_LABELS} onChange={(place) => apply({ ...l, notes: { ...l.notes, place } })} />
+            <Align label="Align" value={l.notes.align} onChange={(align) => apply({ ...l, notes: { ...l.notes, align } })} />
           </>}
           <Note>Invoices with no notes typed leave this out.</Note>
         </>
@@ -879,6 +883,12 @@ export function InvoiceBuilder() {
               {st.payOnline && st.qr && <Words label="Beside it" max={60} value={st.qrLabel} onChange={(qrLabel) => setStub({ qrLabel }, false)} />}
               <Toggle label="A line to write the amount on" checked={st.enclosed} onChange={(enclosed) => setStub({ enclosed })} />
               {st.enclosed && <Words label="Called" max={40} value={st.enclosedLabel} onChange={(enclosedLabel) => setStub({ enclosedLabel }, false)} />}
+              <Section>RIGHT-HAND COLUMN</Section>
+              <Words label="Customer" max={30} value={st.customerLabel} onChange={(customerLabel) => setStub({ customerLabel }, false)} />
+              <Words label="Customer number" max={30} value={st.customerNoLabel} onChange={(customerNoLabel) => setStub({ customerNoLabel }, false)} />
+              <Words label="Invoice number" max={30} value={st.invoiceNoLabel} onChange={(invoiceNoLabel) => setStub({ invoiceNoLabel }, false)} />
+              <Words label="Due date" max={30} value={st.dueLabel} onChange={(dueLabel) => setStub({ dueLabel }, false)} />
+              <Words label="Amount due" max={30} value={st.amountLabel} onChange={(amountLabel) => setStub({ amountLabel }, false)} />
             </> : <>
               <Note>Without it, the lines can use the whole first page.</Note>
               <div className="eb-field col"><button type="button" className="eb-primary" onClick={() => pick("pageFooter")}>Put a Bottom Footer in its place…</button></div>
@@ -994,7 +1004,7 @@ export function InvoiceBuilder() {
                   {PARTS.map((x) => (
                     <button key={x.key} type="button" className={`eb-tile kit ib-tile${on[x.key] ? "" : " off"}`} onClick={() => pick(x.key)} title={`${x.help} Click to change it.`}>
                       <Glyph d={x.icon} /><span>{x.label.toUpperCase()}</span>
-                      {!on[x.key] ? <i className="ib-badge">OFF</i> : x.locked && <i className="ib-badge" title="Stays put for the envelope"><Glyph d={LOCK} size={11} /></i>}
+                      {!on[x.key] ? <i className="ib-badge">OFF</i> : x.locked && <i className="ib-badge" title="Can't be moved (it stays where the envelope or fold needs it), but its words and settings can be changed"><Glyph d={PIN} size={11} /></i>}
                     </button>
                   ))}
                   <div className="eb-tiles-head">YOUR OWN</div>
@@ -1006,9 +1016,9 @@ export function InvoiceBuilder() {
               ) : tab === "order" ? (
                 <div className="eb-rows ib-order">
                   <p className="eb-note">The invoice from top to bottom. Drag the middle parts into order here or on the page; the top and the stub stay where the envelope and the fold need them.</p>
-                  <button type="button" className="eb-savedtile locked" onClick={() => pick("top")}><Glyph d={LOCK} size={14} /><span className="eb-savedname"><strong>Top of the page and the addresses</strong><small>Logo, your address, title, details, customer&apos;s address</small></span></button>
+                  <button type="button" className="eb-savedtile locked" onClick={() => pick("top")}><Glyph d={PIN} size={14} /><span className="eb-savedname"><strong>Top of the page and the addresses</strong><small>Logo, your address, title, details, customer&apos;s address</small></span></button>
                   <OrderList l={l} onOrder={(order) => apply({ ...l, order })} pick={(x) => pick(x as Part)} on={on} />
-                  <button type="button" className="eb-savedtile locked" onClick={() => pick(l.stub.show ? "stub" : "pageFooter")}><Glyph d={LOCK} size={14} /><span className="eb-savedname"><strong>{l.stub.show ? "Payment stub" : on.pageFooter ? "Bottom footer" : "The bottom of the page"}</strong><small>{l.stub.show ? "The bottom third of the first page" : on.pageFooter ? (l.pageFooter.pages === "every" ? "Pinned to the bottom of every page" : "Pinned to the bottom of the first page") : "Nothing pinned here"}</small></span></button>
+                  <button type="button" className="eb-savedtile locked" onClick={() => pick(l.stub.show ? "stub" : "pageFooter")}><Glyph d={PIN} size={14} /><span className="eb-savedname"><strong>{l.stub.show ? "Payment stub" : on.pageFooter ? "Bottom footer" : "The bottom of the page"}</strong><small>{l.stub.show ? "The bottom third of the first page" : on.pageFooter ? (l.pageFooter.pages === "every" ? "Pinned to the bottom of every page" : "Pinned to the bottom of the first page") : "Nothing pinned here"}</small></span></button>
                   {l.blocks.length < MAX_TEXT_BLOCKS && <button type="button" className="eb-primary" onClick={() => addText()}>Add a text block</button>}
                 </div>
               ) : (
@@ -1020,6 +1030,11 @@ export function InvoiceBuilder() {
                   <Pick label="Typeface" value={l.page.font} options={LAYOUT_FONTS} labels={LAYOUT_FONT_LABELS} onChange={(font) => apply({ ...l, page: { ...l.page, font } })} />
                   <Pick label="Text size" value={l.page.size} options={LAYOUT_SIZES} labels={LAYOUT_SIZE_LABELS} onChange={(size) => apply({ ...l, page: { ...l.page, size } })} />
                   <Note>The same layout is used for emailed invoices, the ones you print to mail, and the copies customers download.</Note>
+                  <Section>THE INVOICE PAGE ONLINE</Section>
+                  <Note>The page customers open from an invoice&apos;s link or the portal uses this layout&apos;s title, labels, columns and totals rows (rows switched off here are left off it too).</Note>
+                  <Toggle label="Download PDF button" checked={l.web.pdfButton} onChange={(pdfButton) => apply({ ...l, web: { ...l.web, pdfButton } })} />
+                  {l.web.pdfButton && <Words label="Called" max={40} value={l.web.pdfLabel} onChange={(pdfLabel) => typed({ ...l, web: { ...l.web, pdfLabel } })} />}
+                  <Words label="Pay button" max={30} value={l.web.payLabel} onChange={(payLabel) => typed({ ...l, web: { ...l.web, payLabel } })} hint={`Before the amount: "${l.web.payLabel || "Pay"} $120.00".`} />
                 </>
               )}
             </div>
