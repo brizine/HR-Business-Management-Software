@@ -3796,3 +3796,10 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
   .notif-matrix .notif-kind { background: color-mix(in srgb, var(--primary) 4%, transparent); }
   .notif-matrix .notif-kind > td { background: none; }
 }
+
+/* The layout builder: a box whose words were just clicked on the page lights up for a moment. */
+@keyframes eb-flash { from { background: color-mix(in srgb, #3b82f6 18%, #fff); } to { background: transparent; } }
+.eb-field.eb-flash { animation: eb-flash 1.6s ease-out; }
+/* Words in an estimate block can be clicked to change them. */
+.eb-doc [data-word] { cursor: text; pointer-events: auto; }
+.eb-doc [data-word]:hover { outline: 1px dashed color-mix(in srgb, #3b82f6 60%, transparent); outline-offset: 2px; }

@@ -35,7 +35,12 @@ const s = (v: unknown, d = "") => (typeof v === "string" ? v : d);
 
 export type Field =
   | { t: "section"; label: string }
-  | { t: "font" | "weight" | "color" | "toggle" | "text" | "url" | "align3" | "align4" | "lineheight" | "hide" | "html" | "image"; k: string; label: string; hint?: string; /** A text box with a merge-tag picker. */ tags?: boolean }
+  | {
+    t: "font" | "weight" | "color" | "toggle" | "text" | "url" | "align3" | "align4" | "lineheight" | "hide" | "html" | "image"; k: string; label: string; hint?: string;
+    /** A text box with a merge-tag picker. */ tags?: boolean;
+    /** A text box's words when it's left blank (shown greyed in it). */ placeholder?: string;
+    /** A switch's setting until it's first changed. */ def?: boolean;
+  }
   /** Words with formatting (bold, colors, links, merge tags), typed in the panel with the text toolbar. `single`: one line. */
   | { t: "rich"; k: string; label: string; hint?: string; single?: boolean; placeholder?: string }
   | { t: "num"; k: string; label: string; min: number; max: number; step?: number; unit?: string; when?: (p: Props) => boolean }
@@ -200,17 +205,17 @@ function Fields({ fields, p, set, block, setBlock }: { fields: Field[]; p: Props
         if (f.t === "weight") return <div key={i} className="eb-field"><span>{f.label}</span><select aria-label={f.label} value={s(p[f.k], "400")} onChange={(e) => set({ [f.k]: e.target.value })}><option value="400">Regular</option><option value="700">Bold</option></select></div>;
         if (f.t === "lineheight") return <div key={i} className="eb-field"><span>{f.label}</span><select aria-label={f.label} value={String(n(p[f.k], 1.2))} onChange={(e) => set({ [f.k]: Number(e.target.value) })}>{[1, 1.2, 1.5, 1.8, 2, 2.5, 3].map((v) => <option key={v} value={v}>{v}</option>)}</select></div>;
         if (f.t === "color") return <div key={i} className="eb-field"><span>{f.label}</span><ColorInput label={f.label} value={s(p[f.k], "transparent")} onChange={(v) => set({ [f.k]: v })} /></div>;
-        if (f.t === "toggle") return <label key={i} className="eb-field"><span>{f.label}</span><input type="checkbox" className="eb-toggle" checked={p[f.k] !== false && p[f.k] !== undefined ? !!p[f.k] : false} onChange={(e) => set({ [f.k]: e.target.checked })} /></label>;
+        if (f.t === "toggle") return <label key={i} className="eb-field"><span>{f.label}</span><input type="checkbox" className="eb-toggle" checked={typeof p[f.k] === "boolean" ? !!p[f.k] : p[f.k] === undefined ? !!f.def : !!p[f.k]} onChange={(e) => set({ [f.k]: e.target.checked })} /></label>;
         if (f.t === "text") return (
           <div key={i} className="eb-field col">
-            <label className="eb-addon"><span>{f.label}</span><input type="text" aria-label={f.label} value={s(p[f.k])} onChange={(e) => set({ [f.k]: e.target.value })} /></label>
+            <label className="eb-addon"><span>{f.label}</span><input type="text" aria-label={f.label} data-word={f.k} value={s(p[f.k])} placeholder={f.placeholder} onChange={(e) => set({ [f.k]: e.target.value })} /></label>
             {f.tags && <select className="eb-tagpick" aria-label={`Put a merge tag in ${f.label}`} value="" onChange={(e) => { if (e.target.value) set({ [f.k]: `${s(p[f.k])}${s(p[f.k]) && !s(p[f.k]).endsWith(" ") ? " " : ""}{{${e.target.value}}}` }); }}>
               <option value="">Merge tags…</option>{[...TEMPLATE_TAGS, ...fieldTags].map((t) => <option key={t.tag} value={t.tag}>{t.tag.replace(/_/g, " ")}</option>)}
             </select>}
             {f.hint && <small>{f.hint}</small>}
           </div>
         );
-        if (f.t === "rich") return <RichField key={`${i}-${f.k}`} label={f.label} hint={f.hint} single={f.single} placeholder={f.placeholder} value={s(p[f.k])} onChange={(v) => set({ [f.k]: v })} />;
+        if (f.t === "rich") return <RichField key={`${i}-${f.k}`} word={f.k} label={f.label} hint={f.hint} single={f.single} placeholder={f.placeholder} value={s(p[f.k])} onChange={(v) => set({ [f.k]: v })} />;
         if (f.t === "url") return <div key={i} className="eb-field col"><label className="eb-addon"><span>{f.label}</span><input type="text" aria-label={f.label} value={s(p[f.k])} placeholder={kitSays?.linkPlaceholder ?? "https://  or a tag like {{ESTIMATE_LINK}}"} onChange={(e) => set({ [f.k]: e.target.value })} /></label>{f.hint && <small>{f.hint}</small>}</div>;
         if (f.t === "html") return <div key={i} className="eb-field col"><textarea aria-label={f.label} className="eb-code" rows={9} spellCheck={false} value={s(p[f.k])} onChange={(e) => set({ [f.k]: e.target.value })} />{f.hint && <small><strong>{f.hint.split(".")[0]}.</strong>{f.hint.slice(f.hint.indexOf(".") + 1)}</small>}</div>;
         if (f.t === "image") return <ImageField key={i} label={f.label} value={s(p[f.k])} onChange={(v) => set({ [f.k]: v })} />;
@@ -292,6 +297,21 @@ function CellsField({ block, setBlock }: { block: Block; setBlock: (b: Block) =>
 
 /* ───────────── Words typed right on the email ───────────── */
 
+/** Brings a word's box in the settings panel into view and puts the cursor in it (after its words were clicked on the page). */
+function focusWord(word: string) {
+  const host = document.querySelector<HTMLElement>(`.eb-panel [data-word="${word.replace(/[^\w-]/g, "")}"]`);
+  if (!host) return;
+  const box = host.matches("input, textarea, [contenteditable]") ? host : host.querySelector<HTMLElement>("input, textarea, [contenteditable]");
+  const field = host.closest<HTMLElement>(".eb-field") ?? host;
+  field.scrollIntoView({ block: "center", behavior: "smooth" });
+  box?.focus({ preventScroll: true });
+  // The words in it are selected, so typing replaces them.
+  if (box instanceof HTMLInputElement || box instanceof HTMLTextAreaElement) box.select();
+  else if (box) { const r = document.createRange(); r.selectNodeContents(box); const sel = window.getSelection(); sel?.removeAllRanges(); sel?.addRange(r); }
+  field.classList.add("eb-flash");
+  setTimeout(() => field.classList.remove("eb-flash"), 1600);
+}
+
 function Editable({ html, tag, style, className, onCommit, singleLine }: { html: string; tag: string; style?: CSSProperties; className?: string; onCommit: (html: string) => void; singleLine?: boolean }) {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => { const el = ref.current; if (el && el.innerHTML !== html && document.activeElement !== el) el.innerHTML = html; }, [html]);
@@ -355,10 +375,10 @@ function TextBar() {
 }
 
 /** Words with formatting typed in the side panel, with the same toolbar as words typed on the page. */
-function RichField({ label, hint, value, onChange, single, placeholder }: { label: string; hint?: string; value: string; onChange: (html: string) => void; single?: boolean; placeholder?: string }) {
+function RichField({ word, label, hint, value, onChange, single, placeholder }: { word?: string; label: string; hint?: string; value: string; onChange: (html: string) => void; single?: boolean; placeholder?: string }) {
   const [focus, setFocus] = useState(false);
   return (
-    <div className="eb-field col eb-rich" onFocus={() => setFocus(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocus(false); }}>
+    <div className="eb-field col eb-rich" data-word={word} onFocus={() => setFocus(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocus(false); }}>
       <span>{label}</span>
       {focus && <TextBar />}
       <Editable tag="div" className={`eb-rich-box${value ? "" : " empty"}`} html={value} singleLine={single} onCommit={onChange} style={{}} />
@@ -569,7 +589,16 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
     };
     const dim = (mobile && p.hideOn === "mobile") || (!mobile && p.hideOn === "desktop");
     return (
-      <div key={b.id} data-block={b.id} data-type={b.type} className={`eb-block${on ? " on" : ""}${dim ? " dim" : ""}`} onClick={(e) => { e.stopPropagation(); setSel({ kind: "block", id: b.id }); setTab("content"); }}>
+      <div key={b.id} data-block={b.id} data-type={b.type} className={`eb-block${on ? " on" : ""}${dim ? " dim" : ""}`}
+        onClick={(e) => { e.stopPropagation(); setSel({ kind: "block", id: b.id }); setTab("content"); }}
+        // Words in the kit's own blocks: a click opens their box in the panel (and never presses a button in the sample).
+        onClickCapture={isDoc ? (e) => {
+          const word = (e.target as HTMLElement).closest?.("[data-word]")?.getAttribute("data-word");
+          if (!word) return;
+          e.stopPropagation(); e.preventDefault();
+          setSel({ kind: "block", id: b.id }); setTab("content");
+          setTimeout(() => focusWord(word), 60);
+        } : undefined}>
         {isDoc ? <div className="eb-doc" style={{ padding: pad }}>{kit?.render(b, value, colWidth - n(p.padLeft, 0) - n(p.padRight, 0))}</div>
           : isText
           ? <div style={{ padding: pad }} onFocus={() => { setTyping(true); setSel({ kind: "block", id: b.id }); }} onBlur={() => setTyping(false)}>

@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  EMAIL_FONTS, SAMPLE_TEMPLATE_VARS, bundleDiscountLabel, depositCents, designAccent, estimateDiscountLabel, estimateTotals, fillTags, formatMoney, formatTaxRate, isDocBlock, prepayDiscountCents, standardEstimateDesign, visitsText,
+  EMAIL_FONTS, ESTIMATE_WORD_KEYS, SAMPLE_TEMPLATE_VARS, blockAlign, estimateWord, bundleDiscountLabel, depositCents, designAccent, estimateDiscountLabel, estimateTotals, fillTags, formatMoney, formatTaxRate, isDocBlock, prepayDiscountCents, standardEstimateDesign, visitsText,
   type Block, type DepositRule, type EmailDesign, type Props,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -45,9 +45,9 @@ const colr = (v: unknown, d: string) => (typeof v === "string" && /^(#[0-9a-f]{3
 /** Whether formatted words have anything to read in them. */
 const hasWords = (html: unknown) => s(html).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim() !== "";
 /** Formatted words from a block's settings (cleaned and filled in by the server; the layout editor's own on its sample). */
-const Rich = ({ html, as = "span", style, className }: { html: string; as?: "span" | "h1" | "h2" | "p" | "strong"; style?: CSSProperties; className?: string }) => {
+const Rich = ({ html, as = "span", style, className, word }: { html: string; as?: "span" | "h1" | "h2" | "p" | "strong"; style?: CSSProperties; className?: string; word?: string }) => {
   const Tag = as;
-  return <Tag className={className} style={style} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <Tag className={className} style={style} data-word={word} dangerouslySetInnerHTML={{ __html: html }} />;
 };
 const padOf = (p: Props) => `${n(p.padTop, 0)}px ${n(p.padRight, 0)}px ${n(p.padBottom, 0)}px ${n(p.padLeft, 0)}px`;
 const fontOf = (name: unknown) => EMAIL_FONTS.find(([x]) => x === name)?.[1] ?? EMAIL_FONTS[0][1];
@@ -115,21 +115,23 @@ export function useEstimate(data: EstimateData, o: { token: string; via: "email"
 /** One of the estimate's own blocks, live. */
 export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
   const p = b.p;
-  const head = (text: unknown) => (hasWords(text) ? <Rich as="h2" className="est-doc-h" style={{ color: colr(p.headingColor, "#1d2230"), fontSize: n(p.headingSize, 18) }} html={s(text)} /> : null);
+  const w = (k: string, std: string) => estimateWord(p, k, std);
+  const textAlign = blockAlign(p);
+  const head = (text: unknown) => (hasWords(text) ? <Rich as="h2" className="est-doc-h" word="heading" style={{ color: colr(p.headingColor, "#1d2230"), fontSize: n(p.headingSize, 18), textAlign }} html={s(text)} /> : null);
   const { e, live, t, offer } = c;
   switch (b.type) {
     case "est_header": {
-      const facts = [on(p.dates) ? `${longDate(e.issueDate)}${e.validUntil ? ` · good until ${longDate(e.validUntil)}` : ""}` : "", on(p.address) ? e.serviceAddress ?? "" : ""].filter(Boolean).join(" · ");
+      const facts = [on(p.dates) ? `${longDate(e.issueDate)}${e.validUntil ? ` · ${w("goodUntil", "good until")} ${longDate(e.validUntil)}` : ""}` : "", on(p.address) ? e.serviceAddress ?? "" : ""].filter(Boolean).join(" · ");
       const showAmount = s(p.amount, "total") === "total" && !(offer && live);
       const align = s(p.align, "left") as CSSProperties["textAlign"];
       return (
         <div className="est-hdr">
           <div className="est-hdr-row" style={{ textAlign: align, flexDirection: align === "center" ? "column" : "row", alignItems: align === "center" ? "center" : "flex-start" }}>
             <div>
-              {on(p.number) && <div className="est-hdr-label" style={{ color: colr(p.color, "#667085") }}>Estimate {e.number} for {e.customer.name}</div>}
+              {on(p.number) && <div className="est-hdr-label" data-word="numberLine" style={{ color: colr(p.color, "#667085") }}>{w("numberLine", `Estimate ${e.number} for ${e.customer.name}`)}</div>}
               {hasWords(p.title)
-                ? <Rich as="h1" className="est-hdr-title" style={{ color: colr(p.titleColor, "#1d2230"), fontSize: n(p.titleSize, 26) }} html={s(p.title)} />
-                : <h1 className="est-hdr-title" style={{ color: colr(p.titleColor, "#1d2230"), fontSize: n(p.titleSize, 26) }}>{e.title || `Estimate ${e.number}`}</h1>}
+                ? <Rich as="h1" className="est-hdr-title" word="title" style={{ color: colr(p.titleColor, "#1d2230"), fontSize: n(p.titleSize, 26) }} html={s(p.title)} />
+                : <h1 className="est-hdr-title" data-word="title" style={{ color: colr(p.titleColor, "#1d2230"), fontSize: n(p.titleSize, 26) }}>{e.title || `Estimate ${e.number}`}</h1>}
               {facts && <div style={{ color: colr(p.color, "#667085") }}>{facts}</div>}
             </div>
             {showAmount && <div className="pt-amount est-hdr-amount">{formatMoney(c.prepaid ? c.prepaid.cents : t.totalCents)}</div>}
@@ -143,10 +145,10 @@ export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
       const fg = colr(p.color, "") || "var(--pt-accent)";
       const bg = colr(p.bg, "") || "color-mix(in srgb, var(--pt-accent) 12%, transparent)";
       return (
-        <div className="est-pt-offer" style={{ background: bg, color: fg, borderRadius: n(p.radius, 10) }}>
-          <div>{hasWords(p.heading) ? <Rich as="strong" html={s(p.heading)} /> : <strong>{`Prepay by ${offer.deadline ? longDate(offer.deadline) : "the deadline"} and save ${offer.savings}${offer.kind === "percent" ? ", add-ons included" : ""}.`}</strong>}</div>
-          {c.data.payments.enabled && <div className="est-pt-offer-row"><span>Prepay now</span><strong>{formatMoney(c.prepayCents)}</strong></div>}
-          <div className="est-pt-offer-row"><span>Pay as we go</span><strong>{formatMoney(t.totalCents)}</strong></div>
+        <div className="est-pt-offer" style={{ background: bg, color: fg, borderRadius: n(p.radius, 10), textAlign }}>
+          <div data-word="heading">{hasWords(p.heading) ? <Rich as="strong" html={s(p.heading)} /> : <strong>{`Prepay by ${offer.deadline ? longDate(offer.deadline) : "the deadline"} and save ${offer.savings}${offer.kind === "percent" ? ", add-ons included" : ""}.`}</strong>}</div>
+          {c.data.payments.enabled && <div className="est-pt-offer-row"><span data-word="prepayRow">{w("prepayRow", "Prepay now")}</span><strong>{formatMoney(c.prepayCents)}</strong></div>}
+          <div className="est-pt-offer-row"><span data-word="paygRow">{w("paygRow", "Pay as we go")}</span><strong>{formatMoney(t.totalCents)}</strong></div>
         </div>
       );
     }
@@ -157,23 +159,26 @@ export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
       return (
         <>
           {head(p.heading)}
-          {add && live && hasWords(p.sub) && <Rich as="p" className="pt-muted" style={{ margin: "-4px 0 8px" }} html={s(p.sub)} />}
-          <LineList lines={lines} c={c} opts={{ roundPrices: on(p.roundPrices), seasonTotal: on(p.seasonTotal), lineDetails: on(p.lineDetails), roundTiming: on(p.roundTiming) }} />
+          {add && live && hasWords(p.sub) && <Rich as="p" className="pt-muted" word="sub" style={{ margin: "-4px 0 8px", textAlign }} html={s(p.sub)} />}
+          <LineList lines={lines} c={c} opts={{
+            roundPrices: on(p.roundPrices), seasonTotal: on(p.seasonTotal), lineDetails: on(p.lineDetails), roundTiming: on(p.roundTiming),
+            words: { season: w("seasonText", "for the season"), perApp: w("perAppText", "per application"), recommended: w("recommendedText", "Recommended"), optional: w("optionalText", "optional") },
+          }} />
         </>
       );
     }
     case "est_totals":
       return (
         <>
-          <dl className="pt-facts est-pt-totals">
-            {on(p.subtotal) && <><dt>Subtotal</dt><dd>{formatMoney(t.subtotalCents)}</dd></>}
+          <dl className="pt-facts est-pt-totals" style={totalsBox(p)}>
+            {on(p.subtotal) && <><dt data-word="subtotalLabel">{w("subtotalLabel", "Subtotal")}</dt><dd>{formatMoney(t.subtotalCents)}</dd></>}
             {t.ownDiscountCents > 0 && <><dt>{estimateDiscountLabel({ percent: e.discountPercent })}</dt><dd>-{formatMoney(t.ownDiscountCents)}</dd></>}
             {t.bundleCents > 0 && t.bundle && <><dt data-bundle-row>{bundleDiscountLabel(t.bundle)}</dt><dd>-{formatMoney(t.bundleCents)}</dd></>}
             {(c.taxed || t.taxCents > 0) && <><dt>{c.data.taxName || "Sales tax"}</dt><dd>{formatMoney(t.taxCents)}</dd></>}
-            <dt><strong>Total</strong></dt><dd><strong>{formatMoney(t.totalCents)}</strong></dd>
-            {offer && !c.prepaid && live && <><dt>Prepay discount ({offer.savings})</dt><dd>-{formatMoney(c.prepayOff)}</dd><dt><strong>If you prepay</strong></dt><dd><strong>{formatMoney(c.prepayCents)}</strong></dd></>}
-            {c.prepaid && <><dt>Prepay discount ({offer!.savings})</dt><dd>-{formatMoney(t.totalCents - c.prepaid.cents)}</dd><dt><strong>{c.prepaid.status === "clearing" ? "Prepaid (clearing)" : "Prepaid"}</strong></dt><dd><strong>{formatMoney(c.prepaid.cents)}</strong></dd></>}
-            {!offer && c.depNow > 0 && <><dt>{c.dep!.status === "paid" ? "Deposit paid" : c.dep!.status === "clearing" ? "Deposit (clearing)" : "Deposit to accept"}</dt><dd>{formatMoney(c.depNow)}</dd></>}
+            <dt data-word="totalLabel"><strong>{w("totalLabel", "Total")}</strong></dt><dd><strong>{formatMoney(t.totalCents)}</strong></dd>
+            {offer && !c.prepaid && live && <><dt data-word="prepayDiscountLabel">{w("prepayDiscountLabel", "Prepay discount")} ({offer.savings})</dt><dd>-{formatMoney(c.prepayOff)}</dd><dt data-word="ifPrepayLabel"><strong>{w("ifPrepayLabel", "If you prepay")}</strong></dt><dd><strong>{formatMoney(c.prepayCents)}</strong></dd></>}
+            {c.prepaid && <><dt>{w("prepayDiscountLabel", "Prepay discount")} ({offer!.savings})</dt><dd>-{formatMoney(t.totalCents - c.prepaid.cents)}</dd><dt><strong>{w("prepaidLabel", "Prepaid")}{c.prepaid.status === "clearing" ? " (clearing)" : ""}</strong></dt><dd><strong>{formatMoney(c.prepaid.cents)}</strong></dd></>}
+            {!offer && c.depNow > 0 && <><dt>{c.dep!.status === "paid" ? "Deposit paid" : c.dep!.status === "clearing" ? "Deposit (clearing)" : w("depositLabel", "Deposit to accept")}</dt><dd>{formatMoney(c.depNow)}</dd></>}
           </dl>
           {live && t.bundle && !t.bundle.applies && t.bundle.more > 0 && <p className="pt-muted small" data-bundle-nudge><strong>Add {t.bundle.more} more service{t.bundle.more === 1 ? "" : "s"} and save {Number(t.bundle.percent.toFixed(2))}% on everything.</strong></p>}
           {!offer && live && c.depNow > 0 && <p className="pt-muted small">{c.payDeposit ? `A ${formatMoney(c.depNow)} deposit is paid when you accept. It goes toward your invoices for this work.` : `A ${formatMoney(c.depNow)} deposit is due before we start. We'll contact you about it after you accept.`}</p>}
@@ -182,7 +187,7 @@ export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
     case "est_notes": case "est_terms": {
       const text = b.type === "est_notes" ? e.customerNotes : e.terms;
       if (!text) return c.preview ? <p className="est-doc-placeholder">{b.type === "est_notes" ? "The estimate's notes show here." : "The estimate's terms show here."}</p> : null;
-      return <>{head(p.heading)}<p style={{ whiteSpace: "pre-wrap", color: colr(p.color, "#1d2230"), margin: 0 }}>{text}</p></>;
+      return <>{head(p.heading)}<p style={{ whiteSpace: "pre-wrap", color: colr(p.color, "#1d2230"), margin: 0, textAlign }}>{text}</p></>;
     }
     case "est_accept":
       return <Accept c={c} p={p} />;
@@ -190,6 +195,12 @@ export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
       return null;
   }
 }
+
+/** Where the totals sit: across the block (standard), or a narrower box to the left, middle or right. */
+const totalsBox = (p: Props): CSSProperties => {
+  const a = s(p.align, "full");
+  return a === "left" ? { maxWidth: 360, marginRight: "auto" } : a === "center" ? { maxWidth: 360, marginLeft: "auto", marginRight: "auto" } : a === "right" ? { maxWidth: 360, marginLeft: "auto" } : {};
+};
 
 /** How it was answered (accepted, prepaid, declined, ended), under the header. */
 function Notes({ c }: { c: Ctx }) {
@@ -212,9 +223,12 @@ function Notes({ c }: { c: Ctx }) {
  * Lines (the program, or the add-ons): each package under its name, ticked whole when it's an add-on; services one
  * by one. The block says whether each round's price, the season total and the small detail line show.
  */
-function LineList({ lines, c, opts }: { lines: EstimateLine[]; c: Ctx; opts: { roundPrices: boolean; seasonTotal: boolean; lineDetails: boolean; roundTiming: boolean } }) {
+type ListWords = { season: string; perApp: string; recommended: string; optional: string };
+const STD_LIST_WORDS: ListWords = { season: "for the season", perApp: "per application", recommended: "Recommended", optional: "optional" };
+function LineList({ lines, c, opts }: { lines: EstimateLine[]; c: Ctx; opts: { roundPrices: boolean; seasonTotal: boolean; lineDetails: boolean; roundTiming: boolean; words?: ListWords } }) {
   const { e, live, chosen, toggle } = c;
-  const rec = <span className="pt-pill ok" style={{ marginLeft: 6 }}>Recommended</span>;
+  const words = opts.words ?? STD_LIST_WORDS;
+  const rec = <span className="pt-pill ok" data-word="recommendedText" style={{ marginLeft: 6 }}>{words.recommended}</span>;
   return (
     <ul className="pt-list" style={{ marginTop: 4 }}>
       {lines.map((l, k) => {
@@ -232,12 +246,12 @@ function LineList({ lines, c, opts }: { lines: EstimateLine[]; c: Ctx; opts: { r
                   {live && l.optional ? (
                     <label className="pt-check" style={{ marginTop: 0 }}>
                       <input type="checkbox" checked={pkgIn} onChange={(ev) => toggle(pkgIds, ev.target.checked)} />
-                      <span><strong>{pkg.name}</strong>{l.recommended && rec} <span className="pt-muted">(optional)</span></span>
+                      <span><strong>{pkg.name}</strong>{l.recommended && rec} <span className="pt-muted">({words.optional})</span></span>
                     </label>
-                  ) : <><strong>{pkg.name}</strong>{l.recommended && rec}{l.optional && <span className="pt-muted"> (optional{pkgIn ? "" : ", not included"})</span>}</>}
+                  ) : <><strong>{pkg.name}</strong>{l.recommended && rec}{l.optional && <span className="pt-muted"> ({words.optional}{pkgIn ? "" : ", not included"})</span>}</>}
                   <span className="pt-muted block">{pkg.rounds} application{pkg.rounds === 1 ? "" : "s"}{opts.roundPrices ? ", priced per application below" : ""}</span>
                 </span>
-                {(opts.seasonTotal || !opts.roundPrices) && <span className="pt-right"><strong>{formatMoney(pkg.totalCents)}</strong><span className="pt-muted block">for the season</span></span>}
+                {(opts.seasonTotal || !opts.roundPrices) && <span className="pt-right"><strong>{formatMoney(pkg.totalCents)}</strong><span className="pt-muted block" data-word="seasonText">{words.season}</span></span>}
               </li>
             )}
             <li className={`pt-row static est-pt-line${inNow ? "" : " out"}${l.packageId ? " in-pkg" : ""}`}>
@@ -245,12 +259,12 @@ function LineList({ lines, c, opts }: { lines: EstimateLine[]; c: Ctx; opts: { r
                 {live && l.optional && !l.packageId ? (
                   <label className="pt-check" style={{ marginTop: 0 }}>
                     <input type="checkbox" checked={chosen.has(l.id)} onChange={(ev) => toggle([l.id], ev.target.checked)} />
-                    <span><strong>{l.description}</strong>{l.recommended && rec} <span className="pt-muted">(optional)</span></span>
+                    <span><strong>{l.description}</strong>{l.recommended && rec} <span className="pt-muted">({words.optional})</span></span>
                   </label>
-                ) : <><strong>{l.description}</strong>{opts.roundTiming && l.timing && <span className="pt-muted" data-round-timing>, {l.timing}</span>}{!l.packageId && l.recommended && rec}{l.optional && !l.packageId && <span className="pt-muted"> (optional{inNow ? "" : ", not included"})</span>}</>}
+                ) : <><strong>{l.description}</strong>{opts.roundTiming && l.timing && <span className="pt-muted" data-round-timing>, {l.timing}</span>}{!l.packageId && l.recommended && rec}{l.optional && !l.packageId && <span className="pt-muted"> ({words.optional}{inNow ? "" : ", not included"})</span>}</>}
                 {opts.lineDetails && !(l.packageId && l.quantity === 1 && l.visits <= 1 && !l.taxRate && !l.address) && <span className="pt-muted block">{l.visits > 1 ? `${l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)} each visit · ` : ""}${visitsText(l)}` : l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)}` : formatMoney(l.unitPriceCents)}{l.taxRate ? ` · tax ${formatTaxRate(l.taxRate)}` : ""}{l.address ? ` · ${l.address}` : ""}</span>}
               </span>
-              {(!l.packageId || opts.roundPrices) && <span className="pt-right"><strong>{formatMoney(l.amountCents)}</strong>{l.packageId && <span className="pt-muted block">per application</span>}</span>}
+              {(!l.packageId || opts.roundPrices) && <span className="pt-right"><strong>{formatMoney(l.amountCents)}</strong>{l.packageId && <span className="pt-muted block" data-word="perAppText">{words.perApp}</span>}</span>}
             </li>
           </Fragment>
         );
@@ -266,31 +280,37 @@ function LineList({ lines, c, opts }: { lines: EstimateLine[]; c: Ctx; opts: { r
 function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
   const { e, live, offer, data, mode, setMode, name, setName, comment, setComment, busy, formError, respond, t, co } = c;
   if (!live) return null;
-  const word = (k: string, d: string) => s(p[k]).trim() || d;
+  const word = (k: string, d: string) => estimateWord(p, k, d);
   const lines = (k: string, d: ReactNode) => (hasWords(p[k]) ? <Rich html={s(p[k])} /> : d);
+  const textAlign = blockAlign(p);
+  const row: CSSProperties = { flexWrap: "wrap", justifyContent: textAlign === "center" ? "center" : textAlign === "right" ? "flex-end" : "flex-start" };
+  // Which of the other buttons show (Accept, or Pre Pay, always does; Pay As We Go always does when there's no paying online).
+  const showChanges = on(p.showChanges), showDecline = on(p.showDecline), showPayg = on(p.showPayg) || !data.payments.enabled;
+
   const radius = n(p.radius, 8);
   const bg = colr(p.bg, ""), fg = colr(p.color, "");
   const primary: CSSProperties = { borderRadius: radius, ...(bg && bg !== "transparent" ? { background: bg, borderColor: bg, color: fg || (/^#[0-9a-f]{6}$/i.test(bg) ? inkOn(bg) : undefined) } : fg ? { color: fg } : {}) };
   const other: CSSProperties = { borderRadius: radius, background: colr(p.otherBg, "#ffffff"), color: colr(p.otherColor, "#1d2230") };
-  const nameField = <label className="pt-field">Your name<input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus={!c.preview} /></label>;
-  const noteField = <label className="pt-field">Anything we should know? (optional)<textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>;
+  const back = <button type="button" className="pt-btn" style={other} onClick={() => setMode(null)}>{word("backText", "Back")}</button>;
+  const nameField = <label className="pt-field">{word("nameLabel", "Your name")}<input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus={!c.preview} /></label>;
+  const noteField = <label className="pt-field">{word("noteLabel", "Anything we should know? (optional)")}<textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>;
   const what = e.title ? `"${e.title}"` : `estimate ${e.number}`;
   // The prepay choice: its own words, else Accept's if they were changed, else "Pre Pay".
   const accepted = s(p.acceptText).trim();
   const prepayWord = s(p.prepayText).trim() || (accepted && accepted !== "Accept" ? accepted : "Pre Pay");
   if (offer) return (
-    <div className="est-accept pt-pay">
+    <div className="est-accept pt-pay" style={{ textAlign }}>
       {mode === null && (
         <>
           {on(p.choices) && (
             <ul className="pt-list prepay-choices">
-              {data.payments.enabled && <li className="pt-row static"><span><strong>{prepayWord}</strong><span className="pt-muted block">{lines("acceptSub", `Prepay now and save ${formatMoney(c.prepayOff)}.`)}</span></span><span className="pt-right"><strong>{formatMoney(c.prepayCents)}</strong></span></li>}
-              <li className="pt-row static"><span><strong>{word("paygText", "Pay As We Go")}</strong><span className="pt-muted block">{lines("paygSub", "Billed as each service is done.")}</span></span><span className="pt-right"><strong>{formatMoney(t.totalCents)}</strong></span></li>
+              {data.payments.enabled && <li className="pt-row static"><span><strong data-word="prepayText">{prepayWord}</strong><span className="pt-muted block" data-word="acceptSub">{lines("acceptSub", `Prepay now and save ${formatMoney(c.prepayOff)}.`)}</span></span><span className="pt-right"><strong>{formatMoney(c.prepayCents)}</strong></span></li>}
+              {showPayg && <li className="pt-row static"><span><strong data-word="paygText">{word("paygText", "Pay As We Go")}</strong><span className="pt-muted block" data-word="paygSub">{lines("paygSub", "Billed as each service is done.")}</span></span><span className="pt-right"><strong>{formatMoney(t.totalCents)}</strong></span></li>}
             </ul>
           )}
-          <div className="pt-actions" style={{ flexWrap: "wrap" }}>
-            {data.payments.enabled && <button className="pt-btn primary big" style={primary} onClick={() => setMode("accept")}>{prepayWord}</button>}
-            <button className={`pt-btn big${data.payments.enabled ? "" : " primary"}`} style={data.payments.enabled ? other : primary} onClick={() => setMode("payg")}>{word("paygText", "Pay As We Go")}</button>
+          <div className="pt-actions" style={row}>
+            {data.payments.enabled && <button className="pt-btn primary big" style={primary} data-word="prepayText" onClick={() => setMode("accept")}>{prepayWord}</button>}
+            {showPayg && <button className={`pt-btn big${data.payments.enabled ? "" : " primary"}`} style={data.payments.enabled ? other : primary} data-word="paygText" onClick={() => setMode("payg")}>{word("paygText", "Pay As We Go")}</button>}
           </div>
           {!data.payments.enabled && <p className="pt-muted small">To prepay and save {offer.savings}, call or email us.</p>}
         </>
@@ -302,19 +322,19 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
           {nameField}{noteField}
           {!name.trim() && <p className="pt-muted small">Type your name to continue to the payment.</p>}
           {c.preview && name.trim() && <p className="pt-muted small">(A preview: the card or bank form would show here.)</p>}
-          <div className="pt-actions"><button type="button" className="pt-btn" style={other} onClick={() => setMode(null)}>Back</button></div>
+          <div className="pt-actions" style={row}>{back}</div>
         </div>
       )}
       {mode === "payg" && (
         <form onSubmit={(ev) => { ev.preventDefault(); respond("accept"); }}>
-          <h2 className="pt-h2">Pay As We Go</h2>
+          <h2 className="pt-h2">{word("paygText", "Pay As We Go")}</h2>
           <p className="pt-muted">Type your name to accept {what} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}, billed as each service is done.</p>
           {nameField}{noteField}
-          <div className="pt-actions"><button className="pt-btn primary" style={primary} disabled={busy || !name.trim()}>{busy ? "Saving…" : "Accept"}</button><button type="button" className="pt-btn" style={other} onClick={() => setMode(null)}>Back</button></div>
+          <div className="pt-actions" style={row}><button className="pt-btn primary" style={primary} disabled={busy || !name.trim()}>{busy ? "Saving…" : word("paygText", "Pay As We Go")}</button>{back}</div>
         </form>
       )}
       {formError && <p className="pt-note bad" role="alert">{formError}</p>}
-      {hasWords(p.note) ? <Rich as="p" className="pt-muted small est-rich-note" style={{ marginBottom: 0 }} html={s(p.note)} /> : <p className="pt-muted small" style={{ marginBottom: 0 }}>Your service renews automatically each year. To make changes or cancel, please {co.phone ? <>call us at <a className="pt-link" href={`tel:${co.phone}`}>{co.phone}</a></> : "call"}{co.email ? <> or email <a className="pt-link" href={`mailto:${co.email}`}>{co.email}</a></> : " or email us"}.</p>}
+      {hasWords(p.note) ? <Rich as="p" className="pt-muted small est-rich-note" word="note" style={{ marginBottom: 0 }} html={s(p.note)} /> : <p className="pt-muted small" data-word="note" style={{ marginBottom: 0 }}>Your service renews automatically each year. To make changes or cancel, please {co.phone ? <>call us at <a className="pt-link" href={`tel:${co.phone}`}>{co.phone}</a></> : "call"}{co.email ? <> or email <a className="pt-link" href={`mailto:${co.email}`}>{co.email}</a></> : " or email us"}.</p>}
       {!c.preview && c.canPrepay && mode === "accept" && name.trim() && (
         <StripePay payable dueCents={c.prepayCents} payments={data.payments}
           start={() => api<any>(`/public/estimates/${c.token}/prepay${c.q}`, { body: { name, comment: comment || undefined, selectedLineIds: [...c.chosen] } })}
@@ -324,36 +344,36 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
     </div>
   );
   return (
-    <div className="est-accept pt-pay">
+    <div className="est-accept pt-pay" style={{ textAlign }}>
       {mode === null && (
-        <div className="pt-actions" style={{ flexWrap: "wrap" }}>
-          <button className="pt-btn primary big" style={primary} onClick={() => setMode("accept")}>{word("acceptText", "Accept")}</button>
-          <button className="pt-btn" style={other} onClick={() => setMode("changes")}>{word("changesText", "Ask for changes")}</button>
-          <button className="pt-btn" style={other} onClick={() => setMode("decline")}>{word("declineText", "Decline")}</button>
+        <div className="pt-actions" style={row}>
+          <button className="pt-btn primary big" style={primary} data-word="acceptText" onClick={() => setMode("accept")}>{word("acceptText", "Accept")}</button>
+          {showChanges && <button className="pt-btn" style={other} data-word="changesText" onClick={() => setMode("changes")}>{word("changesText", "Ask for changes")}</button>}
+          {showDecline && <button className="pt-btn" style={other} data-word="declineText" onClick={() => setMode("decline")}>{word("declineText", "Decline")}</button>}
         </div>
       )}
       {mode === "accept" && c.payDeposit && (
         <div>
-          <h2 className="pt-h2">Accept the Estimate</h2>
+          <h2 className="pt-h2">{word("acceptHeading", "Accept the Estimate")}</h2>
           <p className="pt-muted">Type your name to accept {what} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}, then pay the {formatMoney(c.depNow)} deposit. It&apos;s accepted once the deposit goes through.</p>
           {nameField}{noteField}
           {!name.trim() && <p className="pt-muted small">Type your name to continue to the payment.</p>}
-          <div className="pt-actions"><button type="button" className="pt-btn" style={other} onClick={() => setMode(null)}>Back</button></div>
+          <div className="pt-actions" style={row}>{back}</div>
         </div>
       )}
       {mode === "accept" && !c.payDeposit && (
         <form onSubmit={(ev) => { ev.preventDefault(); respond("accept"); }}>
-          <h2 className="pt-h2">Accept the Estimate</h2>
+          <h2 className="pt-h2">{word("acceptHeading", "Accept the Estimate")}</h2>
           <p className="pt-muted">Type your name to accept {what} for {formatMoney(t.totalCents)}{e.terms ? " and its terms" : ""}.</p>
           {nameField}{noteField}
-          <div className="pt-actions"><button className="pt-btn primary" style={primary} disabled={busy || !name.trim()}>{busy ? "Saving…" : word("acceptText", "Accept")}</button><button type="button" className="pt-btn" style={other} onClick={() => setMode(null)}>Back</button></div>
+          <div className="pt-actions" style={row}><button className="pt-btn primary" style={primary} disabled={busy || !name.trim()}>{busy ? "Saving…" : word("acceptText", "Accept")}</button>{back}</div>
         </form>
       )}
       {(mode === "decline" || mode === "changes") && (
         <form onSubmit={(ev) => { ev.preventDefault(); respond(mode); }}>
-          <h2 className="pt-h2">{mode === "changes" ? "Ask for Changes" : "Decline the Estimate"}</h2>
-          <label className="pt-field">{mode === "changes" ? "What would you like changed?" : "Mind telling us why? (optional)"}<textarea rows={3} required={mode === "changes"} value={comment} onChange={(ev) => setComment(ev.target.value)} autoFocus /></label>
-          <div className="pt-actions"><button className="pt-btn primary" style={primary} disabled={busy}>{busy ? "Sending…" : mode === "changes" ? "Send" : word("declineText", "Decline")}</button><button type="button" className="pt-btn" style={other} onClick={() => setMode(null)}>Back</button></div>
+          <h2 className="pt-h2">{mode === "changes" ? word("changesHeading", "Ask for Changes") : word("declineHeading", "Decline the Estimate")}</h2>
+          <label className="pt-field">{mode === "changes" ? word("changesPrompt", "What would you like changed?") : word("declinePrompt", "Mind telling us why? (optional)")}<textarea rows={3} required={mode === "changes"} value={comment} onChange={(ev) => setComment(ev.target.value)} autoFocus /></label>
+          <div className="pt-actions" style={row}><button className="pt-btn primary" style={primary} disabled={busy}>{busy ? "Sending…" : mode === "changes" ? word("sendText", "Send") : word("declineText", "Decline")}</button>{back}</div>
         </form>
       )}
       {formError && <p className="pt-note bad" role="alert">{formError}</p>}
@@ -478,7 +498,7 @@ export function sampleEstimateData(company: PortalCompany, offer: boolean): Esti
   };
 }
 /** The block's words with their merge tags filled in from the sample estimate, as a customer would see them. */
-const SAMPLE_WORDS = ["title", "heading", "sub", "acceptSub", "paygSub", "note", "acceptText", "prepayText", "paygText", "changesText", "declineText"];
+const SAMPLE_WORDS = ["title", "heading", "sub", "acceptSub", "paygSub", "note", "acceptText", "prepayText", "paygText", "changesText", "declineText", ...ESTIMATE_WORD_KEYS];
 function sampleWords(b: Block, data: EstimateData): Block {
   const e = data.estimate;
   const vars = {
@@ -487,7 +507,8 @@ function sampleWords(b: Block, data: EstimateData): Block {
     ESTIMATE_TOTAL: formatMoney(e.totalCents), ESTIMATE_VALID_UNTIL: e.validUntil ? longDate(e.validUntil) : "", PREPAY_SAVINGS: e.prepay?.savings ?? "5%",
   };
   const p = { ...b.p };
-  for (const k of SAMPLE_WORDS) if (typeof p[k] === "string" && (p[k] as string).includes("{{")) p[k] = fillTags(p[k] as string, vars, { html: !k.endsWith("Text") });
+  const rich = new Set(["title", "heading", "sub", "acceptSub", "paygSub", "note"]);
+  for (const k of SAMPLE_WORDS) if (typeof p[k] === "string" && (p[k] as string).includes("{{")) p[k] = fillTags(p[k] as string, vars, { html: rich.has(k) });
   return { ...b, p };
 }
 

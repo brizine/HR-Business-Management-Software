@@ -1,5 +1,5 @@
 import { PDFDocument, rgb, type PDFPage, type RGB } from "pdf-lib";
-import { bundleDiscountLabel, designAccent, estimateDiscountLabel, formatMoney, formatTaxRate, standardEstimateDesign, type Block, type BundleDiscount, type EmailDesign } from "@crewdesk/shared";
+import { blockAlign, bundleDiscountLabel, designAccent, estimateDiscountLabel, estimateWord, formatMoney, formatTaxRate, standardEstimateDesign, type Block, type BundleDiscount, type EmailDesign } from "@crewdesk/shared";
 import { color, drawDesign, GREY, htmlParas, INK, PAGE_H, PAGE_W, pdfText, plainChunks, roundRect, RULE, num, str, textChunks, type Chunk, type DrawCtx } from "./designPdf";
 import { companyLines, qty, usDate, type PdfCompany } from "./invoicePdf";
 import { drawQr } from "./qrPdf";
@@ -65,8 +65,13 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
   });
   return doc.save();
 
+  function capital(t: string) { return t ? t[0].toUpperCase() + t.slice(1) : t; }
+
   function estimateBlock(b: Block, width: number, ctx: DrawCtx): Chunk[] {
     const p = b.p, k = ctx.scale, fonts = ctx.fonts, fam = ctx.family;
+    // The block's words (blank: the standard ones) and how its text lines up.
+    const w = (key: string, std: string) => estimateWord(p, key, std);
+    const blockAlignment = blockAlign(p);
     const reg = fonts.get(fam), bold = fonts.get(fam, true);
     const size = 10.5;
     const text = (t: string, o: { size?: number; bold?: boolean; color?: RGB; align?: string; w?: number; lh?: number } = {}) =>
@@ -75,7 +80,7 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
     const rich = (html: string, o: { size?: number; bold?: boolean; color?: RGB; w?: number; lh?: number; align?: string } = {}) =>
       textChunks(htmlParas(html, { bold: o.bold, linkColor: accent }), { fonts, family: fam, size: o.size ?? size, color: o.color ?? INK, lineHeight: o.lh ?? 1.3, align: o.align ?? "left", width: o.w ?? width, gap: 4 });
     const hasWords = (html: unknown) => str(html).replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim() !== "";
-    const head = (t: unknown): Chunk[] => (hasWords(t) ? [...rich(str(t), { size: num(p.headingSize, 18, 10, 40) * k, bold: true, color: color(p.headingColor) ?? INK, lh: 1.25 }), { h: 4, draw: () => {} }] : []);
+    const head = (t: unknown): Chunk[] => (hasWords(t) ? [...rich(str(t), { size: num(p.headingSize, 18, 10, 40) * k, bold: true, color: color(p.headingColor) ?? INK, lh: 1.25, align: blockAlignment }), { h: 4, draw: () => {} }] : []);
     const put = (page: PDFPage, s: string, x: number, y: number, o: { size?: number; bold?: boolean; color?: RGB; right?: boolean } = {}) => {
       const f = o.bold ? bold : reg, t = pdfText(s), sz = o.size ?? size;
       page.drawText(t, { x: o.right ? x - f.widthOfTextAtSize(t, sz) : x, y: PAGE_H - y - sz, size: sz, font: f, color: o.color ?? INK });
@@ -84,9 +89,9 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
       case "est_header": {
         const out: Chunk[] = [];
         const facts: [string, string][] = [
-          ...(p.number !== false ? [["Estimate #", String(e.number)] as [string, string]] : []),
-          ...(p.dates !== false ? [["Date", usDate(e.issueDate)] as [string, string], ...(e.validUntil ? [["Good until", usDate(e.validUntil)] as [string, string]] : [])] : []),
-          ...(p.number !== false ? [["Customer #", String(e.customerNumber)] as [string, string]] : []),
+          ...(p.number !== false ? [[w("numberLabel", "Estimate #"), String(e.number)] as [string, string]] : []),
+          ...(p.dates !== false ? [[w("dateLabel", "Date"), usDate(e.issueDate)] as [string, string], ...(e.validUntil ? [[capital(w("goodUntil", "Good until")), usDate(e.validUntil)] as [string, string]] : [])] : []),
+          ...(p.number !== false ? [[w("customerNoLabel", "Customer #"), String(e.customerNumber)] as [string, string]] : []),
           ...(e.poNumber ? [["PO #", e.poNumber] as [string, string]] : []),
         ];
         // Who it's from (left) and the estimate's numbers (right).
@@ -95,7 +100,7 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
           const h = Math.max(left.length * 12 + 4, 24 + facts.length * 12);
           out.push({ h: h + 10, draw: (page, x, y) => {
             left.forEach((l, i) => put(page, l, x, y + i * 12, { size: i === 0 ? 11 : 9, bold: i === 0, color: i === left.length - 1 && (c.phone || c.email) ? GREY : INK }));
-            put(page, "ESTIMATE", x + width, y, { size: 18, bold: true, color: accent, right: true });
+            put(page, w("docTitle", "ESTIMATE"), x + width, y, { size: 18, bold: true, color: accent, right: true });
             facts.forEach(([kk, v], i) => { put(page, kk, x + width - 90, y + 26 + i * 12, { size: 9, color: GREY, right: true }); put(page, v, x + width, y + 26 + i * 12, { size: 9, right: true }); });
           } });
         } else if (facts.length) {
@@ -103,11 +108,11 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
         }
         // Who it's for.
         out.push({ h: 14 + 13 + e.billTo.length * 12 + 8, draw: (page, x, y) => {
-          put(page, "Prepared for", x, y, { size: 8.5, color: GREY });
+          put(page, w("preparedFor", "Prepared for"), x, y, { size: 8.5, color: GREY });
           put(page, e.customerName, x, y + 11, { size: 10.5, bold: true });
           e.billTo.forEach((l, i) => put(page, l, x, y + 25 + i * 12, { size: 10 }));
           if (p.amount !== "none" && !openOffer) {
-            put(page, e.prepay?.prepaidCents != null ? "Prepaid" : "Total", x + width, y, { size: 9, color: GREY, right: true });
+            put(page, e.prepay?.prepaidCents != null ? "Prepaid" : w("amountLabel", "Total"), x + width, y, { size: 9, color: GREY, right: true });
             put(page, formatMoney(e.prepay?.prepaidCents ?? e.totalCents), x + width, y + 11, { size: 15, bold: true, right: true });
           }
         } });
@@ -115,7 +120,7 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
         const titleLook = { size: num(p.titleSize, 26, 14, 48) * k, bold: true, color: color(p.titleColor) ?? INK, align, lh: 1.2 };
         if (hasWords(p.title)) out.push(...rich(str(p.title), titleLook));
         else if (e.title) out.push(...text(e.title, titleLook));
-        if (p.address !== false && e.serviceAddress) out.push(...text(`Service address: ${e.serviceAddress}`, { size: 9, color: color(p.color) ?? GREY, align }));
+        if (p.address !== false && e.serviceAddress) out.push(...text(`${w("serviceLabel", "Service address")}: ${e.serviceAddress}`, { size: 9, color: color(p.color) ?? GREY, align }));
         if (e.accepted) out.push({ h: 4, draw: () => {} }, ...text(`Accepted${e.accepted.name ? ` by ${e.accepted.name}` : ""} on ${longDay(e.accepted.at.slice(0, 10))}${e.prepay?.prepaidCents != null ? `, prepaid ${formatMoney(e.prepay.prepaidCents)}` : ""}.`, { bold: true, color: accent, align }));
         return out;
       }
@@ -123,15 +128,15 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
         if (!openOffer) return [];
         const fg = color(p.color) ?? accent;
         const bg = color(p.bg);
-        const lines = hasWords(p.heading) ? rich(str(p.heading), { bold: true, color: fg, w: width - 24, size: 11 })
-          : text(`Prepay by ${e.validUntil ? longDay(e.validUntil) : "the deadline"} and save ${e.prepay!.savings}.`, { bold: true, color: fg, w: width - 24, size: 11 });
+        const lines = hasWords(p.heading) ? rich(str(p.heading), { bold: true, color: fg, w: width - 24, size: 11, align: blockAlignment })
+          : text(`Prepay by ${e.validUntil ? longDay(e.validUntil) : "the deadline"} and save ${e.prepay!.savings}.`, { bold: true, color: fg, w: width - 24, size: 11, align: blockAlignment });
         const h = lines.reduce((s, x) => s + x.h, 0) + 44;
         return [{ h, draw: (page, x, y) => {
           roundRect(page, x, y, width, h, num(p.radius, 10, 0, 30) * k, { fill: bg ?? rgb(1, 1, 1), border: fg, borderWidth: 1 });
           let ly = y + 10;
           for (const l of lines) { l.draw(page, x + 12, ly); ly += l.h; }
-          put(page, "Prepay now", x + 12, ly + 4, { color: fg }); put(page, formatMoney(prepayCents), x + width - 12, ly + 4, { bold: true, right: true, color: fg });
-          put(page, "Pay as we go", x + 12, ly + 18, { color: fg }); put(page, formatMoney(e.totalCents), x + width - 12, ly + 18, { bold: true, right: true, color: fg });
+          put(page, w("prepayRow", "Prepay now"), x + 12, ly + 4, { color: fg }); put(page, formatMoney(prepayCents), x + width - 12, ly + 4, { bold: true, right: true, color: fg });
+          put(page, w("paygRow", "Pay as we go"), x + 12, ly + 18, { color: fg }); put(page, formatMoney(e.totalCents), x + width - 12, ly + 18, { bold: true, right: true, color: fg });
         } }];
       }
       case "est_program": case "est_addons": {
@@ -140,18 +145,19 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
         if (!lines.length) return [];
         const roundPrices = p.roundPrices !== false, seasonTotal = p.seasonTotal !== false, details = p.lineDetails !== false, timings = p.roundTiming !== false;
         const taxed = e.lines.some((l) => l.taxRate > 0);
+        const recommended = w("recommendedText", "Recommended"), optional = capital(w("optionalText", "optional"));
         const R = width;
         const COL = taxed ? { qty: R - 215, price: R - 135, tax: R - 78, amount: R } : { qty: R - 170, price: R - 85, tax: 0, amount: R };
         const out: Chunk[] = [...head(p.heading)];
-        if (add && hasWords(p.sub) && !e.accepted) out.push(...rich(str(p.sub), { size: 9, color: GREY }));
+        if (add && hasWords(p.sub) && !e.accepted) out.push(...rich(str(p.sub), { size: 9, color: GREY, align: blockAlignment }));
         out.push({ h: 17, draw: (page, x, y) => {
-          put(page, "Description", x, y, { size: 8.5, bold: true, color: GREY });
+          put(page, w("descHead", "Description"), x, y, { size: 8.5, bold: true, color: GREY });
           if (roundPrices || lines.some((l) => !l.packageId)) {
-            put(page, "Qty", x + COL.qty, y, { size: 8.5, bold: true, color: GREY, right: true });
-            put(page, "Price", x + COL.price, y, { size: 8.5, bold: true, color: GREY, right: true });
+            put(page, w("qtyHead", "Qty"), x + COL.qty, y, { size: 8.5, bold: true, color: GREY, right: true });
+            put(page, w("priceHead", "Price"), x + COL.price, y, { size: 8.5, bold: true, color: GREY, right: true });
             if (taxed) put(page, "Tax", x + COL.tax, y, { size: 8.5, bold: true, color: GREY, right: true });
           }
-          put(page, "Amount", x + COL.amount, y, { size: 8.5, bold: true, color: GREY, right: true });
+          put(page, w("amountHead", "Amount"), x + COL.amount, y, { size: 8.5, bold: true, color: GREY, right: true });
           page.drawLine({ start: { x, y: PAGE_H - y - 12 }, end: { x: x + R, y: PAGE_H - y - 12 }, thickness: 0.8, color: accent });
         } });
         lines.forEach((l, i) => {
@@ -160,13 +166,13 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
           if (l.packageId && (!prev || prev.packageId !== l.packageId)) {
             const mine = lines.filter((x) => x.packageId === l.packageId);
             const total = mine.reduce((s, x) => s + x.amountCents, 0);
-            const tag = [l.recommended ? "Recommended" : "", l.optional ? (l.included ? "Optional, included" : "Optional, not included") : ""].filter(Boolean).join(" · ");
+            const tag = [l.recommended ? recommended : "", l.optional ? (l.included ? `${optional}, included` : `${optional}, not included`) : ""].filter(Boolean).join(" · ");
             out.push({ h: 16, draw: (page, x, y) => {
               put(page, `${l.packageName ?? "Package"}: ${mine.length} application${mine.length === 1 ? "" : "s"}${tag ? ` (${tag})` : ""}`, x, y + 2, { bold: true, color: muted, size: 9.5 });
               if (seasonTotal || !roundPrices) put(page, l.included ? formatMoney(total) : `(${formatMoney(total)})`, x + COL.amount, y + 2, { bold: true, right: true, color: muted, size: 9.5 });
             } });
           }
-          const tags = l.packageId || !details ? "" : [l.recommended ? "Recommended" : "", l.optional ? (l.included ? "Optional, included" : "Optional, not included") : "", l.visits > 1 ? `${l.visits} visits` : ""].filter(Boolean).join(" · ");
+          const tags = l.packageId || !details ? "" : [l.recommended ? recommended : "", l.optional ? (l.included ? `${optional}, included` : `${optional}, not included`) : "", l.visits > 1 ? `${l.visits} visits` : ""].filter(Boolean).join(" · ");
           const indent = l.packageId ? 12 : 0;
           const desc = text(timings && l.timing ? `${l.description}, ${l.timing}` : l.description, { size: 9.5, color: muted, w: COL.qty - 40 - indent, lh: 1.25 });
           const dh = desc.reduce((s, x) => s + x.h, 0);
@@ -187,29 +193,31 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
       }
       case "est_totals": {
         const rows: [string, string, boolean][] = [];
-        if (p.subtotal !== false) rows.push(["Subtotal", formatMoney(e.subtotalCents), false]);
+        if (p.subtotal !== false) rows.push([w("subtotalLabel", "Subtotal"), formatMoney(e.subtotalCents), false]);
         // The estimate's own discount, then the bundle discount: each on its own row.
         const own = e.ownDiscountCents ?? e.discountCents;
         if (own) rows.push([estimateDiscountLabel({ percent: e.discountPercent }), `-${formatMoney(own)}`, false]);
         if (e.bundleCents && e.bundle) rows.push([bundleDiscountLabel(e.bundle), `-${formatMoney(e.bundleCents)}`, false]);
         if (e.taxCents) rows.push([e.taxName || "Sales tax", formatMoney(e.taxCents), false]);
-        rows.push(["Total", formatMoney(e.totalCents), true]);
-        if (openOffer) { rows.push([`Prepay discount (${e.prepay!.savings})`, `-${formatMoney(e.prepay!.discountCents)}`, false]); rows.push(["If you prepay", formatMoney(prepayCents), true]); }
-        if (e.prepay?.prepaidCents != null) rows.push(["Prepaid", formatMoney(e.prepay.prepaidCents), true]);
+        rows.push([w("totalLabel", "Total"), formatMoney(e.totalCents), true]);
+        if (openOffer) { rows.push([`${w("prepayDiscountLabel", "Prepay discount")} (${e.prepay!.savings})`, `-${formatMoney(e.prepay!.discountCents)}`, false]); rows.push([w("ifPrepayLabel", "If you prepay"), formatMoney(prepayCents), true]); }
+        if (e.prepay?.prepaidCents != null) rows.push([w("prepaidLabel", "Prepaid"), formatMoney(e.prepay.prepaidCents), true]);
+        // Where the totals sit: at the right (standard), or in a box at the left or middle.
+        const box = 220, at = p.align === "left" ? box : p.align === "center" ? (width + box) / 2 : width;
         const note = e.lines.some((l) => l.optional && !l.included);
         // Not yet earned: what would earn it.
         const nudge = !e.accepted && e.bundle && !e.bundle.applies && e.bundle.more > 0 ? `Take ${e.bundle.more} more service${e.bundle.more === 1 ? "" : "s"} and save ${Number(e.bundle.percent.toFixed(2))}% on everything.` : "";
         return [{ h: rows.length * 13 + 10 + (note ? 12 : 0) + (nudge ? 12 : 0), draw: (page, x, y) => {
-          if (nudge) put(page, nudge, x + width, y + 10 + rows.length * 13 + (note ? 12 : 0), { size: 8.5, color: accent, right: true, bold: true });
-          page.drawLine({ start: { x: x + width - 220, y: PAGE_H - y - 2 }, end: { x: x + width, y: PAGE_H - y - 2 }, thickness: 0.7, color: RULE });
-          rows.forEach(([kk, v, strong], i) => { put(page, kk, x + width - 90, y + 8 + i * 13, { size: 9.5, bold: strong, right: true }); put(page, v, x + width, y + 8 + i * 13, { size: 9.5, bold: strong, right: true }); });
-          if (note) put(page, "Amounts in brackets are optional and not in the total.", x + width, y + 10 + rows.length * 13, { size: 8, color: GREY, right: true });
+          if (nudge) put(page, nudge, x + at, y + 10 + rows.length * 13 + (note ? 12 : 0), { size: 8.5, color: accent, right: true, bold: true });
+          page.drawLine({ start: { x: x + at - box, y: PAGE_H - y - 2 }, end: { x: x + at, y: PAGE_H - y - 2 }, thickness: 0.7, color: RULE });
+          rows.forEach(([kk, v, strong], i) => { put(page, kk, x + at - 90, y + 8 + i * 13, { size: 9.5, bold: strong, right: true }); put(page, v, x + at, y + 8 + i * 13, { size: 9.5, bold: strong, right: true }); });
+          if (note) put(page, w("bracketNote", "Amounts in brackets are optional and not in the total."), x + at, y + 10 + rows.length * 13, { size: 8, color: GREY, right: true });
         } }];
       }
       case "est_notes": case "est_terms": {
         const body = b.type === "est_notes" ? e.customerNotes : e.terms;
         if (!body?.trim()) return [];
-        return [...head(p.heading), ...text(body, { size: 9.5, color: color(p.color) ?? (b.type === "est_terms" ? GREY : INK) })];
+        return [...head(p.heading), ...text(body, { size: 9.5, color: color(p.color) ?? (b.type === "est_terms" ? GREY : INK), align: blockAlignment })];
       }
       case "est_accept": {
         if (e.accepted) return [];
@@ -220,14 +228,14 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
           let ay = y;
           if (e.acceptUrl) {
             drawQr(page, e.acceptUrl, x - 4, ay, QR);
-            put(page, "Accept online", x + QR + 2, ay + 8, { size: 10, bold: true });
-            put(page, "Scan the code with your phone's camera, or go to:", x + QR + 2, ay + 23, { size: 9, color: GREY });
+            put(page, w("acceptOnline", "Accept online"), x + QR + 2, ay + 8, { size: 10, bold: true });
+            put(page, w("scanText", "Scan the code with your phone's camera, or go to:"), x + QR + 2, ay + 23, { size: 9, color: GREY });
             put(page, e.acceptUrl, x + QR + 2, ay + 36, { size: 9, bold: true, color: link });
             ay += QR + 8;
           }
-          put(page, "Accepted by", x, ay + 14, { size: 9, color: GREY });
+          put(page, w("acceptedBy", "Accepted by"), x, ay + 14, { size: 9, color: GREY });
           page.drawLine({ start: { x: x + 60, y: PAGE_H - ay - 24 }, end: { x: x + Math.min(300, width * 0.55), y: PAGE_H - ay - 24 }, thickness: 0.7, color: RULE });
-          put(page, "Date", x + Math.min(320, width * 0.6), ay + 14, { size: 9, color: GREY });
+          put(page, w("signDate", "Date"), x + Math.min(320, width * 0.6), ay + 14, { size: 9, color: GREY });
           page.drawLine({ start: { x: x + Math.min(345, width * 0.65), y: PAGE_H - ay - 24 }, end: { x: x + width, y: PAGE_H - ay - 24 }, thickness: 0.7, color: RULE });
         } }];
       }

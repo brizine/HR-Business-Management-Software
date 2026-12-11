@@ -1,6 +1,6 @@
 import { and, eq, inArray, or } from "drizzle-orm";
 import {
-  cleanEstimateDesign, fillTags, isDocBlock, renderDesignBlock, standardEstimateDesign, withSavedRows,
+  ESTIMATE_WORD_KEYS, cleanEstimateDesign, fillTags, isDocBlock, renderDesignBlock, standardEstimateDesign, withSavedRows,
   type Block, type EmailDesign, type TemplateVars,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -39,7 +39,7 @@ export const designOf = async (row: typeof estimateLayouts.$inferSelect) => clea
  * HTML with bold, colors and links only; one-line ones lose their paragraphs. The button words are plain.
  */
 const RICH: Record<string, boolean> = { title: true, heading: true, sub: true, acceptSub: true, paygSub: true, note: false };
-const PLAIN = ["acceptText", "prepayText", "paygText", "changesText", "declineText"] as const;
+const PLAIN = ["acceptText", "prepayText", "paygText", "changesText", "declineText", ...ESTIMATE_WORD_KEYS];
 export function cleanDocText(html: string, single: boolean) {
   const clean = cleanBlockText(html);
   return single ? clean.replace(/<\/p>\s*<p[^>]*>/g, "<br>").replace(/<\/?p[^>]*>/g, "").trim() : clean;
@@ -49,7 +49,7 @@ const docWords = (b: Block, fill: (v: string, html: boolean) => string): Block =
   p: {
     ...b.p,
     ...Object.fromEntries(Object.entries(RICH).filter(([k]) => typeof b.p[k] === "string").map(([k, single]) => [k, fill(cleanDocText(b.p[k] as string, single), true)])),
-    ...Object.fromEntries(PLAIN.filter((k) => typeof b.p[k] === "string").map((k) => [k, fill(b.p[k] as string, false)])),
+    ...Object.fromEntries(PLAIN.filter((k) => typeof b.p[k] === "string").map((k) => [k, fill((b.p[k] as string).replace(/<[^>]*>/g, "").slice(0, 300), false)])),
   },
 });
 /** A design as it's saved: every block's words cleaned (no scripts, no outside styles). */

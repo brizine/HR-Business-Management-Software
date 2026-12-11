@@ -2020,6 +2020,21 @@ one, estimates use Crewdesk's standard look.
   Buttons**. Under **Content** are the usual ones: title, paragraph, list, image, button, table, divider, spacer,
   social, video, icons, menu and text. Drag any of them onto the page, into columns from the **Rows** tab, and
   click one to change it (colors, sizes, padding, headings, which prices show, hide on desktop or mobile).
+- **Changing any words:** every estimate block has its fixed words in boxes under **Wording** (Accept Buttons also
+  has **After a Button Is Pressed** and **On the PDF**): the header's "Estimate 1001 for …" line and the PDF's
+  "ESTIMATE", "Prepared for" and number labels; the offer box's "Prepay now" and "Pay as we go"; the Program and
+  Add-ons' "for the season", "per application", "Recommended", "optional" and the PDF's column headings; the totals'
+  "Subtotal", "Total", "Prepay discount", "If you prepay", "Prepaid"; and the Accept steps' headings, boxes, Back and
+  Send, and the PDF's "Accept online" and signature lines. A box left blank shows its standard words greyed and
+  keeps them. Words can hold **Merge tags**. A box says when it's on the page only or the PDF only.
+- **Click the words on the page:** in the builder, clicking words in an estimate block (a heading, a button, "Total",
+  "Prepay now"…) opens that block's settings with the cursor in those words' box, the words selected, so typing
+  replaces them.
+- **Removing buttons:** click **Accept Buttons**; under **Buttons**, switch off **Ask for changes**, **Decline** or
+  **Pay As We Go (prepay offers)**. Accept (Pre Pay on an offer) always shows, and Pay As We Go shows anyway when
+  you don't take payments online.
+- **Lining text up:** every block has **Align** (left, center, right) for its heading, words and buttons; the totals
+  have **Where the totals sit** (across the block, or a narrower box at the left, center or right). The PDF follows.
 - **The title:** click the **Estimate Header** block and type in **Title** at the top of its settings. Left blank,
   each estimate shows its own title (from the estimate or its template, or "Estimate" and its number). Typed, every
   estimate using the layout shows those words instead; add **Merge tags** such as {{ESTIMATE_TITLE}} (the estimate's

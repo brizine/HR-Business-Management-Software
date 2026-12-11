@@ -37,12 +37,12 @@ const pad = (n: number): Props => ({ padTop: n, padRight: n, padBottom: n, padLe
 const heading = (text: string): Props => ({ heading: text, headingColor: ESTIMATE_TEXT_COLOR, headingSize: 18 });
 export const ESTIMATE_BLOCK_DEFAULTS: Record<DocBlockType, Props> = {
   est_header: { title: "", number: true, dates: true, address: true, company: true, amount: "total", titleSize: 26, titleColor: ESTIMATE_TEXT_COLOR, color: ESTIMATE_MUTED, align: "left", ...pad(10), hideOn: "" },
-  est_offer: { heading: "", bg: "", color: "", radius: 10, ...pad(10), hideOn: "" },
-  est_program: { ...heading(""), roundPrices: true, seasonTotal: true, lineDetails: true, roundTiming: true, ...pad(10), hideOn: "" },
-  est_addons: { ...heading("Add-ons"), sub: "Tick any you'd like added.", roundPrices: true, seasonTotal: true, lineDetails: true, roundTiming: true, ...pad(10), hideOn: "" },
-  est_totals: { subtotal: true, ...pad(10), hideOn: "" },
-  est_notes: { ...heading("Notes"), color: ESTIMATE_TEXT_COLOR, ...pad(10), hideOn: "" },
-  est_terms: { ...heading("Terms"), color: ESTIMATE_MUTED, ...pad(10), hideOn: "" },
+  est_offer: { heading: "", bg: "", color: "", radius: 10, align: "left", ...pad(10), hideOn: "" },
+  est_program: { ...heading(""), align: "left", roundPrices: true, seasonTotal: true, lineDetails: true, roundTiming: true, ...pad(10), hideOn: "" },
+  est_addons: { ...heading("Add-ons"), sub: "Tick any you'd like added.", align: "left", roundPrices: true, seasonTotal: true, lineDetails: true, roundTiming: true, ...pad(10), hideOn: "" },
+  est_totals: { subtotal: true, align: "full", ...pad(10), hideOn: "" },
+  est_notes: { ...heading("Notes"), color: ESTIMATE_TEXT_COLOR, align: "left", ...pad(10), hideOn: "" },
+  est_terms: { ...heading("Terms"), color: ESTIMATE_MUTED, align: "left", ...pad(10), hideOn: "" },
   /**
    * The answer buttons: their words, colors (blank: the design's accent, words in a color readable on it) and
    * corners; on a prepay offer, the two choices with their prices above them and the line underneath (blank: the
@@ -52,11 +52,89 @@ export const ESTIMATE_BLOCK_DEFAULTS: Record<DocBlockType, Props> = {
     acceptText: "Accept", paygText: "Pay As We Go", changesText: "Ask for changes", declineText: "Decline",
     // On a prepay offer, the prepay choice and its button (blank: "Pre Pay", or the Accept words if they were changed).
     prepayText: "",
-    bg: "", color: "", otherBg: "#ffffff", otherColor: "#1d2230", radius: 8,
+    // Which of the other buttons show (Accept, or Pre Pay on an offer, always does).
+    showChanges: true, showDecline: true, showPayg: true,
+    bg: "", color: "", otherBg: "#ffffff", otherColor: "#1d2230", radius: 8, align: "left",
     choices: true, acceptSub: "", paygSub: "", note: "", ...pad(10), hideOn: "",
   },
 };
 export const newEstimateBlock = (type: DocBlockType, p: Props = {}): Block => ({ id: designId(), type, p: { ...ESTIMATE_BLOCK_DEFAULTS[type], ...p } });
+
+/**
+ * The fixed words in each of the estimate's blocks, which a layout can change: on the page the customer opens, on
+ * the PDF, or both. Left blank, each keeps its standard words (`std`). Typed words can hold merge tags, filled in for
+ * each estimate. One list for the editor, the page, the PDF and the server, so they can't drift apart.
+ */
+export type EstimateWord = { k: string; label: string; std: string; on: "page" | "pdf" | "both"; group?: string };
+export const ESTIMATE_WORDS: Record<DocBlockType, EstimateWord[]> = {
+  est_header: [
+    { k: "numberLine", label: "Line above the title", std: "Estimate (number) for (customer)", on: "page" },
+    { k: "goodUntil", label: "Before the good-until date", std: "good until", on: "both" },
+    { k: "docTitle", label: "Title at the top right", std: "ESTIMATE", on: "pdf" },
+    { k: "numberLabel", label: "Estimate number", std: "Estimate #", on: "pdf" },
+    { k: "dateLabel", label: "Date", std: "Date", on: "pdf" },
+    { k: "customerNoLabel", label: "Customer number", std: "Customer #", on: "pdf" },
+    { k: "preparedFor", label: "Above the customer", std: "Prepared for", on: "pdf" },
+    { k: "amountLabel", label: "Above the amount", std: "Total", on: "pdf" },
+    { k: "serviceLabel", label: "Before the service address", std: "Service address", on: "pdf" },
+  ],
+  est_offer: [
+    { k: "prepayRow", label: "Prepay row", std: "Prepay now", on: "both" },
+    { k: "paygRow", label: "Pay as we go row", std: "Pay as we go", on: "both" },
+  ],
+  est_program: [
+    { k: "seasonText", label: "Under a package's season total", std: "for the season", on: "page" },
+    { k: "perAppText", label: "Under each application's price", std: "per application", on: "page" },
+    { k: "recommendedText", label: "Recommended tag", std: "Recommended", on: "both" },
+    { k: "descHead", label: "Description column", std: "Description", on: "pdf" },
+    { k: "qtyHead", label: "Quantity column", std: "Qty", on: "pdf" },
+    { k: "priceHead", label: "Price column", std: "Price", on: "pdf" },
+    { k: "amountHead", label: "Amount column", std: "Amount", on: "pdf" },
+  ],
+  est_addons: [
+    { k: "optionalText", label: "Optional tag", std: "optional", on: "both" },
+    { k: "seasonText", label: "Under a package's season total", std: "for the season", on: "page" },
+    { k: "perAppText", label: "Under each application's price", std: "per application", on: "page" },
+    { k: "recommendedText", label: "Recommended tag", std: "Recommended", on: "both" },
+    { k: "descHead", label: "Description column", std: "Description", on: "pdf" },
+    { k: "qtyHead", label: "Quantity column", std: "Qty", on: "pdf" },
+    { k: "priceHead", label: "Price column", std: "Price", on: "pdf" },
+    { k: "amountHead", label: "Amount column", std: "Amount", on: "pdf" },
+  ],
+  est_totals: [
+    { k: "subtotalLabel", label: "Subtotal", std: "Subtotal", on: "both" },
+    { k: "totalLabel", label: "Total", std: "Total", on: "both" },
+    { k: "prepayDiscountLabel", label: "Prepay discount", std: "Prepay discount", on: "both" },
+    { k: "ifPrepayLabel", label: "Price if they prepay", std: "If you prepay", on: "both" },
+    { k: "prepaidLabel", label: "Prepaid", std: "Prepaid", on: "both" },
+    { k: "depositLabel", label: "Deposit to accept", std: "Deposit to accept", on: "page" },
+    { k: "bracketNote", label: "Note under the totals", std: "Amounts in brackets are optional and not in the total.", on: "pdf" },
+  ],
+  est_notes: [],
+  est_terms: [],
+  est_accept: [
+    { k: "acceptHeading", label: "Heading after Accept", std: "Accept the Estimate", on: "page", group: "AFTER A BUTTON IS PRESSED" },
+    { k: "nameLabel", label: "Name box", std: "Your name", on: "page", group: "AFTER A BUTTON IS PRESSED" },
+    { k: "noteLabel", label: "Note box", std: "Anything we should know? (optional)", on: "page", group: "AFTER A BUTTON IS PRESSED" },
+    { k: "changesHeading", label: "Heading after Ask for changes", std: "Ask for Changes", on: "page", group: "AFTER A BUTTON IS PRESSED" },
+    { k: "changesPrompt", label: "What to change box", std: "What would you like changed?", on: "page", group: "AFTER A BUTTON IS PRESSED" },
+    { k: "sendText", label: "Send button", std: "Send", on: "page", group: "AFTER A BUTTON IS PRESSED" },
+    { k: "declineHeading", label: "Heading after Decline", std: "Decline the Estimate", on: "page", group: "AFTER A BUTTON IS PRESSED" },
+    { k: "declinePrompt", label: "Why box", std: "Mind telling us why? (optional)", on: "page", group: "AFTER A BUTTON IS PRESSED" },
+    { k: "backText", label: "Back button", std: "Back", on: "page", group: "AFTER A BUTTON IS PRESSED" },
+    { k: "acceptOnline", label: "Beside the QR code", std: "Accept online", on: "pdf", group: "ON THE PDF" },
+    { k: "scanText", label: "How to use the code", std: "Scan the code with your phone's camera, or go to:", on: "pdf", group: "ON THE PDF" },
+    { k: "acceptedBy", label: "Signature line", std: "Accepted by", on: "pdf", group: "ON THE PDF" },
+    { k: "signDate", label: "Date line", std: "Date", on: "pdf", group: "ON THE PDF" },
+  ],
+};
+/** Every word key a block can hold (for cleaning and filling in merge tags). */
+export const ESTIMATE_WORD_KEYS = [...new Set(Object.values(ESTIMATE_WORDS).flatMap((ws) => ws.map((w) => w.k)))];
+/** A block's word: what the layout typed, else the standard words (which can depend on the estimate). */
+export const estimateWord = (p: Props, k: string, std: string): string => (typeof p[k] === "string" && (p[k] as string).trim() ? (p[k] as string).trim() : std);
+/** Text alignment of a block: left, center or right. */
+export const blockAlign = (p: Props, d: "left" | "center" | "right" = "left"): "left" | "center" | "right" =>
+  p.align === "center" || p.align === "right" || p.align === "left" ? p.align : d;
 
 /** The page settings an estimate design starts with. `accent`: buttons, checkboxes, the offer box. */
 export const ESTIMATE_DESIGN_DEFAULTS: Props = { width: 680, align: "center", bg: "#f2f4f7", contentBg: "#ffffff", font: "Helvetica", linkColor: "#1f7a3a", accent: "#1f7a3a" };

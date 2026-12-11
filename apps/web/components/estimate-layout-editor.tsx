@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ESTIMATE_BLOCK_HELP, ESTIMATE_BLOCK_LABELS, ESTIMATE_HIDDEN_BLOCKS, brandHeaderRow, estimateStarters, newEstimateBlock,
+  ESTIMATE_BLOCK_HELP, ESTIMATE_BLOCK_LABELS, ESTIMATE_HIDDEN_BLOCKS, ESTIMATE_WORDS, brandHeaderRow, estimateStarters, newEstimateBlock,
   type DocBlockType, type EmailDesign, type SavedRow,
 } from "@crewdesk/shared";
 import { api, apiBlob } from "@/lib/api";
@@ -27,36 +27,61 @@ const PRICES: Field[] = [
   { t: "toggle", k: "lineDetails", label: "The small line under each service" },
   { t: "toggle", k: "roundTiming", label: "Roughly when each application is (months)" },
 ];
+/** A block's fixed words, from the shared list: blank keeps the standard words, shown greyed in the box. */
+const WHERE = { page: "On the page only.", pdf: "On the PDF only.", both: "" } as const;
+const words = (type: DocBlockType, title = "WORDING"): Field[] => {
+  const out: Field[] = [];
+  let group = "";
+  for (const w of ESTIMATE_WORDS[type]) {
+    const g = w.group ?? title;
+    if (g !== group) { out.push({ t: "section", label: g }); group = g; }
+    out.push({ t: "text", k: w.k, label: w.label, tags: true, placeholder: w.std, hint: WHERE[w.on] || undefined });
+  }
+  return out;
+};
+const ALIGN: Field = { t: "align3", k: "align", label: "Align" };
+
 const FIELDS: Record<DocBlockType, Field[]> = {
   est_header: [
     { t: "rich", k: "title", label: "Title", single: true, placeholder: "Each estimate's own title",
       hint: "Blank: each estimate's own title (or \"Estimate\" and its number). Typed here, every estimate with this layout shows these words; add {{ESTIMATE_TITLE}} from Merge tags to keep the estimate's own title in them. Bold, colors and merge tags are on the toolbar while you type." },
     { t: "toggle", k: "number", label: "Estimate number and customer" }, { t: "toggle", k: "dates", label: "Date and good-until date" }, { t: "toggle", k: "address", label: "Service address" },
     { t: "toggle", k: "company", label: "Your name and address (PDF)" },
-    { t: "select", k: "amount", label: "Beside the title", options: [["total", "The total"], ["none", "Nothing"]] }, { t: "align3", k: "align", label: "Align" },
-    { t: "section", label: "TEXT" }, { t: "num", k: "titleSize", label: "Title size", min: 14, max: 48 }, { t: "color", k: "titleColor", label: "Title color" }, { t: "color", k: "color", label: "Text color" }, ...PAD,
+    { t: "select", k: "amount", label: "Beside the title", options: [["total", "The total"], ["none", "Nothing"]] }, ALIGN,
+    { t: "section", label: "TEXT" }, { t: "num", k: "titleSize", label: "Title size", min: 14, max: 48 }, { t: "color", k: "titleColor", label: "Title color" }, { t: "color", k: "color", label: "Text color" },
+    ...words("est_header"), ...PAD,
   ],
   est_offer: [
     { t: "rich", k: "heading", label: "First line", single: true, placeholder: "Prepay by (the deadline) and save (the discount).", hint: "Blank: the standard line. Bold, colors and merge tags are on the toolbar while you type." },
-    { t: "color", k: "bg", label: "Background", hint: "" }, { t: "color", k: "color", label: "Text color" }, { t: "num", k: "radius", label: "Rounded corners", min: 0, max: 30 }, ...PAD,
+    ALIGN, { t: "color", k: "bg", label: "Background", hint: "" }, { t: "color", k: "color", label: "Text color" }, { t: "num", k: "radius", label: "Rounded corners", min: 0, max: 30 },
+    ...words("est_offer"), ...PAD,
   ],
-  est_program: [...HEAD, ...PRICES, ...PAD],
-  est_addons: [...HEAD, { t: "rich", k: "sub", label: "Line under the heading", single: true, placeholder: "No line" }, ...PRICES, ...PAD],
-  est_totals: [{ t: "toggle", k: "subtotal", label: "Subtotal" }, ...PAD],
-  est_notes: [...HEAD, { t: "color", k: "color", label: "Text color" }, ...PAD],
-  est_terms: [...HEAD, { t: "color", k: "color", label: "Text color" }, ...PAD],
+  est_program: [...HEAD, ALIGN, ...PRICES, ...words("est_program"), ...PAD],
+  est_addons: [...HEAD, { t: "rich", k: "sub", label: "Line under the heading", single: true, placeholder: "No line" }, ALIGN, ...PRICES, ...words("est_addons"), ...PAD],
+  est_totals: [
+    { t: "toggle", k: "subtotal", label: "Subtotal" },
+    { t: "select", k: "align", label: "Where the totals sit", options: [["full", "Across the block"], ["left", "Left"], ["center", "Center"], ["right", "Right"]] },
+    ...words("est_totals"), ...PAD,
+  ],
+  est_notes: [...HEAD, ALIGN, { t: "color", k: "color", label: "Text color" }, ...PAD],
+  est_terms: [...HEAD, ALIGN, { t: "color", k: "color", label: "Text color" }, ...PAD],
   est_accept: [
-    { t: "section", label: "BUTTON WORDS" }, { t: "text", k: "acceptText", label: "Accept", tags: true, hint: "On regular estimates." },
-    { t: "text", k: "prepayText", label: "Pre Pay", tags: true, hint: "On prepay offers: the prepay choice and its button. Blank: Pre Pay." },
-    { t: "text", k: "paygText", label: "Pay As We Go", tags: true, hint: "On prepay offers." },
-    { t: "text", k: "changesText", label: "Ask for changes", tags: true }, { t: "text", k: "declineText", label: "Decline", tags: true, hint: "Ask for changes and Decline show on regular estimates only." },
+    { t: "section", label: "BUTTONS" },
+    { t: "toggle", k: "showChanges", label: "Ask for changes button", def: true },
+    { t: "toggle", k: "showDecline", label: "Decline button", def: true },
+    { t: "toggle", k: "showPayg", label: "Pay As We Go button (prepay offers)", def: true },
+    { t: "align3", k: "align", label: "Align", hint: "" },
+    { t: "section", label: "BUTTON WORDS" }, { t: "text", k: "acceptText", label: "Accept", tags: true, placeholder: "Accept", hint: "On regular estimates." },
+    { t: "text", k: "prepayText", label: "Pre Pay", tags: true, placeholder: "Pre Pay", hint: "On prepay offers: the prepay choice and its button." },
+    { t: "text", k: "paygText", label: "Pay As We Go", tags: true, placeholder: "Pay As We Go", hint: "On prepay offers." },
+    { t: "text", k: "changesText", label: "Ask for changes", tags: true, placeholder: "Ask for changes" }, { t: "text", k: "declineText", label: "Decline", tags: true, placeholder: "Decline", hint: "Ask for changes and Decline show on regular estimates only." },
     { t: "section", label: "BUTTON COLORS" }, { t: "color", k: "bg", label: "Accept and Pre Pay button", hint: "Blank: the accent color (Settings)." }, { t: "color", k: "color", label: "Accept and Pre Pay button words" },
     { t: "color", k: "otherBg", label: "Other buttons" }, { t: "color", k: "otherColor", label: "Other buttons' words" }, { t: "num", k: "radius", label: "Rounded corners", min: 0, max: 30 },
     { t: "section", label: "ON A PREPAY OFFER" }, { t: "toggle", k: "choices", label: "Both choices with their prices, above the buttons" },
     { t: "rich", k: "acceptSub", label: "Under Pre Pay", single: true, placeholder: "Prepay now and save (the dollar saving for what they've ticked).", hint: "Blank: the standard line, with the live saving." },
     { t: "rich", k: "paygSub", label: "Under Pay As We Go", single: true, placeholder: "Billed as each service is done." },
     { t: "rich", k: "note", label: "Line under the buttons", placeholder: "Your service renews automatically each year. To make changes or cancel, please call or email us (with your phone and email).", hint: "Bold, colors, links and merge tags such as {{COMPANY_PHONE}} are on the toolbar while you type." },
-    ...PAD,
+    ...words("est_accept"), ...PAD,
   ],
 };
 const ICONS: Record<DocBlockType, string> = {

@@ -215,6 +215,36 @@ describe("estimate layouts", () => {
     await call("DELETE", `/estimate-layouts/${titled.body.id}`, "office");
   });
 
+  it("every block's words can be changed, buttons hidden and text lined up, on the page and the PDF", async () => {
+    const worded = await call("POST", "/estimate-layouts", "office", { name: "Worded", design: design({ blocks: [
+      newEstimateBlock("est_header", { preparedFor: "Made for", docTitle: "QUOTE", serviceLabel: "Where" }),
+      newEstimateBlock("est_program", { heading: "Your Program", align: "center", descHead: "Service", amountHead: "Cost" }),
+      newEstimateBlock("est_totals", { subtotalLabel: "Sum for {{CUSTOMER_FIRST_NAME}}", totalLabel: "Grand <b>total</b>", align: "left" }),
+      newEstimateBlock("est_notes", { align: "right" }),
+      newEstimateBlock("est_accept", { showChanges: false, showDecline: false, acceptOnline: "Approve online", acceptedBy: "Signed", changesHeading: "Tweak it" }),
+    ] }) });
+    expect(worded.status, JSON.stringify(worded.body)).toBe(200);
+    const blocksOf = (d: any) => d.rows.flatMap((r: any) => r.columns.flatMap((c: any) => c.blocks));
+    // Plain words lose markup when saved.
+    expect(blocksOf(worded.body.design).find((b: any) => b.type === "est_totals").p.totalLabel).toBe("Grand total");
+    const cur = (await call("GET", `/estimates/${ID.est}`, "office")).body;
+    const pick = (layoutId: string) => call("PUT", `/estimates/${ID.est}`, "office", { customerId: ID.amy, propertyId: ID.amyProp, title: cur.title, customerNotes: cur.customerNotes, lines: cur.lines, layoutId, textLayoutId: cur.textLayoutId });
+    expect((await pick(worded.body.id)).status).toBe(200);
+    const token = await tokenOf(ID.est);
+    const shown = blocksOf((await call("GET", `/public/estimates/${token}`, null)).body.design);
+    expect(shown.find((b: any) => b.type === "est_totals").p).toMatchObject({ subtotalLabel: "Sum for Amy", totalLabel: "Grand total", align: "left" });
+    expect(shown.find((b: any) => b.type === "est_accept").p).toMatchObject({ showChanges: false, showDecline: false, changesHeading: "Tweak it" });
+    expect(shown.find((b: any) => b.type === "est_program").p.align).toBe("center");
+    const words = pdfText((await call("GET", `/public/estimates/${token}/pdf`, null)).raw);
+    for (const w of ["QUOTE", "Made for", "Where: ", "Service", "Cost", "Sum for Amy", "Grand total", "Approve online", "Signed"]) expect(words, w).toContain(w);
+    for (const w of ["ESTIMATE", "Prepared for", "Subtotal", "Accept online", "Accepted by"]) expect(words, w).not.toContain(w);
+    // A layout that changes nothing keeps the standard words.
+    expect((await pick(cur.layoutId)).status).toBe(200);
+    const plain = pdfText((await call("GET", `/public/estimates/${token}/pdf`, null)).raw);
+    for (const w of ["Description", "Amount", "Accept online", "Accepted by"]) expect(plain, w).toContain(w);
+    await call("DELETE", `/estimate-layouts/${worded.body.id}`, "office");
+  });
+
   it("templates and prepay offers carry layouts to the estimates they make; a deleted layout falls back to the default", async () => {
     const tpl = await call("POST", "/estimate-templates", "office", { name: "With looks", lines: [{ description: "Aeration", unitPriceCents: 9000, optional: false }], layoutId: ID.email, textLayoutId: ID.phone });
     expect(tpl.status, JSON.stringify(tpl.body)).toBe(200);
