@@ -92,7 +92,7 @@ export async function applyLateFees(now = new Date()) {
   for (const [companyId, list] of Object.entries(added)) {
     const total = list.reduce((s, x) => s + x.cents, 0);
     notify(companyId, await staffWithRole(companyId, "manager", "customers"), {
-      category: "billing", title: `Late fees added to ${list.length} invoice${list.length === 1 ? "" : "s"} (${formatMoney(total)})`,
+      kind: "billing.late_fees", title: `Late fees added to ${list.length} invoice${list.length === 1 ? "" : "s"} (${formatMoney(total)})`,
       body: list.slice(0, 6).map((x) => `Invoice ${x.number} (${x.customer}): ${formatMoney(x.cents)}`).join("; ") + (list.length > 6 ? "; …" : ""),
       link: { screen: "invoices" },
     });
@@ -215,7 +215,7 @@ async function sendFor(companyId: string, due: (typeof customers.$inferSelect)[]
   }
   if (sent || problems.length) {
     notify(companyId, await staffWithRole(companyId, "manager", "customers"), {
-      category: "billing",
+      kind: "billing.auto_send",
       title: sent ? `Sent ${sent} invoice${sent === 1 ? "" : "s"} automatically (${formatMoney(cents)})` : "Some invoices couldn't be sent automatically",
       body: [problems.length ? `Not sent: ${problems.slice(0, 5).join("; ")}${problems.length > 5 ? "; …" : ""}` : "On their customers' auto-send schedules.",
         untexted.length ? `Sent, but the text didn't go: ${untexted.slice(0, 5).join("; ")}${untexted.length > 5 ? "; …" : ""}` : ""].filter(Boolean).join(" "),

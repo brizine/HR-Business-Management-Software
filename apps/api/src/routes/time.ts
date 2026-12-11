@@ -72,7 +72,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!check.flag) return;
     const [me] = await db.select().from(employees).where(eq(employees.id, req.user.sub));
     notify(req.user.companyId, except(await approversFor(req.user.companyId, req.user.sub, AREA, "admin"), req.user.sub), {
-      category: "time",
+      kind: "time.off_site",
       title: `${me.firstName} ${me.lastName} clocked ${action} away from a job site`,
       body: check.distance !== null ? `${formatDistance(check.distance)} from the nearest job site. Review it on the timesheet.` : "Review it on the timesheet.",
       link: { screen: "time" },

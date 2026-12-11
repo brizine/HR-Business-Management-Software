@@ -97,7 +97,7 @@ export async function applyOnboardingTemplate(companyId: string, employeeId: str
     // Someone without a login yet gets the invite email instead (it leads to the same checklist).
     if (mine && !emp.passwordHash) continue;
     notify(companyId, except([personId], actorId ?? ""), {
-      category: "onboarding",
+      kind: "onboarding.assigned",
       title: mine ? "Welcome aboard! You have onboarding tasks" : `New hire ${name(emp)}${start}: ${tasks.length} task${tasks.length > 1 ? "s" : ""} for you`,
       body: mine ? `${tasks.length} task${tasks.length > 1 ? "s" : ""} to finish before your first day.` : tasks.map((t) => t.title).join(", "),
       link: { screen: "onboarding" },
@@ -133,14 +133,14 @@ export async function completeTask(task: Task, actorId: string) {
       .set({ status: "active" })
       .where(and(eq(employees.id, emp.id), eq(employees.status, "onboarding")));
     notify(emp.companyId, except([...managers, ...(await staffWithRole(emp.companyId, "admin", AREA)), emp.id], actorId), {
-      category: "onboarding",
+      kind: "onboarding.complete",
       title: `${name(emp)} is fully onboarded`,
       body: "Every onboarding task is done. They're now active.",
       link: { screen: "onboarding" },
     });
   } else if (task.assignee === "employee" && !remaining.some((t) => t.assignee === "employee")) {
     notify(emp.companyId, except(managers, actorId), {
-      category: "onboarding",
+      kind: "onboarding.paperwork",
       title: `${name(emp)} finished their onboarding paperwork`,
       body: `${remaining.length} task${remaining.length > 1 ? "s" : ""} left for managers/admins: ${remaining.map((t) => t.title).join(", ")}`,
       link: { screen: "onboarding" },

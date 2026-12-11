@@ -74,7 +74,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
     if (result.workOrder) {
       notify(req.user.companyId, except(await staffWithRole(req.user.companyId, "manager", "fleet"), req.user.sub), {
-        category: "fleet",
+        kind: "fleet.inspection_failed",
         title: `${asset.name} failed inspection`,
         body: `${failed.map((f) => f.item).join(", ")}. Repair order #${result.workOrder.number} opened.`,
         link: { screen: "work-order", id: result.workOrder.id, assetId: asset.id },

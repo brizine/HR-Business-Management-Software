@@ -1,8 +1,9 @@
 import type { FastifyPluginAsync } from "fastify";
-import { and, eq, sql } from "drizzle-orm";
-import { NOTIFICATION_CATEGORY_INFO, defaultPreference } from "@crewdesk/shared";
+import { and, eq, like, sql } from "drizzle-orm";
+import { NOTIFICATION_CATEGORY_INFO } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customers, employees, notificationPreferences } from "../db/schema";
+import { loadPrefs, resolvePref } from "../lib/notificationPrefs";
 import { readUnsubscribeToken } from "../lib/channels";
 import { readCustomerUnsubscribeToken } from "../lib/customerMessages";
 import { HttpError } from "../lib/errors";
@@ -22,16 +23,18 @@ const routes: FastifyPluginAsync = async (app) => {
     const [emp] = await db.select().from(employees).where(eq(employees.id, parsed.employeeId));
     if (!emp) throw new HttpError(400, "This unsubscribe link is invalid");
 
-    const [existing] = await db
-      .select()
-      .from(notificationPreferences)
-      .where(and(eq(notificationPreferences.employeeId, emp.id), eq(notificationPreferences.category, parsed.category)));
-    const base = existing ?? { ...defaultPreference(parsed.category), companyId: emp.companyId, employeeId: emp.id };
+    // What the group is now (their own setting, else their role's, else the standard), with email turned off.
+    const prefs = await loadPrefs(emp.companyId, [emp], [parsed.category]);
+    const now = resolvePref(null, parsed.category, prefs.own.get(emp.id), prefs.role.get(emp.role));
+    const base = { companyId: emp.companyId, employeeId: emp.id, category: parsed.category, app: now.app, email: now.email, sms: now.sms };
     const values = { ...base, email: "never" };
     await db
       .insert(notificationPreferences)
       .values(values)
       .onConflictDoUpdate({ target: [notificationPreferences.employeeId, notificationPreferences.category], set: values });
+    // Its notifications set one by one stop emailing too.
+    await db.update(notificationPreferences).set({ email: "never" })
+      .where(and(eq(notificationPreferences.employeeId, emp.id), like(notificationPreferences.category, `${parsed.category}.%`)));
     return { ok: true, category: parsed.category, label: NOTIFICATION_CATEGORY_INFO[parsed.category].label, email: emp.email };
   });
 

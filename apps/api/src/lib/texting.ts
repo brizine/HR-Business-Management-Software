@@ -417,7 +417,7 @@ export async function assignThread(companyId: string, threadId: string, employee
   await db.update(textThreads).set({ assignedId: employeeId }).where(eq(textThreads.id, thread.id));
   if (employeeId && employeeId !== by) {
     const [giver] = await db.select({ f: employees.firstName, l: employees.lastName }).from(employees).where(eq(employees.id, by));
-    notify(companyId, [employeeId], { category: "texts", title: `${giver ? `${giver.f} ${giver.l}` : "Someone"} gave you a text conversation`, body: `With ${await threadName(thread)}. You'll be told about its texts from here on.`, link: { screen: "texts", threadId: thread.id } });
+    notify(companyId, [employeeId], { kind: "texts.assigned", title: `${giver ? `${giver.f} ${giver.l}` : "Someone"} gave you a text conversation`, body: `With ${await threadName(thread)}. You'll be told about its texts from here on.`, link: { screen: "texts", threadId: thread.id } });
   }
 }
 
@@ -601,7 +601,7 @@ export async function receiveText(companyId: string, m: Inbound, o: { history?: 
   const who = await threadName(thread);
   const told = await tellAbout(companyId, thread);
   notify(companyId, told.ids, {
-    category: "texts",
+    kind: "texts.incoming",
     title: kw === "stop" ? `${who} replied STOP (no more texts)` : `Text from ${who}`,
     body: (m.body === PICTURE_NOTE ? "📷 Picture" : m.body).slice(0, 200),
     link: { screen: "texts", threadId: thread.id },

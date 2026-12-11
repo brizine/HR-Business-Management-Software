@@ -327,13 +327,32 @@ The parts:
 
 - **My Info:** your contact details, address, emergency contact and photo.
 - **Security:** two-factor, password, signed-in devices.
-- **Notifications:** what alerts you get and how. For each kind (time off, time clock &
-  attendance, schedule, fleet, documents, onboarding, hiring, payroll, wiki, reviews, training):
-  **App & inbox** (the Notifications list in Crewdesk plus phone pop-ups if you have the app),
-  **Email** (always, only if you don't have the app, or off) and **Text**. Owners and admins can
-  pick any employee from the **Change notification settings for** drop-down at the top, or open
-  someone's profile and click **Notifications**. These settings are changed on the website; the phone app
-  doesn't have them.
+- **Notifications:** what alerts you get and how. Each group (time off, time clock & attendance, schedule,
+  fleet, documents, onboarding, hiring, payroll, wiki, reviews, training, to-dos, work orders, estimates,
+  customers, texts, billing, packages) has **App & inbox** (the Notifications list in Crewdesk plus phone pop-ups if
+  you have the app), **Email** (always, only if you don't have the app, or off) and **Text**.
+  - **Open a group** (click its name, or **Open all**) to see each notification in it, e.g. Time clock & attendance
+    opens to *Still clocked in?*, *Someone may have forgotten to clock out*, *You haven't clocked in*, *Someone
+    hasn't clocked in*, *Clocked in or out away from a job site* and *Attendance points reached*, each with what it's
+    about and its own App, Email and Text.
+  - A notification **follows its group** until you change one of its settings; then it's **set apart** and keeps
+    its own setting when the group changes. **Follow the group** puts it back. A group with notifications set apart
+    says how many, and **Make all match** puts them all back on the group's setting.
+  - Changes save as you make them, and only the one you changed is saved.
+  - **By role** (owners and admins): the **Change notification settings for** drop-down at the top lists each role
+    (**Every Admin**, **Every Manager**, **Every Employee**…) above the people. A role's settings are what everyone
+    with that role gets unless they change their own; they work the same way (groups, and notifications set apart).
+    The role's page says how many people have it and how many changed their own; **Put everyone on these settings**
+    clears those people's own choices so the role's settings reach them all. Role Access on the Permissions page
+    links here.
+  - **Which setting wins**, for each notification: the person's own setting for that notification, then their own
+    for its group, then their role's for that notification, then their role's for the group, then Crewdesk's
+    standard (app on, email only if no app, no texts). On a person's page a group that comes from their role is
+    marked (e.g. **Manager setting**), and **Use the Manager setting** puts a group the person changed back on the
+    role's. On a role's page, **Put back to Crewdesk's standard** does the same for the role.
+  - Owners and admins can also pick any one employee from the drop-down, or open someone's profile and click
+    **Notifications**. These settings are changed on the website; the phone app doesn't have them.
+  - An email's **Unsubscribe** link turns off email for its whole group, notifications set apart included.
 - **Company Info:** company name, logo, address (separate boxes), phone, email, website, time zone. Once a
   **logo** is uploaded it takes the place of the company name at the left of everyone's top bar (remove the logo
   and the name comes back). A transparent PNG looks best; a logo with dark lettering on a see-through background
@@ -427,7 +446,8 @@ The parts:
 
 - **Permissions:** per-person access by area, with search and filters.
   - **Role Access** (owner), at the bottom: what each role (Basic, Manager, Admin) can do in each area. Everyone
-    with that role gets it right away; to give one person something different, pick them in the list above.
+    with that role gets it right away; to give one person something different, pick them in the list above. Its
+    **Notifications by role** links open each role's notification settings (see **Notifications** above).
 - **Lists & Fields:** the lists and fields Crewdesk's forms pick from, in four parts (each shown to those who can use it;
   its button opens the first one you can, and each part is a button along the top of the others):
   - **Drop-down Lists:** the **Reasons for going inactive** (admins in Customers & billing), the **To-do Categories**

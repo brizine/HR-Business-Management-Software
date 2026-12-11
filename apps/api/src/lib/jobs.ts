@@ -96,7 +96,7 @@ export async function runScheduledChecks(now = new Date()) {
     if (!(await firstTime(s.companyId, key))) continue;
     const managers = await staffWithRole(s.companyId, "manager", "fleet");
     notify(s.companyId, [...managers, asset.assignedEmployeeId, s.assignedToId], {
-      category: "fleet",
+      kind: "fleet.maintenance_due",
       title: `${asset.name}: ${s.name} ${due.status === "overdue" ? "overdue" : "due soon"}`,
       body: due.reasons.join(", "),
       link: { screen: "asset", id: asset.id },
@@ -119,7 +119,7 @@ export async function runScheduledChecks(now = new Date()) {
     if (!(await firstTime(wo.companyId, `wodue:${wo.id}:${due.status}:${wo.dueOdometer}:${wo.dueHours}:${wo.dueDate}${due.status === "overdue" ? repeatBucket(settings) : ""}`))) continue;
     const managers = await staffWithRole(wo.companyId, "manager", "fleet");
     notify(wo.companyId, [...managers, wo.assignedToId], {
-      category: "fleet",
+      kind: "fleet.repair_due",
       title: `${asset.name}: repair order #${wo.number} ${due.status === "overdue" ? "is due now" : "is coming due"}`,
       body: `${wo.title}. ${due.notes.join("; ")}.`,
       link: { screen: "work-order", id: wo.id, assetId: asset.id },
@@ -159,13 +159,13 @@ export async function runScheduledChecks(now = new Date()) {
   for (const { entry, employee } of stale) {
     if (!(await firstTime(entry.companyId, `clock:${entry.id}`))) continue;
     notify(entry.companyId, [employee.id], {
-      category: "time",
+      kind: "time.still_clocked_in",
       title: "Still clocked in?",
       body: `You've been on the clock for over ${FORGOT_CLOCK_OUT_HOURS} hours. Clock out, or ask an admin to fix your time.`,
       link: { screen: "time" },
     });
     notify(entry.companyId, await approversFor(entry.companyId, employee.id, "time", "admin"), {
-      category: "time",
+      kind: "time.forgot_clock_out",
       title: `${employee.firstName} ${employee.lastName} may have forgotten to clock out`,
       body: `Clocked in for over ${FORGOT_CLOCK_OUT_HOURS} hours.`,
       link: { screen: "time" },
@@ -189,7 +189,7 @@ export async function runScheduledChecks(now = new Date()) {
   for (const { shift, tz } of upcoming) {
     if (!(await firstTime(shift.companyId, `shift:${shift.id}:${shift.employeeId}:${shift.startsAt.toISOString()}`))) continue;
     notify(shift.companyId, [shift.employeeId], {
-      category: "schedule",
+      kind: "schedule.shift_reminder",
       title: `Your shift starts at ${fmtTime(shift.startsAt, tz)}`,
       body: [shift.position, shift.location].filter(Boolean).join(" · ") || "Don't forget to clock in.",
       link: { screen: "time" },
@@ -220,7 +220,7 @@ export async function runScheduledChecks(now = new Date()) {
   for (const [personId, d] of digests) {
     const count = d.due.length + d.overdue.length;
     notify(d.companyId, [personId], {
-      category: "onboarding",
+      kind: "onboarding.tasks_due",
       title: d.overdue.length
         ? `${count} onboarding task${count > 1 ? "s" : ""} need${count > 1 ? "" : "s"} attention`
         : `Onboarding task${count > 1 ? "s" : ""} due today`,
@@ -287,7 +287,7 @@ export async function runScheduledChecks(now = new Date()) {
       const why = policy.grantSchedule === "anniversary" ? `${years}-year anniversary` : `award for ${date}`;
       await db.insert(ptoLedger).values({ companyId: policy.companyId, employeeId: emp.id, policyId: policy.id, hours, reason: `grant (${why})` });
       notify(policy.companyId, [emp.id], {
-        category: "pto",
+        kind: "pto.award",
         title: `You received ${Math.round(hours * 100) / 100}h of ${policy.name}`,
         body: policy.grantSchedule === "anniversary" ? `Happy ${years}-year anniversary!` : `Your ${policy.name} for ${date} has been added to your balance.`,
         link: { screen: "pto" },
@@ -309,7 +309,7 @@ export async function runScheduledChecks(now = new Date()) {
     if (!created) continue;
     const approvers = (await db.select({ id: payPeriodApprovers.employeeId }).from(payPeriodApprovers).where(eq(payPeriodApprovers.companyId, c.id))).map((r) => r.id);
     notify(c.id, approvers.length ? approvers : await staffWithRole(c.id, "admin", "payroll"), {
-      category: "payroll",
+      kind: "payroll.ready",
       title: `Pay period ${period.start} – ${period.end} is ready to approve`,
       body: `Review everyone's hours and approve them before payday on ${period.payday}.`,
       link: { screen: "pay-period", id: created.id },
@@ -361,19 +361,19 @@ async function trainingChecks(now: Date) {
       if (!e.completedAt && e.dueDate) {
         const soon = new Date(Date.parse(`${today}T00:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10);
         if (e.dueDate >= today && e.dueDate <= soon && (await firstTime(course.companyId, `traindue:${e.id}`))) {
-          notify(course.companyId, [e.employeeId], { category: "training", title: `Training due ${e.dueDate}: ${course.title}`, body: `You're ${e.percent}% done.`, link });
+          notify(course.companyId, [e.employeeId], { kind: "training.due_soon", title: `Training due ${e.dueDate}: ${course.title}`, body: `You're ${e.percent}% done.`, link });
           sent++;
         }
         if (e.dueDate < today && (await firstTime(course.companyId, `trainoverdue:${e.id}`))) {
-          notify(course.companyId, [e.employeeId], { category: "training", title: `Training overdue: ${course.title}`, body: `It was due ${e.dueDate}. Please finish it as soon as you can.`, link });
-          notify(course.companyId, [e.assignedById], { category: "training", title: `Training overdue: ${course.title}`, body: `Someone you assigned it to hasn't finished it (due ${e.dueDate}).`, link });
+          notify(course.companyId, [e.employeeId], { kind: "training.overdue", title: `Training overdue: ${course.title}`, body: `It was due ${e.dueDate}. Please finish it as soon as you can.`, link });
+          notify(course.companyId, [e.assignedById], { kind: "training.overdue_assigned", title: `Training overdue: ${course.title}`, body: `Someone you assigned it to hasn't finished it (due ${e.dueDate}).`, link });
           sent++;
         }
       }
       if (e.completedAt && e.expiresAt) {
         const warn = new Date(Date.parse(`${today}T00:00:00Z`) + 30 * 86_400_000).toISOString().slice(0, 10);
         if (e.expiresAt > today && e.expiresAt <= warn && (await firstTime(course.companyId, `trainexpiring:${e.id}`))) {
-          notify(course.companyId, [e.employeeId], { category: "training", title: `Training expires ${e.expiresAt}: ${course.title}`, body: "You'll be asked to take it again then.", link });
+          notify(course.companyId, [e.employeeId], { kind: "training.expiring", title: `Training expires ${e.expiresAt}: ${course.title}`, body: "You'll be asked to take it again then.", link });
           sent++;
         }
         // Expired: assign it again (auto-assigned courses were handled above).
@@ -417,13 +417,13 @@ async function attendanceAlerts(now: Date) {
         if (!(await firstTime(c.id, `noshow:${shift.id}:${shift.startsAt.toISOString()}`))) continue;
         const when = fmtTime(shift.startsAt, c.timezone);
         notify(c.id, (await staffWithRole(c.id, "admin", "time")).filter((id) => id !== employee.id), {
-          category: "time",
+          kind: "time.not_clocked_in",
           title: `${employee.firstName} ${employee.lastName} hasn't clocked in`,
           body: `Their shift started at ${when}. Call them, or mark the day on the attendance calendar (e.g. called in sick).`,
           link: { screen: "attendance", employeeId: employee.id },
         });
         notify(c.id, [employee.id], {
-          category: "time",
+          kind: "time.you_not_clocked_in",
           title: "You haven't clocked in",
           body: `Your shift started at ${when}. Clock in now, or let your manager know if you can't make it.`,
           link: { screen: "time" },
@@ -442,7 +442,7 @@ async function attendanceAlerts(now: Date) {
         for (const level of p.points.reached) {
           if (!(await firstTime(c.id, `points:${p.employee.id}:${level.points}:${level.crossedOn}`))) continue;
           notify(c.id, (await staffWithRole(c.id, "admin", "time")).filter((id) => id !== p.employee.id), {
-            category: "time",
+            kind: "time.attendance_points",
             title: `${p.employee.firstName} ${p.employee.lastName} reached ${level.points} attendance points`,
             body: `That's the "${level.label}" level (${p.points.total} points now). Consider a write-up in Reviews & discipline.`,
             link: { screen: "attendance", employeeId: p.employee.id },
@@ -508,7 +508,7 @@ async function reviewChecks(now: Date) {
       if (!to.length) continue;
       const name = `${d.firstName} ${d.lastName}`;
       notify(c.id, to, {
-        category: "reviews",
+        kind: "reviews.due",
         title: d.status === "overdue" ? `${d.ruleName} overdue: ${name}` : `${d.ruleName} due soon: ${name}`,
         body: d.status === "overdue"
           ? `${name}'s ${d.ruleName.toLowerCase()} was due ${mdy(d.dueDate)} (${-d.daysLeft} day${d.daysLeft === -1 ? "" : "s"} ago).`
@@ -542,7 +542,7 @@ export async function todoReminders(now: Date) {
       if (!to.length || !(await firstTime(c.id, `todo:${t.id}:${t.date}`))) continue;
       const place = street ? [street, city].filter(Boolean).join(", ") : t.location;
       notify(c.id, to, {
-        category: "todos",
+        kind: "todos.today",
         title: `To-do today: ${t.title}`,
         body: [formatTodoTime(t.startTime, t.endTime) || (t.endDate ? `Through ${t.endDate.slice(5).replace("-", "/")}` : "Today"), place].filter(Boolean).join(" · "),
         link: { screen: "todos", id: t.id },
@@ -572,7 +572,7 @@ export async function workOrderReminders(now: Date) {
       const to = crew.filter((p) => p.visitId === v.id).map((p) => p.employeeId);
       if (!to.length || !(await firstTime(c.id, `visit:${v.id}:${v.date}`))) continue;
       notify(c.id, to, {
-        category: "workorders",
+        kind: "workorders.today",
         title: `Work order today: ${v.title}`,
         body: [`WO-${v.number}`, formatTodoTime(v.startTime, v.endTime), street ? [street, city].filter(Boolean).join(", ") : v.location].filter(Boolean).join(" · "),
         link: { screen: "workorder", id: v.id },
@@ -616,7 +616,7 @@ async function renewalReminders(now: Date, settingsFor: (companyId: string) => P
       const when = `${m}/${d}/${y}`;
       const left = r.daysLeft === 0 ? "today" : `in ${r.daysLeft} day${r.daysLeft === 1 ? "" : "s"}`;
       notify(asset.companyId, recipients.get(asset.companyId)!, {
-        category: "fleet",
+        kind: "fleet.renewal",
         title: r.status === "expired" ? `Renew now: ${asset.name} ${label.toLowerCase()} expired` : `Renew soon: ${asset.name} ${label.toLowerCase()} expires ${left}`,
         body: r.status === "expired"
           ? `${asset.name}'s ${label.toLowerCase()} expired on ${when}. Renew it, then update the date on the asset.`

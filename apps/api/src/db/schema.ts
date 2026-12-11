@@ -4975,3 +4975,21 @@ export const settingsChanges = pgTable(
   },
   (t) => [index("settings_changes_company_idx").on(t.companyId, t.at)],
 );
+
+/**
+ * Notification settings for everyone with a role (Settings → Notifications, admins): by category, or by one
+ * notification (`key` is a category or a notification's own key). A person's own setting comes first; then their
+ * role's; then Crewdesk's standard.
+ */
+export const roleNotificationPreferences = pgTable(
+  "role_notification_preferences",
+  {
+    companyId: companyId(),
+    role: text("role").notNull(),
+    key: text("key").notNull(),
+    app: boolean("app").notNull().default(true),
+    email: text("email").notNull().default("no_app"),
+    sms: text("sms").notNull().default("never"),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.role, t.key] })],
+);

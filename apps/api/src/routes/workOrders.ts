@@ -14,7 +14,7 @@ const AREA = "fleet" as const;
 
 function notifyAssigned(wo: typeof workOrders.$inferSelect, assetName: string, actorId: string) {
   notify(wo.companyId, except([wo.assignedToId], actorId), {
-    category: "fleet",
+    kind: "fleet.repair_assigned",
     title: `Repair order #${wo.number} assigned to you`,
     body: `${assetName}: ${wo.title}${wo.dueDate ? ` (due ${wo.dueDate})` : ""}`,
     link: { screen: "tasks" },
@@ -88,7 +88,7 @@ const routes: FastifyPluginAsync = async (app) => {
     // Field reports and urgent issues go to everyone who manages the fleet.
     if (!isManager(req, AREA) || created.priority === "high" || created.priority === "critical") {
       notify(req.user.companyId, except(await staffWithRole(req.user.companyId, "manager", AREA), req.user.sub), {
-        category: "fleet",
+        kind: "fleet.repair_new",
         title: `${created.priority === "critical" ? "CRITICAL: " : ""}${asset.name}: ${created.title}`,
         body: created.priority === "critical" ? "Asset taken out of service." : `New ${created.priority}-priority repair order #${created.number}.`,
         link,
@@ -219,7 +219,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (updated.assignedToId && updated.assignedToId !== wo.assignedToId) notifyAssigned(updated, asset.name, req.user.sub);
     if (completing) {
       notify(req.user.companyId, except([wo.reportedById], req.user.sub), {
-        category: "fleet",
+        kind: "fleet.repair_done",
         title: `Repair order #${wo.number} completed`,
         body: `${asset.name}: ${wo.title}`,
         link: { screen: "work-order", id: wo.id, assetId: wo.assetId },

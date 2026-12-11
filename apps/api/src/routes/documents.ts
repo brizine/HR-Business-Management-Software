@@ -79,7 +79,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .returning();
     if (row.requiresSignature && row.employeeId) {
       notify(req.user.companyId, except([row.employeeId], req.user.sub), {
-        category: "documents",
+        kind: "documents.sign",
         title: "Document ready for your signature",
         body: row.name,
         link: { screen: "documents" },

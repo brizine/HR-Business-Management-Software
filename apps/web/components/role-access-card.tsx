@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { CONFIGURABLE_ROLES, ROLES, hasRole, roleDefaultLevel, type ConfigurableRole, type PermissionArea, type Role, type RoleAccess } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -64,6 +65,12 @@ export function RoleAccessCard({ onSaved }: { /** Saved: the page's people show 
         <p className="muted" style={{ margin: "4px 0 0" }}>
           What each role can do in each area of the software. Everyone with that role gets it right away, on the website and the mobile app.
           {" "}Owners always have full access. To give one person something different, pick them above.
+        </p>
+        <p className="muted" style={{ margin: "4px 0 0" }}>
+          Notifications by role:{" "}
+          {[...ROLES].reverse().map((r, i) => (
+            <span key={r}>{i > 0 && " · "}<Link href={`/settings/notifications?role=${r}`}>{roleName(r)}</Link></span>
+          ))}
         </p>
       </div>
       <div className="tablewrap">

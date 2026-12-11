@@ -65,7 +65,7 @@ export async function packageRenewalReminders(now: Date, reminderHour: number) {
     const when = `${m}/${d}/${y}`;
     const on = `${n} propert${n === 1 ? "y is" : "ies are"} on it`;
     notify(p.companyId, admins.get(p.companyId)!, {
-      category: "packages",
+      kind: "packages.renewal",
       title: days < 0 ? `Renew ${p.name}: its renewal date has passed` : `Renew ${p.name}: ${days === 0 ? "renews today" : `renews in ${days} day${days === 1 ? "" : "s"}`}`,
       body: `${p.name}'s renewal date is ${when} and ${on}. Renew it to set next season's dates: everyone on Auto renew is renewed at the same prices, and you get a list of the Call to renew ones.`,
       link: { screen: "packages", id: p.id },

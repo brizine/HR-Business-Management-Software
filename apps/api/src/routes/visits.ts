@@ -549,7 +549,7 @@ const routes: FastifyPluginAsync = async (app) => {
     });
     const first = created[0];
     notify(companyId, except(crew, me), {
-      category: "workorders", title: `New work order: ${first.title}`,
+      kind: "workorders.assigned", title: `New work order: ${first.title}`,
       body: (await whenWhere(first)) + (series ? ` · ${first.repeatLabel?.toLowerCase()}, ${created.length} in all` : ""),
       link: { screen: "workorder", id: first.id },
     });
@@ -601,7 +601,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (laterRoutes.length) await refreshRoutes(companyId, laterRoutes);
     const [after] = await db.select().from(visits).where(eq(visits.id, v.id));
     notify(companyId, except(crew.filter((id) => !before.has(id)), me), {
-      category: "workorders", title: `New work order: ${after.title}`,
+      kind: "workorders.assigned", title: `New work order: ${after.title}`,
       body: (await whenWhere(after)) + (targets.length > 1 ? ` · and ${targets.length - 1} later` : ""), link: { screen: "workorder", id: after.id },
     });
     const [shown] = await presentVisits(req, [after]);

@@ -605,7 +605,7 @@ export async function receiveEmail(token: string, m: Incoming): Promise<"unknown
       copied = await forwardToOffice(co, row, who, cust?.id ?? null, files).catch((e) => { console.error("A reply's copy to the office didn't go:", (e as Error).message); return false; });
     }
     notify(co.id, await staffWithRole(co.id, "manager", "customers"), {
-      category: "customers",
+      kind: "customers.email",
       title: cust ? `Email from ${who}` : `Email from ${who} (no customer picked yet)`,
       body: [subject, said].filter(Boolean).join(": ").slice(0, 200) || "(no words)",
       link: cust ? { screen: "customer", id: cust.id } : { screen: "email-replies", id: row.id },
@@ -672,7 +672,7 @@ export async function keepPortalMessage(companyId: string, customerId: string, o
     copied = await forwardToOffice(co, row, who, cust.id, [], phone ? `their phone is ${formatPhone(phone)}` : null).catch((e) => { console.error("A portal message's copy to the office didn't go:", (e as Error).message); return false; });
   }
   notify(companyId, await staffWithRole(companyId, "manager", "customers"), {
-    category: "customers", title: `Portal message from ${who}`,
+    kind: "customers.portal_message", title: `Portal message from ${who}`,
     body: [o.subject, o.body.replace(/\s+/g, " ").trim()].filter(Boolean).join(": ").slice(0, 200),
     link: { screen: "customer", id: cust.id },
   }, { emailedAlready: copied ? co.email : null });

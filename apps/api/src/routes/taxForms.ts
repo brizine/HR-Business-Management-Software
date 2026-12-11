@@ -164,7 +164,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const [me] = await db.select().from(employees).where(eq(employees.id, req.user.sub));
       const who = `${me.firstName} ${me.lastName}`;
       notify(req.user.companyId, except(await staffWithRole(req.user.companyId, "admin", AREA), req.user.sub), {
-        category: "payroll",
+        kind: "payroll.tax_forms",
         title:
           type === "i9"
             ? `${who} completed I-9 Section 1`

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { normalizePhone } from "./phone";
-import { DELIVERY_MODES, NOTIFICATION_CATEGORIES } from "./notifications";
+import { DELIVERY_MODES, NOTIFICATION_CATEGORIES, NOTIFICATION_KIND_KEYS, type NotificationKind } from "./notifications";
 import { ONBOARDING_FORM_TYPES } from "./taxForms";
 import { ROLES } from "./roles";
 
@@ -483,6 +483,30 @@ export const notificationPreferencesSchema = z.object({
       }),
     )
     .optional(),
+  /**
+   * Categories set as a whole: their notifications set one by one go back to following the category. (Sent with
+   * `preferences` when a category's row is changed.)
+   */
+  resetCategories: z.array(z.enum(NOTIFICATION_CATEGORIES)).max(NOTIFICATION_CATEGORIES.length).optional(),
+  /** Notifications set one by one. */
+  kinds: z
+    .array(
+      z.object({
+        kind: z.enum(NOTIFICATION_KIND_KEYS as [NotificationKind, ...NotificationKind[]]),
+        app: z.boolean(),
+        email: z.enum(DELIVERY_MODES),
+        sms: z.enum(DELIVERY_MODES),
+      }),
+    )
+    .max(200)
+    .optional(),
+  /** Notifications that go back to following their category. */
+  clearKinds: z.array(z.enum(NOTIFICATION_KIND_KEYS as [NotificationKind, ...NotificationKind[]])).max(200).optional(),
+  /**
+   * Categories put back, with their notifications: a person's go back to their role's settings, a role's to
+   * Crewdesk's standard.
+   */
+  clearCategories: z.array(z.enum(NOTIFICATION_CATEGORIES)).max(NOTIFICATION_CATEGORIES.length).optional(),
   /** Consent to receive texts, required before any SMS is sent. */
   smsOptIn: z.boolean().optional(),
 });

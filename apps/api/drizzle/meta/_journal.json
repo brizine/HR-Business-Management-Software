@@ -1352,6 +1352,13 @@
       "when": 1796945579936,
       "tag": "0192_settings_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1796955600579,
+      "tag": "0193_role_notification_preferences",
+      "breakpoints": true
     }
   ]
 }

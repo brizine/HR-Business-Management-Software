@@ -339,7 +339,7 @@ const routes: FastifyPluginAsync = async (app) => {
       for (const id of ids) if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
       for (const [id, n] of counts) {
         notify(req.user.companyId, except([id], req.user.sub), {
-          category: "schedule", title: title(n), body: `Between ${fmtDayMdy(zonedTime(body.from, "12:00", tz), tz)} and ${fmtDayMdy(zonedTime(body.to, "12:00", tz), tz)}`, link: { screen: "schedule" },
+          kind: "schedule.my_shifts", title: title(n), body: `Between ${fmtDayMdy(zonedTime(body.from, "12:00", tz), tz)} and ${fmtDayMdy(zonedTime(body.to, "12:00", tz), tz)}`, link: { screen: "schedule" },
         });
       }
     };
@@ -425,17 +425,17 @@ const routes: FastifyPluginAsync = async (app) => {
       const when = fmtShift(shift.startsAt, shift.endsAt, tz);
       if (reassigned) {
         notify(req.user.companyId, except([existing.employeeId], req.user.sub), {
-          category: "schedule",
+          kind: "schedule.my_shifts",
           title: "You were taken off a shift",
           body: fmtShift(existing.startsAt, existing.endsAt, tz),
           link: { screen: "schedule" },
         });
         notify(req.user.companyId, except([shift.employeeId], req.user.sub), {
-          category: "schedule", title: "New shift added to your schedule", body: when, link: { screen: "schedule" },
+          kind: "schedule.my_shifts", title: "New shift added to your schedule", body: when, link: { screen: "schedule" },
         });
       } else {
         notify(req.user.companyId, except([shift.employeeId], req.user.sub), {
-          category: "schedule", title: "Your shift was changed", body: when, link: { screen: "schedule" },
+          kind: "schedule.my_shifts", title: "Your shift was changed", body: when, link: { screen: "schedule" },
         });
       }
     }
@@ -447,7 +447,7 @@ const routes: FastifyPluginAsync = async (app) => {
     await db.delete(shifts).where(eq(shifts.id, existing.id));
     if (existing.status === "published") {
       notify(req.user.companyId, except([existing.employeeId], req.user.sub), {
-        category: "schedule",
+        kind: "schedule.my_shifts",
         title: "A shift was removed from your schedule",
         body: fmtShift(existing.startsAt, existing.endsAt, await companyTz(req.user.companyId)),
         link: { screen: "schedule" },
@@ -481,7 +481,7 @@ const routes: FastifyPluginAsync = async (app) => {
     for (const s of published) if (s.employeeId) byEmployee.set(s.employeeId, (byEmployee.get(s.employeeId) ?? 0) + 1);
     for (const [employeeId, n] of byEmployee) {
       notify(req.user.companyId, except([employeeId], req.user.sub), {
-        category: "schedule",
+        kind: "schedule.posted",
         title: `Your schedule for the week of ${weekOf} is posted`,
         body: `You have ${n} new shift${n > 1 ? "s" : ""}.`,
         link: { screen: "schedule" },
@@ -547,7 +547,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
     const [me] = await db.select().from(employees).where(eq(employees.id, req.user.sub));
     notify(req.user.companyId, except(await approversFor(req.user.companyId, req.user.sub, AREA), req.user.sub), {
-      category: "schedule",
+      kind: "schedule.open_shift_taken",
       title: `${me.firstName} ${me.lastName} picked up an open shift`,
       body: fmtShift(claimed.startsAt, claimed.endsAt, await companyTz(req.user.companyId)),
       link: { screen: "schedule" },
@@ -576,7 +576,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .returning();
 
     notify(req.user.companyId, except([shift.employeeId], req.user.sub), {
-      category: "schedule",
+      kind: "schedule.drop_decision",
       title: approve ? "You're off the hook: shift drop approved" : "Shift drop request denied",
       body: `${fmtShift(shift.startsAt, shift.endsAt, await companyTz(req.user.companyId))}${approve ? "" : ". You're still scheduled."}`,
       link: { screen: "schedule" },
@@ -590,7 +590,7 @@ const routes: FastifyPluginAsync = async (app) => {
 async function announceOpenShifts(req: FastifyRequest, count: number, skip: string[] = []) {
   const everyone = await staffWithRole(req.user.companyId, "employee", AREA);
   notify(req.user.companyId, except(everyone.filter((id) => !skip.includes(id)), req.user.sub), {
-    category: "schedule",
+    kind: "schedule.open_shift",
     title: count > 1 ? `${count} open shifts available` : "An open shift is available",
     body: "First come, first served. Open the schedule to pick it up.",
     link: { screen: "schedule" },

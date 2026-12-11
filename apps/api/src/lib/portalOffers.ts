@@ -159,7 +159,7 @@ export async function acceptOffer(companyId: string, customerIds: string[], offe
     try { await workOrderFromRequest(companyId, made.id, null); listed = true; } catch { /* it stays on the office's list to do by hand */ }
   }
   notify(companyId, await staffWithRole(companyId, "manager", "customers"), {
-    category: "customers", title: `Portal: a customer added the offer "${offer.title}"`,
+    kind: "customers.portal_offer", title: `Portal: a customer added the offer "${offer.title}"`,
     body: `${customerName(c)}, ${card.address}. ${listed ? "It's on the waiting list." : priced ? "It's waiting for your approval under Marketing → Website." : "They asked for a price: it's under Marketing → Website."}`,
     link: { screen: "website-requests" },
   });

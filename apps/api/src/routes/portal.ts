@@ -581,7 +581,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
           ...changed.map(([k, label]) => `${label}: ${said(was[k])} → ${said(body[k])}`)].join("\n"),
       });
       notify(v.companyId, await staffWithRole(v.companyId, "manager", "customers"), {
-        category: "customers", title: `${c ? customerName(c) : "A customer"} updated ${changed.map(([, l]) => l.toLowerCase()).join(", ")} in the portal`,
+        kind: "customers.portal_account", title: `${c ? customerName(c) : "A customer"} updated ${changed.map(([, l]) => l.toLowerCase()).join(", ")} in the portal`,
         body: `${place.address}. The crew sees the new details on the stop; what changed is on the customer's timeline.`,
         link: { screen: "customer", id: place.customerId },
       });
@@ -647,7 +647,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
       try { await workOrderFromRequest(v.companyId, made.id, null); listed = true; } catch { /* it stays on the office's list to do by hand */ }
     }
     notify(v.companyId, await staffWithRole(v.companyId, "manager", "customers"), {
-      category: "customers", title: body.retreat ? "Portal: a customer says something isn't right" : websiteKindWords("portal").notice,
+      kind: "customers.portal_request", title: body.retreat ? "Portal: a customer says something isn't right" : websiteKindWords("portal").notice,
       body: `${[name, p ? formatAddress(p) : null].filter(Boolean).join(", ")}. ${[services.join(", "), body.message].filter(Boolean).join(": ").slice(0, 200)}${listed ? " It's on the waiting list." : ""}`,
       link: { screen: "website-requests" },
     });
@@ -929,7 +929,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     const found = await db.select().from(customers).where(inArray(customers.id, ids.length ? ids : v.customerIds));
     const names = (ids.length ? ids : v.customerIds).map((id) => found.find((c) => c.id === id)).filter((c) => !!c).map((c) => customerName(c));
     notify(v.companyId, await staffWithRole(v.companyId, "manager", "customers"), {
-      category: "customers", title: `${names[0] ?? "A customer"} changed their email address in the portal`,
+      kind: "customers.portal_account", title: `${names[0] ?? "A customer"} changed their email address in the portal`,
       body: `From ${v.email} to ${body.email}${names.length > 1 ? ` (on ${names.length} accounts)` : ""}. They confirmed it with a code sent to the new address.`,
       link: ids[0] ? { screen: "customer", id: ids[0] } : undefined,
     });

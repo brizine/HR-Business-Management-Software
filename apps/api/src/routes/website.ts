@@ -231,7 +231,7 @@ export const publicWebsiteRoutes: FastifyPluginAsync = async (app) => {
       // The pin and map code are found after the visitor has their answer.
       if (filed.madeProperty) void placeProperty(c.id, filed.madeProperty);
       notify(c.id, await staffWithRole(c.id, "manager", AREA), {
-        category: "customers",
+        kind: "customers.website_request",
         title: websiteKindWords(kind).notice,
         body: `${[body.name, [street, body.zip].filter(Boolean).join(", ")].filter(Boolean).join(", ")}. ${body.phone}`,
         link: { screen: "website-requests" },

@@ -145,7 +145,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!updated) throw new HttpError(409, "This pay period is already approved");
     const [me] = await db.select({ f: employees.firstName, l: employees.lastName }).from(employees).where(eq(employees.id, req.user.sub));
     notify(req.user.companyId, (await staffWithRole(req.user.companyId, "admin", AREA)).filter((id) => id !== req.user.sub), {
-      category: "payroll",
+      kind: "payroll.approved",
       title: `Pay period ${period.periodStart} – ${period.periodEnd} approved`,
       body: `${me.f} ${me.l} approved it${note ? `: "${note}"` : ""}. Payday is ${period.payday}.`,
       link: { screen: "pay-period", id: period.id },
@@ -166,7 +166,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .returning();
     if (!updated) notFound("Pay period");
     notify(req.user.companyId, (await approverIds(req.user.companyId)).filter((id) => id !== req.user.sub), {
-      category: "payroll",
+      kind: "payroll.reopened",
       title: `Pay period ${updated.periodStart} – ${updated.periodEnd} needs approval again`,
       body: "It was reopened, e.g. because hours were corrected.",
       link: { screen: "pay-period", id: updated.id },

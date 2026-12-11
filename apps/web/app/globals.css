@@ -3763,3 +3763,36 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .people-texts { gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
 .texts-agreed { display: inline-flex; align-items: center; gap: 6px; }
 .text-picks .btn.sm { font-size: 12px; }
+
+/* Settings → Notifications: groups that open to their notifications. */
+.notif-matrix { margin-top: 10px; }
+.notif-toggle { display: inline; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.notif-toggle:hover strong { text-decoration: underline; }
+.notif-chev { display: inline-block; width: 16px; color: var(--muted); }
+.notif-count { margin-left: 6px; font-size: 12px; }
+.notif-src { margin-top: 4px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.notif-src:empty { display: none; }
+.notif-cat.open > td { border-bottom-color: transparent; }
+.notif-kind > td { background: color-mix(in srgb, var(--primary) 4%, transparent); font-size: 14px; }
+.notif-kind > td:first-child { padding-left: 32px; }
+.notif-kind.apart > td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
+@media (max-width: 640px) {
+  /* Phones: each notification's controls sit under its name (app on a line, then email and text side by side)
+     instead of in columns off the edge. */
+  .notif-matrix { overflow: visible; }
+  .notif-matrix table, .notif-matrix tbody { display: block; width: 100%; }
+  .notif-matrix thead { display: none; }
+  .notif-matrix tr { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; border-bottom: 1px solid var(--border); padding: 8px 8px; }
+  .notif-matrix td { display: block; border: 0 !important; padding: 2px 0; min-width: 0; }
+  .notif-matrix td:first-child, .notif-matrix td[data-label="App & inbox"] { grid-column: 1 / -1; }
+  .notif-matrix td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--muted); }
+  .notif-matrix td[data-label="App & inbox"] { display: flex; gap: 8px; align-items: center; padding-top: 6px; }
+  .notif-matrix td[data-label="App & inbox"]::before { display: inline; }
+  .notif-matrix td[data-label] select { width: 100% !important; }
+  .notif-kind { padding-left: 24px !important; }
+  .notif-kind > td:first-child { padding-left: 0; }
+  .notif-kind.apart { box-shadow: inset 3px 0 0 var(--primary); }
+  .notif-kind.apart > td:first-child { box-shadow: none; }
+  .notif-matrix .notif-kind { background: color-mix(in srgb, var(--primary) 4%, transparent); }
+  .notif-matrix .notif-kind > td { background: none; }
+}

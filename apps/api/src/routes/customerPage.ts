@@ -59,7 +59,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const [me] = await db.select({ n: name }).from(employees).where(eq(employees.id, sub));
       const who = [c.firstName, c.lastName].filter(Boolean).join(" ") || c.companyName || "a customer";
       notify(companyId, notifyIds.filter((x) => x !== sub), {
-        category: "customers", title: `${body.kind === "call" ? "Call note" : "Note"} on ${who}${me?.n ? ` from ${me.n}` : ""}`,
+        kind: "customers.note", title: `${body.kind === "call" ? "Call note" : "Note"} on ${who}${me?.n ? ` from ${me.n}` : ""}`,
         body: body.body.slice(0, 300), link: { screen: "customer", id: c.id },
       });
     }

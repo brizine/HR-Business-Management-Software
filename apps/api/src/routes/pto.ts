@@ -144,14 +144,14 @@ const routes: FastifyPluginAsync = async (app) => {
     const [me] = await db.select().from(employees).where(eq(employees.id, req.user.sub));
     const what = `${bal.name}: ${body.hours}h, ${dateRange(body.startDate, body.endDate)}`;
     notify(req.user.companyId, except(await approversFor(req.user.companyId, forId, AREA), req.user.sub), {
-      category: "pto",
+      kind: "pto.request",
       title: onBehalf ? `Time-off request for ${who.firstName} ${who.lastName} (entered by ${me.firstName} ${me.lastName})` : `Time-off request from ${me.firstName} ${me.lastName}`,
       body: what,
       link: { screen: "pto" },
     });
     if (onBehalf) {
       notify(req.user.companyId, [forId], {
-        category: "pto",
+        kind: "pto.requested_for_you",
         title: `${me.firstName} ${me.lastName} requested time off for you`,
         body: what,
         link: { screen: "pto" },
@@ -190,7 +190,7 @@ const routes: FastifyPluginAsync = async (app) => {
       return row;
     });
     notify(decided.companyId, except([decided.employeeId], req.user.sub), {
-      category: "pto",
+      kind: "pto.decision",
       title: `Time off ${decided.status}`,
       body: `${dateRange(decided.startDate, decided.endDate)} (${decided.hours}h)${body.note ? `: ${body.note}` : ""}`,
       link: { screen: "pto" },

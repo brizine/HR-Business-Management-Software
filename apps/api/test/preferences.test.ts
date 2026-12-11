@@ -1,5 +1,5 @@
 /** Notification preferences and email/SMS delivery, with in-memory transports. */
-import { NOTIFICATION_CATEGORIES } from "@crewdesk/shared";
+import { NOTIFICATION_CATEGORIES, NOTIFICATION_KIND_KEYS } from "@crewdesk/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app";
@@ -97,7 +97,9 @@ describe("defaults", () => {
     expect(res.body.hasApp).toBe(false);
     expect(res.body.channels).toEqual({ email: true, sms: false });
     expect(res.body.preferences).toHaveLength(NOTIFICATION_CATEGORIES.length);
-    expect(res.body.preferences[0]).toEqual({ category: "pto", app: true, email: "no_app", sms: "never" });
+    expect(res.body.preferences[0]).toEqual({ category: "pto", app: true, email: "no_app", sms: "never", source: "standard" });
+    expect(res.body.kinds).toHaveLength(NOTIFICATION_KIND_KEYS.length);
+    expect(res.body.kinds.find((k: { kind: string }) => k.kind === "time.forgot_clock_out")).toEqual({ kind: "time.forgot_clock_out", app: true, email: "no_app", sms: "never", source: "category" });
   });
 });
 
@@ -179,5 +181,145 @@ describe("permissions and unsubscribe", () => {
   it("rejects tampered tokens", async () => {
     const res = await call("POST", "/public/unsubscribe?token=abc.def");
     expect(res.status).toBe(400);
+  });
+});
+
+type Row = { category?: string; kind?: string; app: boolean; email: string; sms: string; source: string };
+const cat = (body: { preferences: Row[] }, c: string) => body.preferences.find((p) => p.category === c)!;
+const kind = (body: { kinds: Row[] }, k: string) => body.kinds.find((p) => p.kind === k)!;
+async function unsubscribeFrom(email: EmailMessage) {
+  const url = new URL(email.headers!["List-Unsubscribe"].slice(1, -1));
+  const res = await app.inject({
+    method: "POST", url: url.pathname + url.search, payload: "List-Unsubscribe=One-Click",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+  });
+  expect(res.statusCode).toBe(200);
+}
+
+describe("each notification on its own", () => {
+  it("saving one group leaves the others alone", async () => {
+    await call("PUT", "/notifications/preferences", "noapp", { clearCategories: [...NOTIFICATION_CATEGORIES] });
+    const res = await call("PUT", "/notifications/preferences", "noapp", { preferences: [{ category: "time", app: false, email: "never", sms: "never" }] });
+    expect(cat(res.body, "time")).toMatchObject({ app: false, source: "here" });
+    expect(cat(res.body, "pto").source).toBe("standard");
+    expect(kind(res.body, "time.forgot_clock_out")).toMatchObject({ app: false, email: "never", source: "category" });
+  });
+
+  it("a notification set apart wins over its group, and can follow the group again", async () => {
+    await call("PUT", "/notifications/preferences", "noapp", { preferences: [{ category: "documents", app: true, email: "never", sms: "never" }] });
+    let res = await call("PUT", "/notifications/preferences", "noapp", { kinds: [{ kind: "documents.sign", app: true, email: "always", sms: "never" }] });
+    expect(kind(res.body, "documents.sign")).toMatchObject({ email: "always", source: "here" });
+    await sendDocTo("noapp");
+    expect(emails.map((e) => e.to)).toEqual([people.noapp.email]);
+
+    // Changing the group keeps the one set apart…
+    res = await call("PUT", "/notifications/preferences", "noapp", { preferences: [{ category: "documents", app: false, email: "never", sms: "never" }] });
+    expect(kind(res.body, "documents.sign")).toMatchObject({ app: true, email: "always", source: "here" });
+    // …until it's told to follow the group.
+    res = await call("PUT", "/notifications/preferences", "noapp", { clearKinds: ["documents.sign"] });
+    expect(kind(res.body, "documents.sign")).toMatchObject({ app: false, email: "never", source: "category" });
+    emails = [];
+    await sendDocTo("noapp");
+    expect(emails).toHaveLength(0);
+  });
+
+  it("'make all match' puts every notification in the group back on the group's setting", async () => {
+    await call("PUT", "/notifications/preferences", "noapp", { kinds: [{ kind: "time.forgot_clock_out", app: true, email: "always", sms: "never" }, { kind: "time.off_site", app: true, email: "always", sms: "never" }] });
+    const res = await call("PUT", "/notifications/preferences", "noapp", { preferences: [{ category: "time", app: false, email: "never", sms: "never" }], resetCategories: ["time"] });
+    expect(res.body.kinds.filter((k: Row) => k.kind!.startsWith("time.") && k.source !== "category")).toEqual([]);
+  });
+
+  it("unsubscribing from a group's emails also stops its notifications set apart", async () => {
+    await call("PUT", "/notifications/preferences", "noapp", { clearCategories: ["documents"], kinds: [{ kind: "documents.sign", app: true, email: "always", sms: "never" }] });
+    await sendDocTo("noapp");
+    expect(emails).toHaveLength(1);
+    await unsubscribeFrom(emails[0]);
+    emails = [];
+    await sendDocTo("noapp");
+    expect(emails).toHaveLength(0);
+    const res = await call("GET", "/notifications/preferences", "noapp");
+    expect(kind(res.body, "documents.sign").email).toBe("never");
+    expect(cat(res.body, "documents").email).toBe("never");
+  });
+});
+
+describe("settings by role", () => {
+  it("only admins can see or change a role's settings", async () => {
+    expect((await call("GET", "/notifications/role-preferences?role=employee", "app")).status).toBe(403);
+    expect((await call("PUT", "/notifications/role-preferences?role=employee", "app", { preferences: [] })).status).toBe(403);
+    expect((await call("GET", "/notifications/role-preferences?role=boss", "owner")).status).toBe(400);
+  });
+
+  it("people follow their role's settings until they change their own", async () => {
+    await call("PUT", "/notifications/preferences", "app", { clearCategories: [...NOTIFICATION_CATEGORIES] });
+    const role = await call("PUT", "/notifications/role-preferences?role=employee", "owner", { preferences: [{ category: "documents", app: true, email: "always", sms: "never" }] });
+    expect(role.status).toBe(200);
+    expect(cat(role.body, "documents")).toMatchObject({ email: "always", source: "here" });
+    expect(cat(role.body, "pto").source).toBe("standard");
+
+    const mine = await call("GET", "/notifications/preferences", "app");
+    expect(mine.body.employee.role).toBe("employee");
+    expect(cat(mine.body, "documents")).toMatchObject({ email: "always", source: "role" });
+    await sendDocTo("app");
+    expect(pushes).toHaveLength(1);
+    expect(emails.map((e) => e.to)).toEqual([people.app.email]); // the role says always, though they have the app
+
+    // The owner isn't an employee, so the employee role's settings don't reach them.
+    const owner = await call("GET", "/notifications/preferences", "owner");
+    expect(cat(owner.body, "documents").source).toBe("standard");
+  });
+
+  it("a role's setting for one notification beats the role's group", async () => {
+    let res = await call("PUT", "/notifications/role-preferences?role=employee", "owner", { kinds: [{ kind: "documents.sign", app: true, email: "never", sms: "never" }] });
+    expect(kind(res.body, "documents.sign")).toMatchObject({ email: "never", source: "here" });
+    res = await call("GET", "/notifications/preferences", "app");
+    expect(kind(res.body, "documents.sign")).toMatchObject({ email: "never", source: "role" });
+    await sendDocTo("app");
+    expect(emails).toHaveLength(0);
+  });
+
+  it("a person's own setting comes first, even over the role's setting for one notification", async () => {
+    let res = await call("PUT", "/notifications/preferences", "app", { preferences: [{ category: "documents", app: true, email: "always", sms: "never" }] });
+    expect(kind(res.body, "documents.sign")).toMatchObject({ email: "always", source: "category" });
+    await sendDocTo("app");
+    expect(emails.map((e) => e.to)).toEqual([people.app.email]);
+
+    // Back on the role's settings.
+    res = await call("PUT", "/notifications/preferences", "app", { clearCategories: ["documents"] });
+    expect(cat(res.body, "documents").source).toBe("role");
+    expect(kind(res.body, "documents.sign").source).toBe("role");
+  });
+
+  it("counts who changed their own, and can put everyone with the role on its settings", async () => {
+    await call("PUT", "/notifications/preferences", "app", { preferences: [{ category: "hiring", app: false, email: "never", sms: "never" }] });
+    let res = await call("GET", "/notifications/role-preferences?role=employee", "owner");
+    expect(res.body.people).toBe(2);
+    expect(res.body.ownSettings).toBe(2); // app (hiring) and noapp (time, documents)
+
+    res = await call("POST", "/notifications/role-preferences/apply?role=employee", "owner");
+    expect(res.body.ownSettings).toBe(0);
+    const mine = await call("GET", "/notifications/preferences", "noapp");
+    expect(mine.body.preferences.every((p: Row) => p.source !== "here")).toBe(true);
+    expect(cat(mine.body, "documents").source).toBe("role");
+    // The owner's own settings are untouched.
+    await call("PUT", "/notifications/preferences", "owner", { preferences: [{ category: "wiki", app: false, email: "never", sms: "never" }] });
+    await call("POST", "/notifications/role-preferences/apply?role=employee", "owner");
+    expect(cat((await call("GET", "/notifications/preferences", "owner")).body, "wiki").source).toBe("here");
+  });
+
+  it("unsubscribing keeps the rest of what the role set for that group", async () => {
+    await call("PUT", "/notifications/role-preferences?role=employee", "owner", { preferences: [{ category: "documents", app: false, email: "always", sms: "always" }], clearKinds: ["documents.sign"] });
+    await call("PUT", "/notifications/preferences", "noapp", { clearCategories: ["documents"] });
+    await sendDocTo("noapp");
+    expect(emails.map((e) => e.to)).toEqual([people.noapp.email]);
+    await unsubscribeFrom(emails[0]);
+    const res = await call("GET", "/notifications/preferences", "noapp");
+    expect(cat(res.body, "documents")).toMatchObject({ app: false, email: "never", sms: "always", source: "here" });
+  });
+
+  it("putting a role's group back returns it to the standard", async () => {
+    const res = await call("PUT", "/notifications/role-preferences?role=employee", "owner", { clearCategories: ["documents"] });
+    expect(cat(res.body, "documents").source).toBe("standard");
+    expect(kind(res.body, "documents.sign").source).toBe("category");
   });
 });

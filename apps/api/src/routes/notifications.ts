@@ -1,20 +1,21 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
-import { and, count, desc, eq, isNull } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, like, or } from "drizzle-orm";
 import {
-  NOTIFICATION_CATEGORIES,
-  defaultPreference,
+  ROLES,
   deviceSchema,
   hasRole,
+  isInactive,
   notificationPreferencesSchema,
   toE164,
-  type NotificationPreference,
+  type Role,
 } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
-import { companies, employees, notificationPreferences, notifications, pushTokens } from "../db/schema";
+import { companies, employees, notificationPreferences, notifications, pushTokens, roleNotificationPreferences } from "../db/schema";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { emailTransport, smsTransport } from "../lib/channels";
 import { sendTestPush } from "../lib/notify";
+import { rowsOf, settingsView } from "../lib/notificationPrefs";
 import { HttpError, notFound, parse } from "../lib/errors";
 
 /** Which area of the Permissions page controls access here. */
@@ -33,9 +34,10 @@ async function targetEmployee(req: FastifyRequest<{ Querystring: { employeeId?: 
 }
 
 async function preferencesFor(emp: typeof employees.$inferSelect) {
-  const [[company], rows, devices] = await Promise.all([
+  const [[company], rows, roleRows, devices] = await Promise.all([
     db.select().from(companies).where(eq(companies.id, emp.companyId)),
     db.select().from(notificationPreferences).where(eq(notificationPreferences.employeeId, emp.id)),
+    roleRowsOf(emp.companyId, emp.role as Role),
     db.select({ n: count() }).from(pushTokens).where(eq(pushTokens.employeeId, emp.id)),
   ]);
   return {
@@ -48,13 +50,47 @@ async function preferencesFor(emp: typeof employees.$inferSelect) {
       smsOptIn: !!emp.smsOptInAt,
       smsOptInAt: emp.smsOptInAt,
       phoneTextable: !!toE164(emp.phone),
+      role: emp.role,
     },
     hasApp: devices[0].n > 0,
     channels: { email: !!emailTransport(), sms: !!smsTransport() && company.smsEnabled },
-    preferences: NOTIFICATION_CATEGORIES.map(
-      (c) => (rows.find((r) => r.category === c) as NotificationPreference | undefined) ?? defaultPreference(c),
-    ).map(({ category, app, email, sms }) => ({ category, app, email, sms })),
+    // Each category and each notification: the person's own setting, else their role's, else the standard.
+    ...settingsView(rowsOf(rows.map((r) => ({ ...r, key: r.category }))), roleRows),
   };
+}
+
+const roleRowsOf = async (companyId: string, role: Role) =>
+  rowsOf(await db.select().from(roleNotificationPreferences).where(and(eq(roleNotificationPreferences.companyId, companyId), eq(roleNotificationPreferences.role, role))));
+
+/** A role's page: what everyone with the role gets unless they change it, and how many have changed it. */
+async function rolePreferencesFor(companyId: string, role: Role) {
+  const [rows, staff, own] = await Promise.all([
+    roleRowsOf(companyId, role),
+    db.select({ id: employees.id, status: employees.status }).from(employees).where(and(eq(employees.companyId, companyId), eq(employees.role, role))),
+    db.selectDistinct({ id: notificationPreferences.employeeId }).from(notificationPreferences)
+      .innerJoin(employees, eq(employees.id, notificationPreferences.employeeId))
+      .where(and(eq(employees.companyId, companyId), eq(employees.role, role))),
+  ]);
+  const active = staff.filter((e) => !isInactive(e.status));
+  const changed = new Set(own.map((r) => r.id));
+  return { role, people: active.length, ownSettings: active.filter((e) => changed.has(e.id)).length, ...settingsView(rows) };
+}
+
+const roleQuery = (q: unknown) => parse(z.object({ role: z.enum(ROLES) }), q).role;
+
+/** Saves a settings page's changes to one store of rows (a person's, or a role's). */
+async function saveChanges(
+  body: z.infer<typeof notificationPreferencesSchema>,
+  store: { upsert: (key: string, p: { app: boolean; email: string; sms: string }) => Promise<unknown>; remove: (keys: string[], prefixes: string[]) => Promise<unknown> },
+) {
+  // A category set as a whole: its notifications follow it again.
+  for (const p of body.preferences ?? []) await store.upsert(p.category, p);
+  if (body.resetCategories?.length) await store.remove([], body.resetCategories);
+  // One notification set on its own, stored beside the categories under its own key.
+  for (const k of body.kinds ?? []) await store.upsert(k.kind, k);
+  if (body.clearKinds?.length) await store.remove(body.clearKinds, []);
+  // Put back: the category and everything in it.
+  if (body.clearCategories?.length) await store.remove(body.clearCategories, body.clearCategories);
 }
 
 const routes: FastifyPluginAsync = async (app) => {
@@ -110,15 +146,50 @@ const routes: FastifyPluginAsync = async (app) => {
         .set({ smsOptInAt: body.smsOptIn ? new Date() : null })
         .where(eq(employees.id, emp.id));
     }
-    for (const p of body.preferences ?? []) {
-      const values = { companyId: emp.companyId, employeeId: emp.id, ...p };
-      await db
-        .insert(notificationPreferences)
-        .values(values)
-        .onConflictDoUpdate({ target: [notificationPreferences.employeeId, notificationPreferences.category], set: values });
-    }
+    const mine = eq(notificationPreferences.employeeId, emp.id);
+    await saveChanges(body, {
+      upsert: (category, { app, email, sms }) => {
+        const values = { companyId: emp.companyId, employeeId: emp.id, category, app, email, sms };
+        return db.insert(notificationPreferences).values(values)
+          .onConflictDoUpdate({ target: [notificationPreferences.employeeId, notificationPreferences.category], set: values });
+      },
+      remove: (keys, prefixes) => db.delete(notificationPreferences).where(and(mine, or(
+        ...(keys.length ? [inArray(notificationPreferences.category, keys)] : []),
+        ...prefixes.map((c) => like(notificationPreferences.category, `${c}.%`)),
+      ))),
+    });
     const [updated] = await db.select().from(employees).where(eq(employees.id, emp.id));
     return preferencesFor(updated);
+  });
+
+  /** A role's settings: what everyone with the role gets until they change their own. */
+  app.get("/role-preferences", { preHandler: requireRole("admin", AREA) }, async (req) => rolePreferencesFor(req.user.companyId, roleQuery(req.query)));
+
+  app.put("/role-preferences", { preHandler: requireRole("admin", AREA) }, async (req) => {
+    const role = roleQuery(req.query);
+    const body = parse(notificationPreferencesSchema, req.body);
+    const companyId = req.user.companyId;
+    const theirs = and(eq(roleNotificationPreferences.companyId, companyId), eq(roleNotificationPreferences.role, role));
+    await saveChanges(body, {
+      upsert: (key, { app, email, sms }) => {
+        const values = { companyId, role, key, app, email, sms };
+        return db.insert(roleNotificationPreferences).values(values)
+          .onConflictDoUpdate({ target: [roleNotificationPreferences.companyId, roleNotificationPreferences.role, roleNotificationPreferences.key], set: values });
+      },
+      remove: (keys, prefixes) => db.delete(roleNotificationPreferences).where(and(theirs, or(
+        ...(keys.length ? [inArray(roleNotificationPreferences.key, keys)] : []),
+        ...prefixes.map((c) => like(roleNotificationPreferences.key, `${c}.%`)),
+      ))),
+    });
+    return rolePreferencesFor(companyId, role);
+  });
+
+  /** Everyone with the role goes back to the role's settings: their own changes are cleared. */
+  app.post("/role-preferences/apply", { preHandler: requireRole("admin", AREA) }, async (req) => {
+    const role = roleQuery(req.query);
+    const people = db.select({ id: employees.id }).from(employees).where(and(eq(employees.companyId, req.user.companyId), eq(employees.role, role)));
+    await db.delete(notificationPreferences).where(inArray(notificationPreferences.employeeId, people));
+    return rolePreferencesFor(req.user.companyId, role);
   });
 
   /** Company-wide delivery settings and whether email/SMS providers are configured on the server. */

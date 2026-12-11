@@ -1,30 +1,43 @@
 "use client";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { isInactive } from "@crewdesk/shared";
+import { ROLES, isInactive, type Role } from "@crewdesk/shared";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { api } from "@/lib/api";
-import { CompanyNotificationSettings, NotificationSettings } from "@/components/notification-settings";
+import { CompanyNotificationSettings, NotificationSettings, useRoleName } from "@/components/notification-settings";
 import { ErrorBox, PageHead } from "@/components/ui";
 import { SettingsTabs } from "@/components/settings-tabs";
 
-/** Owners and admins pick whose notification settings to change (yours, or any employee's). */
-function PersonPicker({ employeeId }: { employeeId?: string }) {
+/** Owners and admins pick whose notification settings to change: yours, any employee's, or a whole role's. */
+function PersonPicker({ employeeId, role }: { employeeId?: string; role?: Role }) {
   const { me } = useAuth();
   const router = useRouter();
+  const roleName = useRoleName();
   const staff = useApi<any[]>("/employees");
   const people = (staff.data ?? []).filter((e) => !isInactive(e.status) || e.id === employeeId)
     .sort((a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`));
+  const value = role ? `role:${role}` : employeeId ?? "";
+  const go = (v: string) => router.push(
+    v.startsWith("role:") ? `/settings/notifications?role=${v.slice(5)}`
+      : v && v !== me?.user.id ? `/settings/notifications?employeeId=${v}` : "/settings/notifications",
+  );
   return (
-    <div className="card row" style={{ gap: 10, alignItems: "flex-end" }}>
-      <label style={{ width: 320 }}>Change notification settings for
-        <select value={employeeId ?? ""} onChange={(e) => router.push(e.target.value && e.target.value !== me?.user.id ? `/settings/notifications?employeeId=${e.target.value}` : "/settings/notifications")}>
+    <div className="card row" style={{ gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
+      <label style={{ width: 320, maxWidth: "100%" }}>Change notification settings for
+        <select value={value} onChange={(e) => go(e.target.value)}>
           <option value="">Me ({me?.user.firstName} {me?.user.lastName})</option>
-          {people.filter((e) => e.id !== me?.user.id).map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}{e.title ? ` · ${e.title}` : ""}</option>)}
+          <optgroup label="Everyone with a role">
+            {[...ROLES].reverse().map((r) => <option key={r} value={`role:${r}`}>Every {roleName(r)}</option>)}
+          </optgroup>
+          <optgroup label="One person">
+            {people.filter((e) => e.id !== me?.user.id).map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}{e.title ? ` · ${e.title}` : ""}</option>)}
+          </optgroup>
         </select>
       </label>
-      <span className="muted" style={{ fontSize: 13, paddingBottom: 8 }}>Choose a person to set which alerts they get, and by app, email or text.</span>
+      <span className="muted" style={{ fontSize: 13, paddingBottom: 8, flex: "1 1 240px" }}>
+        Choose a role to set what everyone in it gets, or a person to set theirs. A person&apos;s own settings come before their role&apos;s.
+      </span>
     </div>
   );
 }
@@ -69,23 +82,30 @@ function TestPush() {
 
 function Settings() {
   const { can } = useAuth();
-  const employeeId = useSearchParams().get("employeeId") ?? undefined;
-  const emp = useApi(employeeId ? `/employees/${employeeId}` : null);
+  const params = useSearchParams();
+  const employeeId = params.get("employeeId") ?? undefined;
   const admin = can("admin", "people");
+  const asked = params.get("role");
+  const role = admin && ROLES.includes(asked as Role) ? (asked as Role) : undefined;
+  const roleName = useRoleName();
+  const emp = useApi(employeeId && !role ? `/employees/${employeeId}` : null);
+  const mine = !employeeId && !role;
   return (
     <>
       <PageHead
         title="Notification Settings"
-        sub={employeeId ? `For ${emp.data ? `${emp.data.firstName} ${emp.data.lastName}` : "…"}` : "Choose what reaches you, and how"}
+        sub={role ? `For everyone who is a ${roleName(role)}` : employeeId ? `For ${emp.data ? `${emp.data.firstName} ${emp.data.lastName}` : "…"}` : "Choose what reaches you, and how"}
       />
-      <SettingsTabs items={[
-        { label: "How You're Told", target: "how-told" }, { label: "What You're Told", target: "what-told" },
+      <SettingsTabs items={role ? [
+        { label: "Role Settings", target: "role-settings" }, { label: "What They're Told", target: "what-told" },
+      ] : [
+        { label: mine ? "How You're Told" : "How They're Told", target: "how-told" }, { label: mine ? "What You're Told" : "What They're Told", target: "what-told" },
         { label: "Test Push", target: "test-push" }, { label: "Company Settings", target: "company-notifications" },
       ]} />
-      {admin && <PersonPicker employeeId={employeeId} />}
-      <NotificationSettings key={employeeId ?? "me"} employeeId={employeeId} />
-      {!employeeId && <TestPush />}
-      {!employeeId && <CompanyNotificationSettings />}
+      {admin && <PersonPicker employeeId={employeeId} role={role} />}
+      <NotificationSettings key={role ? `role:${role}` : employeeId ?? "me"} employeeId={role ? undefined : employeeId} role={role} />
+      {mine && <TestPush />}
+      {mine && <CompanyNotificationSettings />}
     </>
   );
 }

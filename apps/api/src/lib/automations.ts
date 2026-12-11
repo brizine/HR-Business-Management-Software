@@ -687,7 +687,7 @@ export async function doAction(a: Automation, run: Run, act: AutomationAction, c
         const link = run.subjectType === "visit" && run.subjectId ? { screen: "workorder" as const, id: run.subjectId }
           : run.subjectType === "todo" && run.subjectId ? { screen: "todos" as const, id: run.subjectId }
           : cust ? { screen: "customer" as const, id: cust.id } : { screen: "automations" as const };
-        notify(a.companyId, to.map((p) => p.id), { category: run.subjectType === "todo" ? "todos" : run.subjectType === "visit" ? "workorders" : "customers", title: a.name.slice(0, 200), body: (about || triggerLabel(run.triggerKey, "simple")).slice(0, 400), link });
+        notify(a.companyId, to.map((p) => p.id), { kind: run.subjectType === "todo" ? "todos.automation" : run.subjectType === "visit" ? "workorders.automation" : "customers.automation", title: a.name.slice(0, 200), body: (about || triggerLabel(run.triggerKey, "simple")).slice(0, 400), link });
         return { status: "done", detail: `Push notification sent to ${names(to)}` };
       }
       case "add_tag": case "remove_tag": {
@@ -714,7 +714,7 @@ export async function doAction(a: Automation, run: Run, act: AutomationAction, c
         const [t] = await db.insert(todos).values({ companyId: a.companyId, title, notes: `From the automation "${a.name}".`, customerId: cust?.id ?? null, date, startTime: TODO_DUE_TIME }).returning();
         const who = await people(a.companyId, act, "employee");
         if (who.length) await db.insert(todoAssignees).values(who.map((p) => ({ todoId: t.id, employeeId: p.id }))).onConflictDoNothing();
-        notify(a.companyId, who.map((p) => p.id), { category: "todos", title: `New to-do: ${t.title}`, body: cust ? `For ${customerName(cust)}, due ${date} at 8 AM.` : `Due ${date} at 8 AM.`, link: { screen: "todos", id: t.id } });
+        notify(a.companyId, who.map((p) => p.id), { kind: "todos.assigned", title: `New to-do: ${t.title}`, body: cust ? `For ${customerName(cust)}, due ${date} at 8 AM.` : `Due ${date} at 8 AM.`, link: { screen: "todos", id: t.id } });
         return { status: "done", detail: `To-do "${t.title}" for ${names(who) || "no one"}, due ${date} 8 AM` };
       }
     }

@@ -40,7 +40,7 @@ export async function addFieldNote(v: { id: string; companyId: string; number: n
   const [row] = await db.insert(fieldNotes).values({ companyId: v.companyId, visitId: v.id, propertyId: v.propertyId, customerId: v.customerId, scope, body: input.body, createdById: by }).returning();
   const [view] = await viewsOf([row]);
   notify(v.companyId, (await staffWithRole(v.companyId, "manager", "customers")).filter((id) => id !== by), {
-    category: "workorders", title: scope === "property" ? "Note from the field, for every visit there" : "Note from the field",
+    kind: "workorders.field_note", title: scope === "property" ? "Note from the field, for every visit there" : "Note from the field",
     body: `${[view.by, view.property?.address ?? `WO-${v.number} ${v.title}`].filter(Boolean).join(", ")}: ${input.body.slice(0, 200)}`,
     link: { screen: "field-notes" },
   });

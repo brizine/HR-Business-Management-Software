@@ -391,7 +391,7 @@ const routes: FastifyPluginAsync = async (app) => {
     });
     const first = created[0];
     notify(companyId, except(people, me), {
-      category: "todos",
+      kind: "todos.assigned",
       title: `New to-do: ${first.title}`,
       body: whenWhere(first, await placeOf(first.propertyId)) + (label ? ` · ${label.charAt(0).toLowerCase()}${label.slice(1)}` : ""),
       link: { screen: "todos", id: first.id },
@@ -428,7 +428,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const [after] = await db.select().from(todos).where(eq(todos.id, t.id));
     const added = people.filter((id) => !before.has(id));
     notify(companyId, except(added, me), {
-      category: "todos",
+      kind: "todos.assigned",
       title: `New to-do: ${after.title}`,
       body: whenWhere(after, await placeOf(after.propertyId)) + (targets.length > 1 ? ` · and ${targets.length - 1} later` : ""),
       link: { screen: "todos", id: after.id },
@@ -499,7 +499,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const [author] = await db.select({ firstName: employees.firstName, lastName: employees.lastName }).from(employees).where(eq(employees.id, me));
     const who = author ? `${author.firstName} ${author.lastName}` : "Someone";
     notify(companyId, except([...(t.createdById ? [t.createdById] : []), ...(await assigneesOf(t.id))], me), {
-      category: "todos",
+      kind: "todos.note",
       title: `Note on "${t.title}" from ${who}`,
       body: body.length > 140 ? `${body.slice(0, 137)}…` : body,
       link: { screen: "todos", id: t.id },

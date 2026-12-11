@@ -101,7 +101,7 @@ export async function recordResponse(e: Estimate, r: EstimateResponse, by: { cus
     catch (err) { startError = (err as Error).message; }
   }
   if (!("customer" in by) && startError) {
-    notify(e.companyId, await staffWithRole(e.companyId, "manager", AREA), { category: "estimates", title: `Estimate ${e.number}'s package couldn't start`, body: `${startError}. Start it from the estimate.`, link: { screen: "estimate", id: e.id } });
+    notify(e.companyId, await staffWithRole(e.companyId, "manager", AREA), { kind: "estimates.package_failed", title: `Estimate ${e.number}'s package couldn't start`, body: `${startError}. Start it from the estimate.`, link: { screen: "estimate", id: e.id } });
   }
   if ("customer" in by) {
     const [cust] = await db.select().from(customers).where(eq(customers.id, e.customerId));
@@ -121,7 +121,7 @@ export async function recordResponse(e: Estimate, r: EstimateResponse, by: { cus
         : null,
     ].filter(Boolean).join(" ");
     notify(e.companyId, [...managers, e.createdById], {
-      category: "estimates", title: `${who} ${words} estimate ${e.number}${deposit}`, body, link: { screen: "estimate", id: e.id },
+      kind: "estimates.response", title: `${who} ${words} estimate ${e.number}${deposit}`, body, link: { screen: "estimate", id: e.id },
     });
   }
   return { ...u, becameCustomer };

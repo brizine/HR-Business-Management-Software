@@ -350,7 +350,11 @@ actions.
 ### Who gets what, and how
 
 Each person chooses per category (time off, time clock, schedule, fleet, documents, onboarding,
-hiring) in **Settings → Notification settings** on web or **Me → Notification settings** in the app:
+hiring, …) in **Settings → Notification settings** on the web, and a category opens to each notification in it,
+which can be set on its own (`NOTIFICATION_KINDS` in `packages/shared/src/notifications.ts`; `notify()` takes the
+notification's `kind`). Admins can also set each role's settings there. For each notification the order is: the
+person's own setting for it, their own for its category, their role's for it, their role's for the category, then
+the standard below (`apps/api/src/lib/notificationPrefs.ts`).
 
 | Channel | Options | Default |
 | --- | --- | --- |

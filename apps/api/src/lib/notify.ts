@@ -1,7 +1,8 @@
 import { and, eq, inArray, notInArray } from "drizzle-orm";
-import { INACTIVE_STATUSES, NOTIFICATION_CATEGORY_INFO, defaultPreference, hasRole, toE164, webPathFor, type DeliveryMode, type NotificationCategory, type NotificationLink, type NotificationPreference, type PermissionArea, type Role, roleDefaultLevel, roleInArea } from "@crewdesk/shared";
+import { INACTIVE_STATUSES, NOTIFICATION_CATEGORY_INFO, categoryOfKind, type NotificationKind, hasRole, toE164, webPathFor, type DeliveryMode, type NotificationLink, type PermissionArea, type Role, roleDefaultLevel, roleInArea } from "@crewdesk/shared";
 import { db } from "../db";
-import { companies, employeePermissions, employees, notificationPreferences, notifications, pushTokens } from "../db/schema";
+import { loadPrefs, resolvePref } from "./notificationPrefs";
+import { companies, employeePermissions, employees, notifications, pushTokens } from "../db/schema";
 import { SmsError, SMS_UNSUBSCRIBED, WEB_URL, PUBLIC_API_URL, emailTransport, smsTransport, unsubscribeToken } from "./channels";
 
 export interface PushMessage {
@@ -49,7 +50,8 @@ export function setPushTransport(t: PushTransport) {
 }
 
 export interface NotificationInput {
-  category: NotificationCategory;
+  /** Which notification this is (see NOTIFICATION_KINDS): it decides the category, and the setting that applies. */
+  kind: NotificationKind;
   title: string;
   body: string;
   link?: NotificationLink;
@@ -114,15 +116,14 @@ async function deliver(companyId: string, employeeIds: string[], n: Notification
   if (!people.length) return;
   const ids = people.map((p) => p.id);
 
-  const [[company], prefRows, tokens] = await Promise.all([
+  const category = categoryOfKind(n.kind);
+  const [[company], prefs, tokens] = await Promise.all([
     db.select().from(companies).where(eq(companies.id, companyId)),
-    db
-      .select()
-      .from(notificationPreferences)
-      .where(and(inArray(notificationPreferences.employeeId, ids), eq(notificationPreferences.category, n.category))),
+    loadPrefs(companyId, people, [category, n.kind]),
     db.select().from(pushTokens).where(inArray(pushTokens.employeeId, ids)),
   ]);
-  const pref = (id: string) => (prefRows.find((r) => r.employeeId === id) as NotificationPreference | undefined) ?? defaultPreference(n.category);
+  // Their own setting for this notification, else for its category, else their role's, else the standard.
+  const pref = (id: string) => resolvePref(n.kind, category, prefs.own.get(id), prefs.role.get(people.find((p) => p.id === id)!.role));
   const hasApp = (id: string) => tokens.some((t) => t.employeeId === id);
   const wants = (mode: DeliveryMode, id: string) => mode === "always" || (mode === "no_app" && !hasApp(id));
 
@@ -145,7 +146,7 @@ async function sendInApp(companyId: string, ids: string[], allTokens: (typeof pu
   if (!ids.length) return;
   const rows = await db
     .insert(notifications)
-    .values(ids.map((employeeId) => ({ companyId, employeeId, ...n, link: n.link ?? null })))
+    .values(ids.map((employeeId) => ({ companyId, employeeId, category: categoryOfKind(n.kind), title: n.title, body: n.body, link: n.link ?? null })))
     .returning();
   const tokens = allTokens.filter((t) => ids.includes(t.employeeId));
   if (!tokens.length) return;
@@ -175,9 +176,10 @@ const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "
 async function sendEmail(p: Person, companyName: string, n: NotificationInput) {
   const url = `${WEB_URL}${webPathFor(n.link) ?? "/notifications"}`;
   const settings = `${WEB_URL}/settings/notifications`;
-  const token = unsubscribeToken(p.id, n.category);
+  const category = categoryOfKind(n.kind);
+  const token = unsubscribeToken(p.id, category);
   const unsubscribe = `${WEB_URL}/unsubscribe?token=${token}`;
-  const label = NOTIFICATION_CATEGORY_INFO[n.category].label;
+  const label = NOTIFICATION_CATEGORY_INFO[category].label;
   await emailTransport()!.send({
     to: p.email,
     subject: n.title,

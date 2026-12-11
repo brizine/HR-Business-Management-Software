@@ -154,7 +154,7 @@ export async function applyFlags(e: Entry, v: Visit, answers: FormAnswers, byId:
     }
     await tx.update(visitFormEntries).set({ flagged: [...done, ...flags.map((f) => f.optionId)] }).where(eq(visitFormEntries.id, e.id));
   });
-  for (const t of made) if (owner && owner.id !== byId) notify(e.companyId, [owner.id], { category: "todos", title: `New to-do: ${t.title}`, body: `From a visit form on ${visitNumber(v.number)}.`, link: { screen: "todos", id: t.id } });
+  for (const t of made) if (owner && owner.id !== byId) notify(e.companyId, [owner.id], { kind: "todos.assigned", title: `New to-do: ${t.title}`, body: `From a visit form on ${visitNumber(v.number)}.`, link: { screen: "todos", id: t.id } });
   return did;
 }
 

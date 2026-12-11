@@ -66,13 +66,13 @@ export async function assignCourse(course: Course, employeeIds: string[], by: { 
   if (by.source !== "self") {
     const again = existing.filter((e) => fresh.includes(e.employeeId)).map((e) => e.employeeId);
     notify(course.companyId, fresh.filter((id) => !again.includes(id)), {
-      category: "training",
+      kind: "training.assigned",
       title: `New training: ${course.title}`,
       body: due ? `Please finish it by ${due}.` : "Open it when you're ready.",
       link: { screen: "training", courseId: course.id },
     });
     notify(course.companyId, again, {
-      category: "training",
+      kind: "training.retake",
       title: `Time to retake: ${course.title}`,
       body: `Your last completion has expired.${due ? ` Please finish it by ${due}.` : ""}`,
       link: { screen: "training", courseId: course.id },
@@ -93,7 +93,7 @@ export async function maybeComplete(enrollment: Enrollment, now = new Date()) {
   const [who] = await db.select({ f: employees.firstName, l: employees.lastName }).from(employees).where(eq(employees.id, enrollment.employeeId));
   if (enrollment.assignedById && enrollment.assignedById !== enrollment.employeeId) {
     notify(enrollment.companyId, [enrollment.assignedById], {
-      category: "training",
+      kind: "training.finished",
       title: `${who.f} ${who.l} finished ${course.title}`,
       body: done.expiresAt ? `Good until ${done.expiresAt}.` : "Completed.",
       link: { screen: "training", courseId: course.id },

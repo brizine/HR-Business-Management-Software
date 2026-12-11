@@ -160,7 +160,7 @@ export async function submitApplication(job: Job, body: ApplicationInput, o: { i
     console.error(`The application PDF for applicant ${row.id} could not be filed: ${(e as Error).message}`);
   }
   notify(job.companyId, await staffWithRole(job.companyId, "manager", "hiring"), {
-    category: "hiring",
+    kind: "hiring.applicant",
     title: job.general ? "New application: next available position" : `New applicant: ${job.title}`,
     body: `${body.firstName} ${body.lastName} sent a signed application${o.source === "website" ? " from the website" : ""}.`,
     link: { screen: "hiring" },

@@ -57,7 +57,7 @@ export async function runEstimateReminders(now = new Date()) {
     total += sent.length;
     if (sent.length || problems.length) {
       notify(co.id, await staffWithRole(co.id, "manager", "customers"), {
-        category: "estimates",
+        kind: "estimates.reminders",
         title: sent.length ? `Reminded ${sent.length} customer${sent.length === 1 ? "" : "s"} about their estimate${sent.length === 1 ? "" : "s"}` : "Some estimate reminders didn't go",
         body: [sent.length ? sent.slice(0, 8).join(", ") + (sent.length > 8 ? ", …" : "") : null, problems.length ? `Not sent: ${problems.slice(0, 4).join("; ")}` : null].filter(Boolean).join(". "),
         ...(sentIds.length === 1 ? { link: { screen: "estimate" as const, id: sentIds[0] } } : {}),

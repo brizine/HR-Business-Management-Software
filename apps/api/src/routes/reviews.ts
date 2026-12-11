@@ -142,7 +142,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!canChange(req, r)) throw new HttpError(403, "Only its author or an admin can share this");
     await db.update(employeeRecords).set({ status: "shared", sharedAt: new Date(), updatedAt: new Date() }).where(eq(employeeRecords.id, r.id));
     notify(req.user.companyId, [r.employeeId], {
-      category: "reviews",
+      kind: "reviews.shared",
       title: `New ${noun(r.kind)}: ${recordTypeLabel(r.kind as RecordKind, r.type)}`,
       body: `${r.authorName ?? "Your manager"} shared it with you. Please read it and acknowledge that you've seen it.`,
       link: { screen: "reviews", id: r.id },
@@ -158,7 +158,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { comment } = parse(acknowledgeSchema, req.body ?? {});
     await db.update(employeeRecords).set({ status: "acknowledged", acknowledgedAt: new Date(), employeeComment: comment || null, updatedAt: new Date() }).where(eq(employeeRecords.id, r.id));
     notify(req.user.companyId, [r.authorId], {
-      category: "reviews",
+      kind: "reviews.acknowledged",
       title: `${r.employee.firstName} ${r.employee.lastName} acknowledged their ${noun(r.kind)}`,
       body: comment ? `Their comment: "${comment}"` : `${recordTypeLabel(r.kind as RecordKind, r.type)} from ${r.date}.`,
       link: { screen: "reviews", id: r.id },

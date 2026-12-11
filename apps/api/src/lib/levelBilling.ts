@@ -195,7 +195,7 @@ export async function runLevelBilling(now = new Date()) {
   }
   for (const [companyId, m] of made) {
     notify(companyId, await staffWithRole(companyId, "manager", "customers"), {
-      category: "billing",
+      kind: "billing.level_billing",
       title: `Made ${m.n} level billing invoice${m.n === 1 ? "" : "s"} (${formatMoney(m.cents)})`,
       body: "They go out on each customer's auto-send schedule. Customers without one wait as drafts on Invoices.",
       link: { screen: "invoices" },

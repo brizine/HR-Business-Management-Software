@@ -63,6 +63,106 @@ export const NOTIFICATION_CATEGORY_INFO: Record<NotificationCategory, { label: s
 };
 
 /**
+ * Each notification Crewdesk sends, inside its category: what it's called in Notification settings, and who gets it.
+ * A person can set one on its own; otherwise it follows its category's setting.
+ */
+export const NOTIFICATION_KINDS = {
+  // Time off
+  "pto.request": { category: "pto", label: "Time-off requests to approve", description: "Someone asks for time off (or a manager asks for them). Sent to the people who approve it." },
+  "pto.requested_for_you": { category: "pto", label: "Time off asked for you", description: "A manager entered a time-off request on your behalf." },
+  "pto.decision": { category: "pto", label: "Your request approved or denied", description: "The answer to your time-off request." },
+  "pto.award": { category: "pto", label: "Time-off hours added", description: "Hours your time-off policy gives you on its award dates." },
+  // Time clock & attendance
+  "time.still_clocked_in": { category: "time", label: "Still clocked in?", description: "You've been clocked in a long time and may have forgotten to clock out." },
+  "time.forgot_clock_out": { category: "time", label: "Someone may have forgotten to clock out", description: "Sent to time clock managers when a person has been clocked in too long." },
+  "time.you_not_clocked_in": { category: "time", label: "You haven't clocked in", description: "Your shift has started and you haven't clocked in." },
+  "time.not_clocked_in": { category: "time", label: "Someone hasn't clocked in", description: "Sent to time clock managers when a person's shift has started without them clocking in." },
+  "time.off_site": { category: "time", label: "Clocked in or out away from a job site", description: "Sent to time clock admins when a punch is flagged as away from every job site." },
+  "time.attendance_points": { category: "time", label: "Attendance points reached", description: "Sent to managers when a person reaches one of the attendance point levels." },
+  // Schedule
+  "schedule.posted": { category: "schedule", label: "Your schedule is posted", description: "The week's schedule with your shifts is published." },
+  "schedule.my_shifts": { category: "schedule", label: "Changes to your shifts", description: "A shift added, changed or removed, or you taken off one." },
+  "schedule.shift_reminder": { category: "schedule", label: "Shift reminder", description: "A reminder before your shift starts." },
+  "schedule.open_shift": { category: "schedule", label: "Open shifts available", description: "Shifts anyone can pick up." },
+  "schedule.open_shift_taken": { category: "schedule", label: "Someone picked up an open shift", description: "Sent to schedule managers." },
+  "schedule.drop_decision": { category: "schedule", label: "Your shift drop approved or denied", description: "The answer to your request to drop a shift." },
+  "schedule.availability": { category: "schedule", label: "Someone changed their availability", description: "Sent to schedule managers." },
+  // Fleet & equipment
+  "fleet.repair_new": { category: "fleet", label: "New repair orders", description: "A repair order is opened (critical ones say so). Sent to fleet managers." },
+  "fleet.repair_assigned": { category: "fleet", label: "Repair orders given to you", description: "A repair order is assigned to you." },
+  "fleet.repair_done": { category: "fleet", label: "Repair orders finished", description: "A repair order is marked complete." },
+  "fleet.repair_due": { category: "fleet", label: "Repair orders coming due", description: "A repair order's due date is near or here." },
+  "fleet.inspection_failed": { category: "fleet", label: "Failed inspections", description: "A vehicle or piece of equipment fails its inspection." },
+  "fleet.maintenance_due": { category: "fleet", label: "Maintenance due", description: "Scheduled maintenance is due soon or overdue." },
+  "fleet.renewal": { category: "fleet", label: "Registrations and renewals", description: "A registration, insurance or other renewal expires soon or has expired." },
+  // Documents
+  "documents.sign": { category: "documents", label: "Documents to sign", description: "A document is waiting for your signature." },
+  // Onboarding
+  "onboarding.assigned": { category: "onboarding", label: "Onboarding tasks for you", description: "Your new-hire checklist, or tasks for a new hire given to you." },
+  "onboarding.tasks_due": { category: "onboarding", label: "Onboarding tasks due or overdue", description: "A morning summary of onboarding tasks due today or overdue." },
+  "onboarding.paperwork": { category: "onboarding", label: "Onboarding paperwork finished", description: "A new hire finished their paperwork." },
+  "onboarding.complete": { category: "onboarding", label: "Someone fully onboarded", description: "Every onboarding task for a new hire is done." },
+  // Hiring
+  "hiring.applicant": { category: "hiring", label: "New applicants", description: "Someone applies for a job." },
+  // Payroll & tax forms
+  "payroll.ready": { category: "payroll", label: "Pay periods to approve", description: "A pay period is ready for your approval." },
+  "payroll.approved": { category: "payroll", label: "Pay periods approved", description: "A pay period is approved." },
+  "payroll.reopened": { category: "payroll", label: "Pay periods reopened", description: "An approved pay period needs approval again." },
+  "payroll.tax_forms": { category: "payroll", label: "New or updated tax forms", description: "A W-4, direct deposit form or I-9 to enter in payroll or check. Sent to payroll admins." },
+  // Company wiki
+  "wiki.page": { category: "wiki", label: "Important wiki pages", description: "A page flagged as important is published or updated." },
+  // Reviews & discipline
+  "reviews.shared": { category: "reviews", label: "Reviews and write-ups shared with you", description: "A review or disciplinary action is shared with you." },
+  "reviews.acknowledged": { category: "reviews", label: "Your reviews acknowledged", description: "Someone acknowledges a review or write-up you wrote." },
+  "reviews.due": { category: "reviews", label: "Reviews due", description: "A review your review program calls for is due soon or overdue." },
+  // Training
+  "training.assigned": { category: "training", label: "Training assigned to you", description: "A course is assigned to you." },
+  "training.due_soon": { category: "training", label: "Training due soon", description: "A reminder before a course is due." },
+  "training.overdue": { category: "training", label: "Your training overdue", description: "A course you were given is past its due date." },
+  "training.overdue_assigned": { category: "training", label: "Training you assigned is overdue", description: "Someone you gave a course to hasn't finished it by its due date." },
+  "training.expiring": { category: "training", label: "Training expiring", description: "A course you finished expires soon and will need retaking." },
+  "training.retake": { category: "training", label: "Time to retake training", description: "A course expired and is assigned to you again." },
+  "training.finished": { category: "training", label: "Someone finished a course", description: "Sent to the person who assigned it." },
+  // To-dos
+  "todos.assigned": { category: "todos", label: "To-dos given to you", description: "A to-do is given to you (by someone, a visit form or an automation)." },
+  "todos.today": { category: "todos", label: "To-dos due today", description: "A morning reminder of your to-dos due that day." },
+  "todos.note": { category: "todos", label: "Notes on your to-dos", description: "Someone adds a note to a to-do you're on." },
+  "todos.automation": { category: "todos", label: "Automation alerts about to-dos", description: "An automation's \"Push Notification Reminder\" step about a to-do." },
+  // Work orders
+  "workorders.assigned": { category: "workorders", label: "Work orders given to you", description: "A work order is given to you." },
+  "workorders.today": { category: "workorders", label: "Work orders today", description: "A morning reminder of the work orders scheduled for you that day." },
+  "workorders.field_note": { category: "workorders", label: "Notes from the field", description: "A tech sends the office a note from a stop. Sent to the office." },
+  "workorders.automation": { category: "workorders", label: "Automation alerts about work orders", description: "An automation's \"Push Notification Reminder\" step about a work order." },
+  // Estimates
+  "estimates.response": { category: "estimates", label: "Customers answering estimates", description: "A customer accepts or declines an estimate, or asks for changes." },
+  "estimates.reminders": { category: "estimates", label: "Estimate reminders sent", description: "A summary of the reminders sent for unanswered estimates." },
+  "estimates.package_failed": { category: "estimates", label: "A package couldn't start", description: "An accepted estimate's package couldn't start by itself." },
+  // Customer notes & emails
+  "customers.note": { category: "customers", label: "Notes flagged for you", description: "A call note or note on a customer that someone flags for you." },
+  "customers.email": { category: "customers", label: "Emails from customers", description: "A customer's email comes into Crewdesk." },
+  "customers.portal_message": { category: "customers", label: "Messages from the portal", description: "A customer sends a message from their portal." },
+  "customers.portal_request": { category: "customers", label: "Service requests from the portal", description: "A customer asks for a service, or says something isn't right, in their portal." },
+  "customers.website_request": { category: "customers", label: "Requests from your website", description: "Someone fills in a form on your website." },
+  "customers.portal_account": { category: "customers", label: "Customers changing their details", description: "A customer changes their phone, address or email in the portal." },
+  "customers.portal_offer": { category: "customers", label: "Portal offers taken", description: "A customer adds an offer from their portal." },
+  "customers.automation": { category: "customers", label: "Automation alerts about customers", description: "An automation's \"Push Notification Reminder\" step about a customer or estimate." },
+  // Text messages
+  "texts.incoming": { category: "texts", label: "Incoming texts", description: "A text comes in to the company's number (for the people picked to answer texts)." },
+  "texts.assigned": { category: "texts", label: "Text conversations given to you", description: "Someone gives you a text conversation." },
+  // Billing
+  "billing.auto_send": { category: "billing", label: "Invoices sent automatically", description: "What auto-send sent, and anything it couldn't." },
+  "billing.late_fees": { category: "billing", label: "Late fees added", description: "A summary of late fees added to invoices." },
+  "billing.level_billing": { category: "billing", label: "Level billing invoices made", description: "A summary of the level billing invoices made." },
+  // Package renewals
+  "packages.renewal": { category: "packages", label: "Packages to renew", description: "A package is coming up for renewal, or its renewal date has passed." },
+} as const satisfies Record<string, { category: NotificationCategory; label: string; description: string }>;
+export type NotificationKind = keyof typeof NOTIFICATION_KINDS;
+export const NOTIFICATION_KIND_KEYS = Object.keys(NOTIFICATION_KINDS) as NotificationKind[];
+/** The notifications in one category, in the order they're listed. */
+export const kindsIn = (category: NotificationCategory) => NOTIFICATION_KIND_KEYS.filter((k) => NOTIFICATION_KINDS[k].category === category);
+export const categoryOfKind = (kind: NotificationKind): NotificationCategory => NOTIFICATION_KINDS[kind].category;
+
+/**
  * Email/text delivery per category: never, only when the person has no
  * phone with the app signed in ("no_app"), or always.
  */
@@ -75,6 +175,23 @@ export interface NotificationPreference {
   app: boolean;
   email: DeliveryMode;
   sms: DeliveryMode;
+  /**
+   * Where the setting comes from: set here (for this person, or for this role on a role's page), the person's
+   * role, or Crewdesk's standard.
+   */
+  source?: "here" | "role" | "standard";
+}
+
+/**
+ * One notification: set here on its own, set on its own for the person's role, or (source "category") the same as
+ * its category's row, which it follows.
+ */
+export interface NotificationKindPreference {
+  kind: NotificationKind;
+  app: boolean;
+  email: DeliveryMode;
+  sms: DeliveryMode;
+  source: "here" | "role" | "category";
 }
 
 /** What a person gets before they change anything: app on, email if they don't use the app, no texts. */
