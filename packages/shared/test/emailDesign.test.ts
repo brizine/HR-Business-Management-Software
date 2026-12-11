@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BLOCK_LABELS, BLOCK_TYPES, DESIGN_MARK, beeToDesign, brandHeaderRow, contrastText, designHasContent, designTexts, emailDesignSchema, emptyDesign, fillTags, homeworksPictureTitle, homeworksPictures, recolorHeaderRow,
+  BLOCK_LABELS, BLOCK_TYPES, DESIGN_CSS, DESIGN_MARK, PAGE_DESIGN_CSS, beeToDesign, blocksOnBothScreens, designPictures, renderPageDesign, withoutPhoneCopies, brandHeaderRow, contrastText, designHasContent, designTexts, emailDesignSchema, emptyDesign, fillTags, homeworksPictureTitle, homeworksPictures, recolorHeaderRow,
   htmlToDesign, isDesignedBody, isHomeworksPicture, linkedRow, newBlock, newRow, renderDesign, renderDesignBlock, safeHref, swapHomeworksPictures, unlinkRow, usedTags, usesSavedRow, videoThumb, withSavedRows,
   type EmailDesign,
 } from "../src";
@@ -198,5 +198,83 @@ describe("saved rows and the company's own header", () => {
     // Again: the line it has is recoloured, not doubled. With no accent given, lines are left alone.
     expect(recolorHeaderRow(light, "#1e3a8a", "#f59e0b").columns[0].blocks.map((b) => [b.type, b.p.color])).toEqual([["title", "#ffffff"], ["paragraph", "#ff0000"], ["divider", "#f59e0b"]]);
     expect(recolorHeaderRow(light, "#1e3a8a").columns[0].blocks.map((b) => b.p.color)).toEqual(["#ffffff", "#ff0000", "#a16207"]);
+  });
+});
+
+describe("phone-only settings (the builder's Mobile view)", () => {
+  const title = (html: string, size: number) => ({ ...newBlock("title"), p: { ...newBlock("title").p, html, size } });
+  const twoRows = (): EmailDesign => ({ ...emptyDesign(), rows: [newRow([12], [title("Same on both", 20)]), newRow([12], [{ ...title("Big on a computer", 30), m: { size: 18, html: "Small on a phone" } }])] });
+
+  it("keeps phone settings when saved, but never the ones that already say which screen they're for", () => {
+    const d = twoRows();
+    d.rows[1].m = { contentBg: "#eeeeee", hideOn: "mobile" };
+    d.m = {};
+    const saved = emailDesignSchema.parse(d);
+    expect(saved.rows[1].columns[0].blocks[0].m).toEqual({ size: 18, html: "Small on a phone" });
+    expect(saved.rows[1].m).toEqual({ contentBg: "#eeeeee" });
+    expect(saved.m).toBeUndefined();
+    expect(saved.rows[0].m).toBeUndefined();
+  });
+
+  it("puts only the rows with phone settings in an email twice: the computer's hidden on phones, the phone's shown only on phones", () => {
+    const html = renderDesign(twoRows());
+    expect(html.match(/Same on both/g)).toHaveLength(1);
+    expect(html).toContain("Big on a computer");
+    expect(html).toContain("Small on a phone");
+    // The computer's copy of that row is hidden on phones; the phone's copy is hidden everywhere else, and from Outlook on a computer.
+    expect(html).toMatch(/class="cd-row-wrap cd-hide-m"[^>]*>.*Big on a computer/);
+    expect(html).toMatch(/<!--\[if !mso\]><!--><div class="cd-only-m" style="display:none;max-height:0;overflow:hidden;mso-hide:all">.*font-size:18px.*Small on a phone.*<!--cd-phone-end--><\/div><!--<!\[endif\]-->/);
+    expect(DESIGN_CSS).toContain(".cd-only-m{display:block!important;max-height:none!important;overflow:visible!important}");
+    // The plain-text version has the computer's words once and no phone copy.
+    const plain = withoutPhoneCopies(html);
+    expect(plain).toContain("Big on a computer");
+    expect(plain).not.toContain("Small on a phone");
+    expect(plain).not.toContain("cd-only-m");
+  });
+
+  it("puts the whole email there twice when the email's own settings differ on phones", () => {
+    const d = { ...twoRows(), m: { bg: "#000000" } };
+    const html = renderDesign(d);
+    expect(html).toMatch(/class="cd-design cd-hide-m"/);
+    expect(html.match(/Same on both/g)).toHaveLength(2);
+    expect(html).toMatch(/cd-only-m.*background:#000000/);
+    expect(withoutPhoneCopies(html).match(/Same on both/g)).toHaveLength(1);
+  });
+
+  it("leaves an email without phone settings exactly as it was", () => {
+    const d = design(title("Hello", 20));
+    expect(renderDesign(d)).not.toContain("cd-only-m");
+    expect(withoutPhoneCopies(renderDesign(d))).toBe(renderDesign(d));
+  });
+
+  it("draws web pages the same way, with the page style sheet's rules", () => {
+    const opts = { pictures: () => null };
+    const html = renderPageDesign(twoRows(), opts);
+    expect(html.match(/Same on both/g)).toHaveLength(1);
+    expect(html).toMatch(/class="cdp-row cdp-stack cd-hide-m"[^>]*>.*Big on a computer/);
+    expect(html).toMatch(/<div class="cd-only-m"><div class="cdp-row[^"]*"[^>]*>.*font-size:18px.*Small on a phone/);
+    expect(PAGE_DESIGN_CSS).toContain(".cdp .cd-only-m,.cdp.cd-only-m{display:none}");
+    expect(PAGE_DESIGN_CSS).toMatch(/@media \(max-width:700px\)\{[^}]*\}?.*\.cdp \.cd-only-m,\.cdp\.cd-only-m\{display:block\}/);
+    const whole = renderPageDesign({ ...twoRows(), m: { contentBg: "#f0f0f0" } }, opts);
+    expect(whole).toMatch(/^<div class="cdp cd-hide-m">.*<div class="cdp cd-only-m" style="background:#f0f0f0">/);
+    expect(renderPageDesign(design(title("Hello", 20)), opts)).not.toContain("cd-only-m");
+  });
+
+  it("counts a phone's own picture, words and tags, and saved rows carry their phone settings", () => {
+    const img = { ...newBlock("image"), p: { ...newBlock("image").p, src: "https://x.test/a.png" }, m: { src: "https://x.test/phone.png" } };
+    const d = design(img, { ...title("Hi", 20), m: { html: "Hi {{CUSTOMER_FIRST_NAME}}" } });
+    expect(designPictures(d)).toEqual(["https://x.test/a.png", "https://x.test/phone.png"]);
+    expect(designTexts(d)).toContain("Hi {{CUSTOMER_FIRST_NAME}}");
+    expect(designTexts(d, false)).not.toContain("Hi {{CUSTOMER_FIRST_NAME}}");
+    expect(blocksOnBothScreens(d).map((b) => b.p.src ?? b.p.html)).toEqual(["https://x.test/a.png", "https://x.test/phone.png", "Hi", "Hi {{CUSTOMER_FIRST_NAME}}"]);
+    const row = { ...newRow([12], [{ ...title("Header", 24), m: { size: 16 } }]), m: { contentBg: "#123456" } };
+    const linked = linkedRow({ id: "s1", name: "Header", row });
+    expect(linked.m).toEqual({ contentBg: "#123456" });
+    expect(linked.columns[0].blocks[0].m).toEqual({ size: 16 });
+    // A template's copy follows the saved row's phone settings too.
+    const before = { ...emptyDesign(), rows: [{ ...linked, m: undefined }] };
+    const after = withSavedRows(before, new Map([["s1", { id: "s1", name: "Header", row }]]));
+    expect(after.changed).toBe(true);
+    expect(after.design.rows[0].m).toEqual({ contentBg: "#123456" });
   });
 });

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  COLUMN_DEFAULTS, DESIGN_DEFAULTS, PAGE_HIDDEN_BLOCKS, designTexts, emailDesignSchema, htmlToDesign, newRow, pageHref,
+  COLUMN_DEFAULTS, DESIGN_DEFAULTS, PAGE_HIDDEN_BLOCKS, blocksOnBothScreens, designTexts, emailDesignSchema, htmlToDesign, newRow, pageHref,
   type Block, type BlockType, type EmailDesign, type Props,
 } from "./emailDesign";
 import { WEBSITE_SERVICES } from "./website";
@@ -140,14 +140,16 @@ export const tipText = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/
  */
 export function tipWarnings(t: { title: string; summary: string; body?: string; design?: EmailDesign | null }): string[] {
   const out: string[] = [];
-  const blocks = t.design ? t.design.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)) : [];
+  // Phone-only settings (the Mobile view's) are checked too: a phone's own picture needs its words as well.
+  const blocks = t.design ? blocksOnBothScreens(t.design) : [];
   const said = t.design ? tipText(designTexts(t.design).join(" ")) : tipText(t.body ?? "");
   const words = `${t.title} ${t.summary} ${said}`;
   const claim = /\bsafe(ly|r|st)?\b|\bharmless\b|\bnon-?toxic\b/i.exec(words);
   if (claim) out.push(`It says "${claim[0]}". Advertising shouldn't call a treatment safe or harmless: say what is applied and when people and pets can go back on the lawn instead.`);
   const unknown = [...new Set([...words.matchAll(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g)].map((m) => m[1]).filter((tag) => !TIP_FILL_INS.some((f) => f.tag === tag)))];
   if (unknown.length) out.push(`{{${unknown[0]}}} isn't a blank the site fills in, so it would show as typed. The blanks are ${TIP_FILL_INS.map((f) => `{{${f.tag}}}`).join(", ")}.`);
-  if (said.split(" ").filter(Boolean).length < 60) out.push("It's short. A tip of a few paragraphs gives a reader (and Google) more to go on.");
+  // Counted once: a phone's own words repeat the computer's.
+  if ((t.design ? tipText(designTexts(t.design, false).join(" ")) : said).split(" ").filter(Boolean).length < 60) out.push("It's short. A tip of a few paragraphs gives a reader (and Google) more to go on.");
   const pictures = blocks.filter((b) => b.type === "image" && String(b.p.src ?? "").trim());
   if (pictures.some((b) => !tipPictureId(String(b.p.src)))) out.push("A picture is at another website's address, so it's left off your site. Upload the picture itself with Add image instead.");
   if (pictures.some((b) => tipPictureId(String(b.p.src)) && !String(b.p.alt ?? "").trim())) out.push("A picture has no Alternate text. A few words saying what it shows help people who can't see it, and Google.");

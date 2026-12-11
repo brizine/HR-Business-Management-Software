@@ -201,6 +201,29 @@ describe("templates", () => {
     expect((await call("POST", "/templates/test", "mgr", { channel: "email", subject: "Hello", design: built.design })).body).toEqual({ to: email("mgr") });
   });
 
+  it("what's set on the builder's Mobile view goes in the email as a copy only phones show; the plain text has the words once", async () => {
+    const design: any = oneRow(block("title", { html: "Big hello", size: 30 }, "t1"), block("paragraph", { html: "<p>Same words</p>" }, "p1"));
+    // Phone-only words are cleaned like any others; Hide on is one setting for both screens, so it isn't kept as the phone's.
+    design.rows[0].columns[0].blocks[0].m = { size: 18, html: "Small hello<script>bad()</script>", hideOn: "mobile" };
+    const made = await call("POST", "/templates", "mgr", { channel: "email", name: "Phone settings", subject: "Phone", design });
+    expect(made.status).toBe(200);
+    expect(made.body.body).toContain('<div class="cd-only-m" style="display:none;max-height:0;overflow:hidden;mso-hide:all">');
+    expect(made.body.body).not.toMatch(/script/);
+    const got = (await call("GET", `/templates/${made.body.id}`, "mgr")).body;
+    expect(got.design.rows[0].columns[0].blocks[0].m).toEqual({ size: 18, html: "Small hello" });
+    expect(got.design.rows[0].columns[0].blocks[1].m).toBeUndefined();
+    sent.length = 0;
+    await call("POST", "/templates/test", "mgr", { channel: "email", subject: "Phone", design: got.design, to: email("elsewhere") });
+    const m = sent.at(-1)!;
+    expect(m.html).toContain(".cd-only-m{display:block!important");
+    expect(m.html).toContain("Big hello");
+    expect(m.html).toMatch(/font-size:18px[^>]*>Small hello/);
+    expect(m.text).toContain("Big hello");
+    expect(m.text).not.toContain("Small hello");
+    expect(m.text.match(/Same words/g)).toHaveLength(1);
+    await call("DELETE", `/templates/${made.body.id}`, "mgr");
+  });
+
   it("an earlier plain template opens in the builder as blocks, and Crewdesk's own can be reset", async () => {
     const plain = (await call("POST", "/templates", "mgr", { channel: "email", name: "Plain", subject: "Hi", body: "<h2>Welcome</h2><p>One</p><p>Two</p><ul><li>A</li></ul>" })).body;
     expect(plain.designed).toBe(false);

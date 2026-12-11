@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  COLUMN_DEFAULTS, DESIGN_DEFAULTS, PAGE_HIDDEN_BLOCKS, emailDesignSchema, newBlock, newRow, pageHref,
+  COLUMN_DEFAULTS, DESIGN_DEFAULTS, PAGE_HIDDEN_BLOCKS, blocksOnBothScreens, emailDesignSchema, newBlock, newRow, pageHref,
   type Block, type BlockType, type EmailDesign, type Props,
 } from "./emailDesign";
 import { applicantSchema, jobSchema } from "./schemas";
@@ -215,7 +215,8 @@ export const jobSummary = (html: string) => tipText(html).slice(0, 300);
 /** Things worth a second look before a posting goes on the website. None of them stops a save. */
 export function jobWarnings(d: EmailDesign): string[] {
   const out: string[] = [];
-  const blocks = blocksOf(d);
+  // Phone-only settings (the Mobile view's) are checked too.
+  const blocks = blocksOnBothScreens(d);
   const said = tipText(blocks.map((b) => (typeof b.p.html === "string" ? b.p.html : "")).join(" "));
   const left = JOB_PLACEHOLDERS.filter((p) => said.includes(p));
   if (left.length) out.push(`It still has ${left.length === 1 ? "a line" : "lines"} to type over: "${left[0]}"${left.length > 1 ? ` and ${left.length - 1} more` : ""}.`);

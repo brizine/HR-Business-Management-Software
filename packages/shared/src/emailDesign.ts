@@ -72,8 +72,8 @@ export const SOCIAL_NETWORKS: Record<string, { label: string; color: string; mar
 export type Props = Record<string, string | number | boolean>;
 export type Item = Record<string, string>;
 /**
- * `m`: settings for phones only (an estimate layout's Mobile view), over `p` on a phone's screen. Left out, a phone
- * shows the same settings as a computer.
+ * `m`: settings for phones only (what the builder's Mobile view changes), over `p` on a phone's screen. Left out, a
+ * phone shows the same settings as a computer.
  */
 export type Block = { id: string; type: BlockType | DocBlockType; p: Props; m?: Props; items?: Item[]; cells?: string[][] };
 export type Column = { id: string; span: number; p: Props; m?: Props; blocks: Block[] };
@@ -84,9 +84,14 @@ export type EmailDesign = { v: 1; p: Props; m?: Props; rows: Row[] };
 export const SCREEN_KEYS: readonly string[] = ["hideOn", "stack", "fullMobile"];
 /** Settings as a phone shows them: the computer's, with the phone's own over them. */
 export const onPhone = (p: Props, m?: Props): Props => (m && Object.keys(m).length ? { ...p, ...m } : p);
+const hasOwn = (m?: Props) => !!(m && Object.keys(m).length);
+/** Every block of a design, and, for a block with phone-only settings, the block as phones show it too (for checks). */
+export const blocksOnBothScreens = (d: EmailDesign): Block[] =>
+  d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks.flatMap((b) => (hasOwn(b.m) ? [b, { ...b, p: onPhone(b.p, b.m), m: undefined }] : [b]))));
+/** Whether a row, its columns or its blocks have phone-only settings. */
+export const rowHasPhoneSettings = (r: Row) => hasOwn(r.m) || r.columns.some((c) => hasOwn(c.m) || c.blocks.some((b) => hasOwn(b.m)));
 /** Whether anything in the design has phone-only settings. */
-export const hasPhoneSettings = (d: EmailDesign) =>
-  !!(d.m && Object.keys(d.m).length) || d.rows.some((r) => !!(r.m && Object.keys(r.m).length) || r.columns.some((c) => !!(c.m && Object.keys(c.m).length) || c.blocks.some((b) => !!(b.m && Object.keys(b.m).length))));
+export const hasPhoneSettings = (d: EmailDesign) => hasOwn(d.m) || d.rows.some(rowHasPhoneSettings);
 /** The design as a phone shows it: every part's phone settings applied, and none left over. */
 export function phoneDesign<D extends EmailDesign>(d: D): D {
   const strip = <T extends { p: Props; m?: Props }>(x: T): T => { const { m, ...rest } = x; return { ...rest, p: onPhone(x.p, m) } as T; };
@@ -122,17 +127,24 @@ const prop = z.union([z.string().max(60_000), z.number().finite(), z.boolean()])
 const props = z.record(z.string().regex(/^[a-zA-Z]{1,24}$/), prop).refine((o) => Object.keys(o).length <= 60, "Too many settings");
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,40}$/);
 const item = z.record(z.string().regex(/^[a-z]{1,12}$/), z.string().max(2000));
+/** Phone-only settings (the Mobile view's own): never the ones that already say which screen they're for. */
+export const phoneSettingsSchema = props.optional().transform((m) => {
+  if (!m) return undefined;
+  const kept: Props = Object.fromEntries(Object.entries(m).filter(([k]) => !SCREEN_KEYS.includes(k)));
+  return Object.keys(kept).length ? kept : undefined;
+});
+const phone = phoneSettingsSchema;
 const blockSchema = z.object({
-  id, type: z.enum(BLOCK_TYPES), p: props,
+  id, type: z.enum(BLOCK_TYPES), p: props, m: phone,
   items: z.array(item).max(30).optional(),
   cells: z.array(z.array(z.string().max(2000)).max(8)).max(60).optional(),
 });
 export const emailDesignSchema = z.object({
   v: z.literal(1),
-  p: props,
+  p: props, m: phone,
   rows: z.array(z.object({
-    id, p: props,
-    columns: z.array(z.object({ id, span: z.number().int().min(1).max(12), p: props, blocks: z.array(blockSchema).max(60) })).min(1).max(6),
+    id, p: props, m: phone,
+    columns: z.array(z.object({ id, span: z.number().int().min(1).max(12), p: props, m: phone, blocks: z.array(blockSchema).max(60) })).min(1).max(6),
   })).max(60),
 });
 
@@ -317,33 +329,55 @@ function renderBlock(b: Block, base: string, colWidth: number): string {
 /** One block as it looks in the email (the builder shows blocks this way too). `colWidth` is its column's width in pixels. */
 export const renderDesignBlock = (b: Block, design: EmailDesign, colWidth = 500) => renderBlock(b, fontStack(design.p.font, EMAIL_FONTS[0][1]), colWidth);
 
-/** The style sheet a designed email needs (phones stack the columns; hide-on rules). */
-export const DESIGN_CSS = "@media (max-width:620px){.cd-row{width:100%!important}.cd-stack .cd-col{display:block!important;width:100%!important;box-sizing:border-box}.cd-hide-m{display:none!important}.cd-full-m{width:100%!important}}@media (min-width:621px){.cd-hide-d{display:none!important}}";
+/** The style sheet a designed email needs (phones stack the columns; hide-on rules; the phone-only copies). */
+export const DESIGN_CSS = "@media (max-width:620px){.cd-row{width:100%!important}.cd-stack .cd-col{display:block!important;width:100%!important;box-sizing:border-box}.cd-hide-m{display:none!important}.cd-full-m{width:100%!important}" +
+  ".cd-only-m{display:block!important;max-height:none!important;overflow:visible!important}}@media (min-width:621px){.cd-hide-d{display:none!important}}";
 
-/** The whole design as email HTML (the part between the page's top and Crewdesk's footer), starting with `DESIGN_MARK`. */
-export function renderDesign(d: EmailDesign): string {
+/** Where a phone-only copy ends (so the plain-text version of an email can leave the copy out). */
+const PHONE_END = "<!--cd-phone-end-->";
+/**
+ * A copy of part of an email as phones show it (its Mobile view settings). It stays hidden unless the email program
+ * applies the phone rules in `DESIGN_CSS`; an email program that doesn't, and Outlook on a computer, show the
+ * computer's version only.
+ */
+const phoneOnly = (html: string) => `<!--[if !mso]><!--><div class="cd-only-m" style="display:none;max-height:0;overflow:hidden;mso-hide:all">${html}${PHONE_END}</div><!--<![endif]-->`;
+/** An email's HTML without its phone-only copies (for its plain-text version, whose words would otherwise show twice). */
+export const withoutPhoneCopies = (html: string) => html.replace(/<!--\[if !mso\]><!--><div class="cd-only-m"[\s\S]*?<!--cd-phone-end--><\/div><!--<!\[endif\]-->/g, "");
+
+function emailRow(r: Row, d: EmailDesign, extra = ""): string {
   const width = num(d.p.width, 500, 320, 900), align = one(d.p.align, ["left", "center"], "center");
   const base = fontStack(d.p.font, EMAIL_FONTS[0][1]);
-  const pre = str(d.p.preheader).trim();
   const pageBg = col(d.p.contentBg, "transparent");
-  const rows = d.rows.map((r) => {
-    const bd = border(r.p), radius = num(r.p.radius, 0, 0, 60);
-    const total = r.columns.reduce((s, c) => s + c.span, 0) || 12;
-    const cols = r.columns.map((c) => {
-      const w = Math.round(width * c.span / total);
-      const inner = w - num(c.p.padLeft, 0, 0, 120) - num(c.p.padRight, 0, 0, 120);
-      const cb = border(c.p);
-      return `<td class="cd-col" width="${Math.round(c.span / total * 1000) / 10}%" valign="${one(r.p.valign, ["top", "middle", "bottom"], "top")}" style="background:${col(c.p.bg, "transparent")};padding:${padding(c.p)}${cb ? `;border:${cb}` : ""}">` +
-        `${c.blocks.map((b) => renderBlock(b, base, inner)).join("") || "&nbsp;"}</td>`;
-    }).join("");
-    // The row's own colour runs the full width of the email; its content area is the email's width.
-    const own = col(r.p.contentBg, "transparent");
-    return `<table role="presentation" class="cd-row-wrap${hideClass(r.p)}" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${col(r.p.bg, "transparent")}"><tr><td align="${align}">` +
-      `<table role="presentation" class="cd-row${on(r.p.stack, true) ? " cd-stack" : ""}" width="${width}" cellpadding="0" cellspacing="0" border="0" style="width:${width}px;max-width:100%;background:${own === "transparent" ? pageBg : own}${bd ? `;border:${bd}` : ""}${radius ? `;border-radius:${radius}px` : ""}"><tr>${cols}</tr></table>` +
-      `</td></tr></table>`;
+  const bd = border(r.p), radius = num(r.p.radius, 0, 0, 60);
+  const total = r.columns.reduce((s, c) => s + c.span, 0) || 12;
+  const cols = r.columns.map((c) => {
+    const w = Math.round(width * c.span / total);
+    const inner = w - num(c.p.padLeft, 0, 0, 120) - num(c.p.padRight, 0, 0, 120);
+    const cb = border(c.p);
+    return `<td class="cd-col" width="${Math.round(c.span / total * 1000) / 10}%" valign="${one(r.p.valign, ["top", "middle", "bottom"], "top")}" style="background:${col(c.p.bg, "transparent")};padding:${padding(c.p)}${cb ? `;border:${cb}` : ""}">` +
+      `${c.blocks.map((b) => renderBlock(b, base, inner)).join("") || "&nbsp;"}</td>`;
   }).join("");
-  return `${DESIGN_MARK}${pre ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(pre)}</div>` : ""}` +
-    `<table role="presentation" class="cd-design" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${col(d.p.bg, "#ffffff")};font-family:${base};color:#000000"><tr><td>${rows}</td></tr></table>`;
+  // The row's own colour runs the full width of the email; its content area is the email's width.
+  const own = col(r.p.contentBg, "transparent");
+  return `<table role="presentation" class="cd-row-wrap${hideClass(r.p)}${extra}" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${col(r.p.bg, "transparent")}"><tr><td align="${align}">` +
+    `<table role="presentation" class="cd-row${on(r.p.stack, true) ? " cd-stack" : ""}" width="${width}" cellpadding="0" cellspacing="0" border="0" style="width:${width}px;max-width:100%;background:${own === "transparent" ? pageBg : own}${bd ? `;border:${bd}` : ""}${radius ? `;border-radius:${radius}px` : ""}"><tr>${cols}</tr></table>` +
+    `</td></tr></table>`;
+}
+const emailPage = (d: EmailDesign, rows: string, extra = "") =>
+  `<table role="presentation" class="cd-design${extra}" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${col(d.p.bg, "#ffffff")};font-family:${fontStack(d.p.font, EMAIL_FONTS[0][1])};color:#000000"><tr><td>${rows}</td></tr></table>`;
+
+/**
+ * The whole design as email HTML (the part between the page's top and Crewdesk's footer), starting with `DESIGN_MARK`.
+ * A row with phone-only settings (the Mobile view's) is there twice: as computers show it, hidden on phones, and as
+ * phones show it, shown on phones only. Phone-only settings for the whole email put the whole email there twice.
+ */
+export function renderDesign(d: EmailDesign): string {
+  const pre = str(d.p.preheader).trim();
+  const ph = hasPhoneSettings(d) ? phoneDesign(d) : d;
+  const body = hasOwn(d.m)
+    ? emailPage(d, d.rows.map((r) => emailRow(r, d)).join(""), " cd-hide-m") + phoneOnly(emailPage(ph, ph.rows.map((r) => emailRow(r, ph)).join("")))
+    : emailPage(d, d.rows.map((r, i) => (rowHasPhoneSettings(r) ? emailRow(r, d, " cd-hide-m") + phoneOnly(emailRow(ph.rows[i], ph)) : emailRow(r, d))).join(""));
+  return `${DESIGN_MARK}${pre ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(pre)}</div>` : ""}${body}`;
 }
 
 /* ───────────── A design on a web page ───────────── */
@@ -363,11 +397,12 @@ export type PageDesignOptions = {
 /** The kinds of block a web page doesn't draw: raw HTML (it could carry anything) and the email-only ones. */
 export const PAGE_HIDDEN_BLOCKS: BlockType[] = ["html", "social", "icons", "menu"];
 /**
- * The style sheet a design needs on a web page: columns side by side that stack on a phone, the hide-on rules, and
- * the words inside a block keeping the size and spacing the block was given.
+ * The style sheet a design needs on a web page: columns side by side that stack on a phone, the hide-on rules, the
+ * phone-only copies (the Mobile view's settings), and the words inside a block keeping the size and spacing the block
+ * was given.
  */
-export const PAGE_DESIGN_CSS = ".cdp-row{display:flex}.cdp-col{flex:none;min-width:0;box-sizing:border-box}.cdp p,.cdp li{font-size:inherit;line-height:inherit}.cdp img{max-width:100%;height:auto}" +
-  "@media (max-width:700px){.cdp-stack{display:block}.cdp-stack>.cdp-col{width:100%!important}.cdp .cd-hide-m{display:none!important}.cdp .cd-full-m{width:100%!important}}@media (min-width:701px){.cdp .cd-hide-d{display:none!important}}";
+export const PAGE_DESIGN_CSS = ".cdp-row{display:flex}.cdp-col{flex:none;min-width:0;box-sizing:border-box}.cdp p,.cdp li{font-size:inherit;line-height:inherit}.cdp img{max-width:100%;height:auto}.cdp .cd-only-m,.cdp.cd-only-m{display:none}" +
+  "@media (max-width:700px){.cdp-stack{display:block}.cdp-stack>.cdp-col{width:100%!important}.cdp .cd-hide-m,.cdp.cd-hide-m{display:none!important}.cdp .cd-only-m,.cdp.cd-only-m{display:block}.cdp .cd-full-m{width:100%!important}}@media (min-width:701px){.cdp .cd-hide-d{display:none!important}}";
 
 function pageBlock(b: Block, colWidth: number, o: PageDesignOptions): string {
   const p = b.p;
@@ -407,37 +442,51 @@ function pageBlock(b: Block, colWidth: number, o: PageDesignOptions): string {
   }
 }
 
+/** One row of a design on a web page ("" when nothing in it shows on a page). */
+function pageRow(r: Row, d: EmailDesign, o: PageDesignOptions, extra = ""): string {
+  const width = num(d.p.width, 680, 320, 900);
+  const total = r.columns.reduce((s, c) => s + c.span, 0) || 12;
+  let any = false;
+  const cols = r.columns.map((c) => {
+    const inner = Math.round(width * c.span / total) - num(c.p.padLeft, 0, 0, 120) - num(c.p.padRight, 0, 0, 120);
+    const blocks = c.blocks.map((b) => pageBlock(b, inner, o)).join("");
+    if (blocks) any = true;
+    const cb = border(c.p), bg = col(c.p.bg, "transparent");
+    // Its share of the row, with its own padding inside that share (as the builder draws it).
+    return `<div class="cdp-col" style="width:${Math.round(c.span / total * 10000) / 100}%;padding:${padding(c.p)}${bg === "transparent" ? "" : `;background:${bg}`}${cb ? `;border:${cb}` : ""}">${blocks}</div>`;
+  }).join("");
+  if (!any) return "";
+  const bd = border(r.p), radius = num(r.p.radius, 0, 0, 60);
+  const own = col(r.p.contentBg, "transparent"), bg = own === "transparent" ? col(r.p.bg, "transparent") : own;
+  const valign = { top: "flex-start", middle: "center", bottom: "flex-end" }[one(r.p.valign, ["top", "middle", "bottom"], "top")];
+  return `<div class="cdp-row${on(r.p.stack, true) ? " cdp-stack" : ""}${hideClass(r.p)}${extra}" style="align-items:${valign}${bg === "transparent" ? "" : `;background:${bg}`}${bd ? `;border:${bd}` : ""}${radius ? `;border-radius:${radius}px` : ""}">${cols}</div>`;
+}
+function pageOf(d: EmailDesign, rows: string, o: PageDesignOptions, extra = ""): string {
+  const pageBg = col(d.p.contentBg, "transparent");
+  const style = [o.ownFont && fontStackOf(d.p.font) ? `font-family:${fontStackOf(d.p.font)}` : "", pageBg === "transparent" ? "" : `background:${pageBg}`].filter(Boolean).join(";");
+  return rows ? `<div class="cdp${extra}"${style ? ` style="${style}"` : ""}>${rows}</div>` : "";
+}
+
 /**
  * The design as part of a web page: the same blocks with the same sizes, colours and spacing, in rows whose columns
  * sit side by side and stack on a phone. It fills the width the page gives it and takes the page's typeface where a
- * block has none of its own. Needs `PAGE_DESIGN_CSS`.
+ * block has none of its own. A row with phone-only settings (the Mobile view's) is there twice, one copy for each
+ * screen (the whole design, when the page itself has phone settings). Needs `PAGE_DESIGN_CSS`.
  */
 export function renderPageDesign(d: EmailDesign, o: PageDesignOptions): string {
-  const width = num(d.p.width, 680, 320, 900);
-  const rows = d.rows.map((r) => {
-    const total = r.columns.reduce((s, c) => s + c.span, 0) || 12;
-    let any = false;
-    const cols = r.columns.map((c) => {
-      const inner = Math.round(width * c.span / total) - num(c.p.padLeft, 0, 0, 120) - num(c.p.padRight, 0, 0, 120);
-      const blocks = c.blocks.map((b) => pageBlock(b, inner, o)).join("");
-      if (blocks) any = true;
-      const cb = border(c.p), bg = col(c.p.bg, "transparent");
-      // Its share of the row, with its own padding inside that share (as the builder draws it).
-      return `<div class="cdp-col" style="width:${Math.round(c.span / total * 10000) / 100}%;padding:${padding(c.p)}${bg === "transparent" ? "" : `;background:${bg}`}${cb ? `;border:${cb}` : ""}">${blocks}</div>`;
-    }).join("");
-    if (!any) return "";
-    const bd = border(r.p), radius = num(r.p.radius, 0, 0, 60);
-    const own = col(r.p.contentBg, "transparent"), bg = own === "transparent" ? col(r.p.bg, "transparent") : own;
-    const valign = { top: "flex-start", middle: "center", bottom: "flex-end" }[one(r.p.valign, ["top", "middle", "bottom"], "top")];
-    return `<div class="cdp-row${on(r.p.stack, true) ? " cdp-stack" : ""}${hideClass(r.p)}" style="align-items:${valign}${bg === "transparent" ? "" : `;background:${bg}`}${bd ? `;border:${bd}` : ""}${radius ? `;border-radius:${radius}px` : ""}">${cols}</div>`;
-  }).join("");
-  const pageBg = col(d.p.contentBg, "transparent");
-  const style = [o.ownFont && fontStackOf(d.p.font) ? `font-family:${fontStackOf(d.p.font)}` : "", pageBg === "transparent" ? "" : `background:${pageBg}`].filter(Boolean).join(";");
-  return rows ? `<div class="cdp"${style ? ` style="${style}"` : ""}>${rows}</div>` : "";
+  if (!hasPhoneSettings(d)) return pageOf(d, d.rows.map((r) => pageRow(r, d, o)).join(""), o);
+  const ph = phoneDesign(d);
+  if (hasOwn(d.m)) return pageOf(d, d.rows.map((r) => pageRow(r, d, o)).join(""), o, " cd-hide-m") + pageOf(ph, ph.rows.map((r) => pageRow(r, ph, o)).join(""), o, " cd-only-m");
+  return pageOf(d, d.rows.map((r, i) => {
+    if (!rowHasPhoneSettings(r)) return pageRow(r, d, o);
+    const forPhone = pageRow(ph.rows[i], ph, o);
+    return pageRow(r, d, o, " cd-hide-m") + (forPhone ? `<div class="cd-only-m">${forPhone}</div>` : "");
+  }).join(""), o);
 }
 /** The address of every picture block in a design. */
 export function designPictures(d: EmailDesign): string[] {
-  return d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks.filter((b) => b.type === "image" && str(b.p.src).trim()).map((b) => str(b.p.src).trim())));
+  // A picture can be the phone's own (set on the Mobile view).
+  return d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks.filter((b) => b.type === "image").flatMap((b) => [b.p.src, b.m?.src].map((v) => str(v).trim()).filter(Boolean))));
 }
 
 const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").trim();
@@ -448,11 +497,12 @@ export function designHasContent(d: EmailDesign): boolean {
       : b.type === "table" ? (b.cells ?? []).some((r2) => r2.some((x) => x.trim())) : b.type === "social" || b.type === "icons" || b.type === "menu" ? !!b.items?.length
         : b.type === "divider" || b.type === "spacer" ? false : !!plain(str(b.p.html)))));
 }
-/** Every piece of writing in a design (to look for {{TAGS}} in). */
-export function designTexts(d: EmailDesign): string[] {
+/** Every piece of writing in a design (to look for {{TAGS}} in), with the phone-only words unless `phone` is false. */
+export function designTexts(d: EmailDesign, phone = true): string[] {
   const out: string[] = [];
   for (const r of d.rows) for (const c of r.columns) for (const b of c.blocks) {
-    for (const k of ["html", "text", "href", "src", "url", "alt"]) if (typeof b.p[k] === "string") out.push(b.p[k] as string);
+    // A block's words, and its phone-only words (the Mobile view's).
+    for (const p of phone ? [b.p, b.m ?? {}] : [b.p]) for (const k of ["html", "text", "href", "src", "url", "alt"]) if (typeof p[k] === "string") out.push(p[k] as string);
     for (const i of b.items ?? []) out.push(...Object.values(i));
     for (const r2 of b.cells ?? []) out.push(...r2);
   }
@@ -575,9 +625,10 @@ export const savedRowSchema = z.object({ name: z.string().trim().min(1, "Name th
 
 const unlinked = (p: Props): Props => { const { saved: _s, savedName: _n, ...rest } = p; return rest; };
 /** A copy of a saved row to put in a design, tied to the saved one. */
+const phoneCopy = (m?: Props) => (m && Object.keys(m).length ? { m: { ...m } } : {});
 export const linkedRow = (s: SavedRow): Row => ({
-  id: designId(), p: { ...unlinked(s.row.p), saved: s.id, savedName: s.name },
-  columns: s.row.columns.map((c) => ({ ...c, id: designId(), p: { ...c.p }, blocks: c.blocks.map((b) => ({ ...b, id: designId(), p: { ...b.p }, items: b.items?.map((i) => ({ ...i })), cells: b.cells?.map((r) => [...r]) })) })),
+  id: designId(), p: { ...unlinked(s.row.p), saved: s.id, savedName: s.name }, ...phoneCopy(s.row.m),
+  columns: s.row.columns.map((c) => ({ ...c, id: designId(), p: { ...c.p }, ...phoneCopy(c.m), blocks: c.blocks.map((b) => ({ ...b, id: designId(), p: { ...b.p }, ...phoneCopy(b.m), items: b.items?.map((i) => ({ ...i })), cells: b.cells?.map((r) => [...r]) })) })),
 });
 /** The row as its own (no longer tied to a saved row). */
 export const unlinkRow = (r: Row): Row => ({ ...r, p: unlinked(r.p) });
@@ -593,7 +644,7 @@ export function withSavedRows(d: EmailDesign, saved: Map<string, SavedRow>): { d
     const next: Row = s ? { ...linkedRow(s), id: r.id } : unlinkRow(r);
     // Compared whatever order the settings are stored in (the database doesn't keep it).
     const sorted = (_k: string, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as object).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
-    const same = (x: Row) => JSON.stringify({ p: x.p, columns: x.columns.map((c) => ({ span: c.span, p: c.p, blocks: c.blocks.map((b) => ({ type: b.type, p: b.p, items: b.items, cells: b.cells })) })) }, sorted);
+    const same = (x: Row) => JSON.stringify({ p: x.p, m: x.m ?? null, columns: x.columns.map((c) => ({ span: c.span, p: c.p, m: c.m ?? null, blocks: c.blocks.map((b) => ({ type: b.type, p: b.p, m: b.m ?? null, items: b.items, cells: b.cells })) })) }, sorted);
     if (same(next) !== same(r)) changed = true;
     return s && same(next) === same(r) ? r : next;
   });

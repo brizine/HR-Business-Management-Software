@@ -185,7 +185,7 @@ function TemplateEditor({ template, company, onClose, onSaved }: { template: Tem
                   <div className="eb-section">ON YOUR WEBSITE</div>
                   <div className="eb-field col"><small>
                     The posting takes the width of your Employment page. Under it the page adds the line about the Apply Now button and the green <strong>Apply Now!</strong> button, so there is no need to add them here.
-                    Columns sit side by side on a computer and stack on a phone; the phone button above the page shows how.
+                    Columns sit side by side on a computer and stack on a phone; the Mobile button above the page shows how. What you change on the Mobile view (sizes, padding, colors, words) is for phones only.
                   </small></div>
                 </>
               )} />

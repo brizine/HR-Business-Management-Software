@@ -2046,6 +2046,7 @@ one, estimates use Crewdesk's standard look.
   dashed outline on the Mobile view. Blocks and rows are added, moved and deleted on Desktop (so both screens have
   the same blocks); to leave one off phones use its **Hide on: Mobile**. It's all one layout, saved once: a customer
   opening the estimate on a phone (620 pixels wide or less) sees the phone settings, anyone else the Desktop ones.
+  Every builder in Crewdesk works this way: email templates and saved rows, lawn tips and job postings.
 - **Changing any words:** every estimate block has its fixed words in boxes under **Wording** (Accept Buttons also
   has **After a Button Is Pressed** and **On the PDF**): the header's "Estimate 1001 for …" line and the PDF's
   "ESTIMATE", "Prepared for" and number labels; the offer box's "Prepay now" and "Pay as we go"; the Program and
@@ -2226,8 +2227,15 @@ Invoice Layout under Invoices).
     text and highlight colors, special characters, emoji, links and **Merge tags** (the fill-ins).
   - **Images:** **Add image**, **Browse**, or drop a picture on the block (JPEG, PNG or GIF, up to 5 MB). It's
     stored in Crewdesk.
-  - The desktop and phone buttons at the top left of the email show it at each width; undo and redo are at the
-    bottom right.
+  - **Desktop and Mobile:** the two buttons at the top left of the email. Design on **Desktop** first: what you
+    set there goes to computers and phones. Then click **Mobile**: anything you change there (padding, sizes,
+    colors, alignment, words, a picture) is for phones only and leaves Desktop as it is. A setting changed for
+    phones is marked **Phones only** with **Use the computer's** to put it back. Blocks and rows are added, moved
+    and deleted on Desktop, so both have the same blocks (to leave one off phones, use its **Hide on: Mobile**).
+    The email's width, alignment and preheader are set on Desktop only. It's one template, saved once: a row
+    with phone settings goes in the email twice, and the reader's email app shows the copy for its screen (an
+    email app that can't tell, such as Outlook on a computer, shows the Desktop one). Saved rows work the same
+    way, and the template's plain-text version has the words once. Undo and redo are at the bottom right.
   - **Actions → Preview** shows the finished email at desktop, tablet or phone width, with example values or
     filled in for a customer you pick. **Actions → Send test** emails it to any address (yours by default), with
     the fill-ins shown as example values.
@@ -4673,7 +4681,9 @@ the same builder as your email templates, estimate layouts and invoices.
     **Paragraph**, **List**, **Image**, **Button**, **Table**, **Divider**, **Spacer** or **Video** onto
     the page, or click one, and type right on the page. The **Rows** tab adds a row with two or more
     columns, for pictures side by side or a picture beside words; columns stack on a phone, and the phone
-    button above the page shows how. New blocks start out in your website's own sizes and colors; what you
+    button above the page shows how. What you change on that **Mobile** view (sizes, padding, colors, words, a
+    picture) is for phones only, marked **Phones only**, as in the email builder; blocks are added and moved on
+    Desktop. A phone visiting the site (700 pixels wide or less) sees the phone settings. New blocks start out in your website's own sizes and colors; what you
     change on a block (size, color, spacing, alignment) shows on the site as you set it. The site keeps its
     own width, typeface and background.
   - **Pictures:** add an **Image** block and drop a photo on it (or **Browse**). JPEG, PNG and GIF work. A
@@ -4937,6 +4947,9 @@ template, and one-click hire.
   The Ideal Candidate) and a line or two under each to type over. Crewdesk says so under the builder until
   they are replaced. **Start from: Lawn Care Technician – Weed Control & Fertilization** lays out a
   complete example posting instead.
+- **Desktop and Mobile** above the posting work as in the email builder: design on Desktop, then what you
+  change on **Mobile** (sizes, padding, colors, words) is for phones only, marked **Phones only** with **Use the
+  computer's** to put it back. The website and **Preview posting** show phones the phone settings.
 - **Show the job title in bold above the posting** is ticked to begin with: the website prints the Job
   title above what you built, as it always has. Untick it to place and style the title yourself with a
   Title block.

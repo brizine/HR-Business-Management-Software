@@ -197,3 +197,20 @@ describe("the tips dragged into order", () => {
     expect(tipOrderSchema.safeParse({}).success).toBe(false);
   });
 });
+
+describe("a tip's phone-only settings (the builder's Mobile view)", () => {
+  const own = "https://api.test/public/email-image/0a1b2c3d-0000-4000-8000-000000000001";
+  const longWords = `<p>${"Water early in the morning so the grass dries before the evening. ".repeat(6)}</p>`;
+  const tipOf = (...blocks: Block[]): EmailDesign => ({ ...emptyTipDesign(), rows: [newRow([12], blocks)] });
+  const b = (type: BlockType, p: Record<string, string | number | boolean>, m?: Record<string, string | number | boolean>): Block => ({ ...newBlock(type), p: { ...newBlock(type).p, ...p }, ...(m ? { m } : {}) });
+
+  it("checks the phone's own picture and words too, and counts the words once", () => {
+    const design = tipOf(b("paragraph", { html: longWords }, { html: `${longWords}<p>Ask {{FIRST_NAME}}.</p>` }), b("image", { src: own, alt: "A lawn" }, { src: "https://elsewhere.test/a.jpg" }));
+    const w = tipWarnings({ title: "Watering", summary: "When to water.", design });
+    expect(w.some((x) => /another website's address/.test(x))).toBe(true);
+    expect(w.some((x) => /\{\{FIRST_NAME\}\}/.test(x))).toBe(true);
+    // A short tip isn't made long by its phone copy.
+    const short = tipOf(b("paragraph", { html: "<p>Water early.</p>" }, { html: longWords }));
+    expect(tipWarnings({ title: "Watering", summary: "When to water.", design: short }).some((x) => /It's short/.test(x))).toBe(true);
+  });
+});

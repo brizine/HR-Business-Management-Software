@@ -147,7 +147,7 @@ function TipEditor({ start, season, onCancel, onDone }: { start: Draft; season: 
               <div className="eb-section">ON YOUR WEBSITE</div>
               <div className="eb-field col"><small>
                 A tip takes your website&apos;s own width, typeface and background, so there is nothing to set for the page. What you set on a block or a row (size, color, spacing, alignment, a picture&apos;s width) shows on the site as set.
-                Columns sit side by side on a computer and stack on a phone; the phone button above the page shows how.
+                Columns sit side by side on a computer and stack on a phone; the Mobile button above the page shows how. What you change on the Mobile view (sizes, padding, colors, words) is for phones only.
               </small></div>
               <div className="eb-section">BLANKS THE SITE FILLS IN</div>
               <div className="eb-field col"><small>{TIP_FILL_INS.map((f) => <span key={f.tag} style={{ display: "block" }}><code>{`{{${f.tag}}}`}</code> {f.label}</span>)}They are under <strong>Merge tags</strong> on the bar that shows while you type.</small></div>

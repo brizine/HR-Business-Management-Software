@@ -195,10 +195,18 @@ function ImageField({ value, onChange, label }: { value: string; onChange: (v: s
 /** The settings a field changes (its marker on the Mobile view covers them all). */
 const keysOf = (f: Field): string[] =>
   f.t === "section" || f.t === "items" || f.t === "cells" ? [] : f.t === "padding" ? ["Top", "Right", "Bottom", "Left"].map((side) => `${f.prefix}${side}`) : f.t === "border" ? ["borderStyle", "borderWidth", "borderColor"] : [f.k];
-/** On an estimate layout's Mobile view: the thing's phone-only settings, and putting some back to the computer's. */
+/** On the Mobile view: the thing's phone-only settings, and putting some back to the computer's. */
 type PhoneEdit = { own: Props; reset: (keys: string[]) => void };
+/**
+ * Page settings a phone doesn't take its own of, with what the Mobile view says in their place ("" says nothing: the
+ * line above says it). A phone fills its screen, and an email has one preheader.
+ */
+const DESK_ONLY: Record<string, string> = {
+  width: "Phones fill the screen, so the content area's width and alignment are set on the Desktop view.", align: "",
+  preheader: "The preheader is the same on every screen: change it on the Desktop view.",
+};
 
-function Fields({ fields, p, set, block, setBlock, phone }: { fields: Field[]; p: Props; set: (patch: Props) => void; block?: Block; setBlock?: (b: Block) => void; phone?: PhoneEdit }) {
+function Fields({ fields, p, set, block, setBlock, phone, deskOnly }: { fields: Field[]; p: Props; set: (patch: Props) => void; block?: Block; setBlock?: (b: Block) => void; phone?: PhoneEdit; deskOnly?: Record<string, string> }) {
   const kitSays = useContext(KitContext);
   const fieldTags = useFieldTags();
   const [more, setMore] = useState<Record<string, boolean>>({});
@@ -263,6 +271,8 @@ function Fields({ fields, p, set, block, setBlock, phone }: { fields: Field[]; p
         if (!phone || !el) return el;
         // On the Mobile view: lists and tables are the same on both screens; a setting with a phone value says so.
         if (f.t === "items" || f.t === "cells") return <div key={i} className="eb-field col"><small>Change this on the Desktop view: phones show the same.</small></div>;
+        const desk = deskOnly ? keysOf(f).find((k) => k in deskOnly) : undefined;
+        if (deskOnly && desk !== undefined) return deskOnly[desk] ? <div key={i} className="eb-field col"><small>{deskOnly[desk]}</small></div> : null;
         const own = keysOf(f).filter((k) => k in phone.own);
         return own.length ? (
           <div key={i} className="eb-phone-own">
@@ -484,11 +494,6 @@ export type BuilderKit = {
   fonts?: [string, string, string?][];
   /** What a block's "no typeface of its own" choice is called here (an email's is "Global font"). */
   globalFont?: string;
-  /**
-   * The Mobile view changes phones only (an estimate layout, shown on a page): settings changed there are kept for
-   * phones, over the Desktop ones. Blocks are added, moved and deleted on Desktop.
-   */
-  phoneSettings?: boolean;
 };
 
 export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, saved, oneRow, kit }: {
@@ -510,8 +515,11 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
   const [sel, setSel] = useState<Sel>(null);
   const [mode, setMode] = useState("d");
   const mobile = mode === "m";
-  /** The Mobile view changes phones only (see BuilderKit.phoneSettings): the stage shows the phone's settings. */
-  const phoneEdit = mobile && !!kit?.phoneSettings;
+  /**
+   * Every builder's Mobile view changes phones only: settings changed there are kept for phones, over the Desktop
+   * ones, and the stage shows the phone's settings. Blocks and rows are added, moved and deleted on Desktop.
+   */
+  const phoneEdit = mobile;
   const shown = useMemo(() => (phoneEdit ? phoneDesign(value) : value), [phoneEdit, value]);
   /** Blocks with phone-only settings (marked on the Mobile view). */
   const phoneOwn = useMemo(() => new Set(value.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks.filter((b) => b.m && Object.keys(b.m).length).map((b) => b.id)))), [value]);
@@ -807,13 +815,13 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
                 ) : ROW_LAYOUTS.map((l) => <button key={l.join("-")} type="button" className="eb-rowtile" draggable onDragStart={start({ kind: "row", spans: l })} onDragEnd={end} onClick={() => addRow(l)} title="Drag onto the email, or click to add this row at the end" aria-label={`Row: ${l.map((x) => `${Math.round(x / 12 * 100)}%`).join(" + ")}`}>{l.map((x, i) => <span key={i} style={{ flex: x }}><i /></span>)}</button>)}
               </div>
             ) : (
-              <><Fields fields={kit?.settings ?? SETTINGS_FIELDS} p={panelP(value)} set={(patch) => apply(phoneEdit ? setOnPhone(value, patch) : { ...value, p: { ...value.p, ...patch } })} phone={phoneOf(value, (keys) => apply(clearOnPhone(value, keys)))} />{extra}</>
+              <><Fields fields={kit?.settings ?? SETTINGS_FIELDS} p={panelP(value)} set={(patch) => apply(phoneEdit ? setOnPhone(value, patch) : { ...value, p: { ...value.p, ...patch } })} phone={phoneOf(value, (keys) => apply(clearOnPhone(value, keys)))} deskOnly={DESK_ONLY} />{extra}</>
             )}
           </div>
         </aside>
         <div className="eb-stage" style={{ background: s(shown.p.bg, "#ffffff") }} onClick={() => setSel(null)} onDragOver={overStage} onDrop={onDrop}>
           <div className="eb-modes"><Segmented label="Stage mode" value={mode} onChange={(v) => { setMode(v); if (v !== "d" && v !== "m") setSel(null); }} options={[["d", <Glyph key="d" d={ICON.desktop} size={16} />, "Desktop"], ["m", <Glyph key="m" d={ICON.mobile} size={16} />, "Mobile"], ...(kit?.views ?? []).map((v) => [v.key, <span key={v.key} className="eb-mode-word">{v.title}</span>, v.title] as [string, ReactNode, string])]} /></div>
-          {phoneEdit && <div className="eb-phone-banner" onClick={(e) => e.stopPropagation()}>Changes on this view are for <strong>phones only</strong>. The Desktop view and the PDF stay as they are.</div>}
+          {phoneEdit && <div className="eb-phone-banner" onClick={(e) => e.stopPropagation()}>Changes on this view are for <strong>phones only</strong>. {kit?.views?.length ? `The Desktop view and the ${kit.views.map((v) => v.title).join(" and the ")} stay as they are.` : "The Desktop view stays as it is."}</div>}
           {view ? <div className="eb-view" onClick={(e) => e.stopPropagation()}>{view.render(value)}</div> : (
           <div className={`eb-page${mobile ? " mobile" : ""}`} style={mobile ? { width: 360 } : undefined}>
             {shown.rows.map((r, i) => <div key={r.id}>{drop && "rowIndex" in drop && drop.rowIndex === i && line}{rowEl(r)}</div>)}

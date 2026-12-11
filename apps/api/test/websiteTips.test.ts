@@ -281,6 +281,24 @@ describe("lawn tips for the website", () => {
     expect(theirs.tips.find((t: any) => t.id === theirs.id).body).not.toContain("<img");
   });
 
+  it("what's set on the builder's Mobile view goes on the site's page as a copy only phones show", async () => {
+    const block = (type: BlockType, p: Record<string, string | number | boolean>, m?: Record<string, string | number | boolean>): Block => ({ ...newBlock(type), p: { ...newBlock(type).p, ...p }, ...(m ? { m } : {}) });
+    const words = "<p>" + "Water early in the morning so the grass dries before evening. ".repeat(8) + "</p>";
+    const design: EmailDesign = { ...emptyTipDesign(), rows: [
+      newRow([12], [block("paragraph", { html: words })]),
+      newRow([12], [block("title", { level: "h1", html: "Big on a computer", size: 32 }, { size: 20, html: "Small on a phone<script>x()</script>" })]),
+    ] };
+    const made = await ok("POST", "/website/tips", "office", { title: "Phone Settings Tip", summary: SUMMARY, design, seasons: [], published: true });
+    const mine = made.tips.find((t: any) => t.id === made.id);
+    expect(mine.design.rows[1].columns[0].blocks[0].m).toEqual({ size: 20, html: "Small on a phone" });
+    // Only the row with phone settings is there twice: hidden on phones, and shown only on phones.
+    expect(mine.body.match(/Water early/g)).toHaveLength(8);
+    expect(mine.body).toMatch(/class="cdp-row cdp-stack cd-hide-m"[^>]*>.*Big on a computer/);
+    expect(mine.body).toMatch(/<div class="cd-only-m"><div class="cdp-row cdp-stack"[^>]*>.*font-size:20px.*Small on a phone/);
+    expect(mine.body).not.toMatch(/script/);
+    await ok("DELETE", `/website/tips/${made.id}`, "office");
+  });
+
   it("a tip written before the builder opens in it as blocks, and is kept as it was until it's saved", async () => {
     const [old] = await db.insert(websiteTips).values({ companyId, slug: "from-before", title: "From Before", summary: SUMMARY, body: "<h3>When</h3><p>Early. See <a href=\"/eco-lawn-service/\">our program</a>.</p><ul><li>One</li><li>Two</li></ul>" }).returning();
     const listed = (await ok("GET", "/website/tips", "office")).tips.find((t: any) => t.id === old.id);

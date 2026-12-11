@@ -260,7 +260,9 @@ form[id] { scroll-margin-top: 16px; }
 .copy .cdp h2, .copy .cdp h3, .copy .cdp h4 { clear: none; }
 .cdp img { max-width: 100%; height: auto; }
 .cdp table { border-collapse: collapse; }
-@media (max-width: 700px) { .cdp-stack { display: block; } .cdp-stack > .cdp-col { width: 100% !important; } .cdp .cd-hide-m { display: none !important; } .cdp .cd-full-m { width: 100% !important; } }
+/* What was set on the builder's Mobile view: the row (or the whole tip) is there twice, one copy for each screen. */
+.cdp .cd-only-m, .cdp.cd-only-m { display: none; }
+@media (max-width: 700px) { .cdp-stack { display: block; } .cdp-stack > .cdp-col { width: 100% !important; } .cdp .cd-hide-m, .cdp.cd-hide-m { display: none !important; } .cdp .cd-only-m, .cdp.cd-only-m { display: block; } .cdp .cd-full-m { width: 100% !important; } }
 @media (min-width: 701px) { .cdp .cd-hide-d { display: none !important; } }
 /* A tip's own page: the tip alone, a little wider than the list (a tip may hold pictures side by side). */
 .tip-wrap { max-width: 960px; }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  BLOCK_DEFAULTS, BLOCK_TYPES, COLUMN_DEFAULTS, DOC_BLOCK_TYPES, ROW_DEFAULTS, SCREEN_KEYS, designId, isDocBlock,
+  BLOCK_DEFAULTS, BLOCK_TYPES, COLUMN_DEFAULTS, DOC_BLOCK_TYPES, ROW_DEFAULTS, designId, isDocBlock, phoneSettingsSchema,
   type Block, type BlockType, type DocBlockType, type EmailDesign, type Props, type Row,
 } from "./emailDesign";
 import { cleanEstimateLayout, type EstimateLayout } from "./estimateLayout";
@@ -158,12 +158,7 @@ const props = z.record(z.string().regex(/^[a-zA-Z]{1,24}$/), prop).refine((o) =>
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,40}$/);
 const item = z.record(z.string().regex(/^[a-z]{1,12}$/), z.string().max(2000));
 const ESTIMATE_DESIGN_BLOCKS = [...BLOCK_TYPES.filter((t) => !ESTIMATE_HIDDEN_BLOCKS.includes(t)), ...DOC_BLOCK_TYPES] as unknown as [string, ...string[]];
-/** Phone-only settings (the Mobile view's own): never the ones that already say which screen they're for. */
-const phone = props.optional().transform((m) => {
-  if (!m) return undefined;
-  const kept = Object.fromEntries(Object.entries(m).filter(([k]) => !SCREEN_KEYS.includes(k)));
-  return Object.keys(kept).length ? kept : undefined;
-});
+const phone = phoneSettingsSchema;
 export const estimateDesignSchema = z.object({
   v: z.literal(1),
   p: props, m: phone,

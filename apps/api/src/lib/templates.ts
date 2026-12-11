@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from "drizzle
 import sanitizeHtml from "sanitize-html";
 import {
   DESIGN_CSS, EMPTY_TEMPLATE_DEFAULTS, arrivalWindowText, eventKey, estimateDiscountOf, estimatePrices, prepaySavingsText, MESSAGE_KINDS, PAYMENT_METHOD_LABELS, SYSTEM_TEMPLATES, beeToDesign, customerName, designHasContent, fillTags, formatAddress, formatMoney, formatPhone,
-  FIELD_TAG_TARGETS, customFieldTags, formatCustomValue, htmlToDesign, htmlToText, isDesignedBody, propertyFieldValues, renderDesign, unknownTagsWith, usedTags, withSavedRows,
+  FIELD_TAG_TARGETS, customFieldTags, formatCustomValue, htmlToDesign, htmlToText, isDesignedBody, propertyFieldValues, renderDesign, unknownTagsWith, usedTags, withSavedRows, withoutPhoneCopies,
   type Block, type CustomValues, type EmailDesign, type FieldTag, type MessageKind, type PaymentMethod, type Props, type Row, type SavedRow, type TemplateDefaults, type TemplateVars,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -419,7 +419,7 @@ ${body}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:14px 12px 24px;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:12px;line-height:1.5;color:#667085">
 ${esc(footer)}${unsubscribe ? `<br>Don't want these emails? <a href="${esc(unsubscribe)}" style="color:#667085">Unsubscribe</a>. You'll still get your invoices and receipts.` : ""}
 </td></tr></table></body></html>`;
-  const text = `${htmlToText(body)}\n\n--\n${footer}${unsubscribe ? `\nDon't want these emails? Unsubscribe: ${unsubscribe}` : ""}\n`;
+  const text = `${htmlToText(withoutPhoneCopies(body))}\n\n--\n${footer}${unsubscribe ? `\nDon't want these emails? Unsubscribe: ${unsubscribe}` : ""}\n`;
   const headers: Record<string, string> = token ? { "List-Unsubscribe": `<${PUBLIC_API_URL}/public/unsubscribe/customer?token=${encodeURIComponent(token)}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } : {};
   return { subject, html, text, headers, fromName: co.name, replyTo: co.email ?? undefined };
 }
