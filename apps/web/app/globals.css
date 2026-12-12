@@ -1961,6 +1961,9 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .est-pt-line.out { opacity: .55; }
 .est-pt-totals { max-width: 320px; margin-left: auto; display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; }
 .est-pt-totals dd { text-align: right; margin: 0; font-variant-numeric: tabular-nums; }
+/* A layout's own colors for the total lines and the lines' prices (blank: the page's). */
+.est-pt-totals strong { color: var(--est-total, inherit); }
+.est-lines .pt-right > strong { color: var(--est-price, inherit); }
 /* Stays two columns on a phone, so its labels keep in line with the amounts. */
 .est-pt-totals dt { margin-top: 0; }
 @media (max-width: 700px) { .est-line-main { grid-template-columns: 1fr 1fr; } .est-line-main > :first-child { grid-column: 1 / -1; } .est-totals .totals { min-width: 0; width: 100%; } }

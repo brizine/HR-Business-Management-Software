@@ -138,7 +138,7 @@ export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
                 : <h1 className="est-hdr-title" data-word="title" style={{ color: colr(p.titleColor, "#1d2230"), fontSize: n(p.titleSize, 26) }}>{e.title || `Estimate ${e.number}`}</h1>}
               {facts && <div style={{ color: colr(p.color, "#667085") }}>{facts}</div>}
             </div>
-            {showAmount && <div className="pt-amount est-hdr-amount">{formatMoney(c.prepaid ? c.prepaid.cents : t.totalCents)}</div>}
+            {showAmount && <div className="pt-amount est-hdr-amount" style={colr(p.amountColor, "") ? { color: colr(p.amountColor, "") } : undefined}>{formatMoney(c.prepaid ? c.prepaid.cents : t.totalCents)}</div>}
           </div>
           <Notes c={c} p={p} />
         </div>
@@ -164,17 +164,20 @@ export function EstBlock({ b, c }: { b: Block; c: Ctx }) {
         <>
           {head(p.heading)}
           {add && live && hasWords(p.sub) && <Rich as="p" className="pt-muted" word="sub" style={{ margin: "-4px 0 8px", textAlign }} html={s(p.sub)} />}
-          <LineList lines={lines} c={c} opts={{
-            roundPrices: on(p.roundPrices), seasonTotal: on(p.seasonTotal), lineDetails: on(p.lineDetails), roundTiming: on(p.roundTiming),
-            words: { season: w("seasonText", "for the season"), perApp: w("perAppText", "per application"), recommended: w("recommendedText", "Recommended"), optional: w("optionalText", "optional") },
-          }} />
+          {/* The services' names and prices in the block's own colors (blank: the page's). */}
+          <div className="est-lines" style={{ ...(colr(p.color, "") ? { color: colr(p.color, "") } : {}), ...(colr(p.priceColor, "") ? { ["--est-price" as never]: colr(p.priceColor, "") } : {}) }}>
+            <LineList lines={lines} c={c} opts={{
+              roundPrices: on(p.roundPrices), seasonTotal: on(p.seasonTotal), lineDetails: on(p.lineDetails), roundTiming: on(p.roundTiming),
+              words: { season: w("seasonText", "for the season"), perApp: w("perAppText", "per application"), recommended: w("recommendedText", "Recommended"), optional: w("optionalText", "optional") },
+            }} />
+          </div>
         </>
       );
     }
     case "est_totals":
       return (
         <>
-          <dl className="pt-facts est-pt-totals" style={totalsBox(p)}>
+          <dl className="pt-facts est-pt-totals" style={{ ...totalsBox(p), ...(colr(p.color, "") ? { color: colr(p.color, ""), ["--muted" as never]: colr(p.color, "") } : {}), ...(colr(p.totalColor, "") ? { ["--est-total" as never]: colr(p.totalColor, "") } : {}) }}>
             {on(p.subtotal) && <><dt data-word="subtotalLabel">{w("subtotalLabel", "Subtotal")}</dt><dd>{formatMoney(t.subtotalCents)}</dd></>}
             {t.ownDiscountCents > 0 && <><dt>{estimateDiscountLabel({ percent: e.discountPercent })}</dt><dd>-{formatMoney(t.ownDiscountCents)}</dd></>}
             {t.bundleCents > 0 && t.bundle && <><dt data-bundle-row>{bundleDiscountLabel(t.bundle)}</dt><dd>-{formatMoney(t.bundleCents)}</dd></>}

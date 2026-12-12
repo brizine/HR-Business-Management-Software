@@ -22,6 +22,8 @@ const HEAD: Field[] = [
   { t: "section", label: "HEADING" }, { t: "rich", k: "heading", label: "Heading", single: true, placeholder: "No heading", hint: "Bold, colors, links and merge tags such as {{CUSTOMER_FIRST_NAME}} are on the toolbar while you type." },
   { t: "color", k: "headingColor", label: "Heading color" }, { t: "num", k: "headingSize", label: "Heading size", min: 10, max: 40 },
 ];
+/** The lines' colors (Program and Add-ons): the services' names and their prices. Blank: the page's own. */
+const LINE_COLORS: Field[] = [{ t: "section", label: "COLORS" }, { t: "color", k: "color", label: "Text color", hint: "The services' names." }, { t: "color", k: "priceColor", label: "Price color" }];
 const PRICES: Field[] = [
   { t: "section", label: "PRICES" }, { t: "toggle", k: "roundPrices", label: "Each application's price" }, { t: "toggle", k: "seasonTotal", label: "A package's season total" },
   { t: "toggle", k: "lineDetails", label: "The small line under each service" },
@@ -55,6 +57,7 @@ const FIELDS: Record<DocBlockType, Field[]> = {
     { t: "toggle", k: "company", label: "Your name and address (PDF)" },
     { t: "select", k: "amount", label: "Beside the title", options: [["total", "The total"], ["none", "Nothing"]] }, ALIGN,
     { t: "section", label: "TEXT" }, { t: "num", k: "titleSize", label: "Title size", min: 14, max: 48 }, { t: "color", k: "titleColor", label: "Title color" }, { t: "color", k: "color", label: "Text color" },
+    { t: "color", k: "amountColor", label: "Total's color", hint: "The total beside the title." },
     ...words("est_header"), ...PAD,
   ],
   est_offer: [
@@ -62,12 +65,13 @@ const FIELDS: Record<DocBlockType, Field[]> = {
     ALIGN, { t: "color", k: "bg", label: "Background", hint: "" }, { t: "color", k: "color", label: "Text color" }, { t: "num", k: "radius", label: "Rounded corners", min: 0, max: 30 },
     ...words("est_offer"), ...PAD,
   ],
-  est_program: [...HEAD, ALIGN, ...PRICES, ...words("est_program"), ...PAD],
-  est_addons: [...HEAD, { t: "rich", k: "sub", label: "Line under the heading", single: true, placeholder: "No line" }, ALIGN, ...PRICES, ...words("est_addons"), ...PAD],
+  est_program: [...HEAD, ALIGN, ...PRICES, ...LINE_COLORS, ...words("est_program"), ...PAD],
+  est_addons: [...HEAD, { t: "rich", k: "sub", label: "Line under the heading", single: true, placeholder: "No line" }, ALIGN, ...PRICES, ...LINE_COLORS, ...words("est_addons"), ...PAD],
   est_totals: [
     { t: "section", label: "SHOW" },
     { t: "toggle", k: "subtotal", label: "Subtotal line", hint: "Off: the Total shows alone (when there's no sales tax, the subtotal only repeats it). A discount still shows on its own line." },
     { t: "select", k: "align", label: "Where the totals sit", options: [["full", "Across the block"], ["left", "Left"], ["center", "Center"], ["right", "Right"]] },
+    { t: "section", label: "COLORS" }, { t: "color", k: "color", label: "Text color", hint: "The rows' names and amounts." }, { t: "color", k: "totalColor", label: "Total's color", hint: "The Total (and If you prepay) line." },
     ...words("est_totals"), ...PAD,
   ],
   est_notes: [...HEAD, ...bodyText("notes", "{{ESTIMATE_NOTES}}"), ALIGN, { t: "color", k: "color", label: "Text color" }, ...PAD],

@@ -46,6 +46,17 @@ function pdfText(pdf: Uint8Array | Buffer): string {
   }
   return out.replace(/ +/g, " ");
 }
+/** Whether a PDF draws anything in a color (its fill color set to it). */
+function pdfHasColor(pdf: Uint8Array | Buffer, hex: string): boolean {
+  const want = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const s = Buffer.from(pdf).toString("latin1");
+  for (const m of s.matchAll(/stream\n([\s\S]*?)\nendstream/g)) {
+    let body: string;
+    try { body = inflateSync(Buffer.from(m[1], "latin1")).toString("latin1"); } catch { continue; }
+    for (const c of body.matchAll(/([\d.]+) ([\d.]+) ([\d.]+) rg/g)) if ([1, 2, 3].every((i) => Math.abs(Number(c[i]) - want[i - 1]) < 0.003)) return true;
+  }
+  return false;
+}
 /** A design: a paragraph (with fill-ins), then the estimate's blocks. */
 function design(o: { para?: string; accent?: string; blocks?: ReturnType<typeof newEstimateBlock>[] } = {}): EmailDesign {
   const para = { ...newBlock("paragraph"), p: { ...newBlock("paragraph").p, html: o.para ?? "<p>Hi {{CUSTOMER_FIRST_NAME}}, thanks for choosing {{COMPANY_NAME}}.</p>" } };
@@ -345,6 +356,31 @@ describe("estimate layouts", () => {
     expect((await call("PUT", `/estimate-layouts/${est}/default`, "office", { for: "nonsense", on: true })).status).toBe(400);
     for (const id of [est, offerEmail, offerText]) await call("DELETE", `/estimate-layouts/${id}`, "office");
   });
+  it("the lines, the totals and the header's total have colors of their own, on the page and the PDF; a phone's own are the page's only", async () => {
+    const d = design({ blocks: [
+      newEstimateBlock("est_header", { amountColor: "#118833" }),
+      newEstimateBlock("est_program", { color: "#223366", priceColor: "#aa3300" }),
+      newEstimateBlock("est_totals", { color: "#445566", totalColor: "#7a1fa2" }),
+    ] });
+    // On a phone the total is another color: the Mobile view's.
+    d.rows[1].columns[0].blocks[2].m = { totalColor: "#00aaff" };
+    const saved = await call("POST", "/estimate-layouts", "office", { name: "Colors", design: d });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const e = await call("POST", "/estimates", "office", { customerId: ID.amy, propertyId: ID.amyProp, title: "Colors", lines: [{ description: "Fertilizer", quantity: 1, unitPriceCents: 6000 }], layoutId: saved.body.id });
+    expect((await call("POST", `/estimates/${e.body.id}/send`, "office", { via: ["email"] })).status).toBe(200);
+    const token = await tokenOf(e.body.id);
+    const blocks = (await call("GET", `/public/estimates/${token}`, null)).body.design.rows[1].columns[0].blocks;
+    expect(blocks.find((b: any) => b.type === "est_program").p).toMatchObject({ color: "#223366", priceColor: "#aa3300" });
+    const totals = blocks.find((b: any) => b.type === "est_totals");
+    expect(totals.p).toMatchObject({ color: "#445566", totalColor: "#7a1fa2" });
+    expect(totals.m).toEqual({ totalColor: "#00aaff" });
+    expect(blocks.find((b: any) => b.type === "est_header").p.amountColor).toBe("#118833");
+    const pdf = (await call("GET", `/public/estimates/${token}/pdf`, null)).raw;
+    for (const c of ["#118833", "#223366", "#aa3300", "#445566", "#7a1fa2"]) expect(pdfHasColor(pdf, c), c).toBe(true);
+    expect(pdfHasColor(pdf, "#00aaff")).toBe(false);
+    await call("DELETE", `/estimate-layouts/${saved.body.id}`, "office");
+  });
+
   it("a layout's phone-only settings (its Mobile view) are kept, cleaned, filled in for the page, and left off the PDF", async () => {
     const d = design({ para: "<p>Computer words</p>", blocks: [newEstimateBlock("est_header", { title: "COMPUTER TITLE" }), newEstimateBlock("est_program"), newEstimateBlock("est_accept")] });
     d.rows[0].columns[0].blocks[0].m = { html: "<p>Phone words for {{CUSTOMER_FIRST_NAME}}</p><script>alert(1)</script>" };

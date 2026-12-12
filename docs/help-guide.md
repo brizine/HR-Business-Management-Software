@@ -2060,6 +2060,11 @@ one, estimates use Crewdesk's standard look.
   the same blocks); to leave one off phones use its **Hide on: Mobile**. It's all one layout, saved once: a customer
   opening the estimate on a phone (620 pixels wide or less) sees the phone settings, anyone else the Desktop ones.
   Every builder in Crewdesk works this way: email templates and saved rows, lawn tips and job postings.
+- **Colors:** every part of an estimate has colors of its own. The header has its title, text and **Total's color**
+  (the total beside the title); **Program** and **Add-ons** have a **Text color** (the services' names) and a **Price
+  color**; **Totals** has a **Text color** and a **Total's color** (the Total and If you prepay lines); the offer box,
+  Notes, Terms, the buttons, headings, rows, columns and the page have theirs. Blank keeps the page's own. Set on
+  Desktop, they show on the page and the PDF; set on **Mobile**, they're for phones only (the PDF keeps Desktop's).
 - **Changing any words:** every estimate block has its fixed words in boxes under **Wording** (Accept Buttons also
   has **After a Button Is Pressed** and **On the PDF**): the header's "Estimate 1001 for …" line and the PDF's
   "ESTIMATE", "Prepared for" and number labels; the offer box's "Prepay now" and "Pay as we go"; the Program and

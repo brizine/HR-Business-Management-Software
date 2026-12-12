@@ -113,7 +113,7 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
           e.billTo.forEach((l, i) => put(page, l, x, y + 25 + i * 12, { size: 10 }));
           if (p.amount !== "none" && !openOffer) {
             put(page, e.prepay?.prepaidCents != null ? "Prepaid" : w("amountLabel", "Total"), x + width, y, { size: 9, color: GREY, right: true });
-            put(page, formatMoney(e.prepay?.prepaidCents ?? e.totalCents), x + width, y + 11, { size: 15, bold: true, right: true });
+            put(page, formatMoney(e.prepay?.prepaidCents ?? e.totalCents), x + width, y + 11, { size: 15, bold: true, right: true, color: color(p.amountColor) ?? undefined });
           }
         } });
         const align = str(p.align) || "left";
@@ -160,16 +160,18 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
           put(page, w("amountHead", "Amount"), x + COL.amount, y, { size: 8.5, bold: true, color: GREY, right: true });
           page.drawLine({ start: { x, y: PAGE_H - y - 12 }, end: { x: x + R, y: PAGE_H - y - 12 }, thickness: 0.8, color: accent });
         } });
+        // The block's own colors: the services' names and their prices (lines not taken stay grey).
+        const ink = color(p.color) ?? INK, priceInk = color(p.priceColor) ?? ink;
         lines.forEach((l, i) => {
           const prev = lines[i - 1];
-          const muted = l.included ? INK : GREY;
+          const muted = l.included ? ink : GREY, priced = l.included ? priceInk : GREY;
           if (l.packageId && (!prev || prev.packageId !== l.packageId)) {
             const mine = lines.filter((x) => x.packageId === l.packageId);
             const total = mine.reduce((s, x) => s + x.amountCents, 0);
             const tag = [l.recommended ? recommended : "", l.optional ? (l.included ? `${optional}, included` : `${optional}, not included`) : ""].filter(Boolean).join(" · ");
             out.push({ h: 16, draw: (page, x, y) => {
               put(page, `${l.packageName ?? "Package"}: ${mine.length} application${mine.length === 1 ? "" : "s"}${tag ? ` (${tag})` : ""}`, x, y + 2, { bold: true, color: muted, size: 9.5 });
-              if (seasonTotal || !roundPrices) put(page, l.included ? formatMoney(total) : `(${formatMoney(total)})`, x + COL.amount, y + 2, { bold: true, right: true, color: muted, size: 9.5 });
+              if (seasonTotal || !roundPrices) put(page, l.included ? formatMoney(total) : `(${formatMoney(total)})`, x + COL.amount, y + 2, { bold: true, right: true, color: priced, size: 9.5 });
             } });
           }
           const tags = l.packageId || !details ? "" : [l.recommended ? recommended : "", l.optional ? (l.included ? `${optional}, included` : `${optional}, not included`) : "", l.visits > 1 ? `${l.visits} visits` : ""].filter(Boolean).join(" · ");
@@ -183,7 +185,7 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
               put(page, qty(l.quantity), x + COL.qty, y + 2, { size: 9.5, right: true, color: muted });
               put(page, formatMoney(l.unitPriceCents), x + COL.price, y + 2, { size: 9.5, right: true, color: muted });
               if (taxed) put(page, l.taxRate ? formatTaxRate(l.taxRate) : "-", x + COL.tax, y + 2, { size: 9.5, right: true, color: muted });
-              put(page, l.included ? formatMoney(l.amountCents) : `(${formatMoney(l.amountCents)})`, x + COL.amount, y + 2, { size: 9.5, right: true, color: muted });
+              put(page, l.included ? formatMoney(l.amountCents) : `(${formatMoney(l.amountCents)})`, x + COL.amount, y + 2, { size: 9.5, right: true, color: priced });
             }
             if (tags) put(page, tags, x, dy, { size: 8, color: GREY });
           } });
@@ -210,7 +212,9 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
         return [{ h: rows.length * 13 + 10 + (note ? 12 : 0) + (nudge ? 12 : 0), draw: (page, x, y) => {
           if (nudge) put(page, nudge, x + at, y + 10 + rows.length * 13 + (note ? 12 : 0), { size: 8.5, color: accent, right: true, bold: true });
           page.drawLine({ start: { x: x + at - box, y: PAGE_H - y - 2 }, end: { x: x + at, y: PAGE_H - y - 2 }, thickness: 0.7, color: RULE });
-          rows.forEach(([kk, v, strong], i) => { put(page, kk, x + at - 90, y + 8 + i * 13, { size: 9.5, bold: strong, right: true }); put(page, v, x + at, y + 8 + i * 13, { size: 9.5, bold: strong, right: true }); });
+          // The block's own colors: its rows, and the Total (and If you prepay) lines.
+          const txt = color(p.color) ?? INK, strongInk = color(p.totalColor) ?? txt;
+          rows.forEach(([kk, v, strong], i) => { put(page, kk, x + at - 90, y + 8 + i * 13, { size: 9.5, bold: strong, right: true, color: strong ? strongInk : txt }); put(page, v, x + at, y + 8 + i * 13, { size: 9.5, bold: strong, right: true, color: strong ? strongInk : txt }); });
           if (note) put(page, w("bracketNote", "Amounts in brackets are optional and not in the total."), x + at, y + 10 + rows.length * 13, { size: 8, color: GREY, right: true });
         } }];
       }
