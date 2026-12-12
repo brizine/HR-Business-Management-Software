@@ -902,7 +902,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       the drafts (one per property) for you to look over and send. **Show more** at the bottom lists 50 more. The
       tab you were on is remembered for you.
     - **Payments & Credits:** one box with their **Payments**, every payment and prepayment, newest first (pick a
-      month and year; **All payments** opens Billing → Payments for them), each with **Refund** right on its row,
+      month and year; **All payments** opens Billing → Payments for them; **Add payment** and **Add credit** in its
+      heading open the same Add Payment box and credit form as **Create ▾**), each with **Refund** right on its row,
       and below them their **Credits** (each with what's left and **Void**). The **Payments** tab at the top of
       the page is the same box, across the page.
     - **Customer stats** (collected, owed, average visit value, work orders done, past-due invoices, last and next
@@ -933,7 +934,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   same dark panel as on a customer's page, for this property only: outstanding in a grey box that turns red once
   any is past due, then uninvoiced, credits and prepayments, with **Add payment**, **Add credit** and **Show revenue
   projection**, which counts only this property's work orders), a **Payments** box (the payments on this property's
-  invoices and the prepayments made for it, each refunded in place: see **The Payments box** under Billing), the
+  invoices and the prepayments made for it, each refunded in place: see **The Payments box** under Billing; **Add
+  payment** and **Add credit** in its heading are for the bill-to, with this property picked), the
   **People** on it, then the **Work orders** box (the property's
   work orders coming up and done lately, with any **packages** it's on listed at the top; each one done says how it
   was billed, like *Invoice 1042 · Paid* or *Not invoiced yet*, and opens the invoice) and its to-dos. At the

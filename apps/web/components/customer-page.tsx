@@ -370,8 +370,11 @@ export function WorkOrdersBox({ customerId, inactive, onBroughtBack }: { custome
  * back right there (All payments opens Billing → Payments for them), then their credits. data-lkey: it took the
  * Payments box's place, so layouts saved with that box keep it.
  */
-export function PaymentsAndCredits({ customerId, showProperty, onCreditsChanged, onPaymentsChanged, fullLength }: {
+export function PaymentsAndCredits({ customerId, showProperty, onCreditsChanged, onPaymentsChanged, fullLength, onAddPayment, onAddCredit }: {
   customerId: string;
+  /** Add payment and Add credit in the box's heading: the page opens the same Add Payment box and credit form as Create. */
+  onAddPayment?: () => void;
+  onAddCredit?: () => void;
   /** The box is the page (the Payments tab): no starting height. */
   fullLength?: boolean;
   /** They have more than one property: say which each payment was for. */
@@ -386,6 +389,8 @@ export function PaymentsAndCredits({ customerId, showProperty, onCreditsChanged,
     <div className="card stack" data-lkey="Payments" data-lheight-default={fullLength ? undefined : "medium"}>
       <div className="row box-head">
         <h2 className="cp-h">Payments &amp; Credits</h2>
+        {onAddPayment && <button type="button" className="btn no-print" onClick={onAddPayment}>Add payment</button>}
+        {onAddCredit && <button type="button" className="btn no-print" onClick={onAddCredit}>Add credit</button>}
         <Link className="btn no-print" href={`/payments?customerId=${customerId}`}>All payments</Link>
         <BoxTools name="Payments & Credits" />
       </div>

@@ -224,6 +224,9 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
         <div className="card stack" data-lheight-default="medium" style={{ marginTop: 16 }} data-property-payments>
           <div className="row box-head">
             <h2 style={{ fontSize: 16, margin: 0 }}>Payments</h2>
+            {/* For the bill-to, with this property picked: the same Add Payment box and credit form as Create. */}
+            {billTo && <button type="button" className="btn no-print" onClick={() => setPaying(true)}>Add payment</button>}
+            {billTo && <button type="button" className="btn no-print" onClick={() => { setCrediting(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Add credit</button>}
             <Link className="btn no-print" href={`/payments?propertyId=${id}`}>All payments</Link>
             <BoxTools name="Payments" />
           </div>
@@ -231,7 +234,8 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
             Payments on this property&apos;s invoices, and prepayments made for it: refund, void or take one back right here.
             {billTo && <> What {billTo.name} paid for other properties, and prepayments that aren&apos;t for one property, are on <Link href={`/customers/${billTo.customerId}`}>their page</Link>.</>}
           </p>
-          <PaymentsList scope={{ propertyId: id }} onChanged={() => setAcctVersion((v) => v + 1)} />
+          {/* Read again when a payment or credit is added from this page. */}
+          <PaymentsList key={`pays-${acctVersion}`} scope={{ propertyId: id }} onChanged={() => setAcctVersion((v) => v + 1)} />
         </div>
       )}
       <div style={{ marginTop: 16 }}>

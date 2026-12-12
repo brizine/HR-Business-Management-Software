@@ -191,7 +191,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
       {tab === "automations" && <CustomerAutomations customerId={id} name={c.name} />}
       {/* Payments, across the page: every payment and prepayment, each refunded in place, then their credits. */}
       {tab === "payments" && (
-        <PaymentsAndCredits fullLength customerId={id} key={`pays-tab-${creditVersion}`} showProperty={current.length + past.length > 1} onCreditsChanged={() => setCreditVersion((v) => v + 1)}
+        <PaymentsAndCredits onAddPayment={() => setPaying(true)} onAddCredit={() => { setCrediting(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} fullLength customerId={id} key={`pays-tab-${creditVersion}`} showProperty={current.length + past.length > 1} onCreditsChanged={() => setCreditVersion((v) => v + 1)}
           onPaymentsChanged={() => { setPayVersion((v) => v + 1); setVersion((v) => v + 1); }} />
       )}
       {tab === "communication" && (
@@ -246,7 +246,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             </div>
             <LinkedEstimates customerId={id} />
             <CustomerBilling customerId={id} key={`billing-${creditVersion}-${payVersion}`} hideSummary />
-            <PaymentsAndCredits customerId={id} key={`pays-${creditVersion}`} showProperty={current.length + past.length > 1} onCreditsChanged={() => setCreditVersion((v) => v + 1)}
+            <PaymentsAndCredits onAddPayment={() => setPaying(true)} onAddCredit={() => { setCrediting(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} customerId={id} key={`pays-${creditVersion}`} showProperty={current.length + past.length > 1} onCreditsChanged={() => setCreditVersion((v) => v + 1)}
               onPaymentsChanged={() => { setPayVersion((v) => v + 1); setVersion((v) => v + 1); }} />
             <StatsBox customerId={id} />
             <LinkedTodos customerId={id} customer={{ id, name: customerName(c) }} />

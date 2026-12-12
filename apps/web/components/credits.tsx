@@ -124,7 +124,7 @@ export function CreditsSection({ customerId, onChange }: { customerId: string; o
         </ul>
       )}
       {voided > 0 && <button className="linkbtn" onClick={() => setShowVoid(!showVoid)}>{showVoid ? "Hide" : "Show"} voided credits ({voided})</button>}
-      {!list.loading && credits.length === 0 && <p className="muted" style={{ margin: 0 }}>None yet. Add credit (under the account at the top) for a missed service, a goodwill gesture or a billing correction.</p>}
+      {!list.loading && credits.length === 0 && <p className="muted" style={{ margin: 0 }}>None yet. Add credit (above, or under the account at the top) for a missed service, a goodwill gesture or a billing correction.</p>}
     </div>
   );
 }
