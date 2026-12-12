@@ -438,8 +438,10 @@ export function CancelEffectsList({ effects, would }: { effects: CancelEffects |
  * Making a customer or property inactive (or cancelling a package) asks for a reason from the list, an effective date
  * and an optional comment. With `preview`, it shows what ends with it before anyone confirms.
  */
-export function CancelForm({ what, title, submitLabel = "Make inactive", keepLabel = "Keep active", note, preview, onSubmit, onClose }: {
+export function CancelForm({ what, title, submitLabel = "Make inactive", keepLabel = "Keep active", note, preview, onSubmit, onClose, onDelete, deleteTip }: {
   what: string; title?: string; submitLabel?: string; keepLabel?: string; note?: ReactNode;
+  /** Delete instead (admins, and only where a delete is allowed): the page asks to be sure, then deletes. */
+  onDelete?: () => void; deleteTip?: string;
   /** Where to ask what would end: /customers/:id/cancel-preview or /properties/:id/cancel-preview. */
   preview?: string;
   onSubmit: (body: { reasonId: string; effectiveDate?: string; comment?: string }) => Promise<unknown>; onClose: () => void;
@@ -481,8 +483,29 @@ export function CancelForm({ what, title, submitLabel = "Make inactive", keepLab
       <div className="row">
         <button className="btn danger" disabled={busy}>{submitLabel}</button>
         <button type="button" className="btn" onClick={onClose}>{keepLabel}</button>
+        {onDelete && <button type="button" className="btn danger" style={{ marginLeft: "auto" }} disabled={busy} title={deleteTip} onClick={onDelete}>Delete instead…</button>}
       </div>
     </form>
+  );
+}
+
+/**
+ * Reactivate, asked first: the power button never changes anything in one click. When there's cancelled work to
+ * offer, Reactivate goes on to the Bring back list. Admins can delete instead where that's allowed.
+ */
+export function ReactivateForm({ title, note, busy, onReactivate, onClose, onDelete, deleteTip }: {
+  title: string; note: ReactNode; busy?: boolean; onReactivate: () => void; onClose: () => void; onDelete?: () => void; deleteTip?: string;
+}) {
+  return (
+    <div className="card stack" data-reactivate>
+      <h2 style={{ fontSize: 16, margin: 0 }}>{title}</h2>
+      <p className="muted" style={{ margin: 0 }}>{note}</p>
+      <div className="row">
+        <button type="button" className="btn primary" disabled={busy} onClick={onReactivate}>Reactivate</button>
+        <button type="button" className="btn" onClick={onClose}>Keep inactive</button>
+        {onDelete && <button type="button" className="btn danger" style={{ marginLeft: "auto" }} disabled={busy} title={deleteTip} onClick={onDelete}>Delete instead…</button>}
+      </div>
+    </div>
   );
 }
 

@@ -826,8 +826,11 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     **New email** in the Email inbox (who it goes to when they have more than one address, a subject, your
     message with your name under it, and files). It's grey when there's no email address on their file. For a
     **template**, **fill-in fields** or a **preview** first, press **use Email Customers** in that box. What you
-    send them either way is kept in their conversation in the Email inbox and on their timeline. Then **Edit**; **Create ▾** (work order, payment, estimate, invoice, to-do, property, **credit**); and
-    **⋯** (print the page, view as customer, make inactive or reactivate, delete).
+    send them either way is kept in their conversation in the Email inbox and on their timeline. Then the **eye**
+    (**View as customer**: their portal as they see it, in a new window); **Edit**; **Create ▾** (work order,
+    payment, estimate, invoice, to-do, property, **credit**); and the **power button** (⏻) at the far right: **Make
+    inactive…** while they're active (it turns red when you point at it), and green **Reactivate…** while they're
+    inactive. Either way it opens a box first; nothing changes in one click.
   - **Tabs:** **Customer details**; **Communication** (call notes and the timeline, which you can narrow to
     notes and calls, emails, estimates, payments, work orders or account changes, plus emails sent to many
     customers); **Payments** (every payment and prepayment of theirs across the page, each refunded in place, then
@@ -932,9 +935,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   work orders coming up and done lately, with any **packages** it's on listed at the top; each one done says how it
   was billed, like *Invoice 1042 · Paid* or *Not invoiced yet*, and opens the invoice) and its to-dos. At the
   top right, like a customer's page: the **phone**, **text** and **email** icons (for the bill-to: call them in
-  Talkroute, open their texts, or write them an email), **Edit**, **Create ▾** (work order, payment, estimate,
-  invoice, to-do and **credit** for this property; an estimate or invoice starts with this property picked) and
-  **⋯** (open the address in Google Maps, make inactive or reactivate, delete). **Add work order** asks what type
+  Talkroute, open their texts, or write them an email), the **map pin** (opens the address in Google Maps; so
+  does clicking the street at the top), **Edit**, **Create ▾** (work order, payment, estimate, invoice, to-do and
+  **credit** for this property; an estimate or invoice starts with this property picked) and the **power button**
+  (⏻: **Make inactive…** while it's active, green **Reactivate…** while it's inactive). **Add work order** asks what type
   to add: see **Work orders → Making one**.
 - **People on a property:**
   - **Add contact:** someone to reach about the address who is **not a customer**: a tenant, an on-site
@@ -1052,11 +1056,13 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     hidden, like the items in any other box.
 - **Adding or editing a property** (the **Edit** button, or **Add a property** on a customer): the address, the
   sales tax rate, **Add image**, the same **Property details** fields and the tags.
-- **Inactive customers and properties:** **Make inactive** (in the **⋯** menu at the top of a customer's or a
-  property's page) asks for a reason from the list, an effective date and a comment (required for some reasons, such as
+- **Inactive customers and properties:** **Make inactive** (the **power button** ⏻ at the top right of a
+  customer's or a property's page) asks for a reason from the list, an effective date and a comment (required for some reasons, such as
   Other). Making a customer inactive also makes the properties they're the bill-to for inactive; properties
   where they're only a resident are left alone. Inactive records are hidden from everyday lists but kept with
-  their history; **Reactivate** brings them back (reactivate each property from its own page). Crewdesk says
+  their history; **Reactivate** brings them back (reactivate each property from its own page). **Delete instead…**
+  in the same box (admins only) removes a lead, a sample customer or a customer with no properties for good, and
+  likewise a sample property or one nobody is on; it asks to be sure first. Crewdesk says
   **Inactive** everywhere a record is no longer in use: customers, properties, services, packages, chemical
   products and vehicles or equipment.
   - **What ends with them.** Before you confirm, the box lists what making them inactive will end, and the same
@@ -1086,7 +1092,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     - **Where to see them:** the **Cancelled** tab of the **Work Orders** box on the customer's page, **Show
       cancelled** in the **Work Orders** box on a property's page, and **Show → Cancelled** on the Work orders
       page. A cancelled work order's own page says why it was cancelled, from when, by whom and the day it had.
-    - **Reactivate** (the **⋯** menu) shows a **Bring back** list when there is anything to offer: the
+    - **Reactivate** (the green **power button** on an inactive customer or property, then **Reactivate** in the
+      box it opens) shows a **Bring back** list when there is anything to offer: the
       cancelled packages, repeating work orders and one-off work orders, each with its notes, its lines and what
       it comes to. Nothing is ticked to begin with (**Select all** ticks everything). Tick what should come back,
       then **Reactivate and bring back**; **Reactivate only** brings nothing back, and what's left stays on the
@@ -3427,7 +3434,7 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
       minutes).
     - **Prepayment refunds** are their own entries on the day they were refunded too (see **Bigcapital (income when
       received)** under Prepayments). A prepayment's own day isn't touched: it already counted all that came in.
-- **View as customer:** the button on a customer's page opens the portal exactly as they see it, in a new tab, for an
+- **View as customer:** the **eye** button at the top of a customer's page opens the portal exactly as they see it, in a new tab, for an
   hour. It's read-only: paying and changing details are turned off.
 - **Fees:** Stripe charges about 2.9% + 30¢ per card payment and 0.8% (up to $5) per bank payment; the fee shows on
   each payment. Customers pay the invoice amount; there's no surcharge.

@@ -10,10 +10,10 @@ import { LinkedTodos } from "@/components/todos";
 import { LinkedVisits } from "@/components/visits";
 import { BringBackPicker } from "@/components/bring-back";
 import { Badge, ErrorBox, PageHead } from "@/components/ui";
-import { CancelEffectsList, CancelForm, CustomerPicker, PropertyFields, propertyBody, propertyFormValue, useTags } from "@/components/customers";
+import { CancelEffectsList, CancelForm, ReactivateForm, CustomerPicker, PropertyFields, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { CreditForm } from "@/components/credits";
 import { PropertyBox } from "@/components/property-box";
-import { AccountPanel, ReachButtons } from "@/components/customer-page";
+import { AccountPanel, PowerButton, ReachButtons } from "@/components/customer-page";
 import { PaymentsList } from "@/components/payments-box";
 import { Popover } from "@/components/customer-list";
 import { Icon } from "@/components/icons";
@@ -38,6 +38,8 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
   const [cancelling, setCancelling] = useState(false);
   // Reactivate found cancelled work to offer: the Bring back list shows before anything is changed.
   const [reactivating, setReactivating] = useState(false);
+  // The power button on an inactive property: Reactivate is asked first.
+  const [askReactivate, setAskReactivate] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [addingContact, setAddingContact] = useState(false);
   const [showPast, setShowPast] = useState(false);
@@ -62,10 +64,21 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
   const active = p.status !== "cancelled";
   const billTo = current.find((a: any) => a.role === "bill_to");
   const mapsLink = p.lat != null && p.lng != null ? `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(formatAddress(p))}`;
+  // Admins can delete a sample property or one nobody is on (from the Make inactive or Reactivate box).
+  const deletable = can("admin", "customers") && (p.sample || p.assignments.length === 0);
+  const remove = () => { if (confirm("Delete this property? This can't be undone.")) action.run(async () => { await api(`/properties/${id}`, { method: "DELETE" }); router.push("/properties"); }); };
+  const reactivate = () => action.run(async () => {
+    // Anything cancelled here is offered first; with nothing to offer, it's simply active again.
+    const kept = await api<{ items: unknown[] }>(`/properties/${id}/bring-back`);
+    setAskReactivate(false);
+    if (kept.items.length) { setReactivating(true); return; }
+    await api(`/properties/${id}/reactivate`, { method: "POST" }); property.reload(); setEndedVersion((v) => v + 1);
+    setCancelNote("This property is active again.");
+  });
 
   return (
     <>
-      <PageHead title={p.street} back="/properties"
+      <PageHead title={p.street} back="/properties" titleLink={{ href: mapsLink, tip: "Open this address in Google Maps (new window)" }}
         sub={<>{[p.name, [p.city, p.state, p.zip].filter(Boolean).join(" ")].filter(Boolean).join(" · ")} · <Badge value={p.status} text={statusWord(p.status)} />{p.sample && <> · <span className="tag tag-gray">Sample</span></>}
           {p.needsCard && <> · <span className="badge warn" data-tip={`${p.needsCard}. Its work can't be scheduled until one is added, or the requirement is turned off for it (Property Info).`}>Needs card on file</span></>}</>}>
         {/* Call, text and email the bill-to (the customer who gets this property's invoices), on any number or address on their file. */}
@@ -76,6 +89,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
             else setPanel("text");
           }}
           onEmail={() => setPanel("email")} />
+        <a className="btn head-icon no-print" href={mapsLink} target="_blank" rel="noopener noreferrer" aria-label="Open in Google Maps" title="Open this address in Google Maps (new window)"><Icon name="pin" size={17} /></a>
         {p.status !== "cancelled" && <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>}
         <Popover label={<>Create ▾</>} open={open === "create"} setOpen={(o) => setOpen(o ? "create" : null)} align="right" buttonClass="btn primary">
           <div className="cl-menu">
@@ -87,22 +101,8 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
             {billTo && can("manager", "customers") && <button type="button" onClick={() => { setCrediting(true); setOpen(null); }}>Credit…</button>}
           </div>
         </Popover>
-        <Popover label={<Icon name="more" size={16} />} title="More" open={open === "more"} setOpen={(o) => setOpen(o ? "more" : null)} align="right" buttonClass="btn">
-          <div className="cl-menu">
-            <a href={mapsLink} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(null)}>Open in Google Maps</a>
-            {p.status !== "cancelled"
-              ? <button type="button" className="bad-text" onClick={() => { setCancelling(true); setOpen(null); }}>Make inactive…</button>
-              : <button type="button" disabled={action.busy} onClick={() => { setOpen(null); action.run(async () => {
-                  // Anything cancelled here is offered first; with nothing to offer, it's simply active again.
-                  const kept = await api<{ items: unknown[] }>(`/properties/${id}/bring-back`);
-                  if (kept.items.length) { setReactivating(true); return; }
-                  await api(`/properties/${id}/reactivate`, { method: "POST" }); property.reload(); setEndedVersion((v) => v + 1);
-                }); }}>Reactivate</button>}
-            {can("admin", "customers") && (p.sample || p.assignments.length === 0) && (
-              <button type="button" className="bad-text" disabled={action.busy} onClick={() => { setOpen(null); if (confirm("Delete this property? This can't be undone.")) action.run(async () => { await api(`/properties/${id}`, { method: "DELETE" }); router.push("/properties"); }); }}>Delete</button>
-            )}
-          </div>
-        </Popover>
+        <PowerButton active={p.status !== "cancelled"} what="property" disabled={action.busy}
+          onClick={() => { if (p.status !== "cancelled") { setCancelling(true); setAskReactivate(false); } else { setAskReactivate(true); setCancelling(false); } }} />
       </PageHead>
       <ErrorBox error={action.error} />
       {panel === "email" && billTo && (
@@ -116,6 +116,11 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
       {panel === "text" && billTo && <CopyPhones selection={{ ids: [billTo.customerId] }} onClose={() => setPanel(null)} />}
       {paying && billTo && <AddPaymentModal start={{ customerId: billTo.customerId, propertyId: id }} onClose={() => setPaying(false)} onDone={(m) => { setPaying(false); setCreditNote(m); setAcctVersion((v) => v + 1); }} />}
       {cancelNote && <p className="notice" role="status">{cancelNote} <button type="button" className="linkbtn" onClick={() => setCancelNote(null)}>OK</button></p>}
+      {askReactivate && (
+        <ReactivateForm title="Reactivate This Property" busy={action.busy} onReactivate={reactivate} onClose={() => setAskReactivate(false)}
+          note="It becomes an active property again. Anything cancelled here is listed next, to tick what comes back; nothing comes back on its own."
+          onDelete={deletable ? remove : undefined} deleteTip="Delete this property for good (a sample property or one nobody is on)" />
+      )}
       {reactivating && (
         <BringBackPicker scope={{ propertyId: id }} title="Reactivate This Property" submitLabel="Reactivate and bring back" noneLabel="Reactivate only" closeLabel="Keep inactive"
           note="This is what was cancelled here, kept with its prices and notes. Tick what should come back: packages restart with the rounds still to come, work orders go back on the waiting list. Anything left unticked stays under Work Orders → Cancelled to bring back later."
@@ -125,6 +130,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
       )}
       {cancelling && (
         <CancelForm what="property" preview={`/properties/${id}/cancel-preview`} onClose={() => setCancelling(false)}
+          onDelete={deletable ? () => { setCancelling(false); remove(); } : undefined} deleteTip="Delete this property for good instead (a sample property or one nobody is on)"
           note="Only this property: the customer stays active, and so do their other properties. Work orders already done, started, or dated on or before the effective date are left alone."
           onSubmit={async (body) => {
             const r = await api<{ effects: CancelEffects }>(`/properties/${id}/cancel`, { body });

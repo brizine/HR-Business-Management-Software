@@ -3,7 +3,7 @@
   --surface: #ffffff;
   --border: #e3e6eb;
   --btn-edge: #1c2330; /* white buttons' outline: dark, so they stand out (a light one on the dark themes) */
-  --tab-ink: #4b5563; /* underline tabs that are not picked: dark grey */
+  --tab-ink: #5b6573; /* underline tabs that are not picked: dark grey, a little lighter than the words */
   --text: #1c2330;
   --muted: #667085;
   --primary: #1f6feb;
@@ -1977,6 +1977,12 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .cp-facts { margin-top: 8px; }
 /* Call, text and email at the top right of a customer's or property's page. */
 .btn.head-icon { width: 38px; padding: 7px 0; justify-content: center; align-self: stretch; }
+/* The power button: red on hover while active (Make inactive…), green while inactive (Reactivate). */
+.btn.power-btn:not(.power-off):not(:disabled):hover { color: var(--bad); border-color: var(--bad); }
+.btn.power-off { color: var(--ok); border-color: var(--ok); }
+.btn.power-off:not(:disabled):hover { background: color-mix(in srgb, var(--ok) 10%, var(--surface)); }
+.h1-link { color: inherit; text-decoration: none; }
+.h1-link:hover { text-decoration: underline; }
 .cp-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 /* Customer Info and Property Info: the details, with the account panel at the right. */
 .info-split { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 20px; align-items: start; }

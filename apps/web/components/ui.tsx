@@ -10,7 +10,11 @@ import { BackArrow } from "./back-arrow";
  * (it goes back to the page you came from otherwise); left out, it's the page one step up the address.
  * `back={false}` leaves the arrow off.
  */
-export function PageHead({ title, sub, children, before, back }: { title: string; sub?: ReactNode; children?: ReactNode; before?: ReactNode; back?: string | false }) {
+export function PageHead({ title, sub, children, before, back, titleLink }: {
+  title: string; sub?: ReactNode; children?: ReactNode; before?: ReactNode; back?: string | false;
+  /** The title as a link opening in a new window (a property's street opens Google Maps), with its tip. */
+  titleLink?: { href: string; tip: string };
+}) {
   // Names this page in the breadcrumb trail.
   useEffect(() => { nameCurrent(window.location.pathname, title); }, [title]);
   return (
@@ -19,7 +23,7 @@ export function PageHead({ title, sub, children, before, back }: { title: string
         {back !== false && <BackArrow to={back} />}
         {before}
         <div>
-          <h1>{title}</h1>
+          <h1>{titleLink ? <a className="h1-link" href={titleLink.href} target="_blank" rel="noopener noreferrer" title={titleLink.tip}>{title}</a> : title}</h1>
           {sub && <div className="muted">{sub}</div>}
         </div>
       </div>

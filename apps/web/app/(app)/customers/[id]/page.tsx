@@ -16,7 +16,7 @@ import { Icon } from "@/components/icons";
 import { CustomerBilling } from "@/components/invoices";
 import { CreditForm } from "@/components/credits";
 import { CustomerLevelBilling } from "@/components/level-billing";
-import { CancelEffectsList, CancelForm, CustomerFields, NEW_CONTACT, PropertyFields, TagChips, TagPicker, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
+import { CancelEffectsList, CancelForm, ReactivateForm, CustomerFields, NEW_CONTACT, PropertyFields, TagChips, TagPicker, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { FieldInput, NewFieldModal, fieldsChanged, useCustomFields } from "@/components/custom-fields";
 import { CopyPhones, CustomerEmails, EmailComposer } from "@/components/customer-messages";
 import { NewEmailCard } from "@/components/email-replies";
@@ -30,7 +30,7 @@ import { CustomerAutomations } from "@/components/automations";
 import { CardExemptToggle } from "@/components/waitlist";
 import { CustomerForms } from "@/components/visit-forms";
 import { BringBackPicker } from "@/components/bring-back";
-import { AccountPanel, CallNotes, ReachButtons, CustomerNotesBox, InvoiceDefaultsBox, PaymentsAndCredits, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
+import { AccountPanel, CallNotes, PowerButton, ReachButtons, CustomerNotesBox, InvoiceDefaultsBox, PaymentsAndCredits, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
 import { TextPerson, TextsAgreed } from "@/components/contact-texting";
 import { BoxTools } from "@/components/box-tools";
 
@@ -53,6 +53,8 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   const [cancelling, setCancelling] = useState(false);
   // Reactivate found cancelled work to offer: the Bring back list shows before anything is changed.
   const [reactivating, setReactivating] = useState(false);
+  // The power button on an inactive customer: Reactivate is asked first.
+  const [askReactivate, setAskReactivate] = useState(false);
   const [addingProperty, setAddingProperty] = useState(false);
   const [propNote, setPropNote] = useState<string | null>(null);
   // Whether Map Codes come from the outlines on the map (Settings → Map Codes): then a property without one is flagged.
@@ -100,6 +102,17 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
     });
   };
   const propOptions = current.filter((p: any) => p.status !== "cancelled");
+  // Admins can delete a lead, a sample customer or one with no properties (from the Make inactive or Reactivate box).
+  const deletable = can("admin", "customers") && (c.status === "lead" || c.sample || c.properties.length === 0);
+  const remove = () => { if (confirm(`Delete ${c.name}? This can't be undone.`)) action.run(async () => { await api(`/customers/${id}`, { method: "DELETE" }); router.push("/customers"); }); };
+  const reactivate = () => action.run(async () => {
+    // Anything cancelled with them is offered first; with nothing to offer, they're simply active again.
+    const kept = await api<{ items: unknown[] }>(`/customers/${id}/bring-back`);
+    setAskReactivate(false);
+    if (kept.items.length) { setReactivating(true); return; }
+    await api(`/customers/${id}/reactivate`, { method: "POST" }); reloadAll();
+    setNotice(`${c.name} is active again.`);
+  });
 
   return (
     <>
@@ -109,6 +122,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
         <ReachButtons name={c.name} phone={c.phone || c.altPhone} email={c.email || c.billingEmail || c.contacts?.find((k: any) => k.email)?.email}
           onText={() => { if (texting.data?.connected) { setTab("communication"); setTextFocus((n) => n + 1); } else setPanel("text"); }}
           onEmail={() => setPanel("email")} />
+        <button type="button" className="btn head-icon no-print" disabled={action.busy} aria-label="View as customer" title="View as customer: their customer portal as they see it (new window)" onClick={viewAs}><Icon name="eye" size={17} /></button>
         {c.status !== "cancelled" && <button className="btn no-print" onClick={() => { setEditing(!editing); setTab("details"); }}>Edit</button>}
         <Popover label={<>Create ▾</>} open={open === "create"} setOpen={toggle("create")} align="right" buttonClass="btn primary no-print">
           <div className="cl-menu">
@@ -121,23 +135,8 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             <button type="button" onClick={() => { setCrediting(true); setOpen(null); }}>Credit…</button>
           </div>
         </Popover>
-        <Popover label={<Icon name="more" size={16} />} title="More" open={open === "more"} setOpen={toggle("more")} align="right" buttonClass="btn no-print">
-          <div className="cl-menu">
-            <button type="button" onClick={() => { setOpen(null); setTimeout(() => window.print(), 50); }}>Print customer</button>
-            <button type="button" disabled={action.busy} onClick={() => { setOpen(null); viewAs(); }}>View as customer</button>
-            {c.status !== "cancelled"
-              ? <button type="button" className="bad-text" onClick={() => { setCancelling(true); setOpen(null); }}>Make inactive…</button>
-              : <button type="button" disabled={action.busy} onClick={() => { setOpen(null); action.run(async () => {
-                  // Anything cancelled with them is offered first; with nothing to offer, they're simply active again.
-                  const kept = await api<{ items: unknown[] }>(`/customers/${id}/bring-back`);
-                  if (kept.items.length) { setReactivating(true); return; }
-                  await api(`/customers/${id}/reactivate`, { method: "POST" }); reloadAll();
-                }); }}>Reactivate</button>}
-            {can("admin", "customers") && (c.status === "lead" || c.sample || c.properties.length === 0) && (
-              <button type="button" className="bad-text" disabled={action.busy} onClick={() => { setOpen(null); if (confirm(`Delete ${c.name}? This can't be undone.`)) action.run(async () => { await api(`/customers/${id}`, { method: "DELETE" }); router.push("/customers"); }); }}>Delete</button>
-            )}
-          </div>
-        </Popover>
+        <PowerButton active={c.status !== "cancelled"} what="customer" disabled={action.busy}
+          onClick={() => { if (c.status !== "cancelled") { setCancelling(true); setAskReactivate(false); } else { setAskReactivate(true); setCancelling(false); } }} />
       </PageHead>
       <ErrorBox error={action.error} />
       {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}
@@ -155,6 +154,11 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
           onDone={() => { setCrediting(false); setNotice(`Credit added for ${c.name}. It's under Credits.`); setCreditVersion((v) => v + 1); }} onClose={() => setCrediting(false)} />
       )}
       {paying && <AddPaymentModal start={{ customerId: id }} onClose={() => setPaying(false)} onDone={(m) => { setPaying(false); setNotice(m); setCreditVersion((v) => v + 1); }} />}
+      {askReactivate && (
+        <ReactivateForm title={`Reactivate ${c.name}`} busy={action.busy} onReactivate={reactivate} onClose={() => setAskReactivate(false)}
+          note="They become an active customer again. Anything cancelled with them is listed next, to tick what comes back; nothing comes back on its own."
+          onDelete={deletable ? remove : undefined} deleteTip="Delete this customer for good (a lead, a sample customer or one with no properties)" />
+      )}
       {reactivating && (
         <BringBackPicker scope={{ customerId: id }} title={`Reactivate ${c.name}`} submitLabel="Reactivate and bring back" noneLabel="Reactivate only" closeLabel="Keep inactive"
           note="This is what was cancelled with them, kept with its prices and notes. Tick what should come back: packages restart with the rounds still to come, work orders go back on the waiting list. Anything left unticked stays here (Work Orders → Cancelled) to bring back later."
@@ -165,6 +169,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
       {cancelling && (
         <>
           <CancelForm what="customer" preview={`/customers/${id}/cancel-preview`} onClose={() => setCancelling(false)}
+            onDelete={deletable ? () => { setCancelling(false); remove(); } : undefined} deleteTip="Delete this customer for good instead (a lead, a sample customer or one with no properties)"
             note="Properties they're the bill-to for are made inactive too; properties where they're only a resident stay as they are. They get the Cancelled tag. Work orders already done, started, or dated on or before the effective date are left alone."
             onSubmit={async (body) => {
               const r = await api<{ effects: CancelEffects }>(`/customers/${id}/cancel`, { body });

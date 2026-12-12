@@ -54,6 +54,20 @@ export function ReachButtons({ name, phone, email, onText, onEmail, missing }: {
 }
 
 /**
+ * The power button at the top right of a customer's or property's page: Make inactive… while it's active, Reactivate
+ * (green) while it's inactive. Either way it opens a box to confirm first.
+ */
+export function PowerButton({ active, what, onClick, disabled }: { active: boolean; what: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" className={`btn head-icon no-print power-btn${active ? "" : " power-off"}`} disabled={disabled} onClick={onClick}
+      aria-label={active ? `Make this ${what} inactive` : `Reactivate this ${what}`}
+      title={active ? `Make this ${what} inactive… (asks for a reason first)` : `Inactive. Reactivate this ${what}… (asks first)`}>
+      <Icon name="power" size={17} />
+    </button>
+  );
+}
+
+/**
  * The account panel at the right of the Customer Info (or Property Info) box: what's outstanding in a big box that
  * turns red once any of it is past due, then uninvoiced work, credits and prepayments; Add payment; and (for a
  * customer) what scheduled work will bring in. On a property's page, that property's account only.
@@ -322,7 +336,7 @@ export function WorkOrdersBox({ customerId, inactive, onBroughtBack }: { custome
         <div style={{ marginTop: 10 }}>
           <BringBackPicker bare scope={{ customerId }} readOnly={inactive}
             note={inactive
-              ? "Kept from when they were made inactive, with the prices and notes. To bring any of it back, reactivate them (More → Reactivate): the same list is offered there."
+              ? "Kept from when they were made inactive, with the prices and notes. To bring any of it back, reactivate them (the power button at the top → Reactivate): the same list is offered there."
               : "Cancelled work, kept with its prices and notes. Tick what should come back: packages restart with the rounds still to come, work orders go back on the waiting list."}
             onDone={(m) => { if (m) onBroughtBack?.(m); }} />
         </div>
