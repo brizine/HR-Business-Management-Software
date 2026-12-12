@@ -2,13 +2,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ESTIMATE_BLOCK_HELP, ESTIMATE_BLOCK_LABELS, ESTIMATE_HIDDEN_BLOCKS, ESTIMATE_WORDS, brandHeaderRow, estimateStarters, newEstimateBlock,
+  ESTIMATE_BLOCK_HELP, ESTIMATE_BLOCK_LABELS, ESTIMATE_HIDDEN_BLOCKS, ESTIMATE_WORDS, TEMPLATE_TAGS, brandHeaderRow, estimateLayoutTags, estimateStarters, newEstimateBlock,
   type DocBlockType, type EmailDesign, type SavedRow,
 } from "@crewdesk/shared";
 import { api, apiBlob } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import { EmailBuilder, type BuilderKit, type Field } from "@/components/email-builder";
+import { useFieldTags } from "@/components/custom-fields";
 import { SampleBlock, sampleEstimateData } from "@/components/estimate-doc";
 import type { PortalCompany } from "@/components/portal";
 
@@ -153,8 +154,12 @@ export function EstimateLayoutEditor({ initial, name: initialName, busy, error, 
   const portalCompany: PortalCompany = { id: company.data?.id ?? "", name: company.data?.name ?? "", phone: company.data?.phone ?? null, email: company.data?.email ?? null, website: company.data?.website ?? null, hasLogo: !!company.data?.hasLogo, isTest: false };
   const sample = useMemo(() => sampleEstimateData(portalCompany, offer), [offer, company.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const starters = useMemo(() => estimateStarters({ logoUrl: rows.data?.logoUrl ?? null, name: company.data?.name ?? rows.data?.companyName ?? "", phone: company.data?.phone ?? null, email: company.data?.email ?? null, color: rows.data?.brandColor }), [rows.data, company.data]);
+  // Only the merge tags an estimate fills in (no invoice, work order or payment ones), named as the emails name them.
+  const fieldTags = useFieldTags();
+  const tags = useMemo(() => estimateLayoutTags([...TEMPLATE_TAGS, ...fieldTags]).map((t) => ({ tag: t.tag, label: t.tag.replace(/_/g, " ") })), [fieldTags]);
   const kit: BuilderKit = {
     title: "Estimate",
+    tags,
     blocks: (Object.keys(FIELDS) as DocBlockType[]).map((type) => ({ type, label: ESTIMATE_BLOCK_LABELS[type], help: ESTIMATE_BLOCK_HELP[type], icon: ICONS[type], fields: FIELDS[type], make: () => newEstimateBlock(type), once: true })),
     render: (b, d) => <SampleBlock b={b} design={d} data={sample} />,
     hide: ESTIMATE_HIDDEN_BLOCKS,

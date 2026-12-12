@@ -2115,6 +2115,18 @@ one, estimates use Crewdesk's standard look.
 - **Leaving off the subtotal:** click the **Totals** block and switch off **Subtotal line** (under **Show**). The
   Total then shows alone, on the page and the PDF; a discount or sales tax still shows on its own line. (On invoices,
   the Totals part of **Invoice Layout** has the same switch.)
+- **The date line** (Estimate Header): the estimate's date and, when it has one, its good-until date. That date is
+  the estimate's own **Good until**: typed on the estimate, counted from the estimate's date by its template's
+  **Good for** days, or a prepay offer's deadline. **Before the good-until date** (under Wording) changes the words in
+  front of it (blank: "good until"; on the PDF they're the label beside the date). The date itself follows your
+  words, so there's no need for {{ESTIMATE_VALID_UNTIL}} there. **Date and good-until date** switches the line off.
+- **Which merge tags are offered:** every **Merge tags** list in the estimate layout builder offers only the tags an
+  estimate fills in: the customer's (name, address, phones, email, customer #, account balance), your company's, the
+  estimate's (number, title, total, prices, prepay discount, good until, notes, terms, the view-and-accept link and the
+  changes asked for), today's date, month and year, the customer portal and review links, and your customer and
+  property fields. Invoice, work order and payment tags (and those fields) aren't offered, since they'd be blank on an
+  estimate; nor are the note typed when sending, the latest call note, unsubscribe, the office's link to the estimate,
+  and the card and autopay links, which belong in an email or text. A layout that already uses one keeps it.
 - **Click the words on the page:** in the builder, clicking words in an estimate block (a heading, a button, "Total",
   "Prepay now"…) opens that block's settings with the cursor in those words' box, the words selected, so typing
   replaces them.

@@ -225,8 +225,8 @@ function Fields({ fields, p, set, block, setBlock, phone, deskOnly }: { fields: 
         if (f.t === "text") return (
           <div key={i} className="eb-field col">
             <label className="eb-addon"><span>{f.label}</span><input type="text" aria-label={f.label} data-word={f.k} value={s(p[f.k])} placeholder={f.placeholder} onChange={(e) => set({ [f.k]: e.target.value })} /></label>
-            {f.tags && <select className="eb-tagpick" aria-label={`Put a merge tag in ${f.label}`} value="" onChange={(e) => { if (e.target.value) set({ [f.k]: `${s(p[f.k])}${s(p[f.k]) && !s(p[f.k]).endsWith(" ") ? " " : ""}{{${e.target.value}}}` }); }}>
-              <option value="">Merge tags…</option>{[...TEMPLATE_TAGS, ...fieldTags].map((t) => <option key={t.tag} value={t.tag}>{t.tag.replace(/_/g, " ")}</option>)}
+            {f.tags && kitSays?.tags?.length !== 0 && <select className="eb-tagpick" aria-label={`Put a merge tag in ${f.label}`} value="" onChange={(e) => { if (e.target.value) set({ [f.k]: `${s(p[f.k])}${s(p[f.k]) && !s(p[f.k]).endsWith(" ") ? " " : ""}{{${e.target.value}}}` }); }}>
+              <option value="">Merge tags…</option>{(kitSays?.tags ?? [...TEMPLATE_TAGS, ...fieldTags].map((t) => ({ tag: t.tag, label: t.tag.replace(/_/g, " ") }))).map((t) => <option key={t.tag} value={t.tag}>{t.label}</option>)}
             </select>}
             {f.hint && <small>{f.hint}</small>}
           </div>

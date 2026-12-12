@@ -154,6 +154,18 @@ export const unknownTagsWith = (fieldTags: Pick<FieldTag, "names">[], ...texts: 
   return unknownTags(...texts).filter((t) => !known.has(t));
 };
 
+/**
+ * The tags an estimate's own page and PDF fill in, which is all the estimate layouts offer: the customer's, the
+ * company's and the estimate's, today's date, the portal and review links, and the customer's and property's own
+ * fields. Left out: invoice, work order and payment tags and those fields (blank on an estimate), and what belongs in
+ * a message rather than on the estimate itself: the note typed when sending, the latest call note, unsubscribe, the
+ * office's own link to the estimate, and the card and autopay links (only an email or text gives those a link
+ * straight to the customer's page; on an estimate they'd just be the portal's sign-in).
+ */
+const OFF_ESTIMATES = new Set(["MESSAGE", "CALL_NOTES", "UNSUBSCRIBE", "ESTIMATE_EDIT_LINK", "CLIENT_PORTAL_ADD_CREDIT_CARD_LINK", "AUTOPAY_SETUP_LINK"]);
+export const estimateLayoutTags = <T extends Pick<TemplateTag, "tag" | "needs">>(tags: T[]): T[] =>
+  tags.filter((t) => (!t.needs || t.needs === "estimate") && !OFF_ESTIMATES.has(t.tag));
+
 export type TemplateVars = Record<string, string>;
 const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
