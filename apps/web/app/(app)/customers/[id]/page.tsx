@@ -232,7 +232,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
                 setPropNote(made && autoCodes && !made.mapCode
                   ? made.lat != null
                     ? `${made.street} is outside every map code, so it has no Map Code (No MC). Open it to set one by hand, or stretch an outline over it under Settings → Map Codes.`
-                    : `${made.street} couldn't be found on the map yet, so it has no pin and no Map Code. Open it and set its pin under Property Pin Location.`
+                    : `${made.street} couldn't be found on the map yet, so it has no pin and no Map Code. Open it and set its pin under Pin Location.`
                   : null);
               }} />}
               {propNote && <p className="notice warn" role="status">{propNote}</p>}

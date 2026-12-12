@@ -1055,9 +1055,11 @@ export function toldParts(r: Told): string[] {
  * "Don't require a card on file" as a switch. Turning it on opens a box for the reason, and it only
  * takes effect once the reason is saved; turning it off requires a card again straight away.
  */
-export function CardExemptToggle({ what, on, reason, placeholder, busy, exempting, setExempting, draft, setDraft, onSave }: {
+export function CardExemptToggle({ what, on, reason, placeholder, busy, exempting, setExempting, draft, setDraft, onSave, label }: {
   what: "customer" | "property"; on: boolean; reason: string; placeholder: string; busy: boolean;
   exempting: boolean; setExempting: (b: boolean) => void; draft: string; setDraft: (s: string) => void; onSave: (on: boolean) => void;
+  /** Shorter words beside the switch, where a title above already says it's about the card on file. */
+  label?: string;
 }) {
   return (
     <div className="stack card-exempt" style={{ gap: 6 }} aria-label="Card on file">
@@ -1066,7 +1068,7 @@ export function CardExemptToggle({ what, on, reason, placeholder, busy, exemptin
           if (on) onSave(false);
           else { setExempting(e.target.checked); if (!e.target.checked) setDraft(""); }
         }} />
-        <strong style={{ fontWeight: 500 }}>Don&apos;t require a card on file for this {what}</strong>
+        <strong style={{ fontWeight: 500 }}>{label ?? <>Don&apos;t require a card on file for this {what}</>}</strong>
       </label>
       {on && <div className="muted">Reason: {reason || "none given"}</div>}
       {!on && exempting && (

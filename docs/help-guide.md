@@ -988,13 +988,16 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       row with both badges, and their page lists the property once, as **Bill-to and resident**. **Doesn't live
       here** takes the resident part off and leaves them the bill-to.
     - **A new bill-to starts clean.** The property's own **Bill to email**, **Pays with** (its card or bank
-      account), **Preferred payment** and **Don't require a card on file for this property** switch belonged to
+      account), **Preferred payment** and **Card on File** switch (**Don't require one**) belonged to
       the old bill-to, so they're cleared when the bill-to changes: the property's invoices go to the new
       bill-to's email and are paid their way, and the new bill-to is asked for a card like anyone else. The box
       says so before you save, and names what will be cleared. Set them again in Property Info if the new
       bill-to needs them. **Automations turned off for the property** (its Automations card) are turned back on
       the same way, and the box names those too.
-- **The Property Info box:** everything about the property in one box, each piece its own item. **Preferred
+- **The Property Info box:** everything about the property in one box, each piece its own item. Every item is
+  a cell of the same size with its title above its value, so they sit side by side across the box; only long
+  **Access Notes** or **Notes** (more than about 60 letters, or more than one line), an open **Pin Location** or
+  **Measurement**, and the **card on file** warning take a whole row. **Preferred
   payment** (blank: the same as the customer's), **Pays with** (the card or bank account this property pays with;
   blank: the customer's default) and **Bill to email** (where this property's invoices, receipts and billing notices
   go, say a property manager's office; blank: the customer's bill to email, else their email, shown in the box. It
@@ -1010,10 +1013,11 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **Edit details** turns every field into a box to type in; **Save details** saves them all.
   - **The sizes:** **Total ft** follows Front + Back + Other while you type them. Type your own total and it
     stays as you typed it (that is how you override it). Leave the total blank and it is added up for you.
-  - **Property Pin Location:** the property on the aerial photo, with a pin where Crewdesk has it. Routes,
-    drive times and the weather use that spot, so it's worth having it on the house or the driveway. The
-    section is folded to its heading until you click it (see **Folding** below); folded, it shows the pin's
-    latitude and longitude, or says the property isn't on the map yet. Opened, it has:
+  - **Pin Location:** the property on the aerial photo, with a pin where Crewdesk has it. Routes, drive times and
+    the weather use that spot, so it's worth having it on the house or the driveway. Its cell shows a blue link:
+    **View Pin Location** when the property has a pin, **Add Pin Location** when it hasn't. Either opens the map
+    across the box (**Hide Pin Location** folds it back). **Add Pin Location** starts by finding the address on
+    the map, for you to check the pin and **Save pin**; **Cancel** folds the map away again. Opened, it has:
     - **Update the pin on the map:** drag the pin, or click the map, to move it, then **Save pin** (Cancel
       leaves it where it was). **Find from the address** puts the pin back where the map services find the
       address.
@@ -1028,13 +1032,14 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       you zoom in and click where it is, or look it up by latitude and longitude.
 
     Changing the property's other details never moves the pin.
-  - **Property Measurement Image:** the property's saved Property Measure, shown as a picture (the aerial
+  - **Measurement:** the property's saved Property Measure, shown as a picture (the aerial
     photo with the measured areas drawn on it). The picture is cropped to the measured area with a little room
     around it (about 8% of its longer side), so it shows the lawn, not the neighbours: it takes the area's
     own shape, so a long, narrow yard gets a tall, narrow picture and a wide one a short, wide picture (between
-    160 and 440 pixels tall, and at least 240 wide). It folds to its heading like the pin location, and says there
-    whether an image has been added. Click **Add image**, find the drawing (the ones for this address come up
-    first) and click it. Its sizes go straight into Front Lawn ft, Back Lawn ft and Total ft, and anything
+    160 and 440 pixels tall, and at least 240 wide). Its cell shows a blue link: **View Measurement** opens the
+    picture across the box, and **Add Measurement** (a property with none yet) opens the list of saved drawings
+    straight away (**Cancel** folds it back). Find the drawing (the ones for this address come up first) and
+    click it. Its sizes go straight into Front Lawn ft, Back Lawn ft and Total ft, and anything
     measured that was marked neither front nor back goes into Other ft. You can still change any of them by hand
     afterwards; the box then says the sizes differ from the image and offers **Use the image's sizes** to put
     them back (use the same link after redrawing the property in Property Measure). **Change image** picks
@@ -1051,12 +1056,13 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     link to its work order. Photos are added on work orders, not here. A tech with a work order at the property
     sees the same photos in the phone app; a tech with none there can't. On New Dispatch, a stop's Work View
     shows the newest six under **Photos at This Property**, with a link to the rest.
-  - **Folding:** the Property Pin Location and the Property Measurement Image each fold away to one line, to
-    leave room for the rest of the page. Click the heading (the small arrow) to open or fold one. Each starts
-    folded; your browser remembers how you last left each one and shows it that way on every property.
+  - **Opening and hiding:** the Pin Location and the Measurement start as cells each time the page opens, to
+    leave room for the rest of the box. The link in the cell opens one across the box, under its title; **Hide**
+    in the same place folds it back. A cancelled property with no pin or no measurement shows **None**.
   - **Tags**, the **Preferred crew**, the **Pre Visit Notification**, how the customer hears **after a chemical
     application** (Email, Text, Printed or **No notice**; a new property starts on No notice until you pick a way),
-    and the **card on file** switch are in the same box.
+    and **Card on File** (its **Don't require one** switch) are in the same box. Turning the switch on asks why,
+    across the box; the reason then shows under the switch.
   - **In the layout editor** (Settings → Layout editor) every item in the box can be dragged to a new place or
     hidden, like the items in any other box.
 - **Adding or editing a property** (the **Edit** button, or **Add a property** on a customer): the address, the
@@ -1183,7 +1189,7 @@ only **admins and owners** draw, turn automatic map codes on, or run the pin cat
   typed on properties** with the outline's code. From then on:
   - **A new property** gets its code as it's added: Crewdesk looks its address up, sets its pin, and gives it
     the code of the outline the pin is in.
-  - **Moving a property's pin** (Property Pin Location on its page), or changing its address to somewhere
+  - **Moving a property's pin** (Pin Location on its page), or changing its address to somewhere
     else, re-checks its code. Correcting an address's spelling leaves a hand-placed pin where it is.
   - **Redrawing or deleting an outline** shows the properties whose code would change before it's saved.
   - **A code typed by hand** is left alone and marked **(set by hand)**. **Back to automatic**, next to it on
@@ -1200,7 +1206,7 @@ only **admins and owners** draw, turn automatic map codes on, or run the pin cat
   - **No pin on the map:** a property with no pin can't be placed, so it keeps the code it has. **Find pins**
     looks every such address up (quick in the counties you work in, a few seconds each elsewhere; **Stop**
     pauses it). One that can't be found says **address not found**: open the property and set its pin under
-    **Property Pin Location**.
+    **Pin Location** (**Add Pin Location**).
 
 ### Billing: Price List and Invoices
 
@@ -3812,7 +3818,8 @@ the list, then **Edit work orders** to schedule them.
 - **Card on file** (Settings → Company Defaults → Cards & Autopay, off to start): when it's on, work orders for a property with no
   card or bank account on file show **Needs card** and can't be scheduled. Turn it off
   for one customer (in their **Customer Info** box) or one property (in its **Property Info** box): switch on **Don't require a card on
-  file for this customer** (or **property**), and a box opens for the reason (net 30, pays by check). It takes
+  file for this customer** (on a property, **Card on File → Don't require one**), and a box opens for the reason
+  (net 30, pays by check). It takes
   effect when you save the reason; switch it off to require a card again.
   - **It goes by the property.** A property that pays with its **own card** needs that card to still be good. A
     property whose invoices go to its **own bill to email** (a tenant or a property manager pays) needs a card of

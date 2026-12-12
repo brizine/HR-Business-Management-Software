@@ -28,9 +28,13 @@ const coordsOf = (text: string): At | null => {
 /** Six decimals: about four inches on the ground, and what the pin is saved to. */
 const coordsText = (at: At) => `${at.lat.toFixed(6)}, ${at.lng.toFixed(6)}`;
 
-export function PropertyMap({ property: p, canEdit, onChanged }: {
+export function PropertyMap({ property: p, canEdit, onChanged, startFinding = false, onCancel }: {
   property: { id: string; street: string; lat?: number | null; lng?: number | null };
   canEdit: boolean; onChanged: () => void;
+  /** Opened to add the pin: it starts by finding the address, for the pin to be checked and saved. */
+  startFinding?: boolean;
+  /** Cancel with no pin saved: the box folds the map away again. */
+  onCancel?: () => void;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const L = useRef<typeof Leaflet | null>(null);
@@ -134,6 +138,8 @@ export function PropertyMap({ property: p, canEdit, onChanged }: {
     map.current?.setView([at.lat, at.lng], Math.max(map.current.getZoom(), 18));
   };
   const stop = () => { setMoving(null); setHunting(false); setCoords(""); };
+  // Opened from Add Pin Location: find the address straight away (nothing is saved until Save pin).
+  useEffect(() => { if (startFinding && canEdit && !saved) find(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   const copy = () => {
     if (!saved) return;
     navigator.clipboard?.writeText(coordsText(saved)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => act.setError("Couldn't copy. Select the numbers and copy them instead."));
@@ -157,7 +163,7 @@ export function PropertyMap({ property: p, canEdit, onChanged }: {
           </span>
           <div className="row">
             <button type="button" className="btn primary" disabled={act.busy || !moving.placed} onClick={save}>{act.busy ? "Working…" : "Save pin"}</button>
-            <button type="button" className="btn" disabled={act.busy} onClick={() => { stop(); act.setError(null); }}>Cancel</button>
+            <button type="button" className="btn" disabled={act.busy} onClick={() => { stop(); act.setError(null); if (!saved) onCancel?.(); }}>Cancel</button>
             <button type="button" className="btn" disabled={act.busy} onClick={find} title="Put the pin where the map services find this address">Find from the address</button>
             {switcher}
           </div>

@@ -267,7 +267,7 @@ export function MapCodesEditor() {
         setFinding(total);
         if (r.remaining === 0 || stopFinding.current || (r.tried === 0 && r.found === 0)) break;
       }
-      setNote(`Looked up ${plural(total.tried, "address", "addresses")}: ${plural(total.found, "pin")} found.${total.tried - total.found > 0 ? ` ${total.tried - total.found} couldn't be found: put ${total.tried - total.found === 1 ? "it" : "them"} on the map from the property's page (Property Pin Location).` : ""}`);
+      setNote(`Looked up ${plural(total.tried, "address", "addresses")}: ${plural(total.found, "pin")} found.${total.tried - total.found > 0 ? ` ${total.tried - total.found} couldn't be found: put ${total.tried - total.found === 1 ? "it" : "them"} on the map from the property's page (Pin Location).` : ""}`);
     } catch (e) { act.setError((e as Error).message); }
     setFinding(null);
     reload();
@@ -433,7 +433,7 @@ export function MapCodesEditor() {
               </details>
               <details>
                 <summary>{properties(noPin.length)} with no pin on the map</summary>
-                <p className="muted" style={{ margin: "6px 0", fontSize: 13 }}>No outline can place a property without a pin. Find pins looks each address up; one that can&apos;t be found is put on the map from its own page (Property Pin Location).</p>
+                <p className="muted" style={{ margin: "6px 0", fontSize: 13 }}>No outline can place a property without a pin. Find pins looks each address up; one that can&apos;t be found is put on the map from its own page (Pin Location).</p>
                 <ul className="plain-list mc-plan-list">
                   {noPin.slice(0, 300).map((q) => <li key={q.id}><Link href={`/properties/${q.id}`}>{q.address}</Link> <span className="muted">{q.mapCode ?? "no code"}{q.tried ? " · address not found" : ""}</span></li>)}
                   {noPin.length > 300 && <li className="muted">and {noPin.length - 300} more.</li>}

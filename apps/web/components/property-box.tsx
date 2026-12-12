@@ -20,9 +20,10 @@ import { BoxTools } from "@/components/box-tools";
 /**
  * The Property box. Everything in it is one item in one grid, so the layout editor can move or hide
  * each: every custom field (Crewdesk's own, such as Map Code, Gate Code and the sizes, and the ones
- * the company added), the Property Pin Location (its map), the Property Measurement Image, the tags, the scheduling
+ * the company added), the Pin Location (its map), the Measurement (its saved Property Measure), the tags, the scheduling
  * choices and the card-on-file switch. Edit turns the fields into boxes to type in; Save writes them to the property.
- * The pin location and the measurement image fold away to their headings, to leave room for the rest.
+ * Each is a cell of the same size, so they sit side by side: the map and the measurement open across the box from a
+ * link, and only long notes, the open map or measurement, and the card warning take a whole row.
  */
 
 type Tag = Parameters<typeof TagChips>[0]["tags"][number];
@@ -40,31 +41,43 @@ type Property = {
 };
 
 /**
- * A part of the box that folds away to its heading, with a few words on what's inside. It starts folded;
- * whether each person last left it open is remembered in their browser, for every property.
+ * The Pin Location and the Measurement: a cell like the others, its title above and a link below it (Add … when there's
+ * none yet, View … when there is). The link opens the map or the image across the whole box, under the cell's title, and
+ * Hide folds it back to the cell. It starts folded each time the page opens. Without a way to add one (a cancelled
+ * property) and nothing there, the cell says None.
  */
-function Fold({ id, label, summary, children }: { id: string; label: string; summary: ReactNode; children: ReactNode }) {
-  const key = `crewdesk.fold.${id}`;
+function PanelCell({ lkey, label, noun, has, canAdd, children }: {
+  lkey: string; label: string; noun: string; has: boolean; canAdd: boolean;
+  /** The panel, given a way to fold it back (when adding was cancelled) and whether it opened to add one. */
+  children: (close: () => void, adding: boolean) => ReactNode;
+}) {
   const [open, setOpen] = useState(false);
-  useEffect(() => { try { setOpen(localStorage.getItem(key) === "1"); } catch { /* storage blocked: it starts folded */ } }, [key]);
-  const toggle = () => {
-    setOpen(!open);
-    try { localStorage.setItem(key, open ? "0" : "1"); } catch { /* storage blocked: kept until the page is left */ }
-  };
+  const [adding, setAdding] = useState(false);
+  const panel = `prop-panel-${lkey}`;
+  const show = (on: boolean) => { setOpen(on); setAdding(on && !has); };
   return (
-    <>
-      <button type="button" className="prop-fold" aria-expanded={open} aria-controls={`prop-fold-${id}`} onClick={toggle} title={open ? `Fold the ${label} away` : `Show the ${label}`}>
-        <Icon name={open ? "chevronDown" : "chevronRight"} size={14} />
-        <span className="prop-label">{label}</span>
-        {!open && <span className="prop-fold-summary">{summary}</span>}
-      </button>
-      {open && <div id={`prop-fold-${id}`}>{children}</div>}
-    </>
+    <div className={`prop-item${open ? " wide" : ""}`} aria-label={label} data-lkey={lkey}>
+      <div className="prop-label">{label}</div>
+      <div className="prop-value">
+        {has || canAdd ? (
+          <button type="button" className="linkbtn prop-link" aria-expanded={open} aria-controls={panel} onClick={() => show(!open)}
+            title={open ? `Fold the ${noun} away` : has ? `Show the ${noun}` : `Add the ${noun}`}>
+            {open ? `Hide ${noun}` : `${has ? "View" : "Add"} ${noun}`}
+          </button>
+        ) : <span className="muted">None</span>}
+      </div>
+      {open && <div id={panel} className="prop-panel">{children(() => show(false), adding)}</div>}
+    </div>
   );
 }
 
-/** Fields that read better across the whole box. */
-const wide = (f: CustomFieldDef) => f.builtin === "accessNotes" || f.builtin === "notes";
+/**
+ * Access Notes and Notes: a cell like the rest while they're short, across the whole box once they run long (or have
+ * more than one line), and while they're being typed in.
+ */
+const NOTE_CELL = 60;
+const wide = (f: CustomFieldDef, v: CustomValue | undefined, editing: boolean) =>
+  (f.builtin === "accessNotes" || f.builtin === "notes") && (editing || (typeof v === "string" && (v.trim().length > NOTE_CELL || v.trim().includes("\n"))));
 
 export function PropertyBox({ property: p, tags, onSaved, aside }: { property: Property; tags: Tag[]; onSaved: () => void; /** The property's account, at the box's right. */ aside?: React.ReactNode }) {
   const { can } = useAuth();
@@ -106,17 +119,17 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
       </div>
       <div className="info-split">
       <div className="info-main">
-      <div className="grid prop-items">
+      <div className="grid prop-items pinfo-items">
         {fields.map((f) => {
           const v = editing ? editing[f.id] : values[f.id];
           return (
-            <div key={f.id} className={`prop-item${wide(f) ? " wide" : ""}`} aria-label={f.name}>
+            <div key={f.id} className={`prop-item${wide(f, v, !!editing) ? " wide" : ""}`} aria-label={f.name}>
               <label className="prop-label" htmlFor={editing ? `cf-${f.id}` : undefined}>{f.name}</label>
               {editing ? <FieldInput f={f} value={v} onChange={(x) => set(f.id, x)} /> : (
                 <div className="prop-value">
                   {/* With automatic map codes on, no code means the pin is outside every outline (or there's no pin to go by). */}
                   {f.builtin === "mapCode" && autoCodes && !p.mapCode
-                    ? <span className="badge warn" title={hasPin ? "Its pin is outside every map code's outline. Type a code to set one by hand, or stretch an outline over it (Settings → Map Codes)." : "It has no pin on the map, so no outline can place it. Set its pin under Property Pin Location."}>No MC</span>
+                    ? <span className="badge warn" title={hasPin ? "Its pin is outside every map code's outline. Type a code to set one by hand, or stretch an outline over it (Settings → Map Codes)." : "It has no pin on the map, so no outline can place it. Set its pin under Pin Location."}>No MC</span>
                     : formatCustomValue(f, v) || <span className="muted">—</span>}
                   {f.builtin === "mapCode" && autoCodes && !p.mapCode && <div className="muted" style={{ fontSize: 12.5 }}>{hasPin ? "Outside every map code" : "Not on the map yet"}</div>}
                   {f.builtin === "mapCode" && p.mapCode && p.mapCodeManual && <span className="muted"> (set by hand)</span>}
@@ -143,17 +156,13 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
             </div>
           </div>
         )}
-        {/* data-lkey: these two were renamed; the key keeps their place in layouts saved under the old names. */}
-        <div className="prop-item wide" aria-label="Property Pin Location" data-lkey="map">
-          <Fold id="pin" label="Property Pin Location" summary={p.lat != null && p.lng != null ? `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}` : "Not on the map yet"}>
-            <PropertyMap property={p} canEdit={active} onChanged={onSaved} />
-          </Fold>
-        </div>
-        <div className="prop-item wide" aria-label="Property Measurement Image" data-lkey="property-image">
-          <Fold id="image" label="Property Measurement Image" summary={p.measurementId ? "Image added" : "No image yet"}>
-            <PropertyImage property={p} canEdit={active} onChanged={onSaved} />
-          </Fold>
-        </div>
+        {/* data-lkey: these two were renamed; the key keeps their place in layouts saved under the old names. key: another property starts folded. */}
+        <PanelCell key={`pin-${p.id}`} lkey="map" label="Pin Location" noun="Pin Location" has={hasPin} canAdd={active}>
+          {(close, adding) => <PropertyMap property={p} canEdit={active} onChanged={onSaved} startFinding={adding} onCancel={close} />}
+        </PanelCell>
+        <PanelCell key={`image-${p.id}`} lkey="property-image" label="Measurement" noun="Measurement" has={!!p.measurementId} canAdd={active}>
+          {(close, adding) => <PropertyImage property={p} canEdit={active} onChanged={onSaved} startPicking={adding} onCancel={close} />}
+        </PanelCell>
         <div className="prop-item" aria-label="Tags">
           <div className="prop-label">Tags</div>
           <div className="prop-value"><TagChips ids={p.tagIds} tags={tags} />{!p.tagIds.length && <span className="muted">—</span>}</div>
@@ -183,7 +192,9 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
         <PropertyPaymentFields propertyId={p.id} customerId={billTo?.customerId ?? null} preferredPayment={p.preferredPayment ?? null}
           customerPreferred={billTo?.preferredPayment ?? null} paymentMethodId={p.paymentMethodId ?? null}
           billingEmail={p.billingEmail ?? null} customerBillEmail={billTo?.billingEmail?.trim() || billTo?.email?.trim() || null} onSaved={onSaved} />
-        <div className="prop-item wide" aria-label="Card on file">
+        {/* A cell like the rest; across the whole box while it has more to say (the warning, or the reason being typed). */}
+        <div className={`prop-item${p.needsCard || exempting ? " wide" : ""}`} aria-label="Card on file">
+          <div className="prop-label">Card on File</div>
           {/* The requirement is on and nothing on file covers this property: its work can't be scheduled yet. */}
           {p.needsCard && (
             <div className="notice warn" role="status" style={{ margin: "0 0 6px" }}>
@@ -191,7 +202,7 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
             </div>
           )}
           <CardExemptToggle what="property" on={!!p.cardExemptAt} reason={p.cardExemptReason ?? ""} placeholder="Why (e.g. commercial account, net 30)" busy={act.busy}
-            exempting={exempting} setExempting={setExempting} draft={reason} setDraft={setReason} onSave={exempt} />
+            exempting={exempting} setExempting={setExempting} draft={reason} setDraft={setReason} onSave={exempt} label="Don't require one" />
         </div>
       </div>
       <ErrorBox error={act.error} />

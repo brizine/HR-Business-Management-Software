@@ -136,15 +136,19 @@ function ImagePicker({ propertyId, street, onPick, onClose, busy }: { propertyId
 }
 
 /**
- * The Property Measurement Image item in the property box. `sizes` are the property's sizes now, so the box can
+ * The Measurement in the property box (opened from its View or Add link). `sizes` are the property's sizes now, so the box can
  * say when they no longer match the image (changed by hand, or the image was redrawn since).
  */
-export function PropertyImage({ property, canEdit, onChanged }: {
+export function PropertyImage({ property, canEdit, onChanged, startPicking = false, onCancel }: {
   property: { id: string; street: string; measurementId: string | null; frontSqFt: number | null; backSqFt: number | null; otherSqFt: number | null; lawnSqFt: number | null };
   canEdit: boolean; onChanged: () => void;
+  /** Opened to add one: the list of saved Property Measures shows straight away. */
+  startPicking?: boolean;
+  /** Cancel in that list with nothing added: the box folds the measurement away again. */
+  onCancel?: () => void;
 }) {
   const m = useApi<Measurement>(property.measurementId ? `/measurements/${property.measurementId}` : null);
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState(startPicking && canEdit && !property.measurementId);
   const act = useAction();
   const link = (id: string) => act.run(async () => { await api(`/properties/${property.id}/measurement`, { body: { measurementId: id } }); setPicking(false); onChanged(); });
   const unlink = () => act.run(async () => { await api(`/properties/${property.id}/measurement`, { method: "DELETE" }); onChanged(); });
@@ -169,7 +173,7 @@ export function PropertyImage({ property, canEdit, onChanged }: {
         </>
       ) : property.measurementId && m.loading ? <span className="muted">Loading the image…</span>
         : <span className="muted">No image yet. Add this property&apos;s saved Property Measure and its sizes fill in on their own.</span>}
-      {picking ? <ImagePicker propertyId={property.id} street={property.street} busy={act.busy} onPick={link} onClose={() => setPicking(false)} /> : canEdit && (
+      {picking ? <ImagePicker propertyId={property.id} street={property.street} busy={act.busy} onPick={link} onClose={() => { setPicking(false); if (!property.measurementId) onCancel?.(); }} /> : canEdit && (
         <div className="row">
           <button type="button" className="btn" onClick={() => setPicking(true)}>{img ? "Change image" : "Add image"}</button>
           {img && <Link className="btn" href={`/measure?open=${img.id}`} title="Open this drawing in Property Measure to look closer or redraw it">Open in Property Measure</Link>}
