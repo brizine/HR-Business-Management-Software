@@ -309,6 +309,9 @@ function PropertyTable({ rows, tags, past, autoCodes }: { rows: any[]; tags: any
  * fields with them). Preferred payment, invoice delivery, the pre-visit notice and the card-on-file switch save as
  * soon as they're changed.
  */
+/** An email that, in a narrow cell, wraps after the @ rather than in the middle of a word (nothing extra is copied). */
+const wrapEmail = (email: string) => { const at = email.indexOf("@"); return at < 0 ? email : <>{email.slice(0, at + 1)}<wbr />{email.slice(at + 1)}</>; };
+
 function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: { customer: any; tags: any[]; more: boolean; setMore: (v: boolean) => void; onSaved: () => void; /** Their account, at the box's right. */ aside?: React.ReactNode }) {
   const sources = useMenus().leadSources;
   const { can } = useAuth();
@@ -376,7 +379,7 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
       </div>
       <div className="info-split">
       <div className="info-main">
-      <div className="grid prop-items">
+      <div className="grid prop-items cinfo-items">
         {item("Type", CUSTOMER_KIND_LABELS[c.kind as CustomerKind] ?? c.kind, editing && (
           <select aria-label="Type" value={editing.kind} onChange={(e) => set({ kind: e.target.value })}>
             {CUSTOMER_KINDS.map((k) => <option key={k} value={k}>{CUSTOMER_KIND_LABELS[k]}</option>)}
@@ -397,9 +400,9 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
           </>
         ) : null, editing && phoneInput("phone", "Cell Phone"))}
         {item("Other Phone", c.altPhone ? <a href={`tel:${c.altPhone}`}>{formatPhone(c.altPhone)}</a> : null, editing && phoneInput("altPhone", "Other Phone"))}
-        {item("Email", c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : null, editing && input("email", "Email", { type: "email", autoComplete: "off" }))}
+        {item("Email", c.email ? <a href={`mailto:${c.email}`}>{wrapEmail(c.email)}</a> : null, editing && input("email", "Email", { type: "email", autoComplete: "off" }))}
         {/* Invoices, receipts and billing notices go here; blank: their email. A property can have its own (Property Info). */}
-        {item("Bill to email", c.billingEmail ? <a href={`mailto:${c.billingEmail}`}>{c.billingEmail}</a> : c.email ? <span className="muted">Same as email</span> : null,
+        {item("Bill to email", c.billingEmail ? <a href={`mailto:${c.billingEmail}`}>{wrapEmail(c.billingEmail)}</a> : c.email ? <span className="muted">Same as email</span> : null,
           editing && input("billingEmail", "Bill to email", { type: "email", autoComplete: "off", placeholder: "Same as email" }))}
         {item("Billing address", formatAddress({ street: c.billingStreet, city: c.billingCity, state: c.billingState, zip: c.billingZip }), editing && (
           <div className="stack" style={{ gap: 6 }}>

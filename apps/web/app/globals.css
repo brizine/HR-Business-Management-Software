@@ -3339,8 +3339,8 @@ button.hp-card:hover { border-color: var(--primary); }
 /* Pin Location and Measurement: the link in the cell (Add or View) opens the map or the measurement across the box. */
 .prop-link { text-align: left; }
 .prop-panel { margin-top: 6px; min-width: 0; }
-/* Property Info on a phone: two cells a row (most values are short: sizes, codes, the links), not one long column. */
-@media (max-width: 600px) { .pinfo-items { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Property Info and Customer Info on a phone: two cells a row (most values are short), not one long column. */
+@media (max-width: 600px) { .pinfo-items, .cinfo-items { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* The latitude and longitude box under the pin's map. */
 .prop-coords label { font-size: 13px; color: var(--muted); }
 .prop-item .prop-coords input:not([type="checkbox"]) { flex: 1 1 220px; width: auto; min-width: 0; max-width: 340px; }

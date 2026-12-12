@@ -181,8 +181,9 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
             {NOTIFY_BEFORE.map((x) => <option key={x} value={x}>{NOTIFY_BEFORE_LABELS[x]}</option>)}
           </select>
         </div>
-        <div className="prop-item" aria-label="After a chemical application">
-          <label className="prop-label" htmlFor="prop-chem">After a chemical application</label>
+        {/* data-lkey: it was called "After a chemical application"; the key keeps its place in layouts saved under that name. */}
+        <div className="prop-item" aria-label="Chemical Notice" data-lkey="After a chemical application">
+          <label className="prop-label" htmlFor="prop-chem" title="How the customer hears after a chemical application here">Chemical Notice</label>
           <select id="prop-chem" value={p.chemicalNotice ?? "none"} disabled={act.busy}
             onChange={(e) => act.run(async () => { await api(`/properties/${p.id}/chemical-notice`, { method: "PUT", body: { chemicalNotice: e.target.value } }); onSaved(); })}>
             {NOTICE_CHANNELS.map((c) => <option key={c} value={c}>{NOTICE_CHANNEL_LABELS[c]}</option>)}

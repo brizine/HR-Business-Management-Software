@@ -836,7 +836,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     customers); **Payments** (every payment and prepayment of theirs across the page, each refunded in place, then
     their credits: see **The Payments box** under Billing); and **Photos & documents** (drop in photos, PDFs or
     short videos, up to 25 MB each).
-  - **Across the top:** one box, **Customer Info**, with their **account** at its right.
+  - **Across the top:** one box, **Customer Info**, with their **account** at its right. On a phone, Customer Info
+    shows two items a row (like Property Info), with the billing address and the other contacts across the box.
     - **Their account** (the dark panel): what they owe on sent invoices (**Outstanding**) in a big grey box that
       turns red, with the amount past due, once any of it is past due; then **Uninvoiced** (finished work that isn't
       on an invoice yet), **Credits** and **Prepayments** (with **see** for their prepayments on Billing →
@@ -997,7 +998,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
 - **The Property Info box:** everything about the property in one box, each piece its own item. Every item is
   a cell of the same size with its title above its value, so they sit side by side across the box; only long
   **Access Notes** or **Notes** (more than about 60 letters, or more than one line), an open **Pin Location** or
-  **Measurement**, and the **card on file** warning take a whole row. **Preferred
+  **Measurement**, and the **card on file** warning take a whole row. On a phone the box shows two cells a row.
+  **Preferred
   payment** (blank: the same as the customer's), **Pays with** (the card or bank account this property pays with;
   blank: the customer's default) and **Bill to email** (where this property's invoices, receipts and billing notices
   go, say a property manager's office; blank: the customer's bill to email, else their email, shown in the box. It
@@ -1059,10 +1061,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **Opening and hiding:** the Pin Location and the Measurement start as cells each time the page opens, to
     leave room for the rest of the box. The link in the cell opens one across the box, under its title; **Hide**
     in the same place folds it back. A cancelled property with no pin or no measurement shows **None**.
-  - **Tags**, the **Preferred crew**, the **Pre Visit Notification**, how the customer hears **after a chemical
-    application** (Email, Text, Printed or **No notice**; a new property starts on No notice until you pick a way),
-    and **Card on File** (its **Don't require one** switch) are in the same box. Turning the switch on asks why,
-    across the box; the reason then shows under the switch.
+  - **Tags**, the **Preferred crew**, the **Pre Visit Notification**, the **Chemical Notice** (how the customer hears
+    after a chemical application: Email, Text, Printed or **No notice**; a new property starts on No notice until you
+    pick a way), and **Card on File** (its **Don't require one** switch) are in the same box. Turning the switch on
+    asks why, across the box; the reason then shows under the switch.
   - **In the layout editor** (Settings → Layout editor) every item in the box can be dragged to a new place or
     hidden, like the items in any other box.
 - **Adding or editing a property** (the **Edit** button, or **Add a property** on a customer): the address, the
