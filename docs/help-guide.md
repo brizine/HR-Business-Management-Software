@@ -4470,6 +4470,10 @@ Measure turf square footage from aerial photos, choosing photos taken in winter 
    Crewdesk and refreshed every 30 days; admins can add or remove counties, and set the **Shop location**
    suggestions are measured from (it starts as the business address in Company settings), under **Photo and address
    sources (admins)**. Addresses in other Oklahoma counties are still found with **Find**, just more slowly.
+   Type the address however you like: "3924 Knob Hill Ct", "3924 Knob Hill Court" or with the city, state and ZIP
+   all find the same house in the 911 list (a "Ct" is a court, not Connecticut, and words in a street's name like
+   Hill, Creek or Park are matched as they are). Only an address the 911 list doesn't have goes to the US Census or
+   OpenStreetMap, which estimate the spot along the street and can be a house or two off.
    A red pin marks the house. If it's not quite on the house, drag it there; it's saved with the measurement
    and shows when you print or export.
 2. Pick a photo under **Aerial Photo**. **Oklahoma 2025 leaf-off** (February–March 2025, 6-inch detail)

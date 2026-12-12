@@ -14,6 +14,9 @@ beforeAll(async () => {
     toAddressRow({ geometry: { coordinates: [-97.46507469, 35.26028745] }, properties: { fulladdr: "1601 ZQDESKIN DR", address: 1601, predir: " ", street: "ZQDESKIN", streettype: "DRIVE", sufdir: " ", city: "NORMAN", postcomm: "NORMAN", zipcode: "73069" } }, COUNTY, "address"),
     toAddressRow({ geometry: { coordinates: [-97.4646, 35.2598] }, properties: { fulladdr: "1600 ZQDESKIN DR", address: 1600, street: "ZQDESKIN", streettype: "DRIVE", city: "NORMAN", zipcode: "73069" } }, COUNTY, "address"),
     toAddressRow({ geometry: { coordinates: [-97.6271, 34.9415] }, properties: { fulladdr: "1601 ZQDESKIN STREET", addnumber: 1601, predir: null, street: "ZQDESKIN", streettype: "STREET", city: "UNINCORPORATED", postcomm: "LINDSAY", zipcode: "73052" } }, COUNTY, "addnumber"),
+    // A court whose name has "Hill" in it, two houses apart (like 3916, 3920 and 3924 Knob Hill Ct in Norman).
+    ...[[3916, -97.49946935], [3920, -97.49976257], [3924, -97.50007376]].map(([n, lng]) =>
+      toAddressRow({ geometry: { coordinates: [lng, 35.216] }, properties: { fulladdr: `${n} ZQKNOB HILL CT`, address: n, street: "ZQKNOB HILL", streettype: "CT", city: "NORMAN", postcomm: "NORMAN", zipcode: "73072" } }, COUNTY, "address")),
   ];
   await db.insert(addressPoints).values(rows.map((r) => r!));
 });
@@ -38,6 +41,24 @@ describe("Oklahoma 911 addresses", () => {
   it("Find uses the 911 list before the national geocoders", async () => {
     const r = await geocode("1601 Zqdeskin Drive, Norman OK");
     expect(r).toMatchObject({ source: "ok911", lat: 35.26028745, lng: -97.46507469 });
+  });
+});
+
+describe("a court with Hill in its name (3924 Knob Hill Ct landed two houses down)", () => {
+  it("finds the house however the address is typed, instead of falling to the national geocoders", async () => {
+    for (const typed of ["3924 Zqknob Hill Ct", "3924 zqknob hill court", "3924 Zqknob Hill Ct, Norman, OK 73072", "3924 Zqknob Hill Court Norman OK 73072", "3924 Zqknob Hill"]) {
+      const [m] = await searchAddresses(typed);
+      expect(m, typed).toMatchObject({ label: "3924 Zqknob Hill Ct, Norman, OK 73072", lng: -97.50007376 });
+    }
+    for (const typed of ["3924 Zqknob Hill Ct", "3924 Zqknob Hill Ct, Norman, OK 73072", "3924 Zqknob Hill Court, Norman, OK 73072"]) {
+      expect(await geocode(typed), typed).toMatchObject({ source: "ok911", lng: -97.50007376 });
+    }
+  });
+  it("finds the street by name, with or without its type", async () => {
+    const shop = { lat: 35.216, lng: -97.5 };
+    for (const typed of ["Zqknob Hill", "Zqknob Hill Ct", "zqknob hill court"]) {
+      expect((await searchStreets(typed, shop)).map((x) => [x.label, x.addresses]), typed).toEqual([["Zqknob Hill Ct, Norman, OK 73072", 3]]);
+    }
   });
 });
 

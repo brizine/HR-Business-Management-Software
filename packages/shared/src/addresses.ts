@@ -43,6 +43,27 @@ const OTHER_STATES = new Set([
 
 const words = (s: string) => s.toUpperCase().replace(/[.,#]/g, " ").replace(/[^A-Z0-9 &'/-]/g, " ").split(/\s+/).filter(Boolean);
 const abbr = (w: string) => STREET_TYPES[w] ?? DIRECTIONS[w] ?? w;
+/** Street types, spelled out or abbreviated ("COURT", "CT"): a "CT" at the end is a court, not Connecticut. */
+const TYPE_WORDS = new Set([...Object.keys(STREET_TYPES), ...Object.values(STREET_TYPES)]);
+
+/**
+ * A typed street (its name, then perhaps a type and a direction) the way a 911 key has it: the type, and a direction
+ * after it, abbreviated; the words of the name left alone, since the 911 list keeps names whole ("Knob Hill Court"
+ * is "KNOB HILL CT", not "KNOB HL CT"). When the last word could be either a type or part of the name ("Pine Hill"),
+ * both forms are given, the abbreviated one first.
+ */
+function streetForms(ws: string[]): string[][] {
+  if (!ws.length) return [ws];
+  const out = [...ws];
+  const last = out.length - 1;
+  if (last >= 1 && DIRECTIONS[out[last]]) {
+    out[last] = DIRECTIONS[out[last]];
+    out[last - 1] = STREET_TYPES[out[last - 1]] ?? out[last - 1];
+  } else {
+    out[last] = abbr(out[last]);
+  }
+  return out.join(" ") === ws.join(" ") ? [out] : [out, ws];
+}
 
 /** The key for a 911 record's parts. */
 export function addressKey(p: { number: number | string; street: string; streetType?: string | null; sufDir?: string | null }) {
@@ -60,15 +81,22 @@ export function typedAddressKeys(typed: string): { number: number; keys: string[
   const number = parseInt(w[0], 10);
   let rest = w.slice(1);
   if (rest.length > 1 && DIRECTIONS[rest[0]]) rest = rest.slice(1); // "201 W GRAY" → "201 GRAY"
-  rest = rest.map(abbr);
   // Drop a state and ZIP at the end ("NORMAN OK 73069").
   const extra = words(typed.slice(head.length));
   while (rest.length > 1 && (/^\d{5}(-\d{4})?$/.test(rest[rest.length - 1]) || ["OK", "OKLAHOMA"].includes(rest[rest.length - 1]))) extra.unshift(rest.pop()!);
   const keys: string[] = [];
-  for (let n = rest.length; n >= 1 && keys.length < 4; n--) keys.push([String(number), ...rest.slice(0, n)].join(" "));
+  for (let n = rest.length; n >= 1 && keys.length < 8; n--) {
+    for (const form of streetForms(rest.slice(0, n))) {
+      const key = [String(number), ...form].join(" ");
+      if (!keys.includes(key)) keys.push(key);
+    }
+  }
   if (!rest.length) keys.push(String(number));
-  const all = [...rest, ...extra];
-  return { number, keys, extra: [...rest.slice(1), ...extra], words: all, otherState: all.some((w) => OTHER_STATES.has(w)) };
+  // Another state, only where a state goes: after a comma, or last when it isn't a street type or a direction
+  // ("3924 Knob Hill Ct" is a court, not Connecticut; "100 Main St NE" is northeast, not Nebraska).
+  const tail = rest[rest.length - 1];
+  const stateAtEnd = rest.length > 1 && OTHER_STATES.has(tail) && !TYPE_WORDS.has(tail) && !DIRECTIONS[tail];
+  return { number, keys, extra: [...rest.slice(1), ...extra], words: [...rest, ...extra], otherState: stateAtEnd || extra.some((w) => OTHER_STATES.has(w)) };
 }
 
 /**
@@ -76,12 +104,17 @@ export function typedAddressKeys(typed: string): { number: number; keys: string[
  * for in address keys (USPS abbreviations, no direction in front, no state or ZIP). Null if it starts with a number.
  */
 export function typedStreetWords(typed: string): string[] | null {
+  return typedStreetForms(typed)?.[0] ?? null;
+}
+
+/** Every form of a street typed without a number to look for (see streetForms): "Knob Hill" is "KNOB HL" or "KNOB HILL". */
+export function typedStreetForms(typed: string): string[][] | null {
   const w = words(typed.split(",")[0]);
   if (!w.length || /^\d/.test(w[0])) return null;
   let rest = w;
   if (rest.length > 1 && DIRECTIONS[rest[0]]) rest = rest.slice(1);
-  rest = rest.map(abbr).filter((x) => !["OK", "OKLAHOMA"].includes(x) && !/^\d{5}$/.test(x));
-  return rest.length && rest.join("").length >= 3 ? rest : null;
+  rest = rest.filter((x) => !["OK", "OKLAHOMA"].includes(x) && !/^\d{5}$/.test(x));
+  return rest.length && rest.join("").length >= 3 ? streetForms(rest) : null;
 }
 
 /** "1601 DESKIN DR" → "1601 Deskin Dr"; keeps directions upper case and "160th" lower. */

@@ -1,5 +1,5 @@
 import { asc, eq, inArray, like, sql } from "drizzle-orm";
-import { DEFAULT_ADDRESS_COUNTIES, OK_COUNTIES, addressKey, titleCaseAddress, typedAddressKeys, typedStreetWords, type MeasureImagerySettings } from "@crewdesk/shared";
+import { DEFAULT_ADDRESS_COUNTIES, OK_COUNTIES, addressKey, titleCaseAddress, typedAddressKeys, typedStreetForms, type MeasureImagerySettings } from "@crewdesk/shared";
 import { db } from "../db";
 import { addressCounties, addressPoints, companies } from "../db/schema";
 
@@ -182,10 +182,12 @@ export interface StreetMatch { label: string; lat: number; lng: number; addresse
  * one per street and city, nearest first; each with its address nearest `near` and how many addresses it has.
  */
 export async function searchStreets(typed: string, near: { lat: number; lng: number }, limit = 6): Promise<StreetMatch[]> {
-  const w = typedStreetWords(typed);
-  if (!w) return [];
-  // Keys are "NUMBER STREET TYPE"; the typed words must start a word of the street part.
-  const pattern = `% ${w.join(" ").replace(/[%_\\]/g, "")}%`;
+  const forms = typedStreetForms(typed);
+  if (!forms) return [];
+  // Keys are "NUMBER STREET TYPE"; the typed words must start a word of the street part (in either form: "Knob Hill"
+  // finds "KNOB HILL CT", and a street whose type is Hill, "... HL").
+  const patterns = forms.map((w) => `% ${w.join(" ").replace(/[%_\\]/g, "")}%`);
+  const matches = sql.join(patterns.map((p) => sql`${addressPoints.key} like ${p}`), sql` or `);
   const dist = sql`(${addressPoints.lat} - ${near.lat}) ^ 2 + (${addressPoints.lng} - ${near.lng}) ^ 2`;
   const street = sql`regexp_replace(${addressPoints.key}, '^[0-9]+[A-Z]? ', '')`;
   const rows = await db.execute(sql`
@@ -195,7 +197,7 @@ export async function searchStreets(typed: string, near: { lat: number; lng: num
         count(*) over (partition by ${street}, ${addressPoints.city}) as n,
         ${dist} as d
       from ${addressPoints}
-      where ${addressPoints.key} like ${pattern}
+      where (${matches})
     ) t where rn = 1 order by d limit ${limit}`);
   return (rows.rows as { street: string; city: string | null; zip: string | null; lat: number; lng: number; n: string | number }[]).map((r) => ({
     label: `${titleCaseAddress(r.street)}${r.city ? `, ${titleCaseAddress(r.city)}` : ""}, OK${r.zip ? ` ${r.zip}` : ""}`,
