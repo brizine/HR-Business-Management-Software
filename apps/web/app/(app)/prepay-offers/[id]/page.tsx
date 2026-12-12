@@ -14,6 +14,8 @@ type Pick = {
   customerId: string; customer: string; propertyId: string; address: string; lawnSqFt: number | null; totalCents: number; prepayCents: number; via: string[];
   /** What's quoted at the top (their packages renewed, or the template's); add-ons left off because they have them. */
   program: string[]; leftOff: string[];
+  /** Optional add-ons left off because the property has no size for their part of the lawn (no back yard, say). */
+  noSize?: string[];
   /** Can't go (already sent, Do not renew, no next season's package, no lawn size); `problem` says why. */
   blocked: boolean; problem: string | null;
 };
@@ -170,6 +172,7 @@ function SendBox({ offer, onSent }: { offer: Offer; onSent: () => void }) {
                     <Link href={`/customers/${p.customerId}`}>{p.customer}</Link><div className="muted" style={{ fontSize: 13 }}>{p.address}</div>
                     {p.program.length > 0 && <div style={{ fontSize: 13 }}>{p.program.join(" + ")}</div>}
                     {p.leftOff.length > 0 && <div className="muted" style={{ fontSize: 12 }}>Not offered (they have it): {p.leftOff.join(", ")}</div>}
+                    {(p.noSize?.length ?? 0) > 0 && <div className="muted" style={{ fontSize: 12 }} title="Priced from a part of the lawn this property has no size for (a back yard, say), so it's left off rather than offered at $0.00">Not offered (no size here to price it): {p.noSize!.join(", ")}</div>}
                   </td>
                   <td style={{ textAlign: "right" }}>{p.lawnSqFt ? `${p.lawnSqFt.toLocaleString()} sq ft` : "—"}</td>
                   <td style={{ textAlign: "right" }}>{blocked(p) ? "—" : formatMoney(p.totalCents)}</td>

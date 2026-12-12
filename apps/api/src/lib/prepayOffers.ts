@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
   asTreatedArea,
-  customerName, estimateDiscountOf, estimateLineAmount, estimateTotals, formatAddress, lineTaxRate, packageToLines, prepayDiscountCents, prepaySavingsText, seriesDates, splitIncome, taxRateFor, wholePackages,
+  customerName, estimateDiscountOf, hasLawnSize, estimateLineAmount, estimateTotals, formatAddress, lineTaxRate, packageToLines, prepayDiscountCents, prepaySavingsText, seriesDates, splitIncome, taxRateFor, wholePackages,
   PREPAY_OFFER_TEMPLATE_KEYS, type PrepayOfferInput,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -53,7 +53,10 @@ export async function checkOffer(companyId: string, b: PrepayOfferInput) {
  * follow (services, and packages ticked whole), leaving off anything it already has: a service in the top section or
  * on a recurring work order that carries on into the season, or a package it's on.
  *
- * `missing` names any line that couldn't be priced (no lawn size); `problem` is anything else in the way.
+ * `missing` names any line that couldn't be priced (no lawn size); `problem` is anything else in the way. An optional
+ * add-on that can't be priced at a lawn that has a size is for a part the property doesn't have (flea & tick on the
+ * back yard of a lot with no back yard): it's left off (`noSize`), rather than offered at $0.00 or holding the whole
+ * estimate back.
  */
 async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: typeof estimateTemplates.$inferSelect, property: typeof properties.$inferSelect, customer: typeof customers.$inferSelect) {
   const seasonEnd = `${o.seasonYear}-12-31`;
@@ -136,6 +139,8 @@ async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: ty
   }
   const havePackages = new Set([...top.map((l) => l.packageId), ...current.map((pp) => pp.packageId)].filter((x): x is string => !!x));
   const leftOff: string[] = [];
+  const noSize: string[] = [];
+  const measured = hasLawnSize(sizes);
   const addOns: ReturnType<typeof line>[] = [];
   for (const tl of t.lines) {
     if (tl.packageId) {
@@ -143,7 +148,9 @@ async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: ty
       const rs = p ? roundsOf(p.id) : [];
       if (!p || !rs.length) continue;
       if (havePackages.has(p.id) || rs.every((r) => !!r.serviceTypeId && haveServices.has(r.serviceTypeId))) { leftOff.push(p.name); continue; }
-      lawnPriced(rs).forEach((l, i) => {
+      const priced = lawnPriced(rs);
+      if (tl.optional && measured && priced.some((l) => l.unitPriceCents == null)) { noSize.push(p.name); continue; }
+      priced.forEach((l, i) => {
         if (l.unitPriceCents == null) missing.push(l.description);
         addOns.push(line(l, { visits: 1, optional: tl.optional, selected: tl.selected, recommended: tl.recommended, packageId: p.id, packageRoundId: rs[i].id }));
       });
@@ -151,10 +158,11 @@ async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: ty
     }
     if (tl.serviceTypeId && haveServices.has(tl.serviceTypeId)) { leftOff.push(tl.description); continue; }
     const [l] = packageToLines([{ serviceTypeId: tl.serviceTypeId, description: tl.description, quantity: tl.quantity, unitPriceCents: tl.unitPriceCents }], services as never, sizes);
+    if (tl.optional && measured && l.unitPriceCents == null) { noSize.push(tl.description); continue; }
     if (l.unitPriceCents == null) missing.push(l.description);
     addOns.push(line(l, { visits: tl.visits, optional: tl.optional, selected: tl.selected, recommended: tl.recommended, packageId: null, packageRoundId: null }));
   }
-  return { lines: [...top, ...addOns], missing, problem, program, leftOff };
+  return { lines: [...top, ...addOns], missing, problem, program, leftOff, noSize };
 }
 
 /**
@@ -190,7 +198,7 @@ export async function previewRecipients(companyId: string, o: Offer, f: { tagIds
     out.push({
       customerId: c.id, customer: customerName(c), propertyId: p.id, address: formatAddress(p), lawnSqFt: p.lawnSqFt, totalCents: tt.totalCents,
       prepayCents: tt.totalCents - prepayDiscountCents(o.discountKind, o.discountValue, tt.subtotalCents - tt.discountCents), via: [...(canEmail ? ["email"] : []), ...(canText ? ["text"] : [])],
-      program: r.program, leftOff: r.leftOff, blocked: !!blocked,
+      program: r.program, leftOff: r.leftOff, noSize: r.noSize, blocked: !!blocked,
       problem: blocked ?? (!canEmail && !canText ? (o.via.includes("email") && c.email && c.emailOptOutAt ? `Unsubscribed from email${o.via.includes("text") ? ", and no text to send it by" : ""}` : `No ${o.via.join(" or ")} to send it by`) : null),
     });
   }

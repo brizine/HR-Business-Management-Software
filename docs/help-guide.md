@@ -1798,7 +1798,10 @@ the left.
   bold or not, with or without a box around it. The bin and copy buttons above its settings delete or copy it.
 - **Fill-ins:** in the footers and your text blocks, **Fill-ins…** adds things like the customer's first
   name, the invoice number, the due date, the amount still due, the account balance or your phone number; each is
-  filled in for the invoice it prints on. The editor warns about a fill-in an invoice can't fill.
+  filled in for the invoice it prints on. The list holds only what an invoice fills in: the customer's, your
+  company's and the invoice's, the links and today's date (no estimate, work order or payment ones, and not the
+  failed-payment card and reason, which belong in the failed-payment message). The editor warns about a fill-in an
+  invoice can't fill.
 - **Order of the page:** click the lines, the totals, the footer or one of your text blocks on the page and drag
   it up or down by the round handle, or drag them into order on the **Order** tab. They sit between the addresses
   and the stub (or the bottom footer), and run onto more pages when they need to (the page says so; the PDF shows
@@ -2065,6 +2068,15 @@ Leave an add-on service's price blank to price it from each property's lawn size
 estimate, pick the customer and service address, then **Start from template**. **Save as Template** on any estimate
 makes one from it.
 
+**Add-ons a property has no size for are left off.** An optional add-on priced from a part of the lawn the property
+has no size for (flea & tick priced from **Back Lawn ft**, at a commercial lot or acreage with no back yard) isn't
+put on its estimate, rather than showing at $0.00. An add-on package goes when any of its rounds can't be priced. The
+note under **Start from template** names what was left off, and a prepay offer's Preview lists it under **Not
+offered (no size here to price it)**. This only happens at a property that has a lawn size (a total, or a front, back
+or other part): one that hasn't been measured yet still shows the add-on unpriced on the form, and a prepay offer
+still holds it back with "No lawn size". To offer it anyway, add the line by hand and type its price, or type the
+property's **Back Lawn ft**. Pick the service address before **Start from template**, so it knows the sizes.
+
 #### Estimate layouts
 
 Resources → **Templates** → **Estimate Layouts** sets how estimates look, both on the page the customer opens and on the PDF. Make as
@@ -2220,7 +2232,9 @@ package plus add-ons they can tick, like aeration or grub control).
    rounds it gets now, at the prices it pays now. A
    property on nothing gets the template's package, priced for its lawn. Then come the template's add-ons, leaving
    off anything it already has (a service in its program or on a recurring work order that carries on, or a
-   package it's on); Preview lists those under **Not offered**. Each customer shows their season price and their
+   package it's on), and leaving off an optional add-on the property has no size for (flea & tick on the back yard of
+   a lot with no back yard: see *Add-ons a property has no size for* under Estimate Templates); Preview lists those
+   under **Not offered**. Each customer shows their season price and their
    prepay price. These can't be picked: already sent this offer, set to **Do not renew**, on an inactive package, or
    no lawn size for a service priced by size. Fix it and preview
    again. Untick anyone you don't want, then **Send to …**. They go out in the background; the page fills in as they

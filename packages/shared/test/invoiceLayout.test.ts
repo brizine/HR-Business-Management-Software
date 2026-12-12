@@ -104,7 +104,7 @@ describe("invoice layout", () => {
     expect(layoutTags({ ...l, footer: { ...l.footer, show: false } })).not.toContain("COMPANY_PHONE");
     const tags = INVOICE_LAYOUT_TAGS.map((t) => t.tag);
     expect(tags).toEqual(expect.arrayContaining(["CUSTOMER_NAME", "INVOICE_NUMBER", "INVOICE_DUE_DATE", "COMPANY_PHONE", "TODAY"]));
-    for (const no of ["UNSUBSCRIBE", "ESTIMATE_TOTAL", "EVENT_DATE", "PAYMENT_AMOUNT", "MESSAGE"]) expect(tags).not.toContain(no);
+    for (const no of ["UNSUBSCRIBE", "ESTIMATE_TOTAL", "EVENT_DATE", "PAYMENT_AMOUNT", "MESSAGE", "CALL_NOTES", "FAILED_PAYMENT_METHOD", "FAILED_PAYMENT_REASON"]) expect(tags).not.toContain(no);
   });
 
   it("the bottom-of-page footer is off until turned on, and its fill-ins are looked up only while the stub is off", () => {

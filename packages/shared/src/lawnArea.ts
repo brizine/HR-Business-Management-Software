@@ -64,6 +64,13 @@ export function lineSqFt(line: LineArea | null | undefined, property: LawnSizes 
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * Whether a property has any lawn size (a total, or a front, back or other part). With one, a line that still can't
+ * be priced is for a part it doesn't have (flea & tick on the back yard of a commercial lot with no back yard), not a
+ * lawn that hasn't been measured yet.
+ */
+export const hasLawnSize = (p: LawnSizes | null | undefined) => !!p && [p.lawnSqFt, p.frontSqFt, p.backSqFt, p.otherSqFt].some((n) => n != null && n > 0);
+
 /** The size key a property field is priced under (null: not a size, e.g. Gate Code or a text field). */
 export function areaKeyOf(f: Pick<CustomFieldDef, "id" | "type" | "builtin">): string | null {
   if (!isNumberField(f)) return null;

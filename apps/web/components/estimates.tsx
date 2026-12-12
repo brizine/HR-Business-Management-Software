@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
-  asTreatedArea, type TreatedArea,
+  asTreatedArea, hasLawnSize, type TreatedArea,
   ESTIMATE_STATUS_LABELS, INCOME_ACCOUNTS, formatPhoneTyping, bundleDiscountLabel, depositCents, describeDepositRule, estimateDiscountLabel, estimateLineAmount, estimateTotals, formatMoney, lineMaterialCents, lineTaxRate, priceFor, taxRateFor, type EstimateStatus as Status, lineTextFor, rewordForArea, withAreaNote,
 } from "@crewdesk/shared";
 import { api, fmtDate, today } from "@/lib/api";
@@ -215,12 +215,21 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
   const applyTemplate = (id: string) => {
     const t = templates.data?.find((x) => x.id === id);
     if (!t) return;
+    // An optional add-on this property can't be priced for, though its lawn has a size, is for a part of the lawn it
+    // doesn't have (flea & tick on the back yard of a lot with no back yard): it's left off rather than shown at $0.00.
+    const measured = hasLawnSize(property);
+    const noSize: string[] = [];
     const extra: Line[] = t.lines.flatMap((tl: any): Line[] => {
       // An add-on package: its rounds, ticked whole.
-      if (tl.packageId) return packageLinesFor(tl.packageId, { optional: !!tl.optional, selected: !!tl.optional && !!tl.selected, recommended: !!tl.recommended });
+      if (tl.packageId) {
+        const rounds = packageLinesFor(tl.packageId, { optional: !!tl.optional, selected: !!tl.optional && !!tl.selected, recommended: !!tl.recommended });
+        if (tl.optional && measured && rounds.some((l) => !l.price)) { noSize.push(rounds[0]?.packageName ?? tl.description ?? "An add-on"); return []; }
+        return rounds;
+      }
       const s = services.data?.find((x) => x.id === tl.serviceTypeId);
       const area = s ? serviceArea(s) : wholeLawn();
       const price = tl.unitPriceCents ?? (s ? priceFor(s, draftSqFt(area, property)) : null);
+      if (tl.optional && measured && price == null) { noSize.push(tl.description); return []; }
       const material = s ? lineMaterialCents(s, draftSqFt(area, property)) : null;
       return [{
         ...blankLine(), area, treatedArea: asTreatedArea(s?.treatedArea), serviceTypeId: tl.serviceTypeId ?? null, description: tl.description, quantity: String(tl.quantity ?? 1), visits: String(tl.visits ?? 1),
@@ -235,7 +244,8 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
     if (t.terms && !terms) setTerms(t.terms);
     if (t.validDays) { const d = new Date(`${issueDate}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + t.validDays); setValidUntil(d.toISOString().slice(0, 10)); }
     if (t.depositMode !== "default") { setDepositMode(t.depositMode); if (t.depositMode === "custom") { setDepositKind(t.depositKind ?? "percent"); setDepositValue(t.depositValue != null ? (t.depositKind === "amount" ? (t.depositValue / 100).toFixed(2) : String(t.depositValue)) : ""); } }
-    setTemplateNote(`${t.name} added${property ? ", priced for this property's lawn" : ". Pick the service address to price it from the lawn size"}.`);
+    setTemplateNote(`${t.name} added${property ? ", priced for this property's lawn" : ". Pick the service address to price it from the lawn size"}.`
+      + (noSize.length ? ` Left off (this property has no size to price ${noSize.length === 1 ? "it" : "them"}, a back yard say): ${noSize.join(", ")}.` : ""));
   };
   const parsed = lines.map((l) => ({
     id: l.id, quantity: Number(l.quantity) || 0, unitPriceCents: toCents(l.price) || 0, visits: Math.max(1, Math.round(Number(l.visits) || 1)), taxRate: Number(l.tax) || 0,

@@ -362,8 +362,13 @@ export const sameLayout = (a: unknown, b: unknown) => JSON.stringify(cleanInvoic
 
 /* ───────────── Fill-ins in the footer and text blocks ───────────── */
 
-/** The fill-ins that mean something on a printed invoice (not the estimate, work order or payment ones, and no unsubscribe link). */
-export const INVOICE_LAYOUT_TAGS: TemplateTag[] = TEMPLATE_TAGS.filter((t) => (!t.needs || t.needs === "invoice") && !["UNSUBSCRIBE", "MESSAGE", "CALL_NOTES"].includes(t.tag));
+/**
+ * The fill-ins that mean something on a printed invoice: not the estimate, work order or payment ones, no unsubscribe
+ * link, nothing typed when sending, no call notes, and not the failed-payment pair (they belong in the failed-payment
+ * message, not on the bill).
+ */
+export const INVOICE_LAYOUT_TAGS: TemplateTag[] = TEMPLATE_TAGS.filter((t) => (!t.needs || t.needs === "invoice")
+  && !["UNSUBSCRIBE", "MESSAGE", "CALL_NOTES", "FAILED_PAYMENT_METHOD", "FAILED_PAYMENT_REASON"].includes(t.tag));
 /** The fill-ins a layout uses, so their values are only looked up when needed. */
 export const layoutTags = (l: InvoiceLayout) =>
   usedTags(l.footer.show ? l.footer.text : "", !l.stub.show && l.pageFooter.show ? l.pageFooter.text : "", ...l.blocks.map((b) => b.text));

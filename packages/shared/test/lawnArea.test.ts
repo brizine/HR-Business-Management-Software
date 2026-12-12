@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateLineSchema, invoiceLineSchema, lawnAreaNote, lineAreaValues, lineSqFt, packageToLines, priceFor, rewordForArea, serviceTypeSchema, visitLineSchema, withAreaNote, type PricedService } from "../src";
+import { estimateLineSchema, hasLawnSize, invoiceLineSchema, lawnAreaNote, lineAreaValues, lineSqFt, packageToLines, priceFor, rewordForArea, serviceTypeSchema, visitLineSchema, withAreaNote, type PricedService } from "../src";
 
 // A lawn of 4,200 front + 6,800 back; a customer wants flea & tick only where the dog is.
 const lawn = { lawnSqFt: 11000, frontSqFt: 4200, backSqFt: 6800 };
@@ -149,5 +149,16 @@ describe("a property's sizes are custom fields, and a service is priced from one
     expect(lawnTotal({ frontSqFt: 4200, backSqFt: 6800, otherSqFt: 1500, lawnSqFt: 13000 })).toBe(13000);
     expect(lawnTotal({ lawnSqFt: 9000 })).toBe(9000);
     expect(lawnTotal({})).toBeNull();
+  });
+});
+
+describe("whether a property has a lawn size", () => {
+  it("any total or part counts; nothing (or zero) doesn't", () => {
+    expect(hasLawnSize({ lawnSqFt: 40000 })).toBe(true);
+    expect(hasLawnSize({ frontSqFt: 4000, backSqFt: null })).toBe(true);
+    expect(hasLawnSize({ otherSqFt: 1200 })).toBe(true);
+    expect(hasLawnSize({ lawnSqFt: null, frontSqFt: null, backSqFt: 0 })).toBe(false);
+    expect(hasLawnSize({})).toBe(false);
+    expect(hasLawnSize(null)).toBe(false);
   });
 });

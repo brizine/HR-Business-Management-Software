@@ -7,7 +7,7 @@ import { defaultPrepayWording } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
 import { randomUUID } from "node:crypto";
-import { customers, estimates, prepayOffers, prepayments, properties, visitSeries } from "../src/db/schema";
+import { customers, estimateLines, estimates, prepayOffers, prepayments, properties, visitSeries } from "../src/db/schema";
 import { bulkEmailSetup, setEmailTransport, type EmailMessage } from "../src/lib/channels";
 import { flushBillingSync } from "../src/lib/billingSync";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
@@ -456,6 +456,47 @@ describe("prepay offers", () => {
     expect(m.subject).toBe("Tia, your Prepay Co renewal (save 5%)");
     expect(m.html).toContain("per application");
     expect(texts[0].body).toMatch(/^Hi Tia, it's time to renew with Prepay Co: .+ Prepay by .+ and save 5%: .+\/estimate\/[\w-]+\?v=t$/);
+  });
+
+  it("leaves off an optional add-on for a part of the lawn the property doesn't have (no back yard), instead of $0.00", async () => {
+    // Flea & tick, priced from the back yard at $4 per 1,000 sq ft ($30 at least).
+    const flea = await call("POST", "/service-types", "owner", { name: "Flea & tick", pricing: "per_thousand", priceCents: 400, minimumCents: 3000, defaultLawnArea: "back" });
+    expect(flea.status, JSON.stringify(flea.body)).toBe(200);
+    const tpl = await call("POST", "/estimate-templates", "office", {
+      name: "Commercial and home", title: "2027 lawn program", packageId: ID.pkg,
+      lines: [{ serviceTypeId: flea.body.id, description: "Flea & tick", quantity: 1, optional: true, selected: true, recommended: false }],
+    });
+    expect(tpl.status, JSON.stringify(tpl.body)).toBe(200);
+    const tag = (await call("POST", "/crm/tags", "owner", { name: "BackYards" })).body.id;
+    const mk = async (first: string, property: object) => {
+      const c = await call("POST", "/customers", "office", { firstName: first, lastName: "Yard", email: email(first.toLowerCase()), tagIds: [tag], property: { street: `${first.length} Yard St`, city: "Norman", zip: "73069", ...property } });
+      expect(c.status, JSON.stringify(c.body)).toBe(200);
+      ID[first] = c.body.id;
+      ID[`${first}Prop`] = (await call("GET", `/customers/${c.body.id}`, "office")).body.properties[0].id;
+    };
+    await mk("Lot", { lawnSqFt: 40000 }); // A commercial lot: a total, no back yard.
+    await mk("Home", { frontSqFt: 4000, backSqFt: 5000 }); // 9,000 sq ft, 5,000 of it out back.
+    await mk("Bare", {}); // Not measured yet.
+    const o = await call("POST", "/prepay-offers", "office", offerBody({ name: "Back yards", templateId: tpl.body.id }));
+    expect(o.status, JSON.stringify(o.body)).toBe(200);
+    const rows = (await call("POST", `/prepay-offers/${o.body.id}/preview`, "office", { tagIds: [tag] })).body.rows;
+    const row = (x: string) => rows.find((r: any) => r.customerId === ID[x]);
+    // The lot goes without it: two rounds at $200 (40,000 sq ft), nothing for flea & tick, and the preview says why.
+    expect(row("Lot")).toMatchObject({ totalCents: 40000, noSize: ["Flea & tick"], problem: null, blocked: false });
+    // The home gets it (ticked): two rounds at $45 (9,000 sq ft) and flea & tick at $30 (5,000 sq ft out back, the minimum).
+    expect(row("Home")).toMatchObject({ totalCents: 12000, noSize: [], problem: null });
+    // A lawn with no size at all still waits to be measured; nothing is left off on a guess.
+    expect(row("Bare")).toMatchObject({ noSize: [], blocked: true, problem: "No lawn size to price Spring" });
+
+    const s = await call("POST", `/prepay-offers/${o.body.id}/send`, "office", { recipients: ["Lot", "Home"].map((x) => ({ customerId: ID[x], propertyId: ID[`${x}Prop`] })), filter: { tagIds: [tag] } });
+    expect(s.status, JSON.stringify(s.body)).toBe(200);
+    await sent(o.body.id);
+    const linesOf = async (x: string) => {
+      const e = await tokenFor(o.body.id, ID[`${x}Prop`]);
+      return (await db.select().from(estimateLines).where(eq(estimateLines.estimateId, e.id))).map((l) => [l.description, l.unitPriceCents]);
+    };
+    expect((await linesOf("Lot")).some(([d]) => d === "Flea & tick")).toBe(false);
+    expect(await linesOf("Home")).toContainEqual(["Flea & tick", 3000]);
   });
 
   it("an unsent offer can be deleted", async () => {
