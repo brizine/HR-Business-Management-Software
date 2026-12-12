@@ -843,13 +843,16 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       Payments). Under it: **Add payment** opens the Add Payment box (see **Payments** under Invoices), **Add
       credit** opens the credit form at the top of the page (see **Credits** under Invoices), and **Show revenue
       projection** shows what scheduled work brings in today, this week, this month or this year.
-    - **Customer Info** (it used to be called Main Info): type, name, **Cell Phone**, email, **Bill to email** (where
+    - **Customer Info** (it used to be called Main Info): type, name, **Cell Phone**, **Other Phone**, email, **Bill to email** (where
       their invoices, receipts, refunds, late fee notices and prepayment emails go, such as an accounts payable
       address; blank shows "Same as email" and they go to their email. Estimates and other messages still go to their
       email. A property can have its own, in its Property Info box), billing address, tags and
       **Preferred payment** (how they usually pay: **Autopay credit card** to start, **Autopay ACH (bank account)**,
       **Credit card on file** or **ACH on file** (charged by the office), online from the invoice, check, cash or
-      other; it carries down to their properties unless a property picks its own), **Invoice delivery** (tick text,
+      other; it carries down to their properties unless a property picks its own). Under it is the **Autopay** switch
+      (On or Off): the same switch as in **Cards & Bank Accounts on File**, so turning either one moves the other, and
+      Preferred payment changes with it (on picks Autopay credit card or Autopay ACH, off goes back to the card or ACH
+      charged by the office). It only turns on once a card or bank account is saved. **Invoice delivery** (tick text,
       email or paper; at least one. A new customer starts on **Text**: the form ticks Text while there's a cell phone,
       Email when there's only an email, Paper when there's only a billing address, until you tick a box yourself),
       **Preferred contact** (how they'd rather hear from you about anything that isn't an invoice or estimate: tick
@@ -864,7 +867,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       customer's cell phone and beside each contact is an **Agreed to texts** switch (see *Texts and the people on an
       account* below), and a contact with a cell phone has a **Text** button that opens their conversation (kept with
       the customer's texts). **Show more** adds
-      customer #, other phone, county, how they heard about us (suggested from your list under Settings → Lists & Fields →
+      customer #, county, how they heard about us (suggested from your list under Settings → Lists & Fields →
       Drop-down Lists, or type another), customer since, tax exempt and discount (Show more or
       Show less stays as you last left it, on every customer's page, on that browser). Like the Property Info box,
       **Edit details** turns these into boxes to type in right there, custom fields and other contacts included (**Add a
@@ -3325,11 +3328,12 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   - **Add payment** on an invoice page charges a saved card or bank account (the property's card, or the default, or
     pick another). A card is paid at once; a bank payment clears in about 4 business days. A decline says why (e.g. not
     enough funds, or the card's bank wants the customer to approve it, in which case send them the invoice).
-  - **Autopay** (**Preferred payment: Autopay credit card** or **Autopay ACH (bank account)**, the tick box on the
-    customer's page, or **Pay automatically** in the portal): when an invoice is sent, its balance is charged right
+  - **Autopay** (**Preferred payment: Autopay credit card** or **Autopay ACH (bank account)**, the **Autopay** switch
+    on the customer's page (in Customer Info and in Cards & Bank Accounts on File; they're the same setting), or **Pay
+    automatically** in the portal): when an invoice is sent, its balance is charged right
     after, and the customer gets the invoice and a receipt. **Autopay credit card** charges only a card and **Autopay
     ACH** only a bank account: the property's own when it has one of that kind, else the customer's default of that
-    kind, else their first. Nothing is charged until one of that kind is on file. Ticking autopay on picks card or ACH
+    kind, else their first. Nothing is charged until one of that kind is on file. Turning the Autopay switch on picks card or ACH
     from the customer's default method. A property with its own preferred payment (e.g. Check) isn't autopaid. If it
     doesn't go through, the invoice says why and stays owed (charge it again once fixed). Autopay turns off by itself
     (to card on file, or ACH on file) if the last card, or the last bank account, is removed.

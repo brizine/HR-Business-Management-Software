@@ -16,13 +16,59 @@ export type SavedMethod = {
   bankName: string | null; isDefault: boolean; addedBy: string; expired: boolean; properties?: { id: string; address: string }[];
 };
 
+/**
+ * Autopay changed on a customer's page (the switch in Customer Info, the one in Cards & Bank Accounts, or Preferred
+ * payment, which turns it on or off with an Autopay choice): every part of the page that shows it reads it again.
+ */
+const AUTOPAY_EVENT = "crewdesk:autopay";
+export function autopayChanged(customerId: string) {
+  window.dispatchEvent(new CustomEvent(AUTOPAY_EVENT, { detail: customerId }));
+}
+export function useAutopayChanged(customerId: string, then: () => void) {
+  const ref = useRef(then);
+  ref.current = then;
+  useEffect(() => {
+    const on = (e: Event) => { if ((e as CustomEvent).detail === customerId) ref.current(); };
+    window.addEventListener(AUTOPAY_EVENT, on);
+    return () => window.removeEventListener(AUTOPAY_EVENT, on);
+  }, [customerId]);
+}
+
+/**
+ * The Autopay switch: in Customer Info under Preferred payment, and in Cards & Bank Accounts on File. Both are the
+ * same setting and move together. It can only go on once a card or bank account is saved (and Stripe is connected).
+ */
+export function AutopayToggle({ customerId, detail }: { customerId: string; detail?: boolean }) {
+  const data = useApi<{ autopay: boolean; stripe: { mode: string } | null; methods: SavedMethod[] }>(`/customers/${customerId}/payment-methods`);
+  useAutopayChanged(customerId, () => data.reload());
+  const act = useAction();
+  const d = data.data;
+  if (!d || !d.stripe) return null;
+  const none = !d.methods.length;
+  const charged = d.methods.find((m) => m.isDefault)?.label ?? "card or bank account";
+  return (
+    <div className="autopay-toggle" data-autopay-toggle>
+      <label className="switch" title={none && !d.autopay ? "Save a card or bank account first (Cards & Bank Accounts on File)" : d.autopay ? "Turn off: invoices are no longer charged by themselves" : `Turn on: the default ${charged} is charged when an invoice is sent`}>
+        <input type="checkbox" role="switch" aria-label="Autopay" checked={d.autopay} disabled={act.busy || (none && !d.autopay)}
+          onChange={(e) => act.run(async () => { await api(`/customers/${customerId}/autopay`, { method: "PUT", body: { on: e.target.checked } }); autopayChanged(customerId); })} />
+        <strong style={{ fontWeight: 500, fontSize: 14, color: "var(--text)" }}>Autopay</strong>
+        <span>{d.autopay ? "On" : "Off"}</span>
+      </label>
+      {detail
+        ? <div className="muted" style={{ fontSize: 13 }}>{none ? "Save a card or bank account to turn it on." : `Charges the default ${charged} when an invoice is sent.`}</div>
+        : none && !d.autopay && <div className="muted" style={{ fontSize: 12 }}>Needs a card or bank account on file</div>}
+      <ErrorBox error={act.error} />
+    </div>
+  );
+}
+
 /** Customer Info → Preferred Payment: how the customer usually pays (autopay charges the card on file when an invoice is sent). */
 export function PreferredPaymentSelect({ customerId, value, onSaved }: { customerId: string; value: PreferredPayment; onSaved: () => void }) {
   const act = useAction();
   return (
     <>
       <select aria-label="Preferred payment" value={value} disabled={act.busy}
-        onChange={(e) => act.run(async () => { await api(`/customers/${customerId}/preferred-payment`, { method: "PUT", body: { preferredPayment: e.target.value } }); onSaved(); })}>
+        onChange={(e) => act.run(async () => { await api(`/customers/${customerId}/preferred-payment`, { method: "PUT", body: { preferredPayment: e.target.value } }); onSaved(); autopayChanged(customerId); })}>
         {PREFERRED_PAYMENTS.map((p) => <option key={p} value={p}>{PREFERRED_PAYMENT_LABELS[p]}</option>)}
       </select>
       <ErrorBox error={act.error} />
@@ -145,8 +191,10 @@ export function PaymentMethodsCard({ customerId, customerName, onNotice }: { cus
   const setup = useStripeSetup({
     start: () => api(`/customers/${customerId}/payment-methods/setup`, { method: "POST" }),
     finish: (setupIntentId) => api(`/customers/${customerId}/payment-methods/finish`, { body: { setupIntentId } }),
-    onSaved: () => data.reload(),
+    onSaved: () => autopayChanged(customerId),
   });
+  // The Autopay switch in Customer Info (or Preferred payment) changed it: the record below is read again.
+  useAutopayChanged(customerId, () => data.reload());
   const d = data.data;
   if (!d) return null;
   if (!d.stripe) return null;
@@ -182,7 +230,7 @@ export function PaymentMethodsCard({ customerId, customerName, onNotice }: { cus
                           onChange={(e) => action.run(async () => {
                             const now = d.properties.filter((x) => x.paymentMethodId === m.id).map((x) => x.id);
                             await api(`/customers/${customerId}/payment-methods/${m.id}/properties`, { method: "PUT", body: { propertyIds: e.target.checked ? [...now, p.id] : now.filter((x) => x !== p.id) } });
-                            data.reload();
+                            autopayChanged(customerId);
                           })} /> {p.address}
                       </label>
                     ))}
@@ -191,8 +239,8 @@ export function PaymentMethodsCard({ customerId, customerName, onNotice }: { cus
               </span>
               <span className="row" style={{ gap: 8 }}>
                 {d.properties.length > 1 && <button className="linkbtn" onClick={() => setAssigning(assigning === m.id ? null : m.id)}>{assigning === m.id ? "Done" : "Properties"}</button>}
-                {!m.isDefault && <button className="linkbtn" disabled={action.busy} onClick={() => action.run(async () => { await api(`/customers/${customerId}/payment-methods/${m.id}/default`, { method: "POST" }); data.reload(); })}>Make default</button>}
-                <button className="linkbtn" disabled={action.busy} onClick={() => confirm(`Remove ${m.label}? It's removed from Stripe too.`) && action.run(async () => { await api(`/customers/${customerId}/payment-methods/${m.id}`, { method: "DELETE" }); data.reload(); })}>Remove</button>
+                {!m.isDefault && <button className="linkbtn" disabled={action.busy} onClick={() => action.run(async () => { await api(`/customers/${customerId}/payment-methods/${m.id}/default`, { method: "POST" }); autopayChanged(customerId); })}>Make default</button>}
+                <button className="linkbtn" disabled={action.busy} onClick={() => confirm(`Remove ${m.label}? It's removed from Stripe too.`) && action.run(async () => { await api(`/customers/${customerId}/payment-methods/${m.id}`, { method: "DELETE" }); autopayChanged(customerId); })}>Remove</button>
               </span>
             </li>
           ))}
@@ -208,11 +256,7 @@ export function PaymentMethodsCard({ customerId, customerName, onNotice }: { cus
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>The card number goes straight to Stripe; Crewdesk never sees it. Bank accounts need the customer to authorize them, so they add those in the portal.</p>
         </div>
       )}
-      <label className="check" style={{ marginTop: 10 }}>
-        <input type="checkbox" checked={d.autopay} disabled={action.busy || (!d.methods.length && !d.autopay)}
-          onChange={(e) => action.run(async () => { await api(`/customers/${customerId}/autopay`, { method: "PUT", body: { on: e.target.checked } }); data.reload(); })} />
-        Autopay: charge the default {d.methods.find((m) => m.isDefault)?.label ?? "card or bank account"} when an invoice is sent
-      </label>
+      <div style={{ marginTop: 10 }}><AutopayToggle customerId={customerId} detail /></div>
       <AutopayRecord consents={d.consents ?? []} on={d.autopay && d.methods.length > 0} />
       <ErrorBox error={setup.error ?? action.error} />
     </div>

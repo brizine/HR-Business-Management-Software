@@ -20,7 +20,7 @@ import { CancelEffectsList, CancelForm, ReactivateForm, CustomerFields, NEW_CONT
 import { FieldInput, NewFieldModal, fieldsChanged, useCustomFields } from "@/components/custom-fields";
 import { CopyPhones, CustomerEmails, EmailComposer } from "@/components/customer-messages";
 import { NewEmailCard } from "@/components/email-replies";
-import { PaymentMethodsCard, PreferredPaymentSelect } from "@/components/payment-methods";
+import { AutopayToggle, PaymentMethodsCard, PreferredPaymentSelect, useAutopayChanged } from "@/components/payment-methods";
 import { AddPaymentModal } from "@/components/add-payment";
 import { LinkedEstimates } from "@/components/estimates";
 import { Popover, readLocal, writeLocal } from "@/components/customer-list";
@@ -47,6 +47,8 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   const router = useRouter();
   const { tags, reload: reloadTags } = useTags();
   const customer = useApi<any>(`/customers/${id}`);
+  // Autopay switched on or off (either switch): Preferred payment follows it, so the customer is read again.
+  useAutopayChanged(id, () => customer.reload());
   // Made inactive or reactivated: their work orders, packages, autopay and tags changed with it, so those boxes are read again.
   const [endedVersion, setEndedVersion] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -394,6 +396,7 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
             <div className="people-texts"><TextsAgreed who={person || c.name} at={c.textServiceAt} optedOut={c.textOptOutAt} cell={c.phone || c.altPhone} path={`/texting/customers/${c.id}/service`} onChanged={onSaved} /></div>
           </>
         ) : null, editing && phoneInput("phone", "Cell Phone"))}
+        {item("Other Phone", c.altPhone ? <a href={`tel:${c.altPhone}`}>{formatPhone(c.altPhone)}</a> : null, editing && phoneInput("altPhone", "Other Phone"))}
         {item("Email", c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : null, editing && input("email", "Email", { type: "email", autoComplete: "off" }))}
         {/* Invoices, receipts and billing notices go here; blank: their email. A property can have its own (Property Info). */}
         {item("Bill to email", c.billingEmail ? <a href={`mailto:${c.billingEmail}`}>{c.billingEmail}</a> : c.email ? <span className="muted">Same as email</span> : null,
@@ -412,6 +415,8 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
         <div className="prop-item" aria-label="Preferred payment">
           <div className="prop-label">Preferred payment</div>
           <PreferredPaymentSelect customerId={c.id} value={c.preferredPayment} onSaved={onSaved} />
+          {/* The same switch as in Cards & Bank Accounts on File: either one turns autopay on or off. */}
+          <AutopayToggle customerId={c.id} />
         </div>
         <div className="prop-item" aria-label="Invoice delivery">
           <div className="prop-label">Invoice delivery</div>
@@ -498,7 +503,6 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
         {showMore && (
           <>
             {item("Customer #", String(c.number))}
-            {item("Other phone", c.altPhone ? <a href={`tel:${c.altPhone}`}>{formatPhone(c.altPhone)}</a> : null, editing && phoneInput("altPhone", "Other phone"))}
             {item("County", c.county, editing && input("county", "County", { maxLength: 60 }))}
             {item("Heard about us", c.source, editing && (
               <>
