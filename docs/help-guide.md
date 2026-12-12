@@ -1973,6 +1973,13 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   - **Add package** adds a line for each of a package's rounds, priced for the lawn. A package's rounds are always
     included: the customer can't untick them, and they show grouped under the package's name.
   - **Start from template** (a new estimate) fills it in from an estimate template, priced for the property's lawn.
+    Its note says when something couldn't be priced: "this property has no lawn size yet" (measure it, or type the
+    prices), or how many lines it has no size for.
+  - **A line with no price:** a service priced by lawn size that has nothing to price it from (no service address
+    picked, a lawn not measured yet, no size for its part of the lawn, or a size the price list has no price for)
+    gets a red **No price:** note under it saying why, and its **Rate** box is outlined. **Save** waits until each
+    has a price, so nothing goes out at $0.00 by accident. Type a price (0 is fine, typed, when it really is free),
+    or measure the property and start the line again.
   - **Someone who isn't in Crewdesk yet:** under the customer box, **+ New lead** opens a short form right on the
     estimate: their name (or company), a phone or an email, the service address and where they heard of you.
     **Add the lead and carry on** adds them as a **lead** with that property and picks both for the estimate, so
@@ -2001,6 +2008,9 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   be sent it by text alone. Texting needs Talkroute connected (Settings → Integrations); a customer who replied STOP
   can't be texted. The wording comes from the Estimates templates in Resources → Templates ({{ESTIMATE_PRICES}} is the
   price list). **Copy Link** copies the customer's link to paste into a message of your own; a draft counts as sent.
+  **A line at $0.00:** before it goes, Send asks "Line 3 (Flea & tick) is $0.00. Send anyway?" (or lists them all),
+  since a $0.00 line is usually one that was never priced. **Cancel** stops it, to fix the price with **Edit**; OK
+  sends it as it is.
   The estimate shows where it was emailed and texted.
 - **On paper:** **Paper (mail)** starts ticked for a customer whose delivery includes Paper, and it is all a
   customer with no email or mobile needs. Sending puts the estimate in **Billing → Estimates → To mail**, a tab with

@@ -159,6 +159,24 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
   const propFor = (l: Line) => properties.find((p) => p.id === (l.propertyId || propertyId)) ?? null;
   /** The square feet a line is for: its part of the lawn at its address. */
   const lawnFor = (l: Line, area: AreaDraft = l.area) => draftSqFt(area, propFor(l));
+  /**
+   * Why a line has no price: a service priced by lawn size with nothing in Rate, because there's no size to price it
+   * from (no address picked, a lawn not measured, no size for its part of the lawn) or its price list has none for
+   * that size. Null when it has a price (0 typed counts), or isn't priced by size (a custom line or a flat price).
+   * Such a line can't be saved: it would go to the customer at $0.00.
+   */
+  const unpricedWhy = (l: Line): string | null => {
+    if (l.price.trim()) return null;
+    const s = services.data?.find((x) => x.id === l.serviceTypeId);
+    if (!s || s.pricing === "flat") return null;
+    const p = propFor(l);
+    if (l.area.lawnArea === "custom") return "Type this line's size in sq ft, or type a price.";
+    if (!p) return "Pick the service address to price it from the lawn, or type a price.";
+    if (!hasLawnSize(p)) return "This property has no lawn size yet: measure it, or type a price.";
+    const sq = lawnFor(l);
+    if (sq == null || sq <= 0) return `This property has no ${sizes.names[l.area.lawnArea] ?? "size"} to price it from: add it on the property, or type a price.`;
+    return `The price list has no price for ${Math.round(sq).toLocaleString("en-US")} sq ft: type a price.`;
+  };
   const pickService = (i: number, id: string) => {
     if (!id) return setLine(i, { serviceTypeId: null });
     const s = services.data?.find((x) => x.id === id);
@@ -244,7 +262,15 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
     if (t.terms && !terms) setTerms(t.terms);
     if (t.validDays) { const d = new Date(`${issueDate}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + t.validDays); setValidUntil(d.toISOString().slice(0, 10)); }
     if (t.depositMode !== "default") { setDepositMode(t.depositMode); if (t.depositMode === "custom") { setDepositKind(t.depositKind ?? "percent"); setDepositValue(t.depositValue != null ? (t.depositKind === "amount" ? (t.depositValue / 100).toFixed(2) : String(t.depositValue)) : ""); } }
-    setTemplateNote(`${t.name} added${property ? ", priced for this property's lawn" : ". Pick the service address to price it from the lawn size"}.`
+    // What came in with no price (services priced by size, with nothing to price them from), so the note says so.
+    const added = [...(t.packageId ? packageLinesFor(t.packageId) : []), ...extra];
+    const unpriced = added.filter((l) => !l.price && services.data?.find((x) => x.id === l.serviceTypeId)?.pricing !== "flat" && !!l.serviceTypeId).length;
+    const these = `${unpriced} line${unpriced === 1 ? "" : "s"}`;
+    setTemplateNote(
+      (!property ? `${t.name} added. Pick the service address to price it from the lawn size.`
+        : !measured && unpriced ? `${t.name} added, but this property has no lawn size yet, so ${these} priced by size ${unpriced === 1 ? "has" : "have"} no price: measure it, or type the prices.`
+        : unpriced ? `${t.name} added, priced for this property's lawn, except ${these} it has no size for: type ${unpriced === 1 ? "its price" : "their prices"}.`
+        : `${t.name} added, priced for this property's lawn.`)
       + (noSize.length ? ` Left off (this property has no size to price ${noSize.length === 1 ? "it" : "them"}, a back yard say): ${noSize.join(", ")}.` : ""));
   };
   const parsed = lines.map((l) => ({
@@ -264,6 +290,12 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
     e.preventDefault();
     save.run(async () => {
       if (!customer) throw new Error("Pick the customer");
+      // A service priced by size with no price would go to the customer at $0.00.
+      const unpriced = lines.map((l, i) => ({ i, l, why: unpricedWhy(l) })).filter((x) => x.why && x.l.description.trim());
+      if (unpriced.length) {
+        const [first] = unpriced;
+        throw new Error(`Line ${first.i + 1} (${first.l.description.trim()}) has no price. ${first.why}${unpriced.length > 1 ? ` ${unpriced.length - 1} more line${unpriced.length === 2 ? " has" : "s have"} no price too.` : ""}`);
+      }
       const out = [];
       for (const [i, l] of lines.entries()) {
         if (!l.description.trim() && !l.price) continue;
@@ -343,6 +375,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
       <div className="est-lines">
         {lines.map((l, i) => {
           const s = services.data?.find((x) => x.id === l.serviceTypeId);
+          const why = unpricedWhy(l);
           return (
             <div key={i} className={`est-line${l.optional && !l.packageRoundId ? " optional" : ""}${l.packageRoundId ? " est-pkg" : ""}`}>
               {l.packageRoundId && (i === 0 || lines[i - 1].packageId !== l.packageId) && (
@@ -366,7 +399,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
                   {s && <TreatedAreaPicker label={`Line ${i + 1} chemical treated area`} value={l.treatedArea} onChange={(treatedArea) => setLine(i, { treatedArea })} />}
                 </div>
                 <label>Qty<input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} /></label>
-                <label>Rate<input aria-label={`Line ${i + 1} price`} inputMode="decimal" placeholder="0.00" value={l.price} onChange={(e) => setLine(i, { price: e.target.value })} /></label>
+                <label>Rate<input aria-label={`Line ${i + 1} price`} aria-invalid={why ? true : undefined} inputMode="decimal" placeholder={why ? "No price" : "0.00"} value={l.price} onChange={(e) => setLine(i, { price: e.target.value })} /></label>
                 <label>Visits<input aria-label={`Line ${i + 1} visits`} inputMode="numeric" value={l.visits} onChange={(e) => setLine(i, { visits: e.target.value })} /></label>
                 {showTax && <label>Tax %<input aria-label={`Line ${i + 1} tax rate`} inputMode="decimal" placeholder="0" value={l.tax} onChange={(e) => setLine(i, { tax: e.target.value })} /></label>}
                 <div className="est-amount"><span className="todo-label">Total</span><strong>{formatMoney(estimateLineAmount(parsed[i]))}</strong></div>
@@ -375,6 +408,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
                   {lines.length > 1 && <button type="button" className="btn" aria-label={`Remove line ${i + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>✕</button>}
                 </div>
               </div>
+              {why && <p className="est-unpriced" role="alert">No price: {why}</p>}
               {l.more && (
                 <div className="est-line-more">
                   {l.packageRoundId

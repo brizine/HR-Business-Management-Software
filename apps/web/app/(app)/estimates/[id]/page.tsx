@@ -244,6 +244,11 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
       ev.preventDefault();
       run(async () => {
         if (byText && other.needsAsk && !asked) throw new Error(`Tick "They asked for this copy" if they did. ${formatPhone(phone)} has no agreement to texts on file.`);
+        // A line at $0.00 is usually one that was never priced (no lawn size): asked before it goes to the customer.
+        const free = e.lines.map((l: any, k: number) => ({ n: k + 1, d: String(l.description ?? "").trim() || "No description", c: Number(l.unitPriceCents) })).filter((x: { c: number }) => x.c === 0);
+        if (free.length && !confirm(free.length === 1
+          ? `Line ${free[0].n} (${free[0].d}) is $0.00. Send anyway?`
+          : `${free.length} lines are $0.00: ${free.map((x: { n: number; d: string }) => `line ${x.n} (${x.d})`).join(", ")}. Send anyway?`)) return;
         const r = await api<{ textError: string | null }>(`/estimates/${e.id}/send`, { body: { via, emailTo: byEmail ? to || undefined : undefined, textTo: byText ? phone || undefined : undefined, textAsked: byText && other.needsAsk ? asked : undefined, message: message || undefined } });
         onDone(r.textError ? (byEmail ? `Sent by email, but the text didn't go: ${r.textError}` : `The text didn't go: ${r.textError}. Send it again, or by email.`) : byPaper ? "It's in the To mail pile (Billing → Estimates → To mail): print it from there, then mark it mailed." : undefined);
       });
