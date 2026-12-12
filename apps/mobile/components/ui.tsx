@@ -95,7 +95,8 @@ export function Button({ title, onPress, kind = "primary", disabled, busy }: { t
     <Pressable
       onPress={onPress}
       disabled={disabled || busy}
-      style={({ pressed }) => [styles.button, { backgroundColor: bg, borderColor: kind === "secondary" ? t.border : bg, opacity: disabled ? 0.5 : pressed ? 0.8 : 1 }]}
+      // A white (secondary) button has a dark outline, so it stands out (a light one on the dark theme).
+      style={({ pressed }) => [styles.button, { backgroundColor: bg, borderColor: kind === "secondary" ? t.text : bg, borderWidth: kind === "secondary" ? 1.5 : undefined, opacity: disabled ? 0.5 : pressed ? 0.8 : 1 }]}
     >
       {busy ? <ActivityIndicator color={fg} /> : <Text style={{ color: fg, fontWeight: "600", fontSize: 16 }}>{title}</Text>}
     </Pressable>
