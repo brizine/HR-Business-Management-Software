@@ -3314,6 +3314,13 @@ button.hp-card:hover { border-color: var(--primary); }
 .cinfo-contact .check { white-space: nowrap; }
 @media (max-width: 860px) { .cinfo-contact { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cinfo-contact .btn { justify-self: start; } }
 .prop-label { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+/* Customer Info and Property Info: each title in small grey capitals with a thin line under it, so it reads apart from
+   its value below. The line is one column wide, on the wide fields too (they line their title up with the grid). */
+.prop-items .prop-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; line-height: 1.3; padding-bottom: 4px; border-bottom: 1px solid var(--border); margin-bottom: 3px; }
+.prop-items .prop-label > .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.prop-items > .prop-item.wide { grid-template-columns: subgrid; column-gap: 16px; }
+.prop-items > .prop-item.wide > * { grid-column: 1 / -1; }
+.prop-items > .prop-item.wide > .prop-label { grid-column: 1; }
 .prop-value { font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .prop-item select, .prop-item input:not([type="checkbox"]), .prop-item textarea { width: 100%; }
 /* z-index 0 keeps the map's own layers (Leaflet puts them at 400 to 1000) under the side menu's pop-outs, as on the other maps. */
