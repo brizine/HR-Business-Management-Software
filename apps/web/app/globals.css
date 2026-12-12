@@ -1981,6 +1981,8 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .btn.power-btn:not(.power-off):not(:disabled):hover { color: var(--bad); border-color: var(--bad); }
 .btn.power-off { color: var(--ok); border-color: var(--ok); }
 .btn.power-off:not(:disabled):hover { background: color-mix(in srgb, var(--ok) 10%, var(--surface)); }
+/* Measure page: the Google Maps check beside Snap, with its map pin. */
+.btn.measure-gmaps { display: inline-flex; align-items: center; gap: 5px; }
 .h1-link { color: inherit; text-decoration: none; }
 .h1-link:hover { text-decoration: underline; }
 .cp-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }

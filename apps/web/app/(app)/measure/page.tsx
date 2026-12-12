@@ -12,6 +12,7 @@ import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { OK_LEAF_OFF, OK_NAIP_2025, STREET_MAP, findWaybackVersions, sourceLayer, waybackLayer, type ImageryLayer, type WaybackVersion } from "@/lib/imagery";
 import { PhotoSources, type ImageryList } from "@/components/photo-sources";
 import { AddressSearch, type AddressSuggestion } from "@/components/address-search";
+import { Icon } from "@/components/icons";
 import { shapeColor, type MapView } from "@/components/measure-map";
 import type * as Leaflet from "leaflet";
 import type { ExportInfo } from "@/lib/measure-export";
@@ -561,6 +562,19 @@ export default function MeasurePage() {
               </>
             )}
             {pointsToggle}
+            {/* A quick check that this is the right house: Google Maps finds the address on its own (the search text,
+                not this map's spot), so its pin can be compared with this one. The latest address found, else the
+                Address box (it isn't changed by a second search). */}
+            {(() => {
+              const where = (pin?.label || address).trim();
+              return (
+                <button type="button" className="btn sm measure-gmaps" disabled={!where}
+                  title={where ? `Open "${where}" in Google Maps (new tab), to check this is the right house` : "Find a property first"}
+                  onClick={() => window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where)}`, "_blank", "noopener")}>
+                  <Icon name="pin" size={15} /> Google Maps
+                </button>
+              );
+            })()}
           </div>
           <div className="muted" style={{ fontSize: 13 }}>
             {drawing ? (
