@@ -35,7 +35,7 @@ export default function LevelBillingPage() {
       <PageHead title="Level Billing" sub="The same amount billed every month, however many visits happen. Work orders on an agreement don't invoice its services.">
         <Link className="btn primary" href="/level-billing/new">New Agreement</Link>
       </PageHead>
-      <div className="tabs" role="tablist" aria-label="Level billing" style={{ marginBottom: 16, flexWrap: "wrap" }}>
+      <div className="tabs" role="tablist" aria-label="Level billing" style={{ marginBottom: 16 }}>
         {VIEWS.map(([v, label]) => (
           <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)}>
             {label}{v !== "all" && count(v) > 0 ? ` (${count(v)})` : ""}

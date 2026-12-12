@@ -55,9 +55,9 @@ export default function ChemicalRecords() {
         <button className="btn" disabled={act.busy} onClick={() => act.run(() => download(`${base}.pdf?${qs}`))}>Export PDF</button>
         <button className="btn" disabled={act.busy} onClick={() => act.run(() => download(`${base}.csv?${qs}`))}>Export CSV</button>
       </PageHead>
-      <div className="row" role="group" aria-label="View" style={{ gap: 6, marginBottom: 12 }}>
-        <button className={`btn ${view === "records" ? "primary" : ""}`} onClick={() => setView("records")}>Records</button>
-        <button className={`btn ${view === "monthly" ? "primary" : ""}`} onClick={() => setView("monthly")}>Monthly product totals</button>
+      <div className="tabs" role="tablist" aria-label="View" style={{ marginBottom: 12 }}>
+        <button type="button" role="tab" aria-selected={view === "records"} onClick={() => setView("records")}>Records</button>
+        <button type="button" role="tab" aria-selected={view === "monthly"} onClick={() => setView("monthly")}>Monthly product totals</button>
       </div>
       <div className="row" style={{ marginBottom: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
         <label style={{ width: 160 }}>From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>

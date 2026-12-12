@@ -49,11 +49,11 @@ export function ManualEditorCard() {
       )}
       {open && guide.data && (
         <>
-          <div className="row" role="tablist" style={{ gap: 6 }}>
+          <div className="tabs" role="tablist" aria-label="User manual">
             {(["edit", "preview"] as const).map((v) => (
-              <button key={v} type="button" role="tab" aria-selected={view === v} className={`btn sm ${view === v ? "primary" : ""}`} onClick={() => setView(v)}>{v === "edit" ? "Edit" : "Preview"}</button>
+              <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)}>{v === "edit" ? "Edit" : "Preview"}</button>
             ))}
-            <button type="button" role="tab" aria-selected={view === "standard"} className={`btn sm ${view === "standard" ? "primary" : ""}`} onClick={showStandard}>Standard manual</button>
+            <button type="button" role="tab" aria-selected={view === "standard"} onClick={showStandard}>Standard manual</button>
           </div>
           {view === "edit" && (
             <>

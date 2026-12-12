@@ -35,11 +35,11 @@ export default function LoadSheet() {
       </PageHead>
       <div className="row noprint" style={{ marginBottom: 12, alignItems: "flex-end" }}>
         <label style={{ width: 180 }}>Day<input type="date" value={date} onChange={(e) => setDate(e.target.value || today())} /></label>
-        <div className="row" role="group" aria-label="Group by" style={{ gap: 6 }}>
-          <button className={`btn ${by === "tech" ? "primary" : ""}`} onClick={() => setBy("tech")}>By tech</button>
-          <button className={`btn ${by === "truck" ? "primary" : ""}`} onClick={() => setBy("truck")}>By truck</button>
-          <button className={`btn ${by === "day" ? "primary" : ""}`} onClick={() => setBy("day")}>By day</button>
-        </div>
+        <span className="wl-seg" role="group" aria-label="Group by">
+          {(["tech", "truck", "day"] as const).map((k) => (
+            <button key={k} type="button" aria-pressed={by === k} className={by === k ? "on" : ""} onClick={() => setBy(k)}>By {k}</button>
+          ))}
+        </span>
       </div>
       <p className="printonly" style={{ margin: "0 0 8px" }}><strong>{fmtDate(date)}</strong>{by === "day" ? "" : ` · by ${by}`}</p>
       <ErrorBox error={data.error} />

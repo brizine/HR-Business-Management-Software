@@ -3,6 +3,7 @@
   --surface: #ffffff;
   --border: #e3e6eb;
   --btn-edge: #1c2330; /* white buttons' outline: dark, so they stand out (a light one on the dark themes) */
+  --tab-ink: #4b5563; /* underline tabs that are not picked: dark grey */
   --text: #1c2330;
   --muted: #667085;
   --primary: #1f6feb;
@@ -25,6 +26,7 @@
     --surface: #161b22;
     --border: #2b323c;
     --btn-edge: #8b949e; /* white buttons' outline: dark, so they stand out (a light one on the dark themes) */
+    --tab-ink: #b1bac4; /* underline tabs that are not picked: a dimmer grey than the words */
     --text: #e6edf3;
     --muted: #8b949e;
     --primary: #4c8dff;
@@ -44,6 +46,7 @@
   --surface: #161b22;
   --border: #2b323c;
   --btn-edge: #8b949e; /* white buttons' outline: dark, so they stand out (a light one on the dark themes) */
+  --tab-ink: #b1bac4; /* underline tabs that are not picked: a dimmer grey than the words */
   --text: #e6edf3;
   --muted: #8b949e;
   --primary: #4c8dff;
@@ -469,9 +472,6 @@ body:has(.settings-sub) [id] { scroll-margin-top: 124px; }
 .wiki-body pre { background: var(--bg); padding: 10px; border-radius: 8px; overflow-x: auto; }
 .wiki-body blockquote { border-left: 3px solid var(--border); margin: 8px 0; padding: 2px 12px; color: var(--muted); }
 .wiki-editor textarea { min-height: 380px; font-family: ui-monospace, monospace; font-size: 14px; line-height: 1.5; }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
-.tabs [role="tab"] { border: 0; background: none; padding: 8px 12px; cursor: pointer; font: inherit; color: var(--muted); border-bottom: 2px solid transparent; }
-.tabs [role="tab"][aria-selected="true"] { color: var(--text); border-bottom-color: var(--primary); font-weight: 600; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (max-width: 900px) {
   .wiki { grid-template-columns: 1fr; }
@@ -1855,9 +1855,6 @@ label.check.switch input:focus-visible { outline: 2px solid var(--primary); outl
 .tax-report tr.total td { border-top: 2px solid var(--border); }
 
 /* Customers list (like Homeworks' Customers page, compact): tabs, status counts, filter chips, columns, bulk bar. */
-.crm-tabs { margin-top: 4px; }
-.crm-tabs a { display: inline-flex; align-items: center; height: 26px; padding: 0 12px; border-radius: 6px; color: var(--muted); text-decoration: none; font-size: 13px; font-weight: 600; }
-.crm-tabs a.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 .cl-bar { padding: 10px 12px; display: grid; gap: 8px; position: relative; }
 .cl-bar-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .cl-stats { display: inline-flex; padding: 3px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); flex-wrap: wrap; }
@@ -1973,8 +1970,6 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 @media (max-width: 700px) { .est-line-main { grid-template-columns: 1fr 1fr; } .est-line-main > :first-child { grid-column: 1 / -1; } .est-totals .totals { min-width: 0; width: 100%; } }
 
 /* A customer's page (like Homeworks') */
-.cp-tabs { margin: 0 0 12px; flex-wrap: wrap; }
-.cp-tabs button { width: auto; padding: 0 14px; height: 32px; font-size: 14px; }
 .cp-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .cp-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .cp-col > .card { margin: 0; }
@@ -2543,10 +2538,6 @@ body.wl-resizing { cursor: col-resize; user-select: none; }
 }
 
 /* Marketing → Documents, laid out like Homeworks: form on the left, list on the right, pop-ups to email or print. */
-.hwd-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
-.hwd-tabs a, .hwd-tabs button { padding: 6px 16px 8px; font-size: 16px; font-weight: 600; color: var(--text); text-decoration: none; border: 0; border-bottom: 2px solid transparent; background: transparent; cursor: pointer; font-family: inherit; }
-.hwd-tabs a:hover, .hwd-tabs button:hover { border-bottom-color: var(--hw-line); }
-.hwd-tabs a.active, .hwd-tabs button.active { border-bottom-color: var(--primary); }
 .hwd-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 16px; align-items: start; }
 .hwd-left { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .hwd-form { padding: 20px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
@@ -3833,18 +3824,49 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .eb-doc [data-word] { cursor: text; pointer-events: auto; }
 .eb-doc [data-word]:hover { outline: 1px dashed color-mix(in srgb, #3b82f6 60%, transparent); outline-offset: 2px; }
 
-/* ───── Tab menus (Customers / Properties / Bulk Emails, a box's All / Open / Paid…, the calendar's views) ─────
+/* ───── Tab menus inside boxes (a box's All / Open / Paid…, Customers / Leads / Inactive, the calendar's views) ─────
    A strip tinted with the brand color, its tabs in full-strength words, and the picked one filled with the brand
-   color so it stands out. Defined last, so it wins over each menu's own plainer look above. */
+   color so it stands out. Each strip is only as long as its tabs (a box or a dialog doesn't stretch it).
+   Defined last, so it wins over each menu's own plainer look above. */
 .cal-seg, .cl-stats, .hwd-switch, .txt-seg {
   background: color-mix(in srgb, var(--primary) 9%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border));
+  width: fit-content; max-width: 100%;
 }
-.cal-seg button, .crm-tabs a, .cl-stats button, .hwd-switch button, .txt-seg button { color: var(--text); }
-.cal-seg button:hover:not([aria-pressed="true"]):not(.on), .crm-tabs a:hover:not(.on), .cl-stats button:hover:not(.on), .hwd-switch button:hover:not(.on), .txt-seg button:hover:not(.on) {
+.cal-seg button, .cl-stats button, .hwd-switch button, .txt-seg button { color: var(--text); }
+.cal-seg button:hover:not([aria-pressed="true"]):not(.on), .cl-stats button:hover:not(.on), .hwd-switch button:hover:not(.on), .txt-seg button:hover:not(.on) {
   background: color-mix(in srgb, var(--primary) 16%, var(--surface));
 }
-.cal-seg button[aria-pressed="true"], .crm-tabs a.on, .text-tabs button.on, .text-tabs button[aria-selected="true"], .cl-stats button.on, .hwd-switch button.on, .txt-seg button.on {
+.cal-seg button[aria-pressed="true"], .text-tabs button.on, .text-tabs button[aria-selected="true"], .cl-stats button.on, .hwd-switch button.on, .txt-seg button.on {
   background: var(--primary); color: var(--primary-ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .2);
 }
 .cl-stats button.on b { color: inherit; }
+
+/* ───── Underline tabs: the menus across the top of a page ─────
+   Templates, Documents, Customers / Properties / Bulk Emails, a customer's sections, Invoices, Payments, Level Billing,
+   Chemical Tracking, a settings page's sections, Attendance, Help, Training… all look alike, the size of Templates'
+   tabs: 16px bold words in dark grey, the picked one in the full text color with the brand-color line under it.
+   No line runs on past the last tab, so a menu is only as long as its tabs (and Chemical Tracking's ten fit on one line). */
+.tabs, .hwd-tabs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px; width: fit-content; max-width: 100%; }
+.tabs > a, .tabs > button, .tabs > [role="tab"], .hwd-tabs > a, .hwd-tabs > button, .settings-sub > a:not(.btn) {
+  display: inline-flex; align-items: center; gap: 6px; width: auto; height: auto; margin: 0; padding: 6px 14px 8px;
+  border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; box-shadow: none;
+  color: var(--tab-ink); font-family: inherit; font-size: 16px; font-weight: 600; line-height: 1.3;
+  text-decoration: none; white-space: nowrap; cursor: pointer;
+}
+:is(.tabs, .hwd-tabs) > :is(a, button, [role="tab"]):hover, .settings-sub > a:not(.btn):hover { color: var(--text); border-bottom-color: var(--border); }
+:is(.tabs, .hwd-tabs) > :is(a, button, [role="tab"]):is([aria-selected="true"], [aria-current="page"], [aria-current="location"], .active, .on),
+.settings-sub > a:not(.btn):is([aria-current="page"], [aria-current="location"], .on) {
+  color: var(--text); border-bottom-color: var(--primary); background: none;
+}
+/* A settings page's row: the tabs sit on the row's own line, with All Settings in the middle of the row. */
+.settings-sub { align-items: flex-end; padding-bottom: 0; }
+.settings-sub .settings-all, .settings-sub .settings-sub-line { align-self: center; margin-bottom: 6px; }
+.settings-sub .settings-sub-line { height: 22px; }
+.settings-sub > a:not(.btn) { margin-bottom: -1px; flex-shrink: 0; }
+.cp-tabs { margin-bottom: 12px; }
+/* At the top of a box (a lesson's or a wiki page's Write / Preview), the tabs are the box's heading, over its line. */
+.card > .tabs:first-child { width: auto; max-width: none; margin: 0; padding: 0 4px; border-bottom: 1px solid var(--border); }
+.card > .tabs:first-child > [role="tab"] { margin-bottom: -1px; }
+/* On a phone a long menu slides sideways rather than stacking into rows (as the box menus do). */
+@media (max-width: 700px) { .tabs, .hwd-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; } .tabs > *, .hwd-tabs > * { flex-shrink: 0; } }

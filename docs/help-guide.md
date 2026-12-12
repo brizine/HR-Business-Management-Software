@@ -116,6 +116,15 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   switches with it). With the menu narrow, click the button under Help and pick one. Crewdesk remembers your
   choice in that browser (other people and other computers keep their own). The customer portal and the pages
   customers open from a link are always light, in your website's colours (see **Customer portal**).
+- **Tabs across the top of a page** look the same everywhere: bold words in dark grey, and the tab you're on in
+  full black with a blue line under it. That's Resources → Templates, Documents, **Customers / Properties / Bulk
+  Emails**, a customer's **Customer details / Communication / Payments / Photos & documents / Automations**,
+  Invoices, Payments, Level Billing, Notes from the Field, Chemical Tracking, the row on each settings page,
+  Attendance, Help and Training. **Tabs inside a box** (Customers / Leads / Inactive / All, a customer's Work
+  Orders and Invoices boxes, Paid Holidays, the calendar's views) are a light blue strip with the one you're on
+  filled in blue, and each strip ends at its last tab. Switches between views (Dispatch's **Day / Week**, Shifts'
+  **Week / Month**, the Load Sheet's **By tech / By truck / By day**) are joined buttons with the one in use filled
+  in blue. On a phone, a long row of tabs slides sideways.
 - **Left menu:** one icon per group. Point at (or click) a group to see its pages; groups with one page open
   straight away. **Company Wiki**, **Settings**, **Help** and light or dark mode are at the bottom. The top bar's menu button widens
   the menu (click it again to narrow it); Crewdesk remembers your choice on that

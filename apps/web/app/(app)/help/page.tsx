@@ -101,12 +101,12 @@ function HelpPage() {
   return (
     <>
       <PageHead title="Help" sub="Ask the assistant how to do anything in Crewdesk, or browse the user manual.">
-        <div className="row" role="tablist" style={{ gap: 6 }}>
-          <button type="button" role="tab" aria-selected={tab === "ask"} className={`btn ${tab === "ask" ? "primary" : ""}`} onClick={() => setTab("ask")}>Ask the Assistant</button>
-          <button type="button" role="tab" aria-selected={tab === "manual"} className={`btn ${tab === "manual" ? "primary" : ""}`} onClick={() => setTab("manual")}>User Manual</button>
-        </div>
         {tab === "ask" && messages.length > 0 && <button className="btn" onClick={() => { setMessages([]); setError(null); }}>New conversation</button>}
       </PageHead>
+      <div className="tabs" role="tablist" aria-label="Help" style={{ marginBottom: 12 }}>
+        <button type="button" role="tab" aria-selected={tab === "ask"} onClick={() => setTab("ask")}>Ask the Assistant</button>
+        <button type="button" role="tab" aria-selected={tab === "manual"} onClick={() => setTab("manual")}>User Manual</button>
+      </div>
       {tab === "manual" ? <Manual /> : <>
       {unavailable && (
         <div className="card">

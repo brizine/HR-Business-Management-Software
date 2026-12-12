@@ -32,11 +32,10 @@ function Attendance() {
 
   return (
     <>
-      <PageHead title="Attendance" sub={manager ? "Scheduled shifts compared with punches and time off. Green: worked as scheduled · yellow: late or left early · red: no-show · blue: called in sick." : "Your scheduled days compared with your punches. Green: worked as scheduled · yellow: late or left early · red: no-show · blue: called in sick."}>
-        <div className="row" role="tablist" style={{ gap: 6 }}>
-          {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`btn ${tab === k ? "primary" : ""}`} onClick={() => setTab(k)}>{l}</button>)}
-        </div>
-      </PageHead>
+      <PageHead title="Attendance" sub={manager ? "Scheduled shifts compared with punches and time off. Green: worked as scheduled · yellow: late or left early · red: no-show · blue: called in sick." : "Your scheduled days compared with your punches. Green: worked as scheduled · yellow: late or left early · red: no-show · blue: called in sick."} />
+      <div className="tabs" role="tablist" aria-label="Attendance" style={{ marginBottom: 12 }}>
+        {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+      </div>
       {tab === "report" && manager && <AttendanceReport onOpen={(id) => { setPerson(id); setTab("calendar"); }} />}
       {tab === "calendar" && (
         <>

@@ -175,11 +175,11 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
         </>
       )}
 
-      <nav className="cal-seg cp-tabs no-print" aria-label="Customer sections">
+      <div className="tabs cp-tabs no-print" role="tablist" aria-label="Customer sections">
         {([["details", "Customer details"], ["communication", "Communication"], ["payments", "Payments"], ["files", "Photos & documents"], ["automations", "Automations"]] as const).map(([k, l]) => (
-          <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>
         ))}
-      </nav>
+      </div>
 
       {tab === "automations" && <CustomerAutomations customerId={id} name={c.name} />}
       {/* Payments, across the page: every payment and prepayment, each refunded in place, then their credits. */}

@@ -75,7 +75,7 @@ export default function PrepayOfferPage() {
       )}
       <div className="card">
         <h2 style={{ fontSize: 16, margin: "0 0 10px" }}>Estimates</h2>
-        <div className="tabs" role="tablist" aria-label="Estimates on this offer" style={{ marginBottom: 12, flexWrap: "wrap" }}>
+        <div className="tabs" role="tablist" aria-label="Estimates on this offer" style={{ marginBottom: 12 }}>
           {VIEWS.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}>{label}{k !== "all" && count(k) ? ` (${count(k)})` : ""}</button>)}
         </div>
         {rows.length ? (

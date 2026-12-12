@@ -186,9 +186,9 @@ export function PaidHolidays() {
       <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
         <h2 style={{ margin: 0 }}>Paid Holidays</h2>
         {admin && (
-          <div className="row" role="tablist" style={{ gap: 6 }}>
+          <div className="cl-stats" role="tablist" aria-label="Paid holidays">
             {([["upcoming", "Upcoming"], ["manage", "Holidays"], ["rules", "Rules"]] as const).map(([k, l]) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} className={`btn sm ${tab === k ? "primary" : ""}`} onClick={() => setTab(k)}>{l}</button>
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
             ))}
           </div>
         )}

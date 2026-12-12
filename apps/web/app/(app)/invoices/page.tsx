@@ -35,7 +35,7 @@ export default function Invoices() {
         <Link className="btn" href="/price-list">Price list</Link>
         <Link className="btn primary" href="/invoices/new">New invoice</Link>
       </PageHead>
-      <div className="tabs" role="tablist" aria-label="Invoices" style={{ marginBottom: 16, flexWrap: "wrap" }}>
+      <div className="tabs" role="tablist" aria-label="Invoices" style={{ marginBottom: 16 }}>
         {TABS.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={status === k} onClick={() => setStatus(k)}>
             {label}{k === "mail" && !!mailCount.data?.length && <span className="badge warn" style={{ marginLeft: 6 }}>{mailCount.data.length}</span>}

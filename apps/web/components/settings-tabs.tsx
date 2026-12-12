@@ -116,7 +116,7 @@ export function SettingsTabs({ items = [] }: { items?: SettingsItem[] }) {
       {visible.length > 0 && <span className="settings-sub-line" aria-hidden="true" />}
       {visible.map((i) => {
         const on = i.href ? path === i.href : active === i.target;
-        const cls = `btn ${on ? "primary" : ""}${i.dim ? " settings-dim" : ""}`;
+        const cls = i.dim ? "settings-dim" : undefined;
         const inner = <>{i.label}{!!i.badge && <span className="settings-badge" title={i.title}>{i.badge}</span>}</>;
         return i.href
           ? <Link key={i.label} href={i.href} className={cls} aria-current={on ? "page" : undefined}>{inner}</Link>

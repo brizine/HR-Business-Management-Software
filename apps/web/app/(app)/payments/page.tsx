@@ -40,7 +40,7 @@ export default function PaymentsPage() {
         <AddPaymentButton className="btn primary" label="Add Payment" fromNewMenu onDone={(m) => { setNotice(m); list.reload(); }} />
       </PageHead>
       {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}
-      <div className="tabs" role="tablist" aria-label="Payments" style={{ marginBottom: 16, flexWrap: "wrap" }}>
+      <div className="tabs" role="tablist" aria-label="Payments" style={{ marginBottom: 16 }}>
         <Link role="tab" aria-selected={!attention} href="/payments" style={{ textDecoration: "none" }}>All payments</Link>
         <Link role="tab" aria-selected={attention} href="/payments?view=attention" style={{ textDecoration: "none" }}>Needs attention{waitingCount ? <span className="badge bad" style={{ marginLeft: 6 }}>{waitingCount}</span> : null}</Link>
       </div>

@@ -116,8 +116,8 @@ export default function Training() {
       <PageHead title="Training" sub="Courses, lessons and quizzes. Finish every lesson (and pass its quiz) to complete a course.">
         {d?.canEdit && <Link className="btn primary" href="/training/new">New course</Link>}
       </PageHead>
-      <div className="row" role="tablist" style={{ gap: 6, marginBottom: 12 }}>
-        {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`btn ${tab === k ? "primary" : ""}`} onClick={() => setTab(k)}>{l}</button>)}
+      <div className="tabs" role="tablist" aria-label="Training" style={{ marginBottom: 12 }}>
+        {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {!d ? <ErrorBox error={data.error} /> : tab === "mine" ? (
         mine.length ? <div className="course-grid">{mine.map((c) => <CourseCard key={c.id} c={c} />)}</div>

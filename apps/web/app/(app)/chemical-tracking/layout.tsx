@@ -32,9 +32,9 @@ export default function ChemicalTrackingLayout({ children }: { children: ReactNo
   const active = (href: string) => (href === "/chemical-tracking" ? path === href || path.startsWith("/chemical-tracking/records") : path.startsWith(href));
   return (
     <>
-      <div className="settings-tabs noprint">
-        {TABS.map(([href, label]) => <Link key={href} href={href} className={`btn ${active(href) ? "primary" : ""}`}>{label}</Link>)}
-      </div>
+      <nav className="tabs noprint" aria-label="Chemical Tracking" style={{ marginBottom: 16 }}>
+        {TABS.map(([href, label]) => <Link key={href} href={href} aria-current={active(href) ? "page" : undefined}>{label}</Link>)}
+      </nav>
       {children}
     </>
   );

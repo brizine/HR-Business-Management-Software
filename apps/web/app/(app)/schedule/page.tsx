@@ -490,10 +490,10 @@ export default function Schedule() {
   return (
     <>
       <PageHead title="Shifts" sub={view === "week" ? `Week of ${from.toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" })}` : "Month calendar"}>
-        <div className="row" style={{ gap: 4 }} role="tablist" aria-label="Shifts view">
-          <button role="tab" aria-selected={view === "week"} className={`btn ${view === "week" ? "primary" : ""}`} onClick={() => setView("week")}>Week</button>
-          <button role="tab" aria-selected={view === "month"} className={`btn ${view === "month" ? "primary" : ""}`} onClick={() => setView("month")}>Month</button>
-        </div>
+        <span className="wl-seg" role="group" aria-label="Shifts view">
+          <button type="button" aria-pressed={view === "week"} className={view === "week" ? "on" : ""} onClick={() => setView("week")}>Week</button>
+          <button type="button" aria-pressed={view === "month"} className={view === "month" ? "on" : ""} onClick={() => setView("month")}>Month</button>
+        </span>
         {view === "week" && <WeekPicker week={from} onChange={(monday) => setOffset(Math.round((monday.getTime() - weekStart(0).getTime()) / (7 * DAY)))} />}
         {partTime && <button className="btn" onClick={() => setShowAvailability(!showAvailability)}>My availability</button>}
         {manager && <button className="btn primary" onClick={() => {
