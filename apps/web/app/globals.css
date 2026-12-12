@@ -3832,3 +3832,19 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 /* Words in an estimate block can be clicked to change them. */
 .eb-doc [data-word] { cursor: text; pointer-events: auto; }
 .eb-doc [data-word]:hover { outline: 1px dashed color-mix(in srgb, #3b82f6 60%, transparent); outline-offset: 2px; }
+
+/* ───── Tab menus (Customers / Properties / Bulk Emails, a box's All / Open / Paid…, the calendar's views) ─────
+   A strip tinted with the brand color, its tabs in full-strength words, and the picked one filled with the brand
+   color so it stands out. Defined last, so it wins over each menu's own plainer look above. */
+.cal-seg, .cl-stats, .hwd-switch, .txt-seg {
+  background: color-mix(in srgb, var(--primary) 9%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border));
+}
+.cal-seg button, .crm-tabs a, .cl-stats button, .hwd-switch button, .txt-seg button { color: var(--text); }
+.cal-seg button:hover:not([aria-pressed="true"]):not(.on), .crm-tabs a:hover:not(.on), .cl-stats button:hover:not(.on), .hwd-switch button:hover:not(.on), .txt-seg button:hover:not(.on) {
+  background: color-mix(in srgb, var(--primary) 16%, var(--surface));
+}
+.cal-seg button[aria-pressed="true"], .crm-tabs a.on, .text-tabs button.on, .text-tabs button[aria-selected="true"], .cl-stats button.on, .hwd-switch button.on, .txt-seg button.on {
+  background: var(--primary); color: var(--primary-ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .2);
+}
+.cl-stats button.on b { color: inherit; }
