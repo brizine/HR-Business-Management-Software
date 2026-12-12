@@ -4,7 +4,7 @@ import { use, useEffect, useRef, useState } from "react";
 import { formatMoney } from "@crewdesk/shared";
 import { ApiError, API_URL, api } from "@/lib/api";
 import { usePhoneScreen } from "@/lib/hooks";
-import { InvoiceView, PayBox, PortalFrame, StripePay, invoiceWords, longDate, type PortalCompany, type PortalInvoice, type PortalPayments, type OfferedMethod } from "@/components/portal";
+import { InvoiceView, PayBox, PortalFrame, StripePay, invoiceLook, invoiceWords, longDate, type PortalCompany, type PortalInvoice, type PortalPayments, type OfferedMethod } from "@/components/portal";
 
 /** Everything the customer still owes, as far as the link shows it. */
 type AccountInvoice = { id: string; number: number | null; issueDate: string; dueDate: string; balanceCents: number; payableCents: number; overdue: boolean; linked: boolean; methodIds?: string[] };
@@ -59,7 +59,8 @@ export default function PayLinkPage({ params }: { params: Promise<{ token: strin
   return (
     <PortalFrame company={data.company} right={<Link href={`/portal?c=${data.company.id}`} className="pt-link">My invoices</Link>}>
       {hadAccount.current && (
-        <div className="pt-card pt-account" aria-label="Your account">
+        // The invoice layout's phone look (its Mobile view) covers this box too: its amount and its Pay button.
+        <div className="pt-card pt-account" aria-label="Your account" style={invoiceLook(invoiceWords(data.invoice, phone)?.look)}>
           <div className="pt-summary">
             <div>
               <div className="pt-label">Total amount due</div>

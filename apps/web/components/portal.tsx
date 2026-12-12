@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { loadStripe, type PaymentIntentResult, type Stripe, type StripeElements } from "@stripe/stripe-js";
-import { formatMoney, type InvoicePageWords } from "@crewdesk/shared";
+import { PHONE_TEXT_SCALE, contrastText, formatMoney, type InvoicePageWords, type PhoneTextSize } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
 import { usePhoneScreen } from "@/lib/hooks";
 import { cardFormLook } from "@/lib/theme";
@@ -35,6 +35,21 @@ export type PortalInvoice = {
 };
 /** The invoice page's words for this screen: on a phone, the layout's Mobile view's own where it set any. */
 export const invoiceWords = (inv: Pick<PortalInvoice, "words" | "wordsPhone">, phone: boolean) => (phone && inv.wordsPhone ? inv.wordsPhone : inv.words);
+/**
+ * The invoice page's own colours and text size (a phone's, from the layout's Mobile view), over the portal's: the
+ * amount, the pay button (its words black or white, whichever reads), the words and the cards. Blank keeps the portal's.
+ */
+export function invoiceLook(look: InvoicePageWords["look"] | undefined): CSSProperties | undefined {
+  if (!look) return undefined;
+  const css: Record<string, string | number> = {};
+  if (look.amount) css["--pt-dark"] = look.amount;
+  if (look.button) { css["--pt-lime"] = look.button; css["--pt-lime-d"] = look.button; css["--pt-btn-ink"] = contrastText(look.button); }
+  if (look.text) { css["--text"] = look.text; css.color = look.text; }
+  if (look.card) css["--surface"] = look.card;
+  const scale = PHONE_TEXT_SCALE[look.size as PhoneTextSize];
+  if (scale && scale !== 1) css.zoom = scale;
+  return Object.keys(css).length ? (css as CSSProperties) : undefined;
+}
 
 export const longDate = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const METHOD: Record<string, string> = { card: "Card", ach: "Bank account", cash: "Cash", check: "Check", other: "Payment" };
@@ -90,7 +105,7 @@ export function InvoiceView({ inv, pdfHref, pay, phone: forPhone }: { inv: Porta
   const subtotal = tot("subtotal", "Subtotal"), discount = tot("discount", "Discount"), tax = tot("tax", ""), total = tot("total", "Total");
   const credit = tot("credit", "Credit"), paid = tot("paid", "Paid"), due = tot("due", "Balance");
   return (
-    <div className="pt-invoice">
+    <div className="pt-invoice" style={invoiceLook(w?.look)}>
       <div className="pt-card pt-summary" data-phone-part="summary">
         <div>
           <div className="pt-label">{w?.title ?? "Invoice"} {inv.number}</div>

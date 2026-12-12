@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  COLUMN_KEYS, DEFAULT_INVOICE_LAYOUT, DETAIL_KEYS, INVOICE_LAYOUT_TAGS, LAYOUT_INK, MAX_TEXT_BLOCKS, PHONE_PAGE_FIELDS, TOTAL_KEYS,
+  COLUMN_KEYS, DEFAULT_INVOICE_LAYOUT, DETAIL_KEYS, INVOICE_LAYOUT_TAGS, LAYOUT_INK, MAX_TEXT_BLOCKS, PHONE_PAGE_FIELDS, PHONE_TEXT_SCALE, PHONE_TEXT_SIZES, TOTAL_KEYS,
   cleanInvoiceLayout, invoicePageWords, invoicePhoneWords, pageWordAt, invoiceLayoutSchema, labelValueLines, layoutFieldIds, layoutTags, newTextBlock, resolveInvoiceLayout, sameLayout, stubPlan, termsLines,
   totalHideable, unknownLayoutTags, wrapToWidth,
 } from "../src/invoiceLayout";
@@ -257,5 +257,16 @@ describe("the online invoice page on a phone (the layout editor's Mobile view)",
       expect(typeof v, f.key).toBe(f.kind === "flag" ? "boolean" : "string");
     }
     expect(PHONE_PAGE_FIELDS.filter((f) => f.key.startsWith("totals.")).length).toBe(TOTAL_KEYS.length * 2);
+  });
+});
+
+describe("the online invoice page's own colors and text size on a phone", () => {
+  it("keeps only real colors and sizes; a computer always has the portal's own", () => {
+    const l = cleanInvoiceLayout({ m: { "look.amount": " #AA3300 ", "look.button": "red", "look.text": "#12345", "look.card": "#ffffff", "look.size": "larger", "look.font": "Comic" } });
+    expect(l.m).toEqual({ "look.amount": "#aa3300", "look.card": "#ffffff", "look.size": "larger" });
+    expect(cleanInvoiceLayout({ m: { "look.size": "huge" } }).m).toBeUndefined();
+    expect(invoicePageWords(l).look).toEqual({ amount: "", button: "", text: "", card: "", size: "normal" });
+    expect(invoicePhoneWords(l)!.look).toEqual({ amount: "#aa3300", button: "", text: "", card: "#ffffff", size: "larger" });
+    expect(PHONE_TEXT_SIZES.map((s) => PHONE_TEXT_SCALE[s])).toEqual([0.9, 1, 1.12, 1.25]);
   });
 });

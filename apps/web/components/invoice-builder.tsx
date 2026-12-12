@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import {
   BALANCE_PLACES, BALANCE_PLACE_LABELS, COLUMN_LOCKED, CUSTOM_FIELD_TARGET_LABELS, DEFAULT_INVOICE_LAYOUT, DETAIL_HELP, DETAIL_VALUE_WIDTH, INVOICE_LAYOUT_TAGS, LAYOUT_FONTS, LAYOUT_FONT_LABELS, LAYOUT_INK, LAYOUT_SIZES, LAYOUT_SIZE_LABELS,
   LAYOUT_SIZE_SCALE, LOGO_BOX, LOGO_PLACES, LOGO_PLACE_LABELS, MAX_DETAILS, MAX_TEXT_BLOCKS, NOTE_PLACES, NOTE_PLACE_LABELS, PAGE_FOOTER_LINES, PAGE_FOOTER_PAGES, PAGE_FOOTER_GAP, PAGE_FOOTER_QR, PAGE_FOOTER_PAGE_LABELS, SECTION_NAMES,
-  STUB_INCHES, TABLE_HEADS, TABLE_HEAD_LABELS, TEXT_ALIGNS, TOTAL_KEYS, TOTAL_NAMES, cleanInvoiceLayout, fillTags, formatMoney, formatTaxRate, invoicePageWords, invoicePhoneWords, isFieldKey, layoutTerms, newTextBlock, pageWordAt, sameLayout,
+  PHONE_TEXT_SIZES, PHONE_TEXT_SIZE_LABELS, STUB_INCHES, TABLE_HEADS, TABLE_HEAD_LABELS, TEXT_ALIGNS, TOTAL_KEYS, TOTAL_NAMES, cleanInvoiceLayout, fillTags, formatMoney, formatTaxRate, invoicePageWords, invoicePhoneWords, isFieldKey, layoutTerms, newTextBlock, pageWordAt, sameLayout,
   stubPlan, termsLines, totalHideable, wrapToWidth, unknownLayoutTags, type CustomFieldTarget, type InvoiceLayout, type InvoicePageWords, type LayoutTextBlock,
 } from "@crewdesk/shared";
 import { API_URL, api, apiBlob, fmtDateTime } from "@/lib/api";
@@ -62,8 +62,9 @@ const TEXT_ICON = "M5 5h14M12 5v15M9 20h6";
 
 /* ───────────── The Mobile view: the invoice page online, on a phone ───────────── */
 
-type PhonePart = "summary" | "facts" | "lines" | "totals" | "notes" | "buttons";
+type PhonePart = "look" | "summary" | "facts" | "lines" | "totals" | "notes" | "buttons";
 const PHONE_PARTS: { key: PhonePart; label: string; help: string }[] = [
+  { key: "look", label: "Colors and Text Size", help: "The amount's color, the pay button's color, the words and the cards, and how big everything is. Left alone, phones get the portal's own colors and size, as computers do." },
   { key: "summary", label: "Amount and Title", help: "The title above the amount due, and what shows under the amount once the invoice is paid or cancelled." },
   { key: "facts", label: "Details", help: "The customer, the service address, the date and the PO number." },
   { key: "lines", label: "Lines", help: "The headings over the lines." },
@@ -72,7 +73,9 @@ const PHONE_PARTS: { key: PhonePart; label: string; help: string }[] = [
   { key: "buttons", label: "Buttons", help: "The pay button and the Download PDF button." },
 ];
 /** Which of the online page's words each part of it holds (see PHONE_PAGE_FIELDS). */
-const inPhonePart = (part: PhonePart, key: string) => (part === "totals" ? key.startsWith("totals.") : ({
+/** The portal's own colours, which a phone has until the Mobile view gives it others (globals.css, .pt-page). */
+const PORTAL_LOOK: Record<string, string> = { "look.amount": "#3a3a3a", "look.button": "#99c93b", "look.text": "#3a3a3a", "look.card": "#ffffff" };
+const inPhonePart = (part: PhonePart, key: string) => (part === "totals" ? key.startsWith("totals.") : part === "look" ? key.startsWith("look.") : ({
   summary: ["title", "paidNote", "voidNote"], facts: ["customer", "customerNumber", "date", "po", "service.show", "service.label"], lines: ["description", "amount"],
   notes: ["notes.show", "notes.label", "notes.align"], buttons: ["pay", "pdf.show", "pdf.label"],
 } as Record<string, string[]>)[part]?.includes(key) ?? false);
@@ -763,8 +766,22 @@ export function InvoiceBuilder() {
   const phoneWord = (key: string, label: string, max: number, hint?: ReactNode, placeholder?: string) =>
     phoneMark([key], <Words label={label} max={max} value={String(pageWordAt(phoneWords, key) ?? "")} placeholder={placeholder} hint={hint} onChange={(v) => setPhone(key, v, false)} />, key);
   const phoneFlag = (key: string, label: string) => phoneMark([key], <Toggle label={label} checked={pageWordAt(phoneWords, key) === true} onChange={(v) => setPhone(key, v)} />, key);
+  const phoneColor = (key: string, label: string) => phoneMark([key], (
+    <div className="eb-field"><span>{label}</span><ColorInput label={label} solid value={String(pageWordAt(phoneWords, key) || PORTAL_LOOK[key])} onChange={(v) => { if (/^#[0-9a-f]{6}$/i.test(v)) setPhone(key, v.toLowerCase()); }} /></div>
+  ), key);
   const phoneProperties = (p: PhonePart): ReactNode => {
     switch (p) {
+      case "look": return <>
+        <Section>COLORS</Section>
+        {phoneColor("look.amount", "Amount due")}
+        {phoneColor("look.button", "Pay button")}
+        <Note>The button&apos;s words turn black or white, whichever reads on it.</Note>
+        {phoneColor("look.text", "Words")}
+        {phoneColor("look.card", "Cards")}
+        <Section>TEXT SIZE</Section>
+        {phoneMark(["look.size"], <Pick label="Text size" value={(phoneWords.look.size || "normal") as (typeof PHONE_TEXT_SIZES)[number]} options={PHONE_TEXT_SIZES} labels={PHONE_TEXT_SIZE_LABELS} onChange={(v) => setPhone("look.size", v)} />, "look.size")}
+        <Note>Everything on the invoice grows or shrinks with it: the amount, the lines and the buttons.</Note>
+      </>;
       case "summary": return <>
         {phoneWord("title", "Title", 30, `Above the amount: "${phoneWords.title} 1001".`)}
         {phoneWord("paidNote", "Once it's paid", 80, undefined, "Paid in full. Thank you!")}
@@ -1122,7 +1139,7 @@ export function InvoiceBuilder() {
                 </>
               ) : (
                 <div className="eb-rows ib-order">
-                  <p className="eb-note"><strong>Mobile view.</strong> This is the invoice page customers open from an invoice&apos;s link or the portal, as a phone shows it. Click a part of it to change its words and what shows, for phones only: a change is marked <strong>Phones only</strong>, with <strong>Use the computer&apos;s</strong> to put it back. Computers keep the page as the layout has it, and the PDF and printed invoices don&apos;t change.</p>
+                  <p className="eb-note"><strong>Mobile view.</strong> This is the invoice page customers open from an invoice&apos;s link or the portal, as a phone shows it. Click a part of it to change its words and what shows, or the page around it for its colors and text size, for phones only: a change is marked <strong>Phones only</strong>, with <strong>Use the computer&apos;s</strong> to put it back. Computers keep the page as the layout has it, and the PDF and printed invoices don&apos;t change.</p>
                   {phoneCount > 0 && <p className="eb-note">{phoneCount} setting{phoneCount === 1 ? " is" : "s are"} for phones only. <button type="button" className="eb-plain" onClick={() => apply({ ...l, m: undefined })}>Use the computer&apos;s for all</button></p>}
                   {PHONE_PARTS.map((x) => {
                     const mine = Object.keys(own).filter((k) => inPhonePart(x.key, k)).length;
@@ -1195,7 +1212,7 @@ export function InvoiceBuilder() {
                   const part = (e.target as HTMLElement).closest("[data-phone-part]")?.getAttribute("data-phone-part") as PhonePart | null;
                   setSel(null); setPhonePart(part ?? null); setTab("content");
                 }}>
-                  <div className="pt-page ib-phone-page"><main className="pt-main">
+                  <div className="pt-page ib-phone-page"><main className="pt-main" data-phone-part="look">
                     <InvoiceView phone inv={online} pdfHref="#"
                       pay={online.balanceCents > 0 ? <div className="pt-card pt-pay" data-phone-part="buttons"><button type="button" className="pt-btn primary big">{phoneWords.pay || "Pay"} {formatMoney(online.balanceCents)}</button></div> : null} />
                   </main></div>

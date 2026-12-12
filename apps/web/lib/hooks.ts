@@ -50,14 +50,16 @@ export function useAction() {
 
 /**
  * Opens a page's add form when it's reached from the top bar's "+ New" menu (`?new=1`), then tidies
- * the address. Also works when already on the page (the menu fires "crewdesk:new").
+ * the address. Also works when already on the page (the menu fires "crewdesk:new"). `kinds`: other
+ * forms the page opens the same way (`?new=lead`), handed to `open`.
  */
-export function useNewForm(open: () => void) {
+export function useNewForm(open: (kind: string) => void, kinds: string[] = []) {
   useEffect(() => {
     const check = () => {
       const url = new URL(window.location.href);
-      if (url.searchParams.get("new") !== "1") return;
-      open();
+      const kind = url.searchParams.get("new") ?? "";
+      if (kind !== "1" && !kinds.includes(kind)) return;
+      open(kind);
       url.searchParams.delete("new");
       window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
     };

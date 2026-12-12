@@ -1358,7 +1358,7 @@ a.pt-row:hover { background: var(--bg); }
 /* Buttons: the website's lime with dark words for the one that matters; a finger's height for all of them. */
 .pt-page .pt-btn { border-radius: 5px; min-height: 44px; }
 .pt-page .pt-btn.small { min-height: 34px; padding: 4px 12px; }
-.pt-page .pt-btn.primary { background: var(--pt-lime); border-color: var(--pt-lime); color: #111111; font-weight: 700; }
+.pt-page .pt-btn.primary { background: var(--pt-lime); border-color: var(--pt-lime); color: var(--pt-btn-ink, #111111); font-weight: 700; }
 .pt-page .pt-btn.primary:hover:not(:disabled) { background: var(--pt-lime-d); border-color: var(--pt-lime-d); }
 .pt-page .pt-btn:focus-visible, .pt-page .pt-nav a:focus-visible, .pt-page .pt-link:focus-visible, .pt-page a.pt-row:focus-visible { outline: 3px solid var(--pt-accent); outline-offset: 2px; }
 .pt-page .pt-field input, .pt-page .pt-field select { border-radius: 5px; border-color: #9a9a9a; min-height: 46px; }

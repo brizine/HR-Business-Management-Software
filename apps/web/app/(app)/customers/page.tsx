@@ -174,7 +174,8 @@ function Customers() {
   });
 
   const [adding, setAdding] = useState<null | "active" | "lead">(null);
-  useNewForm(() => setAdding("active"));
+  // The top bar's + New → Customer or Lead.
+  useNewForm((kind) => setAdding(kind === "lead" ? "lead" : "active"), ["lead"]);
   const total = list.data?.total ?? 0;
   const from = total ? (page - 1) * size + 1 : 0;
   const to = Math.min(page * size, total);

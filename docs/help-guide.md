@@ -37,7 +37,8 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   the middle (click it or press **Ctrl+K**, **⌘K** on a Mac); the **phone**, **Text** and **email** icons;
   **Clocked out** / **Clocked in** (click to clock
   in or out after a quick "are you sure?"; it shows how long you've been on and follows your company's location
-  rules like the Time Clock page); **To-dos**; the **Notifications** bell; **+ New**; and your initials.
+  rules like the Time Clock page); **To-dos**; the **Notifications** bell; **+ New** (start anything new: under
+  **Customer** it has **Customer**, **Lead** and **Property**, each opening its form); and your initials.
 - **Weather** (left of Search, for everyone): the icon shows this hour's weather and temperature at your business
   address. Click it for the **National Weather Service's forecast**: any warnings or advisories in effect (red or
   amber, at the top), this hour's wind, chance of rain and humidity, the next twelve hours (temperature, wind
@@ -1712,10 +1713,14 @@ the left.
 - **Mobile view:** most customers open an invoice's link on a phone. **Mobile** shows that page in a phone-sized frame
   with the invoice on screen. Click a part of it (the amount and title, the details, the lines, the totals, the notes
   or the buttons) to change its words and what shows, for phones only: a shorter title, "Due" for "Amount due", no
-  Download PDF button, the notes centered. A change is marked **Phones only**, with **Use the computer's** to put it
+  Download PDF button, the notes centered. Click the page around them (or **Colors and Text Size** in the list) for
+  the phone's own colors (the amount due, the pay button, whose words turn black or white to stay readable, the words
+  and the cards) and its **Text size** (Small to Extra large: everything on the invoice grows or shrinks with it).
+  Left alone, phones get the portal's own colors and size, as computers do. A change is marked **Phones only**, with **Use the computer's** to put it
   back (**Use the computer's for all** puts every one back). Computers keep the page as the rest of the layout has
   it, and the PDF and printed invoices never change. It's part of the same layout: kept in the draft and reaching
-  customers when you **Publish**. A customer whose screen is 620 pixels wide or less sees the phone words.
+  customers when you **Publish**. A customer whose screen is 620 pixels wide or less sees the phone words, colors
+  and size.
 - **Draft, then Publish:** nothing reaches an invoice until you click **Publish**. Until then your work is kept as a
   draft (it's saved as you go, so you can leave and come back). **Discard changes** goes back to what invoices print
   in now. **Start from** opens Crewdesk's own layout (keeping your footer and payable-to name) or any layout you've

@@ -290,11 +290,11 @@ describe("invoice layout", () => {
   });
   it("the Mobile view's own words reach the invoice page on a phone only; the computer's page and the PDF keep theirs", async () => {
     const base = (await state()).published as InvoiceLayout;
-    const m = { title: "Bill", "pdf.show": false, "totals.total.label": "All in", "notes.align": "center", pay: "Pay now", hideOn: "mobile", junk: "x" };
+    const m = { title: "Bill", "pdf.show": false, "totals.total.label": "All in", "notes.align": "center", pay: "Pay now", "look.button": "#1F4E8C", "look.size": "large", hideOn: "mobile", junk: "x" };
     // Kept with the draft, cleaned (only the page's own words), and published with the layout.
     const draft = await call("PUT", "/invoice-layout/draft", "owner", { layout: { ...base, m } });
     expect(draft.status, JSON.stringify(draft.body)).toBe(200);
-    expect(draft.body.draft.m).toEqual({ title: "Bill", "pdf.show": false, "totals.total.label": "All in", "notes.align": "center", pay: "Pay now" });
+    expect(draft.body.draft.m).toEqual({ title: "Bill", "pdf.show": false, "totals.total.label": "All in", "notes.align": "center", pay: "Pay now", "look.button": "#1f4e8c", "look.size": "large" });
     const done = await call("POST", "/invoice-layout/publish", "owner", { layout: { ...base, m } });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
     // The PDF prints as before: the phone's words are the online page's only.
@@ -308,6 +308,9 @@ describe("invoice layout", () => {
     expect(page.words.totals.total.label).toBe("Total");
     expect(page.wordsPhone).toMatchObject({ title: "Bill", pdf: { show: false }, pay: "Pay now", notes: { align: "center" } });
     expect(page.wordsPhone.totals.total).toEqual({ show: true, label: "All in" });
+    // Its own colors and text size are the phone's alone; a computer keeps the portal's look.
+    expect(page.wordsPhone.look).toEqual({ amount: "", button: "#1f4e8c", text: "", card: "", size: "large" });
+    expect(page.words.look).toEqual({ amount: "", button: "", text: "", card: "", size: "normal" });
     // Without phone words, a phone is sent none (it shows the computer's).
     await call("POST", "/invoice-layout/publish", "owner", { layout: base });
     expect((await app.inject({ method: "GET", url: `/pay/${token}` })).json().invoice.wordsPhone).toBeNull();

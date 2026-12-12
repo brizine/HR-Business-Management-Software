@@ -176,6 +176,7 @@ export const NEW_MENU: { group: string; items: NewItem[] }[] = [
     group: "Customer",
     items: [
       { label: "Customer", href: "/customers?new=1", icon: "user", min: "manager", area: "customers" },
+      { label: "Lead", href: "/customers?new=lead", icon: "user", min: "manager", area: "customers" },
       { label: "Property", href: "/properties?new=1", icon: "property", min: "manager", area: "customers" },
     ],
   },

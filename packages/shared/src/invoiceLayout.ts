@@ -124,7 +124,12 @@ const para = (max: number) => z.string().max(50_000).transform((v) => v.replace(
  * What the layout editor's Mobile view can change for phones only: the words and switches of the invoice page
  * customers open from a link or the portal, by where they sit in `invoicePageWords`. The PDF never uses them.
  */
-export const PHONE_PAGE_FIELDS: readonly { key: string; kind: "word" | "flag" | "align"; max?: number }[] = [
+/** The invoice page's text size on a phone: how much everything on it grows or shrinks. */
+export const PHONE_TEXT_SIZES = ["small", "normal", "large", "larger"] as const;
+export type PhoneTextSize = (typeof PHONE_TEXT_SIZES)[number];
+export const PHONE_TEXT_SIZE_LABELS: Record<PhoneTextSize, string> = { small: "Small", normal: "Normal", large: "Large", larger: "Extra large" };
+export const PHONE_TEXT_SCALE: Record<PhoneTextSize, number> = { small: 0.9, normal: 1, large: 1.12, larger: 1.25 };
+export const PHONE_PAGE_FIELDS: readonly { key: string; kind: "word" | "flag" | "align" | "color" | "size"; max?: number }[] = [
   { key: "title", kind: "word", max: 30 }, { key: "paidNote", kind: "word", max: 80 }, { key: "voidNote", kind: "word", max: 80 },
   { key: "customer", kind: "word", max: 40 }, { key: "customerNumber", kind: "word", max: 40 }, { key: "date", kind: "word", max: 40 }, { key: "po", kind: "word", max: 40 },
   { key: "service.show", kind: "flag" }, { key: "service.label", kind: "word", max: 40 },
@@ -132,6 +137,8 @@ export const PHONE_PAGE_FIELDS: readonly { key: string; kind: "word" | "flag" | 
   ...TOTAL_KEYS.flatMap((k) => [{ key: `totals.${k}.show`, kind: "flag" as const }, { key: `totals.${k}.label`, kind: "word" as const, max: 40 }]),
   { key: "notes.show", kind: "flag" }, { key: "notes.label", kind: "word", max: 40 }, { key: "notes.align", kind: "align" },
   { key: "pdf.show", kind: "flag" }, { key: "pdf.label", kind: "word", max: 40 }, { key: "pay", kind: "word", max: 30 },
+  // The look: blank on a computer (the portal's own colours and size).
+  { key: "look.amount", kind: "color" }, { key: "look.button", kind: "color" }, { key: "look.text", kind: "color" }, { key: "look.card", kind: "color" }, { key: "look.size", kind: "size" },
 ];
 export type PhonePageWords = Record<string, string | boolean>;
 /** Words that may be left blank on a phone: no notes heading, or the tax's own name. Any other blank word is the computer's. */
@@ -144,6 +151,8 @@ function cleanPhoneWords(v: unknown): PhonePageWords | undefined {
     const x = (v as Record<string, unknown>)[f.key];
     if (f.kind === "flag" && typeof x === "boolean") out[f.key] = x;
     else if (f.kind === "align" && (TEXT_ALIGNS as readonly unknown[]).includes(x)) out[f.key] = x as string;
+    else if (f.kind === "color" && typeof x === "string" && /^#[0-9a-f]{6}$/i.test(x.trim())) out[f.key] = x.trim().toLowerCase();
+    else if (f.kind === "size" && (PHONE_TEXT_SIZES as readonly unknown[]).includes(x)) out[f.key] = x as string;
     else if (f.kind === "word" && typeof x === "string") {
       const w = x.replace(/\s+/g, " ").trim().slice(0, f.max);
       if (w || PHONE_BLANK_OK.has(f.key)) out[f.key] = w;
@@ -393,6 +402,8 @@ export function invoicePageWords(l: InvoiceLayout) {
     pay: l.web.payLabel || "Pay",
     paidNote: l.web.paidNote || "Paid in full. Thank you!",
     voidNote: l.web.voidNote || "This invoice was cancelled.",
+    /** Colours and text size of its own: only a phone's can have them (the Mobile view); blank is the portal's own. */
+    look: { amount: "", button: "", text: "", card: "", size: "normal" as string },
   };
 }
 export type InvoicePageWords = ReturnType<typeof invoicePageWords>;
