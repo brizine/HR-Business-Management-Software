@@ -2666,6 +2666,23 @@ select.eb-rows-pick { height: 34px; width: 100%; }
 .eb-savedname { flex: 1; min-width: 0; display: grid; text-align: left; border: 0; background: transparent; padding: 6px 12px; cursor: pointer; color: #333; font-size: 13px; }
 .eb-savedname small { color: #8a8a8a; font-size: 11px; }
 .eb-note { margin: 0; font-size: 12px; color: #8a8a8a; line-height: 1.5; }
+.eb-panel-note { padding: 6px 16px 10px; }
+/* The estimate's buttons, step by step: a flow chart of the screens a customer goes through. */
+.ef-flow { padding: 0 0 8px; border-bottom: 1px solid #e6e6e6; margin-bottom: 4px; }
+.ef-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 16px; }
+.ef-branch { padding-left: 22px; }
+.ef-loose { padding-top: 8px; }
+.ef-step { display: inline-flex; align-items: center; gap: 4px; }
+.ef-arrow { color: #9aa0a6; font-size: 13px; }
+.ef-node { border: 1px solid #c9ced6; background: #fff; color: #333; border-radius: 14px; padding: 3px 10px; font-size: 12px; cursor: pointer; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ef-node:hover { border-color: #1f6feb; color: #1f6feb; }
+.ef-node.on { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+.ef-next { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-top: 6px; }
+.ef-next small { color: #8a8a8a; }
+/* The invoice layout editor: the page online, shown while a paid or cancelled message is typed. */
+.ib-peek { max-width: 720px; margin: 24px auto; }
+.ib-peek .eb-phone-banner { position: static; margin-bottom: 10px; }
+.ib-peek-page { min-height: 0; border-radius: 10px; padding: 16px 0; }
 input.eb-text { height: 32px; border: 1px solid #ccc; border-radius: 3px; background: #fff; color: #333; font-size: 13px; padding: 0 8px; width: 100%; box-sizing: border-box; }
 .eb-plain { background: #fff; border: 1px solid #1c2330; border-radius: 3px; padding: 7px 13px; font-size: 13px; cursor: pointer; color: #333; }
 .eb-row-wrap.tied { cursor: pointer; }

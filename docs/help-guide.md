@@ -1778,6 +1778,10 @@ the left.
   heading and alignment). On the **Settings** tab, under **The Invoice Page Online**, switch off or rename its
   **Download PDF** button, change the **Pay button**'s word ("Pay $120.00"), and the line under the amount once it's
   paid ("Paid in full. Thank you!") or if it's cancelled.
+- **Seeing what you're changing:** while you type in a box whose words only show at certain times, the page shows
+  them there: **Once it's paid** and **If it's cancelled** show the invoice page online, paid or cancelled, with your
+  line under the amount (on the Mobile view, the phone's page does the same), and **On a copy** shows the title as on
+  a copy ("INVOICE (COPY)"). Click away and the page goes back.
 - **Mobile view:** most customers open an invoice's link on a phone. **Mobile** shows that page in a phone-sized frame
   with the invoice on screen. Click a part of it (the amount and title, the details, the lines, the totals, the notes
   or the buttons) to change its words and what shows, for phones only: a shorter title, "Due" for "Amount due", no
@@ -2174,8 +2178,16 @@ one, estimates use Crewdesk's standard look.
   color**; **Totals** has a **Text color** and a **Total's color** (the Total and If you prepay lines); the offer box,
   Notes, Terms, the buttons, headings, rows, columns and the page have theirs. Blank keeps the page's own. Set on
   Desktop, they show on the page and the PDF; set on **Mobile**, they're for phones only (the PDF keeps Desktop's).
-- **Changing any words:** every estimate block has its fixed words in boxes under **Wording** (Accept Buttons also
-  has **After a Button Is Pressed** and **On the PDF**): the header's "Estimate 1001 for …" line and the PDF's
+- **The buttons, step by step:** click the **Accept Buttons** block and the panel shows a flow chart of the steps a
+  customer goes through: **Buttons**, then each button's box and what follows it (**Accept** → **Accepted** → **Card
+  on file** → **Card saved**; **Ask for changes** → **Sent**; **Decline** → **Declined**; or **Pre Pay** and **Pay As We
+  Go** on an offer), and **Expired**. Click a step and the page shows that screen, and the panel holds only that step's
+  words, nothing else from the page. Under them, **Next: …** opens the step after it (and **←** the one before), so
+  you can follow a button all the way through. Clicking words on the page opens the step they're on, including the
+  lines under the header once it's answered. Words on more than one box (**Back**, **Your name**, the note box) say
+  so: changing them changes every box.
+- **Changing any words:** every estimate block has its fixed words in boxes under **Wording** (the Accept Buttons'
+  boxes and the lines once it's answered are in its steps, above; **On the PDF** stays with the buttons): the header's "Estimate 1001 for …" line and the PDF's
   "ESTIMATE", "Prepared for" and number labels; the offer box's "Prepay now" and "Pay as we go"; the Program and
   Add-ons' "for the season", "per application", "Recommended", "optional" and the PDF's column headings; the totals'
   "Subtotal", "Total", "Prepay discount", "If you prepay", "Prepaid"; and the Accept steps' headings, boxes, Back and
@@ -2186,7 +2198,7 @@ one, estimates use Crewdesk's standard look.
     line under the header reads "Your message: … We'll be in touch soon." instead of "You asked for changes: … We'll
     send an updated estimate.". **Accept** and **Decline** head their boxes the same way. Words you type yourself
     (under **After a Button Is Pressed** and **Once It's Answered**) still win.
-  - **Once it's answered** (Estimate Header): the words after "Accepted by … on …" (and on offers after "Prepaid $… on
+  - **Once it's answered** (the Accept Buttons' steps, though they show under the header): the words after "Accepted by … on …" (and on offers after "Prepaid $… on
     …" and "Accepted … on …:"), the message when it's declined, the words before and after their message once they've
     asked for changes ("You asked for changes: …", or "Your message: …" once the button is renamed), when it has expired,
     and after "This offer ended on …", and **while a card is needed** (the line in place of the thanks until a card or
@@ -2254,7 +2266,10 @@ one, estimates use Crewdesk's standard look.
   **Pre Pay** and **Pay As We Go** on an offer), **Once it's accepted**, **The card on file step**, **Once the card is
   saved**, **Once they've sent** their changes, **Once it's declined** and **Once it has expired**. Pick one, then click
   any words on it to change them, the same as on the first screen. (Clicking a button on the page opens its words; use
-  **Screen** to see what the button opens.) Nothing changes for customers until you **Save Layout**.
+  **Screen** or the Accept Buttons' steps to see what the button opens.) Whatever you're changing, the page shows the
+  screen it's on. Nothing changes for customers until you **Save Layout**.
+- **What customers type stays in its own box:** words typed in **Ask for changes** don't carry over if they go back
+  and press **Decline** (or into Accept's note), and the other way round.
 - **Saved rows** (a header, a footer) are shared with your email templates: drop one in from the Rows tab, and a
   change to it in Templates shows on estimates too. **My header** adds your logo on your email color.
 - **On the PDF:** the same blocks, colors, pictures and columns. A video, clickable social links and anything that

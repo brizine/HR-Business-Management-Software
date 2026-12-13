@@ -128,10 +128,12 @@ function Toggle({ label, checked, onChange, disabled, title }: { label: ReactNod
 function Pick<T extends string>({ label, value, options, labels, onChange }: { label: string; value: T; options: readonly T[]; labels: Record<T, string>; onChange: (v: T) => void }) {
   return <div className="eb-field"><span>{label}</span><select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)}>{options.map((o) => <option key={o} value={o}>{labels[o]}</option>)}</select></div>;
 }
-function Words({ label, value, onChange, max, placeholder, hint }: { label: string; value: string; onChange: (v: string) => void; max: number; placeholder?: string; hint?: ReactNode }) {
+/** `peek`: while the box is being typed in, the stage shows the invoice as those words are seen (paid, cancelled, a copy). */
+function Words({ label, value, onChange, max, placeholder, hint, peek }: { label: string; value: string; onChange: (v: string) => void; max: number; placeholder?: string; hint?: ReactNode; peek?: (on: boolean) => void }) {
   return (
     <div className="eb-field col">
-      <label className="eb-addon"><span>{label}</span><input type="text" aria-label={label} maxLength={max} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} /></label>
+      <label className="eb-addon"><span>{label}</span><input type="text" aria-label={label} maxLength={max} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)}
+        onFocus={peek ? () => peek(true) : undefined} onBlur={peek ? () => peek(false) : undefined} /></label>
       {hint && <small>{hint}</small>}
     </div>
   );
@@ -222,9 +224,11 @@ function PagePart({ id, sel, pick, label, locked, style, className, children }: 
 type Drop = number | null;
 type Drag = { kind: "move"; section: string } | { kind: "new" } | null;
 
-function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop, onDropAt, startMove, endDrag }: {
+function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop, onDropAt, startMove, endDrag, copy }: {
   l: InvoiceLayout; d: Data; scale: number; sel: Part | null; pick: (p: Part) => void; structure: boolean; logo: { w: number; h: number } | null;
   drop: Drop; setDrop: (d: Drop) => void; canDrop: () => boolean; onDropAt: (index: number) => void; startMove: (section: string) => (e: DragEvent) => void; endDrag: () => void;
+  /** The title as on a copy (while "On a copy" is being typed in). */
+  copy?: boolean;
 }) {
   const u = (pt: number) => pt * scale;
   const k = LAYOUT_SIZE_SCALE[l.page.size];
@@ -446,7 +450,7 @@ function Paper({ l, d, scale, sel, pick, structure, logo, drop, setDrop, canDrop
       {/* Top right: the title (and the logo, when it sits there). */}
       <PagePart id="top" {...P} label="Top of the Page" locked style={atRight(0.45 * IN, { textAlign: "right" })}>
         {showLogo && l.header.logo.place === "right" && <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: u(8) }}>{logoImg}</div>}
-        <div style={{ ...text(z(18), { bold: true, color: accent }), height: u(z(26)) }}>{l.header.title.trim() || "INVOICE"}</div>
+        <div style={{ ...text(z(18), { bold: true, color: accent }), height: u(z(26)) }}>{l.header.title.trim() || "INVOICE"}{copy ? ` (${l.header.copyWord.trim() || "COPY"})` : ""}</div>
       </PagePart>
       <PagePart id="details" {...P} label="Details" style={atRight(fy)}>
         {details.map((x) => (
@@ -556,6 +560,10 @@ export function InvoiceBuilder() {
   const [tab, setTab] = useState<"content" | "order" | "settings">("content");
   const [sel, setSel] = useState<Part | null>(null);
   const [mode, setMode] = useState<"page" | "mobile" | "pdf">("page");
+  // While a box whose words only show in one state is typed in, the stage shows that state: a copy's title, or the
+  // invoice page online once it's paid or if it's cancelled.
+  const [peek, setPeek] = useState<null | "copy" | "paid" | "void">(null);
+  const peekOn = (state: "copy" | "paid" | "void") => (on: boolean) => setPeek(on ? state : null);
   /** The part of the online page picked on the Mobile view. */
   const [phonePart, setPhonePart] = useState<PhonePart | null>(null);
   const [structure, setStructure] = useState(false);
@@ -764,7 +772,8 @@ export function InvoiceBuilder() {
     ) : <div key={key}>{el}</div>;
   };
   const phoneWord = (key: string, label: string, max: number, hint?: ReactNode, placeholder?: string) =>
-    phoneMark([key], <Words label={label} max={max} value={String(pageWordAt(phoneWords, key) ?? "")} placeholder={placeholder} hint={hint} onChange={(v) => setPhone(key, v, false)} />, key);
+    phoneMark([key], <Words label={label} max={max} value={String(pageWordAt(phoneWords, key) ?? "")} placeholder={placeholder} hint={hint} onChange={(v) => setPhone(key, v, false)}
+      peek={key === "paidNote" ? peekOn("paid") : key === "voidNote" ? peekOn("void") : undefined} />, key);
   const phoneFlag = (key: string, label: string) => phoneMark([key], <Toggle label={label} checked={pageWordAt(phoneWords, key) === true} onChange={(v) => setPhone(key, v)} />, key);
   const phoneColor = (key: string, label: string) => phoneMark([key], (
     <div className="eb-field"><span>{label}</span><ColorInput label={label} solid value={String(pageWordAt(phoneWords, key) || PORTAL_LOOK[key])} onChange={(v) => { if (/^#[0-9a-f]{6}$/i.test(v)) setPhone(key, v.toLowerCase()); }} /></div>
@@ -824,7 +833,10 @@ export function InvoiceBuilder() {
   };
   const phonePartInfo = phonePart ? PHONE_PARTS.find((x) => x.key === phonePart) : null;
   const phoneCount = Object.keys(own).length;
-  const online = data ? onlineInvoice(data, pageWords, phoneWords) : null;
+  const asIs = data ? onlineInvoice(data, pageWords, phoneWords) : null;
+  const online = asIs && (peek === "paid" || peek === "void")
+    ? { ...asIs, status: peek, ...(peek === "paid" ? { paidCents: asIs.totalCents, balanceCents: 0 } : {}) }
+    : asIs;
 
   const properties = (p: Part): ReactNode => {
     if (isText(p)) {
@@ -859,7 +871,7 @@ export function InvoiceBuilder() {
           ))}
           <Section>TITLE</Section>
           <Words label="Title" max={30} value={l.header.title} placeholder="INVOICE" onChange={(title) => typed({ ...l, header: { ...l.header, title } })} hint="The accent color (Settings) colors it." />
-          <Words label="On a copy" max={20} value={l.header.copyWord} placeholder="COPY" onChange={(copyWord) => typed({ ...l, header: { ...l.header, copyWord } })} hint={`After the title on a copy: "${l.header.title || "INVOICE"} (${l.header.copyWord || "COPY"})".`} />
+          <Words label="On a copy" max={20} value={l.header.copyWord} placeholder="COPY" peek={peekOn("copy")} onChange={(copyWord) => typed({ ...l, header: { ...l.header, copyWord } })} hint={`After the title on a copy: "${l.header.title || "INVOICE"} (${l.header.copyWord || "COPY"})".`} />
         </>
       );
       case "details": return (
@@ -1195,8 +1207,8 @@ export function InvoiceBuilder() {
                   <Toggle label="Download PDF button" checked={l.web.pdfButton} onChange={(pdfButton) => apply({ ...l, web: { ...l.web, pdfButton } })} />
                   {l.web.pdfButton && <Words label="Called" max={40} value={l.web.pdfLabel} onChange={(pdfLabel) => typed({ ...l, web: { ...l.web, pdfLabel } })} />}
                   <Words label="Pay button" max={30} value={l.web.payLabel} onChange={(payLabel) => typed({ ...l, web: { ...l.web, payLabel } })} hint={`Before the amount: "${l.web.payLabel || "Pay"} $120.00".`} />
-                  <Words label="Once it's paid" max={80} value={l.web.paidNote} placeholder="Paid in full. Thank you!" onChange={(paidNote) => typed({ ...l, web: { ...l.web, paidNote } })} />
-                  <Words label="If it's cancelled" max={80} value={l.web.voidNote} placeholder="This invoice was cancelled." onChange={(voidNote) => typed({ ...l, web: { ...l.web, voidNote } })} />
+                  <Words label="Once it's paid" max={80} value={l.web.paidNote} placeholder="Paid in full. Thank you!" peek={peekOn("paid")} onChange={(paidNote) => typed({ ...l, web: { ...l.web, paidNote } })} />
+                  <Words label="If it's cancelled" max={80} value={l.web.voidNote} placeholder="This invoice was cancelled." peek={peekOn("void")} onChange={(voidNote) => typed({ ...l, web: { ...l.web, voidNote } })} />
                 </>
               )}
             </div>
@@ -1227,7 +1239,12 @@ export function InvoiceBuilder() {
                 </div>
               </div>
             ) : dataError ? <ErrorBox error={dataError} /> : !data ? <p className="muted" style={{ paddingTop: 40 }}>Getting the invoice…</p> : (
-              <Paper l={l} d={data} scale={scale} sel={sel} pick={pick} structure={structure} logo={logo} drop={drop} setDrop={setDrop} canDrop={() => !!drag.current} onDropAt={onDropAt} startMove={startMove} endDrag={endDrag} />
+              (peek === "paid" || peek === "void") && online ? (
+                <div className="ib-peek" data-invoice-peek={peek}>
+                  <div className="eb-phone-banner">The invoice page online, {peek === "paid" ? "once it's paid" : "if it's cancelled"}: shown while you change these words.</div>
+                  <div className="pt-page ib-peek-page"><main className="pt-main"><InvoiceView inv={online} pdfHref="#" /></main></div>
+                </div>
+              ) : <Paper l={l} d={data} scale={scale} sel={sel} pick={pick} structure={structure} logo={logo} drop={drop} setDrop={setDrop} canDrop={() => !!drag.current} onDropAt={onDropAt} startMove={startMove} endDrag={endDrag} copy={peek === "copy"} />
             )}
             <div className="eb-history"><button type="button" title="Undo" aria-label="Undo" disabled={!past.current.length} onClick={(e) => { e.stopPropagation(); undo(); }}><Glyph d={ICON.undo} size={16} /></button><button type="button" title="Redo" aria-label="Redo" disabled={!future.current.length} onClick={(e) => { e.stopPropagation(); redo(); }}><Glyph d={ICON.redo} size={16} /></button></div>
           </div>

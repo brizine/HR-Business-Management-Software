@@ -10,7 +10,7 @@ import { useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import { EmailBuilder, type BuilderKit, type Field } from "@/components/email-builder";
 import { useFieldTags } from "@/components/custom-fields";
-import { SampleBlock, acceptBlockOf, previewScreens, sampleEstimateData, type PreviewScreen } from "@/components/estimate-doc";
+import { SampleBlock, acceptBlockOf, estimateFlow, previewScreens, sampleEstimateData, stepOfWord, type FlowStep, type PreviewScreen } from "@/components/estimate-doc";
 import type { PortalCompany } from "@/components/portal";
 
 export type SavedLayout = { id: string; name: string; design: EmailDesign; isDefault: boolean; isTextDefault: boolean; isOfferDefault: boolean; isOfferTextDefault: boolean; updatedAt: string; uses: number };
@@ -32,10 +32,13 @@ const PRICES: Field[] = [
 ];
 /** A block's fixed words, from the shared list: blank keeps the standard words, shown greyed in the box. */
 const WHERE = { page: "On the page only.", pdf: "On the PDF only.", both: "" } as const;
+/** The groups of words edited in the Accept Buttons' steps (each on the screen it shows on), not with their block. */
+const STEP_GROUPS = ["ONCE IT'S ANSWERED", "AFTER A BUTTON IS PRESSED", "CARD ON FILE STEP"];
 const words = (type: DocBlockType, title = "WORDING"): Field[] => {
   const out: Field[] = [];
   let group = "";
   for (const w of ESTIMATE_WORDS[type]) {
+    if (w.group && STEP_GROUPS.includes(w.group)) continue;
     const g = w.group ?? title;
     if (g !== group) { out.push({ t: "section", label: g }); group = g; }
     out.push({ t: "text", k: w.k, label: w.label, tags: true, placeholder: w.std, hint: WHERE[w.on] || undefined });
@@ -59,7 +62,10 @@ const FIELDS: Record<DocBlockType, Field[]> = {
     { t: "select", k: "amount", label: "Beside the title", options: [["total", "The total"], ["none", "Nothing"]] }, ALIGN,
     { t: "section", label: "TEXT" }, { t: "num", k: "titleSize", label: "Title size", min: 14, max: 48 }, { t: "color", k: "titleColor", label: "Title color" }, { t: "color", k: "color", label: "Text color" },
     { t: "color", k: "amountColor", label: "Total's color", hint: "The total beside the title." },
-    ...words("est_header"), ...PAD,
+    ...words("est_header"),
+    { t: "section", label: "ONCE IT'S ANSWERED" },
+    { t: "note", text: "The lines under the header once it's accepted, declined or sent back, or has run out, are changed in the Accept Buttons' steps, each on its own screen: click one of those lines on the page, or the Accept Buttons and pick the step." },
+    ...PAD,
   ],
   est_offer: [
     { t: "rich", k: "heading", label: "First line", single: true, placeholder: "Prepay by (the deadline) and save (the discount).", hint: "Blank: the standard line. Bold, colors and merge tags are on the toolbar while you type." },
@@ -96,6 +102,71 @@ const FIELDS: Record<DocBlockType, Field[]> = {
     ...words("est_accept"), ...PAD,
   ],
 };
+/* ───────────── The buttons' steps ───────────── */
+
+/** Words shown on more than one box: changing them changes every box. */
+const SHARED_WORDS: Record<string, string> = {
+  backText: "On every box a button opens.", nameLabel: "On every box that asks for a name.", noteLabel: "On every box that asks for a name.",
+  acceptText: "The Accept button on the page says this too.", declineText: "The Decline button on the page says this too.",
+  prepayText: "The Pre Pay button on the page says this too.", paygText: "The Pay As We Go button on the page says this too.",
+  cardPending: "In place of the thanks, until a card or bank account is on file.",
+};
+/** A word's box on a step: its label, what it says when left blank, and where else it shows. */
+function wordField(type: "est_accept" | "est_header", k: string, follow: Record<string, string>): Field {
+  const w = ESTIMATE_WORDS[type].find((x) => x.k === k);
+  const std = follow[k] ?? w?.std ?? "";
+  const label = k === "acceptText" ? "Accept button" : k === "declineText" ? "Decline button" : k === "prepayText" ? "Pre Pay heading and button" : k === "paygText" ? "Pay As We Go heading and button"
+    : w?.label ?? k;
+  const hint = SHARED_WORDS[k] ?? (k in follow && k !== "acceptText" ? "Blank: these words, which follow the button's own words once it's renamed." : undefined);
+  return { t: "text", k, label, tags: true, placeholder: std, hint };
+}
+/** The keys the buttons' own step holds (clicking one of these on the first screen stays there). */
+const BUTTON_KEYS = new Set(["acceptText", "prepayText", "paygText", "changesText", "declineText", "acceptSub", "paygSub", "note", "acceptOnline", "scanText", "acceptedBy", "signDate"]);
+
+/**
+ * The steps as a flow chart: the buttons, then each button's box and what follows it, in a line, and the screen once
+ * it has run out. The open step is marked; clicking another opens its screen and its words.
+ */
+function FlowNav({ flow, open, onOpen }: { flow: FlowStep[]; open: PreviewScreen; onOpen: (k: PreviewScreen) => void }) {
+  const byKey = new Map(flow.map((x) => [x.key, x]));
+  const chain = (k: PreviewScreen, seen = new Set<PreviewScreen>()): FlowStep[] => {
+    const x = byKey.get(k);
+    if (!x || seen.has(k)) return [];
+    seen.add(k);
+    return [x, ...(x.next[0] ? chain(x.next[0], seen) : [])];
+  };
+  const start = byKey.get("start")!;
+  const node = (x: FlowStep, i: number) => (
+    <button key={`${x.key}-${i}`} type="button" className={`ef-node${x.key === open ? " on" : ""}`} data-flow-step={x.key} aria-current={x.key === open ? "step" : undefined} title={x.label} onClick={() => onOpen(x.key)}>{x.short}</button>
+  );
+  const loose = flow.filter((x) => !x.from && x.key !== "start");
+  return (
+    <div className="ef-flow" data-estimate-flow>
+      <div className="eb-section">STEPS A CUSTOMER GOES THROUGH</div>
+      <div className="ef-row">{node(start, 0)}</div>
+      {start.next.map((k) => (
+        <div key={k} className="ef-row ef-branch">
+          <span className="ef-arrow" aria-hidden="true">↳</span>
+          {chain(k).map((x, i) => <span key={`${x.key}-${i}`} className="ef-step">{i > 0 && <span className="ef-arrow" aria-hidden="true">→</span>}{node(x, i)}</span>)}
+        </div>
+      ))}
+      {loose.map((x, i) => <div key={x.key} className="ef-row ef-loose">{node(x, i)}</div>)}
+    </div>
+  );
+}
+/** Under a step's words: the step before it and the steps it leads to. */
+function FlowNext({ flow, step, onOpen }: { flow: FlowStep[]; step: FlowStep; onOpen: (k: PreviewScreen) => void }) {
+  const label = (k: PreviewScreen) => flow.find((x) => x.key === k)?.label ?? k;
+  const next = step.next.filter((k) => flow.some((x) => x.key === k));
+  return (
+    <div className="ef-next">
+      {next.map((k) => <button key={k} type="button" className="eb-primary" data-flow-next={k} onClick={() => onOpen(k)}>Next: {label(k)} →</button>)}
+      {step.from && <button type="button" className="eb-plain" data-flow-back={step.from} onClick={() => onOpen(step.from!)}>← {label(step.from)}</button>}
+      {!next.length && <small>The last step after this button.</small>}
+    </div>
+  );
+}
+
 const ICONS: Record<DocBlockType, string> = {
   est_header: "M4 4h16v6H4zM4 14h10M4 18h7",
   est_offer: "M12 2l2.5 2.5H18v3.5l2.5 2.5L18 13v3.5h-3.5L12 19l-2.5-2.5H6V13l-2.5-2.5L6 8V4.5h3.5zM9 13l6-6M9.5 7.5h.01M14.5 12.5h.01",
@@ -157,12 +228,14 @@ export function EstimateLayoutEditor({ initial, name: initialName, busy, error, 
   const acceptP = acceptBlockOf(design)?.p ?? {};
   const screens = previewScreens(acceptP, offer);
   const shownScreen = screens.some((x) => x.key === screen) ? screen : "start";
+  const flow = estimateFlow(acceptP, offer);
+  const step = flow.find((x) => x.key === shownScreen) ?? flow[0];
   const sample = useMemo(() => sampleEstimateData(portalCompany, offer, shownScreen), [offer, company.data, shownScreen]); // eslint-disable-line react-hooks/exhaustive-deps
   // The headings of the boxes the buttons open follow the buttons' words: their boxes say so.
-  const follow = followUpWords(acceptP);
+  const follow = followUpWords(acceptP) as unknown as Record<string, string>;
   const fieldsFor = (type: DocBlockType): Field[] => FIELDS[type].map((f) => {
     if (f.t !== "text") return f;
-    if (f.k === "acceptHeading" || f.k === "changesHeading" || f.k === "declineHeading") return { ...f, placeholder: follow[f.k], hint: "Blank: the button's own words once you've changed them, else the standard heading." };
+    if (f.k === "acceptHeading" || f.k === "changesHeading" || f.k === "declineHeading") return { ...f, placeholder: follow[f.k], hint: "Blank: the button's own words once you've changed them, else the standard heading." } as Field;
     if (f.k === "changesLead") return { ...f, placeholder: follow.changesLead, hint: "Then their message, in quotes." };
     if (f.k === "changesPrompt" || f.k === "changesNote") return { ...f, placeholder: follow[f.k], hint: "Blank: these standard words, which change to suit once the Ask for changes button is renamed." };
     return f;
@@ -178,6 +251,32 @@ export function EstimateLayoutEditor({ initial, name: initialName, busy, error, 
     render: (b, d) => <SampleBlock b={b} design={d} data={sample} screen={shownScreen} />,
     hide: ESTIMATE_HIDDEN_BLOCKS,
     settings: SETTINGS,
+    // The Accept Buttons are edited a step at a time, each on its own screen: the buttons, the box each one opens, and
+    // the lines under the header once it's answered (those are the Estimate Header's words, shown on that step).
+    steps: (b, d) => {
+      if (b.type !== "est_accept") return null;
+      const hasHeader = d.rows.some((r) => r.columns.some((c) => c.blocks.some((x) => x.type === "est_header")));
+      const groups = step.words === "buttons"
+        ? [{ fields: fieldsFor("est_accept") }]
+        : step.words.map((g) => (g.type === "est_header" && !hasHeader
+          ? { fields: [{ t: "note", text: "These words are under the Estimate Header: add that block to the page to change them." } as Field] }
+          : { type: g.type, fields: g.keys.map((k) => wordField(g.type, k, follow)) }));
+      return {
+        title: step.label.toUpperCase(),
+        nav: <FlowNav flow={flow} open={step.key} onOpen={setScreen} />,
+        groups: [...groups, { fields: [{ t: "note", text: <FlowNext flow={flow} step={step} onOpen={setScreen} /> } as Field] }],
+      };
+    },
+    // A word clicked on the page opens the step it's on (and, for the lines under the header once answered, the
+    // Accept Buttons' panel, where those steps are).
+    onWord: (b, word, d) => {
+      const accept = d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).find((x) => x.type === "est_accept");
+      if (b.type === "est_accept" && step.key === "start" && BUTTON_KEYS.has(word)) return;
+      const at = stepOfWord(flow, word, step.key);
+      if (!at) return;
+      setScreen(at);
+      return b.type === "est_header" && accept ? accept.id : undefined;
+    },
     // The Mobile view changes phones only; the PDF follows the Desktop view.
     views: [{ key: "pdf", title: "PDF", icon: "", render: (d) => <PdfPreview design={d} offer={offer} /> }],
   };

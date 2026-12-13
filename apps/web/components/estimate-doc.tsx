@@ -94,7 +94,10 @@ export function useEstimate(data: EstimateData, o: {
   const [mode, setMode] = useState<AnswerMode>(o.startMode ?? null);
   useEffect(() => { if (o.preview) setMode(o.startMode ?? null); }, [o.preview, o.startMode]);
   const [name, setName] = useState("");
-  const [comment, setComment] = useState("");
+  // What they type is kept per box: words typed for Ask for changes don't turn up in Decline's box (or Accept's note).
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const comment = typed[mode ?? ""] ?? "";
+  const setComment = (v: string) => setTyped((t) => ({ ...t, [mode ?? ""]: v }));
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [paidNote, setPaidNote] = useState<string | null>(null);
@@ -535,30 +538,57 @@ export const acceptBlockOf = (d: { rows: { columns: { blocks: { type: string; p:
   d?.rows.flatMap((r) => r.columns.flatMap((col) => col.blocks)).find((b) => b.type === "est_accept");
 
 /**
- * The screens the layout editor can show, so every word on the way through can be seen and changed: before an answer,
- * each box a button opens, and the page once it's been answered (with the card on file step).
+ * The steps a customer goes through after the page opens, one screen after another: the buttons, the box each one
+ * opens, and what the page says once it's answered (with the card on file step). The layout editor walks through them
+ * like a flow chart, showing each step's screen and only its words. `words`: the step's words and the block they're on
+ * (the lines under the header are the Estimate Header's); "buttons" is the Accept Buttons block's own settings.
  */
-export type PreviewScreen = "start" | "accept" | "payg" | "changes" | "decline" | "accepted" | "card" | "cardSaved" | "changesSent" | "declined" | "expired";
-/** The screens for a layout, named with its own button words. */
-export function previewScreens(acceptP: Props = {}, offer: boolean): { key: PreviewScreen; label: string }[] {
+export type PreviewScreen = "start" | "accept" | "payg" | "changes" | "decline" | "accepted" | "prepaid" | "paygAccepted" | "card" | "cardSaved" | "changesSent" | "declined" | "expired";
+export type FlowStep = { key: PreviewScreen; label: string; short: string; from: PreviewScreen | null; next: PreviewScreen[]; words: "buttons" | { type: "est_accept" | "est_header"; keys: string[] }[] };
+export function estimateFlow(acceptP: Props = {}, offer: boolean): FlowStep[] {
   const b = (k: string, std: string) => estimateWord(acceptP, k, std).replace(/<[^>]*>/g, "");
-  const accepted = b("acceptText", "Accept");
-  const prepay = b("prepayText", accepted !== "Accept" ? accepted : "Pre Pay");
-  const list: { key: PreviewScreen; label: string }[] = [{ key: "start", label: "Before they answer" }];
+  const acceptWord = b("acceptText", "Accept");
+  const prepay = b("prepayText", acceptWord !== "Accept" ? acceptWord : "Pre Pay"), payg = b("paygText", "Pay As We Go");
+  const changes = on(acceptP.showChanges) && !offer, decline = on(acceptP.showDecline) && !offer, showPayg = offer && on(acceptP.showPayg);
+  const accept = (keys: string[]) => ({ type: "est_accept" as const, keys }), header = (keys: string[]) => ({ type: "est_header" as const, keys });
+  const steps: FlowStep[] = [];
+  const add = (x: FlowStep) => steps.push(x);
+  const first: PreviewScreen = offer ? "prepaid" : "accepted";
+  add({ key: "start", label: "The buttons", short: "Buttons", from: null, next: offer ? ["accept", ...(showPayg ? ["payg" as const] : [])] : ["accept", ...(changes ? ["changes" as const] : []), ...(decline ? ["decline" as const] : [])], words: "buttons" });
   if (offer) {
-    list.push({ key: "accept", label: `After pressing "${prepay}"` }, { key: "payg", label: `After pressing "${b("paygText", "Pay As We Go")}"` });
+    add({ key: "accept", label: `After pressing "${prepay}"`, short: `"${prepay}" box`, from: "start", next: ["prepaid"], words: [accept(["prepayIntro", "nameLabel", "noteLabel", "nameFirst", "prepayText", "backText"])] });
+    add({ key: "prepaid", label: "Once it's prepaid", short: "Prepaid", from: "accept", next: ["card"], words: [header(["prepaidThanks", "cardPending"])] });
+    if (showPayg) {
+      add({ key: "payg", label: `After pressing "${payg}"`, short: `"${payg}" box`, from: "start", next: ["paygAccepted"], words: [accept(["paygIntro", "nameLabel", "noteLabel", "paygText", "backText"])] });
+      add({ key: "paygAccepted", label: `Once they've chosen "${payg}"`, short: "Accepted", from: "payg", next: ["card"], words: [header(["paygAccepted", "cardPending"])] });
+    }
   } else {
-    list.push({ key: "accept", label: `After pressing "${accepted}"` });
-    if (on(acceptP.showChanges)) list.push({ key: "changes", label: `After pressing "${b("changesText", "Ask for changes")}"` });
-    if (on(acceptP.showDecline)) list.push({ key: "decline", label: `After pressing "${b("declineText", "Decline")}"` });
+    add({ key: "accept", label: `After pressing "${acceptWord}"`, short: `"${acceptWord}" box`, from: "start", next: ["accepted"], words: [accept(["acceptHeading", "acceptIntro", "depositIntro", "nameFirst", "nameLabel", "noteLabel", "acceptText", "backText"])] });
+    add({ key: "accepted", label: "Once it's accepted", short: "Accepted", from: "accept", next: ["card"], words: [header(["acceptedThanks", "cardPending"])] });
   }
-  list.push({ key: "accepted", label: "Once it's accepted" }, { key: "card", label: "The card on file step (when one is needed)" }, { key: "cardSaved", label: "Once the card is saved" });
-  if (!offer) {
-    if (on(acceptP.showChanges)) list.push({ key: "changesSent", label: `Once they've sent "${b("changesText", "Ask for changes")}"` });
-    if (on(acceptP.showDecline)) list.push({ key: "declined", label: "Once it's declined" });
+  add({ key: "card", label: "The card on file step (when one is needed)", short: "Card on file", from: first, next: ["cardSaved"], words: [accept(["cardAccepted", "cardHeading", "cardBody", "cardButton", "cardLater"])] });
+  add({ key: "cardSaved", label: "Once the card is saved", short: "Card saved", from: "card", next: [], words: [accept(["cardThanks"])] });
+  if (changes) {
+    const c = b("changesText", "Ask for changes");
+    add({ key: "changes", label: `After pressing "${c}"`, short: `"${c}" box`, from: "start", next: ["changesSent"], words: [accept(["changesHeading", "changesPrompt", "sendText", "backText"])] });
+    add({ key: "changesSent", label: `Once they've sent "${c}"`, short: "Sent", from: "changes", next: [], words: [header(["changesLead", "changesNote"])] });
   }
-  list.push({ key: "expired", label: offer ? "Once the offer has ended" : "Once it has expired" });
-  return list;
+  if (decline) {
+    const d = b("declineText", "Decline");
+    add({ key: "decline", label: `After pressing "${d}"`, short: `"${d}" box`, from: "start", next: ["declined"], words: [accept(["declineHeading", "declinePrompt", "declineText", "backText"])] });
+    add({ key: "declined", label: "Once it's declined", short: "Declined", from: "decline", next: [], words: [header(["declinedNote"])] });
+  }
+  add({ key: "expired", label: offer ? "Once the offer has ended" : "Once it has expired", short: offer ? "Ended" : "Expired", from: null, next: [], words: [header([offer ? "offerEndedNote" : "expiredNote"])] });
+  return steps;
+}
+/** The screens for a layout, named with its own button words. */
+export const previewScreens = (acceptP: Props = {}, offer: boolean) => estimateFlow(acceptP, offer).map(({ key, label }) => ({ key, label }));
+/** The step a word is edited on (the open step first, where it's on more than one). */
+export function stepOfWord(flow: FlowStep[], word: string, open: PreviewScreen): PreviewScreen | null {
+  const has = (x: FlowStep) => x.words !== "buttons" && x.words.some((g) => g.keys.includes(word));
+  const here = flow.find((x) => x.key === open);
+  if (here && has(here)) return here.key;
+  return flow.find(has)?.key ?? null;
 }
 const SCREEN_MODE: Partial<Record<PreviewScreen, AnswerMode>> = { accept: "accept", payg: "payg", changes: "changes", decline: "decline" };
 
@@ -587,13 +617,14 @@ export function sampleEstimateData(company: PortalCompany, offer: boolean, scree
       ...answered(screen, year),
     },
     ...(screen === "card" || screen === "cardSaved" ? { card: { needed: true, onFile: false, autopay: null } } : {}),
-    ...(["accepted", "card", "cardSaved", "declined", "expired"].includes(screen) ? { canRespond: false } : {}),
+    ...(["accepted", "prepaid", "paygAccepted", "card", "cardSaved", "declined", "expired"].includes(screen) ? { canRespond: false } : {}),
   };
 }
 /** How the sample was answered on each screen (Pat accepted it, asked for a change, declined it, or it ran out). */
 function answered(screen: PreviewScreen, year: number): Partial<EstimateData["estimate"]> {
   const at = `${year - 1}-12-02T15:00:00.000Z`;
-  if (screen === "accepted" || screen === "card" || screen === "cardSaved") return { status: "accepted", statusLabel: "Accepted", respondedAt: at, responseName: "Pat Sample" };
+  if (screen === "accepted" || screen === "paygAccepted" || screen === "card" || screen === "cardSaved") return { status: "accepted", statusLabel: "Accepted", respondedAt: at, responseName: "Pat Sample" };
+  if (screen === "prepaid") return { status: "accepted", statusLabel: "Accepted", respondedAt: at, responseName: "Pat Sample", deposit: { rule: null, words: null, cents: 19760, status: "paid", online: true } };
   if (screen === "changesSent") return { status: "changes", statusLabel: "Changes asked for", respondedAt: at, responseComment: "Could you add a fall aeration?" };
   if (screen === "declined") return { status: "declined", statusLabel: "Declined", respondedAt: at };
   if (screen === "expired") return { expired: true };

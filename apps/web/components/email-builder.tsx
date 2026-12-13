@@ -49,7 +49,9 @@ export type Field =
   | { t: "padding"; prefix: string; label: string }
   | { t: "border"; label: string }
   | { t: "items"; kind: "social" | "menu" | "icons" }
-  | { t: "cells" };
+  | { t: "cells" }
+  /** A line of explanation (or a button) in the panel; nothing to set. */
+  | { t: "note"; text: ReactNode };
 const TYPO = (spacing: boolean): Field[] => [
   { t: "font", k: "font", label: "Font family" }, { t: "weight", k: "weight", label: "Font weight" }, { t: "num", k: "size", label: "Font size", min: 6, max: 120 },
   { t: "color", k: "color", label: "Text color" }, { t: "color", k: "linkColor", label: "Link color" }, { t: "align4", k: "align", label: "Align" },
@@ -194,7 +196,7 @@ function ImageField({ value, onChange, label }: { value: string; onChange: (v: s
 
 /** The settings a field changes (its marker on the Mobile view covers them all). */
 const keysOf = (f: Field): string[] =>
-  f.t === "section" || f.t === "items" || f.t === "cells" ? [] : f.t === "padding" ? ["Top", "Right", "Bottom", "Left"].map((side) => `${f.prefix}${side}`) : f.t === "border" ? ["borderStyle", "borderWidth", "borderColor"] : [f.k];
+  f.t === "section" || f.t === "items" || f.t === "cells" || f.t === "note" ? [] : f.t === "padding" ? ["Top", "Right", "Bottom", "Left"].map((side) => `${f.prefix}${side}`) : f.t === "border" ? ["borderStyle", "borderWidth", "borderColor"] : [f.k];
 /** On the Mobile view: the thing's phone-only settings, and putting some back to the computer's. */
 type PhoneEdit = { own: Props; reset: (keys: string[]) => void };
 /**
@@ -212,6 +214,7 @@ function Fields({ fields, p, set, block, setBlock, phone, deskOnly }: { fields: 
   const [more, setMore] = useState<Record<string, boolean>>({});
   const one = (f: Field, i: number): ReactNode => {
         if (f.t === "section") return <div key={i} className="eb-section">{f.label}</div>;
+        if (f.t === "note") return <div key={i} className="eb-note eb-panel-note">{f.text}</div>;
         if (f.t === "num") return f.when && !f.when(p) ? null : <div key={i} className="eb-field"><span>{f.label}{f.unit ? ` (${f.unit})` : ""}</span><Stepper label={f.label} value={n(p[f.k], f.min)} min={f.min} max={f.max} step={f.step} onChange={(v) => set({ [f.k]: v })} /></div>;
         if (f.t === "select") return <div key={i} className="eb-field"><span>{f.label}</span><select aria-label={f.label} value={s(p[f.k], f.options[0][0])} onChange={(e) => set({ [f.k]: e.target.value })}>{f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>;
         if (f.t === "font") return <div key={i} className="eb-field"><span>{f.label}</span><select aria-label={f.label} value={s(p[f.k])} onChange={(e) => set({ [f.k]: e.target.value })}>{f.label === "Default font" ? null : <option value="">{kitSays?.globalFont ?? "Global font"}</option>}{(kitSays?.fonts ?? EMAIL_FONTS).map(([name, , label]) => <option key={name} value={name}>{label ?? name}</option>)}</select></div>;
@@ -473,8 +476,21 @@ type Drop = { colId: string; index: number } | { rowIndex: number } | null;
  * `render`), its own Settings, blocks it leaves out, and views beside Desktop and Mobile (its PDF).
  */
 export type KitBlock = { type: DocBlockType; label: string; help?: string; icon: string; fields: Field[]; make: () => Block; once?: boolean };
+/**
+ * A kit block whose words come in steps, one screen after another (the estimate's buttons and what each opens): the
+ * panel shows how to get between the steps (`nav`) and only the open step's settings. A group can hold the words of
+ * another of the kit's blocks (`type`), shown on that step's screen.
+ */
+export type KitSteps = { title?: string; nav: ReactNode; groups: { type?: DocBlockType; fields: Field[] }[] };
 export type BuilderKit = {
   title: string;
+  /** Steps for a block (null: its fields, as usual). */
+  steps?: (b: Block, design: EmailDesign) => KitSteps | null;
+  /**
+   * A word of a kit block clicked on the page: the kit can open the step it's on, and say which block's panel to
+   * open for it (its id), when its box is in another block's steps.
+   */
+  onWord?: (b: Block, word: string, design: EmailDesign) => string | void;
   blocks: KitBlock[];
   render: (b: Block, design: EmailDesign, colWidth: number) => ReactNode;
   hide?: BlockType[];
@@ -639,7 +655,8 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
           const word = (e.target as HTMLElement).closest?.("[data-word]")?.getAttribute("data-word");
           if (!word) return;
           e.stopPropagation(); e.preventDefault();
-          setSel({ kind: "block", id: b.id }); setTab("content");
+          const to = kit?.onWord?.(b, word, value);
+          setSel({ kind: "block", id: typeof to === "string" ? to : b.id }); setTab("content");
           setTimeout(() => focusWord(word), 60);
         } : undefined}>
         {isDoc ? <div className="eb-doc" style={{ padding: pad }}>{kit?.render(b, shown, colWidth - n(p.padLeft, 0) - n(p.padRight, 0))}</div>
@@ -753,8 +770,26 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
               <>
                 {head(isDocBlock(picked.block.type) ? labelOf(picked.block.type).toUpperCase() : "CONTENT PROPERTIES")}
                 {isDocBlock(picked.block.type) && kitBlock(picked.block.type)?.help && <p className="eb-note" style={{ margin: "0 0 8px" }}>{kitBlock(picked.block.type)!.help}</p>}
-                <Fields fields={isDocBlock(picked.block.type) ? kitBlock(picked.block.type)?.fields ?? [] : FIELDS[picked.block.type]} p={panelP(picked.block)} set={setBlockProps(picked.block)} block={picked.block} setBlock={(b) => apply(patchBlock(value, b.id, () => b))}
-                  phone={phoneOf(picked.block, (keys) => apply(patchBlock(value, picked.block.id, (x) => clearOnPhone(x, keys))))} />
+                {(() => {
+                  const steps = isDocBlock(picked.block.type) ? kit?.steps?.(picked.block, value) ?? null : null;
+                  const fieldsOf = (target: Block, fields: Field[], key?: number) => (
+                    <Fields key={key} fields={fields} p={panelP(target)} set={setBlockProps(target)} block={target} setBlock={(b) => apply(patchBlock(value, b.id, () => b))}
+                      phone={phoneOf(target, (keys) => apply(patchBlock(value, target.id, (x) => clearOnPhone(x, keys))))} />
+                  );
+                  if (!steps) return fieldsOf(picked.block, isDocBlock(picked.block.type) ? kitBlock(picked.block.type)?.fields ?? [] : FIELDS[picked.block.type]);
+                  // The open step only: its own settings, and any words of another block shown on its screen.
+                  const all = value.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks));
+                  return (
+                    <div className="eb-steps">
+                      {steps.nav}
+                      {steps.title && <div className="eb-section">{steps.title}</div>}
+                      {steps.groups.map((g, i) => {
+                        const target = !g.type || g.type === picked.block.type ? picked.block : all.find((x) => x.type === g.type);
+                        return target ? fieldsOf(target, g.fields, i) : null;
+                      })}
+                    </div>
+                  );
+                })()}
               </>
             ) : pickedRow && typeof pickedRow.p.saved === "string" ? (
               <>
