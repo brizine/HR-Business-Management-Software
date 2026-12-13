@@ -32,6 +32,7 @@ node old-domain.mjs                # the redirect rules for prospraylawns.com, f
 | `src/photos.mjs` | The photos: where each is on the current site and the name it is saved under. |
 | `src/layout.mjs` | Header, menu, footer, bottom bar, and what Google is told about the business. |
 | `src/styles.css`, `src/app.js` | The one style sheet and the one script. |
+| `src/instant.js`, `src/instant.css` | The instant estimate page's own script (its small map: photo tiles, drag, pinch, tap to shade) and styles, added to that page only. |
 | `src/site.mjs` | The company facts used when Crewdesk has not been asked. |
 | `src/tips.json` | The site's own three lawn tips, used until the office keeps tips in Crewdesk. |
 | `src/legal/` | The privacy policy and terms. |
@@ -123,3 +124,14 @@ with every photo still shown from the current site.
 - the photos are settled by running `fetch-photos.mjs` where the site is built.
 
 The address of the site (`SITE.url`) and the analytics ID are in `src/site.mjs`.
+
+## The instant estimate
+
+While the office has **Instant estimate** chosen (Settings → Website in Crewdesk; the site reads it on every page),
+every estimate form starts with a **Get My Price Now** button and the phone bar's Free Estimate button goes to
+`/instant-estimate/`. That page finds the address (`/public/website/instant/suggest` and `/locate`), shows the aerial
+photo a tile at a time through Crewdesk (`/instant/photo/z/x/y`), lets the visitor shade the front and back lawn and
+leave out the house or beds, then sends the address, shapes and details to `/public/website/instant/start` and opens
+the estimate Crewdesk makes. Crewdesk works the size and prices out itself. With the request form chosen, the page
+sends visitors to `/free-estimate/`.
+

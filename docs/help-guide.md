@@ -4778,8 +4778,6 @@ Website) sets how the site's "Free estimate" buttons ask for service.
   **Request form** to go back at any time.
 - **Instant estimate** can only be chosen once it has everything it needs; until then the button is greyed and the
   card lists what's missing:
-  - the instant estimate page on the website (being built now: until it's finished, the site keeps the request
-    form whatever is chosen),
   - requests from the website switched on (Marketing → Website),
   - an estimate template for it to offer,
   - Map Code outlines for the area you serve.
@@ -4800,6 +4798,33 @@ Website) sets how the site's "Free estimate" buttons ask for service.
   Census lookup. The aerial photo is Oklahoma's newest leaf-off photo (OKMaps), passed through Crewdesk a piece at a
   time, and only for your service area, so the site never sends visitors to OKMaps and never shows photo of the
   rest of the state. Nothing a visitor types shows them what Crewdesk already knows about an address.
+
+#### What the visitor sees
+
+With **Instant estimate** chosen, every estimate form on the site starts with **See your price now** and a **Get My
+Price Now** button (the form stays below it for anyone who would rather be measured), and the phone's **Free
+Estimate** button goes straight to the instant estimate page (`/instant-estimate/`). Switch back to **Request form**
+and the buttons and forms go back to how they were; the instant estimate page then sends visitors to the request
+form.
+
+The page has three steps, built for phones first:
+
+1. **Address.** They type it and pick it from the suggestions. An address outside the service area is told "We
+   don't serve … yet".
+2. **Shade your lawn.** The aerial photo opens on their house (the red dot). They tap the corners of the **Front
+   lawn**, then the **Back lawn**, and can shade the house, driveway or beds with **Leave out**. Tapping the first
+   corner again (or **Done with this area**) closes an area. **Undo** takes back the last corner, **Start over**
+   clears it all, and the photo moves with a drag and zooms with two fingers or the + and − buttons. A running
+   count shows the square feet as they go. A lawn over the **Largest lawn priced online** is told so, with the
+   request form, and can't go on. **I'd rather you measure it** goes to the request form.
+3. **Your details.** First and last name, cell, email, and the text agreement. **See My Prices** makes the estimate
+   (below) and opens it.
+
+The estimate's page starts with "Your price is based on the lawn you shaded. All measurements are verified before
+any service is scheduled.", then the program and add-ons with Accept, as any estimate. **Email me this estimate**
+sends them a copy with your estimate email (Resources → Templates), the PDF and the link; asking again within ten
+minutes sends nothing more. If they leave and come back to the instant estimate page within half an hour, their
+address and shading are still there.
 
 #### What an instant estimate makes in Crewdesk
 

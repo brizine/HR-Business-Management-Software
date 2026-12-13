@@ -12,7 +12,7 @@ import { db, pool } from "../src/db";
 import { addressPoints, estimateTemplates } from "../src/db/schema";
 import { toAddressRow } from "../src/lib/addresses";
 import { resetImageryCache } from "../src/lib/imagery";
-import { resetInstantPhotos, setInstantPageReady, tileBounds } from "../src/lib/instantEstimate";
+import { resetInstantPhotos, tileBounds } from "../src/lib/instantEstimate";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 
 let app: FastifyInstance;
@@ -57,7 +57,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  setInstantPageReady(false);
   vi.restoreAllMocks();
   await db.delete(addressPoints).where(eq(addressPoints.county, COUNTY));
   await app.close();
@@ -71,7 +70,7 @@ describe("the instant estimate's settings", () => {
     const { body } = await call("GET", "/website/instant", "office");
     expect(body.settings).toMatchObject({ ask: "form", instantTemplateId: null, instantMaxSqFt: 20000 });
     expect(body.ready).toBe(false);
-    expect(body.missing).toEqual(["page", "enabled", "template", "outlines"]);
+    expect(body.missing).toEqual(["enabled", "template", "outlines"]);
     expect(body.outlines).toBe(0);
   });
 
@@ -89,8 +88,7 @@ describe("the instant estimate's settings", () => {
     expect(await info()).toMatchObject({ enabled: true, ask: "form", instant: null });
   });
 
-  it("is ready once the page is built, requests are on, a template is chosen and the area is drawn", async () => {
-    setInstantPageReady(true);
+  it("is ready once requests are on, a template is chosen and the area is drawn", async () => {
     const service = (await call("POST", "/service-types", "owner", { name: "Weed control", pricing: "per_thousand", priceCents: 500, minimumCents: 4000 })).body.id;
     ID.template = (await call("POST", "/estimate-templates", "office", { name: "Lawn program", lines: [{ serviceTypeId: service, description: "Weed control", quantity: 1, optional: false, selected: true, recommended: false }] })).body.id;
     expect((await settings({ instantTemplateId: ID.template })).status).toBe(200);

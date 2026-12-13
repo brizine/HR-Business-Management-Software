@@ -65,6 +65,13 @@
   const apply = (info) => {
     if (!info || !info.enabled) return;
     root.classList.toggle("wait", info.accepting !== "open");
+    // The instant estimate on: the estimate forms offer it first, and the Free Estimate buttons go to it.
+    const instant = info.ask === "instant";
+    root.classList.toggle("instant", instant);
+    document.querySelectorAll("[data-est-link]").forEach((a) => {
+      if (!a.dataset.formHref) a.dataset.formHref = a.getAttribute("href");
+      a.setAttribute("href", instant ? `${BASE}/instant-estimate/` : a.dataset.formHref);
+    });
     const digits = String(info.textNumber || "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
     const has = digits.length === 10;
     // "Call or Text" beside the office's number when it is the number that takes texts; otherwise the number to text is shown by itself.

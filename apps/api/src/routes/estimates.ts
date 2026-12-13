@@ -576,6 +576,12 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
       company: await company(e.companyId), taxName: settings.taxName, estimate: view, canRespond: (e.status === "sent" || e.status === "changes") && !view.expired,
       payments: s ? { enabled: true, publishableKey: s.publishableKey, testMode: s.mode === "test" } : { enabled: false as const },
       card: { ...(await cardStep(e, !!settings.requireCardOnFile, !!s)), autopay: s ? await autopayStep(e) : null },
+      // The website's instant estimate: priced from their own shading, and a copy by email if they'd like one.
+      instant: e.customerMeasured ? {
+        verified: !!e.verifiedAt,
+        canEmail: !!emailTransport() && !!view.customer.email && (e.status === "sent" || e.status === "changes"),
+        emailed: (e.sentVia ?? []).includes("email"),
+      } : null,
     };
   };
 
@@ -597,6 +603,19 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     // The box beside Save: automatic payments on or off, as they left it, with their device on record.
     if (done.method && typeof autopay === "boolean") await setAutopay(e.companyId, e.customerId, autopay, { source: "estimate", ...deviceOf(req) });
     return out(e, viaOf(req));
+  });
+
+  /**
+   * The website's instant estimate: "Email me this estimate", to the email they gave (the office's estimate email,
+   * with the PDF and this link). Once is enough: a second ask within ten minutes sends nothing more.
+   */
+  app.post<{ Params: { token: string } }>("/:token/email-me", limited, async (req) => {
+    const e = await byToken(req.params.token);
+    if (!e.customerMeasured) throw new HttpError(400, "This estimate can't be emailed from here");
+    if (e.status !== "sent" && e.status !== "changes") throw new HttpError(400, "This estimate isn't open any more");
+    const recently = (e.sentVia ?? []).includes("email") && !!e.sentAt && Date.now() - e.sentAt.getTime() < 10 * 60 * 1000;
+    if (!recently) await sendEstimateBy(e, parse(sendEstimateSchema, { via: ["email"] }), null);
+    return out(await byToken(req.params.token), viaOf(req));
   });
 
   app.get<{ Params: { token: string } }>("/:token", limited, async (req) => {

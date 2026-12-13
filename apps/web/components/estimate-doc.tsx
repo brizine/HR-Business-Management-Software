@@ -27,6 +27,8 @@ export type EstimateData = {
   /** A card on file is needed before service starts (and they have none yet). */
   /** autopay: where the automatic payments box starts (on for a new customer) and the words they agree to. */
   card?: { needed: boolean; onFile: boolean; autopay?: { on: boolean; wording: string } | null };
+  /** The website's instant estimate: priced from the lawn they shaded; a copy can be emailed to them. */
+  instant?: { verified: boolean; canEmail: boolean; emailed: boolean } | null;
   company: PortalCompany; taxName: string; canRespond: boolean; payments: PortalPayments; accepted?: boolean; status?: string;
   /** How it looks: its layout's design for how it was opened, filled in. */
   design?: ShownDesign;

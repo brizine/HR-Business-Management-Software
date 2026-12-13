@@ -33,7 +33,36 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
   if (!data) return <PortalFrame company={null}><p className="pt-muted">Loading…</p></PortalFrame>;
   return (
     <PortalFrame company={data.company} hideLogo={docShowsLogo(data)} right={<a className="pt-link" href={`${API_URL}/public/estimates/${token}/pdf`} target="_blank" rel="noopener noreferrer">PDF</a>}>
+      {data.instant && <InstantNote token={token} data={data} onData={setData} via={via} />}
       <EstimateDoc token={token} data={data} onData={setData} via={via} />
     </PortalFrame>
+  );
+}
+
+/**
+ * The website's instant estimate: the price is from the lawn they shaded, and measurements are checked before any
+ * service is scheduled. "Email me this estimate" sends them a copy (the office's estimate email, with the PDF and link).
+ */
+function InstantNote({ token, data, onData, via }: { token: string; data: EstimateData; onData: (d: EstimateData) => void; via: "email" | "text" }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const i = data.instant!;
+  return (
+    <div className="pt-card" data-instant-note style={{ marginBottom: 12 }}>
+      <p style={{ margin: 0 }}>
+        {i.verified ? "Your price is based on your lawn's size, which we have checked." : "Your price is based on the lawn you shaded. All measurements are verified before any service is scheduled."}
+      </p>
+      {i.canEmail && (i.emailed
+        ? <p className="pt-muted" style={{ margin: "8px 0 0" }} data-instant-emailed>We emailed you a copy of this estimate.</p>
+        : <div className="pt-actions" style={{ marginTop: 10 }}>
+            <button type="button" className="pt-btn" disabled={busy} data-email-me onClick={async () => {
+              setBusy(true); setError(null);
+              try { onData(await api<EstimateData>(`/public/estimates/${token}/email-me${via === "text" ? "?v=t" : ""}`, { method: "POST" })); }
+              catch (e) { setError((e as Error).message); }
+              finally { setBusy(false); }
+            }}>{busy ? "Sending…" : "Email me this estimate"}</button>
+          </div>)}
+      {error && <p className="pt-note bad" role="alert" style={{ margin: "8px 0 0" }}>{error}</p>}
+    </div>
   );
 }

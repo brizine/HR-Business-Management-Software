@@ -132,7 +132,7 @@ function checkSite(dir, { preview }) {
     const known = new Set(FORM_SERVICES.map((s) => s.key));
     for (const t of tags(page, "form")) {
       const request = /\sdata-form\b/.test(t);
-      if (!request && !/\sdata-apply-form\b/.test(t)) bad(where, `a form does not say where it sends: ${t}`);
+      if (!request && !/\sdata-apply-form\b/.test(t) && !/\sdata-ie-form\b/.test(t)) bad(where, `a form does not say where it sends: ${t}`);
       if (request && !["estimate", "message", "account", "start"].includes(attr(t, "data-kind"))) bad(where, `a form is of a kind Crewdesk does not take: ${t}`);
       const service = attr(t, "data-service");
       if (service && !known.has(service)) bad(where, `a form is about ${service}, which is not in src/services.mjs`);
@@ -151,6 +151,22 @@ function checkSite(dir, { preview }) {
     if (!["/privacy/", "/terms/"].includes(p.path) && /\bsafe(ly|r|st)?\b|\bharmless\b|\bnon-?toxic\b/i.test(words)) bad(where, "says a treatment is safe; say what is applied and when to go back on the lawn instead");
     if (/<dialog\b|class="[^"]*\b(modal|popup)\b/.test(page)) bad(where, "has a pop-up");
     if (!preview && /class="(cf|pv|pv-note|ph)"/.test(page)) bad(where, "still shows a preview mark");
+  }
+
+  // The instant estimate: its page carries its own script and styles (and no other page does), every estimate form
+  // offers it first while it's on, and the bottom bar's Free Estimate button can be sent to it.
+  const where = `${preview ? "preview" : "live"} instant estimate`;
+  const iePage = readFileSync(fileFor("/instant-estimate/"), "utf8");
+  if (!/<script src="[^"]*\/instant\.[0-9a-f]{10}\.js" defer><\/script>/.test(iePage)) bad(where, "does not load its own script");
+  if (!iePage.includes(".ie-map{") || !/data-instant\b/.test(iePage) || !/data-ie-form\b/.test(iePage)) bad(where, "is missing its map, steps or details form");
+  for (const step of ["address", "shade", "details", "held"]) if (!iePage.includes(`data-step="${step}"`)) bad(where, `has no ${step} step`);
+  for (const p of info.pages.filter((x) => x.path !== "/instant-estimate/")) {
+    const page = readFileSync(fileFor(p.path), "utf8");
+    if (/instant\.[0-9a-f]{10}\.js/.test(page) || page.includes(".ie-map{")) bad(where, `${p.path} carries the instant estimate page's own script or styles`);
+    for (const form of page.match(/<form class="form[^"]*"[^>]*data-kind="estimate"[\s\S]*?<\/form>/g) ?? []) {
+      if (!form.includes(`<div class="ie-cta when-instant">`) || !form.includes(`href="${base}/instant-estimate/"`)) bad(where, `${p.path} has an estimate form that doesn't offer the instant estimate`);
+    }
+    if (p.path !== "/404/" && !/<a class="btn bar-est" data-est-link /.test(page)) bad(where, `${p.path}'s Free Estimate button can't follow the switch`);
   }
 
   // The page list for search engines, and the keep-out file.

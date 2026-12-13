@@ -20,7 +20,7 @@ describe("the website's settings: how visitors ask for service", () => {
   });
 
   it("say in words what the instant estimate still needs", () => {
-    expect(Object.keys(INSTANT_MISSING_WORDS).sort()).toEqual(["enabled", "outlines", "page", "template"]);
+    expect(Object.keys(INSTANT_MISSING_WORDS).sort()).toEqual(["enabled", "outlines", "template"]);
     expect(INSTANT_MISSING_WORDS.outlines).toMatch(/Map Code outlines/);
   });
 });

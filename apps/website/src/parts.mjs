@@ -129,6 +129,29 @@ const noScript = (ctx) => html`<noscript><p class="fail">This form needs JavaScr
 const WAIT_NOTE = "We are not accepting new customers at this time. Join our waiting list here and we will contact you first when a spot opens in your area.";
 
 /**
+ * While the office has the instant estimate on (Settings → Website in Crewdesk), every estimate form starts with a
+ * button to it; the form stays below for anyone who would rather be measured. The page's script shows it (html.instant).
+ */
+const instantCta = (ctx) => html`<div class="ie-cta when-instant">
+  <p><strong>See your price now.</strong> Find your address and shade your lawn on the aerial photo.</p>
+  <a class="btn btn-coral" href="${ctx.href("/instant-estimate/")}">Get My Price Now</a>
+  <p class="ie-or">Or send your details below and we'll measure it for you.</p>
+</div>`;
+
+/** The instant estimate's last step: who they are (its script sends it with the address and their shading). */
+export function instantDetails(ctx) {
+  const p = "ie";
+  return html`<form class="form ie-form" data-ie-form novalidate>
+  <div class="row two">${box(p, "firstName", "First Name")}${box(p, "lastName", "Last Name")}</div>
+  <div class="row two">${box(p, "phone", "Cell Phone")}${box(p, "email", "Email")}</div>
+  ${consentBox(p)}
+  ${trap(p)}
+  <button class="btn btn-coral" type="submit">See My Prices</button>
+  ${failBox(ctx, "details")}
+</form>`;
+}
+
+/**
  * A form that sends to Crewdesk. `kind` is what it is for: "estimate" (saved as a waiting-list request while
  * the company is full), "message" (Contact Us), "account" (Request Online Account) or "start" (Start Service).
  * `look` is where it sits: "glass" on the home page's photo, "wide" in the estimate band, "side" beside a
@@ -197,6 +220,7 @@ export function requestForm(ctx, { kind = "estimate", look = "card", service } =
   const note = html`<p class="waitnote when-wait">${WAIT_NOTE}</p>`;
   if (look === "glass") {
     return html`${open}
+  ${instantCta(ctx)}
   ${note}
   <div class="row two">${box(p, "firstName", "First Name")}${box(p, "lastName", "Last Name")}</div>
   ${box(p, "street", "Street Address")}
@@ -212,6 +236,7 @@ export function requestForm(ctx, { kind = "estimate", look = "card", service } =
   }
   if (look === "side") {
     return html`${open}
+  ${instantCta(ctx)}
   ${note}
   ${box(p, "firstName", "First Name")}
   ${box(p, "lastName", "Last Name")}
@@ -228,6 +253,7 @@ export function requestForm(ctx, { kind = "estimate", look = "card", service } =
 </form>`;
   }
   return html`${open}
+  ${instantCta(ctx)}
   ${look === "card" ? note : ""}
   <div class="row two">${box(p, "firstName", "First Name")}${box(p, "lastName", "Last Name")}</div>
   <div class="row wide-narrow">${box(p, "street", "Address")}${box(p, "zip", "Zip Code")}</div>

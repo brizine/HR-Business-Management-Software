@@ -12,14 +12,15 @@ import { db, pool } from "../src/db";
 import { addressPoints } from "../src/db/schema";
 import { toAddressRow } from "../src/lib/addresses";
 import { resetImageryCache } from "../src/lib/imagery";
-import { setInstantPageReady } from "../src/lib/instantEstimate";
 import { shadedSizes } from "../src/lib/instantStart";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
+import { setEmailTransport, type EmailMessage } from "../src/lib/channels";
 
 let app: FastifyInstance;
 const suffix = Date.now();
 const email = (n: string) => `${n}-${suffix}@instantstart.test`;
 const T: Record<string, string> = {};
+const mails: EmailMessage[] = [];
 const ID: Record<string, string> = {};
 const COUNTY = "ZZSTART";
 const HOME = { lat: 35.22, lng: -97.48 };
@@ -48,6 +49,7 @@ const start = (patch: Record<string, unknown> = {}) => call("POST", "/public/web
 
 beforeAll(async () => {
   process.env.WEBSITE_RATE_LIMIT = "200";
+  setEmailTransport({ send: async (m) => { mails.push(m); } });
   setPushTransport({ send: async (m) => m.map(() => ({ status: "ok" as const, id: "x" })) });
   app = await buildApp({ logger: false });
   T.owner = (await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Shade Lawn Co", firstName: "Sky", lastName: "Owner", email: email("owner"), password: "password123" } })).json().token;
@@ -84,7 +86,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  setInstantPageReady(false);
+  setEmailTransport(null);
   vi.restoreAllMocks();
   await db.delete(addressPoints).where(eq(addressPoints.county, COUNTY));
   await app.close();
@@ -97,7 +99,6 @@ describe("the instant estimate: making the estimate", () => {
     const r = await start();
     expect(r.status).toBe(404);
     expect(r.body.code).toBe("instant_off");
-    setInstantPageReady(true);
     expect((await call("PUT", "/website/settings", "office", { enabled: true, instantTemplateId: ID.template })).status).toBe(200);
     expect((await call("PUT", "/website/settings", "office", { ask: "instant" })).body.ask).toBe("instant");
   });
@@ -214,6 +215,30 @@ describe("the instant estimate: making the estimate", () => {
     expect(r.body).toEqual({ held: true });
     const [req] = await q("select * from website_requests where company_id = $1 and phone = $2", [ID.company, "(405) 555-0177"]);
     expect(req).toMatchObject({ kind: "instant", status: "spam", customer_id: null, estimate_id: null });
+  });
+});
+
+describe("the instant estimate: the visitor's estimate page", () => {
+  it("says it's priced from their shading, and emails them a copy once when they ask", async () => {
+    let page = await call("GET", `/public/estimates/${ID.token}`, null);
+    expect(page.body.instant).toEqual({ verified: false, canEmail: true, emailed: false });
+    const before = mails.length;
+    const r = await call("POST", `/public/estimates/${ID.token}/email-me`, null);
+    expect(r.status).toBe(200);
+    expect(r.body.instant).toMatchObject({ emailed: true });
+    expect(mails.length).toBe(before + 1);
+    expect(mails[mails.length - 1].to).toBe("pat@example.test");
+    // Asked again a moment later: nothing more is sent.
+    expect((await call("POST", `/public/estimates/${ID.token}/email-me`, null)).status).toBe(200);
+    expect(mails.length).toBe(before + 1);
+    const [e] = await q("select emailed_to, sent_via, status from estimates where id = $1", [ID.estimate]);
+    expect(e).toMatchObject({ emailed_to: "pat@example.test", status: "sent" });
+    expect(e.sent_via).toEqual(["email"]);
+    // An estimate the office made can't be emailed from its page this way.
+    const office = await q("select token from estimates where company_id = $1 and not customer_measured and token is not null limit 1", [ID.company]);
+    if (office[0]) expect((await call("POST", `/public/estimates/${office[0].token}/email-me`, null)).status).toBe(400);
+    page = await call("GET", `/public/estimates/${ID.token}`, null);
+    expect(page.body.instant.emailed).toBe(true);
   });
 });
 

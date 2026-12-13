@@ -14,18 +14,12 @@ import { listMapCodes } from "./mapCodes";
  * aerial photo itself, passed through Crewdesk and only for the service area.
  */
 
-/** The website's instant estimate page is built. Until then the site keeps the request form, whatever is chosen. */
-let pageReady = false;
-/** Test hook: the page as if built. */
-export function setInstantPageReady(on: boolean) { pageReady = on; }
-
 type Company = typeof companies.$inferSelect;
 
 /** What the instant estimate still needs before visitors can use it (nothing: it can be switched on). */
 export async function instantReadiness(c: Pick<Company, "id" | "websiteSettings">) {
   const s = websiteSettings(c.websiteSettings);
   const missing: InstantMissing[] = [];
-  if (!pageReady) missing.push("page");
   if (!s.enabled) missing.push("enabled");
   const template = s.instantTemplateId
     ? (await db.select({ id: estimateTemplates.id, name: estimateTemplates.name, active: estimateTemplates.active }).from(estimateTemplates)

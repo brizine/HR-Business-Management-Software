@@ -44,14 +44,22 @@ const { jobs, general, pictures: jobPictures, picturesMissing: jobPicturesMissin
 const { tips, source: tipsFrom, pictures: tipPictures, picturesMissing } = await loadTips({ api: factsUrl, company, off, file });
 
 // The style sheet goes inside every page; the script gets a name that changes when it does, so browsers can keep it for good.
-const css = readFileSync(join(here, "src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").replace(/\s*([{};,])\s*/g, "$1").replace(/;}/g, "}").replaceAll("__BASE__", base).trim();
-const js = readFileSync(join(here, "src/app.js"), "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).map((l) => l.replace(/^\s+/, "")).filter(Boolean).join("\n");
-const script = `app.${createHash("sha256").update(js).digest("hex").slice(0, 10)}.js`;
+const squeezeCss = (file) => readFileSync(join(here, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").replace(/\s*([{};,])\s*/g, "$1").replace(/;}/g, "}").replaceAll("__BASE__", base).trim();
+const css = squeezeCss("src/styles.css");
+// The instant estimate page's own styles, added to that page's one style sheet only.
+const instantCss = squeezeCss("src/instant.css");
+const squeeze = (file) => readFileSync(join(here, file), "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).map((l) => l.replace(/^\s+/, "")).filter(Boolean).join("\n");
+const named = (prefix, code) => `${prefix}.${createHash("sha256").update(code).digest("hex").slice(0, 10)}.js`;
+const js = squeeze("src/app.js");
+const script = named("app", js);
+// The instant estimate page's own script (its map and steps), loaded on that page only.
+const instantJs = squeeze("src/instant.js");
+const instantScript = named("instant", instantJs);
 
 const publicDir = join(here, "public");
 const pending = { facts: [], photos: [] };
 const shared = {
-  site: SITE, facts, jobs, general, tips, preview, base, api, css, script, pending,
+  site: SITE, facts, jobs, general, tips, preview, base, api, css, instantCss, script, instantScript, pending,
   // Tips kept in Crewdesk come in the order the office dragged them into: the site lists them as given.
   tipsOrdered: tipsFrom === "Crewdesk",
   year: new Date().getFullYear(),
@@ -73,6 +81,7 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 if (existsSync(publicDir)) cpSync(publicDir, out, { recursive: true });
 writeFileSync(join(out, script), js);
+writeFileSync(join(out, instantScript), instantJs);
 // The pictures the office put in its lawn tips, kept in the site itself.
 for (const p of [...tipPictures, ...jobPictures]) { mkdirSync(dirname(join(out, p.file)), { recursive: true }); writeFileSync(join(out, p.file), p.data); }
 

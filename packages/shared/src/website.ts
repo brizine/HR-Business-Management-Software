@@ -16,9 +16,8 @@ export type WebsiteAsk = (typeof WEBSITE_ASK)[number];
 /** The largest lawn the instant estimate prices online until the office sets its own (square feet). */
 export const INSTANT_MAX_SQFT_DEFAULT = 20000;
 /** What the instant estimate still needs before it can be switched on. */
-export type InstantMissing = "page" | "enabled" | "template" | "outlines";
+export type InstantMissing = "enabled" | "template" | "outlines";
 export const INSTANT_MISSING_WORDS: Record<InstantMissing, string> = {
-  page: "The instant estimate page on the website (being built now).",
   enabled: "Requests from the website switched on (Marketing → Website).",
   template: "An estimate template for it to offer (choose one below).",
   outlines: "Map Code outlines for the area you serve (Settings → Lists & Fields → Map Codes).",

@@ -402,3 +402,12 @@ html.has-text .bar .bar-text { display: inline-flex; }
 .legal-text p, .legal-text li { font-size: 15px; }
 .thanks { text-align: center; padding: 48px 16px 56px; }
 .thanks h2 { font: 400 34px/1.2 var(--fancy); color: #555; }
+
+/* ---- The instant estimate: shown while the office has it on; its page, steps and map ---- */
+html:not(.instant) .when-instant { display: none !important; }
+.ie-cta { background: #f4f8ea; border: 1px solid #cfe0a8; border-radius: 5px; padding: 12px 14px; margin: 0 0 16px; text-align: center; color: #333; font: 400 15px/1.5 var(--sans); }
+.ie-cta p { margin: 0 0 8px; }
+.ie-cta .btn { width: auto; margin: 0 0 8px; }
+.ie-cta .ie-or { margin: 0; color: #555; font-size: 14px; }
+.form-glass .ie-cta { background: rgba(0, 0, 0, .5); border-color: transparent; color: #fff; }
+.form-glass .ie-cta .ie-or { color: #eee; }

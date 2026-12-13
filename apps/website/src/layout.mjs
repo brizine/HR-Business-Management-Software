@@ -80,10 +80,11 @@ ${noindex ? raw('<meta name="robots" content="noindex, nofollow">') : ""}
 <meta name="theme-color" content="#5a900f">
 <link rel="icon" type="image/png" href="${ctx.href("/favicon.png")}">
 <link rel="apple-touch-icon" href="${ctx.href("/apple-touch-icon.png")}">
-<script>${raw(`(function(d){d.classList.add("js");try{var k=JSON.parse(sessionStorage.getItem("ps-info"));if(k&&k.info&&k.info.enabled&&k.at>+d.getAttribute("data-built"))d.classList.toggle("wait",k.info.accepting!=="open")}catch(e){}})(document.documentElement)`)}</script>
-<style>${raw(ctx.css)}</style>
+<script>${raw(`(function(d){d.classList.add("js");try{var k=JSON.parse(sessionStorage.getItem("ps-info"));if(k&&k.info&&k.info.enabled&&k.at>+d.getAttribute("data-built")){d.classList.toggle("wait",k.info.accepting!=="open");d.classList.toggle("instant",k.info.ask==="instant")}}catch(e){}})(document.documentElement)`)}</script>
+<style>${raw(page.instant ? `${ctx.css}${ctx.instantCss}` : ctx.css)}</style>
 ${schemas.map(jsonLd)}
 <script src="${ctx.href(`/${ctx.script}`)}" defer></script>
+${page.instant ? html`<script src="${ctx.href(`/${ctx.instantScript}`)}" defer></script>` : ""}
 ${site.analyticsId ? raw(`<script async src="https://www.googletagmanager.com/gtag/js?id=${site.analyticsId}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag("js",new Date());gtag("config","${site.analyticsId}")</script>`) : ""}
 </head>
 <body>
@@ -146,7 +147,7 @@ ${body}
 <div class="bar">
   <a class="btn bar-call" href="tel:${tel}">Call</a>
   <a class="btn bar-text" data-text-link href="sms:${text}">Text</a>
-  <a class="btn bar-est" href="${page.hasEstimate ? "#estimate" : ctx.href("/free-estimate/")}"><span class="when-open">Free Estimate</span><span class="when-wait">Waiting List</span></a>
+  <a class="btn bar-est" data-est-link href="${page.hasEstimate ? "#estimate" : ctx.href("/free-estimate/")}"><span class="when-open">Free Estimate</span><span class="when-wait">Waiting List</span></a>
 </div>
 </body>
 </html>`}
