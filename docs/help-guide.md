@@ -2141,7 +2141,8 @@ one, estimates use Crewdesk's standard look.
     bank account is on file: "One more step: add a card or bank account so we can schedule your service"). The facts
     (who, when, how much) always lead in.
   - **Card on file step** (Accept Buttons): the screen after accepting when a card or bank account has to go on file
-    (see *A card on file* under Estimates): its **Heading**, **Why you ask**, the **Save button**, the **Link to leave it
+    (see *A card on file* under Estimates): its **Top line** ("Estimate 1007 is accepted. Thank you!"; type
+    {{ESTIMATE_NUMBER}} where the number goes), **Heading**, **Why you ask**, the **Save button**, the **Link to leave it
     for later** and what it says **Once it's saved**. Blank: the standard words. They show on the customer's page.
   - **The sentences on the steps** (Accept Buttons): after Accept, after Accept with a deposit, after Pre Pay and Pay As
     We Go on an offer, and "Type your name to continue to the payment". Blank: the standard sentence with the live

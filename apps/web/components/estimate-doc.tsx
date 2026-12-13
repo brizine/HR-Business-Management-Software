@@ -574,7 +574,7 @@ function CardStep({ token, q, number, autopay, words, onSaved, onLater }: {
   const ready = setup.phase === "form" || setup.phase === "saving";
   return (
     <div className="pt-card pt-pay est-card-step">
-      <p className="pt-note ok" role="status" style={{ marginTop: 0 }}>Estimate {number} is accepted. Thank you!</p>
+      <p className="pt-note ok" role="status" style={{ marginTop: 0 }}>{words("cardAccepted", `Estimate ${number} is accepted. Thank you!`)}</p>
       <h2 className="pt-h2">{words("cardHeading", "One More Step: A Card on File")}</h2>
       <p style={{ margin: 0 }}>{words("cardBody", "We need a card or bank account on file before we can schedule your service. It's saved securely with Stripe and only used for your invoices.")}</p>
       {setup.phase === "loading" && <p className="pt-muted est-card-loading">Loading the secure card form…</p>}

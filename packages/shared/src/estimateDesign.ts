@@ -137,6 +137,7 @@ export const ESTIMATE_WORDS: Record<DocBlockType, EstimateWord[]> = {
     { k: "paygIntro", label: "Sentence after Pay As We Go (offers)", std: "Type your name to accept (the offer) for (the total), billed as each service is done.", on: "page", group: "AFTER A BUTTON IS PRESSED" },
     { k: "nameFirst", label: "Until a name is typed", std: "Type your name to continue to the payment.", on: "page", group: "AFTER A BUTTON IS PRESSED" },
     // The step after accepting when a card or bank account has to go on file (Settings → Company Defaults → Cards & Autopay).
+    { k: "cardAccepted", label: "Top line", std: "Estimate (number) is accepted. Thank you!", on: "page", group: "CARD ON FILE STEP" },
     { k: "cardHeading", label: "Heading", std: "One More Step: A Card on File", on: "page", group: "CARD ON FILE STEP" },
     { k: "cardBody", label: "Why you ask", std: "We need a card or bank account on file before we can schedule your service. It's saved securely with Stripe and only used for your invoices.", on: "page", group: "CARD ON FILE STEP" },
     { k: "cardButton", label: "Save button", std: "Save", on: "page", group: "CARD ON FILE STEP" },
