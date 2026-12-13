@@ -421,8 +421,9 @@ try {
       if (!page.includes('<meta name="description" content="How much water a lawn in Norman and Noble needs in July.">')) bad("lawn tip page", "does not give Google the tip's summary");
     }
 
-    // No login link set in Crewdesk: the button goes where the company's customers log in today.
-    if (!readFileSync(join(factsDir, "my-account/index.html"), "utf8").includes('href="https://prospraylawns.manageandpaymyaccount.com/"')) bad("My Account page", "has no login button when Crewdesk has no link of its own");
+    // No login link set in Crewdesk: the button goes to the company's Crewdesk customer portal.
+    if (!readFileSync(join(factsDir, "my-account/index.html"), "utf8").includes('href="https://management.prospray.net/portal?c=00000000-0000-4000-8000-000000000001"')) bad("My Account page", "has no login button to the Crewdesk portal when Crewdesk has no link of its own");
+    if (readFileSync(join(factsDir, "index.html"), "utf8").includes("manageandpaymyaccount")) bad("home page", "still sends Account Log In to the old login");
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true });

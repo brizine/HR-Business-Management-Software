@@ -62,7 +62,8 @@ The Employment page lists the jobs open under Hiring in Crewdesk; its applicatio
 ## Facts come from Crewdesk
 
 Phone, address, hours, towns served, the Account Log In link, the open-or-waiting-list switch and the open
-jobs are kept in Crewdesk (Marketing → Website, Company info, Hiring). The build asks Crewdesk for them, and
+jobs are kept in Crewdesk (Marketing → Website, Company info, Hiring). Account Log In goes to the Crewdesk
+customer portal unless a different login link is set there. The build asks Crewdesk for them, and
 each page asks again for the switch, the texting number and the jobs, so those change without a rebuild.
 Crewdesk never hands out a kept copy of that answer, and each page carries the time it was built
 (`data-built`): the answer a visitor's browser kept from the page before is used at once only when it is newer

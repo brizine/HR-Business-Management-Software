@@ -291,7 +291,7 @@ export function SiteFacts({ home, onSaved }: { home: SiteHome; onSaved: () => vo
       <label>
         Customer login link
         <input type="url" value={loginUrl} onChange={(e) => { setSaved(false); setLoginUrl(e.target.value); }} placeholder="https://" />
-        <span className="muted field-hint">Where the website's “Account Log In” buttons go. Leave it empty and the website keeps the login link it was built with.</span>
+        <span className="muted field-hint">Where the website's “Account Log In” buttons go. Leave it empty and they go to your Crewdesk customer portal.</span>
       </label>
 
       <ErrorBox error={act.error} />

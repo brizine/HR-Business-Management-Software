@@ -21,7 +21,7 @@ import { placeProperty } from "../lib/mapCodes";
 import { notify, staffWithRole } from "../lib/notify";
 import { publicJobs, submitApplication } from "../lib/hiring";
 import { companyToday } from "../lib/payRates";
-import { billingSettings } from "../lib/invoices";
+import { billingSettings, portalUrl } from "../lib/invoices";
 import { refreshSitePreview, type SiteFacts } from "../lib/sitePreview";
 import { addTip, deleteTip, listTips, reorderTips, saveTip, siteTips, startTips, tipPictureFiles } from "../lib/websiteTips";
 import { startInstant } from "../lib/instantStart";
@@ -68,7 +68,8 @@ function publicFacts(c: Company, s: WebsiteSettings) {
     hours: s.hours,
     hoursLines: hoursLines(s.hours),
     areas: s.areas,
-    loginUrl: s.loginUrl,
+    // The site's "Account Log In" buttons: the link set on Settings → Website, else this company's Crewdesk customer portal.
+    loginUrl: s.loginUrl ?? portalUrl(c.id),
     reviewUrl: c.templateDefaults?.reviewUrl ?? null,
     /** The number the site's Text button opens: only when the company texts from Crewdesk. */
     textNumber: c.texting?.fromNumber ?? null,

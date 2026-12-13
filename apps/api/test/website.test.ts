@@ -91,6 +91,9 @@ describe("the website's settings", () => {
     // One setting on its own leaves the rest alone.
     const again = await call("PUT", "/website/settings", "office", { loginUrl: "" });
     expect(again.body).toMatchObject({ enabled: true, loginUrl: null });
+    // No link of its own: the site's Account Log In goes to this company's Crewdesk customer portal.
+    const portal = await call("GET", `/public/website/info?company=${ID.company}`, null);
+    expect(portal.body.loginUrl).toMatch(new RegExp(`/portal\\?c=${ID.company}$`));
     expect(again.body.areas).toHaveLength(3);
     await call("PUT", "/website/settings", "office", { loginUrl: "https://login.example.com/" });
   });

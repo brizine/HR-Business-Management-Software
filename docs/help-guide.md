@@ -4906,8 +4906,9 @@ only the website needs:
 - **Towns served.** The names appear across the site ("Proudly serving …"). ZIP codes are optional: with
   them, a request's ZIP fills in the town on the new lead. "Town for the mail" is only for a name the post
   office does not use, such as South Oklahoma City (Oklahoma City).
-- **Customer login link**: where the site's "Account Log In" buttons go. Leave it empty and the website
-  keeps the login link it was built with (today, the Service Autopilot login).
+- **Customer login link**: where the site's "Account Log In" buttons go. Leave it empty and they go to your
+  Crewdesk customer portal (see *Online Payments and the Customer Portal*); fill it in only to send customers
+  somewhere else.
 
 **Call or Text.** When texting is connected in Crewdesk, the site says so by itself: "Call or Text" beside
 the phone number in the header, the footer and on Contact Us, and a **Text** button at the bottom of the

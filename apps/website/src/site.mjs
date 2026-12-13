@@ -37,10 +37,14 @@ export const FALLBACK = {
   licenseNo: null,
   hours: { mon: WEEKDAY, tue: WEEKDAY, wed: WEEKDAY, thu: WEEKDAY, fri: WEEKDAY, sat: null, sun: null },
   areas: [{ name: "Norman", zips: [] }, { name: "Moore", zips: [] }, { name: "South Oklahoma City", zips: [] }],
-  loginUrl: "https://prospraylawns.manageandpaymyaccount.com/",
+  // The Crewdesk customer portal (the company is added to it when the build knows which).
+  loginUrl: "https://management.prospray.net/portal",
   reviewUrl: null,
   textNumber: null,
 };
+
+/** The Crewdesk customer portal at its usual address, for the company when the build knows which. */
+const portalLink = (companyId) => (companyId ? `${FALLBACK.loginUrl}?c=${encodeURIComponent(companyId)}` : FALLBACK.loginUrl);
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const DAY_NAMES = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
@@ -124,8 +128,9 @@ export async function loadFacts({ api, company, off, file, timeoutMs = 4000 } = 
     licenseNo: pick(c.licenseNo, FALLBACK.licenseNo),
     hours: live?.hours ?? FALLBACK.hours,
     areas: live?.areas?.length ? live.areas : FALLBACK.areas,
-    // Crewdesk's link when it has one; otherwise the login the company's customers use today.
-    loginUrl: live?.loginUrl || FALLBACK.loginUrl,
+    // Crewdesk's link when it has one (the link set on Settings → Website, else its customer portal); otherwise the
+    // portal at Crewdesk's usual address.
+    loginUrl: live?.loginUrl || portalLink(company ?? (file ? c.id : null)),
     reviewUrl: live?.reviewUrl ?? FALLBACK.reviewUrl,
     textNumber: live?.textNumber ?? FALLBACK.textNumber,
     companyId: company ?? (file ? c.id : null) ?? null,
