@@ -2181,8 +2181,14 @@ one, estimates use Crewdesk's standard look.
   "Subtotal", "Total", "Prepay discount", "If you prepay", "Prepaid"; and the Accept steps' headings, boxes, Back and
   Send, and the PDF's "Accept online" and signature lines. A box left blank shows its standard words greyed and
   keeps them. Words can hold **Merge tags**. A box says when it's on the page only or the PDF only.
+  - **Renaming a button renames what it opens:** change **Ask for changes** to "What can we help you with?" and the
+    box it opens is headed "What can we help you with?" too and asks for "Your message", and once they've sent it the
+    line under the header reads "Your message: … We'll be in touch soon." instead of "You asked for changes: … We'll
+    send an updated estimate.". **Accept** and **Decline** head their boxes the same way. Words you type yourself
+    (under **After a Button Is Pressed** and **Once It's Answered**) still win.
   - **Once it's answered** (Estimate Header): the words after "Accepted by … on …" (and on offers after "Prepaid $… on
-    …" and "Accepted … on …:"), the message when it's declined, after "You asked for changes: …", when it has expired,
+    …" and "Accepted … on …:"), the message when it's declined, the words before and after their message once they've
+    asked for changes ("You asked for changes: …", or "Your message: …" once the button is renamed), when it has expired,
     and after "This offer ended on …", and **while a card is needed** (the line in place of the thanks until a card or
     bank account is on file: "One more step: add a card or bank account so we can schedule your service"). The facts
     (who, when, how much) always lead in.
@@ -2242,8 +2248,13 @@ one, estimates use Crewdesk's standard look.
 - **Settings** (the tab): the page's width, colors, default font, link color and **Accent color** (the buttons,
   checkboxes and offer box).
 - **Seeing it:** the buttons at the top of the page show it on a **computer**, a **phone**, or as the **PDF**.
-  **Show it as** switches the made-up estimate between a prepay offer and a regular estimate. Nothing changes for
-  customers until you **Save Layout**.
+  **Show it as** switches the made-up estimate between a prepay offer and a regular estimate. **Screen** walks
+  through every step a customer sees, named with your own button words: **Before they answer**, the box each button
+  opens (**After pressing "Accept"**, **After pressing "What can we help you with?"**, **After pressing "Decline"**, or
+  **Pre Pay** and **Pay As We Go** on an offer), **Once it's accepted**, **The card on file step**, **Once the card is
+  saved**, **Once they've sent** their changes, **Once it's declined** and **Once it has expired**. Pick one, then click
+  any words on it to change them, the same as on the first screen. (Clicking a button on the page opens its words; use
+  **Screen** to see what the button opens.) Nothing changes for customers until you **Save Layout**.
 - **Saved rows** (a header, a footer) are shared with your email templates: drop one in from the Rows tab, and a
   change to it in Templates shows on estimates too. **My header** adds your logo on your email color.
 - **On the PDF:** the same blocks, colors, pictures and columns. A video, clickable social links and anything that

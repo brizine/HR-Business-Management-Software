@@ -83,7 +83,8 @@ export const ESTIMATE_WORDS: Record<DocBlockType, EstimateWord[]> = {
     { k: "cardPending", label: "After \"Accepted by … on …\", while a card is needed", std: "One more step: add a card or bank account so we can schedule your service.", on: "page", group: "ONCE IT'S ANSWERED" },
     { k: "paygAccepted", label: "After \"Accepted … on …:\" (offers, pay as we go)", std: "pay as we go, billed as each service is done. Thank you!", on: "page", group: "ONCE IT'S ANSWERED" },
     { k: "declinedNote", label: "When declined", std: "You declined this estimate. Changed your mind? Call or email us.", on: "page", group: "ONCE IT'S ANSWERED" },
-    { k: "changesNote", label: "After \"You asked for changes: …\"", std: "We'll send an updated estimate. You can still accept this one as it is.", on: "page", group: "ONCE IT'S ANSWERED" },
+    { k: "changesLead", label: "Before their message, once they've used Ask for changes", std: "You asked for changes", on: "page", group: "ONCE IT'S ANSWERED" },
+    { k: "changesNote", label: "After their message", std: "We'll send an updated estimate. You can still accept this one as it is.", on: "page", group: "ONCE IT'S ANSWERED" },
     { k: "expiredNote", label: "When it has expired", std: "This estimate has expired. Call or email us for an updated one.", on: "page", group: "ONCE IT'S ANSWERED" },
     { k: "offerEndedNote", label: "After \"This offer ended on …\"", std: "Call or email us.", on: "page", group: "ONCE IT'S ANSWERED" },
   ],
@@ -149,6 +150,29 @@ export const ESTIMATE_WORDS: Record<DocBlockType, EstimateWord[]> = {
     { k: "signDate", label: "Date line", std: "Date", on: "pdf", group: "ON THE PDF" },
   ],
 };
+/**
+ * The standard words after a button is pressed follow the button: when the layout renames "Ask for changes" to
+ * "What can we help you with?", the box it opens is headed "What can we help you with?" too, and so on. Words typed
+ * for the heading itself still win. `accept`: the Accept Buttons block's settings.
+ */
+export function followUpWords(accept: Props = {}) {
+  const renamed = (k: string, std: string) => {
+    const v = typeof accept[k] === "string" ? (accept[k] as string).replace(/<[^>]*>/g, "").trim() : "";
+    return v && v.toLowerCase() !== std.toLowerCase() ? v : null;
+  };
+  const acceptBtn = renamed("acceptText", "Accept"), changes = renamed("changesText", "Ask for changes"), decline = renamed("declineText", "Decline");
+  return {
+    acceptHeading: acceptBtn ?? "Accept the Estimate",
+    changesHeading: changes ?? "Ask for Changes",
+    declineHeading: decline ?? "Decline the Estimate",
+    /** The box for their words: once the button is a general question, a general prompt. */
+    changesPrompt: changes ? "Your message" : "What would you like changed?",
+    /** Before the customer's own words, under the header, once they've sent them, and after them. */
+    changesLead: changes ? "Your message" : "You asked for changes",
+    changesNote: changes ? "We'll be in touch soon. You can still accept this one as it is." : "We'll send an updated estimate. You can still accept this one as it is.",
+  };
+}
+
 /** Every word key a block can hold (for cleaning and filling in merge tags). */
 export const ESTIMATE_WORD_KEYS = [...new Set(Object.values(ESTIMATE_WORDS).flatMap((ws) => ws.map((w) => w.k)))];
 /** A block's word: what the layout typed, else the standard words (which can depend on the estimate). */

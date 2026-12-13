@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  EMAIL_FONTS, ESTIMATE_WORD_KEYS, SAMPLE_TEMPLATE_VARS, blockAlign, estimateWord, bundleDiscountLabel, depositCents, designAccent, estimateDiscountLabel, estimateTotals, fillTags, formatMoney, formatTaxRate, isDocBlock, phoneDesign, prepayDiscountCents, standardEstimateDesign, visitsText,
+  EMAIL_FONTS, ESTIMATE_WORD_KEYS, SAMPLE_TEMPLATE_VARS, blockAlign, followUpWords, estimateWord, bundleDiscountLabel, depositCents, designAccent, estimateDiscountLabel, estimateTotals, fillTags, formatMoney, formatTaxRate, isDocBlock, phoneDesign, prepayDiscountCents, standardEstimateDesign, visitsText,
   type Block, type DepositRule, type EmailDesign, type Props,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -82,10 +82,17 @@ export function designStyle(d: { p: Props }): CSSProperties {
 
 type Ctx = ReturnType<typeof useEstimate>;
 /** The customer's choices and answers, and what they come to. `preview`: the layout editor's sample (nothing is sent). */
-export function useEstimate(data: EstimateData, o: { token: string; via: "email" | "text"; preview?: boolean; onData: (d: EstimateData) => void }) {
+export function useEstimate(data: EstimateData, o: {
+  token: string; via: "email" | "text"; preview?: boolean; onData: (d: EstimateData) => void;
+  /** The layout editor: which box is open (the one a button opens). */
+  startMode?: AnswerMode;
+  /** The Accept Buttons block's settings: the words after a button is pressed follow its button's words. */
+  acceptP?: Props;
+}) {
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(data.estimate.lines.filter((l) => l.optional && l.included).map((l) => l.id)));
   useEffect(() => { setChosen(new Set(data.estimate.lines.filter((l) => l.optional && l.included).map((l) => l.id))); }, [data]);
-  const [mode, setMode] = useState<null | "accept" | "decline" | "changes" | "payg">(null);
+  const [mode, setMode] = useState<AnswerMode>(o.startMode ?? null);
+  useEffect(() => { if (o.preview) setMode(o.startMode ?? null); }, [o.preview, o.startMode]);
   const [name, setName] = useState("");
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
@@ -115,8 +122,10 @@ export function useEstimate(data: EstimateData, o: { token: string; via: "email"
     prepayCents: t.totalCents - prepayOff, prepaid: offer && dep && (dep.status === "paid" || dep.status === "clearing") ? dep : null,
     canPrepay: live && !!offer && data.payments.enabled, co: data.company,
     mode, setMode, name, setName, comment, setComment, busy, formError, respond, paidNote, setPaidNote,
+    follow: followUpWords(o.acceptP),
   };
 }
+type AnswerMode = null | "accept" | "decline" | "changes" | "payg";
 
 /* ───────────── The estimate's blocks ───────────── */
 
@@ -222,17 +231,22 @@ function Notes({ c, p = {} }: { c: Ctx; p?: Props }) {
   // The facts (who, when, how much) lead in; the layout's words follow (blank: the standard ones).
   const w = (k: string, std: string) => estimateWord(p, k, std);
   // Accepted, but a card or bank account still has to go on file before it can be scheduled: said in place of the thanks.
-  const pending = cardWaiting(c.data, c.preview) ? w("cardPending", CARD_PENDING) : null;
+  // (In the layout editor's sample, whenever the sample says a card is needed.)
+  const pending = (c.preview ? e.status === "accepted" && !!c.data.card?.needed : cardWaiting(c.data, c.preview)) ? <span data-word="cardPending">{w("cardPending", CARD_PENDING)}</span> : null;
+  // The words after the facts, as their own pieces so the layout editor can open each one's box when clicked.
+  const word = (k: string, std: string) => <span data-word={k}>{w(k, std)}</span>;
+  const when = e.respondedAt ? longDate(localDay(e.respondedAt)) : "";
   return (
     <>
       {e.status === "accepted" && offer && <p className="pt-note ok" role="status">{prepaid
-        ? `Prepaid ${formatMoney(prepaid.cents)}${prepaid.status === "clearing" ? " from your bank (clearing)" : ""} on ${longDate(localDay(e.respondedAt!))}${e.responseName ? ` by ${e.responseName}` : ""}. ${w("prepaidThanks", "Thank you!")}`
-        : `Accepted${e.responseName ? ` by ${e.responseName}` : ""} on ${longDate(localDay(e.respondedAt!))}: ${w("paygAccepted", "pay as we go, billed as each service is done. Thank you!")}`}{pending ? ` ${pending}` : ""}</p>}
-      {e.status === "accepted" && !offer && <p className="pt-note ok" role="status">Accepted{e.responseName ? ` by ${e.responseName}` : ""} on {longDate(localDay(e.respondedAt!))}{dep?.status === "paid" ? `, with a ${formatMoney(dep.cents)} deposit` : dep?.status === "clearing" ? `, with a ${formatMoney(dep.cents)} deposit from your bank (clearing)` : ""}. {pending ?? w("acceptedThanks", "Thank you! We'll be in touch to schedule.")}</p>}
+        ? <>{`Prepaid ${formatMoney(prepaid.cents)}${prepaid.status === "clearing" ? " from your bank (clearing)" : ""} on ${when}${e.responseName ? ` by ${e.responseName}` : ""}. `}{word("prepaidThanks", "Thank you!")}</>
+        : <>{`Accepted${e.responseName ? ` by ${e.responseName}` : ""} on ${when}: `}{word("paygAccepted", "pay as we go, billed as each service is done. Thank you!")}</>}{pending ? <> {pending}</> : null}</p>}
+      {e.status === "accepted" && !offer && <p className="pt-note ok" role="status">Accepted{e.responseName ? ` by ${e.responseName}` : ""} on {when}{dep?.status === "paid" ? `, with a ${formatMoney(dep.cents)} deposit` : dep?.status === "clearing" ? `, with a ${formatMoney(dep.cents)} deposit from your bank (clearing)` : ""}. {pending ?? word("acceptedThanks", "Thank you! We'll be in touch to schedule.")}</p>}
       {c.paidNote && <p className="pt-note ok" role="status">{c.paidNote}</p>}
-      {e.status === "declined" && <p className="pt-note warn" role="status">{w("declinedNote", "You declined this estimate. Changed your mind? Call or email us.")}</p>}
-      {e.status === "changes" && <p className="pt-note warn" role="status">You asked for changes{e.responseComment ? `: "${e.responseComment}"` : ""}. {w("changesNote", "We'll send an updated estimate. You can still accept this one as it is.")}</p>}
-      {e.expired && <p className="pt-note warn">{offer ? `This offer ended on ${longDate(offer.deadline ?? e.validUntil!)}. ${w("offerEndedNote", "Call or email us.")}` : w("expiredNote", "This estimate has expired. Call or email us for an updated one.")}</p>}
+      {e.status === "declined" && <p className="pt-note warn" role="status">{word("declinedNote", "You declined this estimate. Changed your mind? Call or email us.")}</p>}
+      {/* Led by the layout's words for it, which follow the Ask for changes button's own words ("Your message" once it's renamed). */}
+      {e.status === "changes" && <p className="pt-note warn" role="status">{word("changesLead", c.follow.changesLead)}{e.responseComment ? `: "${e.responseComment}"` : ""}. {word("changesNote", c.follow.changesNote)}</p>}
+      {e.expired && <p className="pt-note warn">{offer ? <>{`This offer ended on ${longDate(offer.deadline ?? e.validUntil!)}. `}{word("offerEndedNote", "Call or email us.")}</> : word("expiredNote", "This estimate has expired. Call or email us for an updated one.")}</p>}
     </>
   );
 }
@@ -297,8 +311,13 @@ function LineList({ lines, c, opts }: { lines: EstimateLine[]; c: Ctx; opts: { r
  */
 function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
   const { e, live, offer, data, mode, setMode, name, setName, comment, setComment, busy, formError, respond, t, co } = c;
-  if (!live) return null;
+  // Once it's answered (or has run out) the buttons are gone; the line under the header says how it went.
+  if (!live) return c.preview ? <p className="est-doc-placeholder">Once it&apos;s answered, the buttons are gone: the line under the header says how it was answered.</p> : null;
   const word = (k: string, d: string) => estimateWord(p, k, d);
+  // A word with its key, so the layout editor opens its box when it's clicked.
+  const said = (k: string, d: string) => <span data-word={k}>{word(k, d)}</span>;
+  // The headings of the boxes a button opens: the layout's words for them, else the button's own words once it's renamed.
+  const fu = followUpWords(p);
   const lines = (k: string, d: ReactNode) => (hasWords(p[k]) ? <Rich html={s(p[k])} /> : d);
   const textAlign = blockAlign(p);
   const row: CSSProperties = { flexWrap: "wrap", justifyContent: textAlign === "center" ? "center" : textAlign === "right" ? "flex-end" : "flex-start" };
@@ -309,9 +328,10 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
   const bg = colr(p.bg, ""), fg = colr(p.color, "");
   const primary: CSSProperties = { borderRadius: radius, ...(bg && bg !== "transparent" ? { background: bg, borderColor: bg, color: fg || (/^#[0-9a-f]{6}$/i.test(bg) ? inkOn(bg) : undefined) } : fg ? { color: fg } : {}) };
   const other: CSSProperties = { borderRadius: radius, background: colr(p.otherBg, "#ffffff"), color: colr(p.otherColor, "#1d2230") };
-  const back = <button type="button" className="pt-btn" style={other} onClick={() => setMode(null)}>{word("backText", "Back")}</button>;
-  const nameField = <label className="pt-field">{word("nameLabel", "Your name")}<input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus={!c.preview} /></label>;
-  const noteField = <label className="pt-field">{word("noteLabel", "Anything we should know? (optional)")}<textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>;
+  const back = <button type="button" className="pt-btn" style={other} data-word="backText" onClick={() => setMode(null)}>{word("backText", "Back")}</button>;
+  const nameField = <label className="pt-field"><span data-word="nameLabel">{word("nameLabel", "Your name")}</span><input required autoComplete="name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus={!c.preview} /></label>;
+  const noteField = <label className="pt-field"><span data-word="noteLabel">{word("noteLabel", "Anything we should know? (optional)")}</span><textarea rows={2} value={comment} onChange={(ev) => setComment(ev.target.value)} /></label>;
+  const nameFirst = <p className="pt-muted small" data-word="nameFirst">{word("nameFirst", "Type your name to continue to the payment.")}</p>;
   const what = e.title ? `"${e.title}"` : `estimate ${e.number}`;
   // The prepay choice: its own words, else Accept's if they were changed, else "Pre Pay".
   const accepted = s(p.acceptText).trim();
@@ -335,20 +355,20 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
       )}
       {mode === "accept" && (
         <div>
-          <h2 className="pt-h2">{prepayWord}</h2>
-          <p className="pt-muted">{word("prepayIntro", `Type your name to accept ${what}${e.terms ? " and its terms" : ""}, then pay ${formatMoney(c.prepayCents)} (you save ${formatMoney(c.prepayOff)}). It goes toward your invoices as each service is done, and it's accepted once the payment goes through.`)}</p>
+          <h2 className="pt-h2" data-word="prepayText">{prepayWord}</h2>
+          <p className="pt-muted" data-word="prepayIntro">{word("prepayIntro", `Type your name to accept ${what}${e.terms ? " and its terms" : ""}, then pay ${formatMoney(c.prepayCents)} (you save ${formatMoney(c.prepayOff)}). It goes toward your invoices as each service is done, and it's accepted once the payment goes through.`)}</p>
           {nameField}{noteField}
-          {!name.trim() && <p className="pt-muted small">{word("nameFirst", "Type your name to continue to the payment.")}</p>}
-          {c.preview && name.trim() && <p className="pt-muted small">(A preview: the card or bank form would show here.)</p>}
+          {(!name.trim() || c.preview) && nameFirst}
+          {c.preview && <p className="pt-muted small">(In the layout editor: once a name is typed, the card or bank form shows here.)</p>}
           <div className="pt-actions" style={row}>{back}</div>
         </div>
       )}
       {mode === "payg" && (
         <form onSubmit={(ev) => { ev.preventDefault(); respond("accept"); }}>
-          <h2 className="pt-h2">{word("paygText", "Pay As We Go")}</h2>
-          <p className="pt-muted">{word("paygIntro", `Type your name to accept ${what} for ${formatMoney(t.totalCents)}${e.terms ? " and its terms" : ""}, billed as each service is done.`)}</p>
+          <h2 className="pt-h2" data-word="paygText">{word("paygText", "Pay As We Go")}</h2>
+          <p className="pt-muted" data-word="paygIntro">{word("paygIntro", `Type your name to accept ${what} for ${formatMoney(t.totalCents)}${e.terms ? " and its terms" : ""}, billed as each service is done.`)}</p>
           {nameField}{noteField}
-          <div className="pt-actions" style={row}><button className="pt-btn primary" style={primary} disabled={busy || !name.trim()}>{busy ? "Saving…" : word("paygText", "Pay As We Go")}</button>{back}</div>
+          <div className="pt-actions" style={row}><button className="pt-btn primary" style={primary} data-word="paygText" disabled={busy || (!name.trim() && !c.preview)}>{busy ? "Saving…" : word("paygText", "Pay As We Go")}</button>{back}</div>
         </form>
       )}
       {formError && <p className="pt-note bad" role="alert">{formError}</p>}
@@ -372,26 +392,26 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
       )}
       {mode === "accept" && c.payDeposit && (
         <div>
-          <h2 className="pt-h2">{word("acceptHeading", "Accept the Estimate")}</h2>
-          <p className="pt-muted">{word("depositIntro", `Type your name to accept ${what} for ${formatMoney(t.totalCents)}${e.terms ? " and its terms" : ""}, then pay the ${formatMoney(c.depNow)} deposit. It's accepted once the deposit goes through.`)}</p>
+          <h2 className="pt-h2" data-word="acceptHeading">{word("acceptHeading", fu.acceptHeading)}</h2>
+          <p className="pt-muted" data-word="depositIntro">{word("depositIntro", `Type your name to accept ${what} for ${formatMoney(t.totalCents)}${e.terms ? " and its terms" : ""}, then pay the ${formatMoney(c.depNow)} deposit. It's accepted once the deposit goes through.`)}</p>
           {nameField}{noteField}
-          {!name.trim() && <p className="pt-muted small">{word("nameFirst", "Type your name to continue to the payment.")}</p>}
+          {(!name.trim() || c.preview) && nameFirst}
           <div className="pt-actions" style={row}>{back}</div>
         </div>
       )}
       {mode === "accept" && !c.payDeposit && (
         <form onSubmit={(ev) => { ev.preventDefault(); respond("accept"); }}>
-          <h2 className="pt-h2">{word("acceptHeading", "Accept the Estimate")}</h2>
-          <p className="pt-muted">{word("acceptIntro", `Type your name to accept ${what} for ${formatMoney(t.totalCents)}${e.terms ? " and its terms" : ""}.`)}</p>
+          <h2 className="pt-h2" data-word="acceptHeading">{word("acceptHeading", fu.acceptHeading)}</h2>
+          <p className="pt-muted" data-word="acceptIntro">{word("acceptIntro", `Type your name to accept ${what} for ${formatMoney(t.totalCents)}${e.terms ? " and its terms" : ""}.`)}</p>
           {nameField}{noteField}
-          <div className="pt-actions" style={row}><button className="pt-btn primary" style={primary} disabled={busy || !name.trim()}>{busy ? "Saving…" : word("acceptText", "Accept")}</button>{back}</div>
+          <div className="pt-actions" style={row}><button className="pt-btn primary" style={primary} data-word="acceptText" disabled={busy || (!name.trim() && !c.preview)}>{busy ? "Saving…" : word("acceptText", "Accept")}</button>{back}</div>
         </form>
       )}
       {(mode === "decline" || mode === "changes") && (
         <form onSubmit={(ev) => { ev.preventDefault(); respond(mode); }}>
-          <h2 className="pt-h2">{mode === "changes" ? word("changesHeading", "Ask for Changes") : word("declineHeading", "Decline the Estimate")}</h2>
-          <label className="pt-field">{mode === "changes" ? word("changesPrompt", "What would you like changed?") : word("declinePrompt", "Mind telling us why? (optional)")}<textarea rows={3} required={mode === "changes"} value={comment} onChange={(ev) => setComment(ev.target.value)} autoFocus /></label>
-          <div className="pt-actions" style={row}><button className="pt-btn primary" style={primary} disabled={busy}>{busy ? "Sending…" : mode === "changes" ? word("sendText", "Send") : word("declineText", "Decline")}</button>{back}</div>
+          <h2 className="pt-h2">{mode === "changes" ? said("changesHeading", fu.changesHeading) : said("declineHeading", fu.declineHeading)}</h2>
+          <label className="pt-field">{mode === "changes" ? said("changesPrompt", fu.changesPrompt) : said("declinePrompt", "Mind telling us why? (optional)")}<textarea rows={3} required={mode === "changes"} value={comment} onChange={(ev) => setComment(ev.target.value)} autoFocus={!c.preview} /></label>
+          <div className="pt-actions" style={row}><button className="pt-btn primary" style={primary} data-word={mode === "changes" ? "sendText" : "declineText"} disabled={busy}>{busy ? "Sending…" : mode === "changes" ? word("sendText", "Send") : word("declineText", "Decline")}</button>{back}</div>
         </form>
       )}
       {formError && <p className="pt-note bad" role="alert">{formError}</p>}
@@ -479,8 +499,8 @@ function withAccept(d: ShownDesign | undefined): ShownDesign {
  * editor) shows it all but doesn't answer anything.
  */
 export function EstimateDoc({ token, data, onData, via, preview }: { token: string; data: EstimateData; onData: (d: EstimateData) => void; via: "email" | "text"; preview?: boolean }) {
-  const c = useEstimate(data, { token, via, preview, onData });
   const design = withAccept(data.design);
+  const c = useEstimate(data, { token, via, preview, onData, acceptP: acceptBlockOf(design)?.p });
   const hasHeader = design.rows.some((r) => r.columns.some((col) => col.blocks.some((b) => b.type === "est_header")));
   // The card step's words are the Accept Buttons block's; the line under the header is the header's (blank: the standard ones).
   const blockOf = (type: string) => design.rows.flatMap((r) => r.columns.flatMap((col) => col.blocks)).find((b) => b.type === type);
@@ -510,8 +530,40 @@ const cardWaiting = (data: EstimateData, preview?: boolean) => !preview && data.
 
 /* ───────────── The layout editor's sample ───────────── */
 
+/** The Accept Buttons block of a design (its words decide the words after a button is pressed). */
+export const acceptBlockOf = (d: { rows: { columns: { blocks: { type: string; p: Props }[] }[] }[] } | undefined) =>
+  d?.rows.flatMap((r) => r.columns.flatMap((col) => col.blocks)).find((b) => b.type === "est_accept");
+
+/**
+ * The screens the layout editor can show, so every word on the way through can be seen and changed: before an answer,
+ * each box a button opens, and the page once it's been answered (with the card on file step).
+ */
+export type PreviewScreen = "start" | "accept" | "payg" | "changes" | "decline" | "accepted" | "card" | "cardSaved" | "changesSent" | "declined" | "expired";
+/** The screens for a layout, named with its own button words. */
+export function previewScreens(acceptP: Props = {}, offer: boolean): { key: PreviewScreen; label: string }[] {
+  const b = (k: string, std: string) => estimateWord(acceptP, k, std).replace(/<[^>]*>/g, "");
+  const accepted = b("acceptText", "Accept");
+  const prepay = b("prepayText", accepted !== "Accept" ? accepted : "Pre Pay");
+  const list: { key: PreviewScreen; label: string }[] = [{ key: "start", label: "Before they answer" }];
+  if (offer) {
+    list.push({ key: "accept", label: `After pressing "${prepay}"` }, { key: "payg", label: `After pressing "${b("paygText", "Pay As We Go")}"` });
+  } else {
+    list.push({ key: "accept", label: `After pressing "${accepted}"` });
+    if (on(acceptP.showChanges)) list.push({ key: "changes", label: `After pressing "${b("changesText", "Ask for changes")}"` });
+    if (on(acceptP.showDecline)) list.push({ key: "decline", label: `After pressing "${b("declineText", "Decline")}"` });
+  }
+  list.push({ key: "accepted", label: "Once it's accepted" }, { key: "card", label: "The card on file step (when one is needed)" }, { key: "cardSaved", label: "Once the card is saved" });
+  if (!offer) {
+    if (on(acceptP.showChanges)) list.push({ key: "changesSent", label: `Once they've sent "${b("changesText", "Ask for changes")}"` });
+    if (on(acceptP.showDecline)) list.push({ key: "declined", label: "Once it's declined" });
+  }
+  list.push({ key: "expired", label: offer ? "Once the offer has ended" : "Once it has expired" });
+  return list;
+}
+const SCREEN_MODE: Partial<Record<PreviewScreen, AnswerMode>> = { accept: "accept", payg: "payg", changes: "changes", decline: "decline" };
+
 /** A made-up estimate for the layout editor: a season program, an add-on package and two add-on services. */
-export function sampleEstimateData(company: PortalCompany, offer: boolean): EstimateData {
+export function sampleEstimateData(company: PortalCompany, offer: boolean, screen: PreviewScreen = "start"): EstimateData {
   const year = new Date().getFullYear() + 1;
   const line = (id: string, description: string, cents: number, more: Partial<EstimateLine> = {}): EstimateLine => ({
     id, description, quantity: 1, unitPriceCents: cents, visits: 1, taxRate: 0, amountCents: cents, optional: false, selected: true, recommended: false, included: true, address: null, ...more,
@@ -532,8 +584,20 @@ export function sampleEstimateData(company: PortalCompany, offer: boolean): Esti
       ],
       packages: [{ id: "p1", name: "Eco Lawn Program", rounds: 4, totalCents: 20800 }, { id: "p2", name: "Tree & Shrub Program", rounds: 3, totalCents: 19500 }],
       prepay: offer ? { kind: "percent", value: 5, savings: "5%", discountCents: 1040, deadline: `${year}-01-31` } : null,
+      ...answered(screen, year),
     },
+    ...(screen === "card" || screen === "cardSaved" ? { card: { needed: true, onFile: false, autopay: null } } : {}),
+    ...(["accepted", "card", "cardSaved", "declined", "expired"].includes(screen) ? { canRespond: false } : {}),
   };
+}
+/** How the sample was answered on each screen (Pat accepted it, asked for a change, declined it, or it ran out). */
+function answered(screen: PreviewScreen, year: number): Partial<EstimateData["estimate"]> {
+  const at = `${year - 1}-12-02T15:00:00.000Z`;
+  if (screen === "accepted" || screen === "card" || screen === "cardSaved") return { status: "accepted", statusLabel: "Accepted", respondedAt: at, responseName: "Pat Sample" };
+  if (screen === "changesSent") return { status: "changes", statusLabel: "Changes asked for", respondedAt: at, responseComment: "Could you add a fall aeration?" };
+  if (screen === "declined") return { status: "declined", statusLabel: "Declined", respondedAt: at };
+  if (screen === "expired") return { expired: true };
+  return {};
 }
 /** The block's words with their merge tags filled in from the sample estimate, as a customer would see them. */
 const SAMPLE_WORDS = ["title", "heading", "sub", "acceptSub", "paygSub", "note", "body", "acceptText", "prepayText", "paygText", "changesText", "declineText", ...ESTIMATE_WORD_KEYS];
@@ -552,9 +616,36 @@ function sampleWords(b: Block, data: EstimateData): Block {
 }
 
 /** One of the estimate's blocks drawn with the sample, for the builder's stage (merge tags filled in from it). */
-export function SampleBlock({ b, design, data }: { b: Block; design: EmailDesign; data: EstimateData }) {
-  const c = useEstimate(data, { token: "preview", via: "email", preview: true, onData: () => {} });
-  return <div className="est-doc sample" style={designStyle(design)}><EstBlock b={sampleWords(b, data)} c={c} /></div>;
+export function SampleBlock({ b, design, data, screen = "start" }: { b: Block; design: EmailDesign; data: EstimateData; screen?: PreviewScreen }) {
+  const acceptP = acceptBlockOf(design)?.p;
+  const c = useEstimate(data, { token: "preview", via: "email", preview: true, onData: () => {}, startMode: SCREEN_MODE[screen] ?? null, acceptP: acceptP ? sampleWords({ id: "a", type: "est_accept", p: acceptP }, data).p : undefined });
+  const shown = sampleWords(b, data);
+  // The card on file step is a screen of its own after accepting, in the Accept Buttons block's words: drawn in that block's place.
+  if (b.type === "est_accept" && (screen === "card" || screen === "cardSaved")) {
+    const words = (k: string, std: string) => estimateWord(shown.p, k, std);
+    return (
+      <div className="est-doc sample" style={designStyle(design)}>
+        {screen === "card"
+          ? <div className="pt-card pt-pay est-card-step"><CardStepWords number={data.estimate.number} words={words} />
+            <p className="pt-muted small">(The secure card or bank account form shows here.)</p>
+            <div className="pt-actions"><button type="button" className="pt-btn primary big" data-word="cardButton">{words("cardButton", "Save")}</button></div>
+            <p style={{ margin: "14px 0 0" }}><button type="button" className="pt-link" data-word="cardLater">{words("cardLater", "I'll do this later")}</button></p></div>
+          : <div className="pt-card"><p className="pt-note ok" role="status" data-word="cardThanks">{words("cardThanks", "Your card is on file. Thank you! We'll be in touch to schedule.")}</p></div>}
+      </div>
+    );
+  }
+  return <div className="est-doc sample" style={designStyle(design)}><EstBlock b={shown} c={c} /></div>;
+}
+
+/** The top of the card on file step: the thanks, its heading and why it's asked for. */
+function CardStepWords({ number, words }: { number: number; words: (k: string, std: string) => string }) {
+  return (
+    <>
+      <p className="pt-note ok" role="status" style={{ marginTop: 0 }} data-word="cardAccepted">{words("cardAccepted", `Estimate ${number} is accepted. Thank you!`)}</p>
+      <h2 className="pt-h2" data-word="cardHeading">{words("cardHeading", "One More Step: A Card on File")}</h2>
+      <p style={{ margin: 0 }} data-word="cardBody">{words("cardBody", "We need a card or bank account on file before we can schedule your service. It's saved securely with Stripe and only used for your invoices.")}</p>
+    </>
+  );
 }
 
 /**
@@ -578,9 +669,7 @@ function CardStep({ token, q, number, autopay, words, onSaved, onLater }: {
   const ready = setup.phase === "form" || setup.phase === "saving";
   return (
     <div className="pt-card pt-pay est-card-step">
-      <p className="pt-note ok" role="status" style={{ marginTop: 0 }}>{words("cardAccepted", `Estimate ${number} is accepted. Thank you!`)}</p>
-      <h2 className="pt-h2">{words("cardHeading", "One More Step: A Card on File")}</h2>
-      <p style={{ margin: 0 }}>{words("cardBody", "We need a card or bank account on file before we can schedule your service. It's saved securely with Stripe and only used for your invoices.")}</p>
+      <CardStepWords number={number} words={words} />
       {setup.phase === "loading" && <p className="pt-muted est-card-loading">Loading the secure card form…</p>}
       {setup.phase === "finishing" && <p className="pt-muted est-card-loading">Saving…</p>}
       {ready && (

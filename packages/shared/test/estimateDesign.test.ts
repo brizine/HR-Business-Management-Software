@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_ESTIMATE_LAYOUT, cleanEstimateDesign, clearOnPhone, designAccent, designHas, estimateDesignSchema, estimateStarters, hasPhoneSettings, layoutToDesign, newBlock, newEstimateBlock,
+  DEFAULT_ESTIMATE_LAYOUT, ESTIMATE_WORDS, cleanEstimateDesign, followUpWords, clearOnPhone, designAccent, designHas, estimateDesignSchema, estimateStarters, hasPhoneSettings, layoutToDesign, newBlock, newEstimateBlock,
   phoneDesign, renderDesign, setOnPhone, standardEstimateDesign,
 } from "../src";
 
@@ -91,5 +91,26 @@ describe("phone-only settings (an estimate layout's Mobile view)", () => {
     expect(saved.rows[0].columns[0].blocks[0].m).toEqual({ titleSize: 18 });
     expect(saved.rows[0].m).toBeUndefined();
     expect(cleanEstimateDesign(saved, null).rows[0].columns[0].blocks[0].m).toEqual({ titleSize: 18 });
+  });
+});
+
+describe("the words after a button is pressed follow the button", () => {
+  it("keeps the standard headings while the buttons keep theirs", () => {
+    expect(followUpWords({})).toMatchObject({ acceptHeading: "Accept the Estimate", changesHeading: "Ask for Changes", declineHeading: "Decline the Estimate", changesLead: "You asked for changes", changesPrompt: "What would you like changed?" });
+    expect(followUpWords({}).changesNote).toMatch(/updated estimate/);
+    // The standard words typed in again (any case) are not a rename.
+    expect(followUpWords({ changesText: "ask for changes", acceptText: "Accept" }).changesHeading).toBe("Ask for Changes");
+  });
+  it("heads each box with its button's new words", () => {
+    const f = followUpWords({ changesText: "What can we help you with?", acceptText: "Sign me up", declineText: "<b>No thanks</b>" });
+    expect(f.changesHeading).toBe("What can we help you with?");
+    expect(f.acceptHeading).toBe("Sign me up");
+    expect(f.declineHeading).toBe("No thanks");
+    expect(f.changesLead).toBe("Your message");
+    expect(f.changesPrompt).toBe("Your message");
+    expect(f.changesNote).not.toMatch(/updated estimate/);
+  });
+  it("has a word for the lead-in once changes were asked for", () => {
+    expect(ESTIMATE_WORDS.est_header.map((w) => w.k)).toEqual(expect.arrayContaining(["changesLead", "changesNote"]));
   });
 });

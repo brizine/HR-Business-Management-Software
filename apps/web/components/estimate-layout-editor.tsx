@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ESTIMATE_BLOCK_HELP, ESTIMATE_BLOCK_LABELS, ESTIMATE_HIDDEN_BLOCKS, ESTIMATE_WORDS, TEMPLATE_TAGS, brandHeaderRow, estimateLayoutTags, estimateStarters, newEstimateBlock,
+  ESTIMATE_BLOCK_HELP, ESTIMATE_BLOCK_LABELS, ESTIMATE_HIDDEN_BLOCKS, ESTIMATE_WORDS, followUpWords, TEMPLATE_TAGS, brandHeaderRow, estimateLayoutTags, estimateStarters, newEstimateBlock,
   type DocBlockType, type EmailDesign, type SavedRow,
 } from "@crewdesk/shared";
 import { api, apiBlob } from "@/lib/api";
@@ -10,7 +10,7 @@ import { useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import { EmailBuilder, type BuilderKit, type Field } from "@/components/email-builder";
 import { useFieldTags } from "@/components/custom-fields";
-import { SampleBlock, sampleEstimateData } from "@/components/estimate-doc";
+import { SampleBlock, acceptBlockOf, previewScreens, sampleEstimateData, type PreviewScreen } from "@/components/estimate-doc";
 import type { PortalCompany } from "@/components/portal";
 
 export type SavedLayout = { id: string; name: string; design: EmailDesign; isDefault: boolean; isTextDefault: boolean; isOfferDefault: boolean; isOfferTextDefault: boolean; updatedAt: string; uses: number };
@@ -152,7 +152,21 @@ export function EstimateLayoutEditor({ initial, name: initialName, busy, error, 
   const company = useApi<{ id: string; name: string; phone: string | null; email: string | null; website: string | null; hasLogo: boolean }>("/company");
   const rows = useApi<RowsInfo>("/templates/rows");
   const portalCompany: PortalCompany = { id: company.data?.id ?? "", name: company.data?.name ?? "", phone: company.data?.phone ?? null, email: company.data?.email ?? null, website: company.data?.website ?? null, hasLogo: !!company.data?.hasLogo, isTest: false };
-  const sample = useMemo(() => sampleEstimateData(portalCompany, offer), [offer, company.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Which screen the stage shows: before an answer, a box a button opens, or the page once it's answered.
+  const [screen, setScreen] = useState<PreviewScreen>("start");
+  const acceptP = acceptBlockOf(design)?.p ?? {};
+  const screens = previewScreens(acceptP, offer);
+  const shownScreen = screens.some((x) => x.key === screen) ? screen : "start";
+  const sample = useMemo(() => sampleEstimateData(portalCompany, offer, shownScreen), [offer, company.data, shownScreen]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The headings of the boxes the buttons open follow the buttons' words: their boxes say so.
+  const follow = followUpWords(acceptP);
+  const fieldsFor = (type: DocBlockType): Field[] => FIELDS[type].map((f) => {
+    if (f.t !== "text") return f;
+    if (f.k === "acceptHeading" || f.k === "changesHeading" || f.k === "declineHeading") return { ...f, placeholder: follow[f.k], hint: "Blank: the button's own words once you've changed them, else the standard heading." };
+    if (f.k === "changesLead") return { ...f, placeholder: follow.changesLead, hint: "Then their message, in quotes." };
+    if (f.k === "changesPrompt" || f.k === "changesNote") return { ...f, placeholder: follow[f.k], hint: "Blank: these standard words, which change to suit once the Ask for changes button is renamed." };
+    return f;
+  });
   const starters = useMemo(() => estimateStarters({ logoUrl: rows.data?.logoUrl ?? null, name: company.data?.name ?? rows.data?.companyName ?? "", phone: company.data?.phone ?? null, email: company.data?.email ?? null, color: rows.data?.brandColor }), [rows.data, company.data]);
   // Only the merge tags an estimate fills in (no invoice, work order or payment ones), named as the emails name them.
   const fieldTags = useFieldTags();
@@ -160,8 +174,8 @@ export function EstimateLayoutEditor({ initial, name: initialName, busy, error, 
   const kit: BuilderKit = {
     title: "Estimate",
     tags,
-    blocks: (Object.keys(FIELDS) as DocBlockType[]).map((type) => ({ type, label: ESTIMATE_BLOCK_LABELS[type], help: ESTIMATE_BLOCK_HELP[type], icon: ICONS[type], fields: FIELDS[type], make: () => newEstimateBlock(type), once: true })),
-    render: (b, d) => <SampleBlock b={b} design={d} data={sample} />,
+    blocks: (Object.keys(FIELDS) as DocBlockType[]).map((type) => ({ type, label: ESTIMATE_BLOCK_LABELS[type], help: ESTIMATE_BLOCK_HELP[type], icon: ICONS[type], fields: fieldsFor(type), make: () => newEstimateBlock(type), once: true })),
+    render: (b, d) => <SampleBlock b={b} design={d} data={sample} screen={shownScreen} />,
     hide: ESTIMATE_HIDDEN_BLOCKS,
     settings: SETTINGS,
     // The Mobile view changes phones only; the PDF follows the Desktop view.
@@ -184,6 +198,12 @@ export function EstimateLayoutEditor({ initial, name: initialName, busy, error, 
             <button type="button" role="tab" aria-selected={!offer} onClick={() => setOffer(false)}>A regular estimate</button>
           </div>
         </div>
+        <label className="el-screen">Screen
+          <select data-estimate-screen value={shownScreen} onChange={(e) => setScreen(e.target.value as PreviewScreen)}>
+            {screens.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+          </select>
+          <span className="muted field-hint">Each step a customer goes through: pick one to see it, then click any words on it to change them.</span>
+        </label>
         <div className="row" style={{ alignSelf: "end" }}>
           <button className="btn primary" disabled={busy || !name.trim()} onClick={() => onSave(name.trim(), design)}>{busy ? "Saving…" : "Save Layout"}</button>
           <button className="btn" onClick={onCancel}>Cancel</button>
