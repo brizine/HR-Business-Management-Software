@@ -36,11 +36,11 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
         {editable && <button className="btn primary" onClick={() => setPanel(panel === "send" ? null : "send")}>{e.sentAt ? "Send again" : "Send"}</button>}
         {editable && <button className="btn" onClick={() => setPanel(panel === "edit" ? null : "edit")}>Edit</button>}
         {editable && <button className="btn" onClick={() => setPanel(panel === "answer" ? null : "answer")}>Record their answer</button>}
-        {e.status === "accepted" && hasPackage && !e.startedAt && (
+        {e.status === "accepted" && hasPackage && !e.startedAt && !(e.customerMeasured && !e.verifiedAt) && (
           <button className="btn primary" disabled={action.busy} title="Put the property on the package at these prices (each round on the waiting list in its window), and make a one-time work order for each add-on"
             onClick={() => action.run(async () => { const r = await api<{ startedText: string }>(`/estimates/${e.id}/start`, { method: "POST" }); done(`Started: ${r.startedText}.`); })}>Start the Package</button>
         )}
-        {e.status === "accepted" && !hasPackage && !e.visitId && <Link className="btn primary" href={`/visits/new?estimateId=${e.id}`}>Make a work order</Link>}
+        {e.status === "accepted" && !hasPackage && !e.visitId && !(e.customerMeasured && !e.verifiedAt) && <Link className="btn primary" href={`/visits/new?estimateId=${e.id}`}>Make a work order</Link>}
         {e.status === "accepted" && !e.invoiceId && (
           <button className="btn" disabled={action.busy} onClick={() => confirm("Make a draft invoice from the accepted lines?") && action.run(async () => { const r = await api<{ invoiceId: string }>(`/estimates/${e.id}/invoice`, { method: "POST" }); router.push(`/invoices/${r.invoiceId}`); })}>Make an invoice</button>
         )}
@@ -69,6 +69,13 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
           <span className="badge warn">Needs card on file</span> Accepted, but there&apos;s no card or bank account on file for this property yet, so its work waits until there is.
           The customer is asked for one on the estimate&apos;s link.{" "}
           <button type="button" className="btn sm" onClick={() => setCardLink(true)} title="Text or email them a link to add a card or bank account themselves">Send card link</button>
+        </div>
+      )}
+      {/* The website's instant estimate: priced from the customer's own shading. Nothing goes on the waiting list until it's verified. */}
+      {e.customerMeasured && !e.verifiedAt && (
+        <div className="notice warn" role="status" data-measurement-unverified>
+          <span className="badge warn">Measurement not verified</span> The customer shaded their lawn themselves on the website&apos;s instant estimate, and it&apos;s priced from that.
+          {e.status === "accepted" ? " Its work goes on the waiting list once the office verifies the measurement (re-measure it, or look over their shading and sign it off)." : " All measurements are verified before any service is scheduled."}
         </div>
       )}
       {cardLink && <CardLinkModal customerId={e.customer.id} customerName={e.customer.name} start="card" onClose={() => setCardLink(false)} onSent={(m) => { setCardLink(false); done(m); }} />}

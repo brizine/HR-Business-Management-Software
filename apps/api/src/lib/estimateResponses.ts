@@ -95,7 +95,10 @@ export async function recordResponse(e: Estimate, r: EstimateResponse, by: { cus
   // A package on it, and the company starts packages as soon as they're accepted: the property goes on the package
   // and the add-ons become work orders now. If that can't be done, the office hears why and starts it by hand.
   let started: string | null = null, startError: string | null = null;
-  if (status === "accepted" && lines.some((l) => l.packageRoundId) && (await billingSettings(e.companyId)).startPackagesOnAccept) {
+  // An instant estimate the customer measured themselves waits for the office to verify the measurement.
+  const { waitsForVerifying } = await import("./instantStart");
+  const held = status === "accepted" && waitsForVerifying(e);
+  if (status === "accepted" && !held && lines.some((l) => l.packageRoundId) && (await billingSettings(e.companyId)).startPackagesOnAccept) {
     const { startFromEstimate, startedText } = await import("./estimateStart");
     try { started = startedText(await startFromEstimate(e.companyId, e.id, "employeeId" in by ? by.employeeId : e.createdById)); }
     catch (err) { startError = (err as Error).message; }
@@ -116,7 +119,8 @@ export async function recordResponse(e: Estimate, r: EstimateResponse, by: { cus
       o.depositDue ? `A ${formatMoney(o.depositDue)} deposit is due. Online payments aren't set up, so collect it (add a prepayment on their page).` : null,
       started ? `Started: ${started}.` : null,
       startError ? `Its package couldn't start (${startError}). Start it from the estimate.` : null,
-      !r.comment && !o.depositDue && !started && !startError
+      held ? "They shaded their lawn themselves: verify the measurement (re-measure it, or look over their shading and sign it off). The work goes on the waiting list then." : null,
+      !r.comment && !o.depositDue && !started && !startError && !held
         ? (status === "accepted" ? (lines.some((l) => l.packageRoundId) ? "Start the package from the estimate." : "Make it a work order or an invoice from the estimate.") : "Open the estimate to follow up.")
         : null,
     ].filter(Boolean).join(" ");

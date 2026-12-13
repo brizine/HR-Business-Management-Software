@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
-  WEBSITE_DAYS, WEBSITE_DAY_NAMES, formatPhone, hoursLines, websiteKindWords, websiteServiceLabel, websiteYardLabel,
+  WEBSITE_DAYS, WEBSITE_DAY_NAMES, estimateNumber, formatMoney, formatPhone, hoursLines, websiteKindWords, websiteServiceLabel, websiteYardLabel,
   type WebsiteArea, type WebsiteDay, type WebsiteHours, type WebsiteRequestStatus, type WebsiteSettings,
 } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
@@ -15,6 +15,8 @@ export type SiteRequest = {
   services: string[]; yard: string | null; message: string | null; textConsent: boolean; page: string | null; referrer: string | null; campaign: string | null;
   status: WebsiteRequestStatus; spamReason: string | null; answeredAt: string | null; matchedExisting: boolean; detailsAt: string | null; createdAt: string;
   customer: Person; emailMatch: Person;
+  /** An instant estimate: the estimate it made, and a customer who already has the phone they typed. */
+  estimate?: { id: string; number: number; status: string; totalCents: number; verifiedAt: string | null } | null; phoneMatch?: Person;
   /** From the portal. */
   preferredDate?: string | null; priceCents?: number | null; photos?: { id: string; name: string }[]; canList?: boolean;
   /** Added from an offer on the portal's Home (title blank once the offer is removed). approval: it waits for the office. */
@@ -154,6 +156,7 @@ export function SiteRequests({ home, onChanged }: { home: SiteHome; onChanged: (
               </dd></div>
             )}
             {r.workOrder && <div><dt>Work order</dt><dd data-request-work-order><Link href={`/visits/${r.workOrder.id}`}>{r.workOrder.label}</Link> <span className="muted">· {r.workOrder.status === "completed" ? "done" : r.workOrder.status === "cancelled" ? "cancelled" : r.workOrder.date ? `scheduled for ${dayWords(r.workOrder.date)}` : "on the waiting list"}</span></dd></div>}
+            {r.estimate && <div><dt>Estimate</dt><dd data-request-estimate><Link href={`/estimates/${r.estimate.id}`}>{estimateNumber(r.estimate.number)}</Link> <span className="muted">· {formatMoney(r.estimate.totalCents)} · {r.estimate.status === "accepted" ? "accepted" : r.estimate.status === "declined" ? "declined" : "waiting for their answer"}{r.estimate.verifiedAt ? " · measurement verified" : " · measurement not verified yet"}</span></dd></div>}
             {r.kind === "portal"
               ? <div><dt>Came from</dt><dd className="muted">Request a service, in their customer portal</dd></div>
               : <div><dt>Came from</dt><dd className="muted">{[r.page ? `page ${r.page}` : "", r.referrer ?? "", r.campaign ? `ad tags ${r.campaign}` : ""].filter(Boolean).join(" · ") || "Not recorded"}{!r.detailsAt && r.status !== "spam" ? " · stopped after the first step" : ""}</dd></div>}
@@ -163,6 +166,11 @@ export function SiteRequests({ home, onChanged }: { home: SiteHome; onChanged: (
             <div className="site-req-who">
               <Link href={`/customers/${r.customer.id}`}>{r.customer.name} · #{r.customer.number}</Link>{" "}
               <span className="muted">{r.kind === "portal" ? "Signed in to their portal to ask." : r.matchedExisting ? "Already on file with this phone number, so no new customer was made." : "New lead, with a property at this address."}</span>
+            </div>
+          )}
+          {r.phoneMatch && (
+            <div className="alert warn" style={{ margin: "8px 0 0" }} data-request-phone-match>
+              This phone is already on file for <Link href={`/customers/${r.phoneMatch.id}`}>{r.phoneMatch.name} · #{r.phoneMatch.number}</Link>. They may be the same person. An instant estimate always starts a new lead, because its page shows the customer&apos;s details and must never show someone else&apos;s.
             </div>
           )}
           {r.emailMatch && (

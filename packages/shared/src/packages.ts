@@ -242,14 +242,16 @@ export function packageToLines(
   lines: { serviceTypeId?: string | null; description: string; quantity: number; budgetedHours?: number | null; unitPriceCents?: number | null }[],
   services: (PricedService & { id: string; defaultLawnArea?: string | null; treatedArea?: string | null })[],
   lawn: number | LawnSizes | null | undefined,
+  /** How a service is priced for a size: the regular price, or the customer-measured one (onlinePriceFor). */
+  price: (s: PricedService, sqFt: number | null) => number | null = priceFor,
 ) {
   const sizes: LawnSizes | null = typeof lawn === "number" ? { lawnSqFt: lawn } : lawn ?? null;
   return lines.map((l) => {
     const s = l.serviceTypeId ? services.find((x) => x.id === l.serviceTypeId) : undefined;
     // Only a whole property's sizes can say what "front" or "back" is; a bare number is the whole lawn.
     const lawnArea = (typeof lawn === "number" || !s?.defaultLawnArea ? "whole" : s.defaultLawnArea) as ServiceLawnArea;
-    const price = l.unitPriceCents ?? (s ? priceFor(s, lineSqFt({ lawnArea }, sizes)) : null);
-    return { serviceTypeId: l.serviceTypeId ?? null, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours ?? null, unitPriceCents: price, lawnArea, treatedArea: asTreatedArea(s?.treatedArea) };
+    const unit = l.unitPriceCents ?? (s ? price(s, lineSqFt({ lawnArea }, sizes)) : null);
+    return { serviceTypeId: l.serviceTypeId ?? null, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours ?? null, unitPriceCents: unit, lawnArea, treatedArea: asTreatedArea(s?.treatedArea) };
   });
 }
 

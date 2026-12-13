@@ -179,7 +179,7 @@ const tenDigits = (v: string) => {
 export const WEBSITE_FORM_KINDS = ["estimate", "message", "account", "start"] as const;
 export type WebsiteFormKind = (typeof WEBSITE_FORM_KINDS)[number];
 /** What a saved request is: what the form was for, with "waitlist" for an estimate asked while full. */
-export const WEBSITE_REQUEST_KINDS = ["estimate", "waitlist", "message", "account", "start", "portal"] as const;
+export const WEBSITE_REQUEST_KINDS = ["estimate", "waitlist", "message", "account", "start", "portal", "instant"] as const;
 export type WebsiteRequestKind = (typeof WEBSITE_REQUEST_KINDS)[number];
 const KIND_WORDS: Record<WebsiteRequestKind, { badge: string; note: string; notice: string }> = {
   estimate: { badge: "Wants an estimate", note: "Website request: wants a free estimate.", notice: "Website: someone wants an estimate" },
@@ -189,6 +189,8 @@ const KIND_WORDS: Record<WebsiteRequestKind, { badge: string; note: string; noti
   start: { badge: "Wants to start service", note: "Website request: wants to start service.", notice: "Website: someone wants to start service" },
   /** Not from the website: a customer asking for a service from their portal. */
   portal: { badge: "Asked in the portal", note: "Customer portal: asked for a service.", notice: "Portal: a customer asked for a service" },
+  /** The instant estimate: they shaded their lawn and got an estimate straight away. */
+  instant: { badge: "Instant estimate", note: "Website instant estimate: shaded their lawn and was sent an estimate.", notice: "Website: an instant estimate was made" },
 };
 
 /**
@@ -291,6 +293,34 @@ export const websiteRequestDetailsSchema = z.object({
   message: z.string().trim().max(2000).optional(),
 });
 export type WebsiteRequestDetailsInput = z.infer<typeof websiteRequestDetailsSchema>;
+
+/**
+ * What the instant estimate page sends once the visitor has shaded their lawn and given their details: the address
+ * they picked, the shapes they drew (each lawn shape marked front or back; cut-outs take away), and who they are.
+ * The server finds the address again, checks the shapes are at it, and works out the size and prices itself.
+ */
+const latLng = z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)]);
+export const instantShapeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("turf"), zone: z.enum(["front", "back"]), points: z.array(latLng).min(3, "An area needs at least 3 points").max(300) }),
+  z.object({ kind: z.literal("cut"), points: z.array(latLng).min(3, "A cut-out needs at least 3 points").max(300) }),
+]);
+export const instantStartSchema = z.object({
+  company: z.string().uuid().optional(),
+  address: z.string().trim().min(5, "Type your street address").max(200),
+  shapes: z.array(instantShapeSchema).min(1, "Shade your lawn on the photo first").max(40, "That's more shapes than a lawn needs: start over and shade it in fewer")
+    .refine((l) => l.some((s) => s.kind === "turf"), "Shade your lawn on the photo first"),
+  name: z.string().trim().min(2, "Enter your name").max(120),
+  phone: z.string().trim().max(40).refine(tenDigits, "Enter a 10-digit phone number").transform((v) => normalizePhone(v)),
+  email: z.string().trim().toLowerCase().max(254).email("Enter a valid email").optional().or(z.literal("").transform(() => undefined)),
+  textConsent: z.boolean().default(false),
+  consentWording: z.string().trim().max(600).optional(),
+  page: z.string().trim().max(300).optional(),
+  referrer: z.string().trim().max(500).optional(),
+  campaign: z.string().trim().max(300).optional(),
+  elapsedMs: z.number().int().nonnegative().max(86_400_000 * 7).optional(),
+  trap: z.string().max(300).optional(),
+});
+export type InstantStartInput = z.infer<typeof instantStartSchema>;
 
 /** What a job application from the site carries on top of the applicant's details (the same spam checks). */
 export const websiteGuardSchema = z.object({

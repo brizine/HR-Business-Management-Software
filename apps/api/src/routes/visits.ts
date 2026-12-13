@@ -42,6 +42,7 @@ import { refreshRoutes, unrouteIn } from "../lib/dispatch";
 import { moveLaterServices, movedBy } from "../lib/laterServices";
 import { changeSeries, createSeriesRow, customerSeries, pauseSeries, resumeSeries, seriesEdited, seriesInfo, seriesStopped, setSeriesSkips, skipAdjusted } from "../lib/visitSeries";
 import { agreementsById, checkLevelLink, hasBillableSql, isCovered } from "../lib/levelBilling";
+import { VERIFY_FIRST, waitsForVerifying } from "../lib/instantStart";
 
 type Visit = typeof visits.$inferSelect;
 /** Customers & billing managers schedule, see and invoice every work order; the crew sees theirs. */
@@ -488,6 +489,12 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.post("/", async (req) => {
     requireManager(req);
+    // Made from an instant estimate whose lawn the customer shaded: not before the office verifies the measurement.
+    const fromEstimate = (req.body as { estimateId?: unknown })?.estimateId;
+    if (typeof fromEstimate === "string" && /^[0-9a-f-]{36}$/i.test(fromEstimate)) {
+      const [src] = await db.select({ customerMeasured: estimates.customerMeasured, verifiedAt: estimates.verifiedAt }).from(estimates).where(and(eq(estimates.id, fromEstimate), eq(estimates.companyId, req.user.companyId)));
+      if (src && waitsForVerifying(src)) throw new HttpError(400, VERIFY_FIRST);
+    }
     const body = parse(visitSchema, req.body);
     const { companyId, sub: me } = req.user;
     // Each line treats what was picked on it, else what its service treats.

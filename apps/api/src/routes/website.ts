@@ -4,13 +4,13 @@ import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-or
 import { z } from "zod";
 import {
   INSTANT_MISSING_WORDS, WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicationSchema, areaForZip, customerName, describePricing, hoursLines, portalOfferSchema, portalRequestOptionsSchema, splitName, tipOrderSchema, tipSchema, visitNumber,
-  websiteGuardSchema, websiteKindWords, websiteRequestDetailsSchema, websiteRequestSchema, websiteServiceLabel, websiteSettings, websiteSettingsSchema,
+  instantStartSchema, websiteGuardSchema, websiteKindWords, websiteRequestDetailsSchema, websiteRequestSchema, websiteServiceLabel, websiteSettings, websiteSettingsSchema,
   websiteSpamReason, websiteYardLabel, toE164, type PricedService, type WebsiteRequestStatus, type WebsiteSettings,
   type DeliveryMethod, type NewCustomerDelivery,
 } from "@crewdesk/shared";
 import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
-import { companies, crmTags, customerNotes, customers, estimateTemplates, jobs, portalOffers, properties, propertyAssignments, serviceTypes, visits, websiteRequests } from "../db/schema";
+import { companies, crmTags, customerNotes, customers, estimateTemplates, estimates, jobs, portalOffers, properties, propertyAssignments, serviceTypes, visits, websiteRequests } from "../db/schema";
 import { companyDayOf, requestOptions, workOrderFromRequest } from "../lib/portalRequests";
 import { createOffer, offersPage, updateOffer } from "../lib/portalOffers";
 import { authenticate, requireRole } from "../lib/auth";
@@ -24,6 +24,7 @@ import { companyToday } from "../lib/payRates";
 import { billingSettings } from "../lib/invoices";
 import { refreshSitePreview, type SiteFacts } from "../lib/sitePreview";
 import { addTip, deleteTip, listTips, reorderTips, saveTip, siteTips, startTips, tipPictureFiles } from "../lib/websiteTips";
+import { startInstant } from "../lib/instantStart";
 import { instantOn, instantPhotoSource, instantPhotoTile, instantReadiness, locateAddress, suggestAddresses, PHOTO_MAX_ZOOM, PHOTO_MIN_ZOOM } from "../lib/instantEstimate";
 
 const AREA = "customers" as const;
@@ -230,6 +231,26 @@ export const publicWebsiteRoutes: FastifyPluginAsync = async (app) => {
     if ("error" in t) return reply.code(t.error).send({ error: t.error === 404 ? "Outside the area served" : t.error === 400 ? "No such tile" : "The photo server didn't answer" });
     reply.header("Content-Type", t.type).header("Cache-Control", "public, max-age=86400");
     return reply.send(t.body);
+  });
+
+  /**
+   * The instant estimate: the address, the visitor's shading and their details in; a new lead with its estimate out,
+   * and the link to that estimate's page (see lib/instantStart). A bot's is kept as spam and gets no estimate.
+   */
+  app.post("/instant/start", perTenMinutes(requestLimit), async (req) => {
+    const body = parse(instantStartSchema, req.body);
+    const c = await instantCompany(body.company);
+    if (body.elapsedMs != null && body.elapsedMs < WEBSITE_MIN_FILL_MS && !body.trap?.trim()) throw new HttpError(400, "Please send that once more", "too_fast");
+    const spamReason = websiteSpamReason({ trap: body.trap, elapsedMs: body.elapsedMs, texts: [body.name, body.address] });
+    if (spamReason) {
+      await db.insert(websiteRequests).values({
+        companyId: c.id, kind: "instant", name: body.name, phone: body.phone, email: body.email ?? null, street: body.address, status: "spam", spamReason,
+        page: body.page ?? null, referrer: body.referrer ?? null, campaign: body.campaign ?? null, tokenHash: hashToken(randomBytes(24).toString("hex")),
+      });
+      return { held: true as const };
+    }
+    const prefer = (await billingSettings(c.id)).newCustomerDelivery;
+    return startInstant(c, body, async (r) => websiteDelivery(r, prefer));
   });
 
   /** Step one of the request form. Saved straight away; the answer carries what step two needs. */
@@ -448,7 +469,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = await db.select().from(websiteRequests)
       .where(and(eq(websiteRequests.companyId, companyId), eq(websiteRequests.status, status)))
       .orderBy(desc(websiteRequests.createdAt)).limit(limit);
-    const ids = [...new Set(rows.flatMap((r) => [r.customerId, r.emailMatchCustomerId]).filter((x): x is string => !!x))];
+    const ids = [...new Set(rows.flatMap((r) => [r.customerId, r.emailMatchCustomerId, r.phoneMatchCustomerId]).filter((x): x is string => !!x))];
     const people = ids.length ? await db.select().from(customers).where(and(eq(customers.companyId, companyId), inArray(customers.id, ids))) : [];
     const who = (id: string | null) => {
       const p = people.find((x) => x.id === id);
@@ -463,6 +484,10 @@ const routes: FastifyPluginAsync = async (app) => {
     // Added from an offer on the portal's Home: the offer by name.
     const offerIds = [...new Set(rows.map((r) => r.offerId).filter((x): x is string => !!x))];
     const offers = offerIds.length ? await db.select({ id: portalOffers.id, title: portalOffers.title, mode: portalOffers.mode }).from(portalOffers).where(inArray(portalOffers.id, offerIds)) : [];
+    // An instant estimate: the estimate it made, where it stands.
+    const estIds = [...new Set(rows.map((r) => r.estimateId).filter((x): x is string => !!x))];
+    const ests = estIds.length ? await db.select({ id: estimates.id, number: estimates.number, status: estimates.status, totalCents: estimates.totalCents, verifiedAt: estimates.verifiedAt })
+      .from(estimates).where(and(eq(estimates.companyId, companyId), inArray(estimates.id, estIds))) : [];
     // The day each was asked, where the company is: the days since the service are counted from it.
     const askedOn = new Map<string, string>();
     for (const r of rows) if (r.retreatVisitId) askedOn.set(r.id, await companyDayOf(companyId, r.createdAt));
@@ -472,7 +497,8 @@ const routes: FastifyPluginAsync = async (app) => {
       const doneOn = of ? of.date ?? of.completedAt?.toISOString().slice(0, 10) ?? null : null;
       const daysAgo = doneOn ? Math.max(0, Math.round((Date.parse(`${askedOn.get(r.id) ?? r.createdAt.toISOString().slice(0, 10)}T00:00:00Z`) - Date.parse(`${doneOn}T00:00:00Z`)) / 86_400_000)) : null;
       return {
-        ...r, customer: who(r.customerId), emailMatch: who(r.emailMatchCustomerId),
+        ...r, customer: who(r.customerId), emailMatch: who(r.emailMatchCustomerId), phoneMatch: who(r.phoneMatchCustomerId),
+        estimate: ests.find((x) => x.id === r.estimateId) ?? null,
         offer: r.offerId ? { id: r.offerId, title: offers.find((x) => x.id === r.offerId)?.title ?? null, approval: offers.find((x) => x.id === r.offerId)?.mode === "approval" } : r.offerDiscountCents != null ? { id: null, title: null, approval: false } : null,
         workOrder: wo ? { id: wo.id, number: wo.number, label: visitNumber(wo.number), status: wo.status, date: wo.date } : null,
         retreat: r.retreatVisitId ? { visitId: of?.id ?? null, label: of ? visitNumber(of.number) : null, what: of?.title ?? "A service that's since been removed", doneOn, daysAgo, guaranteed: daysAgo != null && !!opts && opts.retreatDays > 0 && daysAgo <= opts.retreatDays, days: opts?.retreatDays ?? 0 } : null,

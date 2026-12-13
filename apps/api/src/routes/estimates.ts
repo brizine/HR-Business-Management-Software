@@ -153,6 +153,7 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
       textPicks: await (await import("../lib/contactTexting")).textPicks(e.companyId, cust.id, e.propertyId) },
     visitId: e.visitId, invoiceId: e.invoiceId, custom: e.custom,
     startedAt: e.startedAt, propertyPackageId: e.propertyPackageId, layoutId: e.layoutId, textLayoutId: e.textLayoutId,
+    customerMeasured: e.customerMeasured, verifiedAt: e.verifiedAt,
     madeWorkOrders: (await db.select({ id: visits.id, number: visits.number, title: visits.title, status: visits.status, date: visits.date }).from(visits).where(eq(visits.estimateId, e.id)).orderBy(asc(visits.number))), depositMode: e.depositMode, depositKind: e.depositKind, depositValue: e.depositValue, link: e.token ? `${WEB_URL}/estimate/${e.token}` : null,
     internal: { costCents: totals.costCents, profitCents: totals.profitCents, marginPercent: totals.marginPercent, hours: totals.hours, visitsRevenueCents: totals.visitsRevenueCents },
   };

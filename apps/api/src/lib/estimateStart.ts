@@ -7,6 +7,7 @@ import { jobSources, newRecordCustom } from "./customFields";
 import { tripChargeCents } from "./mapCodes";
 import { autoFormIds, formsFor, syncVisitForms } from "./visitForms";
 import { companyToday } from "./payRates";
+import { VERIFY_FIRST, waitsForVerifying } from "./instantStart";
 
 /**
  * An accepted estimate with a package on it, started: the property goes on the package at the quoted prices (each
@@ -22,6 +23,7 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
     if (!e) throw new HttpError(404, "Estimate not found");
     if (e.status !== "accepted") throw new HttpError(400, "Only an accepted estimate can be started");
     if (e.startedAt) throw new HttpError(400, "It's started already");
+    if (waitsForVerifying(e)) throw new HttpError(400, VERIFY_FIRST);
     const chosen = e.chosenLineIds ? new Set(e.chosenLineIds) : null;
     const lines = (await tx.select().from(estimateLines).where(eq(estimateLines.estimateId, e.id)).orderBy(asc(estimateLines.sortOrder))).filter((l) => lineIncluded(l, chosen));
     const pkgLines = lines.filter((l) => l.packageId && l.packageRoundId);

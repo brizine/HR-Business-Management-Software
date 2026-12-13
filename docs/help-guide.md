@@ -4801,6 +4801,36 @@ Website) sets how the site's "Free estimate" buttons ask for service.
   time, and only for your service area, so the site never sends visitors to OKMaps and never shows photo of the
   rest of the state. Nothing a visitor types shows them what Crewdesk already knows about an address.
 
+#### What an instant estimate makes in Crewdesk
+
+When a visitor has shaded their lawn and given their name, cell and email, Crewdesk makes everything at once and
+takes them straight to their estimate's own page (the same page a sent estimate opens, with Accept):
+
+- **A new lead** (source Website), always, with the address they picked. If their phone or email is already a
+  customer's, the request in Marketing → Website says so ("They may be the same person"). It is never put on that
+  customer's account, because the estimate's page shows the customer's name, email and address, and a visitor must
+  only ever see what they typed themselves.
+- **The property**, with its pin at the address and its sizes from their shading: front, back and the total after
+  any cut-outs. Their shading is saved as the property's measurement, marked as drawn by the customer.
+- **The estimate**, from the template on this page: the program's rounds and the add-ons, priced for their lawn
+  with each service's **Customer-measured price** (Price List). An add-on that can't be priced for their lawn is
+  left off (a back-yard service when they shaded no back yard, or a lawn past that service's largest size). If the
+  program itself can't be priced, the visitor is asked to send the request form instead, and nothing is made.
+- **A note on their timeline** and a notice to the office ("Website: an instant estimate was made").
+- If the same visitor goes back and fixes their shading within half an hour, the same estimate is re-priced instead
+  of a second one being made.
+
+**Nothing goes on the waiting list until the measurement is verified.** The office's estimate page says
+"Measurement not verified", and once the customer accepts, **Start the Package** and **Make a work order** wait (the
+office is told to verify the measurement). Accepting still makes them a customer. Each instant request in
+Marketing → Website shows its estimate, what it comes to, whether it's been answered and whether the measurement
+is verified. The check itself (re-measure, or look over the shading and sign it off, with the size difference) is
+being built next.
+
+A visitor is told instead of getting an estimate when the address can't be found or isn't in the service area,
+when the shading isn't at their address, when nothing is shaded, or when the lawn is bigger than the **Largest lawn
+priced online**.
+
 ### What the website shows
 
 The site reads your name, phone, email, address, license number and Google reviews link from where you

@@ -1327,6 +1327,8 @@ export const measurements = pgTable(
     /** Front- and back-yard areas minus cut-outs, in square feet (null until worked out for older rows). */
     frontSqFt: doublePrecision("front_sq_ft"),
     backSqFt: doublePrecision("back_sq_ft"),
+    /** "office", or "customer" when they shaded it themselves on the website's instant estimate. */
+    drawnBy: text("drawn_by").notNull().default("office"),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     updatedById: uuid("updated_by_id").references(() => employees.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1944,6 +1946,13 @@ export const estimates = pgTable(
     depositValue: doublePrecision("deposit_value"),
     /** What the customer chose while paying the deposit; it's accepted with this once the deposit is paid. */
     pendingResponse: jsonb("pending_response").$type<{ selectedLineIds: string[]; name: string; comment: string | null; ip?: string | null; userAgent?: string | null }>(),
+    /**
+     * The website's instant estimate: priced for a lawn the customer shaded themselves. Nothing from it goes on the
+     * waiting list until the office verifies the measurement (re-measures it, or looks over the shading and signs off).
+     */
+    customerMeasured: boolean("customer_measured").notNull().default(false),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    verifiedById: uuid("verified_by_id").references(() => employees.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: createdAt(),
   },
@@ -4892,6 +4901,10 @@ export const websiteRequests = pgTable(
     offerId: uuid("offer_id").references(() => portalOffers.id, { onDelete: "set null" }),
     offerPriceCents: integer("offer_price_cents"),
     offerDiscountCents: integer("offer_discount_cents"),
+    /** An instant estimate: the estimate it made, the customer's own shading, and a customer who already has this phone (the office may want to move it to them). */
+    estimateId: uuid("estimate_id").references((): AnyPgColumn => estimates.id, { onDelete: "set null" }),
+    measurementId: uuid("measurement_id").references((): AnyPgColumn => measurements.id, { onDelete: "set null" }),
+    phoneMatchCustomerId: uuid("phone_match_customer_id").references(() => customers.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [
