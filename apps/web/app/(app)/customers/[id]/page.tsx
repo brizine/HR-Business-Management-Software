@@ -254,7 +254,8 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
           <div className="cp-col">
             <CallNotes customerId={id} customerName={c.name} onSaved={() => setVersion((v) => v + 1)} />
             <Timeline customerId={id} version={version} />
-            <PaymentMethodsCard key={`pm-${endedVersion}`} customerId={id} customerName={c.name} onNotice={setNotice} />
+            <PaymentMethodsCard key={`pm-${endedVersion}`} customerId={id} customerName={c.name} onNotice={setNotice}
+              needsCard={(c.properties ?? []).filter((p: any) => p.needsCard).map((p: any) => ({ street: p.street, why: p.needsCard }))} />
             <InvoiceDefaultsBox customer={c} onEdit={() => setEditing(true)} onSaved={reload} />
             <PortalBox customer={c} busy={action.busy} onViewAs={viewAs} />
             <CustomerLevelBilling customerId={id} />

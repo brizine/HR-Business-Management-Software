@@ -183,8 +183,12 @@ export function useStripeSetup(o: { start: () => Promise<{ clientSecret: string;
 const expiryText = (m: SavedMethod) => (m.type === "card" ? `${m.expired ? "expired" : "expires"} ${cardExpiry(m)}` : "bank account");
 
 /** On a customer's page: their cards and bank accounts on file, autopay, and adding a card from the office. */
-export function PaymentMethodsCard({ customerId, customerName, onNotice }: { customerId: string; customerName?: string; onNotice?: (message: string) => void }) {
-  const [linking, setLinking] = useState(false);
+export function PaymentMethodsCard({ customerId, customerName, onNotice, needsCard }: {
+  customerId: string; customerName?: string; onNotice?: (message: string) => void;
+  /** Their properties whose work waits for a card on file (the requirement is on, nobody's exempt, nothing covers it). */
+  needsCard?: { street: string; why: string }[];
+}) {
+  const [linking, setLinking] = useState<false | "autopay" | "card">(false);
   const data = useApi<{ autopay: boolean; stripe: { mode: string } | null; methods: SavedMethod[]; properties: { id: string; address: string; paymentMethodId: string | null }[]; consents?: ConsentView[] }>(`/customers/${customerId}/payment-methods`);
   const action = useAction();
   const [assigning, setAssigning] = useState<string | null>(null);
@@ -204,13 +208,22 @@ export function PaymentMethodsCard({ customerId, customerName, onNotice }: { cus
         <h2 style={{ fontSize: 16, margin: 0 }}>Cards &amp; Bank Accounts on File</h2>
         {setup.phase === "idle" && (
           <span className="row" style={{ gap: 8 }}>
-            <button className="btn" data-tip="Send them a link to add a card or bank account and agree to automatic payments themselves" onClick={() => setLinking(true)}>Set up autopay…</button>
+            <button className="btn" data-tip="Send them a link to add a card or bank account and agree to automatic payments themselves" onClick={() => setLinking("autopay")}>Set up autopay…</button>
             <button className="btn" onClick={setup.begin}>Add a card</button>
           </span>
         )}
         <BoxTools name="Cards & Bank Accounts" />
       </div>
-      {linking && <CardLinkModal customerId={customerId} customerName={customerName ?? "this customer"} onClose={() => setLinking(false)} onSent={(m) => { setLinking(false); onNotice?.(m); }} />}
+      {/* Work that waits for a card on file: said here, with the link to send them. */}
+      {(needsCard?.length ?? 0) > 0 && (
+        <div className="notice warn" role="status" data-card-needed style={{ margin: "8px 0" }}>
+          <span className="badge warn">Needs card on file</span>{" "}
+          {needsCard!.length === 1 ? `${needsCard![0].street}: ${needsCard![0].why}.` : `${needsCard!.map((n) => n.street).join(", ")}: no card or bank account on file covers them.`}{" "}
+          Its work waits until one is on file.{" "}
+          <button type="button" className="btn sm" onClick={() => setLinking("card")} title="Text or email them a link to add a card or bank account themselves">Send card link</button>
+        </div>
+      )}
+      {linking && <CardLinkModal customerId={customerId} customerName={customerName ?? "this customer"} start={linking} onClose={() => setLinking(false)} onSent={(m) => { setLinking(false); onNotice?.(m); }} />}
       {d.stripe.mode === "test" && <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Stripe test mode: use card 4242 4242 4242 4242, any future date and CVC.</p>}
       {d.methods.length ? (
         <ul className="plain-list" style={{ marginTop: 8 }}>

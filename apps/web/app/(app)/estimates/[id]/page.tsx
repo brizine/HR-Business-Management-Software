@@ -9,6 +9,7 @@ import { ErrorBox, PageHead } from "@/components/ui";
 import { EstimateForm, EstimateStatus } from "@/components/estimates";
 import { TextToOther, otherNumber, type TextPicks } from "@/components/invoices";
 import { BoxTools } from "@/components/box-tools";
+import { CardLinkModal } from "@/components/card-link";
 
 /** One estimate: what it says, its status and the customer's answer, and the next steps (send, record an answer, make a work order or invoice). */
 export default function EstimateDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -17,6 +18,7 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
   const est = useApi<any>(`/estimates/${id}`);
   const [panel, setPanel] = useState<null | "edit" | "send" | "answer">(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [cardLink, setCardLink] = useState(false);
   const action = useAction();
   const e = est.data;
   if (est.error) return <><PageHead title="Estimate" /><ErrorBox error={est.error} /></>;
@@ -61,6 +63,15 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
       </PageHead>
       <ErrorBox error={action.error} />
       {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}
+      {/* Accepted, but its work can't be scheduled until a card or bank account is on file (the requirement is on, nobody's exempt). */}
+      {e.cardNeeded && (
+        <div className="notice warn" role="status" data-card-needed>
+          <span className="badge warn">Needs card on file</span> Accepted, but there&apos;s no card or bank account on file for this property yet, so its work waits until there is.
+          The customer is asked for one on the estimate&apos;s link.{" "}
+          <button type="button" className="btn sm" onClick={() => setCardLink(true)} title="Text or email them a link to add a card or bank account themselves">Send card link</button>
+        </div>
+      )}
+      {cardLink && <CardLinkModal customerId={e.customer.id} customerName={e.customer.name} start="card" onClose={() => setCardLink(false)} onSent={(m) => { setCardLink(false); done(m); }} />}
       {panel === "send" && <SendEstimate e={e} onDone={(msg) => done(msg ?? "Sent.")} onClose={() => setPanel(null)} />}
       {panel === "answer" && <RecordAnswer e={e} onDone={(msg) => done(msg)} onClose={() => setPanel(null)} />}
       {panel === "edit" ? <EstimateForm estimate={e} onCancel={() => setPanel(null)} onSaved={() => done("Saved.")} /> : (

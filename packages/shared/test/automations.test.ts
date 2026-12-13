@@ -24,15 +24,18 @@ const sequence = (over: Partial<SequenceInput> = {}): SequenceInput => automatio
 }) as SequenceInput;
 
 describe("triggers, as Homeworks lists them", () => {
-  it("the Automations tab has Homeworks' 39 triggers in its order; sequences have its 50; Crewdesk's own On the Way comes after them", () => {
+  it("the Automations tab has Homeworks' 39 triggers in its order; sequences have its 50; Crewdesk's own (On the Way, the card on file ones) come after them", () => {
     expect(SIMPLE_TRIGGER_ORDER).toHaveLength(40);
     expect(SIMPLE_TRIGGER_ORDER.slice(0, 5)).toEqual(["certain_time", "add_visit", "todo_created", "meeting_created", "add_maintenance"]);
     expect(SIMPLE_TRIGGER_ORDER.slice(-2)).toEqual(["customer_give_awesome_rating", "visit_on_the_way"]);
-    expect(SEQUENCE_TRIGGER_ORDER).toHaveLength(51);
+    expect(SEQUENCE_TRIGGER_ORDER).toHaveLength(53);
     expect(SEQUENCE_TRIGGER_ORDER.slice(0, 4)).toEqual(["add_visit", "complete_visit", "visit_skipped", "has_no_recurring_job"]);
-    expect(SEQUENCE_TRIGGER_ORDER.slice(-2)).toEqual(["expense_added", "visit_on_the_way"]);
+    expect(SEQUENCE_TRIGGER_ORDER.slice(-4)).toEqual(["expense_added", "visit_on_the_way", "estimate_needs_card", "estimate_card_ready"]);
     expect(new Set(SIMPLE_TRIGGER_ORDER).size).toBe(40);
-    expect(new Set(SEQUENCE_TRIGGER_ORDER).size).toBe(51);
+    expect(new Set(SEQUENCE_TRIGGER_ORDER).size).toBe(53);
+    // The card on file ones: a condition to start, and a stop.
+    expect([triggerWorksAs("estimate_needs_card", "and"), triggerWorksAs("estimate_needs_card", "if"), triggerWorksAs("estimate_card_ready", "stop")]).toEqual([true, false, true]);
+    expect(triggerLabel("estimate_card_ready", "stop")).toBe("A Card is on File for the Estimate (or None is Needed)");
     expect(triggerLabel("visit_on_the_way", "simple")).toBe("Tech is On the Way to a Work Order");
     expect(triggerHasProperty("visit_on_the_way")).toBe(true);
     for (const k of [...SIMPLE_TRIGGER_ORDER, ...SEQUENCE_TRIGGER_ORDER]) expect(TRIGGERS[k], k).toBeTruthy();

@@ -93,6 +93,13 @@ export const TRIGGERS = {
   estimate_changes: { label: "Estimate Changes are Requested", subject: "estimate", use: ["simple", "if", "and", "stop"] },
   estimate_responded: { label: "Estimate is Accepted or Declined", simpleLabel: "If an Estimate is Accepted or Declined", subject: "estimate", use: ["simple", "if", "stop"] },
   estimate_not_responded: { label: "Estimate is not Accepted or Declined (3 days after sent)", simpleLabel: "If an Estimate is not Accepted or Declined", subject: "estimate", use: ["simple", "if"] },
+  /**
+   * Crewdesk's own: a card (or bank account) has to go on file before the estimate's work can be scheduled (the
+   * company asks for one, neither the customer nor the property is exempt, online payments are set up, and nothing
+   * on file covers the property). The stop is the other way round: one is on file now, or none is needed any more.
+   */
+  estimate_needs_card: { label: "Estimate Needs a Card on File", subject: "estimate", use: ["and"] },
+  estimate_card_ready: { label: "Card on File for the Estimate (or None Needed)", stopLabel: "A Card is on File for the Estimate (or None is Needed)", subject: "estimate", use: ["stop"] },
 
   invoice_sent: { label: "Invoice is Sent", subject: "invoice", use: ["simple", "if"] },
   invoice_past_due: { label: "Invoice Becomes Past Due", subject: "invoice", use: ["simple", "if"] },
@@ -150,7 +157,7 @@ export const SEQUENCE_TRIGGER_ORDER: readonly TriggerKey[] = [
   "customer_added_bank_account", "customer_added_bank_account_not_verified", "customer_removed_bank_account", "customer_removed_credit_card",
   "customer_payment_declined", "payment_to_account", "payment_receipt", "tip_added", "expense_added",
   // Crewdesk's own, after Homeworks' list.
-  "visit_on_the_way",
+  "visit_on_the_way", "estimate_needs_card", "estimate_card_ready",
 ];
 export const triggerListFor = (use: TriggerUse): readonly TriggerKey[] => (use === "simple" ? SIMPLE_TRIGGER_ORDER : SEQUENCE_TRIGGER_ORDER);
 /** Whether a trigger works in that place in Crewdesk (the lists show all of Homeworks'; the rest are greyed out). */
@@ -558,6 +565,27 @@ export function onMyWayAutomation(o: { emailTemplateId: string; textTemplateId: 
       actions: [{ waitMinutes: 0, action: "message_customer", templateId: o.emailTemplateId, textTemplateId: o.textTemplateId, employeeIds: [], tagId: null, todoTitle: null }],
     }],
     stops: [], stopActions: [],
+  };
+}
+
+/** The message the ready-made "Card on file needed" automation sends. */
+export const CARD_NEEDED_TEMPLATE_KEYS = { email: "card_needed_email", text: "card_needed_text" } as const;
+export const CARD_NEEDED_AUTOMATION_KEY = "card_needed";
+export const CARD_NEEDED_DESCRIPTION = "When an estimate is accepted but a card or bank account still has to go on file before its work can be scheduled (Settings → Company Defaults → Cards & Autopay): a day later, if there's still none, sends the customer the estimate's link, where the card step is waiting, by their preferred contact (a text, an email or both). It stops as soon as one is on file or none is needed. Change the wait (in hours or days) or the wording like any other automation.";
+/**
+ * The ready-made "Card on file needed" sequence every company gets, switched off: an estimate accepted without the
+ * card on file it needs gets a reminder with its link a day later, unless one went on file (or the requirement was
+ * lifted) by then.
+ */
+export function cardNeededAutomation(o: { emailTemplateId: string; textTemplateId: string }): SequenceInput {
+  const cond = (key: TriggerKey): AutomationCond => ({ key, tagIds: [], categoryIds: [], serviceIds: [] });
+  return {
+    kind: "sequence", name: "Card on file needed (Crewdesk)", labels: [], enabled: false, review: false, description: CARD_NEEDED_DESCRIPTION,
+    blocks: [{
+      trigger: cond("estimate_accept"), when: [[cond("estimate_needs_card")]],
+      actions: [{ waitMinutes: 1440, action: "message_customer", templateId: o.emailTemplateId, textTemplateId: o.textTemplateId, employeeIds: [], tagId: null, todoTitle: null }],
+    }],
+    stops: [cond("estimate_card_ready")], stopActions: [],
   };
 }
 

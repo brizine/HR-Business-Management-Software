@@ -308,7 +308,7 @@ export const templateImportSchema = z.object({
  * Crewdesk's own templates for what it sends (one per kind and channel). Every company gets a
  * copy it can change; "Reset" puts this wording back.
  */
-export type SystemTemplate = { key: string; kind: MessageKind | "visitform" | "prepay_offer" | "payment_failed" | "statement" | "card_link" | "on_my_way" | "visit_reminder" | "service_done" | "review_request"; channel: TemplateChannel; name: string; subject?: string; body: string };
+export type SystemTemplate = { key: string; kind: MessageKind | "visitform" | "prepay_offer" | "payment_failed" | "statement" | "card_link" | "on_my_way" | "visit_reminder" | "service_done" | "review_request" | "card_needed"; channel: TemplateChannel; name: string; subject?: string; body: string };
 /** Crewdesk's own email and text for a prepay offer (Billing → Prepay Offers picks these unless others are chosen). */
 export const PREPAY_OFFER_TEMPLATE_KEYS = { email: "prepay_offer_email", text: "prepay_offer_text" } as const;
 /** The email that sends a customer a copy of a submitted visit form (when the form is set to). */
@@ -443,6 +443,16 @@ export const SYSTEM_TEMPLATES: SystemTemplate[] = [
 <p>Questions? Call us at {{COMPANY_PHONE}}.</p>
 <p>Thank you,<br>{{COMPANY_NAME}}</p>`,
   },
+  {
+    key: "card_needed_email", kind: "card_needed", channel: "email", name: "Card on file needed (Crewdesk)",
+    subject: "One more step to schedule your service with {{COMPANY_NAME}}",
+    body: `<p>Hi {{CUSTOMER_FIRST_NAME}},</p>
+<p>Thank you for accepting estimate {{ESTIMATE_NUMBER}}! There's one more step before we can schedule your service: a card or bank account on file. It's saved securely and only used for your invoices.</p>
+<p><a href="{{ESTIMATE_LINK}}" data-cd-link="1">Add a card or bank account</a></p>
+<p>Questions? Call us at {{COMPANY_PHONE}}.</p>
+<p>Thank you,<br>{{COMPANY_NAME}}</p>`,
+  },
+  { key: "card_needed_text", kind: "card_needed", channel: "text", name: "Card on file needed text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, thanks for accepting your estimate from {{COMPANY_NAME}}! One more step before we can schedule: add a card or bank account here: {{ESTIMATE_LINK}}" },
   { key: "on_my_way_text", kind: "on_my_way", channel: "text", name: "On my way text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, {{EMPLOYEE_FIRST_NAME}} from {{COMPANY_NAME}} is on the way to {{EVENT_PROPERTY_ADDRESS}}." },
   {
     key: "visit_reminder_email", kind: "visit_reminder", channel: "email", name: "Service reminder (Crewdesk)",

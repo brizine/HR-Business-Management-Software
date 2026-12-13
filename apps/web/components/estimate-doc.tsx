@@ -217,12 +217,14 @@ function Notes({ c, p = {} }: { c: Ctx; p?: Props }) {
   const { e, offer, prepaid, dep } = c;
   // The facts (who, when, how much) lead in; the layout's words follow (blank: the standard ones).
   const w = (k: string, std: string) => estimateWord(p, k, std);
+  // Accepted, but a card or bank account still has to go on file before it can be scheduled: said in place of the thanks.
+  const pending = cardWaiting(c.data, c.preview) ? w("cardPending", CARD_PENDING) : null;
   return (
     <>
       {e.status === "accepted" && offer && <p className="pt-note ok" role="status">{prepaid
         ? `Prepaid ${formatMoney(prepaid.cents)}${prepaid.status === "clearing" ? " from your bank (clearing)" : ""} on ${longDate(localDay(e.respondedAt!))}${e.responseName ? ` by ${e.responseName}` : ""}. ${w("prepaidThanks", "Thank you!")}`
-        : `Accepted${e.responseName ? ` by ${e.responseName}` : ""} on ${longDate(localDay(e.respondedAt!))}: ${w("paygAccepted", "pay as we go, billed as each service is done. Thank you!")}`}</p>}
-      {e.status === "accepted" && !offer && <p className="pt-note ok" role="status">Accepted{e.responseName ? ` by ${e.responseName}` : ""} on {longDate(localDay(e.respondedAt!))}{dep?.status === "paid" ? `, with a ${formatMoney(dep.cents)} deposit` : dep?.status === "clearing" ? `, with a ${formatMoney(dep.cents)} deposit from your bank (clearing)` : ""}. {w("acceptedThanks", "Thank you! We'll be in touch to schedule.")}</p>}
+        : `Accepted${e.responseName ? ` by ${e.responseName}` : ""} on ${longDate(localDay(e.respondedAt!))}: ${w("paygAccepted", "pay as we go, billed as each service is done. Thank you!")}`}{pending ? ` ${pending}` : ""}</p>}
+      {e.status === "accepted" && !offer && <p className="pt-note ok" role="status">Accepted{e.responseName ? ` by ${e.responseName}` : ""} on {longDate(localDay(e.respondedAt!))}{dep?.status === "paid" ? `, with a ${formatMoney(dep.cents)} deposit` : dep?.status === "clearing" ? `, with a ${formatMoney(dep.cents)} deposit from your bank (clearing)` : ""}. {pending ?? w("acceptedThanks", "Thank you! We'll be in touch to schedule.")}</p>}
       {c.paidNote && <p className="pt-note ok" role="status">{c.paidNote}</p>}
       {e.status === "declined" && <p className="pt-note warn" role="status">{w("declinedNote", "You declined this estimate. Changed your mind? Call or email us.")}</p>}
       {e.status === "changes" && <p className="pt-note warn" role="status">You asked for changes{e.responseComment ? `: "${e.responseComment}"` : ""}. {w("changesNote", "We'll send an updated estimate. You can still accept this one as it is.")}</p>}
@@ -476,14 +478,36 @@ export function EstimateDoc({ token, data, onData, via, preview }: { token: stri
   const c = useEstimate(data, { token, via, preview, onData });
   const design = withAccept(data.design);
   const hasHeader = design.rows.some((r) => r.columns.some((col) => col.blocks.some((b) => b.type === "est_header")));
+  // The card step's words are the Accept Buttons block's; the line under the header is the header's (blank: the standard ones).
+  const blockOf = (type: string) => design.rows.flatMap((r) => r.columns.flatMap((col) => col.blocks)).find((b) => b.type === type);
+  const cw = (k: string, std: string) => estimateWord(blockOf("est_accept")?.p ?? {}, k, std);
+  const waiting = cardWaiting(data, preview);
+  // "I'll do this later" shows the estimate again, with the step a button away; opening the link again starts on the step.
+  const [later, setLater] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const step = <CardStep token={token} q={c.q} number={data.estimate.number} autopay={data.card?.autopay ?? null} words={cw}
+    onSaved={(d) => { setSaved(true); onData(d); }} onLater={() => { setLater(true); window.scrollTo?.(0, 0); }} />;
+  if (waiting && !later && !saved) return <div className="est-doc est-card-screen">{step}</div>;
   return (
     <div className="est-doc">
+      {/* Saved but still waiting: a bank account Stripe has to check first (small test deposits); it goes on file once that's done. */}
+      {saved && <div className="pt-card"><p className="pt-note ok" role="status">{waiting ? "Thank you! Your bank account is being checked, and it goes on file once that's done. We'll be in touch to schedule." : cw("cardThanks", "Your card is on file. Thank you! We'll be in touch to schedule.")}</p></div>}
+      {waiting && !saved && (
+        <div className="pt-card est-card-banner" role="status">
+          <p style={{ margin: 0 }}>{estimateWord(blockOf("est_header")?.p ?? {}, "cardPending", CARD_PENDING)}</p>
+          <div className="pt-actions"><button className="pt-btn primary" onClick={() => setLater(false)}>{cw("cardButton", "Add a card or bank account")}</button></div>
+        </div>
+      )}
       {!hasHeader && <div className="pt-card"><Notes c={c} /></div>}
       <DesignView design={design} doc={(b) => <EstBlock b={b} c={c} />} />
-      {!preview && data.estimate.status === "accepted" && data.card?.needed && data.payments.enabled && <CardStep token={token} q={c.q} autopay={data.card.autopay ?? null} onSaved={onData} />}
     </div>
   );
 }
+
+/** What the page says after "Accepted by … on …" while a card or bank account still has to go on file. */
+const CARD_PENDING = "One more step: add a card or bank account so we can schedule your service.";
+/** Accepted, but a card or bank account has to go on file before its work can be scheduled (and they can add one here). */
+const cardWaiting = (data: EstimateData, preview?: boolean) => !preview && data.estimate.status === "accepted" && !!data.card?.needed && data.payments.enabled;
 
 /* ───────────── The layout editor's sample ───────────── */
 
@@ -535,25 +559,28 @@ export function SampleBlock({ b, design, data }: { b: Block; design: EmailDesign
 }
 
 /**
- * After accepting: a card (or bank account) on file is needed before service starts. Saved with Stripe; only used
- * for their invoices.
+ * After accepting: a card (or bank account) on file is needed before the work can be scheduled. A screen of its own,
+ * in the layout's words (the Accept Buttons block's Card on File Step), saved with Stripe and only used for their
+ * invoices. "I'll do this later" goes back to the estimate.
  */
-function CardStep({ token, q, autopay, onSaved }: { token: string; q: string; autopay: { on: boolean; wording: string } | null; onSaved: (d: EstimateData) => void }) {
-  const [done, setDone] = useState(false);
+function CardStep({ token, q, number, autopay, words, onSaved, onLater }: {
+  token: string; q: string; number: number; autopay: { on: boolean; wording: string } | null; words: (k: string, std: string) => string;
+  onSaved: (d: EstimateData) => void; onLater: () => void;
+}) {
   // The automatic payments box: starts where their account stands (on, for a new customer); they can untick it before saving.
   const [agree, setAgree] = useState(!!autopay?.on);
   const setup = useStripeSetup({
     start: () => api(`/public/estimates/${token}/card/setup`, { method: "POST" }),
-    finish: async (setupIntentId) => { onSaved(await api<EstimateData>(`/public/estimates/${token}/card/finish${q}`, { body: { setupIntentId, ...(autopay ? { autopay: agree } : {}) } })); setDone(true); },
-    onSaved: () => setDone(true),
+    finish: async (setupIntentId) => { onSaved(await api<EstimateData>(`/public/estimates/${token}/card/finish${q}`, { body: { setupIntentId, ...(autopay ? { autopay: agree } : {}) } })); },
+    onSaved: () => {},
   });
-  if (done) return <div className="pt-card"><p className="pt-note ok" role="status">Your card is on file. Thank you! We&apos;ll be in touch to schedule.</p></div>;
   return (
-    <div className="pt-card pt-pay">
-      <h2 className="pt-h2" style={{ marginTop: 0 }}>One More Step: A Card on File</h2>
-      <p style={{ margin: 0 }}>We need a card or bank account on file before your service starts. It&apos;s saved securely with Stripe and only used for your invoices.</p>
+    <div className="pt-card pt-pay est-card-step">
+      <p className="pt-note ok" role="status" style={{ marginTop: 0 }}>Estimate {number} is accepted. Thank you!</p>
+      <h2 className="pt-h2">{words("cardHeading", "One More Step: A Card on File")}</h2>
+      <p style={{ margin: 0 }}>{words("cardBody", "We need a card or bank account on file before we can schedule your service. It's saved securely with Stripe and only used for your invoices.")}</p>
       {setup.phase === "idle" || setup.phase === "loading"
-        ? <div className="pt-actions"><button className="pt-btn primary big" disabled={setup.phase === "loading"} onClick={setup.begin}>{setup.phase === "loading" ? "Opening…" : "Add a card or bank account"}</button></div>
+        ? <div className="pt-actions"><button className="pt-btn primary big" disabled={setup.phase === "loading"} onClick={setup.begin}>{setup.phase === "loading" ? "Opening…" : words("cardButton", "Add a card or bank account")}</button></div>
         : (
           <>
             <div ref={setup.box} style={{ margin: "12px 0" }} />
@@ -569,6 +596,7 @@ function CardStep({ token, q, autopay, onSaved }: { token: string; q: string; au
           </>
         )}
       {setup.error && <p className="pt-note bad">{setup.error}</p>}
+      <p style={{ margin: "14px 0 0" }}><button type="button" className="pt-link" onClick={onLater}>{words("cardLater", "I'll do this later")}</button></p>
     </div>
   );
 }

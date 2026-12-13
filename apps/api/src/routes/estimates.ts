@@ -32,6 +32,7 @@ import { companyForPdf, sendPdf, tagAndMapCodeFilters } from "./invoices";
 import { refreshEstimateCosts } from "../lib/estimateCosts";
 import { acceptAfterDeposit, chosenSet, depositNeeded, depositView, recordResponse, startDeposit, startDepositLink, updateTotals } from "../lib/estimateResponses";
 import { recordPaymentIntent, stripeConfig } from "../lib/stripe";
+import { estimateCardStep } from "../lib/estimateCard";
 import { sendPrepayLink, PREPAY_LINK_DAYS } from "./prepayments";
 
 const AREA = "customers" as const;
@@ -336,7 +337,9 @@ const routes: FastifyPluginAsync = async (app) => {
     const e = await find(req.user.companyId, req.params.id);
     // Open estimates: costs from the services' products follow product, rate and mix changes.
     await refreshEstimateCosts(req.user.companyId, [e.id]);
-    return estimateView(e, { office: true });
+    // Accepted, and a card still has to go on file before its work can be scheduled: the page says so, with the card link.
+    const cardNeeded = e.status === "accepted" && (await estimateCardStep(e)).needed;
+    return { ...(await estimateView(e, { office: true })), cardNeeded };
   });
 
   /** Changes it (not once it's been accepted or declined: copy it instead). A sent estimate's link shows the new version. */
@@ -555,20 +558,8 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
     const [c] = await db.select().from(companies).where(eq(companies.id, companyId));
     return { id: c.id, name: c.name, phone: c.phone, email: c.email, website: c.website, hasLogo: !!c.logoKey, isTest: !!c.testOfCompanyId, canText: !!c.texting };
   };
-  /**
-   * Whether the customer should put a card on file before service starts: the company asks for one (Settings →
-   * Customers & billing), neither the customer nor the property is exempt, online payments are set up, and they
-   * have none yet.
-   */
-  const cardStep = async (e: Estimate, requireCard: boolean, payments: boolean) => {
-    if (!requireCard || !payments) return { needed: false, onFile: false };
-    const [cust] = await db.select({ exempt: customers.cardExemptAt }).from(customers).where(eq(customers.id, e.customerId));
-    const [prop] = e.propertyId ? await db.select({ exempt: properties.cardExemptAt }).from(properties).where(eq(properties.id, e.propertyId)) : [];
-    if (cust?.exempt || prop?.exempt) return { needed: false, onFile: false };
-    // The card that would pay for this property: its own when it has one, and one that still works.
-    const onFile = !(await cardOnFileCheck(e.companyId, [{ customerId: e.customerId, propertyId: e.propertyId }]))(e.customerId, e.propertyId);
-    return { needed: !onFile, onFile };
-  };
+  /** Whether the customer should put a card on file before service starts (see estimateCardStep). */
+  const cardStep = (e: Estimate, requireCard: boolean, payments: boolean) => estimateCardStep(e, { requireCard, payments });
   /** The automatic payments box beside the card step: where it starts (on for new customers), and the words they agree to. */
   const autopayStep = async (e: Estimate) => {
     const [cust] = await db.select({ autopay: customers.autopay, pref: customers.preferredPayment }).from(customers).where(eq(customers.id, e.customerId));

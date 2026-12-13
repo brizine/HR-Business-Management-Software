@@ -17,6 +17,7 @@ import { recordTagChanges } from "./crm";
 import { notify } from "./notify";
 import { sendTemplateEmail, sendTemplateText, templateVars, fillTemplateText, type TemplateContext } from "./templates";
 import { retryPayment } from "./paymentRetry";
+import { estimateCardStep } from "./estimateCard";
 import { sendStaffText, textNumberFor, textingConfig } from "./texting";
 import { localDate, localParts, zonedTime } from "./tz";
 
@@ -313,6 +314,9 @@ async function condTrue(c: AutomationCond, s: Subject, co: Co): Promise<boolean>
     case "estimate_declined": return sub.estimate?.status === "declined";
     case "estimate_changes": return sub.estimate?.status === "changes";
     case "estimate_responded": return ["accepted", "declined"].includes(sub.estimate?.status ?? "");
+    // A card still has to go on file before the estimate's work can be scheduled (or, for the stop, no longer does).
+    case "estimate_needs_card": return !!sub.estimate && (await estimateCardStep(sub.estimate)).needed;
+    case "estimate_card_ready": return !!sub.estimate && !(await estimateCardStep(sub.estimate)).needed;
     case "estimate_service": {
       if (!sub.estimate || !c.serviceIds.length) return false;
       const [l] = await db.select({ id: estimateLines.id }).from(estimateLines).where(and(eq(estimateLines.estimateId, sub.estimate.id), inArray(estimateLines.serviceTypeId, c.serviceIds))).limit(1);

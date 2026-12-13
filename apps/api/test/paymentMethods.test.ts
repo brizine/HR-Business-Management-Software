@@ -46,6 +46,7 @@ const PMS: Record<string, PM> = {
   pm_link_q2: { id: "pm_link_q2", object: "payment_method", type: "card", card: { brand: "discover", last4: "9106", exp_month: 6, exp_year: 2033 } },
   pm_link_q3: { id: "pm_link_q3", object: "payment_method", type: "card", card: { brand: "amex", last4: "9107", exp_month: 6, exp_year: 2033 } },
   pm_link_q4: { id: "pm_link_q4", object: "payment_method", type: "card", card: { brand: "visa", last4: "9108", exp_month: 6, exp_year: 2033 } },
+  pm_after_hal: { id: "pm_after_hal", object: "payment_method", type: "card", card: { brand: "visa", last4: "9120", exp_month: 6, exp_year: 2033 } },
 };
 const setups = new Map<string, { id: string; status: string; metadata: Record<string, string>; pm: string | null; customer: string; types: string[] }>();
 const intents = new Map<string, { id: string; amount: number; status: string; metadata: Record<string, string>; pm: string; setup_future_usage?: string }>();
@@ -829,6 +830,65 @@ describe("cards and bank accounts on file", () => {
     const after = (await call("GET", `/customers/${ID.quin}/payment-methods`, "office")).body;
     expect(after.properties.find((p: any) => p.id === home).paymentMethodId).toBe(after.methods.find((m: any) => m.label === "Visa ·· 9108").id);
     expect(after.methods.find((m: any) => m.isDefault).id).toBe(mine);
+    await call("PUT", "/waitlist/settings", "owner", { requireCardOnFile: false });
+  });
+
+  it("accepted without the card on file it needs: the office sees it, and Crewdesk's own follow-up sends the link a day later unless one goes on file", async () => {
+    const { runAutomations } = await import("../src/lib/automations");
+    await call("PUT", "/waitlist/settings", "owner", { requireCardOnFile: true });
+    // Crewdesk's own follow-up is there from the start, switched off. Switched on here.
+    const auto = (await call("GET", "/automations", "owner")).body.automations.find((a: any) => a.name === "Card on file needed (Crewdesk)");
+    expect(auto).toMatchObject({ kind: "sequence", enabled: false, problems: [] });
+    expect(auto.def.blocks[0]).toMatchObject({ trigger: { key: "estimate_accept" }, when: [[{ key: "estimate_needs_card" }]] });
+    expect(auto.def.blocks[0].actions.map((a: any) => [a.action, a.waitMinutes])).toEqual([["message_customer", 1440]]);
+    expect(auto.def.stops.map((s: any) => s.key)).toEqual(["estimate_card_ready"]);
+    expect((await call("POST", `/automations/${auto.id}/enabled`, "owner", { enabled: true })).body).toMatchObject({ enabled: true });
+
+    // Two new customers accept an estimate online with nothing on file: the page asks each for a card.
+    const accepted = async (first: string) => {
+      const c = (await call("POST", "/customers", "owner", { firstName: first, lastName: "Newman", email: email(first.toLowerCase()), property: { street: `${first.length} New St`, city: "Norman", zip: "73069", lawnSqFt: 6000 } })).body;
+      const prop = (await call("GET", `/customers/${c.id}`, "office")).body.properties[0].id as string;
+      const est = (await call("POST", "/estimates", "office", { customerId: c.id, propertyId: prop, lines: [{ description: "Core aeration", quantity: 1, unitPriceCents: 9500 }] })).body;
+      const token = ((await call("POST", `/estimates/${est.id}/link`, "office")).body.link as string).split("/estimate/")[1];
+      expect((await call("GET", `/estimates/${est.id}`, "office")).body.cardNeeded).toBe(false); // Not accepted yet.
+      const r = await call("POST", `/public/estimates/${token}/respond`, null, { action: "accept", selectedLineIds: [], name: `${first} Newman` });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.card).toMatchObject({ needed: true, onFile: false });
+      return { id: c.id as string, est: est.id as string, token };
+    };
+    const gil = await accepted("Gil");
+    const hal = await accepted("Hal");
+    // The office sees it on the estimate and on the customer's page.
+    expect((await call("GET", `/estimates/${gil.est}`, "office")).body.cardNeeded).toBe(true);
+    expect((await call("GET", `/customers/${gil.id}`, "office")).body.properties[0].needsCard).toBe("No card or bank account is on file");
+
+    // The follow-up starts for both and waits a day.
+    const now = Date.now();
+    sent.length = 0;
+    await runAutomations(new Date(now + 60_000));
+    const runs = async () => (await db.execute(sql`select subject_id, status from automation_runs where automation_id = ${auto.id} order by created_at`)).rows as { subject_id: string; status: string }[];
+    expect((await runs()).map((r) => [r.subject_id, r.status])).toEqual([[gil.est, "running"], [hal.est, "running"]]);
+    expect(sent.filter((m) => [email("gil"), email("hal")].includes(m.to))).toHaveLength(0);
+
+    // Hal adds a card on the estimate's page before the day is up.
+    const st = await call("POST", `/public/estimates/${hal.token}/card/setup`, null);
+    const si = setups.get(st.body.setupIntentId)!;
+    si.status = "succeeded"; si.pm = "pm_after_hal";
+    expect((await call("POST", `/public/estimates/${hal.token}/card/finish`, null, { setupIntentId: si.id })).body.card).toMatchObject({ needed: false, onFile: true });
+    expect((await call("GET", `/estimates/${hal.est}`, "office")).body.cardNeeded).toBe(false);
+
+    // A day later: Gil gets the estimate's link (where the card step waits); Hal's stops, and Hal hears nothing.
+    await runAutomations(new Date(now + 25 * 3_600_000));
+    const toGil = sent.filter((m) => m.to === email("gil"));
+    expect(toGil).toHaveLength(1);
+    expect(toGil[0].subject).toBe("One more step to schedule your service with Card Co");
+    expect(toGil[0].html).toContain(`/estimate/${gil.token}`);
+    expect(toGil[0].html).toContain("Add a card or bank account");
+    expect(sent.filter((m) => m.to === email("hal"))).toHaveLength(0);
+    const after = await runs();
+    expect(after.find((r) => r.subject_id === hal.est)?.status).toBe("stopped");
+    expect(after.find((r) => r.subject_id === gil.est)?.status).not.toBe("stopped");
+    await call("POST", `/automations/${auto.id}/enabled`, "owner", { enabled: false });
     await call("PUT", "/waitlist/settings", "owner", { requireCardOnFile: false });
   });
 

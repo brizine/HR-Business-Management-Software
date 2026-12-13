@@ -75,10 +75,10 @@ describe("who is left out of an automation", () => {
   it("the names for the pickers: every automation, with whether it can be about one property; managers and up", async () => {
     const names = (await call("GET", "/automations/names", "office")).body;
     expect(names.map((a: any) => [a.name, a.kind, a.enabled, a.property])).toEqual([
-      ["Failed payment (Crewdesk)", "sequence", false, true], ["Hello", "simple", false, false], ["Invoice note", "simple", true, true], ["On my way (Crewdesk)", "sequence", false, true],
+      ["Card on file needed (Crewdesk)", "sequence", false, true], ["Failed payment (Crewdesk)", "sequence", false, true], ["Hello", "simple", false, false], ["Invoice note", "simple", true, true], ["On my way (Crewdesk)", "sequence", false, true],
       ["Review request (Crewdesk)", "sequence", false, true], ["Service completed (Crewdesk)", "sequence", false, true], ["Service reminder (Crewdesk)", "simple", false, true],
     ]);
-    ID.failed = names[0].id;
+    ID.failed = names.find((a: any) => a.name === "Failed payment (Crewdesk)").id;
     expect((await call("GET", "/automations/names", "tess")).status).toBe(403);
   });
 

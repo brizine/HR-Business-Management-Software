@@ -1,6 +1,6 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import {
-  FAILED_PAYMENT_AUTOMATION_KEY, FAILED_PAYMENT_TEMPLATE_KEYS, ON_MY_WAY_AUTOMATION_KEY, ON_MY_WAY_TEMPLATE_KEYS, ON_MY_WAY_TRIGGER, REVIEW_REQUEST_AUTOMATION_KEY, REVIEW_REQUEST_TEMPLATE_KEYS,
+  CARD_NEEDED_AUTOMATION_KEY, CARD_NEEDED_TEMPLATE_KEYS, cardNeededAutomation, FAILED_PAYMENT_AUTOMATION_KEY, FAILED_PAYMENT_TEMPLATE_KEYS, ON_MY_WAY_AUTOMATION_KEY, ON_MY_WAY_TEMPLATE_KEYS, ON_MY_WAY_TRIGGER, REVIEW_REQUEST_AUTOMATION_KEY, REVIEW_REQUEST_TEMPLATE_KEYS,
   SERVICE_DONE_AUTOMATION_KEY, SERVICE_DONE_TEMPLATE_KEYS, VISIT_REMINDER_AUTOMATION_KEY, VISIT_REMINDER_TEMPLATE_KEYS, failedPaymentAutomation, isInactive, onMyWayAutomation, reviewRequestAutomation,
   serviceDoneAutomation, visitReminderAutomation,
   type AutomationDef, type SequenceInput, type SimpleAutomationInput,
@@ -10,11 +10,11 @@ import { automations, employees, templates } from "../db/schema";
 import { ensureSystemTemplates } from "./templates";
 
 /** Every ready-made automation's key. */
-export const SYSTEM_AUTOMATION_KEYS = [FAILED_PAYMENT_AUTOMATION_KEY, ON_MY_WAY_AUTOMATION_KEY, VISIT_REMINDER_AUTOMATION_KEY, SERVICE_DONE_AUTOMATION_KEY, REVIEW_REQUEST_AUTOMATION_KEY] as const;
+export const SYSTEM_AUTOMATION_KEYS = [FAILED_PAYMENT_AUTOMATION_KEY, ON_MY_WAY_AUTOMATION_KEY, VISIT_REMINDER_AUTOMATION_KEY, SERVICE_DONE_AUTOMATION_KEY, REVIEW_REQUEST_AUTOMATION_KEY, CARD_NEEDED_AUTOMATION_KEY] as const;
 
 /**
  * Crewdesk's own ready-made automations. Every company gets "Failed payment", "On my way", "Service reminder",
- * "Service completed" and "Review request": switched off, for the office to read, change and switch on. Each is
+ * "Service completed", "Review request" and "Card on file needed": switched off, for the office to read, change and switch on. Each is
  * made once; after that it's theirs to edit (it can't be deleted, only turned off).
  */
 export async function ensureSystemAutomations(companyId: string) {
@@ -46,6 +46,7 @@ export async function ensureSystemAutomations(companyId: string) {
   if (!have.has(VISIT_REMINDER_AUTOMATION_KEY)) { const t = pair(VISIT_REMINDER_TEMPLATE_KEYS); if (t) await make(VISIT_REMINDER_AUTOMATION_KEY, visitReminderAutomation(t)); }
   if (!have.has(SERVICE_DONE_AUTOMATION_KEY)) { const t = pair(SERVICE_DONE_TEMPLATE_KEYS); if (t) await make(SERVICE_DONE_AUTOMATION_KEY, serviceDoneAutomation(t)); }
   if (!have.has(REVIEW_REQUEST_AUTOMATION_KEY)) { const t = pair(REVIEW_REQUEST_TEMPLATE_KEYS); if (t) await make(REVIEW_REQUEST_AUTOMATION_KEY, reviewRequestAutomation(t)); }
+  if (!have.has(CARD_NEEDED_AUTOMATION_KEY)) { const t = pair(CARD_NEEDED_TEMPLATE_KEYS); if (t) await make(CARD_NEEDED_AUTOMATION_KEY, cardNeededAutomation(t)); }
 }
 
 /**

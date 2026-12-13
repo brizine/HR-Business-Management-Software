@@ -106,7 +106,7 @@ describe("reminders, the service summary and review requests", () => {
     expect(o.services.map((s: any) => s.name)).toEqual(["Core aeration", "Fertilizer & weed control"]);
     for (const k of ["reminder", "done", "review"]) ID[k] = o.automations[k].id;
     const list = (await call("GET", "/automations", "office")).body.automations as any[];
-    expect(list.filter((a) => a.system).map((a) => a.name).sort()).toEqual(["Failed payment (Crewdesk)", "On my way (Crewdesk)", "Review request (Crewdesk)", "Service completed (Crewdesk)", "Service reminder (Crewdesk)"]);
+    expect(list.filter((a) => a.system).map((a) => a.name).sort()).toEqual(["Card on file needed (Crewdesk)", "Failed payment (Crewdesk)", "On my way (Crewdesk)", "Review request (Crewdesk)", "Service completed (Crewdesk)", "Service reminder (Crewdesk)"]);
     const gone = await call("DELETE", `/automations/${ID.reminder}`, "owner");
     expect(gone.status).toBe(400);
     // Nothing goes while they're off.

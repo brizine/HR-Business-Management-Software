@@ -2032,8 +2032,19 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   online shows the name they typed, the date and time, and **online from** the internet address of the device it
   came from (hover for the browser), so there's a record of who accepted and where from.
 - **A card on file:** when Settings → Company Defaults → Cards & Autopay requires a card or bank account before scheduling, online
-  payments are set up, and the customer and property aren't exempt, the page asks them to add one right after
-  accepting. Until one is on file, their work waits on the waiting list as **Needs card**. Exempt a customer or a
+  payments are set up, and the customer and property aren't exempt (and nothing on file covers the property yet),
+  accepting takes them straight to a screen of its own: "Estimate 1007 is accepted. Thank you!", then **One More
+  Step: A Card on File**, why you ask, and **Add a card or bank account** (card or bank, saved with Stripe). Once
+  it's saved the estimate shows again with "Your card is on file. Thank you! We'll be in touch to schedule." (A bank
+  account Stripe has to check with small test deposits says it's being checked instead, and goes on file once it
+  is.) **I'll
+  do this later** goes back to the estimate, where the line under the header says "One more step: add a card or bank
+  account so we can schedule your service" with the button beside it; opening the link again starts on the step.
+  The words are your own: see **Card on file step** under Estimate Layouts. Until one is on file, their work waits
+  on the waiting list as **Needs card**, the estimate's page in the office says **Needs card on file** with a **Send
+  card link** button (for an acceptance you took by phone), and so does their **Cards & Bank Accounts on File** box.
+  **Card on file needed (Crewdesk)** under Automations can remind them a day later. None of this happens while the
+  requirement is off, for an exempt customer or property, or once a card is on file. Exempt a customer or a
   property on their page. The card step has the automatic-payments box and its words beside it; their choice goes
   on the customer's **Autopay record**. It goes by the estimate's **property**: a property that pays with its own
   card, or whose invoices go to its own bill to email, needs a card of its own, and the card saved from its
@@ -2125,7 +2136,12 @@ one, estimates use Crewdesk's standard look.
   keeps them. Words can hold **Merge tags**. A box says when it's on the page only or the PDF only.
   - **Once it's answered** (Estimate Header): the words after "Accepted by … on …" (and on offers after "Prepaid $… on
     …" and "Accepted … on …:"), the message when it's declined, after "You asked for changes: …", when it has expired,
-    and after "This offer ended on …". The facts (who, when, how much) always lead in.
+    and after "This offer ended on …", and **while a card is needed** (the line in place of the thanks until a card or
+    bank account is on file: "One more step: add a card or bank account so we can schedule your service"). The facts
+    (who, when, how much) always lead in.
+  - **Card on file step** (Accept Buttons): the screen after accepting when a card or bank account has to go on file
+    (see *A card on file* under Estimates): its **Heading**, **Why you ask**, the **Button**, the **Link to leave it
+    for later** and what it says **Once it's saved**. Blank: the standard words. They show on the customer's page.
   - **The sentences on the steps** (Accept Buttons): after Accept, after Accept with a deposit, after Pre Pay and Pay As
     We Go on an offer, and "Type your name to continue to the payment". Blank: the standard sentence with the live
     amounts; typed, your words take their place (use merge tags such as {{ESTIMATE_TITLE}}).
@@ -2968,6 +2984,13 @@ Customers & billing set them up; managers can see them and work Review Sequence.
 - **Review request (Crewdesk):** a ready-made sequence, **switched off**. The day after a work order is
   completed it asks the customer for a review, with your review link. See **Reminders & Reviews** under
   Marketing for the link, which services it follows, the once-a-season rule and who clicked.
+- **Card on file needed (Crewdesk):** a ready-made sequence, **switched off**. When an estimate is accepted but a
+  card or bank account still has to go on file before its work can be scheduled (Settings → Company Defaults →
+  Cards & Autopay), it waits a **day**, then sends the customer the estimate's link (where the card step waits) by
+  their preferred contact, with the **Card on file needed** email and text. It stops as soon as one is on file, or
+  the requirement is lifted for them (turned off, or the customer or property exempted). Change the wait (hours or
+  days) or the wording like any other. Its condition **Estimate Needs a Card on File** and its stop **A Card is on
+  File for the Estimate (or None is Needed)** can go in your own sequences too.
 - **Texts** only go out **9 AM to 6 PM**; one due at night waits until 9 AM (a **Message Customer (Preferred
   Contact)** step waits too, for a customer who'll get a text). **On my way** is the exception: it goes when the
   tech taps it, from **7 AM to 8 PM**.

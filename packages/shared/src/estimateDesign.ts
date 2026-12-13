@@ -80,6 +80,7 @@ export const ESTIMATE_WORDS: Record<DocBlockType, EstimateWord[]> = {
     // Under the header once the estimate is answered or has run out. The facts (who, when, how much) lead in; these follow.
     { k: "acceptedThanks", label: "After \"Accepted by … on …\"", std: "Thank you! We'll be in touch to schedule.", on: "page", group: "ONCE IT'S ANSWERED" },
     { k: "prepaidThanks", label: "After \"Prepaid $… on …\" (offers)", std: "Thank you!", on: "page", group: "ONCE IT'S ANSWERED" },
+    { k: "cardPending", label: "After \"Accepted by … on …\", while a card is needed", std: "One more step: add a card or bank account so we can schedule your service.", on: "page", group: "ONCE IT'S ANSWERED" },
     { k: "paygAccepted", label: "After \"Accepted … on …:\" (offers, pay as we go)", std: "pay as we go, billed as each service is done. Thank you!", on: "page", group: "ONCE IT'S ANSWERED" },
     { k: "declinedNote", label: "When declined", std: "You declined this estimate. Changed your mind? Call or email us.", on: "page", group: "ONCE IT'S ANSWERED" },
     { k: "changesNote", label: "After \"You asked for changes: …\"", std: "We'll send an updated estimate. You can still accept this one as it is.", on: "page", group: "ONCE IT'S ANSWERED" },
@@ -135,6 +136,12 @@ export const ESTIMATE_WORDS: Record<DocBlockType, EstimateWord[]> = {
     { k: "prepayIntro", label: "Sentence after Pre Pay (offers)", std: "Type your name to accept (the offer), then pay (the prepay price) (you save …). It goes toward your invoices as each service is done, and it's accepted once the payment goes through.", on: "page", group: "AFTER A BUTTON IS PRESSED" },
     { k: "paygIntro", label: "Sentence after Pay As We Go (offers)", std: "Type your name to accept (the offer) for (the total), billed as each service is done.", on: "page", group: "AFTER A BUTTON IS PRESSED" },
     { k: "nameFirst", label: "Until a name is typed", std: "Type your name to continue to the payment.", on: "page", group: "AFTER A BUTTON IS PRESSED" },
+    // The step after accepting when a card or bank account has to go on file (Settings → Company Defaults → Cards & Autopay).
+    { k: "cardHeading", label: "Heading", std: "One More Step: A Card on File", on: "page", group: "CARD ON FILE STEP" },
+    { k: "cardBody", label: "Why you ask", std: "We need a card or bank account on file before we can schedule your service. It's saved securely with Stripe and only used for your invoices.", on: "page", group: "CARD ON FILE STEP" },
+    { k: "cardButton", label: "Button", std: "Add a card or bank account", on: "page", group: "CARD ON FILE STEP" },
+    { k: "cardLater", label: "Link to leave it for later", std: "I'll do this later", on: "page", group: "CARD ON FILE STEP" },
+    { k: "cardThanks", label: "Once it's saved", std: "Your card is on file. Thank you! We'll be in touch to schedule.", on: "page", group: "CARD ON FILE STEP" },
     { k: "acceptOnline", label: "Beside the QR code", std: "Accept online", on: "pdf", group: "ON THE PDF" },
     { k: "scanText", label: "How to use the code", std: "Scan the code with your phone's camera, or go to:", on: "pdf", group: "ON THE PDF" },
     { k: "acceptedBy", label: "Signature line", std: "Accepted by", on: "pdf", group: "ON THE PDF" },
