@@ -19,7 +19,11 @@ const LAYERS = [
   { name: "ng911:address_point_v2", number: "addnumber" },
 ] as const;
 
-export interface AddressMatch { label: string; lat: number; lng: number; county: string }
+export interface AddressMatch {
+  label: string; lat: number; lng: number; county: string;
+  /** The parts, for saving the address on a property: "1601 Zqdeskin Dr", "Norman", "73069". */
+  street?: string; city?: string | null; zip?: string | null;
+}
 
 interface Feature {
   geometry: { coordinates: [number, number] } | null;
@@ -168,7 +172,7 @@ export async function searchAddresses(typed: string, near?: { lat: number; lng: 
       .map((r, i) => ({ r, i, s: score(r) }))
       .filter(({ s }) => !opts.strict || !place.length || s > 0)
       .sort((a, b) => b.s - a.s || a.i - b.i)
-      .map(({ r }) => ({ label: label(r), lat: r.lat, lng: r.lng, county: r.county }))
+      .map(({ r }) => ({ label: label(r), lat: r.lat, lng: r.lng, county: r.county, street: titleCaseAddress(r.fullAddress), city: r.city ? titleCaseAddress(r.city) : null, zip: r.zip }))
       .filter((m) => (seen.has(m.label) ? false : (seen.add(m.label), true)))
       .slice(0, limit);
   }

@@ -24,6 +24,7 @@ export default function WebsitePage() {
     <>
       <PageHead title="Website" sub="Requests from your website, whether it is taking new customers, the facts it shows and its lawn tips.">
         <a className="btn" href="/site-preview/" target="_blank" rel="noreferrer">See the website preview</a>
+        <Link className="btn" href="/settings/website">Website settings</Link>
       </PageHead>
       <ErrorBox error={home.error} />
       {d && (

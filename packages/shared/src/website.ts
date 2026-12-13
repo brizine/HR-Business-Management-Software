@@ -10,6 +10,20 @@ import { normalizePhone } from "./phone";
 export const WEBSITE_ACCEPTING = ["open", "waitlist"] as const;
 export type WebsiteAccepting = (typeof WEBSITE_ACCEPTING)[number];
 
+/** How the site's "Free estimate" buttons ask for service: the request form, or the instant estimate. */
+export const WEBSITE_ASK = ["form", "instant"] as const;
+export type WebsiteAsk = (typeof WEBSITE_ASK)[number];
+/** The largest lawn the instant estimate prices online until the office sets its own (square feet). */
+export const INSTANT_MAX_SQFT_DEFAULT = 20000;
+/** What the instant estimate still needs before it can be switched on. */
+export type InstantMissing = "page" | "enabled" | "template" | "outlines";
+export const INSTANT_MISSING_WORDS: Record<InstantMissing, string> = {
+  page: "The instant estimate page on the website (being built now).",
+  enabled: "Requests from the website switched on (Marketing → Website).",
+  template: "An estimate template for it to offer (choose one below).",
+  outlines: "Map Code outlines for the area you serve (Settings → Lists & Fields → Map Codes).",
+};
+
 /** The tag a waiting-list request puts on its customer. Not "Waiting list": that already means work orders with no date. */
 export const WANTS_A_SPOT_TAG = "Wants a spot";
 
@@ -58,6 +72,12 @@ export interface WebsiteSettings {
   areas: WebsiteArea[];
   /** Where the site's "Customer login" button goes (the old system's login until Crewdesk does the billing). */
   loginUrl: string | null;
+  /** Request form or instant estimate (the instant estimate only once everything it needs is ready). */
+  ask: WebsiteAsk;
+  /** The estimate template the instant estimate offers: its program and add-ons. */
+  instantTemplateId: string | null;
+  /** Lawns bigger than this (square feet) aren't priced online: they go to the request form. */
+  instantMaxSqFt: number;
 }
 
 const WEEKDAY = { open: "08:00", close: "17:00" };
@@ -68,6 +88,9 @@ export const WEBSITE_DEFAULTS: WebsiteSettings = {
   hours: { mon: WEEKDAY, tue: WEEKDAY, wed: WEEKDAY, thu: WEEKDAY, fri: WEEKDAY, sat: null, sun: null },
   areas: [],
   loginUrl: null,
+  ask: "form",
+  instantTemplateId: null,
+  instantMaxSqFt: INSTANT_MAX_SQFT_DEFAULT,
 };
 
 /** The saved settings with every gap filled in. */
@@ -81,6 +104,9 @@ export function websiteSettings(saved: Partial<WebsiteSettings> | null | undefin
     hours,
     areas: Array.isArray(s.areas) ? s.areas.map((a) => ({ name: a.name, city: a.city || null, zips: a.zips ?? [] })) : [],
     loginUrl: s.loginUrl ?? null,
+    ask: s.ask === "instant" ? "instant" : "form",
+    instantTemplateId: s.instantTemplateId ?? null,
+    instantMaxSqFt: typeof s.instantMaxSqFt === "number" && s.instantMaxSqFt > 0 ? Math.round(s.instantMaxSqFt) : INSTANT_MAX_SQFT_DEFAULT,
   };
 }
 
@@ -98,6 +124,9 @@ export const websiteSettingsSchema = z.object({
     zips: z.array(z.string().trim().regex(/^\d{5}$/, "ZIP codes are 5 digits")).max(60).default([]),
   })).max(40),
   loginUrl: z.preprocess(blankToNull, z.string().trim().url("Enter the whole address, starting with https://").max(500).nullable()),
+  ask: z.enum(WEBSITE_ASK),
+  instantTemplateId: z.preprocess(blankToNull, z.string().uuid("Choose an estimate template").nullable()),
+  instantMaxSqFt: z.number({ invalid_type_error: "Type the largest lawn in square feet" }).int("Whole square feet").min(1000, "At least 1,000 sq ft").max(500000, "At most 500,000 sq ft"),
 }).partial();
 export type WebsiteSettingsInput = z.infer<typeof websiteSettingsSchema>;
 

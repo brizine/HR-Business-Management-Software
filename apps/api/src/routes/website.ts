@@ -3,14 +3,14 @@ import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicationSchema, areaForZip, customerName, describePricing, hoursLines, portalOfferSchema, portalRequestOptionsSchema, splitName, tipOrderSchema, tipSchema, visitNumber,
+  INSTANT_MISSING_WORDS, WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicationSchema, areaForZip, customerName, describePricing, hoursLines, portalOfferSchema, portalRequestOptionsSchema, splitName, tipOrderSchema, tipSchema, visitNumber,
   websiteGuardSchema, websiteKindWords, websiteRequestDetailsSchema, websiteRequestSchema, websiteServiceLabel, websiteSettings, websiteSettingsSchema,
   websiteSpamReason, websiteYardLabel, toE164, type PricedService, type WebsiteRequestStatus, type WebsiteSettings,
   type DeliveryMethod, type NewCustomerDelivery,
 } from "@crewdesk/shared";
 import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
-import { companies, crmTags, customerNotes, customers, jobs, portalOffers, properties, propertyAssignments, serviceTypes, visits, websiteRequests } from "../db/schema";
+import { companies, crmTags, customerNotes, customers, estimateTemplates, jobs, portalOffers, properties, propertyAssignments, serviceTypes, visits, websiteRequests } from "../db/schema";
 import { companyDayOf, requestOptions, workOrderFromRequest } from "../lib/portalRequests";
 import { createOffer, offersPage, updateOffer } from "../lib/portalOffers";
 import { authenticate, requireRole } from "../lib/auth";
@@ -24,6 +24,7 @@ import { companyToday } from "../lib/payRates";
 import { billingSettings } from "../lib/invoices";
 import { refreshSitePreview, type SiteFacts } from "../lib/sitePreview";
 import { addTip, deleteTip, listTips, reorderTips, saveTip, siteTips, startTips, tipPictureFiles } from "../lib/websiteTips";
+import { instantOn, instantPhotoSource, instantPhotoTile, instantReadiness, locateAddress, suggestAddresses, PHOTO_MAX_ZOOM, PHOTO_MIN_ZOOM } from "../lib/instantEstimate";
 
 const AREA = "customers" as const;
 type Company = typeof companies.$inferSelect;
@@ -187,7 +188,48 @@ export const publicWebsiteRoutes: FastifyPluginAsync = async (app) => {
     // Never a kept copy: the office flips the switch and looks at the site straight away, and a minute-old answer
     // there reads as a switch that does nothing. It is one small answer per page view.
     reply.header("Cache-Control", "no-cache, no-store, max-age=0");
-    return s.enabled ? { ...publicFacts(c, s), asOf: Date.now() } : { enabled: false as const };
+    if (!s.enabled) return { enabled: false as const };
+    // The instant estimate only once it's chosen and everything it needs is ready; otherwise the request form.
+    const instant = await instantOn(c, s);
+    const photo = instant ? await instantPhotoSource(c.id) : null;
+    return {
+      ...publicFacts(c, s), asOf: Date.now(),
+      ask: instant ? "instant" as const : "form" as const,
+      instant: instant ? { maxSqFt: s.instantMaxSqFt, photo: { minZoom: PHOTO_MIN_ZOOM, maxZoom: PHOTO_MAX_ZOOM, attribution: photo?.attribution ?? "" } } : null,
+    };
+  });
+
+  /** The instant estimate's company, while visitors can use it (else a 404 the page treats as "use the request form"). */
+  async function instantCompany(id: string | null | undefined) {
+    const c = await siteCompany(id);
+    const s = websiteSettings(c?.websiteSettings);
+    if (!c || !s.enabled || !(await instantOn(c, s))) throw new HttpError(404, "The instant estimate isn't switched on", "instant_off");
+    return c;
+  }
+
+  /** Address suggestions as a visitor types (Oklahoma's 911 addresses, nearest the service area first). */
+  app.get<{ Querystring: { q?: string; company?: string } }>("/instant/suggest", perTenMinutes(400), async (req) => {
+    const c = await instantCompany(req.query.company);
+    return suggestAddresses(c.id, req.query.q ?? "");
+  });
+
+  /** The address a visitor picked: where it is, and whether it's in the service area. */
+  app.post("/instant/locate", perTenMinutes(80), async (req) => {
+    const body = parse(z.object({ address: z.string().trim().min(5, "Type your street address").max(200), company: z.string().optional() }), req.body);
+    const c = await instantCompany(body.company);
+    const { found, served } = await locateAddress(c.id, body.address);
+    if (!found) return { found: null, served: false };
+    // Outside the area: no map for it, just the words to say so.
+    return served ? { found, served } : { found: { label: found.label }, served };
+  });
+
+  /** The aerial photo for the instant estimate's map, a tile at a time, for the service area only. */
+  app.get<{ Params: { z: string; x: string; y: string }; Querystring: { company?: string } }>("/instant/photo/:z/:x/:y", perTenMinutes(2000), async (req, reply) => {
+    const c = await instantCompany(req.query.company);
+    const t = await instantPhotoTile(c.id, Number(req.params.z), Number(req.params.x), Number(req.params.y.replace(/\.(jpe?g|png)$/i, "")));
+    if ("error" in t) return reply.code(t.error).send({ error: t.error === 404 ? "Outside the area served" : t.error === 400 ? "No such tile" : "The photo server didn't answer" });
+    reply.header("Content-Type", t.type).header("Cache-Control", "public, max-age=86400");
+    return reply.send(t.body);
   });
 
   /** Step one of the request form. Saved straight away; the answer carries what step two needs. */
@@ -328,13 +370,35 @@ const routes: FastifyPluginAsync = async (app) => {
       counts: { new: count("new"), answered: count("answered"), spam: count("spam") },
       typicalAnswerMinutes: typical == null ? null : Math.round(Number(typical)),
       wantsASpotTagId: tag?.id ?? null,
+      instant: await instantReadiness(c),
     };
+  });
+
+  /** The instant estimate's settings (Settings → Website): what it still needs, and its outlines and template. */
+  app.get("/instant", async (req) => {
+    const c = await company(req.user.companyId);
+    return { settings: websiteSettings(c.websiteSettings), ...(await instantReadiness(c)) };
+  });
+
+  /** Settings → Website: try an address against the service area, as a visitor would. */
+  app.post("/instant/check-address", async (req) => {
+    const { address } = parse(z.object({ address: z.string().trim().min(3, "Type an address").max(200) }), req.body);
+    return locateAddress(req.user.companyId, address);
   });
 
   app.put("/settings", async (req) => {
     const patch = parse(websiteSettingsSchema, req.body);
     const c = await company(req.user.companyId);
     const next = websiteSettings({ ...websiteSettings(c.websiteSettings), ...patch } as Partial<WebsiteSettings>);
+    if (patch.instantTemplateId) {
+      const [t] = await db.select({ id: estimateTemplates.id }).from(estimateTemplates).where(and(eq(estimateTemplates.id, patch.instantTemplateId), eq(estimateTemplates.companyId, c.id)));
+      if (!t) throw new HttpError(400, "Choose one of your estimate templates");
+    }
+    // The instant estimate can only be chosen once everything it needs is there.
+    if (next.ask === "instant") {
+      const { missing } = await instantReadiness({ id: c.id, websiteSettings: next });
+      if (missing.length) throw new HttpError(400, `The instant estimate isn't ready yet: ${missing.map((m) => INSTANT_MISSING_WORDS[m]).join(" ")}`, "instant_not_ready");
+    }
     await db.update(companies).set({ websiteSettings: next }).where(eq(companies.id, c.id));
     // The preview shows the change by the time the office opens it.
     refreshSitePreview();

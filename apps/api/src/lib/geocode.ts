@@ -86,6 +86,24 @@ async function lookUp(text: string) {
   return null;
 }
 
+/**
+ * A street address typed by a visitor to the public website: Oklahoma's 911 list kept here, then the US Census
+ * geocoder. Never OpenStreetMap's (its rules don't allow a public site's traffic) or OKMaps' live 911 service.
+ * `network: false` stays with the local list (tests).
+ */
+export async function findStreetAddress(input: string, opts: { network?: boolean } = {}): Promise<GeocodeResult | null> {
+  const text = input.trim().slice(0, 200);
+  if (!text || /^https?:/i.test(text)) return null;
+  const finds = (opts.network ?? process.env.NODE_ENV !== "test") ? [ok911Local, census] : [ok911Local];
+  for (const find of finds) {
+    try {
+      const r = await find(text);
+      if (r) return r;
+    } catch { /* try the next one */ }
+  }
+  return null;
+}
+
 export async function geocode(input: string): Promise<GeocodeResult | null> {
   const text = input.trim();
   if (!text) return null;

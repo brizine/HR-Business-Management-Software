@@ -33,6 +33,7 @@ export function useSettingsParts() {
     { href: "/settings/company", label: "Layout Editor", about: "Arrange the boxes and fields on each page.", show: can("owner", "company") },
     { href: "/settings/permissions", label: "Permissions", about: "Who can do what, person by person, and what each role gets.", show: me?.user.role === "owner" || !!me?.access?.managesPermissions },
     { href: firstList?.href ?? "/settings/lists", label: "Lists & Fields", about: "Drop-down lists, tags, Map Codes and custom fields.", show: !!firstList },
+    { href: "/settings/website", label: "Website", about: "How your website's “Free estimate” buttons ask for service: the request form or the instant estimate, with its template, largest lawn and service area.", show: can("manager", "customers") },
     { href: "/settings/integrations", label: "Integrations", about: "Accounting, online payments, texting, email replies, Claude and the API.", show: Object.values(integrations).some(Boolean) },
   ].filter((p) => p.show);
 }

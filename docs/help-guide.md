@@ -322,7 +322,7 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
 
 **Settings** (in the left menu, or **All settings** under your name) opens a page with a button for each part, with a
 line about each: My Info, Security, Notifications, Company Info, Company Defaults, Layout Editor, Permissions, Lists &
-Fields and Integrations (each shown to those who can use it). Opening a part replaces those buttons with the part's
+Fields, Website and Integrations (each shown to those who can use it). Opening a part replaces those buttons with the part's
 own, along the top of its page:
 
 - **All Settings** comes first and goes back to the page of parts.
@@ -470,6 +470,8 @@ The parts:
   - **Tags** (admins in Customers & billing): the one tag list for customers, properties and work orders.
   - **Map Codes** (Customers & billing managers): your service area, drawn as outlines (see **Map Codes**).
   - **Custom Fields** (admins): your own fields (see **Custom Fields**).
+- **Website** (managers in Customers & billing): how your website's "Free estimate" buttons ask for service, and the
+  instant estimate's settings. See *Settings → Website* under Website.
 - **Integrations:** connections to other systems, each section shown to those who can use it: **Accounting
   (Bigcapital)** (payroll admins), **Online Payments (Stripe)** (Customers & billing admins), **Texting (Talkroute)**
   and **Email replies** (Customers & billing managers), **Claude** (everyone given Claude, plus the owner and people
@@ -4744,6 +4746,39 @@ answer** is the middle value over the last 90 days.
 **Held** is where Crewdesk puts a request that looks like it came from a program: one that filled in a box
 people cannot see, or put a web link where a name or street belongs. Nothing is added to your customers for
 a held request. **It's a real request** files it properly; **Delete** removes it.
+
+### Settings → Website: the request form or the instant estimate
+
+**Settings → Website** (managers in Customers & billing; also the **Website settings** button on Marketing →
+Website) sets how the site's "Free estimate" buttons ask for service.
+
+- **How visitors ask for service: Request form / Instant estimate.** The request form is what the site does today:
+  the visitor sends their details and the office answers. The instant estimate lets the visitor find their address,
+  shade their lawn on the aerial photo, give their details, then see prices and accept online. Every "Free
+  estimate" button follows this switch, and the site follows it at once (the next page a visitor opens). Click
+  **Request form** to go back at any time.
+- **Instant estimate** can only be chosen once it has everything it needs; until then the button is greyed and the
+  card lists what's missing:
+  - the instant estimate page on the website (being built now: until it's finished, the site keeps the request
+    form whatever is chosen),
+  - requests from the website switched on (Marketing → Website),
+  - an estimate template for it to offer,
+  - Map Code outlines for the area you serve.
+  If one of these goes away later (the template is made inactive, say), the site goes back to the request form by
+  itself.
+- **Estimate template:** the template the instant estimate offers. Its program (always included) and add-ons are
+  what visitors see, priced for the lawn they shade. Make or change one in Estimate Templates.
+- **Largest lawn priced online:** 20,000 sq ft to start. A visitor who shades more than this is asked to send the
+  request form instead, and the office prices it. Type a new number and click **Save**; **Back to 20,000** puts it
+  back.
+- **Service area:** an address is in the area when it falls inside one of your **Map Code outlines** (Settings →
+  Lists & Fields → Map Codes). Visitors outside every outline are told you don't serve their address yet and get
+  the request form. **Try an address** checks one the way a visitor's would be checked: *In the service area* or
+  *Outside the service area*, with the address as found.
+- **Address lookup and photos.** Addresses come from Oklahoma's 911 address list kept in Crewdesk, then the US
+  Census lookup. The aerial photo is Oklahoma's newest leaf-off photo (OKMaps), passed through Crewdesk a piece at a
+  time, and only for your service area, so the site never sends visitors to OKMaps and never shows photo of the
+  rest of the state. Nothing a visitor types shows them what Crewdesk already knows about an address.
 
 ### What the website shows
 
