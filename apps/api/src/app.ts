@@ -5,6 +5,7 @@ import jwt from "@fastify/jwt";
 import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
 import { registerErrorHandler } from "./lib/errors";
+import { cpuMark, cpuReport, recordRequest } from "./lib/cpuMeter";
 import { liveStamp } from "./lib/source-stamp";
 import { SESSION_COOKIE } from "./lib/auth";
 import authRoutes from "./routes/auth";
@@ -147,6 +148,17 @@ export async function buildApp(opts: AppOptions = {}) {
   // after a shift is deleted. Routes that set their own caching (photos, logo) keep it.
   // Let background Bigcapital syncs finish before shutting down.
   app.addHook("onClose", async () => { await flushBillingSync(); });
+  // Each kind of request's processor time, for /api/health (lib/cpuMeter). Pages handed to the website (the "/*"
+  // catch-all in main.ts) are counted there.
+  const started = new WeakMap<object, ReturnType<typeof cpuMark>>();
+  app.addHook("onRequest", async (req) => { started.set(req, cpuMark()); });
+  app.addHook("onResponse", async (req) => {
+    const m = started.get(req);
+    const route = req.routeOptions?.url;
+    if (!m || route === "/*") return;
+    const now = cpuMark();
+    recordRequest(`${req.method} ${route ?? "(no route)"}`, now.cpu - m.cpu, now.at - m.at);
+  });
   app.addHook("onSend", async (_req, reply, payload) => {
     if (!reply.hasHeader("cache-control")) reply.header("Cache-Control", "private, no-store");
     return payload;
@@ -161,7 +173,8 @@ export async function buildApp(opts: AppOptions = {}) {
 
 async function apiRoutes(app: FastifyInstance) {
   // `build` says which code this server is running (see lib/source-stamp.ts).
-  app.get("/health", async () => ({ ok: true, build: liveStamp() }));
+  // `load`: processor time since the server started, and what used the most (no customer data; see lib/cpuMeter.ts).
+  app.get("/health", async () => ({ ok: true, build: liveStamp(), load: cpuReport() }));
 
   await app.register(authRoutes, { prefix: "/auth" });
   await app.register(employeeRoutes, { prefix: "/employees" });

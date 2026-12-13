@@ -20,7 +20,10 @@ function checkSecret(given: unknown) {
 const routes: FastifyPluginAsync = async (app) => {
   app.post("/run", async (req) => {
     checkSecret(req.headers["x-jobs-secret"]);
-    return runScheduledChecks();
+    // The host's cron is a fallback: the app runs these itself every 5 minutes, so the cron only does when that has
+    // stopped (or the app's timer is turned off). `?force=1` runs them anyway.
+    const force = (req.query as { force?: string } | undefined)?.force === "1";
+    return runScheduledChecks(new Date(), { ifStalled: !force && process.env.DISABLE_SCHEDULER !== "true" });
   });
 
   /** Nightly encrypted database backup, for the host's cron (see docs/deploy-siteground.md). */

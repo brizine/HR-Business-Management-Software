@@ -1,4 +1,5 @@
 import { applyLateFees, runAutoSend } from "./billingJobs";
+import { countSkipped, laps, measure, single } from "./cpuMeter";
 import { runLevelBilling } from "./levelBilling";
 import { runEstimateReminders } from "./estimateReminders";
 import { pollInboundTexts, refreshContacts, releaseScheduledTexts, resumeTextQueue } from "./texting";
@@ -47,32 +48,62 @@ async function firstTime(companyId: string, key: string) {
  * Time-based alerts nothing in a request would trigger. Idempotent: each
  * condition is announced once (per service interval, expiry date or entry).
  */
-export async function runScheduledChecks(now = new Date()) {
+let checksRunning: Promise<{ sent: number }> | null = null;
+let lastChecksAt = 0;
+/** The host's cron only steps in when the app's own 5-minute timer hasn't run for this long (it stopped, or is off). */
+const STALLED_MS = 9 * 60_000;
+
+/**
+ * Runs the checks below, never two at once: a turn that comes while the last is still going is skipped. With
+ * `ifStalled` (the host's cron job), only when the app's own timer hasn't run them lately, so they don't run twice.
+ */
+export async function runScheduledChecks(now = new Date(), opts: { ifStalled?: boolean } = {}): Promise<{ sent: number; skipped?: "running" | "recent" }> {
+  if (checksRunning) { countSkipped("5-minute checks"); return { sent: 0, skipped: "running" }; }
+  if (opts.ifStalled && Date.now() - lastChecksAt < STALLED_MS) return { sent: 0, skipped: "recent" };
+  lastChecksAt = Date.now();
+  checksRunning = measure("5-minute checks (all)", () => runChecks(now));
+  try { return await checksRunning; } finally { checksRunning = null; }
+}
+
+async function runChecks(now: Date) {
   let sent = 0;
+  // Each step's processor time, for /api/health (lib/cpuMeter).
+  const lap = laps();
 
   // Customer emails written to go later whose time has come, and ones left unsent by a restart.
   await releaseScheduledMessages(now).catch((err) => console.error("scheduled customer emails failed", err));
   await drainCustomerMessages().catch((err) => console.error("customer emails failed", err));
   await resumePriceNotices().catch((err) => console.error("price change notices failed", err));
+  lap("checks: customer emails, price notices");
   // Late fees that have come due, and invoices to send on today's auto-send schedules.
   await applyLateFees(now).catch((err) => console.error("late fees failed", err));
+  lap("checks: late fees");
   // Level billing agreements' monthly invoices that came due (before auto-send, so they can go out today).
   await runLevelBilling(now).catch((err) => console.error("level billing failed", err));
+  lap("checks: level billing");
   await runAutoSend(now).catch((err) => console.error("auto-send failed", err));
+  lap("checks: auto-send invoices");
   // Estimates nobody has answered: reminders, where the company turned them on.
   await runEstimateReminders(now).catch((err) => console.error("estimate reminders failed", err));
+  lap("checks: estimate reminders");
   await pollInboundTexts().catch((err) => console.error("checking texts failed", err));
+  lap("checks: texts received");
   // Texts lined up in a send to many that a restart left waiting (not waited for: they go out a few a minute).
   await releaseScheduledTexts(now).catch((err) => console.error("scheduled texts failed", err));
   await resumeTextQueue().catch((err) => console.error("sending queued texts failed", err));
+  lap("checks: texts to send");
   // New customers go into the texting service's contacts, for companies that copy them (once a day).
   await refreshContacts().catch((err) => console.error("copying customers to the texting service failed", err));
+  lap("checks: texting contacts");
   await runAutomations(now).catch((err) => console.error("automations failed", err));
+  lap("checks: automations");
   await pruneEmailLog(now).catch((err) => console.error("email log prune failed", err));
   // What the crews' own drives show, worked out again each night for the companies that correct drive times with it.
   await runDriveLearning(now).catch((err) => console.error("drive learning failed", err));
+  lap("checks: email log, drive learning");
   // Weather for chemical applications whose station hadn't reported yet.
   await runWeather(now).catch((err) => console.error("weather lookups failed", err));
+  lap("checks: weather");
 
   // Preventive maintenance coming due or overdue: tell fleet managers and the assigned driver.
   const scheduleRows = await db
@@ -104,6 +135,7 @@ export async function runScheduledChecks(now = new Date()) {
     sent++;
   }
 
+  lap("checks: fleet maintenance");
   // Repair orders scheduled by mileage or engine hours: tell the assignee and fleet managers when
   // they're getting close and again when they're reached (once each, re-armed if rescheduled).
   const woRows = await db
@@ -127,6 +159,7 @@ export async function runScheduledChecks(now = new Date()) {
     sent++;
   }
 
+  lap("checks: fleet repair orders");
   // Raises dated for today (or a missed day this week) become everyone's current pay.
   for (const c of await db.select({ id: companies.id, tz: companies.timezone }).from(companies)) {
     const today = localParts(now, c.tz).date;
@@ -136,20 +169,26 @@ export async function runScheduledChecks(now = new Date()) {
     for (const r of recent) await syncCurrentPay(db, r.employeeId, today);
   }
 
+  lap("checks: pay raises");
   // Registration and insurance: reminders to renew as each date nears, and while expired.
   sent += await renewalReminders(now, settingsFor);
+  lap("checks: registration and insurance");
   // Packages coming up for renewal (30 days ahead), and renewal dates that pass before they're renewed.
   sent += await packageRenewalReminders(now, REMINDER_HOUR).catch((err) => { console.error("package renewal reminders failed", err); return 0; });
 
+  lap("checks: package renewals");
   // To-dos and work orders: a reminder to each person the morning one starts.
   sent += await todoReminders(now);
   sent += await workOrderReminders(now);
+  lap("checks: to-do and work order reminders");
   // Repeating to-dos are made a year ahead; this tops them up.
   // (On the real clock: it tops up to a year from today, whatever date the checks run for.)
   await extendTodoSeries().catch((e) => console.error("to-do series top-up failed", e));
+  lap("checks: to-do series");
   // Recurring work orders with no end date are made a year ahead; this tops them up too.
   await topUpVisitSeries().catch((e) => console.error("work order series top-up failed", e));
 
+  lap("checks: work order series");
   // Forgotten clock-outs: remind the employee and let the Time clock admins (their manager, if they're one) know.
   const stale = await db
     .select({ entry: timeEntries, employee: employees })
@@ -173,6 +212,7 @@ export async function runScheduledChecks(now = new Date()) {
     sent++;
   }
 
+  lap("checks: forgotten clock-outs");
   // Shift reminders. Keyed on the start time so a rescheduled shift gets a fresh reminder.
   const upcoming = await db
     .select({ shift: shifts, tz: companies.timezone })
@@ -197,6 +237,7 @@ export async function runScheduledChecks(now = new Date()) {
     sent++;
   }
 
+  lap("checks: shift reminders");
   // Onboarding tasks due today or overdue: one message per person listing theirs.
   const open = await db
     .select({ task: onboardingTasks, employee: employees, tz: companies.timezone })
@@ -230,6 +271,7 @@ export async function runScheduledChecks(now = new Date()) {
     sent++;
   }
 
+  lap("checks: onboarding");
   // Carryover limits: when a policy year resets, hours above the limit are removed quietly (keeping
   // hours held by pending requests; the balance history shows it). Runs before awards, so an award on
   // the reset date is added afterwards.
@@ -257,6 +299,7 @@ export async function runScheduledChecks(now = new Date()) {
     }
   }
 
+  lap("checks: time off carryover");
   // Time off awarded by date (yearly on a date, each hire anniversary, or monthly). Each award date is
   // given once per person, using the rate for their years of service on that date, up to the cap.
   // Award dates before the award settings were last changed aren't back-filled.
@@ -296,6 +339,7 @@ export async function runScheduledChecks(now = new Date()) {
     }
   }
 
+  lap("checks: time off awards");
   // Pay periods: once one ends, record it and ask the approvers (or, if none are picked, admins) to approve it.
   for (const c of await db.select().from(companies).where(isNotNull(companies.payFrequency))) {
     const local = localParts(now, c.timezone);
@@ -317,13 +361,19 @@ export async function runScheduledChecks(now = new Date()) {
     sent++;
   }
 
+  lap("checks: pay periods");
   sent += await attendanceAlerts(now);
+  lap("checks: attendance");
   sent += await trainingChecks(now);
+  lap("checks: training");
   sent += await reviewChecks(now);
+  lap("checks: reviews");
   // Location points are only kept for LOCATION_KEEP_DAYS.
   await db.delete(locationPings).where(lt(locationPings.recordedAt, new Date(now.getTime() - LOCATION_KEEP_DAYS * 86_400_000)));
+  lap("checks: location points");
   // Invoices and payments that didn't reach Bigcapital yet (it was down, or not connected then).
   try { await retryBillingSyncs(); } catch (e) { console.error("Bigcapital retry failed:", (e as Error).message); }
+  lap("checks: Bigcapital retries");
   return { sent };
 }
 
@@ -459,25 +509,23 @@ async function attendanceAlerts(now: Date) {
 export function startScheduler(intervalMs = 5 * 60_000) {
   const tick = () => runScheduledChecks().catch((err) => console.error("scheduled checks failed", err));
   tick();
+  // Each repeating job below runs one copy at a time: a turn that comes while the last is still going is skipped
+  // (and counted on /api/health), so a slow day can't stack copies up and keep the processor busy.
   // Oklahoma 911 address points for address search: download missing counties and refresh monthly (hourly check).
   // These timers don't keep the process running at shutdown.
-  const addresses = () => refreshAddresses().catch((err) => console.error("address refresh failed", err));
-  setTimeout(addresses, 60_000).unref();
+  const addresses = single("address points", () => refreshAddresses());
+  const run = (job: () => Promise<unknown>, what: string) => () => { job().catch((err) => console.error(`${what} failed`, err)); };
+  setTimeout(run(addresses, "address refresh"), 60_000).unref();
   // Texts written to go later leave within half a minute of their time.
-  setInterval(() => releaseScheduledTexts().catch((err) => console.error("scheduled texts failed", err)), 30_000).unref();
+  setInterval(run(single("scheduled texts (30 s)", () => releaseScheduledTexts()), "scheduled texts"), 30_000).unref();
   // Emails written to go later leave within a minute of their time.
-  setInterval(() => releaseScheduledMessages().catch((err) => console.error("scheduled customer emails failed", err)), 60_000).unref();
-  setInterval(addresses, 3_600_000).unref();
-  let stripeRunning = false;
-  const stripe = () => {
-    if (stripeRunning) return;
-    stripeRunning = true;
-    runStripeChecks().catch((err) => console.error("Stripe checks failed", err)).finally(() => { stripeRunning = false; });
-  };
+  setInterval(run(single("scheduled emails (1 min)", () => releaseScheduledMessages()), "scheduled customer emails"), 60_000).unref();
+  setInterval(run(addresses, "address refresh"), 3_600_000).unref();
+  const stripe = run(single("Stripe checks (hourly)", () => runStripeChecks()), "Stripe checks");
   setTimeout(stripe, 90_000).unref();
   setInterval(stripe, 3_600_000).unref();
   // Webhooks: new events found and deliveries sent (and retried) every minute.
-  setInterval(() => runWebhooks().catch((err) => console.error("webhooks failed", err)), 60_000).unref();
+  setInterval(run(single("webhooks (1 min)", () => runWebhooks()), "webhooks"), 60_000).unref();
   return setInterval(tick, intervalMs);
 }
 

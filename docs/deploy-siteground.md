@@ -185,7 +185,15 @@ interval SiteGround offers):
 curl -s -X POST -H "X-Jobs-Secret: YOUR_JOBS_SECRET" https://management.prospray.net/api/jobs/run > /dev/null
 ```
 
-Running it twice is harmless; each alert is only sent once.
+Running it twice is harmless; each alert is only sent once. The cron job is only a fallback: while the app's
+own 5-minute timer is keeping up, the cron call answers `{"skipped":"recent"}` straight away and does no work, so
+the checks don't run twice (SiteGround counts the processor time). They also never run two at once: a turn that
+comes while the last is still going is skipped. Add `?force=1` to the address to run them anyway.
+
+**Processor time.** SiteGround limits CPU seconds per hour and per month for the whole hosting plan.
+`https://management.prospray.net/api/health` shows, under `load`, how many CPU seconds Crewdesk has used since it
+last started (`cpuSeconds`, and `cpuPerHour` to compare with SiteGround's hourly limit) and which background jobs
+and kinds of request used the most. It holds no customer data.
 
 ## 10. Connect your accounting (optional)
 

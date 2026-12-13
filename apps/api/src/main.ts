@@ -16,6 +16,7 @@ import { startScheduler } from "./lib/jobs";
 import { flushNotifications } from "./lib/notify";
 import { folderPath } from "./lib/paths";
 import { setUpSitePreview } from "./lib/sitePreview";
+import { cpuMark, recordRequest } from "./lib/cpuMeter";
 import { previewFacts } from "./routes/website";
 
 const apiDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -65,9 +66,20 @@ await app.register(async (site: FastifyInstance) => {
       return reply.status(404).send({ error: "Not found" });
     }
     reply.hijack();
+    const mark = cpuMark();
     await handle(req.raw, reply.raw);
+    const done = cpuMark();
+    recordRequest(webKind(req.url, req.headers), done.cpu - mark.cpu, done.at - mark.at);
   } });
 });
+
+/** The kind of website request, for the processor-time list on /api/health. */
+function webKind(url: string, headers: Record<string, unknown>) {
+  if (url.startsWith("/_next/static/")) return "web: script and style files";
+  if (url.startsWith("/_next/image")) return "web: resized pictures";
+  if (headers["rsc"] || url.startsWith("/_next/data/")) return "web: page data (moving between pages)";
+  return "web: pages";
+}
 
 // PORT is normally a number; some hosts hand the app a socket file path instead, so accept both.
 const rawPort = (process.env.PORT ?? "3000").trim();
