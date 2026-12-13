@@ -15,6 +15,7 @@ import { format } from "node:util";
 import { folderPath } from "./lib/paths";
 import { loadSettings } from "./lib/settings-file";
 import { removeOlderBuilds } from "./lib/prune-builds";
+import { recordCrash, recordStart } from "./lib/runLog";
 
 // The home folder, plus a copy next to the code (SiteGround: .nodeapp/<build>/app_source), in case
 // the home folder isn't writable or isn't where you're looking.
@@ -49,8 +50,11 @@ if (missing.length) console.error(`✖ Missing settings: ${missing.join(", ")}. 
 
 // The previous deploy's copy isn't needed once this one is running (SiteGround keeps every copy).
 removeOlderBuilds(appRoot);
+// When this run started, from which build folder, and (when it ends) how: /api/health lists the latest runs.
+recordStart(appRoot);
 
 const stop = (what: string) => (err: unknown) => {
+  recordCrash(what);
   console.error(`\n✖ Crewdesk stopped (${what}):`, err instanceof Error ? (err.stack ?? err.message) : err);
   process.exit(1);
 };

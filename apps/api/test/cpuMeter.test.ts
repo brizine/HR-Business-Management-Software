@@ -95,3 +95,24 @@ describe("CPU meter", () => {
     expect(names).toContain("GET /health");
   });
 });
+
+describe("the live server's runs", () => {
+  it("names SiteGround's build folder, and lists runs newest first with how each ended", async () => {
+    const { buildFolder, recentRuns } = await import("../src/lib/runLog");
+    expect(buildFolder("/home/u/www/x/.nodeapp/1797193435-abc12/app_source")).toBe("1797193435-abc12");
+    expect(buildFolder("/home/user/crewdesk")).toBe("local");
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const f = join(mkdtempSync(join(tmpdir(), "runs-")), "runs.json");
+    writeFileSync(f, JSON.stringify([
+      { at: "2026-12-13T21:57:00.000Z", folder: "a", pid: 1, ended: "2026-12-13T22:01:00.000Z", how: "asked to stop (SIGTERM)" },
+      { at: "2026-12-13T22:01:05.000Z", folder: "a", pid: 2 },
+    ]));
+    process.env.RUNS_FILE = f;
+    const runs = recentRuns();
+    delete process.env.RUNS_FILE;
+    expect(runs.map((r) => r.how)).toEqual(["no record of stopping (killed, or the machine restarted)", "asked to stop (SIGTERM)"]);
+    expect(runs[1].upSeconds).toBe(240);
+  });
+});

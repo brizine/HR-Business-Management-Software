@@ -6,6 +6,8 @@
  * Times are the whole process's CPU while the thing ran, so work that overlaps (two requests at once) is counted
  * for both: good enough to see what stands out, not an exact bill.
  */
+import { recentRuns } from "./runLog";
+
 type Tally = { runs: number; cpuMs: number; wallMs: number; lastWallMs: number; maxWallMs: number };
 
 const startedAt = Date.now();
@@ -76,10 +78,12 @@ export function cpuReport(n = 12) {
     cpuSeconds,
     /** Processor seconds per hour of running, the unit SiteGround's limit uses. */
     cpuPerHour: upSeconds > 0 ? Math.round((cpuSeconds / upSeconds) * 3600) : 0,
-    memoryMb: Math.round(process.memoryUsage().rss / 1_048_576),
+    memoryMb: Math.round(process.memoryUsage().heapUsed / 1_048_576),
     jobs: top(jobs, n),
     requests: top(requests, n),
     skipped: Object.fromEntries(skipped),
+    /** The latest starts of the live server and how each ended (lib/runLog). */
+    runs: recentRuns(),
   };
 }
 
