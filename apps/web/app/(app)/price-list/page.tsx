@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
-  TREATED_AREAS, TREATED_AREA_LABELS, asTreatedArea, type TreatedArea, INCOME_ACCOUNTS, PRICING_DEFINITIONS, PRICING_LABELS, PRICING_OFFERED, describePricing, formatMoney, formatRateAmount, priceFor, pricingChoices, sizeMinutes, tieredBreakdown, type PricedService, type PricingKind } from "@crewdesk/shared";
+  TREATED_AREAS, TREATED_AREA_LABELS, asTreatedArea, type TreatedArea, INCOME_ACCOUNTS, PRICING_DEFINITIONS, PRICING_LABELS, PRICING_OFFERED, describePricing, formatMoney, formatRateAmount, priceFor, pricingChoices, sizeMinutes, tieredBreakdown, type PricedService, type PricingKind,
+  describeOnlinePricing, onlinePriceFor, type OnlineMatrix, type OnlinePricing } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
@@ -25,6 +26,7 @@ export default function PriceList() {
   const formKind = editing === "new-product" ? "product" : editing && typeof editing === "object" ? (("copy" in editing ? editing.copy : editing).kind === "product" ? "product" : "service") : "service";
   useNewForm(() => { if (admin) setEditing("new"); });
   const action = useAction();
+  const [bulk, setBulk] = useState(false);
   const list = services.list.filter((s) => s.kind !== "product");
   const products = services.list.filter((s) => s.kind === "product");
   const order = (ids: string[]) => action.run(async () => { await api("/service-types/order", { method: "PUT", body: { ids } }); await services.reload(); });
@@ -45,7 +47,11 @@ export default function PriceList() {
       {editing && <ServiceForm key={formKey} kind={formKind} service={typeof editing === "string" || "copy" in editing ? null : editing} copyFrom={typeof editing === "object" && "copy" in editing ? editing.copy : null} onDone={() => { setEditing(null); services.reload(); }} />}
       <ErrorBox error={action.error} />
       <div className="card tablewrap">
-        <h2 style={{ margin: "0 0 4px" }}>Services</h2>
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+          <h2 style={{ margin: "0 0 4px" }}>Services</h2>
+          {admin && <button className="btn" data-online-bulk-open onClick={() => setBulk(!bulk)}>Customer-measured prices…</button>}
+        </div>
+        {bulk && <OnlineBulk onSaved={() => services.reload()} onDone={() => setBulk(false)} />}
         {list.length ? (
           <table>
             <thead><tr>{admin && <th className="drag-col" aria-label="Order" />}<th>Service</th><th>Priced</th><th>Income account</th><th>Taxable</th><th>Status</th>{admin && <th />}</tr></thead>
@@ -53,7 +59,9 @@ export default function PriceList() {
               <tr key={s.id} {...drag.row(s.id)} style={{ opacity: s.active ? 1 : 0.6 }}>
                 {admin && <td className="drag-col"><Grip drag={drag} id={s.id} name={s.name} /></td>}
                 <td><strong>{s.name}</strong>{twice.has(key(s.name)) && <span className="badge warn" style={{ marginLeft: 6 }} title="Another service has this name. Rename one, or delete the extra (if it isn't used) or mark it inactive">same name</span>}{s.chemical && <span className="badge" style={{ marginLeft: 6 }} title="Keeps chemical application records">chemical</span>}{s.description && <div className="muted">{s.description}</div>}</td>
-                <td title={`${PRICING_DEFINITIONS[s.pricing as PricingKind] ?? ""}: ${describePricing(s)}`}>{PRICING_LABELS[s.pricing as PricingKind] ?? s.pricing}</td>
+                <td title={`${PRICING_DEFINITIONS[s.pricing as PricingKind] ?? ""}: ${describePricing(s)}`}>{PRICING_LABELS[s.pricing as PricingKind] ?? s.pricing}
+                  {s.pricing !== "flat" && s.onlinePricing && s.onlinePricing !== "same" && <div className="muted" style={{ fontSize: 12 }} data-online-note title="The instant estimate's price for a lawn the customer shaded themselves">Customer-measured: {describeOnlinePricing(s)}</div>}
+                </td>
                 <td>{s.incomeAccountCode} {account(s.incomeAccountCode)?.name ?? ""}</td>
                 <td>{s.taxable ? "Yes" : <span className="muted">No</span>}</td>
                 <td>{s.active ? <span className="badge ok">active</span> : <span className="badge">inactive</span>}</td>
@@ -150,6 +158,10 @@ function ServiceForm({ kind, service, copyFrom, onDone }: { kind: "service" | "p
   const [target, setTarget] = useState(from?.targetCentsPerHour != null ? dollars(from.targetCentsPerHour) : "");
   const [setupMin, setSetupMin] = useState(from?.setupMinutes != null ? String(from.setupMinutes) : "");
   const [per1000, setPer1000] = useState(from?.minutesPer1000 != null ? String(from.minutesPer1000) : "");
+  // The instant estimate's price for a lawn the customer shaded themselves.
+  const [onlineMode, setOnlineMode] = useState<OnlinePricing>((from?.onlinePricing as OnlinePricing) ?? "same");
+  const [onlinePct, setOnlinePct] = useState(from?.onlinePercent ? String(from.onlinePercent) : "");
+  const [own, setOwn] = useState<MatrixDraft | null>(from?.onlineMatrix ? matrixDraft(from.onlineMatrix) : null);
   const { busy, error, run, setError } = useAction();
 
   // The products and mixes it applies (Chemical Tracking's, for the people who can open it).
@@ -215,6 +227,14 @@ function ServiceForm({ kind, service, copyFrom, onDone }: { kind: "service" | "p
       } else {
         const list = brackets.filter((b) => b.price.trim());
         body.brackets = list.map((b, i) => ({ upToSqFt: i === list.length - 1 && !b.upTo.trim() ? null : Number(b.upTo.replace(/,/g, "")), priceCents: toCents(b.price) }));
+      }
+      if (!product && pricing !== "flat") {
+        body.onlinePricing = onlineMode;
+        body.onlinePercent = onlineMode === "percent" ? Number(onlinePct) || 0 : 0;
+        if (onlineMode === "percent" && !Number.isFinite(Number(onlinePct))) return setError("Type the customer-measured percent as a number");
+        const m = own ? matrixOf(own) : null;
+        if (onlineMode === "own" && (!m || m.minimumCents == null || !m.tiers.length)) return setError("Fill in the customer-measured rate matrix: its minimum and at least one tier");
+        body.onlineMatrix = m && m.minimumCents != null && m.tiers.length ? m : null;
       }
       run(async () => {
         const id = service?.id ?? createdId.current;
@@ -305,6 +325,45 @@ function ServiceForm({ kind, service, copyFrom, onDone }: { kind: "service" | "p
               <label>Price by hand above (sq ft)<input inputMode="numeric" value={maxAuto} onChange={(e) => setMaxAuto(e.target.value)} placeholder="optional" /></label>
             </div>
             <RateChart service={{ pricing: "tiered", priceCents: 0, brackets: [], ...draft, minimumCents: draft.minimumCents ?? 0 }} {...timing} />
+          </fieldset>
+        );
+      })()}
+      {!product && pricing !== "flat" && (() => {
+        const regular: PricedService = pricing === "tiered" ? { pricing: "tiered", priceCents: 0, brackets: [], ...tieredDraft(), minimumCents: tieredDraft().minimumCents ?? 0 }
+          : pricing === "per_thousand" ? { pricing, priceCents: Number.isFinite(toCents(price)) ? toCents(price) : 0, minimumCents: minimum.trim() ? toCents(minimum) : 0, brackets: [] }
+          : { pricing, priceCents: 0, minimumCents: 0, brackets: brackets.filter((b) => b.price.trim()).map((b, i, l) => ({ upToSqFt: i === l.length - 1 && !b.upTo.trim() ? null : Number(b.upTo.replace(/,/g, "")), priceCents: toCents(b.price) })) };
+        const m = own ? matrixOf(own) : null;
+        const online = { ...regular, onlinePricing: onlineMode, onlinePercent: Number(onlinePct) || 0, onlineMatrix: m && m.minimumCents != null && m.tiers.length ? (m as OnlineMatrix) : null };
+        const choose = (mode: OnlinePricing) => {
+          setOnlineMode(mode);
+          // Its own matrix starts as a copy of the regular one.
+          if (mode === "own" && !own) setOwn(pricing === "tiered" ? { minimum, tiers: tiers.map((t) => ({ ...t })), bandSize, pricePoint, roundTo, maxAuto } : { minimum: minimum || "", tiers: [{ from: "3000", rate: "" }, { from: "6000", rate: "" }], bandSize: "", pricePoint: "0.5", roundTo: "50", maxAuto: "" });
+        };
+        return (
+          <fieldset className="contacts" data-online-pricing>
+            <legend>Customer-measured price <span className="muted">(the website&apos;s instant estimate, for a lawn the customer shaded themselves, until the office verifies it)</span></legend>
+            <div className="row" style={{ gap: 16, flexWrap: "wrap" }}>
+              <label className="check"><input type="radio" name="online" checked={onlineMode === "same"} onChange={() => choose("same")} /> Same as regular</label>
+              <label className="check"><input type="radio" name="online" checked={onlineMode === "percent"} onChange={() => choose("percent")} /> Regular, plus or minus a percent</label>
+              <label className="check"><input type="radio" name="online" checked={onlineMode === "own"} onChange={() => choose("own")} /> Its own rate matrix</label>
+            </div>
+            {onlineMode === "percent" && (
+              <label style={{ maxWidth: 260 }}>Percent <span className="muted">(+8 for 8% more, -5 for 5% less)</span>
+                <input data-online-percent inputMode="decimal" value={onlinePct} onChange={(e) => setOnlinePct(e.target.value)} placeholder="e.g. 8" />
+              </label>
+            )}
+            {onlineMode === "own" && own && <MatrixEditor value={own} onChange={setOwn} />}
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              {onlineMode === "percent" ? "Follows the regular price by itself whenever you change it." : onlineMode === "own" ? "Kept separate from the regular price: change both when your prices change." : "The instant estimate quotes the regular price."}
+              {" "}Once a customer accepts, the price is theirs: neither price changes it.
+            </p>
+            <div className="tablewrap"><table data-online-compare style={{ maxWidth: 520 }}>
+              <thead><tr><th>Lawn</th><th>Regular</th><th>Customer-measured</th></tr></thead>
+              <tbody>{[5000, 10000, 15000, 20000].map((sq) => {
+                const a = priceFor(regular, sq), b = onlinePriceFor(online, sq);
+                return <tr key={sq}><td>{sq.toLocaleString("en-US")} sq ft</td><td>{a == null ? "—" : formatMoney(a)}</td><td>{b == null ? "—" : formatMoney(b)}</td></tr>;
+              })}</tbody>
+            </table></div>
           </fieldset>
         );
       })()}
@@ -477,5 +536,88 @@ function MaterialSummary({ service, note }: { service: ServiceType | null; note?
       ) : <span className="muted">No products on this service.</span>}
       <p className="muted" style={{ margin: 0 }}>{note ?? link}</p>
     </fieldset>
+  );
+}
+
+/* ───────────── The customer-measured rate matrix ───────────── */
+
+type MatrixDraft = { minimum: string; tiers: { from: string; rate: string }[]; bandSize: string; pricePoint: string; roundTo: string; maxAuto: string };
+const num = (v: string) => Number(v.replace(/[,\s]/g, ""));
+function matrixDraft(m: OnlineMatrix): MatrixDraft {
+  return {
+    minimum: dollars(m.minimumCents), tiers: m.tiers.map((t) => ({ from: String(t.fromSqFt), rate: dollars(t.ratePer1000Cents) })),
+    bandSize: m.bandSizeSqFt != null ? String(m.bandSizeSqFt) : "", pricePoint: String(m.bandPricePoint ?? 0.5), roundTo: String(m.roundToCents ?? 50), maxAuto: m.maxAutoSqFt != null ? String(m.maxAutoSqFt) : "",
+  };
+}
+/** What the API takes, from what's typed so far (a minimum of null until one is typed). */
+function matrixOf(d: MatrixDraft) {
+  return {
+    minimumCents: d.minimum.trim() ? toCents(d.minimum) : null as unknown as number,
+    tiers: d.tiers.filter((t) => t.from.trim() && t.rate.trim()).map((t) => ({ fromSqFt: num(t.from), ratePer1000Cents: toCents(t.rate) })),
+    bandSizeSqFt: d.bandSize.trim() ? num(d.bandSize) : null,
+    bandPricePoint: Number(d.pricePoint) as 0 | 0.5 | 1,
+    roundToCents: Number(d.roundTo),
+    maxAutoSqFt: d.maxAuto.trim() ? num(d.maxAuto) : null,
+  };
+}
+
+/** The customer-measured price's own rate matrix: minimum, tiers, steps, rounding (like the regular one). */
+function MatrixEditor({ value: d, onChange }: { value: MatrixDraft; onChange: (d: MatrixDraft) => void }) {
+  const set = (patch: Partial<MatrixDraft>) => onChange({ ...d, ...patch });
+  return (
+    <div className="stack" data-online-matrix>
+      <label style={{ maxWidth: 220 }}>Minimum charge ($)<input inputMode="decimal" value={d.minimum} onChange={(e) => set({ minimum: e.target.value })} /></label>
+      {d.tiers.map((t, i) => (
+        <div key={i} className="row">
+          <label style={{ width: 210 }}>{i === 0 ? "Minimum covers up to (sq ft)" : "Next tier from (sq ft)"}<input inputMode="numeric" value={t.from} onChange={(e) => set({ tiers: d.tiers.map((x, j) => (j === i ? { ...x, from: e.target.value } : x)) })} /></label>
+          <label style={{ width: 170 }}>{i === 0 ? "Then per 1,000 sq ft ($)" : "Per 1,000 sq ft ($)"}<input inputMode="decimal" value={t.rate} onChange={(e) => set({ tiers: d.tiers.map((x, j) => (j === i ? { ...x, rate: e.target.value } : x)) })} /></label>
+          {d.tiers.length > 1 && <button type="button" className="btn" style={{ alignSelf: "flex-end" }} onClick={() => set({ tiers: d.tiers.filter((_, j) => j !== i) })}>Remove</button>}
+        </div>
+      ))}
+      <div><button type="button" className="btn" onClick={() => set({ tiers: [...d.tiers, { from: "", rate: "" }] })}>Add a tier</button></div>
+      <div className="formgrid">
+        <label>Price in steps of (sq ft)<input inputMode="numeric" value={d.bandSize} onChange={(e) => set({ bandSize: e.target.value })} placeholder="empty = each lawn's exact size" /></label>
+        {d.bandSize.trim() && <label>Price each step at
+          <select value={d.pricePoint} onChange={(e) => set({ pricePoint: e.target.value })}><option value="0">Its smallest size</option><option value="0.5">Its middle (fairest)</option><option value="1">Its largest size</option></select>
+        </label>}
+        <label>Round prices to
+          <select value={d.roundTo} onChange={(e) => set({ roundTo: e.target.value })}><option value="1">the cent</option><option value="25">$0.25</option><option value="50">$0.50</option><option value="100">$1.00</option></select>
+        </label>
+        <label>Price by hand above (sq ft)<input inputMode="numeric" value={d.maxAuto} onChange={(e) => set({ maxAuto: e.target.value })} placeholder="optional" /></label>
+      </div>
+    </div>
+  );
+}
+
+/** Every size-priced service's customer-measured price at once: the same as regular, or regular plus or minus a percent. */
+function OnlineBulk({ onSaved, onDone }: { onSaved: () => void; onDone: () => void }) {
+  const act = useAction();
+  const [mode, setMode] = useState<"same" | "percent">("percent");
+  const [pct, setPct] = useState("");
+  const [includeOwn, setIncludeOwn] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  return (
+    <div className="notice stack" data-online-bulk style={{ margin: "8px 0" }}>
+      <strong>Customer-measured prices for every size-priced service</strong>
+      <p className="muted" style={{ margin: 0 }}>The website&apos;s instant estimate quotes these for a lawn the customer shaded themselves, until the office verifies it. Prices customers already accepted don&apos;t change.</p>
+      <div className="row" style={{ gap: 16, flexWrap: "wrap", alignItems: "center" }}>
+        <label className="check"><input type="radio" name="bulk-online" checked={mode === "same"} onChange={() => setMode("same")} /> Same as regular</label>
+        <label className="check"><input type="radio" name="bulk-online" checked={mode === "percent"} onChange={() => setMode("percent")} /> Regular, plus or minus</label>
+        {mode === "percent" && <input data-online-bulk-percent inputMode="decimal" style={{ width: 90 }} value={pct} onChange={(e) => setPct(e.target.value)} placeholder="e.g. 8" aria-label="Percent" />}
+        {mode === "percent" && <span className="muted">%</span>}
+      </div>
+      <label className="check"><input type="checkbox" checked={includeOwn} onChange={(e) => setIncludeOwn(e.target.checked)} /> Also services with their own customer-measured rate matrix</label>
+      <div className="row">
+        <button type="button" className="btn primary" disabled={act.busy || (mode === "percent" && !pct.trim())}
+          onClick={() => act.run(async () => {
+            const r = await api<{ changed: number; keptOwn: number }>("/service-types/online-pricing", { method: "PUT", body: { mode, percent: mode === "percent" ? Number(pct) : 0, includeOwn } });
+            setDone(`Saved for ${r.changed} service${r.changed === 1 ? "" : "s"}.${r.keptOwn ? ` ${r.keptOwn} with their own rate matrix kept it.` : ""}`);
+            onSaved();
+          })}>Apply to all</button>
+        <button type="button" className="btn" onClick={onDone}>Close</button>
+      </div>
+      {done && <p className="site-saved" role="status" data-online-bulk-done style={{ margin: 0 }}>{done}</p>}
+      <ErrorBox error={act.error} />
+    </div>
   );
 }

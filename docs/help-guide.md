@@ -1316,6 +1316,25 @@ billing; admins change prices).
     through step by step above it. **Priced as** (shown when steps are on) is the size each price was worked out
     at. **Average per 1,000** is the price divided by the lawn's size; it is
     higher than the tier's own rate because the minimum is spread across the lawn.
+- **Customer-measured price** (in a size-priced service's form): the price the website's instant estimate quotes
+  for a lawn the **customer shaded themselves**, until the office verifies the measurement. Choose one of three:
+  - **Same as regular** (what every service starts on): the instant estimate quotes the regular price.
+  - **Regular, plus or minus a percent:** type 8 for 8% more or -5 for 5% less. It is worked out from the regular
+    price and rounded the way the service rounds, so it follows the regular price whenever you change it.
+  - **Its own rate matrix:** a second minimum, tiers, steps, rounding and **Price by hand above**, filled in like
+    the regular one. It starts as a copy of the regular matrix. It is kept separate, so when your prices change,
+    change both.
+  - The table under the choice shows the regular and customer-measured price at 5,000, 10,000, 15,000 and 20,000
+    sq ft as you type. The Price List shows "Customer-measured: Regular +8%" or "Its own rate matrix" under the
+    service's pricing when it isn't the same as regular. A flat price is the same either way.
+  - **Once a customer accepts, the price is theirs:** neither price changes an accepted price. Price increases
+    after that are made the usual way, with **Change prices** on the Packages list or **Edit prices** on one
+    property.
+  - **Customer-measured prices…** (the button at the top of the Services list) sets every size-priced service at
+    once: **Same as regular**, or **Regular, plus or minus** a percent, then **Apply to all**. A service with its
+    own rate matrix keeps it unless you tick **Also services with their own customer-measured rate matrix**
+    (the matrix itself is still kept on the service, ready if you choose it again). Flat prices and products
+    aren't touched. It says how many services it changed.
 - **Packages** (under the price list): season programs, like Service Autopilot's master packages. A package is a
   list of **rounds** (Early Spring, Spring, …). Each round is a service from the price list with the **window** it's
   done in (start and end dates), the **minimum days** since the property's last service, and optionally budgeted
@@ -4768,6 +4787,8 @@ Website) sets how the site's "Free estimate" buttons ask for service.
   itself.
 - **Estimate template:** the template the instant estimate offers. Its program (always included) and add-ons are
   what visitors see, priced for the lawn they shade. Make or change one in Estimate Templates.
+- **Prices for a lawn the customer shaded** come from each service's **Customer-measured price** on the Price List:
+  the same as regular unless you set a percent or a rate matrix of its own (see Billing: Price List).
 - **Largest lawn priced online:** 20,000 sq ft to start. A visitor who shades more than this is asked to send the
   request form instead, and the office prices it. Type a new number and click **Save**; **Back to 20,000** puts it
   back.

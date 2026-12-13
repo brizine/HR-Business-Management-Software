@@ -112,6 +112,23 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
+  /**
+   * The customer-measured price (the instant estimate's) for every size-priced service at once: the same as regular, or
+   * regular plus or minus a percent. A service with its own rate matrix keeps it unless `includeOwn`.
+   */
+  app.put("/online-pricing", admin, async (req) => {
+    const b = parse(z.object({
+      mode: z.enum(["same", "percent"]),
+      percent: z.number({ invalid_type_error: "Type the percent" }).min(-50, "At most 50% less").max(200, "At most 200% more").default(0),
+      includeOwn: z.boolean().default(false),
+    }), req.body);
+    const sized = and(eq(serviceTypes.companyId, req.user.companyId), eq(serviceTypes.kind, "service"), ne(serviceTypes.pricing, "flat"));
+    const rows = await db.update(serviceTypes).set({ onlinePricing: b.mode, onlinePercent: b.mode === "percent" ? b.percent : 0 })
+      .where(b.includeOwn ? sized : and(sized, ne(serviceTypes.onlinePricing, "own"))).returning({ id: serviceTypes.id });
+    const [{ own }] = await db.select({ own: sql<number>`count(*)::int` }).from(serviceTypes).where(and(sized, eq(serviceTypes.onlinePricing, "own")));
+    return { changed: rows.length, keptOwn: own };
+  });
+
   app.put("/order", admin, async (req) => {
     const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).max(500) }), req.body);
     await db.transaction(async (tx) => {

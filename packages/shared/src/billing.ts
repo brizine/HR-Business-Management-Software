@@ -77,6 +77,23 @@ export const BAND_PRICE_POINTS = [0, 0.5, 1] as const;
 export const PRICE_LIST_KINDS = ["service", "product"] as const;
 export type PriceListKind = (typeof PRICE_LIST_KINDS)[number];
 
+/**
+ * The instant estimate's price for a lawn a customer shaded themselves (before the office verifies it): the same as
+ * the regular price, the regular price plus or minus a percent, or a rate matrix of its own. Once a price is accepted
+ * it's the property's own; neither matrix changes it.
+ */
+export const ONLINE_PRICING = ["same", "percent", "own"] as const;
+export type OnlinePricing = (typeof ONLINE_PRICING)[number];
+export const onlineMatrixSchema = z.object({
+  minimumCents: cents,
+  tiers: z.array(tierSchema).min(1, "Add at least one tier after the minimum").max(20),
+  bandSizeSqFt: z.number().int().min(10).max(100_000).nullable().default(null),
+  bandPricePoint: z.union([z.literal(0), z.literal(0.5), z.literal(1)]).default(0.5),
+  roundToCents: z.number().int().min(1).max(10_000).default(50),
+  maxAutoSqFt: z.number().int().positive().max(10_000_000).nullable().default(null),
+});
+export type OnlineMatrix = z.infer<typeof onlineMatrixSchema>;
+
 export const serviceTypeSchema = z.object({
   name: z.string().trim().min(1, "Enter the name").max(120),
   kind: z.enum(PRICE_LIST_KINDS).default("service"),
@@ -122,7 +139,19 @@ export const serviceTypeSchema = z.object({
   /** Chemical records: where it's applied (ODAFF item 16), e.g. "Turf – front and back lawn". */
   applicationSite: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().trim().max(200).nullable()).optional(),
   minutesPer1000: z.preprocess((v) => (v === "" ? null : v), z.coerce.number().min(0).max(120).nullable()).optional(),
+  /** The instant estimate's price for a lawn the customer shaded (see ONLINE_PRICING). */
+  // Optional: a save that doesn't send them leaves them as they are.
+  onlinePricing: z.enum(ONLINE_PRICING).optional(),
+  onlinePercent: z.number({ invalid_type_error: "Type the percent" }).min(-50, "At most 50% less").max(200, "At most 200% more").optional(),
+  onlineMatrix: onlineMatrixSchema.nullable().optional(),
 }).superRefine((s, ctx) => {
+  if (s.onlinePricing === "own" && !s.onlineMatrix) ctx.addIssue({ code: "custom", path: ["onlineMatrix"], message: "Fill in its own rate matrix" });
+  if (s.onlineMatrix) {
+    s.onlineMatrix.tiers.forEach((t, i) => {
+      const prev = s.onlineMatrix!.tiers[i - 1];
+      if (prev && t.fromSqFt <= prev.fromSqFt) ctx.addIssue({ code: "custom", path: ["onlineMatrix", "tiers", i, "fromSqFt"], message: "Each tier must start after the one before" });
+    });
+  }
   if (s.kind === "product" && s.pricing !== "flat") ctx.addIssue({ code: "custom", path: ["pricing"], message: "A product has one price per unit" });
   if (s.pricing === "bracket") {
     if (!s.brackets.length) ctx.addIssue({ code: "custom", path: ["brackets"], message: "Add at least one lawn-size bracket" });
@@ -208,6 +237,33 @@ export function tieredBreakdown(s: PricedService, sqFt: number | null | undefine
   // Round to the cent first so float dust (6549.999…) can't tip a value across a rounding step.
   const price = Math.round(Math.round(exact) / r) * r;
   return { pricedAtSqFt: pricedAt, band, minimumCents: s.minimumCents, parts, exactCents: exact, priceCents: price };
+}
+
+/** A service with its customer-measured price (the instant estimate's). */
+export interface OnlinePricedService extends PricedService {
+  onlinePricing?: string | null; onlinePercent?: number | null; onlineMatrix?: OnlineMatrix | null;
+}
+
+/**
+ * The instant estimate's price for a lawn the customer shaded themselves: the regular price, the regular price
+ * plus or minus its percent (rounded the way the service rounds), or its own rate matrix. A flat price doesn't
+ * depend on the lawn, so it's always the regular one.
+ */
+export function onlinePriceFor(s: OnlinePricedService, sqFt: number | null | undefined): number | null {
+  if (s.pricing === "flat" || !s.onlinePricing || s.onlinePricing === "same") return priceFor(s, sqFt);
+  if (s.onlinePricing === "own" && s.onlineMatrix) return priceFor({ pricing: "tiered", priceCents: 0, brackets: [], ...s.onlineMatrix }, sqFt);
+  const regular = priceFor(s, sqFt);
+  if (regular == null || s.onlinePricing !== "percent") return regular;
+  const step = s.pricing === "tiered" ? Math.max(1, s.roundToCents ?? 50) : 1;
+  return Math.max(0, Math.round(Math.round(regular * (1 + (s.onlinePercent ?? 0) / 100)) / step) * step);
+}
+
+/** The customer-measured price in a few words, for the Price List: "Same", "+8%", "Its own rate matrix". */
+export function describeOnlinePricing(s: Pick<OnlinePricedService, "pricing" | "onlinePricing" | "onlinePercent">) {
+  if (s.pricing === "flat" || !s.onlinePricing || s.onlinePricing === "same") return "Same as regular";
+  if (s.onlinePricing === "own") return "Its own rate matrix";
+  const p = s.onlinePercent ?? 0;
+  return p === 0 ? "Same as regular" : `Regular ${p > 0 ? "+" : "−"}${Math.abs(p)}%`;
 }
 
 /**

@@ -2210,6 +2210,13 @@ export const serviceTypes = pgTable(
     roundToCents: integer("round_to_cents").notNull().default(50),
     /** "tiered": bigger lawns need a price typed in. */
     maxAutoSqFt: integer("max_auto_sq_ft"),
+    /**
+     * The instant estimate's price for a lawn the customer shaded themselves (before the office verifies it):
+     * "same" as the regular price, the regular price plus or minus `onlinePercent`, or its "own" rate matrix.
+     */
+    onlinePricing: text("online_pricing").notNull().default("same"),
+    onlinePercent: doublePrecision("online_percent").notNull().default(0),
+    onlineMatrix: jsonb("online_matrix").$type<import("@crewdesk/shared").OnlineMatrix>(),
     /** Profit check: target revenue per man-hour, in cents. */
     targetCentsPerHour: integer("target_cents_per_hour"),
     /** The income account's code in the books (4000, 4100, 4200…), so it works in real and test books alike. */
