@@ -139,7 +139,7 @@ export const ESTIMATE_WORDS: Record<DocBlockType, EstimateWord[]> = {
     // The step after accepting when a card or bank account has to go on file (Settings → Company Defaults → Cards & Autopay).
     { k: "cardHeading", label: "Heading", std: "One More Step: A Card on File", on: "page", group: "CARD ON FILE STEP" },
     { k: "cardBody", label: "Why you ask", std: "We need a card or bank account on file before we can schedule your service. It's saved securely with Stripe and only used for your invoices.", on: "page", group: "CARD ON FILE STEP" },
-    { k: "cardButton", label: "Button", std: "Add a card or bank account", on: "page", group: "CARD ON FILE STEP" },
+    { k: "cardButton", label: "Save button", std: "Save", on: "page", group: "CARD ON FILE STEP" },
     { k: "cardLater", label: "Link to leave it for later", std: "I'll do this later", on: "page", group: "CARD ON FILE STEP" },
     { k: "cardThanks", label: "Once it's saved", std: "Your card is on file. Thank you! We'll be in touch to schedule.", on: "page", group: "CARD ON FILE STEP" },
     { k: "acceptOnline", label: "Beside the QR code", std: "Accept online", on: "pdf", group: "ON THE PDF" },

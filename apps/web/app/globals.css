@@ -3338,7 +3338,7 @@ button.hp-card:hover { border-color: var(--primary); }
 .prop-image-picker { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
 /* The card on file step after accepting an estimate: a screen of its own, or a note at the top once it's left for later. */
 .est-card-step .pt-h2 { margin-top: 4px; }
-.est-card-banner { border-left: 4px solid var(--pt-accent, var(--primary)); }
+.est-card-step .est-card-loading { margin: 14px 0; min-height: 60px; }
 /* An estimate line priced by size with nothing to price it from: said under the line, the Rate box outlined. Saving waits for a price. */
 .est-unpriced { margin: 4px 0 0; color: var(--bad); font-size: 13px; }
 .est-line-main input[aria-invalid="true"] { border-color: var(--bad); }

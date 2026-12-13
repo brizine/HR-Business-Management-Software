@@ -482,7 +482,8 @@ export function EstimateDoc({ token, data, onData, via, preview }: { token: stri
   const blockOf = (type: string) => design.rows.flatMap((r) => r.columns.flatMap((col) => col.blocks)).find((b) => b.type === type);
   const cw = (k: string, std: string) => estimateWord(blockOf("est_accept")?.p ?? {}, k, std);
   const waiting = cardWaiting(data, preview);
-  // "I'll do this later" shows the estimate again, with the step a button away; opening the link again starts on the step.
+  // "I'll do this later" shows the estimate again (the line under the header says a card is still needed); opening
+  // the link again starts on the card page.
   const [later, setLater] = useState(false);
   const [saved, setSaved] = useState(false);
   const step = <CardStep token={token} q={c.q} number={data.estimate.number} autopay={data.card?.autopay ?? null} words={cw}
@@ -492,12 +493,6 @@ export function EstimateDoc({ token, data, onData, via, preview }: { token: stri
     <div className="est-doc">
       {/* Saved but still waiting: a bank account Stripe has to check first (small test deposits); it goes on file once that's done. */}
       {saved && <div className="pt-card"><p className="pt-note ok" role="status">{waiting ? "Thank you! Your bank account is being checked, and it goes on file once that's done. We'll be in touch to schedule." : cw("cardThanks", "Your card is on file. Thank you! We'll be in touch to schedule.")}</p></div>}
-      {waiting && !saved && (
-        <div className="pt-card est-card-banner" role="status">
-          <p style={{ margin: 0 }}>{estimateWord(blockOf("est_header")?.p ?? {}, "cardPending", CARD_PENDING)}</p>
-          <div className="pt-actions"><button className="pt-btn primary" onClick={() => setLater(false)}>{cw("cardButton", "Add a card or bank account")}</button></div>
-        </div>
-      )}
       {!hasHeader && <div className="pt-card"><Notes c={c} /></div>}
       <DesignView design={design} doc={(b) => <EstBlock b={b} c={c} />} />
     </div>
@@ -569,33 +564,36 @@ function CardStep({ token, q, number, autopay, words, onSaved, onLater }: {
 }) {
   // The automatic payments box: starts where their account stands (on, for a new customer); they can untick it before saving.
   const [agree, setAgree] = useState(!!autopay?.on);
+  // Stripe's form opens with the page: no button to press first.
   const setup = useStripeSetup({
     start: () => api(`/public/estimates/${token}/card/setup`, { method: "POST" }),
     finish: async (setupIntentId) => { onSaved(await api<EstimateData>(`/public/estimates/${token}/card/finish${q}`, { body: { setupIntentId, ...(autopay ? { autopay: agree } : {}) } })); },
     onSaved: () => {},
+    auto: true,
   });
+  const ready = setup.phase === "form" || setup.phase === "saving";
   return (
     <div className="pt-card pt-pay est-card-step">
       <p className="pt-note ok" role="status" style={{ marginTop: 0 }}>Estimate {number} is accepted. Thank you!</p>
       <h2 className="pt-h2">{words("cardHeading", "One More Step: A Card on File")}</h2>
       <p style={{ margin: 0 }}>{words("cardBody", "We need a card or bank account on file before we can schedule your service. It's saved securely with Stripe and only used for your invoices.")}</p>
-      {setup.phase === "idle" || setup.phase === "loading"
-        ? <div className="pt-actions"><button className="pt-btn primary big" disabled={setup.phase === "loading"} onClick={setup.begin}>{setup.phase === "loading" ? "Opening…" : words("cardButton", "Add a card or bank account")}</button></div>
-        : (
-          <>
-            <div ref={setup.box} style={{ margin: "12px 0" }} />
-            {autopay && (
-              <AutopaySwitch on={agree} disabled={setup.phase === "saving"} onChange={setAgree}>
-                {autopay.wording} We&apos;ll email you a receipt each time. Turn it off to pay each invoice yourself.
-              </AutopaySwitch>
-            )}
-            <div className="pt-actions">
-              <button className="pt-btn primary" disabled={setup.phase === "saving"} onClick={setup.submit}>{setup.phase === "saving" ? "Saving…" : "Save"}</button>
-              <button className="pt-btn" onClick={setup.cancel}>Cancel</button>
-            </div>
-          </>
-        )}
+      {setup.phase === "loading" && <p className="pt-muted est-card-loading">Loading the secure card form…</p>}
+      {setup.phase === "finishing" && <p className="pt-muted est-card-loading">Saving…</p>}
+      {ready && (
+        <>
+          <div ref={setup.box} className="pt-stripe" />
+          {autopay && (
+            <AutopaySwitch on={agree} disabled={setup.phase === "saving"} onChange={setAgree}>
+              {autopay.wording} We&apos;ll email you a receipt each time. Turn it off to pay each invoice yourself.
+            </AutopaySwitch>
+          )}
+          <div className="pt-actions">
+            <button className="pt-btn primary big" disabled={setup.phase === "saving"} onClick={setup.submit}>{setup.phase === "saving" ? "Saving…" : words("cardButton", "Save")}</button>
+          </div>
+        </>
+      )}
       {setup.error && <p className="pt-note bad">{setup.error}</p>}
+      {setup.phase === "idle" && <div className="pt-actions"><button className="pt-btn primary" onClick={setup.begin}>Try again</button></div>}
       <p style={{ margin: "14px 0 0" }}><button type="button" className="pt-link" onClick={onLater}>{words("cardLater", "I'll do this later")}</button></p>
     </div>
   );

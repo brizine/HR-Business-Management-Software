@@ -132,20 +132,25 @@ export function PropertyPaymentFields({ propertyId, customerId, preferredPayment
  * Crewdesk for a SetupIntent; `finish` tells Crewdesk it went through. The details go straight to
  * Stripe.
  */
-export function useStripeSetup(o: { start: () => Promise<{ clientSecret: string; publishableKey: string; setupIntentId: string }>; finish: (setupIntentId: string) => Promise<unknown>; onSaved: () => void }) {
-  const [phase, setPhase] = useState<"idle" | "loading" | "form" | "saving">("idle");
+export function useStripeSetup(o: { start: () => Promise<{ clientSecret: string; publishableKey: string; setupIntentId: string }>; finish: (setupIntentId: string) => Promise<unknown>; onSaved: () => void; auto?: boolean }) {
+  // With auto, the form opens as soon as the page does (no button first).
+  const [phase, setPhase] = useState<"idle" | "loading" | "form" | "saving" | "finishing">(o.auto ? "loading" : "idle");
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const s = useRef<{ stripe: Stripe; elements: StripeElements; id: string } | null>(null);
   const pending = useRef<{ stripe: Stripe; elements: StripeElements; id: string } | null>(null);
-  // Coming back from a bank check that needed a new page.
+  const started = useRef(false);
+  // Coming back from a bank check that needed a new page; otherwise, with auto, open the form now.
   useEffect(() => {
+    if (started.current) return;
+    started.current = true;
     const url = new URL(window.location.href);
     const si = url.searchParams.get("setup_intent");
-    if (!si) return;
+    if (!si) { if (o.auto) void begin(); return; }
     for (const k of ["setup_intent", "setup_intent_client_secret", "redirect_status"]) url.searchParams.delete(k);
     window.history.replaceState(window.history.state, "", url.pathname + url.search);
-    o.finish(si).then(o.onSaved, (e) => setError((e as Error).message));
+    if (o.auto) setPhase("finishing");
+    o.finish(si).then(o.onSaved, (e) => { setError((e as Error).message); if (o.auto) void begin(); });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (phase !== "form" || !box.current || !pending.current) return;

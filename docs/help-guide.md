@@ -2033,13 +2033,14 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   came from (hover for the browser), so there's a record of who accepted and where from.
 - **A card on file:** when Settings → Company Defaults → Cards & Autopay requires a card or bank account before scheduling, online
   payments are set up, and the customer and property aren't exempt (and nothing on file covers the property yet),
-  accepting takes them straight to a screen of its own: "Estimate 1007 is accepted. Thank you!", then **One More
-  Step: A Card on File**, why you ask, and **Add a card or bank account** (card or bank, saved with Stripe). Once
-  it's saved the estimate shows again with "Your card is on file. Thank you! We'll be in touch to schedule." (A bank
-  account Stripe has to check with small test deposits says it's being checked instead, and goes on file once it
-  is.) **I'll
-  do this later** goes back to the estimate, where the line under the header says "One more step: add a card or bank
-  account so we can schedule your service" with the button beside it; opening the link again starts on the step.
+  accepting takes them straight to a page of its own: "Estimate 1007 is accepted. Thank you!", then **One More
+  Step: A Card on File**, why you ask, and Stripe's card and bank account form, already open (nothing to press
+  first), with **Save** under it. Once it's saved the estimate shows again with "Your card is on file. Thank you!
+  We'll be in touch to schedule." (A bank account Stripe has to check with small test deposits says it's being
+  checked instead, and goes on file once it is.) If Stripe's form can't load, the page says why with **Try again**.
+  **I'll do this later** goes back to the estimate, where the line under the header says "One more step: add a card
+  or bank account so we can schedule your service" (no banner or button); opening the link again, or the reminder
+  below, brings them back to the card page.
   The words are your own: see **Card on file step** under Estimate Layouts. Until one is on file, their work waits
   on the waiting list as **Needs card**, the estimate's page in the office says **Needs card on file** with a **Send
   card link** button (for an acceptance you took by phone), and so does their **Cards & Bank Accounts on File** box.
@@ -2140,7 +2141,7 @@ one, estimates use Crewdesk's standard look.
     bank account is on file: "One more step: add a card or bank account so we can schedule your service"). The facts
     (who, when, how much) always lead in.
   - **Card on file step** (Accept Buttons): the screen after accepting when a card or bank account has to go on file
-    (see *A card on file* under Estimates): its **Heading**, **Why you ask**, the **Button**, the **Link to leave it
+    (see *A card on file* under Estimates): its **Heading**, **Why you ask**, the **Save button**, the **Link to leave it
     for later** and what it says **Once it's saved**. Blank: the standard words. They show on the customer's page.
   - **The sentences on the steps** (Accept Buttons): after Accept, after Accept with a deposit, after Pre Pay and Pay As
     We Go on an offer, and "Type your name to continue to the payment". Blank: the standard sentence with the live
