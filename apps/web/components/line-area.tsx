@@ -66,7 +66,7 @@ export function LineAreaPicker({ value, onChange, property, label, sizes }: { va
 }
 
 /**
- * What to show after a saved line's wording: "back lawn only, 6,800" (just the size when the
+ * What to show after a saved line's wording: "back yard only, 6,800" (just the size when the
  * wording already says which part; nothing for the whole lawn).
  */
 export function areaSummary(l: { description?: string; lawnArea?: string | null; lawnAreaSqFt?: number | null }, property: LawnSizes | null | undefined, names?: Record<string, string>): string {

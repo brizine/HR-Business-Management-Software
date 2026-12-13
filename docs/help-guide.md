@@ -1278,8 +1278,14 @@ billing; admins change prices).
     a service, on a work order, an estimate or an invoice, has a box under its description showing the field it
     is priced from and that property's number. Pick another field there, or **A size you type**.
   - Changing it re-prices the line straight away and adds a note to the line's wording, such as "Flea & tick
-    (back lawn only)", "(side yard only)" or "(3,000 sq ft only)", so the crew sees it on the work order and the
-    customer on the estimate and invoice. A line you have reworded yourself keeps your words.
+    (back yard only)", "(side yard only)" or "(3,000 sq ft only)", so the crew sees it on the work order and the
+    customer on the estimate and invoice. A line you have reworded yourself keeps your words. (Lines saved when
+    the note said "back lawn only" are still recognised as untouched.)
+  - **On estimates the customer is always told.** A line priced from the back yard or the front yard shows
+    "(back yard only)" or "(front yard only)" after its name on the estimate's page, its PDF and the prices in
+    an estimate text, even when its wording doesn't say so: lines from an estimate template, the website's
+    instant estimate or a prepay offer, and any service set to **Back Lawn ft** or **Front Lawn ft**. It never
+    shows the square feet, and isn't added twice when the wording already says it.
   - Everything worked out from the size follows the line: the **time estimate** on the waiting list, the
     product amounts on the **load sheet**, the amounts the tech sees filled in when completing a chemical work
     order, the **material cost**, and the **area treated** on the chemical record. A whole-lawn round with a
@@ -3247,12 +3253,14 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
     share** (a partial refund of the one charge) and leaves the other invoices alone; you can't refund more than
     the invoice's share from it. A refund made in Stripe's own dashboard on a combined charge is put on its
     invoices in order, oldest first, each up to what's left on it.
-- **Customer portal** (management.prospray.net/portal): customers type the email address on their account (or the
+- **Customer portal** (management.prospray.net/portal; the website's **My Account** button opens it): customers type the email address on their account (or the
   email of a contact marked "copy on invoices"), get a 6-digit code or a sign-in link by email, and see their balance,
   invoices to pay, paid invoices and PDFs, and past payments. They can pay any open invoice and fix their phone numbers
   and billing address (changes go to Bigcapital too). There's no password. An address that isn't on an account gets
   no email, so the portal never reveals who your customers are.
-  - **A code by text** (off until you turn it on: **Sign in by text**, in Settings → Company Defaults → Portal): the sign-in page then offers **Text message** beside **Email**. The customer types
+  - **The logo** at the top of every portal page goes back to your website (the **Website** on Settings → Company
+    Info). With no website there, it's just the logo.
+  - **A code by text** (off until you turn it on: **Sign in by text**, in Settings → Company Defaults → Portal): the sign-in page then opens on **Text message**, with **Email** beside it. The customer types
     the mobile number on their account (their phone or their other phone) and gets the 6-digit code by text. It
     signs them in to every account that number is on.
     - A text goes only when someone asks for one on that page, only to a number that's on a customer, never to
@@ -4737,7 +4745,7 @@ can tick to agree to texts. Each one arrives here with a badge saying what it is
 | Get An Estimate! | Home page, every service page, Get Your Free Estimate Today! | Wants an estimate |
 | The same form while the switch says Waiting list | The same places | Wants a spot |
 | Contact Us | Contact Us page | Sent a message |
-| Request Online Account | My Account page | Wants an online account |
+| Request Online Account | The old My Account page (gone now; requests sent before stay listed) | Wants an online account |
 | Start Service | Start Service page | Wants to start service |
 | Request a Service (not on the site: in the customer portal) | The portal's Services page | Asked in the portal |
 
@@ -4906,7 +4914,7 @@ only the website needs:
 - **Towns served.** The names appear across the site ("Proudly serving …"). ZIP codes are optional: with
   them, a request's ZIP fills in the town on the new lead. "Town for the mail" is only for a name the post
   office does not use, such as South Oklahoma City (Oklahoma City).
-- **Customer login link**: where the site's "Account Log In" buttons go. Leave it empty and they go to your
+- **Customer login link**: where the site's **My Account** button goes. Leave it empty and it goes to your
   Crewdesk customer portal (see *Online Payments and the Customer Portal*); fill it in only to send customers
   somewhere else.
 
@@ -4915,6 +4923,12 @@ the phone number in the header, the footer and on Contact Us, and a **Text** but
 screen on phones, which opens a message to your number. Those texts arrive on the Texts page (see [Texting Customers](#texting-customers)).
 If Crewdesk texts from a different number than the office phone, the site shows that number on a line of
 its own. With texting not connected, the site says "call" only.
+
+**My Account.** The **My Account** button beside the phone number at the top of every page opens the
+customer portal, where customers sign in with a code by text (or email) and see their services and bills.
+There is no separate My Account page any more: the menu is About, Services, Lawn Tips, Contact Us and
+Employment, and the old site's /my-account/ address goes straight to the portal. Facebook is in the footer's
+**Pro Spray** column.
 
 **Years in business.** The site counts the years from January 2002 and turns the number over each January
 by itself, along with the year in the copyright line. Nobody has to edit it.

@@ -38,6 +38,15 @@ export type LineArea = { lawnArea?: string | null; lawnAreaSqFt?: number | null 
 /** A property's sizes: Crewdesk's own four, and its custom values for the company's number fields. */
 export type LawnSizes = { lawnSqFt?: number | null; frontSqFt?: number | null; backSqFt?: number | null; otherSqFt?: number | null; custom?: CustomValues | null };
 
+/**
+ * What the customer is told about a line priced from one part of the yard: "back yard only" for a line set to the
+ * back yard (flea & tick where the dog is), "front yard only" for the front. Nothing for the whole lawn or any other
+ * size. No square feet: the note says where, not how much.
+ */
+export function yardOnlyWords(area: string | null | undefined): string | null {
+  return area === "back" ? "back yard only" : area === "front" ? "front yard only" : null;
+}
+
 /** What gets saved for a line: the typed size only when the area is "custom". */
 export function lineAreaValues(l: LineArea): { lawnArea: LawnArea; lawnAreaSqFt: number | null } {
   const lawnArea = isAreaKey(l.lawnArea) ? l.lawnArea : "whole";
@@ -93,15 +102,15 @@ export function sizeChoices(fields: CustomFieldDef[]): { key: string; name: stri
 const plainName = (name: string) => name.replace(/\s*\(?\b(sq\.?\s*)?(ft|feet|foot)\.?\)?\s*$/i, "").trim().toLowerCase();
 
 /**
- * "back lawn only", "side yard only", "3,000 sq ft only"; empty for the whole lawn. `names` gives
+ * "back yard only", "side yard only", "3,000 sq ft only"; empty for the whole lawn. `names` gives
  * the company's field names by key, for the fields it added.
  */
 export function lawnAreaNote(line: LineArea | null | undefined, names?: Record<string, string> | null): string {
   const area = line?.lawnArea ?? "whole";
   switch (area) {
     case "whole": return "";
-    case "front": return "front lawn only";
-    case "back": return "back lawn only";
+    case "front": return "front yard only";
+    case "back": return "back yard only";
     case "other": return "other area only";
     case "custom": return line?.lawnAreaSqFt ? `${Math.round(line.lawnAreaSqFt).toLocaleString("en-US")} sq ft only` : "";
   }
@@ -109,10 +118,33 @@ export function lawnAreaNote(line: LineArea | null | undefined, names?: Record<s
   return name ? `${name} only` : "";
 }
 
-/** A line's wording with its area, so the crew and the customer both see it: "Flea & tick (back lawn only)". */
+/** A line's wording with its area, so the crew and the customer both see it: "Flea & tick (back yard only)". */
 export function withAreaNote(text: string, line: LineArea | null | undefined, names?: Record<string, string> | null): string {
   const note = lawnAreaNote(line, names);
   return note ? `${text} (${note})` : text;
+}
+
+/** The note lines saved before it said "yard": "back lawn only". */
+const OLD_NOTES: Record<string, string> = { front: "front lawn only", back: "back lawn only" };
+
+/**
+ * Every automatic wording a line of `base` can carry for its area: the plain words, with today's note, and with the
+ * note it had before ("Flea & tick (back lawn only)"), so a line saved then is still known as automatic.
+ */
+export function areaWordings(base: string, line: LineArea | null | undefined, names?: Record<string, string> | null): string[] {
+  const old = OLD_NOTES[line?.lawnArea ?? ""];
+  return [base, withAreaNote(base, line, names), ...(old ? [`${base} (${old})`] : [])];
+}
+
+/**
+ * The note the customer sees after a line on an estimate: "back yard only" or "front yard only", unless the line's
+ * wording already says so (the office form adds it to the wording; lines from templates and the website don't).
+ */
+export function yardNoteFor(line: { description: string; lawnArea?: string | null }): string | null {
+  const words = yardOnlyWords(line.lawnArea);
+  if (!words) return null;
+  const d = line.description.toLowerCase();
+  return d.includes(words) || d.includes(OLD_NOTES[line.lawnArea ?? ""] ?? "\u0000") ? null : words;
 }
 
 /**
@@ -128,7 +160,7 @@ export function rewordForArea(
   const d = description.trim();
   const list = (Array.isArray(bases) ? bases : [bases]).map((b) => b?.trim()).filter((b): b is string => !!b);
   if (!d) return list[0] ? withAreaNote(list[0], after, names) : description;
-  const base = list.find((b) => d === b || d === withAreaNote(b, before, names));
+  const base = list.find((b) => areaWordings(b, before, names).includes(d));
   return base ? withAreaNote(base, after, names) : description;
 }
 

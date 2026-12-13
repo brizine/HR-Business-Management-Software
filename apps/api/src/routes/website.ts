@@ -68,7 +68,7 @@ function publicFacts(c: Company, s: WebsiteSettings) {
     hours: s.hours,
     hoursLines: hoursLines(s.hours),
     areas: s.areas,
-    // The site's "Account Log In" buttons: the link set on Settings → Website, else this company's Crewdesk customer portal.
+    // The site's "My Account" button: the link set on Settings → Website, else this company's Crewdesk customer portal.
     loginUrl: s.loginUrl ?? portalUrl(c.id),
     reviewUrl: c.templateDefaults?.reviewUrl ?? null,
     /** The number the site's Text button opens: only when the company texts from Crewdesk. */

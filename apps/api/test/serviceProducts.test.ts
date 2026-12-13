@@ -169,7 +169,7 @@ describe("products on services", () => {
     const inv = await call("POST", `/visits/${ID.backWo}/invoice`, "office");
     const invoice = (await call("GET", `/invoices/${inv.body.invoiceId}`, "office")).body;
     expect(invoice.lines.map((l: any) => [l.description, l.lawnArea, l.lawnAreaSqFt, l.unitPriceCents])).toEqual([
-      ["Fertilizer and weed control (back lawn only)", "back", null, 4000],
+      ["Fertilizer and weed control (back yard only)", "back", null, 4000],
       ["Fertilizer and weed control (2,000 sq ft only)", "custom", 2000, 1500],
     ]);
     expect(invoice.property).toMatchObject({ backSqFt: back });

@@ -36,7 +36,7 @@ ${band(ctx, { title: "Page Not Found", hills: true })}
     <a class="btn" href="${ctx.href("/")}">Home</a>
     <a class="btn" href="${ctx.href("/services/")}">Our Services</a>
     <a class="btn btn-coral" data-est-link href="${ctx.href("/free-estimate/")}"><span class="when-open">Free Estimate</span><span class="when-wait">Waiting List</span></a>
-    <a class="btn btn-lime" href="${ctx.href("/my-account/")}">My Account</a>
+    ${ctx.facts.loginUrl ? html`<a class="btn btn-lime" href="${ctx.facts.loginUrl}" rel="noopener">My Account</a>` : ""}
   </div>
   <p style="margin-top:1.5em">Or call${orText} us at ${phoneLink(ctx)}.</p>
 </div></div>`,

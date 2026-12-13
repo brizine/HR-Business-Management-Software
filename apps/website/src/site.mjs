@@ -14,6 +14,8 @@ export const SITE = {
   short: "Pro Spray",
   /** Crewdesk's public address, which the forms send to. */
   api: "https://management.prospray.net/api",
+  /** The Crewdesk customer portal: where My Account goes. */
+  portal: "https://management.prospray.net/portal",
   facebook: "https://www.facebook.com/Pro-Spray-Lawn-Pest-LLC-486655664868363/",
   /** Google Analytics measurement ID ("G-…"). Empty: no analytics script is loaded. */
   analyticsId: "",

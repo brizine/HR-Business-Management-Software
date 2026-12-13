@@ -59,9 +59,12 @@ export function PortalPage({ view }: { view: PortalView }) {
   return <Signed me={me} view={view} reload={load} />;
 }
 
-/** The sign-in box: a 6-digit code by email, or by text to the mobile number on their account when the office allows that. */
+/**
+ * The sign-in box: a 6-digit code by text to the mobile number on their account (first, when the office allows texts),
+ * or by email.
+ */
 function SignIn({ company, byText, onIn }: { company: PortalCompany; byText: boolean; onIn: () => void }) {
-  const [how, setHow] = useState<"email" | "text">("email");
+  const [how, setHow] = useState<"email" | "text">(byText ? "text" : "email");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
@@ -81,14 +84,14 @@ function SignIn({ company, byText, onIn }: { company: PortalCompany; byText: boo
         <form onSubmit={(e) => { e.preventDefault(); go(async () => { await api("/portal/start", { body: { ...to, companyId: company.id } }); setStep("code"); }); }}>
           {byText && (
             <div className="pt-how" role="group" aria-label="How to get your code">
-              <button type="button" aria-pressed={how === "email"} onClick={() => pick("email")}>Email</button>
               <button type="button" aria-pressed={how === "text"} onClick={() => pick("text")}>Text message</button>
+              <button type="button" aria-pressed={how === "email"} onClick={() => pick("email")}>Email</button>
             </div>
           )}
           {text ? (
             <>
               <p className="pt-muted">See your services and pay your bills. Enter the mobile number {company.name} has for you. We&apos;ll text you a code; there&apos;s no password to remember.</p>
-              <label className="pt-field">Mobile number<input type="tel" inputMode="tel" autoComplete="tel-national" required value={phone} onChange={(e) => setPhone(formatPhoneTyping(e.target.value))} placeholder="(405) 555-0123" /></label>
+              <label className="pt-field">Mobile number<input type="tel" inputMode="tel" autoComplete="tel-national" required value={phone} onChange={(e) => setPhone(formatPhoneTyping(e.target.value))} placeholder="(405) 555-0123" autoFocus /></label>
               <button className="pt-btn primary big" disabled={busy}>{busy ? "Sending…" : "Text me a code"}</button>
               <p className="pt-muted small">One text with your code, each time you ask. Message and data rates may apply.</p>
             </>

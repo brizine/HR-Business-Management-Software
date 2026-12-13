@@ -11,7 +11,7 @@ import {
   cleanFormAnswers, cleanFormSignatures, formAnswersSchema, formChanges, formFields, isImageType, isSigned, missingRequired,
   callbackSchema, visitCompleteSchema, visitLineHours, visitNumber, visitSchema, visitSkipSchema, visitTimesProblem, visitTimesSchema, visitTotal, visitUpdateSchema,
   describeVisitRule, legacyVisitRule, normalizeRule, seriesDates, seriesSkipSchema, visitSeriesChangeSchema, visitSeriesDateSchema, type VisitTemplate,
-  areaNames, asTreatedArea, lineAreaValues, techNoteSchema, withAreaNote, type TechNoteInput,
+  areaNames, areaWordings, asTreatedArea, lineAreaValues, techNoteSchema, withAreaNote, type TechNoteInput,
   visitSetAside, type VisitStatus, type VisitUpdate,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -330,10 +330,10 @@ export async function plannedInvoices(companyId: string, rows: Visit[], o: { eac
     groups.set(key, [...(groups.get(key) ?? []), v]);
   }
   const payerRows = new Map((payers.size ? await db.select().from(customers).where(inArray(customers.id, [...new Set(payers.values())])) : []).map((c) => [c.id, c]));
-  // A line still carrying the service's plain name (with its "back lawn only" note, if any) gets the service's invoice
+  // A line still carrying the service's plain name (with its "back yard only" note, if any) gets the service's invoice
   // description with the same note; one that was reworded keeps its words.
   const worded = (l: typeof visitLines.$inferSelect, name: string | null, invoiceText: string | null) =>
-    (invoiceText?.trim() && name && [name.trim(), withAreaNote(name.trim(), l, sizeNames)].includes(l.description.trim()) ? withAreaNote(invoiceText.trim(), l, sizeNames) : l.description);
+    (invoiceText?.trim() && name && areaWordings(name.trim(), l, sizeNames).includes(l.description.trim()) ? withAreaNote(invoiceText.trim(), l, sizeNames) : l.description);
   const planned = [...groups.values()].map((group) => {
     // Each line carries its work order's date (the invoice's Service Date column).
     const items = group.flatMap((v) => lines.filter((x) => x.l.visitId === v.id).map(({ l, account, name, invoiceText }) => ({

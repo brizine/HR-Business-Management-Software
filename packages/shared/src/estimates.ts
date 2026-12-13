@@ -2,7 +2,7 @@ import { z } from "zod";
 import { formatMoney } from "./money";
 import { ESTIMATE_DEPOSIT_MODES, checkEstimateDeposit } from "./deposits";
 import { taxFor, taxRateSchema } from "./tax";
-import { lawnAreaFields } from "./lawnArea";
+import { lawnAreaFields, yardNoteFor } from "./lawnArea";
 import { treatedAreaField } from "./treatedArea";
 
 /**
@@ -114,7 +114,7 @@ export type SendEstimateInput = z.infer<typeof sendEstimateSchema>;
  * applications); Grub control $85.00 (optional)". Lines of one service at one price are put together (a package's
  * rounds); an optional line says so. Prices are before any discount, which is named at the end.
  */
-export function estimatePrices(lines: { serviceTypeId?: string | null; description: string; serviceName?: string | null; quantity: number; unitPriceCents: number; visits?: number | null; optional?: boolean }[], discount: number | EstimateDiscount = 0) {
+export function estimatePrices(lines: { serviceTypeId?: string | null; description: string; serviceName?: string | null; quantity: number; unitPriceCents: number; visits?: number | null; optional?: boolean; lawnArea?: string | null }[], discount: number | EstimateDiscount = 0) {
   const d: EstimateDiscount = typeof discount === "number" ? { percent: discount } : discount;
   const off = [
     (d.percent ?? 0) > 0 ? `${Number((d.percent ?? 0).toFixed(2))}% off` : (d.amountCents ?? 0) > 0 ? `${formatMoney(d.amountCents ?? 0)} off` : "",
@@ -123,8 +123,9 @@ export function estimatePrices(lines: { serviceTypeId?: string | null; descripti
   const groups: { key: string; name: string; cents: number; count: number; optional: boolean }[] = [];
   for (const l of lines) {
     const cents = Math.round(l.quantity * l.unitPriceCents);
-    const name = (l.serviceName || l.description).trim();
-    const key = `${l.serviceTypeId ?? name.toLowerCase()}|${cents}|${l.optional ? 1 : 0}`;
+    const yard = yardNoteFor({ description: l.serviceName || l.description, lawnArea: l.lawnArea });
+    const name = `${(l.serviceName || l.description).trim()}${yard ? ` (${yard})` : ""}`;
+    const key = `${l.serviceTypeId ?? name.toLowerCase()}|${cents}|${l.optional ? 1 : 0}|${yard ?? ""}`;
     const had = groups.find((g) => g.key === key);
     if (had) had.count += l.visits ?? 1;
     else groups.push({ key, name, cents, count: l.visits ?? 1, optional: !!l.optional });

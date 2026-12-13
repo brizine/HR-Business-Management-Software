@@ -16,6 +16,8 @@ export type EstimateLine = {
   included: boolean; address: string | null; packageId?: string | null; packageName?: string | null;
   /** A package round: roughly when it's done ("Feb to Mar"). */
   timing?: string | null;
+  /** "back yard only" / "front yard only". */
+  yard?: string | null;
 };
 /**
  * A block as the server sends it: the email builder's come with their HTML already made and filled in (and, when the
@@ -275,9 +277,9 @@ function LineList({ lines, c, opts }: { lines: EstimateLine[]; c: Ctx; opts: { r
                 {live && l.optional && !l.packageId ? (
                   <label className="pt-check" style={{ marginTop: 0 }}>
                     <input type="checkbox" checked={chosen.has(l.id)} onChange={(ev) => toggle([l.id], ev.target.checked)} />
-                    <span><strong>{l.description}</strong>{l.recommended && rec} <span className="pt-muted">({words.optional})</span></span>
+                    <span><strong>{l.description}</strong>{l.yard && <span className="pt-muted" data-yard-note> ({l.yard})</span>}{l.recommended && rec} <span className="pt-muted">({words.optional})</span></span>
                   </label>
-                ) : <><strong>{l.description}</strong>{opts.roundTiming && l.timing && <span className="pt-muted" data-round-timing>, {l.timing}</span>}{!l.packageId && l.recommended && rec}{l.optional && !l.packageId && <span className="pt-muted"> ({words.optional}{inNow ? "" : ", not included"})</span>}</>}
+                ) : <><strong>{l.description}</strong>{opts.roundTiming && l.timing && <span className="pt-muted" data-round-timing>, {l.timing}</span>}{l.yard && <span className="pt-muted" data-yard-note> ({l.yard})</span>}{!l.packageId && l.recommended && rec}{l.optional && !l.packageId && <span className="pt-muted"> ({words.optional}{inNow ? "" : ", not included"})</span>}</>}
                 {opts.lineDetails && !(l.packageId && l.quantity === 1 && l.visits <= 1 && !l.taxRate && !l.address) && <span className="pt-muted block">{l.visits > 1 ? `${l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)} each visit · ` : ""}${visitsText(l)}` : l.quantity !== 1 ? `${l.quantity} × ${formatMoney(l.unitPriceCents)}` : formatMoney(l.unitPriceCents)}{l.taxRate ? ` · tax ${formatTaxRate(l.taxRate)}` : ""}{l.address ? ` · ${l.address}` : ""}</span>}
               </span>
               {(!l.packageId || opts.roundPrices) && <span className="pt-right"><strong>{formatMoney(l.amountCents)}</strong>{l.packageId && <span className="pt-muted block" data-word="perAppText">{words.perApp}</span>}</span>}

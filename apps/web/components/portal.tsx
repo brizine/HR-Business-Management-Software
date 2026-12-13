@@ -59,6 +59,14 @@ export const methodText = (p: PortalPayment) => p.methodDetail ?? METHOD[p.metho
  * The page frame: the company's logo and name, and how to reach them. `hideLogo`: the page shows the logo itself.
  * `nav`: the portal's menu, under the top bar on a wide screen and along the bottom of a phone.
  */
+/** The company's website as a link ("www.example.com" becomes "https://www.example.com"); null when there isn't one. */
+export function websiteHref(site: string | null | undefined): string | null {
+  const t = site?.trim();
+  if (!t) return null;
+  const href = /^https?:\/\//i.test(t) ? t : `https://${t.replace(/^\/+/, "")}`;
+  try { return new URL(href).protocol.startsWith("http") ? href : null; } catch { return null; }
+}
+
 export function PortalFrame({ company, right, children, hideLogo, nav, question = "Questions about a bill?", messageLink = true }: { company: PortalCompany | null; right?: ReactNode; children: ReactNode; hideLogo?: boolean; nav?: ReactNode; /** What the footer asks before the phone number and email. */ question?: string; /** Off on the message page itself: the foot doesn't point at the page it's on. */ messageLink?: boolean }) {
   useEffect(() => { if (company) document.title = `${company.name}: your account`; }, [company]);
   return (
@@ -66,9 +74,14 @@ export function PortalFrame({ company, right, children, hideLogo, nav, question 
       <header className="pt-head">
         <div className="pt-brand">
           {/* The logo carries the company's name, as on its website; the name is written out only where there is no logo. */}
-          {company?.hasLogo && !hideLogo
-            ? <img src={`${API_URL}/public/company/${company.id}/logo?size=small`} alt={company.name} className="pt-logo" />
-            : <span className="pt-name">{company?.name ?? ""}</span>}
+          {/* It goes back to the company's website (Settings → Company Info) when there is one. */}
+          {(() => {
+            const mark = company?.hasLogo && !hideLogo
+              ? <img src={`${API_URL}/public/company/${company.id}/logo?size=small`} alt={company.name} className="pt-logo" />
+              : <span className="pt-name">{company?.name ?? ""}</span>;
+            const home = websiteHref(company?.website);
+            return home ? <a href={home} className="pt-home" title={`${company?.name ?? "Our"} website`} data-portal-home>{mark}</a> : mark;
+          })()}
         </div>
         {right}
       </header>

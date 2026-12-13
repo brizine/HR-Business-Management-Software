@@ -33,21 +33,24 @@ describe("which part of the lawn a line is for", () => {
     expect(lawnAreaNote({ lawnArea: "whole" })).toBe("");
     expect(lawnAreaNote(null)).toBe("");
     expect(withAreaNote("Flea & tick", { lawnArea: "whole" })).toBe("Flea & tick");
-    expect(withAreaNote("Flea & tick", { lawnArea: "back" })).toBe("Flea & tick (back lawn only)");
-    expect(withAreaNote("Flea & tick", { lawnArea: "front" })).toBe("Flea & tick (front lawn only)");
+    expect(withAreaNote("Flea & tick", { lawnArea: "back" })).toBe("Flea & tick (back yard only)");
+    expect(withAreaNote("Flea & tick", { lawnArea: "front" })).toBe("Flea & tick (front yard only)");
     expect(withAreaNote("Flea & tick", { lawnArea: "custom", lawnAreaSqFt: 3000 })).toBe("Flea & tick (3,000 sq ft only)");
     expect(withAreaNote("Flea & tick", { lawnArea: "custom" })).toBe("Flea & tick");
   });
 
   it("rewords an untouched line when its area changes, and leaves a reworded one alone", () => {
     const back = { lawnArea: "back" }, whole = { lawnArea: "whole" }, typed = { lawnArea: "custom", lawnAreaSqFt: 3000 };
-    expect(rewordForArea("Flea & tick", "Flea & tick", whole, back)).toBe("Flea & tick (back lawn only)");
-    expect(rewordForArea("Flea & tick (back lawn only)", "Flea & tick", back, typed)).toBe("Flea & tick (3,000 sq ft only)");
-    expect(rewordForArea("Flea & tick (back lawn only)", "Flea & tick", back, whole)).toBe("Flea & tick");
+    expect(rewordForArea("Flea & tick", "Flea & tick", whole, back)).toBe("Flea & tick (back yard only)");
+    expect(rewordForArea("Flea & tick (back yard only)", "Flea & tick", back, typed)).toBe("Flea & tick (3,000 sq ft only)");
+    expect(rewordForArea("Flea & tick (back yard only)", "Flea & tick", back, whole)).toBe("Flea & tick");
     expect(rewordForArea("Dog run and kennel side", "Flea & tick", whole, back)).toBe("Dog run and kennel side");
     // Either of the service's wordings counts: its name, or its invoice description.
-    expect(rewordForArea("Flea and tick treatment", ["Flea & tick", "Flea and tick treatment"], whole, back)).toBe("Flea and tick treatment (back lawn only)");
-    expect(rewordForArea("", ["Flea & tick", null], whole, back)).toBe("Flea & tick (back lawn only)");
+    expect(rewordForArea("Flea and tick treatment", ["Flea & tick", "Flea and tick treatment"], whole, back)).toBe("Flea and tick treatment (back yard only)");
+    expect(rewordForArea("", ["Flea & tick", null], whole, back)).toBe("Flea & tick (back yard only)");
+    // A line saved when the note said "lawn" is still known as automatic, and takes the new words.
+    expect(rewordForArea("Flea & tick (back lawn only)", "Flea & tick", back, whole)).toBe("Flea & tick");
+    expect(rewordForArea("Flea & tick (front lawn only)", "Flea & tick", { lawnArea: "front" }, back)).toBe("Flea & tick (back yard only)");
   });
 
   it("is carried by work order, estimate and invoice lines, and starts as the whole lawn", () => {
@@ -117,7 +120,7 @@ describe("a property's sizes are custom fields, and a service is priced from one
     expect(withAreaNote("Flea & tick", { lawnArea: `cf:${SIDE}` }, names)).toBe("Flea & tick (side yard only)");
     // Without the names (or once the field is deleted) the line just keeps its wording.
     expect(withAreaNote("Flea & tick", { lawnArea: `cf:${SIDE}` })).toBe("Flea & tick");
-    expect(rewordForArea("Flea & tick (side yard only)", "Flea & tick", { lawnArea: `cf:${SIDE}` }, { lawnArea: "back" }, names)).toBe("Flea & tick (back lawn only)");
+    expect(rewordForArea("Flea & tick (side yard only)", "Flea & tick", { lawnArea: `cf:${SIDE}` }, { lawnArea: "back" }, names)).toBe("Flea & tick (back yard only)");
   });
 
   it("is what lines and services store", () => {

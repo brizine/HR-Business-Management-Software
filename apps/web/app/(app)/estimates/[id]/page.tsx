@@ -113,7 +113,7 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
                   )}
                   <tr className={l.included ? undefined : "muted"}>
                     <td style={l.packageId ? { paddingLeft: 18 } : undefined}>
-                      {l.description}{l.timing && <span className="muted" data-round-timing>, {l.timing}</span>}
+                      {l.description}{l.timing && <span className="muted" data-round-timing>, {l.timing}</span>}{l.yard && <span className="muted" data-yard-note> ({l.yard})</span>}
                       {(l.optional || l.recommended || l.address || l.onlinePriced) && (
                         <div style={{ fontSize: 12 }}>
                           {l.onlinePriced && <span className="badge lb" style={{ marginRight: 4 }} title="Priced from the customer-measured price list (Price List → Customer-measured price), from the size they shaded" data-online-priced>Online price list</span>}

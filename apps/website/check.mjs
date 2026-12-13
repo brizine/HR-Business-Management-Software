@@ -187,7 +187,7 @@ try {
   if (r.status !== 0) bad("preview", `did not build:\n${r.stderr || r.stdout}`);
   else {
     const info = checkSite(previewDir, { preview: true });
-    for (const path of ["/", "/about/", "/services/", "/eco-lawn-service/", "/grub-control/", "/flea-tick-control/", "/mole-cricket-control/", "/core-aeration/", "/soil-test/", "/my-account/", "/contact/", "/employment/", "/start-service/", "/weed-control/", "/lawn-fertilization/", "/service-area/", "/free-estimate/", "/lawn-tips/", "/privacy/", "/terms/", "/thank-you/", "/404/"]) {
+    for (const path of ["/", "/about/", "/services/", "/eco-lawn-service/", "/grub-control/", "/flea-tick-control/", "/mole-cricket-control/", "/core-aeration/", "/soil-test/", "/contact/", "/employment/", "/start-service/", "/weed-control/", "/lawn-fertilization/", "/service-area/", "/free-estimate/", "/lawn-tips/", "/privacy/", "/terms/", "/thank-you/", "/404/"]) {
       if (!info.pages.some((p) => p.path === path)) bad("preview", `the launch page ${path} is missing`);
     }
     // The home page follows the company's own: its menu, and its services in its order.
@@ -195,8 +195,12 @@ try {
     const order = (list) => list.map((text) => home.indexOf(text));
     const nav = home.slice(home.indexOf('<nav class="nav"'), home.indexOf("</nav>")).replace(/<ul class="sub">[\s\S]*?<\/ul>/g, "");
     const menu = [...nav.matchAll(/>([^<>]+)<\/a>/g)].map((m) => m[1]).join(", ");
-    if (menu !== "About, Services, Lawn Tips, My Account, Contact Us, Employment") bad("preview /", `the menu is not About, Services, Lawn Tips, My Account, Contact Us, Employment (it is ${menu})`);
-    if (home.indexOf(">Account Log In</a>") < home.indexOf("</nav>")) bad("preview /", "Account Log In does not follow the menu");
+    if (menu !== "About, Services, Lawn Tips, Contact Us, Employment") bad("preview /", `the menu is not About, Services, Lawn Tips, Contact Us, Employment (it is ${menu})`);
+    if (!/class="btn-login" href="[^"]+" rel="noopener">My Account<\/a>/.test(home) || home.indexOf(">My Account</a>") < home.indexOf("</nav>")) bad("preview /", "the My Account button does not follow the menu");
+    if (home.includes("Account Log In") || existsSync(join(previewDir, "my-account"))) bad("preview /", "the old My Account page or the Account Log In wording is still there");
+    const foot = home.slice(home.indexOf('<footer class="ftr">'), home.indexOf("</footer>"));
+    const proSpray = foot.slice(foot.indexOf("<h2>Pro Spray</h2>"), foot.indexOf("<h2>Proudly Serving</h2>"));
+    if (!proSpray.includes(">Facebook</a>") || foot.slice(foot.indexOf("<h2>Proudly Serving</h2>")).includes(">Facebook</a>")) bad("preview / footer", "Facebook is not in the Pro Spray column");
     // Lawn Tips, from the site's own three until the office keeps tips in Crewdesk: a page each, and the ones in season first.
     const tips = readFileSync(join(previewDir, "lawn-tips/index.html"), "utf8");
     const listed = [...tips.matchAll(/<article class="tip" data-seasons="([^"]*)">\s*<h3><a href="\/site-preview\/lawn-tips\/([a-z0-9-]+)\/">/g)].map((m) => ({ seasons: m[1].split(" ").filter(Boolean), slug: m[2] }));
@@ -259,6 +263,7 @@ try {
     for (const [from, to] of REDIRECTS) {
       if (seen.has(from)) bad("old-domain redirects", `${from} is listed twice`);
       seen.add(from);
+      if (to === SITE.portal) continue;
       if (!info.pages.some((p) => p.path === to && !p.noindex)) bad("old-domain redirects", `${from} goes to ${to}, which is not a page`);
     }
     const rules = htaccess();
@@ -422,7 +427,7 @@ try {
     }
 
     // No login link set in Crewdesk: the button goes to the company's Crewdesk customer portal.
-    if (!readFileSync(join(factsDir, "my-account/index.html"), "utf8").includes('href="https://management.prospray.net/portal?c=00000000-0000-4000-8000-000000000001"')) bad("My Account page", "has no login button to the Crewdesk portal when Crewdesk has no link of its own");
+    if (!readFileSync(join(factsDir, "index.html"), "utf8").includes('class="btn-login" href="https://management.prospray.net/portal?c=00000000-0000-4000-8000-000000000001"')) bad("My Account button", "does not go to the Crewdesk portal when Crewdesk has no link of its own");
     if (readFileSync(join(factsDir, "index.html"), "utf8").includes("manageandpaymyaccount")) bad("home page", "still sends Account Log In to the old login");
   }
 } finally {

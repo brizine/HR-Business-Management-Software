@@ -24,7 +24,8 @@ export const REDIRECTS = [
   ["/about-3/", "/about/"],
   ["/about/", "/about/"],
   ["/contact/", "/contact/"],
-  ["/my-account/", "/my-account/"],
+  // The My Account page is gone: its button opens the Crewdesk customer portal, and so does its old address.
+  ["/my-account/", `${SITE.portal}`],
   ["/start-service/", "/start-service/"],
   ["/employment/", "/employment/"],
   ["/employment-application-form-page/", "/employment/"],
@@ -38,7 +39,7 @@ export const REDIRECTS = [
 
 /** The rules as an Apache .htaccess file. One permanent redirect each, straight to the secure www address. */
 export function htaccess(to = SITE.url) {
-  const rule = ([from, target]) => `RewriteRule ^${from.slice(1).replace(/\/$/, "").replace(/[.+*?()[\]{}|^$\\]/g, "\\$&")}/?$ ${to}${target} [R=301,L]`;
+  const rule = ([from, target]) => `RewriteRule ^${from.slice(1).replace(/\/$/, "").replace(/[.+*?()[\]{}|^$\\]/g, "\\$&")}/?$ ${/^https?:/.test(target) ? target : `${to}${target}`} [R=301,L]`;
   return `# prospraylawns.com now lives at ${to.replace("https://", "")}.
 # These lines go at the very top of the .htaccess file in the old site's web space, above anything WordPress
 # wrote there, so each old address reaches its new page in one step whether it was typed with or without

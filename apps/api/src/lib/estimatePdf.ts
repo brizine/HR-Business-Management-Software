@@ -17,6 +17,8 @@ export interface PdfEstimate {
     packageId?: string | null; packageName?: string | null;
     /** A package round: roughly when it's done ("Feb to Mar"). */
     timing?: string | null;
+    /** "back yard only" / "front yard only". */
+    yard?: string | null;
   }[];
   subtotalCents: number; discountCents: number; discountPercent: number; taxCents: number; totalCents: number; taxName: string;
   /** The discount's two parts: the estimate's own, and the bundle discount (with the rule, and how many more services would earn it). */
@@ -176,7 +178,7 @@ export async function estimatePdf(c: PdfCompany, e: PdfEstimate, o: { mail?: boo
           }
           const tags = l.packageId || !details ? "" : [l.recommended ? recommended : "", l.optional ? (l.included ? `${optional}, included` : `${optional}, not included`) : "", l.visits > 1 ? `${l.visits} visits` : ""].filter(Boolean).join(" · ");
           const indent = l.packageId ? 12 : 0;
-          const desc = text(timings && l.timing ? `${l.description}, ${l.timing}` : l.description, { size: 9.5, color: muted, w: COL.qty - 40 - indent, lh: 1.25 });
+          const desc = text(`${timings && l.timing ? `${l.description}, ${l.timing}` : l.description}${l.yard ? ` (${l.yard})` : ""}`, { size: 9.5, color: muted, w: COL.qty - 40 - indent, lh: 1.25 });
           const dh = desc.reduce((s, x) => s + x.h, 0);
           out.push({ h: dh + (tags ? 11 : 0) + 5, draw: (page, x, y) => {
             let dy = y + 2;

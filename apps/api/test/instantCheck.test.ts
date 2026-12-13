@@ -121,6 +121,10 @@ describe("the office's check of an instant estimate", () => {
     expect(lines.map((l: any) => [l.description, l.online_priced])).toEqual([["Early Spring", true], ["Late Spring", true], ["Flea and tick", true], ["Bed edging", false]]);
     const view = await call("GET", `/estimates/${e.id}`, "office");
     expect(view.body.lines.map((l: any) => l.onlinePriced)).toEqual([true, true, true, false]);
+    // Flea and tick is priced from the back yard, and the customer's estimate says so (without the size).
+    const theirs = await call("GET", `/public/estimates/${token}`, null);
+    expect(theirs.body.estimate.lines.map((l: any) => l.yard)).toEqual([null, null, "back yard only", null]);
+    expect(view.body.lines.map((l: any) => l.yard)).toEqual([null, null, "back yard only", null]);
     expect(view.body).toMatchObject({ customerMeasured: true, verifiedAt: null });
   });
 

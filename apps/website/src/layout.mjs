@@ -4,18 +4,20 @@ import { phoneIcon, textLink } from "./parts.mjs";
 import { SERVICES } from "./services.mjs";
 import { e164, hoursLines, hoursSchema, phoneWords } from "./site.mjs";
 
-/** The menu, as the company's site has always had it, with Lawn Tips added; Services opens to the six of them. */
+/**
+ * The menu, as the company's site has always had it, with Lawn Tips added and My Account taken out (the My Account
+ * button beside the phone opens the customer portal); Services opens to the six of them.
+ */
 export const MENU = [
   { path: "/about/", name: "About" },
   { path: "/services/", name: "Services", sub: SERVICES.map((s) => [s.path, s.name]) },
   { path: "/lawn-tips/", name: "Lawn Tips" },
-  { path: "/my-account/", name: "My Account" },
   { path: "/contact/", name: "Contact Us" },
   { path: "/employment/", name: "Employment" },
 ];
 
 const FOOT_SERVICES = [...SERVICES.map((s) => [s.path, s.name]), ["/weed-control/", "Weed Control"], ["/lawn-fertilization/", "Lawn Fertilization"]];
-const FOOT_COMPANY = [["/about/", "About"], ["/services/", "Services"], ["/service-area/", "Service Area"], ["/lawn-tips/", "Lawn Tips"], ["/my-account/", "My Account"], ["/start-service/", "Start Service"], ["/contact/", "Contact Us"], ["/employment/", "Employment"]];
+const FOOT_COMPANY = [["/about/", "About"], ["/services/", "Services"], ["/service-area/", "Service Area"], ["/lawn-tips/", "Lawn Tips"], ["/start-service/", "Start Service"], ["/contact/", "Contact Us"], ["/employment/", "Employment"]];
 
 /** The business as Google reads it: name, address, phone, hours, towns served. */
 export function businessSchema(ctx) {
@@ -101,7 +103,7 @@ ${preview ? html`<div class="pv"><div class="wrap"><strong>Preview, not public.<
       </ul>
     </nav>
     <a class="hdr-phone" href="tel:${tel}">${phoneIcon}<span><span class="how t-same">Call or Text</span><span class="how t-nosame">Call</span>${phoneWords(facts.phone)}</span></a>
-    ${facts.loginUrl ? html`<a class="btn-login" href="${facts.loginUrl}" rel="noopener">Account Log In</a>` : ""}
+    ${facts.loginUrl ? html`<a class="btn-login" href="${facts.loginUrl}" rel="noopener">My Account</a>` : ""}
     <button class="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav"><span></span></button>
   </div>
 </header>
@@ -124,15 +126,15 @@ ${body}
     </div>
     <div>
       <h2>Pro Spray</h2>
-      <ul>${FOOT_COMPANY.map(([p, n]) => html`<li><a href="${ctx.href(p)}">${n}</a></li>`)}</ul>
+      <ul>
+        ${FOOT_COMPANY.map(([p, n]) => html`<li><a href="${ctx.href(p)}">${n}</a></li>`)}
+        <li><a href="${site.facebook}" rel="noopener">Facebook</a></li>
+      </ul>
     </div>
     <div>
       <h2>Proudly Serving</h2>
       <ul>${facts.areas.map((a) => html`<li><a href="${ctx.href("/service-area/")}">${a.name}</a></li>`)}</ul>
-      <ul>
-        <li><a href="${site.facebook}" rel="noopener">Facebook</a></li>
-        ${facts.reviewUrl ? html`<li><a href="${facts.reviewUrl}" rel="noopener">Google reviews</a></li>` : ""}
-      </ul>
+      ${facts.reviewUrl ? html`<ul><li><a href="${facts.reviewUrl}" rel="noopener">Google reviews</a></li></ul>` : ""}
     </div>
     <div class="ftr-btns">
       <a href="${ctx.href("/terms/")}">Terms &amp; Conditions</a>

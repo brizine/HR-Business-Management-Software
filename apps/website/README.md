@@ -43,7 +43,8 @@ node old-domain.mjs                # the redirect rules for prospraylawns.com, f
 The design is the current site's: its typefaces (Raleway, Open Sans, Montserrat, Fauna One and Playfair
 Display, served from the site itself), its greens, lime and coral, the photo behind the home page's
 estimate form, the Why Choose Us columns, the customer quotes, the six service tiles and the dark footer.
-The menu is About, Services (opening to the six), Lawn Tips, My Account, Contact Us, Employment and Account Log In.
+The menu is About, Services (opening to the six), Lawn Tips, Contact Us and Employment, then the My Account button
+(the Crewdesk customer portal).
 
 ## The forms
 
@@ -54,15 +55,14 @@ the customer's timeline and lists it under Marketing → Website. A form says wh
 |---|---|---|
 | `estimate` | Get An Estimate! (saved as a waiting-list request while the company is full) | Home, every service page, `/free-estimate/` |
 | `message` | Contact Us | `/contact/` |
-| `account` | Request Online Account | `/my-account/` |
 | `start` | Start Service | `/start-service/` |
 
 The Employment page lists the jobs open under Hiring in Crewdesk; its application posts to that job.
 
 ## Facts come from Crewdesk
 
-Phone, address, hours, towns served, the Account Log In link, the open-or-waiting-list switch and the open
-jobs are kept in Crewdesk (Marketing → Website, Company info, Hiring). Account Log In goes to the Crewdesk
+Phone, address, hours, towns served, the My Account link, the open-or-waiting-list switch and the open
+jobs are kept in Crewdesk (Marketing → Website, Company info, Hiring). My Account goes to the Crewdesk
 customer portal unless a different login link is set there. The build asks Crewdesk for them, and
 each page asks again for the switch, the texting number and the jobs, so those change without a rebuild.
 Crewdesk never hands out a kept copy of that answer, and each page carries the time it was built
