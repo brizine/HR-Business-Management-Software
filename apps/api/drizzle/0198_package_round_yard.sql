@@ -1,0 +1,1 @@
+ALTER TABLE "property_package_rounds" ADD COLUMN "lawn_area" text;

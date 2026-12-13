@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   asTreatedArea, hasLawnSize, type TreatedArea,
-  ESTIMATE_STATUS_LABELS, INCOME_ACCOUNTS, formatPhoneTyping, bundleDiscountLabel, depositCents, describeDepositRule, estimateDiscountLabel, estimateLineAmount, estimateTotals, formatMoney, lineMaterialCents, lineTaxRate, priceFor, taxRateFor, type EstimateStatus as Status, lineTextFor, rewordForArea, withAreaNote,
+  ESTIMATE_STATUS_LABELS, INCOME_ACCOUNTS, formatPhoneTyping, bundleDiscountLabel, depositCents, describeDepositRule, estimateDiscountLabel, estimateLineAmount, estimateTotals, formatMoney, lineMaterialCents, lineTaxRate, priceFor, taxRateFor, type EstimateStatus as Status, lineTextFor, rewordForArea, withAreaNote, YARDS, YARD_LABELS, followsYard, yardOf, type Yard,
 } from "@crewdesk/shared";
 import { api, fmtDate, today } from "@/lib/api";
 import { useMenus } from "@/components/menu-select";
@@ -107,7 +107,7 @@ function companyRule(settings: any) {
   return d && d.requireFor !== "none" && d.value > 0 ? { kind: d.kind, value: d.value, minTotalCents: d.minTotalCents } : null;
 }
 
-export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate?: any; preset?: { customer?: { id: string; name: string }; propertyId?: string; internalNotes?: string }; onSaved: (e: any) => void; onCancel: () => void }) {
+export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate?: any; preset?: { customer?: { id: string; name: string }; propertyId?: string; internalNotes?: string; yard?: Yard }; onSaved: (e: any) => void; onCancel: () => void }) {
   const [customer, setCustomer] = useState<{ id: string; name: string } | null>(estimate ? { id: estimate.customer.id, name: estimate.customer.name } : preset?.customer ?? null);
   const [propertyId, setPropertyId] = useState<string>(estimate?.propertyId ?? preset?.propertyId ?? "");
   const [title, setTitle] = useState(estimate?.title ?? "");
@@ -122,6 +122,9 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
   const [bundleOn, setBundleOn] = useState<boolean>(estimate ? !!estimate.bundle : true);
   const [requested, setRequested] = useState<string>(estimate?.requestedAt ? new Date(estimate.requestedAt).toISOString().slice(0, 16) : "");
   const [lines, setLines] = useState<Line[]>(estimate?.lines?.length ? estimate.lines.map(fromLine) : [blankLine()]);
+  // The yard it's for (entire lawn, front yard only, back yard only): new lines start on it (from a website request
+  // that asked for the front yard, front yard only).
+  const [yardPick, setYardPick] = useState<Yard>(preset?.yard ?? "whole");
   const [terms, setTerms] = useState(estimate?.terms ?? "");
   const [customerNotes, setCustomerNotes] = useState(estimate?.customerNotes ?? "");
   const [internalNotes, setInternalNotes] = useState(estimate?.internalNotes ?? preset?.internalNotes ?? "");
@@ -177,12 +180,17 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
     if (sq == null || sq <= 0) return `This property has no ${sizes.names[l.area.lawnArea] ?? "size"} to price it from: add it on the property, or type a price.`;
     return `The price list has no price for ${Math.round(sq).toLocaleString("en-US")} sq ft: type a price.`;
   };
+  /** The part of the lawn a new line for this service starts on: the estimate's yard for a whole-lawn service, else the service's own. */
+  const areaFor = (s: ServiceType | null | undefined): AreaDraft => (followsYard(s) && yardPick !== "whole" ? areaDraft({ lawnArea: yardPick }) : serviceArea(s));
+  // The yard the lines are on now (each line can still be changed on its own: then it's "mixed").
+  const lawnLines = lines.filter((l) => followsYard(services.data?.find((x) => x.id === l.serviceTypeId)));
+  const yardNow = lawnLines.length ? yardOf(lawnLines.map((l) => l.area.lawnArea)) : yardPick;
   const pickService = (i: number, id: string) => {
     if (!id) return setLine(i, { serviceTypeId: null });
     const s = services.data?.find((x) => x.id === id);
     if (!s) return;
-    // The service's own part of the lawn (whole, front or back) to start with.
-    const area = serviceArea(s);
+    // The service's own part of the lawn (whole, front or back), or the estimate's yard, to start with.
+    const area = areaFor(s);
     const price = priceFor(s, lawnFor(lines[i], area));
     // Our cost (each): the service's products for this lawn, at today's prices.
     const material = lineMaterialCents(s, lawnFor(lines[i], area));
@@ -191,18 +199,36 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
       cost: material != null ? dollars(material) : lines[i].cost, costAuto: material != null || (lines[i].costAuto && !lines[i].cost.trim()),
     });
   };
-  /** A line for another part of the lawn: priced and costed from that size, and its wording says so (unless somebody reworded it). */
+  /** A line on another part of the lawn: priced and costed from that size, and its wording says so (unless somebody reworded it). */
+  const areaPatch = (l: Line, s: ServiceType, area: AreaDraft): Partial<Line> => {
+    const price = priceFor(s, lawnFor(l, area));
+    const material = lineMaterialCents(s, lawnFor(l, area));
+    // A package round's line is worded with the round's own name: that's one of its automatic wordings too.
+    const roundName = l.packageRoundId ? (pkgs.data ?? []).flatMap((p) => p.rounds).find((r: any) => r.id === l.packageRoundId)?.description : null;
+    return {
+      area, description: rewordForArea(l.description, [lineTextFor(s, "estimate"), s.name, roundName], areaValue(l.area), areaValue(area), sizes.names),
+      ...(s.pricing !== "flat" ? { price: price != null ? dollars(price) : "" } : {}),
+      ...(l.costAuto || !l.cost.trim() ? { cost: material != null ? dollars(material) : "", costAuto: material != null } : {}),
+    };
+  };
   const setArea = (i: number, area: AreaDraft) => {
     const l = lines[i];
     const s = services.data?.find((x) => x.id === l.serviceTypeId);
     if (!s) return setLine(i, { area });
-    const price = priceFor(s, lawnFor(l, area));
-    const material = lineMaterialCents(s, lawnFor(l, area));
-    setLine(i, {
-      area, description: rewordForArea(l.description, [lineTextFor(s, "estimate"), s.name], areaValue(l.area), areaValue(area), sizes.names),
-      ...(s.pricing !== "flat" && price != null ? { price: dollars(price) } : {}),
-      ...(l.costAuto || !l.cost.trim() ? { cost: material != null ? dollars(material) : "", costAuto: material != null } : {}),
-    });
+    setLine(i, areaPatch(l, s, area));
+  };
+  /**
+   * The estimate's yard: every line for a whole-lawn service goes on it, re-priced for that size (a service that's
+   * for the back yard already, like flea & tick, keeps its own). A price somebody typed is replaced by the price list's.
+   */
+  const chooseYard = (y: Yard) => {
+    setYardPick(y);
+    setLines((ls) => ls.map((l) => {
+      const s = services.data?.find((x) => x.id === l.serviceTypeId);
+      if (!s || !followsYard(s)) return l;
+      const area = y === "whole" ? serviceArea(s) : areaDraft({ lawnArea: y });
+      return area.lawnArea === l.area.lawnArea ? l : { ...l, ...areaPatch(l, s, area) };
+    }));
   };
   /** A package's rounds as lines (always included unless it's an optional add-on), each priced from the part of the lawn its service covers. */
   const packageLinesFor = (id: string, flags: { optional: boolean; selected: boolean; recommended: boolean } = { optional: false, selected: true, recommended: false }): Line[] => {
@@ -211,8 +237,8 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
     // A line for each of the package's rounds, named for the round.
     const added = p.rounds.map((l: any) => {
       const s = services.data?.find((x) => x.id === l.serviceTypeId);
-      // Each line is priced from the part of the lawn its service covers, and says so.
-      const area = serviceArea(s);
+      // Each line is priced from the part of the lawn its service covers (or the estimate's yard), and says so.
+      const area = areaFor(s);
       const price = l.unitPriceCents ?? (s ? priceFor(s, draftSqFt(area, property)) : null);
       const material = s ? lineMaterialCents(s, draftSqFt(area, property)) : null;
       return {
@@ -245,7 +271,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
         return rounds;
       }
       const s = services.data?.find((x) => x.id === tl.serviceTypeId);
-      const area = s ? serviceArea(s) : wholeLawn();
+      const area = s ? areaFor(s) : wholeLawn();
       const price = tl.unitPriceCents ?? (s ? priceFor(s, draftSqFt(area, property)) : null);
       if (tl.optional && measured && price == null) { noSize.push(tl.description); return []; }
       const material = s ? lineMaterialCents(s, draftSqFt(area, property)) : null;
@@ -372,6 +398,19 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
         <label>When they asked for it<input type="datetime-local" value={requested} onChange={(e) => setRequested(e.target.value)} /></label>
       </div>
 
+      <div className="row est-yard" style={{ alignItems: "flex-end" }} data-estimate-yard>
+        <label>Yard
+          <select value={yardNow ?? "whole"} onChange={(e) => e.target.value !== "mixed" && chooseYard(e.target.value as Yard)} style={{ width: "auto" }}>
+            {YARDS.map((y) => <option key={y} value={y}>{YARD_LABELS[y]}</option>)}
+            {yardNow === "mixed" && <option value="mixed">Mixed (lines differ)</option>}
+          </select>
+        </label>
+        <span className="muted" style={{ fontSize: 13 }}>
+          {yardNow === "front" || yardNow === "back"
+            ? `Lawn services are priced from ${yardNow === "front" ? "Front" : "Back"} Lawn ft and say "(${yardNow} yard only)"; accepted, the package keeps it.`
+            : "Front yard only or back yard only re-prices every lawn service for that part. Services for one part already (flea & tick) keep theirs."}
+        </span>
+      </div>
       <div className="est-lines">
         {lines.map((l, i) => {
           const s = services.data?.find((x) => x.id === l.serviceTypeId);

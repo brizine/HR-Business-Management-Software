@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { TRIP_CHARGE_LABEL, asTreatedArea, lineAmount, lineIncluded, visitNumber } from "@crewdesk/shared";
 import { db } from "../db";
-import { estimateLines, estimates, packageLines, packages, prepayOffers, properties, propertyPackageRounds, propertyPackages, visitLines, visits } from "../db/schema";
+import { estimateLines, estimates, packageLines, packages, prepayOffers, properties, propertyPackageRounds, propertyPackages, serviceTypes, visitLines, visits } from "../db/schema";
 import { HttpError } from "./errors";
 import { jobSources, newRecordCustom } from "./customFields";
 import { tripChargeCents } from "./mapCodes";
@@ -42,6 +42,8 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
       const [pkg] = await tx.select({ id: packages.id }).from(packages).where(and(eq(packages.id, packageId), eq(packages.companyId, companyId)));
       if (!pkg) throw new HttpError(400, "A package on this estimate has been deleted");
       const rounds = await tx.select({ id: packageLines.id, endDate: packageLines.endDate }).from(packageLines).where(eq(packageLines.packageId, packageId));
+      const svcIds = [...new Set(mine.map((l) => l.serviceTypeId).filter((x): x is string => !!x))];
+      const areaOf = new Map((svcIds.length ? await tx.select({ id: serviceTypes.id, area: serviceTypes.defaultLawnArea }).from(serviceTypes).where(inArray(serviceTypes.id, svcIds)) : []).map((s) => [s.id, s.area ?? "whole"]));
       let pending = false;
       if (offer) {
         const seasonStart = `${offer.seasonYear}-01-01`;
@@ -58,7 +60,9 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
         propertyId, packageId, renewal: "auto", crewId: null, notes: `From estimate ${e.number}`,
         rounds: rounds.map((round) => {
           const l = mine.find((x) => x.packageRoundId === round.id);
-          return { roundId: round.id, include: !!l, quantity: l?.quantity ?? 1, unitPriceCents: l?.unitPriceCents ?? null, budgetedHours: l?.budgetedHours ?? null, scheduleMissed: false, treatedArea: asTreatedArea(l?.treatedArea) };
+          return { roundId: round.id, include: !!l, quantity: l?.quantity ?? 1, unitPriceCents: l?.unitPriceCents ?? null, budgetedHours: l?.budgetedHours ?? null, scheduleMissed: false, treatedArea: asTreatedArea(l?.treatedArea),
+            // Quoted for another part of the yard than its service's own (front yard only): the property keeps that.
+            lawnArea: l && l.lawnArea !== "custom" && l.lawnArea !== (areaOf.get(l.serviceTypeId ?? "") ?? "whole") ? l.lawnArea : null };
         }),
       }, { tx, pending, keepIfOn: true });
       started.push({ id: r.id, name: r.name, created: r.created, missed: r.missed, kept: r.kept, waitsFor: r.pending ? offer?.seasonYear : undefined });

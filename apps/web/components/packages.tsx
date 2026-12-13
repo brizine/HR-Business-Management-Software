@@ -3,7 +3,7 @@ import { BringBackPicker } from "@/components/bring-back";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
-  asTreatedArea, type TreatedArea,
+  asTreatedArea, type TreatedArea, YARDS, YARD_LABELS, type Yard,
   PACKAGE_PRICE_CHANGE_LABELS, PACKAGE_RENEWALS, PACKAGE_RENEWAL_LABELS, PACKAGE_RENEW_WARNING_DAYS, PRICE_NOTICE_TAGS, PRICE_ROUNDINGS, PRICE_ROUNDING_LABELS, PRICING_DEFINITIONS, PRICING_LABELS, PROPERTY_PACKAGE_STATUS_LABELS, formatAddress, formatMoney, formatPhone, lineAmount, packageToLines,
   defaultPriceNotice, roundMissed, tripChargeFor, visitNumber,
   type PackagePriceChange, type PackageRenewal, type PriceNotice, type PricingKind, type PropertyPackageStatus,
@@ -716,10 +716,13 @@ function PropertiesOnPackage({ packageId }: { packageId: string }) {
 // ---- A property's packages ----
 
 type PropertyOption = { id: string; address: string; mapCode?: string | null; lawnSqFt?: number | null; frontSqFt?: number | null; backSqFt?: number | null; otherSqFt?: number | null; custom?: Record<string, unknown> | null };
-type RoundOnProperty = { roundId: string; name: string; service: string | null; startDate: string | null; endDate: string | null; minDays: number | null; included: boolean; quantity: number; /** This season's price, and the regular one (what it renews at). */ unitPriceCents: number | null; regularPriceCents?: number | null; budgetedHours: number | null; amountCents: number; visit: { invoiced?: boolean; id: string; number: number; status: string; date: string | null } | null };
+type RoundOnProperty = { roundId: string; name: string; service: string | null; startDate: string | null; endDate: string | null; minDays: number | null; included: boolean; quantity: number; /** This season's price, and the regular one (what it renews at). */ unitPriceCents: number | null; regularPriceCents?: number | null; budgetedHours: number | null; amountCents: number; visit: { invoiced?: boolean; id: string; number: number; status: string; date: string | null } | null;
+  /** The size it's done on here (null: its service's own); `followsYard`: the package's yard choice applies to it. */ lawnArea?: string | null; followsYard?: boolean };
 type Enrollment = {
   id: string; propertyId: string; packageId: string | null; packageName: string; renewal: PackageRenewal; status: PropertyPackageStatus; notes: string | null; startedOn: string; crew: { id: string; name: string } | null;
   property: { id: string; address: string }; rounds: RoundOnProperty[]; totalCents: number; levelAgreementId?: string | null;
+  /** The yard its lawn rounds are on: the entire lawn, the front or back yard only ("mixed" when they differ). */
+  yard?: Yard | "mixed" | null;
   /** Renewal: its season (by its rounds' dates), waiting on a call, and the seasons before and after it. */
   season?: string | null; callToRenew?: boolean; renewedFromId?: string | null; renewedIntoId?: string | null;
   /** Why it was cancelled (asked for every time since December 2026; older ones have none). */
@@ -899,6 +902,7 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div>
           <strong>{e.packageName}</strong>{e.status === "pending" ? <span className="muted"> · next season</span> : e.season && <span className="muted"> · {e.season} season</span>} <span className={`badge ${STATUS_TONE[e.status]}`}>{PROPERTY_PACKAGE_STATUS_LABELS[e.status]}</span>
+          {(e.yard === "front" || e.yard === "back") && <> <span className="badge lb" data-package-yard title="Its lawn rounds are priced from and done on this part of the yard; change it with Edit prices">{YARD_LABELS[e.yard]}</span></>}
           {e.callToRenew && <> <span className="badge warn" title="Its season is over and it wasn't renewed automatically: renew it, or not">To call about renewing</span></>}
           {e.renewedIntoId && <span className="muted" style={{ fontSize: 13 }}> · renewed for next season</span>}
           <div className="muted" style={{ fontSize: 13 }}>
@@ -928,7 +932,7 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
         {e.status !== "cancelled" && !ended && e.status !== "pending" && (
           <span className="row">
             <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>
-            <button className="btn" title="Change what this property pays for its rounds: for good, or for this season only" onClick={() => setPricing(!pricing)}>Edit prices</button>
+            <button className="btn" title="Change what this property pays for its rounds (for good, or for this season only), or the yard it has them on" onClick={() => setPricing(!pricing)}>Edit prices</button>
             {!e.levelAgreementId && e.totalCents > 0 && <Link className="btn" href={`/level-billing/new?propertyPackageId=${e.id}&propertyId=${e.propertyId}`} title="Bill this package the same amount every month instead of round by round">Bill with Level Billing</Link>}
             {e.status === "active"
               ? <button className="btn" disabled={action.busy} title="Takes its rounds off the waiting list and holds them, as they are, until you resume it" onClick={() => confirm(`Pause ${e.packageName}? Its rounds come off the waiting list and are held, with their notes and prices, until you resume it.`) && pause()}>Pause</button>
@@ -1016,12 +1020,32 @@ function EditPrices({ e, today, onClose, onDone }: { e: Enrollment; today: strin
   const [pct, setPct] = useState("");
   const save = useAction();
   const history = useApi<{ items: PriceChangeRow[] }>(`/packages/enrollments/${e.id}/price-changes`);
+  // The yard: entire lawn, front yard only, back yard only. A new one fills in the price list's prices for it.
+  const yardWas: Yard | "mixed" = e.yard ?? "whole";
+  const [yard, setYard] = useState<Yard | "mixed">(yardWas);
+  const [yardNote, setYardNote] = useState<string | null>(null);
+  const hasLawnRounds = e.rounds.some((r) => r.included && r.followsYard);
+  const pickYard = (y: Yard | "mixed") => {
+    setYard(y);
+    if (y === "mixed") return;
+    if (y === yardWas) { setYardPrices({}); setPrices(fill(kind)); setYardNote(null); return; }
+    save.run(async () => {
+      const r = await api<{ rounds: { roundId: string; follows: boolean; priceListCents: number | null }[] }>(`/packages/enrollments/${e.id}/yard-prices?yard=${y}`);
+      const listed = Object.fromEntries(r.rounds.filter((q) => q.follows && q.priceListCents != null).map((q) => [q.roundId, q.priceListCents!]));
+      setYardPrices(listed);
+      setPrices(fill(kind, (x) => listed[x.roundId] ?? start(x, kind)));
+      setYardNote(`${YARD_LABELS[y]}: the price list's prices for ${y === "whole" ? "the entire lawn" : `the ${y} yard`} are filled in below. Change them if you like; a price you leave as it was stays.`);
+    });
+  };
+  const yardChanged = yard !== yardWas && yard !== "mixed";
   // A round already started, done or invoiced can't take a temporary price: this season's is what it was charged.
   const locked = (r: RoundOnProperty) => kind === "temporary" && !roundOpen(r);
   const typed = (r: RoundOnProperty) => { const t = (prices[r.roundId] ?? "").trim(); return t === "" ? NaN : toCents(t); };
   const changed = rounds.filter((r) => !locked(r) && typed(r) !== start(r));
   const bad = changed.some((r) => !Number.isFinite(typed(r)) || typed(r) < 0);
-  const pick = (k: PackagePriceChange) => { setKind(k); setPrices(fill(k)); };
+  // The price list's prices for a newly picked yard: kept when "how long" is changed after.
+  const [yardPrices, setYardPrices] = useState<Record<string, number>>({});
+  const pick = (k: PackagePriceChange) => { setKind(k); setPrices(fill(k, (r) => yardPrices[r.roundId] ?? start(r, k))); };
   const byPercent = () => {
     const n = Number(pct);
     if (!pct.trim() || !Number.isFinite(n)) return;
@@ -1037,16 +1061,35 @@ function EditPrices({ e, today, onClose, onDone }: { e: Enrollment; today: strin
   const renewsWas = rounds.reduce((s, r) => s + amount(r, r.regularPriceCents ?? r.unitPriceCents!), 0);
   const renewsNow = rounds.reduce((s, r) => s + amount(r, kind !== "temporary" ? next(r) ?? r.regularPriceCents ?? r.unitPriceCents! : r.regularPriceCents ?? r.unitPriceCents!), 0);
   const submit = () => save.run(async () => {
+    // The yard first: its work orders still to come are done on the new part of the lawn.
+    let yardWords = "";
+    if (yardChanged) {
+      const y = await api<{ workOrdersChanged: number }>(`/packages/enrollments/${e.id}/yard`, { method: "PUT", body: { yard } });
+      yardWords = `${e.packageName} is ${yard === "whole" ? "for the entire lawn" : (yard === "front" ? "front yard only" : "back yard only")} now (${y.workOrdersChanged} work order${y.workOrdersChanged === 1 ? "" : "s"} still to come changed, and every renewal). `;
+      if (!changed.length) { onDone(`${yardWords}Prices stay as they were.`); return; }
+    }
     const r = await api<{ changed: { rounds: number; workOrders: number; leftAlone: number } }>(`/packages/enrollments/${e.id}/prices`, { method: "PUT", body: { kind, rounds: changed.map((x) => ({ roundId: x.roundId, unitPriceCents: typed(x) })) } });
     const c = r.changed;
-    if (!c.rounds) { onDone(`${e.packageName}: no prices changed.`); return; }
+    if (!c.rounds) { onDone(`${yardWords}${e.packageName}: no prices changed.`); return; }
     const head = `${e.packageName}: ${c.rounds} round${c.rounds === 1 ? "" : "s"} changed ${when}. ${kind === "renewal" ? "This season's work orders stay as they are." : `${c.workOrders} work order${c.workOrders === 1 ? "" : "s"} updated.`}`;
     const done = c.leftAlone ? ` ${c.leftAlone} already started, done or invoiced ${c.leftAlone === 1 ? "keeps" : "keep"} what ${c.leftAlone === 1 ? "it was" : "they were"} charged this season.` : "";
-    onDone(`${head}${done} ${kind !== "temporary" ? "It renews at the new prices." : "It renews at the regular prices."}`);
+    onDone(`${yardWords}${head}${done} ${kind !== "temporary" ? "It renews at the new prices." : "It renews at the regular prices."}`);
   });
   return (
     <form className="stack todo-form" style={{ margin: "8px 0" }} data-edit-prices onSubmit={(ev) => { ev.preventDefault(); submit(); }}>
       <strong>Edit prices: {e.packageName}</strong>
+      {hasLawnRounds && (
+        <div className="stack" style={{ gap: 4 }} data-package-yard-pick>
+          <label className="row" style={{ gap: 8 }}>Yard
+            <select value={yard} disabled={save.busy} onChange={(ev) => pickYard(ev.target.value as Yard | "mixed")} style={{ width: "auto" }}>
+              {YARDS.map((y) => <option key={y} value={y}>{YARD_LABELS[y]}</option>)}
+              {yardWas === "mixed" && <option value="mixed">Mixed (rounds differ)</option>}
+            </select>
+          </label>
+          {yardChanged && <span className="muted" style={{ fontSize: 13 }}>Its lawn rounds are done on {yard === "whole" ? "the entire lawn" : `the ${yard} yard only`} from now on: the work orders still to come (product amounts and time with them) and every renewal. Rounds for one part already (flea &amp; tick) keep theirs.</span>}
+          {yardNote && yardChanged && <span className="muted" style={{ fontSize: 13 }} data-yard-prices-note>{yardNote}</span>}
+        </div>
+      )}
       <div className="stack" role="radiogroup" aria-label="How long the change lasts" style={{ gap: 6 }}>
         <label className="check"><input type="radio" name={`price-kind-${e.id}`} checked={kind === "permanent"} onChange={() => pick("permanent")} /> <span><strong>Permanent</strong>: the regular price from now on. This season&apos;s rounds still to come take it, and so does every renewal.</span></label>
         <label className="check"><input type="radio" name={`price-kind-${e.id}`} checked={kind === "renewal"} onChange={() => pick("renewal")} /> <span><strong>From next season</strong>: what it renews at. This season&apos;s rounds and work orders stay as they are.</span></label>
@@ -1080,7 +1123,7 @@ function EditPrices({ e, today, onClose, onDone }: { e: Enrollment; today: strin
       </div>
       <ErrorBox error={save.error ?? (bad ? "Check the prices: each needs an amount of 0 or more." : null)} />
       <div className="row">
-        <button className="btn primary" disabled={save.busy || !changed.length || bad}>{save.busy ? "Saving…" : !changed.length ? "Change prices" : `Change ${changed.length} price${changed.length === 1 ? "" : "s"} ${kind === "temporary" ? "for this season" : when}`}</button>
+        <button className="btn primary" disabled={save.busy || (!changed.length && !yardChanged) || bad}>{save.busy ? "Saving…" : !changed.length ? (yardChanged ? `Change to ${YARD_LABELS[yard as Yard].toLowerCase()}` : "Change prices") : `${yardChanged ? `${YARD_LABELS[yard as Yard]}, and change` : "Change"} ${changed.length} price${changed.length === 1 ? "" : "s"} ${kind === "temporary" ? "for this season" : when}`}</button>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
       </div>
       {(history.data?.items.length ?? 0) > 0 && (

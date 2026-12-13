@@ -47,6 +47,25 @@ export function yardOnlyWords(area: string | null | undefined): string | null {
   return area === "back" ? "back yard only" : area === "front" ? "front yard only" : null;
 }
 
+/**
+ * The yard a customer has a service on: the whole lawn, or only the front or the back. Set once for an estimate or a
+ * property's package, it applies to every line whose service is priced from the whole lawn (a service that's already
+ * for the back yard, like flea & tick, keeps its own size). "whole" means each service's own size.
+ */
+export const YARDS = ["whole", "front", "back"] as const;
+export type Yard = (typeof YARDS)[number];
+export const YARD_LABELS: Record<Yard, string> = { whole: "Entire lawn", front: "Front yard only", back: "Back yard only" };
+/** A service the yard choice applies to: one priced from the whole lawn. */
+export const followsYard = (s: { defaultLawnArea?: string | null } | null | undefined) => !!s && (s.defaultLawnArea ?? "whole") === "whole";
+/** The size a line for this service takes for a yard (null: the service's own). */
+export const areaForYard = (yard: Yard) => (yard === "whole" ? null : yard);
+/** The yard a set of lines (or rounds) is on: the one they share, "mixed" when they differ, null with none to go by. */
+export function yardOf(areas: (string | null | undefined)[]): Yard | "mixed" | null {
+  if (!areas.length) return null;
+  const keys = [...new Set(areas.map((a) => (a === "front" || a === "back" ? a : !a || a === "whole" ? "whole" : "other")))];
+  return keys.length === 1 && keys[0] !== "other" ? (keys[0] as Yard) : "mixed";
+}
+
 /** What gets saved for a line: the typed size only when the area is "custom". */
 export function lineAreaValues(l: LineArea): { lawnArea: LawnArea; lawnAreaSqFt: number | null } {
   const lawnArea = isAreaKey(l.lawnArea) ? l.lawnArea : "whole";
@@ -161,7 +180,13 @@ export function rewordForArea(
   const list = (Array.isArray(bases) ? bases : [bases]).map((b) => b?.trim()).filter((b): b is string => !!b);
   if (!d) return list[0] ? withAreaNote(list[0], after, names) : description;
   const base = list.find((b) => areaWordings(b, before, names).includes(d));
-  return base ? withAreaNote(base, after, names) : description;
+  if (base) return withAreaNote(base, after, names);
+  // Other words ending with the old area's note (a package round's own name, "Spring (front yard only)"): the note
+  // is swapped and the words kept.
+  for (const tail of areaWordings("", before, names).filter(Boolean)) {
+    if (d.length > tail.length && d.endsWith(tail)) return withAreaNote(d.slice(0, -tail.length), after, names);
+  }
+  return description;
 }
 
 /** Field names by size key, for the notes above. */

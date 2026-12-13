@@ -13,7 +13,7 @@ type Person = { id: string; number: number; name: string; status: string } | nul
 export type SiteRequest = {
   id: string; kind: string; name: string; phone: string; email: string | null; street: string; city: string | null; zip: string | null;
   services: string[]; yard: string | null; message: string | null; textConsent: boolean; page: string | null; referrer: string | null; campaign: string | null;
-  status: WebsiteRequestStatus; spamReason: string | null; answeredAt: string | null; matchedExisting: boolean; detailsAt: string | null; createdAt: string;
+  status: WebsiteRequestStatus; spamReason: string | null; answeredAt: string | null; matchedExisting: boolean; detailsAt: string | null; createdAt: string; propertyId?: string | null;
   customer: Person; emailMatch: Person;
   /** An instant estimate: the estimate it made, and a customer who already has the phone they typed. */
   estimate?: { id: string; number: number; status: string; totalCents: number; verifiedAt: string | null; shadedSqFt: number | null; verifiedSqFt: number | null; difference: string | null } | null; phoneMatch?: Person;
@@ -126,6 +126,12 @@ export function SiteRequests({ home, onChanged }: { home: SiteHome; onChanged: (
               <div className="muted">{sentAt(r.createdAt)}{r.status === "new" ? ` · ${waitingFor(r.createdAt)}` : ""}{r.answeredAt ? ` · answered ${sentAt(r.answeredAt)}` : ""}</div>
             </div>
             <div className="row">
+              {r.customer && r.status !== "spam" && !["portal", "instant", "account"].includes(r.kind) && (
+                <Link className="btn" data-request-estimate-new title={r.yard === "front" ? "A new estimate for this customer and address, front yard only (what they asked for)" : "A new estimate for this customer and address"}
+                  href={`/estimates/new?customerId=${r.customer.id}${r.propertyId ? `&propertyId=${r.propertyId}` : ""}${r.yard === "front" ? "&yard=front" : ""}`}>
+                  {r.yard === "front" ? "Make an estimate (front yard only)" : "Make an estimate"}
+                </Link>
+              )}
               {r.canList && <button type="button" className="btn" disabled={act.busy} title={r.offer ? "Makes the work order at the price they were shown, on the waiting list" : r.retreat ? "Makes a no-charge work order with the services of that visit, on the waiting list" : "Makes a work order with what they ticked, at its price for this property, on the waiting list"} onClick={() => run(() => api(`/website/requests/${r.id}/work-order`, { method: "POST" }))}>{r.offer ? "Approve: add to the waiting list" : "Add to the waiting list"}</button>}
               {r.status === "new" && <button type="button" className="btn primary" disabled={act.busy} onClick={() => run(() => api(`/website/requests/${r.id}/answered`, { method: "POST", body: { answered: true } }))}>Mark answered</button>}
               {r.status === "answered" && <button type="button" className="btn" disabled={act.busy} onClick={() => run(() => api(`/website/requests/${r.id}/answered`, { method: "POST", body: { answered: false } }))}>Not answered yet</button>}

@@ -3269,6 +3269,11 @@ export const propertyPackageRounds = pgTable(
     budgetedHours: doublePrecision("budgeted_hours"),
     /** What the round treats at this property (null: its service's). */
     treatedArea: text("treated_area"),
+    /**
+     * Which size the round is priced from and done on at this property (null: its service's own, usually the whole
+     * lawn). "front" for a customer who has the front yard only; it carries into the round's work orders and renewals.
+     */
+    lawnArea: text("lawn_area"),
     /** The round's window for this property's season (the package's dates move on when it's renewed; these don't). */
     startDate: date("start_date"),
     endDate: date("end_date"),

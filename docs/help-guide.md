@@ -1398,6 +1398,18 @@ billing; admins change prices).
       before; the note after pausing says how many still have a date.
     - Packages paused before December 6, 2026 had their waiting rounds deleted at the time. Resume makes new
       work orders for those at the saved prices, as it always did.
+  - **Front yard only on a property's package.** A package started from a front-yard-only estimate keeps it round
+    by round: the package shows a **Front yard only** badge, and its work orders are for the front yard (priced as
+    quoted, with the product amounts and time worked out from Front Lawn ft, and "(front yard only)" in their
+    wording). It stays front yard only when the package renews, in a prepay offer's renewal, and when a cancelled
+    package is brought back. A round for one part already (flea & tick on the back) keeps its own.
+    - **Changing it later** (front yard only to the entire lawn, or back): **Edit prices** on the package has a
+      **Yard** choice at the top. Pick the new yard and the price list's prices for it are filled into the boxes
+      (change them if you like; how long the change lasts works as below). Saving changes the yard from now on: the
+      work orders still to come (waiting, on hold or scheduled, not done or invoiced) and every renewal. Work already
+      done stays as it was. You can change the yard without changing the prices: leave the boxes as they were.
+    - Front yard only needs the property's **Front Lawn ft** (and back yard only its **Back Lawn ft**): measure the
+      property or fill it in first, or Crewdesk says so.
   - **Changing a property's package prices.** **Edit prices** on the package's row (on the property's page, or the
     customer's **Packages** tab; managers in Customers & billing) lists every round the property gets with a price
     box. First choose how long the change lasts:
@@ -1999,6 +2011,13 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   - A different service address for that line, **Our cost** (each) and **Hours per visit**: these stay in the office.
   - **Add package** adds a line for each of a package's rounds, priced for the lawn. A package's rounds are always
     included: the customer can't untick them, and they show grouped under the package's name.
+  - **Yard: Entire lawn / Front yard only / Back yard only** (above the lines). For a customer who wants the front
+    yard only, pick **Front yard only**: every line for a lawn service is priced from the property's **Front Lawn
+    ft** and says "(front yard only)", on the estimate page, the PDF and the text. Services for one part already
+    (flea & tick on the back) keep theirs. Lines added after (a package, a template, a service) start on the same
+    yard, and one line can still be changed on its own (the Yard then reads "Mixed"). Accepted, the package keeps
+    it: see **Front yard only on a property's package** below. A price you typed on a lawn line is replaced by the
+    price list's for the new yard.
   - **Start from template** (a new estimate) fills it in from an estimate template, priced for the property's lawn.
     Its note says when something couldn't be priced: "this property has no lawn size yet" (measure it, or type the
     prices), or how many lines it has no size for.
@@ -4769,6 +4788,10 @@ A visitor fills in the form and taps the button once. The request is saved and t
 were on and where they came from. Call, text or email them the way you do today, then click **Mark
 answered**. **Answered** keeps them (click **Not answered yet** to move one back). **Usual wait for an
 answer** is the middle value over the last 90 days.
+
+**Make an estimate** on a request opens a new estimate for that customer and address. When they picked **Front
+yard only** on the form, the button says so and the estimate starts with its **Yard** set to Front yard only, so
+every lawn service is priced from the front yard.
 
 **Held** is where Crewdesk puts a request that looks like it came from a program: one that filled in a box
 people cannot see, or put a web link where a name or street belongs. Nothing is added to your customers for

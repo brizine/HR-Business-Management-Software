@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { lineAmount, priceFor, type PricedService } from "./billing";
-import { lineSqFt, type LawnSizes, type ServiceLawnArea } from "./lawnArea";
+import { YARDS, lineSqFt, serviceLawnArea, type LawnSizes, type ServiceLawnArea } from "./lawnArea";
 import { TREATED_AREAS, asTreatedArea } from "./treatedArea";
 
 /**
@@ -110,6 +110,8 @@ export const propertyPackageRoundSchema = z.object({
   budgetedHours: z.preprocess(blankToNull, z.coerce.number().min(0).max(999).nullable()).optional(),
   /** What the round treats at this property (left out: its service's). */
   treatedArea: z.enum(TREATED_AREAS).nullable().optional(),
+  /** Which size it's priced from and done on at this property (left out: its service's own): "front" for front yard only. */
+  lawnArea: serviceLawnArea.nullable().optional(),
   /** A round whose window has already ended is left out unless this is ticked ("Schedule anyway"). */
   scheduleMissed: z.boolean().default(false),
 });
@@ -217,6 +219,9 @@ export const packagePricesSchema = z.object({
 });
 export type PackagePricesInput = z.infer<typeof packagePricesSchema>;
 
+/** A property's package changed to the front yard only, the back yard only, or the entire lawn (from its rounds still to come). */
+export const packageYardSchema = z.object({ yard: z.enum(YARDS, { errorMap: () => ({ message: "Pick the entire lawn, the front yard only or the back yard only" }) }) });
+
 /** A round is missed once its window has ended: it isn't made unless somebody asks for it. */
 export const roundMissed = (round: { endDate: string | null }, today: string) => !!round.endDate && round.endDate < today;
 
@@ -239,7 +244,8 @@ export function roundTiming(startDate: string | null | undefined, endDate: strin
  * lawn its service covers.
  */
 export function packageToLines(
-  lines: { serviceTypeId?: string | null; description: string; quantity: number; budgetedHours?: number | null; unitPriceCents?: number | null }[],
+  /** `lawnArea`: the size a line is priced from at this property, when it isn't its service's own (front yard only). */
+  lines: { serviceTypeId?: string | null; description: string; quantity: number; budgetedHours?: number | null; unitPriceCents?: number | null; lawnArea?: string | null }[],
   services: (PricedService & { id: string; defaultLawnArea?: string | null; treatedArea?: string | null })[],
   lawn: number | LawnSizes | null | undefined,
   /** How a service is priced for a size: the regular price, or the customer-measured one (onlinePriceFor). */
@@ -249,7 +255,7 @@ export function packageToLines(
   return lines.map((l) => {
     const s = l.serviceTypeId ? services.find((x) => x.id === l.serviceTypeId) : undefined;
     // Only a whole property's sizes can say what "front" or "back" is; a bare number is the whole lawn.
-    const lawnArea = (typeof lawn === "number" || !s?.defaultLawnArea ? "whole" : s.defaultLawnArea) as ServiceLawnArea;
+    const lawnArea = (typeof lawn === "number" ? "whole" : l.lawnArea ?? s?.defaultLawnArea ?? "whole") as ServiceLawnArea;
     const unit = l.unitPriceCents ?? (s ? price(s, lineSqFt({ lawnArea }, sizes)) : null);
     return { serviceTypeId: l.serviceTypeId ?? null, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours ?? null, unitPriceCents: unit, lawnArea, treatedArea: asTreatedArea(s?.treatedArea) };
   });

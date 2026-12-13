@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   TRIP_CHARGE_LABEL, areaNames, asTreatedArea, cancelSchema, customerName, daysToRenewal, formatAddress, isTreatedArea, lineAmount, lineTaxRate, nextSeasonDate, packageBulkPricesSchema, packageRenewSchema, packageSchema, packageToLines, packagePricesSchema, propertyPackageSchema,
   propertyPackageUpdateSchema, roundMissed, taxRateFor, visitSetAside, withAreaNote, type PropertyPackageInput, type PackageInput, type PropertyPackageStatus,
+  YARDS, areaForYard, areaWordings, followsYard, packageYardSchema, rewordForArea, yardOf, type Yard,
 } from "@crewdesk/shared";
 import { tripChargeCents } from "../lib/mapCodes";
 import { liveAgreement } from "../lib/levelBilling";
@@ -113,7 +114,7 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
     .where(and(...where)).orderBy(desc(propertyPackages.createdAt)).limit(2000);
   if (!rows.length) return [];
   const ids = rows.map((r) => r.e.id);
-  const rounds = await db.select({ r: propertyPackageRounds, l: packageLines, service: serviceTypes.name }).from(propertyPackageRounds)
+  const rounds = await db.select({ r: propertyPackageRounds, l: packageLines, service: serviceTypes.name, serviceArea: serviceTypes.defaultLawnArea }).from(propertyPackageRounds)
     .innerJoin(packageLines, eq(packageLines.id, propertyPackageRounds.roundId)).leftJoin(serviceTypes, eq(serviceTypes.id, packageLines.serviceTypeId))
     .where(inArray(propertyPackageRounds.propertyPackageId, ids)).orderBy(asc(packageLines.sortOrder));
   const today = await companyToday(companyId);
@@ -125,7 +126,7 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
   const whys = await db.select({ x: cancellations, first: employees.firstName, last: employees.lastName }).from(cancellations).leftJoin(employees, eq(employees.id, cancellations.byId))
     .where(inArray(cancellations.propertyPackageId, ids)).orderBy(desc(cancellations.createdAt));
   return rows.map(({ e, p, c, crewName, crewColor }) => {
-    const mine = rounds.filter((x) => x.r.propertyPackageId === e.id).map(({ r, l, service }) => {
+    const mine = rounds.filter((x) => x.r.propertyPackageId === e.id).map(({ r, l, service, serviceArea }) => {
       // Its live work order; else the one that was cancelled with the package (kept, to come back with it).
       const mine = made.filter((x) => x.propertyPackageId === e.id && x.packageRoundId === l.id);
       // (Or the one on hold while the package is paused.)
@@ -138,6 +139,8 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
         roundId: l.id, name: l.description, service, serviceTypeId: l.serviceTypeId, startDate: w.startDate, endDate: w.endDate, minDays: l.minDays, included: r.included, quantity: r.quantity,
         // This season's price; the regular one (what it renews at) beside it, when the two differ.
         unitPriceCents: price, regularPriceCents: r.unitPriceCents, budgetedHours: r.budgetedHours, treatedArea: r.treatedArea,
+        // The size it's priced from and done on here (null: its service's own); `followsYard`: the package's yard choice applies to it.
+        lawnArea: r.lawnArea, followsYard: !!l.serviceTypeId && followsYard({ defaultLawnArea: serviceArea }),
         // A round that was missed (its window ended with no work order) isn't part of this season's total.
         amountCents: r.included && price != null && (live || !roundMissed(w, today)) ? lineAmount({ quantity: r.quantity, unitPriceCents: price }) : 0,
         visit: v ? { id: v.id, number: v.number, status: v.status, date: v.date, totalCents: v.totalCents, invoiced: !!v.invoiceId } : null,
@@ -152,6 +155,8 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
       levelAgreementId: e.levelAgreementId, crew: e.crewId ? { id: e.crewId, name: crewName ?? "", color: crewColor ?? "#2563eb" } : null,
       property: { id: p.id, address: formatAddress(p), mapCode: p.mapCode }, customer: { id: c.id, name: customerName(c), phone: c.phone },
       rounds: mine, totalCents: mine.reduce((s, r) => s + r.amountCents, 0),
+      // Entire lawn, front yard only or back yard only: the yard its lawn rounds are on ("mixed" when they differ).
+      yard: yardOf(mine.filter((r) => r.included && r.followsYard).map((r) => r.lawnArea)),
     };
   });
 }
@@ -163,8 +168,8 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
  */
 export async function makeRoundVisits(tx: Tx, o: {
   companyId: string; me: string | null; enrollment: Enrollment;
-  /** `treatedArea`: set for this property (null: the service's). */
-  items: { round: Round; quantity: number; unitPriceCents: number; budgetedHours: number | null; missed: boolean; treatedArea?: string | null }[];
+  /** `treatedArea`, `lawnArea`: set for this property (null: the service's). */
+  items: { round: Round; quantity: number; unitPriceCents: number; budgetedHours: number | null; missed: boolean; treatedArea?: string | null; lawnArea?: string | null }[];
 }) {
   if (!o.items.length) return 0;
   const { companyId, enrollment: e } = o;
@@ -188,7 +193,7 @@ export async function makeRoundVisits(tx: Tx, o: {
   for (const item of o.items) {
     const s = services.find((x) => x.id === item.round.serviceTypeId);
     // Priced from the part of the lawn the service covers (front, back…), and the line says so.
-    const [line] = packageToLines([{ serviceTypeId: s?.id ?? null, description: s?.name ?? item.round.description, quantity: item.quantity, budgetedHours: item.budgetedHours, unitPriceCents: item.unitPriceCents }], services as never, property);
+    const [line] = packageToLines([{ serviceTypeId: s?.id ?? null, description: s?.name ?? item.round.description, quantity: item.quantity, budgetedHours: item.budgetedHours, unitPriceCents: item.unitPriceCents, lawnArea: item.lawnArea }], services as never, property);
     const amountCents = lineAmount({ quantity: item.quantity, unitPriceCents: item.unitPriceCents });
     const [v] = await tx.insert(visits).values({
       companyId, number: number++, title: item.round.description, customerId: e.customerId, propertyId: e.propertyId, billing: level ? "level" : "invoice", levelAgreementId: level, crewId: e.crewId,
@@ -277,14 +282,16 @@ async function refreshRound(tx: Tx, companyId: string, packageId: string, old: R
       const custIds = [...new Set(waiting.map((v) => v.customerId))], propIds = [...new Set(waiting.map((v) => v.propertyId).filter((x): x is string => !!x))];
       const custs = await tx.select().from(customers).where(inArray(customers.id, custIds));
       const props = propIds.length ? await tx.select().from(properties).where(inArray(properties.id, propIds)) : [];
-      const own = await tx.select({ id: propertyPackageRounds.propertyPackageId, treatedArea: propertyPackageRounds.treatedArea }).from(propertyPackageRounds)
+      const own = await tx.select({ id: propertyPackageRounds.propertyPackageId, treatedArea: propertyPackageRounds.treatedArea, lawnArea: propertyPackageRounds.lawnArea }).from(propertyPackageRounds)
         .where(and(eq(propertyPackageRounds.roundId, old.id), inArray(propertyPackageRounds.propertyPackageId, current)));
-      const lawnArea = s.defaultLawnArea ?? "whole";
       for (const l of lines) {
         const v = waiting.find((x) => x.id === l.visitId)!;
         const rate = taxRateFor({ settings, customer: custs.find((c) => c.id === v.customerId)!, property: props.find((p) => p.id === v.propertyId) ?? null });
-        const automatic = !!was && [was.name.trim(), withAreaNote(was.name.trim(), l, names)].includes(l.description.trim());
-        const area = own.find((x) => x.id === v.propertyPackageId)?.treatedArea;
+        const automatic = !!was && areaWordings(was.name.trim(), l, names).includes(l.description.trim());
+        const mine = own.find((x) => x.id === v.propertyPackageId);
+        const area = mine?.treatedArea;
+        // The property's own size for the round (front yard only) stays; else the new service's.
+        const lawnArea = mine?.lawnArea ?? s.defaultLawnArea ?? "whole";
         await tx.update(visitLines).set({
           serviceTypeId: s.id, description: automatic ? withAreaNote(s.name, { lawnArea, lawnAreaSqFt: null }, names) : l.description, taxRate: lineTaxRate(s.taxable, rate),
           lawnArea, lawnAreaSqFt: null, treatedArea: isTreatedArea(area) ? area : asTreatedArea(s.treatedArea),
@@ -369,12 +376,12 @@ export async function enrollPackage(companyId: string, me: string | null, body: 
     await tx.insert(propertyPackageRounds).values(picks.map(({ round, pick }) => ({
       propertyPackageId: e.id, roundId: round.id, included: !!pick?.include, quantity: pick?.quantity ?? 1, unitPriceCents: pick?.unitPriceCents ?? null, budgetedHours: pick?.budgetedHours ?? round.budgetedHours ?? null,
       // Waiting for the renewal: its dates are next season's, set then.
-      treatedArea: pick?.treatedArea ?? null, startDate: o.pending ? null : round.startDate, endDate: o.pending ? null : round.endDate,
+      treatedArea: pick?.treatedArea ?? null, lawnArea: pick?.lawnArea ?? null, startDate: o.pending ? null : round.startDate, endDate: o.pending ? null : round.endDate,
     })));
     if (o.pending) return { id: e.id, name: pkg.name, propertyId: property.id, created: 0, missed: 0, kept: false, pending: true };
     const wanted = picks.filter(({ pick }) => pick?.include);
     const items = wanted.filter(({ round, pick }) => !roundMissed(round, today) || pick!.scheduleMissed)
-      .map(({ round, pick }) => ({ round, quantity: pick!.quantity, unitPriceCents: pick!.unitPriceCents!, budgetedHours: pick!.budgetedHours ?? round.budgetedHours ?? null, missed: roundMissed(round, today), treatedArea: pick!.treatedArea ?? null }));
+      .map(({ round, pick }) => ({ round, quantity: pick!.quantity, unitPriceCents: pick!.unitPriceCents!, budgetedHours: pick!.budgetedHours ?? round.budgetedHours ?? null, missed: roundMissed(round, today), treatedArea: pick!.treatedArea ?? null, lawnArea: pick!.lawnArea ?? null }));
     return { id: e.id, name: pkg.name, propertyId: property.id, created: await makeRoundVisits(tx, { companyId, me, enrollment: e, items }), missed: wanted.length - items.length, kept: false, pending: false };
   };
   return o.tx ? run(o.tx) : db.transaction(run);
@@ -421,7 +428,7 @@ async function startPending(tx: Tx, o: { companyId: string; me: string | null; e
   await tx.update(propertyPackages).set({ status: "active", startedOn: o.today, updatedAt: new Date() }).where(eq(propertyPackages.id, o.e.id));
   const items = o.rounds.map((round) => ({ round, s: settings.find((x) => x.roundId === round.id) }))
     .filter(({ round, s }) => !!s?.included && s.unitPriceCents != null && !roundMissed(round, o.today))
-    .map(({ round, s }) => ({ round, quantity: s!.quantity, unitPriceCents: s!.unitPriceCents!, budgetedHours: s!.budgetedHours, missed: false, treatedArea: s!.treatedArea }));
+    .map(({ round, s }) => ({ round, quantity: s!.quantity, unitPriceCents: s!.unitPriceCents!, budgetedHours: s!.budgetedHours, missed: false, treatedArea: s!.treatedArea, lawnArea: s!.lawnArea }));
   return makeRoundVisits(tx, { companyId: o.companyId, me: o.me, enrollment: { ...o.e, status: "active" }, items });
 }
 
@@ -459,10 +466,15 @@ async function renewEnrollment(tx: Tx, o: { companyId: string; me: string | null
   const svcIds = [...new Set(o.targetRounds.map((r) => r.serviceTypeId).filter((x): x is string => !!x))];
   const services = svcIds.length ? await tx.select().from(serviceTypes).where(inArray(serviceTypes.id, svcIds)) : [];
   const priced = packageToLines(o.targetRounds.map((r) => ({ serviceTypeId: r.serviceTypeId, description: r.description, quantity: r.quantity, budgetedHours: r.budgetedHours, unitPriceCents: r.unitPriceCents })), services as never, property);
+  const yard = yardOf(settings.filter((x) => x.included).map((x) => x.lawnArea));
+  const yardArea = yard === "front" || yard === "back" ? yard : null;
   const picks = o.targetRounds.map((round, i) => {
     const s = settings.find((x) => x.roundId === round.id);
-    if (s) return { round, included: s.included, quantity: s.quantity, unitPriceCents: s.unitPriceCents, budgetedHours: s.budgetedHours, treatedArea: s.treatedArea };
-    return { round, included: true, quantity: 1, unitPriceCents: priced[i].unitPriceCents, budgetedHours: round.budgetedHours, treatedArea: null };
+    if (s) return { round, included: s.included, quantity: s.quantity, unitPriceCents: s.unitPriceCents, budgetedHours: s.budgetedHours, treatedArea: s.treatedArea, lawnArea: s.lawnArea };
+    // A new round follows the yard the property has its other rounds on (front yard only stays front yard only).
+    const lawnArea = followsYard(services.find((x) => x.id === round.serviceTypeId)) ? yardArea : null;
+    const [mine] = lawnArea ? packageToLines([{ serviceTypeId: round.serviceTypeId, description: round.description, quantity: round.quantity, budgetedHours: round.budgetedHours, unitPriceCents: round.unitPriceCents, lawnArea }], services as never, property) : [priced[i]];
+    return { round, included: true, quantity: 1, unitPriceCents: mine.unitPriceCents, budgetedHours: round.budgetedHours, treatedArea: null, lawnArea };
   });
   const unpriced = picks.find((x) => x.included && x.unitPriceCents == null);
   if (unpriced) throw new HttpError(400, `${unpriced.round.description} is new this season and has no rate for this lawn (no lawn size)`);
@@ -473,14 +485,14 @@ async function renewEnrollment(tx: Tx, o: { companyId: string; me: string | null
   }).returning();
   await tx.insert(propertyPackageRounds).values(picks.map((x) => ({
     propertyPackageId: e.id, roundId: x.round.id, included: x.included, quantity: x.quantity, unitPriceCents: x.unitPriceCents, budgetedHours: x.budgetedHours, treatedArea: x.treatedArea,
-    startDate: x.round.startDate, endDate: x.round.endDate,
+    lawnArea: x.lawnArea, startDate: x.round.startDate, endDate: x.round.endDate,
   })));
   await tx.update(propertyPackages).set({ status: "ended", endedAt: old.endedAt ?? new Date(), callToRenew: false, updatedAt: new Date() }).where(eq(propertyPackages.id, old.id));
   // The notes for the tech on last season's package come along.
   await carryTechNotes(tx, { fromId: old.id, toId: e.id, today });
   const wanted = picks.filter((x) => x.included);
   const items = wanted.filter((x) => !roundMissed(x.round, today))
-    .map((x) => ({ round: x.round, quantity: x.quantity, unitPriceCents: x.unitPriceCents!, budgetedHours: x.budgetedHours, missed: false, treatedArea: x.treatedArea }));
+    .map((x) => ({ round: x.round, quantity: x.quantity, unitPriceCents: x.unitPriceCents!, budgetedHours: x.budgetedHours, missed: false, treatedArea: x.treatedArea, lawnArea: x.lawnArea }));
   return { id: e.id, created: await makeRoundVisits(tx, { companyId, me: o.me, enrollment: e, items }), missed: wanted.length - items.length };
 }
 
@@ -782,6 +794,74 @@ const routes: FastifyPluginAsync = async (app) => {
     const result = await db.transaction((tx) => changeRoundPrices(tx, { companyId, me, enrollmentId: e.id, kind: body.kind, wants: body.rounds }));
     // `changed`: rounds whose price changed, the work orders that took it, and the rounds already done (left as charged).
     return { ...(await enrollmentViews(companyId, { id: e.id }))[0], changed: result };
+  });
+
+  /**
+   * What the property's lawn rounds would cost on another yard (the entire lawn, the front yard only or the back yard
+   * only), from the price list for this property's sizes: offered beside today's prices when the yard is changed.
+   */
+  app.get<{ Params: { id: string }; Querystring: { yard?: string } }>("/enrollments/:id/yard-prices", async (req) => {
+    const yard = (YARDS as readonly string[]).includes(req.query.yard ?? "") ? (req.query.yard as Yard) : "whole";
+    const e = await findEnrollment(req.user.companyId, req.params.id);
+    const [property] = await db.select().from(properties).where(eq(properties.id, e.propertyId));
+    const rows = await db.select({ r: propertyPackageRounds, l: packageLines }).from(propertyPackageRounds).innerJoin(packageLines, eq(packageLines.id, propertyPackageRounds.roundId))
+      .where(eq(propertyPackageRounds.propertyPackageId, e.id)).orderBy(asc(packageLines.sortOrder));
+    const svcIds = [...new Set(rows.map((x) => x.l.serviceTypeId).filter((x): x is string => !!x))];
+    const services = svcIds.length ? await db.select().from(serviceTypes).where(inArray(serviceTypes.id, svcIds)) : [];
+    const rounds = rows.filter((x) => x.r.included).map(({ r, l }) => {
+      const s = services.find((x) => x.id === l.serviceTypeId);
+      const lawnArea = followsYard(s) ? areaForYard(yard) : r.lawnArea;
+      const [line] = packageToLines([{ serviceTypeId: l.serviceTypeId, description: l.description, quantity: r.quantity, unitPriceCents: l.unitPriceCents, lawnArea }], services as never, property ?? null);
+      return { roundId: l.id, name: l.description, follows: followsYard(s), currentCents: seasonPrice(r), priceListCents: line.unitPriceCents };
+    });
+    return { yard, sizes: { lawnSqFt: property?.lawnSqFt ?? null, frontSqFt: property?.frontSqFt ?? null, backSqFt: property?.backSqFt ?? null }, rounds };
+  });
+
+  /**
+   * Changes the yard a property has its package on: the entire lawn, the front yard only or the back yard only. Its
+   * lawn rounds (a round for the back yard already, like flea & tick, keeps its own) take it from now on and at every
+   * renewal, and so do their work orders still to come (not done or invoiced): the size they're done on, the product
+   * amounts and time worked out from it, and the wording ("(front yard only)") unless somebody reworded it. Prices
+   * don't change here: they change with Edit prices, where the price list's prices for the new yard are offered.
+   */
+  app.put<{ Params: { id: string } }>("/enrollments/:id/yard", async (req) => {
+    const { yard } = parse(packageYardSchema, req.body);
+    const { companyId } = req.user;
+    const e = await findEnrollment(companyId, req.params.id);
+    if (e.status === "ended") throw new HttpError(400, "This package's season is over. Renew it, then change its yard.");
+    if (e.status === "cancelled") throw new HttpError(400, "This package is cancelled. Bring it back, then change its yard.");
+    const [property] = await db.select().from(properties).where(eq(properties.id, e.propertyId));
+    if (yard !== "whole" && property && (yard === "front" ? property.frontSqFt : property.backSqFt) == null) {
+      throw new HttpError(400, `This property has no ${yard === "front" ? "Front" : "Back"} Lawn ft yet. Measure it (or fill it in on the property) first, so the work is sized for that yard.`);
+    }
+    const changed = await db.transaction(async (tx) => {
+      const rows = await tx.select({ r: propertyPackageRounds, l: packageLines }).from(propertyPackageRounds).innerJoin(packageLines, eq(packageLines.id, propertyPackageRounds.roundId))
+        .where(eq(propertyPackageRounds.propertyPackageId, e.id));
+      const svcIds = [...new Set(rows.map((x) => x.l.serviceTypeId).filter((x): x is string => !!x))];
+      const services = svcIds.length ? await tx.select().from(serviceTypes).where(inArray(serviceTypes.id, svcIds)) : [];
+      const names = areaNames(await fieldsFor(companyId, "property"));
+      let workOrders = 0;
+      for (const { r, l } of rows) {
+        const s = services.find((x) => x.id === l.serviceTypeId);
+        if (!s || !followsYard(s)) continue;
+        const want = areaForYard(yard);
+        if ((r.lawnArea ?? null) === want) continue;
+        await tx.update(propertyPackageRounds).set({ lawnArea: want }).where(and(eq(propertyPackageRounds.propertyPackageId, e.id), eq(propertyPackageRounds.roundId, l.id)));
+        // Its work orders still to come: the round's line takes the new size and wording.
+        const open = await tx.select({ id: visits.id }).from(visits).where(and(eq(visits.propertyPackageId, e.id), eq(visits.packageRoundId, l.id), inArray(visits.status, ["open", "held"]), isNull(visits.invoiceId)));
+        for (const v of open) {
+          const [line] = await tx.select().from(visitLines).where(and(eq(visitLines.visitId, v.id), eq(visitLines.serviceTypeId, s.id))).orderBy(asc(visitLines.sortOrder)).limit(1);
+          if (!line) continue;
+          const after = { lawnArea: want ?? s.defaultLawnArea ?? "whole", lawnAreaSqFt: null };
+          await tx.update(visitLines).set({ ...after, description: rewordForArea(line.description, [s.name, s.invoiceDescription], line, after, names) }).where(eq(visitLines.id, line.id));
+          await tx.update(visits).set({ updatedAt: new Date() }).where(eq(visits.id, v.id));
+          workOrders += 1;
+        }
+      }
+      await tx.update(propertyPackages).set({ updatedAt: new Date() }).where(eq(propertyPackages.id, e.id));
+      return workOrders;
+    });
+    return { ...(await enrollmentViews(companyId, { id: e.id }))[0], workOrdersChanged: changed };
   });
 
   /** The price changes made on a property's package, newest first. */

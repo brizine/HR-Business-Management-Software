@@ -85,7 +85,7 @@ async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: ty
     return { ...row, amountCents: estimateLineAmount(row) };
   };
   /** A package's rounds priced for the lawn (or at a round's set price). */
-  const lawnPriced = (rs: typeof rounds) => packageToLines(rs.map((r) => ({ serviceTypeId: r.serviceTypeId, description: r.description, quantity: r.quantity, budgetedHours: r.budgetedHours, unitPriceCents: r.unitPriceCents })), services as never, sizes);
+  const lawnPriced = (rs: typeof rounds, areas?: Map<string, string | null>) => packageToLines(rs.map((r) => ({ serviceTypeId: r.serviceTypeId, description: r.description, quantity: r.quantity, budgetedHours: r.budgetedHours, unitPriceCents: r.unitPriceCents, lawnArea: areas?.get(r.id) ?? null })), services as never, sizes);
   const missing: string[] = [];
   const top: ReturnType<typeof line>[] = [];
   const program: string[] = [];
@@ -106,7 +106,8 @@ async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: ty
       if (quoted.has(target.id)) continue;
       quoted.add(target.id);
       const mine = settings.filter((s) => s.propertyPackageId === pp.id);
-      const priced = lawnPriced(tr);
+      // Each round on the part of the yard the property has it on now (front yard only stays front yard only).
+      const priced = lawnPriced(tr, new Map(mine.map((m) => [m.roundId, m.lawnArea])));
       tr.forEach((r, i) => {
         const s = mine.find((m) => m.roundId === r.id) ?? null;
         if (s && !s.included) return;

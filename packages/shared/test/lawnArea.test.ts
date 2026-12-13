@@ -51,6 +51,10 @@ describe("which part of the lawn a line is for", () => {
     // A line saved when the note said "lawn" is still known as automatic, and takes the new words.
     expect(rewordForArea("Flea & tick (back lawn only)", "Flea & tick", back, whole)).toBe("Flea & tick");
     expect(rewordForArea("Flea & tick (front lawn only)", "Flea & tick", { lawnArea: "front" }, back)).toBe("Flea & tick (back yard only)");
+    // A package round's own name with the note: the note is swapped, the name kept.
+    expect(rewordForArea("Spring (front yard only)", "Lawn round", { lawnArea: "front" }, whole)).toBe("Spring");
+    expect(rewordForArea("Spring", "Lawn round", whole, { lawnArea: "front" })).toBe("Spring");
+    expect(rewordForArea("Spring (front yard only)", "Lawn round", { lawnArea: "front" }, back)).toBe("Spring (back yard only)");
   });
 
   it("is carried by work order, estimate and invoice lines, and starts as the whole lawn", () => {

@@ -94,9 +94,9 @@ function todaysLinePrice(ctx: Ctx, l: { serviceTypeId: string | null; unitPriceC
 }
 
 /** Today's price for a package round at a property: the round's own rate, or its service's price for the lawn (the old price when that can't be told). */
-function todaysRoundPrice(ctx: Ctx, round: Round, quantity: number, propertyId: string, old: number | null) {
+function todaysRoundPrice(ctx: Ctx, round: Round, quantity: number, propertyId: string, old: number | null, lawnArea: string | null = null) {
   const s = round.serviceTypeId ? ctx.services.get(round.serviceTypeId) : undefined;
-  const [line] = packageToLines([{ serviceTypeId: round.serviceTypeId, description: round.description, quantity, budgetedHours: round.budgetedHours, unitPriceCents: round.unitPriceCents }], s ? [s as never] : [], ctx.properties.get(propertyId) ?? null);
+  const [line] = packageToLines([{ serviceTypeId: round.serviceTypeId, description: round.description, quantity, budgetedHours: round.budgetedHours, unitPriceCents: round.unitPriceCents, lawnArea }], s ? [s as never] : [], ctx.properties.get(propertyId) ?? null);
   return line.unitPriceCents ?? old;
 }
 
@@ -109,11 +109,11 @@ async function whysFor(tx: Tx, ids: (string | null)[]) {
 /* ───────────── Packages ───────────── */
 
 type RoundPlan = {
-  round: Round; quantity: number; oldCents: number; currentCents: number; budgetedHours: number | null; treatedArea: string | null;
+  round: Round; quantity: number; oldCents: number; currentCents: number; budgetedHours: number | null; treatedArea: string | null; lawnArea: string | null;
   /** Its work order that was cancelled with the package (the same package carrying on brings it back; a new one copies its notes). */
   was: { id: string; notes: string | null } | null;
 };
-type RoundPick = { round: Round; included: boolean; quantity: number; oldCents: number | null; currentCents: number | null; budgetedHours: number | null; treatedArea: string | null };
+type RoundPick = { round: Round; included: boolean; quantity: number; oldCents: number | null; currentCents: number | null; budgetedHours: number | null; treatedArea: string | null; lawnArea: string | null };
 interface PackagePlan {
   item: BringBackItem; e: Enrollment;
   /** "same": the cancelled package carries on. "pending": it waits for the renewal again. "new": a new one for the bill-to now, on the package's dates now. */
@@ -167,9 +167,9 @@ async function packagePlans(ctx: Ctx, only?: string[]): Promise<PackagePlan[]> {
     let back: RoundPlan[] = [];
     let picks: RoundPick[] = [];
     let comes = "";
-    const plan = (x: { round: Round; quantity: number; unit: number; budgetedHours: number | null; treatedArea: string | null }): RoundPlan => {
+    const plan = (x: { round: Round; quantity: number; unit: number; budgetedHours: number | null; treatedArea: string | null; lawnArea: string | null }): RoundPlan => {
       const was = visitsOf(x.round.id).find((v) => v.status === "cancelled");
-      return { round: x.round, quantity: x.quantity, oldCents: x.unit, currentCents: todaysRoundPrice(ctx, x.round, x.quantity, e.propertyId, x.unit) ?? x.unit, budgetedHours: x.budgetedHours, treatedArea: x.treatedArea, was: was ? { id: was.id, notes: was.notes } : null };
+      return { round: x.round, quantity: x.quantity, oldCents: x.unit, currentCents: todaysRoundPrice(ctx, x.round, x.quantity, e.propertyId, x.unit, x.lawnArea) ?? x.unit, budgetedHours: x.budgetedHours, treatedArea: x.treatedArea, lawnArea: x.lawnArea, was: was ? { id: was.id, notes: was.notes } : null };
     };
 
     if (!pkg) blocked = "That package has been deleted. Add a package to the property instead.";
@@ -183,7 +183,7 @@ async function packagePlans(ctx: Ctx, only?: string[]): Promise<PackagePlan[]> {
       if (billTo !== e.customerId) blocked = "It hadn't started, and the property has a new bill-to customer. Add the package to the property instead.";
       else if (queued) blocked = `This property is already waiting to go on ${pkg.name} when it's renewed.`;
       else {
-        back = own.filter((x) => x.s.included && x.s.unitPriceCents != null).map((x) => plan({ round: x.round, quantity: x.s.quantity, unit: x.s.unitPriceCents!, budgetedHours: x.s.budgetedHours, treatedArea: x.s.treatedArea }));
+        back = own.filter((x) => x.s.included && x.s.unitPriceCents != null).map((x) => plan({ round: x.round, quantity: x.s.quantity, unit: x.s.unitPriceCents!, budgetedHours: x.s.budgetedHours, treatedArea: x.s.treatedArea, lawnArea: x.s.lawnArea }));
         comes = `Waits again for ${pkg.name} to be renewed, then its ${plural(back.length, "round")} go on the waiting list.`;
       }
     } else {
@@ -196,7 +196,7 @@ async function packagePlans(ctx: Ctx, only?: string[]): Promise<PackagePlan[]> {
         // A round that kept its work order (it had a day, or it's done) carries on with that one.
         // The price it had: this season's (a temporary price it was on is kept with it).
         back = left.filter((x) => !visitsOf(x.round.id).some((v) => v.status !== "cancelled"))
-          .map((x) => plan({ round: x.round, quantity: x.s.quantity, unit: (x.s.seasonPriceCents ?? x.s.unitPriceCents)!, budgetedHours: x.s.budgetedHours, treatedArea: x.s.treatedArea }));
+          .map((x) => plan({ round: x.round, quantity: x.s.quantity, unit: (x.s.seasonPriceCents ?? x.s.unitPriceCents)!, budgetedHours: x.s.budgetedHours, treatedArea: x.s.treatedArea, lawnArea: x.s.lawnArea }));
         comes = back.length ? `${plural(back.length, "round")} back on the waiting list.` : "Runs again. Its rounds still to come already have work orders.";
         if (passed) comes += ` ${plural(passed, "round has", "rounds have")} passed and ${passed === 1 ? "stays" : "stay"} cancelled.`;
       } else {
@@ -204,16 +204,16 @@ async function packagePlans(ctx: Ctx, only?: string[]): Promise<PackagePlan[]> {
         mode = "new";
         picks = rounds.map((round) => {
           const s = mine.find((x) => x.roundId === round.id);
-          if (s) return { round, included: s.included, quantity: s.quantity, oldCents: s.unitPriceCents, currentCents: todaysRoundPrice(ctx, round, s.quantity, e.propertyId, s.unitPriceCents), budgetedHours: s.budgetedHours, treatedArea: s.treatedArea };
+          if (s) return { round, included: s.included, quantity: s.quantity, oldCents: s.unitPriceCents, currentCents: todaysRoundPrice(ctx, round, s.quantity, e.propertyId, s.unitPriceCents, s.lawnArea), budgetedHours: s.budgetedHours, treatedArea: s.treatedArea, lawnArea: s.lawnArea };
           // A round added to the package since: priced for this lawn (left out when it can't be).
           const price = todaysRoundPrice(ctx, round, 1, e.propertyId, null);
-          return { round, included: price != null, quantity: 1, oldCents: price, currentCents: price, budgetedHours: round.budgetedHours, treatedArea: null };
+          return { round, included: price != null, quantity: 1, oldCents: price, currentCents: price, budgetedHours: round.budgetedHours, treatedArea: null, lawnArea: null };
         });
         const next = picks.filter((x) => x.included && x.oldCents != null && !roundMissed(x.round, today));
         const dup = (await seasonsOn(tx, e.propertyId, pkg.id)).find((x) => overlaps(x, span(rounds)));
         if (!next.length) blocked = `Its season is over. Renew ${pkg.name} for next season first (Resources → Packages), or add a package to the property.`;
         else if (dup) blocked = `This property is already on ${pkg.name}.`;
-        back = next.map((x) => plan({ round: x.round, quantity: x.quantity, unit: x.oldCents!, budgetedHours: x.budgetedHours, treatedArea: x.treatedArea }));
+        back = next.map((x) => plan({ round: x.round, quantity: x.quantity, unit: x.oldCents!, budgetedHours: x.budgetedHours, treatedArea: x.treatedArea, lawnArea: x.lawnArea }));
         comes = billTo !== e.customerId
           ? `Starts again for ${nameOf(ctx, billTo)}: ${plural(back.length, "round")} on the waiting list.`
           : `Starts again for the season the package is on now: ${plural(back.length, "round")} on the waiting list.`;
@@ -283,7 +283,7 @@ async function restartPackage(ctx: Ctx, p: PackagePlan, prices: BringBackPrices,
     }
     rounds += await makeRoundVisits(tx, {
       companyId: scope.companyId, me, enrollment: { ...e, status: "active" },
-      items: fresh.map((r) => ({ round: r.round, quantity: r.quantity, unitPriceCents: price(r), budgetedHours: r.budgetedHours, missed: false, treatedArea: r.treatedArea })),
+      items: fresh.map((r) => ({ round: r.round, quantity: r.quantity, unitPriceCents: price(r), budgetedHours: r.budgetedHours, missed: false, treatedArea: r.treatedArea, lawnArea: r.lawnArea })),
     });
   } else {
     // A new one for whoever pays for the property now, with what this one had. This one stays cancelled, as history.
@@ -295,14 +295,14 @@ async function restartPackage(ctx: Ctx, p: PackagePlan, prices: BringBackPrices,
     await tx.insert(propertyPackageRounds).values(p.picks.map((x) => {
       const r = coming.get(x.round.id);
       return {
-        propertyPackageId: n.id, roundId: x.round.id, included: x.included, quantity: x.quantity, budgetedHours: x.budgetedHours, treatedArea: x.treatedArea,
+        propertyPackageId: n.id, roundId: x.round.id, included: x.included, quantity: x.quantity, budgetedHours: x.budgetedHours, treatedArea: x.treatedArea, lawnArea: x.lawnArea,
         // Today's price only on the rounds still to come: the ones that have passed keep what they were.
         unitPriceCents: r ? price(r) : x.oldCents, startDate: x.round.startDate, endDate: x.round.endDate,
       };
     }));
     rounds += await makeRoundVisits(tx, {
       companyId: scope.companyId, me, enrollment: n,
-      items: p.rounds.map((r) => ({ round: r.round, quantity: r.quantity, unitPriceCents: price(r), budgetedHours: r.budgetedHours, missed: false, treatedArea: r.treatedArea })),
+      items: p.rounds.map((r) => ({ round: r.round, quantity: r.quantity, unitPriceCents: price(r), budgetedHours: r.budgetedHours, missed: false, treatedArea: r.treatedArea, lawnArea: r.lawnArea })),
     });
     // The notes on the round's cancelled work order go with the new one.
     for (const r of p.rounds) {
