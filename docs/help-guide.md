@@ -4833,8 +4833,9 @@ takes them straight to their estimate's own page (the same page a sent estimate 
 
 - **A new lead** (source Website), always, with the address they picked. If their phone or email is already a
   customer's, the request in Marketing → Website says so ("They may be the same person"). It is never put on that
-  customer's account, because the estimate's page shows the customer's name, email and address, and a visitor must
-  only ever see what they typed themselves.
+  customer's account by itself, because the estimate's page shows the customer's name, email and address, and a
+  visitor must only ever see what they typed themselves. When the office knows it's the same person, **Move it to
+  (name)** on the request moves it (see *Moving it onto the existing customer* below).
 - **The property**, with its pin at the address and its sizes from their shading: front, back and the total after
   any cut-outs. Their shading is saved as the property's measurement, marked as drawn by the customer.
 - **The estimate**, from the template on this page: the program's rounds and the add-ons, priced for their lawn
@@ -4849,8 +4850,47 @@ takes them straight to their estimate's own page (the same page a sent estimate 
 "Measurement not verified", and once the customer accepts, **Start the Package** and **Make a work order** wait (the
 office is told to verify the measurement). Accepting still makes them a customer. Each instant request in
 Marketing → Website shows its estimate, what it comes to, whether it's been answered and whether the measurement
-is verified. The check itself (re-measure, or look over the shading and sign it off, with the size difference) is
-being built next.
+is verified, with a **Check the measurement** link to the check below. Lines priced from the customer-measured
+price list are marked **Online price list** on the office's estimate page (a line keeps the mark until someone
+changes its price).
+
+#### Checking the measurement
+
+An instant estimate's page in Crewdesk has a **Check the measurement** box. It shows the customer's shading over
+the aerial photo with its sizes (front, back, other and the total), and, once there is one, your own measurement
+beside it with how far it is from theirs, in square feet and percent ("+2,700 sq ft (+44%)").
+
+- **Sign off their shading**: their shading is right as it is. It stays the property's measurement.
+- **Re-measure in Property Measure**: makes a copy of their shading named "(name) (checked)" and opens it in
+  Property Measure. Correct the outlines there and save; theirs stays as they drew it, for comparing. Come back to
+  the estimate and the box shows your measurement and the difference. (If someone measures the property another
+  way, such as **Measure this property**, that measurement shows here too.)
+- **Verify with my measurement**: your measurement becomes the property's, with its sizes.
+
+Verifying records who verified it, when, the size they shaded and the size checked, and the box then reads
+"Measurement verified by (name) on (date): shaded A, checked B, (difference)". It releases the work:
+
+- Already accepted: the package starts as accepting would have started it, when **Start packages when accepted**
+  is on (Settings → Company Defaults, Estimates). When it's off, **Start the Package** or **Make a work order**
+  comes back on the estimate.
+- Not answered yet: nothing changes for the customer. When they accept, it starts as any estimate does.
+
+**The price doesn't change by itself.** An accepted price stays as it is; when their shading was wrong, the box
+shows **Edit prices** where the price can be changed: on the estimate while it can still be edited (then send it
+again), or on the property's package once the package has started. A verified measurement can't be verified or
+re-measured again from here; change the property's measurement from the property's page.
+
+#### Moving it onto the existing customer
+
+When the phone or email on an instant request is already a customer's, the request shows **Move it to (name)**.
+After you confirm, the property, the estimate, the timeline notes, their text agreement, anything sent or said to
+them so far (the estimate emailed or texted, calls, to-dos, files) and their tags go to that customer, and the new
+lead is deleted. (The text agreement counts for that customer only when the number they typed is the
+customer's own cell or other phone.) The request then says "Moved onto this existing customer".
+
+It moves only a lead that has nothing else yet. If the lead already has an invoice, a payment, a prepayment, a
+credit, level billing, a work order, a saved card or bank account, another property or estimate, or a started
+package, Crewdesk says what it has and leaves it for you to move by hand.
 
 A visitor is told instead of getting an estimate when the address can't be found or isn't in the service area,
 when the shading isn't at their address, when nothing is shaded, or when the lawn is bigger than the **Largest lawn

@@ -267,7 +267,7 @@ describe("the instant estimate: accepted, it waits for the office to verify the 
     });
     expect(wo.status).toBe(400);
     expect(wo.body.error).toMatch(/Verify the measurement first/);
-    // Once verified (the office check comes in the next step), it starts as any accepted estimate does.
+    // Once verified (the office check itself is tested in instantCheck.test.ts), it starts as any accepted estimate does.
     await q("update estimates set verified_at = now() where id = $1", [ID.estimate]);
     const ok = await call("POST", `/estimates/${ID.estimate}/start`, "office");
     expect(ok.status).toBe(200);

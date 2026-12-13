@@ -5,7 +5,7 @@ import { z } from "zod";
 import {
   INSTANT_MISSING_WORDS, WANTS_A_SPOT_TAG, WEBSITE_MIN_FILL_MS, WEBSITE_REQUEST_STATUSES, applicationSchema, areaForZip, customerName, describePricing, hoursLines, portalOfferSchema, portalRequestOptionsSchema, splitName, tipOrderSchema, tipSchema, visitNumber,
   instantStartSchema, websiteGuardSchema, websiteKindWords, websiteRequestDetailsSchema, websiteRequestSchema, websiteServiceLabel, websiteSettings, websiteSettingsSchema,
-  websiteSpamReason, websiteYardLabel, toE164, type PricedService, type WebsiteRequestStatus, type WebsiteSettings,
+  websiteSpamReason, websiteYardLabel, toE164, sizeDifference, type PricedService, type WebsiteRequestStatus, type WebsiteSettings,
   type DeliveryMethod, type NewCustomerDelivery,
 } from "@crewdesk/shared";
 import { trackDefaults } from "../lib/companyDefaults";
@@ -25,6 +25,7 @@ import { billingSettings } from "../lib/invoices";
 import { refreshSitePreview, type SiteFacts } from "../lib/sitePreview";
 import { addTip, deleteTip, listTips, reorderTips, saveTip, siteTips, startTips, tipPictureFiles } from "../lib/websiteTips";
 import { startInstant } from "../lib/instantStart";
+import { moveToCustomer } from "../lib/instantCheck";
 import { instantOn, instantPhotoSource, instantPhotoTile, instantReadiness, locateAddress, suggestAddresses, PHOTO_MAX_ZOOM, PHOTO_MIN_ZOOM } from "../lib/instantEstimate";
 
 const AREA = "customers" as const;
@@ -486,7 +487,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const offers = offerIds.length ? await db.select({ id: portalOffers.id, title: portalOffers.title, mode: portalOffers.mode }).from(portalOffers).where(inArray(portalOffers.id, offerIds)) : [];
     // An instant estimate: the estimate it made, where it stands.
     const estIds = [...new Set(rows.map((r) => r.estimateId).filter((x): x is string => !!x))];
-    const ests = estIds.length ? await db.select({ id: estimates.id, number: estimates.number, status: estimates.status, totalCents: estimates.totalCents, verifiedAt: estimates.verifiedAt })
+    const ests = estIds.length ? await db.select({ id: estimates.id, number: estimates.number, status: estimates.status, totalCents: estimates.totalCents, verifiedAt: estimates.verifiedAt,
+      shadedSqFt: estimates.shadedSqFt, verifiedSqFt: estimates.verifiedSqFt, startedAt: estimates.startedAt })
       .from(estimates).where(and(eq(estimates.companyId, companyId), inArray(estimates.id, estIds))) : [];
     // The day each was asked, where the company is: the days since the service are counted from it.
     const askedOn = new Map<string, string>();
@@ -498,7 +500,11 @@ const routes: FastifyPluginAsync = async (app) => {
       const daysAgo = doneOn ? Math.max(0, Math.round((Date.parse(`${askedOn.get(r.id) ?? r.createdAt.toISOString().slice(0, 10)}T00:00:00Z`) - Date.parse(`${doneOn}T00:00:00Z`)) / 86_400_000)) : null;
       return {
         ...r, customer: who(r.customerId), emailMatch: who(r.emailMatchCustomerId), phoneMatch: who(r.phoneMatchCustomerId),
-        estimate: ests.find((x) => x.id === r.estimateId) ?? null,
+        estimate: (() => {
+          const x = ests.find((y) => y.id === r.estimateId);
+          // Verified: how far the size checked is from the customer's shading.
+          return x ? { ...x, difference: x.verifiedAt && x.shadedSqFt != null && x.verifiedSqFt != null ? sizeDifference(x.shadedSqFt, x.verifiedSqFt).words : null } : null;
+        })(),
         offer: r.offerId ? { id: r.offerId, title: offers.find((x) => x.id === r.offerId)?.title ?? null, approval: offers.find((x) => x.id === r.offerId)?.mode === "approval" } : r.offerDiscountCents != null ? { id: null, title: null, approval: false } : null,
         workOrder: wo ? { id: wo.id, number: wo.number, label: visitNumber(wo.number), status: wo.status, date: wo.date } : null,
         retreat: r.retreatVisitId ? { visitId: of?.id ?? null, label: of ? visitNumber(of.number) : null, what: of?.title ?? "A service that's since been removed", doneOn, daysAgo, guaranteed: daysAgo != null && !!opts && opts.retreatDays > 0 && daysAgo <= opts.retreatDays, days: opts?.retreatDays ?? 0 } : null,
@@ -585,6 +591,16 @@ const routes: FastifyPluginAsync = async (app) => {
     });
     if (made) await placeProperty(c.id, made);
     return { ok: true };
+  });
+
+  /**
+   * An instant estimate always makes a new lead; when the phone or email they gave is an existing customer's and the
+   * office decides it's the same person, this moves the property and estimate onto that customer and deletes the lead.
+   */
+  app.post<{ Params: { id: string } }>("/requests/:id/move", async (req) => {
+    const r = await mine(req.user.companyId, req.params.id);
+    const { customerId } = parse(z.object({ customerId: z.string().uuid() }), req.body ?? {});
+    return moveToCustomer(req.user.companyId, r.id, customerId);
   });
 
   /** Throws a held request away. Filed requests stay: they are the record of what was asked. */

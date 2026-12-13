@@ -33,6 +33,7 @@ import { refreshEstimateCosts } from "../lib/estimateCosts";
 import { acceptAfterDeposit, chosenSet, depositNeeded, depositView, recordResponse, startDeposit, startDepositLink, updateTotals } from "../lib/estimateResponses";
 import { recordPaymentIntent, stripeConfig } from "../lib/stripe";
 import { estimateCardStep } from "../lib/estimateCard";
+import { measurementCheck, remeasure, verifyMeasurement } from "../lib/instantCheck";
 import { sendPrepayLink, PREPAY_LINK_DAYS } from "./prepayments";
 
 const AREA = "customers" as const;
@@ -76,8 +77,10 @@ async function checkPackages(companyId: string, body: EstimateInput) {
  * one choice: always included, or an optional add-on the customer ticks whole (they can't untick single rounds).
  */
 async function saveLines(tx: Tx, e: Estimate, body: EstimateInput) {
-  const old = await tx.select({ id: estimateLines.id }).from(estimateLines).where(eq(estimateLines.estimateId, e.id));
+  const old = await tx.select({ id: estimateLines.id, unitPriceCents: estimateLines.unitPriceCents, onlinePriced: estimateLines.onlinePriced }).from(estimateLines).where(eq(estimateLines.estimateId, e.id));
   const keep = new Set(old.map((l) => l.id));
+  // A price from the online (customer-measured) price list stays marked so until someone changes it.
+  const online = new Map(old.filter((l) => l.onlinePriced).map((l) => [l.id, l.unitPriceCents]));
   await tx.delete(estimateLines).where(eq(estimateLines.estimateId, e.id));
   // Each line treats what was picked on it, else what its service treats.
   const lines = await withTreatedAreas(e.companyId, packageGroupFlags(body.lines), tx);
@@ -87,7 +90,7 @@ async function saveLines(tx: Tx, e: Estimate, body: EstimateInput) {
     costCents: l.costCents ?? null, costAuto: !!l.costAuto && !!l.serviceTypeId, budgetedHours: l.budgetedHours ?? null,
     optional: l.optional, selected: l.optional ? l.selected : true, recommended: l.recommended,
     packageId: l.packageRoundId ? l.packageId ?? null : null, packageRoundId: l.packageRoundId ?? null,
-    amountCents: estimateLineAmount(l), sortOrder: i,
+    amountCents: estimateLineAmount(l), sortOrder: i, onlinePriced: !!l.id && online.has(l.id) && online.get(l.id) === l.unitPriceCents,
   }));
   const saved = rows.length ? await tx.insert(estimateLines).values(rows).returning() : [];
   await updateTotals(tx, e.id, saved, estimateDiscountOf(e), chosenSet(e));
@@ -137,7 +140,7 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
       optional: l.optional, selected: l.selected, recommended: l.recommended, included: lineIncluded(l, chosen),
       packageId: l.packageId, packageRoundId: l.packageRoundId, packageName: pkgs.find((p) => p.id === l.packageId)?.name ?? null,
       timing: l.packageRoundId ? timing.get(l.packageRoundId) ?? null : null,
-      ...(opts.office ? { incomeAccountCode: l.incomeAccountCode, costCents: l.costCents, costAuto: l.costAuto, budgetedHours: l.budgetedHours, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt, treatedArea: l.treatedArea } : {}),
+      ...(opts.office ? { incomeAccountCode: l.incomeAccountCode, costCents: l.costCents, costAuto: l.costAuto, budgetedHours: l.budgetedHours, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt, treatedArea: l.treatedArea, onlinePriced: l.onlinePriced } : {}),
     })),
   };
   if (!opts.office) return base;
@@ -153,7 +156,7 @@ async function estimateView(e: Estimate, opts: { office: boolean }) {
       textPicks: await (await import("../lib/contactTexting")).textPicks(e.companyId, cust.id, e.propertyId) },
     visitId: e.visitId, invoiceId: e.invoiceId, custom: e.custom,
     startedAt: e.startedAt, propertyPackageId: e.propertyPackageId, layoutId: e.layoutId, textLayoutId: e.textLayoutId,
-    customerMeasured: e.customerMeasured, verifiedAt: e.verifiedAt,
+    customerMeasured: e.customerMeasured, verifiedAt: e.verifiedAt, shadedSqFt: e.shadedSqFt, verifiedSqFt: e.verifiedSqFt,
     madeWorkOrders: (await db.select({ id: visits.id, number: visits.number, title: visits.title, status: visits.status, date: visits.date }).from(visits).where(eq(visits.estimateId, e.id)).orderBy(asc(visits.number))), depositMode: e.depositMode, depositKind: e.depositKind, depositValue: e.depositValue, link: e.token ? `${WEB_URL}/estimate/${e.token}` : null,
     internal: { costCents: totals.costCents, profitCents: totals.profitCents, marginPercent: totals.marginPercent, hours: totals.hours, visitsRevenueCents: totals.visitsRevenueCents },
   };
@@ -473,6 +476,18 @@ const routes: FastifyPluginAsync = async (app) => {
     const e = await find(req.user.companyId, req.params.id);
     const r = await startFromEstimate(req.user.companyId, e.id, req.user.sub);
     return { ...(await estimateView(await find(req.user.companyId, e.id), { office: true })), started: r, startedText: startedText(r) };
+  });
+
+  /**
+   * An instant estimate from the website (the customer shaded their lawn): the office's check. What it shows, a copy of
+   * the shading to correct in Property Measure (Re-measure), and Verify (with their shading, or with the office's own
+   * measurement), which releases the work.
+   */
+  app.get<{ Params: { id: string } }>("/:id/measurement-check", async (req) => measurementCheck(req.user.companyId, req.params.id));
+  app.post<{ Params: { id: string } }>("/:id/remeasure", async (req) => remeasure(req.user.companyId, req.params.id, req.user.sub));
+  app.post<{ Params: { id: string } }>("/:id/verify", async (req) => {
+    const { use } = parse(z.object({ use: z.enum(["shading", "office"]) }), req.body ?? {});
+    return verifyMeasurement(req.user.companyId, req.params.id, req.user.sub, use);
   });
 
   /** The office records the customer's answer (taken by phone or in person). */

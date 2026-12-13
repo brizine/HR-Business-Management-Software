@@ -80,13 +80,15 @@ export async function instantLines(companyId: string, t: Template, sizes: LawnSi
   const rate = taxRateFor({ settings: await billingSettings(companyId), customer: null, property: null });
   const svc = (id: string | null) => services.find((s) => s.id === id);
   type Extra = { visits: number; optional: boolean; selected: boolean; recommended: boolean; packageId: string | null; packageRoundId: string | null };
-  const line = (l: { serviceTypeId: string | null; description: string; quantity: number; unitPriceCents: number | null; budgetedHours: number | null; lawnArea: string }, extra: Extra): LineRow => {
+  const line = (l: { serviceTypeId: string | null; description: string; quantity: number; unitPriceCents: number | null; budgetedHours: number | null; lawnArea: string }, extra: Extra & { sized?: boolean }): LineRow => {
     const s = svc(l.serviceTypeId);
     const row = {
       serviceTypeId: l.serviceTypeId, propertyId: null, description: l.description, quantity: l.quantity, unitPriceCents: l.unitPriceCents ?? 0, visits: extra.visits,
       taxRate: lineTaxRate(s?.taxable, rate), incomeAccountCode: s?.incomeAccountCode ?? "4000", lawnArea: l.lawnArea as never, lawnAreaSqFt: null, treatedArea: asTreatedArea(s?.treatedArea),
       costCents: null, costAuto: !!l.serviceTypeId, budgetedHours: l.budgetedHours, optional: extra.optional, selected: extra.optional ? extra.selected : true, recommended: extra.recommended,
       packageId: extra.packageId, packageRoundId: extra.packageRoundId,
+      // Priced from the shaded lawn (not a round's or a template line's own price, nor a flat price): the "Online price list".
+      onlinePriced: !!extra.sized && !!s && s.pricing !== "flat",
     };
     return { ...row, amountCents: estimateLineAmount(row) };
   };
@@ -103,7 +105,7 @@ export async function instantLines(companyId: string, t: Template, sizes: LawnSi
     if (!main || !main.active || !tr.length) throw new InstantRefusal("The instant estimate's program isn't set up", "not_ready");
     priced(tr).forEach((l, i) => {
       if (l.unitPriceCents == null) missing.push(l.description);
-      out.push(line(l, { visits: 1, optional: false, selected: true, recommended: false, packageId: main.id, packageRoundId: tr[i].id }));
+      out.push(line(l, { visits: 1, optional: false, selected: true, recommended: false, packageId: main.id, packageRoundId: tr[i].id, sized: tr[i].unitPriceCents == null }));
     });
     program = main.name;
   }
@@ -118,7 +120,7 @@ export async function instantLines(companyId: string, t: Template, sizes: LawnSi
         if (tl.optional) { leftOff.push(p.name); continue; }
         missing.push(p.name);
       }
-      ls.forEach((l, i) => out.push(line(l, { visits: 1, optional: tl.optional, selected: tl.selected, recommended: tl.recommended, packageId: p.id, packageRoundId: rs[i].id })));
+      ls.forEach((l, i) => out.push(line(l, { visits: 1, optional: tl.optional, selected: tl.selected, recommended: tl.recommended, packageId: p.id, packageRoundId: rs[i].id, sized: rs[i].unitPriceCents == null })));
       continue;
     }
     const [l] = priced([{ serviceTypeId: tl.serviceTypeId ?? null, description: tl.description, quantity: tl.quantity, unitPriceCents: tl.unitPriceCents ?? null }]);
@@ -126,7 +128,7 @@ export async function instantLines(companyId: string, t: Template, sizes: LawnSi
       if (tl.optional) { leftOff.push(tl.description); continue; }
       missing.push(tl.description);
     }
-    out.push(line(l, { visits: tl.visits, optional: tl.optional, selected: tl.selected, recommended: tl.recommended, packageId: null, packageRoundId: null }));
+    out.push(line(l, { visits: tl.visits, optional: tl.optional, selected: tl.selected, recommended: tl.recommended, packageId: null, packageRoundId: null, sized: tl.unitPriceCents == null }));
   }
   return { lines: out, missing, leftOff, program };
 }
@@ -204,6 +206,7 @@ export async function startInstant(c: Company, body: InstantStartInput, delivery
         await tx.delete(estimateLines).where(eq(estimateLines.estimateId, e.id));
         const saved = await tx.insert(estimateLines).values(lines.map((l, i) => ({ ...l, estimateId: e.id, sortOrder: i }))).returning();
         await updateTotals(tx, e.id, saved, {}, null);
+        await tx.update(estimates).set({ shadedSqFt: sizes.lawnSqFt }).where(eq(estimates.id, e.id));
         if (again.noteId) await tx.update(customerNotes).set({ body: instantNote(again, sizes.lawnSqFt, program) }).where(eq(customerNotes.id, again.noteId));
       });
       return { token: e.token, link: `${WEB_URL}/estimate/${e.token}`, again: true };
@@ -244,7 +247,7 @@ export async function startInstant(c: Company, body: InstantStartInput, delivery
       companyId: c.id, number: await nextEstimateNumber(tx, c.id), customerId: cust.id, propertyId: prop.id, title: t.title ?? program ?? "Your lawn care estimate",
       status: "sent", issueDate: today, validUntil: t.validDays ? addDays(today, t.validDays) : null, terms: t.terms, customerNotes: t.customerNotes,
       depositMode: t.depositMode, depositKind: t.depositKind, depositValue: t.depositValue, layoutId: t.layoutId, textLayoutId: t.textLayoutId,
-      token, sentAt: new Date(), sentVia: ["link"], requestedAt: new Date(), customerMeasured: true,
+      token, sentAt: new Date(), sentVia: ["link"], requestedAt: new Date(), customerMeasured: true, shadedSqFt: sizes.lawnSqFt,
     }).returning();
     const saved = await tx.insert(estimateLines).values(lines.map((l, i) => ({ ...l, estimateId: e.id, sortOrder: i }))).returning();
     await updateTotals(tx, e.id, saved, {}, null);

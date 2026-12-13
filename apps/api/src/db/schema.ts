@@ -1953,6 +1953,11 @@ export const estimates = pgTable(
     customerMeasured: boolean("customer_measured").notNull().default(false),
     verifiedAt: timestamp("verified_at", { withTimezone: true }),
     verifiedById: uuid("verified_by_id").references(() => employees.id, { onDelete: "set null" }),
+    /** The lawn the customer shaded (square feet, after cut-outs), and the size the office checked it at. */
+    shadedSqFt: doublePrecision("shaded_sq_ft"),
+    verifiedSqFt: doublePrecision("verified_sq_ft"),
+    /** The office's own measurement of the lawn, started from the customer's shading (Re-measure). */
+    checkMeasurementId: uuid("check_measurement_id").references((): AnyPgColumn => measurements.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: createdAt(),
   },
@@ -1992,6 +1997,8 @@ export const estimateLines = pgTable(
     /** A package's round: always included (the customer can't untick it); accepted, it starts the package. */
     packageId: uuid("package_id").references((): AnyPgColumn => packages.id, { onDelete: "set null" }),
     packageRoundId: uuid("package_round_id").references((): AnyPgColumn => packageLines.id, { onDelete: "set null" }),
+    /** Priced from the lawn the customer shaded, with the service's customer-measured price (the "Online price list"). */
+    onlinePriced: boolean("online_priced").notNull().default(false),
     amountCents: integer("amount_cents").notNull().default(0),
     sortOrder: integer("sort_order").notNull().default(0),
   },

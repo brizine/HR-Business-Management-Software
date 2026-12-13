@@ -10,6 +10,7 @@ import { EstimateForm, EstimateStatus } from "@/components/estimates";
 import { TextToOther, otherNumber, type TextPicks } from "@/components/invoices";
 import { BoxTools } from "@/components/box-tools";
 import { CardLinkModal } from "@/components/card-link";
+import { MeasurementCheck } from "@/components/instant-check";
 
 /** One estimate: what it says, its status and the customer's answer, and the next steps (send, record an answer, make a work order or invoice). */
 export default function EstimateDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -72,12 +73,7 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
         </div>
       )}
       {/* The website's instant estimate: priced from the customer's own shading. Nothing goes on the waiting list until it's verified. */}
-      {e.customerMeasured && !e.verifiedAt && (
-        <div className="notice warn" role="status" data-measurement-unverified>
-          <span className="badge warn">Measurement not verified</span> The customer shaded their lawn themselves on the website&apos;s instant estimate, and it&apos;s priced from that.
-          {e.status === "accepted" ? " Its work goes on the waiting list once the office verifies the measurement (re-measure it, or look over their shading and sign it off)." : " All measurements are verified before any service is scheduled."}
-        </div>
-      )}
+      {e.customerMeasured && <MeasurementCheck e={e} onChange={(msg) => done(msg)} onEditPrices={() => { setPanel("edit"); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
       {cardLink && <CardLinkModal customerId={e.customer.id} customerName={e.customer.name} start="card" onClose={() => setCardLink(false)} onSent={(m) => { setCardLink(false); done(m); }} />}
       {panel === "send" && <SendEstimate e={e} onDone={(msg) => done(msg ?? "Sent.")} onClose={() => setPanel(null)} />}
       {panel === "answer" && <RecordAnswer e={e} onDone={(msg) => done(msg)} onClose={() => setPanel(null)} />}
@@ -118,8 +114,9 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
                   <tr className={l.included ? undefined : "muted"}>
                     <td style={l.packageId ? { paddingLeft: 18 } : undefined}>
                       {l.description}{l.timing && <span className="muted" data-round-timing>, {l.timing}</span>}
-                      {(l.optional || l.recommended || l.address) && (
+                      {(l.optional || l.recommended || l.address || l.onlinePriced) && (
                         <div style={{ fontSize: 12 }}>
+                          {l.onlinePriced && <span className="badge lb" style={{ marginRight: 4 }} title="Priced from the customer-measured price list (Price List → Customer-measured price), from the size they shaded" data-online-priced>Online price list</span>}
                           {l.recommended && <span className="badge ok" style={{ marginRight: 4 }}>Recommended</span>}
                           {l.optional && <span className="badge" style={{ marginRight: 4 }}>{l.included ? "Optional · in" : "Optional · not in"}</span>}
                           {l.address && <span className="muted">{l.address}</span>}

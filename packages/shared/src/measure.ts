@@ -278,3 +278,15 @@ export function pickOkMapsLayers(names: readonly string[]) {
     naip: best(/^ogi(?:_raster)?:NAIP_?(20\d\d)(?:_NC)?(?:_Statewide)?(?:_Composite)?$/i, (n) => (/statewide_composite$/i.test(n) ? 3 : rank(n))),
   };
 }
+
+/**
+ * How far the size the office checked is from the one the customer shaded, as the office check shows it: "+2,700
+ * sq ft (+44%)", "−300 sq ft (−5%)", or "no difference". The percent is of the customer's size.
+ */
+export function sizeDifference(shaded: number, checked: number) {
+  const diff = Math.round(checked) - Math.round(shaded);
+  const percent = shaded > 0 ? Math.round((diff / shaded) * 100) : null;
+  const sign = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "");
+  const words = diff === 0 ? "no difference" : `${sign(diff)}${Math.abs(diff).toLocaleString("en-US")} sq ft${percent == null || percent === 0 ? "" : ` (${sign(percent)}${Math.abs(percent)}%)`}`;
+  return { diff, percent, words };
+}
