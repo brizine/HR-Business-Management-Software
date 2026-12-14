@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { api, fmtDate } from "@/lib/api";
 import { money, type FieldPhone, type FieldProperty, type FieldVisit } from "@/lib/field";
 import { openMap } from "./my-work-orders";
+import { EstimateBox } from "./estimate-box";
 import { PaymentBox } from "./payment-box";
 import { Badge, Button, Card, Divider, ErrorText, Input, Row, Txt, useTheme } from "./ui";
 
@@ -53,12 +54,19 @@ function TextBox({ propertyId, phone, onDone }: { propertyId: string; phone: Fie
 /**
  * A property in the app's Customers tab: where it is and how to get in, the customer to call or text, its notes, what's
  * what's still to do and every visit before (with the chemicals put down). With Manager in "Customers in the app" (Permissions),
- * also the contacts and packages; with Admin, the account: balance, invoices and payments.
+ * also the contacts, packages and estimates (and a new estimate); with Admin, the account: balance, invoices and payments.
  */
-export function PropertyView({ data, onChanged }: { data: FieldProperty; /** Something changed here (a payment): load it again. */ onChanged?: () => void }) {
+export function PropertyView({ data, onChanged, startEstimate = false }: {
+  data: FieldProperty;
+  /** Something changed here (a payment, an estimate): load it again. */
+  onChanged?: () => void;
+  /** Open the New estimate box straight away (a lead just added). */
+  startEstimate?: boolean;
+}) {
   const t = useTheme();
   const [texting, setTexting] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
+  const [estimating, setEstimating] = useState(startEstimate);
   const { property: p, customer } = data;
   const access = [p.gateCode ? `Gate code: ${p.gateCode}` : null, p.pets ? `Pets: ${p.pets}` : null, p.accessNotes].filter(Boolean) as string[];
   return (
@@ -125,6 +133,21 @@ export function PropertyView({ data, onChanged }: { data: FieldProperty; /** Som
               {k.rounds.map((r, j) => <Txt key={j} muted>{r.name}: {STATUS_WORDS[r.status] ?? r.status}{r.date ? `, ${fmtDate(r.date)}` : ""}</Txt>)}
             </View>
           )) : <Txt muted>No packages.</Txt>}
+        </Card>
+      ) : null}
+
+      {data.estimates ? (
+        <Card title="Estimates">
+          {data.estimates.map((e) => (
+            <Row key={e.id}>
+              <Txt style={{ flex: 1 }}>#{e.number}{e.title ? ` · ${e.title}` : ""}<Txt muted> · {fmtDate(e.date)}</Txt></Txt>
+              <Txt muted>{money(e.totalCents)} · {e.status}</Txt>
+            </Row>
+          ))}
+          {!data.estimates.length && !estimating ? <Txt muted>No estimates yet.</Txt> : null}
+          {estimating
+            ? <EstimateBox propertyId={p.id} onDone={() => onChanged?.()} onClose={() => setEstimating(false)} />
+            : <Button title="📝 New estimate" onPress={() => setEstimating(true)} />}
         </Card>
       ) : null}
 

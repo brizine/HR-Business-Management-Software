@@ -39,7 +39,7 @@ export const PERMISSION_AREAS = [
     key: "fieldCustomers", label: "Customers in the app", max: "admin",
     levels: {
       employee: "Search properties; see a property's access notes, its visits (with chemicals and photos) and its notes; call or text the customer from it",
-      manager: "Also the customer's contacts and the property's packages",
+      manager: "Also the customer's contacts, the property's packages and estimates; add new leads, and make estimates (from a template, a package or services, front or back yard only) and send them by text or email",
       admin: "Also the customer's balance, invoices and payments, and take payments: cash, check, the card on file, or the pay link by text",
     },
   },

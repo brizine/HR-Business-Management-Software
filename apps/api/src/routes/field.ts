@@ -1,9 +1,9 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
-import { contactWays, customerName, formatAddress, formatPhone, hasRole, takePaymentSchema, toE164, treatedAreaLabel } from "@crewdesk/shared";
+import { ESTIMATE_STATUS_LABELS, contactWays, customerName, formatAddress, formatPhone, hasRole, takePaymentSchema, toE164, treatedAreaLabel } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
-import { crmTags, customerContacts, customers, employees, invoices, properties, propertyAssignments, propertyContacts, visitAssignees, visitLines, visitProducts, visits } from "../db/schema";
+import { crmTags, customerContacts, customers, employees, estimates, invoices, properties, propertyAssignments, propertyContacts, visitAssignees, visitLines, visitProducts, visits } from "../db/schema";
 import { authenticate, isManager, roleIn } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { propertyPhotos } from "../lib/fieldNotes";
@@ -129,7 +129,7 @@ const routes: FastifyPluginAsync = async (app) => {
           or(sql`exists (select 1 from visit_assignees va where va.visit_id = ${visits.id} and va.employee_id = ${me})`, inArray(visits.crewId, myCrewIds(companyId, me)))))
         .limit(40);
     } else {
-      if (q.length < 2) return { items: [] };
+      if (q.length < 2) return { items: [], canAddLeads: fieldLevel(req) !== "employee" };
       const like = `%${q.replace(/[%_\\]/g, "")}%`;
       const d = digits(q);
       const person = sql`exists (select 1 from property_assignments pa join customers c on c.id = pa.customer_id where pa.property_id = ${properties.id} and pa.end_date is null and (
@@ -147,7 +147,8 @@ const routes: FastifyPluginAsync = async (app) => {
       return { propertyId: r.propertyId, address: formatAddress(r), customerId: c?.id ?? null, customerName: c ? customerName(c) : "No customer", inactive: r.status === "cancelled", ...(why ? { why } : {}) };
     });
     if (q) items.sort((a, b) => Number(a.inactive) - Number(b.inactive) || a.customerName.localeCompare(b.customerName));
-    return { items };
+    // Manager in Customers in the app adds leads and makes estimates.
+    return { items, canAddLeads: fieldLevel(req) !== "employee" };
   });
 
   /** One property, shaped by how much this person sees (`level` says which). */
@@ -197,6 +198,9 @@ const routes: FastifyPluginAsync = async (app) => {
         name: e.packageName, status: e.status,
         rounds: e.rounds.filter((r) => r.included).map((r) => ({ name: r.name, status: r.visit?.status ?? "waiting", date: r.visit?.date ?? r.startDate ?? null })),
       }));
+      // Its estimates, newest first (Manager can make and send them in the app).
+      const es = await db.select().from(estimates).where(and(eq(estimates.companyId, companyId), eq(estimates.propertyId, p.id))).orderBy(desc(estimates.createdAt)).limit(5);
+      out.estimates = es.map((e) => ({ id: e.id, number: e.number, title: e.title, status: ESTIMATE_STATUS_LABELS[e.status as keyof typeof ESTIMATE_STATUS_LABELS] ?? e.status, totalCents: e.totalCents, date: e.issueDate }));
     }
     if (level === "admin") {
       const s = await accountSummary(companyId, { propertyId: p.id });

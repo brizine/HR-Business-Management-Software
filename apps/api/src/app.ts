@@ -11,6 +11,7 @@ import { SESSION_COOKIE } from "./lib/auth";
 import authRoutes from "./routes/auth";
 import appLockRoutes from "./routes/appLock";
 import fieldRoutes, { fieldPaymentRoutes } from "./routes/field";
+import fieldSalesRoutes from "./routes/fieldSales";
 import employeeRoutes from "./routes/employees";
 import documentRoutes, { documentViewRoutes } from "./routes/documents";
 import timeRoutes from "./routes/time";
@@ -184,6 +185,7 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(appLockRoutes, { prefix: "/app-lock" });
   await app.register(fieldRoutes, { prefix: "/field" });
   await app.register(fieldPaymentRoutes, { prefix: "/field" });
+  await app.register(fieldSalesRoutes, { prefix: "/field" });
   await app.register(employeeRoutes, { prefix: "/employees" });
   await app.register(documentRoutes, { prefix: "/documents" });
   await app.register(documentViewRoutes, { prefix: "/documents/view" });
