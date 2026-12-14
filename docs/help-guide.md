@@ -2090,7 +2090,8 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** in the E
   discount goes onto the invoice as a dollar amount.
 - **Send:** tick **Text**, **Email**, **Paper (mail)** or any of them together. **Text** is the default: it starts ticked whenever the customer can get
   a text (a mobile number, texting connected, no STOP). **Email** starts ticked when a text can't go, or when the
-  customer is set to get both. You can type another mobile number or email address. The email has the PDF and a link. The text has
+  customer is set to get both. The three sit side by side, with the **Mobile** and **Email address** boxes lined up under
+  them: leave one blank to use the number or address on file, or type another. The email has the PDF and a link. The text has
   the link and each service's **price per application** (for example "Fertilizer & weed control $65.00 per
   application (7 applications); Grub control $85.00 (optional)"), not the package total. A customer with no email can
   be sent it by text alone. Texting needs Talkroute connected (Settings → Integrations); a customer who replied STOP
