@@ -417,6 +417,12 @@ export function AttendanceRulesForm() {
         </div>
         <label className="check"><input type="checkbox" checked={r.alertsEnabled} onChange={(e) => set({ alertsEnabled: e.target.checked })} /> Alert managers (and the employee) when someone hasn&apos;t clocked in by then</label>
 
+        <h2 style={{ margin: "8px 0 0" }}>Lunch and Breaks</h2>
+        <div className="formgrid">
+          {num("lunchMinutes", "Usual lunch (minutes, unpaid)", "Out to lunch clocks out; coming back clocks in. The clock turns red past this. 0 means no limit shown.", { max: 240 })}
+          {num("breakMinutes", "Usual break (minutes, paid)", "A paid break stays on the clock; it's kept on the timesheet. The clock turns red past this. 0 means no limit shown.", { max: 120 })}
+        </div>
+
         <h2 style={{ margin: "8px 0 0" }}>Clocking In Early</h2>
         <div className="formgrid">
           {num("earlyClockInMinutes", "Clock-in early buffer (minutes)", "Clocking in up to this many minutes before a shift is fine. Earlier counts as clocking in early. 0 means no limit.", { max: 240 })}

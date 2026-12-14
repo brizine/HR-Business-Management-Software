@@ -1,10 +1,10 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, or } from "drizzle-orm";
-import { clockInSchema, hasRole, locationPingsSchema, periodContaining, type PayFrequency, effectivePto, entryHours, formatDistance, locationPolicySchema, summarizeHours, timeEntryEditSchema, yearsOfService } from "@crewdesk/shared";
+import { LUNCH_LIMIT_HOURS, clockInSchema, clockOutSchema, clockState, hasRole, locationPingsSchema, periodContaining, type PayFrequency, effectivePto, entryHours, formatDistance, locationPolicySchema, summarizeHours, timeEntryEditSchema, yearsOfService } from "@crewdesk/shared";
 import { z } from "zod";
 import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
-import { companies, employees, jobSites, locationPings, ptoLedger, ptoPolicies, shifts, timeEntries } from "../db/schema";
+import { companies, employees, jobSites, locationPings, ptoLedger, ptoPolicies, shifts, timeBreaks, timeEntries } from "../db/schema";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { activeSites, checkPunch, locationPolicies, type PunchCheck } from "../lib/geofence";
@@ -34,11 +34,32 @@ const routes: FastifyPluginAsync = async (app) => {
     return row;
   }
 
-  /** Current punch plus the company's location rules, so the app knows whether to insist on location. */
-  app.get("/status", async (req) => ({
-    openEntry: (await openEntry(req.user.sub)) ?? null,
-    locationPolicy: await locationPolicies(req.user.companyId),
-  }));
+  /** Someone's latest punches (enough to join a working day across lunches) and their open paid break. */
+  async function recentPunches(employeeId: string) {
+    const punches = await db.select().from(timeEntries).where(eq(timeEntries.employeeId, employeeId)).orderBy(desc(timeEntries.clockIn)).limit(8);
+    const open = punches.find((p) => !p.clockOut);
+    const [openBreak] = open
+      ? await db.select().from(timeBreaks).where(and(eq(timeBreaks.timeEntryId, open.id), isNull(timeBreaks.endedAt))).limit(1)
+      : [];
+    return { punches, open: open ?? null, openBreak: openBreak ?? null, state: clockState(punches, openBreak ?? null) };
+  }
+
+  /**
+   * Current punch plus the company's location rules, so the app knows whether to insist on location. `state` says
+   * whether they're clocked in, on a paid break, out at lunch or clocked out, since when, and their hours today;
+   * `usual` is the usual lunch and break length in minutes.
+   */
+  app.get("/status", async (req) => {
+    const { open, openBreak, state } = await recentPunches(req.user.sub);
+    const rules = await attendanceRulesFor(req.user.companyId);
+    return {
+      openEntry: open,
+      openBreak,
+      state,
+      usual: { lunchMinutes: rules.lunchMinutes, breakMinutes: rules.breakMinutes },
+      locationPolicy: await locationPolicies(req.user.companyId),
+    };
+  });
 
   /**
    * The company's current pay period (for "This pay period" in the phone app), with its start and
@@ -104,7 +125,9 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post("/clock-in", async (req) => {
     const body = parse(clockInSchema, req.body ?? {});
     if (await openEntry(req.user.sub)) throw new HttpError(409, "Already clocked in");
-    await assertNotTooEarly(req.user.companyId, req.user.sub);
+    // Back from lunch: the shift has started already, so the early clock-in rule doesn't apply.
+    const back = (await recentPunches(req.user.sub)).state.kind === "lunch";
+    if (!back) await assertNotTooEarly(req.user.companyId, req.user.sub);
     const check = await checkPunch(req.user.companyId, (await locationPolicies(req.user.companyId)).clockIn, body, "in");
     const [row] = await db
       .insert(timeEntries)
@@ -125,15 +148,28 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ...row, siteName: check.siteName };
   });
 
+  /**
+   * Clocking out, or out to lunch (`lunch: true`: unpaid, and clocking in again is the return from it). An open paid
+   * break ends with it. Clocking out while out at lunch ends the day there: the lunch punch becomes the day's last.
+   */
   app.post("/clock-out", async (req) => {
-    const body = parse(clockInSchema, req.body ?? {});
-    const open = await openEntry(req.user.sub);
-    if (!open) throw new HttpError(409, "Not clocked in");
+    const body = parse(clockOutSchema, req.body ?? {});
+    const now = new Date();
+    const recent = await recentPunches(req.user.sub);
+    const open = recent.open;
+    if (!open && recent.state.kind === "lunch" && !body.lunch) {
+      const last = recent.punches[0];
+      const [row] = await db.update(timeEntries).set({ clockOutReason: null }).where(eq(timeEntries.id, last.id)).returning();
+      return { ...row, siteName: null, endedAtLunch: true };
+    }
+    if (!open) throw new HttpError(409, recent.state.kind === "lunch" ? "Already out at lunch" : "Not clocked in");
     const check = await checkPunch(req.user.companyId, (await locationPolicies(req.user.companyId)).clockOut, body, "out");
+    if (recent.openBreak) await db.update(timeBreaks).set({ endedAt: now }).where(eq(timeBreaks.id, recent.openBreak.id));
     const [row] = await db
       .update(timeEntries)
       .set({
-        clockOut: new Date(),
+        clockOutReason: body.lunch ? "lunch" : null,
+        clockOut: now,
         clockOutLat: body.lat,
         clockOutLng: body.lng,
         clockOutAccuracy: body.accuracy,
@@ -147,6 +183,22 @@ const routes: FastifyPluginAsync = async (app) => {
     await accruePto(req.user.companyId, req.user.sub, entryHours(row));
     await reportOffSite(req, "out", check);
     return { ...row, siteName: check.siteName };
+  });
+
+  /** A paid break: kept for the record, it doesn't change the hours. Only while clocked in, one at a time. */
+  app.post("/break/start", async (req) => {
+    const { open, openBreak } = await recentPunches(req.user.sub);
+    if (!open) throw new HttpError(409, "Clock in first");
+    if (openBreak) throw new HttpError(409, "Already on a break");
+    const [row] = await db.insert(timeBreaks).values({ companyId: req.user.companyId, employeeId: req.user.sub, timeEntryId: open.id, startedAt: new Date() }).returning();
+    return row;
+  });
+
+  app.post("/break/end", async (req) => {
+    const { openBreak } = await recentPunches(req.user.sub);
+    if (!openBreak) throw new HttpError(409, "Not on a break");
+    const [row] = await db.update(timeBreaks).set({ endedAt: new Date() }).where(eq(timeBreaks.id, openBreak.id)).returning();
+    return row;
   });
 
   /**
@@ -247,8 +299,19 @@ const routes: FastifyPluginAsync = async (app) => {
       .where(and(...filters))
       .orderBy(desc(timeEntries.clockIn))
       .limit(500);
-    return withSiteNames(req.user.companyId, rows);
+    return withBreaks(await withSiteNames(req.user.companyId, rows));
   });
+
+  /** Adds each punch's paid breaks and how many minutes they came to. */
+  async function withBreaks<T extends { id: string }>(rows: T[]) {
+    const breaks = rows.length ? await db.select().from(timeBreaks).where(inArray(timeBreaks.timeEntryId, rows.map((r) => r.id))).orderBy(asc(timeBreaks.startedAt)) : [];
+    const now = Date.now();
+    return rows.map((r) => {
+      const mine = breaks.filter((b) => b.timeEntryId === r.id);
+      const minutes = Math.round(mine.reduce((m, b) => m + ((b.endedAt?.getTime() ?? now) - b.startedAt.getTime()) / 60_000, 0));
+      return { ...r, breaks: mine.map((b) => ({ id: b.id, startedAt: b.startedAt, endedAt: b.endedAt })), breakMinutes: minutes };
+    });
+  }
 
   /** Adds the job site names for each punch. */
   async function withSiteNames<T extends { clockInSiteId: string | null; clockOutSiteId: string | null }>(companyId: string, rows: T[]) {
@@ -345,9 +408,12 @@ const routes: FastifyPluginAsync = async (app) => {
     return { approved: rows.length };
   });
 
-  /** Who is on the clock right now. */
+  /**
+   * Who is on the clock right now, each with `state` "in" or "break" (`since`: when the break began). People out at
+   * lunch follow with state "lunch" (`since`: when they went).
+   */
   app.get("/who-is-in", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    return db
+    const working = await db
       .select({
         entryId: timeEntries.id,
         employeeId: employees.id,
@@ -364,6 +430,29 @@ const routes: FastifyPluginAsync = async (app) => {
       .innerJoin(employees, eq(employees.id, timeEntries.employeeId))
       .leftJoin(jobSites, eq(jobSites.id, timeEntries.clockInSiteId))
       .where(and(eq(timeEntries.companyId, req.user.companyId), isNull(timeEntries.clockOut)));
+    const breaks = working.length
+      ? await db.select().from(timeBreaks).where(and(inArray(timeBreaks.timeEntryId, working.map((w) => w.entryId)), isNull(timeBreaks.endedAt)))
+      : [];
+    const inNow = working.map((w) => {
+      const b = breaks.find((x) => x.timeEntryId === w.entryId);
+      return { ...w, state: b ? "break" : "in", since: b ? b.startedAt : w.clockIn };
+    });
+    // Out at lunch: their latest punch ended for lunch a short while ago, and they're not back yet.
+    const since = new Date(Date.now() - LUNCH_LIMIT_HOURS * 3_600_000);
+    const lunchRows = await db
+      .select({ entryId: timeEntries.id, employeeId: employees.id, firstName: employees.firstName, lastName: employees.lastName, clockIn: timeEntries.clockIn, clockOut: timeEntries.clockOut })
+      .from(timeEntries)
+      .innerJoin(employees, eq(employees.id, timeEntries.employeeId))
+      .where(and(eq(timeEntries.companyId, req.user.companyId), eq(timeEntries.clockOutReason, "lunch"), gte(timeEntries.clockOut, since)));
+    // Only when that lunch punch is their latest: a later punch means they came back (or worked again since).
+    const later = lunchRows.length
+      ? await db.select({ employeeId: timeEntries.employeeId, clockIn: timeEntries.clockIn }).from(timeEntries)
+        .where(and(inArray(timeEntries.employeeId, [...new Set(lunchRows.map((l) => l.employeeId))]), gte(timeEntries.clockIn, since)))
+      : [];
+    const atLunch = lunchRows
+      .filter((l) => !later.some((p) => p.employeeId === l.employeeId && p.clockIn > l.clockIn))
+      .map((l) => ({ entryId: l.entryId, employeeId: l.employeeId, firstName: l.firstName, lastName: l.lastName, clockIn: l.clockIn, lat: null, lng: null, site: null, flag: null, distance: null, state: "lunch", since: l.clockOut }));
+    return [...inNow, ...atLunch];
   });
 };
 

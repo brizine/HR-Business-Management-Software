@@ -292,11 +292,28 @@ export const timeEntries = pgTable(
     clockInFlag: text("clock_in_flag"),
     clockOutFlag: text("clock_out_flag"),
     note: text("note"),
+    /** "lunch" when this punch ended for an unpaid lunch (the next punch is the return from lunch). */
+    clockOutReason: text("clock_out_reason"),
     approvedById: uuid("approved_by_id").references(() => employees.id, { onDelete: "set null" }),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [index("time_entries_employee_idx").on(t.employeeId, t.clockIn)],
+);
+
+/** Paid breaks taken while on the clock: kept for the record, they don't change the hours. */
+export const timeBreaks = pgTable(
+  "time_breaks",
+  {
+    id: id(),
+    companyId: companyId(),
+    employeeId: uuid("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    timeEntryId: uuid("time_entry_id").notNull().references(() => timeEntries.id, { onDelete: "cascade" }),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("time_breaks_entry_idx").on(t.timeEntryId)],
 );
 
 /** Where someone was while clocked in: the phone app records a point every few minutes. */

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { entryHours, formatTodoTime } from "@crewdesk/shared";
+import { formatTodoTime, hoursLabel } from "@crewdesk/shared";
 import { API_URL, api, fmtDateTime } from "@/lib/api";
 import { hrefFor } from "@/lib/links";
 import { useAuth } from "@/lib/auth";
@@ -11,7 +11,7 @@ import { Icon } from "@/components/icons";
 import { TextsButton } from "./texting";
 import { EmailButton, PhoneButton, WeatherButton } from "./topbar-extras";
 import { useHelp } from "./help-window";
-import { useClockPunch } from "@/components/clock-card";
+import { ClockActions, clockWords, useClockPunch } from "@/components/clock-card";
 import { TestBadge, backToRealCompany, openTestCompany } from "@/components/test-company";
 import { THEME_CHOICES, setTheme, useTheme } from "@/lib/theme";
 import { DoneBox, dayLabel, type Todo } from "@/components/todos";
@@ -139,31 +139,34 @@ export function TopBar(props: {
   );
 }
 
-/** Clocked out / Clocked in: clock in or out from any page, and see how long you've been on. */
+/**
+ * Clocked in / On lunch / On break / Clocked out: where you are on the clock and for how long. Click for the clock's
+ * buttons (lunch, break, clock out; end the break; back from lunch; clock in).
+ */
 function ClockButton() {
-  const { status, open, busy, error, setError, result, setResult, punch } = useClockPunch();
-  const [note, setNote] = useState(false);
+  const clock = useClockPunch();
+  const { status, state, usual, busy, error, setError, result, setResult } = clock;
+  const [shown, setShown] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => { setNote(false); setError(null); setResult(null); }, [setError, setResult]);
-  useDismiss(note, close, ref);
+  const close = useCallback(() => { setShown(false); setError(null); setResult(null); }, [setError, setResult]);
+  useDismiss(shown, close, ref);
   if (status.loading && !status.data) return null;
   if (status.error) return null;
-  const hours = open ? entryHours(open) : 0;
-  const elapsed = open ? `${Math.floor(hours)}h ${String(Math.round((hours % 1) * 60)).padStart(2, "0")}m` : "";
+  const words = clockWords(state, usual);
+  const on = state.kind !== "out";
   return (
     <div className="topbar-pop" ref={ref}>
-      <button type="button" className={`topbar-clock ${open ? "on" : ""}`} disabled={busy}
-        aria-label={open ? `Clocked in ${elapsed}. Clock out` : "Clocked out. Clock in"} title={open ? "Clocked in: click to clock out" : "Clocked out: click to clock in"}
-        onClick={async () => {
-          if (!confirm(open ? "Clock out now?" : "Clock in now?")) return;
-          setNote(true);
-          await punch(open ? "clock-out" : "clock-in");
-        }}>
-        <Icon name={open ? "clock" : "clockOff"} size={16} /><span className="topbar-clock-label">{open ? "Clocked in" : "Clocked out"}</span>{open && <span className="topbar-clock-time">{elapsed}</span>}
+      <button type="button" className={`topbar-clock ${on ? "on" : ""} ${state.kind === "lunch" || state.kind === "break" ? "paused" : ""} ${words.over ? "over" : ""}`} disabled={busy}
+        aria-haspopup="dialog" aria-expanded={shown} aria-label={`${words.label}${words.time ? ` ${words.time}` : ""}. Open the clock`} title="Your time clock"
+        onClick={() => (shown ? close() : setShown(true))}>
+        <Icon name={on ? "clock" : "clockOff"} size={16} /><span className="topbar-clock-label">{words.label}</span>{words.time && <span className="topbar-clock-time">{words.time}</span>}
       </button>
-      {note && (error || result) && (
-        <div className="topbar-popover" role="status">
-          {error ? <span className="error">{error}</span> : result}
+      {shown && (
+        <div className="topbar-popover clock-pop" role="dialog" aria-label="Your time clock">
+          <div><strong>{words.label}</strong>{state.kind !== "out" && state.kind !== "in" && <> for <span style={{ color: words.over ? "var(--warn)" : undefined }}>{words.time}</span>{words.usual ? <span className="muted"> (usual {words.usual} min)</span> : null}</>}</div>
+          {state.kind !== "out" && <div className="muted">Today: {hoursLabel(state.hoursToday)} worked</div>}
+          <ClockActions clock={clock} small />
+          {(error || result) && <div role="status">{error ? <span className="error">{error}</span> : result}</div>}
           <div><Link href="/time" onClick={close}>Open the Time Clock</Link></div>
         </div>
       )}

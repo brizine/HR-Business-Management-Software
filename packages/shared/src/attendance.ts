@@ -76,6 +76,9 @@ export const attendanceRulesSchema = z.object({
   earlyClockInPoints: z.number().min(0).max(10),
   /** Points drop off this many days after the day they were earned. */
   pointsExpireDays: z.number().int().min(7).max(730),
+  /** The usual unpaid lunch and paid break, in minutes: the clock shows when someone has gone past them (0 = don't). */
+  lunchMinutes: z.number().int().min(0).max(240),
+  breakMinutes: z.number().int().min(0).max(120),
   thresholds: z.array(attendanceThresholdSchema).max(10),
 });
 export type AttendanceRules = z.infer<typeof attendanceRulesSchema>;
@@ -99,6 +102,8 @@ export const DEFAULT_ATTENDANCE_RULES: AttendanceRules = {
   earlyClockInAction: "note",
   earlyClockInPoints: 0.5,
   pointsExpireDays: 90,
+  lunchMinutes: 30,
+  breakMinutes: 15,
   thresholds: [
     { points: 3, label: "Verbal warning" },
     { points: 5, label: "Written warning" },
@@ -128,7 +133,8 @@ export const attendanceDeleteDaySchema = z.object({
 });
 
 export interface ShiftLike { start: number; end: number }
-export interface PunchLike { clockIn: number; clockOut: number | null }
+/** `lunch`: the punch ended for an unpaid lunch (the next punch is the return from it). */
+export interface PunchLike { clockIn: number; clockOut: number | null; lunch?: boolean }
 
 export interface ShiftResult {
   start: number;
@@ -156,7 +162,8 @@ export function classifyShift(shift: ShiftLike, punches: PunchLike[], rules: Pic
   }
   const clockIn = mine[0].clockIn;
   const last = mine[mine.length - 1];
-  const clockOut = last.clockOut;
+  // Out at lunch and the shift isn't over: still working, not leaving early. If they never came back, they left at lunch.
+  const clockOut = last.lunch && now < shift.end ? null : last.clockOut;
   const minutesLate = Math.max(0, Math.round((clockIn - shift.start) / MIN));
   const minutesEarly = clockOut == null ? 0 : Math.max(0, Math.round((shift.end - clockOut) / MIN));
   const minutesEarlyIn = Math.max(0, Math.round((shift.start - clockIn) / MIN));

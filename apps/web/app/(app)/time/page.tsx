@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { entryHours, formatDistance } from "@crewdesk/shared";
+import { clockDuration, entryHours, formatDistance } from "@crewdesk/shared";
 import { api, fmtDateTime } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
@@ -22,6 +22,18 @@ function PunchPlace({ site, flag, distance, lat, lng }: { site: string | null; f
   if (flag) return <div><span className="badge warn">⚠ {distance != null ? `${formatDistance(distance)} from a job site` : "away from a job site"}</span> {map}</div>;
   if (site) return <div className="muted">📍 {site} {map && <>· {map}</>}</div>;
   return map ? <div className="muted">{map}</div> : null;
+}
+
+/** "Out to lunch" under a punch that ended for lunch. */
+function LunchTag({ e }: { e: { clockOutReason?: string | null } }) {
+  return e.clockOutReason === "lunch" ? <div><span className="badge">🍴 Out to lunch</span></div> : null;
+}
+
+/** A punch's paid breaks: how many and how long, with their times on hover. */
+function Breaks({ e }: { e: { breaks?: { startedAt: string; endedAt: string | null }[]; breakMinutes?: number } }) {
+  if (!e.breaks?.length) return <span className="muted">—</span>;
+  const times = e.breaks.map((b) => `${new Date(b.startedAt).toLocaleTimeString([], { timeStyle: "short" })}–${b.endedAt ? new Date(b.endedAt).toLocaleTimeString([], { timeStyle: "short" }) : "now"}`).join(", ");
+  return <span title={times}>{e.breaks.length} · {e.breakMinutes} min</span>;
 }
 
 function ManagerView() {
@@ -45,16 +57,22 @@ function ManagerView() {
   return (
     <>
       <div className="card">
-        <h2>On the Clock Now ({who.data?.length ?? 0})</h2>
-        {who.data?.length ? (
-          <div className="row">{who.data.map((w) => (
-            <span key={w.entryId} className="badge ok">
+        <h2>On the Clock Now ({who.data?.filter((w) => w.state !== "lunch").length ?? 0})</h2>
+        {who.data?.some((w) => w.state !== "lunch") ? (
+          <div className="row">{who.data.filter((w) => w.state !== "lunch").map((w) => (
+            <span key={w.entryId} className={`badge ${w.state === "break" ? "warn" : "ok"}`}>
               {w.firstName} {w.lastName} · since {new Date(w.clockIn).toLocaleTimeString([], { timeStyle: "short" })}
+              {w.state === "break" && ` · on a break ${clockDuration(w.since)}`}
               {w.site ? ` · ${w.site}` : w.flag ? ` · ⚠ ${formatDistance(w.distance)} from a job site` : ""}
               {" · "}<a href="#" onClick={(ev) => { ev.preventDefault(); showTrail({ employeeId: w.employeeId, name: `${w.firstName} ${w.lastName}` }); }}>trail</a>
             </span>
           ))}</div>
         ) : <Empty>No one is clocked in.</Empty>}
+        {who.data?.some((w) => w.state === "lunch") && (
+          <p className="muted" style={{ marginBottom: 0 }}>
+            Out at lunch: {who.data.filter((w) => w.state === "lunch").map((w) => `${w.firstName} ${w.lastName} (${clockDuration(w.since)})`).join(", ")}
+          </p>
+        )}
       </div>
       <div className="card">
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
@@ -94,9 +112,9 @@ function ManagerView() {
             }}>Approve all</button>
           </div>
           <table>
-            <thead><tr><th>In</th><th>Out</th><th>Hours</th><th>Status</th><th /></tr></thead>
+            <thead><tr><th>In</th><th>Out</th><th>Hours</th><th>Paid breaks</th><th>Status</th><th /></tr></thead>
             <tbody>{entries.data.map((e) => editing === e.id ? (
-              <tr key={e.id}><td colSpan={5}>
+              <tr key={e.id}><td colSpan={6}>
                 <form className="row" onSubmit={(ev) => {
                   ev.preventDefault();
                   const f = new FormData(ev.currentTarget);
@@ -117,8 +135,9 @@ function ManagerView() {
             ) : (
               <tr key={e.id}>
                 <td>{fmtDateTime(e.clockIn)}<PunchPlace site={e.clockInSite} flag={e.clockInFlag} distance={e.clockInDistance} lat={e.clockInLat} lng={e.clockInLng} /></td>
-                <td>{e.clockOut ? fmtDateTime(e.clockOut) : <Badge value="active" />}{e.clockOut && <PunchPlace site={e.clockOutSite} flag={e.clockOutFlag} distance={e.clockOutDistance} lat={e.clockOutLat} lng={e.clockOutLng} />}</td>
+                <td>{e.clockOut ? fmtDateTime(e.clockOut) : <Badge value="active" />}{e.clockOut && <PunchPlace site={e.clockOutSite} flag={e.clockOutFlag} distance={e.clockOutDistance} lat={e.clockOutLat} lng={e.clockOutLng} />}<LunchTag e={e} /></td>
                 <td>{entryHours(e).toFixed(2)}</td>
+                <td><Breaks e={e} /></td>
                 <td>{e.approvedAt ? <Badge value="approved" /> : <Badge value="pending" />}</td>
                 <td className="row" style={{ gap: 4 }}>
                   <button className="btn sm" onClick={() => setEditing(e.id)}>Edit</button>
@@ -147,12 +166,13 @@ function MyEntries() {
       <h2>My Recent Time</h2>
       {data?.length ? (
         <table>
-          <thead><tr><th>In</th><th>Out</th><th>Hours</th><th>Status</th></tr></thead>
+          <thead><tr><th>In</th><th>Out</th><th>Hours</th><th>Paid breaks</th><th>Status</th></tr></thead>
           <tbody>{data.map((e) => (
             <tr key={e.id}>
               <td>{fmtDateTime(e.clockIn)}</td>
-              <td>{e.clockOut ? fmtDateTime(e.clockOut) : "—"}</td>
+              <td>{e.clockOut ? fmtDateTime(e.clockOut) : "—"}<LunchTag e={e} /></td>
               <td>{entryHours(e).toFixed(2)}</td>
+              <td><Breaks e={e} /></td>
               <td>{e.approvedAt ? <Badge value="approved" /> : <Badge value="pending" />}</td>
             </tr>
           ))}</tbody>

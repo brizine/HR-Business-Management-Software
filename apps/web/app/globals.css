@@ -1029,6 +1029,10 @@ kbd { font: 11px ui-monospace, monospace; padding: 1px 6px; border-radius: 4px; 
 .topbar-clock:hover { background: rgba(255,255,255,.08); }
 .topbar-clock.on { border-color: #22c55e; background: rgba(34,197,94,.18); }
 .topbar-clock-time { font-variant-numeric: tabular-nums; opacity: .85; }
+/* Out at lunch or on a paid break: amber; past the usual length: red. */
+.topbar-clock.on.paused { border-color: #f59e0b; background: rgba(245,158,11,.18); }
+.topbar-clock.on.over { border-color: #ef4444; background: rgba(239,68,68,.2); }
+.clock-pop { min-width: 300px; display: grid; gap: 8px; }
 .topbar-new { display: inline-flex; align-items: center; gap: 4px; height: 34px; }
 .topbar-avatar { width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgba(255,255,255,.16); color: #fff; font: inherit; font-weight: 700; font-size: 13px; cursor: pointer; }
 .topbar-avatar:hover { background: rgba(255,255,255,.24); }

@@ -35,9 +35,10 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   left menu); your company's **logo**, or its name until a logo is added in **Settings → Company Info** (click
   it for the home page); the **Operations | Team** switch; the **weather** icon; **Search** in
   the middle (click it or press **Ctrl+K**, **⌘K** on a Mac); the **phone**, **Text** and **email** icons;
-  **Clocked out** / **Clocked in** (click to clock
-  in or out after a quick "are you sure?"; it shows how long you've been on and follows your company's location
-  rules like the Time Clock page); **To-dos**; the **Notifications** bell; **+ New** (start anything new: under
+  **Clocked out** / **Clocked in** / **On lunch** / **On break** (it shows your hours today, or how long
+  lunch or the break has run: amber on lunch or a break, red once past the usual length; click it for the clock's
+  buttons: **Clock in**; **Lunch**, **Break** or **Clock out**; **End break**; **Back from lunch** or **Done for
+  the day**; it follows your company's location rules like the Time Clock page); **To-dos**; the **Notifications** bell; **+ New** (start anything new: under
   **Customer** it has **Customer**, **Lead** and **Property**, each opening its form); and your initials.
 - **Weather** (left of Search, for everyone): the icon shows this hour's weather and temperature at your business
   address. Click it for the **National Weather Service's forecast**: any warnings or advisories in effect (red or
@@ -5145,6 +5146,17 @@ The **Shifts** page (Team side of the menu) is the work schedule.
 ## Time Clock
 
 - Clock in and out on the website, the employee page's Clock in box, or the phone app (with GPS).
+- **Lunch (unpaid):** **Lunch** clocks you out to lunch and **Back from lunch** clocks you in again, so lunch
+  isn't paid. The punch shows **Out to lunch** on the timesheet, and the early clock-in rule doesn't stop
+  you coming back. While you're out, **Done for the day** ends your day at the time you went to lunch. After 4
+  hours out, the clock treats you as clocked out. Lunch during a shift doesn't count as leaving early on
+  Attendance; if you never come back before the shift ends, it does.
+- **Paid breaks:** **Break** and **End break** keep you on the clock (breaks are paid); they're recorded
+  on the punch (**Paid breaks** on the entries list: how many and how long, with the times on hover).
+  Clocking out or going to lunch ends a break.
+- **Usual lengths** (Attendance → Rules & settings → Lunch and Breaks): usually 30 minutes for lunch and 15
+  for a break. The clock turns red past them; 0 shows no limit. Managers see who's on a break (amber) in **On
+  the Clock Now**, and who's out at lunch under it.
 - Owners and admins see who's on the clock now and weekly timesheets with overtime, can fix, add or delete
   punches, and approve time. Under **Timesheets**, **Entries** lists someone's punches for the week: **Edit**
   changes the times (with a reason) and **Delete** removes one made by mistake (its hours come off the
@@ -5188,7 +5200,7 @@ The **Shifts** page (Team side of the menu) is the work schedule.
 - **Report:** everyone's totals for a date range (on time, late, left early, no-shows, sick,
   excused, early clock-ins, on-time rate, points), with filters.
 - **Rules & settings** (owners/admins change them): late buffer, leaving-early buffer, no-show
-  time and alerts; clock-in early buffer (just note it, add points, or don't allow clocking in that
+  time and alerts; the usual lunch and break length; clock-in early buffer (just note it, add points, or don't allow clocking in that
   early); attendance points for late, left early, no-show and sick; bigger points for very late or
   leaving very early; whether late and left early on the same day both count; how long points last;
   and point levels (for example 3 = verbal warning) that alert the owners and admins (anyone with admin in

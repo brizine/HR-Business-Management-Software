@@ -129,15 +129,18 @@ export const employeeSchema = z.object({
 });
 export type EmployeeInput = z.infer<typeof employeeSchema>;
 
-export const clockInSchema = z
-  .object({
-    lat: z.number().min(-90).max(90).optional(),
-    lng: z.number().min(-180).max(180).optional(),
-    /** The phone's reported accuracy radius in meters. */
-    accuracy: z.number().min(0).max(100_000).optional(),
-    note: z.string().optional(),
-  })
-  .refine((b) => (b.lat === undefined) === (b.lng === undefined), { message: "Send both latitude and longitude", path: ["lat"] });
+const punchFields = z.object({
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+  /** The phone's reported accuracy radius in meters. */
+  accuracy: z.number().min(0).max(100_000).optional(),
+  note: z.string().optional(),
+});
+const bothOrNeither = (b: { lat?: number; lng?: number }) => (b.lat === undefined) === (b.lng === undefined);
+export const clockInSchema = punchFields.refine(bothOrNeither, { message: "Send both latitude and longitude", path: ["lat"] });
+/** Clocking out; `lunch` clocks out for an unpaid lunch, so clocking back in is the return from lunch. */
+export const clockOutSchema = punchFields.extend({ lunch: z.boolean().optional() })
+  .refine(bothOrNeither, { message: "Send both latitude and longitude", path: ["lat"] });
 
 export const timeEntryEditSchema = z.object({
   clockIn: z.string().datetime(),
