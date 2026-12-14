@@ -1,0 +1,100 @@
+name: Store build
+
+# The "Store build" button: GitHub → Actions → Store build → Run workflow. It builds the phone app on Expo's servers
+# for the App Store and/or Google Play from the branch you name (store-1.2.0 for version 1.2.0) and, if ticked, sends
+# it on when the build is done: iPhone/iPad to App Store Connect (TestFlight), Android to Google Play's closed test as
+# a draft. Nothing reaches the crew until it's released in App Store Connect or Play Console.
+# Steps and what to do next: docs/phone-app-updates.md ("Store build button").
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Which app to build
+        type: choice
+        options:
+          - iPhone and iPad
+          - Android
+          - Both
+        default: iPhone and iPad
+      branch:
+        description: Build from this branch
+        type: string
+        default: store-1.2.0
+      submit:
+        description: Send it to the store when it's built (not released to the crew)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One at a time, so two clicks don't start two builds of the same thing.
+concurrency:
+  group: store-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check the app's version matches its native parts
+        run: node scripts/app-native.mjs
+      - name: Start the build on Expo
+        working-directory: apps/mobile
+        env:
+          # The secret goes only to this step, after the packages are installed.
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          PLATFORM: ${{ inputs.platform == 'Both' && 'all' || inputs.platform == 'Android' && 'android' || 'ios' }}
+          SUBMIT: ${{ inputs.submit && 'yes' || '' }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::The EXPO_TOKEN secret isn't set (see docs/phone-app-updates.md, 'Switching it on')."
+            exit 1
+          fi
+          export VERSION=$(node -p "require('./app.json').expo.version")
+          ARGS=(build --platform "$PLATFORM" --profile production --non-interactive --no-wait --json)
+          [ -n "$SUBMIT" ] && ARGS+=(--auto-submit)
+          if ! npx --yes eas-cli@27.11.0 "${ARGS[@]}" > builds.json 2> eas.log; then
+            cat eas.log
+            {
+              echo "## The build didn't start"
+              echo
+              echo '```'
+              tail -n 25 eas.log
+              echo '```'
+              if grep -qi "keystore" eas.log; then
+                echo
+                echo "Android needs its signing key made once, from a computer signed in to Expo:"
+                echo '`cd apps/mobile` then `npx eas-cli credentials --platform android` → Keystore → Set up a new keystore.'
+                echo "Then run this button again."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          cat eas.log
+          node -e '
+            const builds = JSON.parse(require("fs").readFileSync("builds.json", "utf8"));
+            const name = (p) => (p === "IOS" ? "iPhone and iPad" : "Android");
+            const lines = [
+              `## Version ${process.env.VERSION} building from \`${process.env.BRANCH}\``,
+              "",
+              ...builds.map((b) => `- **${name(b.platform)}**: [follow the build on expo.dev](https://expo.dev/accounts/${b.project?.ownerAccount?.name ?? "brizines-team"}/projects/${b.project?.slug ?? "crewdesk"}/builds/${b.id})`),
+              "",
+              process.env.SUBMIT
+                ? "When each build finishes (about 20–40 minutes), Expo sends it on: iPhone/iPad to App Store Connect (TestFlight), Android to the closed test track as a draft. Then finish there as in docs/phone-app-updates.md."
+                : "Not sent to the stores: when it finishes, send it from a computer with `eas submit --latest`, or run this again with the box ticked.",
+            ];
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '

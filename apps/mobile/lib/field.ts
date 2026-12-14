@@ -1,5 +1,8 @@
 /** What the app's Customers tab gets from the server (GET /field/search and GET /field/properties/:id). */
 
+/** GET /field/search: `canAddLeads` with Manager in Customers in the app. */
+export interface FieldSearch { items: FieldSearchRow[]; canAddLeads?: boolean }
+
 export type FieldLevel = "employee" | "manager" | "admin";
 
 export interface FieldSearchRow {
@@ -62,6 +65,8 @@ export interface FieldProperty {
   /** Manager and up. */
   contacts?: { name: string; role: string | null; phones: string[]; email: string | null }[];
   packages?: { name: string; status: string; rounds: { name: string; status: string; date: string | null }[] }[];
+  /** Its estimates, newest first. */
+  estimates?: { id: string; number: number; title: string | null; status: string; totalCents: number; date: string }[];
   /** Admin and up. */
   account?: {
     balanceCents: number;

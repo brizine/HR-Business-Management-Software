@@ -5,10 +5,10 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { properties, propertyContacts, visitProducts, visits } from "../src/db/schema";
+import { customerConsents, customerNotes, customers, estimates, properties, propertyAssignments, propertyContacts, visitProducts, visits } from "../src/db/schema";
 import { pinCanReach } from "../src/lib/appLock";
 import { flushNotifications } from "../src/lib/notify";
 
@@ -117,6 +117,182 @@ describe("the app's Customers tab", () => {
     const r = await call("POST", `/field/properties/${ID.janeProp}/text`, "tech", { to: "(405) 555-0101", body: "I'm at your property now" });
     expect(r.status).toBe(409);
     expect(r.body.error).toMatch(/Texting isn't connected/);
+  });
+
+  it("takes a payment at the property (Admin): cash on the ticked invoices, the rest on the account; a check; refuses Basic", async () => {
+    const fert = (await call("POST", "/service-types", "owner", { name: "Grub control", pricing: "flat", priceCents: 4000, incomeAccountCode: "4000" })).body.id;
+    const invoice = async (cents: number) => {
+      const inv = (await call("POST", "/invoices", "owner", { customerId: ID.jane, propertyId: ID.janeProp, lines: [{ serviceTypeId: fert, description: "Service", quantity: 1, unitPriceCents: cents }] })).body.id;
+      expect((await call("POST", `/invoices/${inv}/send`, "owner", { via: ["paper"] })).status).toBe(200);
+      return inv as string;
+    };
+    const a = await invoice(4000), b = await invoice(2500);
+    // Basic (the tech) can't.
+    expect((await call("GET", `/field/properties/${ID.janeProp}/pay`, "tech")).status).toBe(403);
+    expect((await call("POST", `/field/properties/${ID.janeProp}/pay`, "tech", { method: "cash", amountCents: 100, invoiceIds: [] })).status).toBe(403);
+    // The lead is Admin in Customers in the app (set above).
+    const ctx = (await call("GET", `/field/properties/${ID.janeProp}/pay`, "lead")).body;
+    expect(ctx.invoices.map((i: any) => i.id).sort()).toEqual([a, b].sort());
+    expect(ctx.dueHereCents).toBe(6500);
+    expect(ctx.textPayLink.ok).toBe(true);
+    // $70 cash on both: both paid, $5 left on the account.
+    const paid = await call("POST", `/field/properties/${ID.janeProp}/pay`, "lead", { method: "cash", amountCents: 7000, invoiceIds: [b, a] });
+    expect(paid.status, JSON.stringify(paid.body)).toBe(200);
+    expect(paid.body).toMatchObject({ status: "completed", onInvoicesCents: 6500, onAccountCents: 500 });
+    for (const id of [a, b]) expect((await call("GET", `/invoices/${id}`, "owner")).body.status).toBe("paid");
+    // A check on a new one, with its number; and a paid invoice can't be picked again.
+    const c = await invoice(3000);
+    expect((await call("POST", `/field/properties/${ID.janeProp}/pay`, "lead", { method: "check", amountCents: 1000, reference: "1042", invoiceIds: [a] })).status).toBe(400);
+    const chk = await call("POST", `/field/properties/${ID.janeProp}/pay`, "lead", { method: "check", amountCents: 1000, reference: "1042", invoiceIds: [c] });
+    expect(chk.body).toMatchObject({ onInvoicesCents: 1000, onAccountCents: 0 });
+    const after = (await call("GET", `/invoices/${c}`, "owner")).body;
+    expect(after.status).toBe("partial");
+    // Card on file needs Stripe set up (not here).
+    expect((await call("POST", `/field/properties/${ID.janeProp}/pay`, "lead", { method: "onfile", amountCents: 500, invoiceIds: [c] })).status).toBe(400);
+    // The pay link by text: refused here because texting isn't connected, for the right reason.
+    const link = await call("POST", `/field/properties/${ID.janeProp}/invoices/${c}/text`, "lead");
+    expect(JSON.stringify(link.body)).toMatch(/Texting isn't connected|not connected/i);
+  });
+
+  it("Manager adds a lead (offering anyone already on file first) and makes an estimate: priced from the lawn, front yard only, typed sizes", async () => {
+    // Basic (the tech) can't; the lead is Admin by now (above), which takes in Manager.
+    expect((await call("GET", "/field/search", "tech")).body.canAddLeads).toBe(false);
+    expect((await call("GET", "/field/search", "lead")).body.canAddLeads).toBe(true);
+    expect((await call("POST", "/field/leads", "tech", { firstName: "No", phone: "4055550111", street: "1 Main" })).status).toBe(403);
+    expect((await call("GET", `/field/properties/${ID.janeProp}/estimate`, "tech")).status).toBe(403);
+    expect((await call("POST", `/field/properties/${ID.janeProp}/estimate`, "tech", { serviceIds: [], preview: true })).status).toBe(403);
+
+    // Jane's street is already on file: she's offered, and nothing is added.
+    const [jp] = await db.select({ street: properties.street }).from(properties).where(eq(properties.id, ID.janeProp));
+    const same = await call("POST", "/field/leads", "lead", { firstName: "Someone", phone: "4055550188", street: `  ${jp.street.toUpperCase()} ` });
+    expect(same.status).toBe(200);
+    expect(same.body.matches).toEqual([expect.objectContaining({ propertyId: ID.janeProp, why: "Same street address" })]);
+    expect((await call("POST", "/field/leads", "lead", { firstName: "Lee", street: "12 Elm St" })).status).toBe(400);
+
+    const made = await call("POST", "/field/leads", "lead", { firstName: "Lee", lastName: "Lawn", phone: "(405) 555-0142", street: "12 Elm St", city: "Norman", zip: "73069", source: "Yard sign", textConsent: true, note: "Dog in the back" });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    ID.leeCust = made.body.customerId; ID.leeProp = made.body.propertyId;
+    const [lee] = await db.select().from(customers).where(eq(customers.id, ID.leeCust));
+    expect(lee).toMatchObject({ status: "lead", firstName: "Lee", lastName: "Lawn", source: "Yard sign", billingStreet: "12 Elm St" });
+    expect(lee.textServiceAt).not.toBeNull();
+    expect(lee.delivery).toEqual(["text"]);
+    const [consent] = await db.select().from(customerConsents).where(eq(customerConsents.customerId, ID.leeCust));
+    expect(consent).toMatchObject({ kind: "text_service", granted: true, source: "office", byEmployeeId: ID.lead });
+    expect(consent.method).toMatch(/in person.*app/);
+    const notes = await db.select().from(customerNotes).where(eq(customerNotes.customerId, ID.leeCust));
+    expect(notes[0].body).toMatch(/Added as a lead in the app by lead Field\.\nDog in the back/);
+    const [bt] = await db.select().from(propertyAssignments).where(and(eq(propertyAssignments.propertyId, ID.leeProp), eq(propertyAssignments.customerId, ID.leeCust)));
+    expect(bt.role).toBe("bill_to");
+    // The same number again: Lee is offered.
+    expect((await call("POST", "/field/leads", "lead", { firstName: "Lee", phone: "405.555.0142", street: "99 Other Rd" })).body.matches[0].why).toBe("Same phone number");
+
+    // What the estimate screen offers.
+    const fw = (await call("POST", "/service-types", "owner", { name: "Fert & weed", pricing: "per_thousand", priceCents: 500, minimumCents: 3000, incomeAccountCode: "4000" })).body.id;
+    const flea = (await call("POST", "/service-types", "owner", { name: "Flea & tick", pricing: "per_thousand", priceCents: 300, minimumCents: 1000, defaultLawnArea: "back", incomeAccountCode: "4000" })).body.id;
+    const opts = (await call("GET", `/field/properties/${ID.leeProp}/estimate`, "lead")).body;
+    expect(opts.customer).toMatchObject({ id: ID.leeCust, lead: true });
+    expect(opts.measured).toBe(false);
+    expect(opts.services.find((x: any) => x.id === fw).followsYard).toBe(true);
+    expect(opts.services.find((x: any) => x.id === flea).followsYard).toBe(false);
+    expect(opts.send.text).toMatchObject({ ok: false });
+    expect(opts.send.text.why).toMatch(/Texting isn't connected/);
+    expect(opts.send.email.ok).toBe(false);
+
+    // No lawn size: it can't be priced, and says so.
+    const bare = (await call("POST", `/field/properties/${ID.leeProp}/estimate`, "lead", { serviceIds: [fw], preview: true })).body;
+    expect(bare.missing).toEqual(["Fert & weed"]);
+    expect(bare.why).toMatch(/no lawn size yet/);
+    expect((await call("POST", `/field/properties/${ID.leeProp}/estimate`, "lead", { serviceIds: [fw] })).status).toBe(400);
+
+    // Sizes typed: the whole lawn, then front yard only (flea & tick stays on the back).
+    const sizes = { lawnSqFt: 12000, frontSqFt: 8000, backSqFt: 4000 };
+    const whole = (await call("POST", `/field/properties/${ID.leeProp}/estimate`, "lead", { serviceIds: [fw, flea], sizes, preview: true })).body;
+    expect(whole.lines.map((l: any) => [l.description, l.unitPriceCents])).toEqual([["Fert & weed", 6000], ["Flea & tick (back yard only)", 1200]]);
+    const front = (await call("POST", `/field/properties/${ID.leeProp}/estimate`, "lead", { serviceIds: [fw, flea], yard: "front", sizes, preview: true })).body;
+    expect(front.lines.map((l: any) => [l.description, l.unitPriceCents])).toEqual([["Fert & weed (front yard only)", 4000], ["Flea & tick (back yard only)", 1200]]);
+    expect(front.totalCents).toBe(5200);
+    expect((await call("POST", `/field/properties/${ID.leeProp}/estimate`, "lead", { serviceIds: [fw], sizes: { lawnSqFt: 1000, frontSqFt: 900, backSqFt: 900 }, preview: true })).status).toBe(400);
+
+    // Sending by text is checked first: nothing is saved when it can't go.
+    const cant = await call("POST", `/field/properties/${ID.leeProp}/estimate`, "lead", { serviceIds: [fw, flea], yard: "front", sizes, send: ["text"] });
+    expect(cant.status).toBe(400);
+    expect(cant.body.error).toMatch(/Can't send it by text: Texting isn't connected/);
+    expect(await db.select().from(estimates).where(eq(estimates.customerId, ID.leeCust))).toHaveLength(0);
+    const [still] = await db.select({ lawnSqFt: properties.lawnSqFt }).from(properties).where(eq(properties.id, ID.leeProp));
+    expect(still.lawnSqFt).toBeNull();
+
+    // Saved for the office to send: a draft, the yard on its lines, the typed size on the property and in the office notes.
+    const saved = await call("POST", `/field/properties/${ID.leeProp}/estimate`, "lead", { serviceIds: [fw, flea], yard: "front", sizes, send: [] });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body).toMatchObject({ totalCents: 5200, sent: [], sendError: null });
+    const e = (await call("GET", `/estimates/${saved.body.estimateId}`, "owner")).body;
+    expect(e.status).toBe("draft");
+    expect(e.lines.map((l: any) => [l.lawnArea, l.unitPriceCents, l.costAuto])).toEqual([["front", 4000, true], ["back", 1200, true]]);
+    expect(e.internalNotes).toMatch(/Made in the app by lead Field\. Lawn size typed in the app \(not measured\): 12,000 sq ft, front 8,000, back 4,000/);
+    const [sized] = await db.select().from(properties).where(eq(properties.id, ID.leeProp));
+    expect(sized).toMatchObject({ lawnSqFt: 12000, frontSqFt: 8000, backSqFt: 4000 });
+    // Once the property has a size, a typed one is ignored (it doesn't write over a measurement).
+    const again = (await call("POST", `/field/properties/${ID.leeProp}/estimate`, "lead", { serviceIds: [fw], sizes: { lawnSqFt: 40000 }, preview: true })).body;
+    expect(again.lines[0].unitPriceCents).toBe(6000);
+    // It's on the property in the app.
+    const pv = (await call("GET", `/field/properties/${ID.leeProp}`, "lead")).body;
+    expect(pv.estimates).toEqual([expect.objectContaining({ id: saved.body.estimateId, number: saved.body.number, totalCents: 5200, status: "Draft" })]);
+    expect((await call("GET", `/field/properties/${ID.leeProp}`, "tech")).body).not.toHaveProperty("estimates");
+
+    // From a template: its lines with their visits and optional add-ons.
+    const tpl = (await call("POST", "/estimate-templates", "owner", { name: "Season", title: "Your lawn program", validDays: 30, lines: [
+      { serviceTypeId: fw, description: "Fert & weed", visits: 6, optional: false },
+      { serviceTypeId: flea, description: "Flea & tick", optional: true, selected: false },
+    ] })).body;
+    const fromT = (await call("POST", `/field/properties/${ID.leeProp}/estimate`, "lead", { templateId: tpl.id, serviceIds: [fw], preview: true })).body;
+    expect(fromT.lines.map((l: any) => [l.description, l.visits, l.optional])).toEqual([["Fert & weed", 6, false], ["Flea & tick (back yard only)", 1, true]]);
+    expect(fromT.totalCents).toBe(36000);
+    const tSaved = (await call("POST", `/field/properties/${ID.leeProp}/estimate`, "lead", { templateId: tpl.id })).body;
+    const te = (await call("GET", `/estimates/${tSaved.estimateId}`, "owner")).body;
+    expect(te.title).toBe("Your lawn program");
+    expect(te.validUntil).toBeTruthy();
+    expect(pinCanReach("POST", "/api/field/leads")).toBe(true);
+  });
+
+  it("measures a lawn from the app (Manager): the drawing goes on the property with its sizes; a new card needs Stripe (Admin)", async () => {
+    const sq = (lat: number, lng: number, d = 0.0003): [number, number][] => [[lat, lng], [lat + d, lng], [lat + d, lng + d], [lat, lng + d]];
+    const shapes = [
+      { id: "a", kind: "turf", zone: "front", points: sq(35.2, -97.44) },
+      { id: "b", kind: "turf", zone: "back", points: sq(35.201, -97.44) },
+      { id: "c", kind: "cut", points: sq(35.2001, -97.4399, 0.00005) },
+    ];
+    const body = { shapes, lat: 35.2005, lng: -97.4398, zoom: 20 };
+    expect((await call("GET", `/field/properties/${ID.leeProp}/measurement`, "tech")).status).toBe(403);
+    expect((await call("POST", `/field/properties/${ID.leeProp}/measurement`, "tech", body)).status).toBe(403);
+    const before = (await call("GET", `/field/properties/${ID.leeProp}/measurement`, "lead")).body;
+    expect(before.measurement).toBeNull();
+    expect((await call("POST", `/field/properties/${ID.leeProp}/measurement`, "lead", { ...body, shapes: [{ id: "x", kind: "line", points: [[35.2, -97.44], [35.2003, -97.44]] }] })).status).toBe(400);
+    const r = await call("POST", `/field/properties/${ID.leeProp}/measurement`, "lead", body);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const { lawnSqFt, frontSqFt, backSqFt } = r.body.sizes;
+    expect(frontSqFt).toBeGreaterThan(8000);
+    expect(backSqFt).toBeGreaterThan(frontSqFt);
+    expect(lawnSqFt).toBe(frontSqFt + backSqFt);
+    const [prop] = await db.select().from(properties).where(eq(properties.id, ID.leeProp));
+    expect(prop).toMatchObject({ measurementId: r.body.measurementId, lawnSqFt, frontSqFt, backSqFt });
+    const after = (await call("GET", `/field/properties/${ID.leeProp}/measurement`, "lead")).body;
+    expect(after.measurement).toMatchObject({ id: r.body.measurementId, drawnBy: "office" });
+    expect(after.measurement.shapes).toHaveLength(3);
+    // Drawn again: it asks first, then replaces.
+    const again = await call("POST", `/field/properties/${ID.leeProp}/measurement`, "lead", body);
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe("has_measurement");
+    const replaced = await call("POST", `/field/properties/${ID.leeProp}/measurement`, "lead", { ...body, shapes: shapes.slice(0, 1), replace: true });
+    // As the website does it: only a front drawn means no back yard (0), not an unknown one.
+    expect(replaced.body).toMatchObject({ replaced: true, sizes: { backSqFt: 0, otherSqFt: null } });
+    expect(pinCanReach("POST", "/api/field/properties/x/measurement")).toBe(true);
+
+    // A new card: Stripe's setup, refused here because online payments aren't set up; and it can't be taken without one.
+    expect((await call("POST", `/field/properties/${ID.janeProp}/new-card`, "tech")).status).toBe(403);
+    const nc = await call("POST", `/field/properties/${ID.janeProp}/new-card`, "lead");
+    expect(nc.status).toBe(400);
+    expect(JSON.stringify(nc.body)).toMatch(/Stripe|online payments/i);
+    expect((await call("POST", `/field/properties/${ID.janeProp}/pay`, "lead", { method: "newcard", amountCents: 500, invoiceIds: [] })).body.error).toMatch(/Type the card first/);
   });
 
   it("another company's property isn't found", async () => {

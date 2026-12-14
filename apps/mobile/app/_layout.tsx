@@ -71,6 +71,7 @@ function Gate() {
       <Stack.Screen name="spray-mix-original" options={{ title: "Original Spray Mix Calculator" }} />
       <Stack.Screen name="property-photos/[id]" options={{ title: "Photos at This Property" }} />
       <Stack.Screen name="property/[id]" options={{ title: "Property" }} />
+      <Stack.Screen name="new-lead" options={{ title: "New Lead" }} />
       <Stack.Screen name="wiki/index" options={{ title: "Company Wiki" }} />
       <Stack.Screen name="wiki/[id]" options={{ title: "" }} />
       <Stack.Screen name="scan" options={{ title: "Scan Equipment" }} />

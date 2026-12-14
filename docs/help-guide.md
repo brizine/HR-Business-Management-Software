@@ -181,9 +181,9 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
 - **Customers in the app** on the Permissions page (for a person, or for a role under Role access): how much of a
   customer the phone app's **Customers** tab shows. **Basic** (everyone to start): find any property, see how to get
   in, its notes, its visits with the chemicals put down and its photos, and call or text the customer from it.
-  **Manager**: also the customer's contacts (with their numbers to call or text) and the property's packages.
-  **Admin**: also the account: balance, prepaid, not invoiced yet, recent invoices and payments. People who manage
-  **Customers & billing** see all of it. See [Phone App](#phone-app).
+  **Manager**: also the customer's contacts (with their numbers to call or text), the property's packages and its
+  estimates, plus **+ New Lead** and **New estimate** (made and sent from the app). **Admin**: also the account (balance, prepaid, not invoiced yet, recent invoices and payments) and **Take a
+  payment** there. People who manage **Customers & billing** see all of it. See [Phone App](#phone-app).
 - **Original Spray Mix Calculator** on the Permissions page: tick **Can open the original Spray Mix Calculator** for
   anyone who should still use the old calculator, with its own sheets and per-acre rates. The owner always can;
   everyone else uses the Spray Mix Calculator built on Chemical Tracking.
@@ -5514,9 +5514,33 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   work orders, overdue ones included) and **History** (every visit with who did it, what was done, the chemicals put
   down and how many photos), with **Photos at this property**. **Call or text** lists the customer's numbers: **Call**
   dials it, and **Text** sends from the company's number, so it lands in the office's Text Messages on that customer.
-  A number that replied STOP can't be texted. More (contacts, packages, the account) follows **Customers in the
-  app** on the Permissions page. On a tablet the list stays on the left and the property opens beside it. An iPad
+  A number that replied STOP can't be texted. More (contacts, packages, estimates, the account) follows **Customers
+  in the app** on the Permissions page. On a tablet the list stays on the left and the property opens beside it. An iPad
   can't place phone calls itself; **Call** there offers the iPhone it's paired with, if any.
+- **Take a payment** (Admin in **Customers in the app**, and anyone who manages Customers & billing): on a
+  property's **Account**. Tick the open invoices it pays (this property's are ticked to start; the amount follows
+  them, and can be changed), then **Cash**, **Check** (with its number) or **Card on file** (Stripe set up; the
+  property's card is picked to start), and confirm. It goes on the ticked invoices, oldest first; anything over
+  stays on their account for the next invoices, as on the website's Add Payment. **Text pay link** texts the
+  customer the link to pay an invoice online, the same text as the invoice's Send. Each payment is recorded as
+  "Taken in the app" by whoever took it. Typing in a new card comes with app version 1.2.0.
+- **+ New Lead** (Manager in **Customers in the app**, and anyone who manages Customers & billing): on the
+  **Customers** tab, under Search. Type their name, a cell phone or an email, and the service address (city, state,
+  ZIP; how they heard about us; a note for the office). Tick **They said yes to texts about their service** only if
+  they did: it's recorded as their agreement, said in person, with who ticked it. If someone is already on file at
+  that street or with that number, they're listed first (tap to open them) with **Not them: add the new lead**. The
+  lead goes on the Customers list with the address as their property (a note says who added them in the app), and
+  the property opens with **New estimate** ready.
+- **New estimate** (Manager in **Customers in the app**): on a property's **Estimates**. Start from a template, or
+  tick packages and services (or both); pick **Entire lawn**, **Front yard only** or **Back yard only** (whole-lawn
+  services go on that yard; one that's already for its own part, like flea and tick in the back, keeps it). It's
+  priced from the property's lawn the way the website's estimate form prices it, and the lines and total show as
+  you pick. A property with no lawn size yet takes one typed in (the whole lawn, and the front and back if you know
+  them): it's saved on the property with the estimate and noted in the estimate's office notes as typed in the app,
+  not measured, and a size already on the property is never written over. A line the price list can't price stops it
+  saving (it would go out at $0.00): finish that one on the website. **Send it** by text, email or both (only the
+  ways that work for this customer are offered, with why not), or **Don't send yet** to save it as a draft for the
+  office. Nothing is saved when the way picked can't send. Measuring the lawn on the map comes with app version 1.2.0.
 - **Tablet PIN** (More): set or change your 4 to 6 digit PIN (not 1111 or 1234), or remove it. Clocking in on a
   tablet without one offers to set it.
 - **Updates:** the app updates itself. A new version is downloaded in the background and used the next time

@@ -263,6 +263,28 @@ export async function sendEstimateBy(e: Estimate, body: SendEstimateInput, by: s
 
 /** Plain words with blank lines between paragraphs, as an email body. */
 
+/** A new estimate (a draft until it's sent), from the website's form or the app's. */
+export async function createEstimate(companyId: string, by: string, body: EstimateInput): Promise<Estimate> {
+  await customerInCompany(db, companyId, body.customerId);
+  await checkProperties(companyId, body);
+  await checkPackages(companyId, body);
+  await checkLayouts(companyId, body.layoutId, body.textLayoutId);
+  const today = await companyToday(companyId);
+  const rule = (await billingSettings(companyId)).bundleDiscount ?? null;
+  const e = await db.transaction(async (tx) => {
+    const number = await nextEstimateNumber(tx, companyId);
+    const [row] = await tx.insert(estimates).values({
+      companyId, number, customerId: body.customerId, propertyId: body.propertyId ?? null, title: body.title ?? null, issueDate: body.issueDate ?? today,
+      validUntil: body.validUntil ?? null, requestedAt: body.requestedAt ? new Date(body.requestedAt) : null, poNumber: body.poNumber ?? null,
+      discountPercent: body.discountPercent, discountAmountCents: body.discountAmountCents, terms: body.terms ?? null, customerNotes: body.customerNotes ?? null, internalNotes: body.internalNotes ?? null, createdById: by,
+      layoutId: body.layoutId ?? null, textLayoutId: body.textLayoutId ?? null, ...depositFields(body), ...bundleFields(body.bundle ?? true, null, rule),
+    }).returning();
+    await saveLines(tx, row, body);
+    return row;
+  });
+  return (await db.select().from(estimates).where(eq(estimates.id, e.id)))[0];
+}
+
 const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
   app.addHook("preHandler", requireRole("manager", AREA));
@@ -311,25 +333,8 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.post("/", async (req) => {
     const body = parse(estimateSchema, req.body);
-    const { companyId, sub } = req.user;
-    await customerInCompany(db, companyId, body.customerId);
-    await checkProperties(companyId, body);
-    await checkPackages(companyId, body);
-    await checkLayouts(companyId, body.layoutId, body.textLayoutId);
-    const today = await companyToday(companyId);
-    const rule = (await billingSettings(companyId)).bundleDiscount ?? null;
-    const e = await db.transaction(async (tx) => {
-      const number = await nextEstimateNumber(tx, companyId);
-      const [row] = await tx.insert(estimates).values({
-        companyId, number, customerId: body.customerId, propertyId: body.propertyId ?? null, title: body.title ?? null, issueDate: body.issueDate ?? today,
-        validUntil: body.validUntil ?? null, requestedAt: body.requestedAt ? new Date(body.requestedAt) : null, poNumber: body.poNumber ?? null,
-        discountPercent: body.discountPercent, discountAmountCents: body.discountAmountCents, terms: body.terms ?? null, customerNotes: body.customerNotes ?? null, internalNotes: body.internalNotes ?? null, createdById: sub,
-        layoutId: body.layoutId ?? null, textLayoutId: body.textLayoutId ?? null, ...depositFields(body), ...bundleFields(body.bundle ?? true, null, rule),
-      }).returning();
-      await saveLines(tx, row, body);
-      return row;
-    });
-    return estimateView((await db.select().from(estimates).where(eq(estimates.id, e.id)))[0], { office: true });
+    const e = await createEstimate(req.user.companyId, req.user.sub, body);
+    return estimateView(e, { office: true });
   });
 
   const find = async (companyId: string, id: string) => {
