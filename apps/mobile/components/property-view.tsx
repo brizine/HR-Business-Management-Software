@@ -6,6 +6,7 @@ import { money, type FieldPhone, type FieldProperty, type FieldVisit } from "@/l
 import { openMap } from "./my-work-orders";
 import { EstimateBox } from "./estimate-box";
 import { PaymentBox } from "./payment-box";
+import { mapAvailable } from "./stop-map";
 import { Badge, Button, Card, Divider, ErrorText, Input, Row, Txt, useTheme } from "./ui";
 
 const STATUS_WORDS: Record<string, string> = { completed: "Done", skipped: "Skipped", open: "To do", on_site: "On site", cancelled: "Cancelled" };
@@ -81,6 +82,11 @@ export function PropertyView({ data, onChanged, startEstimate = false }: {
         </Pressable>
         {p.tags.length ? <Txt muted>Tags: {p.tags.map((x) => x.name).join(", ")}</Txt> : null}
         {p.lawnSqft ? <Txt muted>Lawn: {p.lawnSqft.toLocaleString()} sq ft</Txt> : null}
+        {data.level !== "employee" && mapAvailable ? (
+          <Pressable onPress={() => router.push(`/measure/${p.id}` as never)} accessibilityRole="link">
+            <Txt style={{ color: t.primary }}>📐 {p.hasLawnPicture ? "Measure the lawn again" : "Measure the lawn"}</Txt>
+          </Pressable>
+        ) : null}
         {customer?.prefersCall ? <Txt style={{ fontWeight: "600" }}>Prefers a phone call</Txt> : null}
         {p.hasLawnPicture || data.photoCount ? (
           <Row style={{ justifyContent: "flex-start", gap: 16 }}>

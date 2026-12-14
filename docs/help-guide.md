@@ -5523,7 +5523,10 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   property's card is picked to start), and confirm. It goes on the ticked invoices, oldest first; anything over
   stays on their account for the next invoices, as on the website's Add Payment. **Text pay link** texts the
   customer the link to pay an invoice online, the same text as the invoice's Send. Each payment is recorded as
-  "Taken in the app" by whoever took it. Typing in a new card comes with app version 1.2.0.
+  "Taken in the app" by whoever took it. **New card** (Stripe set up; app version 1.2.0 on): type the card into
+  Stripe's card box (number, expiry, CVC, ZIP; the number goes to Stripe, never to Crewdesk) and charge it. **Keep
+  this card on file for this property** is ticked to start; untick it for a one-time charge. If the bank wants to
+  check the card, its own screen shows first.
 - **+ New Lead** (Manager in **Customers in the app**, and anyone who manages Customers & billing): on the
   **Customers** tab, under Search. Type their name, a cell phone or an email, and the service address (city, state,
   ZIP; how they heard about us; a note for the office). Tick **They said yes to texts about their service** only if
@@ -5540,7 +5543,16 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   not measured, and a size already on the property is never written over. A line the price list can't price stops it
   saving (it would go out at $0.00): finish that one on the website. **Send it** by text, email or both (only the
   ways that work for this customer are offered, with why not), or **Don't send yet** to save it as a draft for the
-  office. Nothing is saved when the way picked can't send. Measuring the lawn on the map comes with app version 1.2.0.
+  office. Nothing is saved when the way picked can't send. With app version 1.2.0 a property with no size also offers
+  **Measure it on the map** (below).
+- **Measure the lawn** (Manager in **Customers in the app**; app version 1.2.0 on iPhone and iPad, and on Android
+  once a Google map key is in place): on a property, under the address, or **Measure it on the map** in New estimate.
+  The satellite map opens on the property. Pick what you're tracing (**Front lawn**, **Back lawn**, **Other lawn**, or
+  **Cut-out** for a bed, the drive or the house), tap each corner, then **Finish this area**; **Undo corner** and
+  **Remove the last area** fix mistakes. The lawn total (cut-outs taken off), front and back show as you go. **Save to
+  the property** puts the drawing on the property as Property Info → Measurement does on the website, and its sizes
+  become the property's. A property that already has a measurement opens with it, to add to or redo; saving then
+  replaces it (the old drawing stays on the website's Measure page).
 - **Tablet PIN** (More): set or change your 4 to 6 digit PIN (not 1111 or 1234), or remove it. Clocking in on a
   tablet without one offers to set it.
 - **Updates:** the app updates itself. A new version is downloaded in the background and used the next time

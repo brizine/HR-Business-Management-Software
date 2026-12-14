@@ -116,7 +116,8 @@ Store Connect add version 1.2.0 with the new build.
 
 > Now made for iPad as well as iPhone, in portrait or landscape. Today opens first with your stops in
 > route order and a map of the day, and the new Customers tab finds any property with its visit history.
-> Work order photos now record where they were taken while you're clocked in.
+> Work order photos now record where they were taken while you're clocked in. Office staff can add a new
+> lead, measure the lawn on a satellite map, send an estimate, and take a payment, including a new card.
 
 **iPad screenshots:** at least one for the 13-inch iPad display: 2064 × 2752 (portrait) or 2752 × 2064
 (landscape); 2048 × 2732 is also accepted. Take them on an iPad, or the iPad simulator, signed in as the demo
@@ -140,6 +141,10 @@ Spray Mix calculator.
 >
 > **How to test (1.2.0):** sign in with the demo account. Today lists the account's stops (with a map when
 > they have addresses); Customers searches properties (try a street name).
+>
+> **Payments:** staff (not customers) can take a payment at a customer's property for lawn care already done
+> or to be done there: cash, check, or a card through Stripe. These are physical services provided outside
+> the app (guideline 3.1.5(a)); nothing digital is sold in the app.
 
 **App Privacy:** "Location → Precise location" stays as answered (App functionality); it now also covers
 where work order photos were taken.
