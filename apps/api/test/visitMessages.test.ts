@@ -165,7 +165,8 @@ describe("reminders, the service summary and review requests", () => {
       company: { name: "Notice Co", phone: "(405) 555-0500", canText: true }, completedOn: today, completedTime: expect.stringMatching(/^\d{1,2}:\d{2}\s[AP]M$/), address: "10 Home St, Norman, OK 73069", title: "Round 3",
       services: ["Fertilizer & weed control"], by: "Tess", products: [], notes: null, next: { date: plus(today, 30), title: "Round 4" },
     });
-    expect(JSON.stringify(page.body)).not.toMatch(/6000|60\.00|Dog was out/);
+    // Ids left out: a random one can hold "6000" (it did once: "f60003bd-…").
+    expect(JSON.stringify(page.body).replace(/"id":"[^"]*"/g, "")).not.toMatch(/6000|60\.00|Dog was out/);
     // What was applied shows once a record is there (a voided record doesn't).
     const record = async (voided: boolean, name: string) => {
       const [r] = await db.insert(applicationRecords).values({ companyId: ID.company, visitId: pat, companyName: "Notice Co", applicatorName: "Tess Staff", customerName: "Pat Pine", appliedOn: today, treatedArea: "lawn", voidedAt: voided ? new Date() : null }).returning();
