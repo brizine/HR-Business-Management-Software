@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_ESTIMATE_LAYOUT, ESTIMATE_WORDS, cleanEstimateDesign, followUpWords, clearOnPhone, designAccent, designHas, estimateDesignSchema, estimateStarters, hasPhoneSettings, layoutToDesign, newBlock, newEstimateBlock,
-  phoneDesign, renderDesign, setOnPhone, standardEstimateDesign,
+  DEFAULT_ESTIMATE_LAYOUT, ESTIMATE_WORDS, cleanEstimateDesign, followUpWords, clearOnPdf, clearOnPhone, designAccent, designHas, emailDesignSchema, estimateDesignSchema, estimateStarters, hasPdfSettings, hasPhoneSettings, layoutToDesign, newBlock, newEstimateBlock,
+  offPdf, pdfLayerDesign, phoneDesign, renderDesign, setOnPdf, setOnPhone, standardEstimateDesign,
 } from "../src";
 
 const company = { logoUrl: "https://crew.example.test/api/public/company/0a0a0a0a-0000-4000-8000-000000000000/logo", name: "Acme Lawn", phone: "(405) 555-0100", email: "office@acme.test", color: "#204080" };
@@ -91,6 +91,72 @@ describe("phone-only settings (an estimate layout's Mobile view)", () => {
     expect(saved.rows[0].columns[0].blocks[0].m).toEqual({ titleSize: 18 });
     expect(saved.rows[0].m).toBeUndefined();
     expect(cleanEstimateDesign(saved, null).rows[0].columns[0].blocks[0].m).toEqual({ titleSize: 18 });
+  });
+});
+
+describe("PDF-only settings (an estimate layout's PDF view)", () => {
+  it("a change on the PDF view is kept for the PDF, apart from the computer's and the phone's", () => {
+    let b = newEstimateBlock("est_header", { title: "TITLE" });
+    b = setOnPhone(b, { titleSize: 18 });
+    b = setOnPdf(b, { title: "PDF TITLE", padTop: 30 });
+    expect(b.p.title).toBe("TITLE");
+    expect(b.pdf).toEqual({ title: "PDF TITLE", padTop: 30 });
+    expect(b.m).toEqual({ titleSize: 18 });
+    // The same as the computer's: no longer the PDF's own; put back one at a time.
+    b = setOnPdf(b, { padTop: b.p.padTop as number });
+    expect(b.pdf).toEqual({ title: "PDF TITLE" });
+    expect(clearOnPdf(b, ["title"]).pdf).toBeUndefined();
+    // Settings only phones use stay the computer's.
+    const r = setOnPdf({ p: { stack: true, bg: "#ffffff" } }, { stack: false, bg: "#eeeeee" });
+    expect(r.p.stack).toBe(false);
+    expect(r.pdf).toEqual({ bg: "#eeeeee" });
+  });
+
+  it("a block can be left off the PDF only, or put on it though hidden on computers", () => {
+    let b = setOnPdf(newBlock("paragraph"), { hideOn: "pdf" });
+    expect(b.p.hideOn).toBe("");
+    expect(b.pdf).toEqual({ hideOn: "pdf" });
+    expect(offPdf(pdfLayerDesign({ v: 1, p: {}, rows: [{ id: "r", p: {}, columns: [{ id: "c", span: 12, p: {}, blocks: [b] }] }] }).rows[0].columns[0].blocks[0].p)).toBe(true);
+    b = setOnPdf(b, { hideOn: "" });
+    expect(b.pdf).toBeUndefined();
+    // Hidden on computers (which the PDF follows) but wanted on the PDF.
+    let d = { ...newBlock("paragraph"), p: { ...newBlock("paragraph").p, hideOn: "desktop" } };
+    expect(offPdf(d.p)).toBe(true);
+    d = setOnPdf(d, { hideOn: "" });
+    expect(d.pdf).toEqual({ hideOn: "" });
+    expect(offPdf({ ...d.p, ...d.pdf })).toBe(false);
+    expect(setOnPdf(d, { hideOn: "pdf" }).pdf).toBeUndefined();
+  });
+
+  it("the PDF shows the computer's settings with the PDF's over them; phones never see them", () => {
+    const d = standardEstimateDesign();
+    expect(hasPdfSettings(d)).toBe(false);
+    const b = d.rows[0].columns[0].blocks[0];
+    d.rows[0].columns[0].blocks[0] = setOnPhone(setOnPdf(b, { padLeft: 40 }), { padLeft: 4 });
+    const withPdf = setOnPdf(d, { accent: "#123456" });
+    expect(hasPdfSettings(withPdf)).toBe(true);
+    const onPaper = pdfLayerDesign(withPdf);
+    expect(onPaper.p.accent).toBe("#123456");
+    expect(onPaper.rows[0].columns[0].blocks[0].p.padLeft).toBe(40);
+    expect(hasPdfSettings(onPaper)).toBe(false);
+    expect(onPaper.rows[0].columns[0].blocks[0].m).toBeUndefined();
+    const phone = phoneDesign(withPdf);
+    expect(phone.rows[0].columns[0].blocks[0].p.padLeft).toBe(4);
+    expect(phone.p.accent).not.toBe("#123456");
+  });
+
+  it("a saved layout keeps its PDF settings, without phone-only ones or made-up hiding; email templates have none", () => {
+    const d = standardEstimateDesign();
+    d.rows[0].columns[0].blocks[0] = { ...d.rows[0].columns[0].blocks[0], pdf: { titleSize: 30, fullMobile: true } };
+    d.rows[0] = { ...d.rows[0], pdf: { stack: false, hideOn: "mobile" } };
+    d.rows[0].columns[0] = { ...d.rows[0].columns[0], pdf: { hideOn: "pdf" } };
+    const saved = estimateDesignSchema.parse(JSON.parse(JSON.stringify(d)));
+    expect(saved.rows[0].columns[0].blocks[0].pdf).toEqual({ titleSize: 30 });
+    expect(saved.rows[0].pdf).toBeUndefined();
+    expect(saved.rows[0].columns[0].pdf).toEqual({ hideOn: "pdf" });
+    expect(cleanEstimateDesign(saved, null).rows[0].columns[0].blocks[0].pdf).toEqual({ titleSize: 30 });
+    const email = emailDesignSchema.parse({ v: 1, p: {}, pdf: { bg: "#000000" }, rows: [] });
+    expect(email).not.toHaveProperty("pdf");
   });
 });
 

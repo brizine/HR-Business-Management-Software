@@ -2772,6 +2772,13 @@ input.eb-text { height: 32px; border: 1px solid #b9b9b9; border-radius: 3px; bac
 .eb-phone-mark { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 20px 10px; border-bottom: 1px solid #cfcfcf; font-size: 11px; color: #3b6fd8; font-weight: 600; }
 .eb-phone-mark button { border: 0; background: transparent; color: #3b6fd8; text-decoration: underline; cursor: pointer; font-size: 11px; padding: 0; }
 .eb-block.phone-own { outline: 1px dashed #3b6fd8; outline-offset: -1px; }
+/* An estimate's PDF view: the page as the PDF draws it (click to change it), and the real PDF beside it. */
+.eb-pdf-split { flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.eb-pdf-page { min-width: 0; }
+.eb-pdf-page > .eb-page { padding-bottom: 24px; }
+.eb-pdf-side { position: sticky; top: 0; padding-top: 0; padding-bottom: 52px; min-height: 0; }
+.eb-phone-banner.wide { max-width: 620px; }
+@media (max-width: 1100px) { .eb-pdf-split { grid-template-columns: minmax(0, 1fr); } .eb-pdf-side { position: static; } }
 .eb-history { position: sticky; bottom: 10px; align-self: flex-end; display: flex; gap: 4px; z-index: 6; height: 0; transform: translateY(-34px); }
 .eb-history button { width: 32px; height: 28px; border: 1px solid #b9b9b9; border-radius: 3px; background: #fff; color: #333; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); padding: 0; }
 .eb-history button:disabled { color: #bbb; cursor: default; }

@@ -417,4 +417,43 @@ describe("estimate layouts", () => {
     expect(JSON.stringify(plain.body.design)).not.toContain('"m":');
     for (const id of [saved.body.id, plain.body.id]) await call("DELETE", `/estimate-layouts/${id}`, "office");
   });
+
+  it("a layout's PDF-only settings (its PDF view) are kept, cleaned and drawn on the PDF, and never reach the page", async () => {
+    const d = design({ para: "<p>Page words</p>", blocks: [newEstimateBlock("est_header", { title: "PAGE TITLE" }), newEstimateBlock("est_program"), newEstimateBlock("est_accept")] });
+    d.rows[0].columns[0].blocks[0].pdf = { html: "<p>Paper words for {{CUSTOMER_FIRST_NAME}}</p><script>alert(1)</script>" };
+    d.rows[1].columns[0].blocks[0].pdf = { title: "PAPER TITLE {{CUSTOMER_FIRST_NAME}}", docTitle: "QUOTE", fullMobile: true };
+    // A paragraph left off the PDF only.
+    d.rows[1].columns[0].blocks.push({ ...newBlock("paragraph"), p: { ...newBlock("paragraph").p, html: "<p>Online only line</p>" }, pdf: { hideOn: "pdf" } });
+    const saved = await call("POST", "/estimate-layouts", "office", { name: "Paper look", design: d });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const sd = saved.body.design;
+    // Saved: the PDF words cleaned like the computer's; a phone-only setting isn't the PDF's.
+    expect(sd.rows[0].columns[0].blocks[0].pdf.html).toContain("Paper words");
+    expect(sd.rows[0].columns[0].blocks[0].pdf.html).not.toContain("script");
+    expect(sd.rows[1].columns[0].blocks[0].pdf).toEqual({ title: "PAPER TITLE {{CUSTOMER_FIRST_NAME}}", docTitle: "QUOTE" });
+    // The builder's PDF view draws them.
+    const prev = await call("POST", "/estimate-layouts/preview-pdf", "office", { design: sd, offer: false });
+    expect(prev.status).toBe(200);
+    const pw = pdfText(prev.raw);
+    expect(pw).toContain("QUOTE");
+    expect(pw).toContain("Paper words");
+    expect(pw).not.toContain("Online only line");
+    // A real estimate: the PDF has the PDF's, the customer's page only the computer's.
+    const e = await call("POST", "/estimates", "office", { customerId: ID.amy, propertyId: ID.amyProp, title: "Paper", lines: [{ description: "Fertilizer", quantity: 1, unitPriceCents: 6000 }], layoutId: saved.body.id });
+    expect(e.status, JSON.stringify(e.body)).toBe(200);
+    expect((await call("POST", `/estimates/${e.body.id}/send`, "office", { via: ["email"] })).status).toBe(200);
+    const token = await tokenOf(e.body.id);
+    const words = pdfText((await call("GET", `/public/estimates/${token}/pdf`, null)).raw);
+    expect(words).toContain("PAPER TITLE Amy");
+    expect(words).toContain("Paper words for Amy");
+    expect(words).not.toContain("PAGE TITLE");
+    expect(words).not.toContain("Page words");
+    expect(words).not.toContain("Online only line");
+    const shown = (await call("GET", `/public/estimates/${token}`, null)).body.design;
+    expect(JSON.stringify(shown)).not.toContain("PAPER TITLE");
+    expect(JSON.stringify(shown)).not.toContain('"pdf":');
+    expect(shown.rows[0].columns[0].blocks[0].html).toContain("Page words");
+    expect(JSON.stringify(shown)).toContain("Online only line");
+    await call("DELETE", `/estimate-layouts/${saved.body.id}`, "office");
+  });
 });

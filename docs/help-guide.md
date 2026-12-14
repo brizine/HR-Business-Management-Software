@@ -2180,11 +2180,20 @@ one, estimates use Crewdesk's standard look.
   the same blocks); to leave one off phones use its **Hide on: Mobile**. It's all one layout, saved once: a customer
   opening the estimate on a phone (620 pixels wide or less) sees the phone settings, anyone else the Desktop ones.
   Every builder in Crewdesk works this way: email templates and saved rows, lawn tips and job postings.
+- **PDF view:** the PDF starts as Desktop's. Click **PDF** and the page is shown as the PDF draws it, with the real
+  PDF beside it (redrawn a moment after each change; on a narrow screen it's under the page). Click anything on the
+  page and what you change there (padding, sizes, colors, alignment, words, such as the **Title at the top right**)
+  is for the PDF only: the page customers open, on a computer or a phone, stays as it is. A setting changed for the
+  PDF is marked **PDF only** with **Use the computer's** to put it back, and a block with PDF settings has a dashed
+  outline on the PDF view. To leave a block or row off the PDF only, switch on its **Hide on the PDF** (a block
+  hidden on Desktop can be switched back on for the PDF the same way). Blocks and rows are added, moved and deleted
+  on Desktop. Changes made on Desktop still show on the PDF unless the PDF has its own setting for them.
 - **Colors:** every part of an estimate has colors of its own. The header has its title, text and **Total's color**
   (the total beside the title); **Program** and **Add-ons** have a **Text color** (the services' names) and a **Price
   color**; **Totals** has a **Text color** and a **Total's color** (the Total and If you prepay lines); the offer box,
   Notes, Terms, the buttons, headings, rows, columns and the page have theirs. Blank keeps the page's own. Set on
-  Desktop, they show on the page and the PDF; set on **Mobile**, they're for phones only (the PDF keeps Desktop's).
+  Desktop, they show on the page and the PDF; set on **Mobile**, they're for phones only (the PDF keeps Desktop's);
+  set on **PDF**, they're for the PDF only.
 - **The buttons, step by step:** click the **Accept Buttons** block and the panel shows a flow chart of the steps a
   customer goes through: **Buttons**, then each button's box and what follows it (**Accept** → **Accepted** → **Card
   on file** → **Card saved**; **Ask for changes** → **Sent**; **Decline** → **Declined**; or **Pre Pay** and **Pay As We

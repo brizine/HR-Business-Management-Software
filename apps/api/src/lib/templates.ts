@@ -66,13 +66,13 @@ function cleanRawHtml(html: string): string {
 }
 /** A design as saved: every block's words cleaned (the settings are read safely when it's turned into an email). */
 export function cleanDesign(d: EmailDesign): EmailDesign {
-  // A block's words, and its phone-only words (an estimate layout's Mobile view) the same way.
+  // A block's words, and its phone-only and PDF-only words (an estimate layout's Mobile and PDF views) the same way.
   const words = (b: Block, p: Props): Props => (typeof p.html === "string"
     ? { ...p, html: b.type === "html" ? cleanRawHtml(p.html) : b.type === "title" ? cleanBlockText(p.html).replace(/<\/?(p|ul|ol|li)[^>]*>/g, " ").trim() : cleanBlockText(p.html) }
     : p);
   return {
     ...d,
-    rows: d.rows.map((r) => ({ ...r, columns: r.columns.map((c) => ({ ...c, blocks: c.blocks.map((b) => ({ ...b, p: words(b, b.p), ...(b.m ? { m: words(b, b.m) } : {}) })) })) })),
+    rows: d.rows.map((r) => ({ ...r, columns: r.columns.map((c) => ({ ...c, blocks: c.blocks.map((b) => ({ ...b, p: words(b, b.p), ...(b.m ? { m: words(b, b.m) } : {}), ...(b.pdf ? { pdf: words(b, b.pdf) } : {}) })) })) })),
   };
 }
 /** What a template is saved as when it was made in the builder: the cleaned design, and the email HTML made from it. */

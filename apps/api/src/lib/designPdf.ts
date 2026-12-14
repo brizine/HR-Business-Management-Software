@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage, type RGB } from "pdf-lib";
-import { SOCIAL_NETWORKS, isDocBlock, safeHref, type Block, type EmailDesign } from "@crewdesk/shared";
+import { SOCIAL_NETWORKS, isDocBlock, offPdf, safeHref, type Block, type EmailDesign } from "@crewdesk/shared";
 
 /**
  * A design from the email builder drawn as a letter-size PDF: its rows (backgrounds the width of the page's content),
@@ -181,7 +181,7 @@ const space = (h: number): Chunk => ({ h, draw: () => {} });
 
 function blockChunks(b: Block, width: number, c: DrawCtx): Chunk[] {
   const p = b.p, k = c.scale;
-  if (p.hideOn === "desktop") return [];
+  if (offPdf(p)) return [];
   const padT = num(p.padTop, 0, 0, 120) * k, padB = num(p.padBottom, 0, 0, 120) * k, padL = num(p.padLeft, 0, 0, 120) * k, padR = num(p.padRight, 0, 0, 120) * k;
   const inner = Math.max(10, width - padL - padR);
   const shift = (chunks: Chunk[]): Chunk[] => chunks.map((ch) => ({ h: ch.h, draw: (page, x, y) => ch.draw(page, x + padL, y) }));
@@ -311,7 +311,7 @@ export async function drawDesign(doc: PDFDocument, d: EmailDesign, o: {
   const pages = [page];
   const newPage = () => { page = doc.addPage([PAGE_W, PAGE_H]); pages.push(page); y = MARGIN; };
   for (const r of d.rows) {
-    if (r.p.hideOn === "desktop") continue;
+    if (offPdf(r.p)) continue;
     const total = r.columns.reduce((s, c) => s + c.span, 0) || 12;
     // As on the page: the row's content area is its own colour, else the design's content colour, else the row's (white is the paper).
     const area = color(r.p.contentBg) ?? color(d.p.contentBg) ?? color(r.p.bg);
