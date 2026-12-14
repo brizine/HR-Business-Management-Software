@@ -197,9 +197,10 @@ and kinds of request used the most. It holds no customer data.
 
 `runs` on the same page lists the server's recent starts and how each ended. SiteGround stops a Node app that has
 had no request for about half a minute and starts it again on the next one, and each start costs a few dozen CPU
-seconds. So Crewdesk asks itself for `/api/ping` every 15 seconds, which keeps it running between visits (and keeps
-its reminder timers going). It only does this when `WEB_URL` is an `https://` address. Set `KEEP_ALIVE=off` to stop
-it, or `KEEP_ALIVE_URL` to ask a different address.
+seconds. Crewdesk can ask itself for `/api/ping` every 15 seconds to stay running between visits (`KEEP_ALIVE=on`, with
+`KEEP_ALIVE_URL` to ask a different address). It is **off**: on 13–14 Dec 2026 SiteGround's CPU count for the site
+rose from about 3,000 to 13,000–20,000 seconds an hour while it ran, though Crewdesk's own processor time
+(`cpuSeconds` above) stayed near 40 seconds an hour, so the cost was in SiteGround's layer, not in Crewdesk.
 
 ## 10. Connect your accounting (optional)
 

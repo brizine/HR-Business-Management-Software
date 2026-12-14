@@ -75,7 +75,9 @@ await app.register(async (site: FastifyInstance) => {
 
 /** Where the keep-alive asks (the app's own address online), or nothing off a live https address. */
 function keepAliveUrl(): string | null {
-  if (process.env.KEEP_ALIVE === "off") return null;
+  // Off unless asked for: on SiteGround the hosting plan's CPU count rose about fivefold while it ran (14 Dec 2026),
+  // though Crewdesk's own processor time stayed near 40 seconds an hour.
+  if (process.env.KEEP_ALIVE !== "on") return null;
   if (process.env.KEEP_ALIVE_URL) return process.env.KEEP_ALIVE_URL;
   const web = process.env.WEB_URL ?? "";
   return web.startsWith("https://") ? `${web.replace(/\/$/, "")}/api/ping` : null;
@@ -111,8 +113,8 @@ const timer = process.env.DISABLE_SCHEDULER === "true" ? null : startScheduler()
 // SiteGround stops a Node app that has had no request for about half a minute and starts it again on the next one.
 // Each start costs the hosting plan a few dozen CPU seconds (npm, Node, the website, the database check), so an
 // office screen checking in once a minute meant about 60 starts an hour. A small request to itself every 15 seconds
-// keeps it running, as Crewdesk expects to be (its timers run the reminders and checks). KEEP_ALIVE=off stops it;
-// KEEP_ALIVE_URL points it somewhere else.
+// keeps it running, as Crewdesk expects to be (its timers run the reminders and checks). Off unless KEEP_ALIVE=on:
+// on SiteGround the plan's CPU count went up, not down, while it ran. KEEP_ALIVE_URL points it somewhere else.
 const keepAlive = keepAliveUrl();
 if (keepAlive) setInterval(() => { fetch(keepAlive, { headers: { "user-agent": "crewdesk-keep-alive" }, signal: AbortSignal.timeout(10_000) }).catch(() => {}); }, 15_000).unref();
 // The deploy built the preview with the site's own copy of the facts; build it again with this company's.
