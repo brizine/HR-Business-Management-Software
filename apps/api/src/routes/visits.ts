@@ -43,6 +43,7 @@ import { moveLaterServices, movedBy } from "../lib/laterServices";
 import { changeSeries, createSeriesRow, customerSeries, pauseSeries, resumeSeries, seriesEdited, seriesInfo, seriesStopped, setSeriesSkips, skipAdjusted } from "../lib/visitSeries";
 import { agreementsById, checkLevelLink, hasBillableSql, isCovered } from "../lib/levelBilling";
 import { VERIFY_FIRST, waitsForVerifying } from "../lib/instantStart";
+import { actionTime, alreadyDone, fieldActionMeta, recordAction } from "../lib/fieldActions";
 
 type Visit = typeof visits.$inferSelect;
 /** Customers & billing managers schedule, see and invoice every work order; the crew sees theirs. */
@@ -407,6 +408,21 @@ export async function invoiceVisitsFor(companyId: string, sub: string | null, id
   });
 }
 
+/**
+ * A form's photo answers can name photos by the phone's own id ("phone:<id>"): ones taken while it had no signal, sent
+ * with the work order's photos before the form. Each becomes that photo's id (one that hasn't arrived is left off).
+ */
+async function phonePhotoIds(visitId: string, answers: Record<string, unknown>) {
+  const refs = Object.values(answers).flatMap((a) => (Array.isArray(a) ? a : [])).filter((x): x is string => typeof x === "string" && /^phone:[\w-]{8,64}$/.test(x));
+  if (!refs.length) return;
+  const rows = await db.select({ id: visitFiles.id, clientId: visitFiles.clientId }).from(visitFiles)
+    .where(and(eq(visitFiles.visitId, visitId), inArray(visitFiles.clientId, refs.map((r) => r.slice(6)))));
+  const byClient = new Map(rows.map((r) => [`phone:${r.clientId}`, r.id]));
+  for (const [k, a] of Object.entries(answers)) {
+    if (Array.isArray(a)) answers[k] = a.map((x) => (typeof x === "string" && x.startsWith("phone:") ? byClient.get(x) ?? null : x)).filter((x) => x !== null);
+  }
+}
+
 const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
 
@@ -645,11 +661,21 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Params: { id: string } }>("/:id/start", async (req) => {
     const v = await crewAction(req, req.params.id);
+    // From the phone (which may have kept it while it had no signal): its id, and when Arrived was tapped.
+    const meta = parse(fieldActionMeta, req.body ?? {});
+    if (await alreadyDone(v.companyId, meta.clientId)) return reply(req, v.id);
+    // Sent later from the phone and already on site (or finished meanwhile): there's nothing more to do.
+    if (meta.clientId && v.status !== "open") {
+      await recordAction(db, { companyId: v.companyId, meta, employeeId: req.user.sub, visitId: v.id, kind: "arrive", tappedAt: actionTime(meta.at) });
+      return reply(req, v.id);
+    }
     if (v.status !== "open") throw new HttpError(400, `This work order is ${VISIT_STATUS_LABELS[v.status as VisitStatus].toLowerCase()}`);
+    const arrivedAt = actionTime(meta.at);
     // The plan as it stands (when its route says the crew should get here), kept to compare with when they did.
     const plan = await plannedStops(v.companyId, { visitIds: [v.id] }).then((m) => m.get(eventKey("visit", v.id)) ?? null).catch((err) => { req.log.error({ err }, "route plan"); return null; });
+    await recordAction(db, { companyId: v.companyId, meta, employeeId: req.user.sub, visitId: v.id, kind: "arrive", tappedAt: arrivedAt });
     await db.update(visits).set({
-      status: "on_site", startedAt: new Date(), updatedAt: new Date(),
+      status: "on_site", startedAt: arrivedAt, updatedAt: new Date(),
       plannedArriveAt: plan?.arriveAt ?? null, plannedStop: plan?.stop ?? null, plannedMinutes: plan?.minutes ?? null, plannedDriveSeconds: plan?.leg ? Math.round(plan.leg.seconds) : null,
       // The drive as measured, and how: what the learning from the crews' own drives compares the real drive with.
       plannedBaseSeconds: plan?.base != null ? Math.round(plan.base) : null, plannedMeasured: plan?.leg ? plan.measured : null,
@@ -666,14 +692,20 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: { id: string } }>("/:id/complete", async (req) => {
     const v = await crewAction(req, req.params.id);
     const { notes, lat, lng, accuracy, chemicals } = parse(visitCompleteSchema, req.body ?? {});
+    const meta = parse(fieldActionMeta, req.body ?? {});
+    if (await alreadyDone(v.companyId, meta.clientId)) return reply(req, v.id);
     notCancelled(v);
-    if (v.status === "completed" || v.status === "skipped") throw new HttpError(400, `This work order is already ${VISIT_STATUS_LABELS[v.status as VisitStatus].toLowerCase()}`);
+    if (v.status === "completed" || v.status === "skipped") throw new HttpError(400, `This work order is already ${VISIT_STATUS_LABELS[v.status as VisitStatus].toLowerCase()}`, "already_finished");
+    // When Completed was tapped (it may reach here later, from a phone that had no signal); never before Arrived.
+    const tapped = actionTime(meta.at);
+    const completedAt = v.startedAt && tapped < v.startedAt ? v.startedAt : tapped;
     // Forms marked "must be submitted" come first.
     const needed = await formsStillNeeded(v.id);
     if (needed.length) throw new HttpError(400, `Submit ${needed.length === 1 ? "the form" : "these forms"} before marking it Completed: ${needed.join(", ")}`);
     const gps = lat != null && lng != null ? { completedLat: lat, completedLng: lng, completedAccuracy: accuracy ?? null } : { completedLat: null, completedLng: null, completedAccuracy: null };
     await db.transaction(async (tx) => {
-      await tx.update(visits).set({ status: "completed", completedAt: new Date(), finishedById: req.user.sub, completionNotes: notes ?? null, ...gps, updatedAt: new Date() }).where(eq(visits.id, v.id));
+      await tx.update(visits).set({ status: "completed", completedAt, finishedById: req.user.sub, completionNotes: notes ?? null, ...gps, updatedAt: new Date() }).where(eq(visits.id, v.id));
+      await recordAction(tx, { companyId: v.companyId, meta, employeeId: req.user.sub, visitId: v.id, kind: "complete", tappedAt: tapped });
       // What it applied, at the cost in force on its day (kept as is when prices change later).
       // What the tech confirmed (how each product was applied, and amounts), or else the service's products.
       if (chemicals) await snapshotFromTech(tx, v.id, req.user.companyId, chemicals);
@@ -682,7 +714,7 @@ const routes: FastifyPluginAsync = async (app) => {
       await createApplicationRecord(tx, v.id, req.user.companyId, chemicals);
     });
     // The time it counts for in budgeted hours, with any side-by-side stops sorted out.
-    if (v.startedAt) await retimeStops(v.companyId, { startedAt: v.startedAt, completedAt: new Date() }).catch((err) => req.log.error({ err }, "stop times"));
+    if (v.startedAt) await retimeStops(v.companyId, { startedAt: v.startedAt, completedAt }).catch((err) => req.log.error({ err }, "stop times"));
     // Chemical applications get the weather (in the background).
     weatherAfterComplete(v.id, v.companyId);
     // And the customer's after-application notice, the way their property chooses.
@@ -694,9 +726,15 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: { id: string } }>("/:id/skip", async (req) => {
     const v = await crewAction(req, req.params.id);
     const { reason } = parse(visitSkipSchema, req.body ?? {});
+    const meta = parse(fieldActionMeta, req.body ?? {});
+    if (await alreadyDone(v.companyId, meta.clientId)) return reply(req, v.id);
     notCancelled(v);
-    if (v.status === "completed" || v.status === "skipped") throw new HttpError(400, `This work order is already ${VISIT_STATUS_LABELS[v.status as VisitStatus].toLowerCase()}`);
-    await db.update(visits).set({ status: "skipped", skippedAt: new Date(), finishedById: req.user.sub, skipReason: reason, startedAt: null, ...NO_PLAN, updatedAt: new Date() }).where(eq(visits.id, v.id));
+    if (v.status === "completed" || v.status === "skipped") throw new HttpError(400, `This work order is already ${VISIT_STATUS_LABELS[v.status as VisitStatus].toLowerCase()}`, "already_finished");
+    const skippedAt = actionTime(meta.at);
+    await db.transaction(async (tx) => {
+      await tx.update(visits).set({ status: "skipped", skippedAt, finishedById: req.user.sub, skipReason: reason, startedAt: null, ...NO_PLAN, updatedAt: new Date() }).where(eq(visits.id, v.id));
+      await recordAction(tx, { companyId: v.companyId, meta, employeeId: req.user.sub, visitId: v.id, kind: "skip", tappedAt: skippedAt });
+    });
     return reply(req, v.id);
   });
   /**
@@ -919,6 +957,10 @@ const routes: FastifyPluginAsync = async (app) => {
     const e = await findEntry(v.id, req.params.entryId);
     if (await formsLocked(v)) throw new HttpError(400, "This work order is on an invoice, so its forms are locked. Void the invoice to change them.");
     const b = parse(formAnswersSchema, req.body);
+    const meta = parse(fieldActionMeta, req.body ?? {});
+    // A photo the phone took for this form while it had no signal is named by the phone's own id ("phone:<id>"); it
+    // went up with the work order's photos first, so it's the photo with that id.
+    await phonePhotoIds(v.id, b.answers as Record<string, unknown>);
     // A photo question's pictures are the work order's own photos.
     const photoIds = formFields(e.def).some((f) => f.type === "photo")
       ? new Set((await db.select({ id: visitFiles.id, contentType: visitFiles.contentType }).from(visitFiles).where(eq(visitFiles.visitId, v.id))).filter((f) => isImageType(f.contentType)).map((f) => f.id)) : new Set<string>();
@@ -932,7 +974,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const saved = await db.transaction(async (tx) => {
       const [row] = await tx.update(visitFormEntries).set({
         answers, signature, signatures,
-        submittedAt: e.submittedAt ?? now, submittedById: e.submittedById ?? req.user.sub, updatedAt: now, updatedById: req.user.sub,
+        submittedAt: e.submittedAt ?? actionTime(meta.at, now), submittedById: e.submittedById ?? req.user.sub, updatedAt: now, updatedById: req.user.sub,
       }).where(eq(visitFormEntries.id, e.id)).returning();
       if (!e.submittedAt) await addFormHistory(tx, { companyId: e.companyId, entryId: e.id, action: "submitted", byId: req.user.sub });
       else if (changes.length) await addFormHistory(tx, { companyId: e.companyId, entryId: e.id, action: "updated", byId: req.user.sub, changes });
@@ -1018,7 +1060,12 @@ const routes: FastifyPluginAsync = async (app) => {
    */
   app.post<{ Params: { id: string } }>("/:id/field-notes", async (req) => {
     const v = await crewAction(req, req.params.id);
-    return addFieldNote(v, parse(fieldNoteSchema, req.body), req.user.sub);
+    const meta = parse(fieldActionMeta, req.body ?? {});
+    // The phone sent it already (the answer never reached it): it isn't added twice.
+    if (await alreadyDone(v.companyId, meta.clientId)) return { ok: true, duplicate: true };
+    const out = await addFieldNote(v, parse(fieldNoteSchema, req.body), req.user.sub);
+    await recordAction(db, { companyId: v.companyId, meta, employeeId: req.user.sub, visitId: v.id, kind: "note", tappedAt: actionTime(meta.at) });
+    return out;
   });
 
   /** multipart/form-data: an optional "caption" and "label", then "file" (a photo, PDF or short video, up to 25 MB). */

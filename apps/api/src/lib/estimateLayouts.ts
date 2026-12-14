@@ -1,6 +1,6 @@
 import { and, eq, inArray, or } from "drizzle-orm";
 import {
-  ESTIMATE_WORD_KEYS, cleanEstimateDesign, fillTags, isDocBlock, phoneDesign, renderDesignBlock, standardEstimateDesign, withSavedRows,
+  ESTIMATE_WORD_KEYS, cleanEstimateDesign, fillTags, isDocBlock, pdfLayerDesign, phoneDesign, renderDesignBlock, standardEstimateDesign, withSavedRows,
   type Block, type EmailDesign, type Props, type TemplateVars,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -49,8 +49,8 @@ const wordsOf = (p: Props, fill: (v: string, html: boolean) => string): Props =>
   ...Object.fromEntries(Object.entries(RICH).filter(([k]) => typeof p[k] === "string").map(([k, single]) => [k, fill(cleanDocText(p[k] as string, single), true)])),
   ...Object.fromEntries(PLAIN.filter((k) => typeof p[k] === "string").map((k) => [k, fill((p[k] as string).replace(/<[^>]*>/g, "").slice(0, 300), false)])),
 });
-/** An estimate block's words cleaned and filled in, its phone-only words (the layout's Mobile view) too. */
-const docWords = (b: Block, fill: (v: string, html: boolean) => string): Block => ({ ...b, p: wordsOf(b.p, fill), ...(b.m ? { m: wordsOf(b.m, fill) } : {}) });
+/** An estimate block's words cleaned and filled in, its phone-only and PDF-only words (the layout's Mobile and PDF views) too. */
+const docWords = (b: Block, fill: (v: string, html: boolean) => string): Block => ({ ...b, p: wordsOf(b.p, fill), ...(b.m ? { m: wordsOf(b.m, fill) } : {}), ...(b.pdf ? { pdf: wordsOf(b.pdf, fill) } : {}) });
 /** A design as it's saved: every block's words cleaned (no scripts, no outside styles). */
 export const cleanEstimateDesignForSave = (d: EmailDesign): EmailDesign => {
   const c = cleanDesign(d);
@@ -91,7 +91,9 @@ export const estimateVars = (e: { companyId: string; id: string; customerId: str
  * A design filled in for one estimate, as the customer's page draws it: the email builder's blocks as their HTML
  * (made, then filled in safely), the estimate's own blocks with their headings filled in.
  */
-export function shownDesign(d: EmailDesign, vars: TemplateVars) {
+export function shownDesign(withPdf: EmailDesign, vars: TemplateVars) {
+  // The PDF's own settings (the layout's PDF view) aren't the page's.
+  const d = withoutPdf(withPdf);
   const width = Math.min(900, Math.max(320, typeof d.p.width === "number" ? d.p.width : 680));
   // On a phone the columns are one under another, a phone's width wide.
   const phoneD = phoneDesign(d), PHONE = 360;
@@ -121,8 +123,18 @@ export function shownDesign(d: EmailDesign, vars: TemplateVars) {
   };
 }
 
-/** A design filled in for one estimate's PDF: the builder's blocks with their words (and links) filled in, and the estimate blocks' headings. */
-export function pdfDesign(d: EmailDesign, vars: TemplateVars): EmailDesign {
+/** A design without its PDF-only settings: as the page shows it. */
+const withoutPdf = (d: EmailDesign): EmailDesign => {
+  const strip = <T extends { pdf?: unknown }>(x: T): T => { if (!("pdf" in x)) return x; const { pdf: _pdf, ...rest } = x; return rest as T; };
+  return { ...strip(d), rows: d.rows.map((r) => ({ ...strip(r), columns: r.columns.map((c) => ({ ...strip(c), blocks: c.blocks.map(strip) })) })) };
+};
+
+/**
+ * A design filled in for one estimate's PDF: the PDF's own settings (the layout's PDF view) over the computer's, the
+ * builder's blocks with their words (and links) filled in, and the estimate blocks' headings.
+ */
+export function pdfDesign(withLayers: EmailDesign, vars: TemplateVars): EmailDesign {
+  const d = pdfLayerDesign(withLayers);
   const fill = (v: unknown, html: boolean) => (typeof v === "string" ? fillTags(v, vars, { html, plainLinks: true }) : v);
   return {
     ...d,

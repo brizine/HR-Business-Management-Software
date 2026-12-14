@@ -2180,11 +2180,20 @@ one, estimates use Crewdesk's standard look.
   the same blocks); to leave one off phones use its **Hide on: Mobile**. It's all one layout, saved once: a customer
   opening the estimate on a phone (620 pixels wide or less) sees the phone settings, anyone else the Desktop ones.
   Every builder in Crewdesk works this way: email templates and saved rows, lawn tips and job postings.
+- **PDF view:** the PDF starts as Desktop's. Click **PDF** and the page is shown as the PDF draws it, with the real
+  PDF beside it (redrawn a moment after each change; on a narrow screen it's under the page). Click anything on the
+  page and what you change there (padding, sizes, colors, alignment, words, such as the **Title at the top right**)
+  is for the PDF only: the page customers open, on a computer or a phone, stays as it is. A setting changed for the
+  PDF is marked **PDF only** with **Use the computer's** to put it back, and a block with PDF settings has a dashed
+  outline on the PDF view. To leave a block or row off the PDF only, switch on its **Hide on the PDF** (a block
+  hidden on Desktop can be switched back on for the PDF the same way). Blocks and rows are added, moved and deleted
+  on Desktop. Changes made on Desktop still show on the PDF unless the PDF has its own setting for them.
 - **Colors:** every part of an estimate has colors of its own. The header has its title, text and **Total's color**
   (the total beside the title); **Program** and **Add-ons** have a **Text color** (the services' names) and a **Price
   color**; **Totals** has a **Text color** and a **Total's color** (the Total and If you prepay lines); the offer box,
   Notes, Terms, the buttons, headings, rows, columns and the page have theirs. Blank keeps the page's own. Set on
-  Desktop, they show on the page and the PDF; set on **Mobile**, they're for phones only (the PDF keeps Desktop's).
+  Desktop, they show on the page and the PDF; set on **Mobile**, they're for phones only (the PDF keeps Desktop's);
+  set on **PDF**, they're for the PDF only.
 - **The buttons, step by step:** click the **Accept Buttons** block and the panel shows a flow chart of the steps a
   customer goes through: **Buttons**, then each button's box and what follows it (**Accept** → **Accepted** → **Card
   on file** → **Card saved**; **Ask for changes** → **Sent**; **Decline** → **Declined**; or **Pre Pay** and **Pay As We
@@ -5578,7 +5587,20 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
     themselves when Crewdesk is open with a signal: when you come back to the app, once a minute while it's
     open, or when you tap that line. They don't go up while the app is closed, so open it once you're back in
     range. If the office's server won't take a photo (the work order was deleted, or already has 40), the stop
-    says why, with **Try again** and **Remove**. Arrived, Completed and notes still need a signal. When the office has
+    says why, with **Try again** and **Remove**.
+  - **Work without signal:** **Arrived**, **Completed** (with its notes and the chemicals step), **Skip**, a **Note
+    for the office** and **visit forms** (with their photos) work with no signal too. Each is saved on the phone and
+    the stop changes straight away (Arrived puts it on site, Completed or Skip finishes it), with **⏳ Waiting to send:
+    Arrived, Completed** on it. They go by themselves in the order you tapped them, the same way photos do, and are
+    recorded at the time you tapped them, not when they arrive, so arrival times, the chemical record and the
+    weather are right. A form's photos go first, then the form, then Completed. The day's stops are kept on the phone
+    as well: opening Today with no signal shows them as they were last loaded, with **No signal: your stops as they
+    were at 7:42 AM** and **Try again now**. Each of today's stops keeps its chemicals step and unfinished forms on the
+    phone once a day while there's a signal, so they open without one. Only the person who tapped something sends it:
+    on a truck tablet, the next person's sign-in doesn't send the last person's. If the office finished a stop before
+    yours arrived, the stop says **Not sent: Completed. This work order is already completed**, with **Try again** and
+    **Remove**; tell the office what you did there. **On my way** still needs a signal, because it tells the customer
+    straight away. When the office has
   switched it on, each of today's stops also has **On my way**: tap it as you set off and the customer is told you're
   on the way; a box says who was told (or that they prefer a call, with the number). Completing a chemical
   work order asks what was applied; each product there has a **📄 Label** link when its label is on file.

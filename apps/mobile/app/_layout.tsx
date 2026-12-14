@@ -9,6 +9,7 @@ import { AuthProvider, useAuth } from "@/lib/auth";
 import { MenusProvider } from "@/lib/menus";
 import { LocationRequired } from "@/lib/location";
 import { usePhotoQueueRunner } from "@/lib/photo-queue";
+import { useActionQueueRunner } from "@/lib/action-queue";
 import { routeFor } from "@/lib/push";
 import { UnreadProvider, useUnread } from "@/lib/unread";
 import { TextsProvider } from "@/lib/texts";
@@ -95,10 +96,11 @@ function Gate() {
   );
 }
 
-/** Sends photos that were waiting for a signal, whichever screen is open. */
+/** Sends photos and stop actions that were waiting for a signal, whichever screen is open. */
 function PhotoQueueRunner() {
   const { me } = useAuth();
   usePhotoQueueRunner(!!me);
+  useActionQueueRunner(me?.user.id);
   return null;
 }
 

@@ -277,8 +277,8 @@ export function EstimateLayoutEditor({ initial, name: initialName, busy, error, 
       setScreen(at);
       return b.type === "est_header" && accept ? accept.id : undefined;
     },
-    // The Mobile view changes phones only; the PDF follows the Desktop view.
-    views: [{ key: "pdf", title: "PDF", icon: "", render: (d) => <PdfPreview design={d} offer={offer} /> }],
+    // The Mobile view changes phones only, and the PDF view the PDF only: each starts from the Desktop view.
+    views: [{ key: "pdf", title: "PDF", icon: "", render: (d) => <PdfPreview design={d} offer={offer} />, edits: "pdf" }],
   };
   return (
     <div className="stack">

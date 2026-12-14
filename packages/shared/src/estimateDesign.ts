@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  BLOCK_DEFAULTS, BLOCK_TYPES, COLUMN_DEFAULTS, DOC_BLOCK_TYPES, ROW_DEFAULTS, designId, isDocBlock, phoneSettingsSchema,
+  BLOCK_DEFAULTS, BLOCK_TYPES, COLUMN_DEFAULTS, DOC_BLOCK_TYPES, ROW_DEFAULTS, designId, isDocBlock, pdfSettingsSchema, phoneSettingsSchema,
   type Block, type BlockType, type DocBlockType, type EmailDesign, type Props, type Row,
 } from "./emailDesign";
 import { cleanEstimateLayout, type EstimateLayout } from "./estimateLayout";
@@ -191,14 +191,16 @@ const id = z.string().regex(/^[a-zA-Z0-9_-]{1,40}$/);
 const item = z.record(z.string().regex(/^[a-z]{1,12}$/), z.string().max(2000));
 const ESTIMATE_DESIGN_BLOCKS = [...BLOCK_TYPES.filter((t) => !ESTIMATE_HIDDEN_BLOCKS.includes(t)), ...DOC_BLOCK_TYPES] as unknown as [string, ...string[]];
 const phone = phoneSettingsSchema;
+/** The PDF view's own settings (the PDF only). */
+const pdf = pdfSettingsSchema;
 export const estimateDesignSchema = z.object({
   v: z.literal(1),
-  p: props, m: phone,
+  p: props, m: phone, pdf,
   rows: z.array(z.object({
-    id, p: props, m: phone,
+    id, p: props, m: phone, pdf,
     columns: z.array(z.object({
-      id, span: z.number().int().min(1).max(12), p: props, m: phone,
-      blocks: z.array(z.object({ id, type: z.enum(ESTIMATE_DESIGN_BLOCKS), p: props, m: phone, items: z.array(item).max(30).optional(), cells: z.array(z.array(z.string().max(2000)).max(8)).max(60).optional() })).max(60),
+      id, span: z.number().int().min(1).max(12), p: props, m: phone, pdf,
+      blocks: z.array(z.object({ id, type: z.enum(ESTIMATE_DESIGN_BLOCKS), p: props, m: phone, pdf, items: z.array(item).max(30).optional(), cells: z.array(z.array(z.string().max(2000)).max(8)).max(60).optional() })).max(60),
     })).min(1).max(6),
   })).max(60),
 }).transform((d) => d as unknown as EmailDesign);

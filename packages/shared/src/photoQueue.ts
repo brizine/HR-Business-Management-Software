@@ -15,6 +15,8 @@ export interface QueuedPhoto {
   label: PhotoLabel | null;
   /** When the tech added it on the phone (it may go up hours later). */
   takenAt: string;
+  /** Words to keep with it: a visit form's photo carries its question. */
+  caption?: string | null;
   /** Where it was taken, when the phone was allowed to say. */
   spot?: { lat: number; lng: number; accuracy?: number } | null;
   tries: number;

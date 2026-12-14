@@ -4,6 +4,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
 import { FORM_PHOTOS_MAX, isSigned, signatureStrokes, type FormAnswers, type FormDef, type FormSignature, type FormSignatures } from "@crewdesk/shared";
 import { API_URL, api, authHeaders } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { doStopAction, dropAction, useActionQueue } from "@/lib/action-queue";
+import { noSignal, readSaved } from "@/lib/offline-store";
+import { addPhotos, usePhotoQueue } from "@/lib/photo-queue";
 import { formatMdyTyping, mdyToIso } from "@/lib/dates";
 import { Button, Divider, ErrorText, Input, Row, Txt, useTheme } from "./ui";
 
@@ -21,6 +25,9 @@ const when = (iso: string) => new Date(iso).toLocaleString([], { month: "short",
 export function VisitFormLines({ visitId, forms, onChanged }: { visitId: string; forms?: WorkOrderForm[]; onChanged: () => void }) {
   const t = useTheme();
   const [open, setOpen] = useState<WorkOrderForm | null>(null);
+  const { me } = useAuth();
+  // Forms filled in on this phone that haven't gone yet (no signal).
+  const waiting = useActionQueue(me?.user.id).filter((a) => a.kind === "form" && !a.refused).map((a) => a.path);
   if (!forms?.length) return null;
   return (
     <View style={{ gap: 4 }}>
@@ -33,7 +40,7 @@ export function VisitFormLines({ visitId, forms, onChanged }: { visitId: string;
           </View>
           <View style={{ flex: 1 }}>
             <Txt style={{ fontWeight: "600" }}>{f.name}</Txt>
-            <Txt muted style={{ fontSize: 12 }}>{f.submitted ? `Submitted${f.submittedBy ? ` by ${f.submittedBy}` : ""}${f.submittedAt ? ` · ${when(f.submittedAt)}` : ""}` : f.mustSubmit ? "Not submitted · needed before Completed" : "Not submitted"}</Txt>
+            <Txt muted style={{ fontSize: 12 }}>{waiting.includes(`/visits/${visitId}/forms/${f.id}`) ? "Filled in on this phone · waiting to send" : f.submitted ? `Submitted${f.submittedBy ? ` by ${f.submittedBy}` : ""}${f.submittedAt ? ` · ${when(f.submittedAt)}` : ""}` : f.mustSubmit ? "Not submitted · needed before Completed" : "Not submitted"}</Txt>
           </View>
           <Txt muted>›</Txt>
         </Pressable>
@@ -151,6 +158,7 @@ function DateAnswer({ label, value, onChange, disabled }: { label: string; value
 /** The pictures taken for a photo question (kept with the work order's photos), and adding more. */
 function PhotoAnswer({ visitId, label, ids, onChange, disabled }: { visitId: string; label: string; ids: string[]; onChange: (ids: string[]) => void; disabled?: boolean }) {
   const t = useTheme();
+  const waitingPhotos = usePhotoQueue();
   const [busy, setBusy] = useState(false);
   const left = FORM_PHOTOS_MAX - ids.length;
   const pick = async (source: "camera" | "photos") => {
@@ -163,14 +171,24 @@ function PhotoAnswer({ visitId, label, ids, onChange, disabled }: { visitId: str
     if (res.canceled) return;
     setBusy(true);
     const made: string[] = [];
+    const assets = res.assets.slice(0, left);
     try {
-      for (const [i, a] of res.assets.slice(0, left).entries()) {
-        const fd = new FormData();
-        fd.append("caption", label.slice(0, 300));
-        fd.append("file", { uri: a.uri, name: `photo-${Date.now()}-${i + 1}.jpg`, type: "image/jpeg" } as unknown as Blob);
-        made.push((await api<{ id: string }>(`/visits/${visitId}/files`, { method: "POST", body: fd })).id);
-      }
-    } catch (e) { Alert.alert("Couldn't add the photo", (e as Error).message); }
+      // Kept on the phone and sent with the work order's photos; the form names each by the phone's id until it's
+      // there, so a form filled in with no signal keeps its photos.
+      const kept = await addPhotos(visitId, assets.map((a) => a.uri), { label: null, caption: label });
+      made.push(...kept.ids.map((id) => `phone:${id}`));
+      if (kept.refused) Alert.alert("A photo couldn't be added", kept.refused);
+    } catch {
+      // The phone wouldn't keep a copy (no room, say): send them straight away instead, the old way.
+      try {
+        for (const [i, a] of assets.entries()) {
+          const fd = new FormData();
+          fd.append("caption", label.slice(0, 300));
+          fd.append("file", { uri: a.uri, name: `photo-${Date.now()}-${i + 1}.jpg`, type: "image/jpeg" } as unknown as Blob);
+          made.push((await api<{ id: string }>(`/visits/${visitId}/files`, { method: "POST", body: fd })).id);
+        }
+      } catch (e) { Alert.alert("Couldn't add the photo", (e as Error).message); }
+    }
     setBusy(false);
     if (made.length) onChange([...ids, ...made]);
   };
@@ -183,9 +201,14 @@ function PhotoAnswer({ visitId, label, ids, onChange, disabled }: { visitId: str
     <View style={{ gap: 8 }}>
       {ids.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {ids.map((id) => (
-            <View key={id} style={{ width: 92, height: 92, borderRadius: 8, overflow: "hidden", borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }}>
-              <Image source={{ uri: `${API_URL}/visits/${visitId}/files/${id}`, headers: authHeaders() }} style={{ width: "100%", height: "100%" }} resizeMode="cover" accessibilityLabel={label} />
+          {ids.map((id) => {
+            // A photo still on this phone shows from its copy; one on its way but not yet known here shows as sent.
+            const local = id.startsWith("phone:") ? waitingPhotos.find((p) => p.id === id.slice(6))?.file ?? null : null;
+            return (
+            <View key={id} style={{ width: 92, height: 92, borderRadius: 8, overflow: "hidden", borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, alignItems: "center", justifyContent: "center" }}>
+              {id.startsWith("phone:") && !local ? <Txt muted style={{ fontSize: 12, textAlign: "center" }}>📷 Photo added</Txt>
+                : <Image source={local ? { uri: local } : { uri: `${API_URL}/visits/${visitId}/files/${id}`, headers: authHeaders() }} style={{ width: "100%", height: "100%" }} resizeMode="cover" accessibilityLabel={label} />}
+              {local ? <Txt style={{ position: "absolute", bottom: 2, left: 4, color: "#fff", fontSize: 11, textShadowColor: "#000", textShadowRadius: 2 }}>waiting</Txt> : null}
               {!disabled ? (
                 <Pressable onPress={() => onChange(ids.filter((x) => x !== id))} accessibilityRole="button" accessibilityLabel="Take this photo off the form" hitSlop={6}
                   style={{ position: "absolute", top: 3, right: 3, width: 24, height: 24, borderRadius: 12, backgroundColor: "rgba(0,0,0,0.62)", alignItems: "center", justifyContent: "center" }}>
@@ -193,7 +216,8 @@ function PhotoAnswer({ visitId, label, ids, onChange, disabled }: { visitId: str
                 </Pressable>
               ) : null}
             </View>
-          ))}
+            );
+          })}
         </View>
       ) : disabled ? <Txt muted>No photo</Txt> : null}
       {!disabled && left > 0 ? <Button title={busy ? "Adding…" : ids.length ? "Add another photo" : "Add photo"} kind="secondary" busy={busy} onPress={add} /> : null}
@@ -214,7 +238,21 @@ function FormFill({ visitId, entryId, title, onClose, onSaved }: { visitId: stri
   const [signing, setSigning] = useState(false);
   const [changed, setChanged] = useState(false);
   const take = (e: Entry) => { setEntry(e); setAnswers(e.answers ?? {}); setSignature(e.signature ?? null); setSignatures(e.signatures ?? {}); setChanged(false); };
-  useEffect(() => { api<Entry>(`/visits/${visitId}/forms/${entryId}`).then(take, (e: Error) => setError(e.message)); }, [visitId, entryId]);
+  const { me } = useAuth();
+  const who = me?.user.id ?? "";
+  const path = `/visits/${visitId}/forms/${entryId}`;
+  const mine = useActionQueue(who).filter((a) => a.kind === "form" && a.path === path);
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    api<Entry>(path).then(take, async (e: Error) => {
+      // No signal: the form as it was kept on the phone, with what was filled in here and not yet sent on top.
+      const kept = noSignal(e) ? await readSaved<Entry>(`form-${visitId}-${entryId}`) : null;
+      if (!kept) { setError(noSignal(e) ? "No signal, and this form wasn't kept on the phone yet. Open it again when there's a signal." : e.message); return; }
+      const last = mine[mine.length - 1]?.body as { answers?: FormAnswers; signature?: FormSignature | null; signatures?: FormSignatures } | undefined;
+      take({ ...kept, ...(last ? { answers: last.answers ?? kept.answers, signature: last.signature ?? kept.signature, signatures: last.signatures ?? kept.signatures } : {}) });
+      setOffline(true);
+    });
+  }, [visitId, entryId]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (id: string, v: string | string[]) => { setAnswers((a) => ({ ...a, [id]: v })); setChanged(true); setError(null); };
   const sign = (id: string, sg: FormSignature | null) => { setSignatures((all) => { const next = { ...all }; if (sg) next[id] = sg; else delete next[id]; return next; }); setChanged(true); };
   const off = !entry?.canFill;
@@ -223,14 +261,23 @@ function FormFill({ visitId, entryId, title, onClose, onSaved }: { visitId: stri
   const submit = async () => {
     if (!entry) return;
     setBusy(true); setError(null);
-    try {
-      const was = entry.submitted;
-      const next = await api<Entry>(`/visits/${visitId}/forms/${entryId}`, { method: "PUT", body: { answers, signature, signatures } });
-      take(next);
+    const was = entry.submitted;
+    // This filling-in replaces any earlier one still on the phone for the same form.
+    for (const a of mine) await dropAction(a.id);
+    const photos = Object.values(answers).flatMap((a) => (Array.isArray(a) ? a : [])).filter((x) => x.startsWith("phone:")).map((x) => x.slice(6));
+    const r = await doStopAction<Entry>(who, { visitId, kind: "form", method: "PUT", path, body: { answers, signature, signatures }, label: `${title} (visit form)`, needsPhotos: photos });
+    if (r.state === "refused") setError(r.why);
+    else if (r.state === "sent") {
+      take(r.reply);
       onSaved();
       // What an answer set off for the office (a tag, a to-do), if anything.
-      Alert.alert(was ? "Form updated" : "Form submitted", next.flagged?.length ? next.flagged.join("\n") : undefined);
-    } catch (e) { setError((e as Error).message); }
+      Alert.alert(was ? "Form updated" : "Form submitted", r.reply.flagged?.length ? r.reply.flagged.join("\n") : undefined);
+    } else {
+      setChanged(false);
+      onSaved();
+      Alert.alert("No signal", "The form is saved on this phone and goes by itself when there's a signal (its photos first).");
+      onClose();
+    }
     setBusy(false);
   };
   const close = () => {
@@ -247,6 +294,7 @@ function FormFill({ visitId, entryId, title, onClose, onSaved }: { visitId: stri
         <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }} keyboardShouldPersistTaps="handled" scrollEnabled={!signing}>
           <ErrorText error={error} />
           {!entry && !error ? <Txt muted>Loading…</Txt> : null}
+          {offline ? <Txt style={{ color: t.warn }}>No signal: this is the form as kept on the phone. Submit saves it here, and it goes by itself when there&apos;s a signal.</Txt> : null}
           {entry?.locked ? <Txt style={{ color: t.warn }}>This work order is on an invoice, so its forms are locked.</Txt> : null}
           {entry?.submitted && entry.submittedAt ? <Txt muted style={{ fontSize: 13 }}>Submitted{entry.submittedBy ? ` by ${entry.submittedBy}` : ""} · {when(entry.submittedAt)}</Txt> : null}
           {entry?.def.sections.map((s) => (

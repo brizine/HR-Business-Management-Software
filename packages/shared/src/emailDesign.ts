@@ -74,11 +74,13 @@ export type Item = Record<string, string>;
 /**
  * `m`: settings for phones only (what the builder's Mobile view changes), over `p` on a phone's screen. Left out, a
  * phone shows the same settings as a computer.
+ * `pdf`: settings for the PDF only (what an estimate layout's PDF view changes), over `p` on the PDF. Left out, the
+ * PDF shows the same settings as a computer.
  */
-export type Block = { id: string; type: BlockType | DocBlockType; p: Props; m?: Props; items?: Item[]; cells?: string[][] };
-export type Column = { id: string; span: number; p: Props; m?: Props; blocks: Block[] };
-export type Row = { id: string; p: Props; m?: Props; columns: Column[] };
-export type EmailDesign = { v: 1; p: Props; m?: Props; rows: Row[] };
+export type Block = { id: string; type: BlockType | DocBlockType; p: Props; m?: Props; pdf?: Props; items?: Item[]; cells?: string[][] };
+export type Column = { id: string; span: number; p: Props; m?: Props; pdf?: Props; blocks: Block[] };
+export type Row = { id: string; p: Props; m?: Props; pdf?: Props; columns: Column[] };
+export type EmailDesign = { v: 1; p: Props; m?: Props; pdf?: Props; rows: Row[] };
 
 /** Settings that already say which screen they're for (Hide on, Stack on mobile…): one copy serves both. */
 export const SCREEN_KEYS: readonly string[] = ["hideOn", "stack", "fullMobile"];
@@ -121,6 +123,48 @@ export function clearOnPhone<T extends { p: Props; m?: Props }>(x: T, keys: stri
   return { ...x, m: Object.keys(m).length ? m : undefined };
 }
 
+/** Settings only phones use (a PDF has no phone screen): never the PDF's own. */
+export const PHONE_ONLY_KEYS: readonly string[] = ["stack", "fullMobile"];
+/** Whether a thing is left off the PDF: hidden on computers (which the PDF follows), or on the PDF only. */
+export const offPdf = (p: Props) => p.hideOn === "desktop" || p.hideOn === "pdf";
+/** Settings as the PDF shows them: the computer's, with the PDF's own over them. */
+export const onPdf = (p: Props, f?: Props): Props => (f && Object.keys(f).length ? { ...p, ...f } : p);
+/** Whether anything in the design has PDF-only settings. */
+export const hasPdfSettings = (d: EmailDesign) => hasOwn(d.pdf) || d.rows.some((r) => hasOwn(r.pdf) || r.columns.some((c) => hasOwn(c.pdf) || c.blocks.some((b) => hasOwn(b.pdf))));
+/** The design as the PDF shows it: every part's PDF settings applied, and none left over (nor phone ones). */
+export function pdfLayerDesign<D extends EmailDesign>(d: D): D {
+  const strip = <T extends { p: Props; m?: Props; pdf?: Props }>(x: T): T => { const { m: _m, pdf, ...rest } = x; return { ...rest, p: onPdf(x.p, pdf) } as T; };
+  return {
+    ...strip(d),
+    rows: d.rows.map((r) => ({ ...strip(r), columns: r.columns.map((c) => ({ ...strip(c), blocks: c.blocks.map(strip) })) })),
+  } as D;
+}
+/**
+ * A change made on the PDF view, kept apart from the computer's: written to `pdf`. A PDF setting set back to the
+ * computer's is dropped. Hiding is the PDF's own too: "Hide on the PDF" (hideOn "pdf"), or shown on the PDF though
+ * hidden on computers (hideOn ""). Settings only phones use stay the computer's.
+ */
+export function setOnPdf<T extends { p: Props; pdf?: Props }>(x: T, patch: Props): T {
+  const p = { ...x.p }, f = { ...(x.pdf ?? {}) };
+  for (const [k, v] of Object.entries(patch)) {
+    if (PHONE_ONLY_KEYS.includes(k)) p[k] = v;
+    else if (k === "hideOn") {
+      const off = v === "pdf" || v === "desktop", deskOff = x.p.hideOn === "desktop";
+      if (off === deskOff) delete f.hideOn;
+      else f.hideOn = off ? "pdf" : "";
+    } else if (x.p[k] === v) delete f[k];
+    else f[k] = v;
+  }
+  return { ...x, p, pdf: Object.keys(f).length ? f : undefined };
+}
+/** PDF settings put back to the computer's. */
+export function clearOnPdf<T extends { p: Props; pdf?: Props }>(x: T, keys: string[]): T {
+  if (!x.pdf) return x;
+  const f = { ...x.pdf };
+  for (const k of keys) delete f[k];
+  return { ...x, pdf: Object.keys(f).length ? f : undefined };
+}
+
 /* ───────────── Saving ───────────── */
 
 const prop = z.union([z.string().max(60_000), z.number().finite(), z.boolean()]);
@@ -134,6 +178,13 @@ export const phoneSettingsSchema = props.optional().transform((m) => {
   return Object.keys(kept).length ? kept : undefined;
 });
 const phone = phoneSettingsSchema;
+/** PDF-only settings (an estimate layout's PDF view): never the ones only phones use. */
+export const pdfSettingsSchema = props.optional().transform((f) => {
+  if (!f) return undefined;
+  const kept: Props = Object.fromEntries(Object.entries(f).filter(([k]) => !PHONE_ONLY_KEYS.includes(k)));
+  if ("hideOn" in kept && kept.hideOn !== "pdf" && kept.hideOn !== "") delete kept.hideOn;
+  return Object.keys(kept).length ? kept : undefined;
+});
 const blockSchema = z.object({
   id, type: z.enum(BLOCK_TYPES), p: props, m: phone,
   items: z.array(item).max(30).optional(),

@@ -1,8 +1,8 @@
 "use client";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import {
-  BLOCK_LABELS, BLOCK_TYPES, COLUMN_DEFAULTS, EMAIL_FONTS, ROW_LAYOUTS, SOCIAL_NETWORKS, TEMPLATE_TAGS, clearOnPhone, designId, fontStackOf, isDocBlock, linkedRow, newBlock, newRow, onPhone,
-  phoneDesign, renderDesignBlock, setOnPhone, unlinkRow,
+  BLOCK_LABELS, BLOCK_TYPES, COLUMN_DEFAULTS, EMAIL_FONTS, PHONE_ONLY_KEYS, ROW_LAYOUTS, SOCIAL_NETWORKS, TEMPLATE_TAGS, clearOnPdf, clearOnPhone, designId, fontStackOf, isDocBlock, linkedRow, newBlock, newRow,
+  offPdf, onPdf, onPhone, pdfLayerDesign, phoneDesign, renderDesignBlock, setOnPdf, setOnPhone, unlinkRow,
   type Block, type BlockType, type Column, type DocBlockType, type EmailDesign, type Item, type Props, type Row, type SavedRow,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -197,8 +197,11 @@ function ImageField({ value, onChange, label }: { value: string; onChange: (v: s
 /** The settings a field changes (its marker on the Mobile view covers them all). */
 const keysOf = (f: Field): string[] =>
   f.t === "section" || f.t === "items" || f.t === "cells" || f.t === "note" ? [] : f.t === "padding" ? ["Top", "Right", "Bottom", "Left"].map((side) => `${f.prefix}${side}`) : f.t === "border" ? ["borderStyle", "borderWidth", "borderColor"] : [f.k];
-/** On the Mobile view: the thing's phone-only settings, and putting some back to the computer's. */
-type PhoneEdit = { own: Props; reset: (keys: string[]) => void };
+/**
+ * On the Mobile view (`m`) or the PDF view (`pdf`): the thing's settings for phones (or the PDF) only, and putting
+ * some back to the computer's.
+ */
+type PhoneEdit = { own: Props; reset: (keys: string[]) => void; layer: "m" | "pdf" };
 /**
  * Page settings a phone doesn't take its own of, with what the Mobile view says in their place ("" says nothing: the
  * line above says it). A phone fills its screen, and an email has one preheader.
@@ -206,6 +209,12 @@ type PhoneEdit = { own: Props; reset: (keys: string[]) => void };
 const DESK_ONLY: Record<string, string> = {
   width: "Phones fill the screen, so the content area's width and alignment are set on the Desktop view.", align: "",
   preheader: "The preheader is the same on every screen: change it on the Desktop view.",
+};
+/** The same for the PDF view: the PDF fits the content area to the paper, which is white. */
+const PDF_DESK_ONLY: Record<string, string> = {
+  width: "The PDF fits the content area to the paper's width, so its width and alignment are set on the Desktop view.", align: "",
+  bg: "The PDF is printed on white paper, so the background around the content area is set on the Desktop view.",
+  preheader: "",
 };
 
 function Fields({ fields, p, set, block, setBlock, phone, deskOnly }: { fields: Field[]; p: Props; set: (patch: Props) => void; block?: Block; setBlock?: (b: Block) => void; phone?: PhoneEdit; deskOnly?: Record<string, string> }) {
@@ -239,6 +248,8 @@ function Fields({ fields, p, set, block, setBlock, phone, deskOnly }: { fields: 
         if (f.t === "html") return <div key={i} className="eb-field col"><textarea aria-label={f.label} className="eb-code" rows={9} spellCheck={false} value={s(p[f.k])} onChange={(e) => set({ [f.k]: e.target.value })} />{f.hint && <small><strong>{f.hint.split(".")[0]}.</strong>{f.hint.slice(f.hint.indexOf(".") + 1)}</small>}</div>;
         if (f.t === "image") return <ImageField key={i} label={f.label} value={s(p[f.k])} onChange={(v) => set({ [f.k]: v })} />;
         if (f.t === "align3" || f.t === "align4") return <div key={i} className="eb-field"><span>{f.label}</span><Segmented label={f.label} value={s(p[f.k], "left")} onChange={(v) => set({ [f.k]: v })} options={(f.t === "align4" ? ["left", "center", "right", "justify"] : ["left", "center", "right"]).map((a) => [a, alignIcon(a), a] as [string, ReactNode, string])} /></div>;
+        // On the PDF view: left off the PDF only (or put on it, though hidden on computers).
+        if (f.t === "hide" && phone?.layer === "pdf") return <label key={i} className="eb-field"><span>Hide on the PDF</span><input type="checkbox" className="eb-toggle" checked={offPdf(p)} onChange={(e) => set({ [f.k]: e.target.checked ? "pdf" : "" })} /></label>;
         if (f.t === "hide") return <div key={i} className="eb-field"><span>{f.label}</span><Segmented label={f.label} value={s(p[f.k])} onChange={(v) => set({ [f.k]: v })} options={[["", "OFF"], ["desktop", "Desktop", "Hide on desktop"], ["mobile", "Mobile", "Hide on mobile"]]} /></div>;
         if (f.t === "padding") {
           const keys = ["Top", "Right", "Bottom", "Left"].map((side) => `${f.prefix}${side}`);
@@ -272,15 +283,18 @@ function Fields({ fields, p, set, block, setBlock, phone, deskOnly }: { fields: 
       {fields.map((f, i) => {
         const el = one(f, i);
         if (!phone || !el) return el;
-        // On the Mobile view: lists and tables are the same on both screens; a setting with a phone value says so.
-        if (f.t === "items" || f.t === "cells") return <div key={i} className="eb-field col"><small>Change this on the Desktop view: phones show the same.</small></div>;
+        // On the Mobile (or PDF) view: lists and tables are the same on every screen; a setting with a value of its own there says so.
+        const pdfView = phone.layer === "pdf";
+        if (f.t === "items" || f.t === "cells") return <div key={i} className="eb-field col"><small>Change this on the Desktop view: {pdfView ? "the PDF shows" : "phones show"} the same.</small></div>;
+        // Settings only phones use (Stack on mobile, Full width on mobile) aren't the PDF's.
+        if (pdfView && keysOf(f).some((k) => PHONE_ONLY_KEYS.includes(k))) return null;
         const desk = deskOnly ? keysOf(f).find((k) => k in deskOnly) : undefined;
         if (deskOnly && desk !== undefined) return deskOnly[desk] ? <div key={i} className="eb-field col"><small>{deskOnly[desk]}</small></div> : null;
         const own = keysOf(f).filter((k) => k in phone.own);
         return own.length ? (
           <div key={i} className="eb-phone-own">
             {el}
-            <div className="eb-phone-mark"><span>Phones only</span><button type="button" onClick={() => phone.reset(own)}>Use the computer&apos;s</button></div>
+            <div className="eb-phone-mark"><span>{pdfView ? "PDF only" : "Phones only"}</span><button type="button" onClick={() => phone.reset(own)}>Use the computer&apos;s</button></div>
           </div>
         ) : el;
       })}
@@ -495,7 +509,12 @@ export type BuilderKit = {
   render: (b: Block, design: EmailDesign, colWidth: number) => ReactNode;
   hide?: BlockType[];
   settings?: Field[];
-  views?: { key: string; title: string; icon: string; render: (design: EmailDesign) => ReactNode }[];
+  /**
+   * Views beside Desktop and Mobile. `edits: "pdf"`: the view of the PDF, where changes are for the PDF only (kept in
+   * `pdf`, like the Mobile view's in `m`): the page as the PDF draws it is clicked to change it, with `render`
+   * (the real PDF) beside it.
+   */
+  views?: { key: string; title: string; icon: string; render: (design: EmailDesign) => ReactNode; edits?: "pdf" }[];
   /** What the standard blocks start as here, over the email's own (a web page's sizes and colours, say). */
   defaults?: Partial<Record<BlockType, Props>>;
   /** The fill-ins offered while typing, in place of the email merge tags. */
@@ -531,15 +550,21 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
   const [sel, setSel] = useState<Sel>(null);
   const [mode, setMode] = useState("d");
   const mobile = mode === "m";
+  const view = kit?.views?.find((v) => v.key === mode);
   /**
    * Every builder's Mobile view changes phones only: settings changed there are kept for phones, over the Desktop
-   * ones, and the stage shows the phone's settings. Blocks and rows are added, moved and deleted on Desktop.
+   * ones, and the stage shows the phone's settings. An estimate's PDF view does the same for the PDF. Blocks and rows
+   * are added, moved and deleted on Desktop.
    */
-  const phoneEdit = mobile;
-  const shown = useMemo(() => (phoneEdit ? phoneDesign(value) : value), [phoneEdit, value]);
-  /** Blocks with phone-only settings (marked on the Mobile view). */
-  const phoneOwn = useMemo(() => new Set(value.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks.filter((b) => b.m && Object.keys(b.m).length).map((b) => b.id)))), [value]);
-  const view = kit?.views?.find((v) => v.key === mode);
+  const layer: "m" | "pdf" | null = mobile ? "m" : view?.edits === "pdf" ? "pdf" : null;
+  const pdfEdit = layer === "pdf";
+  const phoneEdit = layer !== null;
+  const shown = useMemo(() => (layer === "m" ? phoneDesign(value) : layer === "pdf" ? pdfLayerDesign(value) : value), [layer, value]);
+  /** Blocks with settings of their own on this view (marked on the Mobile and PDF views). */
+  const phoneOwn = useMemo(() => new Set(value.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks.filter((b) => { const own = layer === "pdf" ? b.pdf : b.m; return own && Object.keys(own).length; }).map((b) => b.id)))), [value, layer]);
+  /** A change made on this view: the computer's settings, or the phone's or PDF's own. */
+  const setOwn = <T extends { p: Props; m?: Props; pdf?: Props }>(x: T, patch: Props): T => (layer === "m" ? setOnPhone(x, patch) : layer === "pdf" ? setOnPdf(x, patch) : { ...x, p: { ...x.p, ...patch } });
+  const clearOwn = <T extends { p: Props; m?: Props; pdf?: Props }>(x: T, keys: string[]): T => (layer === "pdf" ? clearOnPdf(x, keys) : clearOnPhone(x, keys));
   const kitBlock = (t: string) => kit?.blocks.find((k) => k.type === t);
   const labelOf = (t: Block["type"]) => (isDocBlock(t) ? kitBlock(t)?.label ?? t : BLOCK_LABELS[t]);
   const make = (t: BlockType | DocBlockType): Block => { if (isDocBlock(t)) return kitBlock(t)!.make(); const b = newBlock(t); return kit?.defaults?.[t] ? { ...b, p: { ...b.p, ...kit.defaults[t] } } : b; };
@@ -561,6 +586,19 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
   useEffect(() => { if (lastOwn.current !== value && !past.current.includes(lastOwn.current) && !future.current.includes(lastOwn.current)) { past.current = []; future.current = []; setSel(null); } lastOwn.current = value; }, [value]);
 
   const width = Math.min(900, Math.max(320, n(value.p.width, 500)));
+  /** On the PDF view, the page beside the PDF: made smaller (never larger) to fit half the stage. */
+  const splitRef = useRef<HTMLDivElement>(null);
+  const [pdfFit, setPdfFit] = useState(1);
+  useEffect(() => {
+    const el = splitRef.current;
+    if (!pdfEdit || !el || typeof ResizeObserver === "undefined") return;
+    // Side by side on a wide screen, one under the other on a narrow one (as the style sheet lays them out).
+    const fit = () => { const cols = window.matchMedia("(max-width: 1100px)").matches ? 1 : 2; setPdfFit(Math.min(1, Math.max(0.45, (el.clientWidth - 16 * (cols - 1)) / cols / (width + 24)))); };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [pdfEdit, width]);
   const picked = sel?.kind === "block" ? findBlock(value, sel.id) : null;
   const pickedRow = sel?.kind === "row" ? value.rows.find((r) => r.id === sel.id) ?? null : null;
 
@@ -646,7 +684,7 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
       fontFamily: fontStackOf(p.font || shown.p.font) || undefined, fontSize: n(p.size, 14), fontWeight: s(p.weight, "400") as never, color: s(p.color, "#000000"), lineHeight: n(p.lineHeight, 1.2),
       letterSpacing: n(p.letterSpacing, 0), textAlign: s(p.align, "left") as never, margin: 0, ["--gap" as never]: `${b.type === "paragraph" || b.type === "text" ? n(p.paraSpacing, 16) : 0}px`, ["--link" as never]: s(p.linkColor, "#0068a5"),
     };
-    const dim = (mobile && p.hideOn === "mobile") || (!mobile && p.hideOn === "desktop");
+    const dim = pdfEdit ? offPdf(p) : (mobile && p.hideOn === "mobile") || (!mobile && p.hideOn === "desktop");
     return (
       <div key={b.id} data-block={b.id} data-type={b.type} className={`eb-block${on ? " on" : ""}${dim ? " dim" : ""}${phoneEdit && phoneOwn.has(b.id) ? " phone-own" : ""}`}
         onClick={(e) => { e.stopPropagation(); setSel({ kind: "block", id: b.id }); setTab("content"); }}
@@ -662,10 +700,10 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
         {isDoc ? <div className="eb-doc" style={{ padding: pad }}>{kit?.render(b, shown, colWidth - n(p.padLeft, 0) - n(p.padRight, 0))}</div>
           : isText
           ? <div style={{ padding: pad }} onFocus={() => { setTyping(true); setSel({ kind: "block", id: b.id }); }} onBlur={() => setTyping(false)}>
-            <Editable tag={b.type === "title" ? s(p.level, "h1") : "div"} className="eb-text" style={typo} html={s(p.html)} singleLine={b.type === "title"} onCommit={(v) => apply(patchBlock(value, b.id, (x) => (phoneEdit ? setOnPhone(x, { html: v }) : { ...x, p: { ...x.p, html: v } })))} />
+            <Editable tag={b.type === "title" ? s(p.level, "h1") : "div"} className="eb-text" style={typo} html={s(p.html)} singleLine={b.type === "title"} onCommit={(v) => apply(patchBlock(value, b.id, (x) => setOwn(x, { html: v })))} />
           </div>
           : html ? <Shown html={html} />
-            : b.type === "image" ? <ImageDrop onUrl={(url) => apply(patchBlock(value, b.id, (x) => (phoneEdit ? setOnPhone(x, { src: url }) : { ...x, p: { ...x.p, src: url } })))} />
+            : b.type === "image" ? <ImageDrop onUrl={(url) => apply(patchBlock(value, b.id, (x) => setOwn(x, { src: url })))} />
               : <div className="eb-empty"><Glyph d={isDocBlock(b.type) ? kitBlock(b.type)?.icon ?? "" : TILE_ICONS[b.type]} /><strong>{labelOf(b.type)}</strong></div>}
         {on && !phoneEdit && <span className="eb-handle" draggable onDragStart={start({ kind: "block", id: b.id })} onDragEnd={end} title="Drag to move" aria-label="Drag to move"><Glyph d={ICON.move} size={16} /></span>}
         {on && !phoneEdit && <span className="eb-tools"><button type="button" title="Delete" aria-label="Delete block" onClick={(e) => { e.stopPropagation(); removeSel(); }}><Glyph d={ICON.trash} size={16} /></button><button type="button" title="Duplicate" aria-label="Duplicate block" onClick={(e) => { e.stopPropagation(); duplicateSel(); }}><Glyph d={ICON.copy} size={16} /></button></span>}
@@ -679,7 +717,7 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
     const total = r.columns.reduce((a, c) => a + c.span, 0) || 12;
     const stack = mobile && r.p.stack !== false;
     const bw = n(r.p.borderWidth, 0);
-    const dim = (mobile && r.p.hideOn === "mobile") || (!mobile && r.p.hideOn === "desktop");
+    const dim = pdfEdit ? offPdf(r.p) : (mobile && r.p.hideOn === "mobile") || (!mobile && r.p.hideOn === "desktop");
     const tied = typeof r.p.saved === "string";
     return (
       <div key={r.id} data-row={r.id} className={`eb-row-wrap${on ? " on" : ""}${dim ? " dim" : ""}${tied ? " tied" : ""}`} style={{ background: s(r.p.bg, "transparent") }} onClick={(e) => { e.stopPropagation(); setSel({ kind: "row", id: r.id }); setTab("rows"); }}>
@@ -715,18 +753,18 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
   );
   const setBlockProps = (b: Block) => (patch: Props) => {
     // Changing a list between bullets and numbers changes its words' wrapper too.
-    const words = phoneEdit ? onPhone(b.p, b.m).html : b.p.html;
+    const words = panelP(b).html;
     const html = b.type === "list" && typeof patch.listType === "string" ? s(words).replace(/<(\/?)(ul|ol)\b/g, `<$1${patch.listType}`) : undefined;
     const all = { ...patch, ...(html !== undefined ? { html } : {}) };
-    apply(patchBlock(value, b.id, (x) => (phoneEdit ? setOnPhone(x, all) : { ...x, p: { ...x.p, ...all } })));
+    apply(patchBlock(value, b.id, (x) => setOwn(x, all)));
   };
-  /** The thing's settings as the panel shows them (the phone's on the Mobile view), and its marker's reset. */
-  const panelP = (x: { p: Props; m?: Props }) => (phoneEdit ? onPhone(x.p, x.m) : x.p);
-  const phoneOf = (x: { m?: Props }, reset: (keys: string[]) => void): PhoneEdit | undefined => (phoneEdit ? { own: x.m ?? {}, reset } : undefined);
+  /** The thing's settings as the panel shows them (the phone's on the Mobile view, the PDF's on the PDF view), and its marker's reset. */
+  function panelP(x: { p: Props; m?: Props; pdf?: Props }) { return layer === "m" ? onPhone(x.p, x.m) : layer === "pdf" ? onPdf(x.p, x.pdf) : x.p; }
+  const phoneOf = (x: { m?: Props; pdf?: Props }, reset: (keys: string[]) => void): PhoneEdit | undefined => (layer ? { own: (layer === "pdf" ? x.pdf : x.m) ?? {}, reset, layer } : undefined);
   const columnsEditor = (r: Row) => (
     <>
       <div className="eb-section">COLUMNS STRUCTURE</div>
-      {phoneEdit ? <div className="eb-field col"><small>Columns are added, removed and resized on the Desktop view. On phones they sit one under another (switch that off with Stack on mobile).</small></div> : <div className="eb-field col">
+      {phoneEdit ? <div className="eb-field col"><small>{pdfEdit ? "Columns are added, removed and resized on the Desktop view. The PDF keeps them side by side, as on a computer." : "Columns are added, removed and resized on the Desktop view. On phones they sit one under another (switch that off with Stack on mobile)."}</small></div> : <div className="eb-field col">
         <div className="eb-colbar">{r.columns.map((c, i) => <span key={c.id} style={{ flex: c.span }}>{c.span}</span>)}</div>
         <div className="eb-row">
           <button type="button" className="eb-primary" disabled={r.columns.length >= 6} onClick={() => apply(patchRow(value, r.id, (x) => { const k = x.columns.length + 1; const span = Math.floor(12 / k); return { ...x, columns: [...x.columns.map((c) => ({ ...c, span })), { id: designId(), span: 12 - span * (k - 1), p: { ...COLUMN_DEFAULTS }, blocks: [] }] }; }))}>Add new column</button>
@@ -738,8 +776,8 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
       {r.columns.map((c, i) => (
         <div key={c.id}>
           <div className="eb-section sub">COLUMN {i + 1}{r.columns.length > 1 && !phoneEdit && <button type="button" className="eb-x" title="Delete this column" aria-label={`Delete column ${i + 1}`} onClick={() => apply(patchRow(value, r.id, (x) => { const rest = x.columns.filter((y) => y.id !== c.id); const give = Math.floor(c.span / rest.length); return { ...x, columns: rest.map((y, j) => ({ ...y, span: y.span + give + (j === rest.length - 1 ? c.span - give * rest.length : 0), blocks: j === 0 ? [...y.blocks, ...c.blocks] : y.blocks })) }; }))}>×</button>}</div>
-          <Fields fields={COLUMN_FIELDS} p={panelP(c)} set={(patch) => apply(patchRow(value, r.id, (x) => ({ ...x, columns: x.columns.map((y) => (y.id === c.id ? (phoneEdit ? setOnPhone(y, patch) : { ...y, p: { ...y.p, ...patch } }) : y)) })))}
-            phone={phoneOf(c, (keys) => apply(patchRow(value, r.id, (x) => ({ ...x, columns: x.columns.map((y) => (y.id === c.id ? clearOnPhone(y, keys) : y)) }))))} />
+          <Fields fields={COLUMN_FIELDS} p={panelP(c)} set={(patch) => apply(patchRow(value, r.id, (x) => ({ ...x, columns: x.columns.map((y) => (y.id === c.id ? setOwn(y, patch) : y)) })))}
+            phone={phoneOf(c, (keys) => apply(patchRow(value, r.id, (x) => ({ ...x, columns: x.columns.map((y) => (y.id === c.id ? clearOwn(y, keys) : y)) }))))} />
         </div>
       ))}
     </>
@@ -774,7 +812,7 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
                   const steps = isDocBlock(picked.block.type) ? kit?.steps?.(picked.block, value) ?? null : null;
                   const fieldsOf = (target: Block, fields: Field[], key?: number) => (
                     <Fields key={key} fields={fields} p={panelP(target)} set={setBlockProps(target)} block={target} setBlock={(b) => apply(patchBlock(value, b.id, () => b))}
-                      phone={phoneOf(target, (keys) => apply(patchBlock(value, target.id, (x) => clearOnPhone(x, keys))))} />
+                      phone={phoneOf(target, (keys) => apply(patchBlock(value, target.id, (x) => clearOwn(x, keys))))} />
                   );
                   if (!steps) return fieldsOf(picked.block, isDocBlock(picked.block.type) ? kitBlock(picked.block.type)?.fields ?? [] : FIELDS[picked.block.type]);
                   // The open step only: its own settings, and any words of another block shown on its screen.
@@ -818,9 +856,11 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
                     )}
                   </div>
                 )}
-                <Fields fields={ROW_FIELDS} p={panelP(pickedRow)} set={(patch) => apply(patchRow(value, pickedRow.id, (x) => (phoneEdit ? setOnPhone(x, patch) : { ...x, p: { ...x.p, ...patch } })))}
-                  phone={phoneOf(pickedRow, (keys) => apply(patchRow(value, pickedRow.id, (x) => clearOnPhone(x, keys))))} />{columnsEditor(pickedRow)}
+                <Fields fields={ROW_FIELDS} p={panelP(pickedRow)} set={(patch) => apply(patchRow(value, pickedRow.id, (x) => setOwn(x, patch)))}
+                  phone={phoneOf(pickedRow, (keys) => apply(patchRow(value, pickedRow.id, (x) => clearOwn(x, keys))))} />{columnsEditor(pickedRow)}
               </>
+            ) : pdfEdit && (tab === "content" || tab === "rows") ? (
+              <div className="eb-rows"><p className="eb-note"><strong>PDF view.</strong> Click anything on the page to change how it looks on the PDF: its padding, sizes, colors, alignment and words. Those changes are for the PDF only and are marked <strong>PDF only</strong>; the page customers open stays as it is. Blocks and rows are added, moved and deleted on the <strong>Desktop</strong> view; to leave something off the PDF, use its <strong>Hide on the PDF</strong>.</p></div>
             ) : phoneEdit && (tab === "content" || tab === "rows") ? (
               <div className="eb-rows"><p className="eb-note"><strong>Mobile view.</strong> Click anything on the phone to change how it looks on phones: its padding, sizes, colors, alignment and words. Those changes are for phones only and are marked <strong>Phones only</strong>. Blocks and rows are added, moved and deleted on the <strong>Desktop</strong> view; to leave something off phones, use its <strong>Hide on: Mobile</strong>.</p></div>
             ) : tab === "content" ? (
@@ -850,20 +890,25 @@ export function EmailBuilder({ value, onChange, onPreview, onSendTest, extra, sa
                 ) : ROW_LAYOUTS.map((l) => <button key={l.join("-")} type="button" className="eb-rowtile" draggable onDragStart={start({ kind: "row", spans: l })} onDragEnd={end} onClick={() => addRow(l)} title="Drag onto the email, or click to add this row at the end" aria-label={`Row: ${l.map((x) => `${Math.round(x / 12 * 100)}%`).join(" + ")}`}>{l.map((x, i) => <span key={i} style={{ flex: x }}><i /></span>)}</button>)}
               </div>
             ) : (
-              <><Fields fields={kit?.settings ?? SETTINGS_FIELDS} p={panelP(value)} set={(patch) => apply(phoneEdit ? setOnPhone(value, patch) : { ...value, p: { ...value.p, ...patch } })} phone={phoneOf(value, (keys) => apply(clearOnPhone(value, keys)))} deskOnly={DESK_ONLY} />{extra}</>
+              <><Fields fields={kit?.settings ?? SETTINGS_FIELDS} p={panelP(value)} set={(patch) => apply(setOwn(value, patch))} phone={phoneOf(value, (keys) => apply(clearOwn(value, keys)))} deskOnly={pdfEdit ? PDF_DESK_ONLY : DESK_ONLY} />{extra}</>
             )}
           </div>
         </aside>
         <div className="eb-stage" style={{ background: s(shown.p.bg, "#ffffff") }} onClick={() => setSel(null)} onDragOver={overStage} onDrop={onDrop}>
-          <div className="eb-modes"><Segmented label="Stage mode" value={mode} onChange={(v) => { setMode(v); if (v !== "d" && v !== "m") setSel(null); }} options={[["d", <Glyph key="d" d={ICON.desktop} size={16} />, "Desktop"], ["m", <Glyph key="m" d={ICON.mobile} size={16} />, "Mobile"], ...(kit?.views ?? []).map((v) => [v.key, <span key={v.key} className="eb-mode-word">{v.title}</span>, v.title] as [string, ReactNode, string])]} /></div>
-          {phoneEdit && <div className="eb-phone-banner" onClick={(e) => e.stopPropagation()}>Changes on this view are for <strong>phones only</strong>. {kit?.views?.length ? `The Desktop view and the ${kit.views.map((v) => v.title).join(" and the ")} stay as they are.` : "The Desktop view stays as it is."}</div>}
-          {view ? <div className="eb-view" onClick={(e) => e.stopPropagation()}>{view.render(value)}</div> : (
-          <div className={`eb-page${mobile ? " mobile" : ""}`} style={mobile ? { width: 360 } : undefined}>
-            {shown.rows.map((r, i) => <div key={r.id}>{drop && "rowIndex" in drop && drop.rowIndex === i && line}{rowEl(r)}</div>)}
-            {drop && "rowIndex" in drop && drop.rowIndex === value.rows.length && value.rows.length > 0 && line}
-            {!value.rows.length && <div className={`eb-dropzone first${drop ? " over" : ""}`} style={{ width: Math.min(stageWidth, 500), maxWidth: "100%" }}>{drop ? "Drop it here" : "Drop content blocks here"}</div>}
-          </div>
-          )}
+          <div className="eb-modes"><Segmented label="Stage mode" value={mode} onChange={(v) => { setMode(v); if (v !== "d" && v !== "m" && !kit?.views?.find((x) => x.key === v)?.edits) setSel(null); }} options={[["d", <Glyph key="d" d={ICON.desktop} size={16} />, "Desktop"], ["m", <Glyph key="m" d={ICON.mobile} size={16} />, "Mobile"], ...(kit?.views ?? []).map((v) => [v.key, <span key={v.key} className="eb-mode-word">{v.title}</span>, v.title] as [string, ReactNode, string])]} /></div>
+          {mobile && <div className="eb-phone-banner" onClick={(e) => e.stopPropagation()}>Changes on this view are for <strong>phones only</strong>. {kit?.views?.length ? `The Desktop view and the ${kit.views.map((v) => v.title).join(" and the ")} stay as they are.` : "The Desktop view stays as it is."}</div>}
+          {pdfEdit && <div className="eb-phone-banner wide" onClick={(e) => e.stopPropagation()}>Changes on this view are for <strong>the PDF only</strong>. The Desktop and Mobile views stay as they are. Click anything on the page to change it; the PDF beside it is redrawn a moment after each change.</div>}
+          {view && !pdfEdit ? <div className="eb-view" onClick={(e) => e.stopPropagation()}>{view.render(value)}</div> : (() => {
+            const page = (
+              <div className={`eb-page${mobile ? " mobile" : ""}${pdfEdit ? " pdf" : ""}`} style={mobile ? { width: 360 } : undefined}>
+                {shown.rows.map((r, i) => <div key={r.id}>{drop && "rowIndex" in drop && drop.rowIndex === i && line}{rowEl(r)}</div>)}
+                {drop && "rowIndex" in drop && drop.rowIndex === value.rows.length && value.rows.length > 0 && line}
+                {!value.rows.length && <div className={`eb-dropzone first${drop ? " over" : ""}`} style={{ width: Math.min(stageWidth, 500), maxWidth: "100%" }}>{drop ? "Drop it here" : "Drop content blocks here"}</div>}
+              </div>
+            );
+            // The PDF view: the page as the PDF draws it (click to change it, made smaller to fit), and the real PDF beside it.
+            return pdfEdit && view ? <div className="eb-pdf-split" ref={splitRef}><div className="eb-pdf-page" style={{ zoom: pdfFit }}>{page}</div><div className="eb-view eb-pdf-side" onClick={(e) => e.stopPropagation()}>{view.render(value)}</div></div> : page;
+          })()}
           <div className="eb-history"><button type="button" title="Undo" aria-label="Undo" disabled={!past.current.length} onClick={(e) => { e.stopPropagation(); undo(); }}><Glyph d={ICON.undo} size={16} /></button><button type="button" title="Redo" aria-label="Redo" disabled={!future.current.length} onClick={(e) => { e.stopPropagation(); redo(); }}><Glyph d={ICON.redo} size={16} /></button></div>
         </div>
       </div>
