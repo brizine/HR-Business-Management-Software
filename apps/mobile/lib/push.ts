@@ -60,13 +60,13 @@ export async function unregisterForPush() {
 export function routeFor(link: NotificationLink | null | undefined): string | null {
   switch (link?.screen) {
     case "pto": return "/schedule?view=time-off";
-    case "time": return "/";
+    case "time": return "/clock";
     case "schedule": return "/schedule";
+    case "workorder": return "/";
     case "tasks":
     case "todos":
-    case "workorder":
     case "onboarding": return "/tasks";
-    case "documents": return "/profile";
+    case "documents": return "/more";
     case "asset": return `/asset/${link.id}`;
     case "wiki": return `/wiki/${link.id}`;
     case "work-order": return `/asset/${link.assetId}`;

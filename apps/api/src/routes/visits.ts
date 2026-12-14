@@ -48,9 +48,13 @@ type Visit = typeof visits.$inferSelect;
 /** Customers & billing managers schedule, see and invoice every work order; the crew sees theirs. */
 export const canManageVisits = (req: FastifyRequest) => isManager(req, "customers");
 
+/** Work orders someone without Work orders access sees: the ones they're on, and every one on a crew they lead. */
 export function visitVisibility(req: FastifyRequest): SQL | undefined {
   if (canManageVisits(req)) return undefined;
-  return exists(db.select({ x: sql`1` }).from(visitAssignees).where(and(eq(visitAssignees.visitId, visits.id), eq(visitAssignees.employeeId, req.user.sub))));
+  return or(
+    exists(db.select({ x: sql`1` }).from(visitAssignees).where(and(eq(visitAssignees.visitId, visits.id), eq(visitAssignees.employeeId, req.user.sub)))),
+    inArray(visits.crewId, db.select({ id: crews.id }).from(crews).where(and(eq(crews.companyId, req.user.companyId), eq(crews.leadId, req.user.sub)))),
+  );
 }
 
 export async function nextVisitNumber(tx: Tx, companyId: string) {
@@ -416,8 +420,11 @@ const routes: FastifyPluginAsync = async (app) => {
     if (q.kind === "callback" || q.kind === "service") where.push(eq(visits.kind, q.kind));
     if (q.propertyId) where.push(eq(visits.propertyId, q.propertyId));
     const who = q.mine === "true" ? me : q.assigneeId;
+    const assigned = (id: string) => exists(db.select({ x: sql`1` }).from(visitAssignees).where(and(eq(visitAssignees.visitId, visits.id), eq(visitAssignees.employeeId, id))));
     if (who === "none") where.push(sql`not exists (select 1 from visit_assignees va where va.visit_id = ${visits.id})`);
-    else if (who) where.push(exists(db.select({ x: sql`1` }).from(visitAssignees).where(and(eq(visitAssignees.visitId, visits.id), eq(visitAssignees.employeeId, who)))));
+    // Your own list also has every stop of a crew you lead (the crew leader runs the truck's tablet).
+    else if (q.mine === "true") where.push(or(assigned(me), inArray(visits.crewId, db.select({ id: crews.id }).from(crews).where(and(eq(crews.companyId, companyId), eq(crews.leadId, me))))));
+    else if (who) where.push(assigned(who));
     // Ready to invoice: completed, billed, not on a live invoice.
     if (q.invoiceable === "true") {
       where.push(eq(visits.status, "completed"), hasBillableSql);

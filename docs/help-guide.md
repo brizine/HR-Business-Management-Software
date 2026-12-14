@@ -3245,7 +3245,7 @@ sign-off.
   said before and after) and each email to the customer.
 - **Once the work order is on an invoice its forms are locked:** they can be read, printed and emailed but not
   changed. Void the invoice to change one.
-- **On the phone:** the crew sees **Visit forms** on each of their work orders (Tasks tab); tapping one opens it
+- **On the phone:** the crew sees **Visit forms** on each of their work orders (Today); tapping one opens it
   to fill in, take photos, sign with a finger, and **Submit**. A form that's needed before Completed says so.
   (New kinds of question reach the phones with the next app update; until then, fill those forms in on the web.)
 - **On the customer's page:** a **Visit forms** box lists the forms submitted on that customer's work orders,
@@ -4390,7 +4390,7 @@ Your own fields, like Homeworks' Custom Fields: "Gallons used" on work orders, "
   - To-dos: managers, whoever made it, or the people it's for.
   - Equipment: Fleet managers.
 - **For the crew:** a work order's page and a to-do's sheet list the property's custom fields (yard sizes and
-  so on) beside the gate code and access notes. The phone shows them on each work order and to-do in the Tasks tab.
+  so on) beside the gate code and access notes. The phone shows them on each work order (Today) and to-do (More → Tasks).
 
 ## To-dos
 
@@ -4463,7 +4463,7 @@ Operations menu, the to-do button in the top bar, **+ New → To-do**, or the **
   each series once, with how many more are coming.
 - **Your page:** the **My Tasks** box lists your to-dos for the next week, along with repair orders and
   onboarding steps.
-- **On the phone** (Tasks tab): your to-dos for the week, with the category and repeat, the address (tap for
+- **On the phone** (More → Tasks): your to-dos for the week, with the category and repeat, the address (tap for
   directions), gate code and notes. Buttons: **Start work** / **Stop work**, **Done**, **Add photo** and **Note
   for office**.
 
@@ -5245,9 +5245,9 @@ reminders. Managers create and assign courses.
 Company-wide, per-employee and per-asset documents, with e-signatures. Filters by category, who it
 belongs to, signature status and date.
 
-In the phone app, the **📄 Documents** button on the **Me** tab opens the Documents page: your own
+In the phone app, the **📄 Documents** button on the **More** tab opens the Documents page: your own
 documents and company-wide ones (everyone, including managers, sees only theirs there). Tap one to
-open it. Documents waiting for your signature appear in **Needs your signature** (on the Me tab and
+open it. Documents waiting for your signature appear in **Needs your signature** (on the More tab and
 at the top of the Documents page): tap **1. Read it** to open the document, then **2. Sign**
 (signing is only possible after opening it). Search and a **Needs a signature** filter appear when
 the list is long.
@@ -5454,12 +5454,25 @@ automatically.
 Location is required to use the app (it's recorded at clock in/out and every 5 minutes while
 clocked in with the app open). Clock in and out, schedule and open shifts, time off, assigned vehicles, meter readings, fuel (with receipt photos),
 inspections, issue reports, repair orders, work orders, to-dos, training, onboarding tasks and signing documents.
+- **Tabs:** **Today** (where the app opens), **Schedule**, **Spray Mix**, **Fleet** and **More**. More holds
+  **Tasks** (to-dos, repair orders, onboarding, documents to sign; its count shows on the More tab), the **Time
+  Clock**, and what used to be the Me tab (My Info, attendance, reviews, documents, wiki, training, signing out).
+- **Today:** your stops in route order with about when you'll reach each, under **Overdue**, **Today**,
+  **Tomorrow** and the days after. The next stop (the one you're at, or the first still to do) is open with
+  everything on it; the others are short cards with the customer, about when, the work and the address. Tap one
+  to open it; **▾ Close** folds it again. A crew leader also sees every stop on their crew, even ones they're not
+  on, and can work them.
+- **Clock status** (top bar, on every tab): **Clocked in** with your hours today (green), **On lunch** or **On
+  break** with how long (amber, red once past the usual length), or **Clocked out**. Tap it for the **Time
+  Clock**: **Clock in**; **Lunch**, **Break** or **Clock out**; **End break**; **Back from lunch** or **Done for
+  the day**. Lunch is unpaid (it clocks you out and back in); breaks are paid (you stay on the clock). Below are
+  your hours this week and this pay period, with lunches and breaks marked.
 - **Updates:** the app updates itself. A new version is downloaded in the background and used the next time
   the app is opened; if the app was left open, a blue **Update** button shows at the top instead (tap it and the
   app restarts on the new version in a few seconds; save what you're in the middle of first). The bottom of the
-  **Me** tab shows the version and when it was last updated, with **Check for updates**. Now and then a change
+  **More** tab shows the version and when it was last updated, with **Check for updates**. Now and then a change
   needs a new version from the App Store or Google Play; the office will say when.
-- **Work orders** (Tasks tab): yours for the next week with the customer, the address (tap it for directions), gate
+- **Work orders** (Today): yours for the next week with the customer, the address (tap it for directions), gate
   code, pets, the services, tags and notes, **Visit forms** to fill in and sign (tap one), **Add photo** (take one
   or choose several), and **Arrived**, **Completed** (with notes) and **Skip** (with a reason). **Add photo** first
   asks what the photo shows: tap **Before**, **After**, **Problem** or **Proof of service** (or none), then **Take
@@ -5489,6 +5502,6 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   conversation. Pictures customers send show in the conversation, the 📷 button texts one back (take a photo or
   choose one), **Make it mine** takes the conversation so only you are told about its texts, and **Mine** in the
   list shows yours.
-- **To-dos** (Tasks tab): yours for the next week with the category and repeat, the customer, the address (tap
+- **To-dos** (More → Tasks): yours for the next week with the category and repeat, the customer, the address (tap
   it for directions), gate code and notes; **Start work** / **Stop work** (time tracking), **Done**, **Add photo**
   and **Note for office** (a note for the dispatcher). **Quick add** makes one for yourself for today or tomorrow.

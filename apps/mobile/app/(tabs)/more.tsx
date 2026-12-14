@@ -8,9 +8,12 @@ import { Badge, Button, Card, Divider, Row, Screen, Txt } from "@/components/ui"
 import { MyPhoto } from "@/components/avatar";
 import { MyDocuments } from "@/components/my-documents";
 import { AppVersion } from "@/lib/updates";
+import { useTaskCount } from "@/lib/task-count";
 
-export default function Profile() {
+/** More: your tasks, your time clock, then you: your info, attendance, reviews, documents, wiki, training and signing out. */
+export default function More() {
   const { me, signOut } = useAuth();
+  const tasks = useTaskCount();
   const label = useMenuLabel();
   const docs = useApi<any[]>("/documents?mine=true");
   const mine = useApi<any>(me ? `/employees/${me.user.id}` : null);
@@ -25,6 +28,8 @@ export default function Profile() {
           </View>
         </Row>
       </Card>
+      <Button title={`✓  Tasks${tasks ? ` (${tasks})` : ""}`} onPress={() => router.push("/tasks" as never)} />
+      <Button title="⏱  Time Clock" kind="secondary" onPress={() => router.push("/clock" as never)} />
       <Button title="My Info" kind="secondary" onPress={() => router.push("/my-info")} />
       <Button title="My Attendance" kind="secondary" onPress={() => router.push("/attendance")} />
       <Button title="My Reviews" kind="secondary" onPress={() => router.push("/reviews")} />

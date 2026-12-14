@@ -60,7 +60,7 @@ export function UpdateButton() {
   );
 }
 
-/** On the Me tab: which version is running, and a way to look for a newer one right now. */
+/** On the More tab: which version is running, and a way to look for a newer one right now. */
 export function AppVersion() {
   const t = useTheme();
   const { currentlyRunning, isUpdatePending } = Updates.useUpdates();

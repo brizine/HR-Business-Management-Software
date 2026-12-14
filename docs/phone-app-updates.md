@@ -15,7 +15,7 @@ without a new build in the App Store or Google Play and without anyone installin
    - **Left open:** each time someone comes back to the app (at most every 15 minutes) it looks
      again. When an update has been downloaded, a blue **Update** button shows in the top bar. Tap it
      and the app restarts on the new version in a few seconds.
-   - **Me tab:** the bottom of the page shows the version and when it was last updated, with
+   - **More tab:** the bottom of the page shows the version and when it was last updated, with
      **Check for updates** to look right now.
 
 The website always goes first, so a phone never gets a screen before the server it talks to is ready.
@@ -135,7 +135,7 @@ app closed would need a background-task library added to the build; add it here 
 - **expo.dev → the project → Updates** lists every update that was sent.
 - The `phone-app` branch on GitHub points at the commit phones have, the way `production` points at
   the commit the website runs.
-- On a phone: **Me** tab, bottom of the page.
+- On a phone: **More** tab, bottom of the page.
 
 ## Taking back a bad update
 

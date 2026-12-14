@@ -17,7 +17,7 @@ function openMap(address: string) {
 }
 
 /**
- * Tasks tab: your to-dos through the next week, oldest first: the category and repeat, the address
+ * Tasks (More tab): your to-dos through the next week, oldest first: the category and repeat, the address
  * (tap for directions), gate code and notes; Start work / Stop work (time tracking, like Homeworks'
  * job sheet), Done, Add photo, and a note for the dispatcher. Quick add makes one for yourself today
  * or tomorrow.

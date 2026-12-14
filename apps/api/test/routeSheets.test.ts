@@ -123,3 +123,22 @@ describe("route sheets", () => {
     expect([...new Set(names)]).toEqual(["Bo Tech"]);
   });
 });
+
+describe("the phone app's own list (Today)", () => {
+  it("has every stop of a crew you lead, even one you're not on, and nobody else's", async () => {
+    const crew = await call("POST", "/crews", "owner", { name: "Truck 7", leadId: ID.ann, memberIds: [ID.bo] });
+    expect(crew.status).toBe(200);
+    const made = await call("POST", "/visits", "owner", {
+      title: "Crew stop", customerId: ID.jane, propertyId: ID.janeProp, date: today, crewId: crew.body.id,
+      lines: [{ serviceTypeId: ID.fert, description: "Fertilizer round", quantity: 1, unitPriceCents: 5000, budgetedHours: 0.5 }], assigneeIds: [ID.bo],
+    });
+    expect(made.status).toBe(200);
+    const mine = async (who: string) => ((await call("GET", `/visits?mine=true&status=active&to=${tomorrow}`, who)).body.items as any[]).map((v) => v.id);
+    expect(await mine("bo")).toContain(made.body.id);
+    expect(await mine("ann")).toContain(made.body.id);
+    const other = (await call("POST", "/employees", "owner", { firstName: "Cy", lastName: "Tech", email: email("cy"), password: "password123", role: "employee" })).body.id;
+    T.cy = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: email("cy"), password: "password123" } })).json().token;
+    expect(other).toBeTruthy();
+    expect(await mine("cy")).not.toContain(made.body.id);
+  });
+});

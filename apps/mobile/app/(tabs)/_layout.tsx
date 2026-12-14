@@ -6,6 +6,8 @@ import { useTextsUnread } from "@/lib/texts";
 import { CompanyLogo } from "@/components/company-logo";
 import { useAuth } from "@/lib/auth";
 import { UpdateButton } from "@/lib/updates";
+import { ClockChip } from "@/components/clock-chip";
+import { useTaskCount } from "@/lib/task-count";
 
 // Icons keep one size whatever the phone's text size (a larger text setting would make the emoji
 // overflow the tab bar and get cut off), centered in an equal-width box.
@@ -57,14 +59,14 @@ export default function TabsLayout() {
   const { me } = useAuth();
   // The bar at the top shows the company logo; the name only when there's no logo (they overlapped).
   const headerTitle = me?.company.hasLogo ? "" : me?.company.name ?? "";
+  const tasks = useTaskCount();
   return (
-    <Tabs screenOptions={{ tabBarActiveTintColor: t.primary, headerStyle: { backgroundColor: t.surface }, headerTintColor: t.text, tabBarStyle: { backgroundColor: t.surface, paddingHorizontal: 0 }, tabBarItemStyle: { flex: 1, paddingHorizontal: 0, alignItems: "center" }, tabBarLabelPosition: "below-icon", tabBarLabelStyle: { fontSize: 11, textAlign: "center" }, tabBarAllowFontScaling: false, headerTitle, headerRight: () => <View style={{ flexDirection: "row", alignItems: "center" }}><UpdateButton /><TextsIcon /><Bell /></View>, headerLeft: () => <View style={{ marginLeft: 16 }}><CompanyLogo /></View> }}>
-      <Tabs.Screen name="index" options={{ title: "Clock", tabBarIcon: icon("⏱") }} />
+    <Tabs screenOptions={{ tabBarActiveTintColor: t.primary, headerStyle: { backgroundColor: t.surface }, headerTintColor: t.text, tabBarStyle: { backgroundColor: t.surface, paddingHorizontal: 0 }, tabBarItemStyle: { flex: 1, paddingHorizontal: 0, alignItems: "center" }, tabBarLabelPosition: "below-icon", tabBarLabelStyle: { fontSize: 11, textAlign: "center" }, tabBarAllowFontScaling: false, headerTitle, headerRight: () => <View style={{ flexDirection: "row", alignItems: "center" }}><UpdateButton /><ClockChip /><TextsIcon /><Bell /></View>, headerLeft: () => <View style={{ marginLeft: 16 }}><CompanyLogo /></View> }}>
+      <Tabs.Screen name="index" options={{ title: "Today", tabBarIcon: icon("📋") }} />
       <Tabs.Screen name="schedule" options={{ title: "Schedule", tabBarIcon: icon("📅") }} />
-      <Tabs.Screen name="fleet" options={{ title: "Fleet", tabBarIcon: icon("🚚") }} />
       <Tabs.Screen name="spray-mix" options={{ title: "Spray Mix", tabBarIcon: icon("🧪") }} />
-      <Tabs.Screen name="tasks" options={{ title: "Tasks", tabBarIcon: icon("✓") }} />
-      <Tabs.Screen name="profile" options={{ title: "Me", tabBarIcon: icon("👤") }} />
+      <Tabs.Screen name="fleet" options={{ title: "Fleet", tabBarIcon: icon("🚚") }} />
+      <Tabs.Screen name="more" options={{ title: "More", tabBarIcon: icon("☰"), tabBarBadge: tasks ? (tasks > 99 ? "99+" : tasks) : undefined }} />
     </Tabs>
   );
 }

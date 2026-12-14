@@ -20,7 +20,7 @@ interface Task {
 const today = () => new Date().toISOString().slice(0, 10);
 
 /**
- * Tasks tab: what's waiting on you (same as "My Tasks" on the website's employee page): work
+ * Tasks (More tab): what's waiting on you (same as "My Tasks" on the website's employee page): work
  * orders, your onboarding checklist, documents to sign, pay periods to approve and (managers)
  * onboarding steps waiting on you. Repair orders and onboarding are handled further down the Tasks
  * tab; documents open the Documents page to be read and signed.

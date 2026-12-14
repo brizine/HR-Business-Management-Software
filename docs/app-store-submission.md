@@ -74,7 +74,7 @@ and leave it on the Employee role.
 > ProSpray Management is for ProSpray Lawn & Pest employees. Your account is set up by the company.
 
 **Screenshots:** iPhone 6.9" (1320 × 2868 or 1290 × 2796), 3 to 10 of them. Good picks: Clock, Schedule
-month view, Asset with Log fuel, Me tab, Documents. Use demo data, not real employees' details.
+month view, Asset with Log fuel, More tab, Documents. Use demo data, not real employees' details.
 
 **Age rating:** answer None / No to every question (rating 4+).
 

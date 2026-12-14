@@ -42,11 +42,21 @@ async function completionSpot(): Promise<{ lat?: number; lng?: number; accuracy?
   }
 }
 
+/** The heading over a group of stops: overdue, today, tomorrow, then the day. */
+function groupOf(v: { date: string | null; endDate?: string | null; status: string }, today: string) {
+  if (!v.date) return "Waiting list";
+  if (v.status === "open" && today && (v.endDate ?? v.date) < today) return "Overdue";
+  if (v.date <= today) return "Today";
+  if (v.date === plusDays(today, 1)) return "Tomorrow";
+  return day(v.date);
+}
+
 /**
- * Tasks tab: the crew's work orders for the next week (and any waiting on them), with the address
- * (tap for directions), gate code, pets, services and notes, and Arrived / Completed / Skip.
+ * Today: your work orders for the next week (and any overdue), with the address (tap for directions), gate code, pets,
+ * services and notes, and Arrived / Completed / Skip. `compact`: each stop is one short card in route order under a
+ * heading (Overdue, Today, Tomorrow, the day), and only the open one shows everything; the next stop starts open.
  */
-export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
+export function MyWorkOrdersCard({ refreshKey, compact }: { refreshKey?: number; compact?: boolean }) {
   const t = useTheme();
   const fieldDefs = useCustomFieldDefs();
   const list = useApi<{ today: string; items: any[] }>(`/visits?mine=true&status=active&to=${plusDays(new Date().toISOString().slice(0, 10), 8)}&r=${refreshKey ?? 0}`);
@@ -58,6 +68,8 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
   const [noteFor, setNoteFor] = useState<{ id: string; text: string; scope: FieldNoteScope } | null>(null);
   /** A photo being added to a work order: what it shows (blank until the tech picks one, and it can stay blank). */
   const [photoFor, setPhotoFor] = useState<{ id: string; label: PhotoLabel | null } | null>(null);
+  /** The stop shown in full (compact list): the next one to do until another is tapped. */
+  const [openId, setOpenId] = useState<string | null>(null);
 
   /** Completed: chemical work orders get the chemicals step; others just the notes. */
   const startComplete = async (id: string) => {
@@ -177,17 +189,44 @@ export function MyWorkOrdersCard({ refreshKey }: { refreshKey?: number }) {
       <Txt style={{ color: t.primary, fontWeight: "600" }}>{"My route sheet: today's stops and notes →"}</Txt>
     </Pressable>
   );
-  if (!items.length) return list.data ? <Card title="My work orders"><Txt muted>No work orders this week.</Txt>{sheetLink}</Card> : null;
+  const title = compact ? "My stops" : "My work orders";
+  if (!items.length) return list.data ? <Card title={title}><Txt muted>No work orders this week.</Txt>{sheetLink}</Card> : null;
+  // The next stop to do: on site now, else the first of today's (or overdue) still open.
+  const next = items.find((v) => v.status === "on_site") ?? items.find((v) => v.status === "open" && v.date && v.date <= today);
+  const shown = openId ?? next?.id ?? null;
   return (
-    <Card title="My work orders">
+    <Card title={title}>
       {sheetLink}
-      {items.map((v) => {
+      {items.map((v, i) => {
         const late = v.status === "open" && v.date && today && (v.endDate ?? v.date) < today;
         const p = v.property;
         const w = writing && writing.id === v.id ? writing : null;
+        const group = groupOf(v, today);
+        const heading = compact && (i === 0 || groupOf(items[i - 1], today) !== group)
+          ? <Txt key={`h-${group}`} style={{ fontWeight: "700", marginTop: i ? 10 : 2, color: group === "Overdue" ? t.bad : t.text }}>{group}{group === "Today" ? ` · ${items.filter((x) => groupOf(x, today) === "Today").length} stop${items.filter((x) => groupOf(x, today) === "Today").length === 1 ? "" : "s"}` : ""}</Txt>
+          : null;
+        if (compact && shown !== v.id) return (
+          <View key={v.id} style={{ gap: 6 }}>
+            {heading}
+            <Pressable onPress={() => setOpenId(v.id)} accessibilityRole="button" accessibilityLabel={`Open WO-${v.number} ${v.title}, ${v.customer.name}`}
+              style={{ borderWidth: 1, borderColor: t.border, borderLeftWidth: 4, borderLeftColor: v.color, borderRadius: 10, padding: 10, gap: 2 }}>
+              <Row>
+                <Txt style={{ fontWeight: "600", flex: 1 }} numberOfLines={1}>{v.route ? `${v.route.stop}. ` : ""}{v.customer.name}</Txt>
+                <Badge value={late ? "overdue" : v.status === "on_site" ? "in_progress" : v.date === today ? "today" : "open"} />
+              </Row>
+              <Txt muted numberOfLines={1}>{[v.route ? `about ${v.route.arrive}` : formatTodoTime(v.startTime, v.endTime), v.title].filter(Boolean).join(" · ")}</Txt>
+              {p ? <Txt muted numberOfLines={1}>{p.address}</Txt> : null}
+            </Pressable>
+          </View>
+        );
         return (
           <View key={v.id} style={{ gap: 6 }}>
-            <Divider />
+            {compact ? heading : <Divider />}
+            {compact ? (
+              <Pressable onPress={() => setOpenId("none")} accessibilityRole="button" accessibilityLabel="Close this stop">
+                <Txt style={{ color: t.primary, fontSize: 13 }}>{"▾ Close"}</Txt>
+              </Pressable>
+            ) : null}
             <View style={{ borderLeftWidth: 4, borderLeftColor: v.color, paddingLeft: 10, gap: 3 }}>
               <Row>
                 <Txt style={{ fontWeight: "600", flex: 1 }}>WO-{v.number} {v.title}{v.seriesId ? "  ↻" : ""}</Txt>
