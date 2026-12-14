@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { View, useWindowDimensions } from "react-native";
 import { useAuth } from "@/lib/auth";
 import { refreshClock } from "@/lib/clock";
 import { MyWorkOrdersCard } from "@/components/my-work-orders";
@@ -12,14 +12,16 @@ import { Screen, Txt } from "@/components/ui";
 export default function Today() {
   const { me } = useAuth();
   const [refreshKey, setRefreshKey] = useState(0);
+  // A tablet (or a phone turned sideways with room): the stop list and the open stop side by side.
+  const split = useWindowDimensions().width >= 900;
   const date = new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
   return (
-    <Screen refreshing={false} onRefresh={() => { setRefreshKey((k) => k + 1); refreshClock(); }}>
+    <Screen full refreshing={false} onRefresh={() => { setRefreshKey((k) => k + 1); refreshClock(); }}>
       <View style={{ gap: 2 }}>
         <Txt style={{ fontSize: 22, fontWeight: "700" }}>Today</Txt>
         <Txt muted>{date}{me ? ` · ${me.user.firstName}` : ""}</Txt>
       </View>
-      <MyWorkOrdersCard refreshKey={refreshKey} compact />
+      <MyWorkOrdersCard refreshKey={refreshKey} compact split={split} />
     </Screen>
   );
 }

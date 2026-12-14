@@ -12,6 +12,7 @@ import {
   TextInput,
   View,
   useColorScheme,
+  useWindowDimensions,
   type TextInputProps,
   type TextProps,
 } from "react-native";
@@ -25,8 +26,17 @@ export function useTheme() {
   return useColorScheme() === "dark" ? dark : light;
 }
 
-export function Screen({ children, refreshing, onRefresh }: { children: ReactNode; refreshing?: boolean; onRefresh?: () => void }) {
+/** Wider than a phone (a tablet, or a phone turned sideways): screens lay out for the room. */
+export const WIDE = 768;
+
+/**
+ * A screen's scrolling page. On a wide screen the page is a centred column (lines too long to read otherwise);
+ * `full` keeps the whole width for screens that lay out side by side (Today on a tablet).
+ */
+export function Screen({ children, refreshing, onRefresh, full }: { children: ReactNode; refreshing?: boolean; onRefresh?: () => void; full?: boolean }) {
   const t = useTheme();
+  const { width } = useWindowDimensions();
+  const column = !full && width >= WIDE;
   // On iPhone, pages opened with a Back button sit under the floating top bar: start them below it.
   // Tab pages already start below their bar. (A fixed amount: iOS's automatic insets carried over
   // between pages when React Native reused a scroll view, leaving a gap on tab pages.)
@@ -57,7 +67,7 @@ export function Screen({ children, refreshing, onRefresh }: { children: ReactNod
   return (
     <ScrollView
       style={{ backgroundColor: t.bg }}
-      contentContainerStyle={{ padding: 16, paddingTop: 16 + top, gap: 12 }}
+      contentContainerStyle={{ padding: 16, paddingTop: 16 + top, gap: 12, ...(column ? { width: "100%", maxWidth: 760, alignSelf: "center" } : {}) }}
       scrollIndicatorInsets={top ? { top } : undefined}
       refreshControl={onRefresh ? <RefreshControl key={refreshKey} refreshing={pulled} onRefresh={() => { setPulled(true); onRefresh(); }} /> : undefined}
       keyboardShouldPersistTaps="handled"

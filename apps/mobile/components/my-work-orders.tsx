@@ -56,7 +56,7 @@ function groupOf(v: { date: string | null; endDate?: string | null; status: stri
  * services and notes, and Arrived / Completed / Skip. `compact`: each stop is one short card in route order under a
  * heading (Overdue, Today, Tomorrow, the day), and only the open one shows everything; the next stop starts open.
  */
-export function MyWorkOrdersCard({ refreshKey, compact }: { refreshKey?: number; compact?: boolean }) {
+export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: number; compact?: boolean; split?: boolean }) {
   const t = useTheme();
   const fieldDefs = useCustomFieldDefs();
   const list = useApi<{ today: string; items: any[] }>(`/visits?mine=true&status=active&to=${plusDays(new Date().toISOString().slice(0, 10), 8)}&r=${refreshKey ?? 0}`);
@@ -194,10 +194,8 @@ export function MyWorkOrdersCard({ refreshKey, compact }: { refreshKey?: number;
   // The next stop to do: on site now, else the first of today's (or overdue) still open.
   const next = items.find((v) => v.status === "on_site") ?? items.find((v) => v.status === "open" && v.date && v.date <= today);
   const shown = openId ?? next?.id ?? null;
-  return (
-    <Card title={title}>
-      {sheetLink}
-      {items.map((v, i) => {
+  // One stop: a short card, or everything with its buttons ("auto": the open one in full, the rest short).
+  const renderStop = (v: any, i: number, mode: "auto" | "compact" | "full") => {
         const late = v.status === "open" && v.date && today && (v.endDate ?? v.date) < today;
         const p = v.property;
         const w = writing && writing.id === v.id ? writing : null;
@@ -205,11 +203,11 @@ export function MyWorkOrdersCard({ refreshKey, compact }: { refreshKey?: number;
         const heading = compact && (i === 0 || groupOf(items[i - 1], today) !== group)
           ? <Txt key={`h-${group}`} style={{ fontWeight: "700", marginTop: i ? 10 : 2, color: group === "Overdue" ? t.bad : t.text }}>{group}{group === "Today" ? ` · ${items.filter((x) => groupOf(x, today) === "Today").length} stop${items.filter((x) => groupOf(x, today) === "Today").length === 1 ? "" : "s"}` : ""}</Txt>
           : null;
-        if (compact && shown !== v.id) return (
+        if (mode === "compact" || (mode === "auto" && compact && shown !== v.id)) return (
           <View key={v.id} style={{ gap: 6 }}>
             {heading}
             <Pressable onPress={() => setOpenId(v.id)} accessibilityRole="button" accessibilityLabel={`Open WO-${v.number} ${v.title}, ${v.customer.name}`}
-              style={{ borderWidth: 1, borderColor: t.border, borderLeftWidth: 4, borderLeftColor: v.color, borderRadius: 10, padding: 10, gap: 2 }}>
+              style={{ borderWidth: shown === v.id ? 2 : 1, borderColor: shown === v.id ? t.primary : t.border, borderLeftWidth: 4, borderLeftColor: v.color, borderRadius: 10, padding: 10, gap: 2 }}>
               <Row>
                 <Txt style={{ fontWeight: "600", flex: 1 }} numberOfLines={1}>{v.route ? `${v.route.stop}. ` : ""}{v.customer.name}</Txt>
                 <Badge value={late ? "overdue" : v.status === "on_site" ? "in_progress" : v.date === today ? "today" : "open"} />
@@ -221,8 +219,8 @@ export function MyWorkOrdersCard({ refreshKey, compact }: { refreshKey?: number;
         );
         return (
           <View key={v.id} style={{ gap: 6 }}>
-            {compact ? heading : <Divider />}
-            {compact ? (
+            {mode === "full" ? null : compact ? heading : <Divider />}
+            {compact && mode !== "full" ? (
               <Pressable onPress={() => setOpenId("none")} accessibilityRole="button" accessibilityLabel="Close this stop">
                 <Txt style={{ color: t.primary, fontSize: 13 }}>{"▾ Close"}</Txt>
               </Pressable>
@@ -347,7 +345,27 @@ export function MyWorkOrdersCard({ refreshKey, compact }: { refreshKey?: number;
             )}
           </View>
         );
-      })}
+  };
+  // Wide screens (tablets): the short cards on the left, the open stop in full beside them.
+  if (split && compact) return (
+    <View style={{ flexDirection: "row", gap: 16, alignItems: "flex-start" }}>
+      <View style={{ width: 360 }}>
+        <Card title={title}>
+          {sheetLink}
+          {items.map((v, i) => renderStop(v, i, "compact"))}
+        </Card>
+      </View>
+      <View style={{ flex: 1 }}>
+        <Card title={items.find((v) => v.id === shown) ? "Open stop" : "Pick a stop"}>
+          {items.some((v) => v.id === shown) ? items.map((v, i) => (v.id === shown ? renderStop(v, i, "full") : null)) : <Txt muted>Tap a stop on the left to open it here.</Txt>}
+        </Card>
+      </View>
+    </View>
+  );
+  return (
+    <Card title={title}>
+      {sheetLink}
+      {items.map((v, i) => renderStop(v, i, "auto"))}
     </Card>
   );
 }

@@ -5470,6 +5470,11 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   Clock**: **Clock in**; **Lunch**, **Break** or **Clock out**; **End break**; **Back from lunch** or **Done for
   the day**. Lunch is unpaid (it clocks you out and back in); breaks are paid (you stay on the clock). Below are
   your hours this week and this pay period, with lunches and breaks marked.
+- **On a tablet** (any screen at least 768 points wide): the tabs become a rail down the left side, and screens sit
+  in a centred column. On a landscape tablet, **Today** shows the stop list on the left and the open stop beside it;
+  tap a stop to open it there. Android tablets get this now, standing upright. iPads show the app in an iPhone-sized
+  window, and turning either sideways stays off, until the next App Store and Google Play version (1.2.0) turns on
+  tablets and rotation.
 - **Truck tablets:** every truck can have a tablet. A Time clock admin sets one up once, signed in on it: **More →
   Make this a truck tablet**, name it (the truck), done. From then on, signing out shows **Who's using this
   tablet?**: the people on the clock (or out at lunch) who have a PIN. Whoever runs the truck (the crew leader when
