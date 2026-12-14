@@ -3,6 +3,7 @@ import { Pressable, Text, View, useWindowDimensions, type ColorValue } from "rea
 import { useTheme } from "@/components/ui";
 import { useUnread } from "@/lib/unread";
 import { useTextsUnread } from "@/lib/texts";
+import { useEmailsUnread } from "@/lib/emails";
 import { CompanyLogo } from "@/components/company-logo";
 import { useAuth } from "@/lib/auth";
 import { UpdateButton } from "@/lib/updates";
@@ -54,18 +55,40 @@ function TextsIcon() {
   );
 }
 
+/** The envelope by the chat icon (Customers & billing managers): opens Emails, with how many are unread. */
+function EmailsIcon() {
+  const t = useTheme();
+  const { allowed, unread } = useEmailsUnread();
+  if (!allowed) return null;
+  return (
+    <Pressable onPress={() => router.push("/emails" as never)} hitSlop={10} style={{ marginRight: 20 }} accessibilityRole="button" accessibilityLabel={`Emails, ${unread} unread`}>
+      <Text allowFontScaling={false} style={{ fontSize: 22 }}>✉️</Text>
+      {unread > 0 && (
+        <View pointerEvents="none" style={{ position: "absolute", top: -10, left: -12, right: -12, alignItems: "center" }}>
+          <View style={{ backgroundColor: t.bad, borderRadius: 9, minWidth: 18, height: 18, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 }}>
+            <Text allowFontScaling={false} style={{ color: "#fff", fontSize: 11, fontWeight: "700" }}>{unread > 99 ? "99+" : unread}</Text>
+          </View>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
 export default function TabsLayout() {
   const t = useTheme();
-  const { me } = useAuth();
+  const { me, can } = useAuth();
   // The bar at the top shows the company logo; the name only when there's no logo (they overlapped).
   const headerTitle = me?.company.hasLogo ? "" : me?.company.name ?? "";
   const tasks = useTaskCount();
+  const office = !!me && can("manager", "customers");
   // Wide screens (tablets): the tabs become a rail down the left side.
   const rail = useWindowDimensions().width >= 768;
   return (
-    <Tabs screenOptions={{ tabBarActiveTintColor: t.primary, headerStyle: { backgroundColor: t.surface }, headerTintColor: t.text, tabBarPosition: rail ? "left" : "bottom", tabBarVariant: rail ? "material" : "uikit", tabBarStyle: rail ? { backgroundColor: t.surface, width: 96, paddingTop: 8 } : { backgroundColor: t.surface, paddingHorizontal: 0 }, tabBarItemStyle: rail ? { paddingVertical: 10, alignItems: "center" } : { flex: 1, paddingHorizontal: 0, alignItems: "center" }, tabBarLabelPosition: "below-icon", tabBarLabelStyle: { fontSize: 11, textAlign: "center" }, tabBarAllowFontScaling: false, headerTitle, headerRight: () => <View style={{ flexDirection: "row", alignItems: "center" }}><UpdateButton /><ClockChip /><TextsIcon /><Bell /></View>, headerLeft: () => <View style={{ marginLeft: 16 }}><CompanyLogo /></View> }}>
+    <Tabs screenOptions={{ tabBarActiveTintColor: t.primary, headerStyle: { backgroundColor: t.surface }, headerTintColor: t.text, tabBarPosition: rail ? "left" : "bottom", tabBarVariant: rail ? "material" : "uikit", tabBarStyle: rail ? { backgroundColor: t.surface, width: 96, paddingTop: 8 } : { backgroundColor: t.surface, paddingHorizontal: 0 }, tabBarItemStyle: rail ? { paddingVertical: 10, alignItems: "center" } : { flex: 1, paddingHorizontal: 0, alignItems: "center" }, tabBarLabelPosition: "below-icon", tabBarLabelStyle: { fontSize: 11, textAlign: "center" }, tabBarAllowFontScaling: false, headerTitle, headerRight: () => <View style={{ flexDirection: "row", alignItems: "center" }}><UpdateButton /><ClockChip /><EmailsIcon /><TextsIcon /><Bell /></View>, headerLeft: () => <View style={{ marginLeft: 16 }}><CompanyLogo /></View> }}>
       <Tabs.Screen name="index" options={{ title: "Today", tabBarIcon: icon("📋") }} />
       <Tabs.Screen name="customers" options={{ title: "Customers", tabBarIcon: icon("🏠") }} />
+      {/* The day by crew, for Customers & billing managers (hidden for everyone else). */}
+      <Tabs.Screen name="office" options={{ title: "Office", tabBarIcon: icon("🗂️"), href: office ? undefined : null }} />
       <Tabs.Screen name="schedule" options={{ title: "Schedule", tabBarIcon: icon("📅") }} />
       <Tabs.Screen name="spray-mix" options={{ title: "Spray Mix", tabBarIcon: icon("🧪") }} />
       <Tabs.Screen name="fleet" options={{ title: "Fleet", tabBarIcon: icon("🚚") }} />

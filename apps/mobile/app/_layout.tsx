@@ -13,6 +13,7 @@ import { useActionQueueRunner } from "@/lib/action-queue";
 import { routeFor } from "@/lib/push";
 import { UnreadProvider, useUnread } from "@/lib/unread";
 import { TextsProvider } from "@/lib/texts";
+import { EmailsProvider } from "@/lib/emails";
 import { useAppUpdates } from "@/lib/updates";
 import { markActive, useAppLockWatcher } from "@/lib/app-lock";
 import { LockScreen } from "@/components/lock-screen";
@@ -87,6 +88,11 @@ function Gate() {
       <Stack.Screen name="asset/[id]" options={{ title: "Asset" }} />
       <Stack.Screen name="texts/index" options={{ title: "Text Messages" }} />
       <Stack.Screen name="texts/[id]" options={{ title: "" }} />
+      <Stack.Screen name="emails/index" options={{ title: "Emails" }} />
+      <Stack.Screen name="emails/thread" options={{ title: "" }} />
+      <Stack.Screen name="office/waitlist" options={{ title: "Waiting List" }} />
+      <Stack.Screen name="office/close-out" options={{ title: "Close Out Day" }} />
+      <Stack.Screen name="office/kpis" options={{ title: "KPI Cockpit" }} />
       <Stack.Screen name="inspect/[id]" options={{ title: "Inspection", presentation: "modal" }} />
     </Stack>
     <LockScreen />
@@ -110,10 +116,12 @@ export default function RootLayout() {
       <MenusProvider>
         <UnreadProvider>
           <TextsProvider>
-            <StatusBar style="auto" />
-            <Gate />
-            <LocationRequired />
-            <PhotoQueueRunner />
+            <EmailsProvider>
+              <StatusBar style="auto" />
+              <Gate />
+              <LocationRequired />
+              <PhotoQueueRunner />
+            </EmailsProvider>
           </TextsProvider>
         </UnreadProvider>
       </MenusProvider>

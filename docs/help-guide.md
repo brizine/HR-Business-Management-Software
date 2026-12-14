@@ -5629,6 +5629,28 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   conversation. Pictures customers send show in the conversation, the 📷 button texts one back (take a photo or
   choose one), **Make it mine** takes the conversation so only you are told about its texts, and **Mine** in the
   list shows yours.
+- **Emails** (the ✉️ beside the 💬, for Customers & billing managers once receiving emails is set up): the Emails
+  inbox from the website, a conversation per customer, newest first, with **All**, **Unread** and **Needs a
+  customer** (with how many) and a search. Tap one to read it (that marks it read); a long email shows its start
+  with **Show all**. **Reply** under an email the customer wrote sends your answer from Crewdesk, the same as on the
+  website. Picking the customer for an unknown sender, attachments, the Trash and new emails are on the website.
+- **Office** (a tab for Customers & billing managers; nobody else sees it): the day by crew, as on the dispatch
+  board. The arrows go to the day before or after, with **Back to today**; the top line counts the day's stops, done,
+  on site, not finished, to go and skipped. Each crew (or, for stops with no crew, the person they're given to) has
+  its stops in route order with when they're due or arrived and a badge: open, in progress, **not finished**
+  (stopped for now), completed or skipped. Tap a stop to open its property. **Route in Maps** opens the stops still
+  to do as directions in Google Maps (up to ten). **Open the dispatch map on the website** opens the board's map in
+  the phone's browser (sign in there once); moving stops, changing crews and routing are done there. At the top:
+  - **Waiting list**: what's waiting to be scheduled with its service, time, price, address and map code, how long
+    it's waited and when it's due (overdue ones outlined in red), with a search; tap one to open its property.
+    Scheduling from it is on the website.
+  - **Close Out Day**: the day's numbers (scheduled, completed and their value, not done, skipped, times to check,
+    not on an invoice yet), with the not done (a stopped one says why), completed (time on site against budgeted,
+    and any odd times) and skipped lists. **Close the day** closes it once nothing is left not done. Correcting
+    times, moving work and making invoices are on the website.
+  - **KPIs**: the KPI Cockpit's tiles for the last 30 days (close ratio, time to close, lead response, time to get
+    paid, labor efficiency, attrition, what's scheduled today, tomorrow and this week, booked out, customer value,
+    service area). Charts, filters and lists are on the website.
 - **To-dos** (More → Tasks): yours for the next week with the category and repeat, the customer, the address (tap
   it for directions), gate code and notes; **Start work** / **Stop work** (time tracking), **Done**, **Add photo**
   and **Note for office** (a note for the dispatcher). **Quick add** makes one for yourself for today or tomorrow.
