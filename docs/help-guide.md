@@ -2095,17 +2095,31 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
   estimate shows when it was seen. Signed-in customers also see their estimates in the portal. An answer given
   online shows the name they typed, the date and time, and **online from** the internet address of the device it
   came from (hover for the browser), so there's a record of who accepted and where from.
+- **The page after they answer:** answering takes them to a page of its own, at the top of the screen (on a long
+  estimate the top is out of sight where the buttons are), with nothing left blinking in the box they typed in:
+  - **Ask for changes** → **Thanks, We Got Your Message**, what they sent, and the next steps ("We'll look at your
+    message and get back to you soon. Your estimate is still here, and you can accept it as it is any time.").
+  - **Decline** → **Thanks for Letting Us Know** and "Changed your mind? Call us at … or email … any time."
+  - **Accept** (signed with their name, and the note if they wrote one) → the card page when a card on file is
+    required (below), else straight to the thank-you page: **Thank You!**, "Estimate 1007: accepted by Pat Sample on
+    December 14, 2026." and "Your estimate is accepted. We'll be in touch soon to schedule your service." After a
+    deposit or a prepayment, the same thank-you page (or "We're processing your payment" while a bank payment clears).
+  - Each has **View your estimate**, which shows the estimate again with the line under its header saying how it was
+    answered (Ask for changes still leaves Accept there). Every heading and box of words on these pages is your own:
+    see **The pages after an answer** under Estimate Layouts.
 - **A card on file:** when Settings → Company Defaults → Cards & Autopay requires a card or bank account before scheduling, online
   payments are set up, and the customer and property aren't exempt (and nothing on file covers the property yet),
   accepting takes them straight to a page of its own: "Estimate 1007 is accepted. Thank you!", then **One More
-  Step: A Card on File**, why you ask, and Stripe's card and bank account form, already open (nothing to press
-  first), with **Save** under it. Once it's saved the estimate shows again with "Your card is on file. Thank you!
-  We'll be in touch to schedule." (A bank account Stripe has to check with small test deposits says it's being
-  checked instead, and goes on file once it is.) If Stripe's form can't load, the page says why with **Try again**.
+  Step: A Card on File**, your box of instructions, and Stripe's card and bank account form below it, already open
+  (nothing to press first), with **Save** under it. Once it's saved they go to the thank-you page, which starts with
+  "Your card is on file." (A bank account Stripe has to check with small test deposits says it's being checked
+  instead, and goes on file once it is.) When no card is required (the setting is off, the customer's or property's
+  **Don't require a card on file** switch is on, or one is already on file), accepting goes straight to the
+  thank-you page. If Stripe's form can't load, the page says why with **Try again**.
   **I'll do this later** goes back to the estimate, where the line under the header says "One more step: add a card
   or bank account so we can schedule your service" (no banner or button); opening the link again, or the reminder
   below, brings them back to the card page.
-  The words are your own: see **Card on file step** under Estimate Layouts. Until one is on file, their work waits
+  The words are your own: see **The pages after an answer** under Estimate Layouts. Until one is on file, their work waits
   on the waiting list as **Needs card**, the estimate's page in the office says **Needs card on file** with a **Send
   card link** button (for an acceptance you took by phone), and so does their **Cards & Bank Accounts on File** box.
   **Card on file needed (Crewdesk)** under Automations can remind them a day later. None of this happens while the
@@ -2210,9 +2224,10 @@ one, estimates use Crewdesk's standard look.
   Desktop, they show on the page and the PDF; set on **Mobile**, they're for phones only (the PDF keeps Desktop's);
   set on **PDF**, they're for the PDF only.
 - **The buttons, step by step:** click the **Accept Buttons** block and the panel shows a flow chart of the steps a
-  customer goes through: **Buttons**, then each button's box and what follows it (**Accept** → **Accepted** → **Card
-  on file** → **Card saved**; **Ask for changes** → **Sent**; **Decline** → **Declined**; or **Pre Pay** and **Pay As We
-  Go** on an offer), and **Expired**. Click a step and the page shows that screen, and the panel holds only that step's
+  customer goes through: **Buttons**, then each button's box and what follows it (**Accept** → **Card page** → **Thank
+  you** → **Accepted**; **Ask for changes** → **Sent page** → **Sent**; **Decline** → **Declined page** → **Declined**; or
+  **Pre Pay** and **Pay As We Go** on an offer), and **Expired**. The last step on each line is the estimate opened
+  again later, with the line under its header. Click a step and the page shows that screen, and the panel holds only that step's
   words, nothing else from the page. Under them, **Next: …** opens the step after it (and **←** the one before), so
   you can follow a button all the way through. Clicking words on the page opens the step they're on, including the
   lines under the header once it's answered. Words on more than one box (**Back**, **Your name**, the note box) say
@@ -2290,12 +2305,21 @@ one, estimates use Crewdesk's standard look.
   computer; your logo is in Settings → **Company Info**.
 - **Settings** (the tab): the page's width, colors, default font, link color and **Accent color** (the buttons,
   checkboxes and offer box).
+- **The pages after an answer** (the Accept Buttons' steps): **The card page (when a card on file is required)**:
+  its top line, heading, **Instructions above the card form** (a box with bold, colors, links, lists and merge tags;
+  blank: "We need a card or bank account on file before we can schedule your service…"), the Save button and the
+  "I'll do this later" link. **The thank-you page**: its heading ("Thank You!"; "All Set, {{CUSTOMER_FIRST_NAME}}!"
+  works too), **Next steps** (a box the same way: when you'll be in touch, what happens next), and the line above the
+  heading once a card was just saved. **The page once they've sent "Ask for changes"** and **The page once it's
+  declined**: a heading and a **Next steps** box each. **View your estimate** is on all of them. These pages show on
+  the page only, never on the PDF.
 - **Seeing it:** the buttons at the top of the page show it on a **computer**, a **phone**, or as the **PDF**.
   **Show it as** switches the made-up estimate between a prepay offer and a regular estimate. **Screen** walks
   through every step a customer sees, named with your own button words: **Before they answer**, the box each button
   opens (**After pressing "Accept"**, **After pressing "What can we help you with?"**, **After pressing "Decline"**, or
-  **Pre Pay** and **Pay As We Go** on an offer), **Once it's accepted**, **The card on file step**, **Once the card is
-  saved**, **Once they've sent** their changes, **Once it's declined** and **Once it has expired**. Pick one, then click
+  **Pre Pay** and **Pay As We Go** on an offer), **The card page**, **The thank-you page**, **The page once they've
+  sent** their changes, **The page once it's declined**, the estimate opened again once each is done, and **Once it
+  has expired**. Pick one, then click
   any words on it to change them, the same as on the first screen. (Clicking a button on the page opens its words; use
   **Screen** or the Accept Buttons' steps to see what the button opens.) Whatever you're changing, the page shows the
   screen it's on. Nothing changes for customers until you **Save Layout**.

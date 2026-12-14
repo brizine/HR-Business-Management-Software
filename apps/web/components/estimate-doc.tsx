@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  EMAIL_FONTS, ESTIMATE_WORD_KEYS, SAMPLE_TEMPLATE_VARS, blockAlign, followUpWords, estimateWord, bundleDiscountLabel, depositCents, designAccent, estimateDiscountLabel, estimateTotals, fillTags, formatMoney, formatTaxRate, isDocBlock, phoneDesign, prepayDiscountCents, standardEstimateDesign, visitsText,
+  EMAIL_FONTS, ESTIMATE_PAGE_BOXES, ESTIMATE_WORD_KEYS, SAMPLE_TEMPLATE_VARS, blockAlign, followUpWords, estimateWord, bundleDiscountLabel, depositCents, designAccent, estimateDiscountLabel, estimateTotals, fillTags, formatMoney, formatTaxRate, isDocBlock, phoneDesign, prepayDiscountCents, standardEstimateDesign, visitsText,
   type Block, type DepositRule, type EmailDesign, type Props,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -26,8 +26,11 @@ export type EstimateLine = {
 export type ShownBlock = Block & { html?: string; htmlPhone?: string };
 export type ShownDesign = Omit<EmailDesign, "rows"> & { rows: (Omit<EmailDesign["rows"][number], "columns"> & { columns: (Omit<EmailDesign["rows"][number]["columns"][number], "blocks"> & { blocks: ShownBlock[] })[] })[] };
 export type EstimateData = {
-  /** A card on file is needed before service starts (and they have none yet). */
-  /** autopay: where the automatic payments box starts (on for a new customer) and the words they agree to. */
+  /**
+   * needed: a card on file is needed before service starts (the company requires one, neither the customer nor the
+   * property is switched to "don't require a card on file", and they have none yet). autopay: where the automatic
+   * payments box starts (on for a new customer) and the words they agree to.
+   */
   card?: { needed: boolean; onFile: boolean; autopay?: { on: boolean; wording: string } | null };
   /** The website's instant estimate: priced from the lawn they shaded; a copy can be emailed to them. */
   instant?: { verified: boolean; canEmail: boolean; emailed: boolean } | null;
@@ -101,6 +104,14 @@ export function useEstimate(data: EstimateData, o: {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [paidNote, setPaidNote] = useState<string | null>(null);
+  // The page they're taken to once they've answered, at the top of the screen (on a long estimate the top is out of
+  // sight): the card page, the thank-you page, message sent, or declined. Opening the link again while a card is
+  // still needed starts on the card page.
+  const [page, setPage] = useState<AnswerPage>(() => (!o.preview && cardWaiting(data) ? "card" : null));
+  const [pageNote, setPageNote] = useState<string | null>(null);
+  const go = (to: AnswerPage, note: string | null = null) => { blurTyping(); setPageNote(note); setPage(to); };
+  /** Accepted (or prepaid): the card page when one is asked for, else the thank-you page. */
+  const afterAccept = (d: EstimateData, note: string | null = null) => go(d.estimate.status === "accepted" && askForCard(d) ? "card" : "thanks", note);
   const q = o.via === "text" ? "?v=t" : "";
   const e = data.estimate;
   const live = data.canRespond;
@@ -115,20 +126,49 @@ export function useEstimate(data: EstimateData, o: {
   const respond = async (action: "accept" | "decline" | "changes") => {
     if (o.preview) { setFormError("This is a preview: nothing is sent."); return; }
     setBusy(true); setFormError(null);
-    try { o.onData(await api<EstimateData>(`/public/estimates/${o.token}/respond${q}`, { body: { action, selectedLineIds: [...chosen], name: name || undefined, comment: comment || undefined } })); setMode(null); }
-    catch (err) { setFormError((err as Error).message); } finally { setBusy(false); }
+    try {
+      const d = await api<EstimateData>(`/public/estimates/${o.token}/respond${q}`, { body: { action, selectedLineIds: [...chosen], name: name || undefined, comment: comment || undefined } });
+      o.onData(d); setMode(null);
+      if (action === "accept") afterAccept(d); else go(action === "changes" ? "changes" : "declined");
+    } catch (err) { setFormError((err as Error).message); } finally { setBusy(false); }
   };
   const toggle = (ids: string[], add: boolean) => { const next = new Set(chosen); for (const id of ids) { if (add) next.add(id); else next.delete(id); } setChosen(next); };
+  /** A deposit or prepayment went through (or is clearing): on to the card or thank-you page. */
+  const paid = (d: EstimateData) => {
+    o.onData(d); setMode(null);
+    const note = d.estimate.status === "accepted" ? null : d.estimate.prepay ? "We're processing your payment; the offer is accepted once it goes through." : "We're processing your deposit; the estimate is accepted once it goes through.";
+    setPaidNote(note ? `Thank you! ${note}` : null);
+    afterAccept(d, note);
+  };
   return {
     data, e, live, t, dep, depNow, offer, prepayOff, chosen, toggle, q, token: o.token, preview: !!o.preview, onData: o.onData,
     taxed: e.lines.some((l) => l.taxRate > 0), payDeposit: live && depNow > 0 && !!dep?.online && data.payments.enabled,
     prepayCents: t.totalCents - prepayOff, prepaid: offer && dep && (dep.status === "paid" || dep.status === "clearing") ? dep : null,
     canPrepay: live && !!offer && data.payments.enabled, co: data.company,
-    mode, setMode, name, setName, comment, setComment, busy, formError, respond, paidNote, setPaidNote,
+    mode, setMode, name, setName, comment, setComment, busy, formError, respond, paidNote, setPaidNote, paid,
+    page, go, pageNote,
     follow: followUpWords(o.acceptP),
   };
 }
 type AnswerMode = null | "accept" | "decline" | "changes" | "payg";
+/** The pages after an answer (null: the estimate itself). */
+type AnswerPage = null | "card" | "thanks" | "changes" | "declined";
+
+/**
+ * Whether the card page follows accepting: a card on file is required (Settings → Company Defaults → Cards & Autopay,
+ * unless the customer's or property's "don't require a card on file" switch is on) and none is on file yet. Otherwise
+ * straight to the thank-you page.
+ */
+const askForCard = (d: EstimateData) => d.payments.enabled && !!d.card?.needed;
+/**
+ * Lets go of the box or button they were typing in or pressed, so no blinking cursor is left behind (on a phone, at
+ * the spot where the box was) once the page changes under it.
+ */
+function blurTyping() {
+  if (typeof document === "undefined") return;
+  const el = document.activeElement as HTMLElement | null;
+  if (el && el !== document.body) el.blur?.();
+}
 
 /* ───────────── The estimate's blocks ───────────── */
 
@@ -380,7 +420,7 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
         <StripePay payable dueCents={c.prepayCents} payments={data.payments}
           start={() => api<any>(`/public/estimates/${c.token}/prepay${c.q}`, { body: { name, comment: comment || undefined, selectedLineIds: [...c.chosen] } })}
           confirm={(paymentIntentId) => api<EstimateData>(`/public/estimates/${c.token}/deposit/confirm${c.q}`, { body: { paymentIntentId } })}
-          onConfirmed={(r) => { if (r?.estimate) { c.onData(r); setMode(null); c.setPaidNote(r.estimate.status === "accepted" ? null : "Thank you! We're processing your payment; the offer is accepted once it goes through."); } }} />
+          onConfirmed={(r) => { if (r?.estimate) c.paid(r); }} />
       )}
     </div>
   );
@@ -426,7 +466,7 @@ function Accept({ c, p = {} }: { c: Ctx; p?: Props }) {
             return r;
           }}
           confirm={(paymentIntentId) => api<EstimateData>(`/public/estimates/${c.token}/deposit/confirm${c.q}`, { body: { paymentIntentId } })}
-          onConfirmed={(r) => { if (r?.estimate) { c.onData(r); setMode(null); c.setPaidNote(r.estimate.status === "accepted" ? null : "Thank you! We're processing your deposit; the estimate is accepted once it goes through."); } }} />
+          onConfirmed={(r) => { if (r?.estimate) c.paid(r); }} />
       )}
     </div>
   );
@@ -498,30 +538,93 @@ function withAccept(d: ShownDesign | undefined): ShownDesign {
 
 /**
  * The estimate the customer sees, in its layout's design: the blocks in the design's order, the estimate's own ones
- * live (ticking an add-on changes the totals), then the card step once it's accepted. `preview` (the layout
- * editor) shows it all but doesn't answer anything.
+ * live (ticking an add-on changes the totals). Once they answer they're taken to a page of its own at the top of the
+ * screen: the card page (when a card on file is required) and then the thank-you page, or the message-sent or declined page,
+ * each in the layout's words, with a button back to the estimate. `preview` (the layout editor) shows it all but
+ * doesn't answer anything. `onPage`: whether one of those pages is showing (the top bar shows the logo then).
  */
-export function EstimateDoc({ token, data, onData, via, preview }: { token: string; data: EstimateData; onData: (d: EstimateData) => void; via: "email" | "text"; preview?: boolean }) {
+export function EstimateDoc({ token, data, onData, via, preview, onPage }: { token: string; data: EstimateData; onData: (d: EstimateData) => void; via: "email" | "text"; preview?: boolean; onPage?: (on: boolean) => void }) {
   const design = withAccept(data.design);
-  const c = useEstimate(data, { token, via, preview, onData, acceptP: acceptBlockOf(design)?.p });
+  const acceptP = acceptBlockOf(design)?.p ?? {};
+  const c = useEstimate(data, { token, via, preview, onData, acceptP });
   const hasHeader = design.rows.some((r) => r.columns.some((col) => col.blocks.some((b) => b.type === "est_header")));
-  // The card step's words are the Accept Buttons block's; the line under the header is the header's (blank: the standard ones).
-  const blockOf = (type: string) => design.rows.flatMap((r) => r.columns.flatMap((col) => col.blocks)).find((b) => b.type === type);
-  const cw = (k: string, std: string) => estimateWord(blockOf("est_accept")?.p ?? {}, k, std);
-  const waiting = cardWaiting(data, preview);
-  // "I'll do this later" shows the estimate again (the line under the header says a card is still needed); opening
-  // the link again starts on the card page.
-  const [later, setLater] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const step = <CardStep token={token} q={c.q} number={data.estimate.number} autopay={data.card?.autopay ?? null} words={cw}
-    onSaved={(d) => { setSaved(true); onData(d); }} onLater={() => { setLater(true); window.scrollTo?.(0, 0); }} />;
-  if (waiting && !later && !saved) return <div className="est-doc est-card-screen">{step}</div>;
+  const cw = (k: string, std: string) => estimateWord(acceptP, k, std);
+  // A new page starts at the top of the screen, with its heading read out first (and nothing left blinking).
+  const head = useRef<HTMLHeadingElement>(null);
+  const shown = useRef(c.page);
+  useEffect(() => {
+    onPage?.(c.page !== null);
+    if (shown.current === c.page) return;
+    shown.current = c.page;
+    window.scrollTo?.(0, 0);
+    head.current?.focus({ preventScroll: true });
+  }, [c.page]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toEstimate = () => c.go(null);
+  const style = designStyle(design as unknown as { p: Props });
+  if (c.page === "card") {
+    return (
+      <div className="est-doc est-page-screen" style={style}>
+        <CardStep token={token} q={c.q} number={data.estimate.number} autopay={data.card?.autopay ?? null} words={cw} box={pageBox(acceptP, "cardBox")} head={head}
+          onSaved={(d, checking) => { onData(d); c.go("thanks", checking ? "Your bank account is being checked, and it goes on file once that's done." : cw("cardThanks", "Your card is on file.")); }}
+          onLater={toEstimate} />
+      </div>
+    );
+  }
+  if (c.page) {
+    const kind = c.page;
+    const heading = kind === "thanks" ? cw("thanksHeading", "Thank You!") : kind === "changes" ? cw("changesPageHeading", "Thanks, We Got Your Message") : cw("declinedPageHeading", "Thanks for Letting Us Know");
+    return (
+      <div className="est-doc est-page-screen" style={style}>
+        <AnswerPageView kind={kind} head={head} heading={heading} box={pageBox(acceptP, kind === "thanks" ? "thanksBox" : kind === "changes" ? "changesBox" : "declinedBox", data.company)}
+          facts={answeredFacts(c)} note={c.pageNote} viewText={cw("viewEstimateText", "View your estimate")} onView={toEstimate} />
+      </div>
+    );
+  }
   return (
     <div className="est-doc">
-      {/* Saved but still waiting: a bank account Stripe has to check first (small test deposits); it goes on file once that's done. */}
-      {saved && <div className="pt-card"><p className="pt-note ok" role="status">{waiting ? "Thank you! Your bank account is being checked, and it goes on file once that's done. We'll be in touch to schedule." : cw("cardThanks", "Your card is on file. Thank you! We'll be in touch to schedule.")}</p></div>}
       {!hasHeader && <div className="pt-card"><Notes c={c} /></div>}
       <DesignView design={design} doc={(b) => <EstBlock b={b} c={c} />} />
+    </div>
+  );
+}
+
+/** A page box's formatted words: the layout's, else (for the card page) its older one-line words, else the standard ones. */
+function pageBox(p: Props, k: (typeof ESTIMATE_PAGE_BOXES)[number]["k"], co?: PortalCompany): string {
+  if (hasWords(p[k])) return s(p[k]);
+  if (k === "cardBox" && typeof p.cardBody === "string" && p.cardBody.trim()) return `<p>${escapeHtml(p.cardBody.trim())}</p>`;
+  if (k === "declinedBox" && co && (co.phone || co.email)) {
+    return `<p>Changed your mind? ${co.phone ? `Call us at ${escapeHtml(co.phone)}` : "Call"}${co.email ? ` or email ${escapeHtml(co.email)}` : " or email us"} any time.</p>`;
+  }
+  return ESTIMATE_PAGE_BOXES.find((b) => b.k === k)!.std;
+}
+const escapeHtml = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** The line at the top of a page after an answer: what was done, by whom and when. */
+function answeredFacts(c: Ctx): string {
+  const { e, offer, prepaid, dep } = c;
+  const when = e.respondedAt ? longDate(localDay(e.respondedAt)) : longDate(localDay(new Date().toISOString()));
+  const what = e.title ? e.title : `Estimate ${e.number}`;
+  const by = e.responseName ? ` by ${e.responseName}` : "";
+  if (e.status === "accepted" && offer) return prepaid ? `${what}: prepaid ${formatMoney(prepaid.cents)}${prepaid.status === "clearing" ? " from your bank (clearing)" : ""}${by} on ${when}.` : `${what}: accepted${by} on ${when}, pay as we go.`;
+  if (e.status === "accepted") return `${what}: accepted${by} on ${when}${dep?.status === "paid" ? `, with a ${formatMoney(dep.cents)} deposit` : dep?.status === "clearing" ? `, with a ${formatMoney(dep.cents)} deposit from your bank (clearing)` : ""}.`;
+  if (e.status === "changes") return `${what}: sent on ${when}${e.responseComment ? `: "${e.responseComment}"` : ""}.`;
+  if (e.status === "declined") return `${what}: declined on ${when}.`;
+  return what;
+}
+
+/** One of the pages after an answer: what was done, the heading, the layout's box of words, and back to the estimate. */
+function AnswerPageView({ kind, head, heading, box, facts, note, viewText, onView }: {
+  kind: "thanks" | "changes" | "declined" | "sample"; head?: React.Ref<HTMLHeadingElement>; heading: string; box: string; facts: string; note?: string | null; viewText: string; onView?: () => void;
+}) {
+  const word = kind === "thanks" ? "thanksHeading" : kind === "changes" ? "changesPageHeading" : "declinedPageHeading";
+  const boxWord = kind === "thanks" ? "thanksBox" : kind === "changes" ? "changesBox" : "declinedBox";
+  return (
+    <div className="pt-card est-page" data-answer-page={kind}>
+      <p className="pt-muted small est-page-facts" data-page-facts>{facts}</p>
+      {note && <p className="pt-note ok" role="status" data-word={kind === "thanks" ? "cardThanks" : undefined}>{note}</p>}
+      <h1 className="pt-h1 est-page-head" tabIndex={-1} ref={head} data-word={word}>{heading}</h1>
+      <Rich as="div" className="est-rich-note est-page-box" word={boxWord} html={box} />
+      <div className="pt-actions"><button type="button" className="pt-btn primary" data-word="viewEstimateText" onClick={onView}>{viewText}</button></div>
     </div>
   );
 }
@@ -539,12 +642,15 @@ export const acceptBlockOf = (d: { rows: { columns: { blocks: { type: string; p:
 
 /**
  * The steps a customer goes through after the page opens, one screen after another: the buttons, the box each one
- * opens, and what the page says once it's answered (with the card on file step). The layout editor walks through them
- * like a flow chart, showing each step's screen and only its words. `words`: the step's words and the block they're on
- * (the lines under the header are the Estimate Header's); "buttons" is the Accept Buttons block's own settings.
+ * opens, the page they're taken to once they've answered (the card page and the thank-you page, message sent,
+ * declined), and the line under the header when the estimate is opened again later. The layout editor walks through
+ * them like a flow chart, showing each step's screen and only its words. `words`: the step's words and the block
+ * they're on (the lines under the header are the Estimate Header's); "buttons" is the Accept Buttons block's own settings.
  */
-export type PreviewScreen = "start" | "accept" | "payg" | "changes" | "decline" | "accepted" | "prepaid" | "paygAccepted" | "card" | "cardSaved" | "changesSent" | "declined" | "expired";
+export type PreviewScreen = "start" | "accept" | "payg" | "changes" | "decline" | "card" | "thanks" | "changesPage" | "declinedPage" | "accepted" | "prepaid" | "paygAccepted" | "changesSent" | "declined" | "expired";
 export type FlowStep = { key: PreviewScreen; label: string; short: string; from: PreviewScreen | null; next: PreviewScreen[]; words: "buttons" | { type: "est_accept" | "est_header"; keys: string[] }[] };
+/** The screens that are pages of their own (the estimate isn't drawn under them). */
+export const PAGE_SCREENS: PreviewScreen[] = ["card", "thanks", "changesPage", "declinedPage"];
 export function estimateFlow(acceptP: Props = {}, offer: boolean): FlowStep[] {
   const b = (k: string, std: string) => estimateWord(acceptP, k, std).replace(/<[^>]*>/g, "");
   const acceptWord = b("acceptText", "Accept");
@@ -553,30 +659,32 @@ export function estimateFlow(acceptP: Props = {}, offer: boolean): FlowStep[] {
   const accept = (keys: string[]) => ({ type: "est_accept" as const, keys }), header = (keys: string[]) => ({ type: "est_header" as const, keys });
   const steps: FlowStep[] = [];
   const add = (x: FlowStep) => steps.push(x);
-  const first: PreviewScreen = offer ? "prepaid" : "accepted";
   add({ key: "start", label: "The buttons", short: "Buttons", from: null, next: offer ? ["accept", ...(showPayg ? ["payg" as const] : [])] : ["accept", ...(changes ? ["changes" as const] : []), ...(decline ? ["decline" as const] : [])], words: "buttons" });
   if (offer) {
-    add({ key: "accept", label: `After pressing "${prepay}"`, short: `"${prepay}" box`, from: "start", next: ["prepaid"], words: [accept(["prepayIntro", "nameLabel", "noteLabel", "nameFirst", "prepayText", "backText"])] });
-    add({ key: "prepaid", label: "Once it's prepaid", short: "Prepaid", from: "accept", next: ["card"], words: [header(["prepaidThanks", "cardPending"])] });
-    if (showPayg) {
-      add({ key: "payg", label: `After pressing "${payg}"`, short: `"${payg}" box`, from: "start", next: ["paygAccepted"], words: [accept(["paygIntro", "nameLabel", "noteLabel", "paygText", "backText"])] });
-      add({ key: "paygAccepted", label: `Once they've chosen "${payg}"`, short: "Accepted", from: "payg", next: ["card"], words: [header(["paygAccepted", "cardPending"])] });
-    }
+    add({ key: "accept", label: `After pressing "${prepay}"`, short: `"${prepay}" box`, from: "start", next: ["card", "thanks"], words: [accept(["prepayIntro", "nameLabel", "noteLabel", "nameFirst", "prepayText", "backText"])] });
+    if (showPayg) add({ key: "payg", label: `After pressing "${payg}"`, short: `"${payg}" box`, from: "start", next: ["card", "thanks"], words: [accept(["paygIntro", "nameLabel", "noteLabel", "paygText", "backText"])] });
   } else {
-    add({ key: "accept", label: `After pressing "${acceptWord}"`, short: `"${acceptWord}" box`, from: "start", next: ["accepted"], words: [accept(["acceptHeading", "acceptIntro", "depositIntro", "nameFirst", "nameLabel", "noteLabel", "acceptText", "backText"])] });
-    add({ key: "accepted", label: "Once it's accepted", short: "Accepted", from: "accept", next: ["card"], words: [header(["acceptedThanks", "cardPending"])] });
+    add({ key: "accept", label: `After pressing "${acceptWord}"`, short: `"${acceptWord}" box`, from: "start", next: ["card", "thanks"], words: [accept(["acceptHeading", "acceptIntro", "depositIntro", "nameFirst", "nameLabel", "noteLabel", "acceptText", "backText"])] });
   }
-  add({ key: "card", label: "The card on file step (when one is needed)", short: "Card on file", from: first, next: ["cardSaved"], words: [accept(["cardAccepted", "cardHeading", "cardBody", "cardButton", "cardLater"])] });
-  add({ key: "cardSaved", label: "Once the card is saved", short: "Card saved", from: "card", next: [], words: [accept(["cardThanks"])] });
+  add({ key: "card", label: "The card page (when a card on file is required)", short: "Card page", from: "accept", next: ["thanks"], words: [accept(["cardAccepted", "cardHeading", "cardBox", "cardButton", "cardLater"])] });
+  add({ key: "thanks", label: "The thank-you page", short: "Thank you", from: "card", next: offer ? ["prepaid", ...(showPayg ? ["paygAccepted" as const] : [])] : ["accepted"], words: [accept(["thanksHeading", "thanksBox", "cardThanks", "viewEstimateText"])] });
+  if (offer) {
+    add({ key: "prepaid", label: "The offer opened again once it's prepaid", short: "Prepaid", from: "thanks", next: [], words: [header(["prepaidThanks", "cardPending"])] });
+    if (showPayg) add({ key: "paygAccepted", label: `The offer opened again after "${payg}"`, short: "Accepted", from: "thanks", next: [], words: [header(["paygAccepted", "cardPending"])] });
+  } else {
+    add({ key: "accepted", label: "The estimate opened again once it's accepted", short: "Accepted", from: "thanks", next: [], words: [header(["acceptedThanks", "cardPending"])] });
+  }
   if (changes) {
     const c = b("changesText", "Ask for changes");
-    add({ key: "changes", label: `After pressing "${c}"`, short: `"${c}" box`, from: "start", next: ["changesSent"], words: [accept(["changesHeading", "changesPrompt", "sendText", "backText"])] });
-    add({ key: "changesSent", label: `Once they've sent "${c}"`, short: "Sent", from: "changes", next: [], words: [header(["changesLead", "changesNote"])] });
+    add({ key: "changes", label: `After pressing "${c}"`, short: `"${c}" box`, from: "start", next: ["changesPage"], words: [accept(["changesHeading", "changesPrompt", "sendText", "backText"])] });
+    add({ key: "changesPage", label: `The page once they've sent "${c}"`, short: "Sent page", from: "changes", next: ["changesSent"], words: [accept(["changesPageHeading", "changesBox", "viewEstimateText"])] });
+    add({ key: "changesSent", label: "The estimate opened again after that", short: "Sent", from: "changesPage", next: [], words: [header(["changesLead", "changesNote"])] });
   }
   if (decline) {
     const d = b("declineText", "Decline");
-    add({ key: "decline", label: `After pressing "${d}"`, short: `"${d}" box`, from: "start", next: ["declined"], words: [accept(["declineHeading", "declinePrompt", "declineText", "backText"])] });
-    add({ key: "declined", label: "Once it's declined", short: "Declined", from: "decline", next: [], words: [header(["declinedNote"])] });
+    add({ key: "decline", label: `After pressing "${d}"`, short: `"${d}" box`, from: "start", next: ["declinedPage"], words: [accept(["declineHeading", "declinePrompt", "declineText", "backText"])] });
+    add({ key: "declinedPage", label: "The page once it's declined", short: "Declined page", from: "decline", next: ["declined"], words: [accept(["declinedPageHeading", "declinedBox", "viewEstimateText"])] });
+    add({ key: "declined", label: "The estimate opened again once it's declined", short: "Declined", from: "declinedPage", next: [], words: [header(["declinedNote"])] });
   }
   add({ key: "expired", label: offer ? "Once the offer has ended" : "Once it has expired", short: offer ? "Ended" : "Expired", from: null, next: [], words: [header([offer ? "offerEndedNote" : "expiredNote"])] });
   return steps;
@@ -614,24 +722,25 @@ export function sampleEstimateData(company: PortalCompany, offer: boolean, scree
       ],
       packages: [{ id: "p1", name: "Eco Lawn Program", rounds: 4, totalCents: 20800 }, { id: "p2", name: "Tree & Shrub Program", rounds: 3, totalCents: 19500 }],
       prepay: offer ? { kind: "percent", value: 5, savings: "5%", discountCents: 1040, deadline: `${year}-01-31` } : null,
-      ...answered(screen, year),
+      ...answered(screen, year, offer),
     },
-    ...(screen === "card" || screen === "cardSaved" ? { card: { needed: true, onFile: false, autopay: null } } : {}),
-    ...(["accepted", "prepaid", "paygAccepted", "card", "cardSaved", "declined", "expired"].includes(screen) ? { canRespond: false } : {}),
+    ...(screen === "card" || screen === "thanks" ? { card: { needed: true, onFile: false, autopay: null } } : {}),
+    ...(["accepted", "prepaid", "paygAccepted", "card", "thanks", "declined", "declinedPage", "expired"].includes(screen) ? { canRespond: false } : {}),
   };
 }
 /** How the sample was answered on each screen (Pat accepted it, asked for a change, declined it, or it ran out). */
-function answered(screen: PreviewScreen, year: number): Partial<EstimateData["estimate"]> {
+function answered(screen: PreviewScreen, year: number, offer = false): Partial<EstimateData["estimate"]> {
   const at = `${year - 1}-12-02T15:00:00.000Z`;
-  if (screen === "accepted" || screen === "paygAccepted" || screen === "card" || screen === "cardSaved") return { status: "accepted", statusLabel: "Accepted", respondedAt: at, responseName: "Pat Sample" };
-  if (screen === "prepaid") return { status: "accepted", statusLabel: "Accepted", respondedAt: at, responseName: "Pat Sample", deposit: { rule: null, words: null, cents: 19760, status: "paid", online: true } };
-  if (screen === "changesSent") return { status: "changes", statusLabel: "Changes asked for", respondedAt: at, responseComment: "Could you add a fall aeration?" };
-  if (screen === "declined") return { status: "declined", statusLabel: "Declined", respondedAt: at };
+  const prepaid = { status: "accepted", statusLabel: "Accepted", respondedAt: at, responseName: "Pat Sample", deposit: { rule: null, words: null, cents: 19760, status: "paid" as const, online: true } };
+  if (screen === "prepaid" || (offer && (screen === "card" || screen === "thanks"))) return prepaid;
+  if (screen === "accepted" || screen === "paygAccepted" || screen === "card" || screen === "thanks") return { status: "accepted", statusLabel: "Accepted", respondedAt: at, responseName: "Pat Sample" };
+  if (screen === "changesSent" || screen === "changesPage") return { status: "changes", statusLabel: "Changes asked for", respondedAt: at, responseComment: "Could you add a fall aeration?" };
+  if (screen === "declined" || screen === "declinedPage") return { status: "declined", statusLabel: "Declined", respondedAt: at };
   if (screen === "expired") return { expired: true };
   return {};
 }
 /** The block's words with their merge tags filled in from the sample estimate, as a customer would see them. */
-const SAMPLE_WORDS = ["title", "heading", "sub", "acceptSub", "paygSub", "note", "body", "acceptText", "prepayText", "paygText", "changesText", "declineText", ...ESTIMATE_WORD_KEYS];
+const SAMPLE_WORDS = ["title", "heading", "sub", "acceptSub", "paygSub", "note", "body", "acceptText", "prepayText", "paygText", "changesText", "declineText", ...ESTIMATE_PAGE_BOXES.map((x) => x.k), ...ESTIMATE_WORD_KEYS];
 function sampleWords(b: Block, data: EstimateData): Block {
   const e = data.estimate;
   const vars = {
@@ -641,7 +750,7 @@ function sampleWords(b: Block, data: EstimateData): Block {
     ESTIMATE_NOTES: e.customerNotes ?? "", ESTIMATE_TERMS: e.terms ?? "",
   };
   const p = { ...b.p };
-  const rich = new Set(["title", "heading", "sub", "acceptSub", "paygSub", "note", "body"]);
+  const rich = new Set(["title", "heading", "sub", "acceptSub", "paygSub", "note", "body", ...ESTIMATE_PAGE_BOXES.map((x) => x.k)]);
   for (const k of SAMPLE_WORDS) if (typeof p[k] === "string" && (p[k] as string).includes("{{")) p[k] = fillTags(p[k] as string, vars, { html: rich.has(k) });
   return { ...b, p };
 }
@@ -651,56 +760,71 @@ export function SampleBlock({ b, design, data, screen = "start" }: { b: Block; d
   const acceptP = acceptBlockOf(design)?.p;
   const c = useEstimate(data, { token: "preview", via: "email", preview: true, onData: () => {}, startMode: SCREEN_MODE[screen] ?? null, acceptP: acceptP ? sampleWords({ id: "a", type: "est_accept", p: acceptP }, data).p : undefined });
   const shown = sampleWords(b, data);
-  // The card on file step is a screen of its own after accepting, in the Accept Buttons block's words: drawn in that block's place.
-  if (b.type === "est_accept" && (screen === "card" || screen === "cardSaved")) {
+  // The pages after an answer stand on their own, in the Accept Buttons block's words: drawn in that block's place,
+  // with the estimate's other blocks left off (the customer doesn't see them under it).
+  if (PAGE_SCREENS.includes(screen)) {
+    if (b.type !== "est_accept") return null;
     const words = (k: string, std: string) => estimateWord(shown.p, k, std);
-    return (
-      <div className="est-doc sample" style={designStyle(design)}>
-        {screen === "card"
-          ? <div className="pt-card pt-pay est-card-step"><CardStepWords number={data.estimate.number} words={words} />
+    if (screen === "card") {
+      return (
+        <div className="est-doc sample" style={designStyle(design)}>
+          <div className="pt-card pt-pay est-card-step est-page"><CardStepWords number={data.estimate.number} words={words} box={pageBox(shown.p, "cardBox")} />
             <p className="pt-muted small">(The secure card or bank account form shows here.)</p>
             <div className="pt-actions"><button type="button" className="pt-btn primary big" data-word="cardButton">{words("cardButton", "Save")}</button></div>
             <p style={{ margin: "14px 0 0" }}><button type="button" className="pt-link" data-word="cardLater">{words("cardLater", "I'll do this later")}</button></p></div>
-          : <div className="pt-card"><p className="pt-note ok" role="status" data-word="cardThanks">{words("cardThanks", "Your card is on file. Thank you! We'll be in touch to schedule.")}</p></div>}
+        </div>
+      );
+    }
+    const kind = screen === "thanks" ? "thanks" : screen === "changesPage" ? "changes" : "declined";
+    const heading = kind === "thanks" ? words("thanksHeading", "Thank You!") : kind === "changes" ? words("changesPageHeading", "Thanks, We Got Your Message") : words("declinedPageHeading", "Thanks for Letting Us Know");
+    return (
+      <div className="est-doc sample" style={designStyle(design)}>
+        <AnswerPageView kind={kind} heading={heading} box={pageBox(shown.p, kind === "thanks" ? "thanksBox" : kind === "changes" ? "changesBox" : "declinedBox", data.company)}
+          facts={answeredFacts(c)} note={kind === "thanks" ? words("cardThanks", "Your card is on file.") : null} viewText={words("viewEstimateText", "View your estimate")} />
       </div>
     );
   }
   return <div className="est-doc sample" style={designStyle(design)}><EstBlock b={shown} c={c} /></div>;
 }
 
-/** The top of the card on file step: the thanks, its heading and why it's asked for. */
-function CardStepWords({ number, words }: { number: number; words: (k: string, std: string) => string }) {
+/** The top of the card on file step: the thanks, its heading and the layout's instructions above the card form. */
+function CardStepWords({ number, words, box, head }: { number: number; words: (k: string, std: string) => string; box: string; head?: React.Ref<HTMLHeadingElement> }) {
   return (
     <>
       <p className="pt-note ok" role="status" style={{ marginTop: 0 }} data-word="cardAccepted">{words("cardAccepted", `Estimate ${number} is accepted. Thank you!`)}</p>
-      <h2 className="pt-h2" data-word="cardHeading">{words("cardHeading", "One More Step: A Card on File")}</h2>
-      <p style={{ margin: 0 }} data-word="cardBody">{words("cardBody", "We need a card or bank account on file before we can schedule your service. It's saved securely with Stripe and only used for your invoices.")}</p>
+      <h1 className="pt-h1 est-page-head" tabIndex={-1} ref={head} data-word="cardHeading">{words("cardHeading", "One More Step: A Card on File")}</h1>
+      <Rich as="div" className="est-rich-note est-page-box" word="cardBox" html={box} />
     </>
   );
 }
 
 /**
- * After accepting: a card (or bank account) on file is needed before the work can be scheduled. A screen of its own,
- * in the layout's words (the Accept Buttons block's Card on File Step), saved with Stripe and only used for their
- * invoices. "I'll do this later" goes back to the estimate.
+ * After accepting, when a card on file is required: a card (or bank account) on file before the work can be
+ * scheduled. A page of its own, in the layout's words with its box of instructions
+ * above Stripe's form, saved with Stripe and only used for their invoices. Saving goes on to the thank-you page;
+ * "I'll do this later" goes back to the estimate.
  */
-function CardStep({ token, q, number, autopay, words, onSaved, onLater }: {
-  token: string; q: string; number: number; autopay: { on: boolean; wording: string } | null; words: (k: string, std: string) => string;
-  onSaved: (d: EstimateData) => void; onLater: () => void;
+function CardStep({ token, q, number, autopay, words, box, head, onSaved, onLater }: {
+  token: string; q: string; number: number; autopay: { on: boolean; wording: string } | null; words: (k: string, std: string) => string; box: string; head?: React.Ref<HTMLHeadingElement>;
+  onSaved: (d: EstimateData, checking: boolean) => void; onLater: () => void;
 }) {
   // The automatic payments box: starts where their account stands (on, for a new customer); they can untick it before saving.
   const [agree, setAgree] = useState(!!autopay?.on);
   // Stripe's form opens with the page: no button to press first.
   const setup = useStripeSetup({
     start: () => api(`/public/estimates/${token}/card/setup`, { method: "POST" }),
-    finish: async (setupIntentId) => { onSaved(await api<EstimateData>(`/public/estimates/${token}/card/finish${q}`, { body: { setupIntentId, ...(autopay ? { autopay: agree } : {}) } })); },
+    finish: async (setupIntentId) => {
+      const d = await api<EstimateData>(`/public/estimates/${token}/card/finish${q}`, { body: { setupIntentId, ...(autopay ? { autopay: agree } : {}) } });
+      // A bank account Stripe has to check first (small test deposits) goes on file once that's done.
+      onSaved(d, !d.card?.onFile);
+    },
     onSaved: () => {},
     auto: true,
   });
   const ready = setup.phase === "form" || setup.phase === "saving";
   return (
-    <div className="pt-card pt-pay est-card-step">
-      <CardStepWords number={number} words={words} />
+    <div className="pt-card pt-pay est-card-step est-page" data-answer-page="card">
+      <CardStepWords number={number} words={words} box={box} head={head} />
       {setup.phase === "loading" && <p className="pt-muted est-card-loading">Loading the secure card form…</p>}
       {setup.phase === "finishing" && <p className="pt-muted est-card-loading">Saving…</p>}
       {ready && (

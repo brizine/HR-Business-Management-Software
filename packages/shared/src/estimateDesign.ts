@@ -56,6 +56,8 @@ export const ESTIMATE_BLOCK_DEFAULTS: Record<DocBlockType, Props> = {
     showChanges: true, showDecline: true, showPayg: true,
     bg: "", color: "", otherBg: "#ffffff", otherColor: "#1d2230", radius: 8, align: "left",
     choices: true, acceptSub: "", paygSub: "", note: "", ...pad(10), hideOn: "",
+    // The pages after an answer: a box of formatted words on each (blank: the standard words; see ESTIMATE_PAGE_BOXES).
+    cardBox: "", thanksBox: "", changesBox: "", declinedBox: "",
   },
 };
 export const newEstimateBlock = (type: DocBlockType, p: Props = {}): Block => ({ id: designId(), type, p: { ...ESTIMATE_BLOCK_DEFAULTS[type], ...p } });
@@ -143,7 +145,12 @@ export const ESTIMATE_WORDS: Record<DocBlockType, EstimateWord[]> = {
     { k: "cardBody", label: "Why you ask", std: "We need a card or bank account on file before we can schedule your service. It's saved securely with Stripe and only used for your invoices.", on: "page", group: "CARD ON FILE STEP" },
     { k: "cardButton", label: "Save button", std: "Save", on: "page", group: "CARD ON FILE STEP" },
     { k: "cardLater", label: "Link to leave it for later", std: "I'll do this later", on: "page", group: "CARD ON FILE STEP" },
-    { k: "cardThanks", label: "Once it's saved", std: "Your card is on file. Thank you! We'll be in touch to schedule.", on: "page", group: "CARD ON FILE STEP" },
+    { k: "cardThanks", label: "On the thank-you page, once it's saved", std: "Your card is on file.", on: "page", group: "CARD ON FILE STEP" },
+    // The pages a customer goes to after answering, each at the top of the screen (a long estimate's top is out of sight).
+    { k: "thanksHeading", label: "Heading", std: "Thank You!", on: "page", group: "THANK-YOU PAGE" },
+    { k: "changesPageHeading", label: "Heading", std: "Thanks, We Got Your Message", on: "page", group: "MESSAGE SENT PAGE" },
+    { k: "declinedPageHeading", label: "Heading", std: "Thanks for Letting Us Know", on: "page", group: "DECLINED PAGE" },
+    { k: "viewEstimateText", label: "Button back to the estimate", std: "View your estimate", on: "page", group: "THE PAGES AFTER AN ANSWER" },
     { k: "acceptOnline", label: "Beside the QR code", std: "Accept online", on: "pdf", group: "ON THE PDF" },
     { k: "scanText", label: "How to use the code", std: "Scan the code with your phone's camera, or go to:", on: "pdf", group: "ON THE PDF" },
     { k: "acceptedBy", label: "Signature line", std: "Accepted by", on: "pdf", group: "ON THE PDF" },
@@ -173,6 +180,18 @@ export function followUpWords(accept: Props = {}) {
   };
 }
 
+/**
+ * The boxes of formatted words on the pages a customer goes to after answering (the Accept Buttons block's): bold,
+ * colors, links, lists and merge tags. Blank: the standard words here (the card page's box falls back to the layout's
+ * older one-line "Why you ask" words, when those were typed).
+ */
+export const ESTIMATE_PAGE_BOXES: { k: "cardBox" | "thanksBox" | "changesBox" | "declinedBox"; label: string; std: string }[] = [
+  { k: "cardBox", label: "Instructions above the card form", std: "<p>We need a card or bank account on file before we can schedule your service. It's saved securely with Stripe and only used for your invoices.</p>" },
+  { k: "thanksBox", label: "Next steps", std: "<p>Your estimate is accepted. We'll be in touch soon to schedule your service.</p>" },
+  { k: "changesBox", label: "Next steps", std: "<p>We'll look at your message and get back to you soon. Your estimate is still here, and you can accept it as it is any time.</p>" },
+  { k: "declinedBox", label: "Next steps", std: "<p>Changed your mind? Call or email us any time.</p>" },
+];
+
 /** Every word key a block can hold (for cleaning and filling in merge tags). */
 export const ESTIMATE_WORD_KEYS = [...new Set(Object.values(ESTIMATE_WORDS).flatMap((ws) => ws.map((w) => w.k)))];
 /** A block's word: what the layout typed, else the standard words (which can depend on the estimate). */
@@ -186,7 +205,8 @@ export const ESTIMATE_DESIGN_DEFAULTS: Props = { width: 680, align: "center", bg
 
 /** Saving a design: the email builder's shape, with the estimate's blocks allowed (and no HTML block). */
 const prop = z.union([z.string().max(60_000), z.number().finite(), z.boolean()]);
-const props = z.record(z.string().regex(/^[a-zA-Z]{1,24}$/), prop).refine((o) => Object.keys(o).length <= 60, "Too many settings");
+// The Accept Buttons hold the most: their buttons, colors, every word after a button is pressed and the pages after.
+const props = z.record(z.string().regex(/^[a-zA-Z]{1,24}$/), prop).refine((o) => Object.keys(o).length <= 90, "Too many settings");
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,40}$/);
 const item = z.record(z.string().regex(/^[a-z]{1,12}$/), z.string().max(2000));
 const ESTIMATE_DESIGN_BLOCKS = [...BLOCK_TYPES.filter((t) => !ESTIMATE_HIDDEN_BLOCKS.includes(t)), ...DOC_BLOCK_TYPES] as unknown as [string, ...string[]];

@@ -3369,6 +3369,12 @@ button.hp-card:hover { border-color: var(--primary); }
 .prop-image-picker { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
 /* The card on file step after accepting an estimate: a screen of its own, or a note at the top once it's left for later. */
 .est-card-step .pt-h2 { margin-top: 4px; }
+/* The pages after an answer (thank you, message sent, declined, the card page): on their own, at the top. */
+.est-page .est-page-head { margin: 6px 0 10px; }
+.est-page .est-page-head:focus { outline: none; }
+.est-page .est-page-facts { margin: 0 0 8px; }
+.est-page .est-page-box { margin: 0 0 6px; line-height: 1.5; }
+.est-page .est-page-box ul, .est-page .est-page-box ol { margin: 4px 0 8px; padding-left: 22px; }
 .est-card-step .est-card-loading { margin: 14px 0; min-height: 60px; }
 /* An estimate line priced by size with nothing to price it from: said under the line, the Rate box outlined. Saving waits for a price. */
 .est-unpriced { margin: 4px 0 0; color: var(--bad); font-size: 13px; }

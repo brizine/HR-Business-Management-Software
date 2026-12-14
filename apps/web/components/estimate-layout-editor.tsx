@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ESTIMATE_BLOCK_HELP, ESTIMATE_BLOCK_LABELS, ESTIMATE_HIDDEN_BLOCKS, ESTIMATE_WORDS, followUpWords, TEMPLATE_TAGS, brandHeaderRow, estimateLayoutTags, estimateStarters, newEstimateBlock,
+  ESTIMATE_BLOCK_HELP, ESTIMATE_BLOCK_LABELS, ESTIMATE_HIDDEN_BLOCKS, ESTIMATE_PAGE_BOXES, ESTIMATE_WORDS, followUpWords, TEMPLATE_TAGS, brandHeaderRow, estimateLayoutTags, estimateStarters, newEstimateBlock,
   type DocBlockType, type EmailDesign, type SavedRow,
 } from "@crewdesk/shared";
 import { api, apiBlob } from "@/lib/api";
@@ -33,7 +33,7 @@ const PRICES: Field[] = [
 /** A block's fixed words, from the shared list: blank keeps the standard words, shown greyed in the box. */
 const WHERE = { page: "On the page only.", pdf: "On the PDF only.", both: "" } as const;
 /** The groups of words edited in the Accept Buttons' steps (each on the screen it shows on), not with their block. */
-const STEP_GROUPS = ["ONCE IT'S ANSWERED", "AFTER A BUTTON IS PRESSED", "CARD ON FILE STEP"];
+const STEP_GROUPS = ["ONCE IT'S ANSWERED", "AFTER A BUTTON IS PRESSED", "CARD ON FILE STEP", "THANK-YOU PAGE", "MESSAGE SENT PAGE", "DECLINED PAGE", "THE PAGES AFTER AN ANSWER"];
 const words = (type: DocBlockType, title = "WORDING"): Field[] => {
   const out: Field[] = [];
   let group = "";
@@ -64,7 +64,7 @@ const FIELDS: Record<DocBlockType, Field[]> = {
     { t: "color", k: "amountColor", label: "Total's color", hint: "The total beside the title." },
     ...words("est_header"),
     { t: "section", label: "ONCE IT'S ANSWERED" },
-    { t: "note", text: "The lines under the header once it's accepted, declined or sent back, or has run out, are changed in the Accept Buttons' steps, each on its own screen: click one of those lines on the page, or the Accept Buttons and pick the step." },
+    { t: "note", text: "The lines under the header when an answered estimate is opened again, or once it has run out, are changed in the Accept Buttons' steps, each on its own screen: click one of those lines on the page, or the Accept Buttons and pick the step. So are the pages a customer goes to once they've answered (the card page, the thank-you page, message sent and declined)." },
     ...PAD,
   ],
   est_offer: [
@@ -110,9 +110,18 @@ const SHARED_WORDS: Record<string, string> = {
   acceptText: "The Accept button on the page says this too.", declineText: "The Decline button on the page says this too.",
   prepayText: "The Pre Pay button on the page says this too.", paygText: "The Pay As We Go button on the page says this too.",
   cardPending: "In place of the thanks, until a card or bank account is on file.",
+  viewEstimateText: "On every page after an answer: it shows the estimate again.",
+  cardThanks: "Above the thank-you page's heading, once a card or bank account was just saved.",
 };
 /** A word's box on a step: its label, what it says when left blank, and where else it shows. */
 function wordField(type: "est_accept" | "est_header", k: string, follow: Record<string, string>): Field {
+  // A page's box of formatted words (bold, colors, links, lists, merge tags).
+  const box = ESTIMATE_PAGE_BOXES.find((x) => x.k === k);
+  if (box) {
+    return { t: "rich", k, label: box.label, placeholder: box.std.replace(/<[^>]*>/g, ""),
+      hint: k === "cardBox" ? "Above the secure card form. Blank: these standard words (or the older one-line words, if this layout had them). Bold, colors, links and merge tags are on the toolbar while you type."
+        : "Blank: these standard words. Bold, colors, links and merge tags such as {{COMPANY_PHONE}} are on the toolbar while you type." };
+  }
   const w = ESTIMATE_WORDS[type].find((x) => x.k === k);
   const std = follow[k] ?? w?.std ?? "";
   const label = k === "acceptText" ? "Accept button" : k === "declineText" ? "Decline button" : k === "prepayText" ? "Pre Pay heading and button" : k === "paygText" ? "Pay As We Go heading and button"
