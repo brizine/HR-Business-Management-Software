@@ -5633,21 +5633,35 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   inbox from the website, a conversation per customer, newest first, with **All**, **Unread** and **Needs a
   customer** (with how many) and a search. Tap one to read it (that marks it read); a long email shows its start
   with **Show all**. **Reply** under an email the customer wrote sends your answer from Crewdesk, the same as on the
-  website. Picking the customer for an unknown sender, attachments, the Trash and new emails are on the website.
+  website. For emails from an address Crewdesk doesn't know, the conversation says **No customer is picked for these
+  emails yet**: type a name or email in the box, tap the customer, and **File them**. They go on that customer's
+  timeline, and later emails from the address go to them too. Attachments, the Trash and new emails are on the
+  website.
 - **Office** (a tab for Customers & billing managers; nobody else sees it): the day by crew, as on the dispatch
   board. The arrows go to the day before or after, with **Back to today**; the top line counts the day's stops, done,
   on site, not finished, to go and skipped. Each crew (or, for stops with no crew, the person they're given to) has
   its stops in route order with when they're due or arrived and a badge: open, in progress, **not finished**
-  (stopped for now), completed or skipped. Tap a stop to open its property. **Route in Maps** opens the stops still
-  to do as directions in Google Maps (up to ten). **Open the dispatch map on the website** opens the board's map in
-  the phone's browser (sign in there once); moving stops, changing crews and routing are done there. At the top:
+  (stopped for now), completed or skipped. Tap a stop for what you can do with it: **Open the property**, **Move to
+  another day** (pick a day in the next two weeks; it keeps its crew and comes off its route; one on site or stopped
+  for now goes back to not started, keeping the time worked), **Give it to…** (a crew, which brings its people, or
+  one person; it comes off its route) and **Back to the waiting list** (it asks first). None of these tells the
+  customer. A finished stop stays on its day. **Route in Maps** opens the stops still to do as directions in Google
+  Maps (up to ten). **Open the dispatch map on the website** opens the board's map in the phone's browser (sign in
+  there once); routing is done there. At the top:
   - **Waiting list**: what's waiting to be scheduled with its service, time, price, address and map code, how long
-    it's waited and when it's due (overdue ones outlined in red), with a search; tap one to open its property.
-    Scheduling from it is on the website.
+    it's waited and when it's due (overdue ones outlined in red), with a search. **Include ones not released yet**
+    adds those whose earliest date is still ahead (marked "released Dec 15"). Tap work orders to tick them, then in
+    **Schedule N ticked** pick a day in the next three weeks and, if you like, a crew, and tap **Schedule on …**. One
+    that isn't due yet (its earliest date, or too soon after the last service) asks why you're scheduling it early.
+    **Tell the customers it's scheduled** sends each a text or email the way they asked; it starts off. **Open the
+    property →** under each opens it. Filters, the map and bulk texts are on the website.
   - **Close Out Day**: the day's numbers (scheduled, completed and their value, not done, skipped, times to check,
     not on an invoice yet), with the not done (a stopped one says why), completed (time on site against budgeted,
-    and any odd times) and skipped lists. **Close the day** closes it once nothing is left not done. Correcting
-    times, moving work and making invoices are on the website.
+    and any odd times) and skipped lists. Tap one that's not done for the same actions as on the Office tab (move
+    it, give it to someone, back to the waiting list), plus **Correct times** for one on site. Tap a completed one
+    for **Correct times**: type when they arrived and completed it (9:40 AM) on that day, say why if you like, and
+    **Save the times** (a finish on another day is corrected on the website). **Close the day** closes it once nothing
+    is left not done. Making invoices is on the website.
   - **KPIs**: the KPI Cockpit's tiles for the last 30 days (close ratio, time to close, lead response, time to get
     paid, labor efficiency, attrition, what's scheduled today, tomorrow and this week, booked out, customer value,
     service area). Charts, filters and lists are on the website.

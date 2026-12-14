@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, TextInput, View } from "react-native";
+import { confirmThen, tell } from "@/lib/confirm";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { useEmailsUnread } from "@/lib/emails";
@@ -19,8 +20,25 @@ const when = (iso: string) => new Date(iso).toLocaleString([], { month: "short",
 
 export default function EmailThread() {
   const t = useTheme();
-  const { key, name } = useLocalSearchParams<{ key: string; name?: string }>();
+  const params = useLocalSearchParams<{ key: string; name?: string }>();
+  // The conversation's key changes once its customer is picked ("a:<address>" becomes "c:<customer>").
+  const [key, setKey] = useState(params.key);
+  const name = params.name;
   const conv = useApi<Thread>(key ? `/email-replies/inbox/thread?key=${encodeURIComponent(key)}` : null);
+  /** Picking the customer for emails from an address Crewdesk doesn't know. */
+  const [find, setFind] = useState("");
+  const [found, setFound] = useState<{ id: string; name: string; email?: string | null; status?: string }[]>([]);
+  useEffect(() => {
+    if (find.trim().length < 2) { setFound([]); return; }
+    const timer = setTimeout(() => { api<{ id: string; name: string; email?: string | null; status?: string }[]>(`/properties/customer-search?q=${encodeURIComponent(find.trim())}`).then(setFound, () => setFound([])); }, 300);
+    return () => clearTimeout(timer);
+  }, [find]);
+  const pick = (c: { id: string; name: string }) => confirmThen(`File these emails to ${c.name}?`, "They go on the customer's timeline, and new emails from this address go to them too.", "File them", async () => {
+    try {
+      const r = await api<{ key: string; moved: number }>("/email-replies/inbox/assign", { method: "POST", body: { key, customerId: c.id } });
+      setFind(""); setFound([]); setKey(r.key); refresh();
+    } catch (e) { setError((e as Error).message); }
+  });
   const { refresh } = useEmailsUnread();
   // Opening it marked its emails read: bring the count on the envelope down.
   useEffect(() => { if (conv.data) refresh(); }, [conv.data?.emails.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -42,7 +60,7 @@ export default function EmailThread() {
       const r = await api<{ to: string }>(`/email-replies/${answering.id}/reply`, { method: "POST", body: { body: answering.text.trim() } });
       setAnswering(null);
       await conv.reload();
-      Alert.alert("Sent", `Your answer went to ${r.to}.`);
+      tell("Sent", `Your answer went to ${r.to}.`);
     } catch (e) { setError((e as Error).message); }
     setBusy(false);
   };
@@ -52,7 +70,20 @@ export default function EmailThread() {
       <Stack.Screen options={{ title: d?.name ?? name ?? "Emails" }} />
       <ErrorText error={conv.error ?? error} />
       {d?.address ? <Txt muted>{d.address}</Txt> : null}
-      {d && !d.customer ? <Txt style={{ color: t.warn }}>No customer is picked for these emails yet. Pick one on the website (Emails), then they go on the customer&apos;s timeline.</Txt> : null}
+      {d && !d.customer ? (
+        <View style={{ gap: 6, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: t.warn }}>
+          <Txt style={{ color: t.warn, fontWeight: "600" }}>No customer is picked for these emails yet</Txt>
+          <TextInput value={find} onChangeText={setFind} placeholder="Find the customer: name or email" placeholderTextColor={t.muted} autoCapitalize="none" accessibilityLabel="Find the customer"
+            style={{ borderWidth: 1, borderColor: t.border, borderRadius: 10, backgroundColor: t.surface, color: t.text, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 }} />
+          {found.map((c) => (
+            <Pressable key={c.id} onPress={() => pick(c)} accessibilityRole="button" accessibilityLabel={`File to ${c.name}`} style={{ paddingVertical: 8, borderTopWidth: 1, borderTopColor: t.border }}>
+              <Txt style={{ fontWeight: "600" }}>{c.name}{c.status === "lead" ? <Txt muted> (lead)</Txt> : null}</Txt>
+              {c.email ? <Txt muted style={{ fontSize: 13 }}>{c.email}</Txt> : null}
+            </Pressable>
+          ))}
+          {find.trim().length >= 2 && !found.length ? <Txt muted style={{ fontSize: 13 }}>Nobody matches. A new customer is added on the website.</Txt> : null}
+        </View>
+      ) : null}
       {(d?.emails ?? []).map((e) => (
         <View key={e.id} style={{ backgroundColor: e.out ? t.bg : t.surface, borderWidth: 1, borderColor: e.unread ? t.primary : t.border, borderRadius: 12, padding: 12, gap: 4 }}>
           <Row>

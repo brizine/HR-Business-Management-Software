@@ -4,6 +4,7 @@ import { Linking, Platform, Pressable, View } from "react-native";
 import { WEB_URL } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { Badge, Button, Card, ErrorText, Row, Screen, Txt, useTheme } from "@/components/ui";
+import { StopActions, laneChoices } from "@/components/office-actions";
 
 /**
  * Office (Customers & billing managers): the day by crew, as on the dispatch board — each crew's stops in route
@@ -40,6 +41,8 @@ function openRoute(stops: Ev[]) {
 export default function Office() {
   const t = useTheme();
   const [date, setDate] = useState<string | null>(null);
+  /** The stop opened to act on (move it, give it to someone, back to the waiting list). */
+  const [open, setOpen] = useState<string | null>(null);
   const day = useApi<Day>(`/dispatch${date ? `?from=${date}&to=${date}` : ""}`);
   const d = day.data;
   const shown = date ?? d?.today ?? null;
@@ -50,12 +53,14 @@ export default function Office() {
   const people = (d?.people ?? []).map((p) => ({ id: p.id, name: [p.firstName, p.lastName].filter(Boolean).join(" "), stops: noCrew.filter((e) => e.assigneeIds[0] === p.id).sort(order) })).filter((p) => p.stops.length);
   const loose = noCrew.filter((e) => !e.assigneeIds.length || !people.some((p) => p.id === e.assigneeIds[0])).sort(order);
   const count = (s: string) => visits.filter((e) => state(e) === s).length;
+  const lanes = laneChoices(d?.crews ?? [], d?.people ?? []);
   const row = (e: Ev, i: number) => {
     const when = e.arrived != null ? `arrived ${atMinute(e.arrived)}` : e.planned ? `about ${atMinute(e.planned.arrive)}` : hhmm(e.startTime);
     return (
-      <Pressable key={e.key} onPress={() => (e.propertyId ? router.push(`/property/${e.propertyId}` as never) : undefined)} accessibilityRole="button"
+      <View key={e.key} style={{ borderTopWidth: i ? 1 : 0, borderTopColor: t.border }}>
+      <Pressable onPress={() => setOpen(open === e.key ? null : e.key)} accessibilityRole="button" accessibilityState={{ expanded: open === e.key }}
         accessibilityLabel={`${e.customer?.name ?? e.title}, ${state(e).replace("_", " ")}`}
-        style={({ pressed }) => ({ paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderTopColor: t.border, opacity: pressed ? 0.7 : 1, gap: 2 })}>
+        style={({ pressed }) => ({ paddingVertical: 8, opacity: pressed ? 0.7 : 1, gap: 2 })}>
         <Row>
           <Txt style={{ fontWeight: "600", flex: 1 }} numberOfLines={1}>{e.route ? `${e.route.order}. ` : ""}{e.customer?.name ?? e.title}</Txt>
           <Badge value={state(e)} />
@@ -64,6 +69,8 @@ export default function Office() {
         {e.location ? <Txt muted numberOfLines={1}>{e.location.address}</Txt> : null}
         {e.status === "skipped" && e.skipReason ? <Txt muted numberOfLines={2}>Skipped: {e.skipReason}</Txt> : null}
       </Pressable>
+      {open === e.key && d ? <View style={{ paddingBottom: 8 }}><StopActions visitId={e.id} propertyId={e.propertyId} date={e.date} today={d.today} lanes={lanes} done={e.status === "completed"} onDone={() => { setOpen(null); void day.reload(); }} /></View> : null}
+      </View>
     );
   };
   return (
@@ -109,7 +116,7 @@ export default function Office() {
       {loose.length ? <Card title={`Nobody on it yet · ${loose.length}`}>{loose.map(row)}</Card> : null}
       {d && !visits.length ? <Txt muted>Nothing is scheduled this day.</Txt> : null}
       <Button title="Open the dispatch map on the website" kind="secondary" onPress={() => Linking.openURL(`${WEB_URL}/dispatch-beta`).catch(() => {})} />
-      <Txt muted style={{ fontSize: 12 }}>Moving stops between crews and days, and routing, are on the dispatch board on the website.</Txt>
+      <Txt muted style={{ fontSize: 12 }}>Tap a stop to move it to another day, give it to another crew or person, or put it back on the waiting list. Routing is on the dispatch board on the website.</Txt>
     </Screen>
   );
 }
