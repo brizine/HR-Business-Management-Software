@@ -20,6 +20,8 @@ export type DEvent = {
   /** On a level billing agreement ("LB-4"). */
   levelBilling?: string | null;
   trackedSeconds: number; runningSince: string | null; onSite: boolean;
+  /** Started, then stopped for now: not finished, waiting for the crew to start it again. */
+  stopped?: boolean;
   finishedAt: string | null; skipReason: string | null;
   /** When the crew tapped Arrived, and the plan kept then: minutes from midnight of its day. */
   arrived?: number | null; planned?: Planned | null;

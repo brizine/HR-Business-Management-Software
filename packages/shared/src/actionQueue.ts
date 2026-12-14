@@ -7,8 +7,8 @@ import { photoUploadOutcome, type PhotoUploadOutcome } from "./photoQueue";
  * the tapped time is when it's recorded. This is the part that decides what to send next and what each answer
  * means, kept apart from the phone so it can be tested; the app supplies where the list is saved and how one is sent.
  */
-export type StopActionKind = "arrive" | "complete" | "skip" | "note" | "form";
-export const STOP_ACTION_WORDS: Record<StopActionKind, string> = { arrive: "Arrived", complete: "Completed", skip: "Skipped", note: "Note for the office", form: "Visit form" };
+export type StopActionKind = "arrive" | "pause" | "complete" | "skip" | "note" | "form";
+export const STOP_ACTION_WORDS: Record<StopActionKind, string> = { arrive: "Arrived", pause: "Stopped for now", complete: "Completed", skip: "Skipped", note: "Note for the office", form: "Visit form" };
 
 export interface QueuedAction {
   /** Made on the phone when it was tapped; sent as the action's clientId. */
@@ -83,20 +83,33 @@ export async function drainActionQueue(
 }
 
 /**
- * A stop as the phone shows it with its waiting actions on top: Arrived makes an open stop "on site", Completed and
- * Skip finish it. `waiting` names what hasn't gone yet; `refused` what the server wouldn't take.
+ * A stop as the phone shows it with its waiting actions on top: Arrived makes an open stop "on site" (or starts a
+ * stopped one again), Stop for now stops it, Completed and Skip finish it. `waiting` names what hasn't gone yet;
+ * `refused` what the server wouldn't take.
  */
-export function stopWithQueue<T extends { id: string; status: string }>(stop: T, queue: QueuedAction[]) {
+export function stopWithQueue<T extends { id: string; status: string; startedAt?: string | null; pausedAt?: string | null; resumedAt?: string | null; workedBeforeMinutes?: number | null }>(stop: T, queue: QueuedAction[]) {
   const mine = queue.filter((q) => q.visitId === stop.id);
   const live = mine.filter((q) => !q.refused);
   let status = stop.status;
+  let startedAt = stop.startedAt ?? null;
+  let pausedAt = stop.pausedAt ?? null;
+  let resumedAt = stop.resumedAt ?? null;
+  let workedBeforeMinutes = stop.workedBeforeMinutes ?? 0;
   for (const q of live) {
-    if (q.kind === "arrive" && status === "open") status = "on_site";
-    if (q.kind === "complete") status = "completed";
-    if (q.kind === "skip") status = "skipped";
+    if (q.kind === "arrive" && status === "open") { status = "on_site"; startedAt = q.at; resumedAt = null; }
+    else if (q.kind === "arrive" && status === "on_site" && pausedAt) resumedAt = Date.parse(q.at) > Date.parse(pausedAt) ? q.at : pausedAt;
+    if (q.kind === "arrive") pausedAt = null;
+    if (q.kind === "pause" && status === "on_site" && !pausedAt) {
+      // The time worked up to the tap counts; the time it stands stopped doesn't.
+      const from = resumedAt ?? startedAt;
+      pausedAt = from && Date.parse(q.at) < Date.parse(from) ? from : q.at;
+      if (from) workedBeforeMinutes += Math.max(0, Date.parse(pausedAt) - Date.parse(from)) / 60_000;
+    }
+    if (q.kind === "complete") { status = "completed"; pausedAt = null; }
+    if (q.kind === "skip") { status = "skipped"; pausedAt = null; }
   }
   return {
-    ...stop, status,
+    ...stop, status, startedAt, pausedAt, resumedAt, workedBeforeMinutes,
     waiting: live.map((q) => q.label),
     refused: mine.filter((q) => !!q.refused).map((q) => ({ id: q.id, label: q.label, why: q.refused as string })),
   };

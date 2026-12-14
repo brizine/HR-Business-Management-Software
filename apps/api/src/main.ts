@@ -10,9 +10,11 @@ import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import type { FastifyInstance } from "fastify";
 import next from "next";
-import { buildApp } from "./app";
+import { buildApp, maintenanceOn } from "./app";
 import { db, pool } from "./db";
 import { startScheduler } from "./lib/jobs";
+import { whenLeader } from "./lib/leader";
+import { storageWhere } from "./lib/storage";
 import { flushNotifications } from "./lib/notify";
 import { folderPath } from "./lib/paths";
 import { setUpSitePreview } from "./lib/sitePreview";
@@ -106,10 +108,21 @@ try {
   process.exit(1);
 }
 // Where files are kept, so the deployment log shows the full path of the uploads folder.
-console.log(process.env.S3_BUCKET ? `Uploaded documents are stored in the "${process.env.S3_BUCKET}" bucket.` : `Uploaded documents are stored in ${folderPath(process.env.UPLOAD_DIR ?? "./uploads")}`);
+console.log(process.env.S3_BUCKET
+  ? `Uploaded documents are stored in the "${process.env.S3_BUCKET}" bucket${process.env.UPLOAD_DIR ? ` (moving from ${folderPath(process.env.UPLOAD_DIR)}: ${storageWhere()})` : ""}.`
+  : `Uploaded documents are stored in ${folderPath(process.env.UPLOAD_DIR ?? "./uploads")}`);
 console.log(`\n✔ Crewdesk is running on ${socketPath ? `socket ${socketPath}` : `port ${port}`}.${process.env.CODESPACES ? " Open the Ports tab and click the globe next to port " + port + "." : ""}\n`);
 
-const timer = process.env.DISABLE_SCHEDULER === "true" ? null : startScheduler();
+// The timers (reminders, scheduled texts and emails, checks, the nightly backup) run in one copy only, the one that
+// holds the database lock (lib/leader.ts): while a host runs the new version beside the old, the new one waits.
+// While moving servers (MAINTENANCE=on) they stay off here: anything they'd send after the last backup would be sent
+// again by the new server.
+let timer: NodeJS.Timeout | null = null;
+if (maintenanceOn()) console.log("Moving servers (MAINTENANCE=on): read-only, and the timers are off.");
+const releaseTimers = process.env.DISABLE_SCHEDULER === "true" || maintenanceOn() ? null : whenLeader(() => {
+  console.log("This copy runs the timers (reminders, scheduled texts and emails, checks, backups).");
+  timer = startScheduler();
+});
 // SiteGround stops a Node app that has had no request for about half a minute and starts it again on the next one.
 // Each start costs the hosting plan a few dozen CPU seconds (npm, Node, the website, the database check), so an
 // office screen checking in once a minute meant about 60 starts an hour. A small request to itself every 15 seconds
@@ -123,6 +136,7 @@ void sitePreview.rebuild();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, async () => {
     if (timer) clearInterval(timer);
+    await releaseTimers?.();
     await app.close();
     await flushNotifications();
     await pool.end();

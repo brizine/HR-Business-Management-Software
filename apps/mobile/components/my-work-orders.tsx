@@ -3,7 +3,7 @@ import { router } from "expo-router";
 import { Alert, Linking, Platform, Pressable, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
-import { FIELD_NOTE_SCOPES, FIELD_NOTE_SCOPE_LABELS, PHOTO_LABELS, PHOTO_LABEL_NAMES, STOP_ACTION_WORDS, formatTodoTime, stopWithQueue, type FieldNoteScope, type PhotoLabel } from "@crewdesk/shared";
+import { FIELD_NOTE_SCOPES, FIELD_NOTE_SCOPE_LABELS, PHOTO_LABELS, PHOTO_LABEL_NAMES, STOP_ACTION_WORDS, VISIT_STOPPED_LABEL, formatTodoTime, stopWithQueue, visitStopped, visitWorkedMinutes, type FieldNoteScope, type PhotoLabel } from "@crewdesk/shared";
 import { WEB_URL, api } from "@/lib/api";
 import { useSavedApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
@@ -20,6 +20,15 @@ import { Badge, Button, Card, Divider, Input, Row, Txt, useTheme } from "./ui";
 import { StopMap, mapAvailable, type MapStop } from "./stop-map";
 
 const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+const clock = (at: string) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+/** "Not finished · stopped at 10:40 AM · 25 min done": a started job stopped for now. */
+function stoppedLine(v: { pausedAt?: string | null; startedAt?: string | null; resumedAt?: string | null; workedBeforeMinutes?: number | null }) {
+  const worked = Math.round(visitWorkedMinutes({ startedAt: v.startedAt ?? null, pausedAt: v.pausedAt, resumedAt: v.resumedAt, workedBeforeMinutes: v.workedBeforeMinutes }) ?? 0);
+  const at = v.pausedAt ? new Date(v.pausedAt) : null;
+  const sameDay = at && at.toDateString() === new Date().toDateString();
+  const when = at ? (sameDay ? clock(v.pausedAt!) : `${at.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} ${clock(v.pausedAt!)}`) : null;
+  return [VISIT_STOPPED_LABEL, when ? `stopped ${sameDay ? "at" : "on"} ${when}` : null, worked ? `${worked} min done` : null].filter(Boolean).join(" · ");
+}
 const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** Directions in the phone's maps app (Apple Maps on iPhone and iPad). */
@@ -70,7 +79,8 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
   const list = useSavedApi<{ today: string; items: any[] }>(`/visits?mine=true&status=active&to=${plusDays(new Date().toISOString().slice(0, 10), 8)}&r=${refreshKey ?? 0}`, who ? `stops-${who}` : null);
   const waitingActions = useActionQueue(who);
   const [busy, setBusy] = useState<string | null>(null);
-  const [writing, setWriting] = useState<{ id: string; kind: "complete" | "skip"; text: string } | null>(null);
+  /** Words being written before Completed (notes), Skip (why) or Stop for now (why, optional). */
+  const [writing, setWriting] = useState<{ id: string; kind: "complete" | "skip" | "pause"; text: string } | null>(null);
   /** A chemical work order being completed: its chemicals step. */
   const [chem, setChem] = useState<{ id: string; options: ChemicalOptions } | null>(null);
   /** A note for the office being written on a stop: its words, and whether it's about this visit or every visit here. */
@@ -193,10 +203,10 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
   };
 
   /**
-   * Arrived, Completed or Skip: kept on the phone first, then sent. With no signal it waits there and goes by itself
-   * later, recorded at the time it was tapped.
+   * Arrived (or Start again), Stop for now, Completed or Skip: kept on the phone first, then sent. With no signal it
+   * waits there and goes by itself later, recorded at the time it was tapped.
    */
-  const post = async (id: string, path: "start" | "complete" | "skip", body: Record<string, unknown> = {}) => {
+  const post = async (id: string, path: "start" | "pause" | "complete" | "skip", body: Record<string, unknown> = {}) => {
     setBusy(id);
     const kind = path === "start" ? "arrive" : path;
     const stop = items.find((x) => x.id === id);
@@ -208,7 +218,8 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
       // Arrived: the notes for this stop pop up (the ones kept on the phone, with no signal); "Got it" is kept so the
       // office knows they were read.
       const notes = r.state === "sent" ? r.reply?.techNotes : stop?.techNotes;
-      if (path === "start" && notes?.length) showTechNotes(id, notes, r.state === "waiting");
+      // Start again on a stopped job: the notes were shown at the first Arrived.
+      if (path === "start" && notes?.length && !stop?.pausedAt) showTechNotes(id, notes, r.state === "waiting");
       else if (r.state === "waiting") Alert.alert("No signal", `${STOP_ACTION_WORDS[kind]} is saved on this phone and goes by itself when there's a signal, with the time you tapped it. Keep Crewdesk open, or open it again later.`);
     }
     setBusy(null);
@@ -248,8 +259,8 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
     </View>
   ) : null;
   if (!items.length) return list.data ? <Card title={title}><Txt muted>No work orders this week.</Txt>{sheetLink}</Card> : null;
-  // The next stop to do: on site now, else the first of today's (or overdue) still open.
-  const next = items.find((v) => v.status === "on_site") ?? items.find((v) => v.status === "open" && v.date && v.date <= today);
+  // The next stop to do: on site now (not stopped for now), else the first of today's (or overdue) still open.
+  const next = items.find((v) => v.status === "on_site" && !v.pausedAt) ?? items.find((v) => v.status === "open" && v.date && v.date <= today);
   const shown = openId ?? next?.id ?? null;
   // Today's stops (and overdue ones) that have a pin, numbered in route order, for the map.
   const mapStops: MapStop[] = items
@@ -264,6 +275,8 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
   // One stop: a short card, or everything with its buttons ("auto": the open one in full, the rest short).
   const renderStop = (v: any, i: number, mode: "auto" | "compact" | "full") => {
         const late = v.status === "open" && v.date && today && (v.endDate ?? v.date) < today;
+        // Started, then stopped for now: not finished, waiting for Start again.
+        const stopped = visitStopped(v);
         const p = v.property;
         const w = writing && writing.id === v.id ? writing : null;
         const group = groupOf(v, today);
@@ -277,10 +290,11 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
               style={{ borderWidth: shown === v.id ? 2 : 1, borderColor: shown === v.id ? t.primary : t.border, borderLeftWidth: 4, borderLeftColor: v.color, borderRadius: 10, padding: 10, gap: 2 }}>
               <Row>
                 <Txt style={{ fontWeight: "600", flex: 1 }} numberOfLines={1}>{v.route ? `${v.route.stop}. ` : ""}{v.customer.name}</Txt>
-                <Badge value={late ? "overdue" : v.status === "on_site" ? "in_progress" : v.date === today ? "today" : "open"} />
+                <Badge value={late ? "overdue" : stopped ? "not_finished" : v.status === "on_site" ? "in_progress" : v.date === today ? "today" : "open"} />
               </Row>
               <Txt muted numberOfLines={1}>{[v.route ? `about ${v.route.arrive}` : formatTodoTime(v.startTime, v.endTime), v.title].filter(Boolean).join(" · ")}</Txt>
               {p ? <Txt muted numberOfLines={1}>{p.address}</Txt> : null}
+              {stopped ? <Txt style={{ color: t.warn, fontSize: 12 }} numberOfLines={1}>{stoppedLine(v)}</Txt> : null}
               {v.waiting?.length ? <Txt style={{ color: t.warn, fontSize: 12 }}>⏳ Waiting to send: {v.waiting.join(", ")}</Txt> : null}
               {v.refused?.length ? <Txt style={{ color: t.bad, fontSize: 12 }}>Not sent: {v.refused.map((r: { label: string }) => r.label).join(", ")}</Txt> : null}
             </Pressable>
@@ -297,9 +311,16 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
             <View style={{ borderLeftWidth: 4, borderLeftColor: v.color, paddingLeft: 10, gap: 3 }}>
               <Row>
                 <Txt style={{ fontWeight: "600", flex: 1 }}>WO-{v.number} {v.title}{v.seriesId ? "  ↻" : ""}</Txt>
-                <Badge value={late ? "overdue" : v.status === "on_site" ? "in_progress" : v.date === today ? "today" : "open"} />
+                <Badge value={late ? "overdue" : stopped ? "not_finished" : v.status === "on_site" ? "in_progress" : v.date === today ? "today" : "open"} />
               </Row>
               <Txt muted>{[v.date ? day(v.date) : "Waitlist", formatTodoTime(v.startTime, v.endTime), v.route ? `Stop ${v.route.stop} of ${v.route.of}, about ${v.route.arrive}` : null].filter(Boolean).join(" · ")}</Txt>
+              {stopped ? (
+                <View style={{ gap: 2, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: t.warn }}>
+                  <Txt style={{ color: t.warn, fontWeight: "600" }}>{stoppedLine(v)}</Txt>
+                  {v.pauseReason ? <Txt muted>{v.pauseReason}</Txt> : null}
+                  <Txt muted style={{ fontSize: 12 }}>Tap Start again when you&apos;re back to carry on. The time it stood stopped isn&apos;t counted.</Txt>
+                </View>
+              ) : null}
               {v.waiting?.length ? <Txt style={{ color: t.warn, fontWeight: "600" }}>⏳ Waiting to send: {v.waiting.join(", ")}. It goes by itself when there&apos;s a signal.</Txt> : null}
               {(v.refused ?? []).map((r: { id: string; label: string; why: string }) => (
                 <View key={r.id} style={{ gap: 4, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: t.bad }}>
@@ -403,12 +424,13 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
                 onSave={async (notes, chemicals) => { setBusy(v.id); post(v.id, "complete", { notes, chemicals, ...(await completionSpot()) }); }} />
             ) : w ? (
               <View style={{ gap: 6 }}>
-                <Input label={w.kind === "complete" ? "Notes about the work (optional)" : "Why was it skipped?"} value={w.text} multiline
-                  onChangeText={(text) => setWriting({ ...w, text })} placeholder={w.kind === "complete" ? "Applied round 3; gate was open" : "Rain, locked gate…"} />
+                <Input label={w.kind === "complete" ? "Notes about the work (optional)" : w.kind === "pause" ? "Why are you stopping? (optional)" : "Why was it skipped?"} value={w.text} multiline
+                  onChangeText={(text) => setWriting({ ...w, text })} placeholder={w.kind === "complete" ? "Applied round 3; gate was open" : w.kind === "pause" ? "Ran out of product; back after lunch" : "Rain, locked gate…"} />
+                {w.kind === "pause" ? <Txt muted style={{ fontSize: 12 }}>The job stays on your list as {VISIT_STOPPED_LABEL}, with the time worked so far. Tap Start again when you come back, today or another day.</Txt> : null}
                 <Row>
-                  <View style={{ flex: 1 }}><Button title={w.kind === "complete" ? "Mark completed" : "Skip it"} busy={busy === v.id}
+                  <View style={{ flex: 1 }}><Button title={w.kind === "complete" ? "Mark completed" : w.kind === "pause" ? "Stop for now" : "Skip it"} busy={busy === v.id}
                     disabled={w.kind === "skip" && !w.text.trim()}
-                    onPress={async () => { setBusy(v.id); post(v.id, w.kind, w.kind === "complete" ? { notes: w.text, ...(await completionSpot()) } : { reason: w.text }); }} /></View>
+                    onPress={async () => { setBusy(v.id); post(v.id, w.kind, w.kind === "complete" ? { notes: w.text, ...(await completionSpot()) } : { reason: w.text.trim() || undefined }); }} /></View>
                   <View style={{ flex: 1 }}><Button title="Cancel" kind="secondary" onPress={() => setWriting(null)} /></View>
                 </Row>
               </View>
@@ -416,12 +438,24 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
               <Txt style={{ fontWeight: "600" }}>✓ {v.status === "completed" ? "Completed" : "Skipped"} on this phone.</Txt>
             ) : (
               <>
-              {v.canOnMyWay ? <Button title="On my way" kind="secondary" busy={busy === v.id} onPress={() => onMyWay(v.id)} /> : null}
-              <Row>
-                {v.status === "open" && <View style={{ flex: 1 }}><Button title="Arrived" kind="secondary" busy={busy === v.id} onPress={() => post(v.id, "start")} /></View>}
-                <View style={{ flex: 1 }}><Button title="Completed" busy={busy === v.id} onPress={() => startComplete(v.id)} /></View>
-                <View style={{ flex: 1 }}><Button title="Skip" kind="secondary" onPress={() => setWriting({ id: v.id, kind: "skip", text: "" })} /></View>
-              </Row>
+              {v.canOnMyWay && !stopped ? <Button title="On my way" kind="secondary" busy={busy === v.id} onPress={() => onMyWay(v.id)} /> : null}
+              {stopped ? (
+                // Stopped for now: Start again carries on (Arrived again), or Skip if it won't be finished.
+                <Row>
+                  <View style={{ flex: 2 }}><Button title="Start again" busy={busy === v.id} onPress={() => post(v.id, "start")} /></View>
+                  <View style={{ flex: 1 }}><Button title="Skip" kind="secondary" onPress={() => setWriting({ id: v.id, kind: "skip", text: "" })} /></View>
+                </Row>
+              ) : (
+                <>
+                <Row>
+                  {v.status === "open" && <View style={{ flex: 1 }}><Button title="Arrived" kind="secondary" busy={busy === v.id} onPress={() => post(v.id, "start")} /></View>}
+                  <View style={{ flex: 1 }}><Button title="Completed" busy={busy === v.id} onPress={() => startComplete(v.id)} /></View>
+                  <View style={{ flex: 1 }}><Button title="Skip" kind="secondary" onPress={() => setWriting({ id: v.id, kind: "skip", text: "" })} /></View>
+                </Row>
+                {/* Started but can't be finished now: keep it, with the time so far, and come back to it. */}
+                {v.status === "on_site" ? <Button title="Stop for now (not finished)" kind="secondary" onPress={() => setWriting({ id: v.id, kind: "pause", text: "" })} /> : null}
+                </>
+              )}
               </>
             )}
           </View>

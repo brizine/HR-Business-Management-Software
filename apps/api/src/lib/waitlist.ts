@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import {
-  DEFAULT_TWO_TECH_PERCENT, crewFactor, customerName, twoTechRunning, eligibleFrom, formatAddress, historyMinutes, holidaysBetween, lineSqFt, sizeMinutes, waitBadges,
+  visitWorkedMinutes, DEFAULT_TWO_TECH_PERCENT, crewFactor, customerName, twoTechRunning, eligibleFrom, formatAddress, historyMinutes, holidaysBetween, lineSqFt, sizeMinutes, waitBadges,
   type CustomValues, type NotifyBefore, type Priority, type WaitBadge,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -39,7 +39,7 @@ export async function estimateMinutes(rows: { id: string; propertyId: string | n
   const propIds = [...new Set(rows.map((r) => r.propertyId).filter((x): x is string => !!x))];
   // The property's past visits, the time each counts for (side-by-side stops sorted out), newest first, with the services each did and how many were on it.
   const past = !propIds.length ? [] : await db.select({
-    propertyId: visits.propertyId, startedAt: visits.startedAt, completedAt: visits.completedAt, timedMinutes: visits.timedMinutes,
+    propertyId: visits.propertyId, startedAt: visits.startedAt, completedAt: visits.completedAt, timedMinutes: visits.timedMinutes, resumedAt: visits.resumedAt, workedBeforeMinutes: visits.workedBeforeMinutes,
     services: sql<string>`(select coalesce(string_agg(distinct l.service_type_id::text, ',' order by l.service_type_id::text), '') from visit_lines l where l.visit_id = "visits"."id")`,
     techs: sql<number>`greatest(1, (select count(*)::int from visit_assignees a where a.visit_id = "visits"."id"))`,
   })
@@ -53,7 +53,7 @@ export async function estimateMinutes(rows: { id: string; propertyId: string | n
     // Past visits that did the same services (a fertilizer-and-grub visit isn't timed by fertilizer-only ones), in one-tech minutes.
     const until = before?.get(r.id);
     const durations = services ? past.filter((p) => p.propertyId === r.propertyId && p.services === services && (!until || p.completedAt! < until))
-      .map((p) => (p.timedMinutes ?? (p.completedAt!.getTime() - p.startedAt!.getTime()) / 60_000) / crewFactor(Number(p.techs), twoTechPercent)) : [];
+      .map((p) => (p.timedMinutes ?? visitWorkedMinutes(p) ?? 0) / crewFactor(Number(p.techs), twoTechPercent)) : [];
     // The real times take over from the first timed visit, from the typed hours or the size estimate alike.
     const h = historyMinutes(durations);
     if (h.minutes != null) out.set(r.id, { minutes: Math.round(h.minutes * share), source: "history", used: h.used, leftOut: h.leftOut, typed, techs, oneTech: h.minutes });
@@ -105,19 +105,19 @@ export async function plannedTechs(ids: string[]) {
  */
 export async function learnedCrewFactor(companyId: string) {
   const rows = await db.select({
-    id: visits.id, propertyId: visits.propertyId, timedMinutes: visits.timedMinutes, startedAt: visits.startedAt, completedAt: visits.completedAt,
+    id: visits.id, propertyId: visits.propertyId, timedMinutes: visits.timedMinutes, startedAt: visits.startedAt, completedAt: visits.completedAt, resumedAt: visits.resumedAt, workedBeforeMinutes: visits.workedBeforeMinutes,
     techs: sql<number>`greatest(1, (select count(*)::int from visit_assignees a where a.visit_id = "visits"."id"))`,
   }).from(visits).where(and(eq(visits.companyId, companyId), eq(visits.status, "completed"), isNotNull(visits.propertyId), isNotNull(visits.startedAt), isNotNull(visits.completedAt), gte(visits.completedAt, new Date(Date.now() - 366 * 86_400_000))))
     .orderBy(desc(visits.completedAt)).limit(30_000);
   const kept = rows.filter((r) => {
-    const raw = (r.completedAt!.getTime() - r.startedAt!.getTime()) / 60_000;
+    const raw = visitWorkedMinutes(r) ?? 0;
     return Number(r.techs) <= 2 && !(r.timedMinutes != null && r.timedMinutes < raw - 1);
   });
   const sized = new Map<string, { size: number | null; services: string }>();
   for (let i = 0; i < kept.length; i += 2000) for (const [k, v] of await sizeEstimates(kept.slice(i, i + 2000))) sized.set(k, v);
   const periods = twoTechRunning(kept.map((r) => ({
     property: r.propertyId!, services: sized.get(r.id)?.services ?? "", techs: Number(r.techs), size: sized.get(r.id)?.size ?? null, at: r.completedAt!.getTime(),
-    minutes: r.timedMinutes ?? (r.completedAt!.getTime() - r.startedAt!.getTime()) / 60_000,
+    minutes: r.timedMinutes ?? visitWorkedMinutes(r) ?? 0,
   })), Date.now());
   const settings = await billingSettings(companyId);
   return { periods, current: settings.twoTechPercent ?? DEFAULT_TWO_TECH_PERCENT };

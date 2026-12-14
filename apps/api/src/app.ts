@@ -6,6 +6,8 @@ import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
 import { registerErrorHandler } from "./lib/errors";
 import { cpuMark, cpuReport, recordRequest } from "./lib/cpuMeter";
+import { leaderState } from "./lib/leader";
+import { storageWhere } from "./lib/storage";
 import { liveStamp } from "./lib/source-stamp";
 import { SESSION_COOKIE } from "./lib/auth";
 import authRoutes from "./routes/auth";
@@ -166,6 +168,14 @@ export async function buildApp(opts: AppOptions = {}) {
     if (!reply.hasHeader("cache-control")) reply.header("Cache-Control", "private, no-store");
     return payload;
   });
+  // Moving servers (MAINTENANCE=on): everything can be looked at, nothing changed, so the last backup the old server
+  // makes holds everything. Phones keep what they couldn't send and send it to the new server.
+  app.addHook("onRequest", async (req, reply) => {
+    if (!maintenanceOn() || ["GET", "HEAD", "OPTIONS"].includes(req.method)) return;
+    const path = req.url.split("?")[0];
+    if (/\/jobs\/(backup|copy-uploads)$/.test(path)) return;
+    return reply.code(503).header("Retry-After", "600").send({ error: MAINTENANCE_MESSAGE, code: "maintenance" });
+  });
   await app.register(apiRoutes, { prefix: opts.prefix ?? "" });
   // Claude's connector lives at the site's root, where Claude looks: /mcp, /oauth/* and /.well-known/*.
   await app.register(claudePublicRoutes, { apiPrefix: opts.prefix ?? "", root: app });
@@ -177,7 +187,8 @@ export async function buildApp(opts: AppOptions = {}) {
 async function apiRoutes(app: FastifyInstance) {
   // `build` says which code this server is running (see lib/source-stamp.ts).
   // `load`: processor time since the server started, and what used the most (no customer data; see lib/cpuMeter.ts).
-  app.get("/health", async () => ({ ok: true, build: liveStamp(), load: cpuReport() }));
+  // `timers`: whether this copy runs the timers (lib/leader.ts); `files`: where uploads are kept; `maintenance`: moving.
+  app.get("/health", async () => ({ ok: true, build: liveStamp(), timers: leaderState(), files: storageWhere(), ...(maintenanceOn() ? { maintenance: true } : {}), load: cpuReport() }));
   // The keep-alive's request (main.ts): as little work as a request can be.
   app.get("/ping", async () => "ok");
 
@@ -298,3 +309,7 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(payLinkRoutes, { prefix: "/pay" });
   await app.register(prepayLinkRoutes, { prefix: "/prepay" });
 }
+
+/** Moving servers: MAINTENANCE=on makes Crewdesk read-only for the few minutes the move takes. */
+export const maintenanceOn = () => /^(on|true|1|yes)$/i.test(process.env.MAINTENANCE ?? "");
+export const MAINTENANCE_MESSAGE = "Crewdesk is moving to a new server and is read-only for a few minutes. Anything you can't save now, try again shortly; the phone app keeps it and sends it by itself.";

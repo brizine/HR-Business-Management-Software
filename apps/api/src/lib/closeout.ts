@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
-import { customerName, formatAddress, oddTimes, type CloseoutCounts } from "@crewdesk/shared";
+import { customerName, formatAddress, oddTimes, visitStopped, visitWorkedMinutes, type CloseoutCounts } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, crews, customers, dayCloseouts, employees, properties, visits } from "../db/schema";
 import { HttpError } from "./errors";
@@ -35,15 +35,17 @@ export async function closeoutDay(companyId: string, date: string) {
     customer: { id: r.c.id, name: customerName(r.c) }, address: r.p ? formatAddress(r.p) : r.v.location ?? "", propertyId: r.v.propertyId,
     crew: r.crew ?? null, crewColor: r.crewColor ?? null, totalCents: r.v.totalCents ?? 0,
   });
-  const notDone = rows.filter((r) => r.v.status === "open" || r.v.status === "on_site").map((r) => ({ ...base(r), startedAt: r.v.startedAt }));
+  const notDone = rows.filter((r) => r.v.status === "open" || r.v.status === "on_site").map((r) => ({ ...base(r), startedAt: r.v.startedAt, stopped: visitStopped(r.v), pauseReason: r.v.pauseReason }));
   const completed = rows.filter((r) => r.v.status === "completed").map((r) => {
     const budgetedMinutes = r.v.budgetedHours != null ? r.v.budgetedHours * 60 : null;
-    const minutes = r.v.startedAt && r.v.completedAt ? Math.round((r.v.completedAt.getTime() - r.v.startedAt.getTime()) / 60_000) : null;
+    // Time worked, leaving out any time it stood stopped ("Stop for now") before it was started again.
+    const worked = r.v.startedAt && r.v.completedAt ? visitWorkedMinutes(r.v) : null;
+    const minutes = worked != null ? Math.round(worked) : null;
     return {
       ...base(r), startedAt: r.v.startedAt, completedAt: r.v.completedAt, minutes, budgetedMinutes: budgetedMinutes != null ? Math.round(budgetedMinutes) : null,
       finishedBy: r.finishedFirst ? `${r.finishedFirst} ${r.finishedLast ?? ""}`.trim() : null,
       timesEdited: !!r.v.timesEditedAt,
-      odd: oddTimes({ startedAt: r.v.startedAt, completedAt: r.v.completedAt, budgetedMinutes, date, finishedOn: r.v.completedAt ? localParts(r.v.completedAt, tz).date : null }),
+      odd: oddTimes({ startedAt: r.v.startedAt, completedAt: r.v.completedAt, budgetedMinutes, date, finishedOn: r.v.completedAt ? localParts(r.v.completedAt, tz).date : null, workedMinutes: worked, stoppedOnce: !!r.v.resumedAt }),
       /** Has something to invoice itself, and whether it's on an invoice yet. */
       billable: r.billable && r.billableCents > 0, billableCents: r.billableCents, invoiced: r.invoiced, invoiceId: r.invoiced ? r.v.invoiceId : null,
     };

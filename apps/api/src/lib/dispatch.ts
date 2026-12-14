@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
-  BACK_REASON_LABELS, DEFAULT_START_TIME, DEFAULT_TWO_TECH_PERCENT, DISPATCH_ROUTE_MAX, DISPATCH_ROUTING, END, NO_DAY_PLAN, START, TRAFFIC_DEFAULT_CAP, TRAFFIC_PROVIDERS, TRAFFIC_PROVIDER_NAMES, crewFactor, customerName, eventKey, formatAddress, holidaysBetween, laneKeyOf, optimizeOrder, parseEventKey, personColor, routeTimeline,
+  BACK_REASON_LABELS, DEFAULT_START_TIME, DEFAULT_TWO_TECH_PERCENT, DISPATCH_ROUTE_MAX, DISPATCH_ROUTING, END, NO_DAY_PLAN, START, TRAFFIC_DEFAULT_CAP, TRAFFIC_PROVIDERS, TRAFFIC_PROVIDER_NAMES, crewFactor, customerName, eventKey, visitStopped, visitWorkedMinutes, formatAddress, holidaysBetween, laneKeyOf, optimizeOrder, parseEventKey, personColor, routeTimeline,
   type DayPlan, type DispatchEditInput, type DispatchRouting, type DispatchSettings, type DispatchSettingsInput, type DriveModel, type EventKind, type LearningInfo, type Leg, type Measured, type Pt, type RouteOrder, type RoutePointInput, type RouteSaveInput, type TrafficProvider,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -120,7 +120,7 @@ export type DispatchEvent = {
   invoiceable: boolean; invoice: { id: string; number: number | null; status: string } | null;
   /** On a level billing agreement ("LB-4"): its covered services are billed by the agreement. */
   levelBilling: string | null;
-  trackedSeconds: number; runningSince: string | null; onSite: boolean;
+  trackedSeconds: number; runningSince: string | null; onSite: boolean; stopped?: boolean;
   finishedAt: string | null; skipReason: string | null;
   /** When the crew tapped Arrived, and the plan kept then (when the route said they'd arrive, its stop number and minutes there): minutes from midnight of its day. */
   arrived: number | null; planned: { arrive: number; stop: number | null; minutes: number | null } | null;
@@ -217,7 +217,9 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
       const inv = v.invoiceId ? invs.get(v.invoiceId) : undefined;
       const e = est.get(v.id);
       const key = eventKey("visit", v.id);
-      const tracked = v.startedAt && v.completedAt ? Math.max(0, Math.round((v.completedAt.getTime() - v.startedAt.getTime()) / 1000)) : 0;
+      // Time worked so far: every stretch between Arrived (or Start again) and Stop for now or Completed, up to now for
+      // the one being worked (as to-dos count theirs); never the time it stood stopped.
+      const tracked = v.status === "completed" || v.status === "on_site" ? Math.round((visitWorkedMinutes(v) ?? 0) * 60) : 0;
       out.push({
         key, kind: "visit", id: v.id, number: v.number, title: v.title, status: v.status as DispatchEvent["status"],
         date: v.date!, endDate: v.endDate, startTime: v.startTime, endTime: v.endTime, color: v.color,
@@ -230,7 +232,7 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         totalCents: o.showPrices ? v.totalCents : null,
         invoiceable: v.billing === "invoice" || (v.billing === "level" && lines.some((l) => l.visitId === v.id && !isCovered(v, l, levels))), invoice: inv && inv.status !== "void" ? inv : null,
         levelBilling: v.billing === "level" && v.levelAgreementId && levels.has(v.levelAgreementId) ? `LB-${levels.get(v.levelAgreementId)!.number}` : null,
-        trackedSeconds: tracked, runningSince: v.status === "on_site" && v.startedAt ? v.startedAt.toISOString() : null, onSite: v.status === "on_site",
+        trackedSeconds: tracked, runningSince: v.status === "on_site" && !v.pausedAt && v.startedAt ? (v.resumedAt ?? v.startedAt).toISOString() : null, onSite: v.status === "on_site", stopped: visitStopped(v),
         finishedAt: (v.completedAt ?? v.skippedAt)?.toISOString() ?? null, skipReason: v.skipReason,
         arrived: v.startedAt && v.date ? minuteOfDay(v.startedAt, v.date, tz) : null,
         onTheWay: v.onTheWayAt && v.date ? ((m) => (m >= 0 && m < 1440 ? m : null))(minuteOfDay(v.onTheWayAt, v.date, tz)) : null,
@@ -677,7 +679,8 @@ export async function rescheduleEvents(companyId: string, b: { keys: string[]; d
       await tx.update(visits).set({
         date: b.date, endDate: length > 0 ? addDays(b.date, length) : null,
         ...(v.status === "skipped" ? { status: "open", skippedAt: null, skipReason: null, finishedById: null } : {}),
-        ...(v.status === "on_site" ? { status: "open", startedAt: null } : {}),
+        // A started job moved to another day goes back to not started, keeping the minutes already worked on it.
+        ...(v.status === "on_site" ? { status: "open", startedAt: null, pausedAt: null, resumedAt: null, pauseReason: null, workedBeforeMinutes: visitWorkedMinutes(v) ?? 0 } : {}),
         updatedAt: new Date(),
       }).where(eq(visits.id, v.id));
     }
@@ -701,6 +704,8 @@ export async function toWaitlist(companyId: string, b: { keys: string[]; dueBy: 
       const dueBy = b.dueBy === "keep" ? v.dueBy : b.dueBy;
       await tx.update(visits).set({
         date: null, endDate: null, startTime: null, endTime: null, status: "open", startedAt: null, skippedAt: null, skipReason: null,
+        // A started job goes back not started, keeping the minutes already worked on it.
+        pausedAt: null, resumedAt: null, pauseReason: null, ...(v.status === "on_site" ? { workedBeforeMinutes: visitWorkedMinutes(v) ?? 0 } : {}),
         releaseOn: v.date ?? v.releaseOn, dueBy: dueBy && v.date && dueBy < v.date ? null : dueBy,
         waitingSince: new Date(), backReason: reason, updatedAt: new Date(),
       }).where(eq(visits.id, v.id));
@@ -718,7 +723,7 @@ export async function duplicateEvents(companyId: string, by: string, keys: strin
   await db.transaction(async (tx) => {
     let [{ n }] = await tx.select({ n: sql<number>`coalesce(max(${visits.number}), 1000)` }).from(visits).where(eq(visits.companyId, companyId));
     for (const v of r.visitRows) {
-      const { id: _id, number: _n, createdAt: _c, updatedAt: _u, status: _s, startedAt: _st, completedAt: _co, completedLat: _la, completedLng: _ln, completedAccuracy: _ac, skippedAt: _sk, finishedById: _f, skipReason: _sr, completionNotes: _cn, invoiceId: _i, seriesId: _se, repeatLabel: _r, earlyReason: _er, earlyById: _eb, earlyAt: _ea, waitingSince: _w, backReason: _b, timedMinutes: _tm, plannedArriveAt: _pa, plannedStop: _ps, plannedMinutes: _pm, plannedDriveSeconds: _pd, plannedBaseSeconds: _pb, plannedMeasured: _pme, ...copy } = v;
+      const { id: _id, number: _n, createdAt: _c, updatedAt: _u, status: _s, startedAt: _st, completedAt: _co, completedLat: _la, completedLng: _ln, completedAccuracy: _ac, skippedAt: _sk, finishedById: _f, skipReason: _sr, completionNotes: _cn, invoiceId: _i, seriesId: _se, repeatLabel: _r, earlyReason: _er, earlyById: _eb, earlyAt: _ea, waitingSince: _w, backReason: _b, timedMinutes: _tm, plannedArriveAt: _pa, plannedStop: _ps, plannedMinutes: _pm, plannedDriveSeconds: _pd, plannedBaseSeconds: _pb, plannedMeasured: _pme, pausedAt: _pz, resumedAt: _rz, workedBeforeMinutes: _wb, pauseReason: _pr, ...copy } = v;
       const [row] = await tx.insert(visits).values({ ...copy, number: ++n, createdById: by }).returning({ id: visits.id });
       const lines = await tx.select().from(visitLines).where(eq(visitLines.visitId, v.id));
       if (lines.length) await tx.insert(visitLines).values(lines.map(({ id: _l, ...l }) => ({ ...l, visitId: row.id })));
@@ -1006,6 +1011,8 @@ export type BoardRow = Omit<WaitRow, "status"> & {
   status: DispatchEvent["status"]; assigneeIds: string[]; route: RouteSpot | null; startTime: string | null;
   finishedAt: string | null; skipReason: string | null; notes: DispatchEvent["dispatchNotes"];
   arrived: number | null; planned: DispatchEvent["planned"]; onTheWay: number | null;
+  /** Started, then stopped for now (not finished). */
+  stopped: boolean;
 };
 
 /** The work orders scheduled on the days given (every status), in the waiting list's shape so both pages share their columns, filters and totals. */
@@ -1018,7 +1025,7 @@ export async function dispatchList(companyId: string, from: string, to: string):
     today: base.today, requireCard: base.requireCard,
     rows: base.rows.map((r) => {
       const e = events.get(r.id);
-      return { ...r, status: e?.status ?? (r.status as BoardRow["status"]), assigneeIds: e?.assigneeIds ?? [], route: e?.route ?? null, startTime: e?.startTime ?? null, finishedAt: e?.finishedAt ?? null, skipReason: e?.skipReason ?? null, notes: e?.dispatchNotes ?? [], arrived: e?.arrived ?? null, planned: e?.planned ?? null, onTheWay: e?.onTheWay ?? null };
+      return { ...r, status: e?.status ?? (r.status as BoardRow["status"]), assigneeIds: e?.assigneeIds ?? [], route: e?.route ?? null, startTime: e?.startTime ?? null, finishedAt: e?.finishedAt ?? null, skipReason: e?.skipReason ?? null, notes: e?.dispatchNotes ?? [], arrived: e?.arrived ?? null, planned: e?.planned ?? null, onTheWay: e?.onTheWay ?? null, stopped: !!e?.stopped };
     }),
   };
 }

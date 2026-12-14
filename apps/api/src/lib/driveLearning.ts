@@ -52,7 +52,7 @@ function median(xs: number[]) {
 /** The real drives between stops in a range of days, and how many pairs of stops couldn't be used. */
 export async function driveSamples(companyId: string, o: { from: string; to: string; tz: string }): Promise<{ samples: DriveSample[]; leftOut: number }> {
   const vs = await db.select({
-    id: visits.id, date: visits.date, crewId: visits.crewId, startedAt: visits.startedAt, completedAt: visits.completedAt,
+    id: visits.id, date: visits.date, crewId: visits.crewId, startedAt: visits.startedAt, completedAt: visits.completedAt, resumedAt: visits.resumedAt, pausedAt: visits.pausedAt,
     plannedArriveAt: visits.plannedArriveAt, plannedStop: visits.plannedStop, plannedMinutes: visits.plannedMinutes,
     plannedDriveSeconds: visits.plannedDriveSeconds, plannedBaseSeconds: visits.plannedBaseSeconds, plannedMeasured: visits.plannedMeasured,
   }).from(visits).where(and(
@@ -73,6 +73,8 @@ export async function driveSamples(companyId: string, o: { from: string; to: str
       // Only the stop that came next on the route, reached after the one before it was finished.
       if (prev.plannedStop == null || v.plannedStop !== prev.plannedStop + 1 || prev.plannedMinutes == null || v.plannedDriveSeconds == null) continue;
       if (!prev.completedAt || prev.completedAt > v.startedAt!) continue;
+      // A stop that was stopped for now and started again: the crew didn't drive on from its Completed tap.
+      if (prev.resumedAt || prev.pausedAt) continue;
       const base = v.plannedBaseSeconds ?? v.plannedDriveSeconds;
       // Two work orders at one place: no drive to learn from.
       if (base <= 0) continue;

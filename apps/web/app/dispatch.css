@@ -177,6 +177,9 @@ textarea.dx-input { height: auto; padding: 8px 10px; resize: vertical; }
 .dx-status.large { height: 30px; padding: 4px 8px 4px 4px; font-size: 14px; }
 .dx-onsite { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 999px; background: #dbeafe; color: #1e3a8a; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .dx-onsite::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #2563eb; }
+/* Started, then stopped for now: not finished. */
+.dx-onsite.dx-stopped { background: #fef3c7; color: #92400e; }
+.dx-onsite.dx-stopped::before { background: #d97706; }
 .dx-notepad { width: 22px; height: 22px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: #fef08a; color: #713f12; }
 
 /* Board */

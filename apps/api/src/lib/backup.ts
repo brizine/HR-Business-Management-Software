@@ -14,12 +14,13 @@ import {
   type KeyObject,
 } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, open, readdir, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, open, readdir, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { Transform } from "node:stream";
-import { DATABASE_URL } from "../db";
-import { DeleteObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { Readable, Transform } from "node:stream";
+import pg from "pg";
+import { DATABASE_URL, pgConfig } from "../db";
+import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { folderPath } from "./paths";
 
 /**
@@ -191,11 +192,7 @@ export async function runBackup() {
   const keep = Number(process.env.BACKUP_KEEP ?? 30);
 
   if (process.env.S3_BUCKET) {
-    const s3 = new S3Client({
-      region: process.env.S3_REGION ?? "auto",
-      endpoint: process.env.S3_ENDPOINT || undefined,
-      credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID!, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY! },
-    });
+    const s3 = bucketClient();
     const Bucket = process.env.S3_BUCKET;
     await s3.send(new PutObjectCommand({ Bucket, Key: `backups/${name}`, Body: createReadStream(path), ContentLength: size }));
     await rm(path);
@@ -208,4 +205,100 @@ export async function runBackup() {
   const old = (await readdir(dir)).filter((f) => BACKUP_RE.test(f)).sort().reverse().slice(keep);
   for (const f of old) await rm(join(dir, f));
   return { name, bytes: size, location: path, pruned: old.length };
+}
+
+/** The bucket's client (S3_BUCKET, S3_ENDPOINT and its keys: Cloudflare R2 or any S3-compatible store). */
+function bucketClient() {
+  return new S3Client({
+    region: process.env.S3_REGION ?? "auto",
+    endpoint: process.env.S3_ENDPOINT || undefined,
+    credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID!, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY! },
+  });
+}
+
+/** The backups kept, newest first (their names: crewdesk-<when>.dump.enc), from the bucket or BACKUP_DIR. */
+export async function listBackups(): Promise<string[]> {
+  if (process.env.S3_BUCKET) {
+    const names: string[] = [];
+    let ContinuationToken: string | undefined;
+    do {
+      const page = await bucketClient().send(new ListObjectsV2Command({ Bucket: process.env.S3_BUCKET, Prefix: "backups/", ContinuationToken }));
+      for (const o of page.Contents ?? []) if (o.Key && BACKUP_RE.test(o.Key.slice(8))) names.push(o.Key.slice(8));
+      ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (ContinuationToken);
+    return names.sort().reverse();
+  }
+  const dir = folderPath(process.env.BACKUP_DIR ?? "./backups");
+  return (await readdir(dir).catch(() => [] as string[])).filter((f) => BACKUP_RE.test(f)).sort().reverse();
+}
+
+/** When a backup was made, from its name (crewdesk-2026-12-14T08-15-00.dump.enc), or null. */
+export function backupTime(name: string): Date | null {
+  const m = /^crewdesk-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})/.exec(name);
+  return m ? new Date(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`) : null;
+}
+
+/** Copies a kept backup (by name) to a local file. */
+export async function fetchBackup(name: string, toPath: string) {
+  if (!BACKUP_RE.test(name)) throw new Error(`Not a Crewdesk backup name: ${name}`);
+  if (process.env.S3_BUCKET) {
+    const res = await bucketClient().send(new GetObjectCommand({ Bucket: process.env.S3_BUCKET, Key: `backups/${name}` }));
+    await pipeline(res.Body as Readable, createWriteStream(toPath, { mode: 0o600 }));
+    return;
+  }
+  await copyFile(join(folderPath(process.env.BACKUP_DIR ?? "./backups"), name), toPath);
+}
+
+/**
+ * The nightly backup, made by the app itself (no host cron needed): once a day, in the hour BACKUP_HOUR_UTC
+ * (default 8, about 2 AM in Oklahoma), unless one was made in the last 20 hours (by the host's cron, say). Only when
+ * backups are set up (BACKUP_PUBLIC_KEY). Returns what it did, for the log.
+ */
+export async function nightlyBackup(now = new Date()): Promise<"made" | "not set up" | "not the hour" | "recent"> {
+  if (!process.env.BACKUP_PUBLIC_KEY) return "not set up";
+  if (now.getUTCHours() !== Number(process.env.BACKUP_HOUR_UTC ?? 8)) return "not the hour";
+  const newest = (await listBackups())[0];
+  const at = newest ? backupTime(newest) : null;
+  if (at && now.getTime() - at.getTime() < 20 * 3_600_000) return "recent";
+  await runBackup();
+  return "made";
+}
+
+/**
+ * Puts a backup's decrypted dump into the database at `url` (pg_restore). The database must be empty first
+ * (clearDatabase): every table then comes from the backup. Used once when moving to a new server, or after a disaster.
+ */
+export async function restoreDump(dumpPath: string, url = DATABASE_URL) {
+  const child = spawn(process.env.PG_RESTORE_PATH ?? "pg_restore", ["--no-owner", "--no-privileges", "--exit-on-error", "-d", url, dumpPath], {
+    stdio: ["ignore", "inherit", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.on("data", (d) => (stderr += d));
+  await new Promise<void>((res, rej) => {
+    child.on("error", (err) => rej(new Error(`Couldn't run pg_restore (${err.message}). Set PG_RESTORE_PATH if it isn't on the PATH.`)));
+    child.on("close", (code) => (code === 0 ? res() : rej(new Error(`pg_restore failed: ${stderr.trim()}`))));
+  });
+}
+
+/** How many companies the database holds (0 when it has no Crewdesk tables yet): a restore over real data asks first. */
+export async function companiesIn(url = DATABASE_URL) {
+  const c = new pg.Client(pgConfig(url));
+  await c.connect();
+  try {
+    const { rows } = await c.query<{ n: string }>("SELECT CASE WHEN to_regclass('public.companies') IS NULL THEN 0 ELSE (SELECT count(*) FROM companies) END AS n");
+    return Number(rows[0].n);
+  } finally {
+    await c.end();
+  }
+}
+
+/** Empties the database for a restore: Crewdesk's tables (schema public) and its record of updates (schema drizzle). */
+export async function clearDatabase(url = DATABASE_URL) {
+  const c = new pg.Client(pgConfig(url));
+  await c.connect();
+  try {
+    await c.query("DROP SCHEMA IF EXISTS drizzle CASCADE; DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
+  } finally {
+    await c.end();
+  }
 }

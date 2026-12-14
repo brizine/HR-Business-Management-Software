@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
-import { and, asc, count, eq, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   BACK_REASON_LABELS, DEFAULT_TWO_TECH_PERCENT, NOTIFY_BEFORE, PINNED_VIEWS_MAX, hasRole, savedViewPinSchema, savedViewSchema, savedViewUpdateSchema, waitBackSchema, waitBulkSchema, waitScheduleSchema,
@@ -105,7 +105,13 @@ const routes: FastifyPluginAsync = async (app) => {
     if (rows.some((r) => r.status === "cancelled")) throw new HttpError(400, "Cancelled work orders come back with Bring back, on the customer's page");
     if (rows.some((r) => r.status === "held")) throw new HttpError(400, "Work orders on hold come back when their package is resumed");
     const reason = `${BACK_REASON_LABELS[b.reason]}${b.note ? `: ${b.note}` : ""}`;
-    await db.update(visits).set({ date: null, endDate: null, startTime: null, endTime: null, status: "open", startedAt: null, waitingSince: new Date(), backReason: reason, updatedAt: new Date() })
+    await db.update(visits).set({
+      date: null, endDate: null, startTime: null, endTime: null, status: "open", startedAt: null, waitingSince: new Date(), backReason: reason, updatedAt: new Date(),
+      // A started job goes back not started, keeping the minutes already worked on it (not the time it stood stopped).
+      workedBeforeMinutes: sql`case when ${visits.status} = 'on_site' and ${visits.pausedAt} is null and ${visits.startedAt} is not null
+        then ${visits.workedBeforeMinutes} + greatest(0, extract(epoch from now() - coalesce(${visits.resumedAt}, ${visits.startedAt})) / 60) else ${visits.workedBeforeMinutes} end`,
+      pausedAt: null, resumedAt: null, pauseReason: null,
+    })
       .where(and(eq(visits.companyId, req.user.companyId), inArray(visits.id, b.visitIds)));
     return { moved: rows.length };
   });

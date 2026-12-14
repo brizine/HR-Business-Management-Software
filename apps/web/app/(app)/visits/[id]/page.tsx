@@ -173,9 +173,11 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
                 : VISIT_BILLING_LABELS[v.billing]}</dd>
               {v.invoice && <><dt>Invoice</dt><dd><Link href={`/invoices/${v.invoice.id}`}>{v.invoice.number ? `Invoice ${v.invoice.number}` : "Draft invoice"}</Link> · {v.invoice.status}{v.invoice.billedTo && <span data-billed-to> · billed to <Link href={`/customers/${v.invoice.billedTo.id}`}>{v.invoice.billedTo.name}</Link>, the bill-to on the service date</span>}</dd></>}
               {v.startedAt && <><dt>Arrived</dt><dd>{fmtDateTime(v.startedAt)}</dd></>}
+              {v.status === "on_site" && v.pausedAt && <><dt>Stopped for now</dt><dd data-stopped-fact="">{fmtDateTime(v.pausedAt)}{v.pauseReason ? `: ${v.pauseReason}` : ""}{v.workedMinutes != null && Math.round(v.workedMinutes) > 0 ? ` · ${trackedLabel(Math.round(v.workedMinutes))} worked so far` : ""}</dd></>}
+              {v.resumedAt && !(v.status === "on_site" && v.pausedAt) && <><dt>Started again</dt><dd>{fmtDateTime(v.resumedAt)}{v.status === "on_site" && v.workedMinutes != null ? ` · ${trackedLabel(Math.round(v.workedMinutes))} worked so far` : ""}</dd></>}
               {v.completedAt && <><dt>Completed</dt><dd>{fmtDateTime(v.completedAt)}{v.finishedBy ? ` by ${v.finishedBy}` : ""}{v.trackedMinutes != null ? ` · ${trackedLabel(v.trackedMinutes)} on site` : ""}{v.timedMinutes != null && v.trackedMinutes != null && v.timedMinutes < v.trackedMinutes ? ` (counts as ${trackedLabel(v.timedMinutes)} in budgeted hours: it was side by side with another stop)` : ""}</dd></>}
               {v.skippedAt && <><dt>Skipped</dt><dd>{fmtDateTime(v.skippedAt)}{v.finishedBy ? ` by ${v.finishedBy}` : ""}: {v.skipReason}</dd></>}
-              {v.canManage && (v.status === "completed" || v.status === "on_site") && (
+              {v.canManage && (v.status === "completed" || (v.status === "on_site" && !v.pausedAt)) && (
                 <><dt>Times</dt><dd className="stack" style={{ gap: 6 }}><CorrectTimes v={v} onDone={(next, m) => { update(next as Visit); setNotice(m); }} /></dd></>
               )}
               {v.completionNotes && <><dt>Crew notes</dt><dd style={{ whiteSpace: "pre-wrap" }}>{v.completionNotes}</dd></>}

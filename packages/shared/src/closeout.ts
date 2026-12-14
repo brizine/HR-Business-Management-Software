@@ -49,14 +49,20 @@ export function visitTimesProblem(startedAt: Date, completedAt: Date | null, now
  * minutes, it took more than four hours (or three times what was budgeted, when that's over an hour), or it was
  * finished on a different day from the one it was scheduled for.
  */
-export function oddTimes(o: { startedAt: string | Date | null; completedAt: string | Date | null; budgetedMinutes?: number | null; date?: string | null; finishedOn?: string | null }): string | null {
+export function oddTimes(o: {
+  startedAt: string | Date | null; completedAt: string | Date | null; budgetedMinutes?: number | null; date?: string | null; finishedOn?: string | null;
+  /** Minutes actually worked, when the job was stopped for now and started again (the time it stood stopped left out). */
+  workedMinutes?: number | null;
+  /** It was stopped for now and started again, so finishing on a later day was planned. */
+  stoppedOnce?: boolean;
+}): string | null {
   if (!o.completedAt) return null;
   if (!o.startedAt) return "No arrival was recorded";
-  const minutes = (new Date(o.completedAt).getTime() - new Date(o.startedAt).getTime()) / 60_000;
+  const minutes = o.workedMinutes ?? (new Date(o.completedAt).getTime() - new Date(o.startedAt).getTime()) / 60_000;
   if (minutes < 2) return "Under 2 minutes on site";
   if (minutes > 240) return `${Math.round(minutes / 6) / 10} hours on site`;
   if (o.budgetedMinutes && minutes > 60 && minutes > o.budgetedMinutes * 3) return `${Math.round(minutes)} minutes on site, against ${Math.round(o.budgetedMinutes)} budgeted`;
-  if (o.date && o.finishedOn && o.finishedOn !== o.date) return "Finished on a different day from the one it was scheduled for";
+  if (o.date && o.finishedOn && o.finishedOn !== o.date && !o.stoppedOnce) return "Finished on a different day from the one it was scheduled for";
   return null;
 }
 

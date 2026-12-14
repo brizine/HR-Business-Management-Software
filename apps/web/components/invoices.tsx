@@ -10,6 +10,7 @@ import { ErrorBox } from "@/components/ui";
 import { BoxTools, useBoxTab } from "@/components/box-tools";
 import { CustomerPicker } from "@/components/customers";
 import { LineAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, wholeLawn, type AreaDraft } from "@/components/line-area";
+import { currentProperties } from "@/lib/properties";
 
 export interface ServiceType { id: string; name: string; kind?: string; unit?: string | null; description: string | null; invoiceDescription?: string | null; pricing: string; priceCents: number; minimumCents: number; brackets: { upToSqFt: number | null; priceCents: number }[]; incomeAccountCode: string; active: boolean; taxable?: boolean; setupMinutes?: number | null; minutesPer1000?: number | null; tiers?: { fromSqFt: number; ratePer1000Cents: number }[]; bandSizeSqFt?: number | null; bandPricePoint?: number; roundToCents?: number; maxAutoSqFt?: number | null; targetCentsPerHour?: number | null; chemical?: boolean; applicationSite?: string | null; treatedArea?: string | null; onlinePricing?: string | null; onlinePercent?: number | null; onlineMatrix?: { minimumCents: number; tiers: { fromSqFt: number; ratePer1000Cents: number }[]; bandSizeSqFt: number | null; bandPricePoint: 0 | 0.5 | 1; roundToCents: number; maxAutoSqFt: number | null } | null;
   /** In the full list (?all=1): used anywhere (work orders, estimates, invoices, packages…), so it can't be deleted. */
@@ -94,7 +95,7 @@ export function InvoiceFields({ value, onChange, lockCustomer, fresh }: { value:
   const set = (patch: Partial<InvoiceFormValue>) => onChange({ ...value, ...patch });
   const services = useApi<ServiceType[]>("/service-types");
   const customer = useApi<any>(value.customer ? `/customers/${value.customer.id}` : null);
-  const properties: any[] = (customer.data?.properties ?? []).filter((p: any) => !p.endDate);
+  const properties: any[] = currentProperties(customer.data?.properties);
   const property = properties.find((p) => p.id === value.propertyId);
   // A customer with one property gets it picked automatically; a new invoice starts with their discount.
   const discounted = useRef<string | null>(null);

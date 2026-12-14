@@ -346,7 +346,7 @@ const serviceOf = (x: unknown) => { const [id, ...name] = x ? String(x).split("|
 async function jobCosting(c: Ctx, seesPay: boolean): Promise<ReportResult> {
   const vs = await rows<Record<string, unknown>>(sql`
     select v.id, v.property_id, v.customer_id, ${dayOf(c, "v.completed_at")} as day, v.billing, v.total_cents,
-      case when v.started_at is not null then coalesce(v.timed_minutes, extract(epoch from v.completed_at - v.started_at) / 60) end as minutes,
+      case when v.started_at is not null then coalesce(v.timed_minutes, extract(epoch from v.completed_at - coalesce(v.resumed_at, v.started_at)) / 60 + v.worked_before_minutes) end as minutes,
       (select coalesce(sum(vp.cost_cents), 0) from visit_products vp where vp.visit_id = v.id) as materials,
       (select count(*)::int from visit_products vp where vp.visit_id = v.id and vp.cost_cents is null) as uncosted,
       ${mainService("v")} as service, p.street, p.city,

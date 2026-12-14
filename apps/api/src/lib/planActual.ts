@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, inArray, isNotNull, lte } from "drizzle-orm";
-import { customerName, formatAddress, visitNumber } from "@crewdesk/shared";
+import { customerName, formatAddress, visitNumber, visitWorkedMinutes } from "@crewdesk/shared";
 import { db } from "../db";
 import { crews, customers, properties, visits } from "../db/schema";
 import { companyZone, minuteOfDay } from "./waitlist";
@@ -52,7 +52,7 @@ export async function planVsActual(companyId: string, o: { from: string; to: str
   const tz = await companyZone(companyId);
   const vs = await db.select({
     id: visits.id, number: visits.number, title: visits.title, status: visits.status, date: visits.date, crewId: visits.crewId, customerId: visits.customerId, propertyId: visits.propertyId, location: visits.location,
-    startedAt: visits.startedAt, completedAt: visits.completedAt, timedMinutes: visits.timedMinutes,
+    startedAt: visits.startedAt, completedAt: visits.completedAt, timedMinutes: visits.timedMinutes, resumedAt: visits.resumedAt, workedBeforeMinutes: visits.workedBeforeMinutes,
     plannedArriveAt: visits.plannedArriveAt, plannedStop: visits.plannedStop, plannedMinutes: visits.plannedMinutes,
   }).from(visits).where(and(
     eq(visits.companyId, companyId), gte(visits.date, o.from), lte(visits.date, o.to), isNotNull(visits.startedAt), isNotNull(visits.plannedArriveAt),
@@ -83,7 +83,7 @@ export async function planVsActual(companyId: string, o: { from: string; to: str
         id: v.id, number: visitNumber(v.number), title: v.title, customer: c ? customerName(c) : "", address: p ? formatAddress(p) : v.location ?? "", status: v.status,
         stop: v.plannedStop, planned, arrived, off: arrived - planned,
         plannedMinutes: v.plannedMinutes,
-        actualMinutes: v.status === "completed" && v.completedAt ? Math.round(v.timedMinutes ?? (v.completedAt.getTime() - v.startedAt!.getTime()) / 60_000) : null,
+        actualMinutes: v.status === "completed" && v.completedAt ? Math.round(v.timedMinutes ?? visitWorkedMinutes(v) ?? 0) : null,
         betweenPlanned: next ? mins(v.plannedArriveAt!.getTime() - prev!.plannedArriveAt!.getTime()) - prev!.plannedMinutes! : null,
         betweenActual: next ? mins(v.startedAt!.getTime() - prev!.completedAt!.getTime()) : null,
       };

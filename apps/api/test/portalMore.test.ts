@@ -253,7 +253,8 @@ describe("a finished service in the portal", () => {
     expect(r.viewer).toMatchObject({ staff: false, servicesOnly: false });
     expect(r.summary).toMatchObject({ title: "Weed control", address: "2 Rental Rd, Norman, OK 73069", services: ["Fertilization"], notes: null });
     expect(r.summary.photos).toEqual([{ id: ID.before, label: "before", caption: "Front lawn" }, { id: ID.after, label: "after", caption: null }]);
-    expect(JSON.stringify(r.summary)).not.toMatch(/6000|60\.00|Dog mess|Left the gate/);
+    // Ids left out: a random one can hold "6000".
+    expect(JSON.stringify(r.summary).replace(/"id":"[^"]*"/g, "")).not.toMatch(/6000|60\.00|Dog mess|Left the gate/);
     const img = await portal("GET", `/portal/services/${ID.recent}/photos/${ID.before}`, ID.amyCookie);
     expect(img.status).toBe(200);
     expect(img.headers["content-type"]).toMatch(/image\/jpeg/);

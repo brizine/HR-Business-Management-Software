@@ -27,6 +27,11 @@ work. Press **Help** again (or the **✕**) to put it away; pressing Help always
 - The full-page version is still there: **Help** in the menu under your initials (top right) opens the Help page,
   with **Ask the Assistant** and **User Manual** tabs.
 
+**"Crewdesk is moving to a new server and is read-only for a few minutes."** This shows for a short while when
+Crewdesk moves to a new server (planned for a quiet evening). Pages still open, but nothing can be saved: try again
+in a few minutes. The phone app keeps Arrived, Completed, notes, forms and photos tapped meanwhile and sends them
+by itself once the move is done.
+
 ## Finding Your Way: Operations and Team
 
 Every page has a **top bar**, and a **left menu** for the side you're on.
@@ -2029,8 +2034,10 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
     yard, and one line can still be changed on its own (the Yard then reads "Mixed"). Accepted, the package keeps
     it: see **Front yard only on a property's package** below. A price you typed on a lawn line is replaced by the
     price list's for the new yard.
-  - **Start from template** (a new estimate) fills it in from an estimate template, priced for the property's lawn.
-    Its note says when something couldn't be priced: "this property has no lawn size yet" (measure it, or type the
+  - **Start from template** (a new estimate), right after **Service address**, fills it in from an estimate
+    template, priced for the property's lawn. It waits (greyed, "Pick the service address first") until an address
+    is picked when the customer has more than one; with one, the address is picked by itself (a customer who is both
+    the bill-to and a resident of a house has it listed once). Its note says when something couldn't be priced: "this property has no lawn size yet" (measure it, or type the
     prices), or how many lines it has no size for.
   - **A line with no price:** a service priced by lawn size that has nothing to price it from (no service address
     picked, a lawn not measured yet, no size for its part of the lawn, or a size the price list has no price for)
@@ -2140,10 +2147,18 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
 
 #### Estimate templates
 
-Resources → **Templates** → **Estimate Templates** keeps ready-made estimates: a **package** (its rounds always included) and
-**add-ons**: services (**Add a service**) and packages (**Add a package…**, ticked whole), each **Optional**, **Starts
-ticked** and **Recommended** as you choose, plus a title, notes, terms, how many days it's good for and the deposit.
-Leave an add-on service's price blank to price it from each property's lawn size. On a new
+Resources → **Templates** → **Estimate Templates** keeps ready-made estimates, in two parts:
+
+- **Always on the estimate:** a **Package** (its rounds), services (**Add a service**), or both. The customer can't
+  untick these. For a one-time job (an aeration, a cleanup), leave **Package** on **None (services only)** and add the
+  service here.
+- **Add-ons the customer can choose:** services (**Add an add-on service**) and packages (**Add an add-on package…**,
+  ticked whole), each **Starts ticked** and **Recommended** as you choose.
+
+**Make it an add-on** and **Always include** move a line from one part to the other. A template also has a title,
+notes, terms, how many days it's good for and the deposit. Leave a service's price blank to price it from each
+property's lawn size. On the estimate, what's always included shows with the program and the add-ons under
+**Add-ons**. Once a services-only estimate is accepted, **Make a work order** on it schedules the job. On a new
 estimate, pick the customer and service address, then **Start from template**. **Save as Template** on any estimate
 makes one from it.
 
@@ -3672,7 +3687,13 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   the ones they're on, without prices.
 - **The crew's steps** (website or phone): **On my way** (only when it's switched on under Resources →
   Automations; it tells the customer you're heading over, once per stop), **Arrived (on site)**, then
-  **Completed** (with optional notes), or **Skip** with a reason. The time from arriving to finishing is kept as **time on site**. **Undo** reopens it
+  **Completed** (with optional notes), or **Skip** with a reason. The time from arriving to finishing is kept as **time on site**.
+  A job that can't be finished today is **Stop for now** (after Arrived, with an optional reason): it reads **Not
+  finished** everywhere (the work order, both dispatch boards, Close Out Day, the phone) with when it stopped and
+  the time worked so far, until **Start again** (on the website or the phone). **Time on site** is the time worked
+  in all its stretches, never the time it stood stopped; budgeted hours, planned versus actual, labor efficiency,
+  job costing and the waiting list's learned times all use it. Moving a stopped job to another day, or back to the
+  waiting list, makes it not started there but keeps the minutes already worked. **Undo** reopens it
   (not once it's on an invoice). On a chemical work order, Completed asks what was applied: each product says
   which **treated area** it went on (Lawn, Trees & Shrubs, Bare Ground; its service line's to start with), and
   each area in use has its own **area treated** and **site**. Each area becomes its own chemical record.
@@ -3843,7 +3864,9 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   its arrival), and say why if you like. The page then says the times were corrected, by whom and when, and
   **what the phone first recorded** stays beside them, however many times they're corrected. The time the stop
   counts for (budgeted hours, planned versus actual, drive-time learning) is worked out again. A finish before
-  the start, a time in the future, or a stop of more than 16 hours is refused. **A chemical application record
+  the start, a time in the future, or a stop of more than 16 hours is refused. A job that's stopped for now can't
+  have its times corrected until it's started again or completed; correcting one that was stopped and started again
+  sets a single stretch from the new arrival to the new finish. **A chemical application record
   keeps its own start and stop times:** correct those on the record. Reopening a work order (**Undo**) clears
   the correction with the times.
 - **On the calendar** they show first, with their price (managers), the day's **$ total** and the range's total.
@@ -3999,11 +4022,11 @@ opens on today; use the arrows or the date box for another day (not a day that h
 - **The day's numbers:** how many work orders were **on the schedule**, how many were **completed** (and what
   they come to), **not done**, **skipped**, how many have **times to check**, and how many aren't on an invoice
   yet (**To invoice**, with the amount). Callbacks are counted when there are any.
-- **Not Done:** every work order still **open** or **on site** for that day. Each has to be finished, skipped or
-  moved before the day can be closed:
+- **Not Done:** every work order still **open** or **on site** for that day (one stopped for now reads **Not
+  finished**, with the crew's reason). Each has to be finished, skipped or moved before the day can be closed:
   - Open one to mark it **Completed** or **Skip** it (with a reason).
   - Or tick one or more, then **Move to that day** (pick the date; each keeps its crew, comes off its route, and
-    one left on site goes back to open), or **Back to the waiting list** with a reason (rain, wind, no access,
+    one left on site or stopped for now goes back to open, keeping the time already worked), or **Back to the waiting list** with a reason (rain, wind, no access,
     customer asked, other). Neither tells the customer anything.
 - **Completed:** each finished work order with when the tech **arrived** and **completed** it, the **time on
   site** against what was budgeted, who finished it, and whether it's **invoiced**. A yellow note marks times
@@ -4012,9 +4035,11 @@ opens on today; use the arrows or the date box for another day (not a day that h
   - **Under 2 minutes on site**.
   - More than **4 hours** on site, or more than **three times the budgeted time** when the stop ran over an
     hour.
-  - **Finished on a different day** from the one it was scheduled for.
+  - **Finished on a different day** from the one it was scheduled for (not for a job stopped for now and started
+    again on a later day: that was planned).
 
-  **Times…** on a row opens **Correct the Times** right there (see Work Orders → Correcting the times). The
+  On a job that was stopped for now, the time on site and these checks use the time worked, without the time it
+  stood stopped. **Times…** on a row opens **Correct the Times** right there (see Work Orders → Correcting the times). The
   note goes once the times make sense.
 - **Make draft invoices (N)** makes draft invoices for the day's finished work that isn't on one yet: one per
   customer and property, the same as Ready to invoice on the Work orders list. They are **drafts**: nothing is
@@ -5582,6 +5607,13 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   never goes to the customer. Your own notes show under the stop as sent, read, or added to the property's notes.
   **Photos at this property (N) →** opens every photo from the work orders there, newest first, with buttons to
   show just one kind (Problem, Before…); tap a photo to see it full screen with its work order and caption.
+  - **Stop for now (not finished):** after **Arrived**, a job you can't finish (out of product, rain, the customer
+    asked you to come back) can be left to come back to. Tap **Stop for now (not finished)**, say why if you like
+    (**Ran out of product; back after lunch**), and tap **Stop for now**. It stays on your list with a **Not
+    finished** badge and **Not finished · stopped at 10:40 AM · 25 min done**. When you're back, today or another
+    day, open it and tap **Start again**: the time counts again from then, and the time it stood stopped is never
+    counted. Then **Completed** as usual (or **Skip** if it won't be finished). A stopped job doesn't become the
+    next stop; the next one on your route does. It works with no signal too, like Arrived and Completed.
   - **No signal?** A photo you add is saved on the phone first. With a signal it goes up straight away; with
     none, the app says so and the stop shows **📤 2 photos on this phone, waiting for a signal**. They go up by
     themselves when Crewdesk is open with a signal: when you come back to the app, once a minute while it's
@@ -5589,7 +5621,8 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
     range. If the office's server won't take a photo (the work order was deleted, or already has 40), the stop
     says why, with **Try again** and **Remove**.
   - **Work without signal:** **Arrived**, **Completed** (with its notes and the chemicals step), **Skip**, a **Note
-    for the office** and **visit forms** (with their photos) work with no signal too. Each is saved on the phone and
+    for the office**, **Stop for now** and **Start again**, and **visit forms** (with their photos) work with no
+    signal too. Each is saved on the phone and
     the stop changes straight away (Arrived puts it on site, Completed or Skip finishes it), with **⏳ Waiting to send:
     Arrived, Completed** on it. They go by themselves in the order you tapped them, the same way photos do, and are
     recorded at the time you tapped them, not when they arrive, so arrival times, the chemical record and the
@@ -5612,6 +5645,42 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   conversation. Pictures customers send show in the conversation, the 📷 button texts one back (take a photo or
   choose one), **Make it mine** takes the conversation so only you are told about its texts, and **Mine** in the
   list shows yours.
+- **Emails** (the ✉️ beside the 💬, for Customers & billing managers once receiving emails is set up): the Emails
+  inbox from the website, a conversation per customer, newest first, with **All**, **Unread** and **Needs a
+  customer** (with how many) and a search. Tap one to read it (that marks it read); a long email shows its start
+  with **Show all**. **Reply** under an email the customer wrote sends your answer from Crewdesk, the same as on the
+  website. For emails from an address Crewdesk doesn't know, the conversation says **No customer is picked for these
+  emails yet**: type a name or email in the box, tap the customer, and **File them**. They go on that customer's
+  timeline, and later emails from the address go to them too. Attachments, the Trash and new emails are on the
+  website.
+- **Office** (a tab for Customers & billing managers; nobody else sees it): the day by crew, as on the dispatch
+  board. The arrows go to the day before or after, with **Back to today**; the top line counts the day's stops, done,
+  on site, not finished, to go and skipped. Each crew (or, for stops with no crew, the person they're given to) has
+  its stops in route order with when they're due or arrived and a badge: open, in progress, **not finished**
+  (stopped for now), completed or skipped. Tap a stop for what you can do with it: **Open the property**, **Move to
+  another day** (pick a day in the next two weeks; it keeps its crew and comes off its route; one on site or stopped
+  for now goes back to not started, keeping the time worked), **Give it to…** (a crew, which brings its people, or
+  one person; it comes off its route) and **Back to the waiting list** (it asks first). None of these tells the
+  customer. A finished stop stays on its day. **Route in Maps** opens the stops still to do as directions in Google
+  Maps (up to ten). **Open the dispatch map on the website** opens the board's map in the phone's browser (sign in
+  there once); routing is done there. At the top:
+  - **Waiting list**: what's waiting to be scheduled with its service, time, price, address and map code, how long
+    it's waited and when it's due (overdue ones outlined in red), with a search. **Include ones not released yet**
+    adds those whose earliest date is still ahead (marked "released Dec 15"). Tap work orders to tick them, then in
+    **Schedule N ticked** pick a day in the next three weeks and, if you like, a crew, and tap **Schedule on …**. One
+    that isn't due yet (its earliest date, or too soon after the last service) asks why you're scheduling it early.
+    **Tell the customers it's scheduled** sends each a text or email the way they asked; it starts off. **Open the
+    property →** under each opens it. Filters, the map and bulk texts are on the website.
+  - **Close Out Day**: the day's numbers (scheduled, completed and their value, not done, skipped, times to check,
+    not on an invoice yet), with the not done (a stopped one says why), completed (time on site against budgeted,
+    and any odd times) and skipped lists. Tap one that's not done for the same actions as on the Office tab (move
+    it, give it to someone, back to the waiting list), plus **Correct times** for one on site. Tap a completed one
+    for **Correct times**: type when they arrived and completed it (9:40 AM) on that day, say why if you like, and
+    **Save the times** (a finish on another day is corrected on the website). **Close the day** closes it once nothing
+    is left not done. Making invoices is on the website.
+  - **KPIs**: the KPI Cockpit's tiles for the last 30 days (close ratio, time to close, lead response, time to get
+    paid, labor efficiency, attrition, what's scheduled today, tomorrow and this week, booked out, customer value,
+    service area). Charts, filters and lists are on the website.
 - **To-dos** (More → Tasks): yours for the next week with the category and repeat, the customer, the address (tap
   it for directions), gate code and notes; **Start work** / **Stop work** (time tracking), **Done**, **Add photo**
   and **Note for office** (a note for the dispatcher). **Quick add** makes one for yourself for today or tomorrow.

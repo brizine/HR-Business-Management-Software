@@ -69,4 +69,11 @@ describe("closing a day and making a callback", () => {
     expect(waitBadges({ ...base, callback: true })[0]).toBe("callback");
     expect(waitBadges({ ...base })).not.toContain("callback");
   });
+
+  it("a job stopped for now and started again: judged on the time worked, and finishing on a later day was planned", () => {
+    expect(oddTimes({ startedAt: "2026-06-10T13:00:00Z", completedAt: "2026-06-10T19:00:00Z", workedMinutes: 90 })).toBeNull();
+    expect(oddTimes({ startedAt: "2026-06-10T13:00:00Z", completedAt: "2026-06-10T19:00:00Z" })).toBe("6 hours on site");
+    expect(oddTimes({ startedAt: "2026-06-10T15:00:00Z", completedAt: "2026-06-11T15:30:00Z", workedMinutes: 60, date: "2026-06-10", finishedOn: "2026-06-11", stoppedOnce: true })).toBeNull();
+    expect(oddTimes({ startedAt: "2026-06-10T15:00:00Z", completedAt: "2026-06-10T15:30:00Z", workedMinutes: 1 })).toBe("Under 2 minutes on site");
+  });
 });

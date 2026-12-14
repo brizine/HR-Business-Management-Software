@@ -15,7 +15,7 @@ import { sizeEstimates } from "./waitlist";
  */
 export async function retimeStops(companyId: string, around: { startedAt: Date; completedAt: Date }) {
   const DAY = 86_400_000;
-  const rows = await db.select({ id: visits.id, propertyId: visits.propertyId, crewId: visits.crewId, finishedById: visits.finishedById, startedAt: visits.startedAt, completedAt: visits.completedAt, timedMinutes: visits.timedMinutes })
+  const rows = await db.select({ id: visits.id, propertyId: visits.propertyId, crewId: visits.crewId, finishedById: visits.finishedById, startedAt: visits.startedAt, completedAt: visits.completedAt, timedMinutes: visits.timedMinutes, resumedAt: visits.resumedAt, workedBeforeMinutes: visits.workedBeforeMinutes })
     .from(visits)
     .where(and(eq(visits.companyId, companyId), eq(visits.status, "completed"), isNotNull(visits.startedAt), isNotNull(visits.completedAt),
       gte(visits.completedAt, new Date(around.startedAt.getTime() - DAY)), lte(visits.startedAt, new Date(around.completedAt.getTime() + DAY))));
@@ -26,7 +26,9 @@ export async function retimeStops(companyId: string, around: { startedAt: Date; 
     ...(r.crewId ? [`crew:${r.crewId}`] : []), ...(r.finishedById ? [`emp:${r.finishedById}`] : []),
     ...people.filter((p) => p.visitId === r.id).map((p) => `emp:${p.employeeId}`),
   ]));
-  const span = rows.map((r) => ({ start: r.startedAt!.getTime(), end: r.completedAt!.getTime() }));
+  // A job stopped for now and started again: its last stretch is what sits beside other stops; the stretches before
+  // (workedBeforeMinutes) are added to its share.
+  const span = rows.map((r) => ({ start: (r.resumedAt ?? r.startedAt!).getTime(), end: r.completedAt!.getTime() }));
   // Groups: stops on site at overlapping times that share a crew or a person (and any stop overlapping those).
   const parent = rows.map((_, i) => i);
   const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i])));
@@ -51,7 +53,7 @@ export async function retimeStops(companyId: string, around: { startedAt: Date; 
     const weights = est.every((x) => x != null && x > 0) ? est : sq;
     const shares = stopShares(g.map((i, k) => ({ id: rows[i].id, ...span[i], weight: weights[k] })));
     for (const i of g) {
-      const m = shares.get(rows[i].id)!;
+      const m = shares.get(rows[i].id)! + (rows[i].workedBeforeMinutes ?? 0);
       if (rows[i].timedMinutes !== m) await db.update(visits).set({ timedMinutes: m }).where(eq(visits.id, rows[i].id));
     }
   }

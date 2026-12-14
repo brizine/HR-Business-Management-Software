@@ -20,7 +20,7 @@ type Day = {
   date: string; today: string; future: boolean;
   closed: { at: string; by: string | null; note: string | null; summary: CloseoutCounts } | null;
   counts: CloseoutCounts;
-  notDone: (Row & { startedAt: string | null })[]; completed: Done[]; skipped: (Row & { reason: string | null })[];
+  notDone: (Row & { startedAt: string | null; /** Started, then stopped for now. */ stopped?: boolean; pauseReason?: string | null })[]; completed: Done[]; skipped: (Row & { reason: string | null })[];
   toInvoiceIds: string[];
   waiting: { date: string; workOrders: number; notDone: number }[];
 };
@@ -126,7 +126,7 @@ function CloseOut() {
                     <td><Link href={`/customers/${r.customer.id}`}>{r.customer.name}</Link></td>
                     <td>{r.address}</td>
                     <td>{r.crew ?? <span className="muted">No crew</span>}</td>
-                    <td><span className={`badge ${r.status === "on_site" ? "warn" : "info"}`}>{VISIT_STATUS_LABELS[r.status as VisitStatus]}</span>{r.status === "on_site" && r.startedAt ? <span className="muted"> since {clock(r.startedAt)}</span> : null}</td>
+                    <td><span className={`badge ${r.status === "on_site" ? "warn" : "info"}`}>{r.stopped ? "Not finished" : VISIT_STATUS_LABELS[r.status as VisitStatus]}</span>{r.stopped ? <span className="muted"> stopped for now{r.pauseReason ? `: ${r.pauseReason}` : ""}</span> : r.status === "on_site" && r.startedAt ? <span className="muted"> since {clock(r.startedAt)}</span> : null}</td>
                     <td style={{ textAlign: "right" }}>{formatMoney(r.totalCents)}</td>
                   </tr>
                 ))}

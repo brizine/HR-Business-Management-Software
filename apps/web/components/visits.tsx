@@ -23,6 +23,7 @@ import { RepeatRuleFields, draftToRule, followStart, ruleDraft, rulePreview, typ
 import { ErrorBox } from "./ui";
 import { TechNotesPopup, type CrewTechNote } from "./tech-notes";
 import { BoxTools } from "@/components/box-tools";
+import { currentProperties } from "@/lib/properties";
 
 export interface VisitLine { id?: string; serviceTypeId: string | null; description: string; quantity: number; budgetedHours: number | null; unitPriceCents: number | null; amountCents: number | null; taxRate?: number; lawnArea?: string | null; lawnAreaSqFt?: number | null; treatedArea?: string | null; covered?: boolean }
 export interface Visit {
@@ -37,6 +38,8 @@ export interface Visit {
   /** A round of a package on its property. */
   propertyPackageId?: string | null;
   customerId: string; propertyId: string | null; invoiceId: string | null; invoiced: boolean | null; trackedMinutes: number | null; timedMinutes?: number | null;
+  /** Started, then stopped for now (not finished): when, and why if the crew said. workedMinutes: the time worked so far, without the time it stood stopped. */
+  pausedAt?: string | null; pauseReason?: string | null; resumedAt?: string | null; workedMinutes?: number | null;
   crewId: string | null; crew: { id: string; name: string; color: string } | null;
   tagIds: string[]; tags: { id: string; name: string; color: string }[]; fileCount: number; custom: CustomValues;
   customer: { id: string; name: string; phone: string | null; /** They'd rather be phoned than sent a message. */ prefersCall?: boolean };
@@ -72,6 +75,14 @@ const TONE: Record<string, string> = { open: "", on_site: "warn", completed: "ok
 export function VisitStatus({ v }: { v: Pick<Visit, "status" | "statusLabel"> }) {
   return <span className={`badge ${TONE[v.status] ?? ""}`}>{v.statusLabel}</span>;
 }
+/** "Not finished: stopped at 10:40 AM (ran out of product) · 25 min done so far". */
+export const stoppedSummary = (v: Pick<Visit, "pausedAt" | "pauseReason" | "workedMinutes">) => {
+  if (!v.pausedAt) return "";
+  const at = new Date(v.pausedAt);
+  const when = at.toDateString() === new Date().toDateString() ? `at ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : `on ${at.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} at ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  const done = v.workedMinutes != null && Math.round(v.workedMinutes) > 0 ? trackedLabel(Math.round(v.workedMinutes)) : null;
+  return `Not finished: stopped ${when}${v.pauseReason ? ` (${v.pauseReason})` : ""}${done ? ` · ${done} done so far` : ""}`;
+};
 export const trackedLabel = (m: number | null) => (m == null ? null : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`);
 const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const localToday = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10); };
@@ -81,7 +92,7 @@ const toCents = (s: string) => { const n = Number(String(s).replace(/[$,\s]/g, "
 /** Arrived / Done / Skip (and Undo) for the crew and the office. */
 export function CrewButtons({ v, onChange, compact }: { v: Visit; onChange: (v: Visit) => void; compact?: boolean }) {
   const act = useAction();
-  const [mode, setMode] = useState<null | "complete" | "skip">(null);
+  const [mode, setMode] = useState<null | "complete" | "skip" | "pause">(null);
   const [text, setText] = useState("");
   const [chem, setChem] = useState<ChemicalOptions | null>(null);
   // Arrived: the notes for this stop pop up (Got it closes them).
@@ -89,7 +100,8 @@ export function CrewButtons({ v, onChange, compact }: { v: Visit; onChange: (v: 
   const arrive = () => act.run(async () => {
     const next = await api<Visit>(`/visits/${v.id}/start`, { method: "POST", body: {} });
     onChange(next);
-    if (next.techNotes?.length) setPopup(next.techNotes);
+    // Start again on a stopped job: the notes were shown at the first Arrived.
+    if (next.techNotes?.length && !v.pausedAt) setPopup(next.techNotes);
   });
   const run = (path: string, body?: unknown) => act.run(async () => { onChange(await api<Visit>(`/visits/${v.id}/${path}`, { method: "POST", body: body ?? {} })); setMode(null); setText(""); setChem(null); });
   // On my way: the customer is told at once; what happened is said back (who was told, or why nobody was).
@@ -115,17 +127,19 @@ export function CrewButtons({ v, onChange, compact }: { v: Visit; onChange: (v: 
   if (mode) {
     return (
       <div className="stack" style={{ gap: 6 }}>
-        <label>{mode === "complete" ? "Notes about the work (optional)" : "Why was it skipped?"}
-          <textarea value={text} autoFocus onChange={(e) => setText(e.target.value)} placeholder={mode === "complete" ? "Applied round 3; back gate was open" : "Rain, locked gate, customer asked to wait…"} />
+        <label>{mode === "complete" ? "Notes about the work (optional)" : mode === "pause" ? "Why is it stopping? (optional)" : "Why was it skipped?"}
+          <textarea value={text} autoFocus onChange={(e) => setText(e.target.value)} placeholder={mode === "complete" ? "Applied round 3; back gate was open" : mode === "pause" ? "Ran out of product; back after lunch" : "Rain, locked gate, customer asked to wait…"} />
         </label>
+        {mode === "pause" && <span className="muted" style={{ fontSize: 13 }}>It stays on the crew&apos;s list as Not finished, with the time worked so far. Start again carries on, today or another day; the time it stands stopped isn&apos;t counted.</span>}
         <div className="row">
-          <button type="button" className="btn primary" disabled={act.busy || (mode === "skip" && !text.trim())} onClick={() => run(mode, mode === "complete" ? { notes: text } : { reason: text })}>{mode === "complete" ? "Mark completed" : "Skip it"}</button>
+          <button type="button" className="btn primary" disabled={act.busy || (mode === "skip" && !text.trim())} onClick={() => run(mode, mode === "complete" ? { notes: text } : { reason: text.trim() || undefined })}>{mode === "complete" ? "Mark completed" : mode === "pause" ? "Stop for now" : "Skip it"}</button>
           <button type="button" className="btn" onClick={() => setMode(null)}>Cancel</button>
         </div>
         <ErrorBox error={act.error} />
       </div>
     );
   }
+  const stopped = v.status === "on_site" && !!v.pausedAt;
   // A form set as needed before Completed: say so here rather than after the notes are typed.
   const needed = v.status === "open" || v.status === "on_site" ? (v.forms ?? []).filter((f) => f.mustSubmit && !f.submitted) : [];
   return (
@@ -133,8 +147,11 @@ export function CrewButtons({ v, onChange, compact }: { v: Visit; onChange: (v: 
       {popup && <TechNotesPopup visitId={v.id} notes={popup} onClose={() => setPopup(null)} />}
       {v.canOnMyWay && <button type="button" className="btn" disabled={act.busy} title="Tells the customer you're on the way (and anyone ticked for this property's service notifications)" onClick={onMyWay}>On my way</button>}
       {v.status === "open" && <button type="button" className={compact ? "btn" : "btn"} disabled={act.busy} onClick={arrive}>Arrived (on site)</button>}
-      {(v.status === "open" || v.status === "on_site") && <button type="button" className="btn primary" disabled={act.busy || needed.length > 0} title={needed.length ? `Submit ${needed.map((f) => f.name).join(", ")} first` : undefined} onClick={startComplete}>Completed</button>}
+      {stopped && <button type="button" className="btn primary" disabled={act.busy} title="Carry on with this job: the time from now counts again" onClick={arrive}>Start again</button>}
+      {(v.status === "open" || v.status === "on_site") && <button type="button" className={stopped ? "btn" : "btn primary"} disabled={act.busy || needed.length > 0} title={needed.length ? `Submit ${needed.map((f) => f.name).join(", ")} first` : undefined} onClick={startComplete}>Completed</button>}
       {(v.status === "open" || v.status === "on_site") && <button type="button" className="btn" disabled={act.busy} onClick={() => setMode("skip")}>Skip</button>}
+      {v.status === "on_site" && !stopped && <button type="button" className="btn" disabled={act.busy} title="Started but can't be finished now: keep it, with the time so far, and come back to it" onClick={() => setMode("pause")}>Stop for now</button>}
+      {stopped && <span className="muted" style={{ fontSize: 13, flexBasis: "100%" }} data-stopped="">{stoppedSummary(v)}</span>}
       {(v.status === "completed" || v.status === "skipped") && !v.invoiced && <button type="button" className="btn" disabled={act.busy} onClick={() => run("reopen")}>Undo ({v.status === "completed" ? "not done" : "not skipped"})</button>}
       {needed.length > 0 && !compact && <span className="muted" style={{ fontSize: 13, flexBasis: "100%" }}>Before Completed, submit {needed.length === 1 ? "the form" : "the forms"}: {needed.map((f) => f.name).join(", ")}.</span>}
       {v.status === "open" && v.onTheWay && <span className="muted" style={{ fontSize: 13, flexBasis: "100%" }} data-on-the-way="">On the way since {new Date(v.onTheWay.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{v.onTheWay.by ? ` (${v.onTheWay.by})` : ""}.</span>}
@@ -209,7 +226,7 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
   const covered = (l: { serviceTypeId: string | null }) => !!level && !!l.serviceTypeId && level.serviceTypeIds.includes(l.serviceTypeId);
   const staff = useApi<any[]>("/employees");
   const crews = useApi<{ id: string; name: string; color: string; memberIds: string[]; active: boolean }[]>("/crews?all=1");
-  const properties: any[] = (detail.data?.properties ?? []).filter((p: any) => !p.endDate);
+  const properties: any[] = currentProperties(detail.data?.properties);
   const property = properties.find((p) => p.id === propertyId);
   useEffect(() => { if (detail.data && !propertyId && properties.length === 1) setPropertyId(properties[0].id); }, [detail.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
