@@ -2140,10 +2140,18 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
 
 #### Estimate templates
 
-Resources → **Templates** → **Estimate Templates** keeps ready-made estimates: a **package** (its rounds always included) and
-**add-ons**: services (**Add a service**) and packages (**Add a package…**, ticked whole), each **Optional**, **Starts
-ticked** and **Recommended** as you choose, plus a title, notes, terms, how many days it's good for and the deposit.
-Leave an add-on service's price blank to price it from each property's lawn size. On a new
+Resources → **Templates** → **Estimate Templates** keeps ready-made estimates, in two parts:
+
+- **Always on the estimate:** a **Package** (its rounds), services (**Add a service**), or both. The customer can't
+  untick these. For a one-time job (an aeration, a cleanup), leave **Package** on **None (services only)** and add the
+  service here.
+- **Add-ons the customer can choose:** services (**Add an add-on service**) and packages (**Add an add-on package…**,
+  ticked whole), each **Starts ticked** and **Recommended** as you choose.
+
+**Make it an add-on** and **Always include** move a line from one part to the other. A template also has a title,
+notes, terms, how many days it's good for and the deposit. Leave a service's price blank to price it from each
+property's lawn size. On the estimate, what's always included shows with the program and the add-ons under
+**Add-ons**. Once a services-only estimate is accepted, **Make a work order** on it schedules the job. On a new
 estimate, pick the customer and service address, then **Start from template**. **Save as Template** on any estimate
 makes one from it.
 
