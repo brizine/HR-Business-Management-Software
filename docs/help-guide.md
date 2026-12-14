@@ -32,6 +32,23 @@ Crewdesk moves to a new server (planned for a quiet evening). Pages still open, 
 in a few minutes. The phone app keeps Arrived, Completed, notes, forms and photos tapped meanwhile and sends them
 by itself once the move is done.
 
+## Status Colours (the colour key)
+
+The small rounded status labels (pills) on every page use the same colours:
+
+- **Solid blue: Lead.** Someone who isn't a customer yet. It's the only solid pill, so leads stand out.
+- **Green: good or active.** Active, Completed, Approved, Open, Hired.
+- **Yellow: waiting or under way.** Pending, In progress, Draft, Due soon, Interview.
+- **Red: stopped or a problem.** Inactive (a customer or property made inactive), Cancelled, Overdue, Failed,
+  Denied.
+- **Blue (blue words on a pale blue pill): everything else.** Labels that are just information, such as Resident
+  or gets invoices.
+
+So a customer's or property's page says **Lead** (solid blue), **Active** (green) or **Inactive** (red) beside its
+name, and the Customers and Properties lists show the same in their Status column. Tags are different: each tag
+has its own colour, picked when the tag is made. The dispatch board's map has its own key for **Color events by…**
+(see Dispatch Boards).
+
 ## Finding Your Way: Operations and Team
 
 Every page has a **top bar**, and a **left menu** for the side you're on.

@@ -48,6 +48,7 @@ const TONES: Record<string, string> = {
   in_shop: "warn", medium: "warn", interview: "warn", offer: "warn", draft: "warn",
   denied: "bad", overdue: "bad", locked: "bad", inactive: "bad", terminated: "bad", out_of_service: "bad", critical: "bad", high: "bad",
   rejected: "bad", failed: "bad", cancelled: "bad",
+  lead: "solid", // someone who isn't a customer yet: solid blue, so it stands out (see the colour key in the help guide)
 };
 
 /** A status pill. With `menu`, it reads the way the owner worded that choice (Edit drop-down menus); `text` sets the words outright. */
