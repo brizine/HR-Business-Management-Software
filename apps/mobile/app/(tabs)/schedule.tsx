@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
 import { shiftDay, shiftTimes } from "@/lib/shifts";
-import { Badge, Button, Card, Divider, Input, Row, Screen, Txt, useTheme } from "@/components/ui";
+import { Badge, Button, Card, Divider, Input, Row, Screen, Txt, useSplit, useTheme } from "@/components/ui";
 import { Chips } from "@/components/chips";
 import { TimeOffView } from "@/components/time-off-view";
 import { ShiftCalendar, subscribeToCalendar } from "@/components/shift-calendar";
@@ -75,10 +75,14 @@ const matches = (r: ShiftRow, f: Filters) => {
 
 type ShiftsMode = "list" | "week" | "month";
 
-/** Shifts as a list, or a week or month calendar; subscribe to them in the phone's calendar. */
+/**
+ * Shifts as a list, or a week or month calendar; subscribe to them in the phone's calendar. A tablet held sideways
+ * opens on the week, with the day's details beside it.
+ */
 function ShiftsView() {
   const { me } = useAuth();
-  const [mode, setMode] = useState<ShiftsMode>("list");
+  const split = useSplit();
+  const [mode, setMode] = useState<ShiftsMode>(split ? "week" : "list");
   const switcher = (
     <View style={{ gap: 8 }}>
       <Chips light label="View" value={mode} onChange={setMode} options={[{ value: "list", label: "List" }, { value: "week", label: "Week" }, { value: "month", label: "Month" }]} />
@@ -92,13 +96,7 @@ function ShiftsView() {
     </>
   );
   if (mode === "list") return <ShiftList header={switcher} footer={footer} />;
-  return (
-    <Screen>
-      {switcher}
-      <ShiftCalendar key={mode} mode={mode} />
-      {footer}
-    </Screen>
-  );
+  return <ShiftCalendar key={mode} mode={mode} split={split} before={switcher} after={footer} />;
 }
 
 /** Upcoming shifts and open shifts, with search and filters. */

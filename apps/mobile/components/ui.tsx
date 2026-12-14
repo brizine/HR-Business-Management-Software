@@ -28,6 +28,29 @@ export function useTheme() {
 
 /** Wider than a phone (a tablet, or a phone turned sideways): screens lay out for the room. */
 export const WIDE = 768;
+/** Room for two panes side by side (a tablet held sideways): a list on the left, what's open on the right. */
+export const SPLIT = 900;
+export function useSplit() {
+  return useWindowDimensions().width >= SPLIT;
+}
+
+/**
+ * Two panes side by side, each scrolling on its own: the list (or the choices) on the left and what's open on the
+ * right. `rightScrolls={false}` when the right pane lays itself out (a conversation with its typing box at the bottom).
+ */
+export function Panes({ left, right, leftWidth = 380, refreshing, onRefresh, rightScrolls = true }: {
+  left: ReactNode; right: ReactNode; leftWidth?: number; refreshing?: boolean; onRefresh?: () => void; rightScrolls?: boolean;
+}) {
+  const t = useTheme();
+  return (
+    <View style={{ flex: 1, flexDirection: "row", backgroundColor: t.bg }}>
+      <View style={{ width: leftWidth, borderRightWidth: 1, borderRightColor: t.border }}>
+        <Screen full refreshing={refreshing} onRefresh={onRefresh}>{left}</Screen>
+      </View>
+      <View style={{ flex: 1 }}>{rightScrolls ? <Screen full>{right}</Screen> : right}</View>
+    </View>
+  );
+}
 
 /**
  * A screen's scrolling page. On a wide screen the page is a centred column (lines too long to read otherwise);

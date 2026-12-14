@@ -1,10 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Alert, Linking, Platform, Pressable, Share, View } from "react-native";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
 import { shiftTimes } from "@/lib/shifts";
-import { Badge, Button, Card, Divider, Row, Txt, useTheme } from "./ui";
+import { Badge, Button, Card, Divider, Panes, Row, Screen, Txt, useTheme } from "./ui";
 import { Chips } from "./chips";
 
 /** The phone's local calendar day, YYYY-MM-DD. */
@@ -60,9 +60,10 @@ export async function subscribeToCalendar() {
 
 /**
  * Week or month calendar of shifts with colored dots (yours, open shifts you could pick up, time
- * off, paid holidays); tap a day for its details. Managers can switch to the whole crew.
+ * off, paid holidays); tap a day for its details. Managers can switch to the whole crew. With `split` (a tablet held
+ * sideways) the calendar is on the left and the day's details beside it.
  */
-export function ShiftCalendar({ mode }: { mode: "week" | "month" }) {
+export function ShiftCalendar({ mode, split, before, after }: { mode: "week" | "month"; split?: boolean; before?: ReactNode; after?: ReactNode }) {
   const { me, can } = useAuth();
   const t = useTheme();
   const manager = can("manager", "schedule");
@@ -145,8 +146,7 @@ export function ShiftCalendar({ mode }: { mode: "week" | "month" }) {
   const sel = byDay(selected);
   const selDate = new Date(`${selected}T12:00:00`);
 
-  return (
-    <>
+  const calendar = (
       <Card>
         <Row style={{ alignItems: "center" }}>
           <Pressable onPress={() => step(-1)} hitSlop={12} accessibilityLabel={mode === "week" ? "Previous week" : "Previous month"}><Txt style={{ fontSize: 22, color: t.primary, paddingHorizontal: 6 }}>‹</Txt></Pressable>
@@ -196,7 +196,8 @@ export function ShiftCalendar({ mode }: { mode: "week" | "month" }) {
           ))}
         </Row>
       </Card>
-
+  );
+  const hoursCard = (
       <Card title={crew ? "Crew hours" : "Scheduled hours"}>
         <Txt style={{ fontSize: 20, fontWeight: "700" }}>{total.toFixed(1)} hrs {mode === "week" ? "this week" : `in ${anchor.toLocaleDateString([], { month: "long" })}`}</Txt>
         <Txt muted>{mine.length} shift{mine.length === 1 ? "" : "s"}{openCount ? ` · ${openCount} open shift${openCount === 1 ? "" : "s"}` : ""}</Txt>
@@ -204,7 +205,8 @@ export function ShiftCalendar({ mode }: { mode: "week" | "month" }) {
           <Txt key={wk} style={{ color: t.warn }}>⚠ Week of {new Date(`${wk}T12:00:00`).toLocaleDateString([], { month: "short", day: "numeric" })}: {h.toFixed(1)} hrs (over 40)</Txt>
         ))}
       </Card>
-
+  );
+  const dayCard = (
       <Card title={selDate.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}>
         {sel.holiday.map((h) => <Txt key={h.name} style={{ color: HOLIDAY, fontWeight: "600" }}>🎉 Paid holiday: {h.name}</Txt>)}
         {sel.off.map((o) => <Txt key={o.id} muted>🌴 {o.who ? `${o.who}: ` : ""}Time off{o.policy ? ` (${o.policy})` : ""}</Txt>)}
@@ -231,6 +233,15 @@ export function ShiftCalendar({ mode }: { mode: "week" | "month" }) {
         })}
         {!sel.holiday.length && !sel.off.length && !sel.shifts.length && <Txt muted>{crew ? "No shifts this day." : "You're off this day."}</Txt>}
       </Card>
-    </>
+  );
+  if (split) return <Panes leftWidth={460} left={<>{before}{calendar}{hoursCard}{after}</>} right={dayCard} />;
+  return (
+    <Screen>
+      {before}
+      {calendar}
+      {hoursCard}
+      {dayCard}
+      {after}
+    </Screen>
   );
 }
