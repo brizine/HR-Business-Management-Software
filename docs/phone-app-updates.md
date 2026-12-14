@@ -128,6 +128,30 @@ they were taken while they are clocked in; the app's own "Location is required" 
 phone and go up when the app is next open with a signal, which needs nothing new. Sending them with the
 app closed would need a background-task library added to the build; add it here if that is ever wanted.
 
+## Store build button
+
+A store build can be started from the browser instead of a computer: GitHub → **Actions** → **Store build** →
+**Run workflow** (https://github.com/brizine/HR-Business-Management-Software/actions/workflows/store-build.yml).
+
+- **Which app to build:** iPhone and iPad, Android, or Both.
+- **Build from this branch:** `store-1.2.0` for version 1.2.0 (later, `main`).
+- **Send it to the store when it's built:** ticked, iPhone/iPad goes to App Store Connect (TestFlight) and Android
+  to Google Play's closed test as a draft. Nothing reaches the crew until it's released there.
+
+It checks the version matches the native parts, starts the build on Expo's servers (it uses the `EXPO_TOKEN`
+secret, the same one the updates use) and finishes in a minute or two with a link to each build on expo.dev; the
+build itself takes about 20–40 minutes there. Expo's free plan includes a limited number of store builds a month
+(https://expo.dev/pricing).
+
+Two things it can't do on its own, once each:
+
+- **Android's signing key** has to be made the first time, from a computer signed in to Expo: in `apps/mobile`,
+  `npx eas-cli credentials --platform android` → Keystore → Set up a new keystore. Expo won't make one in a run
+  nobody is watching, and the run says so if it's missing.
+- **Sending to the stores** uses the App Store Connect API key and the Google service account key kept in Expo.
+  If one isn't there, the build still finishes; send it from a computer with `eas submit --platform ios --latest`
+  (or `android`), which asks for what's missing and keeps it for next time.
+
 ## Seeing what was sent
 
 - **GitHub → Actions → the run → Summary** says "Sent to phones" or why not (no token yet, nothing
