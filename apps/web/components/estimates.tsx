@@ -553,24 +553,32 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
 }
 
 /** On a customer's page: their estimates. */
-export function LinkedEstimates({ customerId }: { customerId: string }) {
-  const list = useApi<{ rows: any[] }>(`/estimates?customerId=${customerId}&limit=20`);
+/**
+ * The Estimates box: a customer's estimates (their page), or a property's (its page, whoever each was for: the
+ * customer column shows when it has had more than one). New estimate starts one for them, at the property when
+ * there is one.
+ */
+export function LinkedEstimates({ customerId, propertyId, newFor }: { customerId?: string; propertyId?: string; newFor?: { customerId: string } | null }) {
+  const list = useApi<{ rows: any[] }>(`/estimates?${propertyId ? `propertyId=${propertyId}` : `customerId=${customerId}`}&limit=20`);
   const rows = list.data?.rows ?? [];
+  const who = new Set(rows.map((e) => e.customer?.id)).size > 1;
+  const start = propertyId ? (newFor ? `/estimates/new?customerId=${newFor.customerId}&propertyId=${propertyId}` : null) : `/estimates/new?customerId=${customerId}`;
   return (
-    <div className="card" data-lheight-default="medium">
+    <div className="card" data-lheight-default="medium" data-linked-estimates>
       <div className="row box-head">
         <h2 style={{ fontSize: 16, margin: 0 }}>Estimates</h2>
-        <Link className="btn" href={`/estimates/new?customerId=${customerId}`}>New estimate</Link>
+        {start && <Link className="btn no-print" href={start}>New estimate</Link>}
         <BoxTools name="Estimates" />
       </div>
       {rows.length ? (
         <div className="tablewrap">
           <table>
-            <thead><tr><th>#</th><th>Date</th><th>Title</th><th className="num">Total</th><th>Status</th></tr></thead>
+            <thead><tr><th>#</th><th>Date</th>{who && <th>Customer</th>}<th>Title</th><th className="num">Total</th><th>Status</th></tr></thead>
             <tbody>{rows.map((e) => (
               <tr key={e.id}>
                 <td><Link href={`/estimates/${e.id}`}>{e.number}</Link></td>
                 <td className="nowrap">{fmtDate(e.issueDate)}</td>
+                {who && <td><Link href={`/customers/${e.customer.id}`}>{e.customer.name}</Link></td>}
                 <td>{e.title ?? <span className="muted">—</span>}</td>
                 <td className="num">{formatMoney(e.totalCents)}</td>
                 <td><EstimateStatus status={e.status} expired={e.expired} /></td>
@@ -578,7 +586,7 @@ export function LinkedEstimates({ customerId }: { customerId: string }) {
             ))}</tbody>
           </table>
         </div>
-      ) : <Empty>No estimates yet.</Empty>}
+      ) : <Empty>{propertyId && !newFor ? "No estimates for this property yet. Add a bill-to under People to start one." : "No estimates yet."}</Empty>}
     </div>
   );
 }

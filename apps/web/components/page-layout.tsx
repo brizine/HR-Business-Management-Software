@@ -74,6 +74,34 @@ function useEditorMode(isOwner: boolean) {
 }
 
 /**
+ * The mouse wheel over a box that scrolls inside (a height set in the layout, or Medium to start: Work Orders,
+ * Invoices, Estimates…). While the page is moving, a box that slides under the pointer lets the page carry on; the
+ * box only takes the wheel once the page has been still for a moment (WHEEL_REST_MS), and once it's scrolled to its
+ * end the wheel goes on to the page. A box used to keep the wheel, so the page seemed to freeze until the pointer
+ * moved off it. A popped-out box (Open) keeps the wheel to itself.
+ * "Moving" is the page's own scroll, not the wheel: the browser can scroll the page with a turn of the wheel and
+ * only then say it was over the box that has just slid under the pointer.
+ */
+const WHEEL_REST_MS = 600;
+let lastPageScroll = 0;
+const wheelBoxes = new WeakSet<HTMLElement>();
+/** The box under the pointer that can scroll inside, if any. */
+const scrollingBox = (t: EventTarget | null) => {
+  const box = (t as Element | null)?.closest?.("[data-lheight]") as HTMLElement | null;
+  return box && box.dataset.lexpanded !== "1" && box.scrollHeight > box.clientHeight + 1 ? box : null;
+};
+function onBoxWheel(e: WheelEvent) {
+  if (e.ctrlKey || e.defaultPrevented || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  const box = scrollingBox(e.target);
+  if (!box || box !== e.currentTarget) return;
+  const now = performance.now();
+  const atEnd = e.deltaY > 0 ? box.scrollTop + box.clientHeight >= box.scrollHeight - 1 : box.scrollTop <= 0;
+  if (!atEnd && now - lastPageScroll > WHEEL_REST_MS) return; // The page has been still: the box scrolls.
+  e.preventDefault();
+  window.scrollBy(0, e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? window.innerHeight : 1));
+}
+
+/**
  * Wraps every page: applies the owner's saved layout for everyone, and in the owner's layout
  * editor tab lets them drag boxes and the items inside them. Edits stay in this tab until Save.
  */
@@ -107,7 +135,13 @@ export function PageLayoutRoot({ children }: { children: ReactNode }) {
 
   // Apply now, and again whenever the page changes what it shows.
   const apply = useCallback(() => {
-    if (root.current) scanned.current = applyLayout(root.current, layoutFor(page), editor.on);
+    if (!root.current) return;
+    scanned.current = applyLayout(root.current, layoutFor(page), editor.on);
+    for (const box of root.current.querySelectorAll<HTMLElement>("[data-lheight]")) {
+      if (wheelBoxes.has(box)) continue;
+      wheelBoxes.add(box);
+      box.addEventListener("wheel", onBoxWheel, { passive: false });
+    }
   }, [layoutFor, page, editor.on]);
   useLayoutEffect(() => {
     apply();
@@ -118,6 +152,14 @@ export function PageLayoutRoot({ children }: { children: ReactNode }) {
     window.addEventListener("resize", apply);
     return () => { obs.disconnect(); cancelAnimationFrame(frame); window.removeEventListener("resize", apply); };
   }, [apply]);
+
+  // The mouse wheel and boxes that scroll inside: see onBoxWheel. The page's scrolling is only noted (passively, so it
+  // stays smooth); each box that scrolls inside gets its own wheel listener as the layout is applied.
+  useEffect(() => {
+    const note = () => { lastPageScroll = performance.now(); };
+    window.addEventListener("scroll", note, { passive: true });
+    return () => window.removeEventListener("scroll", note);
+  }, []);
 
   // Dragging (editor only): a box moves among the page's boxes, an item among its box's items.
   // A line shows where it will land; it moves on drop, to wherever the line was (even if the pointer

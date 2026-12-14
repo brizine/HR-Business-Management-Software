@@ -310,7 +310,8 @@ tr.openrow td { background: var(--bg); }
  * doesn't fit scrolls inside it, with its heading row kept at the top. On a phone it's shorter still (Open shows it
  * all), and printed it's at full length.
  */
-[data-lheight] { max-height: var(--lbox-height); overflow-y: auto; overscroll-behavior: contain; }
+/* A box with a height scrolls inside; at its end the wheel goes on to the page (see the wheel in page-layout.tsx). */
+[data-lheight] { max-height: var(--lbox-height); overflow-y: auto; }
 [data-lheight] > [data-lhead] { position: sticky; top: 0; z-index: 3; background: var(--surface); }
 /* The heading row reaches up into the box's top padding (the page looks the same), so it keeps that padding above it once stuck. */
 [data-lheight] > [data-lhead]:first-child { margin-top: -16px; padding-top: 16px; padding-bottom: 6px; top: -16px; }
@@ -347,7 +348,7 @@ tr.openrow td { background: var(--bg); }
 .layout-page:not(.layout-editing) [data-lcollapsed="1"] > [data-lhead]:first-child { margin-top: 0; padding-top: 0; padding-bottom: 0; }
 .box-expand-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(15, 20, 30, .55); }
 [data-lexpanded="1"] { position: fixed !important; top: 4vh !important; bottom: 4vh !important; left: max(16px, calc((100vw - 1100px) / 2)) !important; right: max(16px, calc((100vw - 1100px) / 2)) !important;
-  z-index: 1001 !important; max-height: none !important; width: auto !important; margin: 0 !important; overflow-y: auto !important; box-shadow: 0 20px 60px rgba(0,0,0,.35);
+  z-index: 1001 !important; max-height: none !important; width: auto !important; margin: 0 !important; overflow-y: auto !important; overscroll-behavior: contain; box-shadow: 0 20px 60px rgba(0,0,0,.35);
   background: var(--surface); border-radius: var(--radius); padding: 16px; align-content: start; align-self: stretch !important; justify-self: stretch !important; }
 @media (max-width: 700px) {
   .box-tools .box-open-label { display: inline; }

@@ -202,6 +202,8 @@ const listQuery = z.object({
   status: z.enum([...ESTIMATE_STATUSES, "all", "open", "mail"]).default("all"),
   q: z.string().trim().max(100).optional(),
   customerId: z.string().uuid().optional(),
+  /** The estimates for one property (the property page's Estimates box), whoever they were for. */
+  propertyId: z.string().uuid().optional(),
   /** A tag on the customer or the property; the property's Map Code ("none": no code). */
   tag: z.string().uuid().optional(),
   mapCode: z.string().trim().max(40).optional(),
@@ -295,6 +297,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { companyId } = req.user;
     const where: SQL[] = [eq(estimates.companyId, companyId)];
     if (qy.customerId) where.push(eq(estimates.customerId, qy.customerId));
+    if (qy.propertyId) where.push(eq(estimates.propertyId, qy.propertyId));
     if (qy.q) {
       const like = `%${qy.q}%`;
       const m: SQL[] = [ilike(estimates.title, like), ilike(customers.firstName, like), ilike(customers.lastName, like), ilike(customers.companyName, like),

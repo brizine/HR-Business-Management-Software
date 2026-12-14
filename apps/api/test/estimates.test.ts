@@ -68,6 +68,11 @@ describe("estimates", () => {
     const list = await call("GET", "/estimates", "office");
     expect(list.body.counts).toMatchObject({ draft: 2, all: 2 });
     expect((await call("GET", "/estimates?q=apple", "office")).body.rows.map((e: any) => e.number)).toEqual([1000]);
+    // The property page's Estimates box: only the estimates for that property.
+    const forProp = await call("GET", `/estimates?propertyId=${ID.annProp}`, "office");
+    expect(forProp.body.rows.map((e: any) => e.number)).toEqual([1000]);
+    expect(forProp.body.counts).toMatchObject({ all: 1 });
+    expect((await call("GET", `/estimates?propertyId=not-an-id`, "office")).status).toBe(400);
   });
 
   it("editing keeps line ids; the PDF; sending emails a link and the PDF", async () => {

@@ -454,8 +454,12 @@ The parts:
     inside** (its heading row stays at the top as it does), so a long Timeline doesn't push everything under it
     down the page. Heights are saved for everyone like widths, on each page. Boxes that grow long start at
     **Medium** until you set them otherwise: Timeline, Work Orders, Invoices, Payments & Credits, Estimates,
-    Texts, Calls & Voicemails and Emails to Customers on a customer's page, and Work Orders and Payments on a
-    property's page; set one to **Auto** to let it grow again.
+    Texts, Calls & Voicemails and Emails to Customers on a customer's page, and Work Orders, Payments and
+    Estimates on a property's page; set one to **Auto** to let it grow again.
+  - **The mouse wheel and a box that scrolls inside.** While you're rolling the wheel down the page, a box that
+    slides under the pointer doesn't stop the page: it keeps moving. Once the page has been still for a moment
+    (about half a second), the wheel over a box scrolls the box, and when the box reaches its end the wheel carries
+    on with the page. A box opened in a window (**Open**) keeps the wheel to itself.
 - **Open and Fold** (everyone): boxes on the customer, property, work order, invoice and estimate pages and on My
   Day have two small buttons by their heading.
   - **Open** (the arrows) shows the box in a window over the page with nothing cut off; **Esc**, the **×** or a
@@ -951,7 +955,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   projection**, which counts only this property's work orders), a **Payments** box (the payments on this property's
   invoices and the prepayments made for it, each refunded in place: see **The Payments box** under Billing; **Add
   payment** and **Add credit** in its heading are for the bill-to, with this property picked), the
-  **People** on it, then the **Work orders** box (the property's
+  **People** on it, an **Estimates** box (managers and up in Customers & billing: every estimate for this
+  property, newest first, with a **Customer** column when they were for more than one customer, e.g. after the
+  house changed hands; **New estimate** starts one for the bill-to with this property picked), then the
+  **Work orders** box (the property's
   work orders coming up and done lately, with any **packages** it's on listed at the top; each one done says how it
   was billed, like *Invoice 1042 · Paid* or *Not invoiced yet*, and opens the invoice) and its to-dos. At the
   top right, like a customer's page: the **phone**, **text** and **email** icons (for the bill-to: call them in
@@ -2011,7 +2018,7 @@ products or taxable services later.
 
 ### Estimates
 
-Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a customer's page), laid out like Homeworks':
+Billing → **Estimates** (or **New → Estimate**, or **New estimate** in the Estimates box on a customer's or property's page), laid out like Homeworks':
 
 - **The list:** small tabs with counts (**Total**, **Pending**, **Accepted**, **Declined**, **Changes requested**, **Drafts**,
   and **To mail** for estimates sent on paper, below),

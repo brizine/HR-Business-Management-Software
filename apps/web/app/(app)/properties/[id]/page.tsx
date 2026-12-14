@@ -7,6 +7,7 @@ import { api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { LinkedTodos } from "@/components/todos";
+import { LinkedEstimates } from "@/components/estimates";
 import { LinkedVisits } from "@/components/visits";
 import { BringBackPicker } from "@/components/bring-back";
 import { Badge, ErrorBox, PageHead } from "@/components/ui";
@@ -238,6 +239,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
           <PaymentsList key={`pays-${acctVersion}`} scope={{ propertyId: id }} onChanged={() => setAcctVersion((v) => v + 1)} />
         </div>
       )}
+      {can("manager", "customers") && <div style={{ marginTop: 16 }}><LinkedEstimates propertyId={id} newFor={billTo ? { customerId: billTo.customerId } : null} /></div>}
       <div style={{ marginTop: 16 }}>
         <LinkedVisits key={`wo-${endedVersion}`} propertyId={id} onBroughtBack={(m) => { setCancelNote(m); property.reload(); setEndedVersion((v) => v + 1); }} />
         <LinkedTodos propertyId={id} customer={(billTo ?? current[0]) ? { id: (billTo ?? current[0]).customerId, name: (billTo ?? current[0]).name } : null} />
