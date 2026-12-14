@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { HttpError } from "../lib/errors";
 import { runBackup } from "../lib/backup";
 import { runScheduledChecks } from "../lib/jobs";
+import { copyUploadsToBucket } from "../lib/storage";
 
 /**
  * Lets a host's cron (e.g. SiteGround Site Tools > Devs > Cron Jobs) trigger
@@ -30,6 +31,19 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post("/backup", async (req) => {
     checkSecret(req.headers["x-jobs-secret"]);
     return runBackup();
+  });
+
+  /**
+   * Moving uploaded files to the bucket (docs/deploy-digitalocean.md): copies every file in UPLOAD_DIR the bucket
+   * doesn't have yet, in the background. Call again to see how far it got.
+   */
+  app.post("/copy-uploads", async (req) => {
+    checkSecret(req.headers["x-jobs-secret"]);
+    try {
+      return copyUploadsToBucket();
+    } catch (err) {
+      throw new HttpError(400, err instanceof Error ? err.message : String(err));
+    }
   });
 };
 

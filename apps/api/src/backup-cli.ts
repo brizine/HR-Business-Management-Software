@@ -3,11 +3,21 @@
  *   pnpm backup:keygen                        make a key pair (once; keep the private key offline)
  *   pnpm backup:run                           make an encrypted backup now (needs DATABASE_URL, BACKUP_PUBLIC_KEY)
  *   pnpm backup:decrypt <file.enc> [key.pem]  decrypt a backup, then restore it with pg_restore
+ *   pnpm backup:list                          the backups kept (bucket or BACKUP_DIR), newest first
+ *   pnpm backup:restore [name|file] [--replace]
+ *       puts a backup into this server's database (DATABASE_URL): the newest kept one, a named one, or a file.
+ *       Asks for the private key (pasted) and its passphrase; neither is saved. Made for moving servers: run it in
+ *       the new server's console (DigitalOcean App Platform → the app → Console). A database that already has a
+ *       company in it is only replaced with --replace.
  */
 import { readFile, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
-import { decryptFileToFile, generateBackupKeys, runBackup } from "./lib/backup";
+import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { backupTime, clearDatabase, companiesIn, decryptFileToFile, fetchBackup, generateBackupKeys, listBackups, restoreDump, runBackup } from "./lib/backup";
 
 /** Reads a line without echoing it (for passphrases). */
 async function secret(prompt: string) {
@@ -18,6 +28,21 @@ async function secret(prompt: string) {
   rl.close();
   process.stdout.write("\n");
   return answer;
+}
+
+/** The private key, pasted into the console: every line from -----BEGIN to -----END. Kept in memory only. */
+async function pastedKey() {
+  console.log("Paste the backup private key (all the lines, from -----BEGIN to -----END), then press Enter:");
+  const rl = createInterface({ input: process.stdin, terminal: false });
+  const lines: string[] = [];
+  for await (const line of rl) {
+    if (!lines.length && !line.includes("-----BEGIN")) continue;
+    lines.push(line.trim());
+    if (line.includes("-----END")) break;
+  }
+  rl.close();
+  if (!lines.length) throw new Error("No private key was pasted.");
+  return lines.join("\n") + "\n";
 }
 
 const [command, ...args] = process.argv.slice(2);
@@ -54,8 +79,43 @@ ${publicKey}
   const output = input.replace(/\.enc$/, "");
   await decryptFileToFile(input, output, pem, passphrase);
   console.log(`Decrypted to ${output}. Restore it into an empty database with:\n  pg_restore --no-owner -d "postgres://USER:PASSWORD@HOST:5432/DATABASE" ${output}`);
+} else if (command === "list") {
+  const names = await listBackups();
+  if (!names.length) console.log("No backups kept yet.");
+  for (const n of names) console.log(`${n}   (${backupTime(n)?.toISOString().replace("T", " ").slice(0, 16) ?? "?"} UTC)`);
+} else if (command === "restore") {
+  const replace = args.includes("--replace");
+  const pick = args.find((a) => !a.startsWith("--"));
+  const local = pick && existsSync(pick) ? pick : null;
+  const name = local ? basename(local) : pick ?? (await listBackups())[0];
+  if (!name) {
+    console.error("No backups kept yet: make one on the old server first (its cron, or pnpm backup:run).");
+    process.exit(1);
+  }
+  const companies = await companiesIn();
+  if (companies > 0 && !replace) {
+    console.error(`This database already has ${companies} compan${companies === 1 ? "y" : "ies"} in it. To replace everything in it with the backup, run the same command with --replace.`);
+    process.exit(1);
+  }
+  console.log(`Restoring ${name}${backupTime(name) ? ` (made ${backupTime(name)!.toISOString().replace("T", " ").slice(0, 16)} UTC)` : ""}.`);
+  const pem = process.env.BACKUP_PRIVATE_KEY_FILE ? await readFile(process.env.BACKUP_PRIVATE_KEY_FILE, "utf8") : await pastedKey();
+  const passphrase = pem.includes("ENCRYPTED") ? (process.env.BACKUP_PASSPHRASE ?? (await secret("Private key passphrase: "))) : undefined;
+  const enc = local ?? join(tmpdir(), name);
+  const dump = join(tmpdir(), name.replace(/\.enc$/, "") + ".restore");
+  try {
+    if (!local) { console.log("Downloading it…"); await fetchBackup(name, enc); }
+    console.log("Decrypting…");
+    await decryptFileToFile(enc, dump, pem, passphrase);
+    console.log("Replacing the database's tables with the backup's…");
+    await clearDatabase();
+    await restoreDump(dump);
+    console.log(`\n✔ Restored ${name}. Restart the app so it starts from the restored data (App Platform: Actions → Restart).`);
+  } finally {
+    if (!local) await rm(enc, { force: true });
+    await rm(dump, { force: true });
+  }
 } else {
-  console.log("Usage: backup-cli keygen | run | decrypt <file> [key.pem]");
+  console.log("Usage: backup-cli keygen | run | list | decrypt <file> [key.pem] | restore [name|file] [--replace]");
   process.exit(command ? 1 : 0);
 }
 process.exit(0);

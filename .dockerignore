@@ -1,0 +1,18 @@
+# What the container build leaves out (see Dockerfile).
+**/node_modules
+.git
+**/.next
+**/dist
+**/.turbo
+**/.expo
+# The phone app is built by Expo, not here; the build only needs its package.json.
+apps/mobile/*
+!apps/mobile/package.json
+# Local working files.
+research_notes
+reports
+**/.env
+**/.env.*
+**/*.log
+uploads
+backups

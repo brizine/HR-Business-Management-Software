@@ -1,4 +1,5 @@
 import { applyLateFees, runAutoSend } from "./billingJobs";
+import { nightlyBackup } from "./backup";
 import { countSkipped, laps, measure, single } from "./cpuMeter";
 import { runLevelBilling } from "./levelBilling";
 import { runEstimateReminders } from "./estimateReminders";
@@ -526,6 +527,13 @@ export function startScheduler(intervalMs = 5 * 60_000) {
   setInterval(stripe, 3_600_000).unref();
   // Webhooks: new events found and deliveries sent (and retried) every minute.
   setInterval(run(single("webhooks (1 min)", () => runWebhooks()), "webhooks"), 60_000).unref();
+  // The nightly encrypted backup, made here so no host cron is needed (lib/backup.ts nightlyBackup): checked every
+  // 10 minutes, made once in its hour unless a backup is less than 20 hours old.
+  const backup = single("nightly backup", async () => {
+    const did = await nightlyBackup();
+    if (did === "made") console.log("Nightly backup made.");
+  });
+  setInterval(run(backup, "nightly backup"), 10 * 60_000).unref();
   return setInterval(tick, intervalMs);
 }
 

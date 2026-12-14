@@ -27,6 +27,11 @@ work. Press **Help** again (or the **✕**) to put it away; pressing Help always
 - The full-page version is still there: **Help** in the menu under your initials (top right) opens the Help page,
   with **Ask the Assistant** and **User Manual** tabs.
 
+**"Crewdesk is moving to a new server and is read-only for a few minutes."** This shows for a short while when
+Crewdesk moves to a new server (planned for a quiet evening). Pages still open, but nothing can be saved: try again
+in a few minutes. The phone app keeps Arrived, Completed, notes, forms and photos tapped meanwhile and sends them
+by itself once the move is done.
+
 ## Finding Your Way: Operations and Team
 
 Every page has a **top bar**, and a **left menu** for the side you're on.

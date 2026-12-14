@@ -1,6 +1,6 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { decryptFile, encryptFile } from "./crypto";
 import { folderPath } from "./paths";
 
@@ -38,6 +38,18 @@ export class LocalStore implements BlobStore {
   async remove(key: string) {
     await rm(this.path(key), { force: true });
   }
+  /** Every file's key (its path under the folder, with / between folders). */
+  async keys(): Promise<string[]> {
+    const out: string[] = [];
+    const walk = async (dir: string, prefix: string) => {
+      for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+        if (e.isDirectory()) await walk(join(dir, e.name), `${prefix}${e.name}/`);
+        else if (e.isFile()) out.push(`${prefix}${e.name}`);
+      }
+    };
+    await walk(this.root, "");
+    return out.sort();
+  }
 }
 
 /** Any S3-compatible bucket: Amazon S3, Cloudflare R2, Backblaze B2, Wasabi… */
@@ -59,11 +71,95 @@ export class S3Store implements BlobStore {
   async remove(key: string) {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: this.prefix + key }));
   }
+  async has(key: string) {
+    try {
+      await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: this.prefix + key }));
+      return true;
+    } catch (err) {
+      if (missing(err)) return false;
+      throw err;
+    }
+  }
+}
+
+/** A bucket's "no such file" answer. */
+const missing = (err: unknown) => {
+  const e = err as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
+  return e?.name === "NoSuchKey" || e?.name === "NotFound" || e?.Code === "NoSuchKey" || e?.$metadata?.httpStatusCode === 404;
+};
+
+/**
+ * Moving uploaded files from the server's folder to a bucket (both UPLOAD_DIR and S3_BUCKET set): new files go to the
+ * bucket; a file not in the bucket yet is read from the folder and copied up as it's read. copyUploadsToBucket copies
+ * the rest. Files are kept as they are (encrypted), so a copy opens the same. Once everything is in the bucket, the
+ * folder setting can go.
+ */
+export class MovingStore implements BlobStore {
+  constructor(readonly to: { put: BlobStore["put"]; get: BlobStore["get"]; remove: BlobStore["remove"]; has(key: string): Promise<boolean> }, readonly from: LocalStore) {}
+  async put(key: string, data: Buffer) {
+    await this.to.put(key, data);
+  }
+  async get(key: string) {
+    try {
+      return await this.to.get(key);
+    } catch (err) {
+      if (!missing(err)) throw err;
+      const data = await this.from.get(key);
+      await this.to.put(key, data).catch(() => {});
+      return data;
+    }
+  }
+  async remove(key: string) {
+    await this.to.remove(key);
+    await this.from.remove(key).catch(() => {});
+  }
 }
 
 export const blobStore: BlobStore = process.env.S3_BUCKET
-  ? new S3Store(process.env.S3_BUCKET)
+  ? process.env.UPLOAD_DIR
+    ? new MovingStore(new S3Store(process.env.S3_BUCKET), new LocalStore(process.env.UPLOAD_DIR))
+    : new S3Store(process.env.S3_BUCKET)
   : new LocalStore(process.env.UPLOAD_DIR ?? "./uploads");
+
+/** Where uploaded files are kept, for the start-up log and /api/health. */
+export const storageWhere = () =>
+  blobStore instanceof MovingStore ? "bucket (moving from the server's folder)" : blobStore instanceof S3Store ? "bucket" : "server folder";
+
+export type CopyProgress = { running: boolean; total: number; copied: number; already: number; failed: number; started: string | null; finished: string | null; error: string | null };
+let progress: CopyProgress = { running: false, total: 0, copied: 0, already: 0, failed: 0, started: null, finished: null, error: null };
+
+/**
+ * Copies every file in the server's folder that isn't in the bucket yet (while moving: UPLOAD_DIR and S3_BUCKET both
+ * set). Runs in the background; call again to see how far it got. Copying twice is harmless.
+ */
+export function copyUploadsToBucket(store: BlobStore = blobStore): CopyProgress {
+  if (!(store instanceof MovingStore)) throw new Error("Set S3_BUCKET (and its keys) while UPLOAD_DIR is still set, then try again.");
+  if (progress.running) return progress;
+  progress = { running: true, total: 0, copied: 0, already: 0, failed: 0, started: new Date().toISOString(), finished: null, error: null };
+  const p = progress;
+  void (async () => {
+    try {
+      const keys = await store.from.keys();
+      p.total = keys.length;
+      for (const key of keys) {
+        try {
+          if (await store.to.has(key)) { p.already++; continue; }
+          await store.to.put(key, await store.from.get(key));
+          p.copied++;
+        } catch {
+          p.failed++;
+        }
+      }
+    } catch (err) {
+      p.error = err instanceof Error ? err.message : String(err);
+    } finally {
+      p.running = false;
+      p.finished = new Date().toISOString();
+    }
+  })();
+  return p;
+}
+export const copyProgress = () => progress;
 
 /**
  * Uploaded documents, encrypted before they leave the app (AES-256-GCM, one
