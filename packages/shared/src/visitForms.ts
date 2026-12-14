@@ -170,7 +170,8 @@ export function signatureStrokes(d: string): { x: number; y: number }[][] {
 export const isSigned = (s: FormSignature | null | undefined): s is FormSignature => !!s && s.d.trim().length > 0;
 
 export const formAnswersSchema = z.object({
-  answers: z.record(key, z.union([z.string().max(10_000), z.array(key).max(FORM_OPTIONS_MAX)])).default({}),
+  /** A list answer holds option ids or photo ids; a photo taken while the phone had no signal is "phone:<its id>" until it arrives. */
+  answers: z.record(key, z.union([z.string().max(10_000), z.array(z.union([key, z.string().regex(/^phone:[\w-]{8,64}$/)])).max(FORM_OPTIONS_MAX)])).default({}),
   signature: signatureSchema.nullable().optional(),
   /** The signatures on signature questions, by question. */
   signatures: z.record(key, signatureSchema.nullable()).default({}),

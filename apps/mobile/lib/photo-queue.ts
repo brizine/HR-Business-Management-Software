@@ -69,6 +69,7 @@ async function upload(p: QueuedPhoto): Promise<PhotoUploadOutcome> {
   const fd = new FormData();
   fd.append("clientId", p.id);
   if (p.label) fd.append("label", p.label);
+  if (p.caption) fd.append("caption", p.caption.slice(0, 300));
   if (p.takenAt) fd.append("takenAt", p.takenAt);
   if (p.spot) {
     fd.append("lat", String(p.spot.lat));
@@ -115,7 +116,7 @@ export function sendWaitingPhotos(): Promise<void> {
  * now and how many are waiting for a signal. If the phone won't keep a copy (no room, say), throws: the caller
  * then sends the photo straight away, the old way.
  */
-export async function addPhotos(visitId: string, uris: string[], o: { label: PhotoLabel | null; spot?: QueuedPhoto["spot"] }): Promise<{ sent: number; waiting: number; refused: string | null }> {
+export async function addPhotos(visitId: string, uris: string[], o: { label: PhotoLabel | null; spot?: QueuedPhoto["spot"]; caption?: string | null }): Promise<{ sent: number; waiting: number; refused: string | null; ids: string[] }> {
   await load();
   const ids: string[] = [];
   const takenAt = new Date().toISOString();
@@ -125,7 +126,7 @@ export async function addPhotos(visitId: string, uris: string[], o: { label: Pho
       const copy = new File(folder(), copyName(id, visitId, o.label));
       await new File(uri).copy(copy);
       ids.push(id);
-      await persist(enqueuePhoto(queue, { id, visitId, file: copy.uri, name: `photo-${Date.now()}-${i + 1}.jpg`, label: o.label, takenAt, spot: o.spot ?? null }));
+      await persist(enqueuePhoto(queue, { id, visitId, file: copy.uri, name: `photo-${Date.now()}-${i + 1}.jpg`, label: o.label, takenAt, spot: o.spot ?? null, caption: o.caption ?? null }));
     }
   } catch (e) {
     // Couldn't keep them all: take this batch back off the list, so the caller's straight-away upload isn't doubled.
@@ -141,7 +142,17 @@ export async function addPhotos(visitId: string, uris: string[], o: { label: Pho
   // A pass that was already running when these were added may have ended before reaching them.
   if (queue.some((p) => ids.includes(p.id) && !p.refused && p.tries === 0)) await sendWaitingPhotos();
   const left = queue.filter((p) => ids.includes(p.id));
-  return { sent: ids.length - left.length, waiting: left.filter((p) => !p.refused).length, refused: left.find((p) => p.refused)?.refused ?? null };
+  return { sent: ids.length - left.length, waiting: left.filter((p) => !p.refused).length, refused: left.find((p) => p.refused)?.refused ?? null, ids };
+}
+
+/** Whether any of these photos (by the phone's ids) is still waiting to go up. A refused one isn't: it won't go by itself. */
+export function photosStillWaiting(ids: string[]) {
+  return queue.some((p) => ids.includes(p.id) && !p.refused);
+}
+
+/** The phone's copy of a photo still waiting (to show it before it's gone up). */
+export function waitingPhotoFile(id: string) {
+  return queue.find((p) => p.id === id)?.file ?? null;
 }
 
 /** Takes a photo off the list for good (one the server refused, or one the tech no longer wants sent). */

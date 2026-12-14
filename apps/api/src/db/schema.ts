@@ -5049,3 +5049,25 @@ export const roleNotificationPreferences = pgTable(
   },
   (t) => [primaryKey({ columns: [t.companyId, t.role, t.key] })],
 );
+
+/**
+ * Stop actions sent from the phone app (Arrived, Completed, Skip, a note for the office), each with the id the phone
+ * gave it. A phone without signal keeps them and sends them later; one whose answer was lost on the way back sends
+ * it again, and the id says it was already done, so nothing happens twice.
+ */
+export const fieldActions = pgTable(
+  "field_actions",
+  {
+    id: id(),
+    companyId: companyId(),
+    clientId: text("client_id").notNull(),
+    employeeId: uuid("employee_id").references(() => employees.id, { onDelete: "set null" }),
+    visitId: uuid("visit_id").references(() => visits.id, { onDelete: "cascade" }),
+    /** "arrive", "complete", "skip", "note" or "form". */
+    kind: text("kind").notNull(),
+    /** When it was tapped on the phone, and when it reached Crewdesk. */
+    tappedAt: timestamp("tapped_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("field_actions_client_idx").on(t.companyId, t.clientId)],
+);

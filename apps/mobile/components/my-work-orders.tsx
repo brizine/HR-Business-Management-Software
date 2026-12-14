@@ -3,9 +3,12 @@ import { router } from "expo-router";
 import { Alert, Linking, Platform, Pressable, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
-import { FIELD_NOTE_SCOPES, FIELD_NOTE_SCOPE_LABELS, PHOTO_LABELS, PHOTO_LABEL_NAMES, formatTodoTime, type FieldNoteScope, type PhotoLabel } from "@crewdesk/shared";
+import { FIELD_NOTE_SCOPES, FIELD_NOTE_SCOPE_LABELS, PHOTO_LABELS, PHOTO_LABEL_NAMES, STOP_ACTION_WORDS, formatTodoTime, stopWithQueue, type FieldNoteScope, type PhotoLabel } from "@crewdesk/shared";
 import { WEB_URL, api } from "@/lib/api";
-import { useApi } from "@/lib/hooks";
+import { useSavedApi } from "@/lib/hooks";
+import { useAuth } from "@/lib/auth";
+import { doStopAction, dropAction, retryAction, sendWaitingActions, useActionQueue } from "@/lib/action-queue";
+import { noSignal, readSaved, writeSaved } from "@/lib/offline-store";
 import { CustomLines, useCustomFieldDefs } from "./custom-values";
 import { ChemicalsStep, type ChemicalOptions } from "./chemicals-step";
 import { VisitFormLines } from "./visit-forms";
@@ -60,7 +63,11 @@ function groupOf(v: { date: string | null; endDate?: string | null; status: stri
 export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: number; compact?: boolean; split?: boolean }) {
   const t = useTheme();
   const fieldDefs = useCustomFieldDefs();
-  const list = useApi<{ today: string; items: any[] }>(`/visits?mine=true&status=active&to=${plusDays(new Date().toISOString().slice(0, 10), 8)}&r=${refreshKey ?? 0}`);
+  const { me } = useAuth();
+  const who = me?.user.id ?? "";
+  // Kept on the phone too: with no signal, the stops as they were last loaded (with what's waiting to send on top).
+  const list = useSavedApi<{ today: string; items: any[] }>(`/visits?mine=true&status=active&to=${plusDays(new Date().toISOString().slice(0, 10), 8)}&r=${refreshKey ?? 0}`, who ? `stops-${who}` : null);
+  const waitingActions = useActionQueue(who);
   const [busy, setBusy] = useState<string | null>(null);
   const [writing, setWriting] = useState<{ id: string; kind: "complete" | "skip"; text: string } | null>(null);
   /** A chemical work order being completed: its chemicals step. */
@@ -75,16 +82,44 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
   /** Completed: chemical work orders get the chemicals step; others just the notes. */
   const startComplete = async (id: string) => {
     setBusy(id);
+    let options: ChemicalOptions | null = null;
     try {
-      const options = await api<ChemicalOptions>(`/visits/${id}/chemicals`);
-      if (options.chemical) { setChem({ id, options }); setWriting(null); } else setWriting({ id, kind: "complete", text: "" });
-    } catch {
-      setWriting({ id, kind: "complete", text: "" });
+      options = await api<ChemicalOptions>(`/visits/${id}/chemicals`);
+      await writeSaved(`chem-${id}`, options);
+    } catch (e) {
+      // No signal: the chemicals step as it was kept when the stops loaded.
+      if (noSignal(e)) options = await readSaved<ChemicalOptions>(`chem-${id}`);
     }
+    if (options?.chemical) { setChem({ id, options }); setWriting(null); } else setWriting({ id, kind: "complete", text: "" });
     setBusy(null);
   };
   const today = list.data?.today ?? "";
-  const items = (list.data?.items ?? []).filter((v) => !v.date || !today || v.date <= plusDays(today, 7));
+  // Each stop with what's waiting on this phone shown on top: Arrived puts it on site, Completed or Skip finishes it.
+  const items = (list.data?.items ?? []).filter((v) => !v.date || !today || v.date <= plusDays(today, 7)).map((v) => stopWithQueue(v, waitingActions)) as any[];
+  // When something goes, the stops are loaded again (a stop sent as Completed leaves the list).
+  const actionsBefore = useRef(0);
+  useEffect(() => {
+    if (waitingActions.length < actionsBefore.current) list.reload().catch(() => {});
+    actionsBefore.current = waitingActions.length;
+  }, [waitingActions.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  // With a signal, each of today's stops' chemicals step and unsubmitted forms are kept on the phone (once a day), so
+  // Completed and the forms still work if the signal goes later.
+  useEffect(() => {
+    const loaded = list.data;
+    if (!loaded || list.savedAt || !today) return;
+    (async () => {
+      for (const v of loaded.items) {
+        if (!v.date || v.date > today || (v.status !== "open" && v.status !== "on_site")) continue;
+        const mark = `kept-${v.id}`;
+        if ((await readSaved<string>(mark)) === today) continue;
+        try {
+          await writeSaved(`chem-${v.id}`, await api<ChemicalOptions>(`/visits/${v.id}/chemicals`));
+          for (const f of v.forms ?? []) if (!f.submitted) await writeSaved(`form-${v.id}-${f.id}`, await api(`/visits/${v.id}/forms/${f.id}`));
+          await writeSaved(mark, today);
+        } catch { return; }
+      }
+    })();
+  }, [list.data, list.savedAt, today]);
   // Photos still on this phone: waiting for a signal, or refused by the server.
   const waitingPhotos = usePhotoQueue();
   const sentSoFar = useRef(0);
@@ -136,11 +171,13 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
   const sendNote = async () => {
     if (!noteFor || !noteFor.text.trim()) return;
     setBusy(noteFor.id);
-    try {
-      await api(`/visits/${noteFor.id}/field-notes`, { method: "POST", body: { body: noteFor.text.trim(), scope: noteFor.scope } });
+    const r = await doStopAction(who, { visitId: noteFor.id, kind: "note", path: `/visits/${noteFor.id}/field-notes`, body: { body: noteFor.text.trim(), scope: noteFor.scope }, label: STOP_ACTION_WORDS.note });
+    if (r.state === "refused") Alert.alert("The note didn't go", r.why);
+    else {
       setNoteFor(null);
-      await list.reload();
-    } catch (e) { Alert.alert("The note didn't go", `${(e as Error).message}\n\nIt's still in the box: try again when you have a signal.`); }
+      if (r.state === "sent") await list.reload().catch(() => {});
+      else Alert.alert("No signal", "The note is saved on this phone and goes to the office by itself when there's a signal.");
+    }
     setBusy(null);
   };
 
@@ -152,16 +189,25 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
     } catch (e) { Alert.alert("Couldn't open the lawn picture", (e as Error).message); }
   };
 
-  const post = async (id: string, path: string, body: object = {}) => {
+  /**
+   * Arrived, Completed or Skip: kept on the phone first, then sent. With no signal it waits there and goes by itself
+   * later, recorded at the time it was tapped.
+   */
+  const post = async (id: string, path: "start" | "complete" | "skip", body: Record<string, unknown> = {}) => {
     setBusy(id);
-    try {
-      const v = await api<{ techNotes?: { id: string; body: string; dates?: string }[] }>(`/visits/${id}/${path}`, { method: "POST", body });
+    const kind = path === "start" ? "arrive" : path;
+    const stop = items.find((x) => x.id === id);
+    const r = await doStopAction<{ techNotes?: { id: string; body: string; dates?: string }[] }>(who, { visitId: id, kind, path: `/visits/${id}/${path}`, body, label: STOP_ACTION_WORDS[kind] });
+    if (r.state === "refused") Alert.alert("Couldn't save that", r.why);
+    else {
       setWriting(null); setChem(null);
-      await list.reload();
-      // Arrived: the notes for this stop pop up; "Got it" is kept so the office knows they were read.
-      if (path === "start" && v.techNotes?.length) showTechNotes(id, v.techNotes);
+      if (r.state === "sent") await list.reload().catch(() => {});
+      // Arrived: the notes for this stop pop up (the ones kept on the phone, with no signal); "Got it" is kept so the
+      // office knows they were read.
+      const notes = r.state === "sent" ? r.reply?.techNotes : stop?.techNotes;
+      if (path === "start" && notes?.length) showTechNotes(id, notes, r.state === "waiting");
+      else if (r.state === "waiting") Alert.alert("No signal", `${STOP_ACTION_WORDS[kind]} is saved on this phone and goes by itself when there's a signal, with the time you tapped it. Keep Crewdesk open, or open it again later.`);
     }
-    catch (e) { Alert.alert("Couldn't save that", (e as Error).message); }
     setBusy(null);
   };
   /** On my way: the customer is told at once; what happened is shown (who was told, or why nobody was). */
@@ -172,13 +218,14 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
       await list.reload();
       Alert.alert("On my way", (r.told ?? []).join("\n\n") || "Marked as on the way.");
     }
-    catch (e) { Alert.alert("Couldn't do that", (e as Error).message); }
+    // It tells the customer now, so it needs a signal (it isn't kept to send later).
+    catch (e) { Alert.alert("Couldn't do that", noSignal(e) ? "On my way needs a signal: it tells the customer straight away." : (e as Error).message); }
     setBusy(null);
   };
-  const showTechNotes = (id: string, notes: { id: string; body: string; dates?: string }[]) => {
+  const showTechNotes = (id: string, notes: { id: string; body: string; dates?: string }[], offline = false) => {
     Alert.alert(
       notes.length === 1 ? "Note for this stop" : "Notes for this stop",
-      notes.map((n) => `${n.body}${n.dates ? ` (${n.dates})` : ""}`).join("\n\n"),
+      notes.map((n) => `${n.body}${n.dates ? ` (${n.dates})` : ""}`).join("\n\n") + (offline ? "\n\n(No signal: Arrived is saved on this phone and goes by itself.)" : ""),
       [{ text: "Got it", onPress: () => { api(`/visits/${id}/tech-notes/seen`, { method: "POST", body: { ids: notes.map((n) => n.id) } }).catch(() => {}); } }],
       { cancelable: false },
     );
@@ -191,6 +238,12 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
     </Pressable>
   );
   const title = compact ? "My stops" : "My work orders";
+  const kept = list.savedAt ? (
+    <View style={{ gap: 4 }}>
+      <Txt style={{ color: t.warn }}>No signal: your stops as they were at {new Date(list.savedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. What you do here is kept on this phone and sent when there&apos;s a signal.</Txt>
+      <Pressable onPress={() => { sendWaitingActions(); list.reload(); }} accessibilityRole="button"><Txt style={{ color: t.primary }}>Try again now</Txt></Pressable>
+    </View>
+  ) : null;
   if (!items.length) return list.data ? <Card title={title}><Txt muted>No work orders this week.</Txt>{sheetLink}</Card> : null;
   // The next stop to do: on site now, else the first of today's (or overdue) still open.
   const next = items.find((v) => v.status === "on_site") ?? items.find((v) => v.status === "open" && v.date && v.date <= today);
@@ -215,6 +268,8 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
               </Row>
               <Txt muted numberOfLines={1}>{[v.route ? `about ${v.route.arrive}` : formatTodoTime(v.startTime, v.endTime), v.title].filter(Boolean).join(" · ")}</Txt>
               {p ? <Txt muted numberOfLines={1}>{p.address}</Txt> : null}
+              {v.waiting?.length ? <Txt style={{ color: t.warn, fontSize: 12 }}>⏳ Waiting to send: {v.waiting.join(", ")}</Txt> : null}
+              {v.refused?.length ? <Txt style={{ color: t.bad, fontSize: 12 }}>Not sent: {v.refused.map((r: { label: string }) => r.label).join(", ")}</Txt> : null}
             </Pressable>
           </View>
         );
@@ -232,6 +287,16 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
                 <Badge value={late ? "overdue" : v.status === "on_site" ? "in_progress" : v.date === today ? "today" : "open"} />
               </Row>
               <Txt muted>{[v.date ? day(v.date) : "Waitlist", formatTodoTime(v.startTime, v.endTime), v.route ? `Stop ${v.route.stop} of ${v.route.of}, about ${v.route.arrive}` : null].filter(Boolean).join(" · ")}</Txt>
+              {v.waiting?.length ? <Txt style={{ color: t.warn, fontWeight: "600" }}>⏳ Waiting to send: {v.waiting.join(", ")}. It goes by itself when there&apos;s a signal.</Txt> : null}
+              {(v.refused ?? []).map((r: { id: string; label: string; why: string }) => (
+                <View key={r.id} style={{ gap: 4, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: t.bad }}>
+                  <Txt style={{ color: t.bad }}>Not sent: {r.label}. {r.why}</Txt>
+                  <Row>
+                    <View style={{ flex: 1 }}><Button title="Try again" kind="secondary" onPress={() => retryAction(r.id)} /></View>
+                    <View style={{ flex: 1 }}><Button title="Remove" kind="secondary" onPress={() => Alert.alert("Remove it?", `${r.label} won't be sent. Tell the office what you did here.`, [{ text: "Keep it", style: "cancel" }, { text: "Remove", style: "destructive", onPress: () => dropAction(r.id) }])} /></View>
+                  </Row>
+                </View>
+              ))}
               <Txt>{v.customer.name}{v.customer.phone ? ` · ${v.customer.phone}` : ""}</Txt>
               {v.customer.prefersCall && v.status === "open" ? <Txt style={{ fontWeight: "600" }}>Prefers a phone call: call ahead</Txt> : null}
               {v.onTheWay && v.status === "open" ? <Txt muted>On the way since {new Date(v.onTheWay.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{v.onTheWay.by ? ` (${v.onTheWay.by})` : ""}</Txt> : null}
@@ -334,6 +399,8 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
                   <View style={{ flex: 1 }}><Button title="Cancel" kind="secondary" onPress={() => setWriting(null)} /></View>
                 </Row>
               </View>
+            ) : v.status === "completed" || v.status === "skipped" ? (
+              <Txt style={{ fontWeight: "600" }}>✓ {v.status === "completed" ? "Completed" : "Skipped"} on this phone.</Txt>
             ) : (
               <>
               {v.canOnMyWay ? <Button title="On my way" kind="secondary" busy={busy === v.id} onPress={() => onMyWay(v.id)} /> : null}
@@ -352,6 +419,7 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
     <View style={{ flexDirection: "row", gap: 16, alignItems: "flex-start" }}>
       <View style={{ width: 360 }}>
         <Card title={title}>
+          {kept}
           {sheetLink}
           {items.map((v, i) => renderStop(v, i, "compact"))}
         </Card>
@@ -365,6 +433,7 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
   );
   return (
     <Card title={title}>
+      {kept}
       {sheetLink}
       {items.map((v, i) => renderStop(v, i, "auto"))}
     </Card>

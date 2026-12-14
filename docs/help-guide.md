@@ -5562,7 +5562,20 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
     themselves when Crewdesk is open with a signal: when you come back to the app, once a minute while it's
     open, or when you tap that line. They don't go up while the app is closed, so open it once you're back in
     range. If the office's server won't take a photo (the work order was deleted, or already has 40), the stop
-    says why, with **Try again** and **Remove**. Arrived, Completed and notes still need a signal. When the office has
+    says why, with **Try again** and **Remove**.
+  - **Work without signal:** **Arrived**, **Completed** (with its notes and the chemicals step), **Skip**, a **Note
+    for the office** and **visit forms** (with their photos) work with no signal too. Each is saved on the phone and
+    the stop changes straight away (Arrived puts it on site, Completed or Skip finishes it), with **⏳ Waiting to send:
+    Arrived, Completed** on it. They go by themselves in the order you tapped them, the same way photos do, and are
+    recorded at the time you tapped them, not when they arrive, so arrival times, the chemical record and the
+    weather are right. A form's photos go first, then the form, then Completed. The day's stops are kept on the phone
+    as well: opening Today with no signal shows them as they were last loaded, with **No signal: your stops as they
+    were at 7:42 AM** and **Try again now**. Each of today's stops keeps its chemicals step and unfinished forms on the
+    phone once a day while there's a signal, so they open without one. Only the person who tapped something sends it:
+    on a truck tablet, the next person's sign-in doesn't send the last person's. If the office finished a stop before
+    yours arrived, the stop says **Not sent: Completed. This work order is already completed**, with **Try again** and
+    **Remove**; tell the office what you did there. **On my way** still needs a signal, because it tells the customer
+    straight away. When the office has
   switched it on, each of today's stops also has **On my way**: tap it as you set off and the customer is told you're
   on the way; a box says who was told (or that they prefer a call, with the number). Completing a chemical
   work order asks what was applied; each product there has a **📄 Label** link when its label is on file.
