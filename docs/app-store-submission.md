@@ -1,9 +1,9 @@
 # App Store submission: ProSpray Management (iOS)
 
 Everything to paste into App Store Connect for the first release. Bundle ID `net.prospray.crewdesk`,
-the version in `apps/mobile/app.json` (1.1.0 at the time of writing), iPhone only. After the first
-release most changes reach phones without another submission: see
-[Phone app updates](phone-app-updates.md).
+the version in `apps/mobile/app.json`. Version 1.1.0 was iPhone only; 1.2.0 adds iPad (see
+[Version 1.2.0](#version-120-iphone-and-ipad) at the end). After the first release most changes reach
+phones without another submission: see [Phone app updates](phone-app-updates.md).
 
 ## App Review Information
 
@@ -106,3 +106,40 @@ search; employees install it from a direct link. After the app record exists in 
 request it at https://developer.apple.com/contact/request/unlisted-app/ (Apple replies by email,
 usually within a few days), then choose "Unlisted" under Pricing and Availability → App
 Distribution Methods.
+
+## Version 1.2.0 (iPhone and iPad)
+
+Build and upload as in [Phone app updates](phone-app-updates.md#iphone-and-ipad-app-store), then in App
+Store Connect add version 1.2.0 with the new build.
+
+**What's New** (paste as-is):
+
+> Now made for iPad as well as iPhone, in portrait or landscape. Today opens first with your stops in
+> route order and a map of the day, and the new Customers tab finds any property with its visit history.
+> Work order photos now record where they were taken while you're clocked in.
+
+**iPad screenshots:** at least one for the 13-inch iPad display: 2064 × 2752 (portrait) or 2752 × 2064
+(landscape); 2048 × 2732 is also accepted. Take them on an iPad, or the iPad simulator, signed in as the demo
+account. Good ones: Today (stops beside the open stop, map above), Customers (list beside a property), and the
+Spray Mix calculator.
+
+**Review notes:** add these paragraphs to the notes above (they replace the Location and Camera ones):
+
+> **Location:** The app asks for location "While Using the App". It records the employee's location when
+> they clock in and out, about every 5 minutes while they are clocked in and the app is open, and with each
+> work order photo taken while clocked in, to verify attendance and work at job sites. Location is never
+> recorded when the employee is off the clock or when the app is closed, and background location is not used.
+> The map on Today shows the employee's own position among the day's stops.
+>
+> **Camera / photos:** used only when the employee chooses to photograph their work on a work order, scan an
+> equipment QR label, or photograph a document, fuel receipt or profile photo.
+>
+> **iPad:** the app runs full screen on iPad in either orientation. Our trucks carry iPads, which the crew
+> leader signs in to at the start of the day; while they're clocked in it locks when left alone and opens
+> with their PIN.
+>
+> **How to test (1.2.0):** sign in with the demo account. Today lists the account's stops (with a map when
+> they have addresses); Customers searches properties (try a street name).
+
+**App Privacy:** "Location → Precise location" stays as answered (App functionality); it now also covers
+where work order photos were taken.

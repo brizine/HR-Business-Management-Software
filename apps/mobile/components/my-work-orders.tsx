@@ -14,6 +14,7 @@ import { addPhotos, dropPhoto, retryPhoto, sendWaitingPhotos, usePhotoQueue } fr
 import { photoSpot } from "@/lib/photo-spot";
 import { photoQueueCounts } from "@crewdesk/shared";
 import { Badge, Button, Card, Divider, Input, Row, Txt, useTheme } from "./ui";
+import { StopMap, mapAvailable, type MapStop } from "./stop-map";
 
 const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -71,6 +72,8 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
   const [photoFor, setPhotoFor] = useState<{ id: string; label: PhotoLabel | null } | null>(null);
   /** The stop shown in full (compact list): the next one to do until another is tapped. */
   const [openId, setOpenId] = useState<string | null>(null);
+  /** On a phone the map of today's stops is folded away until asked for; a tablet always shows it. */
+  const [mapOpen, setMapOpen] = useState(false);
 
   /** Completed: chemical work orders get the chemicals step; others just the notes. */
   const startComplete = async (id: string) => {
@@ -195,6 +198,16 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
   // The next stop to do: on site now, else the first of today's (or overdue) still open.
   const next = items.find((v) => v.status === "on_site") ?? items.find((v) => v.status === "open" && v.date && v.date <= today);
   const shown = openId ?? next?.id ?? null;
+  // Today's stops (and overdue ones) that have a pin, numbered in route order, for the map.
+  const mapStops: MapStop[] = items
+    .filter((v) => v.date && today && v.date <= today && v.property?.lat != null && v.property?.lng != null)
+    .map((v, i) => ({ id: v.id, n: v.route?.stop ?? i + 1, lat: v.property.lat, lng: v.property.lng, title: v.customer?.name ?? v.title, address: v.property.address, done: v.status === "completed" }));
+  const showMap = compact && mapAvailable && mapStops.length > 0;
+  const mapToggle = showMap && !split ? (
+    <Pressable onPress={() => setMapOpen(!mapOpen)} accessibilityRole="button" style={{ paddingVertical: 6 }}>
+      <Txt style={{ color: t.primary, fontWeight: "600" }}>{mapOpen ? "Hide the map" : `🗺  Map of today's ${mapStops.length} stop${mapStops.length === 1 ? "" : "s"}`}</Txt>
+    </Pressable>
+  ) : null;
   // One stop: a short card, or everything with its buttons ("auto": the open one in full, the rest short).
   const renderStop = (v: any, i: number, mode: "auto" | "compact" | "full") => {
         const late = v.status === "open" && v.date && today && (v.endDate ?? v.date) < today;
@@ -350,7 +363,8 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
   // Wide screens (tablets): the short cards on the left, the open stop in full beside them.
   if (split && compact) return (
     <View style={{ flexDirection: "row", gap: 16, alignItems: "flex-start" }}>
-      <View style={{ width: 360 }}>
+      <View style={{ width: 360, gap: 12 }}>
+        {showMap ? <StopMap stops={mapStops} selected={shown} onOpen={setOpenId} height={260} /> : null}
         <Card title={title}>
           {sheetLink}
           {items.map((v, i) => renderStop(v, i, "compact"))}
@@ -366,6 +380,8 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
   return (
     <Card title={title}>
       {sheetLink}
+      {mapToggle}
+      {mapToggle && mapOpen ? <StopMap stops={mapStops} selected={shown} onOpen={(id) => { setOpenId(id); setMapOpen(false); }} /> : null}
       {items.map((v, i) => renderStop(v, i, "auto"))}
     </Card>
   );

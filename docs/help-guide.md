@@ -5473,6 +5473,10 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   everything on it; the others are short cards with the customer, about when, the work and the address. Tap one
   to open it; **▾ Close** folds it again. Everyone on a crew (its leader and members, set on the Crews page) also
   sees every stop on that crew, even ones they're not on, and can work them.
+- **Map** (version 1.2.0 on): today's stops as numbered pins in route order, with where you are. On a phone tap
+  **Map of today's stops** to show it; on a tablet it's above the stop list. Tap a pin, then its label, to open
+  that stop. iPhones and iPads use Apple Maps; Android shows the map once the company's Google Maps key is in
+  the app (until then, each address still opens directions).
 - **Clock status** (top bar, on every tab): **Clocked in** with your hours today (green), **On lunch** or **On
   break** with how long (amber, red once past the usual length), or **Clocked out**. Tap it for the **Time
   Clock**: **Clock in**; **Lunch**, **Break** or **Clock out**; **End break**; **Back from lunch** or **Done for
@@ -5480,9 +5484,9 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   your hours this week and this pay period, with lunches and breaks marked.
 - **On a tablet** (any screen at least 768 points wide): the tabs become a rail down the left side, and screens sit
   in a centred column. On a landscape tablet, **Today** shows the stop list on the left and the open stop beside it;
-  tap a stop to open it there. Android tablets get this now, standing upright. iPads show the app in an iPhone-sized
-  window, and turning either sideways stays off, until the next App Store and Google Play version (1.2.0) turns on
-  tablets and rotation.
+  tap a stop to open it there. From version 1.2.0 (App Store and Google Play) the app fills an iPad's screen and
+  turns with the device, phones and tablets alike; on 1.1.0, iPads show an iPhone-sized window and the app stays
+  upright.
 - **Truck tablets:** nothing to set up. Any tablet with the Crewdesk app (an iPad or an Android tablet) works as a
   truck's tablet. Whoever runs the truck (the crew leader when a crew rides together) signs in on it the usual way
   (email, password and, if their role uses it, the two-factor code) and clocks in. **Today** shows their stops and

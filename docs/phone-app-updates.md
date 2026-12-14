@@ -80,49 +80,93 @@ After a version is raised:
 2. Phones still on the old version keep working with the screens they have, but **get no more
    updates** until they install the new build. Ask the crew to update from the store.
 
-## Waiting for the next store version
+## Version 1.2.0: the store version (branch `store-1.2.0`)
 
-These are built and tested but do nothing on phones yet, because each needs a line in
-`apps/mobile/app.json` that only a store build can change. They are held back on purpose: raising the
-version stops ordinary updates reaching the phones still on 1.1.0, so it is done once, when all the app
-work that needs a store build is ready.
+Everything that needs a store build is gathered on the `store-1.2.0` branch, so it goes to the stores once.
+It stays off `main` until 1.2.0 is out: `main` keeps sending updates to the phones on 1.1.0 meanwhile.
 
-**1. Photos record where they were taken.** From version 1.2.0 on, a work order photo taken with the
-camera while the tech is clocked in carries the phone's position, and the office sees how far that is from
-the property's pin. On 1.1.0 nothing is sent: its location message says location is for attendance. The
-app decides by its own installed version (`PHOTO_LOCATION_FROM_VERSION` in
-`packages/shared/src/photoQueue.ts`), so no code changes when the store version comes out.
+**What's in it** (all in `apps/mobile/app.json` and two new native libraries):
 
-When it is time to cut the store version, make these three changes in `apps/mobile/app.json` together:
+1. **iPad and rotation.** `supportsTablet: true` and `orientation: default`: on an iPad the app fills the
+   screen (no more iPhone-sized window) and turns with the device, on iPads and Android tablets. The
+   tablet layouts (side rail, two panes) already ship in the screens.
+2. **A map on Today** (`react-native-maps`): today's stops as numbered pins, with where you are. On a phone
+   it's folded away under **Map of today's stops**; on a tablet it sits above the stop list. iPhones and iPads
+   draw it with Apple Maps (no key). Android shows no map until a Google Maps key is added (below).
+3. **Photo location.** A work order photo taken with the camera while clocked in carries the phone's position,
+   and the office sees how far that is from the property's pin. The app decides by its installed version
+   (`PHOTO_LOCATION_FROM_VERSION` in `packages/shared/src/photoQueue.ts`), so nothing else changes. The location
+   and camera wording in the permission prompts now says so:
 
-- `"version"`: `"1.1.0"` → `"1.2.0"`.
-- The `expo-location` plugin's `locationWhenInUsePermission` becomes:
+   > ProSpray records your location when you clock in and out, and every few minutes while you are clocked
+   > in with the app open, to verify job-site attendance, and saves where each work order photo was taken
+   > while you are clocked in. It is not recorded when you are off the clock.
 
-  > ProSpray records your location when you clock in and out, and every few minutes while you are clocked
-  > in with the app open, to verify job-site attendance, and saves where each work order photo was taken
-  > while you are clocked in. It is not recorded when you are off the clock.
+   > ProSpray uses the camera to photograph your work on a work order, to scan QR labels on vehicles and
+   > equipment, and to photograph documents, fuel receipts and your profile photo.
 
-- The `cameraPermission` (in both the `expo-camera` and `expo-image-picker` plugins) becomes:
+4. **Stripe's card-entry package** (`@stripe/stripe-react-native`), for typing a new card in stage 4 of the
+   app plan. It does nothing until that screen is added (over the air, after 1.2.0).
 
-  > ProSpray uses the camera to photograph your work on a work order, to scan QR labels on vehicles and
-  > equipment, and to photograph documents, fuel receipts and your profile photo.
+`apps/mobile/native-parts.json` records these for 1.2.0, so `pnpm typecheck` passes on the branch.
 
-  and the `photosPermission` becomes:
+### iPhone and iPad (App Store)
 
-  > ProSpray lets you choose a photo to upload, such as a photo of your work, a document, a fuel receipt or
-  > your profile photo.
-
-  (The camera wording never mentioned work order photos, though the app has always taken them.)
-
-Then:
+On a computer signed in to Expo (`eas login`), with the repository cloned:
 
 ```bash
-node scripts/app-native.mjs --record
+git fetch origin && git switch store-1.2.0 && git pull
 ```
 
-and build and submit as in "Switching it on" above. Tell the crew that work order photos now save where
-they were taken while they are clocked in; the app's own "Location is required" screen says so too from
-1.2.0 on. If the store listings have a privacy section, add photo location there as well.
+```bash
+pnpm install
+```
+
+```bash
+cd apps/mobile
+```
+
+```bash
+eas build --platform ios --profile production --auto-submit
+```
+
+The build takes about 20–40 minutes on Expo's servers and then goes to App Store Connect (TestFlight) on its
+own. Then, in App Store Connect:
+
+1. Add version **1.2.0**, choose the new build, and paste **What's New** from
+   [App Store submission](app-store-submission.md#version-120-iphone-and-ipad).
+2. Add at least one **13-inch iPad** screenshot (2064 × 2752 portrait or 2752 × 2064 landscape; 2048 × 2732
+   also works). Apple asks for it now that the app runs on iPads.
+3. Update the review notes (the same page has the new paragraph) and **Submit for Review**.
+4. Once it's approved and released, say so here: `store-1.2.0` is merged into `main`, and from then on
+   updates go to 1.2.0. Ask the crew to update from the App Store; until they do, their app keeps working
+   but gets no more updates.
+
+### Android (Google Play, first release)
+
+1. **Play Console:** create the app (name ProSpray, package `net.prospray.crewdesk`) if it isn't there yet,
+   and fill in the store listing, content rating, data safety (same answers as Apple's App Privacy) and the
+   privacy policy link.
+2. **Personal or organization account:** a personal developer account made after 13 Nov 2023 has to run a
+   closed test with at least 12 testers opted in for 14 days in a row before the app can go to production.
+   An organization account doesn't.
+3. **Build:** from `apps/mobile` on the same branch:
+
+   ```bash
+   eas build --platform android --profile production
+   ```
+
+4. **Upload:** `eas submit --platform android --profile production` puts it on the internal testing track as
+   a draft (see `eas.json`). It needs a Google service account key added to Expo first (Expo walks through it
+   when you run the command). If Play refuses the first one, upload the `.aab` by hand in Play Console →
+   Testing → Internal testing, and use `eas submit` after that.
+5. **Push notifications on Android** need Firebase's FCM V1 service account key in Expo (expo.dev → the
+   project → Credentials → Android). `google-services.json` is already in the app.
+6. **The map on Android** needs a Google Maps key (a Google Cloud project with billing on; map use in apps is
+   listed as unlimited and free). Restrict it to Android apps with package `net.prospray.crewdesk` and the
+   signing key's SHA-1 (expo.dev → Credentials shows it), and add it to `app.json` under
+   `android.config.googleMaps.apiKey` before the Android build. Without it, Android shows Today without the
+   map and each address still opens directions.
 
 **Not in this list:** sending photos while the app is closed. Photos taken with no signal wait on the
 phone and go up when the app is next open with a signal, which needs nothing new. Sending them with the
