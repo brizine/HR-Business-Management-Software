@@ -5,11 +5,13 @@ import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import { formatPhone, textInitials } from "@crewdesk/shared";
 import { useApi } from "@/lib/hooks";
-import { ErrorText, Row, Screen, Txt, useTheme } from "@/components/ui";
+import { Card, ErrorText, Panes, Row, Screen, Txt, useSplit, useTheme } from "@/components/ui";
+import { TextConversation } from "@/components/text-conversation";
 
 /**
  * Text messages (Marketing → Text on the web): every conversation on the company's number,
- * newest first. For Customers & billing managers and the people picked to answer texts.
+ * newest first. For Customers & billing managers and the people picked to answer texts. On a tablet held sideways the
+ * list stays on the left and the open conversation is beside it.
  */
 
 type Thread = { id: string; phone: string; kind: "customer" | "employee" | "unknown"; name: string | null; status: "open" | "done"; unread: number; assignedName?: string | null; last: { body: string; direction: "in" | "out"; at: string } };
@@ -19,6 +21,8 @@ const shortWhen = (iso: string) => { const d = new Date(iso); return d.toDateStr
 
 export default function Texts() {
   const t = useTheme();
+  const split = useSplit();
+  const [openId, setOpenId] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "unread" | "mine">("all");
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
@@ -30,8 +34,9 @@ export default function Texts() {
     return () => sub.remove();
   }, [list.reload]); // eslint-disable-line react-hooks/exhaustive-deps
   const d = list.data;
-  return (
-    <Screen refreshing={list.loading} onRefresh={list.reload}>
+  const open = (id: string) => (split ? setOpenId(id) : router.push(`/texts/${id}` as never));
+  const listed = (
+    <>
       <Row style={{ gap: 6, justifyContent: "flex-start" }}>
         {(["all", "unread", "mine"] as const).map((k) => (
           <Pressable key={k} onPress={() => setFilter(k)} accessibilityRole="tab" accessibilityState={{ selected: filter === k }}
@@ -45,8 +50,8 @@ export default function Texts() {
         style={{ borderWidth: 1, borderColor: t.border, borderRadius: 10, backgroundColor: t.surface, color: t.text, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 }} />
       <ErrorText error={list.error} />
       {(d?.threads ?? []).map((th) => (
-        <Pressable key={th.id} onPress={() => router.push(`/texts/${th.id}` as never)} accessibilityRole="button" accessibilityLabel={`${th.name ?? formatPhone(th.phone)}${th.unread ? `, ${th.unread} unread` : ""}`}
-          style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: t.surface, borderWidth: 1, borderColor: th.unread ? t.primary : t.border, borderRadius: 12, padding: 12, opacity: pressed ? 0.7 : 1 })}>
+        <Pressable key={th.id} onPress={() => open(th.id)} accessibilityRole="button" accessibilityState={{ selected: split && openId === th.id }} accessibilityLabel={`${th.name ?? formatPhone(th.phone)}${th.unread ? `, ${th.unread} unread` : ""}`}
+          style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: split && openId === th.id ? `${t.primary}1f` : t.surface, borderWidth: split && openId === th.id ? 2 : 1, borderColor: th.unread || (split && openId === th.id) ? t.primary : t.border, borderRadius: 12, padding: 12, opacity: pressed ? 0.7 : 1 })}>
           <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: t.bg, alignItems: "center", justifyContent: "center" }}>
             <Txt style={{ fontWeight: "700" }}>{textInitials(th.name)}</Txt>
           </View>
@@ -66,6 +71,14 @@ export default function Texts() {
         </Pressable>
       ))}
       {d && !d.threads.length ? <Txt muted>{search ? "No conversations match." : filter === "unread" ? "Nothing unread." : filter === "mine" ? "No conversations are yours right now." : "No texts yet."}</Txt> : null}
-    </Screen>
+    </>
   );
+  if (split) {
+    return (
+      <Panes refreshing={list.loading} onRefresh={list.reload} rightScrolls={false} left={listed}
+        right={openId ? <TextConversation key={openId} id={openId} embedded onLeave={() => setOpenId(null)} onChanged={() => { void list.reload(); }} />
+          : <Screen full><Card><Txt muted>Pick a conversation on the left to open it here.</Txt></Card></Screen>} />
+    );
+  }
+  return <Screen refreshing={list.loading} onRefresh={list.reload}>{listed}</Screen>;
 }

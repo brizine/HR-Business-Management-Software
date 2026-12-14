@@ -7,7 +7,7 @@ import {
 } from "@crewdesk/shared";
 import { store } from "@/lib/store";
 import { useApi } from "@/lib/hooks";
-import { Button, Card, Divider, ErrorText, Input, Row, Screen, Txt, useTheme } from "@/components/ui";
+import { Button, Card, Divider, ErrorText, Input, Panes, Row, Screen, Txt, useSplit, useTheme } from "@/components/ui";
 import { Chips } from "@/components/chips";
 
 interface Product { id: string; name: string; unit: string; applied: "spray" | "dry"; tank?: boolean; labelId: string | null; labelMaxPer1000: number | null; labelMaxEntered: EnteredRate | null; rates: SavedTankRate[] }
@@ -33,10 +33,12 @@ const draftOf = (r: TankRate, unit: string): Draft =>
  * and the gallons in the tank, and it shows the ground the tank covers and how much of each product goes in. Each
  * product's rate can be picked for this tank: the mix's, any rate saved on the product, or one typed per acre or per
  * 1,000 sq ft (labels often give a range). Nothing is saved. The original calculator (its own sheets and per-acre
- * rates) is a button for the owner and the people ticked on the Permissions page.
+ * rates) is a button for the owner and the people ticked on the Permissions page. On a tablet held sideways the choices
+ * sit on the left and what goes in the tank on the right, so the amounts stay in view while picking.
  */
 export default function SprayMix() {
   const t = useTheme();
+  const split = useSplit();
   const { data, loading, reload, error } = useApi<Data>("/tank-calculator");
   const [pick, setPick] = useState("");
   const [methodId, setMethodId] = useState("");
@@ -102,8 +104,8 @@ export default function SprayMix() {
   const setDraft = (key: string, d: Draft) => setTyped((x) => ({ ...x, [key]: d }));
   const maxText = (p: Product | null) => (p?.labelMaxPer1000 != null ? describeRate({ amountPer1000: p.labelMaxPer1000, entered: p.labelMaxEntered }, p.unit) : "");
 
-  return (
-    <Screen refreshing={loading} onRefresh={reload}>
+  const choices = (
+    <>
       {labels}
       <Txt muted style={{ fontSize: 13 }}>What you&apos;re mixing: a saved tank mix brings in its products, rates and spray method, or pick products yourself.</Txt>
       <Chips label="What you're mixing" value={pick} onChange={(v) => setPick(v)}
@@ -135,6 +137,9 @@ export default function SprayMix() {
           })}
         </Card>
       )}
+    </>
+  );
+  const inTank = (
       <Card title={covers != null ? `In ${formatEntered(gallons)} gal` : "In the tank"}>
         {mix?.notes ? <Txt muted>{mix.notes}</Txt> : null}
         {!rows.length ? <Txt muted>{mix ? "This mix has no active products." : "Tick the products you're mixing."}</Txt> : null}
@@ -177,7 +182,14 @@ export default function SprayMix() {
           </>
         ) : null}
       </Card>
-      <Txt muted style={{ fontSize: 12 }}>Saved rates come from Chemical Tracking, the same ones you record with; the office changes them there. A rate picked or typed here is for this tank only.</Txt>
+  );
+  const footnote = <Txt muted style={{ fontSize: 12 }}>Saved rates come from Chemical Tracking, the same ones you record with; the office changes them there. A rate picked or typed here is for this tank only.</Txt>;
+  if (split) return <Panes leftWidth={420} refreshing={loading} onRefresh={reload} left={<>{choices}{footnote}{original}</>} right={inTank} />;
+  return (
+    <Screen refreshing={loading} onRefresh={reload}>
+      {choices}
+      {inTank}
+      {footnote}
       {original}
     </Screen>
   );

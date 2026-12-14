@@ -5513,8 +5513,18 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   the day**. Lunch is unpaid (it clocks you out and back in); breaks are paid (you stay on the clock). Below are
   your hours this week and this pay period, with lunches and breaks marked.
 - **On a tablet** (any screen at least 768 points wide): the tabs become a rail down the left side, and screens sit
-  in a centred column. On a landscape tablet, **Today** shows the stop list on the left and the open stop beside it;
-  tap a stop to open it there. Android tablets get this now, standing upright. iPads show the app in an iPhone-sized
+  in a centred column. On a landscape tablet (900 points or wider) screens with a list sit in two panes, the list on
+  the left and what's open beside it, each scrolling on its own:
+  - **Today**: the stop list, and the open stop beside it; tap a stop to open it there.
+  - **Customers**: the search and its results, and the property beside them.
+  - **Spray Mix**: the choices (the mix or products, how it's sprayed, the gallons), and **In the tank** beside them,
+    so the amounts stay in view while you pick.
+  - **Schedule**: opens on the **Week** (List and Month are still there), with the picked day's shifts beside it.
+  - **Fleet**: the vehicles and equipment, and the one you tap beside them, with its pre-trip inspection (**Cancel**
+    goes back to the vehicle), fuel, meter reading and issue report there too.
+  - **Text Messages** and **Emails**: the conversations, and the open one beside them.
+
+  Held upright, or on a phone, each opens on its own screen as before. Android tablets get this now, standing upright. iPads show the app in an iPhone-sized
   window, and turning either sideways stays off, until the next App Store and Google Play version (1.2.0) turns on
   tablets and rotation.
 - **Truck tablets:** nothing to set up. Any tablet with the Crewdesk app (an iPad or an Android tablet) works as a
@@ -5628,7 +5638,7 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   from the phone; **Mark unread** and **Mark done** are at the top. A notification for an incoming text opens its
   conversation. Pictures customers send show in the conversation, the 📷 button texts one back (take a photo or
   choose one), **Make it mine** takes the conversation so only you are told about its texts, and **Mine** in the
-  list shows yours.
+  list shows yours. On a landscape tablet the conversation opens beside the list (**Mark unread** closes it).
 - **Emails** (the ✉️ beside the 💬, for Customers & billing managers once receiving emails is set up): the Emails
   inbox from the website, a conversation per customer, newest first, with **All**, **Unread** and **Needs a
   customer** (with how many) and a search. Tap one to read it (that marks it read); a long email shows its start
@@ -5636,7 +5646,7 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   website. For emails from an address Crewdesk doesn't know, the conversation says **No customer is picked for these
   emails yet**: type a name or email in the box, tap the customer, and **File them**. They go on that customer's
   timeline, and later emails from the address go to them too. Attachments, the Trash and new emails are on the
-  website.
+  website. On a landscape tablet the conversation opens beside the list.
 - **Office** (a tab for Customers & billing managers; nobody else sees it): the day by crew, as on the dispatch
   board. The arrows go to the day before or after, with **Back to today**; the top line counts the day's stops, done,
   on site, not finished, to go and skipped. Each crew (or, for stops with no crew, the person they're given to) has
@@ -5647,7 +5657,16 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   one person; it comes off its route) and **Back to the waiting list** (it asks first). None of these tells the
   customer. A finished stop stays on its day. **Route in Maps** opens the stops still to do as directions in Google
   Maps (up to ten). **Open the dispatch map on the website** opens the board's map in the phone's browser (sign in
-  there once); routing is done there. At the top:
+  there once).
+  - **↕ Change the order** (under a crew's stops, when it has two or more): each stop gets **↑** and **↓**; move them
+    and tap **Save this order**, and that is the crew's route for the day, the same as dragging them on the dispatch
+    board (the planned arrival times follow it). **Shortest drive** asks first, then orders the stops that haven't
+    started to keep the drive shortest, as **Optimize** does on the board (locked stops keep their place). **Cancel**
+    leaves the order as it was. Nobody is told; the crew sees the new order on **Today**. Only a crew's day has a
+    route, so stops given to one person, or to nobody yet, are listed by time; give them to a crew first to order
+    them. Start and end points, time windows and curbside arrival are set on the board.
+
+  At the top:
   - **Waiting list**: what's waiting to be scheduled with its service, time, price, address and map code, how long
     it's waited and when it's due (overdue ones outlined in red), with a search. **Include ones not released yet**
     adds those whose earliest date is still ahead (marked "released Dec 15"). Tap work orders to tick them, then in
