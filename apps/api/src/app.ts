@@ -175,6 +175,8 @@ async function apiRoutes(app: FastifyInstance) {
   // `build` says which code this server is running (see lib/source-stamp.ts).
   // `load`: processor time since the server started, and what used the most (no customer data; see lib/cpuMeter.ts).
   app.get("/health", async () => ({ ok: true, build: liveStamp(), load: cpuReport() }));
+  // The keep-alive's request (main.ts): as little work as a request can be.
+  app.get("/ping", async () => "ok");
 
   await app.register(authRoutes, { prefix: "/auth" });
   await app.register(employeeRoutes, { prefix: "/employees" });

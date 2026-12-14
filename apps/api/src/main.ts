@@ -73,6 +73,14 @@ await app.register(async (site: FastifyInstance) => {
   } });
 });
 
+/** Where the keep-alive asks (the app's own address online), or nothing off a live https address. */
+function keepAliveUrl(): string | null {
+  if (process.env.KEEP_ALIVE === "off") return null;
+  if (process.env.KEEP_ALIVE_URL) return process.env.KEEP_ALIVE_URL;
+  const web = process.env.WEB_URL ?? "";
+  return web.startsWith("https://") ? `${web.replace(/\/$/, "")}/api/ping` : null;
+}
+
 /** The kind of website request, for the processor-time list on /api/health. */
 function webKind(url: string, headers: Record<string, unknown>) {
   if (url.startsWith("/_next/static/")) return "web: script and style files";
@@ -100,6 +108,13 @@ console.log(process.env.S3_BUCKET ? `Uploaded documents are stored in the "${pro
 console.log(`\n✔ Crewdesk is running on ${socketPath ? `socket ${socketPath}` : `port ${port}`}.${process.env.CODESPACES ? " Open the Ports tab and click the globe next to port " + port + "." : ""}\n`);
 
 const timer = process.env.DISABLE_SCHEDULER === "true" ? null : startScheduler();
+// SiteGround stops a Node app that has had no request for about half a minute and starts it again on the next one.
+// Each start costs the hosting plan a few dozen CPU seconds (npm, Node, the website, the database check), so an
+// office screen checking in once a minute meant about 60 starts an hour. A small request to itself every 15 seconds
+// keeps it running, as Crewdesk expects to be (its timers run the reminders and checks). KEEP_ALIVE=off stops it;
+// KEEP_ALIVE_URL points it somewhere else.
+const keepAlive = keepAliveUrl();
+if (keepAlive) setInterval(() => { fetch(keepAlive, { headers: { "user-agent": "crewdesk-keep-alive" }, signal: AbortSignal.timeout(10_000) }).catch(() => {}); }, 15_000).unref();
 // The deploy built the preview with the site's own copy of the facts; build it again with this company's.
 void sitePreview.rebuild();
 

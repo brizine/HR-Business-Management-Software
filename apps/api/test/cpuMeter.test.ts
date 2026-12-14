@@ -116,3 +116,11 @@ describe("the live server's runs", () => {
     expect(runs[1].upSeconds).toBe(240);
   });
 });
+
+describe("keep-alive", () => {
+  it("answers the keep-alive's ping with next to no work", async () => {
+    const res = await app.inject({ method: "GET", url: "/ping" });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toBe("ok");
+  });
+});
