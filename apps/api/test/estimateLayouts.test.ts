@@ -295,6 +295,43 @@ describe("estimate layouts", () => {
     for (const id of [typed.body.id, blank.body.id]) await call("DELETE", `/estimate-layouts/${id}`, "office");
   });
 
+  it("the pages after an answer (thank you, message sent, declined, the card page) take the layout's words: boxes cleaned and filled in, never on the PDF", async () => {
+    const made = await call("POST", "/estimate-layouts", "office", { name: "After pages", design: design({ blocks: [
+      newEstimateBlock("est_header"), newEstimateBlock("est_program"), newEstimateBlock("est_totals"),
+      newEstimateBlock("est_accept", {
+        thanksHeading: "All Set, {{CUSTOMER_FIRST_NAME}}!", changesPageHeading: "<b>Message received</b>",
+        thanksBox: "<p>We'll call <strong>{{CUSTOMER_FIRST_NAME}}</strong> at {{COMPANY_PHONE}} to schedule.</p><ul><li>First visit in spring</li></ul><script>alert(1)</script>",
+        changesBox: "<p>Got it. We'll reply within a day.</p><img src=x onerror=\"alert(1)\">",
+        declinedBox: "<p>Sorry to see you go.</p>",
+        cardBox: "<p>Put a card on file for <em>{{COMPANY_NAME}}</em>.</p>",
+      }),
+    ] }) });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    // Kept as typed (cleaned) on the saved layout.
+    const saved = (await call("GET", `/estimate-layouts/${made.body.id}`, "office")).body;
+    const keptP = saved.design.rows.flatMap((r: any) => r.columns.flatMap((c: any) => c.blocks)).find((b: any) => b.type === "est_accept").p;
+    expect(keptP.thanksBox).not.toContain("script");
+    const cur = (await call("GET", `/estimates/${ID.est}`, "office")).body;
+    const put = (layoutId: string) => call("PUT", `/estimates/${ID.est}`, "office", { customerId: ID.amy, propertyId: ID.amyProp, title: cur.title, customerNotes: cur.customerNotes ?? null, terms: cur.terms ?? null, lines: cur.lines, layoutId, textLayoutId: cur.textLayoutId });
+    expect((await put(made.body.id)).status).toBe(200);
+    const token = await tokenOf(ID.est);
+    const p = (await call("GET", `/public/estimates/${token}`, null)).body.design.rows.flatMap((r: any) => r.columns.flatMap((c: any) => c.blocks)).find((b: any) => b.type === "est_accept").p;
+    // The headings are plain words; the boxes keep bold, lists and emphasis, filled in for Amy.
+    expect(p.thanksHeading).toBe("All Set, Amy!");
+    expect(p.changesPageHeading).toBe("Message received");
+    expect(p.thanksBox).toContain("<strong>Amy</strong> at (405) 555-0100 to schedule.");
+    expect(p.thanksBox).toContain("<li>First visit in spring</li>");
+    expect(p.thanksBox).not.toContain("script");
+    expect(p.changesBox).toBe("<p>Got it. We'll reply within a day.</p>");
+    expect(p.declinedBox).toBe("<p>Sorry to see you go.</p>");
+    expect(p.cardBox).toBe("<p>Put a card on file for <em>Layout Co</em>.</p>");
+    // The pages are the page's alone: none of it on the PDF.
+    const words = pdfText((await call("GET", `/public/estimates/${token}/pdf`, null)).raw);
+    for (const w of ["All Set", "We'll call", "Got it.", "Sorry to see you go", "Put a card on file"]) expect(words, w).not.toContain(w);
+    expect((await put(cur.layoutId)).status).toBe(200);
+    await call("DELETE", `/estimate-layouts/${made.body.id}`, "office");
+  });
+
   it("templates and prepay offers carry layouts to the estimates they make; a deleted layout falls back to the default", async () => {
     const tpl = await call("POST", "/estimate-templates", "office", { name: "With looks", lines: [{ description: "Aeration", unitPriceCents: 9000, optional: false }], layoutId: ID.email, textLayoutId: ID.phone });
     expect(tpl.status, JSON.stringify(tpl.body)).toBe(200);

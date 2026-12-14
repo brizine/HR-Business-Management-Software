@@ -14,6 +14,8 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
   const [data, setData] = useState<EstimateData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [via, setVia] = useState<"email" | "text">("email");
+  // On the pages after an answer (thank you, the card page…) the design isn't drawn, so the top bar shows the logo.
+  const [onPage, setOnPage] = useState(false);
   useEffect(() => {
     const url = new URL(window.location.href);
     const v = url.searchParams.get("v") === "t" ? "text" : "email";
@@ -32,9 +34,9 @@ export default function EstimatePage({ params }: { params: Promise<{ token: stri
   if (error) return <PortalFrame company={null}><div className="pt-card"><h1 className="pt-h1">Estimate Not Found</h1><p className="pt-note bad">{error}</p></div></PortalFrame>;
   if (!data) return <PortalFrame company={null}><p className="pt-muted">Loading…</p></PortalFrame>;
   return (
-    <PortalFrame company={data.company} hideLogo={docShowsLogo(data)} right={<a className="pt-link" href={`${API_URL}/public/estimates/${token}/pdf`} target="_blank" rel="noopener noreferrer">PDF</a>}>
-      {data.instant && <InstantNote token={token} data={data} onData={setData} via={via} />}
-      <EstimateDoc token={token} data={data} onData={setData} via={via} />
+    <PortalFrame company={data.company} hideLogo={docShowsLogo(data) && !onPage} right={<a className="pt-link" href={`${API_URL}/public/estimates/${token}/pdf`} target="_blank" rel="noopener noreferrer">PDF</a>}>
+      {data.instant && !onPage && <InstantNote token={token} data={data} onData={setData} via={via} />}
+      <EstimateDoc token={token} data={data} onData={setData} via={via} onPage={setOnPage} />
     </PortalFrame>
   );
 }
