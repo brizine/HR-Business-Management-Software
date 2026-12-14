@@ -14,6 +14,7 @@ import { CustomerPicker } from "@/components/customers";
 import { ServiceOptions, dollars, toCents, useBillingSettings, type ServiceType } from "@/components/invoices";
 import { LineAreaPicker, TreatedAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, wholeLawn, type AreaDraft } from "@/components/line-area";
 import { BoxTools } from "@/components/box-tools";
+import { currentProperties } from "@/lib/properties";
 
 /** Draft, Pending, Accepted, Declined, Changes requested (and Expired), colored. */
 export function EstimateStatus({ status, expired }: { status: string; expired?: boolean }) {
@@ -136,7 +137,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
   const services = useApi<ServiceType[]>("/service-types");
   const pkgs = useApi<{ id: string; name: string; active: boolean; rounds: any[] }[]>("/packages");
   const detail = useApi<any>(customer ? `/customers/${customer.id}` : null);
-  const properties: any[] = (detail.data?.properties ?? []).filter((p: any) => !p.endDate);
+  const properties: any[] = currentProperties(detail.data?.properties);
   const property = properties.find((p) => p.id === propertyId);
   useEffect(() => {
     if (!detail.data) return;
@@ -351,17 +352,6 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
   return (
     <form className="card stack est-form" data-lkey="new-estimate" onSubmit={submit}>
       <h2 style={{ margin: 0, fontSize: 18 }}>{estimate ? `Edit Estimate ${estimate.number}` : "New Estimate"}</h2>
-      {!estimate && (templates.data ?? []).length > 0 && (
-        <div className="row" style={{ alignItems: "flex-end" }}>
-          <label>Start from template
-            <select value="" onChange={(e) => applyTemplate(e.target.value)} disabled={!customer || (properties.length > 0 && !propertyId)} style={{ width: "auto" }}>
-              <option value="">{!customer ? "Pick the customer first" : properties.length > 0 && !propertyId ? "Pick the service address first" : "Pick a template…"}</option>
-              {(templates.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          </label>
-          {templateNote && <span className="muted" style={{ fontSize: 13 }}>{templateNote}</span>}
-        </div>
-      )}
       <label>Estimate title or description (optional)<input maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="2027 lawn care program" /></label>
       {!customer && newLead && <NewLead onCancel={() => setNewLead(false)} onAdded={(c) => { setCustomer({ id: c.id, name: c.name }); setPropertyId(c.propertyId ?? ""); setNewLead(false); }} />}
       <div className="formgrid">
@@ -382,6 +372,16 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
               <option value="">None (not for one property)</option>
               {properties.map((p) => <option key={p.id} value={p.id}>{p.street}{p.name ? ` (${p.name})` : ""}{p.lawnSqFt ? ` · ${Math.round(p.lawnSqFt).toLocaleString()} sq ft` : ""}</option>)}
             </select>
+          </label>
+        )}
+        {/* Right after the address: a template prices its lines from the address's lawn size. */}
+        {!estimate && (templates.data ?? []).length > 0 && (
+          <label>Start from template
+            <select value="" onChange={(e) => applyTemplate(e.target.value)} disabled={!customer || (properties.length > 0 && !propertyId)}>
+              <option value="">{!customer ? "Pick the customer first" : properties.length > 0 && !propertyId ? "Pick the service address first" : "Pick a template…"}</option>
+              {(templates.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+            {templateNote && <span className="muted" style={{ fontSize: 13 }}>{templateNote}</span>}
           </label>
         )}
         <label>Estimate date<input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></label>

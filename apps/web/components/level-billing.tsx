@@ -10,6 +10,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { CustomerPicker } from "./customers";
 import { ErrorBox } from "./ui";
 import { BoxTools } from "@/components/box-tools";
+import { currentProperties } from "@/lib/properties";
 
 /**
  * Level billing agreements (Billing → Level Billing): the same amount every month, however many visits happen.
@@ -103,7 +104,7 @@ export function AgreementForm({ agreement, preset, today, onSaved, onCancel }: {
   const [notes, setNotes] = useState(agreement?.notes ?? "");
   const services = useApi<{ id: string; name: string; active: boolean; invoiceDescription: string | null }[]>("/service-types");
   const detail = useApi<any>(customer ? `/customers/${customer.id}` : null);
-  const properties: { id: string; street: string; name: string | null }[] = (detail.data?.properties ?? []).filter((p: any) => !p.endDate);
+  const properties: { id: string; street: string; name: string | null }[] = currentProperties(detail.data?.properties);
   useEffect(() => { if (!agreement && !propertyId && properties.length === 1) setPropertyId(properties[0].id); }, [properties.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = useAction();
 

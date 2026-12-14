@@ -14,6 +14,7 @@ import { Icon } from "./icons";
 import { CustomFieldInputs } from "./custom-fields";
 import { ErrorBox } from "./ui";
 import { BoxTools } from "@/components/box-tools";
+import { currentProperties } from "@/lib/properties";
 
 export interface Todo {
   id: string; title: string; notes: string | null; color: string;
@@ -341,7 +342,7 @@ export function TodoForm({ todo, preset, today, onSaved, onCancel }: {
   const detail = useApi<any>(customer && canCustomers ? `/customers/${customer.id}` : null);
   const staff = useApi<any[]>(manager ? "/employees" : null);
   const crews = useApi<{ id: string; name: string; active: boolean; memberIds: string[]; leadId: string | null }[]>(manager ? "/crews" : null);
-  const properties: { id: string; address: string }[] = (detail.data?.properties ?? []).map((p: any) => ({ id: p.id, address: [p.name, formatAddress(p)].filter(Boolean).join(" · ") }));
+  const properties: { id: string; address: string }[] = currentProperties<any>(detail.data?.properties).map((p: any) => ({ id: p.id, address: [p.name, formatAddress(p)].filter(Boolean).join(" · ") }));
   // A customer with a single property: pick it.
   useEffect(() => { if (properties.length === 1 && !propertyId && !todo) setPropertyId(properties[0].id); }, [properties.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const team = (staff.data ?? []).filter((e) => !isInactive(e.status) || assignees.includes(e.id));
