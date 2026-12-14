@@ -32,6 +32,23 @@ Crewdesk moves to a new server (planned for a quiet evening). Pages still open, 
 in a few minutes. The phone app keeps Arrived, Completed, notes, forms and photos tapped meanwhile and sends them
 by itself once the move is done.
 
+## Status Colours (the colour key)
+
+The small rounded status labels (pills) on every page use the same colours:
+
+- **Solid blue: Lead.** Someone who isn't a customer yet. It's the only solid pill, so leads stand out.
+- **Green: good or active.** Active, Completed, Approved, Open, Hired.
+- **Yellow: waiting or under way.** Pending, In progress, Draft, Due soon, Interview.
+- **Red: stopped or a problem.** Inactive (a customer or property made inactive), Cancelled, Overdue, Failed,
+  Denied.
+- **Blue (blue words on a pale blue pill): everything else.** Labels that are just information, such as Resident
+  or gets invoices.
+
+So a customer's or property's page says **Lead** (solid blue), **Active** (green) or **Inactive** (red) beside its
+name, and the Customers and Properties lists show the same in their Status column. Tags are different: each tag
+has its own colour, picked when the tag is made. The dispatch board's map has its own key for **Color events by…**
+(see Dispatch Boards).
+
 ## Finding Your Way: Operations and Team
 
 Every page has a **top bar**, and a **left menu** for the side you're on.
@@ -2046,6 +2063,15 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** in the E
     is picked when the customer has more than one; with one, the address is picked by itself (a customer who is both
     the bill-to and a resident of a house has it listed once). Its note says when something couldn't be priced: "this property has no lawn size yet" (measure it, or type the
     prices), or how many lines it has no size for.
+    - **The menu keeps showing the template you picked**, so it's clear one is on. Picking the same one again adds
+      nothing. Picking a different one asks first ("Switch to …?"), then takes the first template's lines off and
+      puts the new one's on; a title, notes or terms the first one filled in (and nobody changed) are swapped too.
+      **No template (take its lines off)** at the top of the menu takes them off. Lines you added yourself always
+      stay.
+  - **A package goes on an estimate once** for an address: **Add package** says "… is already on this estimate"
+    instead of adding it again, and **Save** won't take an estimate with the same package on it twice ("… is on
+    this estimate twice. Take one of them off (all of its rounds), then save."), since accepted it would start the
+    package twice. The same package for a second address on one estimate (a line's own service address) is fine.
   - **A line with no price:** a service priced by lawn size that has nothing to price it from (no service address
     picked, a lawn not measured yet, no size for its part of the lawn, or a size the price list has no price for)
     gets a red **No price:** note under it saying why, and its **Rate** box is outlined. **Save** waits until each
@@ -2073,7 +2099,8 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** in the E
   discount goes onto the invoice as a dollar amount.
 - **Send:** tick **Text**, **Email**, **Paper (mail)** or any of them together. **Text** is the default: it starts ticked whenever the customer can get
   a text (a mobile number, texting connected, no STOP). **Email** starts ticked when a text can't go, or when the
-  customer is set to get both. You can type another mobile number or email address. The email has the PDF and a link. The text has
+  customer is set to get both. The three sit side by side, with the **Mobile** and **Email address** boxes lined up under
+  them: leave one blank to use the number or address on file, or type another. The email has the PDF and a link. The text has
   the link and each service's **price per application** (for example "Fertilizer & weed control $65.00 per
   application (7 applications); Grub control $85.00 (optional)"), not the package total. A customer with no email can
   be sent it by text alone. Texting needs Talkroute connected (Settings → Integrations); a customer who replied STOP
@@ -2119,10 +2146,12 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** in the E
   accepting takes them straight to a page of its own: "Estimate 1007 is accepted. Thank you!", then **One More
   Step: A Card on File**, your box of instructions, and Stripe's card and bank account form below it, already open
   (nothing to press first), with **Save** under it. Once it's saved they go to the thank-you page, which starts with
-  "Your card is on file." (A bank account Stripe has to check with small test deposits says it's being checked
+  "Your payment method is saved." (A bank account Stripe has to check with small test deposits says it's being checked
   instead, and goes on file once it is.) When no card is required (the setting is off, the customer's or property's
   **Don't require a card on file** switch is on, or one is already on file), accepting goes straight to the
-  thank-you page. If Stripe's form can't load, the page says why with **Try again**.
+  thank-you page, without the green "Your payment method is saved." line: that line only follows a card or bank account just saved. (The
+  layout editor's thank-you step always shows it, so its words can be changed, with a note saying when it shows.) If
+  Stripe's form can't load, the page says why with **Try again**.
   **I'll do this later** goes back to the estimate, where the line under the header says "One more step: add a card
   or bank account so we can schedule your service" (no banner or button); opening the link again, or the reminder
   below, brings them back to the card page.

@@ -34,6 +34,8 @@ type Line = {
   treatedArea: TreatedArea;
   /** A package's round. A package is one choice: always included, or an optional add-on the customer ticks whole. */
   packageId?: string | null; packageRoundId?: string | null; packageName?: string | null;
+  /** Put on by "Start from template" (that template's id): picking another template swaps these lines, never adds twice. */
+  fromTemplate?: string | null;
 };
 const blankLine = (): Line => ({ serviceTypeId: null, propertyId: "", description: "", quantity: "1", price: "", visits: "1", tax: "", incomeAccountCode: "4000", cost: "", hours: "", optional: false, selected: true, recommended: false, more: false, costAuto: false, area: wholeLawn(), treatedArea: "lawn" });
 const taxText = (r: number | null | undefined) => (r ? String(Number(r.toFixed(3))) : "");
@@ -250,16 +252,52 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
     });
     return added;
   };
+  // A package goes on once (for this address): picking it again would start it twice once accepted.
+  const [pkgNote, setPkgNote] = useState<string | null>(null);
   const addPackage = (id: string) => {
+    const p = pkgs.data?.find((x) => x.id === id);
+    if (lines.some((l) => l.packageId === id && !l.propertyId)) { setPkgNote(`${p?.name ?? "That package"} is already on this estimate.`); return; }
+    setPkgNote(null);
     const added = packageLinesFor(id);
     setLines((ls) => [...ls.filter((l) => l.description.trim() || l.price), ...added]);
   };
   // Estimate templates (Resources → Templates → Estimate Templates): a package and add-ons, priced from this property's lawn.
   const templates = useApi<any[]>(estimate ? null : "/estimate-templates?active=1");
   const [templateNote, setTemplateNote] = useState<string | null>(null);
+  // The template picked (the menu keeps showing it), and the words it filled in, so another pick can swap them.
+  const [templateId, setTemplateId] = useState("");
+  const [templateFilled, setTemplateFilled] = useState<{ title?: string; customerNotes?: string; terms?: string }>({});
+  /**
+   * Start from template: its lines go on, marked as its own. Picking the same one again does nothing; picking another
+   * (after a yes) takes the first one's lines off and puts the new one's on, and "No template" takes them off. Lines
+   * somebody added themselves always stay.
+   */
   const applyTemplate = (id: string) => {
-    const t = templates.data?.find((x) => x.id === id);
-    if (!t) return;
+    if (id === templateId) return;
+    const prev = templates.data?.find((x) => x.id === templateId) ?? null;
+    const t = id ? templates.data?.find((x) => x.id === id) ?? null : null;
+    if (id && !t) return;
+    if (prev && !confirm(t
+      ? `Switch to ${t.name}? The lines ${prev.name} put on come off and ${t.name}'s go on instead. Lines you added yourself stay.`
+      : `Take off the lines ${prev.name} put on? Lines you added yourself stay.`)) return;
+    const others = (ls: Line[]) => ls.filter((l) => !l.fromTemplate && (l.description.trim() || l.price));
+    // Words the first template filled in that nobody has changed since go with it.
+    const was = templateFilled;
+    const swap = (cur: string, filled: string | undefined, next: string | null | undefined, set: (v: string) => void): string | undefined => {
+      if (cur && cur !== filled) return undefined;
+      set(next ?? "");
+      return next || undefined;
+    };
+    if (prev) {
+      if (prev.depositMode !== "default" && (!t || t.depositMode === "default")) setDepositMode("default");
+      if ((prev.layoutId || prev.textLayoutId) && !(t?.layoutId || t?.textLayoutId)) setLooks({ layoutId: "", textLayoutId: "" });
+    }
+    if (!t) {
+      setLines((ls) => { const k = others(ls); return k.length ? k : [blankLine()]; });
+      swap(title, was.title, null, setTitle); swap(customerNotes, was.customerNotes, null, setCustomerNotes); swap(terms, was.terms, null, setTerms);
+      setTemplateFilled({}); setTemplateId(""); setTemplateNote(null);
+      return;
+    }
     // An optional add-on this property can't be priced for, though its lawn has a size, is for a part of the lawn it
     // doesn't have (flea & tick on the back yard of a lot with no back yard): it's left off rather than shown at $0.00.
     const measured = hasLawnSize(property);
@@ -282,15 +320,18 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
         cost: material != null ? dollars(material) : "", costAuto: material != null, optional: !!tl.optional, selected: !!tl.selected, recommended: !!tl.recommended, more: !!(tl.optional || tl.recommended),
       }];
     });
-    setLines((ls) => [...ls.filter((l) => l.description.trim() || l.price), ...(t.packageId ? packageLinesFor(t.packageId) : []), ...extra]);
+    const added = [...(t.packageId ? packageLinesFor(t.packageId) : []), ...extra].map((l) => ({ ...l, fromTemplate: t.id }));
+    setLines((ls) => [...others(ls), ...added]);
+    setTemplateId(t.id);
     if (t.layoutId || t.textLayoutId) setLooks({ layoutId: t.layoutId ?? "", textLayoutId: t.textLayoutId ?? "" });
-    if (t.title && !title) setTitle(t.title);
-    if (t.customerNotes && !customerNotes) setCustomerNotes(t.customerNotes);
-    if (t.terms && !terms) setTerms(t.terms);
+    setTemplateFilled({
+      title: swap(title, was.title, t.title, setTitle),
+      customerNotes: swap(customerNotes, was.customerNotes, t.customerNotes, setCustomerNotes),
+      terms: swap(terms, was.terms, t.terms, setTerms),
+    });
     if (t.validDays) { const d = new Date(`${issueDate}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + t.validDays); setValidUntil(d.toISOString().slice(0, 10)); }
     if (t.depositMode !== "default") { setDepositMode(t.depositMode); if (t.depositMode === "custom") { setDepositKind(t.depositKind ?? "percent"); setDepositValue(t.depositValue != null ? (t.depositKind === "amount" ? (t.depositValue / 100).toFixed(2) : String(t.depositValue)) : ""); } }
     // What came in with no price (services priced by size, with nothing to price them from), so the note says so.
-    const added = [...(t.packageId ? packageLinesFor(t.packageId) : []), ...extra];
     const unpriced = added.filter((l) => !l.price && services.data?.find((x) => x.id === l.serviceTypeId)?.pricing !== "flat" && !!l.serviceTypeId).length;
     const these = `${unpriced} line${unpriced === 1 ? "" : "s"}`;
     setTemplateNote(
@@ -336,6 +377,14 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
         });
       }
       if (!out.length) throw new Error("Add at least one line");
+      // A package goes on once per address (the server says the same): picked twice, it would start twice.
+      const seen = new Set<string>();
+      for (const l of lines) {
+        if (!l.packageRoundId || (!l.description.trim() && !l.price)) continue;
+        const key = `${l.packageRoundId}|${l.propertyId || ""}`;
+        if (seen.has(key)) throw new Error(`${l.packageName ?? "A package"} is on this estimate twice. Take one of them off (all of its rounds), then save.`);
+        seen.add(key);
+      }
       const body = {
         customerId: customer.id, propertyId: propertyId || null, title, issueDate, validUntil: validUntil || null, poNumber,
         discountPercent: discountKind === "percent" ? Number(discount) || 0 : 0, discountAmountCents: discountKind === "amount" ? toCents(discount || "0") || 0 : 0,
@@ -377,8 +426,8 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
         {/* Right after the address: a template prices its lines from the address's lawn size. */}
         {!estimate && (templates.data ?? []).length > 0 && (
           <label>Start from template
-            <select value="" onChange={(e) => applyTemplate(e.target.value)} disabled={!customer || (properties.length > 0 && !propertyId)}>
-              <option value="">{!customer ? "Pick the customer first" : properties.length > 0 && !propertyId ? "Pick the service address first" : "Pick a template…"}</option>
+            <select value={templateId} onChange={(e) => applyTemplate(e.target.value)} disabled={!templateId && (!customer || (properties.length > 0 && !propertyId))} data-template-pick>
+              <option value="">{templateId ? "No template (take its lines off)" : !customer ? "Pick the customer first" : properties.length > 0 && !propertyId ? "Pick the service address first" : "Pick a template…"}</option>
               {(templates.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
             {templateNote && <span className="muted" style={{ fontSize: 13 }}>{templateNote}</span>}
@@ -487,6 +536,7 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
             {(pkgs.data ?? []).filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         )}
+        {pkgNote && <span role="status" data-pkg-note style={{ color: "var(--warn)", fontSize: 13 }}>{pkgNote}</span>}
       </div>
 
       <div className="est-totals">

@@ -270,23 +270,29 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
     }}>
       <h2 style={{ fontSize: 16, margin: 0 }}>{e.sentAt ? "Send Again" : "Send"} Estimate {e.number}</h2>
       <p className="muted" style={{ margin: 0 }}>The text has the link and each service&apos;s price per application; the email has the PDF and the link. On the link they can see it, choose any add-ons and accept, decline or ask for changes. You&apos;ll get a notification when they answer.</p>
-      <div className="formgrid">
+      {/* Text, Email and Paper side by side: the tick boxes on one line, the Mobile and Email boxes on the next. */}
+      <div className="formgrid send-ways">
         <div className="stack" style={{ gap: 6 }}>
           <label className="check" title={!st.texting ? "Connect texting in Settings → Integrations" : st.textOptOut ? "They replied STOP to texts" : undefined}>
             <input type="checkbox" checked={byText} disabled={!canText} onChange={(ev) => setByText(ev.target.checked)} /> Text
           </label>
-          {!st.texting && <span className="muted" style={{ fontSize: 12 }}>Texting isn&apos;t connected (Settings → Integrations).</span>}
-          {st.texting && st.textOptOut && <span className="muted" style={{ fontSize: 12 }}>They replied STOP to texts: text a different number, or send it by email.</span>}
           {byText && (
             <>
               <TextToOther phone={phone} setPhone={setPhone} placeholder={st.mobile ? formatPhone(st.mobile) : "Their mobile number"} picks={picks} other={other} asked={asked} setAsked={setAsked} customer={e.customer?.name ?? "the customer"} label="Mobile" />
               <span className="muted" style={{ fontSize: 12 }}>{st.mobile ? `Blank: ${formatPhone(st.mobile)}` : "This customer has no mobile number on file"}</span>
             </>
           )}
+          {!st.texting && <span className="muted" style={{ fontSize: 12 }}>Texting isn&apos;t connected (Settings → Integrations).</span>}
+          {st.texting && st.textOptOut && <span className="muted" style={{ fontSize: 12 }}>They replied STOP to texts: text a different number, or send it by email.</span>}
         </div>
         <div className="stack" style={{ gap: 6 }}>
           <label className="check"><input type="checkbox" checked={byEmail} onChange={(ev) => setByEmail(ev.target.checked)} /> Email</label>
-          {byEmail && <label>To<input type="email" placeholder={st.email ?? "Their email address"} value={to} onChange={(ev) => setTo(ev.target.value)} required={!st.email} /><span className="muted" style={{ fontSize: 12 }}>{st.email ? `Blank: ${st.email}` : "This customer has no email on file"}</span></label>}
+          {byEmail && (
+            <>
+              <label>Email address<input type="email" placeholder={st.email ?? "Their email address"} value={to} onChange={(ev) => setTo(ev.target.value)} required={!st.email} /></label>
+              <span className="muted" style={{ fontSize: 12 }}>{st.email ? `Blank: ${st.email}` : "This customer has no email on file"}</span>
+            </>
+          )}
         </div>
         <div className="stack" style={{ gap: 6 }}>
           <label className="check"><input type="checkbox" checked={byPaper} onChange={(ev) => setByPaper(ev.target.checked)} /> Paper (mail)</label>

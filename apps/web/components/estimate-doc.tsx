@@ -565,7 +565,7 @@ export function EstimateDoc({ token, data, onData, via, preview, onPage }: { tok
     return (
       <div className="est-doc est-page-screen" style={style}>
         <CardStep token={token} q={c.q} number={data.estimate.number} autopay={data.card?.autopay ?? null} words={cw} box={pageBox(acceptP, "cardBox")} head={head}
-          onSaved={(d, checking) => { onData(d); c.go("thanks", checking ? "Your bank account is being checked, and it goes on file once that's done." : cw("cardThanks", "Your card is on file.")); }}
+          onSaved={(d, checking) => { onData(d); c.go("thanks", checking ? "Your bank account is being checked, and it goes on file once that's done." : cw("cardThanks", "Your payment method is saved.")); }}
           onLater={toEstimate} />
       </div>
     );
@@ -613,8 +613,10 @@ function answeredFacts(c: Ctx): string {
 }
 
 /** One of the pages after an answer: what was done, the heading, the layout's box of words, and back to the estimate. */
-function AnswerPageView({ kind, head, heading, box, facts, note, viewText, onView }: {
-  kind: "thanks" | "changes" | "declined" | "sample"; head?: React.Ref<HTMLHeadingElement>; heading: string; box: string; facts: string; note?: string | null; viewText: string; onView?: () => void;
+function AnswerPageView({ kind, head, heading, box, facts, note, noteHint, viewText, onView }: {
+  kind: "thanks" | "changes" | "declined" | "sample"; head?: React.Ref<HTMLHeadingElement>; heading: string; box: string; facts: string; note?: string | null;
+  /** The layout editor only: when the green line shows (the customer never sees this). */
+  noteHint?: string; viewText: string; onView?: () => void;
 }) {
   const word = kind === "thanks" ? "thanksHeading" : kind === "changes" ? "changesPageHeading" : "declinedPageHeading";
   const boxWord = kind === "thanks" ? "thanksBox" : kind === "changes" ? "changesBox" : "declinedBox";
@@ -622,6 +624,7 @@ function AnswerPageView({ kind, head, heading, box, facts, note, viewText, onVie
     <div className="pt-card est-page" data-answer-page={kind}>
       <p className="pt-muted small est-page-facts" data-page-facts>{facts}</p>
       {note && <p className="pt-note ok" role="status" data-word={kind === "thanks" ? "cardThanks" : undefined}>{note}</p>}
+      {note && noteHint && <p className="pt-muted small est-note-hint" data-note-hint>{noteHint}</p>}
       <h1 className="pt-h1 est-page-head" tabIndex={-1} ref={head} data-word={word}>{heading}</h1>
       <Rich as="div" className="est-rich-note est-page-box" word={boxWord} html={box} />
       <div className="pt-actions"><button type="button" className="pt-btn primary" data-word="viewEstimateText" onClick={onView}>{viewText}</button></div>
@@ -780,7 +783,9 @@ export function SampleBlock({ b, design, data, screen = "start" }: { b: Block; d
     return (
       <div className="est-doc sample" style={designStyle(design)}>
         <AnswerPageView kind={kind} heading={heading} box={pageBox(shown.p, kind === "thanks" ? "thanksBox" : kind === "changes" ? "changesBox" : "declinedBox", data.company)}
-          facts={answeredFacts(c)} note={kind === "thanks" ? words("cardThanks", "Your card is on file.") : null} viewText={words("viewEstimateText", "View your estimate")} />
+          facts={answeredFacts(c)} note={kind === "thanks" ? words("cardThanks", "Your payment method is saved.") : null}
+          noteHint="(Editor only.) The green line shows only to a customer who has just saved a card or bank account on the card page. Customers who don't need one don't see it."
+          viewText={words("viewEstimateText", "View your estimate")} />
       </div>
     );
   }
