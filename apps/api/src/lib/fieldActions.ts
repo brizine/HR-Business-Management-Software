@@ -16,7 +16,7 @@ export const fieldActionMeta = z.object({
   at: z.string().datetime({ offset: true }).optional(),
 });
 export type FieldActionMeta = z.infer<typeof fieldActionMeta>;
-export type FieldActionKind = "arrive" | "complete" | "skip" | "note" | "form";
+export type FieldActionKind = "arrive" | "pause" | "complete" | "skip" | "note" | "form";
 
 /** Kept from the phone's clock: never in the future, and at most a week back (a phone's clock can be wrong). */
 export const OLDEST_ACTION_MS = 7 * 86_400_000;

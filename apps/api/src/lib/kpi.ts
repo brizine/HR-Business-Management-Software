@@ -181,7 +181,7 @@ type TimedRow = { id: string; number: number; title: string; customer_id: string
 async function timedRows(c: Ctx): Promise<TimedRow[]> {
   const r = await rows<Record<string, unknown>>(sql`
     select v.id, v.number, v.title, v.customer_id, ${dayOf(c, "v.completed_at")} as day, v.budgeted_hours * 60 as budgeted,
-      coalesce(v.timed_minutes, extract(epoch from v.completed_at - v.started_at) / 60) as actual
+      coalesce(v.timed_minutes, extract(epoch from v.completed_at - coalesce(v.resumed_at, v.started_at)) / 60 + v.worked_before_minutes) as actual
     from visits v
     where v.company_id = ${c.companyId} and v.status = 'completed' and v.completed_at is not null and v.started_at is not null
       and coalesce(v.budgeted_hours, 0) > 0 and ${dateOf(c, "v.completed_at")} >= ${c.lo}::date and ${visitWhere(c, "v")}`);

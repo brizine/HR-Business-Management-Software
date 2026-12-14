@@ -9,7 +9,7 @@ import { z } from "zod";
 import {
   INACTIVE_STATUSES, PHOTO_LABELS, VISIT_FILES_MAX, VISIT_STATUS_LABELS, distanceMeters, fieldNoteSchema, isPhotoLabel, contactWays, customerName, eventKey, formatAddress, formatMoney, formatTodoTime, invoiceTotals, lineAmount,
   cleanFormAnswers, cleanFormSignatures, formAnswersSchema, formChanges, formFields, isImageType, isSigned, missingRequired,
-  callbackSchema, visitCompleteSchema, visitLineHours, visitNumber, visitSchema, visitSkipSchema, visitTimesProblem, visitTimesSchema, visitTotal, visitUpdateSchema,
+  callbackSchema, visitCompleteSchema, visitLineHours, visitNumber, visitSchema, visitPauseSchema, visitSkipSchema, visitTimesProblem, visitWorkedMinutes, VISIT_STOPPED_LABEL, visitTimesSchema, visitTotal, visitUpdateSchema,
   describeVisitRule, legacyVisitRule, normalizeRule, seriesDates, seriesSkipSchema, visitSeriesChangeSchema, visitSeriesDateSchema, type VisitTemplate,
   areaNames, areaWordings, asTreatedArea, lineAreaValues, techNoteSchema, withAreaNote, type TechNoteInput,
   visitSetAside, type VisitStatus, type VisitUpdate,
@@ -174,7 +174,8 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
       fieldNotes: (fromField.get(v.id) ?? []).filter((n) => seesAllNotes || n.byId === req.user.sub).map(({ byId: _b, ...n }) => n),
       tags: (v.tagIds ?? []).map((id) => tagRows.find((t) => t.id === id)).filter((t): t is { id: string; name: string; color: string } => !!t),
       invoiced: invoicesItself ? !!i && i.status !== "void" : null,
-      trackedMinutes: minutesBetween(v.startedAt, v.completedAt),
+      // Time on site, leaving out any time it stood stopped for now before it was started again.
+      trackedMinutes: v.startedAt && v.completedAt ? Math.round(visitWorkedMinutes(v) ?? 0) : null,
       /** What it counts for in budgeted hours (less than the time on site when it was side by side with another stop). */
       timedMinutes: v.timedMinutes != null ? Math.round(v.timedMinutes) : null,
       /** The office corrected its start or finish: who, and what the phone first recorded. */
@@ -182,7 +183,9 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
       callbackOf: links.callbackOf(v.callbackOfId), callbacks: links.callbacks(v.id),
       finishedBy: name(v.finishedById),
       createdBy: name(v.createdById),
-      statusLabel: VISIT_STATUS_LABELS[v.status as VisitStatus] ?? v.status,
+      // A started job stopped for now reads "Not finished"; workedMinutes: its time worked so far, without the gaps.
+      statusLabel: v.status === "on_site" && v.pausedAt ? VISIT_STOPPED_LABEL : VISIT_STATUS_LABELS[v.status as VisitStatus] ?? v.status,
+      workedMinutes: v.status === "on_site" || v.status === "completed" || v.workedBeforeMinutes ? visitWorkedMinutes(v) : null,
       /** A cancelled one: why, from when, the day it had, and what it comes back with (its package, its repeating work order, or by itself). */
       cancelled: v.status === "cancelled" ? (() => {
         const w = whys.find((x) => x.x.id === v.cancellationId);
@@ -649,6 +652,8 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ...shown, changed: targets.length, laterMoved };
   });
 
+  /** Stopped-for-now times go when the work does (skipped, reopened). */
+  const NO_PAUSE = { pausedAt: null, resumedAt: null, workedBeforeMinutes: 0, pauseReason: null };
   /** The plan kept at Arrived goes when the arrival does. */
   const NO_PLAN = { plannedArriveAt: null, plannedStop: null, plannedMinutes: null, plannedDriveSeconds: null, plannedBaseSeconds: null, plannedMeasured: null };
   /** The crew: arrived (on site), finished, or skipped it; or undo that. */
@@ -664,6 +669,15 @@ const routes: FastifyPluginAsync = async (app) => {
     // From the phone (which may have kept it while it had no signal): its id, and when Arrived was tapped.
     const meta = parse(fieldActionMeta, req.body ?? {});
     if (await alreadyDone(v.companyId, meta.clientId)) return reply(req, v.id);
+    // Start again: a job stopped for now is worked again from when this was tapped (never before it was stopped).
+    if (v.status === "on_site" && v.pausedAt) {
+      const resumedAt = new Date(Math.max(actionTime(meta.at).getTime(), v.pausedAt.getTime()));
+      await db.transaction(async (tx) => {
+        await tx.update(visits).set({ pausedAt: null, resumedAt, updatedAt: new Date() }).where(eq(visits.id, v.id));
+        await recordAction(tx, { companyId: v.companyId, meta, employeeId: req.user.sub, visitId: v.id, kind: "arrive", tappedAt: resumedAt });
+      });
+      return reply(req, v.id);
+    }
     // Sent later from the phone and already on site (or finished meanwhile): there's nothing more to do.
     if (meta.clientId && v.status !== "open") {
       await recordAction(db, { companyId: v.companyId, meta, employeeId: req.user.sub, visitId: v.id, kind: "arrive", tappedAt: actionTime(meta.at) });
@@ -675,11 +689,39 @@ const routes: FastifyPluginAsync = async (app) => {
     const plan = await plannedStops(v.companyId, { visitIds: [v.id] }).then((m) => m.get(eventKey("visit", v.id)) ?? null).catch((err) => { req.log.error({ err }, "route plan"); return null; });
     await recordAction(db, { companyId: v.companyId, meta, employeeId: req.user.sub, visitId: v.id, kind: "arrive", tappedAt: arrivedAt });
     await db.update(visits).set({
-      status: "on_site", startedAt: arrivedAt, updatedAt: new Date(),
+      status: "on_site", startedAt: arrivedAt, pausedAt: null, resumedAt: null, updatedAt: new Date(),
       plannedArriveAt: plan?.arriveAt ?? null, plannedStop: plan?.stop ?? null, plannedMinutes: plan?.minutes ?? null, plannedDriveSeconds: plan?.leg ? Math.round(plan.leg.seconds) : null,
       // The drive as measured, and how: what the learning from the crews' own drives compares the real drive with.
       plannedBaseSeconds: plan?.base != null ? Math.round(plan.base) : null, plannedMeasured: plan?.leg ? plan.measured : null,
     }).where(eq(visits.id, v.id));
+    return reply(req, v.id);
+  });
+  /**
+   * "Stop for now": a started job that isn't finished, left to come back to (later today or another day). It stays on
+   * site but stopped; the time worked so far is kept, and Arrived ("Start again" on the phone) carries on from it.
+   */
+  app.post<{ Params: { id: string } }>("/:id/pause", async (req) => {
+    const v = await crewAction(req, req.params.id);
+    const { reason } = parse(visitPauseSchema, req.body ?? {});
+    const meta = parse(fieldActionMeta, req.body ?? {});
+    if (await alreadyDone(v.companyId, meta.clientId)) return reply(req, v.id);
+    notCancelled(v);
+    // Sent later from the phone and finished (or stopped) meanwhile: there's nothing more to do.
+    if (meta.clientId && (v.status !== "on_site" || v.pausedAt)) {
+      await recordAction(db, { companyId: v.companyId, meta, employeeId: req.user.sub, visitId: v.id, kind: "pause", tappedAt: actionTime(meta.at) });
+      return reply(req, v.id);
+    }
+    if (v.status === "open") throw new HttpError(400, "Tap Arrived first: this work order hasn't been started");
+    if (v.status !== "on_site") throw new HttpError(400, `This work order is already ${VISIT_STATUS_LABELS[v.status as VisitStatus].toLowerCase()}`, "already_finished");
+    if (v.pausedAt) return reply(req, v.id);
+    const from = v.resumedAt ?? v.startedAt!;
+    const pausedAt = new Date(Math.max(actionTime(meta.at).getTime(), from.getTime()));
+    await db.transaction(async (tx) => {
+      await tx.update(visits).set({
+        pausedAt, workedBeforeMinutes: (v.workedBeforeMinutes ?? 0) + (pausedAt.getTime() - from.getTime()) / 60_000, pauseReason: reason || null, updatedAt: new Date(),
+      }).where(eq(visits.id, v.id));
+      await recordAction(tx, { companyId: v.companyId, meta, employeeId: req.user.sub, visitId: v.id, kind: "pause", tappedAt: pausedAt });
+    });
     return reply(req, v.id);
   });
   /** "On my way": the crew (or the office) is heading to this stop. The customer is told at once, when that's switched on. */
@@ -696,15 +738,21 @@ const routes: FastifyPluginAsync = async (app) => {
     if (await alreadyDone(v.companyId, meta.clientId)) return reply(req, v.id);
     notCancelled(v);
     if (v.status === "completed" || v.status === "skipped") throw new HttpError(400, `This work order is already ${VISIT_STATUS_LABELS[v.status as VisitStatus].toLowerCase()}`, "already_finished");
-    // When Completed was tapped (it may reach here later, from a phone that had no signal); never before Arrived.
+    // When Completed was tapped (it may reach here later, from a phone that had no signal); never before Arrived (or
+    // before it was stopped or started again).
     const tapped = actionTime(meta.at);
-    const completedAt = v.startedAt && tapped < v.startedAt ? v.startedAt : tapped;
+    const floor = v.pausedAt ?? v.resumedAt ?? v.startedAt;
+    const completedAt = floor && tapped < floor ? floor : tapped;
     // Forms marked "must be submitted" come first.
     const needed = await formsStillNeeded(v.id);
     if (needed.length) throw new HttpError(400, `Submit ${needed.length === 1 ? "the form" : "these forms"} before marking it Completed: ${needed.join(", ")}`);
     const gps = lat != null && lng != null ? { completedLat: lat, completedLng: lng, completedAccuracy: accuracy ?? null } : { completedLat: null, completedLng: null, completedAccuracy: null };
     await db.transaction(async (tx) => {
-      await tx.update(visits).set({ status: "completed", completedAt, finishedById: req.user.sub, completionNotes: notes ?? null, ...gps, updatedAt: new Date() }).where(eq(visits.id, v.id));
+      await tx.update(visits).set({
+        status: "completed", completedAt, finishedById: req.user.sub, completionNotes: notes ?? null, ...gps,
+        // Completed while stopped for now: the time it stood stopped isn't worked time.
+        ...(v.pausedAt ? { pausedAt: null, resumedAt: completedAt } : {}), updatedAt: new Date(),
+      }).where(eq(visits.id, v.id));
       await recordAction(tx, { companyId: v.companyId, meta, employeeId: req.user.sub, visitId: v.id, kind: "complete", tappedAt: tapped });
       // What it applied, at the cost in force on its day (kept as is when prices change later).
       // What the tech confirmed (how each product was applied, and amounts), or else the service's products.
@@ -732,7 +780,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (v.status === "completed" || v.status === "skipped") throw new HttpError(400, `This work order is already ${VISIT_STATUS_LABELS[v.status as VisitStatus].toLowerCase()}`, "already_finished");
     const skippedAt = actionTime(meta.at);
     await db.transaction(async (tx) => {
-      await tx.update(visits).set({ status: "skipped", skippedAt, finishedById: req.user.sub, skipReason: reason, startedAt: null, ...NO_PLAN, updatedAt: new Date() }).where(eq(visits.id, v.id));
+      await tx.update(visits).set({ status: "skipped", skippedAt, finishedById: req.user.sub, skipReason: reason, startedAt: null, ...NO_PAUSE, ...NO_PLAN, updatedAt: new Date() }).where(eq(visits.id, v.id));
       await recordAction(tx, { companyId: v.companyId, meta, employeeId: req.user.sub, visitId: v.id, kind: "skip", tappedAt: skippedAt });
     });
     return reply(req, v.id);
@@ -764,6 +812,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const v = await findVisit(req, req.params.id);
     const b = parse(visitTimesSchema, req.body);
     if (v.status !== "completed" && v.status !== "on_site") throw new HttpError(400, "Only a work order that's been started or completed has times to correct");
+    if (v.pausedAt) throw new HttpError(400, "It's stopped for now: correct its times once it's started again or completed");
     const startedAt = new Date(b.startedAt);
     const completedAt = v.status === "completed" ? (b.completedAt ? new Date(b.completedAt) : null) : null;
     if (v.status === "completed" && !completedAt) throw new HttpError(400, "Give the time it was finished");
@@ -772,7 +821,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const same = v.startedAt?.getTime() === startedAt.getTime() && (v.completedAt?.getTime() ?? null) === (completedAt?.getTime() ?? null);
     if (!same) {
       await db.update(visits).set({
-        startedAt, ...(v.status === "completed" ? { completedAt } : {}), timedMinutes: null,
+        // The corrected times are one stretch of work: any stops for now before are left out.
+        startedAt, ...(v.status === "completed" ? { completedAt } : {}), timedMinutes: null, resumedAt: null, workedBeforeMinutes: 0,
         timesEditedAt: new Date(), timesEditedById: req.user.sub, timesNote: b.note ?? null,
         // What the phone recorded is kept from the first correction on.
         ...(v.timesEditedAt ? {} : { recordedStartedAt: v.startedAt, recordedCompletedAt: v.completedAt }),
@@ -802,7 +852,7 @@ const routes: FastifyPluginAsync = async (app) => {
       throw new HttpError(400, "This work order is on an invoice; void the invoice first");
     }
     await db.transaction(async (tx) => {
-      await tx.update(visits).set({ status: "open", startedAt: null, completedAt: null, timedMinutes: null, timesEditedAt: null, timesEditedById: null, timesNote: null, recordedStartedAt: null, recordedCompletedAt: null, ...NO_PLAN, skippedAt: null, finishedById: null, skipReason: null, completedLat: null, completedLng: null, completedAccuracy: null, updatedAt: new Date() }).where(eq(visits.id, v.id));
+      await tx.update(visits).set({ status: "open", startedAt: null, completedAt: null, timedMinutes: null, ...NO_PAUSE, timesEditedAt: null, timesEditedById: null, timesNote: null, recordedStartedAt: null, recordedCompletedAt: null, ...NO_PLAN, skippedAt: null, finishedById: null, skipReason: null, completedLat: null, completedLng: null, completedAccuracy: null, updatedAt: new Date() }).where(eq(visits.id, v.id));
       // Its weather and products were for the completion being undone.
       await tx.delete(visitWeather).where(eq(visitWeather.visitId, v.id));
       await tx.delete(visitProducts).where(eq(visitProducts.visitId, v.id));

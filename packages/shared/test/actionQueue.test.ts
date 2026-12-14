@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionOutcome, actionPayload, actionQueueCounts, drainActionQueue, enqueueAction, stopWithQueue, type ActionOutcome, type QueuedAction } from "../src";
+import { actionOutcome, actionPayload, actionQueueCounts, drainActionQueue, enqueueAction, stopWithQueue, visitStopped, visitWorkedMinutes, type ActionOutcome, type QueuedAction } from "../src";
 
 const act = (id: string, visitId: string, kind: QueuedAction["kind"], more: Partial<QueuedAction> = {}): Omit<QueuedAction, "tries" | "refused"> => ({
   id, visitId, kind, at: "2026-12-14T15:00:00.000Z", method: kind === "form" ? "PUT" : "POST", path: `/visits/${visitId}/${kind}`, body: {}, label: kind, ...more,
@@ -76,5 +76,27 @@ describe("stop actions waiting on a phone for a signal", () => {
     const refused = done.map((x) => (x.id === "b" ? { ...x, refused: "Already completed" } : x));
     expect(stopWithQueue(stop, refused)).toMatchObject({ status: "on_site", waiting: ["Arrived"], refused: [{ id: "b", label: "Completed", why: "Already completed" }] });
     expect(stopWithQueue({ id: "v2", status: "open" }, done).status).toBe("open");
+  });
+
+  it("Stop for now and Start again waiting on the phone: stopped, with the time worked up to the tap", () => {
+    const stop = { id: "v1", status: "on_site", startedAt: "2026-12-14T14:00:00.000Z", pausedAt: null, resumedAt: null, workedBeforeMinutes: 0 };
+    const paused = list(act("p", "v1", "pause", { label: "Stopped for now", at: "2026-12-14T14:40:00.000Z" }));
+    const s1 = stopWithQueue(stop, paused);
+    expect(s1).toMatchObject({ status: "on_site", pausedAt: "2026-12-14T14:40:00.000Z", workedBeforeMinutes: 40, waiting: ["Stopped for now"] });
+    expect(visitStopped(s1)).toBe(true);
+    expect(visitWorkedMinutes(s1)).toBe(40);
+    // Started again later: worked again from that tap; the 40 minutes before are kept.
+    const again = list(act("p", "v1", "pause", { at: "2026-12-14T14:40:00.000Z" }), act("r", "v1", "arrive", { at: "2026-12-14T15:30:00.000Z" }));
+    const s2 = stopWithQueue(stop, again);
+    expect(s2).toMatchObject({ pausedAt: null, resumedAt: "2026-12-14T15:30:00.000Z", workedBeforeMinutes: 40 });
+    expect(visitWorkedMinutes(s2, new Date("2026-12-14T15:45:00.000Z"))).toBe(55);
+    // Already stopped on the server: Start again waiting on the phone takes it up; a second Stop for now changes nothing.
+    const onServer = { ...stop, pausedAt: "2026-12-14T14:40:00.000Z", workedBeforeMinutes: 40 };
+    expect(stopWithQueue(onServer, list(act("r", "v1", "arrive", { at: "2026-12-14T15:00:00.000Z" })))).toMatchObject({ pausedAt: null, resumedAt: "2026-12-14T15:00:00.000Z" });
+    expect(stopWithQueue(onServer, list(act("p2", "v1", "pause", { at: "2026-12-14T15:00:00.000Z" })))).toMatchObject({ pausedAt: "2026-12-14T14:40:00.000Z", workedBeforeMinutes: 40 });
+    // Completed or Skip ends it.
+    expect(stopWithQueue(onServer, list(act("c", "v1", "complete")))).toMatchObject({ status: "completed", pausedAt: null });
+    // Stop for now on a stop that hasn't been started does nothing.
+    expect(stopWithQueue({ id: "v1", status: "open" }, paused)).toMatchObject({ status: "open", pausedAt: null });
   });
 });

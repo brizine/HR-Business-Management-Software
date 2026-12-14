@@ -2034,8 +2034,10 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** on a cus
     yard, and one line can still be changed on its own (the Yard then reads "Mixed"). Accepted, the package keeps
     it: see **Front yard only on a property's package** below. A price you typed on a lawn line is replaced by the
     price list's for the new yard.
-  - **Start from template** (a new estimate) fills it in from an estimate template, priced for the property's lawn.
-    Its note says when something couldn't be priced: "this property has no lawn size yet" (measure it, or type the
+  - **Start from template** (a new estimate), right after **Service address**, fills it in from an estimate
+    template, priced for the property's lawn. It waits (greyed, "Pick the service address first") until an address
+    is picked when the customer has more than one; with one, the address is picked by itself (a customer who is both
+    the bill-to and a resident of a house has it listed once). Its note says when something couldn't be priced: "this property has no lawn size yet" (measure it, or type the
     prices), or how many lines it has no size for.
   - **A line with no price:** a service priced by lawn size that has nothing to price it from (no service address
     picked, a lawn not measured yet, no size for its part of the lawn, or a size the price list has no price for)
@@ -3685,7 +3687,13 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   the ones they're on, without prices.
 - **The crew's steps** (website or phone): **On my way** (only when it's switched on under Resources →
   Automations; it tells the customer you're heading over, once per stop), **Arrived (on site)**, then
-  **Completed** (with optional notes), or **Skip** with a reason. The time from arriving to finishing is kept as **time on site**. **Undo** reopens it
+  **Completed** (with optional notes), or **Skip** with a reason. The time from arriving to finishing is kept as **time on site**.
+  A job that can't be finished today is **Stop for now** (after Arrived, with an optional reason): it reads **Not
+  finished** everywhere (the work order, both dispatch boards, Close Out Day, the phone) with when it stopped and
+  the time worked so far, until **Start again** (on the website or the phone). **Time on site** is the time worked
+  in all its stretches, never the time it stood stopped; budgeted hours, planned versus actual, labor efficiency,
+  job costing and the waiting list's learned times all use it. Moving a stopped job to another day, or back to the
+  waiting list, makes it not started there but keeps the minutes already worked. **Undo** reopens it
   (not once it's on an invoice). On a chemical work order, Completed asks what was applied: each product says
   which **treated area** it went on (Lawn, Trees & Shrubs, Bare Ground; its service line's to start with), and
   each area in use has its own **area treated** and **site**. Each area becomes its own chemical record.
@@ -3856,7 +3864,9 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   its arrival), and say why if you like. The page then says the times were corrected, by whom and when, and
   **what the phone first recorded** stays beside them, however many times they're corrected. The time the stop
   counts for (budgeted hours, planned versus actual, drive-time learning) is worked out again. A finish before
-  the start, a time in the future, or a stop of more than 16 hours is refused. **A chemical application record
+  the start, a time in the future, or a stop of more than 16 hours is refused. A job that's stopped for now can't
+  have its times corrected until it's started again or completed; correcting one that was stopped and started again
+  sets a single stretch from the new arrival to the new finish. **A chemical application record
   keeps its own start and stop times:** correct those on the record. Reopening a work order (**Undo**) clears
   the correction with the times.
 - **On the calendar** they show first, with their price (managers), the day's **$ total** and the range's total.
@@ -4012,11 +4022,11 @@ opens on today; use the arrows or the date box for another day (not a day that h
 - **The day's numbers:** how many work orders were **on the schedule**, how many were **completed** (and what
   they come to), **not done**, **skipped**, how many have **times to check**, and how many aren't on an invoice
   yet (**To invoice**, with the amount). Callbacks are counted when there are any.
-- **Not Done:** every work order still **open** or **on site** for that day. Each has to be finished, skipped or
-  moved before the day can be closed:
+- **Not Done:** every work order still **open** or **on site** for that day (one stopped for now reads **Not
+  finished**, with the crew's reason). Each has to be finished, skipped or moved before the day can be closed:
   - Open one to mark it **Completed** or **Skip** it (with a reason).
   - Or tick one or more, then **Move to that day** (pick the date; each keeps its crew, comes off its route, and
-    one left on site goes back to open), or **Back to the waiting list** with a reason (rain, wind, no access,
+    one left on site or stopped for now goes back to open, keeping the time already worked), or **Back to the waiting list** with a reason (rain, wind, no access,
     customer asked, other). Neither tells the customer anything.
 - **Completed:** each finished work order with when the tech **arrived** and **completed** it, the **time on
   site** against what was budgeted, who finished it, and whether it's **invoiced**. A yellow note marks times
@@ -4025,9 +4035,11 @@ opens on today; use the arrows or the date box for another day (not a day that h
   - **Under 2 minutes on site**.
   - More than **4 hours** on site, or more than **three times the budgeted time** when the stop ran over an
     hour.
-  - **Finished on a different day** from the one it was scheduled for.
+  - **Finished on a different day** from the one it was scheduled for (not for a job stopped for now and started
+    again on a later day: that was planned).
 
-  **Times…** on a row opens **Correct the Times** right there (see Work Orders → Correcting the times). The
+  On a job that was stopped for now, the time on site and these checks use the time worked, without the time it
+  stood stopped. **Times…** on a row opens **Correct the Times** right there (see Work Orders → Correcting the times). The
   note goes once the times make sense.
 - **Make draft invoices (N)** makes draft invoices for the day's finished work that isn't on one yet: one per
   customer and property, the same as Ready to invoice on the Work orders list. They are **drafts**: nothing is
@@ -5579,6 +5591,13 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   never goes to the customer. Your own notes show under the stop as sent, read, or added to the property's notes.
   **Photos at this property (N) →** opens every photo from the work orders there, newest first, with buttons to
   show just one kind (Problem, Before…); tap a photo to see it full screen with its work order and caption.
+  - **Stop for now (not finished):** after **Arrived**, a job you can't finish (out of product, rain, the customer
+    asked you to come back) can be left to come back to. Tap **Stop for now (not finished)**, say why if you like
+    (**Ran out of product; back after lunch**), and tap **Stop for now**. It stays on your list with a **Not
+    finished** badge and **Not finished · stopped at 10:40 AM · 25 min done**. When you're back, today or another
+    day, open it and tap **Start again**: the time counts again from then, and the time it stood stopped is never
+    counted. Then **Completed** as usual (or **Skip** if it won't be finished). A stopped job doesn't become the
+    next stop; the next one on your route does. It works with no signal too, like Arrived and Completed.
   - **No signal?** A photo you add is saved on the phone first. With a signal it goes up straight away; with
     none, the app says so and the stop shows **📤 2 photos on this phone, waiting for a signal**. They go up by
     themselves when Crewdesk is open with a signal: when you come back to the app, once a minute while it's
@@ -5586,7 +5605,8 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
     range. If the office's server won't take a photo (the work order was deleted, or already has 40), the stop
     says why, with **Try again** and **Remove**.
   - **Work without signal:** **Arrived**, **Completed** (with its notes and the chemicals step), **Skip**, a **Note
-    for the office** and **visit forms** (with their photos) work with no signal too. Each is saved on the phone and
+    for the office**, **Stop for now** and **Start again**, and **visit forms** (with their photos) work with no
+    signal too. Each is saved on the phone and
     the stop changes straight away (Arrived puts it on site, Completed or Skip finishes it), with **⏳ Waiting to send:
     Arrived, Completed** on it. They go by themselves in the order you tapped them, the same way photos do, and are
     recorded at the time you tapped them, not when they arrive, so arrival times, the chemical record and the

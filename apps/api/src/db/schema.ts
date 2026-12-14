@@ -3030,6 +3030,15 @@ export const visits = pgTable(
     onTheWayAt: timestamp("on_the_way_at", { withTimezone: true }),
     onTheWayById: uuid("on_the_way_by_id").references(() => employees.id, { onDelete: "set null" }),
     startedAt: timestamp("started_at", { withTimezone: true }),
+    /**
+     * "Stop for now" (a started job left unfinished, to come back to): when it was stopped. It stays on_site while
+     * stopped. `resumedAt`: when the stretch being worked now began (Start again); `workedBeforeMinutes`: the minutes
+     * worked in the stretches before (shared visitWorkedMinutes). `pauseReason`: what the tech gave as the reason.
+     */
+    pausedAt: timestamp("paused_at", { withTimezone: true }),
+    resumedAt: timestamp("resumed_at", { withTimezone: true }),
+    workedBeforeMinutes: doublePrecision("worked_before_minutes").notNull().default(0),
+    pauseReason: text("pause_reason"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     /**
      * The minutes this stop counts for in budgeted hours: Arrived to Completed, with side-by-side stops sorted out

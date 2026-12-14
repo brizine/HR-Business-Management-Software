@@ -459,7 +459,7 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
           {on("visitNotes") && e.notes && <div className="dx-card-line"><Ico name="doc" size={12} /><span>{e.notes}</span></div>}
           {on("bh") && <div className="dx-card-line"><Ico name="hourglass" size={12} />{trim1(eventHours(e))} BH</div>}
           {on("tracked") && e.trackedSeconds > 0 && <div className="dx-card-line"><Ico name="clock" size={12} />{clockText(e.trackedSeconds)} tracked</div>}
-          {on("onSite") && e.onSite && <div className="dx-card-line"><span className="dx-onsite">On site</span></div>}
+          {on("onSite") && e.onSite && <div className="dx-card-line"><span className={`dx-onsite${e.stopped ? " dx-stopped" : ""}`}>{e.stopped ? "Not finished" : "On site"}</span></div>}
           {on("phone") && e.customer?.phone && <div className="dx-card-line"><Ico name="phone" size={12} />{e.customer.phone}</div>}
           {on("lastService") && e.lastServiceOn && <div className="dx-card-line"><Ico name="undo" size={12} />Last serviced {monthDay(e.lastServiceOn)}</div>}
           {on("revenue") && e.totalCents != null && e.kind === "visit" && <div className="dx-card-line"><strong>{dollars(e.totalCents)}</strong></div>}

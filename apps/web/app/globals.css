@@ -2306,6 +2306,8 @@ body.wl-resizing { cursor: col-resize; user-select: none; }
 .db-st-open { color: var(--muted); }
 .db-st-on_site { background: var(--info-bg); border-color: var(--primary); color: var(--primary); font-weight: 600; }
 .db-st-way { background: var(--info-bg); border-color: transparent; color: var(--primary); white-space: nowrap; }
+/* Started, then stopped for now (not finished): waiting for the crew to start it again. */
+.db-st-stopped { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); font-weight: 600; white-space: nowrap; }
 .db-st-completed { background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); color: var(--ok); }
 .db-st-skipped { background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 40%, var(--border)); color: var(--warn); }
 .db-notes { font-size: 13px; }

@@ -31,7 +31,7 @@ import { LearnBox } from "./learn";
  */
 
 type Note = { id: string; body: string; by: string | null; at: string };
-type BoardRow = WaitRow & { assigneeIds: string[]; route: { id: string; order: number; locked: boolean } | null; startTime: string | null; finishedAt: string | null; skipReason: string | null; notes: Note[]; /** When the crew tapped Arrived, and the plan kept then (minutes from midnight). */ arrived?: number | null; /** "On my way" was tapped that day (minutes from midnight). */ onTheWay?: number | null; planned?: Planned | null; waiting?: boolean };
+type BoardRow = WaitRow & { assigneeIds: string[]; route: { id: string; order: number; locked: boolean } | null; startTime: string | null; finishedAt: string | null; skipReason: string | null; notes: Note[]; /** When the crew tapped Arrived, and the plan kept then (minutes from midnight). */ arrived?: number | null; /** "On my way" was tapped that day (minutes from midnight). */ onTheWay?: number | null; planned?: Planned | null; waiting?: boolean; /** Started, then stopped for now (not finished). */ stopped?: boolean };
 type BCrew = Crew & { memberIds: string[]; truck: string | null; /** The crew's usual start. */ startTime: string };
 type BoardData = {
   today: string; from: string; to: string; requireCard: boolean; rows: BoardRow[]; routes: DRoute[]; holidays: Record<string, string>; waiting: number;
@@ -59,6 +59,8 @@ const inRouteOrder = (rows: BoardRow[]) => [...rows].sort((a, b) => (a.route && 
 
 function StatusPill({ r }: { r: BoardRow }) {
   if (r.waiting) return <span className="wl-badge">Waiting</span>;
+  // Started, then stopped for now: "Not finished" until the crew starts it again.
+  if (r.stopped) return <span className="wl-badge db-st-stopped" title="Started, then stopped for now: the crew comes back to finish it">Not finished</span>;
   const pill = <span className={`wl-badge db-st-${r.status}`} title={r.status === "skipped" && r.skipReason ? r.skipReason : undefined}>{STATUS_LABELS[r.status] ?? r.status}</span>;
   // The crew tapped On my way and hasn't arrived yet.
   return r.status === "open" && r.onTheWay != null ? <>{pill} <span className="wl-badge db-st-way" title="The crew tapped On my way">On the way {clock12(r.onTheWay)}</span></> : pill;
@@ -140,7 +142,7 @@ const BOARD_ONLY: BCol[] = [
   { key: "eta", label: "Arrives about", group: "Dispatch", sort: (r, c) => c.eta.get(r.id)?.at ?? null, text: (r, c) => { const e = c.eta.get(r.id); return r.arrived != null ? `Arrived ${clock12(r.arrived)}${r.planned ? ` (planned ${clock12(r.planned.arrive)})` : ""}` : e ? clock12(e.at) : ""; },
     cell: (r, c) => { const e = c.eta.get(r.id); if (r.arrived != null) return <Arrived r={r} />; if (!e || r.status === "completed" || r.status === "skipped") return <span className="muted">—</span>; return <span className={e.off === "late" ? "bad-text" : undefined} title={e.off === "late" ? "After its appointment window" : e.off === "early" ? "Before its appointment window opens" : "From the route's start time, the drives and the time at each stop"}>{clock12(e.at)}{e.off === "late" ? " · late" : e.off === "early" ? " · early" : ""}</span>; } },
   { key: "drive", label: "Drive (min)", group: "Dispatch", num: true, sort: (r, c) => c.eta.get(r.id)?.leg?.seconds ?? null, text: (r, c) => { const l = c.eta.get(r.id)?.leg; return l ? String(Math.max(1, Math.round(l.seconds / 60))) : ""; } },
-  { key: "status", label: "Status", group: "Dispatch", sort: (r) => ["on_site", "open", "completed", "skipped"].indexOf(r.status), text: (r) => (r.waiting ? "Waiting" : STATUS_LABELS[r.status] ?? r.status), cell: (r) => <StatusPill r={r} /> },
+  { key: "status", label: "Status", group: "Dispatch", sort: (r) => ["on_site", "open", "completed", "skipped"].indexOf(r.status), text: (r) => (r.waiting ? "Waiting" : r.stopped ? "Not finished" : STATUS_LABELS[r.status] ?? r.status), cell: (r) => <StatusPill r={r} /> },
   { key: "date", label: "Date", group: "Dispatch", sort: (r) => r.date ?? "", text: (r) => (r.date ? dayLabel(r.date) : "") },
   { key: "notes", label: "Notes", group: "Dispatch", sort: (r) => r.notes.length, text: (r) => r.notes.map((n) => n.body).join(" | "), cell: (r, c) => <RowNotes r={r} onAdded={c.onNotes} /> },
 ];

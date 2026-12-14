@@ -19,6 +19,8 @@ import { treatedAreaField } from "./treatedArea";
 export const VISIT_STATUSES = ["open", "on_site", "completed", "skipped", "cancelled", "held"] as const;
 export type VisitStatus = (typeof VISIT_STATUSES)[number];
 export const VISIT_STATUS_LABELS: Record<VisitStatus, string> = { open: "Open", on_site: "On site", completed: "Completed", skipped: "Skipped", cancelled: "Cancelled", held: "On hold" };
+/** How a started job that was stopped for now reads, in place of "On site". */
+export const VISIT_STOPPED_LABEL = "Not finished";
 /** Kept for its history, and out of the way until it comes back: nothing is done to it meanwhile. */
 export const visitSetAside = (status: string) => status === "cancelled" || status === "held";
 
@@ -181,6 +183,31 @@ export const visitCompleteSchema = z.object({
   chemicals: chemicalCompletionSchema.optional(),
 });
 export const visitSkipSchema = z.object({ reason: z.string().trim().min(1, "Say why it was skipped").max(500) });
+/** "Stop for now": a started job left unfinished, to come back to. The reason is optional. */
+export const visitPauseSchema = z.object({ reason: z.string().trim().max(500).optional() });
+
+/**
+ * A started job can be stopped before it's finished ("Stop for now") and started again later, the same day or
+ * another. It stays "on site" (not finished) while stopped. `pausedAt`: when it was stopped (null while being
+ * worked); `resumedAt`: when the stretch being worked now began (null if it was never stopped); `workedBeforeMinutes`:
+ * the minutes worked in the stretches before that.
+ */
+export type VisitTiming = { startedAt: Date | string | null; completedAt?: Date | string | null; pausedAt?: Date | string | null; resumedAt?: Date | string | null; workedBeforeMinutes?: number | null };
+const ms = (d: Date | string | null | undefined) => (d == null ? null : typeof d === "string" ? Date.parse(d) : d.getTime());
+/** Whether a started job is stopped for now. */
+export const visitStopped = (v: { status: string; pausedAt?: Date | string | null }) => v.status === "on_site" && !!v.pausedAt;
+/**
+ * The minutes worked on a job: every stretch from Arrived (or Start again) to Stop for now or Completed, never the
+ * time it stood stopped. While it's being worked, counted up to `now`.
+ */
+export function visitWorkedMinutes(v: VisitTiming, now: Date = new Date()): number | null {
+  const start = ms(v.resumedAt) ?? ms(v.startedAt);
+  const before = v.workedBeforeMinutes ?? 0;
+  if (start == null) return before > 0 ? before : null;
+  if (ms(v.pausedAt) != null) return before;
+  const end = ms(v.completedAt) ?? now.getTime();
+  return before + Math.max(0, end - start) / 60_000;
+}
 
 const toIso = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
 const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();

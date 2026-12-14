@@ -25,7 +25,8 @@ export function StatusPill({ e, onPick, large }: { e: DEvent; onPick?: (s: "open
         <span className="dx-status-dot"><Ico name={now === "completed" ? "check" : now === "skipped" ? "minus" : "clock"} size={10} /></span>
         {STATUS_LABEL[e.status]}{onPick && <Ico name="down" size={12} />}
       </button>
-      {e.onSite && <span className="dx-onsite" title="The crew is on site">On site</span>}
+      {e.onSite && !e.stopped && <span className="dx-onsite" title="The crew is on site">On site</span>}
+      {e.stopped && <span className="dx-onsite dx-stopped" title="Started, then stopped for now: the crew comes back to finish it">Not finished</span>}
       {!e.onSite && e.status === "open" && e.onTheWay != null && <span className="dx-onsite dx-ontheway" title="The crew tapped On my way">On the way {clock12(e.onTheWay)}</span>}
       <Pop at={at} onClose={() => setAt(null)} width={180}>
         {(["open", "skipped", "completed"] as const).filter((s) => !(s === "skipped" && e.kind === "todo")).map((s) => (
@@ -306,7 +307,7 @@ export function WorkView({ e, board, today, tags, onClose, onStep, onStatus, onA
         {e.totalCents != null && e.kind === "visit" && <p className="dx-work-total">{e.levelBilling && <><span className="badge lb" title="Its covered services are billed by this level billing agreement">{e.levelBilling}</span> </>}Total <strong>{dollars(e.totalCents)}</strong>{e.invoice ? <> · <Link className="dx-link" href={`/invoices/${e.invoice.id}`}>Invoice {e.invoice.number ?? "(draft)"}</Link></> : e.invoiceable ? " · Not invoiced" : " · Not invoiceable"}</p>}
 
         <h3>Time Tracking</h3>
-        <div className="dx-work-time"><Ico name="clock" size={18} /> <strong>{clockText(e.trackedSeconds)}</strong>{e.onSite && <span className="dx-onsite">On site now</span>}</div>
+        <div className="dx-work-time"><Ico name="clock" size={18} /> <strong>{clockText(e.trackedSeconds)}</strong>{e.onSite && !e.stopped && <span className="dx-onsite">On site now</span>}{e.stopped && <span className="dx-onsite dx-stopped">Stopped for now</span>}</div>
         <div className="dx-bar-track"><span style={{ width: `${share * 100}%` }} /></div>
         <div className="dx-work-time-foot"><span>{hoursBoth(e.trackedSeconds).split(" ")[0]} tracked</span><span>BH: {Math.floor(hours)}h {Math.round((hours % 1) * 60)}m</span></div>
 
