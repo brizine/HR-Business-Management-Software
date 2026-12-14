@@ -7,6 +7,7 @@ import { useApi } from "@/lib/hooks";
 import { clockWords, currentPosition, locationOffAlert, refreshClock, takeBreak, useClockStatus } from "@/lib/clock";
 import { Button, Card, Divider, ErrorText, Row, Screen, Txt, useTheme } from "@/components/ui";
 import { shiftDay, shiftTimes } from "@/lib/shifts";
+import { useTablet } from "@/lib/tablet";
 
 function weekStartIso() {
   const d = new Date();
@@ -21,8 +22,11 @@ function weekStartIso() {
  * Then your hours this week and this pay period.
  */
 export default function ClockScreen() {
-  const { me } = useAuth();
+  const { me, signOut } = useAuth();
   const t = useTheme();
+  // On a truck tablet, clocking out (or ending the day from lunch) signs you out of it for the next person.
+  const tablet = useTablet();
+  const leaveTablet = () => { if (tablet) setTimeout(() => { signOut(); }, 1500); };
   const status = useClockStatus();
   const words = clockWords(status);
   const state = status?.state;
@@ -66,6 +70,7 @@ export default function ClockScreen() {
     const back = state?.kind === "lunch";
     const row = await api(kind === "in" ? "/time/clock-in" : "/time/clock-out", { body: kind === "lunch" ? { ...loc, lunch: true } : loc });
     const said = kind === "lunch" ? "Out to lunch. Tap Back from lunch when you're back" : kind === "out" ? "Clocked out" : back ? "Back from lunch" : "Clocked in";
+    if (kind === "out") leaveTablet();
     return `${said}${row.siteName ? ` at ${row.siteName}` : ""}.` + (row.clockInFlag || row.clockOutFlag ? " You're away from a job site, so this punch is flagged for your manager." : "");
   });
   // Are you sure? (The browser preview has no alert buttons, so it asks the browser's way.)
@@ -121,7 +126,7 @@ export default function ClockScreen() {
         {kind === "lunch" && (
           <>
             <Button title="Back from lunch" busy={busy} onPress={() => punch("in")} />
-            <Button title="Done for the day" kind="secondary" busy={busy} onPress={() => confirm("Done for the day", "End your day? You'll be clocked out from when you went to lunch.", () => run(async () => { await api("/time/clock-out", { body: {} }); return "Clocked out. Your day ended when you went to lunch."; }))} />
+            <Button title="Done for the day" kind="secondary" busy={busy} onPress={() => confirm("Done for the day", "End your day? You'll be clocked out from when you went to lunch.", () => run(async () => { await api("/time/clock-out", { body: {} }); leaveTablet(); return "Clocked out. Your day ended when you went to lunch."; }))} />
           </>
         )}
       </Card>

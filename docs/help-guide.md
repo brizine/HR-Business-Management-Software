@@ -5154,6 +5154,9 @@ The **Shifts** page (Team side of the menu) is the work schedule.
 - **Paid breaks:** **Break** and **End break** keep you on the clock (breaks are paid); they're recorded
   on the punch (**Paid breaks** on the entries list: how many and how long, with the times on hover).
   Clocking out or going to lunch ends a break.
+- **Truck Tablets** (owners and admins, at the bottom of Time Clock): the tablets set up in trucks, who set each up
+  and when someone last signed in on it; **Remove** one that's lost or retired and it stops working at once. See
+  [Phone App](#phone-app) for how they work.
 - **Usual lengths** (Attendance → Rules & settings → Lunch and Breaks): usually 30 minutes for lunch and 15
   for a break. The clock turns red past them; 0 shows no limit. Managers see who's on a break (amber) in **On
   the Clock Now**, and who's out at lunch under it.
@@ -5467,6 +5470,15 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   Clock**: **Clock in**; **Lunch**, **Break** or **Clock out**; **End break**; **Back from lunch** or **Done for
   the day**. Lunch is unpaid (it clocks you out and back in); breaks are paid (you stay on the clock). Below are
   your hours this week and this pay period, with lunches and breaks marked.
+- **Truck tablets:** every truck can have a tablet. A Time clock admin sets one up once, signed in on it: **More →
+  Make this a truck tablet**, name it (the truck), done. From then on, signing out shows **Who's using this
+  tablet?**: the people on the clock (or out at lunch) who have a PIN. Whoever runs the truck (the crew leader when
+  a crew rides together) clocks in on their own phone, taps their name on the tablet and types their PIN. The
+  sign-in lasts the working day, and clocking out on the tablet signs them out of it. Five wrong PINs lock PIN
+  sign-in for that person for 15 minutes (their password still works). People whose role needs two-factor sign in
+  the usual way. **Sign in with email and password instead** is under the list. The office sees each tablet and
+  when it was last used on the Time Clock page (**Truck Tablets**), and **Remove** stops one at once.
+- **Tablet PIN** (More): set or change your 4 to 6 digit PIN (not 1111 or 1234), or remove it.
 - **Updates:** the app updates itself. A new version is downloaded in the background and used the next time
   the app is opened; if the app was left open, a blue **Update** button shows at the top instead (tap it and the
   app restarts on the new version in a few seconds; save what you're in the middle of first). The bottom of the

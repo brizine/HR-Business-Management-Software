@@ -156,6 +156,37 @@ function ManagerView() {
   );
 }
 
+/**
+ * Truck tablets set up from the phone app (More → Make this a truck tablet): someone on the clock signs in on one with
+ * their PIN. Remove one that's lost or retired and it stops working at once.
+ */
+function TruckTablets() {
+  const list = useApi<{ id: string; name: string; lastUsedAt: string | null; createdAt: string; setUpBy: string | null }[]>("/tablets");
+  if (!list.data) return null;
+  return (
+    <div className="card">
+      <h2>Truck Tablets ({list.data.length})</h2>
+      <p className="muted" style={{ marginTop: 0 }}>Set one up in the phone app on the tablet: More → Make this a truck tablet. Whoever runs the truck clocks in on their own phone, then signs in on the tablet with their PIN (set under More → Tablet PIN).</p>
+      {list.data.length ? (
+        <table>
+          <thead><tr><th>Tablet</th><th>Set up</th><th>Last sign-in</th><th /></tr></thead>
+          <tbody>{list.data.map((t) => (
+            <tr key={t.id}>
+              <td><strong>{t.name}</strong></td>
+              <td className="muted">{fmtDateTime(t.createdAt)}{t.setUpBy ? ` by ${t.setUpBy}` : ""}</td>
+              <td className="muted">{t.lastUsedAt ? fmtDateTime(t.lastUsedAt) : "Not yet"}</td>
+              <td><button className="btn sm danger" onClick={() => {
+                if (!confirm(`Remove ${t.name}? It stops working at once; set it up again in the app to use it.`)) return;
+                api(`/tablets/${t.id}`, { method: "DELETE" }).then(() => list.reload(), (err) => alert(err.message));
+              }}>Remove</button></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      ) : <Empty>No truck tablets yet.</Empty>}
+    </div>
+  );
+}
+
 function MyEntries() {
   const { me } = useAuth();
   const from = weekStart(-1).toISOString();
@@ -190,7 +221,7 @@ export default function Time() {
         {can("admin", "time") && <Link className="btn" href="/job-sites">Job sites & location rules</Link>}
       </PageHead>
       <ClockCard />
-      {can("admin", "time") ? <ManagerView /> : <MyEntries />}
+      {can("admin", "time") ? <><ManagerView /><TruckTablets /></> : <MyEntries />}
     </>
   );
 }

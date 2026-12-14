@@ -9,11 +9,13 @@ import { MyPhoto } from "@/components/avatar";
 import { MyDocuments } from "@/components/my-documents";
 import { AppVersion } from "@/lib/updates";
 import { useTaskCount } from "@/lib/task-count";
+import { useTablet } from "@/lib/tablet";
 
 /** More: your tasks, your time clock, then you: your info, attendance, reviews, documents, wiki, training and signing out. */
 export default function More() {
-  const { me, signOut } = useAuth();
+  const { me, signOut, can } = useAuth();
   const tasks = useTaskCount();
+  const tablet = useTablet();
   const label = useMenuLabel();
   const docs = useApi<any[]>("/documents?mine=true");
   const mine = useApi<any>(me ? `/employees/${me.user.id}` : null);
@@ -36,7 +38,9 @@ export default function More() {
       <MyDocuments docs={docs.data} onChange={docs.reload} />
       <Button title="📖  Company Wiki" kind="secondary" onPress={() => router.push("/wiki")} />
       <Button title="🎓  Training" kind="secondary" onPress={() => router.push("/training")} />
-      <Button title="Sign out" kind="secondary" onPress={signOut} />
+      <Button title="🔢  Tablet PIN" kind="secondary" onPress={() => router.push("/pin" as never)} />
+      {can("admin", "time") || tablet ? <Button title={tablet ? `🚚  Truck tablet: ${tablet.name}` : "🚚  Make this a truck tablet"} kind="secondary" onPress={() => router.push("/tablet-setup" as never)} /> : null}
+      <Button title={tablet ? "Sign out of this tablet" : "Sign out"} kind="secondary" onPress={signOut} />
       <Button title="Sign out on all devices" kind="danger" onPress={() =>
         Alert.alert("Sign out everywhere?", "Ends your Crewdesk sessions on every phone and computer, including this one. Use this if a device was lost.", [
           { text: "Cancel", style: "cancel" },

@@ -9,6 +9,7 @@ import { cpuMark, cpuReport, recordRequest } from "./lib/cpuMeter";
 import { liveStamp } from "./lib/source-stamp";
 import { SESSION_COOKIE } from "./lib/auth";
 import authRoutes from "./routes/auth";
+import tabletRoutes from "./routes/tablets";
 import employeeRoutes from "./routes/employees";
 import documentRoutes, { documentViewRoutes } from "./routes/documents";
 import timeRoutes from "./routes/time";
@@ -179,6 +180,7 @@ async function apiRoutes(app: FastifyInstance) {
   app.get("/ping", async () => "ok");
 
   await app.register(authRoutes, { prefix: "/auth" });
+  await app.register(tabletRoutes, { prefix: "/tablets" });
   await app.register(employeeRoutes, { prefix: "/employees" });
   await app.register(documentRoutes, { prefix: "/documents" });
   await app.register(documentViewRoutes, { prefix: "/documents/view" });

@@ -87,10 +87,11 @@ export function clearSessionCookie(reply: FastifyReply) {
   reply.clearCookie(SESSION_COOKIE, { path: "/" });
 }
 
-export function issueToken(app: FastifyInstance, e: EmployeeRow, purpose: TokenPurpose = "session") {
+/** `expiresIn` shortens a session (a truck tablet's PIN sign-in lasts a working day). */
+export function issueToken(app: FastifyInstance, e: EmployeeRow, purpose: TokenPurpose = "session", expiresIn?: string) {
   return app.jwt.sign(
     { sub: e.id, companyId: e.companyId, role: e.role as Role, ver: e.tokenVersion, purpose },
-    { expiresIn: purpose === "session" ? SESSION_TTL : "15m" },
+    { expiresIn: expiresIn ?? (purpose === "session" ? SESSION_TTL : "15m") },
   );
 }
 

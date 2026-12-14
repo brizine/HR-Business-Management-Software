@@ -24,12 +24,13 @@ const AREA = "people" as const;
 type EmployeeRow = typeof employees.$inferSelect;
 
 
-/** Never sends password hashes, two-factor secrets or lockout counters to clients. */
+/** Never sends password or PIN hashes, two-factor secrets or lockout counters to clients. */
 export function publicEmployee(e: EmployeeRow) {
-  const { passwordHash, totpSecret, totpPendingSecret, totpLastStep, tokenVersion, failedLoginCount, lockedUntil, photoKey, ...rest } = e;
+  const { passwordHash, totpSecret, totpPendingSecret, totpLastStep, tokenVersion, failedLoginCount, lockedUntil, photoKey, pinHash, pinFailures, pinLockedUntil, ...rest } = e;
   return {
     ...rest,
     hasLogin: !!passwordHash,
+    hasPin: !!pinHash,
     twoFactorEnabled: !!totpSecret,
     hasPhoto: !!photoKey,
     locked: !!lockedUntil && lockedUntil > new Date(),
