@@ -147,19 +147,26 @@ own. Then, in App Store Connect:
 1. **Play Console:** create the app (name ProSpray, package `net.prospray.crewdesk`) if it isn't there yet,
    and fill in the store listing, content rating, data safety (same answers as Apple's App Privacy) and the
    privacy policy link.
-2. **Personal or organization account:** a personal developer account made after 13 Nov 2023 has to run a
-   closed test with at least 12 testers opted in for 14 days in a row before the app can go to production.
-   An organization account doesn't.
+2. **The account is a personal one**, so Google asks for a closed test first: at least 12 testers opted in for
+   14 days in a row before the app can be released to everyone (production). Start it as soon as there's a
+   build; the 14 days don't begin until 12 people have joined.
+   - Play Console → Testing → **Closed testing** → create a track, and add the testers' Google account emails
+     (or a Google Group with them in it). Crew members with Android phones are the best testers; anyone with a
+     Google account can join.
+   - Send them the track's opt-in link. They tap **Become a tester**, then install ProSpray from the Play Store
+     link on the same page. They need to stay opted in for the whole 14 days.
+   - After 14 days, Play Console → Dashboard → **Apply for production**. Google asks a few questions about the
+     test (who tested, what feedback came in, what changed); answer from the crew's use of it.
 3. **Build:** from `apps/mobile` on the same branch:
 
    ```bash
    eas build --platform android --profile production
    ```
 
-4. **Upload:** `eas submit --platform android --profile production` puts it on the internal testing track as
-   a draft (see `eas.json`). It needs a Google service account key added to Expo first (Expo walks through it
-   when you run the command). If Play refuses the first one, upload the `.aab` by hand in Play Console →
-   Testing → Internal testing, and use `eas submit` after that.
+4. **Upload:** `eas submit --platform android --profile production` puts it on the closed testing track
+   (`alpha`) as a draft (see `eas.json`); roll it out to the testers in Play Console. It needs a Google service
+   account key added to Expo first (Expo walks through it when you run the command). If Play refuses the first
+   one, upload the `.aab` by hand in Play Console → Testing → Closed testing, and use `eas submit` after that.
 5. **Push notifications on Android** need Firebase's FCM V1 service account key in Expo (expo.dev → the
    project → Credentials → Android). `google-services.json` is already in the app.
 6. **The map on Android** needs a Google Maps key (a Google Cloud project with billing on; map use in apps is
