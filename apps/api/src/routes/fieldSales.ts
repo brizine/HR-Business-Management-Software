@@ -3,10 +3,10 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   YARDS, YARD_LABELS, asTreatedArea, customerName, defaultDelivery, estimateSchema, estimateTotals, followsYard, formatAddress, formatPhone, hasLawnSize,
-  lineTaxRate, packageToLines, taxRateFor, toE164, withAreaNote, type Yard,
+  lineTaxRate, measureShapeSchema, measureTotals, packageToLines, taxRateFor, toE164, withAreaNote, type Yard,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { customerNotes, customers, employees, estimateTemplates, packageLines, packages, properties, propertyAssignments, serviceTypes } from "../db/schema";
+import { customerNotes, customers, employees, estimateTemplates, measurements, packageLines, packages, properties, propertyAssignments, serviceTypes } from "../db/schema";
 import { authenticate } from "../lib/auth";
 import { emailTransport } from "../lib/channels";
 import { recordConsent } from "../lib/consents";
@@ -14,7 +14,7 @@ import { assignCustomer, nextCustomerNumber } from "../lib/crm";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { refreshEstimateCosts } from "../lib/estimateCosts";
 import { addDays, billingSettings } from "../lib/invoices";
-import { placeProperty } from "../lib/mapCodes";
+import { assignMapCode, placeProperty } from "../lib/mapCodes";
 import { companyToday } from "../lib/payRates";
 import { serviceTextBlock, textNumberFor, textingConfig } from "../lib/texting";
 import { createEstimate, sendEstimateBy } from "./estimates";
@@ -319,6 +319,55 @@ const routes: FastifyPluginAsync = async (app) => {
       }
     }
     return { estimateId: e.id, number: e.number, totalCents: e.totalCents, sent, sendError, leftOff };
+  });
+};
+
+/**
+ * Measuring a lawn in the app (version 1.2.0 on, where the satellite map is): the drawing goes on the property the way
+ * Property Info → Measurement does on the website, and its sizes become the property's. A property that already has a
+ * drawing keeps it unless `replace` says to use the new one (the old drawing stays on the Measure page's list).
+ */
+export const fieldMeasureRoutes: FastifyPluginAsync = async (app) => {
+  app.addHook("preHandler", authenticate);
+
+  app.get<{ Params: { id: string } }>("/properties/:id/measurement", async (req) => {
+    const { p, c } = await siteFor(req, req.params.id);
+    const [m] = p.measurementId ? await db.select().from(measurements).where(and(eq(measurements.id, p.measurementId), eq(measurements.companyId, req.user.companyId))) : [];
+    return {
+      customer: customerName(c), address: formatAddress(p), center: p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null,
+      sizes: { lawnSqFt: p.lawnSqFt, frontSqFt: p.frontSqFt, backSqFt: p.backSqFt, otherSqFt: p.otherSqFt },
+      measurement: m ? { id: m.id, shapes: m.shapes, lat: m.lat, lng: m.lng, zoom: m.zoom, netSqFt: m.netSqFt, frontSqFt: m.frontSqFt, backSqFt: m.backSqFt, drawnBy: m.drawnBy, updatedAt: m.updatedAt } : null,
+    };
+  });
+
+  app.post<{ Params: { id: string } }>("/properties/:id/measurement", async (req) => {
+    const { p, c } = await siteFor(req, req.params.id);
+    const { companyId, sub } = req.user;
+    const b = parse(z.object({
+      shapes: z.array(measureShapeSchema).min(1, "Draw the lawn first").max(200),
+      lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), zoom: z.number().int().min(1).max(23).default(20),
+      replace: z.boolean().default(false),
+    }), req.body);
+    if (!b.shapes.some((x) => x.kind === "turf")) throw new HttpError(400, "Draw at least one lawn area");
+    if (p.measurementId && !b.replace) throw new HttpError(409, "This property already has a measurement. Use the new one instead?", "has_measurement");
+    const t = measureTotals(b.shapes);
+    const whole = (n: number | null | undefined) => (n == null ? null : Math.round(n));
+    const total = whole(t.netSqFt) ?? 0, front = whole(t.frontSqFt), back = whole(t.backSqFt);
+    if (total < 1) throw new HttpError(400, "The lawn drawn has no area");
+    const rest = front != null || back != null ? total - (front ?? 0) - (back ?? 0) : 0;
+    const sizes = { lawnSqFt: total, frontSqFt: front, backSqFt: back, otherSqFt: rest > 0 ? rest : null };
+    const out = await db.transaction(async (tx) => {
+      const [m] = await tx.insert(measurements).values({
+        companyId, name: customerName(c), address: formatAddress(p), lat: b.lat, lng: b.lng, zoom: b.zoom, imagery: "Satellite map in the app",
+        pinLat: p.lat ?? null, pinLng: p.lng ?? null, shapes: b.shapes, netSqFt: t.netSqFt, frontSqFt: t.frontSqFt, backSqFt: t.backSqFt,
+        drawnBy: "office", createdById: sub, updatedById: sub,
+      }).returning({ id: measurements.id });
+      await tx.update(properties).set({ measurementId: m.id, ...sizes, lat: p.lat ?? b.lat, lng: p.lng ?? b.lng, updatedAt: new Date() }).where(eq(properties.id, p.id));
+      // The drawing can give a property its first pin, and with it a map code.
+      if (p.lat == null) await assignMapCode(companyId, p.id, tx);
+      return { measurementId: m.id };
+    });
+    return { ...out, sizes, replaced: !!p.measurementId };
   });
 };
 

@@ -7,7 +7,7 @@ import { crmTags, customerContacts, customers, employees, estimates, invoices, p
 import { authenticate, isManager, roleIn } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { propertyPhotos } from "../lib/fieldNotes";
-import { accountSummary, listPayments, payerContext, takePayment } from "../lib/payments";
+import { accountSummary, listPayments, payerContext, startNewCard, takePayment } from "../lib/payments";
 import { companyToday } from "../lib/payRates";
 import { crewNotes } from "../lib/techNotes";
 import { sendCustomerText } from "../lib/texting";
@@ -258,8 +258,8 @@ async function payerFor(req: FastifyRequest, propertyId: string) {
 }
 
 /**
- * Payments at a property, in the app: cash, a check, the card or bank account on file, or the pay link texted to the
- * customer. What's paid goes on the open invoices picked (oldest first); anything over stays on their account.
+ * Payments at a property, in the app: cash, a check, the card or bank account on file, a new card typed into Stripe's
+ * card box (app version 1.2.0 on), or the pay link texted to the customer. What's paid goes on the open invoices picked (oldest first); anything over stays on their account.
  */
 export const fieldPaymentRoutes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
@@ -285,12 +285,15 @@ export const fieldPaymentRoutes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: { id: string } }>("/properties/:id/pay", async (req) => {
     const { p, c } = await payerFor(req, req.params.id);
     const body = parse(z.object({
-      method: z.enum(["cash", "check", "onfile"]),
+      method: z.enum(["cash", "check", "onfile", "newcard"]),
       amountCents: z.number().int().positive("Enter the amount").max(50_000_000),
       reference: z.string().trim().max(60).optional(),
       paymentMethodId: z.string().uuid().nullable().optional(),
+      /** A card typed into Stripe's card box in the app (version 1.2.0 on): its setup, and whether to keep it for this property. */
+      newCard: z.object({ setupIntentId: z.string().min(3).max(200), save: z.boolean().default(false), makeDefault: z.boolean().default(false) }).optional(),
       invoiceIds: z.array(z.string().uuid()).max(100).default([]),
     }), req.body);
+    if (body.method === "newcard" && !body.newCard) throw new HttpError(400, "Type the card first");
     const ctx = await payerContext(req.user.companyId, { customerId: c.id, propertyId: p.id });
     const picked = ctx.openInvoices.filter((i) => body.invoiceIds.includes(i.id)).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
     if (picked.length !== body.invoiceIds.length) throw new HttpError(400, "One of those invoices is paid or isn't this customer's. Refresh and try again");
@@ -298,10 +301,17 @@ export const fieldPaymentRoutes: FastifyPluginAsync = async (app) => {
     const allocations = picked.map((i) => { const a = Math.min(left, i.balanceCents); left -= a; return { invoiceId: i.id, amountCents: a }; }).filter((a) => a.amountCents > 0);
     const input = parse(takePaymentSchema, {
       customerId: c.id, propertyIds: [p.id], amountCents: body.amountCents, method: body.method, paymentMethodId: body.paymentMethodId ?? null,
+      ...(body.method === "newcard" && body.newCard ? { newCard: { ...body.newCard, propertyIds: body.newCard.save ? [p.id] : [] } } : {}),
       reference: body.reference, memo: "Taken in the app", allocations,
     });
     const r = await takePayment(req.user.companyId, req.user.sub, input);
     return { ...r, onInvoicesCents: body.amountCents - left, onAccountCents: left };
+  });
+
+  /** Stripe's card box for a new card (app version 1.2.0 on): the setup it saves the card into, and the key the box uses. */
+  app.post<{ Params: { id: string } }>("/properties/:id/new-card", async (req) => {
+    const { c } = await payerFor(req, req.params.id);
+    return startNewCard(req.user.companyId, c.id, "office");
   });
 
   /** Texts the customer the pay link for one of their open invoices (the same text as the invoice's Send). */

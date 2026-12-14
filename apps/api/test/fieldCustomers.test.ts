@@ -254,6 +254,47 @@ describe("the app's Customers tab", () => {
     expect(pinCanReach("POST", "/api/field/leads")).toBe(true);
   });
 
+  it("measures a lawn from the app (Manager): the drawing goes on the property with its sizes; a new card needs Stripe (Admin)", async () => {
+    const sq = (lat: number, lng: number, d = 0.0003): [number, number][] => [[lat, lng], [lat + d, lng], [lat + d, lng + d], [lat, lng + d]];
+    const shapes = [
+      { id: "a", kind: "turf", zone: "front", points: sq(35.2, -97.44) },
+      { id: "b", kind: "turf", zone: "back", points: sq(35.201, -97.44) },
+      { id: "c", kind: "cut", points: sq(35.2001, -97.4399, 0.00005) },
+    ];
+    const body = { shapes, lat: 35.2005, lng: -97.4398, zoom: 20 };
+    expect((await call("GET", `/field/properties/${ID.leeProp}/measurement`, "tech")).status).toBe(403);
+    expect((await call("POST", `/field/properties/${ID.leeProp}/measurement`, "tech", body)).status).toBe(403);
+    const before = (await call("GET", `/field/properties/${ID.leeProp}/measurement`, "lead")).body;
+    expect(before.measurement).toBeNull();
+    expect((await call("POST", `/field/properties/${ID.leeProp}/measurement`, "lead", { ...body, shapes: [{ id: "x", kind: "line", points: [[35.2, -97.44], [35.2003, -97.44]] }] })).status).toBe(400);
+    const r = await call("POST", `/field/properties/${ID.leeProp}/measurement`, "lead", body);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const { lawnSqFt, frontSqFt, backSqFt } = r.body.sizes;
+    expect(frontSqFt).toBeGreaterThan(8000);
+    expect(backSqFt).toBeGreaterThan(frontSqFt);
+    expect(lawnSqFt).toBe(frontSqFt + backSqFt);
+    const [prop] = await db.select().from(properties).where(eq(properties.id, ID.leeProp));
+    expect(prop).toMatchObject({ measurementId: r.body.measurementId, lawnSqFt, frontSqFt, backSqFt });
+    const after = (await call("GET", `/field/properties/${ID.leeProp}/measurement`, "lead")).body;
+    expect(after.measurement).toMatchObject({ id: r.body.measurementId, drawnBy: "office" });
+    expect(after.measurement.shapes).toHaveLength(3);
+    // Drawn again: it asks first, then replaces.
+    const again = await call("POST", `/field/properties/${ID.leeProp}/measurement`, "lead", body);
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe("has_measurement");
+    const replaced = await call("POST", `/field/properties/${ID.leeProp}/measurement`, "lead", { ...body, shapes: shapes.slice(0, 1), replace: true });
+    // As the website does it: only a front drawn means no back yard (0), not an unknown one.
+    expect(replaced.body).toMatchObject({ replaced: true, sizes: { backSqFt: 0, otherSqFt: null } });
+    expect(pinCanReach("POST", "/api/field/properties/x/measurement")).toBe(true);
+
+    // A new card: Stripe's setup, refused here because online payments aren't set up; and it can't be taken without one.
+    expect((await call("POST", `/field/properties/${ID.janeProp}/new-card`, "tech")).status).toBe(403);
+    const nc = await call("POST", `/field/properties/${ID.janeProp}/new-card`, "lead");
+    expect(nc.status).toBe(400);
+    expect(JSON.stringify(nc.body)).toMatch(/Stripe|online payments/i);
+    expect((await call("POST", `/field/properties/${ID.janeProp}/pay`, "lead", { method: "newcard", amountCents: 500, invoiceIds: [] })).body.error).toMatch(/Type the card first/);
+  });
+
   it("another company's property isn't found", async () => {
     const other = (await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Other Co", firstName: "O", lastName: "Owner", email: email("other"), password: "password123" } })).json();
     T.other = other.token;
