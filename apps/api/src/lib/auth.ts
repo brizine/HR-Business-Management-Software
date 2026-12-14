@@ -4,6 +4,7 @@ import { ROLES, effectiveAreaLevels, hasRole, isInactive, roleInArea, type AreaL
 import { db } from "../db";
 import { companies, employeePermissions, employees, pushTokens } from "../db/schema";
 import { HttpError } from "./errors";
+import { pinCanReach } from "./appLock";
 
 /**
  * - session: a normal signed-in session.
@@ -22,6 +23,11 @@ export interface AuthUser {
   /** employees.token_version when issued; bumping it signs the person out everywhere. */
   ver?: number;
   purpose?: TokenPurpose | "view" | "portal" | "label" | "lawn";
+  /**
+   * "pin": the app was reopened with a PIN on a truck tablet. Such a session reaches everyday field work only; anything
+   * else answers "confirm_needed" until the person confirms with their two-factor code or password.
+   */
+  via?: "pin";
   /** For "view" tokens: the one document it opens. */
   doc?: string;
   /** For "label" tokens: the one product label it opens. */
@@ -87,11 +93,14 @@ export function clearSessionCookie(reply: FastifyReply) {
   reply.clearCookie(SESSION_COOKIE, { path: "/" });
 }
 
-/** `expiresIn` shortens a session (a truck tablet's PIN sign-in lasts a working day). */
-export function issueToken(app: FastifyInstance, e: EmployeeRow, purpose: TokenPurpose = "session", expiresIn?: string) {
+/**
+ * `expiresIn` shortens a session (reopening a truck tablet with a PIN lasts a working day; confirming it's you, a few
+ * minutes); `via: "pin"` marks a session reopened with a PIN, which only reaches everyday field work.
+ */
+export function issueToken(app: FastifyInstance, e: EmployeeRow, purpose: TokenPurpose = "session", opts: { expiresIn?: string; via?: "pin" } = {}) {
   return app.jwt.sign(
-    { sub: e.id, companyId: e.companyId, role: e.role as Role, ver: e.tokenVersion, purpose },
-    { expiresIn: expiresIn ?? (purpose === "session" ? SESSION_TTL : "15m") },
+    { sub: e.id, companyId: e.companyId, role: e.role as Role, ver: e.tokenVersion, purpose, ...(opts.via ? { via: opts.via } : {}) },
+    { expiresIn: opts.expiresIn ?? (purpose === "session" ? SESSION_TTL : "15m") },
   );
 }
 
@@ -116,6 +125,9 @@ export async function verifyToken(req: FastifyRequest, allowed: TokenPurpose[]) 
   const [row] = await db.select().from(employees).where(eq(employees.id, req.user.sub));
   if (!row || isInactive(row.status) || row.tokenVersion !== (req.user.ver ?? 0)) {
     throw new HttpError(401, "Your session has ended. Please sign in again.");
+  }
+  if (req.user.via === "pin" && !pinCanReach(req.method, req.url)) {
+    throw new HttpError(403, "Confirm it's you to open this: enter your two-factor code or your password.", "confirm_needed");
   }
   req.user.role = row.role as Role;
   Object.assign(req.user, await accessOf(row));

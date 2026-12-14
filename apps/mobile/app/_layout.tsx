@@ -2,7 +2,7 @@ import * as Notifications from "expo-notifications";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef } from "react";
-import { Platform } from "react-native";
+import { Platform, View } from "react-native";
 import type { NotificationLink } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { AuthProvider, useAuth } from "@/lib/auth";
@@ -13,6 +13,9 @@ import { routeFor } from "@/lib/push";
 import { UnreadProvider, useUnread } from "@/lib/unread";
 import { TextsProvider } from "@/lib/texts";
 import { useAppUpdates } from "@/lib/updates";
+import { markActive, useAppLockWatcher } from "@/lib/app-lock";
+import { LockScreen } from "@/components/lock-screen";
+import { ConfirmPrompt } from "@/components/confirm-prompt";
 
 // The browser preview has no notifications (and the hook throws there).
 const useLastNotificationResponse = Platform.OS === "web" ? () => null : Notifications.useLastNotificationResponse;
@@ -38,10 +41,12 @@ function useNotificationTaps() {
 }
 
 function Gate() {
-  const { me, ready } = useAuth();
+  const { me, ready, signOut } = useAuth();
   const segments = useSegments();
   const router = useRouter();
   useNotificationTaps();
+  // Truck tablets: lock while on the clock and left alone; sign out when nobody's on the clock.
+  useAppLockWatcher(me?.user.id ?? null, (notice) => { signOut(notice); });
 
   useEffect(() => {
     if (!ready) return;
@@ -51,6 +56,8 @@ function Gate() {
   }, [me, ready, segments, router]);
 
   return (
+    // Any touch counts as using the app, for the truck tablet's lock time.
+    <View style={{ flex: 1 }} onStartShouldSetResponderCapture={() => { markActive(); return false; }}>
     <Stack screenOptions={{ headerBackTitle: "Back" }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="login" options={{ headerShown: false }} />
@@ -59,7 +66,6 @@ function Gate() {
       <Stack.Screen name="clock" options={{ title: "Time Clock" }} />
       <Stack.Screen name="tasks" options={{ title: "Tasks" }} />
       <Stack.Screen name="pin" options={{ title: "Tablet PIN" }} />
-      <Stack.Screen name="tablet-setup" options={{ title: "Truck Tablet" }} />
       <Stack.Screen name="documents" options={{ title: "Documents" }} />
       <Stack.Screen name="labels" options={{ title: "Product Labels" }} />
       <Stack.Screen name="spray-mix-original" options={{ title: "Original Spray Mix Calculator" }} />
@@ -80,6 +86,9 @@ function Gate() {
       <Stack.Screen name="texts/[id]" options={{ title: "" }} />
       <Stack.Screen name="inspect/[id]" options={{ title: "Inspection", presentation: "modal" }} />
     </Stack>
+    <LockScreen />
+    <ConfirmPrompt />
+    </View>
   );
 }
 

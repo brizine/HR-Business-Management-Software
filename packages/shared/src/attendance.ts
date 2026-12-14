@@ -79,6 +79,8 @@ export const attendanceRulesSchema = z.object({
   /** The usual unpaid lunch and paid break, in minutes: the clock shows when someone has gone past them (0 = don't). */
   lunchMinutes: z.number().int().min(0).max(240),
   breakMinutes: z.number().int().min(0).max(120),
+  /** On a truck tablet, while someone is on the clock: the app asks for their PIN after this many minutes away or untouched. */
+  tabletLockMinutes: z.number().int().min(1).max(120),
   thresholds: z.array(attendanceThresholdSchema).max(10),
 });
 export type AttendanceRules = z.infer<typeof attendanceRulesSchema>;
@@ -104,6 +106,7 @@ export const DEFAULT_ATTENDANCE_RULES: AttendanceRules = {
   pointsExpireDays: 90,
   lunchMinutes: 30,
   breakMinutes: 15,
+  tabletLockMinutes: 5,
   thresholds: [
     { points: 3, label: "Verbal warning" },
     { points: 5, label: "Written warning" },

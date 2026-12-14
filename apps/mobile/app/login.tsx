@@ -4,8 +4,7 @@ import { API_URL, WEB_URL, api } from "@/lib/api";
 import { useAuth, type SignInStep } from "@/lib/auth";
 import { loadLastCompany, type LastCompany } from "@/lib/last-company";
 import { Button, Card, ErrorText, Input, Txt, useTheme } from "@/components/ui";
-import { TabletSignIn } from "@/components/tablet-sign-in";
-import { useTablet } from "@/lib/tablet";
+import { useAppLock } from "@/lib/app-lock";
 
 /** Sign in, including the two-factor code step and first-time two-factor setup. */
 export default function Login() {
@@ -21,9 +20,8 @@ export default function Login() {
     : null;
   const { signIn, completeSignIn } = useAuth();
   const t = useTheme();
-  // A truck tablet signs in by name and PIN; "Sign in with email and password instead" switches to the usual form.
-  const tablet = useTablet();
-  const [useEmail, setUseEmail] = useState(false);
+  // Why a truck tablet brought you back here ("You've clocked out…"), if it did.
+  const notice = useAppLock().notice;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [step, setStep] = useState<SignInStep>({ kind: "done" });
@@ -140,10 +138,8 @@ export default function Login() {
           )}
           <Txt muted style={logoUri ? { textAlign: "center", fontSize: 16 } : undefined}>Management App</Txt>
         </View>
-        {tablet && !useEmail ? <TabletSignIn tablet={tablet} onEmail={() => setUseEmail(true)} /> : body}
-        {tablet && useEmail ? (
-          <Pressable onPress={() => setUseEmail(false)} accessibilityRole="button"><Txt style={{ color: t.primary, textAlign: "center" }}>Back to the tablet sign-in</Txt></Pressable>
-        ) : null}
+        {notice ? <Txt style={{ textAlign: "center" }}>{notice}</Txt> : null}
+        {body}
       </ScrollView>
     </KeyboardAvoidingView>
   );

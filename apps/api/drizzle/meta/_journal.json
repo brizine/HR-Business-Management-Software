@@ -1408,6 +1408,13 @@
       "when": 1797217871126,
       "tag": "0200_truck_tablets_pin",
       "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "7",
+      "when": 1797221261404,
+      "tag": "0201_drop_truck_tablets",
+      "breakpoints": true
     }
   ]
 }

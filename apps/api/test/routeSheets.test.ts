@@ -140,5 +140,9 @@ describe("the phone app's own list (Today)", () => {
     T.cy = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: email("cy"), password: "password123" } })).json().token;
     expect(other).toBeTruthy();
     expect(await mine("cy")).not.toContain(made.body.id);
+    // Put on the crew afterwards (Crews page): the crew's stops are theirs at once, though nobody assigned them.
+    expect((await call("PUT", `/crews/${crew.body.id}`, "owner", { name: "Truck 7", leadId: ID.ann, memberIds: [ID.bo, other] })).status).toBe(200);
+    expect(await mine("cy")).toContain(made.body.id);
+    expect((await call("GET", `/visits/${made.body.id}`, "cy")).status).toBe(200);
   });
 });

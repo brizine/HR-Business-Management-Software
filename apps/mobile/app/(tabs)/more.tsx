@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { Alert, Linking, View } from "react-native";
+import { Alert, Linking, Platform, View } from "react-native";
 import { WEB_URL, api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
@@ -9,16 +9,17 @@ import { MyPhoto } from "@/components/avatar";
 import { MyDocuments } from "@/components/my-documents";
 import { AppVersion } from "@/lib/updates";
 import { useTaskCount } from "@/lib/task-count";
-import { useTablet } from "@/lib/tablet";
+import { setTruckTabletOff, useAppLock } from "@/lib/app-lock";
 
 /** More: your tasks, your time clock, then you: your info, attendance, reviews, documents, wiki, training and signing out. */
 export default function More() {
   const { me, signOut, can } = useAuth();
   const tasks = useTaskCount();
-  const tablet = useTablet();
+  const lock = useAppLock();
   const label = useMenuLabel();
   const docs = useApi<any[]>("/documents?mine=true");
-  const mine = useApi<any>(me ? `/employees/${me.user.id}` : null);
+  // Your photo: shown in passing, so on a truck tablet reopened with a PIN it just stays hidden rather than asking.
+  const mine = useApi<any>(me ? `/employees/${me.user.id}` : null, { quiet: true });
   return (
     <Screen refreshing={docs.loading} onRefresh={docs.reload}>
       <Card>
@@ -39,8 +40,19 @@ export default function More() {
       <Button title="📖  Company Wiki" kind="secondary" onPress={() => router.push("/wiki")} />
       <Button title="🎓  Training" kind="secondary" onPress={() => router.push("/training")} />
       <Button title="🔢  Tablet PIN" kind="secondary" onPress={() => router.push("/pin" as never)} />
-      {can("admin", "time") || tablet ? <Button title={tablet ? `🚚  Truck tablet: ${tablet.name}` : "🚚  Make this a truck tablet"} kind="secondary" onPress={() => router.push("/tablet-setup" as never)} /> : null}
-      <Button title={tablet ? "Sign out of this tablet" : "Sign out"} kind="secondary" onPress={signOut} />
+      {/* Any tablet acts as a truck tablet; a Time clock admin can switch that off for one (an office iPad, say). */}
+      {lock.tablet && can("admin", "time") ? (
+        <Button title={lock.off ? "🚚  Truck tablet lock: off on this tablet" : "🚚  Truck tablet lock: on"} kind="secondary" onPress={() => {
+          const turnOff = !lock.off;
+          const words = turnOff
+            ? "This tablet won't lock while someone's on the clock, and clocking out won't sign them out. For a tablet that stays in the office."
+            : "This tablet will lock when left alone while someone's on the clock, open with their PIN, and sign them out when they clock out.";
+          const go = () => { setTruckTabletOff(turnOff); };
+          if (Platform.OS === "web") { if (globalThis.confirm?.(words)) go(); return; }
+          Alert.alert(turnOff ? "Turn the lock off here?" : "Turn the lock on here?", words, [{ text: "Cancel", style: "cancel" }, { text: turnOff ? "Turn off" : "Turn on", onPress: go }]);
+        }} />
+      ) : null}
+      <Button title="Sign out" kind="secondary" onPress={() => signOut()} />
       <Button title="Sign out on all devices" kind="danger" onPress={() =>
         Alert.alert("Sign out everywhere?", "Ends your Crewdesk sessions on every phone and computer, including this one. Use this if a device was lost.", [
           { text: "Cancel", style: "cancel" },

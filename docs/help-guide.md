@@ -5154,12 +5154,14 @@ The **Shifts** page (Team side of the menu) is the work schedule.
 - **Paid breaks:** **Break** and **End break** keep you on the clock (breaks are paid); they're recorded
   on the punch (**Paid breaks** on the entries list: how many and how long, with the times on hover).
   Clocking out or going to lunch ends a break.
-- **Truck Tablets** (owners and admins, at the bottom of Time Clock): the tablets set up in trucks, who set each up
-  and when someone last signed in on it; **Remove** one that's lost or retired and it stops working at once. See
-  [Phone App](#phone-app) for how they work.
+- **Truck Tablets** (owners and admins, at the bottom of Time Clock): a reminder of how truck tablets work (there's
+  nothing to set up; see [Phone App](#phone-app)), where the lock time is set, and what to do about a lost tablet:
+  open that person on the People page and use **Sign out everywhere**, which ends their sign-in on every device.
 - **Usual lengths** (Attendance → Rules & settings → Lunch and Breaks): usually 30 minutes for lunch and 15
   for a break. The clock turns red past them; 0 shows no limit. Managers see who's on a break (amber) in **On
   the Clock Now**, and who's out at lunch under it.
+- **Truck tablet lock** (Attendance → Rules & settings → Truck Tablet Lock): how many minutes a truck tablet can be
+  left alone while someone is on the clock before it locks and asks for their PIN (5 to start).
 - Owners and admins see who's on the clock now and weekly timesheets with overtime, can fix, add or delete
   punches, and approve time. Under **Timesheets**, **Entries** lists someone's punches for the week: **Edit**
   changes the times (with a reason) and **Delete** removes one made by mistake (its hours come off the
@@ -5463,8 +5465,8 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
 - **Today:** your stops in route order with about when you'll reach each, under **Overdue**, **Today**,
   **Tomorrow** and the days after. The next stop (the one you're at, or the first still to do) is open with
   everything on it; the others are short cards with the customer, about when, the work and the address. Tap one
-  to open it; **▾ Close** folds it again. A crew leader also sees every stop on their crew, even ones they're not
-  on, and can work them.
+  to open it; **▾ Close** folds it again. Everyone on a crew (its leader and members, set on the Crews page) also
+  sees every stop on that crew, even ones they're not on, and can work them.
 - **Clock status** (top bar, on every tab): **Clocked in** with your hours today (green), **On lunch** or **On
   break** with how long (amber, red once past the usual length), or **Clocked out**. Tap it for the **Time
   Clock**: **Clock in**; **Lunch**, **Break** or **Clock out**; **End break**; **Back from lunch** or **Done for
@@ -5475,15 +5477,29 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   tap a stop to open it there. Android tablets get this now, standing upright. iPads show the app in an iPhone-sized
   window, and turning either sideways stays off, until the next App Store and Google Play version (1.2.0) turns on
   tablets and rotation.
-- **Truck tablets:** every truck can have a tablet. A Time clock admin sets one up once, signed in on it: **More →
-  Make this a truck tablet**, name it (the truck), done. From then on, signing out shows **Who's using this
-  tablet?**: the people on the clock (or out at lunch) who have a PIN. Whoever runs the truck (the crew leader when
-  a crew rides together) clocks in on their own phone, taps their name on the tablet and types their PIN. The
-  sign-in lasts the working day, and clocking out on the tablet signs them out of it. Five wrong PINs lock PIN
-  sign-in for that person for 15 minutes (their password still works). People whose role needs two-factor sign in
-  the usual way. **Sign in with email and password instead** is under the list. The office sees each tablet and
-  when it was last used on the Time Clock page (**Truck Tablets**), and **Remove** stops one at once.
-- **Tablet PIN** (More): set or change your 4 to 6 digit PIN (not 1111 or 1234), or remove it.
+- **Truck tablets:** nothing to set up. Any tablet with the Crewdesk app (an iPad or an Android tablet) works as a
+  truck's tablet. Whoever runs the truck (the crew leader when a crew rides together) signs in on it the usual way
+  (email, password and, if their role uses it, the two-factor code) and clocks in. **Today** shows their stops and
+  every stop on a crew they're on: put someone on Crew 1 on the **Crews** page and Crew 1's route is theirs when
+  they sign in. Crew members clock in on their own phones as usual.
+  - **While they're on the clock** (lunch and breaks included), the tablet locks once it's been left alone for the
+    lock time (5 minutes to start; set on Attendance → Rules & settings) or put away, and opens again with their
+    **PIN**. No PIN set: their password. Five wrong PINs and it goes back to the usual sign-in. With no signal, a
+    PIN that worked on that tablet earlier the same day still opens it. **Not (name)? Sign out** is on the lock
+    screen for someone else to use the tablet.
+  - **Clocking out** on the tablet signs them out, so the next start is the usual sign-in. Clocked out some other way
+    (on the website, say), the lock screen says so and goes to the usual sign-in. A tablet left signed in with
+    nobody on the clock signs out after 30 minutes untouched.
+  - **Owners and admins use a PIN too.** After opening with a PIN, everyday field work is open: stops, the clock,
+    photos, chemicals, texts with customers, the schedule, fleet, Spray Mix, tasks, training. Anything else (My Info,
+    documents and tax forms, reviews and attendance, time-off requests, changing the PIN, and office tools) first
+    asks **Confirm it's you**: the two-factor code for people who use two-factor (authenticator app, or a code
+    emailed to them), the password for everyone else. That lasts 15 minutes or until the tablet locks again.
+  - **An office tablet:** an owner or Time clock admin can turn the lock off for one tablet (More → **Truck tablet
+    lock**), for an iPad that stays in the office.
+  - **A lost tablet:** on the website, open that person on the People page and use **Sign out everywhere**.
+- **Tablet PIN** (More): set or change your 4 to 6 digit PIN (not 1111 or 1234), or remove it. Clocking in on a
+  tablet without one offers to set it.
 - **Updates:** the app updates itself. A new version is downloaded in the background and used the next time
   the app is opened; if the app was left open, a blue **Update** button shows at the top instead (tap it and the
   app restarts on the new version in a few seconds; save what you're in the middle of first). The bottom of the

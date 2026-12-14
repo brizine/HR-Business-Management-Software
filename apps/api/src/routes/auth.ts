@@ -50,7 +50,7 @@ const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
 /** Per-IP limit on sign-in endpoints (on top of per-account lockout). */
 const limited = { config: { rateLimit: { max: Number(process.env.AUTH_RATE_LIMIT ?? 20), timeWindow: "15 minutes" } } };
 
-function assertNotLocked(user: EmployeeRow) {
+export function assertNotLocked(user: EmployeeRow) {
   if (user.lockedUntil && user.lockedUntil > new Date()) {
     const mins = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60_000);
     throw new HttpError(429, `Too many failed attempts. Try again in ${mins} minute${mins === 1 ? "" : "s"}, or reset your password.`);
@@ -58,7 +58,7 @@ function assertNotLocked(user: EmployeeRow) {
 }
 
 /** Counts a wrong password or code; the fifth in a row locks the account for a while. */
-async function recordFailure(user: EmployeeRow) {
+export async function recordFailure(user: EmployeeRow) {
   const n = user.failedLoginCount + 1;
   const lock = n >= MAX_FAILED_ATTEMPTS;
   await db
@@ -67,7 +67,7 @@ async function recordFailure(user: EmployeeRow) {
     .where(eq(employees.id, user.id));
 }
 
-async function clearFailures(user: EmployeeRow) {
+export async function clearFailures(user: EmployeeRow) {
   if (user.failedLoginCount || user.lockedUntil) {
     await db.update(employees).set({ failedLoginCount: 0, lockedUntil: null }).where(eq(employees.id, user.id));
   }
@@ -85,7 +85,7 @@ export function maskEmail(address: string) {
  * Emails a new 6-digit sign-in code (any earlier one stops working). False if email isn't set up
  * or sending failed, so the caller can offer another way in.
  */
-async function sendLoginCode(user: EmployeeRow) {
+export async function sendLoginCode(user: EmployeeRow) {
   const code = String(randomInt(1_000_000)).padStart(6, "0");
   await db.delete(passwordResets).where(and(eq(passwordResets.employeeId, user.id), eq(passwordResets.purpose, "login-code")));
   const [row] = await db.insert(passwordResets).values({
@@ -126,7 +126,7 @@ async function useLoginCode(employeeId: string, code: string) {
 }
 
 /** Accepts an emailed code, an authenticator code, or an unused backup code (which is then used up). */
-async function checkSecondFactor(user: EmployeeRow, code: string) {
+export async function checkSecondFactor(user: EmployeeRow, code: string) {
   const digits = code.replace(/\s/g, "");
   if (/^\d{6}$/.test(digits) && (await useLoginCode(user.id, digits))) return true;
   if (!user.totpSecret) return false;

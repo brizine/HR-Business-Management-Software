@@ -235,7 +235,7 @@ export const employees = pgTable(
     linkedEmployeeId: uuid("linked_employee_id").references((): AnyPgColumn => employees.id, { onDelete: "cascade" }),
     failedLoginCount: integer("failed_login_count").notNull().default(0),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
-    /** A short PIN for signing in on a truck tablet while clocked in (hashed), and its own failed-attempt lock. */
+    /** A short PIN for reopening the app on a truck tablet while on the clock (hashed), and its own failed-attempt lock. */
     pinHash: text("pin_hash"),
     pinFailures: integer("pin_failures").notNull().default(0),
     pinLockedUntil: timestamp("pin_locked_until", { withTimezone: true }),
@@ -304,21 +304,6 @@ export const timeEntries = pgTable(
   },
   (t) => [index("time_entries_employee_idx").on(t.employeeId, t.clockIn)],
 );
-
-/**
- * Truck tablets: devices a Time clock admin set up for a truck. On one, someone who's clocked in signs in with their
- * PIN instead of their password. The device keeps a token (only its hash is stored); removing the tablet stops it.
- */
-export const truckTablets = pgTable("truck_tablets", {
-  id: id(),
-  companyId: companyId(),
-  name: text("name").notNull(),
-  tokenHash: text("token_hash").notNull().unique(),
-  createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
-  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
-  removedAt: timestamp("removed_at", { withTimezone: true }),
-  createdAt: createdAt(),
-});
 
 /** Paid breaks taken while on the clock: kept for the record, they don't change the hours. */
 export const timeBreaks = pgTable(

@@ -7,7 +7,8 @@ import { useApi } from "@/lib/hooks";
 import { clockWords, currentPosition, locationOffAlert, refreshClock, takeBreak, useClockStatus } from "@/lib/clock";
 import { Button, Card, Divider, ErrorText, Row, Screen, Txt, useTheme } from "@/components/ui";
 import { shiftDay, shiftTimes } from "@/lib/shifts";
-import { useTablet } from "@/lib/tablet";
+import { lockStatusNow, refreshLockStatus, useTruckTablet } from "@/lib/app-lock";
+import { router } from "expo-router";
 
 function weekStartIso() {
   const d = new Date();
@@ -24,9 +25,19 @@ function weekStartIso() {
 export default function ClockScreen() {
   const { me, signOut } = useAuth();
   const t = useTheme();
-  // On a truck tablet, clocking out (or ending the day from lunch) signs you out of it for the next person.
-  const tablet = useTablet();
-  const leaveTablet = () => { if (tablet) setTimeout(() => { signOut(); }, 1500); };
+  // On a truck tablet, clocking out (or ending the day from lunch) signs you out of it, so the next start is the usual
+  // sign-in; clocking in without a PIN offers to set one (it's what opens the tablet again while you're on the clock).
+  const tablet = useTruckTablet();
+  const leaveTablet = () => { if (tablet) setTimeout(() => { signOut("Clocked out. Sign in to start your next day."); }, 1500); };
+  const offerPin = async () => {
+    if (!tablet) return;
+    await refreshLockStatus();
+    if (lockStatusNow()?.hasPin !== false) return;
+    const go = () => router.push("/pin" as never);
+    const words = "This tablet locks when it's left alone while you're on the clock. A 4 to 6 digit PIN opens it again quickly.";
+    if (Platform.OS === "web") { if (globalThis.confirm?.(`Set a PIN?\n\n${words}`)) go(); return; }
+    Alert.alert("Set a PIN?", words, [{ text: "Not now", style: "cancel" }, { text: "Set PIN", onPress: go }]);
+  };
   const status = useClockStatus();
   const words = clockWords(status);
   const state = status?.state;
@@ -71,6 +82,7 @@ export default function ClockScreen() {
     const row = await api(kind === "in" ? "/time/clock-in" : "/time/clock-out", { body: kind === "lunch" ? { ...loc, lunch: true } : loc });
     const said = kind === "lunch" ? "Out to lunch. Tap Back from lunch when you're back" : kind === "out" ? "Clocked out" : back ? "Back from lunch" : "Clocked in";
     if (kind === "out") leaveTablet();
+    if (kind === "in" && !back) setTimeout(offerPin, 600);
     return `${said}${row.siteName ? ` at ${row.siteName}` : ""}.` + (row.clockInFlag || row.clockOutFlag ? " You're away from a job site, so this punch is flagged for your manager." : "");
   });
   // Are you sure? (The browser preview has no alert buttons, so it asks the browser's way.)

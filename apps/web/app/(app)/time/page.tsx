@@ -157,32 +157,25 @@ function ManagerView() {
 }
 
 /**
- * Truck tablets set up from the phone app (More → Make this a truck tablet): someone on the clock signs in on one with
- * their PIN. Remove one that's lost or retired and it stops working at once.
+ * Truck tablets: nothing to set up. Any tablet running the Crewdesk app acts as the truck's tablet: whoever runs the
+ * truck signs in the usual way and clocks in, it locks when left alone and opens with their PIN, and clocking out signs
+ * them out. This card says so, with where the lock time is set and what to do about a lost tablet.
  */
 function TruckTablets() {
-  const list = useApi<{ id: string; name: string; lastUsedAt: string | null; createdAt: string; setUpBy: string | null }[]>("/tablets");
-  if (!list.data) return null;
   return (
     <div className="card">
-      <h2>Truck Tablets ({list.data.length})</h2>
-      <p className="muted" style={{ marginTop: 0 }}>Set one up in the phone app on the tablet: More → Make this a truck tablet. Whoever runs the truck clocks in on their own phone, then signs in on the tablet with their PIN (set under More → Tablet PIN).</p>
-      {list.data.length ? (
-        <table>
-          <thead><tr><th>Tablet</th><th>Set up</th><th>Last sign-in</th><th /></tr></thead>
-          <tbody>{list.data.map((t) => (
-            <tr key={t.id}>
-              <td><strong>{t.name}</strong></td>
-              <td className="muted">{fmtDateTime(t.createdAt)}{t.setUpBy ? ` by ${t.setUpBy}` : ""}</td>
-              <td className="muted">{t.lastUsedAt ? fmtDateTime(t.lastUsedAt) : "Not yet"}</td>
-              <td><button className="btn sm danger" onClick={() => {
-                if (!confirm(`Remove ${t.name}? It stops working at once; set it up again in the app to use it.`)) return;
-                api(`/tablets/${t.id}`, { method: "DELETE" }).then(() => list.reload(), (err) => alert(err.message));
-              }}>Remove</button></td>
-            </tr>
-          ))}</tbody>
-        </table>
-      ) : <Empty>No truck tablets yet.</Empty>}
+      <h2>Truck Tablets</h2>
+      <p className="muted" style={{ marginTop: 0 }}>
+        Nothing to set up. On any tablet with the Crewdesk app, whoever runs the truck signs in the usual way and clocks in.
+        Their crew&apos;s stops are on Today (crews are set on the <Link href="/crews">Crews</Link> page). While they&apos;re on the
+        clock, the tablet locks when it&apos;s left alone and opens with their PIN (set in the app under More → Tablet PIN).
+        Clocking out signs them out. With a PIN, field work is open; My Info, documents, time-off requests and office
+        tools ask for their two-factor code or password first.
+      </p>
+      <p className="muted" style={{ marginBottom: 0 }}>
+        How long before it locks: <Link href="/attendance?tab=settings">Attendance → Rules &amp; settings</Link> (Truck tablet lock).
+        A lost tablet: open that person on the People page and use <strong>Sign out everywhere</strong>.
+      </p>
     </div>
   );
 }

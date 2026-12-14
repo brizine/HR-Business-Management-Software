@@ -3,6 +3,8 @@ import { hasRole, roleInArea, type AreaLevels, type PermissionArea, type Role } 
 import { api, loadToken, saveToken, setSessionEndedHandler } from "./api";
 import { registerForPush, unregisterForPush } from "./push";
 import { saveLastCompany } from "./last-company";
+import { clearSignInNotice, leaveTablet, markActive } from "./app-lock";
+import { forgetClock } from "./clock";
 
 interface Me {
   user: { id: string; firstName: string; lastName: string; email: string; role: Role; employmentType?: string };
@@ -20,7 +22,8 @@ interface AuthCtx {
   signIn: (email: string, password: string) => Promise<SignInStep>;
   /** Finishes signing in with a session token from the two-factor steps. */
   completeSignIn: (token: string) => Promise<void>;
-  signOut: () => Promise<void>;
+  /** `notice` is shown on the sign-in screen (a truck tablet sending someone back to it says why). */
+  signOut: (notice?: string) => Promise<void>;
   /** At least `min` — in `area` if given, which counts any level set on the Permissions page. */
   can: (min: Role, area?: PermissionArea) => boolean;
 }
@@ -61,6 +64,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { kind: "done" };
   };
   const completeSignIn = async (sessionToken: string) => {
+    // A truck tablet's lock time counts from signing in.
+    markActive();
+    clearSignInNotice();
     await saveToken(sessionToken);
     setMe(await api<Me>("/auth/me"));
   };
@@ -69,13 +75,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setSessionEndedHandler(() => {
       saveToken(null);
+      leaveTablet();
+      forgetClock();
       setMe(null);
     });
     return () => setSessionEndedHandler(null);
   }, []);
-  const signOut = async () => {
+  const signOut = async (notice?: string) => {
     await unregisterForPush();
     await saveToken(null);
+    // (Used straight as a button's onPress too, so only a real message counts.)
+    await leaveTablet(typeof notice === "string" ? notice : undefined);
+    forgetClock();
     setMe(null);
   };
 

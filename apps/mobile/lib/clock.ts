@@ -19,6 +19,15 @@ let current: ClockStatus | null = null;
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
 
+/** The clock as last heard from the server (null until asked, or with no signal since the app started). */
+export const clockNow = () => current;
+
+/** Forgets the clock (signing out), so the next person's isn't confused with it. */
+export function forgetClock() {
+  current = null;
+  changed();
+}
+
 /** Asks the server where you are on the clock now. */
 export async function refreshClock() {
   try {

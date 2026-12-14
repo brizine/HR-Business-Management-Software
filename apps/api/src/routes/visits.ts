@@ -16,7 +16,7 @@ import {
 } from "@crewdesk/shared";
 import { db } from "../db";
 import type { Tx } from "../lib/crm";
-import { cancellations, companies, techNoteViews, techNotes, crews, crmTags, customers, employees, estimates, invoiceLines, invoicePayments, invoices, properties, propertyAssignments, propertyContacts, propertyPackages, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
+import { cancellations, companies, techNoteViews, techNotes, crewMembers, crews, crmTags, customers, employees, estimates, invoiceLines, invoicePayments, invoices, properties, propertyAssignments, propertyContacts, propertyPackages, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
 import { addFormHistory, applyFlags, autoFormIds, emailCopiesAfter, emailEntry, entryPdf, formHistory, formsByVisit, formsFor, formsLocked, formsStillNeeded, syncVisitForms } from "../lib/visitForms";
 import { authenticate, isManager } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
@@ -48,12 +48,23 @@ type Visit = typeof visits.$inferSelect;
 /** Customers & billing managers schedule, see and invoice every work order; the crew sees theirs. */
 export const canManageVisits = (req: FastifyRequest) => isManager(req, "customers");
 
-/** Work orders someone without Work orders access sees: the ones they're on, and every one on a crew they lead. */
+/**
+ * The crews someone is on (as its leader or a member, set on the Crews page): their stops are theirs too, so whoever is
+ * put on Crew 1 sees Crew 1's route when they sign in, including stops given to the crew before they joined it.
+ */
+export function myCrewIds(companyId: string, employeeId: string) {
+  return db.select({ id: crews.id }).from(crews).where(and(
+    eq(crews.companyId, companyId),
+    or(eq(crews.leadId, employeeId), exists(db.select({ x: sql`1` }).from(crewMembers).where(and(eq(crewMembers.crewId, crews.id), eq(crewMembers.employeeId, employeeId))))),
+  ));
+}
+
+/** Work orders someone without Work orders access sees: the ones they're on, and every one on a crew they're on. */
 export function visitVisibility(req: FastifyRequest): SQL | undefined {
   if (canManageVisits(req)) return undefined;
   return or(
     exists(db.select({ x: sql`1` }).from(visitAssignees).where(and(eq(visitAssignees.visitId, visits.id), eq(visitAssignees.employeeId, req.user.sub)))),
-    inArray(visits.crewId, db.select({ id: crews.id }).from(crews).where(and(eq(crews.companyId, req.user.companyId), eq(crews.leadId, req.user.sub)))),
+    inArray(visits.crewId, myCrewIds(req.user.companyId, req.user.sub)),
   );
 }
 
@@ -422,8 +433,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const who = q.mine === "true" ? me : q.assigneeId;
     const assigned = (id: string) => exists(db.select({ x: sql`1` }).from(visitAssignees).where(and(eq(visitAssignees.visitId, visits.id), eq(visitAssignees.employeeId, id))));
     if (who === "none") where.push(sql`not exists (select 1 from visit_assignees va where va.visit_id = ${visits.id})`);
-    // Your own list also has every stop of a crew you lead (the crew leader runs the truck's tablet).
-    else if (q.mine === "true") where.push(or(assigned(me), inArray(visits.crewId, db.select({ id: crews.id }).from(crews).where(and(eq(crews.companyId, companyId), eq(crews.leadId, me))))));
+    // Your own list also has every stop of a crew you're on (its leader runs the truck's tablet).
+    else if (q.mine === "true") where.push(or(assigned(me), inArray(visits.crewId, myCrewIds(companyId, me))));
     else if (who) where.push(assigned(who));
     // Ready to invoice: completed, billed, not on a live invoice.
     if (q.invoiceable === "true") {
