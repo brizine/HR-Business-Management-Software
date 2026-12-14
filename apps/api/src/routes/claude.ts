@@ -20,7 +20,7 @@ const strings = (b: unknown): Record<string, string> =>
   b && typeof b === "object" ? Object.fromEntries(Object.entries(b as Record<string, unknown>).filter(([, v]) => typeof v === "string") as [string, string][]) : {};
 
 const page = (title: string, text: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
-<style>body{font-family:system-ui,sans-serif;background:#f6f7f9;color:#1c2330;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px}main{background:#fff;border:1px solid #e3e6eb;border-radius:10px;padding:24px;max-width:440px}h1{font-size:20px;margin:0 0 8px}</style>
+<style>body{font-family:system-ui,sans-serif;background:#f6f7f9;color:#1c2330;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px}main{background:#fff;border:1px solid #d2d7df;border-radius:10px;padding:24px;max-width:440px}h1{font-size:20px;margin:0 0 8px}</style>
 </head><body><main><h1>${title}</h1><p>${text.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]!)}</p></main></body></html>`;
 
 export const claudePublicRoutes: FastifyPluginAsync<{ apiPrefix: string; root: FastifyInstance }> = async (app, opts) => {

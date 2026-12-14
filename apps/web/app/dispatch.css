@@ -1,7 +1,7 @@
 /* ───────── New Dispatch (Beta): the Homeworks-style dispatch board ─────────
    Everything is under .dx (the page, and its menus and windows, which open at the end of <body>). */
 .dx {
-  --dx-bg: #f5f2ef; --dx-card: #ffffff; --dx-text: #110f0d; --dx-muted: #534941; --dx-icon: #433832; --dx-line: #e7e3de;
+  --dx-bg: #f5f2ef; --dx-card: #ffffff; --dx-text: #110f0d; --dx-muted: #534941; --dx-icon: #433832; --dx-line: #d6d0c9;
   --dx-soft: #f5f2ef; --dx-hover: #f1ede8; --dx-zebra: #f9f7f5; --dx-dark: #110f0d; --dx-dark-ink: #fbf4ef; --dx-viewing: #fbdccb;
   color: var(--dx-text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 14px; line-height: 20px;
 }
@@ -450,7 +450,7 @@ textarea.dx-input { height: auto; padding: 8px 10px; resize: vertical; }
 .dx-sheet h3 { margin: 14px 0 2px; font-size: 14px; }
 .dx-sheet-sub { margin: 2px 0 10px !important; color: #555; font-size: 13px; }
 .dx-sheet table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.dx-sheet th, .dx-sheet td { text-align: left; padding: 5px 6px; border-bottom: 1px solid #ddd; vertical-align: top; }
+.dx-sheet th, .dx-sheet td { text-align: left; padding: 5px 6px; border-bottom: 1px solid #c8c8c8; vertical-align: top; }
 .dx-sheet-total { margin: 8px 0 22px !important; font-weight: 600; }
 .dx-sheet-note, .dx-sheet-mapnote { padding: 6px 8px; background: #f5f5f4; border-radius: 6px; font-size: 12px; }
 .dx-sheet ol { margin: 4px 0 0; padding-left: 22px; font-size: 13px; }
