@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { api, fmtDate } from "@/lib/api";
 import { money, type FieldPhone, type FieldProperty, type FieldVisit } from "@/lib/field";
 import { openMap } from "./my-work-orders";
+import { PaymentBox } from "./payment-box";
 import { Badge, Button, Card, Divider, ErrorText, Input, Row, Txt, useTheme } from "./ui";
 
 const STATUS_WORDS: Record<string, string> = { completed: "Done", skipped: "Skipped", open: "To do", on_site: "On site", cancelled: "Cancelled" };
@@ -54,9 +55,10 @@ function TextBox({ propertyId, phone, onDone }: { propertyId: string; phone: Fie
  * what's still to do and every visit before (with the chemicals put down). With Manager in "Customers in the app" (Permissions),
  * also the contacts and packages; with Admin, the account: balance, invoices and payments.
  */
-export function PropertyView({ data }: { data: FieldProperty }) {
+export function PropertyView({ data, onChanged }: { data: FieldProperty; /** Something changed here (a payment): load it again. */ onChanged?: () => void }) {
   const t = useTheme();
   const [texting, setTexting] = useState<string | null>(null);
+  const [paying, setPaying] = useState(false);
   const { property: p, customer } = data;
   const access = [p.gateCode ? `Gate code: ${p.gateCode}` : null, p.pets ? `Pets: ${p.pets}` : null, p.accessNotes].filter(Boolean) as string[];
   return (
@@ -154,6 +156,9 @@ export function PropertyView({ data }: { data: FieldProperty }) {
           {data.account.payments.map((pay) => (
             <Row key={pay.id}><Txt style={{ flex: 1 }}>Paid {fmtDate(pay.date)} · {pay.method}</Txt><Txt muted>{money(pay.amountCents)}</Txt></Row>
           ))}
+          {paying
+            ? <PaymentBox propertyId={p.id} onDone={() => onChanged?.()} onClose={() => setPaying(false)} />
+            : <Button title="💵 Take a payment" onPress={() => setPaying(true)} />}
         </Card>
       ) : null}
     </View>

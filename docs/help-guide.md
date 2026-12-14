@@ -182,8 +182,8 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   customer the phone app's **Customers** tab shows. **Basic** (everyone to start): find any property, see how to get
   in, its notes, its visits with the chemicals put down and its photos, and call or text the customer from it.
   **Manager**: also the customer's contacts (with their numbers to call or text) and the property's packages.
-  **Admin**: also the account: balance, prepaid, not invoiced yet, recent invoices and payments. People who manage
-  **Customers & billing** see all of it. See [Phone App](#phone-app).
+  **Admin**: also the account (balance, prepaid, not invoiced yet, recent invoices and payments) and **Take a
+  payment** there. People who manage **Customers & billing** see all of it. See [Phone App](#phone-app).
 - **Original Spray Mix Calculator** on the Permissions page: tick **Can open the original Spray Mix Calculator** for
   anyone who should still use the old calculator, with its own sheets and per-acre rates. The owner always can;
   everyone else uses the Spray Mix Calculator built on Chemical Tracking.
@@ -5513,6 +5513,13 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   A number that replied STOP can't be texted. More (contacts, packages, the account) follows **Customers in the
   app** on the Permissions page. On a tablet the list stays on the left and the property opens beside it. An iPad
   can't place phone calls itself; **Call** there offers the iPhone it's paired with, if any.
+- **Take a payment** (Admin in **Customers in the app**, and anyone who manages Customers & billing): on a
+  property's **Account**. Tick the open invoices it pays (this property's are ticked to start; the amount follows
+  them, and can be changed), then **Cash**, **Check** (with its number) or **Card on file** (Stripe set up; the
+  property's card is picked to start), and confirm. It goes on the ticked invoices, oldest first; anything over
+  stays on their account for the next invoices, as on the website's Add Payment. **Text pay link** texts the
+  customer the link to pay an invoice online, the same text as the invoice's Send. Each payment is recorded as
+  "Taken in the app" by whoever took it. Typing in a new card comes with app version 1.2.0.
 - **Tablet PIN** (More): set or change your 4 to 6 digit PIN (not 1111 or 1234), or remove it. Clocking in on a
   tablet without one offers to set it.
 - **Updates:** the app updates itself. A new version is downloaded in the background and used the next time

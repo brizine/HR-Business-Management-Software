@@ -1,16 +1,17 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
-import { contactWays, customerName, formatAddress, formatPhone, hasRole, toE164, treatedAreaLabel } from "@crewdesk/shared";
+import { contactWays, customerName, formatAddress, formatPhone, hasRole, takePaymentSchema, toE164, treatedAreaLabel } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
 import { crmTags, customerContacts, customers, employees, invoices, properties, propertyAssignments, propertyContacts, visitAssignees, visitLines, visitProducts, visits } from "../db/schema";
 import { authenticate, isManager, roleIn } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { propertyPhotos } from "../lib/fieldNotes";
-import { accountSummary, listPayments } from "../lib/payments";
+import { accountSummary, listPayments, payerContext, takePayment } from "../lib/payments";
 import { companyToday } from "../lib/payRates";
 import { crewNotes } from "../lib/techNotes";
 import { sendCustomerText } from "../lib/texting";
+import { sendInvoice } from "./invoices";
 import { enrollmentViews } from "./packages";
 import { myCrewIds } from "./visits";
 
@@ -205,7 +206,10 @@ const routes: FastifyPluginAsync = async (app) => {
       out.account = {
         balanceCents: s.outstandingCents, prepaidCents: s.prepaidCents, uninvoicedCents: s.uninvoicedCents,
         invoices: inv.map((i) => ({ id: i.id, number: i.number ? `INV-${i.number}` : "Invoice", date: i.date, totalCents: i.total, balanceCents: Math.max(0, i.total - i.paid - i.credited), status: i.status })),
-        payments: pays.rows.filter((r) => r.status !== "void").map((r) => ({ id: r.key, date: r.receivedOn, amountCents: r.amountCents - r.refundedCents, method: r.methods.join(", ") })),
+        payments: pays.rows.filter((r) => r.status !== "void").map((r) => ({
+          id: r.key, date: r.receivedOn, amountCents: r.status === "refunded" ? r.amountCents : r.amountCents - r.refundedCents,
+          method: r.methods.join(", ") + (r.status === "refunded" ? " (refunded)" : r.status === "partly_refunded" ? " (part refunded)" : r.status === "pending" ? " (processing)" : ""),
+        })),
       };
     }
     return out;
@@ -233,4 +237,80 @@ const routes: FastifyPluginAsync = async (app) => {
 };
 
 export default routes;
+
+/** Taking payments in the app: Admin in "Customers in the app" (and Customers & billing managers). */
+const mayTakePayments = (req: FastifyRequest) => fieldLevel(req) === "admin";
+
+/** The property and who pays for it (its bill-to), or a refusal. */
+async function payerFor(req: FastifyRequest, propertyId: string) {
+  if (!mayTakePayments(req)) throw new HttpError(403, "Taking payments in the app takes Admin in Customers in the app (Settings → Permissions)");
+  if (!UUID.test(propertyId)) notFound("Property");
+  const [p] = await db.select().from(properties).where(and(eq(properties.id, propertyId), eq(properties.companyId, req.user.companyId)));
+  if (!p) notFound("Property");
+  const [bt] = await db.select({ c: customers }).from(propertyAssignments).innerJoin(customers, eq(customers.id, propertyAssignments.customerId))
+    .where(and(eq(propertyAssignments.propertyId, p.id), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate)));
+  if (!bt) throw new HttpError(400, "This property has no bill-to customer to take a payment from");
+  return { p, c: bt.c };
+}
+
+/**
+ * Payments at a property, in the app: cash, a check, the card or bank account on file, or the pay link texted to the
+ * customer. What's paid goes on the open invoices picked (oldest first); anything over stays on their account.
+ */
+export const fieldPaymentRoutes: FastifyPluginAsync = async (app) => {
+  app.addHook("preHandler", authenticate);
+
+  /** What the Take a payment box needs: open invoices (this property's first), cards on file, and whether texting works. */
+  app.get<{ Params: { id: string } }>("/properties/:id/pay", async (req) => {
+    const { p, c } = await payerFor(req, req.params.id);
+    const ctx = await payerContext(req.user.companyId, { customerId: c.id, propertyId: p.id });
+    const invoices = [...ctx.openInvoices].sort((a, b) => Number(b.propertyId === p.id) - Number(a.propertyId === p.id) || a.dueDate.localeCompare(b.dueDate))
+      .map((i) => ({ id: i.id, number: i.number, address: i.address, dueDate: i.dueDate, balanceCents: i.balanceCents, pastDue: i.pastDue, here: i.propertyId === p.id }));
+    const stop = c.textOptOutAt ? `${customerName(c)} replied STOP` : null;
+    return {
+      customer: { id: c.id, name: customerName(c) },
+      invoices,
+      dueHereCents: invoices.filter((i) => i.here).reduce((t, i) => t + i.balanceCents, 0),
+      methods: ctx.methods.filter((m) => !m.expired).map((m) => ({ id: m.id, label: m.label, isDefault: m.isDefault, forThisProperty: m.propertyIds.includes(p.id) })),
+      online: !!ctx.online,
+      textPayLink: stop ? { ok: false, why: stop } : textable(c) ? { ok: true, why: null } : { ok: false, why: `${customerName(c)} has no mobile number on file` },
+    };
+  });
+
+  /** Takes the payment: cash, check (with its number) or on file. */
+  app.post<{ Params: { id: string } }>("/properties/:id/pay", async (req) => {
+    const { p, c } = await payerFor(req, req.params.id);
+    const body = parse(z.object({
+      method: z.enum(["cash", "check", "onfile"]),
+      amountCents: z.number().int().positive("Enter the amount").max(50_000_000),
+      reference: z.string().trim().max(60).optional(),
+      paymentMethodId: z.string().uuid().nullable().optional(),
+      invoiceIds: z.array(z.string().uuid()).max(100).default([]),
+    }), req.body);
+    const ctx = await payerContext(req.user.companyId, { customerId: c.id, propertyId: p.id });
+    const picked = ctx.openInvoices.filter((i) => body.invoiceIds.includes(i.id)).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    if (picked.length !== body.invoiceIds.length) throw new HttpError(400, "One of those invoices is paid or isn't this customer's. Refresh and try again");
+    let left = body.amountCents;
+    const allocations = picked.map((i) => { const a = Math.min(left, i.balanceCents); left -= a; return { invoiceId: i.id, amountCents: a }; }).filter((a) => a.amountCents > 0);
+    const input = parse(takePaymentSchema, {
+      customerId: c.id, propertyIds: [p.id], amountCents: body.amountCents, method: body.method, paymentMethodId: body.paymentMethodId ?? null,
+      reference: body.reference, memo: "Taken in the app", allocations,
+    });
+    const r = await takePayment(req.user.companyId, req.user.sub, input);
+    return { ...r, onInvoicesCents: body.amountCents - left, onAccountCents: left };
+  });
+
+  /** Texts the customer the pay link for one of their open invoices (the same text as the invoice's Send). */
+  app.post<{ Params: { id: string; invoiceId: string } }>("/properties/:id/invoices/:invoiceId/text", async (req) => {
+    const { c } = await payerFor(req, req.params.id);
+    if (!UUID.test(req.params.invoiceId)) notFound("Invoice");
+    const [inv] = await db.select({ id: invoices.id, status: invoices.status }).from(invoices)
+      .where(and(eq(invoices.id, req.params.invoiceId), eq(invoices.companyId, req.user.companyId), eq(invoices.customerId, c.id)));
+    if (!inv) notFound("Invoice");
+    if (!["sent", "partial"].includes(inv.status)) throw new HttpError(400, "That invoice has nothing left to pay");
+    return sendInvoice(req.user.companyId, inv.id, { via: ["text"] }, req.user.sub);
+  });
+};
+
+const textable = (c: { phone: string | null; altPhone: string | null }) => !!(toE164(c.phone ?? "") ?? toE164(c.altPhone ?? ""));
 

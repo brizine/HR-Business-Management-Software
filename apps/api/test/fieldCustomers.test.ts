@@ -119,6 +119,41 @@ describe("the app's Customers tab", () => {
     expect(r.body.error).toMatch(/Texting isn't connected/);
   });
 
+  it("takes a payment at the property (Admin): cash on the ticked invoices, the rest on the account; a check; refuses Basic", async () => {
+    const fert = (await call("POST", "/service-types", "owner", { name: "Grub control", pricing: "flat", priceCents: 4000, incomeAccountCode: "4000" })).body.id;
+    const invoice = async (cents: number) => {
+      const inv = (await call("POST", "/invoices", "owner", { customerId: ID.jane, propertyId: ID.janeProp, lines: [{ serviceTypeId: fert, description: "Service", quantity: 1, unitPriceCents: cents }] })).body.id;
+      expect((await call("POST", `/invoices/${inv}/send`, "owner", { via: ["paper"] })).status).toBe(200);
+      return inv as string;
+    };
+    const a = await invoice(4000), b = await invoice(2500);
+    // Basic (the tech) can't.
+    expect((await call("GET", `/field/properties/${ID.janeProp}/pay`, "tech")).status).toBe(403);
+    expect((await call("POST", `/field/properties/${ID.janeProp}/pay`, "tech", { method: "cash", amountCents: 100, invoiceIds: [] })).status).toBe(403);
+    // The lead is Admin in Customers in the app (set above).
+    const ctx = (await call("GET", `/field/properties/${ID.janeProp}/pay`, "lead")).body;
+    expect(ctx.invoices.map((i: any) => i.id).sort()).toEqual([a, b].sort());
+    expect(ctx.dueHereCents).toBe(6500);
+    expect(ctx.textPayLink.ok).toBe(true);
+    // $70 cash on both: both paid, $5 left on the account.
+    const paid = await call("POST", `/field/properties/${ID.janeProp}/pay`, "lead", { method: "cash", amountCents: 7000, invoiceIds: [b, a] });
+    expect(paid.status, JSON.stringify(paid.body)).toBe(200);
+    expect(paid.body).toMatchObject({ status: "completed", onInvoicesCents: 6500, onAccountCents: 500 });
+    for (const id of [a, b]) expect((await call("GET", `/invoices/${id}`, "owner")).body.status).toBe("paid");
+    // A check on a new one, with its number; and a paid invoice can't be picked again.
+    const c = await invoice(3000);
+    expect((await call("POST", `/field/properties/${ID.janeProp}/pay`, "lead", { method: "check", amountCents: 1000, reference: "1042", invoiceIds: [a] })).status).toBe(400);
+    const chk = await call("POST", `/field/properties/${ID.janeProp}/pay`, "lead", { method: "check", amountCents: 1000, reference: "1042", invoiceIds: [c] });
+    expect(chk.body).toMatchObject({ onInvoicesCents: 1000, onAccountCents: 0 });
+    const after = (await call("GET", `/invoices/${c}`, "owner")).body;
+    expect(after.status).toBe("partial");
+    // Card on file needs Stripe set up (not here).
+    expect((await call("POST", `/field/properties/${ID.janeProp}/pay`, "lead", { method: "onfile", amountCents: 500, invoiceIds: [c] })).status).toBe(400);
+    // The pay link by text: refused here because texting isn't connected, for the right reason.
+    const link = await call("POST", `/field/properties/${ID.janeProp}/invoices/${c}/text`, "lead");
+    expect(JSON.stringify(link.body)).toMatch(/Texting isn't connected|not connected/i);
+  });
+
   it("another company's property isn't found", async () => {
     const other = (await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Other Co", firstName: "O", lastName: "Owner", email: email("other"), password: "password123" } })).json();
     T.other = other.token;

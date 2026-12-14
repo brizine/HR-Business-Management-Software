@@ -54,7 +54,7 @@ export default function Customers() {
       <View style={{ flexDirection: "row", gap: 16, alignItems: "flex-start" }}>
         <View style={{ width: 360 }}>{list}</View>
         <View style={{ flex: 1 }}>
-          {opened.data && openId ? <PropertyView data={opened.data} /> : <Card><Txt muted>{opened.error ?? (openId ? "Loading…" : "Pick a property on the left to open it here.")}</Txt></Card>}
+          {opened.data && openId ? <PropertyView data={opened.data} onChanged={opened.reload} /> : <Card><Txt muted>{opened.error ?? (openId ? "Loading…" : "Pick a property on the left to open it here.")}</Txt></Card>}
         </View>
       </View>
     </Screen>

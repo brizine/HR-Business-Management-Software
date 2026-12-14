@@ -10,7 +10,7 @@ export default function PropertyScreen() {
   const { data, error, loading, reload } = useApi<FieldProperty>(`/field/properties/${id}`);
   return (
     <Screen refreshing={loading} onRefresh={reload}>
-      {data ? <PropertyView data={data} /> : <Card>{error ? <ErrorText error={error} /> : <Txt muted>Loading…</Txt>}</Card>}
+      {data ? <PropertyView data={data} onChanged={reload} /> : <Card>{error ? <ErrorText error={error} /> : <Txt muted>Loading…</Txt>}</Card>}
     </Screen>
   );
 }

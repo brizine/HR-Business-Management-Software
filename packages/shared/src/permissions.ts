@@ -40,7 +40,7 @@ export const PERMISSION_AREAS = [
     levels: {
       employee: "Search properties; see a property's access notes, its visits (with chemicals and photos) and its notes; call or text the customer from it",
       manager: "Also the customer's contacts and the property's packages",
-      admin: "Also the customer's balance, invoices and payments",
+      admin: "Also the customer's balance, invoices and payments, and take payments: cash, check, the card on file, or the pay link by text",
     },
   },
   { key: "fleet", label: "Fleet & equipment", levels: { manager: "Add and edit assets, assign repair orders, set maintenance schedules" } },
