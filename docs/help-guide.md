@@ -2137,10 +2137,12 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** in the E
   accepting takes them straight to a page of its own: "Estimate 1007 is accepted. Thank you!", then **One More
   Step: A Card on File**, your box of instructions, and Stripe's card and bank account form below it, already open
   (nothing to press first), with **Save** under it. Once it's saved they go to the thank-you page, which starts with
-  "Your card is on file." (A bank account Stripe has to check with small test deposits says it's being checked
+  "Your payment method is saved." (A bank account Stripe has to check with small test deposits says it's being checked
   instead, and goes on file once it is.) When no card is required (the setting is off, the customer's or property's
   **Don't require a card on file** switch is on, or one is already on file), accepting goes straight to the
-  thank-you page. If Stripe's form can't load, the page says why with **Try again**.
+  thank-you page, without the green "Your payment method is saved." line: that line only follows a card or bank account just saved. (The
+  layout editor's thank-you step always shows it, so its words can be changed, with a note saying when it shows.) If
+  Stripe's form can't load, the page says why with **Try again**.
   **I'll do this later** goes back to the estimate, where the line under the header says "One more step: add a card
   or bank account so we can schedule your service" (no banner or button); opening the link again, or the reminder
   below, brings them back to the card page.

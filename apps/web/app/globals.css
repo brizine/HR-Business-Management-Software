@@ -3392,6 +3392,8 @@ button.hp-card:hover { border-color: var(--primary); }
 .est-page .est-page-head { margin: 6px 0 10px; }
 .est-page .est-page-head:focus { outline: none; }
 .est-page .est-page-facts { margin: 0 0 8px; }
+/* Layout editor only: when the green line above shows. */
+.est-page .est-note-hint { margin: -6px 0 10px; font-style: italic; }
 .est-page .est-page-box { margin: 0 0 6px; line-height: 1.5; }
 .est-page .est-page-box ul, .est-page .est-page-box ol { margin: 4px 0 8px; padding-left: 22px; }
 .est-card-step .est-card-loading { margin: 14px 0; min-height: 60px; }

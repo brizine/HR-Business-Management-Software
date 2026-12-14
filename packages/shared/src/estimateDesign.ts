@@ -145,7 +145,7 @@ export const ESTIMATE_WORDS: Record<DocBlockType, EstimateWord[]> = {
     { k: "cardBody", label: "Why you ask", std: "We need a card or bank account on file before we can schedule your service. It's saved securely with Stripe and only used for your invoices.", on: "page", group: "CARD ON FILE STEP" },
     { k: "cardButton", label: "Save button", std: "Save", on: "page", group: "CARD ON FILE STEP" },
     { k: "cardLater", label: "Link to leave it for later", std: "I'll do this later", on: "page", group: "CARD ON FILE STEP" },
-    { k: "cardThanks", label: "On the thank-you page, once it's saved", std: "Your card is on file.", on: "page", group: "CARD ON FILE STEP" },
+    { k: "cardThanks", label: "On the thank-you page, once it's saved", std: "Your payment method is saved.", on: "page", group: "CARD ON FILE STEP" },
     // The pages a customer goes to after answering, each at the top of the screen (a long estimate's top is out of sight).
     { k: "thanksHeading", label: "Heading", std: "Thank You!", on: "page", group: "THANK-YOU PAGE" },
     { k: "changesPageHeading", label: "Heading", std: "Thanks, We Got Your Message", on: "page", group: "MESSAGE SENT PAGE" },
