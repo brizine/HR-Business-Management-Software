@@ -117,6 +117,23 @@ describe("estimates by text, packages, templates and reminders", () => {
     expect((await call("GET", `/estimates/${draft.id}`, "office")).body).toMatchObject({ status: "sent", sentVia: ["link"] });
   });
 
+  it("a package goes on an estimate once per address: picked twice it's refused, by name; another address can have it too", async () => {
+    const pkgLines = (propertyId?: string) => rounds().map((r, i) => ({ serviceTypeId: ID.fert, description: ["Spring", "Summer", "Fall"][i], quantity: 1, unitPriceCents: 6500, packageId: ID.pkg, packageRoundId: r, ...(propertyId ? { propertyId } : {}) }));
+    const twice = await call("POST", "/estimates", "office", { customerId: ID.amy, propertyId: ID.amyProp, lines: [...pkgLines(), ...pkgLines()] });
+    expect(twice.status).toBe(400);
+    expect(twice.body.error).toBe("Eco Lawn is on this estimate twice. Take one of them off (all of its rounds), then save.");
+    // Editing can't add it a second time either.
+    const once = (await call("POST", "/estimates", "office", { customerId: ID.amy, propertyId: ID.amyProp, lines: pkgLines() })).body;
+    const again = await call("PUT", `/estimates/${once.id}`, "office", { customerId: ID.amy, propertyId: ID.amyProp, lines: [...once.lines.map((l: any) => ({ ...l })), ...pkgLines()] });
+    expect(again.status).toBe(400);
+    expect(again.body.error).toMatch(/Eco Lawn is on this estimate twice/);
+    // Once for this house and once for another address on the same estimate is fine.
+    const two = await call("POST", "/estimates", "office", { customerId: ID.amy, propertyId: ID.amyProp, lines: [...pkgLines(), ...pkgLines(ID.nedProp)] });
+    expect(two.status, JSON.stringify(two.body)).toBe(200);
+    await call("DELETE", `/estimates/${once.id}`, "office");
+    await call("DELETE", `/estimates/${two.body.id}`, "office");
+  });
+
   it("the customer can't untick the package; Start the Package puts it on the property and makes the add-ons", async () => {
     const e = (await call("GET", `/estimates/${ID.amyEst}`, "office")).body;
     const token = tokenOf(e.link);

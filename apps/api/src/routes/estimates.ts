@@ -58,17 +58,24 @@ async function checkProperties(companyId: string, body: EstimateInput) {
   if (found.length !== ids.length) throw new HttpError(400, "Pick a service address from the list");
 }
 
-/** Package rounds on the estimate must be this company's, and each round its package's. */
+/**
+ * Package rounds on the estimate must be this company's, and each round its package's. A package goes on once for
+ * an address: the same round twice for the same address (a template picked twice, say) would start the package twice.
+ */
 async function checkPackages(companyId: string, body: EstimateInput) {
   const roundIds = [...new Set(body.lines.map((l) => l.packageRoundId).filter((x): x is string => !!x))];
   if (!roundIds.length) return;
-  const rounds = await db.select({ id: packageLines.id, packageId: packageLines.packageId }).from(packageLines).innerJoin(packages, eq(packages.id, packageLines.packageId))
+  const rounds = await db.select({ id: packageLines.id, packageId: packageLines.packageId, name: packages.name }).from(packageLines).innerJoin(packages, eq(packages.id, packageLines.packageId))
     .where(and(eq(packages.companyId, companyId), inArray(packageLines.id, roundIds)));
+  const seen = new Set<string>();
   for (const l of body.lines) {
     if (!l.packageRoundId) continue;
     const r = rounds.find((x) => x.id === l.packageRoundId);
     if (!r || (l.packageId && r.packageId !== l.packageId)) throw new HttpError(400, "A package on this estimate has changed. Take it off and add it again");
     l.packageId = r.packageId;
+    const key = `${r.id}|${l.propertyId ?? body.propertyId ?? ""}`;
+    if (seen.has(key)) throw new HttpError(400, `${r.name} is on this estimate twice. Take one of them off (all of its rounds), then save.`);
+    seen.add(key);
   }
 }
 

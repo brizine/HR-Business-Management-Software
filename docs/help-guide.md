@@ -2063,6 +2063,15 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** in the E
     is picked when the customer has more than one; with one, the address is picked by itself (a customer who is both
     the bill-to and a resident of a house has it listed once). Its note says when something couldn't be priced: "this property has no lawn size yet" (measure it, or type the
     prices), or how many lines it has no size for.
+    - **The menu keeps showing the template you picked**, so it's clear one is on. Picking the same one again adds
+      nothing. Picking a different one asks first ("Switch to …?"), then takes the first template's lines off and
+      puts the new one's on; a title, notes or terms the first one filled in (and nobody changed) are swapped too.
+      **No template (take its lines off)** at the top of the menu takes them off. Lines you added yourself always
+      stay.
+  - **A package goes on an estimate once** for an address: **Add package** says "… is already on this estimate"
+    instead of adding it again, and **Save** won't take an estimate with the same package on it twice ("… is on
+    this estimate twice. Take one of them off (all of its rounds), then save."), since accepted it would start the
+    package twice. The same package for a second address on one estimate (a line's own service address) is fine.
   - **A line with no price:** a service priced by lawn size that has nothing to price it from (no service address
     picked, a lawn not measured yet, no size for its part of the lawn, or a size the price list has no price for)
     gets a red **No price:** note under it saying why, and its **Rate** box is outlined. **Save** waits until each
