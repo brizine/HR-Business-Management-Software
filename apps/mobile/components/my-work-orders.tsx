@@ -18,7 +18,8 @@ import { Badge, Button, Card, Divider, Input, Row, Txt, useTheme } from "./ui";
 const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-function openMap(address: string, lat?: number | null, lng?: number | null) {
+/** Directions in the phone's maps app (Apple Maps on iPhone and iPad). */
+export function openMap(address: string, lat?: number | null, lng?: number | null) {
   const q = lat != null && lng != null ? `${lat},${lng}` : encodeURIComponent(address);
   Linking.openURL(Platform.OS === "ios" ? `http://maps.apple.com/?q=${q}` : `geo:0,0?q=${q}`).catch(() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${q}`));
 }

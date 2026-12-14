@@ -32,7 +32,7 @@ const FIELD = [
   "/visits", "/work-orders", "/todos", "/shifts", "/holidays", "/availability", "/notifications",
   "/assets", "/inspections", "/fuel", "/spray-mixes", "/tank-calculator", "/product-labels", "/property-photos",
   "/lawn-picture", "/texting", "/training", "/wiki", "/custom-fields", "/employees/menus", "/field-notes",
-  "/visit-forms", "/chemical-records",
+  "/visit-forms", "/chemical-records", "/field", "/property-photos",
 ];
 /**
  * Looked at, not changed: your hours on the Time Clock, the schedule's time off and balances, the Tasks list's pay periods and

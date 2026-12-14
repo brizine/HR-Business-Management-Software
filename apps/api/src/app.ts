@@ -10,6 +10,7 @@ import { liveStamp } from "./lib/source-stamp";
 import { SESSION_COOKIE } from "./lib/auth";
 import authRoutes from "./routes/auth";
 import appLockRoutes from "./routes/appLock";
+import fieldRoutes from "./routes/field";
 import employeeRoutes from "./routes/employees";
 import documentRoutes, { documentViewRoutes } from "./routes/documents";
 import timeRoutes from "./routes/time";
@@ -181,6 +182,7 @@ async function apiRoutes(app: FastifyInstance) {
 
   await app.register(authRoutes, { prefix: "/auth" });
   await app.register(appLockRoutes, { prefix: "/app-lock" });
+  await app.register(fieldRoutes, { prefix: "/field" });
   await app.register(employeeRoutes, { prefix: "/employees" });
   await app.register(documentRoutes, { prefix: "/documents" });
   await app.register(documentViewRoutes, { prefix: "/documents/view" });

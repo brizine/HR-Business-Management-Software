@@ -65,6 +65,7 @@ export default function TabsLayout() {
   return (
     <Tabs screenOptions={{ tabBarActiveTintColor: t.primary, headerStyle: { backgroundColor: t.surface }, headerTintColor: t.text, tabBarPosition: rail ? "left" : "bottom", tabBarVariant: rail ? "material" : "uikit", tabBarStyle: rail ? { backgroundColor: t.surface, width: 96, paddingTop: 8 } : { backgroundColor: t.surface, paddingHorizontal: 0 }, tabBarItemStyle: rail ? { paddingVertical: 10, alignItems: "center" } : { flex: 1, paddingHorizontal: 0, alignItems: "center" }, tabBarLabelPosition: "below-icon", tabBarLabelStyle: { fontSize: 11, textAlign: "center" }, tabBarAllowFontScaling: false, headerTitle, headerRight: () => <View style={{ flexDirection: "row", alignItems: "center" }}><UpdateButton /><ClockChip /><TextsIcon /><Bell /></View>, headerLeft: () => <View style={{ marginLeft: 16 }}><CompanyLogo /></View> }}>
       <Tabs.Screen name="index" options={{ title: "Today", tabBarIcon: icon("📋") }} />
+      <Tabs.Screen name="customers" options={{ title: "Customers", tabBarIcon: icon("🏠") }} />
       <Tabs.Screen name="schedule" options={{ title: "Schedule", tabBarIcon: icon("📅") }} />
       <Tabs.Screen name="spray-mix" options={{ title: "Spray Mix", tabBarIcon: icon("🧪") }} />
       <Tabs.Screen name="fleet" options={{ title: "Fleet", tabBarIcon: icon("🚚") }} />

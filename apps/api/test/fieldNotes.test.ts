@@ -137,7 +137,7 @@ describe("a note for the office from a stop", () => {
 });
 
 describe("a property's photos in one place", () => {
-  it("gathers the pictures from every work order there, for the office and for a tech with a stop there", async () => {
+  it("gathers the pictures from every work order there, for the office and for anyone on the team", async () => {
     const grubs = await upload("tech2", ID.earlier, "grubs.jpg", { label: "problem", caption: "Along the back fence" });
     await upload("tech2", ID.earlier, "label.pdf", {}, "application/pdf");
     const before = await upload("tech", ID.today, "before.jpg", { label: "before" });
@@ -156,12 +156,13 @@ describe("a property's photos in one place", () => {
     const opened = await call("GET", `/property-photos/${ID.home}/${grubs}`, "tech");
     expect(opened.status).toBe(200);
     expect(opened.type).toMatch(/^image\/jpeg/);
-    // Not a photo from somewhere else, not a PDF, and not for someone with no stop here.
+    // Not a photo from somewhere else, and not a PDF.
     expect((await call("GET", `/property-photos/${ID.home}/${away}`, "tech")).status).toBe(404);
     const pdf = (await call("GET", `/visits/${ID.earlier}/files`, "office")).body.find((f: any) => f.fileName === "label.pdf").id;
     expect((await call("GET", `/property-photos/${ID.home}/${pdf}`, "office")).status).toBe(404);
-    expect((await call("GET", `/property-photos/${ID.home}`, "other")).status).toBe(404);
-    expect((await call("GET", `/property-photos/${ID.home}/${before}`, "other")).status).toBe(404);
+    // Someone with no stop here sees them too: the app's Customers tab shows any property's visits and photos.
+    expect((await call("GET", `/property-photos/${ID.home}`, "other")).body.total).toBe(3);
+    expect((await call("GET", `/property-photos/${ID.home}/${before}`, "other")).status).toBe(200);
     // The stop and the dispatch board say how many there are.
     expect((await stop("tech", ID.today)).property.photoCount).toBe(3);
     expect((await stop("other", ID.elsewhere)).property.photoCount).toBe(1);

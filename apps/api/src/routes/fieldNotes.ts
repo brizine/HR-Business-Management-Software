@@ -2,8 +2,8 @@ import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
-import { fieldNotes, properties, visitAssignees, visitFiles, visits } from "../db/schema";
-import { authenticate, isManager, requireRole } from "../lib/auth";
+import { fieldNotes, properties, visitFiles, visits } from "../db/schema";
+import { authenticate, requireRole } from "../lib/auth";
 import { sendStored } from "../lib/attachments";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { fieldNoteViews, isGalleryType, propertyPhotos, unreviewedCount } from "../lib/fieldNotes";
@@ -63,9 +63,9 @@ const routes: FastifyPluginAsync = async (app) => {
 export default routes;
 
 /**
- * A property's photos in one place: every picture and short video from its work orders, newest first. The office
- * sees any property's; a tech sees the ones at a property they have a work order at (so the last visit's "problem"
- * photo is there when they arrive).
+ * A property's photos in one place: every picture and short video from its work orders, newest first. Anyone on the
+ * team can see a property's (the app's Customers tab shows every property's visits and photos at the Basic level of
+ * "Customers in the app"), so the last visit's "problem" photo is there when the next tech arrives.
  */
 export const propertyPhotoRoutes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
@@ -73,11 +73,6 @@ export const propertyPhotoRoutes: FastifyPluginAsync = async (app) => {
   const property = async (req: FastifyRequest, id: string) => {
     const [p] = UUID.test(id) ? await db.select({ id: properties.id }).from(properties).where(and(eq(properties.id, id), eq(properties.companyId, req.user.companyId))) : [];
     if (!p) notFound("Property");
-    if (!isManager(req, "customers")) {
-      const [on] = await db.select({ id: visits.id }).from(visits).innerJoin(visitAssignees, eq(visitAssignees.visitId, visits.id))
-        .where(and(eq(visits.propertyId, p.id), eq(visitAssignees.employeeId, req.user.sub))).limit(1);
-      if (!on) notFound("Property");
-    }
     return p;
   };
 

@@ -34,6 +34,15 @@ export const PERMISSION_AREAS = [
     key: "customers", label: "Customers & billing",
     levels: { manager: "See, add and edit customers and properties; make them inactive and reactivate them; schedule, see and invoice all work orders", admin: "Manage tags and the reasons for going inactive; add or remove sample customers; delete customers with no history" },
   },
+  {
+    // The app's Customers tab. Managers in Customers & billing always get all of it (they see it all on the website).
+    key: "fieldCustomers", label: "Customers in the app", max: "admin",
+    levels: {
+      employee: "Search properties; see a property's access notes, its visits (with chemicals and photos) and its notes; call or text the customer from it",
+      manager: "Also the customer's contacts and the property's packages",
+      admin: "Also the customer's balance, invoices and payments",
+    },
+  },
   { key: "fleet", label: "Fleet & equipment", levels: { manager: "Add and edit assets, assign repair orders, set maintenance schedules" } },
   { key: "wiki", label: "Company wiki", levels: { manager: "See manager-level pages", admin: "See and edit admin-level pages, change who can see or edit pages" } },
   { key: "spray", label: "Original Spray Mix Calculator", levels: { admin: "Edit its mix sheets and choose who else can edit (once they can open it: the owner and people ticked below)" } },

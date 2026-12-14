@@ -178,6 +178,12 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
 - **Claude** on the Permissions page: choose whether each person may connect Claude to Crewdesk, and whether it
   may only look things up, also make changes they confirm, or also send to customers (each confirmed). Owners always
   can do all three. See [Claude](#claude) below.
+- **Customers in the app** on the Permissions page (for a person, or for a role under Role access): how much of a
+  customer the phone app's **Customers** tab shows. **Basic** (everyone to start): find any property, see how to get
+  in, its notes, its visits with the chemicals put down and its photos, and call or text the customer from it.
+  **Manager**: also the customer's contacts (with their numbers to call or text) and the property's packages.
+  **Admin**: also the account: balance, prepaid, not invoiced yet, recent invoices and payments. People who manage
+  **Customers & billing** see all of it. See [Phone App](#phone-app).
 - **Original Spray Mix Calculator** on the Permissions page: tick **Can open the original Spray Mix Calculator** for
   anyone who should still use the old calculator, with its own sheets and per-acre rates. The owner always can;
   everyone else uses the Spray Mix Calculator built on Chemical Tracking.
@@ -5459,7 +5465,7 @@ automatically.
 Location is required to use the app (it's recorded at clock in/out and every 5 minutes while
 clocked in with the app open). Clock in and out, schedule and open shifts, time off, assigned vehicles, meter readings, fuel (with receipt photos),
 inspections, issue reports, repair orders, work orders, to-dos, training, onboarding tasks and signing documents.
-- **Tabs:** **Today** (where the app opens), **Schedule**, **Spray Mix**, **Fleet** and **More**. More holds
+- **Tabs:** **Today** (where the app opens), **Customers**, **Schedule**, **Spray Mix**, **Fleet** and **More**. More holds
   **Tasks** (to-dos, repair orders, onboarding, documents to sign; its count shows on the More tab), the **Time
   Clock**, and what used to be the Me tab (My Info, attendance, reviews, documents, wiki, training, signing out).
 - **Today:** your stops in route order with about when you'll reach each, under **Overdue**, **Today**,
@@ -5498,6 +5504,15 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   - **An office tablet:** an owner or Time clock admin can turn the lock off for one tablet (More → **Truck tablet
     lock**), for an iPad that stays in the office.
   - **A lost tablet:** on the website, open that person on the People page and use **Sign out everywhere**.
+- **Customers:** find a property by the customer's name, the street or a phone number (4 digits or more); with
+  nothing typed, it lists the properties of your stops today. A property shows the customer, the address (tap for
+  directions), its tags and lawn size, how to get in (gate code, pets, access notes), its notes, **To do** (its open
+  work orders, overdue ones included) and **History** (every visit with who did it, what was done, the chemicals put
+  down and how many photos), with **Photos at this property**. **Call or text** lists the customer's numbers: **Call**
+  dials it, and **Text** sends from the company's number, so it lands in the office's Text Messages on that customer.
+  A number that replied STOP can't be texted. More (contacts, packages, the account) follows **Customers in the
+  app** on the Permissions page. On a tablet the list stays on the left and the property opens beside it. An iPad
+  can't place phone calls itself; **Call** there offers the iPhone it's paired with, if any.
 - **Tablet PIN** (More): set or change your 4 to 6 digit PIN (not 1111 or 1234), or remove it. Clocking in on a
   tablet without one offers to set it.
 - **Updates:** the app updates itself. A new version is downloaded in the background and used the next time
