@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { decryptFile, encryptFile } from "./crypto";
 import { folderPath } from "./paths";
+import { s3Settings } from "./s3";
 
 /** Raw byte storage for uploaded documents (encryption is layered on top; see `storage` below). */
 export interface BlobStore {
@@ -54,11 +55,7 @@ export class LocalStore implements BlobStore {
 
 /** Any S3-compatible bucket: Amazon S3, Cloudflare R2, Backblaze B2, Wasabi… */
 export class S3Store implements BlobStore {
-  private client = new S3Client({
-    region: process.env.S3_REGION ?? "auto",
-    endpoint: process.env.S3_ENDPOINT || undefined,
-    credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID!, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY! },
-  });
+  private client = new S3Client(s3Settings());
   constructor(private bucket: string, private prefix = "") {}
   async put(key: string, data: Buffer) {
     // Content is encrypted, so it's always stored as opaque bytes.
@@ -117,8 +114,8 @@ export class MovingStore implements BlobStore {
 
 export const blobStore: BlobStore = process.env.S3_BUCKET
   ? process.env.UPLOAD_DIR
-    ? new MovingStore(new S3Store(process.env.S3_BUCKET), new LocalStore(process.env.UPLOAD_DIR))
-    : new S3Store(process.env.S3_BUCKET)
+    ? new MovingStore(new S3Store(process.env.S3_BUCKET.trim()), new LocalStore(process.env.UPLOAD_DIR))
+    : new S3Store(process.env.S3_BUCKET.trim())
   : new LocalStore(process.env.UPLOAD_DIR ?? "./uploads");
 
 /** Where uploaded files are kept, for the start-up log and /api/health. */
@@ -130,11 +127,15 @@ let progress: CopyProgress = { running: false, total: 0, copied: 0, already: 0, 
 
 /**
  * Copies every file in the server's folder that isn't in the bucket yet (while moving: UPLOAD_DIR and S3_BUCKET both
- * set). Runs in the background; call again to see how far it got. Copying twice is harmless.
+ * set). Runs in the background; call again to see how far it got. Once it has finished, calling again shows that
+ * result (running: false) rather than starting over, so whoever is waiting can see it's done; `again` copies once
+ * more (only what's still missing: copying twice is harmless). If the host restarts the app, the next call starts
+ * afresh and counts what was already copied under `already`.
  */
-export function copyUploadsToBucket(store: BlobStore = blobStore): CopyProgress {
+export function copyUploadsToBucket(store: BlobStore = blobStore, opts: { again?: boolean } = {}): CopyProgress {
   if (!(store instanceof MovingStore)) throw new Error("Set S3_BUCKET (and its keys) while UPLOAD_DIR is still set, then try again.");
   if (progress.running) return progress;
+  if (progress.finished && !opts.again) return progress;
   progress = { running: true, total: 0, copied: 0, already: 0, failed: 0, started: new Date().toISOString(), finished: null, error: null };
   const p = progress;
   void (async () => {

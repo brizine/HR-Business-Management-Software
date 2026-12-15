@@ -22,6 +22,7 @@ import pg from "pg";
 import { DATABASE_URL, pgConfig } from "../db";
 import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { folderPath } from "./paths";
+import { s3Settings } from "./s3";
 
 /**
  * Encrypted database backups.
@@ -193,7 +194,7 @@ export async function runBackup() {
 
   if (process.env.S3_BUCKET) {
     const s3 = bucketClient();
-    const Bucket = process.env.S3_BUCKET;
+    const Bucket = bucketName();
     await s3.send(new PutObjectCommand({ Bucket, Key: `backups/${name}`, Body: createReadStream(path), ContentLength: size }));
     await rm(path);
     const listed = await s3.send(new ListObjectsV2Command({ Bucket, Prefix: "backups/" }));
@@ -209,12 +210,9 @@ export async function runBackup() {
 
 /** The bucket's client (S3_BUCKET, S3_ENDPOINT and its keys: Cloudflare R2 or any S3-compatible store). */
 function bucketClient() {
-  return new S3Client({
-    region: process.env.S3_REGION ?? "auto",
-    endpoint: process.env.S3_ENDPOINT || undefined,
-    credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID!, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY! },
-  });
+  return new S3Client(s3Settings());
 }
+const bucketName = () => (process.env.S3_BUCKET ?? "").trim();
 
 /** The backups kept, newest first (their names: crewdesk-<when>.dump.enc), from the bucket or BACKUP_DIR. */
 export async function listBackups(): Promise<string[]> {
@@ -222,7 +220,7 @@ export async function listBackups(): Promise<string[]> {
     const names: string[] = [];
     let ContinuationToken: string | undefined;
     do {
-      const page = await bucketClient().send(new ListObjectsV2Command({ Bucket: process.env.S3_BUCKET, Prefix: "backups/", ContinuationToken }));
+      const page = await bucketClient().send(new ListObjectsV2Command({ Bucket: bucketName(), Prefix: "backups/", ContinuationToken }));
       for (const o of page.Contents ?? []) if (o.Key && BACKUP_RE.test(o.Key.slice(8))) names.push(o.Key.slice(8));
       ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
     } while (ContinuationToken);
@@ -242,7 +240,7 @@ export function backupTime(name: string): Date | null {
 export async function fetchBackup(name: string, toPath: string) {
   if (!BACKUP_RE.test(name)) throw new Error(`Not a Crewdesk backup name: ${name}`);
   if (process.env.S3_BUCKET) {
-    const res = await bucketClient().send(new GetObjectCommand({ Bucket: process.env.S3_BUCKET, Key: `backups/${name}` }));
+    const res = await bucketClient().send(new GetObjectCommand({ Bucket: bucketName(), Key: `backups/${name}` }));
     await pipeline(res.Body as Readable, createWriteStream(toPath, { mode: 0o600 }));
     return;
   }

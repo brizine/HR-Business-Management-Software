@@ -35,12 +35,13 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /**
    * Moving uploaded files to the bucket (docs/deploy-digitalocean.md): copies every file in UPLOAD_DIR the bucket
-   * doesn't have yet, in the background. Call again to see how far it got.
+   * doesn't have yet, in the background. Call again to see how far it got; once finished it shows that result
+   * (`running: false`). `?again=1` copies once more.
    */
   app.post("/copy-uploads", async (req) => {
     checkSecret(req.headers["x-jobs-secret"]);
     try {
-      return copyUploadsToBucket();
+      return copyUploadsToBucket(undefined, { again: (req.query as { again?: string } | undefined)?.again === "1" });
     } catch (err) {
       throw new HttpError(400, err instanceof Error ? err.message : String(err));
     }
