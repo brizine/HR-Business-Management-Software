@@ -17,7 +17,7 @@ export const MENU = [
 ];
 
 const FOOT_SERVICES = [...SERVICES.map((s) => [s.path, s.name]), ["/weed-control/", "Weed Control"], ["/lawn-fertilization/", "Lawn Fertilization"]];
-const FOOT_COMPANY = [["/about/", "About"], ["/services/", "Services"], ["/service-area/", "Service Area"], ["/lawn-tips/", "Lawn Tips"], ["/start-service/", "Start Service"], ["/contact/", "Contact Us"], ["/employment/", "Employment"]];
+const FOOT_COMPANY = [["/about/", "About"], ["/services/", "Services"], ["/service-area/", "Service Area"], ["/lawn-tips/", "Lawn Tips"], ["/free-estimate/", "Free Estimate"], ["/contact/", "Contact Us"], ["/employment/", "Employment"]];
 
 /** The business as Google reads it: name, address, phone, hours, towns served. */
 export function businessSchema(ctx) {

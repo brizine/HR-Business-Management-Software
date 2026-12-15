@@ -26,7 +26,8 @@ export const REDIRECTS = [
   ["/contact/", "/contact/"],
   // The My Account page is gone: its button opens the Crewdesk customer portal, and so does its old address.
   ["/my-account/", `${SITE.portal}`],
-  ["/start-service/", "/start-service/"],
+  // Start Service is gone: accepting an estimate starts service now, so its old address asks for an estimate.
+  ["/start-service/", "/free-estimate/"],
   ["/employment/", "/employment/"],
   ["/employment-application-form-page/", "/employment/"],
   ["/employment-application-accepted/", "/employment/"],

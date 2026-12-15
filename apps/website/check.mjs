@@ -187,7 +187,7 @@ try {
   if (r.status !== 0) bad("preview", `did not build:\n${r.stderr || r.stdout}`);
   else {
     const info = checkSite(previewDir, { preview: true });
-    for (const path of ["/", "/about/", "/services/", "/eco-lawn-service/", "/grub-control/", "/flea-tick-control/", "/mole-cricket-control/", "/core-aeration/", "/soil-test/", "/contact/", "/employment/", "/start-service/", "/weed-control/", "/lawn-fertilization/", "/service-area/", "/free-estimate/", "/lawn-tips/", "/privacy/", "/terms/", "/thank-you/", "/404/"]) {
+    for (const path of ["/", "/about/", "/services/", "/eco-lawn-service/", "/grub-control/", "/flea-tick-control/", "/mole-cricket-control/", "/core-aeration/", "/soil-test/", "/contact/", "/employment/", "/weed-control/", "/lawn-fertilization/", "/service-area/", "/free-estimate/", "/lawn-tips/", "/privacy/", "/terms/", "/thank-you/", "/404/"]) {
       if (!info.pages.some((p) => p.path === path)) bad("preview", `the launch page ${path} is missing`);
     }
     // The home page follows the company's own: its menu, and its services in its order.
