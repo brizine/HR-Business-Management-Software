@@ -29,8 +29,10 @@ node old-domain.mjs --cloudflare   # the same as Cloudflare Redirect Rules (pros
 
 The live site is a Cloudflare Pages project built from this repository's `production` branch (the branch
 GitHub's checks move forward), at `www.prospray.net`: root directory `apps/website` (it needs nothing from the
-rest of the repository, so nothing is installed), build command `node build.mjs`, output folder `dist`, and
-the variable `NODE_VERSION` = `22`. The build asks Crewdesk for the company facts, open jobs and lawn
+rest of the repository, so nothing is installed), build command
+`node fetch-photos.mjs --from-url "$SITE_PHOTOS_URL" && node build.mjs`, output folder `dist`, and the
+variables `NODE_VERSION` = `22` and `SITE_PHOTOS_URL` = the public address of the storage bucket that holds the
+finished photos (see Photos). The build asks Crewdesk for the company facts, open jobs and lawn
 tips, and stops if anything is still to confirm. The pages read the open/waiting-list switch and job openings
 from Crewdesk as they open; the tips and facts are written in when the site is built, so Crewdesk asks for a
 new build through the project's **deploy hook** (Settings → Builds → Deploy hooks), kept in Crewdesk's
@@ -122,6 +124,12 @@ preview and must not go live: those addresses stop working when the old domain i
 the page shows them and compressed for the web (about half the weight). The current site's host answers
 some programs with a "checking your browser" page instead of the picture; the script refuses that and
 says so. The dependable way is `--from` with a copy of the current site's `wp-content/uploads` folder.
+
+For the live build, the finished files (what `public/photos` holds after the above, under the same names) are
+kept in a Cloudflare R2 bucket of their own with public read access, `prospray-site-photos`, kept apart from
+Crewdesk's private bucket. The Pages build downloads them first with `--from-url` (or `SITE_PHOTOS_URL`), as
+they are, and refuses anything that isn't a picture. A new or changed photo goes into that bucket under its
+file name in `src/photos.mjs`.
 
 ## The preview
 

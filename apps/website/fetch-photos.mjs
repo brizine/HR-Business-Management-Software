@@ -6,6 +6,10 @@
  *   node fetch-photos.mjs                    bring over the ones that are missing
  *   node fetch-photos.mjs --all              bring every one over again
  *   node fetch-photos.mjs --from <folder>    copy them from a copy of the current website's wp-content/uploads folder
+ *   node fetch-photos.mjs --from-url <address>   download the finished photos from where they're kept for the live
+ *                                            build (a storage bucket holding public/photos' files, under the same
+ *                                            names); SITE_PHOTOS_URL does the same, for a build command
+ *   --to <folder>                            save them somewhere other than public/photos (the checks use this)
  *
  * Each photo is saved no wider than the size in src/photos.mjs and compressed for the web, using the image
  * library that comes with Crewdesk's web app (sharp). Without that library the photos are copied as they are.
@@ -15,6 +19,8 @@
  * that is not a picture and says which ones are still missing.
  *
  * The photos are not kept in the code repository (public/photos is ignored): run this where the site is built.
+ * The live site is built by Cloudflare Pages from the repository, so its build command starts with
+ * `node fetch-photos.mjs --from-url "$SITE_PHOTOS_URL"`: the finished files sit in a storage bucket of their own.
  */
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -22,10 +28,16 @@ import { fileURLToPath } from "node:url";
 import { OLD_UPLOADS, PHOTOS } from "./src/photos.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dir = join(here, "public", "photos");
+const argValue = (flag) => { const at = process.argv.indexOf(flag); return at > -1 ? process.argv[at + 1] ?? "" : null; };
+const dir = argValue("--to") ? resolve(argValue("--to")) : join(here, "public", "photos");
 const all = process.argv.includes("--all");
-const fromAt = process.argv.indexOf("--from");
-const from = fromAt > -1 ? resolve(process.argv[fromAt + 1] ?? "") : null;
+const from = argValue("--from") !== null ? resolve(argValue("--from")) : null;
+// The finished photos' own address: each file is fetched by its name in public/photos, as it is, no resizing.
+const fromUrl = (() => {
+  const u = (argValue("--from-url") ?? process.env.SITE_PHOTOS_URL ?? "").trim();
+  return u ? (u.endsWith("/") ? u : `${u}/`) : null;
+})();
+if (argValue("--from-url") !== null && !fromUrl) { console.error("✖ --from-url needs the address the photos are kept at (SITE_PHOTOS_URL is empty)."); process.exit(1); }
 /** A photo heavier than this slows a phone down; it is worth saving smaller before the site goes public. */
 const HEAVY = 200 * 1024;
 
@@ -59,7 +71,12 @@ for (const p of Object.values(PHOTOS)) {
   if (!all && await exists(to)) { kept++; continue; }
   try {
     let bytes;
-    if (from) {
+    if (fromUrl) {
+      const res = await fetch(`${fromUrl}${encodeURIComponent(p.file)}`, { signal: AbortSignal.timeout(30000) });
+      if (!res.ok) throw new Error(`${fromUrl} answered ${res.status}`);
+      bytes = Buffer.from(await res.arrayBuffer());
+      if (!isPicture(bytes)) throw new Error("what came back is not a picture");
+    } else if (from) {
       bytes = await readFile(join(from, p.from)).catch(() => { throw new Error(`not in ${from} (looked for ${p.from})`); });
       if (!isPicture(bytes)) throw new Error("that file is not a picture");
     } else {
@@ -68,7 +85,8 @@ for (const p of Object.values(PHOTOS)) {
       bytes = Buffer.from(await res.arrayBuffer());
       if (!isPicture(bytes)) throw new Error("the current website sent a web page, not the picture");
     }
-    const saved = await lighter(bytes, p);
+    // Photos from --from-url are already the finished files.
+    const saved = fromUrl ? bytes : await lighter(bytes, p);
     await writeFile(to, saved);
     fetched++;
     if (saved.length > HEAVY) heavy.push(`${p.file} (${kb(saved.length)}, ${p.w} × ${p.h})`);
@@ -79,9 +97,9 @@ for (const p of Object.values(PHOTOS)) {
   }
 }
 
-console.log(`\n${fetched} brought over, ${kept} already here, ${failed.length} not fetched.${sharp ? "" : "\nThe image library (sharp) is not installed here, so the photos were copied as they are."}`);
+console.log(`\n${fetched} brought over, ${kept} already here, ${failed.length} not fetched.${sharp || fromUrl ? "" : "\nThe image library (sharp) is not installed here, so the photos were copied as they are."}`);
 if (heavy.length) console.log(`\nWorth saving smaller before the site goes public:\n  ${heavy.join("\n  ")}`);
 if (failed.length) {
-  console.log(`\nNot fetched:\n  ${failed.join("\n  ")}\n${from ? "" : "Copy the current website's wp-content/uploads folder to this machine and run this again with --from <that folder>.\n"}`);
+  console.log(`\nNot fetched:\n  ${failed.join("\n  ")}\n${from || fromUrl ? "" : "Copy the current website's wp-content/uploads folder to this machine and run this again with --from <that folder>.\n"}`);
   process.exit(1);
 }

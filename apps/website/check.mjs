@@ -5,13 +5,13 @@
  *
  *   node check.mjs    builds the preview and the live site into a scratch folder, then checks both
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SITE } from "./src/site.mjs";
-import { OLD_UPLOADS } from "./src/photos.mjs";
+import { OLD_UPLOADS, PHOTOS } from "./src/photos.mjs";
 import { FORM_SERVICES } from "./src/services.mjs";
 import { REDIRECTS, cloudflareRules, htaccess } from "./old-domain.mjs";
 
@@ -437,6 +437,33 @@ try {
     // No login link set in Crewdesk: the button goes to the company's Crewdesk customer portal.
     if (!readFileSync(join(factsDir, "index.html"), "utf8").includes('class="btn-login" href="https://management.prospray.net/portal?c=00000000-0000-4000-8000-000000000001"')) bad("My Account button", "does not go to the Crewdesk portal when Crewdesk has no link of its own");
     if (readFileSync(join(factsDir, "index.html"), "utf8").includes("manageandpaymyaccount")) bad("home page", "still sends Account Log In to the old login");
+  }
+
+  // 5. The live build's photos come from a storage address of their own (fetch-photos.mjs --from-url): every
+  //    one by its file name, kept as it is, and anything that isn't a picture refused.
+  {
+    const store = join(scratch, "photo-store");
+    const got = join(scratch, "photos-fetched");
+    mkdirSync(store, { recursive: true });
+    const fake = (file) => (file.endsWith(".png") ? Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]) : Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]));
+    for (const p of Object.values(PHOTOS)) writeFileSync(join(store, p.file), fake(p.file));
+    const serve = `const h=require("http"),f=require("fs"),p=require("path");const d=process.argv[1];h.createServer((q,r)=>{const x=p.join(d,decodeURIComponent(q.url.split("?")[0]).replace(/^\\/+/,""));if(!x.startsWith(d)||!f.existsSync(x)){r.writeHead(404).end();return}r.writeHead(200).end(f.readFileSync(x))}).listen(0,"127.0.0.1",function(){console.log(this.address().port)})`;
+    const server = spawn(process.execPath, ["-e", serve, store], { stdio: ["ignore", "pipe", "inherit"] });
+    try {
+      const port = await new Promise((res, rej) => { server.stdout.once("data", (d) => res(Number(String(d).trim()))); server.once("error", rej); });
+      const fetchPhotos = (args, env = {}) => spawnSync(process.execPath, [join(here, "fetch-photos.mjs"), "--to", got, ...args], { env: { ...process.env, SITE_PHOTOS_URL: "", ...env }, encoding: "utf8" });
+      let f = fetchPhotos([], { SITE_PHOTOS_URL: `http://127.0.0.1:${port}` });
+      if (f.status !== 0) bad("photos from storage", `fetch-photos --from-url failed: ${(f.stdout + f.stderr).slice(-300)}`);
+      for (const p of Object.values(PHOTOS)) {
+        if (!existsSync(join(got, p.file)) || !readFileSync(join(got, p.file)).equals(fake(p.file))) { bad("photos from storage", `${p.file} was not saved as it was kept`); break; }
+      }
+      writeFileSync(join(store, PHOTOS.tileGrub.file), "<html>checking your browser</html>");
+      f = fetchPhotos(["--all", "--from-url", `http://127.0.0.1:${port}/`]);
+      if (f.status === 0 || !f.stdout.includes(`${PHOTOS.tileGrub.file}  what came back is not a picture`)) bad("photos from storage", "a web page in place of a photo was not refused");
+      if (fetchPhotos(["--from-url", ""]).status === 0) bad("photos from storage", "--from-url with no address did not stop");
+    } finally {
+      server.kill();
+    }
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true });
