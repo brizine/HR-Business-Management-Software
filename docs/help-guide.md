@@ -4892,10 +4892,10 @@ can tick to agree to texts. Each one arrives here with a badge saying what it is
 | The same form while the switch says Waiting list | The same places | Wants a spot |
 | Contact Us | Contact Us page | Sent a message |
 | Request Online Account | The old My Account page (gone now; requests sent before stay listed) | Wants an online account |
-| Start Service | Start Service page | Wants to start service |
+| Start Service | The old Start Service page (gone now: accepting an estimate starts service; requests sent before stay listed) | Wants to start service |
 | Request a Service (not on the site: in the customer portal) | The portal's Services page | Asked in the portal |
 
-The estimate form on a service page records that service; Start Service records the services they ticked.
+The estimate form on a service page records that service; a Start Service request records the services they ticked.
 A Contact Us message needs no street address. Every other form does.
 
 ### What happens to a request

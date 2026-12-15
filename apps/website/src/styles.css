@@ -290,7 +290,7 @@ details p { margin: 0 0 16px; }
   .copy::after { content: ""; display: block; clear: both; }
 }
 
-/* ---- Contact Us, My Account, Employment, Start Service: a white card on grey, the office beside it ---- */
+/* ---- Contact Us, Employment: a white card on grey, the office beside it ---- */
 .grey { background: var(--grey); padding: 28px 0 48px; }
 .info { display: grid; gap: 28px; max-width: 1060px; }
 .card { background: #fff; border: 1px solid #555; border-radius: 5px; padding: 20px 18px 24px; }

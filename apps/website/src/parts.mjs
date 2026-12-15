@@ -153,7 +153,9 @@ export function instantDetails(ctx) {
 
 /**
  * A form that sends to Crewdesk. `kind` is what it is for: "estimate" (saved as a waiting-list request while
- * the company is full), "message" (Contact Us), "account" (Request Online Account) or "start" (Start Service).
+ * the company is full), "message" (Contact Us), "account" (Request Online Account) or "start" (Start Service). The
+ * account and start pages are gone (an accepted estimate starts service now); their forms stay for any page
+ * that wants one again.
  * `look` is where it sits: "glass" on the home page's photo, "wide" in the estimate band, "side" beside a
  * service's words, "card" inside a white card.
  */

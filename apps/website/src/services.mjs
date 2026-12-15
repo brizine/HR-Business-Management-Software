@@ -27,5 +27,5 @@ export const SERVICES = [
   { path: "/soil-test/", tile: "Soil Test", name: "Soil Test", photo: "tileSoil", key: "soil-testing" },
 ];
 
-/** What the Start Service form offers, in the order the company's form has always listed them. */
+/** What a Start Service form (requestForm kind "start"; the page itself is gone) offers, in the order the company's form has always listed them. */
 export const START_SERVICES = ["lawn-care-program", "core-aeration", "grub-control", "flea-tick", "soil-testing", "mole-cricket"];

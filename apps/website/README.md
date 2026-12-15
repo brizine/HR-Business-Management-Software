@@ -55,7 +55,7 @@ the customer's timeline and lists it under Marketing → Website. A form says wh
 |---|---|---|
 | `estimate` | Get An Estimate! (saved as a waiting-list request while the company is full) | Home, every service page, `/free-estimate/` |
 | `message` | Contact Us | `/contact/` |
-| `start` | Start Service | `/start-service/` |
+| `start` | Start Service | none now: the page is gone (accepting an estimate starts service), and its old address forwards to `/free-estimate/` |
 
 The Employment page lists the jobs open under Hiring in Crewdesk; its application posts to that job.
 
