@@ -57,12 +57,21 @@ service at **one instance**: a second would only ever wait.
 
 1. **Files first, while still on SiteGround.** Add the `S3_*` settings there and keep `UPLOAD_DIR`. Crewdesk then
    puts new files in the bucket and reads older ones from the folder, copying each up as it's opened
-   (`/api/health` shows `"files": "bucket (moving from the server's folder)"`). Copy the rest:
+   (`/api/health` shows `"files": "bucket (moving from the server's folder)"`; if it shows just `"bucket"`,
+   `UPLOAD_DIR` isn't set and the older files can't be found: take the `S3_*` settings off again). `S3_ENDPOINT` is
+   `https://<account id>.r2.cloudflarestorage.com`; if it's pasted with the bucket's name on the end, as Cloudflare's
+   bucket page shows it, Crewdesk takes the name off, and spaces around any of the values are ignored. Copy the rest
+   from a Mac or PC (the first line asks for `JOBS_SECRET` without showing it or keeping it in the shell's history;
+   asking every 15 seconds also keeps SiteGround from pausing the app, which it does after half a minute without a
+   request):
    ```
-   curl -s -X POST -H "X-Jobs-Secret: YOUR_JOBS_SECRET" https://management.prospray.net/api/jobs/copy-uploads
+   printf "Jobs secret: "; read -s JS; echo
+   while :; do r=$(curl -s -X POST -H "X-Jobs-Secret: $JS" https://management.prospray.net/api/jobs/copy-uploads); echo "$(date +%T) $r"; case "$r" in *'"running":true'*) sleep 15;; *) break;; esac; done
    ```
-   It answers how far it got (`total`, `copied`, `already`, `failed`); run it again until `running` is false and
-   `copied + already = total`. Copying twice is harmless.
+   Each answer says how far it got (`total`, `copied`, `already`, `failed`); the loop stops when the copy has
+   finished (`"running":false`) or on any other answer (a wrong secret answers `Not found`). If the app was restarted
+   part-way, the next call starts afresh and counts what was already copied under `already`. Once finished, it keeps
+   showing that result; `?again=1` on the address copies once more. Copying twice is harmless.
 2. **Build the new server** with the settings above (a test address is fine: `*.ondigitalocean.app`). It starts on
    an empty database.
 3. **Make the old server read-only:** set `MAINTENANCE=on` on SiteGround and redeploy. Pages still open; anything

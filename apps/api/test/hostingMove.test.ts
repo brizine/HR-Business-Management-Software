@@ -13,6 +13,7 @@ import { pgConfig, pool } from "../src/db";
 import { backupTime, nightlyBackup } from "../src/lib/backup";
 import { leaderState, whenLeader } from "../src/lib/leader";
 import { copyUploadsToBucket, LocalStore, MovingStore } from "../src/lib/storage";
+import { s3Settings } from "../src/lib/s3";
 
 let app: FastifyInstance;
 let dir = "";
@@ -80,7 +81,12 @@ describe("moving servers", () => {
     expect(await until(() => !p.running)).toBe(true);
     expect(p).toMatchObject({ total: 3, copied: 2, already: 1, failed: 0, error: null });
     expect(bucket.files.get("logo.bin")?.toString()).toBe("old logo");
-    const again = copyUploadsToBucket(store);
+    // Once finished, asking again shows that result instead of starting over, so the person waiting sees it's done.
+    expect(copyUploadsToBucket(store)).toMatchObject({ running: false, total: 3, copied: 2, already: 1, failed: 0 });
+    expect(copyUploadsToBucket(store)).toBe(p);
+    // "again" copies once more: everything is there already.
+    const again = copyUploadsToBucket(store, { again: true });
+    expect(again).not.toBe(p);
     expect(await until(() => !again.running)).toBe(true);
     expect(again).toMatchObject({ total: 3, copied: 0, already: 3 });
     // A file deleted in Crewdesk goes from both.
@@ -89,6 +95,36 @@ describe("moving servers", () => {
     await expect(readFile(join(folder, "docs", "co1", "b.bin"))).rejects.toThrow();
     // Copying needs both places.
     expect(() => copyUploadsToBucket(new LocalStore(folder))).toThrow(/S3_BUCKET/);
+  });
+
+  it("takes the bucket settings as pasted: spaces trimmed, the bucket's name off the end of Cloudflare's address", () => {
+    const env = {
+      S3_BUCKET: " crewdesk-files ",
+      S3_ENDPOINT: " https://abc123.r2.cloudflarestorage.com/crewdesk-files/ ",
+      S3_ACCESS_KEY_ID: " key-id\n",
+      S3_SECRET_ACCESS_KEY: "secret ",
+    };
+    expect(s3Settings(env)).toEqual({
+      region: "auto",
+      endpoint: "https://abc123.r2.cloudflarestorage.com",
+      credentials: { accessKeyId: "key-id", secretAccessKey: "secret" },
+    });
+    expect(s3Settings({ ...env, S3_ENDPOINT: "https://abc123.r2.cloudflarestorage.com" }).endpoint).toBe("https://abc123.r2.cloudflarestorage.com");
+    expect(s3Settings({ S3_BUCKET: "b", S3_REGION: "us-east-1" })).toMatchObject({ region: "us-east-1", endpoint: undefined });
+  });
+
+  it("copy-uploads needs the jobs secret, and says what's missing when the bucket isn't set up", async () => {
+    const old = process.env.JOBS_SECRET;
+    process.env.JOBS_SECRET = "move-test-secret";
+    try {
+      expect((await app.inject({ method: "POST", url: "/jobs/copy-uploads" })).statusCode).toBe(404);
+      const res = await app.inject({ method: "POST", url: "/jobs/copy-uploads?again=1", headers: { "x-jobs-secret": "move-test-secret" } });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error ?? res.body).toMatch(/S3_BUCKET/);
+    } finally {
+      if (old === undefined) delete process.env.JOBS_SECRET;
+      else process.env.JOBS_SECRET = old;
+    }
   });
 
   it("is read-only while moving: looking works, changes get 'back shortly', the backup still runs", async () => {
