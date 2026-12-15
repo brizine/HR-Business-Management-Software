@@ -18,8 +18,23 @@ node fetch-photos.mjs --from <a copy of the current site's wp-content/uploads fo
 ```
 
 ```bash
-node old-domain.mjs                # the redirect rules for prospraylawns.com, for launch day
+node old-domain.mjs                # the redirect rules for prospraylawns.com as an .htaccess file
 ```
+
+```bash
+node old-domain.mjs --cloudflare   # the same as Cloudflare Redirect Rules (prospraylawns.com's DNS is at Cloudflare)
+```
+
+## Publishing (Cloudflare Pages)
+
+The live site is a Cloudflare Pages project built from this repository's `production` branch (the branch
+GitHub's checks move forward), at `www.prospray.net`: root directory `apps/website` (it needs nothing from the
+rest of the repository, so nothing is installed), build command `node build.mjs`, output folder `dist`, and
+the variable `NODE_VERSION` = `22`. The build asks Crewdesk for the company facts, open jobs and lawn
+tips, and stops if anything is still to confirm. The pages read the open/waiting-list switch and job openings
+from Crewdesk as they open; the tips and facts are written in when the site is built, so Crewdesk asks for a
+new build through the project's **deploy hook** (Settings → Builds → Deploy hooks), kept in Crewdesk's
+`SITE_DEPLOY_HOOK` setting, a minute after the last change to them.
 
 ## Where things are
 

@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { SITE } from "./src/site.mjs";
 import { OLD_UPLOADS } from "./src/photos.mjs";
 import { FORM_SERVICES } from "./src/services.mjs";
-import { REDIRECTS, htaccess } from "./old-domain.mjs";
+import { REDIRECTS, cloudflareRules, htaccess } from "./old-domain.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), "site-check-"));
@@ -268,6 +268,14 @@ try {
     }
     const rules = htaccess();
     if (!rules.includes(`RewriteRule ^about-3/?$ ${SITE.url}/about/ [R=301,L]`) || !rules.includes(`RewriteRule ^/?$ ${SITE.url}/ [R=301,L]`)) bad("old-domain redirects", "the rules file is not in the shape the old web space needs");
+    // The same as Cloudflare rules: within the free plan's 10, every moved page covered, the catch-all last.
+    const cf = cloudflareRules();
+    if (cf.length > 10) bad("old-domain redirects", `${cf.length} Cloudflare rules, more than the free plan's 10`);
+    for (const [from, to] of REDIRECTS.filter(([f, t]) => f !== t)) {
+      const url = to === SITE.portal ? to : `${SITE.url}${to}`;
+      if (!cf.some((r) => r.url === url && r.expression.includes(`"${from}"`))) bad("old-domain redirects", `no Cloudflare rule sends ${from} to ${to}`);
+    }
+    if (cf.at(-1)?.type !== "Dynamic" || cf.slice(0, -1).some((r) => r.type !== "Static")) bad("old-domain redirects", "the Cloudflare catch-all rule must be the last and only one that keeps the path");
   }
 
   // 2. The live site is not built while facts or photos are outstanding…

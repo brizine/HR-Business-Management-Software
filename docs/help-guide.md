@@ -5144,7 +5144,9 @@ the same builder as your email templates, estimate layouts and invoices.
   the preview's list of things to confirm.
 - **Save** shows in the website preview straight away, pictures included. **Delete** takes the tip and its
   page away for good. Up to 60 tips. Once the website is published at its own address, a new or changed tip
-  (and its pictures) goes onto it the next time the site is rebuilt.
+  (and its pictures) goes onto it by itself a few minutes after you save: Crewdesk asks for the site to be
+  rebuilt a minute after your last change (so several edits in a row make one rebuild), and the rebuild takes a
+  couple of minutes. The same happens when the website's facts or job postings change.
 - **Who can edit:** managers, and anyone with the Customers permission, the same as the rest of this page.
 
 ### Jobs

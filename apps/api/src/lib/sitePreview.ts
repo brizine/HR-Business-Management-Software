@@ -145,7 +145,30 @@ export function setUpSitePreview(opts: SitePreviewOptions = {}) {
   return current;
 }
 
-/** Called when something the site shows has changed: builds the preview again, if this Crewdesk serves one. */
+/** Called when something the site shows has changed: builds the preview again, if this Crewdesk serves one, and asks for the live site to be built again. */
 export function refreshSitePreview(): void {
   void current?.rebuild();
+  requestLiveRebuild();
+}
+
+/**
+ * The live website (www.prospray.net, built by Cloudflare Pages from the repo) has the lawn tips and the company
+ * facts written into its pages when it's built. SITE_DEPLOY_HOOK is that Pages project's deploy hook (a secret
+ * address): a minute after the last change here, Crewdesk asks it for a new build, so a run of edits makes one
+ * build. The address is never logged. Without it nothing is asked; the open/waiting-list switch and job openings
+ * don't need it, since the pages read those from Crewdesk as they open.
+ */
+export const LIVE_REBUILD_DELAY_MS = 60_000;
+let liveTimer: ReturnType<typeof setTimeout> | null = null;
+export function requestLiveRebuild(hook = process.env.SITE_DEPLOY_HOOK?.trim(), delayMs = LIVE_REBUILD_DELAY_MS): boolean {
+  if (!hook) return false;
+  if (liveTimer) clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => {
+    liveTimer = null;
+    fetch(hook, { method: "POST", signal: AbortSignal.timeout(15_000) })
+      .then((res) => { if (!res.ok) console.warn(`The live website's rebuild wasn't accepted (HTTP ${res.status}).`); })
+      .catch((err: Error) => console.warn(`Couldn't ask for the live website's rebuild: ${err.message}`));
+  }, delayMs);
+  liveTimer.unref?.();
+  return true;
 }

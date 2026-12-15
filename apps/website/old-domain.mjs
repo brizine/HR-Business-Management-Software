@@ -2,7 +2,9 @@
  * Where each address on the old site (prospraylawns.com) goes when the new one is live. On launch day these
  * rules replace the old site, so every old link, bookmark and search result lands on the right new page.
  *
- *   node old-domain.mjs    prints the rules as the file the old domain's web space needs (.htaccess)
+ *   node old-domain.mjs               prints the rules as the file the old domain's web space needs (.htaccess)
+ *   node old-domain.mjs --cloudflare  prints them as Cloudflare Redirect Rules, for when prospraylawns.com's DNS is
+ *                                     at Cloudflare and the old web space is gone (the free plan allows 10 rules)
  *
  * The checks (check.mjs) make sure every address on the right is a page the site really has.
  */
@@ -56,4 +58,43 @@ RewriteRule ^(.*)$ ${to}/$1 [R=301,L]
 `;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) process.stdout.write(htaccess());
+/** The old domain's two addresses, as a Cloudflare rule names them. */
+const OLD_HOSTS = '{"prospraylawns.com" "www.prospraylawns.com"}';
+
+/**
+ * The same redirects as Cloudflare Redirect Rules (Rules → Redirect Rules on prospraylawns.com). Pages that moved get
+ * one rule per new address (old addresses with and without the closing "/"); every other address keeps its path
+ * on the new site through one last rule. Cloudflare stops at the first rule that matches, so that one goes last.
+ */
+export function cloudflareRules(to = SITE.url) {
+  const moved = new Map();
+  for (const [from, target] of REDIRECTS) {
+    if (from === target) continue;
+    const url = /^https?:/.test(target) ? target : `${to}${target}`;
+    moved.set(url, [...(moved.get(url) ?? []), from]);
+  }
+  const rules = [...moved].map(([url, froms]) => {
+    const paths = froms.flatMap((f) => (f === "/" ? ["/"] : [f.replace(/\/$/, ""), f])).map((x) => `"${x}"`).join(" ");
+    return { name: `Old ${froms.map((f) => f.replace(/^\/|\/$/g, "")).join(", ")} to ${url.replace(/^https:\/\//, "")}`, expression: `(http.host in ${OLD_HOSTS} and http.request.uri.path in {${paths}})`, type: "Static", url };
+  });
+  rules.push({ name: `Everything else to the same address on ${to.replace(/^https:\/\//, "")}`, expression: `(http.host in ${OLD_HOSTS})`, type: "Dynamic", url: `concat("${to}", http.request.uri.path)` });
+  return rules;
+}
+
+/** The Cloudflare rules written out to be typed in, in order. */
+export function cloudflareText(to = SITE.url) {
+  const rules = cloudflareRules(to);
+  return `Cloudflare Redirect Rules for prospraylawns.com (${rules.length} rules; the free plan allows 10).
+Add them in this order under prospraylawns.com → Rules → Redirect Rules → Create rule. For each one:
+"Custom filter expression", then "Edit expression" and paste the expression; under "Then", choose the URL
+redirect type shown, paste the URL, Status code 301, and leave "Preserve query string" unticked.
+prospraylawns.com's "@" and "www" records must be Proxied (orange cloud) for the rules to run. Mail isn't affected.
+Made by apps/website/old-domain.mjs --cloudflare. Change the list there, not here.
+
+${rules.map((r, i) => `Rule ${i + 1}: ${r.name}
+  Expression: ${r.expression}
+  Then: ${r.type}, URL: ${r.url}, 301`).join("\n\n")}
+`;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) process.stdout.write(process.argv.includes("--cloudflare") ? cloudflareText() : htaccess());

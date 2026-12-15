@@ -39,6 +39,7 @@ Set these on the App Platform service (Settings → Environment Variables), mark
 | `CORS_ORIGINS` | `https://management.prospray.net` |
 | `S3_BUCKET`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The R2 bucket and its API token. `S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com` |
 | `BACKUP_PUBLIC_KEY` | As on the old server (backups go to the bucket under `backups/`) |
+| `SITE_DEPLOY_HOOK` | The public website's Cloudflare Pages deploy hook (see `apps/website/README.md`). Encrypt it. Crewdesk asks it for a new build a minute after lawn tips, website facts or job postings change |
 | everything else | As on the old server: `SMTP_URL`, `SMTP_BULK_URL` or `EMAIL_BULK_STREAM`, `EMAIL_FROM`, Stripe, Talkroute/Twilio, `ANTHROPIC_API_KEY`, traffic keys… |
 
 Don't set `PORT` (the container uses 8080), `UPLOAD_DIR` or `BACKUP_DIR`: on App Platform nothing on the container's
