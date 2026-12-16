@@ -8,7 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { LinkedTodos } from "@/components/todos";
 import { LinkedEstimates } from "@/components/estimates";
-import { LinkedVisits } from "@/components/visits";
+import { WorkOrdersBox } from "@/components/work-orders-box";
 import { BringBackPicker } from "@/components/bring-back";
 import { Badge, ErrorBox, PageHead } from "@/components/ui";
 import { CancelEffectsList, CancelForm, ReactivateForm, CustomerPicker, PropertyFields, propertyBody, propertyFormValue, useTags } from "@/components/customers";
@@ -241,7 +241,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
       )}
       {can("manager", "customers") && <div style={{ marginTop: 16 }}><LinkedEstimates propertyId={id} newFor={billTo ? { customerId: billTo.customerId } : null} /></div>}
       <div style={{ marginTop: 16 }}>
-        <LinkedVisits key={`wo-${endedVersion}`} propertyId={id} onBroughtBack={(m) => { setCancelNote(m); property.reload(); setEndedVersion((v) => v + 1); }} />
+        <WorkOrdersBox key={`wo-${endedVersion}`} propertyId={id} billToId={billTo?.customerId ?? null} onBroughtBack={(m) => { setCancelNote(m); property.reload(); setEndedVersion((v) => v + 1); }} />
         <LinkedTodos propertyId={id} customer={(billTo ?? current[0]) ? { id: (billTo ?? current[0]).customerId, name: (billTo ?? current[0]).name } : null} />
       </div>
       <div style={{ marginTop: 16 }}><PropertyPhotos propertyId={id} /></div>

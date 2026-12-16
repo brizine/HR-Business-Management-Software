@@ -110,7 +110,8 @@ async function offerLines(companyId: string, o: Pick<Offer, "seasonYear">, t: ty
       const priced = lawnPriced(tr, new Map(mine.map((m) => [m.roundId, m.lawnArea])));
       tr.forEach((r, i) => {
         const s = mine.find((m) => m.roundId === r.id) ?? null;
-        if (s && !s.included) return;
+        // Next season's: a round skipped from the renewal on (Edit package) isn't offered; one skipped this season only is.
+        if (s && !(s.renewsIncluded ?? s.included)) return;
         const price = s?.unitPriceCents ?? priced[i].unitPriceCents;
         if (price == null) missing.push(r.description);
         top.push(line({ ...priced[i], quantity: s?.quantity ?? priced[i].quantity, unitPriceCents: price }, { visits: 1, optional: false, selected: true, recommended: false, packageId: target.id, packageRoundId: r.id }));

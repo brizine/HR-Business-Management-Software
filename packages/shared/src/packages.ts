@@ -140,6 +140,26 @@ export const propertyPackageUpdateSchema = z.object({
 });
 
 /**
+ * Edit package → Services: which of the package's rounds this property gets. Unticking one skips it here: its work
+ * order on the waiting list comes off (kept as Cancelled); one with a date on the schedule needs `dated` ("remove": take
+ * it off the schedule too; "keep": this one still happens, and it's skipped from next season on). A round that's done,
+ * started or invoiced can't be skipped. Ticking one gets it back: its work order goes on the waiting list again.
+ * "renewals": the choice holds for the renewal too, until it's changed. "season": this season only (a skipped round
+ * comes back when the package renews).
+ */
+export const PACKAGE_SKIP_SCOPES = ["renewals", "season"] as const;
+export type PackageSkipScope = (typeof PACKAGE_SKIP_SCOPES)[number];
+export const packageRoundsChoiceSchema = z.object({
+  scope: z.enum(PACKAGE_SKIP_SCOPES).default("renewals"),
+  rounds: z.array(z.object({
+    roundId: z.string().uuid(),
+    included: z.boolean(),
+    dated: z.enum(["remove", "keep"]).optional(),
+  })).min(1).max(PACKAGE_ROUNDS_MAX),
+});
+export type PackageRoundsChoice = z.infer<typeof packageRoundsChoiceSchema>;
+
+/**
  * Changing what a property pays for its package's rounds, once the package is on. "permanent": the regular price from
  * now on (this season's rounds still to come, and every renewal). "renewal": from next season (this season stays as it
  * is; the package renews at the new price). "temporary": this season only; the package renews at the regular price.

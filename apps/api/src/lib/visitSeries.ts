@@ -412,11 +412,14 @@ export async function seriesInfo(companyId: string, seriesId: string, today?: st
 }
 
 /** A customer's series: the ones still running, paused, or ending; ones long over are left out. */
-export async function customerSeries(companyId: string, customerId: string) {
+export async function customerSeries(companyId: string, customerId: string, o: { propertyId?: string } = {}) {
   const today = await companyToday(companyId);
-  const ids = new Set((await db.select({ id: visitSeries.id }).from(visitSeries).where(and(eq(visitSeries.companyId, companyId), eq(visitSeries.customerId, customerId)))).map((r) => r.id));
+  // A property's: the series made for it (whoever pays), by the property on its template.
+  const mine = o.propertyId ? sql`${visitSeries.template}->'fields'->>'propertyId' = ${o.propertyId}` : eq(visitSeries.customerId, customerId);
+  const ids = new Set((await db.select({ id: visitSeries.id }).from(visitSeries).where(and(eq(visitSeries.companyId, companyId), mine))).map((r) => r.id));
   // Older series (no row yet) that still have work orders coming.
-  for (const r of await db.selectDistinct({ id: visits.seriesId }).from(visits).where(and(eq(visits.companyId, companyId), eq(visits.customerId, customerId), sql`${visits.seriesId} is not null`, gte(visits.date, today)))) if (r.id) ids.add(r.id);
+  const theirs = o.propertyId ? eq(visits.propertyId, o.propertyId) : eq(visits.customerId, customerId);
+  for (const r of await db.selectDistinct({ id: visits.seriesId }).from(visits).where(and(eq(visits.companyId, companyId), theirs, sql`${visits.seriesId} is not null`, gte(visits.date, today)))) if (r.id) ids.add(r.id);
   const out: SeriesInfo[] = [];
   for (const id of ids) {
     const info = await seriesInfo(companyId, id, today).catch(() => null);

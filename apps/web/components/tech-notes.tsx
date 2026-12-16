@@ -11,6 +11,8 @@ export interface CrewTechNote { id: string; body: string; scope: string; scopeLa
 /** A note as the office sees it: every one on the work order, in effect or not, and who has read it. */
 interface OfficeNote extends CrewTechNote {
   serviceTypeIds: string[]; startDate: string | null; endDate: string | null; inEffect: boolean;
+  /** Some of the package's services: the rounds it's for (set in Edit package on the property). */
+  roundIds?: string[];
   createdBy: string | null; createdAt: string; seenBy: { name: string; at: string }[];
 }
 type NotesInfo = { notes: OfficeNote[]; package: { id: string; name: string; services: { id: string; name: string }[] } | null; canEdit: boolean };
@@ -54,8 +56,8 @@ export function TechNotesList({ notes }: { notes: CrewTechNote[] | undefined }) 
   );
 }
 
-type Draft = { id?: string; body: string; scope: TechNoteScope; serviceTypeIds: string[]; startDate: string; endDate: string };
-const blank = (): Draft => ({ body: "", scope: "visit", serviceTypeIds: [], startDate: "", endDate: "" });
+type Draft = { id?: string; body: string; scope: TechNoteScope; serviceTypeIds: string[]; roundIds: string[]; startDate: string; endDate: string };
+const blank = (): Draft => ({ body: "", scope: "visit", serviceTypeIds: [], roundIds: [], startDate: "", endDate: "" });
 
 /**
  * On the work order page: the notes that pop up for the tech when they tap Arrived. One is for this
@@ -69,7 +71,7 @@ export function TechNotesBox({ visitId }: { visitId: string }) {
   const d = info.data;
   const save = () => act.run(async () => {
     if (!draft) return;
-    const body = { body: draft.body, scope: draft.scope, serviceTypeIds: draft.scope === "service" ? draft.serviceTypeIds : [], startDate: draft.startDate || null, endDate: draft.endDate || null };
+    const body = { body: draft.body, scope: draft.scope, serviceTypeIds: draft.scope === "service" ? draft.serviceTypeIds : [], roundIds: draft.scope === "round" ? draft.roundIds : [], startDate: draft.startDate || null, endDate: draft.endDate || null };
     await api(`/visits/${visitId}/tech-notes${draft.id ? `/${draft.id}` : ""}`, { method: draft.id ? "PUT" : "POST", body });
     setDraft(null);
     info.reload();
@@ -78,8 +80,11 @@ export function TechNotesBox({ visitId }: { visitId: string }) {
     await api(`/visits/${visitId}/tech-notes/${id}`, { method: "DELETE" });
     info.reload();
   });
-  const scopes = TECH_NOTE_SCOPES.filter((s) => s === "visit" || !!d?.package);
-  const scopeText = (s: TechNoteScope) => (s === "visit" ? "This work order only" : s === "package" ? `Master: every work order from ${d?.package?.name ?? "the package"}` : `By service: ${d?.package?.name ?? "the package"}'s work orders for…`);
+  // Some of the package's services (its rounds) is set in Edit package on the property; one written that way keeps it here.
+  const scopes = TECH_NOTE_SCOPES.filter((s) => s === "round" ? draft?.scope === "round" : s === "visit" || !!d?.package);
+  const scopeText = (s: TechNoteScope) => (s === "visit" ? "This work order only" : s === "package" ? `Master: every work order from ${d?.package?.name ?? "the package"}`
+    : s === "round" ? `As it is: ${d?.notes.find((n) => n.id === draft?.id)?.scopeLabel ?? "some of the package's services"} (change which in Edit package, on the property)`
+    : `By service: ${d?.package?.name ?? "the package"}'s work orders for…`);
   if (!d) return info.error ? <div className="card"><ErrorBox error={info.error} /></div> : null;
   return (
     <div className="card stack">
@@ -100,7 +105,7 @@ export function TechNotesBox({ visitId }: { visitId: string }) {
             {n.seenBy.length > 0 && <div className="muted" style={{ fontSize: 12 }}>Read by {n.seenBy.map((s) => `${s.name} (${fmtDateTime(s.at)})`).join(", ")}</div>}
             {d.canEdit && (
               <div className="row" style={{ gap: 8 }}>
-                <button type="button" className="linkbtn" onClick={() => setDraft({ id: n.id, body: n.body, scope: n.scope as TechNoteScope, serviceTypeIds: n.serviceTypeIds, startDate: n.startDate ?? "", endDate: n.endDate ?? "" })}>Change</button>
+                <button type="button" className="linkbtn" onClick={() => setDraft({ id: n.id, body: n.body, scope: n.scope as TechNoteScope, serviceTypeIds: n.serviceTypeIds, roundIds: n.roundIds ?? [], startDate: n.startDate ?? "", endDate: n.endDate ?? "" })}>Change</button>
                 <button type="button" className="linkbtn" onClick={() => confirm(n.scope === "visit" ? "Delete this note?" : "Delete this note? It comes off every work order it's on.") && remove(n.id)}>Delete</button>
               </div>
             )}

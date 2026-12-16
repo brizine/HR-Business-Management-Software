@@ -23,7 +23,7 @@ import { HttpError, notFound, parse } from "../lib/errors";
 import { retimeStops } from "../lib/stopTimes";
 import { callbackLinks, makeCallback } from "../lib/callbacks";
 import { withTreatedAreas } from "../lib/treatedAreas";
-import { crewNotes, notesForVisits, officeNotes, packageServices } from "../lib/techNotes";
+import { crewNotes, notesForVisits, officeNotes, packageServices, roundsOfPackage } from "../lib/techNotes";
 import { routeSheets, techsWithWork } from "../lib/routeSheets";
 import { plannedStops, withArrivals } from "../lib/routePlan";
 import { routeSheetPdf } from "../lib/routeSheetPdf";
@@ -485,12 +485,14 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /* ───────────── Series ───────────── */
 
-  /** A customer's recurring series (running, paused or ending soon). */
-  app.get<{ Querystring: { customerId?: string } }>("/series", async (req) => {
+  /** A customer's recurring series (running, paused or ending soon), or a property's (`propertyId`). */
+  app.get<{ Querystring: { customerId?: string; propertyId?: string } }>("/series", async (req) => {
     requireManager(req);
-    const id = req.query.customerId ?? "";
-    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(400, "Pick the customer");
-    return { series: await customerSeries(req.user.companyId, id) };
+    const uuid = /^[0-9a-f-]{36}$/i;
+    const { customerId = "", propertyId } = req.query;
+    if (propertyId && uuid.test(propertyId)) return { series: await customerSeries(req.user.companyId, "", { propertyId }) };
+    if (!uuid.test(customerId)) throw new HttpError(400, "Pick the customer");
+    return { series: await customerSeries(req.user.companyId, customerId) };
   });
   app.get<{ Params: { seriesId: string } }>("/series/:seriesId", async (req) => {
     requireManager(req);
@@ -925,8 +927,10 @@ const routes: FastifyPluginAsync = async (app) => {
       serviceTypeIds = [...new Set(body.serviceTypeIds)];
       if (serviceTypeIds.some((id) => !ok.has(id))) throw new HttpError(400, "Pick services from this work order's package");
     }
+    // Some of its services (set in Edit package): the package's rounds it's for.
+    const packageRoundIds = body.scope === "round" ? await roundsOfPackage(v.propertyPackageId!, body.roundIds) : [];
     return {
-      scope: body.scope, body: body.body, serviceTypeIds, startDate: body.startDate ?? null, endDate: body.endDate ?? null, propertyId: v.propertyId,
+      scope: body.scope, body: body.body, serviceTypeIds, packageRoundIds, startDate: body.startDate ?? null, endDate: body.endDate ?? null, propertyId: v.propertyId,
       visitId: body.scope === "visit" ? v.id : null, propertyPackageId: body.scope === "visit" ? null : v.propertyPackageId,
     };
   };

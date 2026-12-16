@@ -1429,6 +1429,13 @@
       "when": 1797265461407,
       "tag": "0203_visit_pause",
       "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1797454502903,
+      "tag": "0204_package_edit",
+      "breakpoints": true
     }
   ]
 }
