@@ -10,6 +10,7 @@ import { db } from "../db";
 import { companies, crewMembers, crews, customerTexts, customers, employees, phoneCalls, properties, propertyAssignments, pushTokens, textBatches, textGroupMembers, textGroups, textMedia, textQuickReplies, textThreads } from "../db/schema";
 import { authenticate, isManager, requireRole, roleIn } from "../lib/auth";
 import { consentsFor } from "../lib/consents";
+import { recordTextAgreement, textAgreementFor } from "../lib/contactTexting";
 import { customerInCompany, type Tx } from "../lib/crm";
 import { HttpError, parse } from "../lib/errors";
 import { storage } from "../lib/storage";
@@ -24,6 +25,9 @@ import { listWhere, parseSelection, selectedIds } from "./customers";
 
 const AREA = "customers" as const;
 const PAGE = 25;
+/** How an agreement the sender vouched for is described on the customer's record. */
+const AGREED_ON_SEND = "Said yes; recorded as a text was sent to them";
+const NOT_AGREED = TEXT_SKIP_REASONS.no_service_consent;
 /** The Add Group Text box's lists: a page at a time, and at most this many in one group or one "Add all". */
 const PICK_PAGE = 50;
 const PICK_ALL = 5000;
@@ -224,7 +228,9 @@ const routes: FastifyPluginAsync = async (app) => {
     const r = await oneThread(companyId, req.params.id);
     if (req.query.peek !== "1" && r.t.unread > 0) { await markThreadRead(companyId, r.t.id); r.t.unread = 0; }
     const cfg = await textingConfig(companyId);
-    return { ...shape(r, isManager(req, AREA)), connected: !!cfg, fromNumber: cfg?.fromNumber ?? null, texts: await textsOf(r.t.id) };
+    // Whether the person it's with agreed to texts: the reply box asks first when they haven't (not for the team's own).
+    const agreement = r.t.employeeId ? null : await textAgreementFor(companyId, r.t.customerId, r.t.phone);
+    return { ...shape(r, isManager(req, AREA)), connected: !!cfg, fromNumber: cfg?.fromNumber ?? null, agreement, texts: await textsOf(r.t.id) };
   });
 
   /** Tags in a reply are filled in for the customer the conversation is with. */
@@ -237,9 +243,11 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** A reply: sent now, or (with sendAt) written to go later. */
   app.post<{ Params: { id: string } }>("/threads/:id", async (req) => {
-    const { body, sendAt } = parse(textBodySchema.extend({ sendAt: z.string().datetime({ offset: true }).nullish() }), req.body);
+    const { body, sendAt, agreed } = parse(textBodySchema.extend({ sendAt: z.string().datetime({ offset: true }).nullish(), agreed: z.boolean().optional() }), req.body);
     const { companyId, sub } = req.user;
     const r = await oneThread(companyId, req.params.id);
+    // The sender said they agreed to texts: on their record before it goes.
+    if (agreed && !r.t.employeeId) await recordTextAgreement(companyId, r.t.customerId, r.t.phone, { source: "office", employeeId: sub }, AGREED_ON_SEND);
     const filled = await filledFor(companyId, r.t.customerId, body);
     if (!filled) throw new HttpError(400, "Write the text");
     const later = sendAt ? new Date(sendAt) : null;
@@ -262,6 +270,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (data.length > TEXT_MEDIA_MAX_BYTES || file.file.truncated) throw new HttpError(400, `That picture is too big to text (over ${(TEXT_MEDIA_MAX_BYTES / 1_000_000).toFixed(1)} MB). Try a smaller one.`);
     const captionField = file.fields?.body as { value?: unknown } | undefined;
     const caption = typeof captionField?.value === "string" ? captionField.value.trim().slice(0, TEXT_MAX) : "";
+    if ((file.fields?.agreed as { value?: unknown } | undefined)?.value === "1" && !r.t.employeeId) await recordTextAgreement(companyId, r.t.customerId, r.t.phone, { source: "office", employeeId: sub }, AGREED_ON_SEND);
     const text = mustHaveGone(await sendThreadText(companyId, r.t.id, await filledFor(companyId, r.t.customerId, caption), { by: sub, picture: { contentType: file.mimetype, data, fileName: (file.filename || "picture").replace(/[^\w.\- ]/g, "_").slice(0, 120) } }));
     await markThreadRead(companyId, r.t.id);
     return { id: text.id, status: text.status };
@@ -463,6 +472,8 @@ const routes: FastifyPluginAsync = async (app) => {
       // Texts about their own service (invoices, estimates, receipts): the same, for a company that holds those to
       // customers who agreed, and for any customer with a tick or a record.
       ...(serviceHeld || c.textServiceAt || serviceRecord.length ? { service: { at: c.textServiceAt, record: serviceRecord, held: serviceHeld } } : {}),
+      // Whether they agreed to texts: the box asks first when they haven't.
+      agreement: { agreed: !!c.textServiceAt, name: customerName(c), contact: false },
       texts: texts.reverse().map(({ t, by }) => ({ id: t.id, direction: t.direction, body: t.body, status: t.status, error: t.error, source: t.source, by, at: t.createdAt, sendAt: t.sendAt, media: media.get(t.id) ?? [] })),
     };
   });
@@ -480,6 +491,22 @@ const routes: FastifyPluginAsync = async (app) => {
     const c = await customerInCompany(db, companyId, req.params.id);
     return setTextService(companyId, c.id, parse(z.object({ on: z.boolean() }), req.body).on, { source: "office", employeeId: sub });
   });
+  /** Whether the customer (or the contact at `phone`) agreed to texts: asked before a text goes to someone who hasn't. */
+  app.get<{ Params: { id: string }; Querystring: { phone?: string } }>("/customers/:id/agreement", manager, async (req) => {
+    const c = await customerInCompany(db, req.user.companyId, req.params.id);
+    return { agreement: await textAgreementFor(req.user.companyId, c.id, req.query.phone?.trim() || null) };
+  });
+  /**
+   * Someone sending a text (an estimate, an invoice) says the person at this number agreed to texts: the customer,
+   * when it's their number (or no number is given), or the contact whose number it is. Recorded with the sender's name.
+   */
+  app.post<{ Params: { id: string } }>("/customers/:id/agree", manager, async (req) => {
+    const { companyId, sub } = req.user;
+    const c = await customerInCompany(db, companyId, req.params.id);
+    const { phone } = parse(z.object({ phone: z.string().trim().max(40).nullish() }), req.body ?? {});
+    await recordTextAgreement(companyId, c.id, phone ?? null, { source: "office", employeeId: sub }, AGREED_ON_SEND);
+    return { ok: true, agreement: await textAgreementFor(companyId, c.id, phone ?? null) };
+  });
   /** The same for one of the customer's contacts (a spouse, say). */
   app.put<{ Params: { id: string; contactId: string } }>("/customers/:id/contacts/:contactId/service", manager, async (req) => {
     const { companyId, sub } = req.user;
@@ -489,8 +516,9 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.post<{ Params: { id: string } }>("/customers/:id", manager, async (req) => {
-    const { body } = parse(textBodySchema, req.body);
+    const { body, agreed } = parse(textBodySchema.extend({ agreed: z.boolean().optional() }), req.body);
     const c = await customerInCompany(db, req.user.companyId, req.params.id);
+    if (agreed) await recordTextAgreement(req.user.companyId, c.id, null, { source: "office", employeeId: req.user.sub }, AGREED_ON_SEND);
     const r = await sendCustomerText(req.user.companyId, c.id, body, { by: req.user.sub, source: "office" });
     if (!r.text) throw new HttpError(400, r.skipped ?? "It couldn't be sent");
     if (r.text.status === "failed") throw new HttpError(502, `It didn't go through: ${r.text.error ?? "the texting service said no"}`);
@@ -773,6 +801,10 @@ const routes: FastifyPluginAsync = async (app) => {
 
     const texts: QueuedText[] = [];
     const skipped: { name: string; reason: string }[] = [];
+    // Who on it hasn't agreed to texts: asked about first (check), or left out (onlyAgreed). One customer the sender
+    // says agreed is recorded as they did, before it goes.
+    const notAgreed: { name: string; typed?: boolean }[] = [];
+    const vouched = new Set(b.agreedCustomerIds?.length && customerIds.length === 1 ? b.agreedCustomerIds : []);
     const seen = new Set<string>();
     const add = (phone: string, t: Omit<QueuedText, "phone">, name: string) => { if (seen.has(phone)) { skipped.push({ name, reason: TEXT_SKIP_REASONS.duplicate }); return; } seen.add(phone); texts.push({ phone, ...t }); };
     const tagged = /\{\{/.test(b.body);
@@ -786,6 +818,10 @@ const routes: FastifyPluginAsync = async (app) => {
         if (c.textOptOutAt) { skipped.push({ name, reason: TEXT_SKIP_REASONS.opted_out }); continue; }
         if (!to) { skipped.push({ name, reason: TEXT_SKIP_REASONS.no_number }); continue; }
         if (offer && !c.textOffersAt) { skipped.push({ name, reason: TEXT_SKIP_REASONS.no_consent }); continue; }
+        if (!c.textServiceAt && !vouched.has(c.id)) {
+          if (b.onlyAgreed) { skipped.push({ name, reason: NOT_AGREED }); continue; }
+          notAgreed.push({ name });
+        }
         add(to, { customerId: c.id, body: tagged ? fillTemplateText(b.body, await templateVars(companyId, { customerId: c.id })) : b.body }, name);
       }
     }
@@ -804,13 +840,17 @@ const routes: FastifyPluginAsync = async (app) => {
       if (!to) { skipped.push({ name: p, reason: "Not a mobile number with its area code" }); continue; }
       if (stopped.has(to)) { skipped.push({ name: formatPhone(to), reason: TEXT_SKIP_REASONS.opted_out }); continue; }
       if (offer) { skipped.push({ name: formatPhone(to), reason: TEXT_SKIP_REASONS.no_record }); continue; }
+      if (b.onlyAgreed) { skipped.push({ name: formatPhone(to), reason: TEXT_SKIP_REASONS.no_record }); continue; }
+      notAgreed.push({ name: formatPhone(to), typed: true });
       add(to, { body: companyOnly }, formatPhone(to));
     }
+    if (b.check) return { check: true, count: texts.length, notAgreed, customers: customerIds.length };
     if (texts.some((t) => !t.body.trim())) throw new HttpError(400, "Write the text");
     if (!texts.length) throw new HttpError(400, skipped.length ? `Nobody on it can be texted: ${skipped.slice(0, 3).map((s) => `${s.name} (${s.reason.toLowerCase()})`).join(", ")}${skipped.length > 3 ? "…" : ""}` : "Pick who it goes to");
 
     const later = b.sendAt ? new Date(b.sendAt) : null;
     if (later && +later < Date.now() + 60_000) throw new HttpError(400, "Pick a time at least a minute from now");
+    for (const id of vouched) await recordTextAgreement(companyId, id, null, { source: "office", employeeId: sub }, AGREED_ON_SEND);
     if (texts.length === 1 && !later) {
       // One person: send it now, and say plainly if it didn't go.
       const t = texts[0];

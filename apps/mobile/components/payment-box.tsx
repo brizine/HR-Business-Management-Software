@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, Platform, Pressable, View } from "react-native";
 import { api, fmtDate } from "@/lib/api";
 import { money } from "@/lib/field";
+import { askAgreement } from "@/lib/confirm";
 import { Chips } from "./chips";
 import { Button, Divider, ErrorText, Input, Row, Txt, useTheme } from "./ui";
 
@@ -12,6 +13,8 @@ interface PayContext {
   methods: { id: string; label: string; isDefault: boolean; forThisProperty: boolean }[];
   online: boolean;
   textPayLink: { ok: boolean; why: string | null };
+  /** Whether the customer agreed to texts, and whether the company requires it (older servers leave it out). */
+  textAgreement?: { agreed: boolean; held: boolean };
 }
 
 type Way = "cash" | "check" | "onfile" | "link";
@@ -92,8 +95,12 @@ export function PaymentBox({ propertyId, onDone, onClose }: { propertyId: string
     const inv = ctx.invoices.find((i) => i.id === linkFor);
     if (!inv) return;
     confirmThen("Text the pay link", `Text ${ctx.customer.name} the link to pay invoice ${inv.number ?? ""} (${money(inv.balanceCents)})?`, async () => {
+      // Agreed to texts switched off: asked first, and their yes is recorded before it goes.
+      const a = ctx.textAgreement;
+      const c = await askAgreement(a ? { agreed: a.agreed, name: ctx.customer.name } : null, { held: a?.held });
+      if (!c) return;
       setBusy(true); setError(null);
-      try { await api(`/field/properties/${propertyId}/invoices/${inv.id}/text`, { method: "POST" }); setDone(`Texted the pay link for invoice ${inv.number ?? ""}.`); onDone(); }
+      try { await api(`/field/properties/${propertyId}/invoices/${inv.id}/text`, { method: "POST", body: c === "agreed" ? { agreed: true } : {} }); setDone(`Texted the pay link for invoice ${inv.number ?? ""}.`); onDone(); }
       catch (e) { setError((e as Error).message); } finally { setBusy(false); }
     });
   };

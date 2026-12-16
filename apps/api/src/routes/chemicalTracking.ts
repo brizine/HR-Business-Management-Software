@@ -276,9 +276,14 @@ const routes: FastifyPluginAsync = async (app) => {
    * and haven't had this one yet.
    */
   app.post<{ Params: { recordId: string } }>("/records/:recordId/notice", async (req) => {
-    const { channel } = parse(z.object({ channel: z.enum(["email", "text", "printed"]) }), req.body);
-    const [r] = await db.select({ id: applicationRecords.id }).from(applicationRecords).where(and(eq(applicationRecords.id, req.params.recordId), eq(applicationRecords.companyId, req.user.companyId)));
+    // check: only say whether the customer agreed to texts (asked before texting one who hasn't); agreed: they told
+    // the sender yes, recorded before the text goes.
+    const { channel, check, agreed } = parse(z.object({ channel: z.enum(["email", "text", "printed"]), check: z.boolean().optional(), agreed: z.boolean().optional() }), req.body);
+    const [r] = await db.select({ id: applicationRecords.id, customerId: applicationRecords.customerId }).from(applicationRecords).where(and(eq(applicationRecords.id, req.params.recordId), eq(applicationRecords.companyId, req.user.companyId)));
     if (!r) throw new HttpError(404, "Record not found");
+    const { recordTextAgreement, textAgreementFor } = await import("../lib/contactTexting");
+    if (check) return { agreement: channel === "text" ? await textAgreementFor(req.user.companyId, r.customerId) : null };
+    if (agreed && channel === "text") await recordTextAgreement(req.user.companyId, r.customerId, null, { source: "office", employeeId: req.user.sub }, "Said yes; recorded as a text was sent to them");
     const row = await deliverNotice(r.id, channel, req.user.sub);
     if (channel !== "printed") await noticeContacts(r.id, req.user.sub);
     return row;

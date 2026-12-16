@@ -64,6 +64,15 @@ export const textSendSchema = z.object({
    * offers to customers who agreed to them (its "offersNeedAgreement" texting choice); otherwise it isn't needed.
    */
   kind: z.enum(["service", "offer"]).optional(),
+  /**
+   * Before sending: only say who on it hasn't agreed to texts (customers without Agreed to texts, and typed numbers,
+   * which have no record), so the screen can ask first. Nothing is sent.
+   */
+  check: z.boolean().optional(),
+  /** Leave out the customers who haven't agreed to texts (and typed numbers). */
+  onlyAgreed: z.boolean().optional(),
+  /** The one customer it's to told the sender they agree to texts: recorded before it goes. */
+  agreedCustomerIds: z.array(z.string().uuid()).max(1).optional(),
 });
 export type TextSend = z.infer<typeof textSendSchema>;
 

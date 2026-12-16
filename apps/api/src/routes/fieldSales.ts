@@ -16,7 +16,7 @@ import { refreshEstimateCosts } from "../lib/estimateCosts";
 import { addDays, billingSettings } from "../lib/invoices";
 import { assignMapCode, placeProperty } from "../lib/mapCodes";
 import { companyToday } from "../lib/payRates";
-import { serviceTextBlock, textNumberFor, textingConfig } from "../lib/texting";
+import { serviceTextsHeld, setTextService, textNumberFor, textingConfig } from "../lib/texting";
 import { createEstimate, sendEstimateBy } from "./estimates";
 import { fieldLevel } from "./field";
 
@@ -46,16 +46,19 @@ async function siteFor(req: FastifyRequest, propertyId: string) {
   return { p, c: bt.c };
 }
 
-/** Whether an estimate can go to this customer by text and by email now, and why not. */
+/**
+ * Whether an estimate can go to this customer by text and by email now, and why not. A text also says whether the
+ * customer agreed to texts about their service and whether the company holds those texts to customers who did: the
+ * app asks before texting someone who hasn't, and can record that they said yes (`agreed` on the send).
+ */
 async function sendWays(companyId: string, c: Customer) {
   let text: string | null = null;
   if (!(await textingConfig(companyId))) text = "Texting isn't connected (Settings → Integrations)";
   else if (!textNumberFor(c)) text = `${customerName(c)} has no mobile number on file`;
   else if (c.textOptOutAt) text = `${customerName(c)} replied STOP to texts`;
-  else text = await serviceTextBlock(companyId, c.id, null, {});
   const email = !c.email?.trim() ? `${customerName(c)} has no email address on file` : !emailTransport() ? "Email isn't set up on this server yet" : null;
   return {
-    text: { ok: !text, why: text, to: textNumberFor(c) ? formatPhone(textNumberFor(c)!) : null },
+    text: { ok: !text, why: text, to: textNumberFor(c) ? formatPhone(textNumberFor(c)!) : null, agreed: !!c.textServiceAt, held: await serviceTextsHeld(companyId) },
     email: { ok: !email, why: email, to: c.email ?? null },
   };
 }
@@ -77,6 +80,8 @@ const estimateBody = z.object({
   preview: z.boolean().default(false),
   /** How it goes now; none: saved as a draft for the office to send. */
   send: z.array(z.enum(["text", "email"])).max(2).default([]),
+  /** The customer told them they agree to texts about their service: recorded before the text goes. */
+  agreed: z.boolean().optional(),
 });
 
 /** The sizes to price from: the property's, or the ones typed in the app when it has none. */
@@ -290,6 +295,10 @@ const routes: FastifyPluginAsync = async (app) => {
     // Checked before it's saved, so a send that can't go doesn't leave a half-done estimate.
     const ways = await sendWays(companyId, c);
     for (const via of b.send) if (!ways[via].ok) throw new HttpError(400, `Can't send it by ${via}: ${ways[via].why}`);
+    if (b.send.includes("text") && !ways.text.agreed) {
+      if (b.agreed) await setTextService(companyId, c.id, true, { source: "office", employeeId: sub }, { method: "Said yes; recorded in the app as an estimate was texted" });
+      else if (ways.text.held) throw new HttpError(400, `Can't send it by text: ${customerName(c)} hasn't agreed to texts about their service`);
+    }
 
     const today = await companyToday(companyId);
     const [me] = await db.select({ firstName: employees.firstName, lastName: employees.lastName }).from(employees).where(eq(employees.id, sub));

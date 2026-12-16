@@ -1,4 +1,5 @@
 "use client";
+import { useAgreementAsk, type TextAgreement } from "@/components/text-agreement";
 import { useEffect, useState } from "react";
 import { CARD_LINK_DAYS, formatPhone, formatPhoneTyping, pickWays, type CardLinkPurpose } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -25,6 +26,7 @@ export function CardLinkModal({ customerId, customerName, start = "autopay", onC
 }) {
   const opts = useApi<Options>(`/customers/${customerId}/card-link`);
   const action = useAction();
+  const agreement = useAgreementAsk();
   const [purpose, setPurpose] = useState<CardLinkPurpose>(start);
   const [propertyId, setPropertyId] = useState("");
   const [email, setEmail] = useState<boolean | null>(null);
@@ -54,6 +56,14 @@ export function CardLinkModal({ customerId, customerName, start = "autopay", onC
   const what = purpose === "card" ? "add a card" : "set up autopay";
   const send = () => action.run(async () => {
     const via = [emailOn && "email", textOn && "text"].filter(Boolean) as ("email" | "text")[];
+    // A text to someone whose Agreed to texts is off: asked first, and their yes is recorded before it goes.
+    if (via.includes("text")) {
+      const typed = phone.trim();
+      const chk = await api<{ agreement: TextAgreement }>(`/texting/customers/${customerId}/agreement${typed ? `?phone=${encodeURIComponent(typed)}` : ""}`);
+      const c = await agreement.ask(chk.agreement ?? (typed ? { agreed: false, name: formatPhone(typed) } : null), { canRecord: !!chk.agreement });
+      if (!c) return;
+      if (c === "agreed") await api(`/texting/customers/${customerId}/agree`, { body: { phone: typed || null } });
+    }
     const r = await api<Sent>(`/customers/${customerId}/card-link`, { body: body(via) });
     const went = [r.emailed && `emailed to ${r.emailed}`, r.texted && `texted to ${formatPhone(r.texted)}`].filter(Boolean).join(" and ");
     const msg = `Link to ${what} ${went || "made"}${r.textError ? `. The text didn't go: ${r.textError}` : ""}.`;
@@ -67,6 +77,7 @@ export function CardLinkModal({ customerId, customerName, start = "autopay", onC
   });
   return (
     <div className="cal-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      {agreement.dialog}
       <div className="cal-modal card stack pay-modal" role="dialog" aria-label="Set up autopay">
         <div className="row" style={{ justifyContent: "space-between" }}>
           <h2 style={{ margin: 0 }}>{start === "card" ? "Send a Link to Add a Card" : "Set Up Autopay"} for {customerName}</h2>

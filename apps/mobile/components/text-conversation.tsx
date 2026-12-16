@@ -9,6 +9,7 @@ import { API_URL, api, authHeaders } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
 import { useTextsUnread } from "@/lib/texts";
+import { askAgreement, type TextAgreement } from "@/lib/confirm";
 import { ErrorText, Row, Txt, useTheme } from "./ui";
 
 /**
@@ -18,7 +19,7 @@ import { ErrorText, Row, Txt, useTheme } from "./ui";
 
 type Media = { id: string; fileName: string; contentType: string };
 type Text = { id: string; direction: "in" | "out" | "note"; body: string; status: string; error: string | null; source: string; by: string | null; at: string; sendAt?: string | null; media?: Media[] };
-type Thread = { id: string; phone: string; kind: "customer" | "employee" | "unknown"; name: string | null; status: "open" | "done"; optedOut: string | null; connected: boolean; assignedId: string | null; texts: Text[] };
+type Thread = { id: string; phone: string; kind: "customer" | "employee" | "unknown"; name: string | null; status: "open" | "done"; optedOut: string | null; connected: boolean; assignedId: string | null; agreement?: TextAgreement; texts: Text[] };
 
 const when = (iso: string) => new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -48,7 +49,12 @@ export function TextConversation({ id, embedded, onLeave, onChanged }: { id: str
     try { await fn(); await conv.reload(); refresh(); onChanged?.(); after?.(); } catch (e) { setError((e as Error).message); }
     setBusy(false);
   };
-  const send = () => act(async () => { await api(`/texting/threads/${id}`, { body: { body: body.trim() } }); setBody(""); });
+  const send = async () => {
+    // Agreed to texts switched off for whoever it's with: asked first, and their yes is recorded as it goes.
+    const c = await askAgreement(d?.agreement);
+    if (!c) return;
+    await act(async () => { await api(`/texting/threads/${id}`, { body: { body: body.trim(), ...(c === "agreed" ? { agreed: true } : {}) } }); setBody(""); });
+  };
   /** Take or choose a picture and text it (with whatever's typed). The picker shrinks it so carriers pass it along. */
   const sendPicture = () => {
     const pick = async (source: "camera" | "photos") => {
@@ -59,9 +65,12 @@ export function TextConversation({ id, embedded, onLeave, onChanged }: { id: str
       const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.35, allowsMultipleSelection: false };
       const res = source === "camera" ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
       if (res.canceled) return;
+      const c = await askAgreement(d?.agreement);
+      if (!c) return;
       await act(async () => {
         const fd = new FormData();
         fd.append("body", body.trim());
+        if (c === "agreed") fd.append("agreed", "1");
         fd.append("file", { uri: res.assets[0].uri, name: `photo-${Date.now()}.jpg`, type: "image/jpeg" } as unknown as Blob);
         await api(`/texting/threads/${id}/picture`, { method: "POST", body: fd });
         setBody("");

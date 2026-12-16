@@ -11,6 +11,7 @@ import { BoxTools, useBoxTab } from "@/components/box-tools";
 import { CustomerPicker } from "@/components/customers";
 import { LineAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, wholeLawn, type AreaDraft } from "@/components/line-area";
 import { currentProperties } from "@/lib/properties";
+import { useAgreementAsk, type TextAgreement } from "@/components/text-agreement";
 
 export interface ServiceType { id: string; name: string; kind?: string; unit?: string | null; description: string | null; invoiceDescription?: string | null; pricing: string; priceCents: number; minimumCents: number; brackets: { upToSqFt: number | null; priceCents: number }[]; incomeAccountCode: string; active: boolean; taxable?: boolean; setupMinutes?: number | null; minutesPer1000?: number | null; tiers?: { fromSqFt: number; ratePer1000Cents: number }[]; bandSizeSqFt?: number | null; bandPricePoint?: number; roundToCents?: number; maxAutoSqFt?: number | null; targetCentsPerHour?: number | null; chemical?: boolean; applicationSite?: string | null; treatedArea?: string | null; onlinePricing?: string | null; onlinePercent?: number | null; onlineMatrix?: { minimumCents: number; tiers: { fromSqFt: number; ratePer1000Cents: number }[]; bandSizeSqFt: number | null; bandPricePoint: 0 | 0.5 | 1; roundToCents: number; maxAutoSqFt: number | null } | null;
   /** In the full list (?all=1): used anywhere (work orders, estimates, invoices, packages…), so it can't be deleted. */
@@ -233,12 +234,22 @@ export function InvoiceFields({ value, onChange, lockCustomer, fresh }: { value:
 }
 
 /** Who else a Send box can text: the customer's contacts with a cell phone, and whether a number needs an agreement. */
-export type TextPicks = { held: boolean; contacts: { name: string; relation: string | null; phone: string; agreed: boolean; optedOut: boolean }[] };
+export type TextPicks = { held: boolean; /** The customer's own Agreed to texts. */ agreed?: boolean; contacts: { name: string; relation: string | null; phone: string; agreed: boolean; optedOut: boolean }[] };
 const ten = (v: string | null | undefined) => (v ?? "").replace(/\D/g, "").slice(-10);
 /**
  * A number typed in place of the customer's: whether it's someone else's, the contact it belongs to, and whether
  * (with texts held to people who agreed) the office has to say that they asked for this copy.
  */
+/**
+ * Who a Send box's text goes to, for the question asked when their Agreed to texts is off: the customer (their own
+ * number), one of their contacts, or a typed number nobody on file has (nothing to switch on; when the company holds
+ * these texts, "They asked for this copy" covers it instead, so nothing is asked).
+ */
+export function textWho(customer: string, picks: TextPicks, other: ReturnType<typeof otherNumber>, phone: string): { who: TextAgreement; canRecord: boolean } {
+  if (!other.isOther) return { who: { agreed: picks.agreed !== false, name: customer }, canRecord: true };
+  if (other.contact) return { who: { agreed: other.contact.agreed, name: other.contact.name, contact: true }, canRecord: true };
+  return { who: picks.held ? null : { agreed: false, name: formatPhone(phone) }, canRecord: false };
+}
 export function otherNumber(phone: string, mobile: string | null | undefined, picks: TextPicks) {
   const n = ten(phone);
   const isOther = n.length === 10 && n !== ten(mobile);
@@ -304,6 +315,7 @@ export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: 
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const agreement = useAgreementAsk();
   const resend = !!invoice.number;
   const why = !invoice.texting ? "texting isn't connected (Settings → Integrations)" : cust.textOptOut ? "they replied STOP: text a different number, or send it by email or paper" : null;
   return (
@@ -314,11 +326,19 @@ export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: 
       if (text && other.needsAsk && !asked) return setError(`Tick "They asked for this copy" if they did. ${formatPhone(phone)} has no agreement to texts on file.`);
       setBusy(true); setError(null);
       try {
+        // Agreed to texts switched off for whoever it's texted to: asked first, and their yes is recorded before it goes.
+        if (text) {
+          const t = textWho(cust.name, picks, other, phone);
+          const c = await agreement.ask(t.who, { held: picks.held, canRecord: t.canRecord });
+          if (!c) return;
+          if (c === "agreed") await api(`/texting/customers/${cust.id}/agree`, { body: { phone: other.isOther ? phone : null } });
+        }
         const r = await api<{ textError?: string | null }>(`/invoices/${invoice.id}/send`, { body: { via, textTo: text ? phone || undefined : undefined, textAsked: text && other.needsAsk ? asked : undefined, emailTo: email ? to || undefined : undefined, message: message || undefined } });
         const went = [text && !r.textError && "texted", email && "emailed", paper && "added to the print queue", left && "marked as left on the door"].filter(Boolean);
         onDone(r.textError ? `${went.length ? `Sent (${went.join(" and ")}), but the` : "Sent, but the"} text didn't go: ${r.textError}` : `Sent: ${went.join(" and ")}.`);
       } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
     }}>
+      {agreement.dialog}
       <h2 style={{ fontSize: 16, margin: 0 }}>{resend ? "Send Again" : "Send Invoice"}</h2>
       {!resend && <p className="muted" style={{ margin: 0 }}>Sending gives the invoice its number.</p>}
       <label className="check"><input type="checkbox" checked={text} disabled={!canText} onChange={(e) => setText(e.target.checked)} /> Text the pay link to {cust.mobile ? formatPhone(cust.mobile) : <em>no mobile number on file</em>}{why && <span className="muted"> (not now: {why})</span>}</label>

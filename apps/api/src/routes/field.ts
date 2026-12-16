@@ -10,7 +10,8 @@ import { propertyPhotos } from "../lib/fieldNotes";
 import { accountSummary, listPayments, payerContext, startNewCard, takePayment } from "../lib/payments";
 import { companyToday } from "../lib/payRates";
 import { crewNotes } from "../lib/techNotes";
-import { sendCustomerText } from "../lib/texting";
+import { sendCustomerText, serviceTextsHeld, setTextService } from "../lib/texting";
+import { recordTextAgreement } from "../lib/contactTexting";
 import { sendInvoice } from "./invoices";
 import { enrollmentViews } from "./packages";
 import { myCrewIds } from "./visits";
@@ -42,7 +43,8 @@ async function currentPeople(propertyId: string) {
   return rows.sort((a, b) => (a.role === "bill_to" ? 0 : 1) - (b.role === "bill_to" ? 0 : 1)).filter((r) => (seen.has(r.c.id) ? false : (seen.add(r.c.id), true)));
 }
 
-interface Phone { label: string; number: string; who: string; canText: boolean; noTextReason: string | null; customerId: string }
+/** `agreed`: whether whoever it is agreed to texts (the app asks before texting someone who hasn't). */
+interface Phone { label: string; number: string; who: string; canText: boolean; noTextReason: string | null; customerId: string; agreed: boolean }
 
 /**
  * The numbers to call or text from a property: its customers' own (Basic), and with Manager their contacts' and the
@@ -59,23 +61,23 @@ async function phonesFor(propertyId: string, level: FieldLevel, people: Awaited<
     const name = customerName(c);
     const stop = c.textOptOutAt ? `${name} replied STOP, so no texts until they reply START` : null;
     // Texts go to their cell; the other number only when there's no cell (it's then the one their texts go to).
-    add({ label: "Cell", number: c.phone, who: name, customerId: c.id, canText: !stop, noTextReason: stop });
-    add({ label: "Other", number: c.altPhone, who: name, customerId: c.id, canText: !stop && !c.phone?.trim(), noTextReason: stop ?? (c.phone?.trim() ? "Texts go to their cell" : null) });
+    add({ label: "Cell", number: c.phone, who: name, customerId: c.id, canText: !stop, noTextReason: stop, agreed: !!c.textServiceAt });
+    add({ label: "Other", number: c.altPhone, who: name, customerId: c.id, canText: !stop && !c.phone?.trim(), noTextReason: stop ?? (c.phone?.trim() ? "Texts go to their cell" : null), agreed: !!c.textServiceAt });
   }
   if (level !== "employee" && people.length) {
     const billTo = people[0].c.id;
     const ccs = await db.select().from(customerContacts).where(inArray(customerContacts.customerId, people.map((p) => p.c.id)));
     for (const k of ccs) {
       const stop = k.textOptOutAt ? `${k.name} replied STOP` : null;
-      add({ label: "Cell", number: k.phone, who: k.name, customerId: k.customerId, canText: !stop, noTextReason: stop });
-      add({ label: "Other", number: k.otherPhone, who: k.name, customerId: k.customerId, canText: false, noTextReason: null });
+      add({ label: "Cell", number: k.phone, who: k.name, customerId: k.customerId, canText: !stop, noTextReason: stop, agreed: !!k.textServiceAt });
+      add({ label: "Other", number: k.otherPhone, who: k.name, customerId: k.customerId, canText: false, noTextReason: null, agreed: false });
     }
     const pcs = await db.select().from(propertyContacts).where(and(eq(propertyContacts.propertyId, propertyId), isNull(propertyContacts.endDate)));
     for (const k of pcs) {
       const name = [k.firstName, k.lastName].filter(Boolean).join(" ") || k.relation;
       const stop = k.textOptOutAt ? `${name} replied STOP` : null;
-      add({ label: "Cell", number: k.cellPhone, who: name, customerId: billTo, canText: !stop, noTextReason: stop });
-      for (const [label, n] of [["Home", k.homePhone], ["Work", k.workPhone], ["Other", k.otherPhone]] as const) add({ label, number: n, who: name, customerId: billTo, canText: false, noTextReason: null });
+      add({ label: "Cell", number: k.cellPhone, who: name, customerId: billTo, canText: !stop, noTextReason: stop, agreed: !!k.textServiceAt });
+      for (const [label, n] of [["Home", k.homePhone], ["Work", k.workPhone], ["Other", k.otherPhone]] as const) add({ label, number: n, who: name, customerId: billTo, canText: false, noTextReason: null, agreed: false });
     }
   }
   return out;
@@ -225,7 +227,7 @@ const routes: FastifyPluginAsync = async (app) => {
    */
   app.post<{ Params: { id: string } }>("/properties/:id/text", async (req) => {
     const companyId = req.user.companyId;
-    const body = parse(z.object({ to: z.string().trim().min(7).max(40), body: z.string().trim().min(1, "Write a message").max(1000) }), req.body);
+    const body = parse(z.object({ to: z.string().trim().min(7).max(40), body: z.string().trim().min(1, "Write a message").max(1000), agreed: z.boolean().optional() }), req.body);
     if (!UUID.test(req.params.id)) notFound("Property");
     const [p] = await db.select({ id: properties.id }).from(properties).where(and(eq(properties.id, req.params.id), eq(properties.companyId, companyId)));
     if (!p) notFound("Property");
@@ -233,6 +235,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const phone = (await phonesFor(p.id, fieldLevel(req), people)).find((x) => digits(x.number) === digits(body.to));
     if (!phone) throw new HttpError(400, "That number isn't one of this property's to text");
     if (!phone.canText) throw new HttpError(400, phone.noTextReason ?? "That number can't get texts");
+    // They told the person texting that they agree to texts: on their record (or their contact's) before it goes.
+    if (body.agreed && !phone.agreed) await recordTextAgreement(companyId, phone.customerId, phone.number, { source: "office", employeeId: req.user.sub }, "Said yes; recorded in the app as a text was sent to them");
     const r = await sendCustomerText(companyId, phone.customerId, body.body, { by: req.user.sub, source: "office", to: phone.number });
     if (!r.text) throw new HttpError(409, r.skipped ?? "The text wasn't sent");
     if (r.text.status === "failed") throw new HttpError(502, r.text.error ?? "The text didn't go through");
@@ -278,6 +282,8 @@ export const fieldPaymentRoutes: FastifyPluginAsync = async (app) => {
       methods: ctx.methods.filter((m) => !m.expired).map((m) => ({ id: m.id, label: m.label, isDefault: m.isDefault, forThisProperty: m.propertyIds.includes(p.id) })),
       online: !!ctx.online,
       textPayLink: stop ? { ok: false, why: stop } : textable(c) ? { ok: true, why: null } : { ok: false, why: `${customerName(c)} has no mobile number on file` },
+      // Whether they agreed to texts about their service (the app asks first when they haven't), and whether that's required.
+      textAgreement: { agreed: !!c.textServiceAt, held: await serviceTextsHeld(req.user.companyId) },
     };
   });
 
@@ -322,6 +328,9 @@ export const fieldPaymentRoutes: FastifyPluginAsync = async (app) => {
       .where(and(eq(invoices.id, req.params.invoiceId), eq(invoices.companyId, req.user.companyId), eq(invoices.customerId, c.id)));
     if (!inv) notFound("Invoice");
     if (!["sent", "partial"].includes(inv.status)) throw new HttpError(400, "That invoice has nothing left to pay");
+    // They told the person sending it that they agree to texts about their service: recorded before it goes.
+    const { agreed } = parse(z.object({ agreed: z.boolean().optional() }), req.body ?? {});
+    if (agreed && !c.textServiceAt) await setTextService(req.user.companyId, c.id, true, { source: "office", employeeId: req.user.sub }, { method: "Said yes; recorded in the app as a pay link was texted" });
     return sendInvoice(req.user.companyId, inv.id, { via: ["text"] }, req.user.sub);
   });
 };
