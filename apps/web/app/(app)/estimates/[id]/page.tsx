@@ -247,10 +247,13 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
   const [byEmail, setByEmail] = useState<boolean>(!textable || (!!st.email && st.delivery.includes("email") && st.delivery.includes("text")));
   // Paper: ticked for a customer who gets things by mail. It goes in the To mail pile, to print with the rest.
   const [byPaper, setByPaper] = useState<boolean>(st.delivery.includes("paper"));
-  const [to, setTo] = useState("");
-  const [phone, setPhone] = useState("");
+  // The boxes start with the number and address on file, in plain sight: what's in them is where it goes.
+  const [to, setTo] = useState<string>(st.email ?? "");
+  const [phone, setPhone] = useState<string>(st.mobile && !st.textOptOut ? formatPhone(st.mobile) : "");
   const [asked, setAsked] = useState(false);
   const other = otherNumber(phone, st.mobile, picks);
+  const typedPhone = phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  const otherEmail = !!to.trim() && !!st.email && to.trim().toLowerCase() !== String(st.email).trim().toLowerCase();
   const [message, setMessage] = useState("");
   const { busy, error, run } = useAction();
   const agreement = useAgreementAsk();
@@ -260,6 +263,8 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
     <form className="card stack" onSubmit={(ev) => {
       ev.preventDefault();
       run(async () => {
+        if (byText && typedPhone.length !== 10) throw new Error(typedPhone ? "That mobile number isn't 10 digits. Fix it, or untick Text." : "Type the mobile number to text, or untick Text.");
+        if (byEmail && !to.trim()) throw new Error("Type the email address, or untick Email.");
         if (byText && other.needsAsk && !asked) throw new Error(`Tick "They asked for this copy" if they did. ${formatPhone(phone)} has no agreement to texts on file.`);
         // A line at $0.00 is usually one that was never priced (no lawn size): asked before it goes to the customer.
         const free = e.lines.map((l: any, k: number) => ({ n: k + 1, d: String(l.description ?? "").trim() || "No description", c: Number(l.unitPriceCents) })).filter((x: { c: number }) => x.c === 0);
@@ -273,7 +278,7 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
           if (!c) return;
           if (c === "agreed") await api(`/texting/customers/${e.customer.id}/agree`, { body: { phone: other.isOther ? phone : null } });
         }
-        const r = await api<{ textError: string | null }>(`/estimates/${e.id}/send`, { body: { via, emailTo: byEmail ? to || undefined : undefined, textTo: byText ? phone || undefined : undefined, textAsked: byText && other.needsAsk ? asked : undefined, message: message || undefined } });
+        const r = await api<{ textError: string | null }>(`/estimates/${e.id}/send`, { body: { via, emailTo: byEmail && (otherEmail || !st.email) ? to.trim() : undefined, textTo: byText && other.isOther ? phone : undefined, textAsked: byText && other.needsAsk ? asked : undefined, message: message || undefined } });
         onDone(r.textError ? (byEmail ? `Sent by email, but the text didn't go: ${r.textError}` : `The text didn't go: ${r.textError}. Send it again, or by email.`) : byPaper ? "It's in the To mail pile (Billing → Estimates → To mail): print it from there, then mark it mailed." : undefined);
       });
     }}>
@@ -288,8 +293,10 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
           </label>
           {byText && (
             <>
-              <TextToOther phone={phone} setPhone={setPhone} placeholder={st.mobile ? formatPhone(st.mobile) : "Their mobile number"} picks={picks} other={other} asked={asked} setAsked={setAsked} customer={e.customer?.name ?? "the customer"} label="Mobile" />
-              <span className="muted" style={{ fontSize: 12 }}>{st.mobile ? `Blank: ${formatPhone(st.mobile)}` : "This customer has no mobile number on file"}</span>
+              <TextToOther phone={phone} setPhone={setPhone} placeholder="" picks={picks} other={other} asked={asked} setAsked={setAsked} customer={e.customer?.name ?? "the customer"} label="Mobile" />
+              {!st.mobile ? <span className="muted" style={{ fontSize: 12 }}>No mobile number on file: type the one to text.</span>
+                : other.isOther ? <span className="muted" style={{ fontSize: 12 }}>Not their number on file ({formatPhone(st.mobile)}).{!st.textOptOut && <> <button type="button" className="linkbtn" onClick={() => { setPhone(formatPhone(st.mobile)); setAsked(false); }}>Put it back</button></>}</span>
+                : null}
             </>
           )}
           {!st.texting && <span className="muted" style={{ fontSize: 12 }}>Texting isn&apos;t connected (Settings → Integrations).</span>}
@@ -299,8 +306,10 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
           <label className="check"><input type="checkbox" checked={byEmail} onChange={(ev) => setByEmail(ev.target.checked)} /> Email</label>
           {byEmail && (
             <>
-              <label>Email address<input type="email" placeholder={st.email ?? "Their email address"} value={to} onChange={(ev) => setTo(ev.target.value)} required={!st.email} /></label>
-              <span className="muted" style={{ fontSize: 12 }}>{st.email ? `Blank: ${st.email}` : "This customer has no email on file"}</span>
+              <label>Email address<input type="email" value={to} onChange={(ev) => setTo(ev.target.value)} required /></label>
+              {!st.email ? <span className="muted" style={{ fontSize: 12 }}>No email on file: type the address to send it to.</span>
+                : otherEmail ? <span className="muted" style={{ fontSize: 12 }}>Not their email on file ({st.email}). <button type="button" className="linkbtn" onClick={() => setTo(st.email)}>Put it back</button></span>
+                : null}
             </>
           )}
         </div>
@@ -309,7 +318,7 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
           {byPaper && <span className="muted" style={{ fontSize: 12 }}>It goes in the To mail pile. Printed, it has their address where the envelope&apos;s window shows it and a QR code that opens it online to accept.</span>}
         </div>
       </div>
-      {byEmail && <label>Message in the email (optional)<textarea rows={3} value={message} onChange={(ev) => setMessage(ev.target.value)} placeholder="Thanks for having us out today. Here's the estimate we talked about." /></label>}
+      {byEmail && <label>Note to add to the email (optional)<textarea rows={3} value={message} onChange={(ev) => setMessage(ev.target.value)} /></label>}
       <ErrorBox error={error} />
       <div className="row">
         <button className="btn primary" disabled={busy || !via.length}>{busy ? "Sending…" : ways.length ? `Send by ${ways.length > 2 ? `${ways.slice(0, -1).join(", ")} and ${ways[ways.length - 1]}` : ways.join(" and ")}` : "Send"}</button>

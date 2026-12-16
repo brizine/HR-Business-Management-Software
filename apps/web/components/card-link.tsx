@@ -112,14 +112,14 @@ export function CardLinkModal({ customerId, customerName, start = "autopay", onC
               <input type="checkbox" checked={textOn} disabled={!canText} onChange={(e) => setText(e.target.checked)} /> Text it to {o.mobile ? formatPhone(o.mobile) : <em>no mobile number on file</em>}
               {whyNoText && <span className="muted"> (not now: {whyNoText})</span>}
             </label>
-            {textOn && <label>Text a different number instead (optional)<input type="tel" value={phone} onChange={(e) => setPhone(formatPhoneTyping(e.target.value))} placeholder={o.mobile ? formatPhone(o.mobile) : "Mobile number"} /></label>}
+            {textOn && <label>Text a different number instead (optional)<input type="tel" value={phone} onChange={(e) => setPhone(formatPhoneTyping(e.target.value))} placeholder={o.mobile ? "Another mobile number" : "Mobile number"} /></label>}
             <label className="check">
               <input type="checkbox" checked={emailOn} disabled={!o.emailReady} onChange={(e) => setEmail(e.target.checked)} /> Email it to {billEmail ?? <em>no email on file</em>}
               {!o.emailReady && <span className="muted"> (not now: email isn&apos;t set up on this server yet)</span>}
             </label>
             {emailOn && (
               <div className="formgrid">
-                <label>Send to a different address instead (optional)<input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder={billEmail ?? "name@example.com"} /></label>
+                <label>Send to a different address instead (optional)<input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Another email address" /></label>
                 <label>Note to add (optional)<textarea rows={2} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} /></label>
               </div>
             )}
