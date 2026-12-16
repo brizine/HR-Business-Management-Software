@@ -1814,6 +1814,40 @@ label.check.switch input:focus-visible { outline: 2px solid var(--primary); outl
 /* A property's packages inside its Work orders box: each one's rounds fold to a line. */
 .wo-packages { margin-top: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .package-fold { margin-top: 4px; font-size: 13px; }
+/* Work Orders box (customer and property pages): headings between the groups, a package as a card, and the badges on a
+   work order card. Edit package: the pop-up's services list, the question about a dated one, and the service chips. */
+.wo-heading { margin: 12px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.wo-card-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex-shrink: 0; }
+.pkg-cards { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.pkg-card { border: 1px solid var(--border); border-left: 4px solid var(--ok); border-radius: 8px; padding: 12px 14px; background: var(--surface); }
+.pkg-card[data-status="paused"] { border-left-color: var(--warn); }
+.pkg-card[data-status="pending"] { border-left-color: var(--primary); }
+.pkg-card:is([data-status="cancelled"], [data-status="ended"]) { border-left-color: var(--muted); }
+.pkg-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.pkg-card-actions { flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.pkg-card .package-fold > summary { color: var(--text); }
+.edit-package .tabs { border-bottom: 1px solid var(--border); width: 100%; }
+.pkg-svcs { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.pkg-svc { padding: 10px 14px; background: var(--surface); }
+.pkg-svc + .pkg-svc { border-top: 1px solid var(--border); }
+.pkg-svc.off { background: var(--bg); }
+.pkg-svc-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) auto; gap: 12px; align-items: center; }
+.pkg-svc-name { margin: 0; }
+.pkg-svc-status { font-size: 13px; }
+.pkg-svc-price { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.pkg-svc-ask { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--warn-bg); display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 13px; }
+.pkg-svc-ask > span { flex-basis: 100%; }
+.round-chips { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 24px; }
+.round-chips .chip { margin: 0; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; background: var(--surface); }
+.round-chips .chip.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--surface)); }
+.note-dates { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.note-dates input[type="date"] { width: auto; }
+@media (max-width: 640px) {
+  .pkg-svc-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .pkg-svc-status { grid-column: 1 / -1; grid-row: 2; }
+  .edit-package .tabs > [role="tab"] { padding: 6px 8px 8px; font-size: 14px; }
+}
+
 .package-fold > summary { cursor: pointer; color: var(--muted); }
 .package-fold > summary:hover, .package-fold[open] > summary { color: var(--text); }
 /* Add work order: the four types, asked first. Once one is picked they shrink to a row above the form. */

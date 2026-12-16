@@ -245,6 +245,10 @@ describe("recurring work orders", () => {
     expect((await call("GET", "/my-day", "tech")).body.seriesEnding ?? []).toEqual([]);
     const list = (await call("GET", `/visits/series?customerId=${ID.cust}`, "office")).body.series;
     expect(list.map((s: any) => s.id)).toEqual(expect.arrayContaining([seriesId, ID.never]));
+    // The property's page lists the series made for it the same way.
+    const atProperty = (await call("GET", `/visits/series?propertyId=${ID.prop}`, "office")).body.series;
+    expect(atProperty.map((s: any) => s.id)).toEqual(expect.arrayContaining([seriesId, ID.never]));
+    expect((await call("GET", `/visits/series?propertyId=${crypto.randomUUID()}`, "office")).body.series).toEqual([]);
     for (const [m, u] of [["GET", `/visits/series/${seriesId}`], ["POST", `/visits/series/${seriesId}/pause`], ["GET", `/visits/series?customerId=${ID.cust}`]] as const) {
       expect((await call(m, u, "tech", m === "POST" ? { from: start } : undefined)).status).toBe(403);
     }

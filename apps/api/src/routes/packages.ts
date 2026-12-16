@@ -5,13 +5,15 @@ import {
   TRIP_CHARGE_LABEL, areaNames, asTreatedArea, cancelSchema, customerName, daysToRenewal, formatAddress, isTreatedArea, lineAmount, lineTaxRate, nextSeasonDate, packageBulkPricesSchema, packageRenewSchema, packageSchema, packageToLines, packagePricesSchema, propertyPackageSchema,
   propertyPackageUpdateSchema, roundMissed, taxRateFor, visitSetAside, withAreaNote, type PropertyPackageInput, type PackageInput, type PropertyPackageStatus,
   YARDS, areaForYard, areaWordings, followsYard, packageYardSchema, rewordForArea, yardOf, type Yard,
+  formatDay, packageRoundsChoiceSchema, techNoteSchema, type PackageRoundsChoice, type TechNoteInput,
 } from "@crewdesk/shared";
 import { tripChargeCents } from "../lib/mapCodes";
 import { liveAgreement } from "../lib/levelBilling";
 import { db } from "../db";
-import { cancellations, crewMembers, crews, customers, employees, packageLines, packages, properties, propertyAssignments, propertyPackagePriceChanges, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitFormEntries, visitLines, visits } from "../db/schema";
+import { cancellations, crewMembers, crews, customers, employees, packageLines, packages, properties, propertyAssignments, propertyPackagePriceChanges, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitFormEntries, visitLines, visits, techNotes } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { cancelReasonFor, cancelVisits, holdVisits } from "../lib/cancelling";
+import { refreshRoutes } from "../lib/dispatch";
 import { propertyInCompany, type Tx } from "../lib/crm";
 import { fieldsFor, jobSources, newRecordCustom } from "../lib/customFields";
 import { HttpError, notFound, parse } from "../lib/errors";
@@ -19,7 +21,7 @@ import { billingSettings } from "../lib/invoices";
 import { companyToday } from "../lib/payRates";
 import { autoFormIds, formsFor, syncVisitForms } from "../lib/visitForms";
 import { renewalCounts } from "../lib/packageRenewal";
-import { carryTechNotes } from "../lib/techNotes";
+import { carryTechNotes, packageNotes, packageServices, roundsOfPackage } from "../lib/techNotes";
 import { applyBulk, changeRoundPrices, noticePreview, planBulk, priceRuns, seasonPrice } from "../lib/packagePrices";
 import { nextVisitNumber } from "./visits";
 
@@ -125,6 +127,10 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
   // Why a cancelled one was cancelled (its own reason, or its customer's or property's when it went with them).
   const whys = await db.select({ x: cancellations, first: employees.firstName, last: employees.lastName }).from(cancellations).leftJoin(employees, eq(employees.id, cancellations.byId))
     .where(inArray(cancellations.propertyPackageId, ids)).orderBy(desc(cancellations.createdAt));
+  // Notes for the tech on each (Master, By service and Some of its services) that haven't ended, counted for its card.
+  const noteCounts = await db.select({ id: techNotes.propertyPackageId, n: sql<number>`count(*)::int` }).from(techNotes)
+    .where(and(inArray(techNotes.propertyPackageId, ids), inArray(techNotes.scope, ["package", "service", "round"]), sql`(${techNotes.endDate} is null or ${techNotes.endDate} >= ${today})`))
+    .groupBy(techNotes.propertyPackageId);
   return rows.map(({ e, p, c, crewName, crewColor }) => {
     const mine = rounds.filter((x) => x.r.propertyPackageId === e.id).map(({ r, l, service, serviceArea }) => {
       // Its live work order; else the one that was cancelled with the package (kept, to come back with it).
@@ -137,6 +143,8 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
       const price = seasonPrice(r);
       return {
         roundId: l.id, name: l.description, service, serviceTypeId: l.serviceTypeId, startDate: w.startDate, endDate: w.endDate, minDays: l.minDays, included: r.included, quantity: r.quantity,
+        // Whether next season's gets it, when that's not the same as this season (Edit package: "this season only", or kept now and skipped from next season).
+        renewsIncluded: r.renewsIncluded,
         // This season's price; the regular one (what it renews at) beside it, when the two differ.
         unitPriceCents: price, regularPriceCents: r.unitPriceCents, budgetedHours: r.budgetedHours, treatedArea: r.treatedArea,
         // The size it's priced from and done on here (null: its service's own); `followsYard`: the package's yard choice applies to it.
@@ -155,6 +163,8 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
       levelAgreementId: e.levelAgreementId, crew: e.crewId ? { id: e.crewId, name: crewName ?? "", color: crewColor ?? "#2563eb" } : null,
       property: { id: p.id, address: formatAddress(p), mapCode: p.mapCode }, customer: { id: c.id, name: customerName(c), phone: c.phone },
       rounds: mine, totalCents: mine.reduce((s, r) => s + r.amountCents, 0),
+      // Notes for the tech on it (Master, By service and Some of its services).
+      techNotes: noteCounts.find((x) => x.id === e.id)?.n ?? 0,
       // Entire lawn, front yard only or back yard only: the yard its lawn rounds are on ("mixed" when they differ).
       yard: yardOf(mine.filter((r) => r.included && r.followsYard).map((r) => r.lawnArea)),
     };
@@ -212,6 +222,108 @@ export async function makeRoundVisits(tx: Tx, o: {
     if (forms.length) await syncVisitForms(tx, companyId, [v.id], forms);
   }
   return o.items.length;
+}
+
+/**
+ * Edit package → Services: which of its rounds this property gets (packageRoundsChoiceSchema says what each choice
+ * does). Everything is checked before anything changes. A skipped round's work order is kept as Cancelled (with no
+ * cancellation of its own, so Bring back doesn't list it: ticking the round again is how it comes back, the same work
+ * order, its notes and prices, on the waiting list, or on hold while the package is paused). `renewsIncluded` holds
+ * a choice that differs for the renewal: true, skipped this season only; false, kept this season and skipped from
+ * next season on.
+ */
+async function chooseRounds(tx: Tx, o: { companyId: string; me: string | null; e: Enrollment; choice: PackageRoundsChoice; today: string }) {
+  const { e, choice, today } = o;
+  const rows = await tx.select({ r: propertyPackageRounds, round: packageLines }).from(propertyPackageRounds).innerJoin(packageLines, eq(packageLines.id, propertyPackageRounds.roundId))
+    .where(eq(propertyPackageRounds.propertyPackageId, e.id)).orderBy(asc(packageLines.sortOrder));
+  const made = await tx.select().from(visits).where(eq(visits.propertyPackageId, e.id)).orderBy(desc(visits.createdAt));
+  const out = { skipped: [] as string[], back: [] as string[], takenOffSchedule: [] as string[], skippedFromNextSeason: [] as string[], monthsPassed: [] as string[] };
+  const final = new Map(rows.map(({ r }) => [r.roundId, { included: r.included, renews: r.renewsIncluded }]));
+  const cancel: string[] = [];
+  const restore: { id: string; w: Round }[] = [];
+  const make: { w: Round; r: RoundSetting }[] = [];
+  const running = e.status === "active" || e.status === "paused";
+  for (const c of choice.rounds) {
+    const row = rows.find((x) => x.r.roundId === c.roundId);
+    if (!row) throw new HttpError(400, "One of those isn't one of this package's services");
+    const { r, round } = row;
+    const name = round.description;
+    const mine = made.filter((v) => v.packageRoundId === round.id);
+    const live = mine.find((v) => !visitSetAside(v.status));
+    const held = mine.find((v) => v.status === "held");
+    if (!c.included) {
+      if (!r.included) {
+        // Skipped already: only whether the renewal gets it back changes.
+        final.set(round.id, { included: false, renews: choice.scope === "season" ? true : null });
+        continue;
+      }
+      if (live && (live.status === "completed" || live.status === "skipped")) throw new HttpError(400, `${name} is done this season, so it can't be skipped`);
+      if (live && live.status === "on_site") throw new HttpError(400, `${name} has been started, so it can't be skipped`);
+      if (live?.invoiceId) throw new HttpError(400, `${name} is on an invoice, so it can't be skipped`);
+      if (live?.date) {
+        if (!c.dated) throw new HttpError(400, `${name} is on the schedule for ${formatDay(live.date)}: take it off the schedule, or keep this one`);
+        if (c.dated === "keep") {
+          if (choice.scope === "season") throw new HttpError(400, `Keeping ${name} on the schedule and skipping it this season only changes nothing: take it off the schedule instead`);
+          final.set(round.id, { included: true, renews: false });
+          out.skippedFromNextSeason.push(name);
+          continue;
+        }
+        cancel.push(live.id);
+        out.takenOffSchedule.push(name);
+      } else if (live ?? held) cancel.push((live ?? held)!.id);
+      final.set(round.id, { included: false, renews: choice.scope === "season" ? true : null });
+      out.skipped.push(name);
+      continue;
+    }
+    if (r.included) {
+      // Kept this season and set to be skipped from next season: not any more.
+      if (r.renewsIncluded === false) { final.set(round.id, { included: true, renews: null }); out.back.push(name); }
+      continue;
+    }
+    if (seasonPrice(r) == null) throw new HttpError(400, `${name} has no price for this lawn. Give it one with Edit prices first.`);
+    final.set(round.id, { included: true, renews: null });
+    out.back.push(name);
+    // Not started yet (next season's, from a prepay offer): it's on when the package starts.
+    if (!running) continue;
+    const w = inSeason(round, r);
+    if (roundMissed(w, today)) { out.monthsPassed.push(name); continue; }
+    if (live ?? held) continue;
+    // The one that was skipped here (not one cancelled with the whole package) comes back; else a new one.
+    const was = mine.find((v) => v.status === "cancelled" && !v.cancellationId);
+    if (was) restore.push({ id: was.id, w }); else make.push({ w, r });
+  }
+  if (![...final.values()].some((x) => x.included || x.renews)) throw new HttpError(400, "That skips every service. Pause or cancel the package instead.");
+  for (const { r } of rows) {
+    const f = final.get(r.roundId)!;
+    const renews = f.renews === f.included ? null : f.renews;
+    if (f.included !== r.included || renews !== r.renewsIncluded) {
+      await tx.update(propertyPackageRounds).set({ included: f.included, renewsIncluded: renews })
+        .where(and(eq(propertyPackageRounds.propertyPackageId, e.id), eq(propertyPackageRounds.roundId, r.roundId)));
+    }
+  }
+  const routeIds = await cancelVisits(tx, cancel, null);
+  const paused = e.status === "paused";
+  const level = restore.length ? await liveAgreement(tx, e.levelAgreementId) : null;
+  for (const x of restore) {
+    const [v] = await tx.select({ billing: visits.billing }).from(visits).where(eq(visits.id, x.id));
+    const billed = v?.billing === "none" ? {} : { billing: level ? "level" : "invoice", levelAgreementId: level };
+    await tx.update(visits).set({
+      status: paused ? "held" : "open", cancelledAt: null, cancellationId: null, cancelledFromDate: null, date: null, endDate: null,
+      releaseOn: x.w.startDate, dueBy: x.w.endDate, waitingSince: new Date(), customerId: e.customerId, ...billed, updatedAt: new Date(),
+    }).where(eq(visits.id, x.id));
+  }
+  if (make.length) {
+    await makeRoundVisits(tx, { companyId: o.companyId, me: o.me, enrollment: e, items: make.map(({ w, r }) => ({
+      round: w, quantity: r.quantity, unitPriceCents: seasonPrice(r)!, budgetedHours: r.budgetedHours, missed: false, treatedArea: r.treatedArea, lawnArea: r.lawnArea,
+    })) });
+    // A paused package's new ones wait on hold with the rest.
+    if (paused) {
+      const fresh = await tx.select({ id: visits.id }).from(visits).where(and(eq(visits.propertyPackageId, e.id), eq(visits.status, "open"), isNull(visits.date),
+        inArray(visits.packageRoundId, make.map((m) => m.w.id))));
+      await holdVisits(tx, fresh.map((v) => v.id));
+    }
+  }
+  return { out, routeIds };
 }
 
 /**
@@ -466,11 +578,12 @@ async function renewEnrollment(tx: Tx, o: { companyId: string; me: string | null
   const svcIds = [...new Set(o.targetRounds.map((r) => r.serviceTypeId).filter((x): x is string => !!x))];
   const services = svcIds.length ? await tx.select().from(serviceTypes).where(inArray(serviceTypes.id, svcIds)) : [];
   const priced = packageToLines(o.targetRounds.map((r) => ({ serviceTypeId: r.serviceTypeId, description: r.description, quantity: r.quantity, budgetedHours: r.budgetedHours, unitPriceCents: r.unitPriceCents })), services as never, property);
-  const yard = yardOf(settings.filter((x) => x.included).map((x) => x.lawnArea));
+  const yard = yardOf(settings.filter((x) => x.included || x.renewsIncluded).map((x) => x.lawnArea));
   const yardArea = yard === "front" || yard === "back" ? yard : null;
   const picks = o.targetRounds.map((round, i) => {
     const s = settings.find((x) => x.roundId === round.id);
-    if (s) return { round, included: s.included, quantity: s.quantity, unitPriceCents: s.unitPriceCents, budgetedHours: s.budgetedHours, treatedArea: s.treatedArea, lawnArea: s.lawnArea };
+    // Skipped this season only (Edit package) comes back; skipped from next season on stays off.
+    if (s) return { round, included: s.renewsIncluded ?? s.included, quantity: s.quantity, unitPriceCents: s.unitPriceCents, budgetedHours: s.budgetedHours, treatedArea: s.treatedArea, lawnArea: s.lawnArea };
     // A new round follows the yard the property has its other rounds on (front yard only stays front yard only).
     const lawnArea = followsYard(services.find((x) => x.id === round.serviceTypeId)) ? yardArea : null;
     const [mine] = lawnArea ? packageToLines([{ serviceTypeId: round.serviceTypeId, description: round.description, quantity: round.quantity, budgetedHours: round.budgetedHours, unitPriceCents: round.unitPriceCents, lawnArea }], services as never, property) : [priced[i]];
@@ -775,6 +888,70 @@ const routes: FastifyPluginAsync = async (app) => {
       if (people.length) await tx.insert(visitAssignees).values(open.flatMap((visitId) => people.map((employeeId) => ({ visitId, employeeId }))));
     });
     return (await enrollmentViews(companyId, { id: e.id }))[0];
+  });
+
+  /** Edit package → Services: tick or untick its rounds at this property (chooseRounds). Says what changed. */
+  app.put<{ Params: { id: string } }>("/enrollments/:id/rounds", async (req) => {
+    const choice = parse(packageRoundsChoiceSchema, req.body);
+    const { companyId, sub: me } = req.user;
+    const e = await findEnrollment(companyId, req.params.id);
+    if (e.status === "cancelled") throw new HttpError(400, "This package is cancelled. Bring it back, then change its services.");
+    if (e.status === "ended") throw new HttpError(400, "This package's season is over. Change the renewal's services instead.");
+    const today = await companyToday(companyId);
+    const { out: changed, routeIds } = await db.transaction((tx) => chooseRounds(tx, { companyId, me, e, choice, today }));
+    // A work order taken off the schedule leaves its route a stop shorter.
+    if (routeIds.length) await refreshRoutes(companyId, routeIds).catch((err) => req.log.error({ err }, "routes after skipping a service"));
+    return { ...(await enrollmentViews(companyId, { id: e.id }))[0], changed };
+  });
+
+  /* ── Edit package → Notes for the tech: the package's own (Master, or some of its services), shown on Arrived ── */
+
+  const notesOf = async (companyId: string, e: Enrollment) => {
+    const rounds = await db.select({ id: packageLines.id, name: packageLines.description }).from(propertyPackageRounds).innerJoin(packageLines, eq(packageLines.id, propertyPackageRounds.roundId))
+      .where(eq(propertyPackageRounds.propertyPackageId, e.id)).orderBy(asc(packageLines.sortOrder));
+    return { notes: await packageNotes(e.id, await companyToday(companyId)), rounds };
+  };
+  /** A note on the package: Master (every work order from it) or Some of its services (those rounds'); By service stays as it was written. */
+  const packageNoteValues = async (e: Enrollment, body: TechNoteInput) => {
+    if (body.scope === "visit") throw new HttpError(400, "A note here is for every service in the package, or some of them");
+    let serviceTypeIds: string[] = [];
+    if (body.scope === "service") {
+      const pkg = await packageServices(e.id);
+      const ok = new Set(pkg?.services.map((x) => x.id));
+      serviceTypeIds = [...new Set(body.serviceTypeIds)];
+      if (serviceTypeIds.some((id) => !ok.has(id))) throw new HttpError(400, "Pick services from this package");
+    }
+    const packageRoundIds = body.scope === "round" ? await roundsOfPackage(e.id, body.roundIds) : [];
+    return { scope: body.scope, body: body.body, serviceTypeIds, packageRoundIds, startDate: body.startDate ?? null, endDate: body.endDate ?? null, propertyId: e.propertyId, visitId: null, propertyPackageId: e.id };
+  };
+  const findPackageNote = async (e: Enrollment, noteId: string) => {
+    const [n] = /^[0-9a-f-]{36}$/i.test(noteId) ? await db.select({ id: techNotes.id }).from(techNotes)
+      .where(and(eq(techNotes.id, noteId), eq(techNotes.propertyPackageId, e.id), inArray(techNotes.scope, ["package", "service", "round"]))) : [];
+    if (!n) notFound("Note");
+    return n;
+  };
+  app.get<{ Params: { id: string } }>("/enrollments/:id/tech-notes", async (req) => {
+    const e = await findEnrollment(req.user.companyId, req.params.id);
+    return notesOf(req.user.companyId, e);
+  });
+  app.post<{ Params: { id: string } }>("/enrollments/:id/tech-notes", async (req) => {
+    const e = await findEnrollment(req.user.companyId, req.params.id);
+    const values = await packageNoteValues(e, parse(techNoteSchema, req.body));
+    const [n] = await db.insert(techNotes).values({ ...values, companyId: req.user.companyId, createdById: req.user.sub, updatedById: req.user.sub }).returning({ id: techNotes.id });
+    return { id: n.id, ...(await notesOf(req.user.companyId, e)) };
+  });
+  app.put<{ Params: { id: string; noteId: string } }>("/enrollments/:id/tech-notes/:noteId", async (req) => {
+    const e = await findEnrollment(req.user.companyId, req.params.id);
+    const n = await findPackageNote(e, req.params.noteId);
+    const values = await packageNoteValues(e, parse(techNoteSchema, req.body));
+    await db.update(techNotes).set({ ...values, updatedById: req.user.sub, updatedAt: new Date() }).where(eq(techNotes.id, n.id));
+    return notesOf(req.user.companyId, e);
+  });
+  app.delete<{ Params: { id: string; noteId: string } }>("/enrollments/:id/tech-notes/:noteId", async (req) => {
+    const e = await findEnrollment(req.user.companyId, req.params.id);
+    const n = await findPackageNote(e, req.params.noteId);
+    await db.delete(techNotes).where(eq(techNotes.id, n.id));
+    return notesOf(req.user.companyId, e);
   });
 
   /**

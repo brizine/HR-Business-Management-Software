@@ -717,7 +717,9 @@ function PropertiesOnPackage({ packageId }: { packageId: string }) {
 
 type PropertyOption = { id: string; address: string; mapCode?: string | null; lawnSqFt?: number | null; frontSqFt?: number | null; backSqFt?: number | null; otherSqFt?: number | null; custom?: Record<string, unknown> | null };
 type RoundOnProperty = { roundId: string; name: string; service: string | null; startDate: string | null; endDate: string | null; minDays: number | null; included: boolean; quantity: number; /** This season's price, and the regular one (what it renews at). */ unitPriceCents: number | null; regularPriceCents?: number | null; budgetedHours: number | null; amountCents: number; visit: { invoiced?: boolean; id: string; number: number; status: string; date: string | null } | null;
-  /** The size it's done on here (null: its service's own); `followsYard`: the package's yard choice applies to it. */ lawnArea?: string | null; followsYard?: boolean };
+  /** The size it's done on here (null: its service's own); `followsYard`: the package's yard choice applies to it. */ lawnArea?: string | null; followsYard?: boolean;
+  /** Edit package: whether next season's gets it, when that differs (true: skipped this season only; false: kept now, skipped from next season). */
+  renewsIncluded?: boolean | null };
 type Enrollment = {
   id: string; propertyId: string; packageId: string | null; packageName: string; renewal: PackageRenewal; status: PropertyPackageStatus; notes: string | null; startedOn: string; crew: { id: string; name: string } | null;
   property: { id: string; address: string }; rounds: RoundOnProperty[]; totalCents: number; levelAgreementId?: string | null;
@@ -727,6 +729,8 @@ type Enrollment = {
   season?: string | null; callToRenew?: boolean; renewedFromId?: string | null; renewedIntoId?: string | null;
   /** Why it was cancelled (asked for every time since December 2026; older ones have none). */
   cancelled?: { reason: string; effectiveDate: string; comment: string | null; by: string | null } | null;
+  /** Its notes for the tech that haven't ended (Edit package → Notes for the tech). */
+  techNotes?: number;
 };
 type Crew = { id: string; name: string; active: boolean };
 
@@ -753,17 +757,6 @@ function roundStatus(e: Enrollment, r: RoundOnProperty, today: string) {
   return e.status === "paused" ? "Paused" : "No work order";
 }
 
-/** A package's rounds on a property in a few words, for the line that unfolds into them. */
-function roundsSummary(e: Enrollment) {
-  const inc = e.rounds.filter((r) => r.included);
-  const done = inc.filter((r) => r.visit?.status === "completed").length;
-  const open = inc.filter((r) => r.visit && (r.visit.status === "open" || r.visit.status === "on_site"));
-  const scheduled = open.filter((r) => r.visit!.date).length;
-  const waiting = open.length - scheduled;
-  const held = inc.filter((r) => r.visit?.status === "held").length;
-  return [`${inc.length} round${inc.length === 1 ? "" : "s"}`, done ? `${done} done` : null, scheduled ? `${scheduled} scheduled` : null, waiting ? `${waiting} on the waiting list` : null, held ? `${held} on hold` : null].filter(Boolean).join(" · ");
-}
-
 /** The packages a property (or all of a customer's properties) is on: the ones running or paused, and the cancelled ones. */
 export function usePackagesOn(q: { propertyId?: string; customerId?: string }) {
   const { can } = useAuth();
@@ -776,41 +769,26 @@ export function usePackagesOn(q: { propertyId?: string; customerId?: string }) {
 }
 
 /**
- * Those packages as rows: each one's rounds fold to a line; Edit, Pause and Cancel are on the row. It has no
- * card or heading of its own (it sits inside a Work orders box). Adding one is Add work order → Package Work Order.
+ * Those packages as cards (Edit package, Pause and Cancel on each). No card or heading of its own: it sits inside the
+ * Work Orders box. `currentOnly`: just the running, paused and next-season ones (the box's All tab).
  */
-export function PackageRows({ on, showProperty, onChanged }: { on: ReturnType<typeof usePackagesOn>; /** Say which property each is on (a customer with several). */ showProperty: boolean; onChanged?: () => void }) {
+export function PackageRows({ on, showProperty, currentOnly, onChanged }: { on: ReturnType<typeof usePackagesOn>; /** Say which property each is on (a customer with several). */ showProperty: boolean; currentOnly?: boolean; onChanged?: () => void }) {
   const [showPast, setShowPast] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  // Pausing or cancelling takes rounds off the waiting list, so the work orders listed next to it change too.
+  // Pausing, cancelling or skipping a service changes the waiting list, so the work orders listed next to it change too.
   const changed = (msg?: string) => { on.reload(); setNote(msg ?? null); onChanged?.(); };
-  const rows = (list: Enrollment[]) => <ul className="plain-list package-list">{list.map((e) => <EnrollmentRow key={e.id} e={e} today={on.today} showProperty={showProperty} fold onChanged={changed} />)}</ul>;
+  const cards = (list: Enrollment[]) => <ul className="pkg-cards">{list.map((e) => <EnrollmentRow key={e.id} e={e} today={on.today} showProperty={showProperty} onChanged={changed} />)}</ul>;
   return (
     <>
       {note && <p className="notice" role="status" style={{ margin: "6px 0 0" }}>{note}</p>}
-      {on.current.length > 0 && rows(on.current)}
-      {on.past.length > 0 && (
+      {on.current.length > 0 && cards(on.current)}
+      {!currentOnly && on.past.length > 0 && (
         <>
           <button className="btn" style={{ marginTop: 8 }} onClick={() => setShowPast(!showPast)}>{showPast ? "Hide" : "Show"} past seasons and cancelled packages ({on.past.length})</button>
-          {showPast && rows(on.past)}
+          {showPast && cards(on.past)}
         </>
       )}
     </>
-  );
-}
-
-/**
- * The packages a property is on, at the top of its Work orders box: nothing at all for a property that has
- * never had one.
- */
-export function PropertyPackageRows({ propertyId, onChanged }: { propertyId: string; onChanged?: () => void }) {
-  const on = usePackagesOn({ propertyId });
-  if (!on.manager || !(on.current.length + on.past.length)) return null;
-  return (
-    <div className="wo-packages" aria-label="Packages on this property">
-      <div className="menu-heading" style={{ padding: 0 }}>Packages{on.current.length ? ` · ${on.current.length}` : ""}</div>
-      <PackageRows on={on} showProperty={false} onChanged={onChanged} />
-    </div>
   );
 }
 
@@ -865,13 +843,34 @@ export function PackageWorkOrder({ customer: given, propertyId, onCancel, onDone
   );
 }
 
-function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollment; today: string; showProperty: boolean; /** The rounds stay folded to one line until it's clicked. */ fold?: boolean; onChanged: (msg?: string) => void }) {
+/** A package's services at the property in a line: what's to do and done, what's skipped here, and its notes for the tech. */
+function servicesSummary(e: Enrollment, today: string) {
+  const inc = e.rounds.filter((r) => r.included);
+  const done = inc.filter((r) => r.visit && (r.visit.status === "completed" || r.visit.status === "skipped")).length;
+  const missed = inc.filter((r) => (!r.visit || r.visit.status === "cancelled") && e.status !== "pending" && roundMissed(r, today)).length;
+  const left = inc.length - done - missed;
+  const skipped = e.rounds.filter((r) => !r.included).map((r) => r.name);
+  const nextOff = e.rounds.filter((r) => r.included && r.renewsIncluded === false).map((r) => r.name);
+  const n = e.rounds.length;
+  return [
+    `${n} service${n === 1 ? "" : "s"}: ${left} ${e.status === "ended" || e.status === "cancelled" ? "not done" : "to do"}`, `${done} done`, missed ? `${missed} missed` : null,
+    skipped.length ? `skipped here (${skipped.join(", ")})` : null,
+    nextOff.length ? `off from next season (${nextOff.join(", ")})` : null,
+    e.techNotes ? `${e.techNotes} note${e.techNotes === 1 ? "" : "s"} for the tech` : null,
+  ].filter(Boolean).join(" · ");
+}
+
+/**
+ * A package on a property as a card: its season, status, crew and total, a line saying where its services stand
+ * (it unfolds into them), and Edit package, Pause or Resume, and Cancel. Edit package opens the pop-up with its
+ * services, notes for the tech and settings.
+ */
+function EnrollmentRow({ e, today, showProperty, onChanged }: { e: Enrollment; today: string; showProperty: boolean; onChanged: (msg?: string) => void }) {
   const [editing, setEditing] = useState(false);
   const action = useAction();
   /** Pause or cancel: says what came off the waiting list, and what's left for the office to look at. */
   const [cancelling, setCancelling] = useState(false);
   const [bringing, setBringing] = useState(false);
-  const [pricing, setPricing] = useState(false);
   const stopped = (what: "pause" | "cancel", r: { removed: number; stillScheduled: number }) =>
     onChanged(`${e.packageName} ${what === "pause" ? "paused" : "cancelled"}: ${r.removed} round${r.removed === 1 ? "" : "s"} taken off the waiting list${!r.removed ? "" : what === "cancel" ? " and kept as Cancelled (Bring back, on the cancelled package, puts them back)" : " and put on hold, with their notes and prices (Resume puts them back)"}.${r.stillScheduled ? ` ${r.stillScheduled} work order${r.stillScheduled === 1 ? " already has" : "s already have"} a date and ${r.stillScheduled === 1 ? "was" : "were"} left alone: open ${r.stillScheduled === 1 ? "it" : "them"} below to decide.` : ""}`);
   const pause = () => action.run(async () => stopped("pause", await api(`/packages/enrollments/${e.id}/pause`, { method: "POST" })));
@@ -892,54 +891,43 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
         <li key={r.roundId} className={r.included ? "" : "muted"}>
           <strong style={{ fontWeight: 600 }}>{r.name}</strong>
           <span className="muted"> · {e.status === "pending" ? "next season" : `${fmtDate(r.startDate)} – ${fmtDate(r.endDate)}`}{r.included && r.amountCents ? ` · ${formatMoney(r.amountCents)}${offRegular(r) ? ` this season (regular ${formatMoney(lineAmount({ quantity: r.quantity, unitPriceCents: r.regularPriceCents! }))})` : ""}` : ""} · </span>
-          {r.visit ? <Link href={`/visits/${r.visit.id}`}>{visitNumber(r.visit.number)} {roundStatus(e, r, today)}</Link> : <span className="muted">{roundStatus(e, r, today)}</span>}
+          {r.visit && r.included ? <Link href={`/visits/${r.visit.id}`}>{visitNumber(r.visit.number)} {roundStatus(e, r, today)}</Link> : <span className="muted">{roundStatus(e, r, today)}</span>}
         </li>
       ))}
     </ul>
   );
+  const editable = e.status === "active" || e.status === "paused" || e.status === "pending";
   return (
-    <li style={{ opacity: e.status === "cancelled" || (ended && !e.callToRenew) ? 0.7 : 1 }}>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <div>
+    <li className="pkg-card" data-package-card data-status={e.status} style={{ opacity: e.status === "cancelled" || (ended && !e.callToRenew) ? 0.75 : 1 }}>
+      <div className="pkg-card-head">
+        <div style={{ minWidth: 0 }}>
           <strong>{e.packageName}</strong>{e.status === "pending" ? <span className="muted"> · next season</span> : e.season && <span className="muted"> · {e.season} season</span>} <span className={`badge ${STATUS_TONE[e.status]}`}>{PROPERTY_PACKAGE_STATUS_LABELS[e.status]}</span>
-          {(e.yard === "front" || e.yard === "back") && <> <span className="badge lb" data-package-yard title="Its lawn rounds are priced from and done on this part of the yard; change it with Edit prices">{YARD_LABELS[e.yard]}</span></>}
+          {(e.yard === "front" || e.yard === "back") && <> <span className="badge lb" data-package-yard title="Its lawn rounds are priced from and done on this part of the yard; change it in Edit package → Settings → Edit prices">{YARD_LABELS[e.yard]}</span></>}
           {e.callToRenew && <> <span className="badge warn" title="Its season is over and it wasn't renewed automatically: renew it, or not">To call about renewing</span></>}
           {e.renewedIntoId && <span className="muted" style={{ fontSize: 13 }}> · renewed for next season</span>}
           <div className="muted" style={{ fontSize: 13 }}>
             {[showProperty ? e.property.address : null, PACKAGE_RENEWAL_LABELS[e.renewal] ?? e.renewal, e.crew ? e.crew.name : "No crew", `${formatMoney(e.totalCents)} ${ended ? "that" : e.status === "pending" ? "next" : "this"} season`, `since ${fmtDate(e.startedOn)}`].filter(Boolean).join(" · ")}
           </div>
+          <details className="package-fold"><summary data-services-summary>{servicesSummary(e, today)}</summary>{rounds}</details>
           {e.status === "pending" && <div style={{ fontSize: 13 }}>Next season&apos;s, accepted ahead (a prepay offer). Nothing is on the waiting list yet: it starts, with next season&apos;s dates, when you renew {e.packageName}.</div>}
           {e.notes && <div style={{ fontSize: 13 }}>{e.notes}</div>}
           {e.levelAgreementId && <div style={{ fontSize: 13 }}><span className="badge lb">LB</span> Billed by a <Link href={`/level-billing/${e.levelAgreementId}`}>level billing agreement</Link>: its rounds aren&apos;t invoiced one by one.</div>}
         </div>
-        {ended && !e.renewedIntoId && (
-          <span className="row">
-            <button className="btn primary" disabled={action.busy} title="Next season's rounds at their regular prices, on the waiting list (a temporary price isn't carried over)" onClick={() => decide(true)}>Renew</button>
-            {e.callToRenew && <button className="btn" disabled={action.busy} onClick={() => confirm(`Not renewing ${e.packageName} here? It comes off the list to call.`) && decide(false)}>Not renewing</button>}
-          </span>
-        )}
-        {e.status === "pending" && (
-          <span className="row">
-            <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>
-            <button className="btn danger" disabled={action.busy} onClick={() => setCancelling(!cancelling)}>Cancel</button>
-          </span>
-        )}
-        {e.status === "cancelled" && !e.renewedIntoId && (
-          <span className="row">
+        <span className="row pkg-card-actions">
+          {editable && <button type="button" className="btn" onClick={() => setEditing(true)} title="Its services (tick or untick them here), notes for the tech, crew, renewal and prices">Edit package</button>}
+          {ended && !e.renewedIntoId && (
+            <>
+              <button className="btn primary" disabled={action.busy} title="Next season's rounds at their regular prices, on the waiting list (a temporary price isn't carried over)" onClick={() => decide(true)}>Renew</button>
+              {e.callToRenew && <button className="btn" disabled={action.busy} onClick={() => confirm(`Not renewing ${e.packageName} here? It comes off the list to call.`) && decide(false)}>Not renewing</button>}
+            </>
+          )}
+          {e.status === "cancelled" && !e.renewedIntoId && (
             <button className="btn" title="Start it again with the rounds still to come, at the price it had or today's" onClick={() => setBringing(!bringing)}>Bring back…</button>
-          </span>
-        )}
-        {e.status !== "cancelled" && !ended && e.status !== "pending" && (
-          <span className="row">
-            <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>
-            <button className="btn" title="Change what this property pays for its rounds (for good, or for this season only), or the yard it has them on" onClick={() => setPricing(!pricing)}>Edit prices</button>
-            {!e.levelAgreementId && e.totalCents > 0 && <Link className="btn" href={`/level-billing/new?propertyPackageId=${e.id}&propertyId=${e.propertyId}`} title="Bill this package the same amount every month instead of round by round">Bill with Level Billing</Link>}
-            {e.status === "active"
-              ? <button className="btn" disabled={action.busy} title="Takes its rounds off the waiting list and holds them, as they are, until you resume it" onClick={() => confirm(`Pause ${e.packageName}? Its rounds come off the waiting list and are held, with their notes and prices, until you resume it.`) && pause()}>Pause</button>
-              : <button className="btn primary" disabled={action.busy} onClick={() => action.run(async () => { const r = await api<{ created: number; stillHeld?: number }>(`/packages/enrollments/${e.id}/resume`, { method: "POST" }); onChanged(`${e.packageName} resumed: ${r.created} round${r.created === 1 ? "" : "s"} back on the waiting list.${r.stillHeld ? ` ${r.stillHeld} round${r.stillHeld === 1 ? "'s months" : "s' months"} went by while it was paused, so ${r.stillHeld === 1 ? "it stays" : "they stay"} on hold: open ${r.stillHeld === 1 ? "it" : "them"} below to put ${r.stillHeld === 1 ? "it" : "them"} on the waiting list anyway, or delete ${r.stillHeld === 1 ? "it" : "them"}.` : ""}`); })}>Resume</button>}
-            <button className="btn danger" disabled={action.busy} onClick={() => setCancelling(!cancelling)}>Cancel</button>
-          </span>
-        )}
+          )}
+          {e.status === "active" && <button className="btn" disabled={action.busy} title="Takes its rounds off the waiting list and holds them, as they are, until you resume it" onClick={() => confirm(`Pause ${e.packageName}? Its rounds come off the waiting list and are held, with their notes and prices, until you resume it.`) && pause()}>Pause</button>}
+          {e.status === "paused" && <button className="btn primary" disabled={action.busy} onClick={() => action.run(async () => { const r = await api<{ created: number; stillHeld?: number }>(`/packages/enrollments/${e.id}/resume`, { method: "POST" }); onChanged(`${e.packageName} resumed: ${r.created} round${r.created === 1 ? "" : "s"} back on the waiting list.${r.stillHeld ? ` ${r.stillHeld} round${r.stillHeld === 1 ? "'s months" : "s' months"} went by while it was paused, so ${r.stillHeld === 1 ? "it stays" : "they stay"} on hold: open ${r.stillHeld === 1 ? "it" : "them"} below to put ${r.stillHeld === 1 ? "it" : "them"} on the waiting list anyway, or delete ${r.stillHeld === 1 ? "it" : "them"}.` : ""}`); })}>Resume</button>}
+          {editable && <button className="btn danger" disabled={action.busy} onClick={() => setCancelling(!cancelling)}>Cancel</button>}
+        </span>
       </div>
       {e.status === "cancelled" && e.cancelled && (
         <div style={{ fontSize: 13 }} data-cancel-reason>
@@ -959,10 +947,329 @@ function EnrollmentRow({ e, today, showProperty, fold, onChanged }: { e: Enrollm
             : "Its rounds come off the waiting list and are kept as Cancelled, with their prices and notes; a work order that already has a date is left for you to decide. If they change their mind, Bring back (on the cancelled package) starts it again. The reason is kept with the package."}
           onSubmit={async (body) => stopped("cancel", await api(`/packages/enrollments/${e.id}/cancel`, { body }))} />
       )}
-      {editing && <EditEnrollment e={e} onDone={(saved) => { setEditing(false); if (saved) onChanged(); }} />}
-      {pricing && <EditPrices e={e} today={today} onClose={() => setPricing(false)} onDone={(msg) => { setPricing(false); onChanged(msg); }} />}
-      {fold ? <details className="package-fold"><summary>{roundsSummary(e)}</summary>{rounds}</details> : rounds}
+      {editing && <EditPackage e={e} today={today} onClose={() => setEditing(false)} onChanged={onChanged} />}
     </li>
+  );
+}
+
+/* ── Edit package: the pop-up on a package's card (Services, Notes for the tech, Settings) ── */
+
+type PackageNote = {
+  id: string; body: string; scope: "package" | "service" | "round"; serviceTypeIds: string[]; roundIds: string[]; startDate: string | null; endDate: string | null;
+  scopeLabel: string; dates: string; inEffect: boolean; createdBy: string | null; createdAt: string; seenBy: { name: string; at: string; workOrder: number }[];
+};
+type PackageNotes = { notes: PackageNote[]; rounds: { id: string; name: string }[] };
+type RoundsChanged = { skipped: string[]; back: string[]; takenOffSchedule: string[]; skippedFromNextSeason: string[]; monthsPassed: string[] };
+type EditTab = "services" | "notes" | "settings";
+
+function EditPackage({ e, today, onClose, onChanged }: { e: Enrollment; today: string; onClose: () => void; onChanged: (msg?: string) => void }) {
+  const [tab, setTab] = useState<EditTab>("services");
+  // What the last save of the Services tab changed (kept here: the tab starts again from the saved package).
+  const [said, setSaid] = useState<string | null>(null);
+  const notes = useApi<PackageNotes>(`/packages/enrollments/${e.id}/tech-notes`);
+  const count = notes.data?.notes.length ?? e.techNotes ?? 0;
+  useEffect(() => {
+    const key = (ev: KeyboardEvent) => { if (ev.key === "Escape") onClose(); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+  // A change re-reads the package: the Services tick boxes start again from what was saved.
+  const roundsKey = e.rounds.map((r) => `${r.roundId}:${r.included}:${r.renewsIncluded}:${r.visit?.status ?? ""}:${r.visit?.date ?? ""}`).join("|");
+  const tabs: [EditTab, string][] = [["services", "Services"], ["notes", `Notes for the tech${count ? ` (${count})` : ""}`], ["settings", "Settings"]];
+  return (
+    <div className="cal-modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) onClose(); }}>
+      <div className="cal-modal card stack edit-package" role="dialog" aria-modal="true" aria-label={`Edit package: ${e.packageName}`} style={{ width: "min(880px, 100%)" }}>
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", flexWrap: "nowrap" }}>
+          <div style={{ minWidth: 0 }}>
+            <h2 style={{ margin: 0 }}>Edit package: {e.packageName}</h2>
+            <div className="muted" style={{ fontSize: 13 }}>
+              {[e.property.address, e.status === "pending" ? "next season" : e.season ? `${e.season} season` : null].filter(Boolean).join(" · ")} · <span className={`badge ${STATUS_TONE[e.status]}`}>{PROPERTY_PACKAGE_STATUS_LABELS[e.status]}</span> · since {fmtDate(e.startedOn)}
+            </div>
+          </div>
+          <button type="button" className="btn" aria-label="Close" onClick={onClose}>×</button>
+        </div>
+        <div className="tabs" role="tablist" aria-label="Edit package">
+          {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+        </div>
+        {tab === "services" && <PackageServices key={roundsKey} e={e} today={today} said={said} onSaid={setSaid} onChanged={onChanged} />}
+        {tab === "notes" && <PackageTechNotes e={e} info={notes} onChanged={() => onChanged()} />}
+        {tab === "settings" && <PackageSettings e={e} today={today} onChanged={onChanged} />}
+      </div>
+    </div>
+  );
+}
+
+/** What a save changed, in sentences. */
+function roundsChangedText(c: RoundsChanged, running: boolean) {
+  const list = (xs: string[]) => xs.join(", ");
+  return [
+    c.skipped.length ? `Skipped here: ${list(c.skipped)}${running ? " (its work order is kept as Cancelled; tick it again to put it back)" : ""}.` : null,
+    c.takenOffSchedule.length ? `Taken off the schedule: ${list(c.takenOffSchedule)}.` : null,
+    c.skippedFromNextSeason.length ? `Kept this season, skipped from next season on: ${list(c.skippedFromNextSeason)}.` : null,
+    c.back.length ? `Back on: ${list(c.back)}.` : null,
+    c.monthsPassed.length ? `${list(c.monthsPassed)}: ${c.monthsPassed.length === 1 ? "its" : "their"} months have gone by, so no work order was made (add one by hand if it's still wanted).` : null,
+  ].filter(Boolean).join(" ") || "Nothing changed.";
+}
+
+/**
+ * Edit package → Services: a tick box for each of the package's services at this property. Unticking skips it here:
+ * its work order comes off the waiting list and is kept as Cancelled; ticking it again puts the same one back.
+ * Done, started or invoiced ones can't be skipped. One with a date asks first. Skipping is for this season and the
+ * renewals (until it's ticked again), or this season only.
+ */
+function PackageServices({ e, today, said, onSaid, onChanged }: { e: Enrollment; today: string; said: string | null; onSaid: (text: string | null) => void; onChanged: (msg?: string) => void }) {
+  const running = e.status === "active" || e.status === "paused";
+  const [on, setOn] = useState<Record<string, boolean>>(() => Object.fromEntries(e.rounds.map((r) => [r.roundId, r.included])));
+  const [dated, setDated] = useState<Record<string, "remove" | "keep">>({});
+  const [scope, setScope] = useState<"renewals" | "season">("renewals");
+  const save = useAction();
+  const isOn = (r: RoundOnProperty) => on[r.roundId] ?? r.included;
+  const locked = (r: RoundOnProperty) => r.included && !!r.visit && r.visit.status !== "cancelled" && (r.visit.status === "completed" || r.visit.status === "skipped" || r.visit.status === "on_site" || !!r.visit.invoiced);
+  const scheduled = (r: RoundOnProperty) => r.included && r.visit?.status === "open" && !!r.visit.date;
+  const unpriced = (r: RoundOnProperty) => !r.included && r.unitPriceCents == null;
+  const changes = e.rounds.filter((r) => isOn(r) !== r.included);
+  const unticking = changes.filter((r) => !isOn(r));
+  const asks = unticking.filter(scheduled);
+  const unanswered = asks.filter((r) => !dated[r.roundId]);
+  const keepThisSeasonOnly = scope === "season" && asks.some((r) => dated[r.roundId] === "keep");
+  // The server refuses a choice that leaves nothing on, now or at renewal.
+  const noneLeft = scope === "renewals" && !e.rounds.some((r) => isOn(r) || (scheduled(r) && dated[r.roundId] === "keep") || (!r.included && !!r.renewsIncluded && !unticking.includes(r)));
+  const amountOf = (r: RoundOnProperty) => (r.included ? r.amountCents : r.unitPriceCents != null && !(running && roundMissed(r, today)) ? lineAmount({ quantity: r.quantity, unitPriceCents: r.unitPriceCents }) : 0);
+  const total = e.rounds.filter((r) => isOn(r) || (scheduled(r) && dated[r.roundId] === "keep")).reduce((s, r) => s + amountOf(r), 0);
+  const all = e.rounds.reduce((s, r) => s + amountOf(r), 0);
+  const send = (body: { scope?: "renewals" | "season"; rounds: { roundId: string; included: boolean; dated?: "remove" | "keep" }[] }) => save.run(async () => {
+    const r = await api<{ changed: RoundsChanged }>(`/packages/enrollments/${e.id}/rounds`, { method: "PUT", body });
+    const text = roundsChangedText(r.changed, running);
+    onSaid(text);
+    onChanged(`${e.packageName}: ${text}`);
+  });
+  const submit = () => send({ scope, rounds: changes.map((r) => ({ roundId: r.roundId, included: isOn(r), ...(scheduled(r) && !isOn(r) ? { dated: dated[r.roundId] } : {}) })) });
+  const status = (r: RoundOnProperty) => {
+    const wo = r.visit ? visitNumber(r.visit.number) : null;
+    if (isOn(r) && !r.included) {
+      if (!running) return "Back on when you save";
+      if (roundMissed(r, today)) return "Back on when you save, but its months have gone by: no work order is made";
+      return e.status === "paused" ? "Back on when you save: on hold with the rest until the package is resumed" : `Back on when you save: ${r.visit?.status === "cancelled" ? `${wo} goes` : "it goes"} back on the waiting list`;
+    }
+    if (!isOn(r) && r.included) {
+      if (scheduled(r)) return dated[r.roundId] === "keep" ? `${wo} stays on the schedule; skipped from next season on` : `Skipped when you save: ${wo} comes off the schedule and is kept as Cancelled`;
+      return running && r.visit ? `Skipped when you save: ${wo} comes off the waiting list and is kept as Cancelled` : "Skipped when you save";
+    }
+    if (!r.included) return `${r.renewsIncluded ? "Skipped this season only (back at renewal)" : "Skipped here"}${wo && r.visit?.status === "cancelled" ? ` · ${wo} kept as Cancelled` : ""}${unpriced(r) ? " · no price for this lawn" : ""}`;
+    const where = r.visit ? `${wo} · ${roundStatus(e, r, today)}` : roundStatus(e, r, today);
+    return `${where}${locked(r) ? " · can't be skipped" : ""}${r.renewsIncluded === false ? " · off from next season" : ""}`;
+  };
+  return (
+    <div className="stack" data-package-services>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+        Untick a service to skip it at this property{running ? ": its work order comes off the waiting list and is kept as Cancelled (tick it again to put the same one back)" : ""}. Done, started and invoiced ones can&apos;t be skipped.
+      </p>
+      <ul className="pkg-svcs">
+        {e.rounds.map((r) => {
+          const ticked = isOn(r);
+          const ask = scheduled(r) && !ticked;
+          return (
+            <li key={r.roundId} className={`pkg-svc${ticked ? "" : " off"}`} data-round={r.name}>
+              <div className="pkg-svc-row">
+                <label className="check pkg-svc-name">
+                  <input type="checkbox" checked={ticked} disabled={save.busy || locked(r) || (unpriced(r) && !ticked) || (!running && e.status !== "pending")}
+                    onChange={(ev) => { setOn({ ...on, [r.roundId]: ev.target.checked }); onSaid(null); }} aria-label={`${r.name} at this property`} />
+                  <span><strong>{r.name}</strong> <span className="muted">· {e.status === "pending" ? "next season" : `${fmtDate(r.startDate)} – ${fmtDate(r.endDate)}`}</span></span>
+                </label>
+                <span className="pkg-svc-status muted">
+                  {status(r)}
+                  {!r.included && ticked === r.included && running && (
+                    <> · <button type="button" className="linkbtn" disabled={save.busy} onClick={() => send({ scope: r.renewsIncluded ? "renewals" : "season", rounds: [{ roundId: r.roundId, included: false }] })}>
+                      {r.renewsIncluded ? "Keep it off at renewals too" : "Back at renewal (this season only)"}
+                    </button></>
+                  )}
+                  {r.included && ticked && r.renewsIncluded === false && (
+                    <> · <button type="button" className="linkbtn" disabled={save.busy} onClick={() => send({ rounds: [{ roundId: r.roundId, included: true }] })}>Keep it next season too</button></>
+                  )}
+                </span>
+                <span className="pkg-svc-price" style={ticked ? undefined : { color: "var(--muted)", textDecoration: "line-through" }}>{r.unitPriceCents != null ? formatMoney(amountOf(r) || lineAmount({ quantity: r.quantity, unitPriceCents: r.unitPriceCents })) : "—"}</span>
+              </div>
+              {ask && (
+                <div className="pkg-svc-ask" role="radiogroup" aria-label={`${r.name}: it's on the schedule`}>
+                  <span>{visitNumber(r.visit!.number)} ({r.name}) is on the schedule for {fmtDate(r.visit!.date!)}. Take it off the schedule too?</span>
+                  <label className="check"><input type="radio" name={`dated-${r.roundId}`} checked={dated[r.roundId] === "remove"} onChange={() => setDated({ ...dated, [r.roundId]: "remove" })} /> Take it off</label>
+                  <label className="check" title={scope === "season" ? "Skipping it this season only while it stays on the schedule changes nothing" : undefined}>
+                    <input type="radio" name={`dated-${r.roundId}`} disabled={scope === "season"} checked={dated[r.roundId] === "keep"} onChange={() => setDated({ ...dated, [r.roundId]: "keep" })} /> Leave it on, and skip it from next season
+                  </label>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {unticking.length > 0 && (
+        <fieldset className="contacts" role="radiogroup" aria-label="Skipping is for">
+          <legend>Skipping is for</legend>
+          <label className="check"><input type="radio" name="skip-scope" checked={scope === "renewals"} onChange={() => setScope("renewals")} /> This season and renewals (until ticked again)</label>
+          <label className="check"><input type="radio" name="skip-scope" checked={scope === "season"} onChange={() => { setScope("season"); setDated(Object.fromEntries(Object.entries(dated).filter(([, v]) => v !== "keep"))); }} /> This season only</label>
+        </fieldset>
+      )}
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <span>This season at this property: <strong data-season-total>{formatMoney(total)}</strong>{total !== all && <span className="muted"> (all {e.rounds.length}: {formatMoney(all)})</span>}</span>
+      </div>
+      {e.levelAgreementId && changes.length > 0 && (
+        <p className="warn-text" style={{ margin: 0 }}>This package is billed by a <Link href={`/level-billing/${e.levelAgreementId}`}>level billing agreement</Link>: its monthly amount isn&apos;t changed by this. Open the agreement to change it.</p>
+      )}
+      {unanswered.length > 0 && <p className="warn-text" style={{ margin: 0 }}>Say whether to take {unanswered.map((r) => r.name).join(" and ")} off the schedule.</p>}
+      {noneLeft && changes.length > 0 && <p className="warn-text" style={{ margin: 0 }}>That skips every service. Pause or cancel the package instead.</p>}
+      {said && <p className="notice" role="status" style={{ margin: 0 }}>{said}</p>}
+      <ErrorBox error={save.error} />
+      <div className="row">
+        <button type="button" className="btn primary" disabled={save.busy || !changes.length || unanswered.length > 0 || keepThisSeasonOnly || (noneLeft && changes.length > 0)} onClick={submit}>{save.busy ? "Saving…" : "Save"}</button>
+        {changes.length > 0 && <button type="button" className="btn" disabled={save.busy} onClick={() => { setOn(Object.fromEntries(e.rounds.map((r) => [r.roundId, r.included]))); setDated({}); }}>Undo changes</button>}
+      </div>
+    </div>
+  );
+}
+
+type NoteDraft = { id?: string; body: string; scope: "package" | "round" | "service"; roundIds: string[]; serviceTypeIds: string[]; when: "ongoing" | "dates"; startDate: string; endDate: string };
+const blankNote = (): NoteDraft => ({ body: "", scope: "package", roundIds: [], serviceTypeIds: [], when: "ongoing", startDate: "", endDate: "" });
+
+/**
+ * Edit package → Notes for the tech: the package's own notes at this property. Each is for every service (Master)
+ * or only some of them, ongoing or between dates. They pop up for the tech on Arrived, on the work orders they're for.
+ */
+function PackageTechNotes({ e, info, onChanged }: { e: Enrollment; info: ReturnType<typeof useApi<PackageNotes>>; onChanged: () => void }) {
+  const [draft, setDraft] = useState<NoteDraft | null>(null);
+  const act = useAction();
+  const d = info.data;
+  const url = `/packages/enrollments/${e.id}/tech-notes`;
+  const names = (ids: string[]) => ids.map((id) => d?.rounds.find((r) => r.id === id)?.name ?? "a removed service").join(", ");
+  const save = () => act.run(async () => {
+    if (!draft) return;
+    const body = {
+      body: draft.body, scope: draft.scope, roundIds: draft.scope === "round" ? draft.roundIds : [], serviceTypeIds: draft.scope === "service" ? draft.serviceTypeIds : [],
+      startDate: draft.when === "dates" ? draft.startDate || null : null, endDate: draft.when === "dates" ? draft.endDate || null : null,
+    };
+    await api(draft.id ? `${url}/${draft.id}` : url, { method: draft.id ? "PUT" : "POST", body });
+    setDraft(null);
+    info.reload();
+    onChanged();
+  });
+  const remove = (n: PackageNote) => act.run(async () => {
+    await api(`${url}/${n.id}`, { method: "DELETE" });
+    info.reload();
+    onChanged();
+  });
+  const edit = (n: PackageNote) => setDraft({ id: n.id, body: n.body, scope: n.scope, roundIds: n.roundIds, serviceTypeIds: n.serviceTypeIds, when: n.startDate || n.endDate ? "dates" : "ongoing", startDate: n.startDate ?? "", endDate: n.endDate ?? "" });
+  const badDates = draft?.when === "dates" && (!draft.startDate && !draft.endDate || (!!draft.startDate && !!draft.endDate && draft.endDate < draft.startDate));
+  const editingNote = draft?.id ? d?.notes.find((n) => n.id === draft.id) : null;
+  const form = draft && (
+    <div className="stack tech-note-form" data-package-note-form>
+      <label>{draft.id ? "Note for the tech" : "New note for the tech"}<textarea autoFocus maxLength={2000} value={draft.body} onChange={(ev) => setDraft({ ...draft, body: ev.target.value })} placeholder="Water the plugs well after aerating." /></label>
+      <fieldset className="contacts">
+        <legend>For</legend>
+        <label className="check"><input type="radio" name="pkg-note-for" checked={draft.scope === "package"} onChange={() => setDraft({ ...draft, scope: "package" })} /> Every service in the package (Master note)</label>
+        <label className="check"><input type="radio" name="pkg-note-for" checked={draft.scope === "round"} onChange={() => setDraft({ ...draft, scope: "round" })} /> Only these services:</label>
+        <div className="round-chips" aria-label="The services it's for">
+          {(d?.rounds ?? []).map((r) => (
+            <label key={r.id} className={`check chip${draft.roundIds.includes(r.id) ? " on" : ""}`}>
+              <input type="checkbox" checked={draft.roundIds.includes(r.id)}
+                onChange={(ev) => setDraft({ ...draft, scope: "round", roundIds: ev.target.checked ? [...draft.roundIds, r.id] : draft.roundIds.filter((x) => x !== r.id) })} /> {r.name}
+            </label>
+          ))}
+        </div>
+        {editingNote?.scope === "service" && (
+          <label className="check"><input type="radio" name="pkg-note-for" checked={draft.scope === "service"} onChange={() => setDraft({ ...draft, scope: "service" })} /> As it was written: {editingNote.scopeLabel}</label>
+        )}
+      </fieldset>
+      <fieldset className="contacts">
+        <legend>When</legend>
+        <label className="check"><input type="radio" name="pkg-note-when" checked={draft.when === "ongoing"} onChange={() => setDraft({ ...draft, when: "ongoing" })} /> Ongoing</label>
+        <div className="note-dates">
+          <label className="check"><input type="radio" name="pkg-note-when" checked={draft.when === "dates"} onChange={() => setDraft({ ...draft, when: "dates" })} /> From</label>
+          <input type="date" aria-label="From date" value={draft.startDate} onChange={(ev) => setDraft({ ...draft, when: "dates", startDate: ev.target.value })} />
+          <span>to</span>
+          <input type="date" aria-label="To date" value={draft.endDate} min={draft.startDate || undefined} onChange={(ev) => setDraft({ ...draft, when: "dates", endDate: ev.target.value })} />
+        </div>
+        {draft.when === "dates" && <span className="muted" style={{ fontSize: 13 }}>Leave either one blank: from a day on, or until a day.</span>}
+      </fieldset>
+      <div className="row">
+        <button type="button" className="btn primary" disabled={act.busy || !draft.body.trim() || (draft.scope === "round" && !draft.roundIds.length) || badDates} onClick={save}>{draft.id ? "Save note" : "Add note"}</button>
+        <button type="button" className="btn" onClick={() => setDraft(null)}>Cancel</button>
+      </div>
+    </div>
+  );
+  if (!d) return info.error ? <ErrorBox error={info.error} /> : <p className="muted" style={{ margin: 0 }}>Loading…</p>;
+  return (
+    <div className="stack" data-package-notes>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Shown to the tech when they tap Arrived on this package&apos;s work orders, while the dates allow.</p>
+      {!d.notes.length && !draft && <p className="muted" style={{ margin: 0 }}>No notes for the tech on this package yet.</p>}
+      {d.notes.map((n) => draft?.id === n.id ? <Fragment key={n.id}>{form}</Fragment> : (
+        <div key={n.id} className="tech-note pkg-note" data-package-note style={{ opacity: n.inEffect ? 1 : 0.65 }}>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <span>
+              <span className="badge lb">{n.scope === "package" ? "Master · every service" : n.scope === "round" ? names(n.roundIds) : n.scopeLabel}</span>{" "}
+              <span className="muted" style={{ fontSize: 13 }}>{n.dates || "Ongoing"}{n.inEffect ? "" : " · not showing today"}</span>
+            </span>
+            <span className="row" style={{ gap: 10 }}>
+              <button type="button" className="linkbtn" disabled={act.busy} onClick={() => edit(n)}>Edit</button>
+              <button type="button" className="linkbtn" disabled={act.busy} onClick={() => confirm("Remove this note? It comes off every work order it's on.") && remove(n)}>Remove</button>
+            </span>
+          </div>
+          <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{n.body}</p>
+          <div className="muted" style={{ fontSize: 12 }}>
+            {n.seenBy.length ? `Read by ${n.seenBy.map((s) => `${s.name} on ${new Date(s.at).toLocaleDateString([], { month: "numeric", day: "numeric" })} (${visitNumber(s.workOrder)})`).join(", ")}` : "Not read yet"}
+            {n.createdBy ? ` · added by ${n.createdBy} ${fmtDate(n.createdAt.slice(0, 10))}` : ""}
+          </div>
+        </div>
+      ))}
+      {draft && !draft.id && form}
+      {!draft && <div><button type="button" className="btn" onClick={() => setDraft(blankNote())}>Add a note</button></div>}
+      <ErrorBox error={act.error} />
+    </div>
+  );
+}
+
+/** Edit package → Settings: crew, what happens when the season ends, notes for the office, prices and level billing. */
+function PackageSettings({ e, today, onChanged }: { e: Enrollment; today: string; onChanged: (msg?: string) => void }) {
+  const [renewal, setRenewal] = useState<PackageRenewal>(e.renewal);
+  const [crewId, setCrewId] = useState(e.crew?.id ?? "");
+  const [notes, setNotes] = useState(e.notes ?? "");
+  const [pricing, setPricing] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const save = useAction();
+  const running = e.status === "active" || e.status === "paused";
+  const changed = renewal !== e.renewal || crewId !== (e.crew?.id ?? "") || notes !== (e.notes ?? "");
+  const yard = e.yard === "front" || e.yard === "back" ? YARD_LABELS[e.yard] : e.yard === "mixed" ? "Some rounds on part of the yard" : YARD_LABELS.whole;
+  return (
+    <div className="stack" data-package-settings>
+      <form className="stack" onSubmit={(ev) => { ev.preventDefault(); save.run(async () => { await api(`/packages/enrollments/${e.id}`, { method: "PUT", body: { renewal, crewId, notes } }); setSaid("Saved."); onChanged(`${e.packageName}: settings saved.`); }); }}>
+        <div className="formgrid">
+          <label title="Also goes on this package's work orders still on the waiting list">Crew<CrewSelect value={crewId} onChange={setCrewId} /></label>
+          <label>When the season ends<select value={renewal} onChange={(ev) => setRenewal(ev.target.value as PackageRenewal)}>{PACKAGE_RENEWALS.map((r) => <option key={r} value={r}>{PACKAGE_RENEWAL_LABELS[r]}</option>)}</select></label>
+          <label>Yard<input readOnly value={yard} title="Change it with Edit prices, below" /></label>
+        </div>
+        <label>Notes for the office <span className="muted">(optional; the tech doesn&apos;t see these)</span><textarea maxLength={2000} value={notes} onChange={(ev) => setNotes(ev.target.value)} /></label>
+        {said && !changed && <p className="notice" role="status" style={{ margin: 0 }}>{said}</p>}
+        <ErrorBox error={save.error} />
+        <div className="row">
+          <button className="btn primary" disabled={save.busy || !changed}>{save.busy ? "Saving…" : "Save"}</button>
+          {changed && <button type="button" className="btn" onClick={() => { setRenewal(e.renewal); setCrewId(e.crew?.id ?? ""); setNotes(e.notes ?? ""); }}>Undo changes</button>}
+        </div>
+      </form>
+      {running && (
+        <div className="stack" style={{ gap: 6, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <span className="muted" style={{ fontSize: 13 }}>Prices: each service&apos;s regular price and this season&apos;s, with their history, and the yard it&apos;s done on.</span>
+            {!pricing && <button type="button" className="btn" onClick={() => setPricing(true)}>Edit prices…</button>}
+          </div>
+          {pricing && <EditPrices e={e} today={today} onClose={() => setPricing(false)} onDone={(msg) => { setPricing(false); onChanged(msg); }} />}
+        </div>
+      )}
+      {running && (
+        <div style={{ fontSize: 13, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+          {e.levelAgreementId
+            ? <><span className="badge lb">LB</span> Billed by a <Link href={`/level-billing/${e.levelAgreementId}`}>level billing agreement</Link>.</>
+            : e.totalCents > 0 && <Link className="btn" href={`/level-billing/new?propertyPackageId=${e.id}&propertyId=${e.propertyId}`} title="Bill this package the same amount every month instead of round by round">Bill with Level Billing</Link>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -973,24 +1280,6 @@ function CrewSelect({ value, onChange }: { value: string; onChange: (id: string)
       <option value="">No crew yet</option>
       {(crews.data ?? []).filter((c) => c.active || c.id === value).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
     </select>
-  );
-}
-
-function EditEnrollment({ e, onDone }: { e: Enrollment; onDone: (saved: boolean) => void }) {
-  const [renewal, setRenewal] = useState<PackageRenewal>(e.renewal);
-  const [crewId, setCrewId] = useState(e.crew?.id ?? "");
-  const [notes, setNotes] = useState(e.notes ?? "");
-  const save = useAction();
-  return (
-    <form className="stack todo-form" style={{ margin: "8px 0" }} onSubmit={(ev) => { ev.preventDefault(); save.run(async () => { await api(`/packages/enrollments/${e.id}`, { method: "PUT", body: { renewal, crewId, notes } }); onDone(true); }); }}>
-      <div className="formgrid">
-        <label>When the season ends<select value={renewal} onChange={(ev) => setRenewal(ev.target.value as PackageRenewal)}>{PACKAGE_RENEWALS.map((r) => <option key={r} value={r}>{PACKAGE_RENEWAL_LABELS[r]}</option>)}</select></label>
-        <label title="Also goes on this package's work orders still on the waiting list">Crew<CrewSelect value={crewId} onChange={setCrewId} /></label>
-        <label>Notes (optional)<input maxLength={2000} value={notes} onChange={(ev) => setNotes(ev.target.value)} /></label>
-      </div>
-      <ErrorBox error={save.error} />
-      <div className="row"><button className="btn primary" disabled={save.busy}>{save.busy ? "Saving…" : "Save"}</button><button type="button" className="btn" onClick={() => onDone(false)}>Cancel</button></div>
-    </form>
   );
 }
 

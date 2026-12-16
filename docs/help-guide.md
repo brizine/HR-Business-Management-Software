@@ -923,12 +923,17 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       detail can be moved or hidden.
   - **Left column:**
     - **Customer notes:** office-only notes you can save right there.
-    - **Work orders:** tabs for **All** (everything coming up, then everything done), **One time** work orders
-      coming up, **Recurring** ones (with how often and what's next), the **Packages** the customer's properties
-      are on, and **History**. **Add work order** asks what type to add (see **Work orders → Making one**). On the
-      Packages tab each package shows its property and a line such as *7 rounds · 2 done · 4 on the waiting list*
-      (click it for the rounds), with **Edit**, **Pause** and **Cancel** on the row; to add one, **Add work order →
-      Package Work Order**.
+    - **Work orders:** the same box as on a property's page. Tabs for **All** (the packages, then everything coming
+      up, then everything done), **One time** work orders coming up, **Recurring** ones (with how often and what's
+      next), the **Packages** the customer's properties are on (with their work orders coming up below them),
+      **History**, and **Cancelled** (when there's cancelled work to bring back). Every work order is a card:
+      **WO-1001** and what it is, then its package (if it's from one), when, the crew and the price, with its status
+      or how it was billed on the right. A customer with more than one property: each card says which property.
+      **Add work order** asks what type to add (see **Work orders → Making one**).
+      - **A package is a card too:** its season, status, when the season ends, crew, this season's total, and a
+        line such as *6 services: 3 to do · 2 done · skipped here (Grub Control) · 2 notes for the tech* (click it
+        for each service and its work order). **Edit package**, **Pause** (or **Resume**) and **Cancel** are on the
+        card; see *Edit package* under **Packages**. To add one, **Add work order → Package Work Order**.
       - **How each was billed.** On History (and in All), each done work order says how it was billed, and the
         badge opens the invoice: **Invoice 1042 · Paid**, **Invoice 1042 · Prepaid** (a prepayment paid it),
         **Invoice 1042 · $45.00 owed**, **Draft invoice · not sent yet**, **Not invoiced yet**, **Level billing
@@ -1149,9 +1154,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       it had is remembered and shown), so it is off the waiting list, the calendar, Dispatch, route sheets, the
       phone app, the customer's portal and every count, and it can never be invoiced. Nothing can be done to it
       (edit, Arrived, Completed, Skip) until it's brought back. It can still be deleted for good.
-    - **Where to see them:** the **Cancelled** tab of the **Work Orders** box on the customer's page, **Show
-      cancelled** in the **Work Orders** box on a property's page, and **Show → Cancelled** on the Work orders
-      page. A cancelled work order's own page says why it was cancelled, from when, by whom and the day it had.
+    - **Where to see them:** the **Cancelled** tab of the **Work Orders** box on the customer's page and on the
+      property's page, and **Show → Cancelled** on the Work orders page. A cancelled work order's own page says why it was cancelled, from when, by whom and the day it had.
     - **Reactivate** (the green **power button** on an inactive customer or property, then **Reactivate** in the
       box it opens) shows a **Bring back** list when there is anything to offer: the
       cancelled packages, repeating work orders and one-off work orders, each with its notes, its lines and what
@@ -1406,18 +1410,48 @@ billing; admins change prices).
     whose window is already over shows **Missed** and is left out unless you tick **Schedule anyway** (it then goes
     out with no window, due now). Saving makes one **waiting-list work order per round**, eligible from the round's
     start date and due by its end, for the property's bill-to customer.
-  - The property's **Work orders** box then lists the package under **Packages**, with a line such as
-    *7 rounds · 2 done · 1 scheduled · 4 on the waiting list*: click it to see each round and its work order.
-    (A property with no packages shows no Packages line at all. The customer's page lists the packages on all
-    their properties under the **Packages** tab of its **Work orders** box.) **Pause** puts the rounds still on the waiting list **On hold** until you **Resume** (see *Pausing a package* just below);
+  - The property's **Work orders** box (the same box as on the customer's page, with the same tabs) then shows the
+    package as a card, at the top of **All** and on the **Packages** tab, with a line such as *6 services: 3 to do ·
+    2 done · skipped here (Grub Control) · 2 notes for the tech*: click it to see each service and its work order.
+    (The customer's page shows the packages on all their properties the same way.) **Pause** puts the rounds still on the waiting list **On hold** until you **Resume** (see *Pausing a package* just below);
     **Cancel** takes them off too, and keeps them marked Cancelled with their prices and notes, so **Bring back…**
     on the cancelled package can start it again with the rounds still to come (see *Cancelled work orders and
     Bring back* under Customers & Properties). Work orders that already have a date are left alone and a note says how
     many, so you can decide about each. **Cancel always asks why:** a reason from your list (Settings → Lists & Fields →
     Drop-down Lists), a date and a comment (required for some reasons). The reason shows on the
-    cancelled package, and the customer and property stay active. **Edit** changes the renewal choice, crew (also on its waiting work
-    orders, and the ones on hold) and notes. **Edit prices** changes what the property pays for its rounds: for good,
-    from next season, or for this season only (see *Changing a property's package prices* below).
+    cancelled package, and the customer and property stay active. **Edit package** opens a box with three tabs:
+    **Services**, **Notes for the tech** and **Settings** (see *Edit package* just below).
+  - **Edit package.** On the package's card (a property's page, or the customer's page).
+    - **Services:** a tick box for each of the package's services at this property, with its dates, where it
+      stands (its WO number: on the waiting list, scheduled, done…) and its price; the season's total at the bottom
+      follows the tick boxes. **Untick a service to skip it at this property**, then **Save**:
+      - Its work order comes off the waiting list and is kept as **Cancelled**, with its notes and prices. **Tick
+        it again** (and Save) and the same work order goes back on the waiting list (on hold, while the package is
+        paused). It isn't offered under Bring back: ticking it is how it comes back.
+      - **Skipping is for:** **This season and renewals (until ticked again)**: renewals leave it off too. Or
+        **This season only**: it's back when the package renews. A skipped service says which, with a link to
+        switch it (**Back at renewal (this season only)** / **Keep it off at renewals too**).
+      - **One that's on the schedule** asks first: **Take it off** (it comes off the day and is kept as Cancelled),
+        or **Leave it on, and skip it from next season** (this one is done as planned; the renewal leaves it out;
+        **Keep it next season too** undoes that).
+      - **Done, started and invoiced** services can't be skipped (their box is greyed). Skipping every service
+        isn't allowed: pause or cancel the package instead.
+      - Ticking one whose months have already gone by turns it back on without a work order (add one by hand if
+        it's still wanted). A package billed by **level billing** says so: its monthly amount isn't changed by
+        this, so change the agreement if it should be.
+      - A paused package's services can be ticked and unticked too; a next season's package (accepted ahead)
+        just changes what starts when it's renewed.
+    - **Notes for the tech:** the package's own notes at this property, each with what it's for, its dates (or
+      **Ongoing**), who has read it (and on which work order) and who added it, with **Edit** and **Remove**.
+      **Add a note**: the words, **For** **Every service in the package (Master note)** or **Only these
+      services** (tick them), and **When**: **Ongoing**, or **From** a day **to** a day (either can be left blank).
+      A note pops up when the tech taps Arrived on the work orders it's for, while its dates allow, and goes
+      along with the package when it renews. (Notes for one work order only are added on that work order.)
+    - **Settings:** the crew (also on its waiting work orders, and the ones on hold), **When the season ends**,
+      the yard, and notes for the office, with **Save**. **Edit prices…** changes what the property pays for its
+      services: for good, from next season, or for this season only, and the yard (see *Changing a property's
+      package prices* below). **Bill with Level Billing** (or the agreement it's on) is here too.
+    - **Close** with the **×**, **Esc**, or a click outside the box.
   - **Pausing a package.** **Pause** keeps every round that's still on the waiting list as the work order it is,
     with its notes, its prices (a price you changed by hand included), its photos and its WO number. Each is
     marked **On hold** and leaves the waiting list, the dispatch boards and the crew's phones, and it can't be
@@ -1455,8 +1489,8 @@ billing; admins change prices).
       done stays as it was. You can change the yard without changing the prices: leave the boxes as they were.
     - Front yard only needs the property's **Front Lawn ft** (and back yard only its **Back Lawn ft**): measure the
       property or fill it in first, or Crewdesk says so.
-  - **Changing a property's package prices.** **Edit prices** on the package's row (on the property's page, or the
-    customer's **Packages** tab; managers in Customers & billing) lists every round the property gets with a price
+  - **Changing a property's package prices.** **Edit package → Settings → Edit prices…** on the package's card (on
+    the property's page, or the customer's page; managers in Customers & billing) lists every round the property gets with a price
     box. First choose how long the change lasts:
     - **Permanent:** the regular price from now on. This season's rounds still to come take it on their work
       orders, and every renewal starts from it. Use it for a price increase that starts now.
@@ -1551,7 +1585,7 @@ billing; admins change prices).
     yet, not invoiced) to match each round's new dates, minimum days, name, service, crew notes and hours, with no
     separate step; the save says how many changed. Work orders already scheduled, done or invoiced are left alone,
     and so is anything changed by hand on a work order (its title, notes or hours, or a reworded line). Prices
-    already on properties stay as they are (**Edit prices** on a property's package changes those). A new service brings its own forms. Changing the service's products or
+    already on properties stay as they are (**Edit package → Settings → Edit prices…** on a property's package changes those). A new service brings its own forms. Changing the service's products or
     invoice description in the price list needs no save here: work orders use the service's current ones. A package with properties on
     it can't be deleted: make it **inactive** (it can't be added to more properties; the ones on it keep running).
   - **Renewing a package:** the same package carries on from year to year. **30 days before its renewal date**, the
@@ -3807,7 +3841,9 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   they're there. They tap **Got it**, and the box shows who read it and when.
   - **Applies to:** **This work order only**; or, on a work order from a package, **Master** (every work order from
     that package on this property, now and later) or **By service** (the package's work orders for the services
-    you tick, such as only the shrub rounds).
+    you tick, such as only the shrub rounds). Notes for some of the package's services (rounds) are added in
+    **Edit package → Notes for the tech** on the property; they show here with the services they're for, and
+    changing one here keeps those services.
   - **Starts / Ends** (optional) make a note temporary: it shows only on those days ("gate code changed this
     week"). Leave both blank to keep it. A note outside its dates stays in the box, greyed, for the office.
   - **Change** or **Delete** a note from any work order it shows on; a Master or By service note changes or goes

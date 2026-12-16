@@ -1,15 +1,11 @@
 "use client";
-import { BringBackPicker, useBringBack } from "@/components/bring-back";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { formatMoney, formatPhone, isInactive, upcomingBilling, visitNumber, type PrepaymentForRow } from "@crewdesk/shared";
-import { api, fmtDate, today as localToday } from "@/lib/api";
+import { formatMoney, formatPhone, isInactive } from "@crewdesk/shared";
+import { api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
 import { customerBody, customerFormValue } from "@/components/customers";
-import { BillingBadge, visitWhen, type Visit } from "@/components/visits";
-import { PackageRows, usePackagesOn } from "@/components/packages";
-import { CustomerSeriesList, type SeriesInfo } from "@/components/visit-series";
 import { CustomerBillingRules, describeCustomerRules } from "@/components/billing-rules";
 import { AddPaymentButton } from "@/components/add-payment";
 import { StatementModal } from "@/components/statement";
@@ -17,7 +13,7 @@ import { CreditsSection } from "@/components/credits";
 import { PaymentsList } from "@/components/payments-box";
 import { Icon } from "@/components/icons";
 import { EmailDialog } from "@/components/email-replies";
-import { BoxTools, useBoxTab } from "@/components/box-tools";
+import { BoxTools } from "@/components/box-tools";
 
 /**
  * Boxes on a customer's page, laid out like Homeworks': the account summary with a revenue
@@ -268,102 +264,7 @@ export function Timeline({ customerId, version, kinds, title = "Timeline", filte
   );
 }
 
-const WO_TABS = ["all", "upcoming", "repeating", "packages", "history", "cancelled"] as const;
-type WoTab = (typeof WO_TABS)[number];
-
-/**
- * The customer's work orders (Homeworks calls this box Jobs): all of them, one-time ones coming up, recurring series,
- * the packages their properties are on, and history (each done one with how it was billed: its invoice and what's owed
- * on it, or not invoiced yet). Ones coming up say when a prepayment or level billing covers them. Add work order asks
- * which type to add. The tab it was last on is remembered for each person.
- */
-export function WorkOrdersBox({ customerId, inactive, onBroughtBack }: { customerId: string; /** Made inactive: what was cancelled is shown, and comes back once they're reactivated. */ inactive?: boolean; onBroughtBack?: (message: string) => void }) {
-  const [tab, setTab] = useBoxTab<WoTab>("customer-work-orders", "upcoming", WO_TABS);
-  // What was cancelled with them (or with a property or a package of theirs) and can be brought back.
-  const kept = useBringBack({ customerId });
-  const cancelled = kept.data?.items.length ?? 0;
-  const packages = usePackagesOn({ customerId });
-  // Their recurring series (running, paused or ending), each with what's next.
-  const seriesList = useApi<{ series: SeriesInfo[] }>(`/visits/series?customerId=${customerId}`);
-  const recurring = seriesList.data?.series ?? [];
-  const open = useApi<{ items: Visit[] }>(`/visits?customerId=${customerId}&status=active`);
-  // Done and skipped, newest first; Show more reads further back.
-  const [historyLimit, setHistoryLimit] = useState(40);
-  const past = useApi<{ items: Visit[]; more: boolean }>(`/visits?customerId=${customerId}&status=done&order=recent&limit=${historyLimit}`);
-  // Their prepayments with money left: work orders coming up that one will pay for say so.
-  const prepaid = useApi<{ prepayments: PrepaymentForRow[] }>(`/prepayments?customerId=${customerId}`).data?.prepayments ?? [];
-  const coming = open.data?.items ?? [];
-  const upcoming = coming.filter((v) => !v.seriesId);
-  const history = past.data?.items ?? [];
-  const more = !!past.data?.more;
-  const row = (v: Visit) => {
-    const done = v.status === "completed" || v.status === "skipped";
-    const badge = done ? null : upcomingBilling(v, prepaid);
-    return (
-      <tr key={v.id}>
-        <td className="nowrap">{v.date ? fmtDate(v.date) : "Waitlist"}</td>
-        <td><Link href={`/visits/${v.id}`}>{visitNumber(v.number)}</Link> {v.title}</td>
-        <td className="muted">{done ? <BillingBadge v={v} /> : <>{visitWhen(v)}{badge && <> <span className={`badge ${badge.tone}`} data-upcoming-billing>{badge.text}</span></>}</>}</td>
-        <td className="num">{v.totalCents != null ? formatMoney(v.totalCents) : "—"}</td>
-      </tr>
-    );
-  };
-  const showMore = more && (
-    <tr><td colSpan={4}><button type="button" className="linkbtn" onClick={() => setHistoryLimit(historyLimit + 40)}>{past.loading ? "Loading…" : "Show older work orders"}</button></td></tr>
-  );
-  const tabs = [
-    ["all", "All", coming.length + history.length, more],
-    ["upcoming", "One time", upcoming.length, false], ["repeating", "Recurring", recurring.length, false],
-    // Only for those who can see packages (Customers & billing managers).
-    ...(packages.manager ? [["packages", "Packages", packages.current.length, false] as const] : []),
-    ["history", "History", history.length, more],
-    ...(cancelled ? [["cancelled", "Cancelled", cancelled, false] as const] : []),
-  ] as const;
-  const shown: WoTab = tabs.some(([k]) => k === tab) ? tab : "upcoming";
-  return (
-    <div className="card" data-lheight-default="medium">
-      <div className="row box-head">
-        <h2 className="cp-h">Work Orders</h2>
-        <Link className="btn" href={`/visits/new?customerId=${customerId}`} title="Asks what type to add: Waiting List, Package, One Time or Recurring">Add work order</Link>
-        <BoxTools name="Work Orders" />
-      </div>
-      <div className="cl-stats" role="tablist" aria-label="Work orders" style={{ marginTop: 8 }}>
-        {tabs.map(([k, l, n, plus]) => (
-          <button key={k} type="button" role="tab" aria-selected={shown === k} className={shown === k ? "on" : ""} onClick={() => setTab(k)}>{l} <b>{n}{plus ? "+" : ""}</b></button>
-        ))}
-      </div>
-      {shown === "cancelled" ? (
-        <div style={{ marginTop: 10 }}>
-          <BringBackPicker bare scope={{ customerId }} readOnly={inactive}
-            note={inactive
-              ? "Kept from when they were made inactive, with the prices and notes. To bring any of it back, reactivate them (the power button at the top → Reactivate): the same list is offered there."
-              : "Cancelled work, kept with its prices and notes. Tick what should come back: packages restart with the rounds still to come, work orders go back on the waiting list."}
-            onDone={(m) => { if (m) onBroughtBack?.(m); }} />
-        </div>
-      ) : shown === "packages" ? (
-        packages.current.length + packages.past.length > 0 || !packages.loaded ? (
-          // Pausing or cancelling a package takes work orders off the waiting list: the other tabs follow.
-          <PackageRows on={packages} showProperty onChanged={() => { open.reload(); past.reload(); seriesList.reload(); }} />
-        ) : <Empty>No packages. To put one on a property, click Add work order, then Package Work Order.</Empty>
-      ) : (
-        <div className="tablewrap">
-          {shown === "all" && (coming.length + history.length ? (
-            <table><tbody>
-              {coming.length > 0 && <tr className="wo-group"><th colSpan={4}>Coming up ({coming.length})</th></tr>}
-              {coming.map(row)}
-              {history.length > 0 && <tr className="wo-group"><th colSpan={4}>Done</th></tr>}
-              {history.map(row)}
-              {showMore}
-            </tbody></table>
-          ) : <Empty>No work orders yet.</Empty>)}
-          {shown === "upcoming" && (upcoming.length ? <table><tbody>{upcoming.map(row)}</tbody></table> : <Empty>No one time work orders coming up.</Empty>)}
-          {shown === "repeating" && (recurring.length ? <CustomerSeriesList series={recurring} /> : <Empty>No recurring work orders.</Empty>)}
-          {shown === "history" && (history.length ? <table><tbody>{history.map(row)}{showMore}</tbody></table> : <Empty>Nothing done yet.</Empty>)}
-        </div>
-      )}
-    </div>
-  );
-}
+export { WorkOrdersBox } from "@/components/work-orders-box";
 
 /**
  * Payments & Credits (one box): every payment and prepayment of theirs, newest first, each refunded, voided or taken

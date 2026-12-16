@@ -1,5 +1,4 @@
 "use client";
-import { BringBackPicker, useBringBack } from "@/components/bring-back";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -9,7 +8,6 @@ import {
   workOrderBilling,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { VisitFormsPicker, type WorkOrderForm } from "./visit-forms";
 import { LineAreaPicker, TreatedAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, type AreaDraft } from "./line-area";
@@ -18,11 +16,9 @@ import { Icon } from "./icons";
 import { ServiceOptions, useBillingSettings } from "./invoices";
 import { CustomFieldInputs } from "./custom-fields";
 import { ChemicalsStep, loadChemicalOptions, type ChemicalOptions } from "@/components/chemicals-step";
-import { PropertyPackageRows } from "./packages";
 import { RepeatRuleFields, draftToRule, followStart, ruleDraft, rulePreview, type RuleDraft } from "./repeat-rule";
 import { ErrorBox } from "./ui";
 import { TechNotesPopup, type CrewTechNote } from "./tech-notes";
-import { BoxTools } from "@/components/box-tools";
 import { currentProperties } from "@/lib/properties";
 import { TimeField } from "@/components/time-field";
 
@@ -507,63 +503,6 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
       </div>
     </form>
-  );
-}
-
-/**
- * Customer and property pages: their work orders coming up and done lately, with Add work order (which asks
- * the type: waiting list, package, one time or recurring). A property's packages are listed here too.
- */
-export function LinkedVisits({ customerId, propertyId, onBroughtBack }: { customerId?: string; propertyId?: string; onBroughtBack?: (message: string) => void }) {
-  const { can } = useAuth();
-  // What was cancelled here (whoever it was for) and can be brought back.
-  const kept = useBringBack(propertyId ? { propertyId } : customerId ? { customerId } : null);
-  const [showKept, setShowKept] = useState(false);
-  const cancelled = kept.data?.items.length ?? 0;
-  const q = customerId ? `customerId=${customerId}` : `propertyId=${propertyId}`;
-  const coming = useApi<{ today: string; items: Visit[] }>(`/visits?${q}&status=active`);
-  const recent = useApi<{ items: Visit[] }>(`/visits?${q}&order=recent&limit=6`);
-  if (!can("manager", "customers")) return null;
-  const done = (recent.data?.items ?? []).filter((v) => v.status === "completed" || v.status === "skipped").slice(0, 5);
-  const upcoming = coming.data?.items ?? [];
-  const row = (v: Visit) => (
-    <li key={v.id} className="visit-row" style={{ borderLeftColor: v.color }}>
-      <div style={{ minWidth: 0 }}>
-        <Link href={`/visits/${v.id}`}><strong>{visitNumber(v.number)}</strong> {v.title}</Link>
-        <div className="muted" style={{ fontSize: 13 }}>{[visitWhen(v), crewNames(v) || "No crew", v.totalCents != null ? formatMoney(v.totalCents) : null].filter(Boolean).join(" · ")}</div>
-      </div>
-      {v.status === "completed" && v.invoiced !== undefined ? <BillingBadge v={v} /> : <VisitStatus v={v} />}
-    </li>
-  );
-  return (
-    <div className="card" data-lheight-default="medium">
-      <div className="row box-head">
-        <h2 style={{ margin: 0 }}>Work Orders</h2>{upcoming.length ? <span className="box-count"> · {upcoming.length} open</span> : null}
-        <Link className="btn" href={`/visits/new?${customerId ? `customerId=${customerId}` : ""}${propertyId ? `&propertyId=${propertyId}` : ""}`} title="Asks what type to add: Waiting List, Package, One Time or Recurring"><Icon name="plus" size={14} /> Add work order</Link>
-        <BoxTools name="Work Orders" />
-      </div>
-      {propertyId && <PropertyPackageRows propertyId={propertyId} onChanged={() => { coming.reload(); recent.reload(); }} />}
-      {upcoming.length || done.length ? (
-        <ul className="visit-list">
-          {upcoming.slice(0, 8).map(row)}
-          {upcoming.length > 8 && <li className="muted">and {upcoming.length - 8} more…</li>}
-          {done.length > 0 && <li className="menu-heading" style={{ paddingLeft: 0 }}>Done lately</li>}
-          {done.map(row)}
-        </ul>
-      ) : coming.data ? <p className="muted" style={{ margin: "8px 0 0" }}>No work orders yet.</p> : null}
-      {cancelled > 0 && (
-        <div style={{ marginTop: 10 }}>
-          <button type="button" className="btn" aria-expanded={showKept} onClick={() => setShowKept(!showKept)}>{showKept ? "Hide" : "Show"} cancelled ({cancelled})</button>
-          {showKept && (
-            <div style={{ marginTop: 10 }}>
-              <BringBackPicker bare scope={propertyId ? { propertyId } : { customerId: customerId! }}
-                note="Cancelled work, kept with its prices and notes. Tick what should come back: packages restart with the rounds still to come, work orders go back on the waiting list. An inactive property is made active again."
-                onDone={(m) => { kept.reload(); coming.reload(); recent.reload(); if (m) onBroughtBack?.(m); }} />
-            </div>
-          )}
-        </div>
-      )}
-    </div>
   );
 }
 

@@ -3298,6 +3298,11 @@ export const propertyPackageRounds = pgTable(
     propertyPackageId: uuid("property_package_id").notNull().references(() => propertyPackages.id, { onDelete: "cascade" }),
     roundId: uuid("round_id").notNull().references(() => packageLines.id, { onDelete: "cascade" }),
     included: boolean("included").notNull().default(true),
+    /**
+     * Whether the renewal gets it, when that differs from this season (null: the same as `included`). True: skipped this
+     * season only (Edit package), so next season's has it again. False: done this season, skipped from next season on.
+     */
+    renewsIncluded: boolean("renews_included"),
     quantity: doublePrecision("quantity").notNull().default(1),
     /** The regular price: what the round costs here, and what it renews at. */
     unitPriceCents: integer("unit_price_cents"),
@@ -4593,11 +4598,13 @@ export const techNotes = pgTable(
     id: id(),
     companyId: companyId(),
     propertyId: uuid("property_id").references(() => properties.id, { onDelete: "cascade" }),
-    /** "visit": that work order. "package": every work order from the property's package. "service": those for `serviceTypeIds`. */
+    /** "visit": that work order. "package": every work order from the property's package. "service": those for `serviceTypeIds`. "round": those for `packageRoundIds`. */
     scope: text("scope").notNull(),
     visitId: uuid("visit_id").references(() => visits.id, { onDelete: "cascade" }),
     propertyPackageId: uuid("property_package_id").references(() => propertyPackages.id, { onDelete: "cascade" }),
     serviceTypeIds: uuid("service_type_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
+    /** "round": the package's rounds it's for (Edit package → Notes for the tech: "Only these services"). */
+    packageRoundIds: uuid("package_round_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
     body: text("body").notNull(),
     /** Shown only from and through these days (either may be blank). */
     startDate: date("start_date"),
