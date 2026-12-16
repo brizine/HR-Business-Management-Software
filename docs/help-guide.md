@@ -2823,12 +2823,23 @@ three are **off until you turn them on**; until then replies go to your office a
          card within a minute (admins only), with the code and Gmail's link. Type the code into Gmail (or open
          the link), then pick **Forward a copy of incoming mail** and **keep Gmail's copy in the Inbox**. Press
          **Done, clear this** on the card afterwards.
+       - **Zoho Mail:** first press **Watch for a confirmation** on the settings card (see below). Then in
+         mailadmin.zoho.com → **Users** → the person → **Mailbox settings** → **Email forwarding**, add the address
+         and leave **Delete Zoho Mail's copy** off. Zoho emails a **verification code** to the address; it shows up
+         on the settings card within a minute. Type it where Zoho asks. Each mailbox that forwards (say the office
+         address and the owner's) gets its own code, and the card shows them all.
        - **Outlook or Microsoft 365:** Settings → Mail → **Forwarding** → **Enable forwarding**, with **Keep a
          copy of forwarded messages** ticked. Microsoft 365 refuses forwarding to outside addresses unless your
          Microsoft 365 admin allows it, and it's the **customer** who gets the email bounced back: have it
          allowed before you turn forwarding on. Use Forwarding, not an inbox rule that "forwards" (that kind
          rewrites the email as coming from you; Crewdesk still files it by the sender named inside, but
          Forwarding is cleaner).
+       - **Watch for a confirmation** (admins): a provider other than Gmail is known only by what its confirmation
+         email says, so Crewdesk shows one only before anything has been forwarded, or while it's watching for one.
+         Press it before you set up forwarding with such a provider, or when you **move the office mailbox to a new
+         provider** (forwarding already worked from the old one). For the next 2 hours a confirmation that reaches
+         the address shows up on the card, which looks again every 15 seconds. **Stop watching** ends it sooner.
+         The newest five are kept until **Done, clear these**. A customer's email is never taken for one.
     4. **Try it:** send an email to the office address from an address that's on a customer's file. The card
        shows when the last forwarded email arrived and how many were taken in and left out this week.
 - **Answers sent from your mail app:** an answer written in Crewdesk (**Reply**, **New email**) is kept as it's

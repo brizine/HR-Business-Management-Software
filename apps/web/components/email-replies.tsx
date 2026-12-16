@@ -55,20 +55,25 @@ type NewEmail = {
   addresses: { email: string; name: string | null; what: string; onFile: boolean }[];
   signature: string; comesBack: boolean; copied: boolean; /** When they left the mailings, if they did. */ unsubscribedAt: string | null;
 };
+type OfficeNote = { at: string; from: string; subject: string; text: string };
 type Settings = {
   on: boolean; domain: string | null; forward: boolean; lastAt: string | null; officeEmail: string | null; /** Only admins are shown it. */ hookAddress: string | null; emailReady: boolean; unmatched: number;
   /** Emails written to the office address, forwarded in by its mailbox. */
   office: boolean; officeUnknown: "leave" | "hold"; officeLastAt: string | null; officeWeek: { taken: number; sent: number; leftOut: number; sentLeftOut: number };
   /** The address the mailbox forwards to (its middle part is a secret), and the mailbox provider asking to confirm the forwarding. Only admins are shown them. */
   officeAddress: string | null;
-  officeNote: { at: string; from: string; subject: string; text: string } | null;
+  officeNote: OfficeNote | null;
+  /** Every confirmation waiting, newest first (each mailbox that forwards here sends its own). */
+  officeNotes?: OfficeNote[];
+  /** While Crewdesk is watching for a confirmation (an admin asked, moving the mailbox): until when. */
+  officeWatchUntil?: string | null;
   /** Answers the office writes in its own mail app: a copy of each comes in by Bcc. */
   sent: boolean; sentLastAt: string | null;
   /** The address the copies go to (its middle part is a secret), and when it was last put where a customer could see it. Only admins are shown them. */
   sentAddress: string | null;
   sentShown: { at: string; to: string } | null;
 };
-type SaveSettings = Partial<Pick<Settings, "on" | "domain" | "forward" | "office" | "officeUnknown" | "sent">> & { clearOfficeNote?: boolean; newSentAddress?: boolean; clearSentShown?: boolean };
+type SaveSettings = Partial<Pick<Settings, "on" | "domain" | "forward" | "office" | "officeUnknown" | "sent">> & { clearOfficeNote?: boolean; watchOffice?: boolean; newSentAddress?: boolean; clearSentShown?: boolean };
 type LeftOut = { id: string; at: string; from: string; name: string | null; /** For one the office sent: who it went to. */ to: string | null; subject: string; why: string };
 const WHY_LEFT: Record<string, string> = {
   unknown: "No customer has this address", list: "A mailing or an automatic message", spam: "Marked as spam",
@@ -911,6 +916,14 @@ export function EmailRepliesCard() {
     setDomain(null);
     setNote(said ?? null);
   });
+  // While watching for a mailbox's confirmation, look again every 15 seconds so its code shows up without a reload.
+  const watching = !!d?.officeWatchUntil && admin;
+  const reloadSettings = s.reload;
+  useEffect(() => {
+    if (!watching) return;
+    const t = setInterval(() => { if (!document.hidden) void reloadSettings(); }, 15_000);
+    return () => clearInterval(t);
+  }, [watching, reloadSettings]);
   return (
     <div className="card stack" id="email-replies">
       <div>
@@ -987,6 +1000,11 @@ export function EmailRepliesCard() {
 }
 
 /** A mailbox provider's message with its web addresses made into links (it's plain text: nothing in it runs). */
+/** The code in a mailbox's confirmation, when it names one: "Confirmation code: 4815…", "verification code is AB12C9", or Gmail's "(#4815…)" subject. */
+function forwardingCode(n: { subject: string; text: string }): string | null {
+  return n.text.match(/(?:confirmation|verification)\s+code(?:\s+is)?\s*:?\s*(?=[A-Za-z]*\d)([A-Za-z0-9]{4,12})\b/i)?.[1] ?? n.subject.match(/#(\d{5,12})/)?.[1] ?? null;
+}
+
 function Linked({ text }: { text: string }) {
   return <>{text.split(/(https:\/\/[^\s<>"]+)/g).map((part, i) => (/^https:\/\//.test(part) ? <a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part))}</>;
 }
@@ -1000,9 +1018,9 @@ function OfficeMail({ d, admin, busy, save }: {
 }) {
   const [copied, setCopied] = useState(false);
   const office = d.officeEmail ?? "your office address";
-  const code = d.officeNote?.text.match(/confirmation code:?\s*(\d{5,12})/i)?.[1] ?? d.officeNote?.subject.match(/#(\d{5,12})/)?.[1];
-  const gmail = /(^|<)forwarding-noreply@google\.com>?$/i.test(d.officeNote?.from ?? "");
+  const notes = d.officeNotes ?? (d.officeNote ? [d.officeNote] : []);
   const week = d.officeWeek;
+  const watchTime = d.officeWatchUntil ? new Date(d.officeWatchUntil).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : null;
   return (
     <div className="stack em-office" id="office-email">
       <div>
@@ -1020,14 +1038,22 @@ function OfficeMail({ d, admin, busy, save }: {
             : "Emails written to the office address stay in the office inbox only."}
         </span>
       </div>
-      {admin && d.officeNote && (
+      {admin && notes.length > 0 && (
         <div className="notice em-note" role="status">
-          <strong>{gmail ? "Gmail is asking you to confirm the forwarding." : "This looks like your mailbox asking you to confirm the forwarding."}</strong>
-          {!gmail && <div>Check that it&apos;s from your mail provider before you open a link in it.</div>}
-          {code && <div>Confirmation code: <strong className="em-code">{code}</strong> <span className="muted">(type it where the mailbox&apos;s settings ask, or open the link below)</span></div>}
-          <div className="muted" style={{ fontSize: 13 }}>{d.officeNote.subject} · from {d.officeNote.from} · {when(d.officeNote.at)}</div>
-          <div className="em-note-text"><Linked text={d.officeNote.text} /></div>
-          <div><button type="button" className="btn" disabled={busy} onClick={() => save({ clearOfficeNote: true })}>Done, clear this</button></div>
+          {notes.map((n, i) => {
+            const gmail = /(^|<)forwarding-noreply@google\.com>?$/i.test(n.from);
+            const code = forwardingCode(n);
+            return (
+              <div key={`${n.at}-${i}`} className="stack" style={{ gap: 4, ...(i ? { borderTop: "1px solid var(--border)", paddingTop: 10, marginTop: 6 } : {}) }}>
+                <strong>{gmail ? "Gmail is asking you to confirm the forwarding." : "This looks like your mailbox asking you to confirm the forwarding."}</strong>
+                {!gmail && <div>Check that it&apos;s from your mail provider before you open a link in it.</div>}
+                {code && <div>Confirmation code: <strong className="em-code">{code}</strong> <span className="muted">(type it where the mailbox&apos;s settings ask, or open the link below)</span></div>}
+                <div className="muted" style={{ fontSize: 13 }}>{n.subject} · from {n.from} · {when(n.at)}</div>
+                <div className="em-note-text"><Linked text={n.text} /></div>
+              </div>
+            );
+          })}
+          <div><button type="button" className="btn" disabled={busy} onClick={() => save({ clearOfficeNote: true })}>{notes.length > 1 ? "Done, clear these" : "Done, clear this"}</button></div>
         </div>
       )}
       {admin && (
@@ -1042,13 +1068,25 @@ function OfficeMail({ d, admin, busy, save }: {
               </div>
             </li>
             <li>
-              <strong>Forward the office mailbox.</strong> In the settings of the {office} mailbox, add automatic forwarding to this address, and choose to keep a copy in the mailbox.
+              <strong>Forward the office mailbox.</strong> In the settings of {d.officeEmail ? <>the {d.officeEmail} mailbox</> : "your office mailbox"}, add automatic forwarding to this address, and choose to keep a copy in the mailbox.
               Keep the address to yourselves: Crewdesk trusts what arrives at it as having come through your mailbox.
               <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: "wrap" }}>
                 <input aria-label="Address to forward the office mailbox to" readOnly value={d.officeAddress ?? ""} placeholder="Save the reply domain first" onFocus={(e) => e.currentTarget.select()} style={{ flex: "1 1 260px", maxWidth: 380, fontFamily: "ui-monospace, monospace", fontSize: 13 }} />
                 <button type="button" className="btn" disabled={!d.officeAddress} onClick={() => { navigator.clipboard?.writeText(d.officeAddress ?? "").then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }, () => {}); }}>{copied ? "Copied" : "Copy"}</button>
               </div>
+              <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap", alignItems: "center" }}>
+                {watchTime
+                  ? <>
+                      <span className="badge ok">Watching for a confirmation until {watchTime}</span>
+                      <button type="button" className="btn" disabled={busy} onClick={() => save({ watchOffice: false }, "Stopped watching.")}>Stop watching</button>
+                    </>
+                  : <button type="button" className="btn" disabled={busy || !d.officeAddress} onClick={() => save({ watchOffice: true }, "Watching for 2 hours. Now add the forwarding in the mailbox's settings.")}>Watch for a confirmation</button>}
+                <span className="muted" style={{ fontSize: 13, flex: "1 1 260px" }}>
+                  Press this first when you set up forwarding with a provider other than Gmail, or move the office mailbox to a new one. Most providers email a code to this address before they forward anything: for the next 2 hours it shows up on this card.
+                </span>
+              </div>
               <ul className="em-how muted">
+                <li><strong>Zoho Mail:</strong> press Watch for a confirmation above, then in mailadmin.zoho.com → Users → the person → Mailbox settings → Email forwarding, add this address and leave &quot;Delete Zoho Mail&apos;s copy&quot; off. Zoho emails a verification code to this address: it shows up on this card. Do it for each mailbox that should forward (the code for each comes separately).</li>
                 <li><strong>Gmail or Google Workspace:</strong> Settings → See all settings → Forwarding and POP/IMAP → Add a forwarding address. Gmail emails a confirmation code to that address: it shows up on this card within a minute. Then choose &quot;Forward a copy of incoming mail&quot; and &quot;keep Gmail&apos;s copy in the Inbox&quot;.</li>
                 <li><strong>Outlook or Microsoft 365:</strong> Settings → Mail → Forwarding → Enable forwarding, with &quot;Keep a copy of forwarded messages&quot; ticked. Microsoft 365 turns forwarding to outside addresses away unless your Microsoft 365 admin allows it, and the customer gets their email bounced back: have it allowed first.</li>
               </ul>

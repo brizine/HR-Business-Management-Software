@@ -1123,6 +1123,72 @@ describe("Emails written to the office address", () => {
     expect((await call("GET", "/email-replies/settings", "owner")).body.officeNote).toBeNull();
   });
 
+  it("watches for a new mailbox's confirmations when an admin asks, and keeps each one until cleared", async () => {
+    await call("PUT", "/email-replies/settings", "owner", { office: true, clearOfficeNote: true });
+    // Forwarding has worked here already, so without watching, a Zoho-style confirmation is just an email.
+    expect((await call("GET", "/email-replies/settings", "owner")).body.officeLastAt).toBeTruthy();
+    const zoho = (who: string, code: string) => ({ From: "noreply@zohomail.test", FromName: "Zoho Mail", Subject: "Verification code",
+      TextBody: `${who} has asked to forward its email to ${OFFICE}.\nYour verification code is ${code}\nIt expires in 24 hours.` });
+    await forwarded(zoho("brian@frontdesk.test", "ZX4471"));
+    expect((await call("GET", "/email-replies/settings", "owner")).body.officeNotes).toEqual([]);
+
+    // Only an admin can start watching; it runs for two hours and shows on the settings.
+    expect((await call("PUT", "/email-replies/settings", "office", { watchOffice: true })).status).toBe(403);
+    const on = (await call("PUT", "/email-replies/settings", "owner", { watchOffice: true })).body;
+    expect(Date.parse(on.officeWatchUntil) - Date.now()).toBeGreaterThan(110 * 60_000);
+    expect(Date.parse(on.officeWatchUntil) - Date.now()).toBeLessThanOrEqual(120 * 60_000);
+
+    // Two mailboxes forwarding here send one each, within the same minute: both are kept, newest first.
+    const before = await count();
+    await forwarded(zoho("brian@frontdesk.test", "ZX4471"));
+    await forwarded(zoho("info@frontdesk.test", "Q7W2E9"));
+    expect(await count()).toBe(before);
+    const s = (await call("GET", "/email-replies/settings", "owner")).body;
+    expect(s.officeNotes.map((n: { text: string }) => n.text.match(/code is (\w+)/)?.[1])).toEqual(["Q7W2E9", "ZX4471"]);
+    expect(s.officeNote.text).toContain("Q7W2E9");
+    expect(s.officeNotes[0].from).toBe("Zoho Mail <noreply@zohomail.test>");
+    // The codes switch forwarding on, so only admins see them.
+    const staff = (await call("GET", "/email-replies/settings", "office")).body;
+    expect(staff).toMatchObject({ officeNote: null, officeNotes: [] });
+
+    // Watching doesn't turn a customer's email, or an ordinary one, into a confirmation.
+    const asks = `office-watch-cust-${suffix}`;
+    await forwarded({ MessageID: asks, From: email("bob"), Subject: "Can you forward my code to the tech?", TextBody: "Confirm the gate code is 4411." });
+    expect(await rowFor(asks)).toMatchObject({ customer_id: ID.bob });
+    await forwarded({ From: email("vendor2"), Subject: "Your order shipped", TextBody: "Tracking 1Z999." });
+    expect((await call("GET", "/email-replies/settings", "owner")).body.officeNotes).toHaveLength(2);
+
+    // Only the newest five are kept.
+    for (const c of ["A11111", "B22222", "C33333", "D44444"]) await forwarded(zoho("more@frontdesk.test", c));
+    const five = (await call("GET", "/email-replies/settings", "owner")).body.officeNotes;
+    expect(five).toHaveLength(5);
+    expect(five[0].text).toContain("D44444");
+    expect(five[4].text).toContain("Q7W2E9");
+    expect(five.some((n: { text: string }) => n.text.includes("ZX4471"))).toBe(false);
+
+    // Done, clear these: all of them go. Stop watching: the next one is just an email again.
+    const cleared = (await call("PUT", "/email-replies/settings", "owner", { clearOfficeNote: true })).body;
+    expect(cleared).toMatchObject({ officeNote: null, officeNotes: [] });
+    expect(cleared.officeWatchUntil).toBeTruthy();
+    expect((await call("PUT", "/email-replies/settings", "owner", { watchOffice: false })).body.officeWatchUntil).toBeNull();
+    await forwarded(zoho("late@frontdesk.test", "L55555"));
+    expect((await call("GET", "/email-replies/settings", "owner")).body.officeNotes).toEqual([]);
+
+    // A watch that has run out is over by itself.
+    await call("PUT", "/email-replies/settings", "owner", { watchOffice: true });
+    await pool.query(`update companies set email_replies = email_replies || jsonb_build_object('officeWatchUntil', $1::text) where id = $2`, [new Date(Date.now() - 60_000).toISOString(), ID.company]);
+    expect((await call("GET", "/email-replies/settings", "owner")).body.officeWatchUntil).toBeNull();
+    await forwarded(zoho("late@frontdesk.test", "M66666"));
+    expect((await call("GET", "/email-replies/settings", "owner")).body.officeNotes).toEqual([]);
+
+    // One kept the old way (a single note) still shows, and a new one goes in front of it.
+    await pool.query(`update companies set email_replies = (email_replies || jsonb_build_object('officeNote', jsonb_build_object('at', now()::text, 'from', 'Gmail Team <forwarding-noreply@google.com>', 'subject', 'Old one', 'text', 'Confirmation code: 111222333'))) - 'officeNotes' where id = $1`, [ID.company]);
+    expect((await call("GET", "/email-replies/settings", "owner")).body.officeNotes.map((n: { subject: string }) => n.subject)).toEqual(["Old one"]);
+    await forwarded({ From: "forwarding-noreply@google.com", FromName: "Gmail Team", Subject: "(#444555666) Gmail Forwarding Confirmation", TextBody: "Confirmation code: 444555666" });
+    expect((await call("GET", "/email-replies/settings", "owner")).body.officeNotes.map((n: { subject: string }) => n.subject)).toEqual(["(#444555666) Gmail Forwarding Confirmation", "Old one"]);
+    await call("PUT", "/email-replies/settings", "owner", { clearOfficeNote: true });
+  });
+
   it("takes in only mail sent to the office address that way: other companies' are untouched", async () => {
     // Without the office address on it, an email goes the old way: by its sender, else to Needs a customer. A guess
     // at the address is no better, so someone outside can't pass a made-up sender off as checked by the office mailbox.

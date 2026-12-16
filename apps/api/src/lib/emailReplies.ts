@@ -41,6 +41,8 @@ export type ReplySettings = {
   on: boolean; domain: string | null; forward: boolean; lastAt: string | null;
   /** Mail forwarded from the office mailbox is taken in; what happens to senders no customer has; when any last came. */
   office: boolean; officeUnknown: "leave" | "hold"; officeLastAt: string | null;
+  /** While an admin has asked to watch for a mailbox's confirmation of its forwarding: until when. */
+  officeWatchUntil: string | null;
   /** Answers the office sends from its own mail app are kept, when a copy reaches the "sent" address; when one last did. */
   sent: boolean; sentLastAt: string | null;
 };
@@ -49,7 +51,13 @@ const OFFICE_BOX = "office";
 /** The mailbox name, on the reply domain, that the office puts in Bcc on what it sends from its own mail app. */
 const SENT_BOX = "sent";
 const LEFT_OUT_DAYS = 30;
+/** How long Crewdesk watches for a confirmation once an admin asks it to. */
+export const OFFICE_WATCH_MS = 2 * 3_600_000;
+/** How many confirmations are kept to show at once. */
+const OFFICE_NOTES = 5;
 type Stored = NonNullable<typeof companies.$inferSelect.emailReplies>;
+/** The confirmations waiting to be acted on, newest first (one kept the old way counts too). */
+const notesOf = (s: Stored | null | undefined) => s?.officeNotes ?? (s?.officeNote ? [s.officeNote] : []);
 
 const DOMAIN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
 const CODE = /^[0-9a-f]{32}$/;
@@ -64,6 +72,7 @@ const MAX_INLINE = 4 * 1024 * 1024;
 const settingsOf = (s: Stored | null | undefined): ReplySettings => ({
   on: !!s?.on && !!s?.domain, domain: s?.domain ?? null, forward: s?.forward !== false, lastAt: s?.lastAt ?? null,
   office: !!s?.office && !!s?.domain, officeUnknown: s?.officeUnknown === "hold" ? "hold" : "leave", officeLastAt: s?.officeLastAt ?? null,
+  officeWatchUntil: s?.officeWatchUntil && Date.parse(s.officeWatchUntil) > Date.now() ? s.officeWatchUntil : null,
   sent: !!s?.sent && !!s?.domain, sentLastAt: s?.sentLastAt ?? null,
 });
 /**
@@ -130,7 +139,7 @@ export async function replySettings(companyId: string) {
     .where(and(eq(officeMailLeftOut.companyId, companyId), gte(officeMailLeftOut.at, week)));
   return {
     ...s, officeEmail: c.email?.trim() || null, hookAddress: hookAddress(token!), emailReady: !!emailTransport(), unmatched: n?.n ?? 0,
-    officeAddress: officeAddressOf(s.domain, token), officeNote: c.r?.officeNote ?? null, officeWeek: { taken: taken?.n ?? 0, sent: sent?.n ?? 0, leftOut: left?.n ?? 0, sentLeftOut: left?.sent ?? 0 },
+    officeAddress: officeAddressOf(s.domain, token), officeNote: notesOf(c.r)[0] ?? null, officeNotes: notesOf(c.r), officeWeek: { taken: taken?.n ?? 0, sent: sent?.n ?? 0, leftOut: left?.n ?? 0, sentLeftOut: left?.sent ?? 0 },
     sentAddress: sentAddressOf(s.domain, token, c.r?.sentSalt), sentShown: c.r?.sentShown ?? null,
   };
 }
@@ -144,6 +153,7 @@ export async function officeLeftOut(companyId: string) {
 
 export async function saveReplySettings(companyId: string, patch: {
   on?: boolean; domain?: string | null; forward?: boolean; office?: boolean; officeUnknown?: "leave" | "hold"; clearOfficeNote?: boolean;
+  /** Watch for a mailbox's confirmation for the next while (true), or stop (false). */ watchOffice?: boolean;
   sent?: boolean; /** The "sent" address got out: make a new one (the old one stops working). */ newSentAddress?: boolean; clearSentShown?: boolean;
 }) {
   const [c] = await db.select({ r: companies.emailReplies }).from(companies).where(eq(companies.id, companyId));
@@ -163,7 +173,8 @@ export async function saveReplySettings(companyId: string, patch: {
   const next: Stored = {
     ...(c?.r ?? {}), on: on && !!domain, domain, forward: patch.forward ?? now.forward,
     office: office && !!domain, officeUnknown: patch.officeUnknown ?? now.officeUnknown,
-    ...(patch.clearOfficeNote ? { officeNote: null } : {}),
+    ...(patch.clearOfficeNote ? { officeNote: null, officeNotes: [] } : {}),
+    ...(patch.watchOffice !== undefined ? { officeWatchUntil: patch.watchOffice ? new Date(Date.now() + OFFICE_WATCH_MS).toISOString() : null } : {}),
     sent: sent && !!domain,
     ...(patch.newSentAddress ? { sentSalt: randomBytes(9).toString("base64url"), sentShown: null } : patch.clearSentShown ? { sentShown: null } : {}),
   };
@@ -289,7 +300,13 @@ async function outsideRecipients(m: Incoming, companyId: string, own: string[], 
 
 /** The office mailbox's provider asking for the forwarding to be confirmed (Gmail emails a code and a link to the address being forwarded to). */
 const GMAIL_CHECK = "forwarding-noreply@google.com";
-const looksLikeForwardingCheck = (subject: string) => /forward/i.test(subject) && /\b(confirm|verif)/i.test(subject);
+const asksToConfirmForwarding = (s: string) => /forward/i.test(s) && /\b(confirm|verif|code\b)/i.test(s);
+/**
+ * Another provider's confirmation, known by what it says: its subject, or, while an admin is watching for one, the
+ * start of the email too (some providers' subject only says "Verification code").
+ */
+const looksLikeForwardingCheck = (subject: string, text: string, watching: boolean) =>
+  (/forward/i.test(subject) && /\b(confirm|verif)/i.test(subject)) || (watching && asksToConfirmForwarding(`${subject}\n${text.slice(0, 3000)}`));
 
 /** One of this server's own emails coming back round: its mark is still on it, or it's the office's copy of a reply (which links back here). */
 function carriesOurMark(m: Incoming, text: string): boolean {
@@ -488,12 +505,19 @@ export async function receiveEmail(token: string, m: Incoming): Promise<"unknown
       ? await db.select({ id: employees.id }).from(employees).where(and(eq(employees.companyId, co.id), eq(employees.status, "active"), sql`lower(${employees.email}) = ${from}`))
       : [];
     // The mailbox's provider asking to confirm the forwarding: kept for the settings screen, where the admin acts on it.
-    // Gmail's is known by its sender. Another provider's is known only by its subject, so it's believed only before
-    // any mail has been forwarded: once forwarding works there is nothing left to confirm, and an email that merely
-    // says "confirm your forwarding" mustn't be shown on the settings screen as if the mailbox had sent it.
-    if (toOffice && (from === GMAIL_CHECK || (!settings.officeLastAt && looksLikeForwardingCheck(subject) && from !== office && !staff && !(await customersWithEmail(co.id, from)).length))) {
+    // Gmail's is known by its sender. Another provider's is known only by what it says, so it's believed only before
+    // any mail has been forwarded, or while an admin is watching for one (moving the mailbox to another provider):
+    // otherwise forwarding works and there's nothing left to confirm, and an email that merely says "confirm your
+    // forwarding" mustn't be shown on the settings screen as if the mailbox had sent it.
+    const watching = !!settings.officeWatchUntil;
+    if (toOffice && (from === GMAIL_CHECK || ((!settings.officeLastAt || watching) && looksLikeForwardingCheck(subject, text, watching) && from !== office && !staff && !(await customersWithEmail(co.id, from)).length))) {
       const note = { at: new Date().toISOString(), from: fromName ? `${fromName} <${from}>` : from, subject, text: text.slice(0, 6000) };
-      await db.update(companies).set({ emailReplies: sql`coalesce(${companies.emailReplies}, '{}'::jsonb) || ${JSON.stringify({ officeNote: note })}::jsonb` }).where(eq(companies.id, co.id));
+      // Each mailbox that forwards here sends its own, perhaps within the same minute: the newest few are kept.
+      const r = companies.emailReplies;
+      await db.update(companies).set({
+        emailReplies: sql`coalesce(${r}, '{}'::jsonb) || jsonb_build_object('officeNote', null, 'officeNotes', jsonb_path_query_array(jsonb_build_array(${JSON.stringify(note)}::jsonb)
+          || coalesce(${r}->'officeNotes', case when jsonb_typeof(${r}->'officeNote') = 'object' then jsonb_build_array(${r}->'officeNote') else '[]'::jsonb end), ${`$[0 to ${OFFICE_NOTES - 1}]`}::jsonpath))`,
+      }).where(eq(companies.id, co.id));
       kept.delete(co.id);
       return "left-out";
     }
