@@ -6,6 +6,7 @@ import { useAction } from "@/lib/hooks";
 import { assignmentText, crewStartOn, dateLabel, dispatchApi, eventHours, hoursBoth, monthDay, plusDays, time12, trim1, type Board, type DEvent, type DRoute, type Preview } from "./data";
 import { Check, Dialog, Ico, MenuItem, MiniCal, Pop, anchorOf } from "./beta-parts";
 import { pad2 } from "./beta-dialogs";
+import { TimeField } from "@/components/time-field";
 
 /* Route ordering on the beta board: pick stops, set where the route starts and ends, order them, save. */
 
@@ -217,7 +218,7 @@ export function RouteList({ r, board, events, etaWindow, onEta, onMapPick, onSto
           <span className="dx-order-emoji">📍</span>
           <div>
             <strong>Start location</strong>
-            {timing ? <input type="time" className="dx-input time" autoFocus defaultValue={d.startTime} onBlur={(e) => { if (/^\d\d:\d\d$/.test(e.target.value)) r.setStartTime(e.target.value); setTiming(false); }} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} aria-label="Route start time" />
+            {timing ? <TimeField className="compact" autoFocus defaultValue={d.startTime} required onDone={(t) => { if (/^\d\d:\d\d$/.test(t)) r.setStartTime(t); setTiming(false); }} onCancel={() => setTiming(false)} aria-label="Route start time" />
               : <button type="button" className="dx-link plain" aria-label={`Route start time: ${time12(d.startTime)}. Click to edit`} onClick={() => setTiming(true)}>{time12(d.startTime)}</button>}
             {(board.day?.loadMinutes ?? 0) > 0 && <span className="dx-muted">Leaves {clock12(line.leaveAt)}</span>}
           </div>

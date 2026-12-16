@@ -18,6 +18,7 @@ import { NewFromNumber, filedNote, type Filed } from "./new-from-number";
 import { TagMenu } from "./templates";
 import { BoxTools } from "@/components/box-tools";
 import { useAgreementAsk, useManyAsk, type TextAgreement } from "./text-agreement";
+import { DateTimeField, TimeField } from "@/components/time-field";
 
 /**
  * Texting from the company's own number (Talkroute), laid out like Homeworks' Resources → Text:
@@ -192,9 +193,9 @@ function QuietHours({ value, onSave, label }: { value: Quiet; onSave: (q: Quiet)
       <label className="check"><input type="checkbox" checked={on} onChange={(e) => { setOn(e.target.checked); save(e.target.checked ? { start, end } : null); }} /> Quiet hours</label>
       {on && (
         <>
-          <input type="time" aria-label="Quiet from" value={start} onChange={(e) => setStart(e.target.value)} onBlur={() => start && end && start !== end && save({ start, end })} />
+          <TimeField aria-label="Quiet from" value={start} onChange={(v) => setStart(v)} onDone={(v) => { if (v && end && v !== end) save({ start: v, end }); }} />
           <span>to</span>
-          <input type="time" aria-label="Quiet until" value={end} onChange={(e) => setEnd(e.target.value)} onBlur={() => start && end && start !== end && save({ start, end })} />
+          <TimeField aria-label="Quiet until" value={end} onChange={(v) => setEnd(v)} onDone={(v) => { if (start && v && start !== v) save({ start, end: v }); }} />
         </>
       )}
     </span>
@@ -626,7 +627,7 @@ function Conversation({ id, onBack, onChanged, onGone }: { id: string; onBack: (
   // What they last said, to start a work order or estimate with.
   const lastIn = [...d.texts].reverse().find((t) => t.direction === "in" && t.body);
   const notes = lastIn ? `From a text on ${when(lastIn.at)}: "${lastIn.body}"` : "";
-  const startUrl = (path: string) => `${path}?customerId=${d.customerId}${notes ? `&notes=${encodeURIComponent(notes.slice(0, 1500))}` : ""}`;
+  const startUrl = (path: string) => `${path}?customerId=${d.customerId}${notes ? `&notes=${encodeURIComponent(notes.slice(0, 1500))}` : ""}${lastIn ? `&requested=${encodeURIComponent(lastIn.at)}` : ""}`;
   return (
     <>
       {agreement.dialog}
@@ -694,7 +695,7 @@ function Conversation({ id, onBack, onChanged, onGone }: { id: string; onBack: (
             <ErrorBox error={error} />
             {mode === "text" && (later === null
               ? <button type="button" className="linkbtn" onClick={() => setLater(localInput(new Date(Date.now() + 3_600_000)))}>Send later…</button>
-              : <span className="txt-later"><input type="datetime-local" aria-label="When to send it" value={later} min={localInput(new Date(Date.now() + 120_000))} onChange={(e) => setLater(e.target.value)} /><button type="button" className="linkbtn" onClick={() => setLater(null)}>Send now instead</button></span>)}
+              : <span className="txt-later"><DateTimeField aria-label="When to send it" value={later} min={localInput(new Date(Date.now() + 120_000))} onChange={(v) => setLater(v)} /><button type="button" className="linkbtn" onClick={() => setLater(null)}>Send now instead</button></span>)}
             <button className="btn hw-and" disabled={busy || !body.trim() || (mode === "text" && (!d.connected || !!d.optedOut))}>{busy ? "Working…" : mode === "note" ? "Add note" : later ? "Schedule" : "Send"}</button>
           </div>
         </form>
@@ -868,7 +869,7 @@ export function SendTextsTab() {
           <div className="txt-send-btn">
             {later === null
               ? <button type="button" className="linkbtn" onClick={() => setLater(localInput(new Date(Date.now() + 3_600_000)))}>Send later…</button>
-              : <span className="txt-later"><input type="datetime-local" aria-label="When to send it" value={later} min={localInput(new Date(Date.now() + 120_000))} onChange={(e) => setLater(e.target.value)} /><button type="button" className="linkbtn" onClick={() => setLater(null)}>Send now instead</button></span>}
+              : <span className="txt-later"><DateTimeField aria-label="When to send it" value={later} min={localInput(new Date(Date.now() + 120_000))} onChange={(v) => setLater(v)} /><button type="button" className="linkbtn" onClick={() => setLater(null)}>Send now instead</button></span>}
             <button type="button" className="btn hw-and" disabled={busy || !body.trim() || !to.length || !settings.data?.connected || (needKind && !textKind)} title={needKind && !textKind ? "Say what this text is first" : undefined} onClick={send}>{busy ? "Sending…" : later ? "Schedule" : "Send"}</button>
           </div>
         </div>

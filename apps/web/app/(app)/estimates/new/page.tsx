@@ -9,7 +9,7 @@ import { EstimateForm } from "@/components/estimates";
 /** A new estimate; from a customer's page it starts with them (from a property's page, with that property too). */
 export default function NewEstimate() {
   const router = useRouter();
-  const [preset, setPreset] = useState<{ customer?: { id: string; name: string }; propertyId?: string; internalNotes?: string; yard?: Yard } | null>(null);
+  const [preset, setPreset] = useState<{ customer?: { id: string; name: string }; propertyId?: string; internalNotes?: string; yard?: Yard; requestedAt?: string } | null>(null);
   useEffect(() => {
     const url = new URL(window.location.href);
     const id = url.searchParams.get("customerId");
@@ -20,8 +20,11 @@ export default function NewEstimate() {
     // From a website request that asked for the front yard only: the estimate starts front yard only.
     const y = url.searchParams.get("yard");
     const yard = (YARDS as readonly string[]).includes(y ?? "") ? (y as Yard) : undefined;
-    if (id) api<any>(`/customers/${id}`).then((c) => setPreset({ customer: { id: c.id, name: customerName(c) }, propertyId, internalNotes, yard }), () => setPreset({ internalNotes, yard }));
-    else setPreset({ internalNotes, yard });
+    // From a website request or a text: when they asked (the form starts "When they asked for it" there; else now).
+    const r = url.searchParams.get("requested");
+    const requestedAt = r && !Number.isNaN(Date.parse(r)) ? r : undefined;
+    if (id) api<any>(`/customers/${id}`).then((c) => setPreset({ customer: { id: c.id, name: customerName(c) }, propertyId, internalNotes, yard, requestedAt }), () => setPreset({ internalNotes, yard, requestedAt }));
+    else setPreset({ internalNotes, yard, requestedAt });
   }, []);
   return (
     <>

@@ -16,6 +16,7 @@ import {
   ConfirmDialog, CondParam, Field, HwToggle, IconButton, LeftOut, PLEASE, Pager, PickOne, RetryRules, TagBox, PreferredNote, TemplateSelect, TextHours, TriggerNote, TriggerSelect, actionOf, blankCond, hwDate,
   useAutomationOptions, type Automation, type Options,
 } from "@/components/automation-bits";
+import { TimeField } from "@/components/time-field";
 
 /**
  * Resources → Automations, screen for screen like Homeworks: the Automations tab (filters, the
@@ -279,7 +280,7 @@ function AutomationForm({ automation, o, onDone }: { automation: Automation | nu
           <span className="hw-label">Date &amp; Time<em className="hw-req"> *</em></span>
           <div className="hw-datetime">
             <input type="date" aria-label="Date" value={f.runAt?.slice(0, 10) ?? ""} onChange={(e) => set({ runAt: e.target.value ? `${e.target.value}T${f.runAt?.slice(11) || "09:00"}` : null })} />
-            <input type="time" aria-label="Time" value={f.runAt?.slice(11) ?? ""} onChange={(e) => set({ runAt: f.runAt && e.target.value ? `${f.runAt.slice(0, 10)}T${e.target.value}` : f.runAt })} />
+            <TimeField aria-label="Time" value={f.runAt?.slice(11) ?? ""} onChange={(v) => set({ runAt: f.runAt && v ? `${f.runAt.slice(0, 10)}T${v}` : f.runAt })} />
           </div>
         </div>
       )}

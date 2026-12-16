@@ -17,6 +17,7 @@ import { TwoTechCard } from "@/components/waitlist";
 import { PortalRequestChoices } from "@/components/website";
 import { PaySchedule } from "@/components/pay-schedule";
 import { SettingsTabs, type SettingsItem } from "@/components/settings-tabs";
+import { TimeField } from "@/components/time-field";
 
 /**
  * Settings → Company Defaults: every company-wide default by section, each in one line with an Edit button that opens
@@ -376,7 +377,7 @@ function Editor(p: EditorProps) {
           <div className="row" style={{ alignItems: "flex-end" }}>
             <label>Loading up before leaving (minutes)<input inputMode="numeric" value={x.load} onChange={(e) => set({ ...x, load: e.target.value })} style={{ width: 100 }} /></label>
             <label>Lunch (minutes; 0 for none)<input inputMode="numeric" value={x.lunch} onChange={(e) => set({ ...x, lunch: e.target.value })} style={{ width: 100 }} /></label>
-            <label>Lunch after the stop that ends at or past<input type="time" value={x.lunchAt} onChange={(e) => set({ ...x, lunchAt: e.target.value })} style={{ width: 140 }} /></label>
+            <label>Lunch after the stop that ends at or past<TimeField value={x.lunchAt} onChange={(v) => set({ ...x, lunchAt: v })} /></label>
           </div>
           <Hint>Time in the day that isn&apos;t a stop or a drive. It moves the arrival times and when the crew is back; it doesn&apos;t count against budgeted hours. Each crew&apos;s usual start time is on the <Link href="/crews">Crews</Link> page, and any one day&apos;s can be changed on the board.</Hint>
         </>
@@ -455,7 +456,7 @@ function Editor(p: EditorProps) {
                 return (
                   <div key={day} className="txt-hours-row">
                     <label className="check"><input type="checkbox" checked={!!h} onChange={(e) => put(e.target.checked ? { open: "08:00", close: "17:00" } : null)} /> {TEXT_DAY_LABELS[day]}</label>
-                    {h ? <><input type="time" aria-label={`${TEXT_DAY_LABELS[day]} opens`} value={h.open} onChange={(e) => put({ ...h, open: e.target.value })} /><span>to</span><input type="time" aria-label={`${TEXT_DAY_LABELS[day]} closes`} value={h.close} onChange={(e) => put({ ...h, close: e.target.value })} /></> : <span className="muted">Closed</span>}
+                    {h ? <><TimeField aria-label={`${TEXT_DAY_LABELS[day]} opens`} value={h.open} onChange={(v) => put({ ...h, open: v })} /><span>to</span><TimeField aria-label={`${TEXT_DAY_LABELS[day]} closes`} value={h.close} onChange={(v) => put({ ...h, close: v })} /></> : <span className="muted">Closed</span>}
                   </div>
                 );
               })}

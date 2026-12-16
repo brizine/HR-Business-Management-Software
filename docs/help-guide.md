@@ -134,6 +134,13 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   customer goes to **Customers**, an invoice to **Invoices**, a report to its list of reports. A page from the
   menu opened fresh has no arrow until you move on from it. After you save a new estimate, invoice, work order,
   agreement, course or wiki page, the arrow goes back past the blank form to where you started it.
+- **Time boxes:** every box for a time (a work order's start and end, appointment windows, shifts, clock-ins,
+  quiet hours, send-later, opening hours, the dispatch boards' start times) shows the hour, the minutes and **AM**/**PM**,
+  each with **▲** and **▼** buttons, so no scroll wheel is needed. The hour buttons move an hour; the minute buttons
+  move 5 minutes (to the next 5); hold a button down to keep going. **AM**/**PM** switches with a click. You can
+  also click a part and type it (an hour of 13 to 23 is taken as the afternoon), or use the keyboard's up and down
+  arrows, which move the minutes one at a time. An optional time has a small **×** to clear it. A date and a time
+  together is the date box (its calendar) with a time box beside it; picking a date first starts the time at now.
 - **Light or dark mode:** at the bottom of the left menu, like Homeworks. With the menu open there are three icons:
   sun (**Light**), moon (**Dark**) and screen (**Auto**, which follows your phone or computer's own setting and
   switches with it). With the menu narrow, click the button under Help and pick one. Crewdesk remembers your
@@ -2046,7 +2053,10 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** in the E
   a search (customer, title or number), and a **Next step** column (send it, waiting for the customer, make a work order
   or invoice). Estimates are numbered from 1000.
 - **Making one:** a title, the customer and service address, the date, **Good until** (after that the customer can't
-  accept it online), P.O. number, a **discount** (pick **%** or **$**: a percent of the subtotal or a dollar amount, one or the other), and when they asked for it. Then the lines, from the price list (priced
+  accept it online), P.O. number, a **discount** (pick **%** or **$**: a percent of the subtotal or a dollar amount, one or the other), and
+  **When they asked for it**, which fills itself in on a new estimate: now, or, for one started from a website
+  request (**Make an estimate**) or from a text (**Estimate…**), when the request or their last text came in.
+  Change the date or time if they asked at another time (it's what **Lead Response Time** counts from). Then the lines, from the price list (priced
   for the lawn) or typed in, with **Qty**, **Rate**, **Visits** (a line's total is quantity × rate × visits, e.g. 6
   fertilizer rounds) and **Tax %**. **More** on a line:
   - **Optional add-on (the customer chooses)**, and whether it **Starts ticked**; **Recommended** shows a badge.
