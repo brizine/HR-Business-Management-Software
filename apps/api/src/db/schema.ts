@@ -107,6 +107,13 @@ export const companies = pgTable("companies", {
     office?: boolean; officeUnknown?: "leave" | "hold"; officeLastAt?: string | null;
     /** The office mailbox's provider asking to confirm the forwarding (Gmail sends a code): shown on the settings screen until cleared. */
     officeNote?: { at: string; from: string; subject: string; text: string } | null;
+    /** The same, newest first (a few: each mailbox that forwards here sends its own); `officeNote` is where one was kept before. */
+    officeNotes?: { at: string; from: string; subject: string; text: string }[];
+    /**
+     * Until when an admin asked Crewdesk to watch for a confirmation (moving the office mailbox to another provider):
+     * a provider other than Gmail is otherwise believed only before anything has been forwarded.
+     */
+    officeWatchUntil?: string | null;
     /**
      * Answers the office sends from its own mail app: kept when a copy reaches the "sent" address (a Bcc). `sentSalt`
      * makes a new address when the old one got out; `sentShown` notes an email that carried the address where its
