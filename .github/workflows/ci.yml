@@ -17,7 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        # Amazon's public copy of the official image: Docker Hub refuses anonymous pulls from shared runners when busy (429).
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: crewdesk
           POSTGRES_PASSWORD: crewdesk
