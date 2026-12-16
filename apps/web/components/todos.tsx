@@ -15,6 +15,7 @@ import { CustomFieldInputs } from "./custom-fields";
 import { ErrorBox } from "./ui";
 import { BoxTools } from "@/components/box-tools";
 import { currentProperties } from "@/lib/properties";
+import { TimeField } from "@/components/time-field";
 
 export interface Todo {
   id: string; title: string; notes: string | null; color: string;
@@ -506,8 +507,8 @@ export function TodoForm({ todo, preset, today, onSaved, onCancel }: {
           <label className="check switch"><input type="checkbox" checked={timed} onChange={(e) => setTimed(e.target.checked)} /> Time</label>
           {timed && (
             <div className="formgrid">
-              <label>Start time<input type="time" required value={startTime} onChange={(e) => setStartTime(e.target.value)} /></label>
-              <label>End time (optional)<input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} /></label>
+              <label>Start time<TimeField required value={startTime} onChange={(v) => setStartTime(v)} /></label>
+              <label>End time (optional)<TimeField value={endTime} onChange={(v) => setEndTime(v)} /></label>
             </div>
           )}
           <label>Budgeted hours for to-do

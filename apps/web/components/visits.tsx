@@ -24,6 +24,7 @@ import { ErrorBox } from "./ui";
 import { TechNotesPopup, type CrewTechNote } from "./tech-notes";
 import { BoxTools } from "@/components/box-tools";
 import { currentProperties } from "@/lib/properties";
+import { TimeField } from "@/components/time-field";
 
 export interface VisitLine { id?: string; serviceTypeId: string | null; description: string; quantity: number; budgetedHours: number | null; unitPriceCents: number | null; amountCents: number | null; taxRate?: number; lawnArea?: string | null; lawnAreaSqFt?: number | null; treatedArea?: string | null; covered?: boolean }
 export interface Visit {
@@ -439,8 +440,8 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
       )}
       {timed && scheduling !== "waitlist" && (
         <div className="formgrid">
-          <label>Start time<input type="time" required value={startTime} onChange={(e) => setStartTime(e.target.value)} /></label>
-          <label>End time (optional)<input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} /></label>
+          <label>Start time<TimeField required value={startTime} onChange={(v) => setStartTime(v)} /></label>
+          <label>End time (optional)<TimeField value={endTime} onChange={(v) => setEndTime(v)} /></label>
         </div>
       )}
       {/* A Waiting List Work Order asked for by type opens on its window: when it's eligible and when it's due. */}
@@ -451,8 +452,8 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
           <label>Due by<input type="date" min={releaseOn || undefined} value={dueBy} onChange={(e) => setDueBy(e.target.value)} /><span className="muted field-hint">Flagged as closing 7 days before</span></label>
           <label>Minimum days since the last service<input inputMode="numeric" value={minDays} onChange={(e) => setMinDays(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="e.g. 21" /><span className="muted field-hint">Warns before anyone schedules it sooner</span></label>
           <label>Priority<select value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>{PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}</select></label>
-          <label>Appointment window from<input type="time" value={windowStart} onChange={(e) => setWindowStart(e.target.value)} /><span className="muted field-hint">e.g. 13:00 for "after 1 pm"</span></label>
-          {windowStart && <label>Until (optional)<input type="time" min={windowStart} value={windowEnd} onChange={(e) => setWindowEnd(e.target.value)} /></label>}
+          <label>Appointment window from<TimeField value={windowStart} onChange={(v) => setWindowStart(v)} /><span className="muted field-hint">e.g. 13:00 for "after 1 pm"</span></label>
+          {windowStart && <label>Until (optional)<TimeField min={windowStart} value={windowEnd} onChange={(v) => setWindowEnd(v)} /></label>}
         </div>
       </details>
       {scheduling === "repeat" && (

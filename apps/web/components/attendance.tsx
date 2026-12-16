@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "./ui";
+import { DateTimeField } from "@/components/time-field";
 
 type ShiftResult = { start: number; end: number; clockIn: number | null; clockOut: number | null; minutesLate: number; minutesEarly: number; minutesEarlyIn: number; status: string };
 type Punch = { id: string; clockIn: string; clockOut: string | null };
@@ -131,8 +132,8 @@ function PunchFixer({ employeeId, date, day, onSaved }: { employeeId: string; da
       ))}
       {editing && (
         <div className="row" style={{ gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-          <label style={{ width: 210 }}>Clocked in<input type="datetime-local" value={inAt} onChange={(e) => setInAt(e.target.value)} /></label>
-          <label style={{ width: 210 }}>Clocked out<input type="datetime-local" value={outAt} onChange={(e) => setOutAt(e.target.value)} /></label>
+          <label>Clocked in<DateTimeField value={inAt} onChange={(v) => setInAt(v)} /></label>
+          <label>Clocked out<DateTimeField value={outAt} onChange={(v) => setOutAt(v)} /></label>
           <button type="button" className="btn primary sm" disabled={busy} onClick={save}>{editing === "new" ? "Add punch" : "Save"}</button>
           <button type="button" className="btn sm" onClick={() => setEditing(null)}>Cancel</button>
         </div>

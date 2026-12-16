@@ -8,6 +8,7 @@ import { useApi } from "@/lib/hooks";
 import { Badge, Empty, PageHead } from "@/components/ui";
 import { ClockCard } from "@/components/clock-card";
 import { LocationTrail } from "@/components/location-trail";
+import { DateTimeField } from "@/components/time-field";
 
 function weekStart(offset = 0) {
   const d = new Date();
@@ -125,8 +126,8 @@ function ManagerView() {
                     note: (f.get("note") as string) || undefined,
                   } }).then(() => { setEditing(null); entries.reload(); sheets.reload(); }, (err) => alert(err.message));
                 }}>
-                  <input type="datetime-local" name="clockIn" defaultValue={local(e.clockIn)} style={{ width: 200 }} required />
-                  <input type="datetime-local" name="clockOut" defaultValue={local(e.clockOut)} style={{ width: 200 }} />
+                  <DateTimeField name="clockIn" defaultValue={local(e.clockIn)} required />
+                  <DateTimeField name="clockOut" defaultValue={local(e.clockOut)} />
                   <input name="note" placeholder="Reason for edit" defaultValue={e.note ?? ""} style={{ width: 200 }} />
                   <button className="btn primary sm">Save</button>
                   <button type="button" className="btn sm" onClick={() => setEditing(null)}>Cancel</button>

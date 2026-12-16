@@ -8,6 +8,7 @@ import {
 import { API_URL, api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
+import { TimeField } from "@/components/time-field";
 
 type Person = { id: string; number: number; name: string; status: string } | null;
 export type SiteRequest = {
@@ -128,7 +129,7 @@ export function SiteRequests({ home, onChanged }: { home: SiteHome; onChanged: (
             <div className="row">
               {r.customer && r.status !== "spam" && !["portal", "instant", "account"].includes(r.kind) && (
                 <Link className="btn" data-request-estimate-new title={r.yard === "front" ? "A new estimate for this customer and address, front yard only (what they asked for)" : "A new estimate for this customer and address"}
-                  href={`/estimates/new?customerId=${r.customer.id}${r.propertyId ? `&propertyId=${r.propertyId}` : ""}${r.yard === "front" ? "&yard=front" : ""}`}>
+                  href={`/estimates/new?customerId=${r.customer.id}${r.propertyId ? `&propertyId=${r.propertyId}` : ""}${r.yard === "front" ? "&yard=front" : ""}&requested=${encodeURIComponent(r.createdAt)}`}>
                   {r.yard === "front" ? "Make an estimate (front yard only)" : "Make an estimate"}
                 </Link>
               )}
@@ -268,9 +269,9 @@ export function SiteFacts({ home, onSaved }: { home: SiteHome; onSaved: () => vo
                 <label className="check"><input type="checkbox" checked={!!h} onChange={(e) => setDay(d, e.target.checked ? { open: "08:00", close: "17:00" } : null)} /> {WEBSITE_DAY_NAMES[d]}</label>
                 {h ? (
                   <>
-                    <input type="time" value={h.open} onChange={(e) => setDay(d, { ...h, open: e.target.value })} aria-label={`${WEBSITE_DAY_NAMES[d]} opens`} />
+                    <TimeField value={h.open} onChange={(v) => setDay(d, { ...h, open: v })} aria-label={`${WEBSITE_DAY_NAMES[d]} opens`} />
                     <span className="muted">to</span>
-                    <input type="time" value={h.close} onChange={(e) => setDay(d, { ...h, close: e.target.value })} aria-label={`${WEBSITE_DAY_NAMES[d]} closes`} />
+                    <TimeField value={h.close} onChange={(v) => setDay(d, { ...h, close: v })} aria-label={`${WEBSITE_DAY_NAMES[d]} closes`} />
                   </>
                 ) : <span className="muted">Closed</span>}
               </div>

@@ -15,6 +15,7 @@ import { ServiceOptions, dollars, toCents, useBillingSettings, type ServiceType 
 import { LineAreaPicker, TreatedAreaPicker, areaDraft, areaValue, draftSqFt, serviceArea, useSizes, usesLawnArea, wholeLawn, type AreaDraft } from "@/components/line-area";
 import { BoxTools } from "@/components/box-tools";
 import { currentProperties } from "@/lib/properties";
+import { DateTimeField, localDateTime } from "./time-field";
 
 /** Draft, Pending, Accepted, Declined, Changes requested (and Expired), colored. */
 export function EstimateStatus({ status, expired }: { status: string; expired?: boolean }) {
@@ -110,7 +111,7 @@ function companyRule(settings: any) {
   return d && d.requireFor !== "none" && d.value > 0 ? { kind: d.kind, value: d.value, minTotalCents: d.minTotalCents } : null;
 }
 
-export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate?: any; preset?: { customer?: { id: string; name: string }; propertyId?: string; internalNotes?: string; yard?: Yard }; onSaved: (e: any) => void; onCancel: () => void }) {
+export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate?: any; preset?: { customer?: { id: string; name: string }; propertyId?: string; internalNotes?: string; yard?: Yard; requestedAt?: string }; onSaved: (e: any) => void; onCancel: () => void }) {
   const [customer, setCustomer] = useState<{ id: string; name: string } | null>(estimate ? { id: estimate.customer.id, name: estimate.customer.name } : preset?.customer ?? null);
   const [propertyId, setPropertyId] = useState<string>(estimate?.propertyId ?? preset?.propertyId ?? "");
   const [title, setTitle] = useState(estimate?.title ?? "");
@@ -123,7 +124,9 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
   const [discount, setDiscount] = useState(estimate?.discountAmountCents > 0 ? (estimate.discountAmountCents / 100).toFixed(2) : estimate?.discountPercent ? String(estimate.discountPercent) : "");
   // The bundle discount: on a new estimate when the company has a rule; an estimate keeps the rule it was made under.
   const [bundleOn, setBundleOn] = useState<boolean>(estimate ? !!estimate.bundle : true);
-  const [requested, setRequested] = useState<string>(estimate?.requestedAt ? new Date(estimate.requestedAt).toISOString().slice(0, 16) : "");
+  // When they asked for it: a new estimate starts at when the request came in (from a website request or a text), else
+  // now; change it if they asked earlier. Shown in this computer's time.
+  const [requested, setRequested] = useState<string>(estimate ? localDateTime(estimate.requestedAt) : localDateTime(preset?.requestedAt ?? new Date()));
   const [lines, setLines] = useState<Line[]>(estimate?.lines?.length ? estimate.lines.map(fromLine) : [blankLine()]);
   // The yard it's for (entire lawn, front yard only, back yard only): new lines start on it (from a website request
   // that asked for the front yard, front yard only).
@@ -444,7 +447,8 @@ export function EstimateForm({ estimate, preset, onSaved, onCancel }: { estimate
             <input inputMode="decimal" aria-label={discountKind === "amount" ? "Discount in dollars" : "Discount percent"} value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder={discountKind === "amount" ? "0.00" : "0"} style={{ minWidth: 0 }} />
           </span>
         </label>
-        <label>When they asked for it<input type="datetime-local" value={requested} onChange={(e) => setRequested(e.target.value)} /></label>
+        <label>When they asked for it<DateTimeField value={requested} onChange={setRequested} />
+          {!estimate && <span className="muted field-hint">{preset?.requestedAt ? "When their request came in" : "Filled in with now"}: change it if they asked at another time.</span>}</label>
       </div>
 
       <div className="row est-yard" style={{ alignItems: "flex-end" }} data-estimate-yard>

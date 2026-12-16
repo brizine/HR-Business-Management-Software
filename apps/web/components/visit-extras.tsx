@@ -6,6 +6,7 @@ import { api, fmtDate, fmtDateTime, today } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { ErrorBox } from "./ui";
 import { BoxTools } from "@/components/box-tools";
+import { DateTimeField } from "@/components/time-field";
 
 /** What a work order's page knows for these: its times and who corrected them, and its callbacks. */
 export type VisitExtras = {
@@ -59,8 +60,8 @@ export function CorrectTimes({ v, onDone, startOpen, onCancel }: { v: VisitExtra
         }}>
           <strong>Correct the Times</strong>
           <div className="row" style={{ alignItems: "flex-end" }}>
-            <label>Arrived<input type="datetime-local" required value={start} onChange={(e) => setStart(e.target.value)} /></label>
-            {done && <label>Completed<input type="datetime-local" required value={end} min={start} onChange={(e) => setEnd(e.target.value)} /></label>}
+            <label>Arrived<DateTimeField required value={start} onChange={(v) => setStart(v)} /></label>
+            {done && <label>Completed<DateTimeField required value={end} min={start} onChange={(v) => setEnd(v)} /></label>}
             {done && minutes != null && <span className={minutes <= 0 ? "bad-text" : "muted"} style={{ paddingBottom: 8 }}>{minutes > 0 ? `${minutes >= 60 ? `${Math.floor(minutes / 60)} h ` : ""}${minutes % 60} min on site` : "The finish has to be after the start"}</span>}
           </div>
           <label>Why (optional)<input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="Forgot to tap Arrived" /></label>

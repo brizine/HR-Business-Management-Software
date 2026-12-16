@@ -16,6 +16,7 @@ import { ColumnOrder, Popover, readLocal, writeLocal } from "./customer-list";
 import { TagChip, type Tag } from "./customers";
 import { Icon } from "./icons";
 import { ErrorBox } from "./ui";
+import { TimeField } from "@/components/time-field";
 
 /* ───────────── Data ───────────── */
 
@@ -962,8 +963,8 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
                   {crews.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id === common ? " (preferred)" : ""}</option>)}
                 </select>
               </label>
-              <label>Appointment window from<input type="time" value={windowStart} onChange={(e) => setWindowStart(e.target.value)} /><span className="muted wl-sub">Left empty, each keeps its own.</span></label>
-              {windowStart ? <label>Until (optional)<input type="time" min={windowStart} value={windowEnd} onChange={(e) => setWindowEnd(e.target.value)} /></label> : null}
+              <label>Appointment window from<TimeField value={windowStart} onChange={(v) => setWindowStart(v)} /><span className="muted wl-sub">Left empty, each keeps its own.</span></label>
+              {windowStart ? <label>Until (optional)<TimeField min={windowStart} value={windowEnd} onChange={(v) => setWindowEnd(v)} /></label> : null}
               {crewId !== "" && (
                 <label>Route order
                   <select value={routeOrder} onChange={(e) => setRouteOrder(e.target.value as RouteOrder)}>{ROUTE_ORDERS.map((o) => <option key={o} value={o}>{ROUTE_ORDER_LABELS[o]}</option>)}</select>

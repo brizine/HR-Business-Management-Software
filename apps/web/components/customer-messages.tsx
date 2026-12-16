@@ -6,6 +6,7 @@ import { api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import { BoxTools } from "@/components/box-tools";
+import { DateTimeField } from "@/components/time-field";
 
 /** Who a Send is for: the ticked customers, or everyone the list matches. */
 export type Selection = { ids: string[] } | { match: { status: string; q?: string; filters: unknown[] } };
@@ -132,7 +133,7 @@ export function EmailComposer({ selection, audience, onClose, onSent }: { select
         </button>
         {later === null
           ? <button type="button" className="linkbtn" onClick={() => setLater(localInput(new Date(Date.now() + 3_600_000)))}>Send later…</button>
-          : <span className="row" style={{ gap: 6 }} data-send-later><input type="datetime-local" aria-label="When to send it" value={later} min={localInput(new Date(Date.now() + 120_000))} onChange={(e) => setLater(e.target.value)} /><button type="button" className="linkbtn" onClick={() => setLater(null)}>Send now instead</button></span>}
+          : <span className="row" style={{ gap: 6 }} data-send-later><DateTimeField aria-label="When to send it" value={later} min={localInput(new Date(Date.now() + 120_000))} onChange={(v) => setLater(v)} /><button type="button" className="linkbtn" onClick={() => setLater(null)}>Send now instead</button></span>}
         <button type="button" className="btn" disabled={testing.busy || !ready || !preview?.emailReady}
           onClick={() => testing.run(async () => { const r = await api<{ to: string }>("/customer-messages/test", { body: { ...selection, ...content } }); setNotice(`Sent a test to ${r.to}.`); })}>
           Send me a test

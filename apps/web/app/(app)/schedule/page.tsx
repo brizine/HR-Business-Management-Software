@@ -10,6 +10,7 @@ import { useMenuData } from "@/lib/menus";
 import { AvailabilityEditor } from "@/components/availability-editor";
 import { WeekPicker } from "@/components/week-picker";
 import { ScheduleMonth } from "@/components/schedule-month";
+import { TimeField } from "@/components/time-field";
 
 const DAY = 86_400_000;
 
@@ -51,6 +52,8 @@ function ShiftEditor({ draft, weekDays, employees, assets, templates, onClose, o
   // How many weeks to repeat a new shift for (1 = this week only), and how many weeks to copy an existing one to.
   const [weeks, setWeeks] = useState(1);
   const [copyWeeks, setCopyWeeks] = useState(4);
+  // Start and end: held here, so a template can fill them in (the time boxes show what's chosen).
+  const [times, setTimes] = useState({ start: draft.start, end: draft.end });
 
   /** Fills the form from a saved template, keeping the chosen person and date. */
   const applyTemplate = (id: string) => {
@@ -58,8 +61,7 @@ function ShiftEditor({ draft, weekDays, employees, assets, templates, onClose, o
     const form = formRef.current;
     if (!t || !form) return;
     const field = (name: string, value: string) => ((form.elements.namedItem(name) as HTMLInputElement).value = value);
-    field("start", t.startTime);
-    field("end", t.endTime);
+    setTimes({ start: t.startTime, end: t.endTime });
     field("position", t.position ?? "");
     field("location", t.location ?? "");
     field("assetId", t.assetId ?? "");
@@ -186,8 +188,8 @@ function ShiftEditor({ draft, weekDays, employees, assets, templates, onClose, o
             </select>
           </label>
           {draft.id && <label>Date<input name="date" type="date" defaultValue={draft.date} required /></label>}
-          <label>Start<input name="start" type="time" defaultValue={draft.start} required /></label>
-          <label>End<input name="end" type="time" defaultValue={draft.end} required /></label>
+          <label>Start<TimeField name="start" value={times.start} onChange={(v) => setTimes((x) => ({ ...x, start: v }))} required /></label>
+          <label>End<TimeField name="end" value={times.end} onChange={(v) => setTimes((x) => ({ ...x, end: v }))} required /></label>
           <label>Position<input name="position" defaultValue={draft.position} placeholder="Driver, crew lead…" /></label>
           <label>Location / job site<input name="location" defaultValue={draft.location} /></label>
           <label>Vehicle / equipment
@@ -306,8 +308,8 @@ function RangeEditor({ week, month, employees, assets, onClose, onDone }: {
         <h3 style={{ margin: "8px 0 0" }}>Change Them</h3>
         <p className="muted" style={{ margin: 0 }}>Fill in only what should change. Everything left blank stays as it is, and each shift keeps its own day.</p>
         <div className="formgrid">
-          <label>New start time<input type="time" value={c.startTime} onChange={(e) => setC({ ...c, startTime: e.target.value })} /></label>
-          <label>New end time<input type="time" value={c.endTime} onChange={(e) => setC({ ...c, endTime: e.target.value })} /></label>
+          <label>New start time<TimeField value={c.startTime} onChange={(v) => setC({ ...c, startTime: v })} /></label>
+          <label>New end time<TimeField value={c.endTime} onChange={(v) => setC({ ...c, endTime: v })} /></label>
           <label>Give them to
             <select value={c.employeeId} onChange={(e) => setC({ ...c, employeeId: e.target.value })}>
               <option value="keep">Keep the same person</option>

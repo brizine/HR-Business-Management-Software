@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
+import { TimeField } from "@/components/time-field";
 
 interface Crew {
   id: string; name: string; color: string; leadId: string | null; assetId: string | null; assetName: string | null; notes: string | null; active: boolean; dailyHours?: number; startTime?: string;
@@ -103,7 +104,7 @@ function CrewForm({ crew, onSaved, onCancel, onDeleted }: { crew: Crew | null; o
           </select>
         </label>
         <label>Hours per day<input inputMode="decimal" required value={dailyHours} onChange={(e) => setDailyHours(e.target.value)} /><span className="muted field-hint">On the waiting list&apos;s workload strip</span></label>
-        <label>Usual start time<input type="time" required value={startTime} onChange={(e) => setStartTime(e.target.value)} /><span className="muted field-hint">When this crew&apos;s day starts. Arrival times on the dispatch boards and route sheets count from it; any one day can be changed on the board.</span></label>
+        <label>Usual start time<TimeField required value={startTime} onChange={(v) => setStartTime(v)} /><span className="muted field-hint">When this crew&apos;s day starts. Arrival times on the dispatch boards and route sheets count from it; any one day can be changed on the board.</span></label>
       </div>
       <div className="stack" style={{ gap: 4 }}>
         <span className="todo-label">Color (on the calendar and work orders)</span>

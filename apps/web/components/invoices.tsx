@@ -342,11 +342,11 @@ export function SendPanel({ invoice, onDone, onClose }: { invoice: any; onDone: 
       <h2 style={{ fontSize: 16, margin: 0 }}>{resend ? "Send Again" : "Send Invoice"}</h2>
       {!resend && <p className="muted" style={{ margin: 0 }}>Sending gives the invoice its number.</p>}
       <label className="check"><input type="checkbox" checked={text} disabled={!canText} onChange={(e) => setText(e.target.checked)} /> Text the pay link to {cust.mobile ? formatPhone(cust.mobile) : <em>no mobile number on file</em>}{why && <span className="muted"> (not now: {why})</span>}</label>
-      {text && <TextToOther phone={phone} setPhone={setPhone} placeholder={cust.mobile ? formatPhone(cust.mobile) : "Mobile number"} picks={picks} other={other} asked={asked} setAsked={setAsked} customer={cust.name} />}
+      {text && <TextToOther phone={phone} setPhone={setPhone} placeholder={cust.mobile ? "Another mobile number" : "Mobile number"} picks={picks} other={other} asked={asked} setAsked={setAsked} customer={cust.name} />}
       <label className="check"><input type="checkbox" checked={email} onChange={(e) => setEmail(e.target.checked)} /> Email the PDF to {billEmail ?? <em>no email on file</em>}{cust.copies?.length ? `, copying ${cust.copies.map((c: any) => c.email).join(", ")}` : ""}</label>
       {email && (
         <div className="formgrid">
-          <label>Send to a different address instead (optional)<input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder={billEmail ?? ""} /></label>
+          <label>Send to a different address instead (optional)<input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Another email address" /></label>
           <label>Message (optional)<textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} /></label>
         </div>
       )}

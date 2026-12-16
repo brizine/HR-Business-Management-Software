@@ -6,6 +6,7 @@ import { treatedAreaLabel, NOTICE_CHANNEL_LABELS, NOTICE_STATUS_LABELS, ODAFF_RU
 import { API_URL, api, fmtDate, fmtDateTime } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead } from "@/components/ui";
+import { DateTimeField } from "@/components/time-field";
 
 interface RecProduct {
   id: string; tradeName: string; epaRegNo: string | null; productType: string | null; restrictedUse: boolean; rateName: string | null; ratePer1000: number; unit: string;
@@ -162,8 +163,8 @@ function CorrectionForm({ r, onDone }: { r: Rec; onDone: () => void }) {
       <h3 style={{ margin: 0 }}>Correct This Record</h3>
       <p className="muted" style={{ margin: 0 }}>Every change is kept with who made it, when and why.</p>
       <div className="formgrid">
-        <label>Start<input type="datetime-local" value={f.startedAt} onChange={(e) => setF({ ...f, startedAt: e.target.value })} /></label>
-        <label>Stop<input type="datetime-local" value={f.stoppedAt} onChange={(e) => setF({ ...f, stoppedAt: e.target.value })} /></label>
+        <label>Start<DateTimeField value={f.startedAt} onChange={(v) => setF({ ...f, startedAt: v })} /></label>
+        <label>Stop<DateTimeField value={f.stoppedAt} onChange={(v) => setF({ ...f, stoppedAt: v })} /></label>
         <label>Site<input value={f.site} onChange={(e) => setF({ ...f, site: e.target.value })} /></label>
         <label>Area treated (sq ft)<input inputMode="numeric" value={f.areaSqFt} onChange={(e) => setF({ ...f, areaSqFt: e.target.value })} /></label>
         <label>Tank mix used (gal)<input inputMode="decimal" value={f.tankMixGal} onChange={(e) => setF({ ...f, tankMixGal: e.target.value })} /></label>

@@ -20,6 +20,7 @@ import { crewStartOn, dispatchApi, driveNote, type DRoute, type DayStart, type P
 import { Ico } from "./beta-parts";
 import { RouteStops } from "./route-stops";
 import { LearnBox } from "./learn";
+import { TimeField } from "@/components/time-field";
 
 /**
  * The Dispatch board from the Crewdesk plan. It is the same page as the waiting list, for the work
@@ -105,9 +106,9 @@ function StartTime({ value, usual, disabled, onSave }: { value: string; usual: s
   if (!editing) return <button type="button" className="linkbtn db-start" disabled={disabled} aria-label={`Starts ${clock12(minutesOf(value))}. Click to change this day's start time`} title={value === usual ? "This crew's usual start. Click to change it for this day." : `Changed for this day (usually ${clock12(minutesOf(usual))}). Click to change it.`} onClick={() => setEditing(true)}>starts {clock12(minutesOf(value))}</button>;
   return (
     <span className="db-start-edit">
-      <input type="time" autoFocus defaultValue={value} aria-label="Start time for this day"
-        onBlur={(e) => { const t = e.target.value; if (/^\d\d:\d\d$/.test(t) && t !== value) onSave(t); setEditing(false); }}
-        onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setEditing(false); }} />
+      <TimeField autoFocus defaultValue={value} aria-label="Start time for this day" required
+        onDone={(t) => { if (/^\d\d:\d\d$/.test(t) && t !== value) onSave(t); setEditing(false); }}
+        onCancel={() => setEditing(false)} />
       {value !== usual && <button type="button" className="linkbtn" onMouseDown={(e) => { e.preventDefault(); onSave(null); setEditing(false); }}>Back to {clock12(minutesOf(usual))}</button>}
     </span>
   );

@@ -4,6 +4,7 @@ import { WEEKDAYS, type AvailabilityRule } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "./ui";
+import { TimeField } from "@/components/time-field";
 
 type Kind = "all" | "before" | "after" | "between";
 type Row = { weekday: number; kind: Kind; startTime: string; endTime: string; note: string };
@@ -50,9 +51,9 @@ export function AvailabilityEditor({ employeeId, onSaved }: { employeeId?: strin
             <option value="after">After…</option>
             <option value="between">Between…</option>
           </select>
-          {(r.kind === "after" || r.kind === "between") && <input type="time" value={r.startTime} onChange={(e) => set(i, { startTime: e.target.value })} style={{ width: 120 }} />}
+          {(r.kind === "after" || r.kind === "between") && <TimeField value={r.startTime} onChange={(v) => set(i, { startTime: v })} />}
           {r.kind === "between" && <span className="muted">and</span>}
-          {(r.kind === "before" || r.kind === "between") && <input type="time" value={r.endTime} onChange={(e) => set(i, { endTime: e.target.value })} style={{ width: 120 }} />}
+          {(r.kind === "before" || r.kind === "between") && <TimeField value={r.endTime} onChange={(v) => set(i, { endTime: v })} />}
           <input placeholder="Reason (optional)" value={r.note} onChange={(e) => set(i, { note: e.target.value })} style={{ width: 180 }} />
           <button className="btn sm danger" onClick={() => { setSaved(false); setRows(rows.filter((_, j) => j !== i)); }}>Remove</button>
         </div>
