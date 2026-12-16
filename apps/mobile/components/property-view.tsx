@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { router } from "expo-router";
 import { api, fmtDate } from "@/lib/api";
+import { askAgreement } from "@/lib/confirm";
 import { money, type FieldPhone, type FieldProperty, type FieldVisit } from "@/lib/field";
 import { openMap } from "./my-work-orders";
 import { EstimateBox } from "./estimate-box";
@@ -34,8 +35,11 @@ function TextBox({ propertyId, phone, onDone }: { propertyId: string; phone: Fie
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const send = async () => {
+    // Agreed to texts switched off for them: asked first, and their yes is recorded as it goes.
+    const c = await askAgreement(phone.agreed === false ? { agreed: false, name: phone.who } : null);
+    if (!c) return;
     setBusy(true); setError(null);
-    try { await api(`/field/properties/${propertyId}/text`, { body: { to: phone.number, body } }); setSent(true); setBody(""); }
+    try { await api(`/field/properties/${propertyId}/text`, { body: { to: phone.number, body, ...(c === "agreed" ? { agreed: true } : {}) } }); setSent(true); setBody(""); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   return (

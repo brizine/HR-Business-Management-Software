@@ -3,6 +3,7 @@ import { Alert, Platform, Pressable, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { api } from "@/lib/api";
 import { money } from "@/lib/field";
+import { askAgreement } from "@/lib/confirm";
 import { Chips } from "./chips";
 import { mapAvailable } from "./stop-map";
 import { Button, Divider, ErrorText, Input, Row, Txt, useTheme } from "./ui";
@@ -18,7 +19,8 @@ interface Options {
   packages: { id: string; name: string }[];
   services: { id: string; name: string; followsYard: boolean }[];
   yards: { key: Yard; label: string }[];
-  send: { text: { ok: boolean; why: string | null; to: string | null }; email: { ok: boolean; why: string | null; to: string | null } };
+  /** A text also says whether the customer agreed to texts and whether that's required (older servers leave them out). */
+  send: { text: { ok: boolean; why: string | null; to: string | null; agreed?: boolean; held?: boolean }; email: { ok: boolean; why: string | null; to: string | null } };
 }
 interface Preview {
   lines: { description: string; quantity: number; visits: number; unitPriceCents: number | null; optional: boolean; recommended: boolean; packageName: string | null }[];
@@ -128,9 +130,12 @@ export function EstimateBox({ propertyId, onDone, onClose }: { propertyId: strin
     if (!preview) return;
     const words = via.length ? `Send ${o.customer.name} an estimate for ${money(preview.totalCents)}? It will be ${where}.` : `Save an estimate for ${money(preview.totalCents)} for the office to send?`;
     confirmThen(via.length ? "Send the estimate" : "Save the estimate", words, async () => {
+      // Texted to a customer whose Agreed to texts is off: asked first, and their yes is recorded before it goes.
+      const c = via.includes("text") ? await askAgreement(o.send.text.agreed === false ? { agreed: false, name: o.customer.name } : null, { held: o.send.text.held }) : "send";
+      if (!c) return;
       setBusy(true); setError(null);
       try {
-        const r = await api<{ number: number; totalCents: number; sent: string[]; sendError: string | null }>(`/field/properties/${propertyId}/estimate`, { body: { ...picks, preview: false, send: via } });
+        const r = await api<{ number: number; totalCents: number; sent: string[]; sendError: string | null }>(`/field/properties/${propertyId}/estimate`, { body: { ...picks, preview: false, send: via, ...(c === "agreed" ? { agreed: true } : {}) } });
         setDone([
           `Estimate ${r.number} for ${money(r.totalCents)} is saved${r.sent.length ? ` and ${r.sent.map((v) => (v === "text" ? "texted" : "emailed")).join(" and ")} to ${o.customer.name}` : " for the office to send"}.`,
           r.sendError ? `It wasn't sent: ${r.sendError}. The office can send it from Estimates.` : null,

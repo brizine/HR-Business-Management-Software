@@ -17,6 +17,7 @@ import { GroupTextBox } from "./group-text";
 import { NewFromNumber, filedNote, type Filed } from "./new-from-number";
 import { TagMenu } from "./templates";
 import { BoxTools } from "@/components/box-tools";
+import { useAgreementAsk, useManyAsk, type TextAgreement } from "./text-agreement";
 
 /**
  * Texting from the company's own number (Talkroute), laid out like Homeworks' Resources → Text:
@@ -40,7 +41,7 @@ type ThreadRow = {
   assignedId: string | null; assignedName?: string | null;
 };
 type ThreadList = { total: number; page: number; pageSize: number; unread: number; threads: ThreadRow[] };
-type ThreadFull = ThreadRow & { connected: boolean; fromNumber: string | null; texts: Text[] };
+type ThreadFull = ThreadRow & { connected: boolean; fromNumber: string | null; agreement?: TextAgreement; texts: Text[] };
 type Template = { id: string; channel: string; audience: string; name: string; body: string };
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -291,12 +292,13 @@ function MessageBox({ value, onChange, disabled, rows = 4, templates, placeholde
 const useTextTemplates = () => (useApi<Template[]>("/templates").data ?? []).filter((t) => t.channel === "text");
 
 /** The box under "Write a text" on a customer's page: counts characters and how many texts it'll be sent as. */
-export function TextComposer({ onSend, disabled, placeholder }: { onSend: (body: string) => Promise<void>; disabled?: boolean; placeholder?: string }) {
+/** `onSend` returning false keeps the words in the box (the sender went back from a question). */
+export function TextComposer({ onSend, disabled, placeholder }: { onSend: (body: string) => Promise<void | false>; disabled?: boolean; placeholder?: string }) {
   const [body, setBody] = useState("");
   const { busy, error, run } = useAction();
   const seg = textSegments(body);
   return (
-    <form className="stack" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); run(async () => { await onSend(body.trim()); setBody(""); }); }}>
+    <form className="stack" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); run(async () => { if ((await onSend(body.trim())) !== false) setBody(""); }); }}>
       <textarea rows={3} maxLength={TEXT_MAX} value={body} onChange={(e) => setBody(e.target.value)} placeholder={placeholder ?? "Write a text"} disabled={disabled} aria-label="Text message" />
       <div className="row" style={{ justifyContent: "space-between" }}>
         <span className="muted" style={{ fontSize: 12 }}>{seg.length} characters{seg.segments > 1 ? ` · sent as ${seg.segments} texts` : ""}{seg.unicode ? " · emoji or special characters make texts shorter" : ""}</span>
@@ -356,8 +358,9 @@ function Bubbles({ texts, onTakeBack }: { texts: Text[]; onTakeBack?: (id: strin
 
 /** A customer's texts on their page, oldest at the top, with a box to send one. */
 export function CustomerTexts({ customerId, focus }: { customerId: string; focus?: boolean }) {
-  const conv = useApi<{ connected: boolean; number: string | null; optedOut: string | null; offers?: { at: string | null; record: ConsentView[]; held: boolean }; service?: { at: string | null; record: ConsentView[]; held: boolean }; texts: Text[] }>(`/texting/customers/${customerId}`);
+  const conv = useApi<{ connected: boolean; number: string | null; optedOut: string | null; offers?: { at: string | null; record: ConsentView[]; held: boolean }; service?: { at: string | null; record: ConsentView[]; held: boolean }; agreement?: TextAgreement; texts: Text[] }>(`/texting/customers/${customerId}`);
   const { can } = useAuth();
+  const agreement = useAgreementAsk();
   const offers = useAction();
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => { if (focus) card.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [focus]);
@@ -373,7 +376,13 @@ export function CustomerTexts({ customerId, focus }: { customerId: string; focus
           {!d.connected ? <p className="muted" style={{ margin: 0 }}>Texting isn&apos;t connected yet (Settings → Integrations).</p>
             : d.optedOut ? <p className="bad-text" style={{ margin: 0 }}>They replied STOP on {new Date(d.optedOut).toLocaleDateString()}, so they can&apos;t be texted until they reply START.</p>
             : !d.number ? <p className="muted" style={{ margin: 0 }}>Add a mobile number to text them.</p>
-            : <TextComposer onSend={async (body) => { await api(`/texting/customers/${customerId}`, { body: { body } }); conv.reload(); }} />}
+            : <TextComposer onSend={async (body) => {
+              // Agreed to texts switched off: asked first, and their yes is recorded as it goes.
+              const c = await agreement.ask(d.agreement);
+              if (!c) return false;
+              await api(`/texting/customers/${customerId}`, { body: { body, ...(c === "agreed" ? { agreed: true } : {}) } }); conv.reload();
+            }} />}
+          {agreement.dialog}
           {d.offers && (
             <div style={{ marginTop: 10 }}>
               {d.connected && d.number && !d.optedOut && can("manager", "customers") && (
@@ -583,6 +592,7 @@ function Conversation({ id, onBack, onChanged, onGone }: { id: string; onBack: (
   const [made, setMade] = useState<{ id: string; title: string } | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const { busy, error, run } = useAction();
+  const agreement = useAgreementAsk();
   const count = conv.data?.texts.length ?? 0;
   // Opening it marked its replies read; tell the list and the bubble.
   useEffect(() => { if (conv.data) onChanged(); }, [count]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -592,13 +602,21 @@ function Conversation({ id, onBack, onChanged, onGone }: { id: string; onBack: (
   const act = (path: string, payload?: unknown) => run(async () => { await api(`/texting/threads/${id}/${path}`, { method: "POST", body: payload ?? {} }); await after(); });
   const send = () => run(async () => {
     if (mode === "note") await api(`/texting/threads/${id}/note`, { body: { body: body.trim() } });
-    else await api(`/texting/threads/${id}`, { body: { body: body.trim(), ...(later ? { sendAt: new Date(later).toISOString() } : {}) } });
+    else {
+      // Agreed to texts switched off for whoever it's with: asked first, and their yes is recorded as it goes.
+      const c = await agreement.ask(conv.data?.agreement);
+      if (!c) return;
+      await api(`/texting/threads/${id}`, { body: { body: body.trim(), ...(later ? { sendAt: new Date(later).toISOString() } : {}), ...(c === "agreed" ? { agreed: true } : {}) } });
+    }
     setBody(""); setLater(null); await after();
   });
   const sendPicture = (picked: File | undefined) => { if (picked) run(async () => {
+    const c = await agreement.ask(conv.data?.agreement);
+    if (!c) { if (file.current) file.current.value = ""; return; }
     const f = await textPicture(picked);
     const fd = new FormData();
     fd.append("body", body.trim());
+    if (c === "agreed") fd.append("agreed", "1");
     fd.append("file", f, f.name);
     await api(`/texting/threads/${id}/picture`, { method: "POST", body: fd });
     setBody(""); if (file.current) file.current.value = ""; await after();
@@ -611,6 +629,7 @@ function Conversation({ id, onBack, onChanged, onGone }: { id: string; onBack: (
   const startUrl = (path: string) => `${path}?customerId=${d.customerId}${notes ? `&notes=${encodeURIComponent(notes.slice(0, 1500))}` : ""}`;
   return (
     <>
+      {agreement.dialog}
       <header className="txt-head">
         <button type="button" className="txt-back" onClick={onBack} aria-label="Back to conversations"><Icon name="left" size={18} /></button>
         <span className="txt-avatar" aria-hidden="true">{textInitials(d.name)}</span>
@@ -768,8 +787,24 @@ export function SendTextsTab() {
   // Only a company that holds offers to customers who agreed to them is asked what the text is, and then whenever
   // more than one customer (or typed number) could be on it; a group can hold many.
   const needKind = !!settings.data?.options.offersNeedAgreement && (to.some((x) => x.kind === "groups") || to.filter((x) => x.kind === "customers" || x.kind === "phones").length > 1);
+  const one = useAgreementAsk();
+  const many = useManyAsk();
   const send = () => run(async () => {
-    const r = await api<{ sent: number; queued: number; sendAt?: string | null; skipped: { name: string; reason: string }[] }>("/texting/send", { body: { body: body.trim(), customerIds: ids("customers"), employeeIds: ids("employees"), groupIds: ids("groups"), crewIds: ids("crews"), phones: ids("phones"), ...(needKind && textKind ? { kind: textKind } : {}), ...(later ? { sendAt: new Date(later).toISOString() } : {}) } });
+    const base = { body: body.trim(), customerIds: ids("customers"), employeeIds: ids("employees"), groupIds: ids("groups"), crewIds: ids("crews"), phones: ids("phones"), ...(needKind && textKind ? { kind: textKind } : {}), ...(later ? { sendAt: new Date(later).toISOString() } : {}) };
+    // Anyone on it whose Agreed to texts is off is asked about first: one customer can be switched on as it goes;
+    // for several, it goes to everyone or only to those who agreed.
+    const chk = await api<{ count: number; customers: number; notAgreed: { name: string; typed?: boolean }[] }>("/texting/send", { body: { ...base, check: true } });
+    let extra: Record<string, unknown> = {};
+    if (chk.notAgreed.length === 1 && chk.count === 1 && chk.customers === 1 && !chk.notAgreed[0].typed) {
+      const c = await one.ask({ agreed: false, name: chk.notAgreed[0].name });
+      if (!c) return;
+      if (c === "agreed") extra = { agreedCustomerIds: base.customerIds };
+    } else if (chk.notAgreed.length) {
+      const c = await many.ask(chk.notAgreed, chk.count);
+      if (!c) return;
+      if (c === "only") extra = { onlyAgreed: true };
+    }
+    const r = await api<{ sent: number; queued: number; sendAt?: string | null; skipped: { name: string; reason: string }[] }>("/texting/send", { body: { ...base, ...extra } });
     setDone({ text: r.sendAt ? `${r.queued} ${r.queued === 1 ? "text is" : "texts are"} set to go ${when(r.sendAt)}. Take them back under Messages History.` : r.queued ? `${r.queued} texts are lined up and going out a few a minute. Watch them under Messages History.` : "Sent.", skipped: r.skipped });
     setBody(""); setTemplate(""); setTo([]); setLater(null); setTextKind(null);
     await batches.reload();
@@ -777,6 +812,7 @@ export function SendTextsTab() {
   const sendLabel = kind === "groups" ? "Send Messages To" : "Send Message To";
   return (
     <div className="txt-send" data-lkeep="">
+      {one.dialog}{many.dialog}
       <div className="txt-send-main">
         <div className="card txt-card">
           <h3>Messages History</h3>
@@ -933,8 +969,18 @@ export function BulkText({ selection, audience, kind: startKind, onClose }: {
   const [kind, setKind] = useState<TextKind | null>(startKind ?? null);
   const [done, setDone] = useState<{ sent: number; queued: number; skipped: { name: string; reason: string }[] } | null>(null);
   const { busy, error, run } = useAction();
+  const many = useManyAsk();
+  const send = () => run(async () => {
+    const base = { ...selection, body: body.trim(), audience, ...(held && kind ? { kind } : {}) };
+    // Customers whose Agreed to texts is off are named first: send to everyone, or only to those who agreed.
+    const chk = await api<{ count: number; notAgreed: { name: string; typed?: boolean }[] }>("/texting/send", { body: { ...base, check: true } });
+    const c = await many.ask(chk.notAgreed, chk.count);
+    if (!c) return;
+    setDone(await api("/texting/send", { body: { ...base, ...(c === "only" ? { onlyAgreed: true } : {}) } }));
+  });
   return (
     <section className="card stack" aria-label="Text these customers">
+      {many.dialog}
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2 style={{ fontSize: 16, margin: 0 }}>Text {audience}</h2>
         <button type="button" className="btn" onClick={onClose} aria-label="Close">✕</button>
@@ -950,7 +996,7 @@ export function BulkText({ selection, audience, kind: startKind, onClose }: {
           {held && <KindChoice name="bulk-kind" value={kind} onChange={setKind} />}
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>Each customer gets their own text (tags are filled in for them), from your Talkroute number. Customers who replied STOP, have no mobile number, or are samples are left out.{held ? " An offer also leaves out customers who haven’t agreed to offers by text." : ""}</p>
           <ErrorBox error={error} />
-          <div><button type="button" className="btn primary" disabled={busy || !body.trim() || !settings.data || (held && !kind)} title={held && !kind ? "Say what this text is first" : undefined} onClick={() => run(async () => setDone(await api("/texting/send", { body: { ...selection, body: body.trim(), audience, ...(held && kind ? { kind } : {}) } })))}>{busy ? "Sending…" : "Send text"}</button></div>
+          <div><button type="button" className="btn primary" disabled={busy || !body.trim() || !settings.data || (held && !kind)} title={held && !kind ? "Say what this text is first" : undefined} onClick={send}>{busy ? "Sending…" : "Send text"}</button></div>
         </>
       )}
     </section>

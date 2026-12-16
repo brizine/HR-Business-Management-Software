@@ -9,9 +9,12 @@ import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead, Stat } from "@/components/ui";
 import { day } from "@/components/level-billing";
 import { OFFER_STATES, OfferForm, type Offer, type OfferEstimate } from "@/components/prepay-offers";
+import { useManyAsk } from "@/components/text-agreement";
 
 type Pick = {
   customerId: string; customer: string; propertyId: string; address: string; lawnSqFt: number | null; totalCents: number; prepayCents: number; via: string[];
+  /** Whether they agreed to texts (asked about before the offer is texted to anyone who hasn't). */
+  textAgreed?: boolean;
   /** What's quoted at the top (their packages renewed, or the template's); add-ons left off because they have them. */
   program: string[]; leftOff: string[];
   /** Optional add-ons left off because the property has no size for their part of the lawn (no back yard, say). */
@@ -113,14 +116,20 @@ function SendBox({ offer, onSent }: { offer: Offer; onSent: () => void }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [q, setQ] = useState("");
   const act = useAction();
+  const many = useManyAsk();
   const key = (p: Pick) => `${p.customerId}:${p.propertyId}`;
   const preview = () => act.run(async () => {
     const r = await api<{ rows: Pick[] }>(`/prepay-offers/${offer.id}/preview`, { body: { tagIds, packageId: packageId || null } });
     setRows(r.rows);
     setPicked(new Set(r.rows.filter((p) => !p.problem).map(key)));
   });
-  const send = () => {
-    const list = (rows ?? []).filter((p) => picked.has(key(p)));
+  const send = async () => {
+    let list = (rows ?? []).filter((p) => picked.has(key(p)));
+    // Those it would be texted to whose Agreed to texts is off are named first: send to everyone, or leave them out.
+    const unagreed = list.filter((p) => p.via.includes("text") && p.textAgreed === false);
+    const c = await many.ask(unagreed.map((p) => ({ name: `${p.customer} (${p.address})` })), list.length, { leaveOut: "Leave them out for now" });
+    if (!c) return;
+    if (c === "only") list = list.filter((p) => !unagreed.includes(p));
     if (!confirm(`Send ${offer.name} to ${list.length} customer${list.length === 1 ? "" : "s"} by ${offer.via.join(" and ")}? Each gets their own estimate, good until ${day(offer.deadline)}.`)) return;
     act.run(async () => {
       await api(`/prepay-offers/${offer.id}/send`, { body: { recipients: list.map((p) => ({ customerId: p.customerId, propertyId: p.propertyId })), filter: { tagIds, packageId: packageId || null } } });
@@ -134,6 +143,7 @@ function SendBox({ offer, onSent }: { offer: Offer; onSent: () => void }) {
   const live = (tags.data ?? []).filter((x) => !x.archived || tagIds.includes(x.id));
   return (
     <div className="card stack">
+      {many.dialog}
       <h2 style={{ fontSize: 16, margin: 0 }}>Who Gets It</h2>
       <p className="muted" style={{ margin: 0, fontSize: 13 }}>Customers with any of these tags, or properties on the package. Each is quoted what it&apos;s on now, for next season, at the prices it pays now; a property on nothing gets the template&apos;s package for its lawn. Add-ons it already has are left off. You choose who&apos;s in.</p>
       <div className="grid cols-2">
@@ -177,7 +187,7 @@ function SendBox({ offer, onSent }: { offer: Offer; onSent: () => void }) {
                   <td style={{ textAlign: "right" }}>{p.lawnSqFt ? `${p.lawnSqFt.toLocaleString()} sq ft` : "—"}</td>
                   <td style={{ textAlign: "right" }}>{blocked(p) ? "—" : formatMoney(p.totalCents)}</td>
                   <td style={{ textAlign: "right" }}>{blocked(p) ? "—" : formatMoney(p.prepayCents)}</td>
-                  <td>{p.via.length ? p.via.join(", ") : "—"}</td>
+                  <td>{p.via.length ? p.via.join(", ") : "—"}{p.via.includes("text") && p.textAgreed === false && <span className="muted" title="Agreed to texts is switched off for them"> · hasn&apos;t agreed to texts</span>}</td>
                   <td>{p.problem && <span className={`badge ${blocked(p) ? "" : "warn"}`}>{p.problem}</span>}</td>
                 </tr>
               ))}</tbody>

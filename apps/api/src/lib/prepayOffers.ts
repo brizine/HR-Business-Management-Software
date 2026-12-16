@@ -200,6 +200,8 @@ export async function previewRecipients(companyId: string, o: Offer, f: { tagIds
       customerId: c.id, customer: customerName(c), propertyId: p.id, address: formatAddress(p), lawnSqFt: p.lawnSqFt, totalCents: tt.totalCents,
       prepayCents: tt.totalCents - prepayDiscountCents(o.discountKind, o.discountValue, tt.subtotalCents - tt.discountCents), via: [...(canEmail ? ["email"] : []), ...(canText ? ["text"] : [])],
       program: r.program, leftOff: r.leftOff, noSize: r.noSize, blocked: !!blocked,
+      // Whether they agreed to texts: the screen says so before an offer is texted to someone who hasn't.
+      textAgreed: !!c.textServiceAt,
       problem: blocked ?? (!canEmail && !canText ? (o.via.includes("email") && c.email && c.emailOptOutAt ? `Unsubscribed from email${o.via.includes("text") ? ", and no text to send it by" : ""}` : `No ${o.via.join(" or ")} to send it by`) : null),
     });
   }

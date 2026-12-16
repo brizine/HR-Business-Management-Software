@@ -2638,6 +2638,25 @@ Homeworks' Text page.
 - **On a customer's page:** **Communication** shows their texts as a conversation with a box to write one.
 - **Who can be texted:** their phone (or other phone) on file. A customer who replies **STOP** isn't texted again
   until they reply **START**; their page and the conversation say so.
+- **Asked first when Agreed to texts is off:** whenever someone sends a text by hand to a customer, lead or contact
+  whose **Agreed to texts** switch is off, a box asks before it goes, so a forgotten switch gets noticed. It happens
+  everywhere a text is sent: an estimate's or invoice's **Send** (by text), the **Texts** box on a customer's page, a
+  conversation in **Text Messages** (words or a picture), **New message**, the set-up-autopay / add-a-card link, a
+  chemical application's **Text it**, and in the phone app: an estimate, **Text the pay link**, and texting from a
+  property or a conversation.
+  - **They agreed: switch it on and send** records that they said yes (your name and the time go on their record,
+    under **Service texts record**) and sends it. Use it only when they've told you yes.
+  - **Send without it** sends it as it is and changes nothing. (Not offered for an invoice or estimate when your
+    settings send those by text only to people who agreed: then the text can't go without it.)
+  - **Go back** sends nothing; what you wrote stays.
+  - A typed number nobody on file has gets **Send without it** or **Go back** only: there's no switch to turn on.
+  - **To several people at once** (the Customers page's **Send ▾ → Text**, the waiting list, the dispatch board, New
+    message with more than one person, a prepay offer by text): the box lists who hasn't agreed, then **Send to all
+    anyway**, **Send only to those who agreed** (a prepay offer: **Leave them out for now**), or **Go back**. It never
+    switches anyone on for you: do that on each one's page once they've said yes. A prepay offer's preview also marks
+    them "hasn't agreed to texts".
+  - Texts that go by themselves (automations, reminders, On my way, invoices that send themselves) aren't asked about:
+    nobody is there to answer. They follow their own switches and STOP, and the setting below.
 - **Offers by text:** an offer or news goes to every customer who can be texted, like any other text. What
   covers it is your texting authorization: the box customers tick on your website's request form, and your
   terms. A customer who replies **STOP** is always left out, of offers and everything else.

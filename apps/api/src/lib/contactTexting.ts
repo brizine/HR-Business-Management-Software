@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { formatPhone, textServiceWording, toE164, type CustomerContactInput } from "@crewdesk/shared";
+import { customerName, formatPhone, textServiceWording, toE164, type CustomerContactInput } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customerConsents, customerContacts, customers, propertyAssignments, propertyContacts } from "../db/schema";
 import { recordConsent, type ConsentBy } from "./consents";
@@ -98,19 +98,56 @@ async function customersProperties(companyId: string, customerId: string) {
  * Which of a customer's people a number is (their contact's, or a contact's on one of their properties), and whether
  * that person agreed to texts about the service. Null: it's none of theirs.
  */
-export async function contactWithNumber(companyId: string, customerId: string, e164: string): Promise<{ name: string; agreed: boolean; optedOut: boolean } | null> {
+export async function contactWithNumber(companyId: string, customerId: string, e164: string): Promise<{ name: string; agreed: boolean; optedOut: boolean; ref: ContactRef } | null> {
   const n = ten(e164);
   if (n.length < 10) return null;
-  const [k] = await db.select({ name: customerContacts.name, at: customerContacts.textServiceAt, out: customerContacts.textOptOutAt }).from(customerContacts)
+  const [k] = await db.select({ id: customerContacts.id, name: customerContacts.name, at: customerContacts.textServiceAt, out: customerContacts.textOptOutAt }).from(customerContacts)
     .where(and(eq(customerContacts.companyId, companyId), eq(customerContacts.customerId, customerId), sql`${digits10(customerContacts.phone)} = ${n}`))
     .orderBy(sql`${customerContacts.textServiceAt} is null`).limit(1);
-  if (k) return { name: k.name, agreed: !!k.at && !k.out, optedOut: !!k.out };
+  if (k) return { name: k.name, agreed: !!k.at && !k.out, optedOut: !!k.out, ref: { kind: "customer", id: k.id, parentId: customerId } };
   const props = await customersProperties(companyId, customerId);
   if (!props.length) return null;
-  const [p] = await db.select({ name: propertyContacts.name, at: propertyContacts.textServiceAt, out: propertyContacts.textOptOutAt }).from(propertyContacts)
+  const [p] = await db.select({ id: propertyContacts.id, propertyId: propertyContacts.propertyId, name: propertyContacts.name, at: propertyContacts.textServiceAt, out: propertyContacts.textOptOutAt }).from(propertyContacts)
     .where(and(eq(propertyContacts.companyId, companyId), inArray(propertyContacts.propertyId, props), isNull(propertyContacts.endDate), sql`${digits10(propertyContacts.cellPhone)} = ${n}`))
     .orderBy(sql`${propertyContacts.textServiceAt} is null`).limit(1);
-  return p ? { name: p.name, agreed: !!p.at && !p.out, optedOut: !!p.out } : null;
+  return p ? { name: p.name, agreed: !!p.at && !p.out, optedOut: !!p.out, ref: { kind: "property", id: p.id, parentId: p.propertyId } } : null;
+}
+type ContactRef = { kind: "customer" | "property"; id: string; parentId: string };
+
+/**
+ * A text to one of a customer's numbers, by hand: whose number it is (the customer's own, or one of their contacts')
+ * and whether that person agreed to texts about their service. The screens ask before a text goes to someone who
+ * hasn't, so a forgotten Agreed to texts switch gets noticed. Null: nobody on file to ask about (no customer, or a
+ * number that's none of theirs).
+ */
+export async function textAgreementFor(companyId: string, customerId: string | null | undefined, phone?: string | null): Promise<{ agreed: boolean; name: string; contact: boolean } | null> {
+  if (!customerId) return null;
+  const [c] = await db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  if (!c) return null;
+  const n = phone ? ten(phone) : "";
+  if (!n || n === ten(c.phone ?? "") || n === ten(c.altPhone ?? "")) return { agreed: !!c.textServiceAt, name: customerName(c), contact: false };
+  const k = await contactWithNumber(companyId, customerId, toE164(phone) ?? phone!);
+  return k ? { agreed: k.agreed, name: k.name, contact: true } : null;
+}
+
+/**
+ * The person sending a text said the customer (or the contact whose number it is) agreed to texts about their
+ * service: switched on, with the sender's name and the time on the record, before the text goes. Nothing changes for
+ * someone who already agreed, or a number that's none of the customer's.
+ */
+export async function recordTextAgreement(companyId: string, customerId: string | null | undefined, phone: string | null | undefined, by: ConsentBy, method: string) {
+  if (!customerId) return;
+  const [c] = await db.select().from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  if (!c) return;
+  const n = phone ? ten(phone) : "";
+  if (!n || n === ten(c.phone ?? "") || n === ten(c.altPhone ?? "")) {
+    if (c.textServiceAt) return;
+    const { setTextService } = await import("./texting");
+    await setTextService(companyId, c.id, true, by, { method });
+    return;
+  }
+  const k = await contactWithNumber(companyId, customerId, toE164(phone!) ?? phone!);
+  if (k && !k.agreed) await setContactTextService(companyId, k.ref, true, by);
 }
 
 /**
@@ -173,7 +210,8 @@ async function hadAgreement(o: { customerContactId?: string; propertyContactId?:
 
 /**
  * For a Send box: the customer's contacts and the property's (when there is one) who have a cell phone, each with
- * whether they agreed to texts about the service, and whether the company holds those texts to people who agreed.
+ * whether they agreed to texts about the service, whether the company holds those texts to people who agreed, and
+ * whether the customer did themselves (the Send box asks first when they haven't, so it isn't overlooked).
  */
 export async function textPicks(companyId: string, customerId: string, propertyId?: string | null) {
   const { serviceTextsHeld } = await import("./texting");
@@ -184,5 +222,6 @@ export async function textPicks(companyId: string, customerId: string, propertyI
     ...ks.map((k) => ({ name: k.name, relation: k.relation ?? null, phone: toE164(k.phone), agreed: !!k.textServiceAt, optedOut: !!k.textOptOutAt })),
     ...ps.map((k) => ({ name: k.name, relation: k.relation, phone: toE164(k.cellPhone), agreed: !!k.textServiceAt, optedOut: !!k.textOptOutAt })),
   ].filter((k): k is typeof k & { phone: string } => !!k.phone);
-  return { held: await serviceTextsHeld(companyId), contacts };
+  const [own] = await db.select({ at: customers.textServiceAt }).from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, companyId)));
+  return { held: await serviceTextsHeld(companyId), agreed: !!own?.at, contacts };
 }

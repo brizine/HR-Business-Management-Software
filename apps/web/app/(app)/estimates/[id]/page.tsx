@@ -7,7 +7,8 @@ import { API_URL, api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead } from "@/components/ui";
 import { EstimateForm, EstimateStatus } from "@/components/estimates";
-import { TextToOther, otherNumber, type TextPicks } from "@/components/invoices";
+import { TextToOther, otherNumber, textWho, type TextPicks } from "@/components/invoices";
+import { useAgreementAsk } from "@/components/text-agreement";
 import { BoxTools } from "@/components/box-tools";
 import { CardLinkModal } from "@/components/card-link";
 import { MeasurementCheck } from "@/components/instant-check";
@@ -252,6 +253,7 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
   const other = otherNumber(phone, st.mobile, picks);
   const [message, setMessage] = useState("");
   const { busy, error, run } = useAction();
+  const agreement = useAgreementAsk();
   const via = [...(byText ? ["text"] : []), ...(byEmail ? ["email"] : []), ...(byPaper ? ["paper"] : [])];
   const ways = [byText && "Text", byEmail && "Email", byPaper && "Paper"].filter(Boolean) as string[];
   return (
@@ -264,10 +266,18 @@ function SendEstimate({ e, onDone, onClose }: { e: any; onDone: (msg?: string) =
         if (free.length && !confirm(free.length === 1
           ? `Line ${free[0].n} (${free[0].d}) is $0.00. Send anyway?`
           : `${free.length} lines are $0.00: ${free.map((x: { n: number; d: string }) => `line ${x.n} (${x.d})`).join(", ")}. Send anyway?`)) return;
+        // Agreed to texts switched off for whoever it's texted to: asked first, and their yes is recorded before it goes.
+        if (byText) {
+          const t = textWho(e.customer?.name ?? "the customer", picks, other, phone);
+          const c = await agreement.ask(t.who, { held: picks.held, canRecord: t.canRecord });
+          if (!c) return;
+          if (c === "agreed") await api(`/texting/customers/${e.customer.id}/agree`, { body: { phone: other.isOther ? phone : null } });
+        }
         const r = await api<{ textError: string | null }>(`/estimates/${e.id}/send`, { body: { via, emailTo: byEmail ? to || undefined : undefined, textTo: byText ? phone || undefined : undefined, textAsked: byText && other.needsAsk ? asked : undefined, message: message || undefined } });
         onDone(r.textError ? (byEmail ? `Sent by email, but the text didn't go: ${r.textError}` : `The text didn't go: ${r.textError}. Send it again, or by email.`) : byPaper ? "It's in the To mail pile (Billing → Estimates → To mail): print it from there, then mark it mailed." : undefined);
       });
     }}>
+      {agreement.dialog}
       <h2 style={{ fontSize: 16, margin: 0 }}>{e.sentAt ? "Send Again" : "Send"} Estimate {e.number}</h2>
       <p className="muted" style={{ margin: 0 }}>The text has the link and each service&apos;s price per application; the email has the PDF and the link. On the link they can see it, choose any add-ons and accept, decline or ask for changes. You&apos;ll get a notification when they answer.</p>
       {/* Text, Email and Paper side by side: the tick boxes on one line, the Mobile and Email boxes on the next. */}

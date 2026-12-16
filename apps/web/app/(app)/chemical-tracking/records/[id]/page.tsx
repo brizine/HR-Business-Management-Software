@@ -1,4 +1,5 @@
 "use client";
+import { useAgreementAsk, type TextAgreement } from "@/components/text-agreement";
 import Link from "next/link";
 import { use, useState } from "react";
 import { treatedAreaLabel, NOTICE_CHANNEL_LABELS, NOTICE_STATUS_LABELS, ODAFF_RULE, WEATHER_SOURCE_LABELS, type NoticeChannel, formatRateAmount, windText, type WeatherSource } from "@crewdesk/shared";
@@ -102,10 +103,22 @@ export default function ChemicalRecord({ params }: { params: Promise<{ id: strin
 function RecordNotices({ recordId }: { recordId: string }) {
   const list = useApi<{ id: string; channel: string; status: string; to: string | null; recipient: string | null; detail: string | null; sentAt: string | null; createdAt: string }[]>(`/chemical-tracking/notices?recordId=${recordId}`);
   const act = useAction();
-  const send = (channel: "email" | "text") => act.run(async () => { await api(`/chemical-tracking/records/${recordId}/notice`, { method: "POST", body: { channel } }); list.reload(); });
+  const agreement = useAgreementAsk();
+  const send = (channel: "email" | "text") => act.run(async () => {
+    // A text to a customer whose Agreed to texts is off: asked first, and their yes is recorded as it goes.
+    let agreed = false;
+    if (channel === "text") {
+      const chk = await api<{ agreement: TextAgreement }>(`/chemical-tracking/records/${recordId}/notice`, { method: "POST", body: { channel, check: true } });
+      const c = await agreement.ask(chk.agreement);
+      if (!c) return;
+      agreed = c === "agreed";
+    }
+    await api(`/chemical-tracking/records/${recordId}/notice`, { method: "POST", body: { channel, ...(agreed ? { agreed: true } : {}) } }); list.reload();
+  });
   const rows = list.data ?? [];
   return (
     <div className="card stack noprint" style={{ marginTop: 16 }}>
+      {agreement.dialog}
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h3 style={{ margin: 0 }}>Customer Notice</h3>
         <div className="row">

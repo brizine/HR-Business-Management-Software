@@ -23,6 +23,8 @@ export interface FieldPhone {
   /** Can the company text it? If not, why (opted out, or no agreement to texts). */
   canText: boolean;
   noTextReason?: string | null;
+  /** Whether they agreed to texts: the app asks before texting someone who hasn't (older servers leave it out). */
+  agreed?: boolean;
 }
 
 export interface FieldVisit {
