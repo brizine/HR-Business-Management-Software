@@ -851,8 +851,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   about you, tags, notes and **Other contacts** (a spouse, property manager or accounts payable, each with a
   **Cell phone**, an **Other phone** and an **Email**; tick **Copy on invoices** for anyone who should get a copy,
   and **Service notifications** for anyone who should hear about the service as the customer does). Commercial accounts can be marked **Needs a PO number**. Tick
-  **Add their service address now** to create their first property with them as bill-to (or untick **Service
-  address is the billing address** to type a different one). Choose **Lead** for someone who hasn't bought yet.
+  **Add their service address now** to create their first property with them as bill-to. While **Service address
+  is the billing address** is ticked, the address can be typed in either place (the service address or the billing
+  address) and both fill in; untick it when they differ, and the service address starts from the billing one to
+  change. Choose **Lead** for someone who hasn't bought yet.
 - **Customer page**, laid out like Homeworks':
   - **At the top right**, in this order: the **phone**, **text** and **email** icons (the same as on the top bar):
     the phone calls their cell (or other) phone in Talkroute, your computer's calling app (grey when there's no

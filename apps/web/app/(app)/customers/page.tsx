@@ -353,12 +353,11 @@ function AddCustomer({ tags, lead, onCancel, onSaved }: { tags: any[]; lead?: bo
   const [sameAsBilling, setSameAsBilling] = useState(true);
   const [property, setProperty] = useState(propertyFormValue());
   const { busy, error, run } = useAction();
+  const billingAddress = { street: value.billingStreet, city: value.billingCity, state: value.billingState, zip: value.billingZip };
   return (
     <form className="card stack" onSubmit={(e) => {
       e.preventDefault();
-      const prop = sameAsBilling
-        ? { ...property, street: value.billingStreet, city: value.billingCity, state: value.billingState, zip: value.billingZip }
-        : property;
+      const prop = sameAsBilling ? { ...property, ...billingAddress } : property;
       const body = { ...customerBody(value), ...(withProperty ? { property: propertyBody(prop) } : {}) };
       run(async () => { const c = await api<{ id: string }>("/customers", { body }); onSaved(c.id); });
     }}>
@@ -367,10 +366,21 @@ function AddCustomer({ tags, lead, onCancel, onSaved }: { tags: any[]; lead?: bo
       <label className="check"><input type="checkbox" checked={withProperty} onChange={(e) => setWithProperty(e.target.checked)} /> Add their service address now (they&apos;ll be its bill-to)</label>
       {withProperty && (
         <div className="card inset stack">
-          <label className="check"><input type="checkbox" checked={sameAsBilling} onChange={(e) => setSameAsBilling(e.target.checked)} /> Service address is the billing address</label>
-          {sameAsBilling && !value.billingStreet && <p className="muted" style={{ margin: 0 }}>Fill in the billing address above, or untick this to enter the service address.</p>}
-          <PropertyFields value={sameAsBilling ? { ...property, street: value.billingStreet, city: value.billingCity, state: value.billingState, zip: value.billingZip } : property}
-            onChange={(p) => setProperty(sameAsBilling ? { ...p, street: property.street, city: property.city, state: property.state, zip: property.zip } : p)} tags={tags} />
+          <label className="check"><input type="checkbox" checked={sameAsBilling} onChange={(e) => {
+            // Unticked: the service address starts as the billing address, to change what differs (unless one was typed before).
+            if (!e.target.checked && !property.street.trim()) setProperty({ ...property, ...billingAddress });
+            setSameAsBilling(e.target.checked);
+          }} /> Service address is the billing address</label>
+          {sameAsBilling && <p className="muted" style={{ margin: 0 }}>Type it here or in the billing address above: while this is ticked, they&apos;re the same address.</p>}
+          <PropertyFields value={sameAsBilling ? { ...property, ...billingAddress } : property}
+            onChange={(p) => {
+              if (!sameAsBilling) return setProperty(p);
+              // Ticked: the address typed here is the billing address too; the rest belongs to the property.
+              setProperty({ ...p, street: property.street, city: property.city, state: property.state, zip: property.zip });
+              if (p.street !== value.billingStreet || p.city !== value.billingCity || p.state !== value.billingState || p.zip !== value.billingZip) {
+                setValue((v) => ({ ...v, billingStreet: p.street, billingCity: p.city, billingState: p.state, billingZip: p.zip }));
+              }
+            }} tags={tags} />
         </div>
       )}
       <ErrorBox error={error} />
