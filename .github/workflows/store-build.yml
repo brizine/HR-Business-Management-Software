@@ -30,6 +30,10 @@ on:
         description: "Don't build: send the newest finished build to the store (when sending didn't happen)"
         type: boolean
         default: false
+      build_id:
+        description: "With \"Don't build\": the Expo build ID to send (blank: the newest finished build). An unfinished build is reported, not sent"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -63,6 +67,7 @@ jobs:
           PLATFORM: ${{ inputs.platform == 'Both' && 'all' || inputs.platform == 'Android' && 'android' || 'ios' }}
           SUBMIT: ${{ inputs.submit && 'yes' || '' }}
           SEND_ONLY: ${{ inputs.send_only && 'yes' || '' }}
+          BUILD_ID: ${{ inputs.build_id }}
           BRANCH: ${{ inputs.branch }}
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
@@ -70,9 +75,24 @@ jobs:
             exit 1
           fi
           if [ -n "$SEND_ONLY" ]; then
-            # Send the newest finished build of each platform to its store, without building again.
+            # Send a finished build (the one named, or the newest) to its store, without building again.
+            WHICH=(--latest)
+            if [ -n "$BUILD_ID" ]; then
+              if ! [[ "$BUILD_ID" =~ ^[0-9a-f-]{36}$ ]]; then echo "::error::That isn't an Expo build ID."; exit 1; fi
+              npx --yes eas-cli@27.11.0 build:view "$BUILD_ID" --json > build.json 2> view.log || { cat view.log; exit 1; }
+              STATUS=$(node -p "const b=require('./build.json'); [b.status, b.appVersion, b.appBuildVersion, b.platform].join(' ')")
+              echo "Build $BUILD_ID: $STATUS"
+              read -r STATE APP_VERSION BUILD_NUMBER BUILD_PLATFORM <<< "$STATUS"
+              if [ "$STATE" != "FINISHED" ]; then
+                echo "- Build \`$BUILD_ID\` (version $APP_VERSION) is **$STATE**, not finished yet, so it wasn't sent. Run this again once it's finished." >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              PLATFORM=$(echo "$BUILD_PLATFORM" | tr 'A-Z' 'a-z')
+              WHICH=(--id "$BUILD_ID")
+              echo "- Build \`$BUILD_ID\`: version $APP_VERSION, build $BUILD_NUMBER, finished." >> "$GITHUB_STEP_SUMMARY"
+            fi
             for P in $([ "$PLATFORM" = all ] && echo "ios android" || echo "$PLATFORM"); do
-              if npx --yes eas-cli@27.11.0 submit --platform "$P" --latest --profile production --non-interactive > submit-$P.log 2>&1; then
+              if npx --yes eas-cli@27.11.0 submit --platform "$P" "${WHICH[@]}" --profile production --non-interactive > submit-$P.log 2>&1; then
                 cat submit-$P.log
                 echo "- **$([ "$P" = ios ] && echo "iPhone and iPad" || echo Android)**: the newest build was sent to the store." >> "$GITHUB_STEP_SUMMARY"
               else
