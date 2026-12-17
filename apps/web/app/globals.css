@@ -1840,6 +1840,11 @@ label.check.switch input:focus-visible { outline: 2px solid var(--primary); outl
 .round-chips { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 24px; }
 .round-chips .chip { margin: 0; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; background: var(--surface); }
 .round-chips .chip.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--surface)); }
+/* Settings → Notifications → Office Notifications: one row per notification, with who gets it. */
+.office-notices { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.office-notice { padding: 10px 14px; background: var(--surface); }
+.office-notice + .office-notice { border-top: 1px solid var(--border); }
+.office-notices .round-chips { padding-left: 0; }
 .note-dates { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .note-dates input[type="date"] { width: auto; }
 @media (max-width: 640px) {

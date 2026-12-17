@@ -1,3 +1,4 @@
+import { z } from "zod";
 /**
  * Where a notification leads. Each client maps these to its own routes, so
  * the same notification opens the right screen on web and mobile.
@@ -153,10 +154,50 @@ export const NOTIFICATION_KINDS = {
   "billing.auto_send": { category: "billing", label: "Invoices sent automatically", description: "What auto-send sent, and anything it couldn't." },
   "billing.late_fees": { category: "billing", label: "Late fees added", description: "A summary of late fees added to invoices." },
   "billing.level_billing": { category: "billing", label: "Level billing invoices made", description: "A summary of the level billing invoices made." },
+  "billing.card_added": { category: "billing", label: "Cards and bank accounts added", description: "A customer saves a card or bank account (on an estimate, a card link, the portal or while paying). One saved just after accepting an estimate goes in the estimate's notice." },
   // Package renewals
   "packages.renewal": { category: "packages", label: "Packages to renew", description: "A package is coming up for renewal, or its renewal date has passed." },
 } as const satisfies Record<string, { category: NotificationCategory; label: string; description: string }>;
 export type NotificationKind = keyof typeof NOTIFICATION_KINDS;
+
+/**
+ * Office notifications: what customers and the business do, told to a group of the office. Each can go to
+ * everyone it normally goes to (`normally`), or only the people picked in Settings → Notifications → Who gets
+ * office notifications. Those picked must have at least `min` in Customers & billing, so nobody is told about
+ * customers they can't open.
+ */
+export const OFFICE_NOTICES = {
+  "estimates.response": { normally: "Managers in Customers & billing, and whoever made the estimate", min: "manager" },
+  "estimates.package_failed": { normally: "Managers in Customers & billing", min: "manager" },
+  "estimates.reminders": { normally: "Managers in Customers & billing", min: "manager" },
+  "billing.card_added": { normally: "Managers in Customers & billing", min: "manager" },
+  "customers.website_request": { normally: "Managers in Customers & billing", min: "manager" },
+  "customers.portal_message": { normally: "Managers in Customers & billing", min: "manager" },
+  "customers.portal_request": { normally: "Managers in Customers & billing", min: "manager" },
+  "customers.portal_account": { normally: "Managers in Customers & billing", min: "manager" },
+  "customers.portal_offer": { normally: "Managers in Customers & billing", min: "manager" },
+  "customers.email": { normally: "Managers in Customers & billing", min: "manager" },
+  "workorders.field_note": { normally: "Managers in Customers & billing (not the tech who wrote it)", min: "manager" },
+  "billing.auto_send": { normally: "Managers in Customers & billing", min: "manager" },
+  "billing.late_fees": { normally: "Managers in Customers & billing", min: "manager" },
+  "billing.level_billing": { normally: "Managers in Customers & billing", min: "manager" },
+  "packages.renewal": { normally: "Admins in Customers & billing", min: "admin" },
+} as const satisfies Partial<Record<NotificationKind, { normally: string; min: "manager" | "admin" }>>;
+export type OfficeNoticeKind = keyof typeof OFFICE_NOTICES;
+export const OFFICE_NOTICE_KINDS = Object.keys(OFFICE_NOTICES) as OfficeNoticeKind[];
+export const isOfficeNotice = (kind: string): kind is OfficeNoticeKind => kind in OFFICE_NOTICES;
+
+/** Who gets one office notification: everyone it normally goes to, or only the people picked. */
+export const noticeAudienceSchema = z.object({
+  kind: z.enum(OFFICE_NOTICE_KINDS as [OfficeNoticeKind, ...OfficeNoticeKind[]]),
+  mode: z.enum(["normal", "chosen"]),
+  employeeIds: z.array(z.string().uuid()).max(100).default([]),
+}).refine((v) => v.mode === "normal" || v.employeeIds.length > 0, { message: "Pick at least one person, or choose Everyone it normally goes to", path: ["employeeIds"] });
+export type NoticeAudienceInput = z.infer<typeof noticeAudienceSchema>;
+
+/** How long an accepted estimate's notice waits for a card (minutes). */
+export const CARD_WAIT_CHOICES = [0, 5, 10, 15, 30] as const;
+export const cardWaitSchema = z.object({ minutes: z.number().int().min(0).max(60) });
 export const NOTIFICATION_KIND_KEYS = Object.keys(NOTIFICATION_KINDS) as NotificationKind[];
 /** The notifications in one category, in the order they're listed. */
 export const kindsIn = (category: NotificationCategory) => NOTIFICATION_KIND_KEYS.filter((k) => NOTIFICATION_KINDS[k].category === category);

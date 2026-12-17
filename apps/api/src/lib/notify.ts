@@ -1,8 +1,8 @@
 import { and, eq, inArray, notInArray } from "drizzle-orm";
-import { INACTIVE_STATUSES, NOTIFICATION_CATEGORY_INFO, categoryOfKind, type NotificationKind, hasRole, toE164, webPathFor, type DeliveryMode, type NotificationLink, type PermissionArea, type Role, roleDefaultLevel, roleInArea } from "@crewdesk/shared";
+import { INACTIVE_STATUSES, NOTIFICATION_CATEGORY_INFO, OFFICE_NOTICES, categoryOfKind, isOfficeNotice, type NotificationKind, type OfficeNoticeKind, hasRole, toE164, webPathFor, type DeliveryMode, type NotificationLink, type PermissionArea, type Role, roleDefaultLevel, roleInArea } from "@crewdesk/shared";
 import { db } from "../db";
 import { loadPrefs, resolvePref } from "./notificationPrefs";
-import { companies, employeePermissions, employees, notifications, pushTokens } from "../db/schema";
+import { companies, employeePermissions, employees, notificationAudiences, notifications, pushTokens } from "../db/schema";
 import { SmsError, SMS_UNSUBSCRIBED, WEB_URL, PUBLIC_API_URL, emailTransport, smsTransport, unsubscribeToken } from "./channels";
 
 export interface PushMessage {
@@ -95,11 +95,25 @@ export function notify(companyId: string, employeeIds: Iterable<string | null | 
   /** An address that's already getting this by email another way (the office's copy of a customer's reply): no second email there. */ emailedAlready?: string | null;
 } = {}) {
   const ids = [...new Set([...employeeIds].filter((x): x is string => !!x))];
-  if (!ids.length) return;
-  const p = deliver(companyId, ids, n, new Set(o.inboxOnly ?? []), o.emailedAlready?.trim().toLowerCase() || null)
+  // An office notification can go to people picked for it, whoever it would normally go to.
+  if (!ids.length && !isOfficeNotice(n.kind)) return;
+  const p = (isOfficeNotice(n.kind) ? officeAudience(companyId, n.kind, ids) : Promise.resolve(ids))
+    .then((to) => (to.length ? deliver(companyId, to, n, new Set(o.inboxOnly ?? []), o.emailedAlready?.trim().toLowerCase() || null) : undefined))
     .catch((err) => console.error("notify failed", err))
     .finally(() => pending.delete(p));
   pending.add(p);
+}
+
+/**
+ * Who an office notification goes to: the people picked for it in Settings → Notifications (those who can still open
+ * Customers & billing at the level it needs), else everyone it normally goes to (`normally`).
+ */
+export async function officeAudience(companyId: string, kind: OfficeNoticeKind, normally: string[]) {
+  const [row] = await db.select({ ids: notificationAudiences.employeeIds }).from(notificationAudiences)
+    .where(and(eq(notificationAudiences.companyId, companyId), eq(notificationAudiences.kind, kind)));
+  if (!row) return normally;
+  const can = new Set(await staffWithRole(companyId, OFFICE_NOTICES[kind].min, "customers"));
+  return row.ids.filter((id) => can.has(id));
 }
 
 /** Waits for in-flight notifications (used by tests and graceful shutdown). */

@@ -47,6 +47,11 @@ const PMS: Record<string, PM> = {
   pm_link_q3: { id: "pm_link_q3", object: "payment_method", type: "card", card: { brand: "amex", last4: "9107", exp_month: 6, exp_year: 2033 } },
   pm_link_q4: { id: "pm_link_q4", object: "payment_method", type: "card", card: { brand: "visa", last4: "9108", exp_month: 6, exp_year: 2033 } },
   pm_after_hal: { id: "pm_after_hal", object: "payment_method", type: "card", card: { brand: "visa", last4: "9120", exp_month: 6, exp_year: 2033 } },
+  // Told to the office (office notices).
+  pm_note_ivy: { id: "pm_note_ivy", object: "payment_method", type: "card", card: { brand: "visa", last4: "1201", exp_month: 7, exp_year: 2033 } },
+  pm_note_jo: { id: "pm_note_jo", object: "payment_method", type: "card", card: { brand: "visa", last4: "1202", exp_month: 7, exp_year: 2033 } },
+  pm_note_kim: { id: "pm_note_kim", object: "payment_method", type: "card", card: { brand: "mastercard", last4: "1203", exp_month: 7, exp_year: 2033 } },
+  pm_note_lou: { id: "pm_note_lou", object: "payment_method", type: "card", card: { brand: "visa", last4: "1204", exp_month: 7, exp_year: 2033 } },
 };
 const setups = new Map<string, { id: string; status: string; metadata: Record<string, string>; pm: string | null; customer: string; types: string[] }>();
 const intents = new Map<string, { id: string; amount: number; status: string; metadata: Record<string, string>; pm: string; setup_future_usage?: string }>();
@@ -910,5 +915,158 @@ describe("cards and bank accounts on file", () => {
     sent.length = 0;
     await sendTemplateEmail({ companyId, template: tpl, to: email("lia"), ctx: { customerId: ID.lia }, bulk: true });
     expect(sent[0].html).not.toContain("/card/");
+  });
+});
+
+describe("office notices: cards added, accepted estimates waiting for one, and who gets them", () => {
+  const inbox = async (who: string, about: string) => ((await call("GET", "/notifications", who)).body.items as any[]).filter((x) => x.title.includes(about));
+  const release = async (minutes: number) => {
+    const { releaseHeldNotices } = await import("../src/lib/heldNotices");
+    const n = await releaseHeldNotices(new Date(Date.now() + minutes * 60_000));
+    await flushNotifications();
+    return n;
+  };
+  const newCustomer = async (first: string) => {
+    const c = (await call("POST", "/customers", "owner", { firstName: first, lastName: "Notice", email: email(`n-${first.toLowerCase()}`), property: { street: `${first.length} Notice Ln`, city: "Norman", zip: "73069", lawnSqFt: 6000 } })).body;
+    const prop = (await call("GET", `/customers/${c.id}`, "office")).body.properties[0].id as string;
+    return { id: c.id as string, prop };
+  };
+  const accept = async (c: { id: string; prop: string }, first: string) => {
+    const est = (await call("POST", "/estimates", "office", { customerId: c.id, propertyId: c.prop, lines: [{ description: "Core aeration", quantity: 1, unitPriceCents: 9500 }] })).body;
+    const token = ((await call("POST", `/estimates/${est.id}/link`, "office")).body.link as string).split("/estimate/")[1];
+    const r = await call("POST", `/public/estimates/${token}/respond`, null, { action: "accept", selectedLineIds: [], name: `${first} Notice` });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    await flushNotifications();
+    return { id: est.id as string, number: est.number as number, token };
+  };
+  const cardOnEstimate = async (token: string, pm: string) => {
+    const st = await call("POST", `/public/estimates/${token}/card/setup`, null);
+    const si = setups.get(st.body.setupIntentId)!;
+    si.status = "succeeded"; si.pm = pm;
+    expect((await call("POST", `/public/estimates/${token}/card/finish`, null, { setupIntentId: si.id, autopay: true })).status).toBe(200);
+    return si;
+  };
+
+  it("a card a customer saves is told once, a minute later, with what it is, where it was saved and their autopay answer", async () => {
+    const ivy = await newCustomer("Ivy");
+    // Saved in their portal (no automatic payments).
+    const cookie = await signInPortal(email("n-ivy"));
+    const st = await call("POST", `/portal/customers/${ivy.id}/payment-methods/setup`, null, {}, cookie);
+    const si = setups.get(st.body.setupIntentId)!;
+    si.status = "succeeded"; si.pm = "pm_note_ivy";
+    const fin = await call("POST", `/portal/customers/${ivy.id}/payment-methods/finish`, null, { setupIntentId: si.id, autopay: false }, cookie);
+    expect(fin.status, JSON.stringify(fin.body)).toBe(200);
+    await flushNotifications();
+    // Not yet: where it goes and their answer are recorded first.
+    expect(await inbox("office", "Ivy Notice")).toEqual([]);
+    expect(await release(0)).toBe(0);
+    expect(await release(2)).toBeGreaterThanOrEqual(1);
+    const got = await inbox("office", "Ivy Notice");
+    expect(got.map((x) => x.title)).toEqual(["Ivy Notice added Visa ·· 1201"]);
+    expect(got[0].body).toContain("Visa ·· 1201 (expires 07/33).");
+    expect(got[0].body).toContain("Saved in their customer portal; their default for everything; automatic payments off.");
+    expect(got[0]).toMatchObject({ category: "billing", link: { screen: "customer", id: ivy.id } });
+    expect((await inbox("owner", "Ivy Notice")).length).toBe(1);
+    // Stripe saying so again changes nothing: it's told once.
+    expect(await webhook("setup_intent.succeeded", { id: si.id, object: "setup_intent", metadata: si.metadata })).toBe(200);
+    await release(5);
+    expect(await inbox("office", "Ivy Notice")).toHaveLength(1);
+    // One the office adds isn't told.
+    const ost = await call("POST", `/customers/${ivy.id}/payment-methods/setup`, "office");
+    const osi = setups.get(ost.body.setupIntentId)!;
+    osi.status = "succeeded"; osi.pm = "pm_note_lou";
+    expect((await call("POST", `/customers/${ivy.id}/payment-methods/finish`, "office", { setupIntentId: osi.id })).status).toBe(200);
+    await release(5);
+    expect(await inbox("office", "Ivy Notice")).toHaveLength(1);
+  });
+
+  it("an accepted estimate that asks for a card waits; a card saved in that time goes in the same notice", async () => {
+    await call("PUT", "/waitlist/settings", "owner", { requireCardOnFile: true });
+    const jo = await newCustomer("Jo");
+    const e = await accept(jo, "Jo");
+    // Held: nothing yet.
+    expect(await inbox("office", "Jo Notice")).toEqual([]);
+    await cardOnEstimate(e.token, "pm_note_jo");
+    await release(2);
+    const got = await inbox("office", "Jo Notice");
+    expect(got.map((x) => x.title)).toEqual([`Jo Notice accepted ($95.00) estimate ${e.number} and added Visa ·· 1202`]);
+    expect(got[0].body).toContain(`Saved on estimate ${e.number}'s page`);
+    expect(got[0].body).toContain("automatic payments on");
+    expect(got[0].body).toContain("Make it a work order or an invoice from the estimate.");
+    expect(got[0]).toMatchObject({ category: "estimates", link: { screen: "estimate", id: e.id } });
+    // And no notice of its own for the card.
+    await release(30);
+    expect(await inbox("office", "Jo Notice")).toHaveLength(1);
+  });
+
+  it("with no card in the wait, the estimate's notice goes when the wait is over and says the work waits for one", async () => {
+    const kim = await newCustomer("Kim");
+    const e = await accept(kim, "Kim");
+    await release(5);
+    expect(await inbox("office", "Kim Notice")).toEqual([]);
+    await release(11);
+    const got = await inbox("office", "Kim Notice");
+    expect(got.map((x) => x.title)).toEqual([`Kim Notice accepted ($95.00) estimate ${e.number}`]);
+    expect(got[0].body).toContain("No card or bank account on file yet: the work waits for one");
+    // A card later is told on its own.
+    await cardOnEstimate(e.token, "pm_note_kim");
+    await release(13);
+    expect((await inbox("office", "Kim Notice")).map((x) => x.title)).toEqual(["Kim Notice added Mastercard ·· 1203", `Kim Notice accepted ($95.00) estimate ${e.number}`]);
+  });
+
+  it("the wait can be turned off: the estimate's notice goes at once", async () => {
+    expect((await call("PUT", "/notifications/card-wait", "office", { minutes: 0 })).status).toBe(403);
+    expect((await call("PUT", "/notifications/card-wait", "owner", { minutes: 61 })).status).toBe(400);
+    expect((await call("PUT", "/notifications/card-wait", "owner", { minutes: 0 })).body.cardWaitMinutes).toBe(0);
+    const lou = await newCustomer("Lou");
+    const e = await accept(lou, "Lou");
+    expect((await inbox("office", "Lou Notice")).map((x) => x.title)).toEqual([`Lou Notice accepted ($95.00) estimate ${e.number}`]);
+    expect((await call("PUT", "/notifications/card-wait", "owner", { minutes: 10 })).body.cardWaitMinutes).toBe(10);
+    await call("PUT", "/waitlist/settings", "owner", { requireCardOnFile: false });
+  });
+
+  it("who gets an office notice: everyone it normally goes to, or only the people picked (who can open Customers & billing)", async () => {
+    // Managers can't change it; admins in Customers & billing can.
+    expect((await call("GET", "/notifications/audiences", "office")).status).toBe(403);
+    const a = (await call("GET", "/notifications/audiences", "owner")).body;
+    const row = (b: any, kind: string) => b.kinds.find((k: any) => k.kind === kind);
+    expect(row(a, "estimates.response")).toMatchObject({ mode: "normal", label: "Customers answering estimates", normally: "Managers in Customers & billing, and whoever made the estimate", chosen: [] });
+    expect(row(a, "billing.card_added")).toMatchObject({ mode: "normal", label: "Cards and bank accounts added" });
+    expect(row(a, "packages.renewal")).toMatchObject({ min: "admin" });
+    expect(a.people.map((p: any) => p.name)).toEqual(["Cara Owner", "Olive Office"]);
+    const olive = a.people.find((p: any) => p.name === "Olive Office").id;
+    const owner = a.people.find((p: any) => p.name === "Cara Owner").id;
+    // Someone who can't open Customers & billing can't be picked; nor can a manager for an admins' notice; nor nobody.
+    const tech = (await call("POST", "/employees", "owner", { firstName: "Tad", lastName: "Tech", email: email("tad"), password: "password123", role: "employee" })).body.id;
+    expect((await call("PUT", "/notifications/audiences", "owner", { kind: "estimates.response", mode: "chosen", employeeIds: [tech] })).body.error).toMatch(/Tad Tech can't open Customers & billing as a manager/);
+    expect((await call("PUT", "/notifications/audiences", "owner", { kind: "packages.renewal", mode: "chosen", employeeIds: [olive] })).body.error).toMatch(/as an admin/);
+    expect((await call("PUT", "/notifications/audiences", "owner", { kind: "estimates.response", mode: "chosen", employeeIds: [] })).status).toBe(400);
+    expect((await call("PUT", "/notifications/audiences", "owner", { kind: "texts.incoming", mode: "chosen", employeeIds: [olive] })).status).toBe(400);
+    // Only Olive gets answers to estimates.
+    const b = (await call("PUT", "/notifications/audiences", "owner", { kind: "estimates.response", mode: "chosen", employeeIds: [olive] })).body;
+    expect(row(b, "estimates.response")).toMatchObject({ mode: "chosen", chosen: [{ id: olive, name: "Olive Office", canGet: true }], goesTo: ["Olive Office"] });
+    const mo = await newCustomer("Mo");
+    const est = (await call("POST", "/estimates", "owner", { customerId: mo.id, propertyId: mo.prop, lines: [{ description: "Core aeration", quantity: 1, unitPriceCents: 9500 }] })).body;
+    const token = ((await call("POST", `/estimates/${est.id}/link`, "owner")).body.link as string).split("/estimate/")[1];
+    await call("POST", `/public/estimates/${token}/respond`, null, { action: "decline", selectedLineIds: [], name: "Mo Notice" });
+    await flushNotifications();
+    expect((await inbox("office", "Mo Notice")).map((x) => x.title)).toEqual([`Mo Notice declined estimate ${est.number}`]);
+    // The owner made the estimate, but isn't picked: not told.
+    expect(await inbox("owner", "Mo Notice")).toEqual([]);
+    // Back to everyone it normally goes to.
+    expect(row((await call("PUT", "/notifications/audiences", "owner", { kind: "estimates.response", mode: "normal" })).body, "estimates.response")).toMatchObject({ mode: "normal", chosen: [] });
+    const est2 = (await call("POST", "/estimates", "owner", { customerId: mo.id, propertyId: mo.prop, lines: [{ description: "Grub control", quantity: 1, unitPriceCents: 7000 }] })).body;
+    const token2 = ((await call("POST", `/estimates/${est2.id}/link`, "owner")).body.link as string).split("/estimate/")[1];
+    await call("POST", `/public/estimates/${token2}/respond`, null, { action: "decline", selectedLineIds: [], name: "Mo Notice" });
+    await flushNotifications();
+    expect((await inbox("owner", "Mo Notice")).map((x) => x.title)).toEqual([`Mo Notice declined estimate ${est2.number}`]);
+    // A person picked whose access is taken away later isn't told (and the list says so).
+    await call("PUT", "/notifications/audiences", "owner", { kind: "billing.card_added", mode: "chosen", employeeIds: [olive, owner] });
+    await db.execute(sql`update employees set role = 'employee' where id = ${olive}`);
+    const c = (await call("GET", "/notifications/audiences", "owner")).body;
+    expect(row(c, "billing.card_added").chosen.map((x: any) => [x.name, x.canGet])).toEqual([["Olive Office", false], ["Cara Owner", true]]);
+    expect(row(c, "billing.card_added").goesTo).toEqual(["Cara Owner"]);
+    await db.execute(sql`update employees set role = 'manager' where id = ${olive}`);
+    await call("PUT", "/notifications/audiences", "owner", { kind: "billing.card_added", mode: "normal" });
   });
 });

@@ -800,7 +800,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   };
   app.post<{ Params: { customerId: string } }>("/customers/:customerId/payment-methods/setup", async (req) => {
     const v = await ownCustomer(req, req.params.customerId, "save a card or bank account");
-    return startSetup(v.companyId, req.params.customerId, "customer");
+    return startSetup(v.companyId, req.params.customerId, "customer", { crewdeskVia: "portal" });
   });
   app.post<{ Params: { customerId: string } }>("/customers/:customerId/payment-methods/finish", async (req) => {
     const v = await ownCustomer(req, req.params.customerId);

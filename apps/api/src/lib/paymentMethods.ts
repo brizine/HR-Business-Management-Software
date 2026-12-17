@@ -7,6 +7,7 @@ import { recordConsent, type ConsentBy } from "./consents";
 import { HttpError } from "./errors";
 import { companyToday } from "./payRates";
 import { applyPaymentIntent, stripeConfig, stripeCustomerId, stripeFor } from "./stripe";
+import { cardSaved, type CardVia } from "./heldNotices";
 import { recordAutomationEvent } from "./automationEvents";
 import { chargeFailure, failureCount, recordPaymentFailure, type FailureSource, type FailureWhy } from "./paymentFailures";
 
@@ -111,11 +112,15 @@ export async function methodsOf(companyId: string, customerId: string, property?
   return all.filter((m) => !others.has(m.id) || m.id === property?.paymentMethodId);
 }
 
-/** Saves (or refreshes) a method Stripe has attached to the customer; the first one becomes the default. */
-export async function saveMethod(companyId: string, customerId: string, pm: Stripe.PaymentMethod, addedBy: "customer" | "office") {
+/**
+ * Saves (or refreshes) a method Stripe has attached to the customer; the first one becomes the default. A new one the
+ * customer saved is told to the office (lib/heldNotices.ts), with where it was saved (`via`).
+ */
+export async function saveMethod(companyId: string, customerId: string, pm: Stripe.PaymentMethod, addedBy: "customer" | "office", via: { via: CardVia; invoiceId?: string | null; estimateNumber?: number | null } = { via: "online" }) {
   const d = details(pm);
   if (!d) return null;
-  return db.transaction(async (tx) => {
+  const [had] = await db.select({ id: customerPaymentMethods.id }).from(customerPaymentMethods).where(eq(customerPaymentMethods.stripePaymentMethodId, pm.id));
+  const row = await db.transaction(async (tx) => {
     const others = await tx.select({ id: customerPaymentMethods.id }).from(customerPaymentMethods)
       .where(and(eq(customerPaymentMethods.customerId, customerId), eq(customerPaymentMethods.isDefault, true), ne(customerPaymentMethods.stripePaymentMethodId, pm.id)));
     const [row] = await tx.insert(customerPaymentMethods)
@@ -124,6 +129,18 @@ export async function saveMethod(companyId: string, customerId: string, pm: Stri
       .returning();
     return row;
   });
+  if (row && !had && addedBy === "customer") {
+    await cardSaved({ companyId, customerId, methodId: row.id, ...via }).catch((err) => console.error("telling the office about a card failed", (err as Error).message));
+  }
+  return row;
+}
+
+/** Where a setup was started, from what it carries (Stripe's metadata). */
+function viaOf(meta: Record<string, string> | null | undefined): { via: CardVia; estimateNumber?: number | null } {
+  if (meta?.crewdeskCardLink) return { via: "card_link" };
+  if (meta?.crewdeskVia === "estimate") return { via: "estimate", estimateNumber: Number(meta.crewdeskEstimateNumber) || null };
+  if (meta?.crewdeskVia === "portal") return { via: "portal" };
+  return { via: "online" };
 }
 
 /**
@@ -188,7 +205,7 @@ export async function refreshExpiredCards(today: string, limit = 300) {
 export async function saveFromPayment(companyId: string, customerId: string, pi: Stripe.PaymentIntent) {
   const pm = pi.payment_method as Stripe.PaymentMethod;
   const [had] = await db.select({ id: customerPaymentMethods.id }).from(customerPaymentMethods).where(eq(customerPaymentMethods.stripePaymentMethodId, pm.id));
-  const row = await saveMethod(companyId, customerId, pm, "customer");
+  const row = await saveMethod(companyId, customerId, pm, "customer", { via: "payment", invoiceId: pi.metadata?.crewdeskInvoiceId || null });
   const choice = pi.metadata?.crewdeskAutopay;
   if (!row || had || (choice !== "1" && choice !== "0")) return row;
   await setAutopay(companyId, customerId, choice === "1", { source: pi.metadata.crewdeskVia === "portal" ? "portal" : "pay_link", ip: pi.metadata.crewdeskIp || null, userAgent: pi.metadata.crewdeskAgent || null });
@@ -218,7 +235,7 @@ export async function finishSetup(companyId: string, setupIntentId: string, cust
   if (si.status !== "succeeded") return { status: si.status, method: null };
   const pm = si.payment_method as Stripe.PaymentMethod | null;
   if (!pm || typeof pm === "string") return { status: si.status, method: null };
-  const row = await saveMethod(companyId, si.metadata.crewdeskCustomerId, pm, si.metadata.addedBy === "office" ? "office" : "customer");
+  const row = await saveMethod(companyId, si.metadata.crewdeskCustomerId, pm, si.metadata.addedBy === "office" ? "office" : "customer", viaOf(si.metadata));
   return { status: si.status, method: row ? methodView(row) : null };
 }
 
