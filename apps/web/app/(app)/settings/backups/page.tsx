@@ -108,6 +108,12 @@ export default function BackupsPage() {
                     ? `Every night for ${s.keepDays.daily} days, Sundays for ${s.keepDays.weekly} days, the 1st of each month for ${years(s.keepDays.monthly)}, January 1 for ${years(s.keepDays.yearly)}. Each locked against deletion for 30 days.`
                     : "Add the five OFFSITE_S3 settings in DigitalOcean (see the help guide)."}</td>
                 </tr>
+                {s.setUp.secondCloudKey && (
+                  <tr data-key-check={s.setUp.secondCloudKey.ok ? "ok" : "problem"}>
+                    <th>Its key</th>
+                    <td colSpan={2} className={s.setUp.secondCloudKey.ok ? "muted" : "warn-text"}>{s.setUp.secondCloudKey.ok ? "" : "⚠ "}{s.setUp.secondCloudKey.text}</td>
+                  </tr>
+                )}
                 <tr><th>Your copies</th><td colSpan={2} className="muted">The office drive and the offsite drive copy from the second cloud; they aren't checked from here.</td></tr>
               </tbody>
             </table>
@@ -125,7 +131,7 @@ export default function BackupsPage() {
             <h3 style={{ margin: 0 }}>Uploaded files and the code</h3>
             {!s.setUp.secondCloud ? <p className="muted" style={{ margin: 0 }}>Copied once the second cloud is set up.</p> : (
               <>
-                <div><span className="muted">Uploaded files:</span> {s.files.copied.toLocaleString()} copied ({size(s.files.bytes)}) · last {when(s.files.lastRun?.startedAt ?? null)} <Result r={s.files.lastRun} /></div>
+                <div><span className="muted">Uploaded files:</span> {s.files.copied.toLocaleString()} copied{s.files.bytes > 0 ? ` (${size(s.files.bytes)})` : ""} · last {when(s.files.lastRun?.startedAt ?? null)} <Result r={s.files.lastRun} /></div>
                 <Notes r={s.files.lastRun} />
                 <div><span className="muted">The code as deployed:</span> last copied {when(s.code.lastRun?.startedAt ?? null)} {s.code.lastRun?.name && <code>{s.code.lastRun.name}</code>} <Result r={s.code.lastRun} /></div>
                 <Notes r={s.code.lastRun} />

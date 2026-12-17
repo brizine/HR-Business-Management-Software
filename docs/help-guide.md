@@ -570,7 +570,12 @@ Crewdesk backs itself up every night at about 2 AM (Oklahoma time) and checks ea
 - **When something's wrong**, the **Backup problems** notification (group **Backups**) goes to the owner and admins in
   Customers & billing, or the people picked for it under **Who gets office notifications**: no good backup for over a
   day; a backup or a copy that failed or came back different; a backup less than half the size of the one before; a
-  test restore that failed or didn't match. Each says what happened and opens Settings → Backups.
+  test restore that failed or didn't match. Each says what happened and opens Settings → Backups. When a cloud
+  refuses Crewdesk's key, the problem names the setting to check in DigitalOcean (for example, the key ID is the
+  key's keyID, not its name or its applicationKey). **Where the copies are → Its key** says what the Backblaze key
+  Crewdesk has looks like, without showing it: a keyID is 25 characters (letters a–f and numbers), an applicationKey
+  31 starting with K; a 12-character ID is the master key's, which Backblaze doesn't take for this. Quotes and stray
+  spaces pasted around a key are ignored.
 - **Back up now** (the owner): makes a backup at once, with its copies and checks, and copies new files and the code.
   Tick **Test a restore too** to test-restore it as well (a few minutes longer). The page updates by itself while it
   runs.

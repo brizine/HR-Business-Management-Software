@@ -17,9 +17,9 @@ import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
 import { backupRuns, notifications } from "../src/db/schema";
 import { generateBackupKeys, runBackup } from "../src/lib/backup";
-import { backupRunning, copyCodeOffsite, copyFilesOffsite, countsMatch, muchSmaller, setBackupAlertCompanies, watchBackups, withDatabase } from "../src/lib/backupChecks";
+import { backupRunning, copyCodeOffsite, copyFilesOffsite, countsMatch, explainCopyError, muchSmaller, setBackupAlertCompanies, watchBackups, withDatabase } from "../src/lib/backupChecks";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
-import { md5Of, offsiteSettings, setOffsiteTarget, tagMatches, type CopyTarget } from "../src/lib/offsite";
+import { describeOffsiteKey, md5Of, offsiteSettings, setOffsiteTarget, tagMatches, type CopyTarget } from "../src/lib/offsite";
 
 let app: FastifyInstance;
 let dir: string;
@@ -102,6 +102,29 @@ describe("the second cloud", () => {
     });
     expect(s).toMatchObject({ endpoint: "https://s3.us-east-005.backblazeb2.com", region: "us-east-005", bucket: "prospray-crewdesk-backups", accessKeyId: "key-id", label: "Backblaze B2" });
     expect(offsiteSettings({ OFFSITE_S3_ENDPOINT: "https://s3.us-east-005.backblazeb2.com", OFFSITE_S3_BUCKET: "b" })).toBeNull();
+  });
+
+  it("says what the key looks like, without showing it, when it isn't a Backblaze keyID and applicationKey", () => {
+    const keyId = "005" + "0a1b2c3d4e5f" + "0000000001"; // 25, like a keyID
+    const appKey = "K005" + "AbCdEfGhIj".repeat(2) + "1234567"; // 31, like an applicationKey
+    const shape = (id: string, secret = appKey) => describeOffsiteKey(offsiteSettings({
+      OFFSITE_S3_ENDPOINT: "s3.us-east-005.backblazeb2.com", OFFSITE_S3_BUCKET: "b", OFFSITE_S3_ACCESS_KEY_ID: id, OFFSITE_S3_SECRET_ACCESS_KEY: secret,
+    }));
+    expect(shape(keyId)).toEqual({ ok: true, text: "Key ID is 25 characters, as a Backblaze keyID should be." });
+    // Quotes and invisible characters a paste brings along are taken off.
+    expect(shape(`"${keyId}"`)?.ok).toBe(true);
+    expect(shape(`\u200B${keyId}`)?.ok).toBe(true);
+    expect(offsiteSettings({ OFFSITE_S3_ENDPOINT: "s3.us-east-005.backblazeb2.com", OFFSITE_S3_BUCKET: "b", OFFSITE_S3_ACCESS_KEY_ID: ` '${keyId}' `, OFFSITE_S3_SECRET_ACCESS_KEY: appKey })?.accessKeyId).toBe(keyId);
+    expect(shape("a1b2c3d4e5f6")).toMatchObject({ ok: false, text: expect.stringMatching(/12 characters: that's the master application key's ID/) });
+    expect(shape("crewdesk-server")).toMatchObject({ ok: false, text: expect.stringMatching(/isn't a keyID.*key's name/) });
+    expect(shape(appKey, keyId)).toMatchObject({ ok: false, text: expect.stringMatching(/looks like the applicationKey/) });
+    expect(shape(keyId, keyId)).toMatchObject({ ok: false, text: expect.stringMatching(/are the same/) });
+    expect(shape(keyId, "0051a2b3c4d5e6f0000000009")).toMatchObject({ ok: false, text: expect.stringMatching(/SECRET_ACCESS_KEY looks like a keyID/) });
+    expect(shape("005 0a1b2c3d4e0a1b2c3d4e0001")).toMatchObject({ ok: false, text: expect.stringMatching(/spaces/) });
+    expect(shape(keyId + "00")).toMatchObject({ ok: false, text: expect.stringMatching(/27 characters; a Backblaze keyID is 25/) });
+    // Neither key ever appears in what's said.
+    for (const id of ["a1b2c3d4e5f6", "crewdesk-server", appKey, keyId]) expect(JSON.stringify(shape(id, appKey))).not.toContain(appKey.slice(4));
+    expect(describeOffsiteKey(null)).toBeNull();
   });
 
   it("keeps a copy daily, weekly on Sundays, monthly on the 1st and yearly on January 1", () => {
@@ -198,6 +221,20 @@ describe("uploaded files and the code", () => {
     expect((await lastRunOf("files")).notes[0]).toMatch(/Copied 1 new or changed file/);
     // Not set up: nothing to do.
     expect(await copyFilesOffsite("nightly", source, null)).toBeNull();
+  });
+
+  it("a key the cloud refuses says which setting to check, and nothing is called copied", async () => {
+    expect(explainCopyError(Object.assign(new Error("Malformed Access Key Id"), { name: "InvalidAccessKeyId" }))).toMatch(/OFFSITE_S3_ACCESS_KEY_ID is the key's keyID/);
+    expect(explainCopyError(new Error("The request signature we calculated does not match"))).toBe("The request signature we calculated does not match");
+    expect(explainCopyError(Object.assign(new Error("Signature mismatch"), { name: "SignatureDoesNotMatch" }))).toMatch(/OFFSITE_S3_SECRET_ACCESS_KEY/);
+    expect(explainCopyError(Object.assign(new Error("Bucket missing"), { name: "NoSuchBucket" }))).toMatch(/OFFSITE_S3_BUCKET/);
+    const refusing: CopyTarget = { label: "Backblaze B2", put: async () => { throw Object.assign(new Error("Malformed Access Key Id"), { name: "InvalidAccessKeyId" }); } };
+    const source = { list: async () => [{ key: `co-${suffix}/x.bin`, size: 1, tag: "t" }], get: async () => Buffer.from("x") };
+    expect(await copyFilesOffsite("manual", source, refusing)).toMatchObject({ copied: 0, failed: 1 });
+    const r = await lastRunOf("files");
+    expect(r.ok).toBe(false);
+    expect(r.notes.join(" ")).not.toMatch(/Nothing new to copy/);
+    expect(r.error).toMatch(/keyID/);
   });
 
   it("copies the deployed code each time it changes", async () => {
