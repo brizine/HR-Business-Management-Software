@@ -581,7 +581,15 @@ day. An earlier problem that a later good backup followed stays in **History** o
 - **Back up now** (the owner): makes a backup at once, with its copies and checks, and copies new files and the code.
   Tick **Test a restore too** to test-restore it as well (a few minutes longer). The page updates by itself while it
   runs.
-- **History** lists each backup, files copy, code copy and test restore, with what it found.
+- **Bigcapital** (accounting) is backed up by its own droplet, every night at about 3:30 AM: the whole accounting
+  database is dumped and checked (it must finish and have tables), locked with the same backup key, kept on the droplet
+  (newest 7) and copied to Backblaze beside Crewdesk's backups, in the same folders and for the same times. The droplet
+  then reports here: the **Bigcapital** part of the page shows the last night, and the **Backup problems** notification
+  says when a night failed or none has come for over a day. It's set up once on the droplet (the backup plan's step 7)
+  and needs **BIGCAPITAL_BACKUP_TOKEN** in Crewdesk's DigitalOcean settings. **Where the copies are → Backup key** shows
+  the backup public key with a **Copy** button for that setup (it can only lock backups, not open them). To open one, decrypt it like any backup
+  (`pnpm backup:decrypt`); it gives a `.sql.gz` file of the MySQL databases.
+- **History** lists each backup, files copy, code copy, test restore and Bigcapital night, with what it found.
 
 The office drive and the offsite drive (see the backup plan) copy from Backblaze; Crewdesk doesn't check those. Test
 the private key every 3 months by opening one backup with it.

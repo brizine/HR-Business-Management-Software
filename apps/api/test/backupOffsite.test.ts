@@ -321,7 +321,7 @@ describe("watching and the Backups page", () => {
   it("admins see how backups went; only the owner can back up now", async () => {
     expect((await call("GET", "/backups", "tech")).status).toBe(403);
     const s = (await call("GET", "/backups", "admin")).body;
-    expect(s.setUp).toMatchObject({ encrypted: true, firstCopy: "the server's folder" });
+    expect(s.setUp).toMatchObject({ encrypted: true, firstCopy: "the server's folder", publicKey: keys.publicKey });
     expect(s.lastBackup.kind).toBe("backup");
     expect(s.lastRestoreTest.ok).toBe(!olderServer);
     expect(s.runs.length).toBeGreaterThan(0);

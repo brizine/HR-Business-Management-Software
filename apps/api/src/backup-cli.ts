@@ -78,7 +78,12 @@ ${publicKey}
   const passphrase = pem.includes("ENCRYPTED") ? (process.env.BACKUP_PASSPHRASE ?? (await secret("Private key passphrase: "))) : undefined;
   const output = input.replace(/\.enc$/, "");
   await decryptFileToFile(input, output, pem, passphrase);
-  console.log(`Decrypted to ${output}. Restore it into an empty database with:\n  pg_restore --no-owner -d "postgres://USER:PASSWORD@HOST:5432/DATABASE" ${output}`);
+  if (/\.sql\.gz$/.test(output)) {
+    // A Bigcapital backup (ops/bigcapital-backup): MySQL's SQL, every database in it.
+    console.log(`Decrypted to ${output}: Bigcapital's MySQL databases. Load it into Bigcapital's MySQL container (this replaces those databases):\n  gunzip -c ${output} | docker exec -i bigcapital-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot'`);
+  } else {
+    console.log(`Decrypted to ${output}. Restore it into an empty database with:\n  pg_restore --no-owner -d "postgres://USER:PASSWORD@HOST:5432/DATABASE" ${output}`);
+  }
 } else if (command === "list") {
   const names = await listBackups();
   if (!names.length) console.log("No backups kept yet.");
