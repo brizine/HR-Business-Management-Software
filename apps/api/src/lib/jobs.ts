@@ -1,5 +1,6 @@
 import { applyLateFees, runAutoSend } from "./billingJobs";
 import { nightlyBackup } from "./backup";
+import { watchBackups } from "./backupChecks";
 import { countSkipped, laps, measure, single } from "./cpuMeter";
 import { runLevelBilling } from "./levelBilling";
 import { runEstimateReminders } from "./estimateReminders";
@@ -536,6 +537,8 @@ export function startScheduler(intervalMs = 5 * 60_000) {
   const backup = single("nightly backup", async () => {
     const did = await nightlyBackup();
     if (did === "made") console.log("Nightly backup made.");
+    // No good backup for 26 hours: the office is told (once a day).
+    await watchBackups();
   });
   setInterval(run(backup, "nightly backup"), 10 * 60_000).unref();
   return setInterval(tick, intervalMs);

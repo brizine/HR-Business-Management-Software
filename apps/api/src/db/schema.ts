@@ -5166,3 +5166,40 @@ export const fieldActions = pgTable(
   },
   (t) => [uniqueIndex("field_actions_client_idx").on(t.companyId, t.clientId)],
 );
+
+/**
+ * Backups and their checks (Settings → Backups): each nightly (or Back up now) database backup, each copy of the
+ * uploaded files and of the code to the second cloud, and each test restore. Not a company's own data: the backup is
+ * of the whole database.
+ */
+export const backupRuns = pgTable(
+  "backup_runs",
+  {
+    id: id(),
+    /** "backup", "files", "code" or "restore_test". */
+    kind: text("kind").notNull(),
+    /** "nightly" or "manual" (Back up now). */
+    trigger: text("trigger").notNull().default("nightly"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    /** null while it runs. */
+    ok: boolean("ok"),
+    bytes: doublePrecision("bytes"),
+    /** The backup file's name (crewdesk-<when>.dump.enc), or the code version copied. */
+    name: text("name"),
+    /** What it found, a line each ("⚠" first on a warning). */
+    notes: jsonb("notes").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Numbers kept for the next run to compare with (row counts, the code version, the md5). */
+    facts: jsonb("facts").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    error: text("error"),
+  },
+  (t) => [index("backup_runs_kind_started_idx").on(t.kind, t.startedAt)],
+);
+
+/** Uploaded files already copied to the second cloud (by their key in the files bucket, with its version tag then). */
+export const offsiteFiles = pgTable("offsite_files", {
+  key: text("key").primaryKey(),
+  tag: text("tag").notNull(),
+  bytes: doublePrecision("bytes").notNull().default(0),
+  copiedAt: timestamp("copied_at", { withTimezone: true }).notNull().defaultNow(),
+});

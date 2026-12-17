@@ -9,6 +9,8 @@ apps/mobile/ios
 apps/mobile/android
 *.tsbuildinfo
 backups
+# …but not the Settings → Backups page.
+!apps/web/app/(app)/settings/backups/
 *.pem
 *.dump
 *.dump.enc
