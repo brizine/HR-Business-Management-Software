@@ -8,6 +8,7 @@ import { leadAccepted, type Tx } from "./crm";
 import { HttpError } from "./errors";
 import { billingSettings } from "./invoices";
 import { notify, staffWithRole } from "./notify";
+import { holdAccepted } from "./heldNotices";
 import { nextPrepaymentNumber } from "./prepayments";
 import { startPrepaymentPayment, stripeConfig } from "./stripe";
 import { randomToken } from "./crypto";
@@ -124,9 +125,10 @@ export async function recordResponse(e: Estimate, r: EstimateResponse, by: { cus
         ? (status === "accepted" ? (lines.some((l) => l.packageRoundId) ? "Start the package from the estimate." : "Make it a work order or an invoice from the estimate.") : "Open the estimate to follow up.")
         : null,
     ].filter(Boolean).join(" ");
-    notify(e.companyId, [...managers, e.createdById], {
-      kind: "estimates.response", title: `${who} ${words} estimate ${e.number}${deposit}`, body, link: { screen: "estimate", id: e.id },
-    });
+    const title = `${who} ${words} estimate ${e.number}${deposit}`;
+    // Accepted: a card they save just before or after goes in the same notice (lib/heldNotices.ts).
+    const holding = status === "accepted" ? await holdAccepted(fresh, { title, body }).catch((err) => { console.error("holding the estimate notice failed", (err as Error).message); return false; }) : false;
+    if (!holding) notify(e.companyId, [...managers, e.createdById], { kind: "estimates.response", title, body, link: { screen: "estimate", id: e.id } });
   }
   return { ...u, becameCustomer };
 }

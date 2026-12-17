@@ -65,6 +65,11 @@ export const companies = pgTable("companies", {
   weeklyOvertimeThreshold: doublePrecision("weekly_overtime_threshold").notNull().default(40),
   /** Texts cost money per message, so the owner turns them on for the company. */
   smsEnabled: boolean("sms_enabled").notNull().default(false),
+  /**
+   * Minutes an "estimate accepted" notice waits when the estimate asks for a card: a card or bank account saved in
+   * that time goes in the same notice (0: it's sent at once, and the card is a notice of its own).
+   */
+  cardWaitMinutes: integer("card_wait_minutes").notNull().default(10),
   /** Lowest role that must use two-factor sign-in ("owner", "admin", "manager", "employee"), or "none". */
   twoFactorRequiredFor: text("two_factor_required_for").notNull().default("admin"),
   /** Employer details printed on tax forms. */
@@ -822,6 +827,47 @@ export const notificationPreferences = pgTable(
     sms: text("sms").notNull().default("never"),
   },
   (t) => [primaryKey({ columns: [t.employeeId, t.category] })],
+);
+
+/**
+ * Who gets an office notification (OFFICE_NOTICES in @crewdesk/shared), when it isn't everyone it normally goes to:
+ * only these people. No row: everyone it normally goes to.
+ */
+export const notificationAudiences = pgTable(
+  "notification_audiences",
+  {
+    companyId: companyId(),
+    kind: text("kind").notNull(),
+    employeeIds: uuid("employee_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
+    updatedById: uuid("updated_by_id").references(() => employees.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.kind] })],
+);
+
+/**
+ * Office notices held for a moment (lib/heldNotices.ts): an accepted estimate that asks for a card waits a few
+ * minutes so a card saved in that time goes in the same notice; a card saved on its own waits a minute so where it
+ * went and their autopay answer are recorded first. `paymentMethodId` is unique: a card is told about once.
+ */
+export const heldNotices = pgTable(
+  "held_notices",
+  {
+    id: id(),
+    companyId: companyId(),
+    customerId: uuid("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+    estimateId: uuid("estimate_id").references(() => estimates.id, { onDelete: "cascade" }),
+    paymentMethodId: uuid("payment_method_id").references(() => customerPaymentMethods.id, { onDelete: "set null" }),
+    /** Where the card was saved: "estimate", "card_link", "portal", "payment" (paying an invoice) or "online". */
+    via: text("via"),
+    invoiceId: uuid("invoice_id"),
+    /** The estimate notice as it was when they accepted (title, body, who made the estimate); a card's estimate number. */
+    data: jsonb("data").$type<{ title?: string; body?: string; createdById?: string | null; estimateNumber?: number | null }>(),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("held_notices_method_idx").on(t.paymentMethodId), index("held_notices_due_idx").on(t.sentAt, t.dueAt), index("held_notices_customer_idx").on(t.customerId)],
 );
 
 /** Recurring times someone can't work (see AvailabilityRule in @crewdesk/shared). */

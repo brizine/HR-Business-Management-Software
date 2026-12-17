@@ -9,6 +9,7 @@ import { runWebhooks } from "./webhooks";
 import { pruneEmailLog } from "./emailHealth";
 import { runWeather } from "./weather";
 import { drainCustomerMessages, releaseScheduledMessages } from "./customerMessages";
+import { releaseHeldNotices } from "./heldNotices";
 import { resumePriceNotices } from "./packagePrices";
 import { refreshAddresses } from "./addresses";
 import { retryBillingSyncs } from "./billingSync";
@@ -73,6 +74,7 @@ async function runChecks(now: Date) {
 
   // Customer emails written to go later whose time has come, and ones left unsent by a restart.
   await releaseScheduledMessages(now).catch((err) => console.error("scheduled customer emails failed", err));
+  await releaseHeldNotices(now).catch((err) => console.error("held office notices failed", err));
   await drainCustomerMessages().catch((err) => console.error("customer emails failed", err));
   await resumePriceNotices().catch((err) => console.error("price change notices failed", err));
   lap("checks: customer emails, price notices");
@@ -521,6 +523,8 @@ export function startScheduler(intervalMs = 5 * 60_000) {
   setInterval(run(single("scheduled texts (30 s)", () => releaseScheduledTexts()), "scheduled texts"), 30_000).unref();
   // Emails written to go later leave within a minute of their time.
   setInterval(run(single("scheduled emails (1 min)", () => releaseScheduledMessages()), "scheduled customer emails"), 60_000).unref();
+  // Office notices held for a moment (an accepted estimate waiting for its card, a card just saved) go when due.
+  setInterval(run(single("held notices (1 min)", () => releaseHeldNotices()), "held office notices"), 60_000).unref();
   setInterval(run(addresses, "address refresh"), 3_600_000).unref();
   const stripe = run(single("Stripe checks (hourly)", () => runStripeChecks()), "Stripe checks");
   setTimeout(stripe, 90_000).unref();

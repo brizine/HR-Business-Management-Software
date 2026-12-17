@@ -7,6 +7,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { api } from "@/lib/api";
 import { CompanyNotificationSettings, NotificationSettings, useRoleName } from "@/components/notification-settings";
 import { ErrorBox, PageHead } from "@/components/ui";
+import { OfficeNotices } from "@/components/office-notices";
 import { SettingsTabs } from "@/components/settings-tabs";
 
 /** Owners and admins pick whose notification settings to change: yours, any employee's, or a whole role's. */
@@ -100,10 +101,12 @@ function Settings() {
         { label: "Role Settings", target: "role-settings" }, { label: "What They're Told", target: "what-told" },
       ] : [
         { label: mine ? "How You're Told" : "How They're Told", target: "how-told" }, { label: mine ? "What You're Told" : "What They're Told", target: "what-told" },
+        ...(mine && can("admin", "customers") ? [{ label: "Office Notifications", target: "office-notices" }] : []),
         { label: "Test Push", target: "test-push" }, { label: "Company Settings", target: "company-notifications" },
       ]} />
       {admin && <PersonPicker employeeId={employeeId} role={role} />}
       <NotificationSettings key={role ? `role:${role}` : employeeId ?? "me"} employeeId={role ? undefined : employeeId} role={role} />
+      {mine && <OfficeNotices />}
       {mine && <TestPush />}
       {mine && <CompanyNotificationSettings />}
     </>

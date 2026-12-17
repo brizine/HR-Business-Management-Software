@@ -1,8 +1,13 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, count, desc, eq, inArray, isNull, like, or } from "drizzle-orm";
 import {
+  NOTIFICATION_KINDS,
+  OFFICE_NOTICES,
+  OFFICE_NOTICE_KINDS,
   ROLES,
+  cardWaitSchema,
   deviceSchema,
+  noticeAudienceSchema,
   hasRole,
   isInactive,
   notificationPreferencesSchema,
@@ -11,10 +16,10 @@ import {
 } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
-import { companies, employees, notificationPreferences, notifications, pushTokens, roleNotificationPreferences } from "../db/schema";
+import { companies, employees, notificationAudiences, notificationPreferences, notifications, pushTokens, roleNotificationPreferences } from "../db/schema";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { emailTransport, smsTransport } from "../lib/channels";
-import { sendTestPush } from "../lib/notify";
+import { sendTestPush, staffWithRole } from "../lib/notify";
 import { rowsOf, settingsView } from "../lib/notificationPrefs";
 import { HttpError, notFound, parse } from "../lib/errors";
 
@@ -202,6 +207,67 @@ const routes: FastifyPluginAsync = async (app) => {
     const { smsEnabled } = parse(z.object({ smsEnabled: z.boolean() }), req.body);
     const [c] = await db.update(companies).set({ smsEnabled }).where(eq(companies.id, req.user.companyId)).returning();
     return { smsEnabled: c.smsEnabled, emailConfigured: !!emailTransport(), smsConfigured: !!smsTransport() };
+  });
+
+  /* ── Who gets office notifications: everyone they normally go to, or only the people picked ── */
+
+  const officeAdmin = { preHandler: requireRole("admin", "customers") };
+  const audiences = async (companyId: string) => {
+    const [rows, [c], staff, managers, admins] = await Promise.all([
+      db.select().from(notificationAudiences).where(eq(notificationAudiences.companyId, companyId)),
+      db.select({ cardWaitMinutes: companies.cardWaitMinutes }).from(companies).where(eq(companies.id, companyId)),
+      db.select({ id: employees.id, firstName: employees.firstName, lastName: employees.lastName, title: employees.title, status: employees.status }).from(employees).where(eq(employees.companyId, companyId)),
+      staffWithRole(companyId, "manager", "customers"),
+      staffWithRole(companyId, "admin", "customers"),
+    ]);
+    const canGet = { manager: new Set(managers), admin: new Set(admins) };
+    const name = (id: string) => { const e = staff.find((x) => x.id === id); return e ? `${e.firstName} ${e.lastName}`.trim() : "Someone no longer here"; };
+    return {
+      cardWaitMinutes: c?.cardWaitMinutes ?? 10,
+      kinds: OFFICE_NOTICE_KINDS.map((kind) => {
+        const row = rows.find((r) => r.kind === kind);
+        const can = canGet[OFFICE_NOTICES[kind].min];
+        return {
+          kind, label: NOTIFICATION_KINDS[kind].label, description: NOTIFICATION_KINDS[kind].description, category: NOTIFICATION_KINDS[kind].category,
+          normally: OFFICE_NOTICES[kind].normally, min: OFFICE_NOTICES[kind].min,
+          mode: row ? ("chosen" as const) : ("normal" as const),
+          // The people picked, and whether each can still get it (someone whose access was lowered is skipped).
+          chosen: (row?.employeeIds ?? []).map((id) => ({ id, name: name(id), canGet: can.has(id) })),
+          // Who it goes to as things stand.
+          goesTo: (row ? row.employeeIds.filter((id) => can.has(id)) : [...can]).map(name).sort(),
+        };
+      }),
+      // Who can be picked: active staff, with the highest office notice level each can get.
+      people: staff.filter((e) => !isInactive(e.status) && canGet.manager.has(e.id))
+        .map((e) => ({ id: e.id, name: `${e.firstName} ${e.lastName}`.trim(), title: e.title, admin: canGet.admin.has(e.id) }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  };
+  app.get("/audiences", officeAdmin, async (req) => audiences(req.user.companyId));
+  app.put("/audiences", officeAdmin, async (req) => {
+    const body = parse(noticeAudienceSchema, req.body);
+    const { companyId, sub } = req.user;
+    if (body.mode === "normal") {
+      await db.delete(notificationAudiences).where(and(eq(notificationAudiences.companyId, companyId), eq(notificationAudiences.kind, body.kind)));
+      return audiences(companyId);
+    }
+    const ids = [...new Set(body.employeeIds)];
+    const can = new Set(await staffWithRole(companyId, OFFICE_NOTICES[body.kind].min, "customers"));
+    const cant = ids.filter((id) => !can.has(id));
+    if (cant.length) {
+      const names = await db.select({ first: employees.firstName, last: employees.lastName }).from(employees).where(and(eq(employees.companyId, companyId), inArray(employees.id, cant)));
+      const who = names.map((n) => `${n.first} ${n.last}`.trim()).join(", ") || "Someone picked";
+      throw new HttpError(400, `${who} can't open Customers & billing as ${OFFICE_NOTICES[body.kind].min === "admin" ? "an admin" : "a manager"}, so they can't get this. Give them access on the Permissions page first.`);
+    }
+    await db.insert(notificationAudiences).values({ companyId, kind: body.kind, employeeIds: ids, updatedById: sub, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: [notificationAudiences.companyId, notificationAudiences.kind], set: { employeeIds: ids, updatedById: sub, updatedAt: new Date() } });
+    return audiences(companyId);
+  });
+  /** How long an accepted estimate's notice waits for a card or bank account to go in it (0: it doesn't wait). */
+  app.put("/card-wait", officeAdmin, async (req) => {
+    const { minutes } = parse(cardWaitSchema, req.body);
+    await db.update(companies).set({ cardWaitMinutes: minutes }).where(eq(companies.id, req.user.companyId));
+    return audiences(req.user.companyId);
   });
 
   /** Registers this device for push. Re-registering moves the token to the current user. */

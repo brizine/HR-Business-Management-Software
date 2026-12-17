@@ -1436,6 +1436,13 @@
       "when": 1797454502903,
       "tag": "0204_package_edit",
       "breakpoints": true
+    },
+    {
+      "idx": 205,
+      "version": "7",
+      "when": 1797469795589,
+      "tag": "0205_office_notices",
+      "breakpoints": true
     }
   ]
 }

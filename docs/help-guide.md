@@ -399,6 +399,31 @@ The parts:
   - Owners and admins can also pick any one employee from the drop-down, or open someone's profile and click
     **Notifications**. These settings are changed on the website; the phone app doesn't have them.
   - An email's **Unsubscribe** link turns off email for its whole group, notifications set apart included.
+  - **Office Notifications** (admins in Customers & billing, on their own Notifications page): who gets each
+    notification about customers and the business. They are: *Customers answering estimates*, *A package couldn't
+    start*, *Estimate reminders sent*, *Cards and bank accounts added*, *Requests from your website*, the portal
+    ones (*Messages from the portal*, *Service requests from the portal*, *Customers changing their details*,
+    *Portal offers taken*), *Emails from customers*, *Notes from the field*, *Invoices sent automatically*, *Late
+    fees added*, *Level billing invoices made* and *Packages to renew*.
+    - Each row says who it **goes to** now. **Change** → **Everyone it normally goes to** (the managers in
+      Customers & billing; for answers to estimates, also whoever made the estimate; for packages to renew, the
+      admins) or **Only these people**, ticking who. Only people who can open Customers & billing as a manager or
+      above are listed (admins only, for packages to renew), so nobody is told about customers they can't open.
+      Give someone that access on the Permissions page to list them.
+    - Picking people decides **who**; each person's own settings above still decide **how** (the bell and their
+      phone, email, text). Someone picked whose access is later lowered isn't told, and the row shows them as
+      **can't get it now**.
+    - **When an estimate is accepted and asks for a card, wait for the card** (Don't wait, 5, 10, 15 or 30 minutes;
+      10 to start). An estimate a customer accepts online, when it asks for a card on file, waits that long before
+      it's told. A card or bank account they save in that time goes in the **same notice**: *Jane Smith accepted
+      ($450.00) estimate 1042 and added Visa ·· 4242*. With none, the notice goes when the wait is over and says
+      the work waits for one. An estimate that doesn't ask for a card is told at once.
+  - **Cards and bank accounts added** (Billing): a customer saved one, on an estimate's page, from a link to add a
+    card, in their portal or while paying an invoice. It's told about a minute later (once it's placed and their
+    answer about automatic payments is saved), once only: what it is and when it expires, where it was saved,
+    whether it's their default or pays for one property, whether automatic payments are on, and, when it's their
+    first and a card is required, how many work orders on the waiting list no longer wait for one. Clicking it
+    opens the customer. One the office adds isn't told.
 - **Company Info:** company name, logo, address (separate boxes), phone, email, website, time zone. Once a
   **logo** is uploaded it takes the place of the company name at the left of everyone's top bar (remove the logo
   and the name comes back). A transparent PNG looks best; a logo with dark lettering on a see-through background
@@ -2174,7 +2199,9 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** in the E
   round's dates on the package: "Early Spring, Feb to Mar". It's the months only, never a promised day. It shows on
   the PDF and on your own view of the estimate too; a layout can leave it out (**Roughly when each application
   is** on the Program and Add-ons blocks). Texts keep to the price per application. They **Accept** by typing their name, **Ask for
-  changes** (saying what), or **Decline**. You get a notification (Settings → Notifications → **Estimates**), and the
+  changes** (saying what), or **Decline**. You get a notification (Settings → Notifications → **Estimates**; who
+  gets it is set under **Office Notifications** there; an accepted one that asks for a card waits a few minutes
+  for it, so one notice says both), and the
   estimate shows when it was seen. Signed-in customers also see their estimates in the portal. An answer given
   online shows the name they typed, the date and time, and **online from** the internet address of the device it
   came from (hover for the browser), so there's a record of who accepted and where from.

@@ -621,7 +621,8 @@ export const publicEstimateRoutes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: { token: string } }>("/:token/card/setup", limited, async (req) => {
     const e = await byToken(req.params.token);
     if (e.status !== "accepted" && e.status !== "sent" && e.status !== "changes") throw new HttpError(400, "This estimate isn't open any more");
-    return startSetup(e.companyId, e.customerId, "customer");
+    // Where it was saved, for the office's notice.
+    return startSetup(e.companyId, e.customerId, "customer", { crewdeskVia: "estimate", crewdeskEstimateNumber: String(e.number) });
   });
   app.post<{ Params: { token: string } }>("/:token/card/finish", limited, async (req) => {
     const e = await byToken(req.params.token);
