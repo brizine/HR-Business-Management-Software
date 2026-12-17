@@ -77,7 +77,7 @@ export function useCalSettings(userId: string | undefined) {
 export type FilterKind = "status" | "recurring" | "person" | "crew" | "customer" | "tag" | "invoice" | "onsite" | "tracked" | "service";
 export type CalFilter = { kind: FilterKind; value: string; label: string };
 export const FILTER_LABELS: Record<FilterKind, string> = {
-  status: "Status", recurring: "Repeats", invoice: "Invoice", onsite: "On site", tracked: "Tracked time", crew: "Crew", person: "Person", customer: "Customer", service: "Product/Service", tag: "Tag",
+  status: "Status", recurring: "Repeats", invoice: "Invoice", onsite: "On site", tracked: "Tracked time", crew: "Truck", person: "Person", customer: "Customer", service: "Product/Service", tag: "Tag",
 };
 export function applyFilters(list: CalendarEvent[], filters: CalFilter[], search: string) {
   const q = search.trim().toLowerCase();
@@ -203,7 +203,7 @@ export function EventPopover({ e, s, onClose, onChanged, anchor, onComplete }: {
         <dt>When</dt><dd>{when}</dd>
         {e.customer && <><dt>Customer</dt><dd>{e.customer.name}</dd></>}
         {(e.property || e.location) && <><dt>{e.property ? "Address" : "Where"}</dt><dd>{e.property?.address ?? e.location}</dd></>}
-        {e.crew && <><dt>Crew</dt><dd>{e.crew.name}</dd></>}
+        {e.crew && <><dt>Truck</dt><dd>{e.crew.name}</dd></>}
         {e.people.length > 0 && <><dt>{e.type === "repair" ? "Assigned" : e.crew ? "People" : "For"}</dt><dd>{e.people.map((p) => p.name).join(", ")}</dd></>}
         {e.hours != null && <><dt>Hours</dt><dd>{e.hours}</dd></>}
         {e.levelBilling && <><dt>Billing</dt><dd><span className="badge lb">{e.levelBilling}</span> Level billing{e.amountCents != null ? ", plus extras" : ""}</dd></>}

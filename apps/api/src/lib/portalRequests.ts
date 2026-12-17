@@ -6,7 +6,8 @@ import {
 } from "@crewdesk/shared";
 import type { FastifyRequest } from "fastify";
 import { db } from "../db";
-import { companies, customerFiles, portalOffers, properties, serviceTypes, visitLines, visits, websiteRequests } from "../db/schema";
+import { companies, customerFiles, portalOffers, properties, serviceTypes, visitLines, visits, websiteRequests, visitAssignees } from "../db/schema";
+import { assignedTruckOf, truckPeopleOn } from "./truckDays";
 import { HttpError } from "./errors";
 import { jobSources, newRecordCustom } from "./customFields";
 import { billingSettings } from "./invoices";
@@ -135,13 +136,17 @@ export async function workOrderFromRequest(companyId: string, requestId: string,
       if (was) return { id: was.id, number: was.number, label: visitNumber(was.number), made: false };
     }
     const number = await nextVisitNumber(tx, companyId);
+    // On the property's assigned truck, with its usual people.
+    const crewId = await assignedTruckOf(tx, companyId, p.id);
     const [v] = await tx.insert(visits).values({
-      companyId, number, title, customerId, propertyId: p.id, billing: "invoice", date: null, waitingSince: new Date(),
+      companyId, number, title, customerId, propertyId: p.id, billing: "invoice", date: null, waitingSince: new Date(), crewId,
       // A re-treat is a callback for the service it's about: at no charge, so never waiting to be invoiced.
       ...(r.retreatVisitId ? { kind: "callback", billing: "none", callbackOfId: r.retreatVisitId, callbackReason: r.message?.slice(0, 500) ?? "Asked for in the customer portal" } : {}),
       totalCents: lines.reduce((n, l) => n + l.amountCents, 0) + trip, notes, custom, createdById: me,
     }).returning({ id: visits.id, number: visits.number });
     await tx.insert(visitLines).values(lines.map((l, i) => ({ visitId: v.id, ...l, lawnArea: l.lawnArea as never, sortOrder: i })));
+    const people = crewId ? await truckPeopleOn(tx, companyId, crewId, null) : [];
+    if (people.length) await tx.insert(visitAssignees).values(people.map((employeeId) => ({ visitId: v.id, employeeId })));
     if (trip > 0) await tx.insert(visitLines).values({ visitId: v.id, serviceTypeId: null, description: TRIP_CHARGE_LABEL, quantity: 1, budgetedHours: null, unitPriceCents: trip, amountCents: trip, taxRate: 0, sortOrder: lines.length });
     if (forms.length) await syncVisitForms(tx, companyId, [v.id], forms);
     await tx.update(websiteRequests).set({ visitId: v.id }).where(eq(websiteRequests.id, r.id));

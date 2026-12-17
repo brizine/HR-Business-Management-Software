@@ -24,14 +24,14 @@ export default function Crews() {
   const crews = list.data ?? [];
   return (
     <>
-      <PageHead title="Crews" sub="Teams that work orders go to: a crew lead, the members and the truck they take.">
+      <PageHead title="Trucks & Crews" sub="The trucks work orders go to: who rides each one (the lead first) and the vehicle it takes. One day can be changed on the dispatch boards.">
         <Link className="btn" href="/visits">Work orders</Link>
-        {manager && <button className="btn primary" onClick={() => setEditing("new")}>Add crew</button>}
+        {manager && <button className="btn primary" onClick={() => setEditing("new")}>Add truck</button>}
       </PageHead>
       {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}
       {editing && (
-        <CrewForm crew={editing === "new" ? null : editing} onCancel={() => setEditing(null)} onDeleted={() => { setEditing(null); list.reload(); setNotice("Crew deleted. Its work orders keep their people."); }}
-          onSaved={(c, updated) => { setEditing(null); list.reload(); setNotice(`Saved ${c.name}.${updated ? ` ${updated} open work order${updated === 1 ? "" : "s"} updated with the new members.` : ""}`); }} />
+        <CrewForm crew={editing === "new" ? null : editing} onCancel={() => setEditing(null)} onDeleted={() => { setEditing(null); list.reload(); setNotice("Truck deleted. Its work orders keep their people."); }}
+          onSaved={(c, updated) => { setEditing(null); list.reload(); setNotice(`Saved ${c.name}.${updated ? ` ${updated} open work order${updated === 1 ? "" : "s"} updated with the new people.` : ""}`); }} />
       )}
       <ErrorBox error={list.error} />
       {crews.length ? (
@@ -46,9 +46,9 @@ export default function Crews() {
                 {c.members.map((m) => (
                   <li key={m.id}>{m.firstName} {m.lastName}{m.id === c.leadId ? <span className="badge" style={{ marginLeft: 6 }}>lead</span> : null}{m.title ? <span className="muted"> · {m.title}</span> : null}</li>
                 ))}
-                {!c.members.length && <li className="muted">Nobody on this crew yet</li>}
+                {!c.members.length && <li className="muted">Nobody on this truck yet</li>}
               </ul>
-              {c.assetName && <div className="muted">Truck: {c.assetId ? <Link href={`/fleet/${c.assetId}`}>{c.assetName}</Link> : c.assetName}</div>}
+              {c.assetName && <div className="muted">Vehicle: {c.assetId ? <Link href={`/fleet/${c.assetId}`}>{c.assetName}</Link> : c.assetName}</div>}
               {c.notes && <div className="muted" style={{ whiteSpace: "pre-wrap" }}>{c.notes}</div>}
               <div className="row">
                 <Link className="btn" href={`/visits?crew=${c.id}`}>Work orders</Link>
@@ -57,7 +57,7 @@ export default function Crews() {
             </div>
           ))}
         </div>
-      ) : list.data ? <div className="card"><Empty>No crews yet.{manager ? " Add one for each team you send out, like “Spray crew” or “Mowing 1”." : ""}</Empty></div> : null}
+      ) : list.data ? <div className="card"><Empty>No trucks yet.{manager ? " Add one for each truck you send out, like “Truck 1” or “Spray truck”." : ""}</Empty></div> : null}
     </>
   );
 }
@@ -88,23 +88,23 @@ function CrewForm({ crew, onSaved, onCancel, onDeleted }: { crew: Crew | null; o
         onSaved(r, r.workOrdersUpdated ?? 0);
       });
     }}>
-      <h2>{crew ? `Edit ${crew.name}` : "New Crew"}</h2>
+      <h2>{crew ? `Edit ${crew.name}` : "New Truck"}</h2>
       <div className="formgrid">
-        <label>Name *<input required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Spray crew" /></label>
-        <label>Crew lead
+        <label>Name *<input required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Truck 1" /></label>
+        <label>Lead
           <select value={leadId} onChange={(e) => { setLeadId(e.target.value); setMembers((m) => m.filter((x) => x !== e.target.value)); }}>
             <option value="">No lead</option>
             {team.map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
           </select>
         </label>
-        <label>Truck or equipment
+        <label>Vehicle
           <select value={assetId} onChange={(e) => setAssetId(e.target.value)}>
             <option value="">None</option>
             {(assets.data ?? []).map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>
         <label>Hours per day<input inputMode="decimal" required value={dailyHours} onChange={(e) => setDailyHours(e.target.value)} /><span className="muted field-hint">On the waiting list&apos;s workload strip</span></label>
-        <label>Usual start time<TimeField required value={startTime} onChange={(v) => setStartTime(v)} /><span className="muted field-hint">When this crew&apos;s day starts. Arrival times on the dispatch boards and route sheets count from it; any one day can be changed on the board.</span></label>
+        <label>Usual start time<TimeField required value={startTime} onChange={(v) => setStartTime(v)} /><span className="muted field-hint">When this truck&apos;s day starts. Arrival times on the dispatch boards and route sheets count from it; any one day can be changed on the board.</span></label>
       </div>
       <div className="stack" style={{ gap: 4 }}>
         <span className="todo-label">Color (on the calendar and work orders)</span>
@@ -113,22 +113,22 @@ function CrewForm({ crew, onSaved, onCancel, onDeleted }: { crew: Crew | null; o
         </div>
       </div>
       <div className="stack" style={{ gap: 4 }}>
-        <span className="todo-label">Members</span>
-        <div className="todo-people" role="group" aria-label="Members">
+        <span className="todo-label">Who rides</span>
+        <div className="todo-people" role="group" aria-label="Who rides">
           {team.filter((e) => e.id !== leadId).map((e) => (
             <label key={e.id} className="check"><input type="checkbox" checked={members.includes(e.id)} onChange={() => setMembers((m) => (m.includes(e.id) ? m.filter((x) => x !== e.id) : [...m, e.id]))} /> {e.firstName} {e.lastName}{e.title ? <span className="muted"> · {e.title}</span> : null}</label>
           ))}
         </div>
       </div>
       <label>Notes (optional)<textarea maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Licensed applicators; takes the 200-gallon rig" /></label>
-      {crew && <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active (inactive crews aren&apos;t offered on new work orders)</label>}
-      {changedPeople && <label className="check"><input type="checkbox" checked={updateOpen} onChange={(e) => setUpdateOpen(e.target.checked)} /> Also give this crew&apos;s open work orders (today on) the new people</label>}
+      {crew && <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active (inactive trucks aren&apos;t offered on new work orders)</label>}
+      {changedPeople && <label className="check"><input type="checkbox" checked={updateOpen} onChange={(e) => setUpdateOpen(e.target.checked)} /> Also give this truck&apos;s open work orders (today on) the new people</label>}
       <ErrorBox error={save.error || del.error} />
       <div className="row">
-        <button className="btn primary" disabled={save.busy}>{save.busy ? "Saving…" : crew ? "Save" : "Add crew"}</button>
+        <button className="btn primary" disabled={save.busy}>{save.busy ? "Saving…" : crew ? "Save" : "Add truck"}</button>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
         {crew && <button type="button" className="btn danger" disabled={del.busy} style={{ marginLeft: "auto" }}
-          onClick={() => confirm(`Delete ${crew.name}? Its work orders keep their people.`) && del.run(async () => { await api(`/crews/${crew.id}`, { method: "DELETE" }); onDeleted(); })}>Delete crew</button>}
+          onClick={() => confirm(`Delete ${crew.name}? Its work orders keep their people.`) && del.run(async () => { await api(`/crews/${crew.id}`, { method: "DELETE" }); onDeleted(); })}>Delete truck</button>}
       </div>
     </form>
   );

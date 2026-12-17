@@ -4015,3 +4015,4 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .db-start-edit .tf, .txt-quiet .tf, .txt-hours .tf, .site-hours-row .tf, .tf.compact { min-height: 30px; padding-top: 0; padding-bottom: 0; font-size: 13px; }
 /* (Beats the rule that makes every box at least 35px tall.) */
 .tf input.tf-part:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]) { min-height: 0; }
+.prop-hint { display: block; font-size: 12px; margin-top: 2px; }

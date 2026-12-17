@@ -54,7 +54,7 @@ function findings(t: Summary): string[] {
   if (t.stops < 20) return [`Only ${t.stops} stop${t.stops === 1 ? "" : "s"} compared so far. That's too few to judge the estimates; it fills in as crews tap Arrived and Completed on routed days.`];
   const out: string[] = [];
   if (t.firstOff != null && Math.abs(t.firstOff) >= 5) out.push(t.firstOff > 0
-    ? `Days start late: the first stop is reached about ${Math.round(t.firstOff)} minutes after the plan. Move the crew's usual start time (Crews page) or add loading-up minutes (Day plan on the Dispatch Board).`
+    ? `Days start late: the first stop is reached about ${Math.round(t.firstOff)} minutes after the plan. Move the truck's usual start time (Trucks & Crews page) or add loading-up minutes (Day plan on the Dispatch Board).`
     : `Days start early: the first stop is reached about ${Math.round(-t.firstOff)} minutes before the plan. The start time or the loading-up minutes can come down.`);
   const site = pct(t.onSite.planned, t.onSite.actual);
   if (site != null && t.onSite.stops >= 10 && Math.abs(site) >= 10) out.push(site > 0
@@ -83,7 +83,7 @@ export default function PlanVsActualPage() {
   const last = (n: number) => d && setRange({ from: plusDays(d.today, -(n - 1)), to: d.today });
   return (
     <>
-      <PageHead title="Planned vs Actual Arrivals" sub="How each crew's day went against its route's plan: the start of the day, the time at each stop and the time between stops.">
+      <PageHead title="Planned vs Actual Arrivals" sub="How each truck's day went against its route's plan: the start of the day, the time at each stop and the time between stops.">
         <Link className="btn" href="/dispatch">Dispatch Board</Link>
       </PageHead>
       <ErrorBox error={error} />
@@ -92,9 +92,9 @@ export default function PlanVsActualPage() {
         <label className="pva-field">To<input type="date" value={range?.to ?? d?.to ?? ""} min={range?.from ?? d?.from} onChange={(e) => e.target.value && setRange({ from: range?.from ?? d?.from ?? e.target.value, to: e.target.value })} /></label>
         <button type="button" className="btn" onClick={() => last(7)}>Last 7 days</button>
         <button type="button" className="btn" onClick={() => last(30)}>Last 30 days</button>
-        <label className="pva-field">Crew
+        <label className="pva-field">Truck
           <select value={crewId} onChange={(e) => setCrewId(e.target.value)}>
-            <option value="">All crews</option>
+            <option value="">All trucks</option>
             {(d?.crews ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
@@ -126,7 +126,7 @@ export default function PlanVsActualPage() {
       {d && d.days.length > 0 && (
         <div className="tablewrap">
           <table>
-            <thead><tr><th>Day</th><th>Crew</th><th className="num">Stops</th><th>First stop</th><th>Average arrival</th><th className="num">Within 15 min</th><th>Time at stops</th><th>Time between stops</th><th /></tr></thead>
+            <thead><tr><th>Day</th><th>Truck</th><th className="num">Stops</th><th>First stop</th><th>Average arrival</th><th className="num">Within 15 min</th><th>Time at stops</th><th>Time between stops</th><th /></tr></thead>
             <tbody>
               {d.days.map((day) => {
                 const key = `${day.date}|${day.crewId ?? ""}`;

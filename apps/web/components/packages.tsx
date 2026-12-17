@@ -695,7 +695,7 @@ function PropertiesOnPackage({ packageId }: { packageId: string }) {
       {rows.length ? (
         <div className="tablewrap" style={{ maxHeight: 320, overflowY: "auto" }}>
           <table>
-            <thead><tr><th>Customer</th><th>Property</th><th>MC</th><th>Renewal</th><th>Crew</th><th style={{ textAlign: "right" }}>Season</th></tr></thead>
+            <thead><tr><th>Customer</th><th>Property</th><th>MC</th><th>Renewal</th><th>Truck</th><th style={{ textAlign: "right" }}>Season</th></tr></thead>
             <tbody>{rows.map((x) => (
               <tr key={x.id}>
                 <td><Link href={`/customers/${x.customer.id}`}>{x.customer.name}</Link>{x.season && (show === "ended" || show === "call") ? <span className="muted"> · {x.season}</span> : null}</td>
@@ -715,7 +715,7 @@ function PropertiesOnPackage({ packageId }: { packageId: string }) {
 
 // ---- A property's packages ----
 
-type PropertyOption = { id: string; address: string; mapCode?: string | null; lawnSqFt?: number | null; frontSqFt?: number | null; backSqFt?: number | null; otherSqFt?: number | null; custom?: Record<string, unknown> | null };
+type PropertyOption = { id: string; address: string; /** Its assigned truck (a new package starts on it). */ preferredCrewId?: string | null; mapCode?: string | null; lawnSqFt?: number | null; frontSqFt?: number | null; backSqFt?: number | null; otherSqFt?: number | null; custom?: Record<string, unknown> | null };
 type RoundOnProperty = { roundId: string; name: string; service: string | null; startDate: string | null; endDate: string | null; minDays: number | null; included: boolean; quantity: number; /** This season's price, and the regular one (what it renews at). */ unitPriceCents: number | null; regularPriceCents?: number | null; budgetedHours: number | null; amountCents: number; visit: { invoiced?: boolean; id: string; number: number; status: string; date: string | null } | null;
   /** The size it's done on here (null: its service's own); `followsYard`: the package's yard choice applies to it. */ lawnArea?: string | null; followsYard?: boolean;
   /** Edit package: whether next season's gets it, when that differs (true: skipped this season only; false: kept now, skipped from next season). */
@@ -805,7 +805,7 @@ export function PackageWorkOrder({ customer: given, propertyId, onCancel, onDone
   const one = useApi<any>(propertyId ? `/properties/${propertyId}` : null);
   const detail = useApi<any>(!propertyId && customer ? `/customers/${customer.id}` : null);
   const on = useApi<{ today: string; items: Enrollment[] }>(propertyId ? `/packages/enrollments?propertyId=${propertyId}` : customer ? `/packages/enrollments?customerId=${customer.id}` : null);
-  const sizes = (p: any) => ({ mapCode: p.mapCode ?? null, lawnSqFt: p.lawnSqFt, frontSqFt: p.frontSqFt, backSqFt: p.backSqFt, otherSqFt: p.otherSqFt, custom: p.custom });
+  const sizes = (p: any) => ({ mapCode: p.mapCode ?? null, lawnSqFt: p.lawnSqFt, frontSqFt: p.frontSqFt, backSqFt: p.backSqFt, otherSqFt: p.otherSqFt, custom: p.custom, preferredCrewId: p.preferredCrewId ?? null });
   const properties: PropertyOption[] = propertyId
     ? (one.data ? [{ id: one.data.id, address: formatAddress(one.data), ...sizes(one.data) }] : [])
     // A package's work orders are for the bill-to, so only the properties this customer pays for.
@@ -906,7 +906,7 @@ function EnrollmentRow({ e, today, showProperty, onChanged }: { e: Enrollment; t
           {e.callToRenew && <> <span className="badge warn" title="Its season is over and it wasn't renewed automatically: renew it, or not">To call about renewing</span></>}
           {e.renewedIntoId && <span className="muted" style={{ fontSize: 13 }}> · renewed for next season</span>}
           <div className="muted" style={{ fontSize: 13 }}>
-            {[showProperty ? e.property.address : null, PACKAGE_RENEWAL_LABELS[e.renewal] ?? e.renewal, e.crew ? e.crew.name : "No crew", `${formatMoney(e.totalCents)} ${ended ? "that" : e.status === "pending" ? "next" : "this"} season`, `since ${fmtDate(e.startedOn)}`].filter(Boolean).join(" · ")}
+            {[showProperty ? e.property.address : null, PACKAGE_RENEWAL_LABELS[e.renewal] ?? e.renewal, e.crew ? e.crew.name : "No truck", `${formatMoney(e.totalCents)} ${ended ? "that" : e.status === "pending" ? "next" : "this"} season`, `since ${fmtDate(e.startedOn)}`].filter(Boolean).join(" · ")}
           </div>
           <details className="package-fold"><summary data-services-summary>{servicesSummary(e, today)}</summary>{rounds}</details>
           {e.status === "pending" && <div style={{ fontSize: 13 }}>Next season&apos;s, accepted ahead (a prepay offer). Nothing is on the waiting list yet: it starts, with next season&apos;s dates, when you renew {e.packageName}.</div>}
@@ -914,7 +914,7 @@ function EnrollmentRow({ e, today, showProperty, onChanged }: { e: Enrollment; t
           {e.levelAgreementId && <div style={{ fontSize: 13 }}><span className="badge lb">LB</span> Billed by a <Link href={`/level-billing/${e.levelAgreementId}`}>level billing agreement</Link>: its rounds aren&apos;t invoiced one by one.</div>}
         </div>
         <span className="row pkg-card-actions">
-          {editable && <button type="button" className="btn" onClick={() => setEditing(true)} title="Its services (tick or untick them here), notes for the tech, crew, renewal and prices">Edit package</button>}
+          {editable && <button type="button" className="btn" onClick={() => setEditing(true)} title="Its services (tick or untick them here), notes for the tech, truck, renewal and prices">Edit package</button>}
           {ended && !e.renewedIntoId && (
             <>
               <button className="btn primary" disabled={action.busy} title="Next season's rounds at their regular prices, on the waiting list (a temporary price isn't carried over)" onClick={() => decide(true)}>Renew</button>
@@ -1241,7 +1241,7 @@ function PackageSettings({ e, today, onChanged }: { e: Enrollment; today: string
     <div className="stack" data-package-settings>
       <form className="stack" onSubmit={(ev) => { ev.preventDefault(); save.run(async () => { await api(`/packages/enrollments/${e.id}`, { method: "PUT", body: { renewal, crewId, notes } }); setSaid("Saved."); onChanged(`${e.packageName}: settings saved.`); }); }}>
         <div className="formgrid">
-          <label title="Also goes on this package's work orders still on the waiting list">Crew<CrewSelect value={crewId} onChange={setCrewId} /></label>
+          <label title="Also goes on this package's work orders still on the waiting list">Truck<CrewSelect value={crewId} onChange={setCrewId} /></label>
           <label>When the season ends<select value={renewal} onChange={(ev) => setRenewal(ev.target.value as PackageRenewal)}>{PACKAGE_RENEWALS.map((r) => <option key={r} value={r}>{PACKAGE_RENEWAL_LABELS[r]}</option>)}</select></label>
           <label>Yard<input readOnly value={yard} title="Change it with Edit prices, below" /></label>
         </div>
@@ -1277,7 +1277,7 @@ function CrewSelect({ value, onChange }: { value: string; onChange: (id: string)
   const crews = useApi<Crew[]>("/crews?all=1");
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">No crew yet</option>
+      <option value="">No truck yet</option>
       {(crews.data ?? []).filter((c) => c.active || c.id === value).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
     </select>
   );
@@ -1441,6 +1441,9 @@ function AddPackage({ properties, taken, today, onClose, onDone }: { properties:
   const [picks, setPicks] = useState<Record<string, Pick>>({});
   const save = useAction();
   const property = properties.find((p) => p.id === propertyId) ?? null;
+  // It starts on the property's assigned truck.
+  const [truckFilled, setTruckFilled] = useState(false);
+  useEffect(() => { if (property?.preferredCrewId && (!crewId || truckFilled)) { setCrewId(property.preferredCrewId); setTruckFilled(true); } }, [property?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const pkg = pkgs.data?.find((p) => p.id === packageId) ?? null;
   // The price list's price for this lawn, round by round (the package's own rate wins).
   const listed = useMemo(() => (pkg && property ? packageToLines(pkg.rounds.map((r) => ({ serviceTypeId: r.serviceTypeId, description: r.name, quantity: 1, unitPriceCents: r.unitPriceCents })), services.list as never, property as never) : []), [pkg, property, services.list]);
@@ -1490,7 +1493,7 @@ function AddPackage({ properties, taken, today, onClose, onDone }: { properties:
           {offered.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select></label>
         <label title="What happens when the season ends">When the season ends<select value={renewal} onChange={(e) => setRenewal(e.target.value as PackageRenewal)}>{PACKAGE_RENEWALS.map((r) => <option key={r} value={r}>{PACKAGE_RENEWAL_LABELS[r]}</option>)}</select></label>
-        <label title="The crew or truck its rounds go to">Crew<CrewSelect value={crewId} onChange={setCrewId} /></label>
+        <label title="The truck its rounds go to">Truck<CrewSelect value={crewId} onChange={(v) => { setCrewId(v); setTruckFilled(false); }} />{truckFilled && crewId && crewId === property?.preferredCrewId && <span className="muted" style={{ fontSize: 12 }}>The property&apos;s assigned truck</span>}</label>
         <label>Notes (optional)<input maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Sold by phone, prepaying in March…" /></label>
       </div>
       {pkgs.data && !pkgs.data.length && <p className="muted" style={{ margin: 0 }}>No packages yet. An admin adds them under <Link href="/price-list#packages">Products &amp; services</Link>.</p>}

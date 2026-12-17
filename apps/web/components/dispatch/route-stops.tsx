@@ -62,7 +62,7 @@ export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, da
   /** Another crew: its day as it stands now. */
   const open = (next: string) => {
     if (next === laneKey) return;
-    if (dirty && !confirm("Leave this crew's order unsaved?")) return;
+    if (dirty && !confirm("Leave this truck's order unsaved?")) return;
     const l = crewLanes.find((x) => x.key === next);
     setLaneKey(next);
     setOrder(l?.all.map((r) => r.id) ?? []);
@@ -116,7 +116,7 @@ export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, da
       <div className="cal-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         <div className="cal-modal card stack" role="dialog" aria-modal="true" aria-label="Route stops">
           <div className="row" style={{ justifyContent: "space-between" }}><h2 style={{ margin: 0 }}>Route Stops</h2><button type="button" className="btn sm" onClick={onClose} aria-label="Close"><Icon name="close" size={14} /></button></div>
-          <p className="muted" style={{ margin: 0 }}>No crew has work on this day yet. Give work orders a crew first (drag them into a crew&apos;s rows, or use Edit work orders), then route them.</p>
+          <p className="muted" style={{ margin: 0 }}>No truck has work on this day yet. Give work orders a truck first (drag them into a truck&apos;s rows, or use Edit work orders), then route them.</p>
         </div>
       </div>
     );
@@ -129,7 +129,7 @@ export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, da
           <button type="button" className="btn sm" onClick={close} aria-label="Close"><Icon name="close" size={14} /></button>
         </div>
         <div className="row rs-head">
-          <label className="rs-crew">Crew
+          <label className="rs-crew">Truck
             <select value={laneKey} onChange={(e) => open(e.target.value)} disabled={act.busy}>
               {crewLanes.map((l) => <option key={l.key} value={l.key}>{l.crew!.name} ({l.all.length})</option>)}
             </select>
@@ -160,7 +160,7 @@ export function RouteStops({ lanes, crewId, picked, routing, curbsideDefault, da
         {!roads && <p className="muted rs-note">Drive times are estimates, which don&apos;t know which side of the street a stop is on. Curbside arrival needs real-road drive times: an admin can switch them on in <strong>New Dispatch → View → Routing and capacity</strong>.</p>}
         <p className="muted rs-note">Drag a stop by its handle (⠿) to put it where you want it, or click the handle and press the up and down arrow keys. Nothing changes on the board until you save.</p>
         {note && <div className="alert ok" role="status">{note}</div>}
-        {tooMany && <div className="alert bad">A route is limited to {DISPATCH_ROUTE_MAX} stops. Split this day between crews before ordering it.</div>}
+        {tooMany && <div className="alert bad">A route is limited to {DISPATCH_ROUTE_MAX} stops. Split this day between trucks before ordering it.</div>}
         <ol className="rs-list" ref={drag.box}>
           {drag.sorted(lane.all, (r) => r.id).map((r, i) => {
             const leg = fits ? preview!.stops[i]?.leg ?? null : null;

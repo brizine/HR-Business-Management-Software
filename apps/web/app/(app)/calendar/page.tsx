@@ -101,7 +101,7 @@ function FilterBar({ filters, setFilters, events, tags, services }: { filters: C
     tracked: [["yes", "Has time tracked"], ["no", "No time tracked"]],
     service: services.filter((x) => events.some((e) => e.serviceIds.includes(x.id))).map((x) => [x.id, x.name]),
     person: [...people, ["none", "Nobody assigned"]],
-    crew: [...crewsIn, ["none", "No crew (work orders)"]],
+    crew: [...crewsIn, ["none", "No truck (work orders)"]],
     customer: customers,
     tag: tags.map((t) => [t.id, t.name]),
   };

@@ -198,7 +198,7 @@ export default function Office() {
       {loose.length ? <Card title={`Nobody on it yet · ${loose.length}`}>{loose.map(row)}</Card> : null}
       {d && !visits.length ? <Txt muted>Nothing is scheduled this day.</Txt> : null}
       <Button title="Open the dispatch map on the website" kind="secondary" onPress={() => Linking.openURL(`${WEB_URL}/dispatch-beta`).catch(() => {})} />
-      <Txt muted style={{ fontSize: 12 }}>Tap a stop to move it to another day, give it to another crew or person, or put it back on the waiting list. Change the order puts a crew&apos;s stops in a new order; only a crew&apos;s day has a route, so stops given to a person or to nobody are listed by time.</Txt>
+      <Txt muted style={{ fontSize: 12 }}>Tap a stop to move it to another day, give it to another truck or person, or put it back on the waiting list. Change the order puts a truck&apos;s stops in a new order; only a truck&apos;s day has a route, so stops given to a person or to nobody are listed by time.</Txt>
     </Screen>
   );
 }

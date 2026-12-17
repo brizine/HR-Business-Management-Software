@@ -850,7 +850,7 @@ export function SendTextsTab() {
           <div className="txt-field">
             <span>{sendLabel} <span className="hwf-star">*</span></span>
             <div className="txt-to">
-              {to.map((x) => <span className="hwf-chip" key={`${x.kind}:${x.id}`}><button type="button" aria-label={`Remove ${x.name}`} onClick={() => setTo(to.filter((y) => y !== x))}>×</button>{x.kind === "groups" ? "Group: " : x.kind === "crews" ? "Crew: " : ""}{x.name}</span>)}
+              {to.map((x) => <span className="hwf-chip" key={`${x.kind}:${x.id}`}><button type="button" aria-label={`Remove ${x.name}`} onClick={() => setTo(to.filter((y) => y !== x))}>×</button>{x.kind === "groups" ? "Group: " : x.kind === "crews" ? "Truck: " : ""}{x.name}</span>)}
               {!to.length && <span className="muted">{kind === "groups" ? "(Please select a group at the right box)" : "(Please select a customer / employee at the upper right box)"}</span>}
             </div>
           </div>
@@ -877,7 +877,7 @@ export function SendTextsTab() {
       <div className="txt-send-side">
         <div className="card txt-card">
           <div className="txt-seg" role="tablist" aria-label="Send to">
-            {([["customers", "Customers"], ["groups", "Groups"], ["employees", "Employees"], ["crews", "Crews"], ["phones", "Number"]] as const).map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={kind === k} className={kind === k ? "on" : ""} onClick={() => { setKind(k); setQ(""); }}>{label}</button>)}
+            {([["customers", "Customers"], ["groups", "Groups"], ["employees", "Employees"], ["crews", "Trucks"], ["phones", "Number"]] as const).map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={kind === k} className={kind === k ? "on" : ""} onClick={() => { setKind(k); setQ(""); }}>{label}</button>)}
           </div>
           {kind === "phones" ? (
             <form className="row" onSubmit={(e) => { e.preventDefault(); if (phone.replace(/\D/g, "").length >= 10) { add("phones", { id: phone.trim(), name: formatPhone(phone) }); setPhone(""); } }}>

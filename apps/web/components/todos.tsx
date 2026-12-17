@@ -125,7 +125,7 @@ export function TodoDetails({ t, onEdit, onDeleted }: { t: Todo; onEdit: () => v
         <dt>When</dt><dd>{todoWhen(t)}</dd>
         {t.repeatLabel && <><dt>Repeats</dt><dd>{t.repeatLabel}</dd></>}
         {t.category && <><dt>Category</dt><dd>{t.category.name}</dd></>}
-        {t.crew && <><dt>Crew</dt><dd>{t.crew.name}</dd></>}
+        {t.crew && <><dt>Truck</dt><dd>{t.crew.name}</dd></>}
         <dt>For</dt><dd>{t.assignees.length ? todoPeople(t) : "Nobody in particular"}</dd>
         {t.budgetedHours != null && <><dt>Budgeted</dt><dd>{t.budgetedHours} hour{t.budgetedHours === 1 ? "" : "s"}</dd></>}
         {(t.trackedMinutes > 0 || t.startedAt) && <><dt>Tracked</dt><dd>{formatMinutes(t.trackedMinutes)}{t.startedAt && !t.doneAt ? " · running" : ""}</dd></>}
@@ -540,9 +540,9 @@ export function TodoForm({ todo, preset, today, onSaved, onCancel }: {
       <h3 className="todo-section">Employees</h3>
       {manager ? (
         <>
-          <label style={{ maxWidth: 420 }}>Crew
+          <label style={{ maxWidth: 420 }}>Truck
             <select value={crewId} onChange={(e) => pickCrew(e.target.value)}>
-              <option value="">No crew assigned</option>
+              <option value="">No truck assigned</option>
               {(crews.data ?? []).filter((c) => c.active || c.id === crewId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </label>
@@ -553,7 +553,7 @@ export function TodoForm({ todo, preset, today, onSaved, onCancel }: {
             {!assignees.length && <p className="muted" style={{ margin: 0, gridColumn: "1 / -1" }}>Nobody picked: it shows on the To-dos page for managers.</p>}
           </div>
         </>
-      ) : <p className="muted" style={{ margin: 0 }}>{todo && todo.assignees.length ? todoPeople(todo) : "You."} A manager can give to-dos to others or a crew.</p>}
+      ) : <p className="muted" style={{ margin: 0 }}>{todo && todo.assignees.length ? todoPeople(todo) : "You."} A manager can give to-dos to others or a truck.</p>}
 
       {!todo && (
         <>

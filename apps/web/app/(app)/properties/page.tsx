@@ -8,6 +8,7 @@ import { useAction, useApi, useNewForm } from "@/lib/hooks";
 import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
 import { CustomerPicker, PropertyFields, TagChips, TagFilter, propertyBody, propertyFormValue, tagQuery, useTags, type TagFilterState } from "@/components/customers";
 import { CrmTabs, Popover, useAutomationNames } from "@/components/customer-list";
+import { AssignTruckDialog } from "@/components/assign-truck";
 
 export default function Properties() {
   const router = useRouter();
@@ -23,6 +24,11 @@ export default function Properties() {
   // An automation turned off here (its Automations card), or not: one automation, or any.
   const [auto, setAuto] = useState("");
   const [autoIs, setAutoIs] = useState<"off" | "on">("off");
+  // Its assigned truck: one truck, or "none".
+  const [truck, setTruck] = useState("");
+  const trucks = useApi<{ id: string; name: string; color: string }[]>("/crews");
+  const truckName = (id: string | null) => (id ? trucks.data?.find((t) => t.id === id)?.name ?? "A truck no longer running" : null);
+  const [assigning, setAssigning] = useState(false);
   const automations = useAutomationNames(true).filter((a) => a.property);
   // From Resources → Automations ("Off for 2 properties"): the list opens already filtered.
   useEffect(() => {
@@ -37,9 +43,10 @@ export default function Properties() {
   const params = [
     `status=${status}`, ...(query.trim() ? [`q=${encodeURIComponent(query.trim())}`] : []), ...(mapCode.trim() ? [`mapCode=${encodeURIComponent(mapCode.trim())}`] : []),
     ...tagQuery(tagFilter), ...tagQuery(customerTags, "customer"), ...(auto ? [`${autoIs === "off" ? "automationOff" : "automationOn"}=${encodeURIComponent(auto)}`] : []),
+    ...(truck ? [`truck=${encodeURIComponent(truck)}`] : []),
   ].join("&");
   const list = useApi<{ total: number; rows: any[] }>(`/properties?${params}`);
-  const filtering = !!query.trim() || status !== "active" || !!mapCode.trim() || !!auto || tagFilter.all.length + tagFilter.not.length + customerTags.all.length > 0;
+  const filtering = !!query.trim() || status !== "active" || !!mapCode.trim() || !!auto || !!truck || tagFilter.all.length + tagFilter.not.length + customerTags.all.length > 0;
   // Ticked properties (or everything the filters match), for turning an automation off or on for many at once.
   const [picked, setPicked] = useState<string[]>([]);
   const [allMatching, setAllMatching] = useState(false);
@@ -101,6 +108,13 @@ export default function Properties() {
             <option value="all">All</option>
           </select>
         </label>
+        <label>Assigned truck
+          <select value={truck} onChange={(e) => setTruck(e.target.value)}>
+            <option value="">Not filtered</option>
+            <option value="none">No assigned truck</option>
+            {(trucks.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </label>
         <label>Automation
           <select value={auto} onChange={(e) => setAuto(e.target.value)} title="Properties with an automation turned off on their own Automations card">
             <option value="">Not filtered</option>
@@ -116,7 +130,7 @@ export default function Properties() {
             </select>
           </label>
         )}
-        {filtering && <button type="button" className="btn" onClick={() => { setQ(""); setStatus("active"); setMapCode(""); setAuto(""); setAutoIs("off"); setTagFilter({ all: [], not: [] }); setCustomerTags({ all: [], not: [] }); }}>Clear filters</button>}
+        {filtering && <button type="button" className="btn" onClick={() => { setQ(""); setStatus("active"); setMapCode(""); setAuto(""); setAutoIs("off"); setTruck(""); setTagFilter({ all: [], not: [] }); setCustomerTags({ all: [], not: [] }); }}>Clear filters</button>}
         <TagFilter value={tagFilter} onChange={setTagFilter} tags={tags} label="Property tags" />
         <TagFilter value={customerTags} onChange={setCustomerTags} tags={tags} label="Bill-to customer's tags" requireOnly />
       </form>
@@ -126,6 +140,7 @@ export default function Properties() {
         <div className="card row" style={{ flexWrap: "wrap", gap: 10, alignItems: "flex-end" }} data-bulk-bar="" role="group" aria-label="For the ticked properties">
           <strong>{allMatching ? `All ${total.toLocaleString()} that match` : `${selCount.toLocaleString()} ticked`}</strong>
           {!allMatching && total > picked.length && <button type="button" className="linkbtn" onClick={() => setAllMatching(true)}>Select all {total.toLocaleString()} that match</button>}
+          <button type="button" className="btn primary" disabled={bulk.busy || !trucks.data} onClick={() => setAssigning(true)}>Set assigned truck…</button>
           <label style={{ width: 260 }}>Automation
             <select value={chosen?.id ?? ""} onChange={(e) => setBulkAuto(e.target.value)} aria-label="Automation to turn off or on">
               <option value="">Pick an automation…</option>
@@ -145,12 +160,17 @@ export default function Properties() {
           <button type="button" className="btn" onClick={() => { setPicked([]); setAllMatching(false); }}>Clear</button>
         </div>
       )}
+      {assigning && trucks.data && (
+        <AssignTruckDialog who={allMatching ? { match: Object.fromEntries(new URLSearchParams(params)) } : { propertyIds: picked }} count={selCount}
+          label={allMatching ? `All ${total.toLocaleString()} that match the list's search and filters` : `${selCount.toLocaleString()} ticked`} trucks={trucks.data}
+          onClose={() => setAssigning(false)} onDone={(m) => { setAssigning(false); setBulkNote(m); setPicked([]); setAllMatching(false); list.reload(); }} />
+      )}
       <div className="card tablewrap">
         {list.data?.rows.length ? (
           <table>
             <thead><tr>
               <th style={{ width: 28 }}><input type="checkbox" aria-label="Tick every property shown" checked={allMatching || allOnPage} onChange={(e) => { setAllMatching(false); setPicked(e.target.checked ? shownRows.map((p) => p.id) : []); }} /></th>
-              <th>Address</th><th>Bill-to</th><th>MC</th><th>Lawn</th><th>Tags</th><th>Status</th>
+              <th>Address</th><th>Bill-to</th><th>MC</th><th>Lawn</th><th>Assigned truck</th><th>Tags</th><th>Status</th>
             </tr></thead>
             <tbody>{list.data.rows.map((p) => (
               <tr key={p.id}>
@@ -159,6 +179,7 @@ export default function Properties() {
                 <td>{p.billTo ? <Link href={`/customers/${p.billTo.id}`}>{p.billTo.name}</Link> : <span className="muted">No bill-to</span>}</td>
                 <td>{p.mapCode ?? <span className="muted">No MC</span>}</td>
                 <td>{p.lawnSqFt ? `${Math.round(p.lawnSqFt).toLocaleString()} sq ft` : "—"}</td>
+                <td>{truckName(p.assignedCrewId) ?? <span className="muted">None</span>}</td>
                 <td><TagChips ids={p.tagIds} tags={tags} /></td>
                 <td><Badge value={p.status} text={statusWord(p.status)} /></td>
               </tr>

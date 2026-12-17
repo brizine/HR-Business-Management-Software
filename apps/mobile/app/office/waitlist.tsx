@@ -56,8 +56,8 @@ export default function Waitlist() {
       {chosen.length ? (
         <Card title={`Schedule ${chosen.length} ticked`}>
           <Chips label="Day" value={day} onChange={setDay} options={dayChoices(today, 21)} />
-          <Txt muted style={{ fontSize: 13 }}>Crew (optional)</Txt>
-          <Chips label="Crew" value={crew} onChange={setCrew} options={[{ value: "none", label: "No crew yet" }, ...(list.data?.crews ?? []).map((c) => ({ value: c.id, label: c.name }))]} />
+          <Txt muted style={{ fontSize: 13 }}>Truck (optional)</Txt>
+          <Chips label="Truck" value={crew} onChange={setCrew} options={[{ value: "none", label: "No truck yet" }, ...(list.data?.crews ?? []).map((c) => ({ value: c.id, label: c.name }))]} />
           {early.length ? <Input label={`Why schedule ${early.length === 1 ? "it" : `${early.length} of them`} early? (not due until ${short(early.map((r) => r.eligible!).sort().pop()!)})`} value={earlyReason} onChangeText={setEarlyReason} placeholder="Customer asked" accessibilityLabel="Why schedule early" /> : null}
           <Row style={{ justifyContent: "flex-start", gap: 10 }}>
             <Switch value={notify} onValueChange={setNotify} accessibilityLabel="Tell the customers it's scheduled" />

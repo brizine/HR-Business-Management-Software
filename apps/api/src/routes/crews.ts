@@ -5,6 +5,7 @@ import { db } from "../db";
 import { assets, crewMembers, crews, employees, visitAssignees, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { crewStartChanged } from "../lib/crewDays";
+import { truckPeopleByDate } from "../lib/truckDays";
 import { retimeRoutes } from "../lib/dispatch";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
@@ -35,7 +36,7 @@ async function checkPeople(companyId: string, body: CrewInput) {
   }
   if (body.assetId) {
     const [a] = await db.select({ id: assets.id }).from(assets).where(and(eq(assets.id, body.assetId), eq(assets.companyId, companyId)));
-    if (!a) throw new HttpError(400, "That truck or equipment isn't in Fleet");
+    if (!a) throw new HttpError(400, "That vehicle isn't in Fleet");
   }
   return people;
 }
@@ -65,7 +66,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const body = parse(crewSchema, req.body);
     const { companyId } = req.user;
     const [crew] = await db.select().from(crews).where(and(eq(crews.id, req.params.id), eq(crews.companyId, companyId)));
-    if (!crew) notFound("Crew");
+    if (!crew) notFound("Truck");
     const people = await checkPeople(companyId, body);
     let updated = 0;
     await db.transaction(async (tx) => {
@@ -77,12 +78,15 @@ const routes: FastifyPluginAsync = async (app) => {
       if (body.updateOpenWorkOrders) {
         // The crew's open work orders from today on (and on the waitlist) get the new people.
         const today = await companyToday(companyId);
-        const open = await tx.select({ id: visits.id }).from(visits)
+        const open = await tx.select({ id: visits.id, date: visits.date }).from(visits)
           .where(and(eq(visits.companyId, companyId), eq(visits.crewId, crew.id), eq(visits.status, "open"), or(isNull(visits.date), gte(visits.date, today))));
         const ids = open.map((v) => v.id);
         if (ids.length) {
+          // Each gets the truck's people for its own day (a day changed for the truck keeps its change).
+          const peopleOn = await truckPeopleByDate(tx, companyId, crew.id, open.map((v) => v.date));
           await tx.delete(visitAssignees).where(inArray(visitAssignees.visitId, ids));
-          if (people.length) await tx.insert(visitAssignees).values(ids.flatMap((visitId) => people.map((employeeId) => ({ visitId, employeeId }))));
+          const rows = open.flatMap((v) => peopleOn(v.date).map((employeeId) => ({ visitId: v.id, employeeId })));
+          if (rows.length) await tx.insert(visitAssignees).values(rows);
         }
         updated = ids.length;
       }
@@ -98,7 +102,7 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Deleting a crew leaves its work orders (and their people) as they are. */
   app.delete<{ Params: { id: string } }>("/:id", manager, async (req) => {
     const rows = await db.delete(crews).where(and(eq(crews.id, req.params.id), eq(crews.companyId, req.user.companyId))).returning({ id: crews.id });
-    if (!rows.length) notFound("Crew");
+    if (!rows.length) notFound("Truck");
     return { ok: true };
   });
 };

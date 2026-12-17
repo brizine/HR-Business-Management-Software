@@ -35,7 +35,7 @@ async function remember(tx: Tx, companyId: string, crew: { id: string; startTime
 /** Gives a crew's day its own start time (null: back to the crew's usual), and the crew's route for that day with it. */
 export async function setCrewStart(companyId: string, b: { crewId: string; date: string; startTime: string | null }) {
   const [crew] = await db.select({ id: crews.id, startTime: crews.startTime }).from(crews).where(and(eq(crews.id, b.crewId), eq(crews.companyId, companyId)));
-  if (!crew) throw new HttpError(400, "That crew isn't in your company");
+  if (!crew) throw new HttpError(400, "That truck isn't in your company");
   const own = await db.transaction(async (tx) => {
     const own = await remember(tx, companyId, crew, b.date, b.startTime);
     await tx.update(dispatchRoutes).set({ startTime: own ?? crew.startTime, updatedAt: new Date() }).where(and(eq(dispatchRoutes.companyId, companyId), eq(dispatchRoutes.crewId, crew.id), eq(dispatchRoutes.date, b.date)));

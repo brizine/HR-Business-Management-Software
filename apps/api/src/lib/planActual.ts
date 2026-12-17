@@ -90,7 +90,7 @@ export async function planVsActual(companyId: string, o: { from: string; to: str
     });
     const first = rows.find((r) => r.stop === 1);
     const crew = crewRows.find((c) => c.id === list[0].crewId);
-    days.push({ date: list[0].date!, crewId: list[0].crewId, crew: crew?.name ?? "No crew", color: crew?.color ?? null, rows, ...summarize(rows, first ? [first.off] : []) });
+    days.push({ date: list[0].date!, crewId: list[0].crewId, crew: crew?.name ?? "No truck", color: crew?.color ?? null, rows, ...summarize(rows, first ? [first.off] : []) });
   }
   days.sort((a, b) => b.date.localeCompare(a.date) || a.crew.localeCompare(b.crew));
   return {

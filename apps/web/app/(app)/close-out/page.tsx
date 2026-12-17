@@ -116,7 +116,7 @@ function CloseOut() {
             <table>
               <thead><tr>
                 <th style={{ width: 28 }}><input type="checkbox" aria-label="Tick all" checked={all} onChange={() => setPicked(all ? new Set() : new Set(d.notDone.map((r) => r.id)))} /></th>
-                <th>Work order</th><th>Customer</th><th>Address</th><th>Crew</th><th>Status</th><th style={{ textAlign: "right" }}>Total</th>
+                <th>Work order</th><th>Customer</th><th>Address</th><th>Truck</th><th>Status</th><th style={{ textAlign: "right" }}>Total</th>
               </tr></thead>
               <tbody>
                 {d.notDone.map((r) => (
@@ -125,7 +125,7 @@ function CloseOut() {
                     <td><Link href={`/visits/${r.id}`}>{visitNumber(r.number)}</Link> {r.title} <CallbackBadge kind={r.kind} /></td>
                     <td><Link href={`/customers/${r.customer.id}`}>{r.customer.name}</Link></td>
                     <td>{r.address}</td>
-                    <td>{r.crew ?? <span className="muted">No crew</span>}</td>
+                    <td>{r.crew ?? <span className="muted">No truck</span>}</td>
                     <td><span className={`badge ${r.status === "on_site" ? "warn" : "info"}`}>{r.stopped ? "Not finished" : VISIT_STATUS_LABELS[r.status as VisitStatus]}</span>{r.stopped ? <span className="muted"> stopped for now{r.pauseReason ? `: ${r.pauseReason}` : ""}</span> : r.status === "on_site" && r.startedAt ? <span className="muted"> since {clock(r.startedAt)}</span> : null}</td>
                     <td style={{ textAlign: "right" }}>{formatMoney(r.totalCents)}</td>
                   </tr>
@@ -138,7 +138,7 @@ function CloseOut() {
             <label>Move to<input type="date" value={moveTo} min={plus(d.date, 1)} onChange={(e) => setMoveTo(e.target.value)} /></label>
             <button type="button" className="btn" disabled={act.busy || !picked.size || !moveTo} onClick={() => act.run(async () => {
               await api("/dispatch/reschedule", { body: { keys: ids.map((id) => `v:${id}`), date: moveTo } });
-              await after(`${n(ids.length, "work order")} moved to ${fmtDate(moveTo)}. ${ids.length === 1 ? "It keeps its crew" : "They keep their crews"}; put ${ids.length === 1 ? "it" : "them"} in order on the dispatch board.`);
+              await after(`${n(ids.length, "work order")} moved to ${fmtDate(moveTo)}. ${ids.length === 1 ? "It keeps its truck" : "They keep their trucks"}; put ${ids.length === 1 ? "it" : "them"} in order on the dispatch board.`);
             })}>Move to that day</button>
             <label>or back to the waiting list because<select value={back} onChange={(e) => setBack(e.target.value as typeof back)}>{BACK_REASONS.map((r) => <option key={r} value={r}>{BACK_REASON_LABELS[r]}</option>)}</select></label>
             <button type="button" className="btn" disabled={act.busy || !picked.size} onClick={() => act.run(async () => {
@@ -162,7 +162,7 @@ function CloseOut() {
           </div>
           <div className="tablewrap">
             <table>
-              <thead><tr><th>Work order</th><th>Customer</th><th>Crew</th><th>Arrived</th><th>Completed</th><th>On site</th><th>Invoice</th><th /></tr></thead>
+              <thead><tr><th>Work order</th><th>Customer</th><th>Truck</th><th>Arrived</th><th>Completed</th><th>On site</th><th>Invoice</th><th /></tr></thead>
               <tbody>
                 {d.completed.map((r) => (
                   <Fragment key={r.id}>

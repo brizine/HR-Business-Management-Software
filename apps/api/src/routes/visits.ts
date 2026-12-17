@@ -17,6 +17,7 @@ import {
 import { db } from "../db";
 import type { Tx } from "../lib/crm";
 import { cancellations, companies, techNoteViews, techNotes, crewMembers, crews, crmTags, customers, employees, estimates, invoiceLines, invoicePayments, invoices, properties, propertyAssignments, propertyContacts, propertyPackages, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
+import { followTruckDay, myTruckOn } from "../lib/truckDays";
 import { addFormHistory, applyFlags, autoFormIds, emailCopiesAfter, emailEntry, entryPdf, formHistory, formsByVisit, formsFor, formsLocked, formsStillNeeded, syncVisitForms } from "../lib/visitForms";
 import { authenticate, isManager } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
@@ -60,12 +61,23 @@ export function myCrewIds(companyId: string, employeeId: string) {
   ));
 }
 
-/** Work orders someone without Work orders access sees: the ones they're on, and every one on a crew they're on. */
+/**
+ * Work orders on a truck someone rides: their usual truck (except on a day they're moved to another one, or taken off
+ * it), and a truck they're put on for a day.
+ */
+export function onMyTruck(companyId: string, employeeId: string): SQL {
+  return sql`((${inArray(visits.crewId, myCrewIds(companyId, employeeId))} and (${visits.date} is null or not exists (
+      select 1 from truck_days td where td.company_id = ${companyId} and td.date = ${visits.date} and td.people_set
+        and ((td.crew_id = ${visits.crewId} and not (${employeeId}::uuid = any(td.employee_ids))) or (td.crew_id <> ${visits.crewId} and ${employeeId}::uuid = any(td.employee_ids))))))
+    or exists (select 1 from truck_days td where td.company_id = ${companyId} and td.crew_id = ${visits.crewId} and td.date = ${visits.date} and td.people_set and ${employeeId}::uuid = any(td.employee_ids)))`;
+}
+
+/** Work orders someone without Work orders access sees: the ones they're on, and every one on a truck they ride that day. */
 export function visitVisibility(req: FastifyRequest): SQL | undefined {
   if (canManageVisits(req)) return undefined;
   return or(
     exists(db.select({ x: sql`1` }).from(visitAssignees).where(and(eq(visitAssignees.visitId, visits.id), eq(visitAssignees.employeeId, req.user.sub)))),
-    inArray(visits.crewId, myCrewIds(req.user.companyId, req.user.sub)),
+    onMyTruck(req.user.companyId, req.user.sub),
   );
 }
 
@@ -259,7 +271,7 @@ async function checkInput(companyId: string, body: VisitUpdate, current?: string
   }
   if (body.crewId) {
     const [c] = await db.select({ id: crews.id }).from(crews).where(and(eq(crews.id, body.crewId), eq(crews.companyId, companyId)));
-    if (!c) throw new HttpError(400, "That crew doesn't exist");
+    if (!c) throw new HttpError(400, "That truck doesn't exist");
   }
   const crew = [...new Set(body.assigneeIds)];
   if (crew.length) {
@@ -453,7 +465,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const assigned = (id: string) => exists(db.select({ x: sql`1` }).from(visitAssignees).where(and(eq(visitAssignees.visitId, visits.id), eq(visitAssignees.employeeId, id))));
     if (who === "none") where.push(sql`not exists (select 1 from visit_assignees va where va.visit_id = ${visits.id})`);
     // Your own list also has every stop of a crew you're on (its leader runs the truck's tablet).
-    else if (q.mine === "true") where.push(or(assigned(me), inArray(visits.crewId, myCrewIds(companyId, me))));
+    else if (q.mine === "true") where.push(or(assigned(me), onMyTruck(companyId, me)));
     else if (who) where.push(assigned(who));
     // Ready to invoice: completed, billed, not on a live invoice.
     if (q.invoiceable === "true") {
@@ -471,7 +483,9 @@ const routes: FastifyPluginAsync = async (app) => {
     const today = await companyToday(companyId);
     const items = await presentVisits(req, rows.slice(0, limit));
     // A tech's own list: today's and tomorrow's in route order, with about when they'll reach each stop.
-    return { today, items: q.mine === "true" && q.order !== "recent" ? await withArrivals(companyId, today, items) : items, more: rows.length > limit, canManage: canManageVisits(req) };
+    // A tech's own list also says which truck they ride today (and when that isn't their usual one).
+    const truck = q.mine === "true" ? await myTruckOn(companyId, me, today).catch(() => null) : undefined;
+    return { today, items: q.mine === "true" && q.order !== "recent" ? await withArrivals(companyId, today, items) : items, more: rows.length > limit, canManage: canManageVisits(req), ...(truck !== undefined ? { truck } : {}) };
   });
 
   app.get<{ Params: { id: string } }>("/:id", async (req) => {
@@ -584,6 +598,8 @@ const routes: FastifyPluginAsync = async (app) => {
       const ls = rows.flatMap((v) => lineRows(v.id, body));
       if (ls.length) await tx.insert(visitLines).values(ls);
       if (crew.length) await tx.insert(visitAssignees).values(rows.flatMap((v) => crew.map((employeeId) => ({ visitId: v.id, employeeId }))));
+      // A recurring one: the people picked are for its first day; each later one with them takes its truck's people for its own day.
+      if (rows.length > 1) await followTruckDay(tx, companyId, rows.slice(1).map((v) => ({ visitId: v.id, crewId: v.crewId, from: rows[0].date, to: v.date })));
       await syncVisitForms(tx, companyId, rows.map((v) => v.id), forms);
       // Made from an accepted estimate: link it, so the estimate shows its work order.
       const estimateId = (req.body as { estimateId?: unknown })?.estimateId;
@@ -633,6 +649,8 @@ const routes: FastifyPluginAsync = async (app) => {
         await tx.delete(visitAssignees).where(eq(visitAssignees.visitId, row.id));
         if (crew.length) await tx.insert(visitAssignees).values(crew.map((employeeId) => ({ visitId: row.id, employeeId })));
       }
+      // "This and later": the people picked are for this one's day; the later ones take their truck's people for their own days.
+      if (targets.length > 1) await followTruckDay(tx, companyId, targets.filter((t) => t.id !== v.id).map((t) => ({ visitId: t.id, crewId: body.crewId ?? null, from: body.date ?? null, to: t.date ? addDays(t.date, shift) : null })));
       // Forms taken off go, unless they've been submitted; new ones are added.
       if (forms) await syncVisitForms(tx, companyId, targets.map((t) => t.id), forms);
       // "This and later": the work orders the series makes from now on copy this change (and a moved date).

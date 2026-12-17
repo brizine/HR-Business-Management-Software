@@ -100,7 +100,7 @@ export const COMPANY_DEFAULTS = [
     keywords: "card on file bank account required needs card autopay" },
   /* ── Scheduling ── */
   { key: "crewDay", section: "scheduling", label: "The crew's day", area: "customers", role: "admin", reach: "open",
-    reachWords: "Arrival times on every route, worked out again with it. Each crew's usual start time is on the Crews page.",
+    reachWords: "Arrival times on every route, worked out again with it. Each truck's usual start time is on the Trucks & Crews page.",
     keywords: "load up loading lunch break start time work day arrival" },
   { key: "routeEnds", section: "scheduling", label: "Where routes start and end", area: "customers", role: "admin", reach: "new",
     reachWords: "New routes. A route already made keeps its start and end (either can be changed on that route).",

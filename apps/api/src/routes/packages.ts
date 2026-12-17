@@ -11,6 +11,7 @@ import { tripChargeCents } from "../lib/mapCodes";
 import { liveAgreement } from "../lib/levelBilling";
 import { db } from "../db";
 import { cancellations, crewMembers, crews, customers, employees, packageLines, packages, properties, propertyAssignments, propertyPackagePriceChanges, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitFormEntries, visitLines, visits, techNotes } from "../db/schema";
+import { assignedTruckOf, truckPeopleOn } from "../lib/truckDays";
 import { authenticate, requireRole } from "../lib/auth";
 import { cancelReasonFor, cancelVisits, holdVisits } from "../lib/cancelling";
 import { refreshRoutes } from "../lib/dispatch";
@@ -95,7 +96,7 @@ const roundRow = (packageId: string, r: PackageInput["rounds"][number], i: numbe
 async function checkCrew(companyId: string, crewId: string | null | undefined) {
   if (!crewId) return;
   const [c] = await db.select({ id: crews.id }).from(crews).where(and(eq(crews.id, crewId), eq(crews.companyId, companyId)));
-  if (!c) throw new HttpError(400, "That crew doesn't exist");
+  if (!c) throw new HttpError(400, "That truck doesn't exist");
 }
 
 /** A property's packages (or a customer's, or everyone on one package) with each round and the work order made for it. */
@@ -451,6 +452,8 @@ export async function enrollPackage(companyId: string, me: string | null, body: 
     const [pkg] = await tx.select().from(packages).where(and(eq(packages.id, body.packageId), eq(packages.companyId, companyId)));
     if (!pkg) notFound("Package");
     if (!pkg.active) throw new HttpError(400, "That package is inactive");
+    // No truck given: the property's assigned truck.
+    if (body.crewId === undefined) body = { ...body, crewId: await assignedTruckOf(tx, companyId, property.id) };
     await checkCrew(companyId, body.crewId);
     const rounds = await tx.select().from(packageLines).where(eq(packageLines.packageId, pkg.id)).orderBy(asc(packageLines.sortOrder));
     if (body.rounds.some((r) => !rounds.some((x) => x.id === r.roundId))) throw new HttpError(400, "The package's rounds have changed. Reload and try again.");

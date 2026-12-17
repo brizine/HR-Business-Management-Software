@@ -6,6 +6,7 @@ import {
 } from "@crewdesk/shared";
 import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
+import { followTruckDay, truckPeopleOn } from "../lib/truckDays";
 import { companies, crewMembers, crews, customers, properties, savedViewPins, savedViews, visitAssignees, visits } from "../db/schema";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { customerInCompany } from "../lib/crm";
@@ -46,7 +47,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { companyId, sub } = req.user;
     if (b.crewId) {
       const [c] = await db.select({ id: crews.id }).from(crews).where(and(eq(crews.id, b.crewId), eq(crews.companyId, companyId)));
-      if (!c) throw new HttpError(400, "That crew isn't in your company");
+      if (!c) throw new HttpError(400, "That truck isn't in your company");
     }
     const { rows } = await waitingList(companyId, { ids: b.visitIds });
     if (rows.length !== b.visitIds.length) throw new HttpError(404, "Some of those work orders weren't found");
@@ -58,7 +59,8 @@ const routes: FastifyPluginAsync = async (app) => {
     if (early.length && !b.earlyReason) {
       throw new HttpError(400, `${early.length} ${early.length === 1 ? "isn't" : "aren't"} eligible until later (minimum days since the last service). Give a reason to schedule ${early.length === 1 ? "it" : "them"} early`);
     }
-    const members = b.crewId ? (await db.select({ id: crewMembers.employeeId }).from(crewMembers).where(eq(crewMembers.crewId, b.crewId))).map((m) => m.id) : [];
+    // The truck's people that day (a helper added, someone off).
+    const members = b.crewId ? await truckPeopleOn(db, companyId, b.crewId, b.date) : [];
     await db.transaction(async (tx) => {
       for (const r of rows) {
         const isEarly = early.some((e) => e.id === r.id);
@@ -78,6 +80,8 @@ const routes: FastifyPluginAsync = async (app) => {
         }
         if (b.makePreferred && b.crewId) await tx.update(properties).set({ preferredCrewId: b.crewId }).where(eq(properties.id, r.property.id));
       }
+      // Kept on the same truck with its usual people: that day's people instead.
+      await followTruckDay(tx, companyId, rows.filter((r) => !(b.crewId && b.crewId !== r.crewId)).map((r) => ({ visitId: r.id, crewId: b.crewId ?? r.crewId, from: r.date ?? null, to: b.date })));
     });
     // Each customer hears the way they asked: a text or an email for each work order; the ones to call are listed.
     const teller = visitTeller(companyId, sub);
@@ -149,7 +153,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!p) throw new HttpError(404, "Property not found");
     if (b.preferredCrewId) {
       const [c] = await db.select({ id: crews.id }).from(crews).where(and(eq(crews.id, b.preferredCrewId), eq(crews.companyId, req.user.companyId)));
-      if (!c) throw new HttpError(400, "That crew isn't in your company");
+      if (!c) throw new HttpError(400, "That truck isn't in your company");
     }
     await db.update(properties).set({ notifyBefore: b.notifyBefore, preferredCrewId: b.preferredCrewId, updatedAt: new Date() }).where(eq(properties.id, p.id));
     return { ok: true };

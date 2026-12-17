@@ -51,16 +51,16 @@ export function StopActions({ visitId, propertyId, date, today, lanes, done, onD
         <View style={{ gap: 6, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: t.border }}>
           <Txt style={{ fontWeight: "600" }}>Move it to</Txt>
           <Chips label="Day" value={day} onChange={setDay} options={dayChoices(today, 14, date)} />
-          <Txt muted style={{ fontSize: 12 }}>It keeps its crew and comes off its route. The customer isn&apos;t told.</Txt>
+          <Txt muted style={{ fontSize: 12 }}>It keeps its truck and comes off its route. The customer isn&apos;t told.</Txt>
           <Button title={day ? `Move to ${short(day)}` : "Pick a day"} disabled={!day} busy={busy} onPress={() => run(() => api("/dispatch/reschedule", { method: "POST", body: { keys: [key], date: day } }))} />
         </View>
       ) : null}
       {mode === "lane" ? (
         <View style={{ gap: 6, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: t.border }}>
           <Txt style={{ fontWeight: "600" }}>Give it to</Txt>
-          <Chips label="Crew or person" value={lane} onChange={setLane} options={lanes} />
-          <Txt muted style={{ fontSize: 12 }}>A crew brings its people; it comes off its route.</Txt>
-          <Button title={lane ? `Give it to ${lanes.find((l) => l.value === lane)?.label}` : "Pick a crew or person"} disabled={!lane} busy={busy}
+          <Chips label="Truck or person" value={lane} onChange={setLane} options={lanes} />
+          <Txt muted style={{ fontSize: 12 }}>A truck brings its people for that day; it comes off its route.</Txt>
+          <Button title={lane ? `Give it to ${lanes.find((l) => l.value === lane)?.label}` : "Pick a truck or person"} disabled={!lane} busy={busy}
             onPress={() => run(() => api("/dispatch/assign", { method: "POST", body: lane.startsWith("c:") ? { keys: [key], crewId: lane.slice(2) } : { keys: [key], employeeIds: [lane.slice(2)] } }))} />
         </View>
       ) : null}

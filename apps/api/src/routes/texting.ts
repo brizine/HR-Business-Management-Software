@@ -866,7 +866,7 @@ const routes: FastifyPluginAsync = async (app) => {
     }
     const label = [
       groups.length ? `${groups.length === 1 ? "Group" : "Groups"}: ${groups.map((g) => g.name).join(", ")}` : null,
-      crewRows.length ? `${crewRows.length === 1 ? "Crew" : "Crews"}: ${crewRows.map((c) => c.name).join(", ")}` : null,
+      crewRows.length ? `${crewRows.length === 1 ? "Truck" : "Trucks"}: ${crewRows.map((c) => c.name).join(", ")}` : null,
       typeof raw.audience === "string" && raw.audience.trim() ? raw.audience.trim().slice(0, 160) : null,
     ].filter(Boolean).join(" · ") || `${texts.length} people`;
     const batch = await queueTexts(companyId, { body: b.body, label: offer ? `Offer · ${label}` : label, by: sub, texts, skipped, sendAt: later, offer });

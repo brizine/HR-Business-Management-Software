@@ -107,7 +107,7 @@ export function MyTodosCard({ refreshKey }: { refreshKey?: number }) {
               <CustomLines defs={fieldDefs.data} target="todo" values={x.custom} />
               {x.property?.accessNotes ? <Txt muted numberOfLines={3}>{x.property.accessNotes}</Txt> : null}
               {x.notes ? <Txt muted numberOfLines={3}>{x.notes}</Txt> : null}
-              {x.crew ? <Txt muted>Crew: {x.crew.name}</Txt> : null}
+              {x.crew ? <Txt muted>Truck: {x.crew.name}</Txt> : null}
               {x.budgetedHours || x.trackedMinutes ? (
                 <Txt muted>{[x.budgetedHours ? `${x.budgetedHours} h budgeted` : null, x.trackedMinutes ? `${formatMinutes(x.trackedMinutes)} tracked${working ? " so far" : ""}` : null].filter(Boolean).join(" · ")}</Txt>
               ) : null}

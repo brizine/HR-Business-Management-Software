@@ -1443,6 +1443,13 @@
       "when": 1797469795589,
       "tag": "0205_office_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1797484436278,
+      "tag": "0206_truck_days",
+      "breakpoints": true
     }
   ]
 }

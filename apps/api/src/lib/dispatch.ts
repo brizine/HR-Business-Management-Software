@@ -23,6 +23,7 @@ import { agreementsById, isCovered } from "./levelBilling";
 import { companyToday } from "./payRates";
 import { addDaysYmd, localParts } from "./tz";
 import { companyZone, dayStarts, estimateMinutes, minuteOfDay, waitingList, type WaitRow } from "./waitlist";
+import { followTruckDay, truckPeopleByDate, truckPeopleOn } from "./truckDays";
 
 /**
  * Dispatch, for both boards: the day's (or week's) work orders and to-dos as "events", the routes
@@ -332,7 +333,7 @@ async function resolvePoint(settings: DispatchSettings, p: RoutePointInput, whic
       if (!at) throw new HttpError(400, "Couldn't find that address.");
       return { kind: "custom", label: p.label, lat: at.lat, lng: at.lng };
     }
-    throw new HttpError(400, p.kind === "crew" ? "This crew has no address set for where its routes begin and end." : p.kind === "employee" ? "No address on file for this employee." : `Pick the ${which} location.`);
+    throw new HttpError(400, p.kind === "crew" ? "This truck has no address set for where its routes begin and end." : p.kind === "employee" ? "No address on file for this employee." : `Pick the ${which} location.`);
   }
   return { kind: p.kind, label: p.label ?? null, lat: p.lat, lng: p.lng };
 }
@@ -620,8 +621,8 @@ export async function unroute(companyId: string, keys: string[]) {
 async function checkAssignment(companyId: string, a: { crewId?: string | null; employeeIds: string[] }) {
   if (a.crewId) {
     const [c] = await db.select({ id: crews.id }).from(crews).where(and(eq(crews.id, a.crewId), eq(crews.companyId, companyId)));
-    if (!c) throw new HttpError(400, "That crew isn't in your company");
-    return { crewId: a.crewId, people: (await db.select({ id: crewMembers.employeeId }).from(crewMembers).where(eq(crewMembers.crewId, a.crewId))).map((m) => m.id) };
+    if (!c) throw new HttpError(400, "That truck isn't in your company");
+    return { crewId: a.crewId, people: await truckPeopleOn(db, companyId, a.crewId, null) };
   }
   const people = [...new Set(a.employeeIds)];
   if (people.length) {
@@ -631,16 +632,23 @@ async function checkAssignment(companyId: string, a: { crewId?: string | null; e
   return { crewId: null, people };
 }
 
-async function assignIn(tx: Tx, r: { visitIds: string[]; todoIds: string[] }, to: { crewId: string | null; people: string[] }) {
+/**
+ * Gives events to a truck (or people). A truck's work gets the truck's people for its day (`peopleOn`: a helper added
+ * that day, someone off), else `people`.
+ */
+async function assignIn(tx: Tx, r: { visitIds: string[]; todoIds: string[]; visitRows?: { id: string; date: string | null }[]; todoRows?: { id: string; date: string | null }[] }, to: { crewId: string | null; people: string[]; peopleOn?: (date: string | null) => string[] }) {
+  const who = (rows: { id: string; date: string | null }[] | undefined, id: string) => (to.peopleOn ? to.peopleOn(rows?.find((x) => x.id === id)?.date ?? null) : to.people);
   if (r.visitIds.length) {
     await tx.update(visits).set({ crewId: to.crewId, updatedAt: new Date() }).where(inArray(visits.id, r.visitIds));
     await tx.delete(visitAssignees).where(inArray(visitAssignees.visitId, r.visitIds));
-    if (to.people.length) await tx.insert(visitAssignees).values(r.visitIds.flatMap((visitId) => to.people.map((employeeId) => ({ visitId, employeeId }))));
+    const rows = r.visitIds.flatMap((visitId) => who(r.visitRows, visitId).map((employeeId) => ({ visitId, employeeId })));
+    if (rows.length) await tx.insert(visitAssignees).values(rows);
   }
   if (r.todoIds.length) {
     await tx.update(todos).set({ crewId: to.crewId, updatedAt: new Date() }).where(inArray(todos.id, r.todoIds));
     await tx.delete(todoAssignees).where(inArray(todoAssignees.todoId, r.todoIds));
-    if (to.people.length) await tx.insert(todoAssignees).values(r.todoIds.flatMap((todoId) => to.people.map((employeeId) => ({ todoId, employeeId }))));
+    const rows = r.todoIds.flatMap((todoId) => who(r.todoRows, todoId).map((employeeId) => ({ todoId, employeeId })));
+    if (rows.length) await tx.insert(todoAssignees).values(rows);
   }
 }
 
@@ -656,8 +664,10 @@ export async function assignEvents(companyId: string, b: { keys: string[]; crewI
   const moved = before.filter((e) => laneKeyOf(e) !== lane);
   const movedVisits = moved.filter((e) => e.kind === "visit").map((e) => e.id);
   const movedTodos = moved.filter((e) => e.kind === "todo").map((e) => e.id);
+  // Each one gets the truck's people for its own day.
+  const peopleOn = to.crewId ? await truckPeopleByDate(db, companyId, to.crewId, [...r.visitRows.map((v) => v.date), ...r.todoRows.map((t) => t.date)]) : undefined;
   const done = await db.transaction(async (tx) => {
-    await assignIn(tx, r, to);
+    await assignIn(tx, r, { ...to, peopleOn });
     return unrouteIn(tx, { visitIds: movedVisits, todoIds: movedTodos });
   });
   await refreshRoutes(companyId, done.routeIds);
@@ -688,6 +698,8 @@ export async function rescheduleEvents(companyId: string, b: { keys: string[]; d
       const length = t.endDate ? Math.round((Date.parse(t.endDate) - Date.parse(t.date)) / 86_400_000) : 0;
       await tx.update(todos).set({ date: b.date, endDate: length > 0 ? addDays(b.date, length) : null, updatedAt: new Date() }).where(eq(todos.id, t.id));
     }
+    // Ones that had their truck's people for the old day take the truck's people for the new one.
+    await followTruckDay(tx, companyId, r.visitRows.map((v) => ({ visitId: v.id, crewId: v.crewId, from: v.date, to: b.date })));
     return unrouteIn(tx, r);
   });
   await refreshRoutes(companyId, done.routeIds);
@@ -887,6 +899,8 @@ async function applyToFutureWeeks(companyId: string, by: string, o: { routeId: s
           const has = laneKeyOf(e) !== "unassigned";
           if (o.assignments === "keep" && has) continue;
           await assignIn(tx, { visitIds: e.kind === "visit" ? [e.id] : [], todoIds: e.kind === "todo" ? [e.id] : [] }, { crewId: from.crewId, people: from.assigneeIds });
+          // The copied week's people for that truck's day there.
+          if (e.kind === "visit") await followTruckDay(tx, companyId, [{ visitId: e.id, crewId: from.crewId, from: route.date, to: day.date }]);
         }
       });
     }
@@ -916,22 +930,26 @@ async function applyToFutureWeeks(companyId: string, by: string, o: { routeId: s
 export async function setLane(companyId: string, by: string, b: { date: string; crewId: string | null; keys: string[]; curbside?: boolean }) {
   if (!b.keys.length && !b.crewId) return { stops: 0 };
   const r = b.keys.length ? await rowsFor(companyId, b.keys) : { visitIds: [], todoIds: [], visitRows: [] as Visit[], todoRows: [] as Todo[] };
-  if (r.todoRows.length) throw new HttpError(400, "Only work orders go in a crew's lane");
+  if (r.todoRows.length) throw new HttpError(400, "Only work orders go in a truck's lane");
   if (r.visitRows.some((v) => !v.date)) throw new HttpError(400, "One of those is still on the waiting list; schedule it first.");
   if (r.visitRows.some((v) => v.status === "completed" && v.date !== b.date)) throw new HttpError(400, "Completed work orders can't move to another day");
   const to = b.crewId ? await checkAssignment(companyId, { crewId: b.crewId, employeeIds: [] }) : { crewId: null, people: [] as string[] };
+  // The truck's people that day (a helper added, someone off).
+  if (to.crewId) to.people = await truckPeopleOn(db, companyId, to.crewId, b.date);
   const before = b.keys.length ? await eventsFor(companyId, b.keys, false) : [];
   const moved = await db.transaction(async (tx) => {
+    const follow: { visitId: string; crewId: string | null; from: string | null; to: string }[] = [];
     for (const e of before) {
       const changed = e.crewId !== to.crewId || e.date !== b.date;
       if (!changed) continue;
       await tx.update(visits).set({ crewId: to.crewId, date: b.date, endDate: null, waitingSince: null, backReason: null, updatedAt: new Date() }).where(eq(visits.id, e.id));
-      // The new crew's people do it now.
+      // The new truck's people do it now; on the same truck, another day's people.
       if (e.crewId !== to.crewId) {
         await tx.delete(visitAssignees).where(eq(visitAssignees.visitId, e.id));
         if (to.people.length) await tx.insert(visitAssignees).values(to.people.map((employeeId) => ({ visitId: e.id, employeeId })));
-      }
+      } else follow.push({ visitId: e.id, crewId: e.crewId, from: e.date, to: b.date });
     }
+    await followTruckDay(tx, companyId, follow);
     if (!b.crewId) return unrouteIn(tx, r);
     return { removed: 0, routeIds: [] as string[] };
   });
@@ -1057,7 +1075,7 @@ async function orderWith(companyId: string, o: { date: string; crewId: string; k
   // Stops already on the crew's day stay in the order they have (so a locked one keeps its place when the rest are
   // optimized); "Add to the end" moves the picked ones behind the others. Newcomers start at the end either way.
   const keys = o.routeOrder === "end" ? [...laneKeys.filter((k) => !picked.has(k)), ...laneKeys.filter((k) => picked.has(k)), ...joining] : [...laneKeys, ...joining];
-  if (keys.length > DISPATCH_ROUTE_MAX) throw new HttpError(400, `A route is limited to ${DISPATCH_ROUTE_MAX} stops. Split the day between crews.`);
+  if (keys.length > DISPATCH_ROUTE_MAX) throw new HttpError(400, `A route is limited to ${DISPATCH_ROUTE_MAX} stops. Split the day between trucks.`);
   const preview = await previewRoute(companyId, { date: o.date, keys, ...laneEnds(route), optimize: o.routeOrder === "optimize", locked: lane.filter((e) => e.route?.locked).map((e) => e.key), curbside: route?.curbside, startTime: route?.startTime ?? (await crewStart(companyId, o.crewId, o.date)) }, { anyDay: true, noTraffic: o.noTraffic });
   return { keys: preview.keys, lane, route, preview };
 }
@@ -1065,13 +1083,13 @@ async function orderWith(companyId: string, o: { date: string; crewId: string; k
 /** Before an edit is saved: what it adds to the crew's day (time on site and driving), how full the day gets, and who would be reached after their time window. */
 export async function editPreview(companyId: string, b: { visitIds: string[]; date: string; crewId: string; routeOrder: RouteOrder }) {
   const [crew] = await db.select({ id: crews.id, name: crews.name, dailyHours: crews.dailyHours }).from(crews).where(and(eq(crews.id, b.crewId), eq(crews.companyId, companyId)));
-  if (!crew) throw new HttpError(400, "That crew isn't in your company");
+  if (!crew) throw new HttpError(400, "That truck isn't in your company");
   const keys = b.visitIds.map((id) => eventKey("visit", id));
   const picked = await eventsFor(companyId, keys, false);
   const w = await orderWith(companyId, { date: b.date, crewId: b.crewId, keys, routeOrder: b.routeOrder });
   const there = new Set(w.lane.map((e) => e.key));
   // Joining this crew from another crew (or with nobody on it), a work order gets the crew's people: its time is for that many techs.
-  const heads = (await db.select({ n: sql<number>`count(*)::int` }).from(crewMembers).where(eq(crewMembers.crewId, crew.id)))[0]?.n ?? 0;
+  const heads = (await truckPeopleOn(db, companyId, crew.id, b.date)).length;
   const twoTechPercent = (await billingSettings(companyId)).twoTechPercent ?? DEFAULT_TWO_TECH_PERCENT;
   const asJoining = (e: DispatchEvent): DispatchEvent => (e.estOneTech != null && (e.crewId !== crew.id || !e.assigneeIds.length) && heads > 0
     ? { ...e, estMinutes: Math.round(e.estOneTech * crewFactor(Number(heads), twoTechPercent)) } : e);
@@ -1142,6 +1160,8 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
     throw new HttpError(400, `${early.length} ${early.length === 1 ? "isn't" : "aren't"} eligible until later (minimum days since the last service). Give a reason to schedule ${early.length === 1 ? "it" : "them"} early`);
   }
   const to = b.crewId ? await checkAssignment(companyId, { crewId: b.crewId, employeeIds: [] }) : null;
+  // The truck's people that day (a helper added, someone off).
+  if (to?.crewId) to.people = await truckPeopleOn(db, companyId, to.crewId, date);
   const crewAfter = (r: WaitRow) => (b.crewId !== undefined ? b.crewId ?? null : r.crewId);
   const moved = rows.filter((r) => r.date !== date || crewAfter(r) !== r.crewId);
   let later = 0, laterDated: string[] = [];
@@ -1163,6 +1183,8 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
       }
       if (b.makePreferred && b.crewId) await tx.update(properties).set({ preferredCrewId: b.crewId }).where(eq(properties.id, r.property.id));
     }
+    // Same truck, another day: the ones with the truck's people for the old day take the new day's.
+    await followTruckDay(tx, companyId, rows.filter((r) => crewAfter(r) === r.crewId && r.date !== date).map((r) => ({ visitId: r.id, crewId: r.crewId, from: r.date, to: date })));
     // "Also move their later services": what follows each one moves by as many days as it did.
     if (b.moveLater) {
       const pushed = await moveLaterServices(tx, companyId, rows.map((r) => ({ id: r.id, seriesId: r.seriesId ?? null, propertyPackageId: r.propertyPackageId ?? null, ref: r.date ?? r.releaseOn ?? r.dueBy, days: movedBy(r, date) })), rows.map((r) => r.id));

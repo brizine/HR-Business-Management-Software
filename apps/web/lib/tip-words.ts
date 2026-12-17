@@ -206,7 +206,7 @@ export const TIPS_NAV: Record<string, string> = {
   "operations reports": "Numbers on your fleet, fuel and repairs",
   dashboard: "The team at a glance: who's working, time off, what needs attention",
   shifts: "Who works when: build, copy and publish the schedule",
-  crews: "Your crews and trucks: who's on each, and what each can do in a day",
+  crews: "Your trucks: who rides each, the vehicle it takes, and what each can do in a day",
   "time clock": "Clock in and out, see who's on the clock, fix and approve time",
   attendance: "Late, absent and no-show days, with points",
   "time off": "Ask for time off and approve requests",
@@ -229,7 +229,7 @@ export const TIPS_NAV: Record<string, string> = {
   field: "Property Measure and the Spray Mix Calculator",
   fleet: "Assets, repair orders and inspections",
   reports: "Operations reports",
-  people: "Your team, shifts, crews, time, attendance, training and hiring",
+  people: "Your team, shifts, trucks, time, attendance, training and hiring",
   pay: "Payroll, accounting, and pay and tax forms",
 };
 
@@ -251,7 +251,7 @@ export const TIPS_BY_PATTERN: [RegExp, string][] = [
   [/^who can edit/, "Choose the employees who may change this, besides admins"],
   [/^open .+ \(test\)$/, "Switch into the test company: a safe copy for trying things, with sample customers"],
   [/^send to # customers?$/, "Send it to all of them now; this can't be undone"],
-  [/^(edit|schedule|move) # (work orders?|services?)$/, "Change the day, crew or window for the ones you ticked, all at once"],
+  [/^(edit|schedule|move) # (work orders?|services?)$/, "Change the day, truck or window for the ones you ticked, all at once"],
 ];
 
 /** Controls known by their class, whatever they say (rows that open something, tags…). */
@@ -366,7 +366,7 @@ export const TIPS_BY_PAGE: Record<string, Record<string, string>> = {
   texts: {
     all: "Every conversation", unread: "Conversations with something you haven't read", mine: "Conversations assigned to you",
     "send later": "Choose a day and time for this text to go out by itself",
-    customers: "Send to customers", groups: "Send to a saved group of people", employees: "Send to people on your team", crews: "Send to everyone on a crew", number: "Send to a phone number you type in",
+    customers: "Send to customers", groups: "Send to a saved group of people", employees: "Send to people on your team", crews: "Send to everyone on a truck", number: "Send to a phone number you type in",
     "insert customer / company info": "Put in a blank that fills itself, like the customer's first name",
   },
   calendar: {
@@ -379,24 +379,24 @@ export const TIPS_BY_PAGE: Record<string, Record<string, string>> = {
   dispatch: {
     badges: "What each colored badge on a work order means",
     "dispatch board": "Switch between the dispatch board and the waiting list", "waiting list": "Go to the waiting list: services due but not yet scheduled",
-    "rain or wind day": "Move the whole day's open work, or one crew's, to another day or back to waiting",
+    "rain or wind day": "Move the whole day's open work, or one truck's, to another day or back to waiting",
     "full screen": "Make the map fill the window", "hide map": "Fold the map away to give the list the room", "show map": "Bring the map back",
     "show them": "List the waiting-list services that match, to add to today",
     "not done yet": chip("work that still has to be done"), "no crew yet": chip("work nobody is assigned to"), "done or skipped": chip("work that's finished or was skipped"),
-    "edit work orders": "Change the day, crew or window for the ones you ticked, all at once",
-    optimize: "Put this crew's stops in the shortest order, keeping locked stops where they are",
+    "edit work orders": "Change the day, truck or window for the ones you ticked, all at once",
+    optimize: "Put this truck's stops in the shortest order, keeping locked stops where they are",
     "group selection": "Drag a box on the map to tick every pin inside it; then drag its corners or edges to resize it",
   },
   "dispatch-beta": {
-    "pick a date to jump to": "Choose the day to show", table: "Show the day as a table", split: "Show the table and the map side by side", waitlist: "Show services waiting to be scheduled", board: "Show the day as lanes, one per crew",
-    assign: "Give the selected events to a crew or person", "route stops": "Build a route from the selected events and put the stops in order",
+    "pick a date to jump to": "Choose the day to show", table: "Show the day as a table", split: "Show the table and the map side by side", waitlist: "Show services waiting to be scheduled", board: "Show the day as lanes, one per truck",
+    assign: "Give the selected events to a truck or person", "route stops": "Build a route from the selected events and put the stops in order",
     "color events by": "Choose what the colors mean: routing status, assignment, service or weekday",
     "pop the map out": "Put the map in its own window, for a second monitor. It stays in step with this board.",
     "put the map back in the board": "Close this window; the map goes back beside the list", "bring it back here": "Close the map window; the map goes back beside the list",
     "show it": "Bring the map window to the front", "map settings": "Trucks, route order, satellite view, pin details and colors",
     "curbside arrival": "Plan the drive so the truck pulls up on each stop's own side of the street. It can add a little driving. Needs real roads (View → Routing and capacity).",
     "new routes arrive curbside": "New routes start out planned for curbside arrival; any one route can still be switched",
-    "routing status": "Color each event by whether it's on a route yet", assignment: "Color each event by the crew or person it's assigned to",
+    "routing status": "Color each event by whether it's on a route yet", assignment: "Color each event by the truck or person it's assigned to",
     service: "Color each event by its service", "event type": "Color each event by what it is: a work order, a to-do and so on", weekday: "Color each event by the day of the week",
   },
   visits: {
@@ -407,12 +407,12 @@ export const TIPS_BY_PAGE: Record<string, Record<string, string>> = {
     "save and schedule": "Save it and put it on the schedule", "save to waiting list": "Save it without a date, to schedule later from the waiting list",
   },
   waitlist: {
-    "waiting list": "Switch between the waiting list and the dispatch board", "dispatch board": "Go to the dispatch board: today's work by crew",
+    "waiting list": "Switch between the waiting list and the dispatch board", "dispatch board": "Go to the dispatch board: today's work by truck",
     "closing or missed": chip("services whose window is about to close or has passed"), "high priority": chip("services marked high priority"),
     "needs a card": chip("services waiting on a card on file"), "back from the schedule": chip("services that were scheduled and came back"),
     "coming up (not released yet)": "Show services that aren't due yet",
     badges: "What each colored badge on a service means", "full screen": "Make the map fill the window", "hide map": "Fold the map away to give the list the room", "show map": "Bring the map back",
-    "edit work orders": "Give the ones you ticked a day, a crew and a window, all at once",
+    "edit work orders": "Give the ones you ticked a day, a truck and a window, all at once",
     "group selection": "Drag a box on the map to tick every pin inside it; then drag its corners or edges to resize it",
   },
   invoices: {
@@ -540,7 +540,7 @@ export const TIPS_BY_PAGE: Record<string, Record<string, string>> = {
   documents: { sign: "Read this document and sign it" },
   "tax-forms": { "fill out": "Open this form to fill in and sign" },
   notifications: { settings: "Choose which alerts reach you and how", "mark all as read": "Clear the unread mark from every alert" },
-  crews: { "work orders": "See this crew's work orders" },
+  crews: { "work orders": "See this truck's work orders" },
   help: {
     "ask the assistant": "Type a question and get step-by-step answers", "user manual": "Read the manual, with contents and search", ask: "Send your question to the assistant",
     "new conversation": "Clear this conversation and start a fresh one",

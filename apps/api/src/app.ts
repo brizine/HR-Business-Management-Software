@@ -66,6 +66,7 @@ import automationRoutes from "./routes/automations";
 import myDayRoutes from "./routes/myDay";
 import waitlistRoutes from "./routes/waitlist";
 import dispatchRoutes from "./routes/dispatch";
+import truckRoutes from "./routes/trucks";
 import weatherRoutes from "./routes/weather";
 import templateRoutes, { emailImageRoutes, trackRoutes } from "./routes/templates";
 import customerNoticeRoutes, { publicServiceRoutes, reviewClickRoutes } from "./routes/customerNotices";
@@ -256,6 +257,7 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(myDayRoutes, { prefix: "/my-day" });
   await app.register(waitlistRoutes, { prefix: "/waitlist" });
   await app.register(dispatchRoutes, { prefix: "/dispatch" });
+  await app.register(truckRoutes, { prefix: "/trucks" });
   await app.register(weatherRoutes, { prefix: "/weather" });
   await app.register(templateRoutes, { prefix: "/templates" });
   await app.register(docRoutes, { prefix: "/docs" });

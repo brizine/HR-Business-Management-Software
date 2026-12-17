@@ -1138,7 +1138,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **Opening and hiding:** the Pin Location and the Measurement start as cells each time the page opens, to
     leave room for the rest of the box. The link in the cell opens one across the box, under its title; **Hide**
     in the same place folds it back. A cancelled property with no pin or no measurement shows **None**.
-  - **Tags**, the **Preferred crew**, the **Pre Visit Notification**, the **Chemical Notice** (how the customer hears
+  - **Tags**, the **Assigned truck** (see Trucks & Crews), the **Pre Visit Notification**, the **Chemical Notice** (how the customer hears
     after a chemical application: Email, Text, Printed or **No notice**; a new property starts on No notice until you
     pick a way), and **Card on File** (its **Don't require one** switch) are in the same box. Turning the switch on
     asks why, across the box; the reason then shows under the switch.
@@ -2685,7 +2685,7 @@ Homeworks' Text page.
   - To text someone who isn't in the list yet, use **Send Text Messages** (one person's text goes right away and
     starts the conversation here), or the text icon on their customer page.
 - **Send Text Messages** (the second tab): pick a **Template** or write the message, then pick who gets it in the
-  box on the right: **Customers**, **Groups**, **Employees**, **Crews** or a **Number**. Add as many as you like.
+  box on the right: **Customers**, **Groups**, **Employees**, **Trucks** or a **Number**. Add as many as you like.
   One person's text goes right away. More than one are lined up and go out a few a minute (carriers slow or block a
   burst); **Messages History** shows how many have gone, any that didn't, and who was left out and why (no mobile
   number, replied STOP, a sample customer, or the same number twice). **Stop** drops what hasn't gone yet.
@@ -4145,16 +4145,16 @@ the list, then **Edit work orders** to schedule them.
     lawn size, adjusted by how your one-tech stops compare with their lawn-size estimates; the middle figure is shown,
     so one odd stop doesn't swing it. Side-by-side stops and stops with three or more techs are left out. It updates as
     stops are completed (and every few minutes while the page is open); the setting only changes when you save it.
-- **Edit work orders** schedules the selection in one step: the **date**, **truck / crew**, **appointment window**
+- **Edit work orders** schedules the selection in one step: the **date**, **truck**, **appointment window**
   (left empty, each keeps its own) and **route order** (**Optimize into the route**, **Add to the end**, or **Keep
-  the current order**). It shows what it adds to that crew's day ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue
+  the current order**). It shows what it adds to that truck's day ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue
   Nov 24: 5.3 of 8 h") and warns about holidays, missed windows, anyone reached after their time window, and
   ones that aren't eligible yet (those need a reason). Options: **Also move their later services by as many
-  days** (below), **Make the crew the preferred crew** for those
+  days** (below), **Make it the assigned truck** for those
   properties, and **Notify customers by their preference** (a text or an email to those who want one; the ones
   to call are listed for you). A property's contacts who are ticked to receive its service notifications, such
-  as a tenant, are told as well, and counted beside the box. The crew's people are put on any work order with
-  nobody on it.
+  as a tenant, are told as well, and counted beside the box. The truck's people for that day are put on any work
+  order with nobody on it.
   The same window is on the Dispatch board, where it can also send work back to the waiting list.
 - **More (on a selection):** set the **priority**, **Skip** (with why), or **Delete** (admins; ones on an invoice stay).
 - **Back to waiting list:** on a scheduled work order, choose why (rain, wind, no access, customer asked, other) with
@@ -4176,7 +4176,7 @@ the list, then **Edit work orders** to schedule them.
     add a card on the customer's page, pick one under **Pays with**, or use **Set up autopay…** to send the
     customer a link.
 - **Scheduling preferences:** in the **Customer Info** box on a customer's page, **Pre Visit Notification**: no notice, text ahead, email
-  ahead or call ahead. On a property's page, its **preferred crew** and its own notification (or the same as the
+  ahead or call ahead. On a property's page, its **assigned truck** and its own notification (or the same as the
   customer's). When you schedule work, move it to another day or send it back to the waiting list with **Notify
   customers by their preference** ticked, Crewdesk texts the ones who chose a text, emails the ones who chose an
   email (to the address on their account, as a service notice with no unsubscribe link), and lists the ones to
@@ -4222,23 +4222,79 @@ opens on today; use the arrows or the date box for another day (not a day that h
   or moved. Once you've closed your first day, every later day that had work on it is listed until it's closed
   too. The same list is on **My Day** as **Days to Close Out**.
 
-## Crews
+## Trucks & Crews
 
-**Team → People → Crews** (Customers & billing managers), like Homeworks' crews: the teams you send out, such as
-"Spray crew" or "Mowing 1".
+**Team → People → Trucks & Crews** (Customers & billing managers). A truck is what work orders go to: a name (like
+"Truck 1" or "Spray truck"), who rides it (the lead first) and the vehicle it takes from Fleet. Crewdesk calls it a
+**truck** everywhere: on the dispatch boards, the waiting list, work orders and the phone app.
 
-- **Add crew:** a **name**, a **color** (it shows on work orders), the **crew lead**, the **members** and the
-  **truck or equipment** they take (from Fleet), plus notes, **hours per day** (8 to start; the waiting list's
-  workload strip measures their day against it) and the **usual start time** (8:00 AM to start). Arrival times on
-  the dispatch boards and route sheets count from the start time. Changing it moves the crew's coming routes to
-  the new time, except days that were given a time of their own.
-- **On work orders:** pick the crew on the work order form and its people are filled in. The crew shows on the
-  work order, the Work orders list (with a **Crew** filter), the calendar (a **Crew** filter, and the crew's name on
-  each card) and the crew's phones.
-- **Changing a crew's people:** when you save, **Also give this crew's open work orders (today on) the new people**
-  (ticked unless you untick it) updates those work orders; past and finished ones keep who did them.
-- **Inactive** crews aren't offered on new work orders. Deleting a crew leaves its work orders and their people as
-  they are. Each crew card has **Work orders** to see that crew's.
+- **Add truck:** a **name**, a **color** (it shows on work orders), the **lead**, **who rides** it, the **vehicle**
+  (from Fleet), plus notes, **hours per day** (8 to start; the waiting list's workload strip measures its day
+  against it) and the **usual start time** (8:00 AM to start). Arrival times on the dispatch boards and route sheets
+  count from the start time. Changing it moves the truck's coming routes to the new time, except days that were
+  given a time of their own.
+- **On work orders:** pick the truck on the work order form and its people for that day are filled in (add or take
+  off anyone). The truck shows on the work order, the Work orders list (with a **Truck** filter), the calendar and
+  the phones of the people riding it.
+- **Changing a truck's people:** when you save, **Also give this truck's open work orders (today on) the new people**
+  (ticked unless you untick it) updates those work orders; past and finished ones keep who did them, and a day
+  changed for the truck keeps its change.
+- **Inactive** trucks aren't offered on new work orders. Deleting a truck leaves its work orders and their people as
+  they are. Each truck card has **Work orders** to see that truck's.
+
+### Change a Truck for One Day
+
+Most days the same people ride the same truck. When someone covers another route, a vehicle is in the shop or a
+helper rides along, change the truck for that day instead of editing the truck itself:
+
+- On either dispatch board (one day showing), each truck shows its **vehicle** and **people** for the day. Click
+  **Change for this day** under the truck's name.
+- **Vehicle that day:** its own, or another from Fleet. One marked **In shop** or **Out of service** in Fleet, or
+  already on another truck that day, says so.
+- **Who rides that day:** **Take off for the day**, **Add someone for the day** (each person shows where they are
+  that day; someone from another truck comes off it for the day, and it says when that would leave the other truck
+  with nobody), and **Lead** to make someone the lead for the day. Someone with approved time off that day can't be
+  added.
+- **For:** just that day, or **through** a later day (up to 31 days, like a vehicle in the shop for a week). After
+  that the truck goes back to its usual vehicle and people by itself.
+- **Note for the board** (optional), like "F-250 at the shop for brakes".
+- **What this changes** is worked out before you save: each truck affected (the one you changed, and any truck
+  someone was taken from), its people before and after, how many of its work orders that day take the day's
+  people, and the planned time (time on site for that many people, plus the route's driving) against its hours.
+  Warnings show a truck with nobody, someone with the day off, a vehicle in the shop or on two trucks, and a truck
+  going over its hours.
+- **Picked by hand:** a work order whose people were picked by hand (they aren't the truck's people for the day)
+  is left as it is and listed; tick **Give it the day's people too** to change it as well.
+- **Save** puts the day's people on that day's open work orders (and to-dos) for each truck affected. The route
+  keeps its order; arrival times are worked out again (with traffic timing on, the drives are timed again for the
+  new stop times). **Put back to usual** undoes the change for those days.
+- After that, the day stays changed: putting work on that truck that day (dispatch, Edit work orders, the waiting
+  list, the work order form) gives it the day's people, and moving a work order with the truck's people to another
+  day gives it that day's.
+- The board marks a changed truck **Changed for this day** and shows anyone lent to another truck (crossed out,
+  "→ Truck 2") or with the day off.
+- **Phone app:** **Today** shows the truck you ride today, its vehicle and who's with you, and says when you're on a
+  truck for today only. You see that truck's stops that day (and not your usual truck's). Route sheets follow too.
+
+### Assigned Truck
+
+Each property can have an **assigned truck**: the truck its work goes to unless you pick another.
+
+- **Property Info** has **Assigned truck**. Changing it asks, when the property has work that could go with it,
+  whether to also move its **packages** (with their waiting rounds), its **recurring work orders** (the ones from
+  tomorrow on, and the ones made later) and its **waiting-list work orders**. Work orders already on a day stay where
+  they are. **Just the property** changes only the property.
+- **New work start on it:** a new work order for the property, a package started there (by hand or from an
+  accepted estimate), an estimate's add-ons and requests from the customer portal all start on the assigned truck,
+  with its people. You can still pick another truck for one.
+- **Set it on many at once:** on the **Properties** list, tick properties (or **Select all that match** a search or
+  filter, like a Map Code), then **Set assigned truck…**. Pick the truck (or **No assigned truck** to clear it): it
+  says how many change and how many already have it, and offers the same ticks for packages, recurring and
+  waiting-list work orders. The list has an **Assigned truck** column and filter.
+- The waiting list's **Edit work orders** can still **make it the assigned truck** for the properties you're
+  scheduling.
+- **On the boards:** a work order that isn't on its property's assigned truck shows **Assigned truck: Truck 1**, so
+  you can move it if you want.
 
 ## Dispatch Boards
 
@@ -4413,8 +4469,8 @@ list, then **Edit work orders** to move them.
   - Dispatch board: the **date**, the **truck / crew** (or keep each one's), an **appointment window**, and the
     **route order**: **Optimize into the route**, **Add to the end**, or **Keep the current order**. Before you
     save it shows what that adds ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue Nov 24: 5.3 of 8 h"), in red
-    when the crew would be over, and lists anyone who would be reached after their time window. Options: make
-    the crew the properties' **preferred crew**, and **notify customers** by their preference when their day
+    when the truck would be over, and lists anyone who would be reached after their time window. Options: make
+    it the properties' **assigned truck**, and **notify customers** by their preference when their day
     changes.
   - Waiting list: why (rain, wind, no access, customer asked, other) and a note. They come off their routes.
 - **Drag a row** onto another row to change its place in the route, or onto another crew's heading (or its rows)
@@ -5675,8 +5731,9 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
 - **Today:** your stops in route order with about when you'll reach each, under **Overdue**, **Today**,
   **Tomorrow** and the days after. The next stop (the one you're at, or the first still to do) is open with
   everything on it; the others are short cards with the customer, about when, the work and the address. Tap one
-  to open it; **▾ Close** folds it again. Everyone on a crew (its leader and members, set on the Crews page) also
-  sees every stop on that crew, even ones they're not on, and can work them.
+  to open it; **▾ Close** folds it again. Everyone riding a truck that day (its people on the Trucks & Crews page, or
+  the day's people when the truck was changed for the day) also sees every stop on that truck, even ones they're not
+  on, and can work them. The top of the list says which truck you ride today, its vehicle and who's with you.
 - **Map** (version 1.2.0 on): today's stops as numbered pins in route order, with where you are. On a phone tap
   **Map of today's stops** to show it; on a tablet it's above the stop list. Tap a pin, then its label, to open
   that stop. iPhones and iPads use Apple Maps; Android shows the map once the company's Google Maps key is in
@@ -5704,8 +5761,8 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
 - **Truck tablets:** nothing to set up. Any tablet with the Crewdesk app (an iPad or an Android tablet) works as a
   truck's tablet. Whoever runs the truck (the crew leader when a crew rides together) signs in on it the usual way
   (email, password and, if their role uses it, the two-factor code) and clocks in. **Today** shows their stops and
-  every stop on a crew they're on: put someone on Crew 1 on the **Crews** page and Crew 1's route is theirs when
-  they sign in. Crew members clock in on their own phones as usual.
+  every stop on the truck they ride that day: put someone on Truck 1 on the **Trucks & Crews** page and Truck 1's
+  route is theirs when they sign in. Crew members clock in on their own phones as usual.
   - **While they're on the clock** (lunch and breaks included), the tablet locks once it's been left alone for the
     lock time (5 minutes to start; set on Attendance → Rules & settings) or put away, and opens again with their
     **PIN**. No PIN set: their password. Five wrong PINs and it goes back to the usual sign-in. With no signal, a

@@ -20,6 +20,8 @@ import { planVsActual } from "../lib/planActual";
 import { addDaysYmd } from "../lib/tz";
 import { companyToday } from "../lib/payRates";
 import { crewList } from "./crews";
+import { truckDaysBetween } from "../lib/truckDays";
+import { assignedTrucks } from "../lib/assignedTruck";
 
 const AREA = "customers" as const;
 const isDay = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -53,11 +55,14 @@ const routes: FastifyPluginAsync = async (app) => {
     const to = isDay(req.query.to) && req.query.to! >= from ? req.query.to! : from;
     if (daysApart(from, to) > 62) throw new HttpError(400, "Pick a range of two months or less");
     const settings = await dispatchSettings(companyId);
-    const [events, routeRows, crews, people, holidays, waiting, starts] = await Promise.all([
+    const [events, routeRows, crews, people, holidays, waiting, starts, truckDays] = await Promise.all([
       eventsBetween(companyId, from, to, true), routesBetween(companyId, from, to), crewList(companyId, true), dispatchPeople(companyId), holidaysOn(companyId, from, to), waitingCount(companyId, today), crewStartsBetween(companyId, from, to),
+      truckDaysBetween(companyId, from, to),
     ]);
+    // Each work order's property's assigned truck (the board marks one on another truck).
+    const assigned = await assignedTrucks(events.map((e) => e.propertyId).filter((x): x is string => !!x));
     return {
-      today, from, to, events, routes: routeRows, holidays, waiting, starts, day: settings.day,
+      today, from, to, events: events.map((e) => ({ ...e, assignedCrewId: e.propertyId ? assigned.get(e.propertyId) ?? null : null })), routes: routeRows, holidays, waiting, starts, day: settings.day, truckDays,
       crews: crews.map((c) => ({ id: c.id, name: c.name, color: c.color, dailyHours: c.dailyHours, startTime: c.startTime, memberIds: c.memberIds, truck: c.assetName })),
       people,
       // The routing server's address is for admins only: a hosted one can carry a key.
@@ -85,11 +90,12 @@ const routes: FastifyPluginAsync = async (app) => {
     const to = isDay(req.query.to) && req.query.to! >= from ? req.query.to! : from;
     if (daysApart(from, to) > 62) throw new HttpError(400, "Pick a range of two months or less");
     const settings = await dispatchSettings(companyId);
-    const [list, routeRows, crews, people, holidays, waiting, starts] = await Promise.all([
+    const [list, routeRows, crews, people, holidays, waiting, starts, truckDays] = await Promise.all([
       dispatchList(companyId, from, to), routesBetween(companyId, from, to), crewList(companyId, true), dispatchPeople(companyId), holidaysOn(companyId, from, to), waitingCount(companyId, today), crewStartsBetween(companyId, from, to),
+      truckDaysBetween(companyId, from, to),
     ]);
     return {
-      ...list, from, to, routes: routeRows.filter((r) => r.crewId), holidays, waiting, starts, day: settings.day,
+      ...list, from, to, routes: routeRows.filter((r) => r.crewId), holidays, waiting, starts, day: settings.day, truckDays,
       crews: crews.map((c) => ({ id: c.id, name: c.name, color: c.color, dailyHours: c.dailyHours, startTime: c.startTime, memberIds: c.memberIds, truck: c.assetName })),
       people: people.map((p) => ({ id: p.id, firstName: p.firstName, name: p.name, color: p.color })),
       routing: settings.routing, curbside: settings.curbside, start: settings.start ?? settings.depot, traffic: await trafficInfo(companyId, settings, false), learning: await learningInfo(companyId, settings, hasRole(roleIn(req, AREA), "admin")),

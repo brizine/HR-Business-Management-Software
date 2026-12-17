@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_START_TIME, DISPATCH_PALETTE, EVENT_TYPE_COLORS, WEEKDAY_COLORS, laneKeyOf, type DayPlan, type DispatchRouting, type EventKind, type LearningInfo, type Leg, type Measured, type TrafficProvider } from "@crewdesk/shared";
 import { api } from "@/lib/api";
+import type { TruckDay } from "@/components/truck-days";
 
 /* What both dispatch boards read and do (the server side is routes/dispatch.ts). */
 
@@ -38,6 +39,8 @@ export type DEvent = {
   fileCount: number; tagIds: string[]; /** The property's own tags. */ propertyTagIds?: string[]; priority: string; windowStart: string | null; windowEnd: string | null;
   custom: Record<string, unknown>;
   route: { id: string; order: number; locked: boolean } | null;
+  /** The property's assigned truck (the board marks a work order on another truck). */
+  assignedCrewId?: string | null;
 };
 /** The plan kept when the crew arrived: when the route said they would, its stop number and the minutes planned there. */
 export type Planned = { arrive: number; stop: number | null; minutes: number | null };
@@ -68,6 +71,8 @@ export type Place = { address: string; lat: number; lng: number };
 export type Board = {
   today: string; from: string; to: string; events: DEvent[]; routes: DRoute[]; holidays: Record<string, string>; waiting: number;
   crews: DCrew[]; people: DPerson[];
+  /** Each truck's day that isn't its usual (another vehicle, a helper, someone off) or has a warning. */
+  truckDays?: TruckDay[];
   /** Crew days with a start time of their own, and the day's load-up and lunch. */
   starts: DayStart[]; day: DayPlan;
   settings: { routing: DispatchRouting; /** New routes start out planned for curbside arrival. */ curbside: boolean; roadUrl: string | null; startAddress: string | null; endAddress: string | null; traffic?: TrafficInfo; /** Drive times corrected from the crews' own drives: whether it's on and in use (admins also get what was learned). */ learning?: LearningInfo };
@@ -238,7 +243,7 @@ export function eventColor(e: DEvent, mode: ColorMode, board: Pick<Board, "crews
     const s = e.services[0];
     return s ? { colors: [serviceColor(s.id ?? s.name)], label: s.name } : { colors: [UNROUTED_COLOR], label: "No service" };
   }
-  if (e.crewId) { const c = board.crews.find((x) => x.id === e.crewId); return { colors: [c?.color ?? UNROUTED_COLOR], label: c?.name ?? "A crew" }; }
+  if (e.crewId) { const c = board.crews.find((x) => x.id === e.crewId); return { colors: [c?.color ?? UNROUTED_COLOR], label: c?.name ?? "A truck" }; }
   const ps = e.assigneeIds.map((id) => board.people.find((p) => p.id === id)).filter((p): p is DPerson => !!p);
   if (!ps.length) return { colors: [UNROUTED_COLOR], label: "Unassigned" };
   return { colors: ps.slice(0, 2).map((p) => p.color), label: ps.map((p) => p.name).join(", ") };
@@ -246,7 +251,7 @@ export function eventColor(e: DEvent, mode: ColorMode, board: Pick<Board, "crews
 
 /** Who an event is assigned to, in words. */
 export function assignmentText(e: Pick<DEvent, "crewId" | "assigneeIds">, board: Pick<Board, "crews" | "people">) {
-  if (e.crewId) return board.crews.find((c) => c.id === e.crewId)?.name ?? "A crew";
+  if (e.crewId) return board.crews.find((c) => c.id === e.crewId)?.name ?? "A truck";
   const names = e.assigneeIds.map((id) => board.people.find((p) => p.id === id)?.name).filter(Boolean);
   return names.join(", ");
 }
@@ -255,7 +260,7 @@ export function assignmentText(e: Pick<DEvent, "crewId" | "assigneeIds">, board:
 
 export type Filters = Record<string, string[]>;
 export const FILTER_DEFS: { key: string; label: string }[] = [
-  { key: "status", label: "Status" }, { key: "recurring", label: "Recurring" }, { key: "crew", label: "Crew" }, { key: "employee", label: "Employee" },
+  { key: "status", label: "Status" }, { key: "recurring", label: "Recurring" }, { key: "crew", label: "Truck" }, { key: "employee", label: "Employee" },
   { key: "customer", label: "Customer" }, { key: "invoice", label: "Invoice" }, { key: "tracked", label: "Tracked time" }, { key: "visitNotes", label: "Visit notes" },
   { key: "type", label: "Type" }, { key: "onSite", label: "On Site" }, { key: "service", label: "Item/Service" }, { key: "tag", label: "Tag" },
   { key: "routed", label: "Routed" }, { key: "dispatchNotes", label: "Dispatch notes" }, { key: "mapCode", label: "Map Code" },
@@ -299,7 +304,7 @@ export function filterOptions(key: string, events: DEvent[], board: Pick<Board, 
   for (const e of events) for (const v of new Set(filterValues(e, key))) counts.set(v, (counts.get(v) ?? 0) + 1);
   const n = (v: string) => counts.get(v) ?? 0;
   if (FIXED_OPTIONS[key]) return FIXED_OPTIONS[key].map(([value, label]) => ({ value, label, count: n(value) }));
-  if (key === "crew") return [...board.crews.map((c) => ({ value: c.id, label: c.name, count: n(c.id) })), { value: "none", label: "No crew", count: n("none") }];
+  if (key === "crew") return [...board.crews.map((c) => ({ value: c.id, label: c.name, count: n(c.id) })), { value: "none", label: "No truck", count: n("none") }];
   if (key === "employee") return [...board.people.map((p) => ({ value: p.id, label: p.name, count: n(p.id) })), { value: "none", label: "Nobody", count: n("none") }];
   if (key === "tag") return [...tags.map((t) => ({ value: t.id, label: t.name, count: n(t.id) })), { value: "none", label: "No tags", count: n("none") }];
   const names = new Map<string, string>();
