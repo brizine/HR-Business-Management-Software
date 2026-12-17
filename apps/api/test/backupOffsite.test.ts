@@ -19,7 +19,7 @@ import { backupRuns, notifications } from "../src/db/schema";
 import { generateBackupKeys, runBackup } from "../src/lib/backup";
 import { backupRunning, copyCodeOffsite, copyFilesOffsite, countsMatch, explainCopyError, muchSmaller, setBackupAlertCompanies, watchBackups, withDatabase } from "../src/lib/backupChecks";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
-import { describeOffsiteKey, md5Of, offsiteSettings, setOffsiteTarget, tagMatches, type CopyTarget } from "../src/lib/offsite";
+import { describeOffsiteKey, firstCopyTarget, md5Of, offsiteSettings, offsiteTarget, setFirstCopyTarget, setOffsiteTarget, tagMatches, type CopyTarget } from "../src/lib/offsite";
 
 let app: FastifyInstance;
 let dir: string;
@@ -221,6 +221,34 @@ describe("uploaded files and the code", () => {
     expect((await lastRunOf("files")).notes[0]).toMatch(/Copied 1 new or changed file/);
     // Not set up: nothing to do.
     expect(await copyFilesOffsite("nightly", source, null)).toBeNull();
+  });
+
+  it("the second cloud's key is write-only, so its copies are checked by fingerprint, never read back", () => {
+    const keys = ["OFFSITE_S3_ENDPOINT", "OFFSITE_S3_BUCKET", "OFFSITE_S3_ACCESS_KEY_ID", "OFFSITE_S3_SECRET_ACCESS_KEY", "S3_BUCKET", "S3_ENDPOINT", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const;
+    const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    try {
+      Object.assign(process.env, {
+        OFFSITE_S3_ENDPOINT: "s3.us-east-005.backblazeb2.com", OFFSITE_S3_BUCKET: "b", OFFSITE_S3_ACCESS_KEY_ID: "0050a1b2c3d4e5f0000000001", OFFSITE_S3_SECRET_ACCESS_KEY: "K005xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        S3_BUCKET: "files", S3_ENDPOINT: "https://example.r2.cloudflarestorage.com", S3_ACCESS_KEY_ID: "a", S3_SECRET_ACCESS_KEY: "b",
+      });
+      setOffsiteTarget(undefined);
+      setFirstCopyTarget(undefined);
+      const second = offsiteTarget();
+      expect(second?.label).toBe("Backblaze B2");
+      expect(second?.head).toBeUndefined();
+      expect(typeof firstCopyTarget()?.head).toBe("function");
+    } finally {
+      for (const k of keys) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+      setOffsiteTarget(undefined);
+      setFirstCopyTarget(undefined);
+    }
+  });
+
+  it("an answer with no reason given says its HTTP status", () => {
+    const bare = (status: number) => Object.assign(new Error("UnknownError"), { name: String(status), $metadata: { httpStatusCode: status } });
+    expect(explainCopyError(bare(403))).toBe("Refused with no reason given (HTTP 403) (check the key is for this bucket and allowed to write to it)");
+    expect(explainCopyError(bare(500))).toBe("Failed with no reason given (HTTP 500)");
+    expect(explainCopyError(bare(403), "S3")).toMatch(/^Refused with no reason given \(HTTP 403\)/);
   });
 
   it("a key the cloud refuses says which setting to check, and nothing is called copied", async () => {
