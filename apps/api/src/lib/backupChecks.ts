@@ -368,8 +368,54 @@ async function lastGoodAt(): Promise<Date | null> {
   return newest ? backupTime(newest) : null;
 }
 
+// ── Bigcapital (its droplet backs it up and reports here each night: ops/bigcapital-backup) ───────────────────
+
+/** Crewdesk expects Bigcapital's nightly reports once the token they're checked with is set. */
+export const bigcapitalExpected = () => !!process.env.BIGCAPITAL_BACKUP_TOKEN?.trim();
+
+export type BigcapitalReport = {
+  trigger: "nightly" | "manual"; ok: boolean; bytes: number; name?: string | null; notes: string[]; tiers: string[]; error?: string | null;
+};
+
+/** One night's report from the Bigcapital droplet: kept in the backup history; a failure tells the office. */
+export async function recordBigcapitalReport(r: BigcapitalReport, now = new Date()) {
+  const error = r.ok ? null : (r.error?.trim() || "The backup failed").slice(0, 1000);
+  const [row] = await db.insert(backupRuns).values({
+    kind: "bigcapital", trigger: r.trigger, startedAt: now, finishedAt: now, ok: r.ok, bytes: r.bytes > 0 ? r.bytes : null,
+    name: r.name?.slice(0, 200) ?? null, notes: r.notes.slice(0, 20).map((n) => n.slice(0, 500)), facts: { tiers: r.tiers.slice(0, 5) }, error,
+  }).returning();
+  if (!r.ok) {
+    await backupAlert(`bigcapital:${day(now)}`, "Bigcapital backup failed",
+      `Bigcapital's backup (accounting) didn't work: ${error}. Open Settings → Backups to see what it found.`);
+  }
+  return row;
+}
+
+/** When Bigcapital last backed up well, whether it ever reported, and whether it's overdue. */
+async function bigcapitalState(now: Date) {
+  const good = await lastRun("bigcapital", true);
+  const latest = await lastRun("bigcapital");
+  const goodAt = good ? good.finishedAt ?? good.startedAt : null;
+  // Overdue counts from the last good night, or (none yet) from the first report: setting the token raises no alarm
+  // before the droplet has reported at all, and a first night that failed is a failure, not "late".
+  const first = goodAt ? null : (await db.select({ at: backupRuns.startedAt }).from(backupRuns).where(eq(backupRuns.kind, "bigcapital")).orderBy(backupRuns.startedAt).limit(1))[0]?.at ?? null;
+  const since = goodAt ?? first;
+  const late = bigcapitalExpected() && !!since && now.getTime() - since.getTime() > BACKUP_LATE_HOURS * 3_600_000;
+  return { latest, goodAt, late };
+}
+
+async function watchBigcapital(now: Date) {
+  if (!bigcapitalExpected()) return;
+  const { goodAt, late } = await bigcapitalState(now);
+  if (!late) return;
+  await backupAlert(`bigcapital-late:${day(now)}`, "No Bigcapital backup in over a day",
+    goodAt ? `Bigcapital's last good backup was ${Math.floor((now.getTime() - goodAt.getTime()) / 3_600_000)} hours ago (${goodAt.toISOString().slice(0, 16).replace("T", " ")} UTC). Its droplet may be down, or its nightly job stopped. Open Settings → Backups.`
+      : "Bigcapital's droplet hasn't sent a good backup yet. Open Settings → Backups to see what it reported.");
+}
+
 /** Every 10 minutes: no good backup for 26 hours tells the office (once a day). */
 export async function watchBackups(now = new Date(), upSeconds = process.uptime()) {
+  await watchBigcapital(now);
   if (!process.env.BACKUP_PUBLIC_KEY) return "not set up";
   if (!running) await closeStaleRuns(now);
   const at = await lastGoodAt();
@@ -400,12 +446,14 @@ export async function backupStatus(now = new Date()): Promise<BackupStatus> {
   const [copied] = await db.select({ n: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${offsiteFiles.bytes}), 0)::float` }).from(offsiteFiles);
   // Only the newest finished backup and test restore count: a failure that a later good one followed is history.
   const newestBackup = runs.find((r) => r.kind === "backup" && r.ok !== null);
-  const problem = newestBackup?.ok === false || lastTest?.ok === false;
+  const big = await bigcapitalState(now);
+  const bigProblem = bigcapitalExpected() && (big.late || big.latest?.ok === false);
+  const problem = newestBackup?.ok === false || lastTest?.ok === false || bigProblem;
   const state: BackupStatus["state"] = !encrypted ? "not set up" : hours === null || hours > BACKUP_LATE_HOURS ? "late" : problem ? "problem" : "ok";
   const ago = hours === null ? "" : hours < 1 ? "less than an hour ago" : hours < 48 ? `${Math.round(hours)} hour${Math.round(hours) === 1 ? "" : "s"} ago` : `${Math.round(hours / 24)} days ago`;
   const headline = state === "not set up" ? "Encrypted backups aren't set up on this server (BACKUP_PUBLIC_KEY)."
     : state === "late" ? (goodAt ? `No good backup for ${ago}.` : "No backup has been made yet.")
-    : state === "problem" ? `Last good backup ${ago}, but something needs a look below.`
+    : state === "problem" ? (bigProblem && newestBackup?.ok !== false && lastTest?.ok !== false ? `Crewdesk backed up ${ago}, but Bigcapital's backup needs a look below.` : `Last good backup ${ago}, but something needs a look below.`)
     : `Backed up ${ago}${second ? `, with copies in Cloudflare R2 and ${second.label}` : ""}.`;
   const nextTest = lastTest ? new Date(lastTest.startedAt.getTime() + RESTORE_TEST_EVERY_DAYS * 86_400_000).toISOString().slice(0, 10) : null;
   return {
@@ -417,6 +465,7 @@ export async function backupStatus(now = new Date()): Promise<BackupStatus> {
     nextRestoreTest: nextTest,
     files: { copied: copied?.n ?? 0, bytes: copied?.bytes ?? 0, lastRun: (() => { const r = runs.find((x) => x.kind === "files"); return r ? view(r) : null; })() },
     code: { lastRun: (() => { const r = runs.find((x) => x.kind === "code"); return r ? view(r) : null; })() },
+    bigcapital: { expected: bigcapitalExpected(), lastRun: big.latest ? view(big.latest) : null, lastGoodAt: big.goodAt?.toISOString() ?? null, late: big.late },
     running,
     runs: runs.slice(0, 20).map(view),
     hourUtc: Number(process.env.BACKUP_HOUR_UTC ?? 8),

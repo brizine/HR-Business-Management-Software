@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 
-const WHAT: Record<BackupRunView["kind"], string> = { backup: "Database backup", files: "Uploaded files", code: "The code", restore_test: "Test restore" };
+const WHAT: Record<BackupRunView["kind"], string> = { backup: "Database backup", files: "Uploaded files", code: "The code", restore_test: "Test restore", bigcapital: "Bigcapital" };
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
 const size = (n: number | null) => (n == null ? "" : n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 const years = (days: number) => (days >= 700 ? `${Math.round(days / 365)} years` : days >= 300 ? "a year" : `${days} days`);
@@ -71,7 +71,7 @@ export default function BackupsPage() {
   return (
     <>
       <PageHead title="Backups" sub="Crewdesk backs itself up every night and checks each backup. This page shows how the last ones went." />
-      <SettingsTabs items={[{ label: "Last backup", target: "last" }, { label: "Copies", target: "copies" }, { label: "Test restores", target: "restore" }, { label: "Files and code", target: "files" }, { label: "History", target: "history" }]} />
+      <SettingsTabs items={[{ label: "Last backup", target: "last" }, { label: "Copies", target: "copies" }, { label: "Test restores", target: "restore" }, { label: "Files and code", target: "files" }, { label: "Bigcapital", target: "bigcapital" }, { label: "History", target: "history" }]} />
       <ErrorBox error={status.error ?? act.error} />
       {!s ? <p className="muted">Loading…</p> : (
         <div className="stack">
@@ -139,6 +139,24 @@ export default function BackupsPage() {
             )}
           </section>
 
+          <section className="card stack" id="bigcapital" data-bigcapital={s.bigcapital.late || s.bigcapital.lastRun?.ok === false ? "problem" : s.bigcapital.lastRun ? "ok" : s.bigcapital.expected ? "waiting" : "not set up"}>
+            <h3 style={{ margin: 0 }}>Bigcapital (accounting)</h3>
+            {!s.bigcapital.expected && !s.bigcapital.lastRun ? (
+              <p className="muted" style={{ margin: 0 }}>Bigcapital&apos;s droplet backs it up each night and reports here once that&apos;s set up (BIGCAPITAL_BACKUP_TOKEN in DigitalOcean; see the help guide).</p>
+            ) : (
+              <>
+                <p className="muted" style={{ margin: 0 }}>Its droplet dumps the accounting database every night at about 3:30 AM, locks it with the same backup key, copies it to Backblaze B2 beside Crewdesk&apos;s backups, and reports here.</p>
+                {!s.bigcapital.lastRun ? <p className="muted" style={{ margin: 0 }}>Waiting for its first report.</p> : (
+                  <div><span className="muted">Last backup:</span> {when(s.bigcapital.lastRun.startedAt)}{s.bigcapital.lastRun.bytes ? ` · ${size(s.bigcapital.lastRun.bytes)}` : ""} · <Result r={s.bigcapital.lastRun} /> {s.bigcapital.lastRun.trigger === "manual" && <span className="muted">(run by hand)</span>}</div>
+                )}
+                {s.bigcapital.late && (
+                  <p className="warn-text" style={{ margin: 0 }}>⚠ No good backup from Bigcapital {s.bigcapital.lastGoodAt ? `since ${when(s.bigcapital.lastGoodAt)}` : "yet"}. Its droplet may be off, or its nightly job stopped.</p>
+                )}
+                <Notes r={s.bigcapital.lastRun} />
+              </>
+            )}
+          </section>
+
           <section className="card" id="history">
             <h3 style={{ marginTop: 0 }}>History</h3>
             {!s.runs.length ? <p className="muted">Nothing yet. The first nightly backup with these checks runs at about 2 AM.</p> : (
@@ -148,7 +166,7 @@ export default function BackupsPage() {
                   <tbody>
                     {s.runs.map((r) => (
                       <tr key={r.id} data-run={r.kind}>
-                        <td>{when(r.startedAt)}{r.trigger === "manual" && <div className="muted">Back up now</div>}</td>
+                        <td>{when(r.startedAt)}{r.trigger === "manual" && <div className="muted">{r.kind === "bigcapital" ? "Run by hand" : "Back up now"}</div>}</td>
                         <td>{WHAT[r.kind]}</td>
                         <td><Result r={r} /></td>
                         <td>{size(r.bytes)}</td>

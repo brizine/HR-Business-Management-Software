@@ -68,6 +68,7 @@ import waitlistRoutes from "./routes/waitlist";
 import dispatchRoutes from "./routes/dispatch";
 import truckRoutes from "./routes/trucks";
 import backupRoutes from "./routes/backups";
+import backupReportRoutes from "./routes/backupReport";
 import weatherRoutes from "./routes/weather";
 import templateRoutes, { emailImageRoutes, trackRoutes } from "./routes/templates";
 import customerNoticeRoutes, { publicServiceRoutes, reviewClickRoutes } from "./routes/customerNotices";
@@ -239,6 +240,7 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(calendarRoutes, { prefix: "/calendar" });
   await app.register(publicCompanyRoutes, { prefix: "/public/company" });
   await app.register(publicWebsiteRoutes, { prefix: "/public/website" });
+  await app.register(backupReportRoutes, { prefix: "/backup-report" });
   await app.register(websiteRoutes, { prefix: "/website" });
   await app.register(companyDefaultsRoutes, { prefix: "/company-defaults" });
   await app.register(sprayMixRoutes, { prefix: "/spray-mixes" });

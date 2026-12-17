@@ -28,7 +28,8 @@ export const BACKUP_LATE_HOURS = 26;
 /** A test restore is made this often (days): the night after the last one is this old. */
 export const RESTORE_TEST_EVERY_DAYS = 28;
 
-export type BackupRunKind = "backup" | "files" | "code" | "restore_test";
+/** "bigcapital": a night of Bigcapital's own backup, reported by its droplet. */
+export type BackupRunKind = "backup" | "files" | "code" | "restore_test" | "bigcapital";
 
 export type BackupRunView = {
   id: string;
@@ -61,6 +62,11 @@ export type BackupStatus = {
   nextRestoreTest: string | null;
   files: { copied: number; bytes: number; lastRun: BackupRunView | null };
   code: { lastRun: BackupRunView | null };
+  /**
+   * Bigcapital's nightly backup (its droplet reports each night). `expected` once BIGCAPITAL_BACKUP_TOKEN is set;
+   * `late` when no good night has come for over BACKUP_LATE_HOURS since the first report.
+   */
+  bigcapital: { expected: boolean; lastRun: BackupRunView | null; lastGoodAt: string | null; late: boolean };
   running: BackupRunKind | null;
   runs: BackupRunView[];
   /** The nightly hour (UTC) and how long the second cloud keeps each folder. */
