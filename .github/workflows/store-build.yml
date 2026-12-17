@@ -97,7 +97,7 @@ jobs:
                       console.log(`--- ${failed.join(", ") || "log"} (last 150 lines) ---`);
                       console.log(shown.slice(-150).join("\n"));
                     }
-                  })().catch((e) => console.log("Couldn't read the build log: " + e.message));
+                  })().catch((e) => console.log("Could not read the build log: " + e.message));
                 '
               fi
               if [ "$STATE" != "FINISHED" ]; then
