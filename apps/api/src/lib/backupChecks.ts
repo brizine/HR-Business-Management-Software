@@ -57,9 +57,12 @@ const view = (r: typeof backupRuns.$inferSelect): BackupRunView => ({
  * For the second cloud's key, it also says what the key Crewdesk has looks like (never the key itself).
  */
 export function explainCopyError(err: unknown, settings: "OFFSITE_S3" | "S3" = "OFFSITE_S3") {
-  const msg = err instanceof Error ? err.message : String(err);
+  let msg = err instanceof Error ? err.message : String(err);
+  // An answer with no body (a refused HEAD, say) reaches us as "UnknownError": say its HTTP status instead.
+  const status = (err as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+  if ((msg === "UnknownError" || !msg) && status) msg = `${status === 403 ? "Refused" : status === 404 ? "Not found" : "Failed"} with no reason given (HTTP ${status})`;
   const name = (err as { name?: string; Code?: string })?.name ?? (err as { Code?: string })?.Code ?? "";
-  const both = `${name} ${msg}`;
+  const both = `${name} ${msg}${status === 403 ? " Forbidden" : ""}`;
   const b2 = settings === "OFFSITE_S3";
   const keyError = /Malformed Access Key|InvalidAccessKeyId|InvalidKeyId/i.test(both);
   const hint = keyError ? `check ${settings}_ACCESS_KEY_ID is ${b2 ? "the key's keyID (not its name or applicationKey)" : "the token's Access Key ID"}`

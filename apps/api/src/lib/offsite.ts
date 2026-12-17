@@ -34,7 +34,11 @@ export function tagMatches(etag: string | null, md5: Buffer): "match" | "mismatc
 }
 
 class S3Target implements CopyTarget {
-  constructor(private client: S3Client, private bucket: string, readonly label: string) {}
+  /** Only where the key can read: the second cloud's key is write-only, so its copies are checked by fingerprint. */
+  readonly head?: (key: string) => Promise<{ size: number; etag: string | null } | null>;
+  constructor(private client: S3Client, private bucket: string, readonly label: string, o: { readBack: boolean }) {
+    if (o.readBack) this.head = (key) => this.headObject(key);
+  }
   async put(key: string, body: Buffer | { path: string; size: number }, md5: Buffer) {
     const res = await this.client.send(new PutObjectCommand({
       Bucket: this.bucket,
@@ -46,7 +50,7 @@ class S3Target implements CopyTarget {
     }));
     return { etag: cleanTag(res.ETag) };
   }
-  async head(key: string) {
+  private async headObject(key: string) {
     try {
       const res = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
       return { size: Number(res.ContentLength ?? -1), etag: cleanTag(res.ETag) };
@@ -126,7 +130,7 @@ export function offsiteTarget(): CopyTarget | null {
     region: s.region, endpoint: s.endpoint, credentials: { accessKeyId: s.accessKeyId, secretAccessKey: s.secretAccessKey },
     requestChecksumCalculation: "WHEN_REQUIRED", responseChecksumValidation: "WHEN_REQUIRED",
   });
-  return new S3Target(client, s.bucket, s.label);
+  return new S3Target(client, s.bucket, s.label, { readBack: false });
 }
 
 let firstOverride: CopyTarget | null | undefined;
@@ -139,5 +143,5 @@ export function firstCopyTarget(): CopyTarget | null {
   if (firstOverride !== undefined) return firstOverride;
   const bucket = process.env.S3_BUCKET?.trim();
   if (!bucket) return null;
-  return new S3Target(new S3Client(s3Settings()), bucket, "Cloudflare R2");
+  return new S3Target(new S3Client(s3Settings()), bucket, "Cloudflare R2", { readBack: true });
 }
