@@ -137,6 +137,8 @@ A store build can be started from the browser instead of a computer: GitHub → 
 - **Build from this branch:** `store-1.2.0` for version 1.2.0 (later, `main`).
 - **Send it to the store when it's built:** ticked, iPhone/iPad goes to App Store Connect (TestFlight) and Android
   to Google Play's closed test as a draft. Nothing reaches the crew until it's released there.
+- **Don't build: send the newest finished build:** for when a build finished but sending it didn't happen. It sends
+  the newest finished build of the chosen app to its store, without building again (and without using a build).
 
 It checks the version matches the native parts, starts the build on Expo's servers (it uses the `EXPO_TOKEN`
 secret, the same one the updates use) and finishes in a minute or two with a link to each build on expo.dev; the
@@ -148,6 +150,8 @@ Two things it can't do on its own, once each:
 - **Android's signing key** has to be made the first time, from a computer signed in to Expo: in `apps/mobile`,
   `npx eas-cli credentials --platform android` → Keystore → Set up a new keystore. Expo won't make one in a run
   nobody is watching, and the run says so if it's missing.
+- **The App Store app's ID** (`ascAppId` under `submit.production.ios` in `apps/mobile/eas.json`): sending from a
+  run nobody is watching needs it. It's the **Apple ID** number on App Store Connect → the app → **App Information**.
 - **Sending to the stores** uses the App Store Connect API key and the Google service account key kept in Expo.
   If one isn't there, the build still finishes; send it from a computer with `eas submit --platform ios --latest`
   (or `android`), which asks for what's missing and keeps it for next time.
