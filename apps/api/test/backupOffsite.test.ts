@@ -302,15 +302,20 @@ describe("watching and the Backups page", () => {
 
   it("the headline goes by the newest backup and test restore, not a failure a good one followed", async () => {
     const at = (min: number) => new Date(Date.now() + min * 60_000);
-    const run = (kind: string, ok: boolean, min: number) => ({ kind, trigger: "manual", ok, startedAt: at(min), finishedAt: at(min), notes: ok ? [] : ["⚠ Backblaze B2 (daily): UnknownError"] });
-    await db.insert(backupRuns).values([run("backup", false, 1), run("restore_test", true, 1), run("backup", true, 2)]);
-    expect((await backupStatus()).state).toBe("ok");
-    await db.insert(backupRuns).values(run("backup", false, 3));
-    expect((await backupStatus()).state).toBe("problem");
-    await db.insert(backupRuns).values([run("backup", true, 4), run("restore_test", false, 4)]);
-    expect((await backupStatus()).state).toBe("problem");
-    await db.insert(backupRuns).values(run("restore_test", true, 5));
-    expect((await backupStatus()).state).toBe("ok");
+    const run = (kind: string, ok: boolean, min: number) => ({ kind, trigger: "test-headline", ok, startedAt: at(min), finishedAt: at(min), notes: ok ? [] : ["⚠ Backblaze B2 (daily): UnknownError"] });
+    try {
+      await db.insert(backupRuns).values([run("backup", false, 1), run("restore_test", true, 1), run("backup", true, 2)]);
+      expect((await backupStatus()).state).toBe("ok");
+      await db.insert(backupRuns).values(run("backup", false, 3));
+      expect((await backupStatus()).state).toBe("problem");
+      await db.insert(backupRuns).values([run("backup", true, 4), run("restore_test", false, 4)]);
+      expect((await backupStatus()).state).toBe("problem");
+      await db.insert(backupRuns).values(run("restore_test", true, 5));
+      expect((await backupStatus()).state).toBe("ok");
+    } finally {
+      // These runs are dated ahead; the next tests read the newest real ones.
+      await db.delete(backupRuns).where(eq(backupRuns.trigger, "test-headline"));
+    }
   });
 
   it("admins see how backups went; only the owner can back up now", async () => {
