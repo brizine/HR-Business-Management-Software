@@ -20,9 +20,12 @@ import { pipeline } from "node:stream/promises";
 import { Readable, Transform } from "node:stream";
 import pg from "pg";
 import { DATABASE_URL, pgConfig } from "../db";
-import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
+import { backupTiers } from "@crewdesk/shared";
 import { folderPath } from "./paths";
 import { s3Settings } from "./s3";
+import { backupAlert, backupRunning, copyChecked, copyCodeOffsite, copyFilesOffsite, countRows, finishRun, lastBackupAttempt, listDump, markRunning, restoreTestDue, sizeDrop, startRun, testRestore, type Trigger } from "./backupChecks";
+import { firstCopyTarget, md5OfFile, offsiteTarget } from "./offsite";
 
 /**
  * Encrypted database backups.
@@ -168,44 +171,130 @@ function dumpDatabase() {
   return { stream: child.stdout, done };
 }
 
-const stamp = () => new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+const stamp = (d = new Date()) => d.toISOString().replace(/[:.]/g, "-").slice(0, 19);
 const BACKUP_RE = /^crewdesk-.*\.dump\.enc$/;
 
 /**
- * Makes an encrypted backup and keeps the newest BACKUP_KEEP (default 30).
- * Stored in an S3/R2 bucket under backups/ if S3_BUCKET is set, else BACKUP_DIR.
+ * Makes an encrypted backup and its copies, checking each step:
+ *  1. pg_dump writes the dump to the server's disk for a moment, and pg_restore lists it (Crewdesk's tables must be in it);
+ *  2. once every 4 weeks (or when asked), the dump is restored into a scratch database and its rows counted;
+ *  3. it's encrypted with the public key and the plain dump is deleted;
+ *  4. the first copy goes to the files bucket (S3_BUCKET, newest BACKUP_KEEP kept, default 30) or BACKUP_DIR, read back;
+ *  5. the second copy goes to the second cloud (OFFSITE_S3_*), into backups/daily/ and, on Sundays, the 1st of the month
+ *     and January 1, backups/weekly/, monthly/ and yearly/ too, each answered with the file's fingerprint.
+ * A copy that fails, or a backup much smaller than the last, is recorded and tells the office; the backup only fails
+ * when no copy was made at all.
  */
-export async function runBackup() {
+export async function runBackup(o: { trigger?: Trigger; now?: Date; restoreTest?: boolean } = {}) {
+  const trigger = o.trigger ?? "nightly";
+  const now = o.now ?? new Date();
   const publicKey = loadPublicKey();
   const dir = folderPath(process.env.BACKUP_DIR ?? "./backups");
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  const name = `crewdesk-${stamp()}.dump.enc`;
+  const name = `crewdesk-${stamp(now)}.dump.enc`;
   const path = join(dir, name);
-
-  const dump = dumpDatabase();
+  const plain = join(dir, name.replace(/\.enc$/, ""));
+  const runId = await startRun("backup", trigger, name);
+  const notes: string[] = [];
+  const problems: string[] = [];
+  const facts: Record<string, unknown> = {};
   try {
-    await Promise.all([encryptStreamToFile(dump.stream, path, publicKey), dump.done]);
+    // 1. The dump, listed before it's locked away.
+    const dump = dumpDatabase();
+    await Promise.all([pipeline(dump.stream, createWriteStream(plain, { mode: 0o600 })), dump.done]);
+    const listed = await listDump(plain);
+    if (listed.missing.length) throw new Error(`The dump doesn't list ${listed.missing.join(", ")}: it isn't a whole backup`);
+    notes.push(`Checked: pg_restore lists ${listed.tables} tables with their rows.`);
+    facts.tables = listed.tables;
+    // 2. The test restore, when it's due.
+    const test = !!o.restoreTest;
+    const live = test ? await countRows() : null;
+    // 3. Locked with the public key.
+    await encryptStreamToFile(createReadStream(plain), path, publicKey);
+    if (test && live) {
+      const t = await testRestore(plain, live, trigger, name);
+      notes.push(t.ok ? "Test restore: rows matched the live database." : "⚠ Test restore didn't pass (see Test restores).");
+    }
   } catch (err) {
     await rm(path, { force: true });
+    await finishRun(runId, { ok: false, notes, error: (err as Error).message });
+    await backupAlert(`failed:${now.toISOString().slice(0, 10)}`, "Backup failed", `Last night's backup failed: ${(err as Error).message}. Open Settings → Backups.`);
     throw err;
+  } finally {
+    await rm(plain, { force: true });
   }
+
   const { size } = await stat(path);
+  const md5 = await md5OfFile(path);
+  facts.bytes = size;
+  facts.md5 = md5.toString("hex");
+  const smaller = await sizeDrop(size);
+  if (smaller) problems.push(smaller);
   const keep = Number(process.env.BACKUP_KEEP ?? 30);
+  let location = path;
+  let pruned = 0;
+  let copies = 0;
 
-  if (process.env.S3_BUCKET) {
-    const s3 = bucketClient();
-    const Bucket = bucketName();
-    await s3.send(new PutObjectCommand({ Bucket, Key: `backups/${name}`, Body: createReadStream(path), ContentLength: size }));
-    await rm(path);
-    const listed = await s3.send(new ListObjectsV2Command({ Bucket, Prefix: "backups/" }));
-    const old = (listed.Contents ?? []).map((o) => o.Key!).filter((k) => BACKUP_RE.test(k.slice(8))).sort().reverse().slice(keep);
-    for (const Key of old) await s3.send(new DeleteObjectCommand({ Bucket, Key }));
-    return { name, bytes: size, location: `s3://${Bucket}/backups/${name}`, pruned: old.length };
+  // 4. The first copy: the files bucket, read back; else the server's folder.
+  const first = firstCopyTarget();
+  if (first) {
+    try {
+      const how = await copyChecked(first, `backups/${name}`, { path, size }, md5);
+      notes.push(`${first.label}: copied and ${how}.`);
+      location = `s3://${bucketName()}/backups/${name}`;
+      copies++;
+      try {
+        const s3 = bucketClient();
+        const Bucket = bucketName();
+        const listed = await s3.send(new ListObjectsV2Command({ Bucket, Prefix: "backups/" }));
+        const old = (listed.Contents ?? []).map((x) => x.Key!).filter((k) => BACKUP_RE.test(k.slice(8))).sort().reverse().slice(keep);
+        for (const Key of old) await s3.send(new DeleteObjectCommand({ Bucket, Key }));
+        pruned = old.length;
+      } catch (err) {
+        notes.push(`Older copies weren't cleared this time (${(err as Error).message}).`);
+      }
+    } catch (err) {
+      problems.push(`⚠ ${first.label}: ${(err as Error).message}`);
+    }
+  } else {
+    copies++;
+    const old = (await readdir(dir)).filter((f) => BACKUP_RE.test(f)).sort().reverse().slice(keep);
+    for (const f of old) await rm(join(dir, f));
+    pruned = old.length;
+    notes.push(`Kept in the server's folder (${dir}).`);
   }
 
-  const old = (await readdir(dir)).filter((f) => BACKUP_RE.test(f)).sort().reverse().slice(keep);
-  for (const f of old) await rm(join(dir, f));
-  return { name, bytes: size, location: path, pruned: old.length };
+  // 5. The second copy, in another company's cloud.
+  const second = offsiteTarget();
+  if (second) {
+    const done: string[] = [];
+    for (const tier of backupTiers(now)) {
+      try {
+        const how = await copyChecked(second, `backups/${tier}/${name}`, { path, size }, md5);
+        done.push(tier);
+        if (done.length === 1) notes.push(`${second.label}: copied and ${how}.`);
+      } catch (err) {
+        problems.push(`⚠ ${second.label} (${tier}): ${(err as Error).message}`);
+      }
+    }
+    if (done.length) { copies++; notes.push(`${second.label} keeps it in: ${done.join(", ")}.`); }
+    facts.tiers = done;
+  } else {
+    notes.push("No second cloud set up yet (OFFSITE_S3_*).");
+  }
+  if (first) await rm(path, { force: true });
+
+  if (!copies) {
+    const error = problems.join(" ");
+    await finishRun(runId, { ok: false, bytes: size, notes, facts, error });
+    await backupAlert(`failed:${now.toISOString().slice(0, 10)}`, "Backup failed", `Last night's backup was made but no copy of it could be stored: ${error} Open Settings → Backups.`);
+    throw new Error(`No copy of the backup could be stored: ${error}`);
+  }
+  await finishRun(runId, { ok: problems.length === 0, bytes: size, notes: [...notes, ...problems], facts, error: problems.length ? problems.join(" ") : null });
+  if (problems.length) {
+    await backupAlert(`problem:${now.toISOString().slice(0, 10)}`, "Backup made, but something needs a look", `${problems.map((p) => p.replace(/^⚠ /, "")).join(" ")} Open Settings → Backups.`);
+  }
+  return { name, bytes: size, location, pruned, problems };
 }
 
 /** The bucket's client (S3_BUCKET, S3_ENDPOINT and its keys: Cloudflare R2 or any S3-compatible store). */
@@ -252,14 +341,39 @@ export async function fetchBackup(name: string, toPath: string) {
  * (default 8, about 2 AM in Oklahoma), unless one was made in the last 20 hours (by the host's cron, say). Only when
  * backups are set up (BACKUP_PUBLIC_KEY). Returns what it did, for the log.
  */
-export async function nightlyBackup(now = new Date()): Promise<"made" | "not set up" | "not the hour" | "recent"> {
+export async function nightlyBackup(now = new Date()): Promise<"made" | "not set up" | "not the hour" | "recent" | "running"> {
   if (!process.env.BACKUP_PUBLIC_KEY) return "not set up";
   if (now.getUTCHours() !== Number(process.env.BACKUP_HOUR_UTC ?? 8)) return "not the hour";
+  if (backupRunning()) return "running";
   const newest = (await listBackups())[0];
   const at = newest ? backupTime(newest) : null;
   if (at && now.getTime() - at.getTime() < 20 * 3_600_000) return "recent";
-  await runBackup();
+  // One that failed in this hour is tried once more near its end, not every 10 minutes.
+  const tried = await lastBackupAttempt();
+  if (tried && now.getTime() - tried.getTime() < 45 * 60_000) return "recent";
+  await backupAll("nightly", { now });
   return "made";
+}
+
+/**
+ * The backup and the copies that go with it: the database (runBackup, with its checks), then uploaded files and the
+ * code to the second cloud. One at a time; the nightly job and Back up now both come here.
+ */
+export async function backupAll(trigger: Trigger, o: { now?: Date; restoreTest?: boolean } = {}) {
+  if (backupRunning()) throw new Error("A backup is already running");
+  markRunning("backup");
+  try {
+    // The nightly one test-restores every 4 weeks; Back up now when asked.
+    const restoreTest = o.restoreTest ?? (trigger === "nightly" && (await restoreTestDue(o.now)));
+    const r = await runBackup({ trigger, now: o.now, restoreTest });
+    markRunning("files");
+    await copyFilesOffsite(trigger).catch((err) => console.error("Copying files to the second cloud failed:", err));
+    markRunning("code");
+    await copyCodeOffsite(trigger).catch((err) => console.error("Copying the code to the second cloud failed:", err));
+    return r;
+  } finally {
+    markRunning(null);
+  }
 }
 
 /**

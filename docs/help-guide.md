@@ -358,7 +358,7 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
 
 **Settings** (in the left menu, or **All settings** under your name) opens a page with a button for each part, with a
 line about each: My Info, Security, Notifications, Company Info, Company Defaults, Layout Editor, Permissions, Lists &
-Fields, Website and Integrations (each shown to those who can use it). Opening a part replaces those buttons with the part's
+Fields, Website, Backups and Integrations (each shown to those who can use it). Opening a part replaces those buttons with the part's
 own, along the top of its page:
 
 - **All Settings** comes first and goes back to the page of parts.
@@ -375,7 +375,7 @@ The parts:
 - **Security:** two-factor, password, signed-in devices.
 - **Notifications:** what alerts you get and how. Each group (time off, time clock & attendance, schedule,
   fleet, documents, onboarding, hiring, payroll, wiki, reviews, training, to-dos, work orders, estimates,
-  customers, texts, billing, packages) has **App & inbox** (the Notifications list in Crewdesk plus phone pop-ups if
+  customers, texts, billing, packages, backups) has **App & inbox** (the Notifications list in Crewdesk plus phone pop-ups if
   you have the app), **Email** (always, only if you don't have the app, or off) and **Text**.
   - **Open a group** (click its name, or **Open all**) to see each notification in it, e.g. Time clock & attendance
     opens to *Still clocked in?*, *Someone may have forgotten to clock out*, *You haven't clocked in*, *Someone
@@ -537,12 +537,47 @@ The parts:
   - **Custom Fields** (admins): your own fields (see **Custom Fields**).
 - **Website** (managers in Customers & billing): how your website's "Free estimate" buttons ask for service, and the
   instant estimate's settings. See *Settings → Website* under Website.
+- **Backups** (the owner and admins in Customers & billing): how last night's backup went, where its copies are,
+  the last test restore, and the history. See [Backups](#backups).
 - **Integrations:** connections to other systems, each section shown to those who can use it: **Accounting
   (Bigcapital)** (payroll admins), **Online Payments (Stripe)** (Customers & billing admins), **Texting (Talkroute)**
   and **Email replies** (Customers & billing managers), **Claude** (everyone given Claude, plus the owner and people
   who manage permissions; see [Claude](#claude)) and **API and Webhooks** (admins; see [API and Webhooks](#api-and-webhooks)).
   Its button shows for anyone who can see one of them; its sections are the buttons along the top. Old links to Settings → Claude and Settings → API open these
   sections.
+
+## Backups
+
+Crewdesk backs itself up every night at about 2 AM (Oklahoma time) and checks each backup. **Settings → Backups**
+(the owner and admins in Customers & billing) shows how it went.
+
+- **What's backed up:** the whole database (customers, work orders, invoices, payments, settings, everything typed into
+  Crewdesk). Before it leaves the server it's locked with the backup key; only the private key, kept offline by the
+  owner, can open it.
+- **Checked the night it's made:** the backup is listed (its tables must all be there) before it's locked, and each
+  copy is checked: Cloudflare R2's is read back, Backblaze's answers with the file's fingerprint.
+- **Two copies, two companies:**
+  - **Cloudflare R2** keeps the newest 30.
+  - **Backblaze B2** (once the five `OFFSITE_S3` settings are added in DigitalOcean) keeps one every night for 31
+    days, Sundays' for 92 days, the 1st of each month's for a year, and January 1's for 7 years. Crewdesk's key there
+    can only add files, and each file is locked against deletion for 30 days, so not even someone with that key, or
+    with your Backblaze password, can erase a recent backup.
+- **Uploaded files** (photos, documents, labels, signed applications) and **the code as deployed** are copied to
+  Backblaze too: files new or changed since the night before (still encrypted the way Crewdesk stores them), the code
+  each time a new version goes live.
+- **Test restores:** every 4 weeks, that night's backup is restored into a scratch database, its rows are counted
+  against the live ones, and the scratch database is deleted.
+- **When something's wrong**, the **Backup problems** notification (group **Backups**) goes to the owner and admins in
+  Customers & billing, or the people picked for it under **Who gets office notifications**: no good backup for over a
+  day; a backup or a copy that failed or came back different; a backup less than half the size of the one before; a
+  test restore that failed or didn't match. Each says what happened and opens Settings → Backups.
+- **Back up now** (the owner): makes a backup at once, with its copies and checks, and copies new files and the code.
+  Tick **Test a restore too** to test-restore it as well (a few minutes longer). The page updates by itself while it
+  runs.
+- **History** lists each backup, files copy, code copy and test restore, with what it found.
+
+The office drive and the offsite drive (see the backup plan) copy from Backblaze; Crewdesk doesn't check those. Test
+the private key every 3 months by opening one backup with it.
 
 ## Notifications
 

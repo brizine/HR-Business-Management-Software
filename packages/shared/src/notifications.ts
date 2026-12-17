@@ -34,9 +34,11 @@ export type NotificationLink =
   /** Requests sent from the company's website (Marketing → Website). */
   | { screen: "website-requests" }
   /** Notes techs sent the office from a stop. */
-  | { screen: "field-notes" };
+  | { screen: "field-notes" }
+  /** Settings → Backups. */
+  | { screen: "backups" };
 
-export const NOTIFICATION_CATEGORIES = ["pto", "time", "schedule", "fleet", "documents", "onboarding", "hiring", "payroll", "wiki", "reviews", "training", "todos", "workorders", "estimates", "customers", "texts", "billing", "packages"] as const;
+export const NOTIFICATION_CATEGORIES = ["pto", "time", "schedule", "fleet", "documents", "onboarding", "hiring", "payroll", "wiki", "reviews", "training", "todos", "workorders", "estimates", "customers", "texts", "billing", "packages", "system"] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
 /** Expo push tokens look like ExponentPushToken[xxxx] or ExpoPushToken[xxxx]. */
@@ -60,6 +62,7 @@ export const NOTIFICATION_CATEGORY_INFO: Record<NotificationCategory, { label: s
   texts: { label: "Text messages", description: "Texts that come in to the company's number (for the people picked under Settings → Integrations → Texting)" },
   billing: { label: "Billing", description: "Invoices sent automatically, and late fees added" },
   packages: { label: "Package renewals", description: "Packages coming up for renewal (30 days ahead), and renewal dates that pass before they're renewed" },
+  system: { label: "Backups", description: "A backup that's late, failed, or couldn't be checked" },
   payroll: { label: "Payroll & tax forms", description: "Pay periods to approve, and new or updated W-4s and direct deposit details to enter in payroll" },
 };
 
@@ -157,6 +160,8 @@ export const NOTIFICATION_KINDS = {
   "billing.card_added": { category: "billing", label: "Cards and bank accounts added", description: "A customer saves a card or bank account (on an estimate, a card link, the portal or while paying). One saved just after accepting an estimate goes in the estimate's notice." },
   // Package renewals
   "packages.renewal": { category: "packages", label: "Packages to renew", description: "A package is coming up for renewal, or its renewal date has passed." },
+  // Backups
+  "system.backups": { category: "system", label: "Backup problems", description: "No backup in over a day, a backup or its second-cloud copy failed, a backup much smaller than the one before, or a test restore that didn't match." },
 } as const satisfies Record<string, { category: NotificationCategory; label: string; description: string }>;
 export type NotificationKind = keyof typeof NOTIFICATION_KINDS;
 
@@ -182,6 +187,7 @@ export const OFFICE_NOTICES = {
   "billing.late_fees": { normally: "Managers in Customers & billing", min: "manager" },
   "billing.level_billing": { normally: "Managers in Customers & billing", min: "manager" },
   "packages.renewal": { normally: "Admins in Customers & billing", min: "admin" },
+  "system.backups": { normally: "The owner and admins in Customers & billing", min: "admin" },
 } as const satisfies Partial<Record<NotificationKind, { normally: string; min: "manager" | "admin" }>>;
 export type OfficeNoticeKind = keyof typeof OFFICE_NOTICES;
 export const OFFICE_NOTICE_KINDS = Object.keys(OFFICE_NOTICES) as OfficeNoticeKind[];
@@ -270,6 +276,7 @@ export function webPathFor(link: NotificationLink | null | undefined): string | 
     case "email-replies": return link.id ? `/email-replies?open=${link.id}` : "/email-replies";
     case "website-requests": return "/marketing";
     case "field-notes": return "/field-notes";
+    case "backups": return "/settings/backups";
     default: return null;
   }
 }

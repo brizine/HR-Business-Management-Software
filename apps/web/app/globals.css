@@ -4016,3 +4016,14 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 /* (Beats the rule that makes every box at least 35px tall.) */
 .tf input.tf-part:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]) { min-height: 0; }
 .prop-hint { display: block; font-size: 12px; margin-top: 2px; }
+
+/* Settings → Backups */
+.bk-notes { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+.bk-notes li { margin: 2px 0; }
+.bk-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.bk-table th { text-align: left; font-weight: 600; padding: 6px 10px 6px 0; vertical-align: top; white-space: nowrap; }
+.bk-table td { padding: 6px 10px 6px 0; vertical-align: top; }
+@media (max-width: 640px) {
+  .bk-table, .bk-table tbody, .bk-table tr, .bk-table th, .bk-table td { display: block; }
+  .bk-table tr { padding: 6px 0; border-bottom: 1px solid var(--line); }
+}
