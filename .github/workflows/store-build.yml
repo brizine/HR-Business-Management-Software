@@ -3,7 +3,8 @@ name: Store build
 # The "Store build" button: GitHub → Actions → Store build → Run workflow. It builds the phone app on Expo's servers
 # for the App Store and/or Google Play from the branch you name (store-1.2.0 for version 1.2.0) and, if ticked, sends
 # it on when the build is done: iPhone/iPad to App Store Connect (TestFlight), Android to Google Play's closed test as
-# a draft. Nothing reaches the crew until it's released in App Store Connect or Play Console.
+# a draft. Nothing reaches the crew until it's released in App Store Connect or Play Console. "Don't build" sends the
+# newest finished build instead, when a build finished but sending it didn't happen.
 # Steps and what to do next: docs/phone-app-updates.md ("Store build button").
 
 on:
@@ -25,6 +26,10 @@ on:
         description: Send it to the store when it's built (not released to the crew)
         type: boolean
         default: true
+      send_only:
+        description: "Don't build: send the newest finished build to the store (when sending didn't happen)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -57,11 +62,32 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           PLATFORM: ${{ inputs.platform == 'Both' && 'all' || inputs.platform == 'Android' && 'android' || 'ios' }}
           SUBMIT: ${{ inputs.submit && 'yes' || '' }}
+          SEND_ONLY: ${{ inputs.send_only && 'yes' || '' }}
           BRANCH: ${{ inputs.branch }}
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
             echo "::error::The EXPO_TOKEN secret isn't set (see docs/phone-app-updates.md, 'Switching it on')."
             exit 1
+          fi
+          if [ -n "$SEND_ONLY" ]; then
+            # Send the newest finished build of each platform to its store, without building again.
+            for P in $([ "$PLATFORM" = all ] && echo "ios android" || echo "$PLATFORM"); do
+              if npx --yes eas-cli@27.11.0 submit --platform "$P" --latest --profile production --non-interactive > submit-$P.log 2>&1; then
+                cat submit-$P.log
+                echo "- **$([ "$P" = ios ] && echo "iPhone and iPad" || echo Android)**: the newest build was sent to the store." >> "$GITHUB_STEP_SUMMARY"
+              else
+                cat submit-$P.log
+                {
+                  echo "## Sending the $([ "$P" = ios ] && echo "iPhone and iPad" || echo Android) build didn't work"
+                  echo
+                  echo '```'
+                  tail -n 25 submit-$P.log
+                  echo '```'
+                } >> "$GITHUB_STEP_SUMMARY"
+                exit 1
+              fi
+            done
+            exit 0
           fi
           export VERSION=$(node -p "require('./app.json').expo.version")
           ARGS=(build --platform "$PLATFORM" --profile production --non-interactive --no-wait --json)
