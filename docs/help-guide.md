@@ -549,7 +549,9 @@ The parts:
 ## Backups
 
 Crewdesk backs itself up every night at about 2 AM (Oklahoma time) and checks each backup. **Settings → Backups**
-(the owner and admins in Customers & billing) shows how it went.
+(the owner and admins in Customers & billing) shows how it went. The line at the top goes by the newest backup and
+the newest test restore: **Needs a look** if either had a problem, **Late** if there's been no good backup for over a
+day. An earlier problem that a later good backup followed stays in **History** only.
 
 - **What's backed up:** the whole database (customers, work orders, invoices, payments, settings, everything typed into
   Crewdesk). Before it leaves the server it's locked with the backup key; only the private key, kept offline by the
