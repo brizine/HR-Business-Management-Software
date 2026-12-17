@@ -457,7 +457,7 @@ export async function backupStatus(now = new Date()): Promise<BackupStatus> {
     : `Backed up ${ago}${second ? `, with copies in Cloudflare R2 and ${second.label}` : ""}.`;
   const nextTest = lastTest ? new Date(lastTest.startedAt.getTime() + RESTORE_TEST_EVERY_DAYS * 86_400_000).toISOString().slice(0, 10) : null;
   return {
-    setUp: { encrypted, firstCopy: process.env.S3_BUCKET ? "Cloudflare R2" : "the server's folder", secondCloud: !!second, secondCloudBucket: second?.bucket ?? null, secondCloudKey: describeOffsiteKey(second) },
+    setUp: { encrypted, firstCopy: process.env.S3_BUCKET ? "Cloudflare R2" : "the server's folder", secondCloud: !!second, secondCloudBucket: second?.bucket ?? null, secondCloudKey: describeOffsiteKey(second), publicKey: process.env.BACKUP_PUBLIC_KEY?.trim() || null },
     state, headline,
     lastBackup: lastBackup ? view(lastBackup) : null,
     lastGoodAt: goodAt?.toISOString() ?? null,

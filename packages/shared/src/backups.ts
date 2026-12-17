@@ -52,6 +52,8 @@ export type BackupStatus = {
     encrypted: boolean; firstCopy: "Cloudflare R2" | "the server's folder"; secondCloud: boolean; secondCloudBucket: string | null;
     /** What the second cloud's key looks like (lengths and kind, never the key), and whether that looks right. */
     secondCloudKey: { ok: boolean; text: string } | null;
+    /** The backup public key (BACKUP_PUBLIC_KEY): it only locks backups, so it's shown, e.g. for Bigcapital's setup. */
+    publicKey: string | null;
   };
   /** ok: a good backup in the last 26 hours with both copies checked; late: none in 26 hours; problem: the last one, a copy or a test restore failed. */
   state: "ok" | "late" | "problem" | "not set up";

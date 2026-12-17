@@ -22,7 +22,8 @@ file name prefix `backups/`. Then, on the droplet as root (DigitalOcean's drople
 curl -fsSL https://raw.githubusercontent.com/brizine/HR-Business-Management-Software/main/ops/bigcapital-backup/install.sh | bash
 ```
 
-It asks for the key's keyID and applicationKey and for `BACKUP_PUBLIC_KEY` (the same as Crewdesk's), saves them in
+It asks for the key's keyID and applicationKey and for the backup public key (Crewdesk's Settings → Backups shows
+it under **Backup key**, with a Copy button), saves them in
 `/opt/bigcapital-backup/backup.env` (root only), prints the token to add to Crewdesk's DigitalOcean settings as
 `BIGCAPITAL_BACKUP_TOKEN`, adds `/etc/cron.d/bigcapital-backup` and runs the first backup. Running it again updates
 the scripts and keeps the settings. The log is `/var/log/bigcapital-backup.log`; run a backup by hand with

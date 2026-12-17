@@ -50,7 +50,7 @@ if [ ! -f "$DIR/backup.env" ]; then
   say "Three values, pasted one at a time (Enter after each). Nothing you paste is shown on any website."
   KEY_ID="$(ask "1. keyID of the bigcapital-server key (25 characters, starts 00): " '^[0-9a-f]{24,26}$' "a keyID is 25 letters a-f and numbers; not the key's name or applicationKey")"
   APP_KEY="$(ask "2. Its applicationKey (31 characters, starts K; hidden as you paste): " '^K[0-9A-Za-z+/]{27,33}$' "an applicationKey is about 31 characters and starts with K" secret)"
-  PUBLIC_KEY="$(ask "3. BACKUP_PUBLIC_KEY, copied from Crewdesk's settings in DigitalOcean: " '^[A-Za-z0-9+/=]{40,800}$' "the public key is one line of letters, numbers, + and /")"
+  PUBLIC_KEY="$(ask "3. The backup public key (Crewdesk: Settings → Backups → Backup key → Copy): " '^[A-Za-z0-9+/=]{40,800}$' "the public key is one line of letters, numbers, + and /")"
   TOKEN="$(openssl rand -hex 32)"
   umask 077
   cat > "$DIR/backup.env" <<EOF

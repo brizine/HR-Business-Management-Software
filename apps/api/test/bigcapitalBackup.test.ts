@@ -227,6 +227,7 @@ describe("backup.sh on the droplet", () => {
     expect(row.notes.join(" ")).toMatch(/Dumped 2 databases with 3 tables\..*Backblaze B2: copied and fingerprint matched/);
     const s = await backupStatus();
     expect(s.bigcapital).toMatchObject({ expected: true, late: false });
+    expect(s.setUp.publicKey).toBeNull();
     expect(s.bigcapital.lastRun?.ok).toBe(true);
   }, 60_000);
 

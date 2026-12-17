@@ -41,6 +41,7 @@ export default function BackupsPage() {
   const act = useAction();
   const [withTest, setWithTest] = useState(false);
   const [started, setStarted] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const s = status.data;
 
   // While one runs, look again every few seconds.
@@ -112,6 +113,16 @@ export default function BackupsPage() {
                   <tr data-key-check={s.setUp.secondCloudKey.ok ? "ok" : "problem"}>
                     <th>Its key</th>
                     <td colSpan={2} className={s.setUp.secondCloudKey.ok ? "muted" : "warn-text"}>{s.setUp.secondCloudKey.ok ? "" : "⚠ "}{s.setUp.secondCloudKey.text}</td>
+                  </tr>
+                )}
+                {s.setUp.publicKey && (
+                  <tr>
+                    <th>Backup key</th>
+                    <td colSpan={2}>
+                      <code style={{ wordBreak: "break-all" }} data-public-key>{s.setUp.publicKey}</code>{" "}
+                      <button type="button" className="btn" onClick={() => { void navigator.clipboard?.writeText(s.setUp.publicKey!).then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy"}</button>
+                      <div className="muted">The public half of the backup key (BACKUP_PUBLIC_KEY). It can only lock backups, not open them; Bigcapital&apos;s backup uses it too.</div>
+                    </td>
                   </tr>
                 )}
                 <tr><th>Your copies</th><td colSpan={2} className="muted">The office drive and the offsite drive copy from the second cloud; they aren't checked from here.</td></tr>
