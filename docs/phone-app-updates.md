@@ -139,6 +139,10 @@ A store build can be started from the browser instead of a computer: GitHub → 
   to Google Play's closed test as a draft. Nothing reaches the crew until it's released there.
 - **Don't build: send the newest finished build:** for when a build finished but sending it didn't happen. It sends
   the newest finished build of the chosen app to its store, without building again (and without using a build).
+- **Expo build ID** (with "Don't build"): sends that one build instead of the newest. A build that isn't finished
+  is only reported (its status, Expo's error and, for a failed build, the last lines of the step that failed), and
+  with "Send it to the store" unticked a finished one is only checked too. Use that to look at a build that was
+  started with sending ticked: it's already on its way to the store, and App Store Connect refuses the same build twice.
 
 It checks the version matches the native parts, starts the build on Expo's servers (it uses the `EXPO_TOKEN`
 secret, the same one the updates use) and finishes in a minute or two with a link to each build on expo.dev; the

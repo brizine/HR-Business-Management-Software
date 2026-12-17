@@ -31,7 +31,7 @@ on:
         type: boolean
         default: false
       build_id:
-        description: "With \"Don't build\": the Expo build ID to send (blank: the newest finished build). An unfinished build is reported, not sent"
+        description: "With \"Don't build\": the Expo build ID to send (blank: the newest finished build). An unfinished build is reported, not sent; with \"Send it\" unticked it's only checked"
         type: string
         default: ""
 
@@ -103,6 +103,12 @@ jobs:
               if [ "$STATE" != "FINISHED" ]; then
                 [ -n "$ERR" ] && echo "- Expo's error: $ERR" >> "$GITHUB_STEP_SUMMARY"
                 echo "- Build \`$BUILD_ID\` (version $APP_VERSION) is **$STATE**, not finished yet, so it wasn't sent. Run this again once it's finished." >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              if [ -z "$SUBMIT" ]; then
+                # "Send it to the store" unticked: only look at the build (a build started with sending ticked is
+                # already on its way to the store, and sending it twice is refused there).
+                echo "- Build \`$BUILD_ID\`: version $APP_VERSION, build $BUILD_NUMBER, finished. Only checked, not sent (\"Send it to the store\" was unticked)." >> "$GITHUB_STEP_SUMMARY"
                 exit 0
               fi
               PLATFORM=$(echo "$BUILD_PLATFORM" | tr 'A-Z' 'a-z')
