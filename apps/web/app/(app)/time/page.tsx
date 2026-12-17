@@ -168,7 +168,7 @@ function TruckTablets() {
       <h2>Truck Tablets</h2>
       <p className="muted" style={{ marginTop: 0 }}>
         Nothing to set up. On any tablet with the Crewdesk app, whoever runs the truck signs in the usual way and clocks in.
-        Their crew&apos;s stops are on Today (crews are set on the <Link href="/crews">Crews</Link> page). While they&apos;re on the
+        Their truck&apos;s stops are on Today (trucks are set on the <Link href="/crews">Trucks &amp; Crews</Link> page). While they&apos;re on the
         clock, the tablet locks when it&apos;s left alone and opens with their PIN (set in the app under More → Tablet PIN).
         Clocking out signs them out. With a PIN, field work is open; My Info, documents, time-off requests and office
         tools ask for their two-factor code or password first.

@@ -192,7 +192,7 @@ export function SettingsDialog({ board, isAdmin, onClose, onSaved }: { board: Bo
       })}>{busy ? "Saving…" : "Save"}</button>}
     </>}>
       {!isAdmin && <p className="dx-note">Only an admin can change these.</p>}
-      <p className="dx-note" data-defaults-link>The crew&apos;s day (loading up and lunch), where routes start and end, curbside arrival and learning from your crews&apos; drives are in <Link className="dx-link" href="/settings/defaults#scheduling">Settings → Company Defaults → Scheduling</Link>, with the company&apos;s other defaults.</p>
+      <p className="dx-note" data-defaults-link>Each truck&apos;s day (loading up and lunch), where routes start and end, curbside arrival and learning from your crews&apos; drives are in <Link className="dx-link" href="/settings/defaults#scheduling">Settings → Company Defaults → Scheduling</Link>, with the company&apos;s other defaults.</p>
       <fieldset className="dx-set" disabled={!isAdmin}>
         <legend>Drive times</legend>
         <label className="dx-radio"><input type="radio" checked={routing === "estimate"} onChange={() => setRouting("estimate")} /> <span><strong>Estimates</strong>: the straight line stretched to road length, at in-town speeds. Nothing leaves Crewdesk.</span></label>
@@ -226,7 +226,7 @@ export function SettingsDialog({ board, isAdmin, onClose, onSaved }: { board: Bo
       </fieldset>
       <fieldset className="dx-set" disabled={!isAdmin}>
         <legend>Capacity</legend>
-        <p className="dx-muted">Budgeted hours each person can take. A crew's lane uses the crew's own hours a day (set on the <Link className="dx-link" href="/crews">Crews</Link> page). An empty weekly cap means none; 0 means no capacity that week.</p>
+        <p className="dx-muted">Budgeted hours each person can take. A truck's lane uses the truck's own hours a day (set on the <Link className="dx-link" href="/crews">Trucks &amp; Crews</Link> page). An empty weekly cap means none; 0 means no capacity that week.</p>
         <div className="dx-cap-table">
           <div className="dx-cap-head"><span>Employee</span><span>Daily hours</span><span>Weekly cap</span><span>Excluded</span></div>
           {people.map((p) => (

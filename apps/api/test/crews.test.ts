@@ -61,7 +61,7 @@ describe("crews", () => {
     const next = (await call("POST", "/visits", "office", order(plus(today, 7)))).body;
     expect(next.crew).toMatchObject({ id: ID.crew, name: "Spray crew", color: "#16a34a" });
     expect((await call("GET", `/visits?crewId=${ID.crew}&status=active`, "office")).body.items.map((v: any) => v.id).sort()).toEqual([past.id, next.id].sort());
-    expect((await call("POST", "/visits", "office", { ...order(today), crewId: "00000000-0000-4000-8000-000000000000" })).body.error).toMatch(/crew doesn't exist/);
+    expect((await call("POST", "/visits", "office", { ...order(today), crewId: "00000000-0000-4000-8000-000000000000" })).body.error).toMatch(/truck doesn't exist/);
     // The calendar knows the crew.
     const ev = (await call("GET", `/events?from=${today}&to=${plus(today, 8)}`, "office")).body.events.find((e: any) => e.id === next.id);
     expect(ev.crew).toMatchObject({ name: "Spray crew" });

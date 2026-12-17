@@ -81,7 +81,7 @@ export default function TodoSheet({ params }: { params: Promise<{ id: string }> 
                 {t.customer && <tr><th scope="row">Customer</th><td>{can("manager", "customers") ? <Link href={`/customers/${t.customer.id}`}>{t.customer.name}</Link> : t.customer.name}</td></tr>}
                 {t.property && <tr><th scope="row">Property</th><td>{can("manager", "customers") ? <Link href={`/properties/${t.property.id}`}>{t.property.address}</Link> : t.property.address}</td></tr>}
                 {(t.location || !t.property) && <tr><th scope="row">Location</th><td>{t.location ?? ""}</td></tr>}
-                {t.crew && <tr><th scope="row">Crew</th><td><span className="visit-dot" style={{ background: t.crew.color }} aria-hidden="true" />{t.crew.name}</td></tr>}
+                {t.crew && <tr><th scope="row">Truck</th><td><span className="visit-dot" style={{ background: t.crew.color }} aria-hidden="true" />{t.crew.name}</td></tr>}
                 <tr><th scope="row">Employees</th><td>{t.assignees.length ? todoPeople(t) : "Nobody in particular"}</td></tr>
                 <tr><th scope="row">Property notes</th><td>{propertyNotes}</td></tr>
                 <CustomRows target="property" values={t.property?.custom} />

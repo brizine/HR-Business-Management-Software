@@ -15,6 +15,7 @@ import {
   eventHours, eventHref, filterOptions, hiddenCounts, hoursBoth, monthDay, plusDays, relativeDay, startOfMonth, startOfWeek, time12, trim1, useBoard, wholeDollars,
   type Area, type Board, type ColorMode, type DEvent, type DRoute, type Filters, type Lane, type Preview, type Truck,
 } from "./data";
+import { DayChangeDialog, TruckDayInfo } from "@/components/truck-days";
 import { DispatchMap, type MapFlag, type MapHandle, type MapLine, type MapPin } from "./map";
 import { useMapWindow, useShared, type LinkMessage, type WindowRole } from "./map-window";
 import { Check, Dialog, Ico, MenuItem, MiniCal, Pop, Seg, Toasts, anchorOf, useToasts } from "./beta-parts";
@@ -137,6 +138,8 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const lastPick = useRef<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
+  /** A truck's day being changed ("Change for this day"). */
+  const [dayChange, setDayChange] = useState<{ crewId: string; date: string } | null>(null);
   const [waitlist, setWaitlist] = useState(false);
   const [menu, setMenu] = useState<{ what: "mode" | "date" | "filter" | "columns" | "view" | "print" | "color" | "status" | "more" | "card"; at: Anchor } | null>(null);
   const [eventMenu, setEventMenu] = useState<{ key: string; at: { x: number; y: number; w?: number; h?: number }; withView?: boolean } | null>(null);
@@ -467,6 +470,7 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
           {on("media") && e.fileCount > 0 && <div className="dx-card-line"><Ico name="image" size={12} />{e.fileCount}</div>}
           {on("notesInline") && e.dispatchNotes.slice(-1).map((n) => <div key={n.id} className="dx-card-note">{n.body}</div>)}
           {e.status !== "open" && <div className="dx-card-line"><StatusPill e={e} /></div>}
+          {e.kind === "visit" && e.crewId && e.assignedCrewId && e.assignedCrewId !== e.crewId && <div className="dx-card-line"><span className="td-off-mark" title="Not on the property's assigned truck">Assigned truck: {b?.crews.find((c) => c.id === e.assignedCrewId)?.name ?? "another truck"}</span></div>}
         </div>
       </div>
     );
@@ -499,6 +503,10 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
                 <strong title={lane.name}>{lane.name}</strong>
                 {lane.capacity == null && <span className="dx-lane-bh">{trim1(lane.hours)} <small>BH</small></span>}
               </div>
+              {lane.kind === "crew" && lane.crewId && oneDay && b && (() => {
+                const crew = b.crews.find((c) => c.id === lane.crewId);
+                return crew ? <TruckDayInfo truck={crew} date={range.from} days={b.truckDays} people={b.people} trucks={b.crews} compact onChange={() => setDayChange({ crewId: crew.id, date: range.from })} /> : null;
+              })()}
               {lane.capacity != null && (
                 <>
                   <div className={`dx-bar-track${cap.over ? " over" : ""}`}><span style={{ width: `${cap.share * 100}%` }} /></div>
@@ -513,7 +521,7 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
       })}
       {(hidden.crews > 0 || hidden.people > 0 || showHidden.crews || showHidden.people) && (
         <div className="dx-lane-more">
-          {(hidden.crews > 0 || showHidden.crews) && <button type="button" className="dx-btn" onClick={() => setShowHidden({ ...showHidden, crews: !showHidden.crews })}><Ico name={showHidden.crews ? "eyeOff" : "eye"} />{showHidden.crews ? "Hide crews with nothing scheduled" : `Show hidden crews (${hidden.crews})`}</button>}
+          {(hidden.crews > 0 || showHidden.crews) && <button type="button" className="dx-btn" onClick={() => setShowHidden({ ...showHidden, crews: !showHidden.crews })}><Ico name={showHidden.crews ? "eyeOff" : "eye"} />{showHidden.crews ? "Hide trucks with nothing scheduled" : `Show hidden trucks (${hidden.crews})`}</button>}
           {(hidden.people > 0 || showHidden.people) && <button type="button" className="dx-btn" onClick={() => setShowHidden({ ...showHidden, people: !showHidden.people })}><Ico name={showHidden.people ? "eyeOff" : "eye"} />{showHidden.people ? "Hide employees with nothing scheduled" : `Show hidden employees (${hidden.people})`}</button>}
         </div>
       )}
@@ -674,7 +682,7 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
       {/* ── Windows ── */}
       {dialog?.kind === "assign" && b && dialogEvents.length > 0 && <AssignDialog board={b} events={dialogEvents} onClose={() => setDialog(null)} onAssign={async (to) => {
         const r = await dispatchApi.assign(dialog.keys, to);
-        toast(!to.crewId && !to.employeeIds.length ? `${r.assigned} event${r.assigned === 1 ? "" : "s"} unassigned` : `${to.crewId ? "Crew" : to.employeeIds.length === 1 ? "Employee" : "Employees"} assigned to ${r.assigned} event${r.assigned === 1 ? "" : "s"}${r.unrouted ? `. ${r.unrouted} came off ${r.unrouted === 1 ? "its route" : "their routes"}.` : ""}`);
+        toast(!to.crewId && !to.employeeIds.length ? `${r.assigned} event${r.assigned === 1 ? "" : "s"} unassigned` : `${to.crewId ? "Truck" : to.employeeIds.length === 1 ? "Employee" : "Employees"} assigned to ${r.assigned} event${r.assigned === 1 ? "" : "s"}${r.unrouted ? `. ${r.unrouted} came off ${r.unrouted === 1 ? "its route" : "their routes"}.` : ""}`);
         setDialog(null); await reload();
       }} />}
       {dialog?.kind === "assignAll" && b && route.draft && <AssignDialog title={`Assign All (${route.draft.keys.length})`} board={b} events={route.draft.keys.map((k) => byKey.get(k)).filter((e): e is DEvent => !!e)} onClose={() => setDialog(null)} onAssign={async (to) => {
@@ -690,13 +698,14 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
         setDialog(null); clear(); await reload();
       }} />}
       {dialog?.kind === "waitlist" && <WaitlistDialog events={dialogEvents} onClose={() => setDialog(null)} onDone={async (dueBy) => { const r = await dispatchApi.toWaitlist(dialog.keys, dueBy); toast(`${r.moved} event${r.moved === 1 ? "" : "s"} moved to the waitlist`); setDialog(null); clear(); await reload(); }} />}
+      {dayChange && <DayChangeDialog crewId={dayChange.crewId} date={dayChange.date} onClose={() => setDayChange(null)} onSaved={(m) => { setDayChange(null); toast(m); void reload(); }} />}
       {dialog?.kind === "delete" && <ConfirmDialog title={dialogEvents.length === 1 ? "Delete Event" : "Delete Selected Events"} action="Delete" danger onClose={() => setDialog(null)} onDone={async () => { const r = await dispatchApi.remove(dialog.keys); toast(`${r.deleted} event${r.deleted === 1 ? "" : "s"} deleted${r.kept ? `. ${r.kept} on an invoice ${r.kept === 1 ? "was" : "were"} kept.` : ""}`); setDialog(null); clear(); setViewing(null); await reload(); }}>
         <p>Are you sure you want to delete {dialogEvents.length === 1 ? `“${dialogEvents[0].title}”` : `${dialogEvents.length} events`}? This cannot be undone.</p>
         {dialogEvents.some((e) => e.seriesId) && <p className="dx-note">{dialogEvents.filter((e) => e.seriesId).length === 1 ? "One of these is" : "Some of these are"} part of a recurring series. Only {dialogEvents.length === 1 ? "this visit is" : "these visits are"} deleted; the rest of the series stays.</p>}
       </ConfirmDialog>}
       {dialog?.kind === "skip" && <SkipDialog count={dialogEvents.length} onClose={() => setDialog(null)} onDone={async (reason) => { await setStatus(dialogEvents, "skipped", reason); setDialog(null); }} />}
       {dialog?.kind === "unroute" && <ConfirmDialog title="Remove from Route" action={`Unroute ${dialogEvents.length} stop${dialogEvents.length === 1 ? "" : "s"}`} onClose={() => setDialog(null)} onDone={async () => { await dispatchApi.unroute(dialog.keys); toast(`${dialogEvents.length} stop${dialogEvents.length === 1 ? "" : "s"} taken off the route`); setDialog(null); clear(); await reload(); }}>
-        <p>{dialogEvents.length === 1 ? "This stop comes" : `These ${dialogEvents.length} stops come`} off the route and show 00. The stops left on it renumber from 01. Nothing is deleted, and dates, crews and statuses don't change.</p>
+        <p>{dialogEvents.length === 1 ? "This stop comes" : `These ${dialogEvents.length} stops come`} off the route and show 00. The stops left on it renumber from 01. Nothing is deleted, and dates, trucks and statuses don't change.</p>
         <label className="dx-check-line"><Check checked={prefs.skipUnrouteAsk} label="Don't show again" onChange={(v) => setPrefs({ skipUnrouteAsk: v })} /> Don't show again</label>
       </ConfirmDialog>}
       {dialog?.kind === "tag" && (

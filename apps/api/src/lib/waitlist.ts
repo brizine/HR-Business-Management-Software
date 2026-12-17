@@ -288,7 +288,7 @@ export async function workload(companyId: string, from: string, days: number) {
     holidays: Object.fromEntries(hol.map((h) => [h.date, h.holiday.name])),
     crews: [
       ...crewRows.map((c) => ({ id: c.id, name: c.name, color: c.color, dailyHours: c.dailyHours, days: dates.map((d) => cell(c.id, d, c.dailyHours)) })),
-      { id: null, name: "No crew yet", color: "#94a3b8", dailyHours: null, days: dates.map((d) => cell(null, d)) },
+      { id: null, name: "No truck yet", color: "#94a3b8", dailyHours: null, days: dates.map((d) => cell(null, d)) },
     ],
   };
 }

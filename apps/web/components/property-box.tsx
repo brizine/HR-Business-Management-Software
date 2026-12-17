@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
+import { MoveWorkTicks, type AssignCounts } from "@/components/assign-truck";
 import {
   NOTICE_CHANNELS, NOTICE_CHANNEL_LABELS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, followPropertyTotal, formatCustomValue, propertyFieldValues,
   type CustomFieldDef, type CustomValue, type CustomValues, type NotifyBefore, type PreferredPayment,
@@ -104,6 +105,19 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
   const prefs = (patch: { notifyBefore?: NotifyBefore | null; preferredCrewId?: string | null }) => act.run(async () => {
     await api(`/waitlist/property/${p.id}`, { method: "PUT", body: { notifyBefore: p.notifyBefore ?? null, preferredCrewId: p.preferredCrewId ?? null, ...patch } }); onSaved();
   });
+  // A new assigned truck: when the property has work that could go with it (its packages, recurring and waiting-list
+  // work orders), say how much and ask; otherwise it's set at once.
+  const [truckAsk, setTruckAsk] = useState<{ crewId: string; counts: AssignCounts; ticks: { packages: boolean; series: boolean; waiting: boolean } } | null>(null);
+  const setTruck = (crewId: string | null, ticks: { packages: boolean; series: boolean; waiting: boolean }) => act.run(async () => {
+    await api("/trucks/assign-properties", { method: "POST", body: { crewId, propertyIds: [p.id], ...ticks } });
+    setTruckAsk(null); onSaved();
+  });
+  const chooseTruck = (crewId: string | null) => act.run(async () => {
+    if (!crewId) { await api("/trucks/assign-properties", { method: "POST", body: { crewId: null, propertyIds: [p.id] } }); setTruckAsk(null); onSaved(); return; }
+    const counts = await api<AssignCounts>("/trucks/assign-properties/preview", { method: "POST", body: { crewId, propertyIds: [p.id] } });
+    if (counts.packages + counts.series + counts.waiting === 0) { await api("/trucks/assign-properties", { method: "POST", body: { crewId, propertyIds: [p.id] } }); setTruckAsk(null); onSaved(); return; }
+    setTruckAsk({ crewId, counts, ticks: { packages: true, series: true, waiting: true } });
+  });
   const exempt = (on: boolean) => act.run(async () => { await api("/waitlist/card-exempt", { method: "PUT", body: { propertyId: p.id, exempt: on, reason: on ? reason : undefined } }); setExempting(false); setReason(""); onSaved(); });
   const set = (id: string, v: CustomValue | "") => setEditing((cur) => (cur ? followPropertyTotal(fields, cur, { ...cur, [id]: v }) : cur));
 
@@ -167,12 +181,24 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
           <div className="prop-label">Tags</div>
           <div className="prop-value"><TagChips ids={p.tagIds} tags={tags} />{!p.tagIds.length && <span className="muted">—</span>}</div>
         </div>
-        <div className="prop-item" aria-label="Preferred crew">
-          <label className="prop-label" htmlFor="prop-crew">Preferred crew</label>
-          <select id="prop-crew" value={p.preferredCrewId ?? ""} disabled={act.busy} onChange={(e) => prefs({ preferredCrewId: e.target.value || null })}>
+        {/* data-lkey: it was called "Preferred crew"; the key keeps its place in layouts saved under that name. */}
+        <div className="prop-item" aria-label="Assigned truck" data-lkey="Preferred crew">
+          <label className="prop-label" htmlFor="prop-crew">Assigned truck</label>
+          <select id="prop-crew" value={truckAsk?.crewId ?? p.preferredCrewId ?? ""} disabled={act.busy} onChange={(e) => chooseTruck(e.target.value || null)}>
             <option value="">None</option>
             {(crews.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
+          <span className="muted prop-hint">New work orders, packages and recurring work orders here start on it.</span>
+          {truckAsk && (
+            <div className="at-ask" role="group" aria-label="Also move this property's work">
+              <MoveWorkTicks counts={truckAsk.counts} truckName={crews.data?.find((c) => c.id === truckAsk.crewId)?.name ?? "the truck"} ticks={truckAsk.ticks} setTicks={(t) => setTruckAsk({ ...truckAsk, ticks: t })} />
+              <div className="row" style={{ gap: 8 }}>
+                <button type="button" className="btn primary" disabled={act.busy} onClick={() => setTruck(truckAsk.crewId, truckAsk.ticks)}>Save</button>
+                <button type="button" className="btn" disabled={act.busy} onClick={() => setTruck(truckAsk.crewId, { packages: false, series: false, waiting: false })}>Just the property</button>
+                <button type="button" className="linkbtn" onClick={() => setTruckAsk(null)}>Cancel</button>
+              </div>
+            </div>
+          )}
         </div>
         <div className="prop-item" aria-label="Pre Visit Notification">
           <label className="prop-label" htmlFor="prop-notify">Pre Visit Notification</label>

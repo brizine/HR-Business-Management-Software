@@ -6,6 +6,7 @@ import {
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { customers, holidays, visitAssignees, visitFormEntries, visitForms, visitLines, visitSeries, visits, properties } from "../db/schema";
+import { followTruckDay } from "./truckDays";
 import { withTreatedAreas } from "./treatedAreas";
 import type { Tx } from "./crm";
 import { HttpError } from "./errors";
@@ -115,6 +116,8 @@ export async function makeFromTemplate(tx: Tx, o: { companyId: string; seriesId:
   for (let i = 0; i < lineRows.length; i += 1000) await tx.insert(visitLines).values(lineRows.slice(i, i + 1000));
   const people = rows.flatMap((v) => t.assigneeIds.map((employeeId) => ({ visitId: v.id, employeeId })));
   for (let i = 0; i < people.length; i += 1000) await tx.insert(visitAssignees).values(people.slice(i, i + 1000));
+  // With its truck's usual people, each one takes the truck's people for its own day (a helper added, someone off).
+  await followTruckDay(tx, o.companyId, rows.map((v) => ({ visitId: v.id, crewId: v.crewId, from: null, to: v.date })));
   // The forms still offered (a form deleted since is left off).
   const forms = t.formIds.length ? await tx.select().from(visitForms).where(and(eq(visitForms.companyId, o.companyId), inArray(visitForms.id, t.formIds))) : [];
   if (forms.length) await syncVisitForms(tx, o.companyId, rows.map((v) => v.id), forms);
@@ -147,7 +150,7 @@ export async function setSeriesSkips(companyId: string, seriesId: string, skips:
     await ensureSeries(tx, companyId, seriesId);
     const today = await companyToday(companyId);
     const clean: SeriesSkips = { skipDates: [...new Set(skips.skipDates)].sort(), skipHolidays: skips.skipHolidays, skipMove: skips.skipMove };
-    const open = await tx.select({ id: visits.id, date: visits.date }).from(visits).where(and(replaceable(seriesId, companyId), gte(visits.date, today))).orderBy(asc(visits.date));
+    const open = await tx.select({ id: visits.id, date: visits.date, crewId: visits.crewId }).from(visits).where(and(replaceable(seriesId, companyId), gte(visits.date, today))).orderBy(asc(visits.date));
     const all = await tx.select({ id: visits.id, date: visits.date }).from(visits).where(and(eq(visits.seriesId, seriesId), eq(visits.companyId, companyId), ne(visits.status, "cancelled"), sql`${visits.date} is not null`));
     const dates = open.map((v) => v.date!);
     const blocked = await seriesBlocked(tx, companyId, clean, dates);
@@ -155,10 +158,11 @@ export async function setSeriesSkips(companyId: string, seriesId: string, skips:
     // Where each one that's hit goes: the rest of the series' dates are taken already.
     const r = applySeriesSkips(hit.map((v) => v.date!), blocked, clean.skipMove, all.filter((v) => !hit.some((h) => h.id === v.id)).map((v) => v.date!));
     const to = new Map(r.moved.map((m) => [m.from, m.to]));
-    const moved = hit.filter((v) => to.has(v.date!)).map((v) => ({ id: v.id, from: v.date!, to: to.get(v.date!)! }));
+    const moved = hit.filter((v) => to.has(v.date!)).map((v) => ({ id: v.id, crewId: v.crewId, from: v.date!, to: to.get(v.date!)! }));
     const removed = hit.filter((v) => !to.has(v.date!)).map((v) => ({ id: v.id, date: v.date! }));
     if (opts.apply) {
       for (const m of moved) await tx.update(visits).set({ date: m.to, updatedAt: new Date() }).where(eq(visits.id, m.id));
+      await followTruckDay(tx, companyId, moved.map((m) => ({ visitId: m.id, crewId: m.crewId, from: m.from, to: m.to })));
       if (removed.length) await tx.delete(visits).where(inArray(visits.id, removed.map((x) => x.id)));
       await tx.update(visitSeries).set(clean).where(eq(visitSeries.id, seriesId));
     }

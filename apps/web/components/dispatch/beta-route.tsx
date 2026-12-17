@@ -159,7 +159,7 @@ function PointPicker({ which, value, board, events, at, onClose, onPick, onMapPi
   const crews = [...new Set(events.map((e) => e.crewId))];
   const people = [...new Set(events.map((e) => (e.crewId ? "" : e.assigneeIds.join(","))))];
   const one = people.length === 1 && people[0] && !people[0].includes(",") ? board.people.find((p) => p.id === people[0]) : undefined;
-  const crewWhy = crews.length > 1 ? "The stops belong to more than one crew" : !crews[0] ? "No crew assigned to these stops" : `No ${which} address set for ${board.crews.find((c) => c.id === crews[0])?.name ?? "this crew"}`;
+  const crewWhy = crews.length > 1 ? "The stops belong to more than one truck" : !crews[0] ? "No truck assigned to these stops" : `No ${which} address set for ${board.crews.find((c) => c.id === crews[0])?.name ?? "this truck"}`;
   const empWhy = !one ? "Works when every stop is assigned to the same one employee" : !one.hasAddress ? "No address on file for this employee" : null;
   const Row = ({ kind, title, sub, disabled, onClick }: { kind: PointChoice["kind"]; title: string; sub: string; disabled?: boolean; onClick: () => void }) => (
     <button type="button" className={`dx-point${value.kind === kind ? " on" : ""}`} disabled={disabled || busy} onClick={onClick}>
@@ -170,7 +170,7 @@ function PointPicker({ which, value, board, events, at, onClose, onPick, onMapPi
     <Pop at={at} onClose={onClose} width={340} className="pad">
       <div className="dx-pop-title">Route {which} location</div>
       <Row kind="company" title="Business address" sub={place?.address ?? "Add your business address under Settings → Company"} disabled={!place} onClick={() => { onPick({ kind: "company" }); onClose(); }} />
-      <Row kind="crew" title="Crew location" sub={crewWhy} disabled onClick={() => {}} />
+      <Row kind="crew" title="Truck location" sub={crewWhy} disabled onClick={() => {}} />
       <Row kind="employee" title={`Employee location${one ? `: ${one.name}` : ""}`} sub={empWhy ?? "Their home address on file"} disabled={!!empWhy}
         onClick={() => run(async () => { const p = await api<{ label: string; lat: number; lng: number }>(`/dispatch/employee-point/${one!.id}`); onPick({ kind: "employee", ...p }); onClose(); })} />
       <div className={`dx-point col${value.kind === "custom" ? " on" : ""}`}>
@@ -208,7 +208,7 @@ export function RouteList({ r, board, events, etaWindow, onEta, onMapPick, onSto
   const line = useMemo(() => routeTimeline({ day: board.day, startTime: d.startTime, minutes: stops.map((e) => Math.round(eventHours(e) * 60)), legs: fresh ? legs : legs.map(() => null), endLeg: fresh ? p?.endLeg ?? null : null }), [board.day, d.startTime, stops, legs, fresh, p]);
   const startText = d.start.kind === "none" ? "No start location" : p?.start?.label ?? board.start?.address ?? "Business address";
   const endText = d.end.kind === "none" ? "No end location" : p?.end?.label ?? board.end?.address ?? "Business address";
-  const kindName = (k: PointChoice["kind"]) => ({ company: "Business address", crew: "Crew location", employee: "Employee location", custom: "Custom address", none: "" })[k];
+  const kindName = (k: PointChoice["kind"]) => ({ company: "Business address", crew: "Truck location", employee: "Employee location", custom: "Custom address", none: "" })[k];
   const open = menu ? events.get(menu.key) : undefined;
   return (
     <div className="dx-order" aria-busy={r.measuring}>

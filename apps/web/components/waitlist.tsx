@@ -91,10 +91,10 @@ function EstHours({ r }: { r: WaitRow }) {
 
 export const STATUS_LABELS: Record<string, string> = { open: "Open", on_site: "On site", completed: "Done", skipped: "Skipped" };
 /** The dispatch board's own filters, offered there on top of the waiting list's. */
-export const BOARD_FILTER_KINDS: { key: string; label: string }[] = [{ key: "assigned", label: "Truck / crew" }, { key: "status", label: "Status" }];
+export const BOARD_FILTER_KINDS: { key: string; label: string }[] = [{ key: "assigned", label: "Truck" }, { key: "status", label: "Status" }];
 export const FILTER_KINDS: { key: string; label: string }[] = [
   { key: "service", label: "Service" }, { key: "tag", label: "Tag" }, { key: "mc", label: "Map Code" }, { key: "city", label: "City" }, { key: "zip", label: "ZIP" },
-  { key: "priority", label: "Priority" }, { key: "badge", label: "Badge" }, { key: "crew", label: "Preferred crew" }, { key: "near", label: "Within miles of a property" },
+  { key: "priority", label: "Priority" }, { key: "badge", label: "Badge" }, { key: "crew", label: "Assigned truck" }, { key: "near", label: "Within miles of a property" },
   { key: "due", label: "Due by on or before" }, { key: "eligible", label: "Eligible by" },
 ];
 
@@ -113,13 +113,13 @@ export function describeFilter(f: Filter, ctx: { services: Map<string, string>; 
     case "zip": return `ZIP: ${f.value}`;
     case "priority": return `Priority: ${PRIORITY_LABELS[f.value as Priority] ?? f.value}`;
     case "badge": return BADGE_LABELS[f.value as WaitBadge] ?? f.value;
-    case "crew": return f.value === "none" ? "No preferred crew" : `Preferred crew: ${ctx.crews.find((c) => c.id === f.value)?.name ?? "a removed crew"}`;
+    case "crew": return f.value === "none" ? "No assigned truck" : `Assigned truck: ${ctx.crews.find((c) => c.id === f.value)?.name ?? "a removed truck"}`;
     case "near": { const [, , mi, ...label] = f.value.split(","); return `Within ${mi} mi of ${label.join(",")}`; }
     case "due": return `Due by ${shortDay(f.value)} or sooner`;
     case "eligible": return `Eligible by ${shortDay(f.value)}`;
     case "upcoming": return "Including ones not released yet";
     case "status": return `Status: ${STATUS_LABELS[f.value] ?? f.value}`;
-    case "assigned": return f.value === "none" ? "No crew yet" : `Crew: ${ctx.crews.find((c) => c.id === f.value)?.name ?? "a removed crew"}`;
+    case "assigned": return f.value === "none" ? "No truck yet" : `Truck: ${ctx.crews.find((c) => c.id === f.value)?.name ?? "a removed truck"}`;
     default: return `${f.key}: ${f.value}`;
   }
 }
@@ -223,8 +223,8 @@ export function AddFilter({ rows, crews, tags, onAdd, kinds = FILTER_KINDS }: { 
     case "city": input = <select aria-label="City" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Pick a city</option>{opts.city.map((c) => <option key={c} value={c}>{c}</option>)}</select>; break;
     case "priority": input = <select aria-label="Priority" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Pick</option>{PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}</select>; break;
     case "badge": input = <select aria-label="Badge" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Pick a badge</option>{(Object.keys(BADGE_LABELS) as WaitBadge[]).map((b) => <option key={b} value={b}>{BADGE_LABELS[b]}</option>)}</select>; break;
-    case "crew": input = <select aria-label="Crew" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Pick</option><option value="none">No preferred crew</option>{crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>; break;
-    case "assigned": input = <select aria-label="Truck or crew" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Pick</option><option value="none">No crew yet</option>{crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>; break;
+    case "crew": input = <select aria-label="Assigned truck" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Pick</option><option value="none">No assigned truck</option>{crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>; break;
+    case "assigned": input = <select aria-label="Truck" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Pick</option><option value="none">No truck yet</option>{crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>; break;
     case "status": input = <select aria-label="Status" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Pick</option>{Object.entries(STATUS_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>; break;
     case "near": input = (
       <div className="row cl-between">
@@ -314,7 +314,7 @@ export const WL_COLUMNS: WCol[] = [
   { key: "window", label: "Appointment window", group: "Window", sort: (r) => r.windowStart ?? "", text: (r) => windowText(r.windowStart, r.windowEnd) },
   { key: "city", label: "City", group: "Property", sort: (r) => r.property.city ?? "", text: (r) => r.property.city ?? "" },
   { key: "zip", label: "ZIP", group: "Property", sort: (r) => r.property.zip ?? "", text: (r) => r.property.zip ?? "" },
-  { key: "crew", label: "Preferred crew", group: "Property", sort: (r) => r.preferredCrewId ?? "", text: (r, c) => crewName(r.preferredCrewId, c) },
+  { key: "crew", label: "Assigned truck", group: "Property", sort: (r) => r.preferredCrewId ?? "", text: (r, c) => crewName(r.preferredCrewId, c) },
   { key: "notify", label: "Pre visit notification", group: "Customer", text: (r) => { const b = r.badges.find((x) => x === "text_ahead" || x === "email_ahead" || x === "call_ahead"); return b ? BADGE_LABELS[b] : ""; } },
   { key: "pets", label: "Pets", group: "Property", text: (r) => r.property.pets ?? "" },
   { key: "back", label: "Back on the list because", group: "Window", text: (r) => r.backReason ?? "" },
@@ -777,7 +777,7 @@ export function WorkloadStrip({ today, selectedMinutes, onPick, reloadKey, day, 
     <div className="card wl-work">
       <div className="wl-map-bar">
         <strong>Workload</strong>
-        <span className="muted">Hours booked (on site + drive) against each crew&apos;s day{selectedMinutes ? ` · click a day to schedule the selected (${hoursText(selectedMinutes)} h)` : hint ? ` · ${hint}` : ""}</span>
+        <span className="muted">Hours booked (on site + drive) against each truck&apos;s day{selectedMinutes ? ` · click a day to schedule the selected (${hoursText(selectedMinutes)} h)` : hint ? ` · ${hint}` : ""}</span>
         <span className="row" style={{ gap: 4, marginLeft: "auto" }}>
           <button type="button" className="btn sm" aria-label="Previous week" disabled={!past && from <= today} onClick={() => setFrom(!past && plusDays(from, -7) < today ? today : plusDays(from, -7))}>‹</button>
           <button type="button" className="btn sm" onClick={() => setFrom(today)} disabled={from === today}>This week</button>
@@ -824,7 +824,7 @@ export function WorkloadStrip({ today, selectedMinutes, onPick, reloadKey, day, 
               ))}
             </tbody>
           </table>
-          {d.crews.length === 1 && <p className="muted" style={{ margin: "6px 0 0" }}>No crews yet. <Link href="/crews">Add crews</Link> (with their hours per day) to see each one&apos;s day here.</p>}
+          {d.crews.length === 1 && <p className="muted" style={{ margin: "6px 0 0" }}>No trucks yet. <Link href="/crews">Add trucks</Link> (with their hours per day) to see each one&apos;s day here.</p>}
         </div>
       )}
     </div>
@@ -958,8 +958,8 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
               <label>Date *<input type="date" required min={today} value={date} onChange={(e) => setDate(e.target.value)} /></label>
               <label>Truck / crew
                 <select value={crewId} onChange={(e) => setCrewId(e.target.value)}>
-                  {scheduled.length > 0 && <option value={KEEP}>Keep each one&apos;s crew</option>}
-                  <option value="">No crew yet</option>
+                  {scheduled.length > 0 && <option value={KEEP}>Keep each one&apos;s truck</option>}
+                  <option value="">No truck yet</option>
                   {crews.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id === common ? " (preferred)" : ""}</option>)}
                 </select>
               </label>
@@ -975,13 +975,13 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
               <p className={`wl-adds${over ? " bad-text" : " muted"}`} style={{ margin: 0 }}>
                 {fit ? (
                   <>
-                    {fit.addsMinutes || fit.addsDriveSeconds ? <>Adds {hoursText(fit.addsMinutes)} h on site{routeOrder !== "keep" ? ` + ${Math.round(fit.addsDriveSeconds / 60)} min drive` : ""}. </> : <>Already on this crew&apos;s day. </>}
+                    {fit.addsMinutes || fit.addsDriveSeconds ? <>Adds {hoursText(fit.addsMinutes)} h on site{routeOrder !== "keep" ? ` + ${Math.round(fit.addsDriveSeconds / 60)} min drive` : ""}. </> : <>Already on this truck&apos;s day. </>}
                     <strong>{fit.crew} {dayLabel(date, { weekday: "short", month: "short", day: "numeric" })}: {afterHours} of {fit.capacityHours} h</strong>{over ? " — over their day." : "."}
                     {routeOrder === "keep" ? " They'll have no place in the route until you order them." : fit.measured === "estimate" ? " Drive times are estimates." : ""}
                   </>
                 ) : <>Working out how it fits {crewName(aCrew, crews)}&apos;s day…</>}
               </p>
-            ) : <p className="muted wl-adds" style={{ margin: 0 }}>{crewId === KEEP ? `Each stays with its crew${moving.length ? `; ${hoursText(totalsOf(moving).minutes)} h moves to ${dayLabel(date)}` : ""}.` : `${hoursText(t.minutes)} h on site. Pick a crew to see how it fits their day.`}</p>}
+            ) : <p className="muted wl-adds" style={{ margin: 0 }}>{crewId === KEEP ? `Each stays with its truck${moving.length ? `; ${hoursText(totalsOf(moving).minutes)} h moves to ${dayLabel(date)}` : ""}.` : `${hoursText(t.minutes)} h on site. Pick a truck to see how it fits their day.`}</p>}
             {fit && fit.late.length > 0 && <div className="alert warn">Reached after their time window: {fit.late.slice(0, 6).map((l) => `${l.name} (about ${clock12(l.at)}, wanted by ${time12(l.windowEnd)})`).join("; ")}{fit.late.length > 6 ? "…" : ""}.</div>}
             {holiday && <div className="alert warn">{dayLabel(date)} is a holiday ({holiday}).</div>}
             {awayThen && <div className="alert warn" data-time-off-note>{awayThen.words} on {dayLabel(date)} (approved time off){awayThen.left != null ? `: ${lane!.name} has ${awayThen.left} h that day` : ""}.</div>}
@@ -1002,7 +1002,7 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
               <span className="muted"> ({followed.length} of these {followed.length === 1 ? "is" : "are"} part of a package or a recurring series)</span>
             </label>
           )}
-          {to === "board" && aCrew && <label className="check"><input type="checkbox" checked={makePreferred} onChange={(e) => setMakePreferred(e.target.checked)} /> Make {crewName(aCrew, crews)} the preferred crew for {rows.length === 1 ? "this property" : "these properties"}</label>}
+          {to === "board" && aCrew && <label className="check"><input type="checkbox" checked={makePreferred} onChange={(e) => setMakePreferred(e.target.checked)} /> Make {crewName(aCrew, crews)} the assigned truck for {rows.length === 1 ? "this property" : "these properties"}</label>}
           <label className="check"><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> Notify customers by their preference{toText || toEmail || toCall || toContacts ? ` (${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")})` : to === "board" && !moving.length ? " (nobody's day changes)" : " (none asked for notice)"}</label>
         </div>
         <ErrorBox error={act.error} />
@@ -1230,9 +1230,9 @@ export function SelectionBreakdown({ rows, crews }: { rows: WaitRow[]; crews: Cr
     </div>
   );
   return (
-    <Popover open={open} setOpen={setOpen} buttonClass="linkbtn" label="By crew and service" className="cl-pop-wide">
+    <Popover open={open} setOpen={setOpen} buttonClass="linkbtn" label="By truck and service" className="cl-pop-wide">
       <div className="stack" style={{ gap: 10 }}>
-        {table("By preferred crew", by((r) => crewName(r.preferredCrewId, crews) || "No preferred crew"))}
+        {table("By assigned truck", by((r) => crewName(r.preferredCrewId, crews) || "No assigned truck"))}
         {table("By service", by((r) => r.service.name))}
       </div>
     </Popover>

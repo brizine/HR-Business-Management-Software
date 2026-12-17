@@ -226,6 +226,28 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
   const properties: any[] = currentProperties(detail.data?.properties);
   const property = properties.find((p) => p.id === propertyId);
   useEffect(() => { if (detail.data && !propertyId && properties.length === 1) setPropertyId(properties[0].id); }, [detail.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A truck's people: for a work order on a day, that day's (a helper added, someone off); else its usual people.
+  // `autoPeople`: the people last filled in for the truck, so a new day refills them unless someone changed them by hand.
+  const [autoPeople, setAutoPeople] = useState<string[] | null>(null);
+  const truckDay = scheduling === "single" && date ? date : "";
+  const fillPeople = async (id: string, day: string) => {
+    if (!id) return;
+    try {
+      const r = await api<{ people: string[] }>(`/trucks/people?crewId=${id}${day ? `&date=${day}` : ""}`);
+      setCrew(r.people); setAutoPeople(r.people);
+    } catch { const c = crews.data?.find((x) => x.id === id); if (c) { setCrew(c.memberIds); setAutoPeople(c.memberIds); } }
+  };
+  const pickTruck = (id: string) => { setCrewId(id); void fillPeople(id, truckDay); };
+  // A new work order starts on its property's assigned truck.
+  useEffect(() => {
+    if (visit || crewId || !property?.preferredCrewId || !crews.data?.some((c) => c.id === property.preferredCrewId && c.active)) return;
+    pickTruck(property.preferredCrewId);
+  }, [property?.id, crews.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Another day: the truck's people for it, while they're still the ones filled in.
+  useEffect(() => {
+    if (!crewId || !autoPeople || crew.join() !== autoPeople.join()) return;
+    void fillPeople(crewId, truckDay);
+  }, [truckDay]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setLine = (i: number, patch: Partial<LineDraft>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   // The property sizes a line can be priced from (the company's number fields on properties).
@@ -465,20 +487,17 @@ export function VisitForm({ visit, preset, type, onSaved, onCancel }: {
       <h3 className="todo-section">Visit Forms</h3>
       <VisitFormsPicker value={formIds} onChange={setFormIds} attached={visit?.forms} serviceIds={lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x)} />
 
-      <h3 className="todo-section">Crew</h3>
-      <label style={{ maxWidth: 320 }}>Crew
-        <select value={crewId} onChange={(e) => {
-          setCrewId(e.target.value);
-          const c = crews.data?.find((x) => x.id === e.target.value);
-          if (c) setCrew(c.memberIds);
-        }}>
-          <option value="">No crew</option>
+      <h3 className="todo-section">Truck</h3>
+      <label style={{ maxWidth: 320 }}>Truck
+        <select value={crewId} onChange={(e) => pickTruck(e.target.value)}>
+          <option value="">No truck</option>
           {(crews.data ?? []).filter((c) => c.active || c.id === crewId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
-        {!crews.data?.length && <span className="muted" style={{ fontSize: 12 }}>Set up crews on Team → Crews.</span>}
+        {!crews.data?.length && <span className="muted" style={{ fontSize: 12 }}>Set up trucks on Team → Trucks &amp; Crews.</span>}
+        {!visit && crewId && crewId === property?.preferredCrewId && <span className="muted" style={{ fontSize: 12 }} data-assigned-truck>Filled in from the property&apos;s assigned truck. Change it for this work order only.</span>}
       </label>
-      <span className="todo-label">People on it{crewId ? " (the crew's members; add or take off anyone)" : ""}</span>
-      <div className="todo-people" role="group" aria-label="Crew">
+      <span className="todo-label">People on it{crewId ? ` (the truck's people${scheduling === "single" && date ? " that day" : ""}; add or take off anyone)` : ""}</span>
+      <div className="todo-people" role="group" aria-label="People on it">
         {team.map((e) => (
           <label key={e.id} className="check"><input type="checkbox" checked={crew.includes(e.id)} onChange={() => setCrew((c) => (c.includes(e.id) ? c.filter((x) => x !== e.id) : [...c, e.id]))} /> {e.firstName} {e.lastName}{e.title ? <span className="muted"> · {e.title}</span> : null}</label>
         ))}

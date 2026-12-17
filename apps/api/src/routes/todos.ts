@@ -113,9 +113,9 @@ async function checkInput(req: FastifyRequest, body: TodoUpdate, before?: Before
   const manager = isManager(req, AREA);
   let ids = [...new Set(body.assigneeIds)];
   if (body.crewId && body.crewId !== before?.crewId) {
-    if (!manager) throw new HttpError(403, "Giving a to-do to a crew needs To-dos manager access");
+    if (!manager) throw new HttpError(403, "Giving a to-do to a truck needs To-dos manager access");
     const [crew] = await db.select({ id: crews.id, leadId: crews.leadId }).from(crews).where(and(eq(crews.id, body.crewId), eq(crews.companyId, companyId)));
-    if (!crew) throw new HttpError(400, "That crew isn't set up");
+    if (!crew) throw new HttpError(400, "That truck isn't set up");
     // A crew and nobody ticked: the crew's people.
     if (!ids.length) {
       const members = (await db.select({ id: crewMembers.employeeId }).from(crewMembers).innerJoin(employees, eq(employees.id, crewMembers.employeeId))

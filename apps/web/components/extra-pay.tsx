@@ -112,7 +112,7 @@ export function ExtraPayBox({ employeeId, from, to, title = "Extra Pay", onChang
         <h2 style={{ margin: 0 }}>{title}</h2>
         {admin && <button className="btn primary sm" onClick={() => { setAdding(!adding); setWarning(null); }}>{adding ? "Cancel" : "Add extra pay"}</button>}
       </div>
-      {!employeeId && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Bonuses, commissions, reimbursements and other pay for this pay period. Add it for one person or a whole crew at once.</p>}
+      {!employeeId && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Bonuses, commissions, reimbursements and other pay for this pay period. Add it for one person or everyone on a truck at once.</p>}
       {adding && <ExtraPayForm employeeId={employeeId} defaultDate={defaultDate} onCancel={() => setAdding(false)} onAdded={(w) => { setAdding(false); changed(w); }} />}
       {warning && <p role="status" style={{ margin: 0 }}>⚠ {warning}</p>}
       <ErrorBox error={remove.error || list.error} />

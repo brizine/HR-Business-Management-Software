@@ -83,15 +83,15 @@ function WorkOrders() {
         {manager && (
           <label>Person
             <select value={who} onChange={(e) => setWho(e.target.value)}>
-              <option value="all">Everyone</option><option value="mine">Me</option><option value="none">No crew yet</option>
+              <option value="all">Everyone</option><option value="mine">Me</option><option value="none">No truck yet</option>
               {(staff.data ?? []).filter((e) => !isInactive(e.status) && e.id !== me?.user.id).map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
             </select>
           </label>
         )}
         {!!crews.data?.length && (
-          <label>Crew
+          <label>Truck
             <select value={crewF} onChange={(e) => setCrewF(e.target.value)}>
-              <option value="">Any crew</option><option value="none">No crew</option>
+              <option value="">Any truck</option><option value="none">No truck</option>
               {crews.data.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </label>
@@ -124,7 +124,7 @@ function WorkOrders() {
         {items.length ? (
           <div className="tablewrap">
             <table className="visit-table">
-              <thead><tr>{view === "invoice" && <th style={{ width: 30 }} />}<th>#</th><th>When</th><th>Customer · property</th><th>Work order</th><th>Crew</th>{manager && <th style={{ textAlign: "right" }}>Total</th>}<th>Status</th></tr></thead>
+              <thead><tr>{view === "invoice" && <th style={{ width: 30 }} />}<th>#</th><th>When</th><th>Customer · property</th><th>Work order</th><th>Truck</th>{manager && <th style={{ textAlign: "right" }}>Total</th>}<th>Status</th></tr></thead>
               <tbody>{items.map((v) => (
                 <tr key={v.id} className={overdue(v) ? "overdue-row" : undefined}>
                   {view === "invoice" && <td><input type="checkbox" aria-label={`Pick ${visitNumber(v.number)}`} checked={picked.includes(v.id)} onChange={() => setPicked((p) => (p.includes(v.id) ? p.filter((x) => x !== v.id) : [...p, v.id]))} /></td>}
@@ -132,7 +132,7 @@ function WorkOrders() {
                   <td>{visitWhen(v)}{overdue(v) && <div><span className="badge bad">overdue</span></div>}</td>
                   <td>{v.customer.name}<div className="muted" style={{ fontSize: 13 }}>{v.property?.address ?? v.location ?? ""}</div></td>
                   <td><Link href={`/visits/${v.id}`}>{v.title}</Link>{view !== "callbacks" && <> <CallbackBadge kind={v.kind} /></>}{v.seriesId && <span className="todo-repeat" title={v.repeatLabel ?? "Repeats"}> ↻</span>}{v.fileCount > 0 && <span className="muted" title={`${v.fileCount} photos and documents`}> · 📎 {v.fileCount}</span>}<div><VisitTags v={v} /></div></td>
-                  <td>{v.crew && <span className="visit-dot" style={{ background: v.crew.color }} />}{crewNames(v) || <span className="muted">No crew</span>}</td>
+                  <td>{v.crew && <span className="visit-dot" style={{ background: v.crew.color }} />}{crewNames(v) || <span className="muted">No truck</span>}</td>
                   {manager && <td style={{ textAlign: "right" }}>{v.billing === "invoice" ? formatMoney(v.totalCents) : v.billing === "level" ? <><span className="badge lb" title={`Billed by level billing agreement ${v.levelAgreement?.label ?? ""}`}>{v.levelAgreement?.label ?? "LB"}</span>{v.billableCents ? <div>{formatMoney(v.billableCents)}</div> : null}</> : <span className="muted">No charge</span>}</td>}
                   <td><VisitStatus v={v} />{v.invoiced && <div><Link className="muted" style={{ fontSize: 12 }} href={`/invoices/${v.invoice!.id}`}>{v.invoice!.number ? `Invoice ${v.invoice!.number}` : "Draft invoice"}</Link></div>}</td>
                 </tr>

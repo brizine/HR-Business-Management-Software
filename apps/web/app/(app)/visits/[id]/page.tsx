@@ -133,7 +133,7 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
               <CustomFacts target="property" values={v.property?.custom} />
               {v.location && <><dt>Location</dt><dd>{v.location}</dd></>}
               <dt>When</dt><dd>{visitWhen(v)}</dd>
-              <dt>Crew</dt><dd>{v.crew && <span className="visit-dot" style={{ background: v.crew.color }} />}{crewNames(v) || "No crew yet"}</dd>
+              <dt>Truck</dt><dd>{v.crew && <span className="visit-dot" style={{ background: v.crew.color }} />}{crewNames(v) || "No truck yet"}</dd>
               {v.budgetedHours != null && <><dt>Budgeted</dt><dd>{v.budgetedHours} hour{v.budgetedHours === 1 ? "" : "s"}</dd></>}
               {v.releaseOn && <><dt>Eligible from</dt><dd>{fmtDate(v.releaseOn)}</dd></>}
               {v.dueBy && <><dt>Due by</dt><dd>{fmtDate(v.dueBy)}</dd></>}

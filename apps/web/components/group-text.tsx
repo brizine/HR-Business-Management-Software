@@ -246,7 +246,7 @@ function EmployeePick({ has, toggle, addAll }: { has: (id: string | null) => boo
     <>
       <div className="gt-tools">
         <input type="search" placeholder="Search employees..." aria-label="Search employees" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select aria-label="Crew" value={crewId} onChange={(e) => setCrewId(e.target.value)}>
+        <select aria-label="Truck" value={crewId} onChange={(e) => setCrewId(e.target.value)}>
           <option value="">Everyone</option>
           {crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>

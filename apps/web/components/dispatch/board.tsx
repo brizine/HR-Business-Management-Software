@@ -17,6 +17,7 @@ import {
   toldParts,
 } from "@/components/waitlist";
 import { crewStartOn, dispatchApi, driveNote, type DRoute, type DayStart, type Planned, type Preview, type TrafficInfo } from "./data";
+import { DayChangeDialog, TruckDayInfo, type TruckDay } from "@/components/truck-days";
 import { Ico } from "./beta-parts";
 import { RouteStops } from "./route-stops";
 import { LearnBox } from "./learn";
@@ -39,6 +40,8 @@ type BoardData = {
   crews: BCrew[]; people: { id: string; firstName: string; name: string; color: string }[]; routing: DispatchRouting; /** Traffic timing: the service, and whether this month's limit is used up. */ traffic?: TrafficInfo; /** Drive times corrected from the crews' own drives. */ learning?: LearningInfo; /** New routes start out planned for curbside arrival. */ curbside: boolean; start: { address: string; lat: number; lng: number } | null;
   /** Crew days with a start time of their own, and the day's load-up and lunch. */
   starts: DayStart[]; day: DayPlan;
+  /** Each truck's day that isn't its usual (another vehicle, a helper, someone off) or has a warning. */
+  truckDays?: TruckDay[];
 };
 type Eta = { at: number; off: "late" | "early" | null; leg: Leg | null };
 type Ctx = { crews: BCrew[]; people: Map<string, { firstName: string; name: string }>; eta: Map<string, Eta>; onNotes: () => void };
@@ -103,7 +106,7 @@ const paceText = (off: number) => `${spanText(off)} ${off > 0 ? "behind" : "ahea
 /** When a crew's day starts. Click the time to give this day its own. */
 function StartTime({ value, usual, disabled, onSave }: { value: string; usual: string; disabled?: boolean; onSave: (time: string | null) => void }) {
   const [editing, setEditing] = useState(false);
-  if (!editing) return <button type="button" className="linkbtn db-start" disabled={disabled} aria-label={`Starts ${clock12(minutesOf(value))}. Click to change this day's start time`} title={value === usual ? "This crew's usual start. Click to change it for this day." : `Changed for this day (usually ${clock12(minutesOf(usual))}). Click to change it.`} onClick={() => setEditing(true)}>starts {clock12(minutesOf(value))}</button>;
+  if (!editing) return <button type="button" className="linkbtn db-start" disabled={disabled} aria-label={`Starts ${clock12(minutesOf(value))}. Click to change this day's start time`} title={value === usual ? "This truck's usual start. Click to change it for this day." : `Changed for this day (usually ${clock12(minutesOf(usual))}). Click to change it.`} onClick={() => setEditing(true)}>starts {clock12(minutesOf(value))}</button>;
   return (
     <span className="db-start-edit">
       <TimeField autoFocus defaultValue={value} aria-label="Start time for this day" required
@@ -120,7 +123,7 @@ function DayPlanBox({ day, isAdmin, learning, routing, onSaved }: { day: DayPlan
   return (
     <Popover open={open} setOpen={setOpen} label="Day plan" align="right" className="cl-pop-wide" title="Loading up and lunch, and learning from the crews' own drives, for arrival times">
       <div className="stack" style={{ gap: 8 }}>
-        <p className="muted" style={{ margin: 0 }}>Time in the day that isn&apos;t a stop or a drive. It moves the arrival times and when each crew is back; it doesn&apos;t count against budgeted hours. Each crew&apos;s usual start time is on the <Link href="/crews">Crews</Link> page. To change one day, click &ldquo;starts&rdquo; beside the crew.</p>
+        <p className="muted" style={{ margin: 0 }}>Time in the day that isn&apos;t a stop or a drive. It moves the arrival times and when each truck is back; it doesn&apos;t count against budgeted hours. Each truck&apos;s usual start time is on the <Link href="/crews">Trucks &amp; Crews</Link> page. To change one day, click &ldquo;starts&rdquo; beside the truck.</p>
         <p style={{ margin: 0 }} data-day-plan>{describeDefault("crewDay", day)}.</p>
         <p className="muted" style={{ margin: 0 }}>{isAdmin ? "Change it" : "It's set"} in <Link href="/settings/defaults#crewDay">Settings → Company Defaults → Scheduling</Link>.</p>
       </div>
@@ -137,8 +140,13 @@ function DayPlanBox({ day, isAdmin, learning, routing, onSaved }: { day: DayPlan
 const crewOf = (r: BoardRow, c: Ctx) => (r.crewId ? c.crews.find((x) => x.id === r.crewId) ?? null : null);
 const techsOf = (r: BoardRow, c: Ctx) => r.assigneeIds.map((id) => c.people.get(id)?.firstName).filter(Boolean).join(", ");
 const BOARD_ONLY: BCol[] = [
-  { key: "assigned", label: "Truck / crew", group: "Dispatch", sort: (r, c) => crewOf(r, c)?.name.toLowerCase() ?? "", text: (r, c) => crewOf(r, c)?.name ?? (r.assigneeIds.length ? techsOf(r, c) : ""),
-    cell: (r, c) => { const crew = crewOf(r, c); return crew ? <><span className="wl-dot" style={{ background: crew.color }} />{crew.name}</> : r.assigneeIds.length ? <>{techsOf(r, c)}</> : <span className="muted">No crew yet</span>; } },
+  { key: "assigned", label: "Truck", group: "Dispatch", sort: (r, c) => crewOf(r, c)?.name.toLowerCase() ?? "", text: (r, c) => crewOf(r, c)?.name ?? (r.assigneeIds.length ? techsOf(r, c) : ""),
+    cell: (r, c) => {
+      const crew = crewOf(r, c);
+      // Not on the property's assigned truck: said under the truck it's on.
+      const assigned = r.preferredCrewId && crew && r.preferredCrewId !== crew.id ? c.crews.find((x) => x.id === r.preferredCrewId) : null;
+      return crew ? <><span className="wl-dot" style={{ background: crew.color }} />{crew.name}{assigned && <><br /><span className="td-off-mark" title="Not on the property's assigned truck">Assigned truck: {assigned.name}</span></>}</> : r.assigneeIds.length ? <>{techsOf(r, c)}</> : <span className="muted">No truck yet</span>;
+    } },
   { key: "techs", label: "Technicians", group: "Dispatch", text: (r, c) => techsOf(r, c) },
   { key: "eta", label: "Arrives about", group: "Dispatch", sort: (r, c) => c.eta.get(r.id)?.at ?? null, text: (r, c) => { const e = c.eta.get(r.id); return r.arrived != null ? `Arrived ${clock12(r.arrived)}${r.planned ? ` (planned ${clock12(r.planned.arrive)})` : ""}` : e ? clock12(e.at) : ""; },
     cell: (r, c) => { const e = c.eta.get(r.id); if (r.arrived != null) return <Arrived r={r} />; if (!e || r.status === "completed" || r.status === "skipped") return <span className="muted">—</span>; return <span className={e.off === "late" ? "bad-text" : undefined} title={e.off === "late" ? "After its appointment window" : e.off === "early" ? "Before its appointment window opens" : "From the route's start time, the drives and the time at each stop"}>{clock12(e.at)}{e.off === "late" ? " · late" : e.off === "early" ? " · early" : ""}</span>; } },
@@ -158,7 +166,7 @@ const BY_ROUTE = { key: "route", dir: "asc" as const };
 const BUILT_IN: WaitView[] = [
   { name: "Dispatch Board", filters: [], columns: DEFAULT_COLUMNS, sort: BY_ROUTE },
   { name: "Not done yet", filters: [{ key: "status", value: "open" }, { key: "status", value: "on_site" }], columns: DEFAULT_COLUMNS, sort: BY_ROUTE },
-  { name: "No crew yet", filters: [{ key: "assigned", value: "none" }], columns: ["property", "service", "mc", "window", "est", "sqft", "price", "badges"], sort: BY_ROUTE },
+  { name: "No truck yet", filters: [{ key: "assigned", value: "none" }], columns: ["property", "service", "mc", "window", "est", "sqft", "price", "badges"], sort: BY_ROUTE },
   { name: "Done or skipped", filters: [{ key: "status", value: "completed" }, { key: "status", value: "skipped" }], columns: ["property", "service", "assigned", "status", "est", "sqft", "price"], sort: BY_ROUTE },
 ];
 
@@ -192,6 +200,8 @@ export function DispatchBoard() {
   const [edit, setEdit] = useState<{ date?: string; crewId?: string | null; to?: "board" | "waitlist" } | null>(null);
   const [rain, setRain] = useState<{ who: string } | null>(null);
   const [routing, setRouting] = useState<{ date: string; crewId?: string | null } | null>(null);
+  /** A truck's day being changed ("Change for this day"). */
+  const [dayChange, setDayChange] = useState<{ crewId: string; date: string } | null>(null);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
   const [workKey, setWorkKey] = useState(0);
   const [saveOpen, setSaveOpen] = useState(false);
@@ -266,7 +276,7 @@ export function DispatchBoard() {
   const shown = useMemo(() => {
     const rows = applyFilters(all, view.filters) as BoardRow[];
     const col = view.sort && view.sort.key !== "route" ? colByKey.get(view.sort.key) : undefined;
-    // By route: each day, "No crew yet" first, then each crew's stops in the order they're driven.
+    // By route: each day, "No truck yet" first, then each crew's stops in the order they're driven.
     if (!col?.sort) return [...rows].sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || (crewIndex.get(a.crewId ?? "") ?? 0) - (crewIndex.get(b.crewId ?? "") ?? 0) || (a.route && b.route ? a.route.order - b.route.order : a.route ? -1 : b.route ? 1 : a.number - b.number));
     const dir = view.sort!.dir === "desc" ? -1 : 1;
     return [...rows].sort((a, b) => {
@@ -294,7 +304,7 @@ export function DispatchBoard() {
   const pickedTotals = totalsOf(picked);
   const services = useMemo(() => new Map([...all, ...(waiting.data?.rows ?? [])].map((r) => [r.service.id ?? `name:${r.service.name}`, r.service.name])), [all, waiting.data]);
 
-  /* ── Lanes: each day's "No crew yet", then each truck or crew, in route order ── */
+  /* ── Lanes: each day's "No truck yet", then each truck or crew, in route order ── */
   const days = useMemo(() => (d ? Array.from({ length: Math.round((Date.parse(d.to) - Date.parse(d.from)) / 86_400_000) + 1 }, (_, i) => plusDays(d.from, i)) : []), [d]);
   const lanes: Lane[] = useMemo(() => {
     if (!d) return [];
@@ -304,7 +314,7 @@ export function DispatchBoard() {
         const mine = (r: BoardRow) => r.date === date && (r.crewId ?? null) === (crew?.id ?? null);
         const rows = inRouteOrder(shown.filter(mine));
         const everything = inRouteOrder(all.filter(mine));
-        // A day shows every crew (and "No crew yet"), even with nothing on it, so there's somewhere to drag to.
+        // A day shows every crew (and "No truck yet"), even with nothing on it, so there's somewhere to drag to.
         // A week, or a filtered list, shows only the ones with something in them.
         if (!rows.length && (span === "week" || view.filters.length > 0)) continue;
         out.push({ key: laneKey(date, crew?.id ?? null), date, crew, rows, all: everything, route: crew ? d.routes.find((r) => r.date === date && r.crewId === crew.id) : undefined });
@@ -366,7 +376,7 @@ export function DispatchBoard() {
     setBusy(lane.key);
     try {
       await dispatchApi.lane(lane.date, lane.crew?.id ?? null, lane.crew ? orderWith(lane, id, at?.lane === lane.key ? at.before : null) : [`v:${id}`]);
-      if (!same) say(`${row.property.street} → ${lane.crew?.name ?? "No crew yet"}${row.date !== lane.date ? `, ${dayLabel(lane.date)}` : ""}`);
+      if (!same) say(`${row.property.street} → ${lane.crew?.name ?? "No truck yet"}${row.date !== lane.date ? `, ${dayLabel(lane.date)}` : ""}`);
     } catch (e) { say((e as Error).message, true); }
     await refresh();
     setBusy(null);
@@ -374,7 +384,7 @@ export function DispatchBoard() {
   /** Orders a crew's day to keep the drive shortest, from the shop and back, around its locked stops. */
   const optimize = async (ls: Lane[]) => {
     const targets = ls.filter((l) => l.crew && l.all.filter((r) => r.status === "open").length > 1);
-    if (!targets.length) { say("No crew has two or more open stops to order."); return; }
+    if (!targets.length) { say("No truck has two or more open stops to order."); return; }
     setBusy(targets.length === 1 ? targets[0].key : "all");
     try {
       for (const l of targets) await api("/dispatch/edit", { method: "POST", body: { visitIds: l.all.filter((r) => r.status === "open").map((r) => r.id), to: "board", date: l.date, routeOrder: "optimize" } });
@@ -391,7 +401,7 @@ export function DispatchBoard() {
     const order = [...selected];
     const mine = (l: Lane) => order.filter((id) => l.all.some((r) => r.id === id));
     const targets = lanes.filter((l) => l.crew && mine(l).length > 0);
-    if (!targets.length) { say("Select stops that have a crew first, in the order they should be visited.", true); return; }
+    if (!targets.length) { say("Select stops that have a truck first, in the order they should be visited.", true); return; }
     setBusy(targets.length === 1 ? targets[0].key : "all");
     try {
       for (const l of targets) { const first = mine(l); await dispatchApi.lane(l.date, l.crew!.id, [...first, ...l.all.map((r) => r.id).filter((id) => !first.includes(id))].map((id) => `v:${id}`)); }
@@ -530,11 +540,12 @@ export function DispatchBoard() {
     const full = capacity != null && (afterHours ?? used) > capacity + 0.04;
     return (
       <tr key={`h${l.key}`} className={`db-group${isOver ? " over" : ""}${busy === l.key || busy === "all" ? " busy" : ""}`} onDragOver={(e) => { if (drag) { e.preventDefault(); hover(l.key, null); } }} onDrop={(e) => { e.preventDefault(); drop(l); }}>
-        <td className="cl-check">{ids.length > 0 && <input type="checkbox" aria-label={`Select all of ${l.crew?.name ?? "No crew yet"}`} checked={ids.every((id) => selected.has(id))} onChange={() => toggle(ids)} />}</td>
+        <td className="cl-check">{ids.length > 0 && <input type="checkbox" aria-label={`Select all of ${l.crew?.name ?? "No truck yet"}`} checked={ids.every((id) => selected.has(id))} onChange={() => toggle(ids)} />}</td>
         <td colSpan={cols.length + 1}>
           <div className="db-group-row">
-            <span className="db-group-name"><span className="wl-dot" style={{ background: l.crew?.color ?? GRAY }} /><strong>{span === "week" ? `${dayLabel(l.date)} · ` : ""}{l.crew?.name ?? "No crew yet"}</strong>
-              {l.crew && <span className="muted">{[l.crew.truck, l.crew.memberIds.map((m) => ctx.people.get(m)?.firstName).filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</span>}</span>
+            <span className="db-group-name"><span className="wl-dot" style={{ background: l.crew?.color ?? GRAY }} /><strong>{span === "week" ? `${dayLabel(l.date)} · ` : ""}{l.crew?.name ?? "No truck yet"}</strong>
+              {l.crew && span !== "day" && <span className="muted">{[l.crew.truck, l.crew.memberIds.map((m) => ctx.people.get(m)?.firstName).filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</span>}</span>
+            {l.crew && span === "day" && d && <TruckDayInfo truck={l.crew} date={l.date} days={d.truckDays} people={d.people} trucks={d.crews} compact onChange={() => setDayChange({ crewId: l.crew!.id, date: l.date })} />}
             <span className="muted">{l.rows.length} stop{l.rows.length === 1 ? "" : "s"}{sqFt ? ` · ${Math.round(sqFt).toLocaleString()} sq ft` : ""}{doneN ? ` · ${doneN} done` : ""}{l.all.length !== l.rows.length ? ` · ${l.all.length - l.rows.length} hidden by the filters` : ""}</span>
             {capacity != null ? (
               afterHours != null ? (
@@ -546,7 +557,7 @@ export function DispatchBoard() {
               ) : l.all.length ? (
                 <span className={full ? "bad-text" : undefined} title={l.route && d?.routing === "estimate" ? "Drive times are estimates" : [l.route?.measured === "traffic" ? "Each drive is timed for the hour the crew makes it." : "", l.route?.learnedSeconds ? "Drive times are corrected from your crews' own drives (Day plan)." : ""].filter(Boolean).join(" ") || undefined}>{h1(onSite)} h on site{l.route ? ` + ${h1(driving)} h drive${driveNote(l.route)}` : ""} = <strong>{h1(used)} of {h1(capacity)} h</strong>{full ? ` · over by ${h1(used - capacity)} h` : ""}</span>
               ) : <span className="muted">{h1(capacity)} h free · drag work orders here</span>
-            ) : l.all.length ? <span className="muted">{h1(onSite)} h waiting for a crew</span> : <span className="muted">Everything has a crew</span>}
+            ) : l.all.length ? <span className="muted">{h1(onSite)} h waiting for a truck</span> : <span className="muted">Everything has a truck</span>}
             {l.crew && !joining && (
               <span className="muted db-day">
                 <StartTime value={startsAt} usual={l.crew.startTime} disabled={!!busy} onSave={(t) => setStart(l, t)} />
@@ -563,9 +574,9 @@ export function DispatchBoard() {
             )}
             <span className="db-group-acts">
               {needs && (needs.products.length > 0 || needs.spray.length > 0) && <ToLoad needs={needs} date={l.date} />}
-              {l.crew && l.all.length > 0 && <button type="button" className="linkbtn" disabled={!!busy} title="Put this crew's stops in order by hand (drag them) or optimize them, with curbside arrival" onClick={() => setRouting({ date: l.date, crewId: l.crew!.id })}>Route stops</button>}
-              {l.crew && l.all.filter((r) => r.status === "open").length > 1 && <button type="button" className="linkbtn" disabled={!!busy} title="Order this crew's stops to keep the drive shortest, from the shop and back. Locked stops keep their place." onClick={() => optimize([l])}>Optimize</button>}
-              {l.all.some((r) => r.status === "open") && span === "day" && <button type="button" className="linkbtn" title="Rain or wind: move this crew's open work to another day or back to the waiting list" onClick={() => setRain({ who: l.crew?.id ?? "none" })}>Rain day</button>}
+              {l.crew && l.all.length > 0 && <button type="button" className="linkbtn" disabled={!!busy} title="Put this truck's stops in order by hand (drag them) or optimize them, with curbside arrival" onClick={() => setRouting({ date: l.date, crewId: l.crew!.id })}>Route stops</button>}
+              {l.crew && l.all.filter((r) => r.status === "open").length > 1 && <button type="button" className="linkbtn" disabled={!!busy} title="Order this truck's stops to keep the drive shortest, from the shop and back. Locked stops keep their place." onClick={() => optimize([l])}>Optimize</button>}
+              {l.all.some((r) => r.status === "open") && span === "day" && <button type="button" className="linkbtn" title="Rain or wind: move this truck's open work to another day or back to the waiting list" onClick={() => setRain({ who: l.crew?.id ?? "none" })}>Rain day</button>}
             </span>
           </div>
         </td>
@@ -581,7 +592,7 @@ export function DispatchBoard() {
           <div className="wl-legend-list">{badgeLegend()}</div>
         </Popover>
         {d && <DayPlanBox day={d.day ?? NO_DAY_PLAN} isAdmin={isAdmin} learning={d.learning} routing={d.routing} onSaved={done} />}
-        <Link className="btn" href="/dispatch/plan-vs-actual" title="How each crew's day went against its route's plan">Planned vs actual</Link>
+        <Link className="btn" href="/dispatch/plan-vs-actual" title="How each truck's day went against its route's plan">Planned vs actual</Link>
         {day && <RouteSheetsButton date={day} />}
         <Link className="btn" href="/dispatch-beta" title="The other dispatch board, a copy of Homeworks' New Dispatch">New Dispatch <span className="nav-badge">Beta</span></Link>
         <Link className="btn" href="/visits/new">New work order</Link>
@@ -603,8 +614,8 @@ export function DispatchBoard() {
           </span>
         </span>
         <span style={{ marginLeft: "auto" }} />
-        {d && span === "day" && lanes.some((l) => l.crew && l.all.length > 0) && <button type="button" className="btn" disabled={!!busy} title="Put a crew's stops in order by hand (drag them) or optimize them, with curbside arrival" onClick={() => setRouting({ date: d.from, crewId: picked.find((r) => !r.waiting && r.crewId)?.crewId })}><Ico name="route" size={14} /> Route stops</button>}
-        {d && lanes.some((l) => l.crew && l.all.filter((r) => r.status === "open").length > 1) && <button type="button" className="btn" disabled={!!busy} title="Order every crew's stops to keep the drive shortest, from the shop and back. Locked stops keep their place." onClick={() => optimize(lanes)}>{busy === "all" ? "Ordering…" : "Optimize routes"}</button>}
+        {d && span === "day" && lanes.some((l) => l.crew && l.all.length > 0) && <button type="button" className="btn" disabled={!!busy} title="Put a truck's stops in order by hand (drag them) or optimize them, with curbside arrival" onClick={() => setRouting({ date: d.from, crewId: picked.find((r) => !r.waiting && r.crewId)?.crewId })}><Ico name="route" size={14} /> Route stops</button>}
+        {d && lanes.some((l) => l.crew && l.all.filter((r) => r.status === "open").length > 1) && <button type="button" className="btn" disabled={!!busy} title="Order every truck's stops to keep the drive shortest, from the shop and back. Locked stops keep their place." onClick={() => optimize(lanes)}>{busy === "all" ? "Ordering…" : "Optimize routes"}</button>}
         {d && span === "day" && all.some((r) => r.status === "open") && <button type="button" className="btn" onClick={() => setRain({ who: "all" })}>Rain or wind day…</button>}
         <button type="button" className="btn" onClick={() => d && exportRows(picked.length ? picked : shown, columns, ctx, d.from)} disabled={!shown.length}><Icon name="download" size={14} /> Export{picked.length ? ` ${picked.length}` : ""}</button>
       </div>
@@ -633,7 +644,7 @@ export function DispatchBoard() {
             lines={mapLines} flag={d.start ? { lat: d.start.lat, lng: d.start.lng, label: `The shop: ${d.start.address}` } : null} ghosts={pins ? waitShown : []}
             legend={<>
               {crews.filter((c) => shown.some((r) => r.crewId === c.id)).map((c) => <span key={c.id}><span className="wl-dot" style={{ background: c.color }} />{c.name}</span>)}
-              {shown.some((r) => !r.crewId) && <span><span className="wl-dot" style={{ background: "#64748b" }} />No crew yet</span>}
+              {shown.some((r) => !r.crewId) && <span><span className="wl-dot" style={{ background: "#64748b" }} />No truck yet</span>}
               {pins && <span><span className="wl-dot" style={{ background: GRAY }} />Gray: waiting list ({waitShown.filter((r) => r.property.lat != null).length})</span>}
               <span>Numbers are the stop order</span>
             </>}>
@@ -648,7 +659,7 @@ export function DispatchBoard() {
                   <strong>{picked.length} selected</strong>
                   <span className="muted">{h1(pickedTotals.minutes / 60)} h · {Math.round(pickedTotals.sqFt).toLocaleString()} sq ft · {formatMoney(pickedTotals.cents)}{picked.some((r) => r.waiting) ? ` · ${picked.filter((r) => r.waiting).length} from the waiting list` : ""}</span>
                   <button type="button" className="btn primary" onClick={() => setEdit(span === "day" ? { date: d.from } : {})}>Edit work orders</button>
-                  {picked.some((r) => !r.waiting && r.crewId && r.date) && <button type="button" className="btn" title="Open this crew's day to put its stops in order by hand or optimize them, with curbside arrival. The ones you ticked can go first, in the order you ticked them." onClick={() => { const r = picked.find((x) => !x.waiting && x.crewId && x.date)!; setRouting({ date: r.date!, crewId: r.crewId }); }}><Ico name="route" size={14} /> Route stops</button>}
+                  {picked.some((r) => !r.waiting && r.crewId && r.date) && <button type="button" className="btn" title="Open this truck's day to put its stops in order by hand or optimize them, with curbside arrival. The ones you ticked can go first, in the order you ticked them." onClick={() => { const r = picked.find((x) => !x.waiting && x.crewId && x.date)!; setRouting({ date: r.date!, crewId: r.crewId }); }}><Ico name="route" size={14} /> Route stops</button>}
                   <Popover open={bulkOpen} setOpen={setBulkOpen} label="More ▾">
                     <div className="cl-menu">
                       {picked.some((r) => !r.waiting && r.status !== "completed") && <button type="button" onClick={() => { setBulkOpen(false); setEdit({ to: "waitlist" }); }}>Back to the waiting list…</button>}
@@ -663,10 +674,10 @@ export function DispatchBoard() {
                   <button type="button" className="linkbtn" onClick={() => setSelected(new Set())}>Clear selection</button>
                 </>
               ) : (
-                <span className="muted">Select work orders here or on the map (click pins, or Group Selection), then Edit work orders to move them.{grouped ? " Drag a row to reorder it or to give it to another crew." : ""}</span>
+                <span className="muted">Select work orders here or on the map (click pins, or Group Selection), then Edit work orders to move them.{grouped ? " Drag a row to reorder it or to give it to another truck." : ""}</span>
               )}
               <span style={{ marginLeft: "auto" }} />
-              {!grouped && <button type="button" className="btn" onClick={() => setView({ ...view, sort: BY_ROUTE })} title="Back to each crew's stops in route order">Group by crew</button>}
+              {!grouped && <button type="button" className="btn" onClick={() => setView({ ...view, sort: BY_ROUTE })} title="Back to each truck's stops in route order">Group by truck</button>}
               <Columns shown={columns} all={BOARD_COLUMNS} defaults={DEFAULT_COLUMNS} onChange={(c) => setView({ ...view, columns: c })} />
             </div>
             <ErrorBox error={act.error} />
@@ -675,7 +686,7 @@ export function DispatchBoard() {
                 <thead>
                   <tr>
                     <th className="cl-check"><input type="checkbox" aria-label="Select all shown" checked={allOn} onChange={() => setSelected(allOn ? new Set([...selected].filter((id) => !shown.some((r) => r.id === id))) : new Set([...selected, ...shown.map((r) => r.id)]))} /></th>
-                    <th className="db-stop" aria-sort={grouped ? "ascending" : undefined}><button type="button" className="cl-sort" onClick={() => setView({ ...view, sort: BY_ROUTE })} title="Each crew's stops in route order">#{grouped ? " ▲" : ""}</button></th>
+                    <th className="db-stop" aria-sort={grouped ? "ascending" : undefined}><button type="button" className="cl-sort" onClick={() => setView({ ...view, sort: BY_ROUTE })} title="Each truck's stops in route order">#{grouped ? " ▲" : ""}</button></th>
                     {cols.map((c) => (
                       <th key={c.key} className={c.num ? "num" : undefined} aria-sort={view.sort?.key === c.key ? (view.sort.dir === "asc" ? "ascending" : "descending") : undefined}>
                         {c.sort ? <button type="button" className="cl-sort" onClick={() => onSort(c.key)}>{c.label}{view.sort?.key === c.key ? (view.sort.dir === "asc" ? " ▲" : " ▼") : ""}</button> : c.label}
@@ -714,6 +725,7 @@ export function DispatchBoard() {
         </div>
       )}
       {edit && d && <EditWorkOrders board rows={picked} crews={crews} today={d.today} initial={edit} onClose={() => setEdit(null)} onDone={done} />}
+      {dayChange && <DayChangeDialog crewId={dayChange.crewId} date={dayChange.date} onClose={() => setDayChange(null)} onSaved={(m) => { setDayChange(null); say(m); refresh(); }} />}
       {routing && d && <RouteStops lanes={routeLanes.filter((l) => l.date === routing.date)} crewId={routing.crewId} picked={[...selected]} routing={d.routing} curbsideDefault={d.curbside} day={d.day ?? NO_DAY_PLAN} starts={d.starts ?? []} onClose={() => setRouting(null)} onSaved={done} />}
       {rain && d && <RainDay rows={all} crews={crews} date={d.from} who={rain.who} onClose={() => setRain(null)} onDone={done} />}
     </>
@@ -765,7 +777,7 @@ function RainDay({ rows, crews, date, who: first, onClose, onDone }: { rows: Boa
             <select value={who} onChange={(e) => setWho(e.target.value)}>
               <option value="all">The whole day</option>
               {crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              <option value="none">No crew yet</option>
+              <option value="none">No truck yet</option>
             </select>
           </label>
           <label>Where it goes

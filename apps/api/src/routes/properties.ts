@@ -22,7 +22,7 @@ import { idList } from "./customers";
 
 const AREA = "customers" as const;
 
-export type PropertyListQuery = { q?: string; status?: string; mapCode?: string; tags?: string; anyTags?: string; notTags?: string; customerTags?: string; automationOff?: string; automationOn?: string };
+export type PropertyListQuery = { q?: string; status?: string; mapCode?: string; tags?: string; anyTags?: string; notTags?: string; customerTags?: string; automationOff?: string; automationOn?: string; truck?: string };
 type ListQuery = PropertyListQuery & { limit?: string; offset?: string };
 
 // The bill-to now, joined in for the search and the bill-to's tags.
@@ -56,6 +56,10 @@ export function propertyListWhere(companyId: string, query: PropertyListQuery): 
   const off = offHere((query.automationOff ?? "").trim()), on = offHere((query.automationOn ?? "").trim());
   if (off) where.push(off);
   if (on) where.push(sql`not (${on})`);
+  // Its assigned truck: one truck's id, or "none".
+  const truck = (query.truck ?? "").trim();
+  if (truck === "none") where.push(isNull(properties.preferredCrewId));
+  else if (/^[0-9a-f-]{36}$/i.test(truck)) where.push(eq(properties.preferredCrewId, truck));
   return where;
 }
 
@@ -104,7 +108,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const base = db.select({
       id: properties.id, name: properties.name, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip,
       lat: properties.lat, lng: properties.lng, mapCode: properties.mapCode, lawnSqFt: properties.lawnSqFt, status: properties.status,
-      tagIds: properties.tagIds, sample: properties.sample,
+      tagIds: properties.tagIds, sample: properties.sample, assignedCrewId: properties.preferredCrewId,
       // The automations turned off here, by name (its page → Automations).
       automationsOff: sql<string | null>`(select string_agg(a.name, '; ' order by a.name) from automations a where a.id = any("properties"."automation_off_ids"))`,
       billToId: billTo.id, billToKind: billTo.kind, billToFirst: billTo.firstName, billToLast: billTo.lastName, billToCompany: billTo.companyName,

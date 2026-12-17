@@ -5,6 +5,7 @@ import { z } from "zod";
 import { holidaysBetween, type CalendarEvent, type HolidayObserve } from "@crewdesk/shared";
 import { db } from "../db";
 import { assets, companies, customers, employees, holidays, ptoPolicies, ptoRequests, shifts, todos, visits, workOrders } from "../db/schema";
+import { followTruckDay } from "../lib/truckDays";
 import { authenticate, isManager } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { localParts } from "../lib/tz";
@@ -180,7 +181,11 @@ const routes: FastifyPluginAsync = async (app) => {
       if (v.status === "held") throw new HttpError(400, "That work order is on hold; resume its package to schedule it");
       if (v.status === "completed" || v.status === "skipped") throw new HttpError(400, "That work order is finished; reopen it to move it");
       const span = v.date && v.endDate ? Math.round((Date.parse(v.endDate) - Date.parse(v.date)) / 86_400_000) : 0;
-      await db.update(visits).set({ date, endDate: span ? plusDays(date, span) : null, updatedAt: new Date() }).where(eq(visits.id, v.id));
+      await db.transaction(async (tx) => {
+        await tx.update(visits).set({ date, endDate: span ? plusDays(date, span) : null, updatedAt: new Date() }).where(eq(visits.id, v.id));
+        // With its truck's people for the old day, it takes the truck's people for the new one.
+        await followTruckDay(tx, companyId, [{ visitId: v.id, crewId: v.crewId, from: v.date, to: date }]);
+      });
     } else {
       if (!isManager(req, "fleet")) throw new HttpError(403, "Only fleet managers can reschedule repair orders");
       const [wo] = await db.update(workOrders).set({ dueDate: date }).where(and(eq(workOrders.id, id), eq(workOrders.companyId, companyId))).returning({ id: workOrders.id });

@@ -72,7 +72,7 @@ export function WorkOrdersBox({ customerId, propertyId, billToId, inactive, onBr
         <div style={{ minWidth: 0 }}>
           <Link href={`/visits/${v.id}`}><strong>{visitNumber(v.number)}</strong> {v.title}</Link>
           <div className="muted" style={{ fontSize: 13 }}>
-            {[showProperty ? v.property?.address : null, from, v.seriesId ? v.repeatLabel : null, done && v.date ? fmtDate(v.date) : visitWhen(v), crewNames(v) || "No crew", v.totalCents != null ? formatMoney(v.totalCents) : null].filter(Boolean).join(" · ")}
+            {[showProperty ? v.property?.address : null, from, v.seriesId ? v.repeatLabel : null, done && v.date ? fmtDate(v.date) : visitWhen(v), crewNames(v) || "No truck", v.totalCents != null ? formatMoney(v.totalCents) : null].filter(Boolean).join(" · ")}
           </div>
         </div>
         <span className="wo-card-badges">

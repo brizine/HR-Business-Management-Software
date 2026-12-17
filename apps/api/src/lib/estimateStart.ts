@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { TRIP_CHARGE_LABEL, asTreatedArea, lineAmount, lineIncluded, visitNumber } from "@crewdesk/shared";
 import { db } from "../db";
-import { estimateLines, estimates, packageLines, packages, prepayOffers, properties, propertyPackageRounds, propertyPackages, serviceTypes, visitLines, visits } from "../db/schema";
+import { estimateLines, estimates, packageLines, packages, prepayOffers, properties, propertyPackageRounds, propertyPackages, serviceTypes, visitLines, visits, visitAssignees } from "../db/schema";
+import { assignedTruckOf, truckPeopleOn } from "./truckDays";
 import { HttpError } from "./errors";
 import { jobSources, newRecordCustom } from "./customFields";
 import { tripChargeCents } from "./mapCodes";
@@ -57,7 +58,8 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
       }
       // Already on it for that season (or already waiting for it): left as it is.
       const r = await enrollPackage(companyId, me, {
-        propertyId, packageId, renewal: "auto", crewId: null, notes: `From estimate ${e.number}`,
+        // On the property's assigned truck (none: no truck yet).
+        propertyId, packageId, renewal: "auto", notes: `From estimate ${e.number}`,
         rounds: rounds.map((round) => {
           const l = mine.find((x) => x.packageRoundId === round.id);
           return { roundId: round.id, include: !!l, quantity: l?.quantity ?? 1, unitPriceCents: l?.unitPriceCents ?? null, budgetedHours: l?.budgetedHours ?? null, scheduleMissed: false, treatedArea: asTreatedArea(l?.treatedArea),
@@ -78,6 +80,9 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
         const propertyId = l.propertyId ?? e.propertyId;
         if (!propertyId) throw new HttpError(400, "Pick the estimate's service address first, so its add-ons know which property they're for");
         const [prop] = await tx.select({ mapCode: properties.mapCode }).from(properties).where(eq(properties.id, propertyId));
+        // On the property's assigned truck, with its usual people.
+        const crewId = await assignedTruckOf(tx, companyId, propertyId);
+        const people = crewId ? await truckPeopleOn(tx, companyId, crewId, null) : [];
         const trip = await tripChargeCents(companyId, prop?.mapCode, tx);
         const amount = lineAmount(l);
         const custom = await newRecordCustom(companyId, "workorder", undefined, await jobSources(companyId, propertyId, e.customerId));
@@ -86,8 +91,9 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
           const [v] = await tx.insert(visits).values({
             companyId, number: number++, title: l.visits > 1 ? `${l.description} (${k + 1} of ${l.visits})` : l.description, customerId: e.customerId, propertyId,
             billing: "invoice", date: null, waitingSince: new Date(), releaseOn: nextSeason, budgetedHours: l.budgetedHours ?? null, totalCents: amount + trip,
-            notes: `From estimate ${e.number}`, estimateId: e.id, custom, createdById: me,
+            notes: `From estimate ${e.number}`, estimateId: e.id, custom, createdById: me, crewId,
           }).returning({ id: visits.id, number: visits.number });
+          if (people.length) await tx.insert(visitAssignees).values(people.map((employeeId) => ({ visitId: v.id, employeeId })));
           await tx.insert(visitLines).values({
             visitId: v.id, serviceTypeId: l.serviceTypeId, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours, unitPriceCents: l.unitPriceCents,
             amountCents: amount, taxRate: l.taxRate, lawnArea: l.lawnArea, lawnAreaSqFt: l.lawnAreaSqFt, treatedArea: asTreatedArea(l.treatedArea), sortOrder: 0,

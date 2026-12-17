@@ -4533,6 +4533,32 @@ export const dispatchRoutes = pgTable(
   (t) => [index("dispatch_routes_company_date_idx").on(t.companyId, t.date)],
 );
 
+/**
+ * A truck's change for one day: a different vehicle, and/or who rides it that day (the first is the lead), with a
+ * note for the board. Anyone listed here rides this truck that day and comes off their usual one; the next day is
+ * back to usual on its own. A day with no row is the truck's usual vehicle and people.
+ */
+export const truckDays = pgTable(
+  "truck_days",
+  {
+    id: id(),
+    companyId: companyId(),
+    crewId: uuid("crew_id").notNull().references(() => crews.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    /** The vehicle is changed that day (assetId: the one it takes; null: none). */
+    vehicleSet: boolean("vehicle_set").notNull().default(false),
+    assetId: uuid("asset_id").references(() => assets.id, { onDelete: "set null" }),
+    /** Who rides is changed that day (employeeIds, the lead first; empty: nobody). */
+    peopleSet: boolean("people_set").notNull().default(false),
+    employeeIds: uuid("employee_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
+    note: text("note"),
+    updatedById: uuid("updated_by_id").references(() => employees.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("truck_days_crew_date_idx").on(t.crewId, t.date), index("truck_days_company_date_idx").on(t.companyId, t.date)],
+);
+
 /** A crew's start time on one day, when it isn't the crew's usual start. The crew's route for the day carries the same time. */
 export const crewDayStarts = pgTable(
   "crew_day_starts",

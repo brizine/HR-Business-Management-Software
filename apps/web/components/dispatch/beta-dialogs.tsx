@@ -71,7 +71,7 @@ export function EventMenu({ e, at, onClose, onAction, withView, canText }: { e: 
 /* ───────────── Assign ───────────── */
 
 /** Pick one crew, or one or more employees (never both). */
-export function AssignDialog({ board, events, title = "Assign Crew or Employee", onClose, onAssign }: { board: Board; events: DEvent[]; title?: string; onClose: () => void; onAssign: (to: { crewId: string | null; employeeIds: string[] }) => Promise<unknown> }) {
+export function AssignDialog({ board, events, title = "Assign Truck or Employee", onClose, onAssign }: { board: Board; events: DEvent[]; title?: string; onClose: () => void; onAssign: (to: { crewId: string | null; employeeIds: string[] }) => Promise<unknown> }) {
   const same = events.every((e) => e.crewId === events[0].crewId && [...e.assigneeIds].sort().join() === [...events[0].assigneeIds].sort().join());
   const had = events.some((e) => e.crewId || e.assigneeIds.length);
   const [crewId, setCrewId] = useState<string | null>(same ? events[0]?.crewId ?? null : null);
@@ -82,23 +82,23 @@ export function AssignDialog({ board, events, title = "Assign Crew or Employee",
   const crews = board.crews.filter((c) => match(c.name));
   const persons = board.people.filter((p) => match(p.name));
   const nothing = !crewId && !people.length;
-  const summary = crewId ? `1 crew (${board.crews.find((c) => c.id === crewId)?.memberIds.length ?? 0}) assigned` : people.length ? `${people.length} employee${people.length === 1 ? "" : "s"} assigned` : !same && had ? "Mixed assignment" : "Nobody assigned";
+  const summary = crewId ? `1 truck (${board.crews.find((c) => c.id === crewId)?.memberIds.length ?? 0}) assigned` : people.length ? `${people.length} employee${people.length === 1 ? "" : "s"} assigned` : !same && had ? "Mixed assignment" : "Nobody assigned";
   return (
     <Dialog title={title} onClose={onClose} footer={<>
       <button type="button" className="dx-btn" onClick={onClose}>Cancel</button>
       <button type="button" className="dx-btn dark" disabled={busy || (nothing && !had)} onClick={() => run(() => onAssign({ crewId, employeeIds: crewId ? [] : people }))}>{busy ? "Saving…" : nothing ? "Unassign" : had ? "Update assignment" : "Assign"}</button>
     </>}>
       <div className="dx-assign">
-        <label className="dx-search-line"><Ico name="search" /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search crews and employees" /></label>
+        <label className="dx-search-line"><Ico name="search" /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search trucks and employees" /></label>
         <div className="dx-assign-list">
-          <div className="dx-assign-head"><Ico name="users" /> Crews</div>
+          <div className="dx-assign-head"><Ico name="users" /> Trucks</div>
           {crews.map((c) => (
             <label key={c.id} className="dx-assign-row">
               <Check checked={crewId === c.id} label={c.name} onChange={(v) => { setCrewId(v ? c.id : null); if (v) setPeople([]); }} />
               <span className="dx-dot" style={{ background: c.color }} /><span>{c.name}</span><span className="dx-muted">{c.memberIds.length} {c.memberIds.length === 1 ? "person" : "people"}{c.truck ? ` · ${c.truck}` : ""}</span>
             </label>
           ))}
-          {!crews.length && <div className="dx-assign-none">{board.crews.length ? "No crews match." : <>No crews yet. <Link href="/crews">Add one</Link></>}</div>}
+          {!crews.length && <div className="dx-assign-none">{board.crews.length ? "No trucks match." : <>No trucks yet. <Link href="/crews">Add one</Link></>}</div>}
           <div className="dx-assign-head"><Ico name="user" /> Employees</div>
           {persons.map((p) => (
             <label key={p.id} className="dx-assign-row">
@@ -275,7 +275,7 @@ export function WorkView({ e, board, today, tags, onClose, onStep, onStatus, onA
           <li><Ico name="pin" /> <span>{e.location?.address ?? "No location"}{e.location?.mapCode ? ` · MC ${e.location.mapCode}` : ""}</span></li>
           {e.startTime && <li><Ico name="calendar" /> <span>{time12(e.startTime)}{e.endTime ? ` – ${time12(e.endTime)}` : ""} · {relativeDay(e.date, today)}</span></li>}
           <li><Ico name="clock" /> <span>{trim1(hours)} BH{e.estSource === "size" ? " (estimated from lawn size)" : e.estSource === "history" ? " (from past visits)" : ""}</span></li>
-          <li><Ico name="user" /> <button type="button" className="dx-link plain" aria-label="Edit crew or employee assignment" onClick={() => onAction("assign")}>{assigned || "Unassigned"}</button></li>
+          <li><Ico name="user" /> <button type="button" className="dx-link plain" aria-label="Edit truck or employee assignment" onClick={() => onAction("assign")}>{assigned || "Unassigned"}</button></li>
           {e.route && <li><Ico name="route" /> <span>Stop {pad2(e.route.order)} on its route</span></li>}
           <li><Ico name="tag" /> {myTags.length ? myTags.map((t) => <span key={t.id} className="dx-chip">{t.name}</span>) : <span className="dx-muted">No tags</span>}</li>
           {placeTags.length > 0 && <li data-property-tags><Ico name="pin" /> <span className="dx-muted">Property:</span> {placeTags.map((t) => <span key={t.id} className="dx-chip">{t.name}</span>)}</li>}

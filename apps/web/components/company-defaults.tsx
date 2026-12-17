@@ -379,7 +379,7 @@ function Editor(p: EditorProps) {
             <label>Lunch (minutes; 0 for none)<input inputMode="numeric" value={x.lunch} onChange={(e) => set({ ...x, lunch: e.target.value })} style={{ width: 100 }} /></label>
             <label>Lunch after the stop that ends at or past<TimeField value={x.lunchAt} onChange={(v) => set({ ...x, lunchAt: v })} /></label>
           </div>
-          <Hint>Time in the day that isn&apos;t a stop or a drive. It moves the arrival times and when the crew is back; it doesn&apos;t count against budgeted hours. Each crew&apos;s usual start time is on the <Link href="/crews">Crews</Link> page, and any one day&apos;s can be changed on the board.</Hint>
+          <Hint>Time in the day that isn&apos;t a stop or a drive. It moves the arrival times and when the truck is back; it doesn&apos;t count against budgeted hours. Each truck&apos;s usual start time is on the <Link href="/crews">Trucks &amp; Crews</Link> page, and any one day&apos;s can be changed on the board.</Hint>
         </>
       )}</FormMapped>;
     }

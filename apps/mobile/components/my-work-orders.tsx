@@ -69,13 +69,16 @@ function groupOf(v: { date: string | null; endDate?: string | null; status: stri
  * services and notes, and Arrived / Completed / Skip. `compact`: each stop is one short card in route order under a
  * heading (Overdue, Today, Tomorrow, the day), and only the open one shows everything; the next stop starts open.
  */
+/** The truck someone rides today (the server's /visits?mine=true `truck`). */
+type MyTruck = { crewId: string | null; name: string | null; color: string | null; vehicle: string | null; people: string[]; changed: boolean; usual: string | null; offToday: boolean; note?: string | null };
+
 export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: number; compact?: boolean; split?: boolean }) {
   const t = useTheme();
   const fieldDefs = useCustomFieldDefs();
   const { me } = useAuth();
   const who = me?.user.id ?? "";
   // Kept on the phone too: with no signal, the stops as they were last loaded (with what's waiting to send on top).
-  const list = useSavedApi<{ today: string; items: any[] }>(`/visits?mine=true&status=active&to=${plusDays(new Date().toISOString().slice(0, 10), 8)}&r=${refreshKey ?? 0}`, who ? `stops-${who}` : null);
+  const list = useSavedApi<{ today: string; items: any[]; truck?: MyTruck | null }>(`/visits?mine=true&status=active&to=${plusDays(new Date().toISOString().slice(0, 10), 8)}&r=${refreshKey ?? 0}`, who ? `stops-${who}` : null);
   const waitingActions = useActionQueue(who);
   const [busy, setBusy] = useState<string | null>(null);
   /** Words being written before Completed (notes), Skip (why) or Stop for now (why, optional). */
@@ -249,13 +252,27 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
     </Pressable>
   );
   const title = compact ? "My stops" : "My work orders";
+  // The truck I ride today: its vehicle and who's on it, and a word when that isn't my usual truck (a day change).
+  const tr = list.data?.truck;
+  const truckLine = tr ? (
+    <View style={{ gap: 2, padding: 10, borderRadius: 8, backgroundColor: tr.changed ? t.warnBg : t.surface, borderWidth: 1, borderColor: tr.changed ? t.warn : t.border }} accessibilityLabel="Your truck today">
+      {tr.offToday ? <Txt style={{ fontWeight: "700", color: t.warn }}>{`You're not on a truck today${tr.usual ? ` (usually ${tr.usual})` : ""}.`}</Txt> : (
+        <>
+          <Txt style={{ fontWeight: "700" }}>{`${tr.name} today`}{tr.vehicle ? ` · ${tr.vehicle}` : ""}</Txt>
+          {tr.people.length > 0 && <Txt muted>{`With ${tr.people.join(", ")}`}</Txt>}
+          {tr.usual ? <Txt style={{ color: t.warn }}>{`You're on ${tr.name} for today only. Back on ${tr.usual} after that.`}</Txt> : tr.changed ? <Txt style={{ color: t.warn }}>Changed for today.</Txt> : null}
+          {tr.note ? <Txt muted style={{ fontStyle: "italic" }}>{tr.note}</Txt> : null}
+        </>
+      )}
+    </View>
+  ) : null;
   const kept = list.savedAt ? (
     <View style={{ gap: 4 }}>
       <Txt style={{ color: t.warn }}>No signal: your stops as they were at {new Date(list.savedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. What you do here is kept on this phone and sent when there&apos;s a signal.</Txt>
       <Pressable onPress={() => { sendWaitingActions(); list.reload(); }} accessibilityRole="button"><Txt style={{ color: t.primary }}>Try again now</Txt></Pressable>
     </View>
   ) : null;
-  if (!items.length) return list.data ? <Card title={title}><Txt muted>No work orders this week.</Txt>{sheetLink}</Card> : null;
+  if (!items.length) return list.data ? <Card title={title}>{truckLine}<Txt muted>No work orders this week.</Txt>{sheetLink}</Card> : null;
   // The next stop to do: on site now (not stopped for now), else the first of today's (or overdue) still open.
   const next = items.find((v) => v.status === "on_site" && !v.pausedAt) ?? items.find((v) => v.status === "open" && v.date && v.date <= today);
   const shown = openId ?? next?.id ?? null;
@@ -321,7 +338,7 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
               <Txt>{v.customer.name}{v.customer.phone ? ` · ${v.customer.phone}` : ""}</Txt>
               {v.customer.prefersCall && v.status === "open" ? <Txt style={{ fontWeight: "600" }}>Prefers a phone call: call ahead</Txt> : null}
               {v.onTheWay && v.status === "open" ? <Txt muted>On the way since {new Date(v.onTheWay.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{v.onTheWay.by ? ` (${v.onTheWay.by})` : ""}</Txt> : null}
-              {v.crew ? <Txt muted>Crew: {v.crew.name}</Txt> : null}
+              {v.crew ? <Txt muted>Truck: {v.crew.name}</Txt> : null}
               {v.tags?.length ? <Txt muted>Tags: {v.tags.map((t: any) => t.name).join(", ")}</Txt> : null}
               {p?.tags?.length ? <Txt muted>Property tags: {p.tags.map((t: any) => t.name).join(", ")}</Txt> : null}
               {p ? (
@@ -454,6 +471,7 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
       <View style={{ width: 360 }}>
         <Card title={title}>
           {kept}
+          {truckLine}
           {sheetLink}
           {items.map((v, i) => renderStop(v, i, "compact"))}
         </Card>
@@ -468,6 +486,7 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
   return (
     <Card title={title}>
       {kept}
+      {truckLine}
       {sheetLink}
       {items.map((v, i) => renderStop(v, i, "auto"))}
     </Card>

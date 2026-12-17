@@ -14,7 +14,7 @@ import { sendCustomerText, serviceTextsHeld, setTextService } from "../lib/texti
 import { recordTextAgreement } from "../lib/contactTexting";
 import { sendInvoice } from "./invoices";
 import { enrollmentViews } from "./packages";
-import { myCrewIds } from "./visits";
+import { onMyTruck } from "./visits";
 
 export type FieldLevel = "employee" | "manager" | "admin";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -128,7 +128,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const me = req.user.sub;
       rows = await db.selectDistinct(pick).from(visits).innerJoin(properties, eq(properties.id, visits.propertyId))
         .where(and(eq(visits.companyId, companyId), eq(visits.date, today), notInArray(visits.status, SET_ASIDE),
-          or(sql`exists (select 1 from visit_assignees va where va.visit_id = ${visits.id} and va.employee_id = ${me})`, inArray(visits.crewId, myCrewIds(companyId, me)))))
+          or(sql`exists (select 1 from visit_assignees va where va.visit_id = ${visits.id} and va.employee_id = ${me})`, onMyTruck(companyId, me))))
         .limit(40);
     } else {
       if (q.length < 2) return { items: [], canAddLeads: fieldLevel(req) !== "employee" };
