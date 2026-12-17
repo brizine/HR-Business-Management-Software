@@ -108,6 +108,11 @@ It stays off `main` until 1.2.0 is out: `main` keeps sending updates to the phon
 4. **Stripe's card-entry package** (`@stripe/stripe-react-native`), for typing a new card in stage 4 of the
    app plan. It does nothing until that screen is added (over the air, after 1.2.0).
 
+5. **Stripe's iPhone code through CocoaPods** (`apps/mobile/plugins/withStripeCocoaPods.js`): Stripe's package
+   otherwise fetches its iOS SDK through Swift Package Manager, which needs the app built with dynamic frameworks,
+   and the first 1.2.0 build stopped at "Install pods". The plugin adds Stripe's own `$StripeDisableSPM = true` to
+   the Podfile.
+
 `apps/mobile/native-parts.json` records these for 1.2.0, so `pnpm typecheck` passes on the branch.
 
 ### iPhone and iPad (App Store)
