@@ -83,7 +83,10 @@ jobs:
               STATUS=$(node -p "const b=require('./build.json'); [b.status, b.appVersion, b.appBuildVersion, b.platform].join(' ')")
               echo "Build $BUILD_ID: $STATUS"
               read -r STATE APP_VERSION BUILD_NUMBER BUILD_PLATFORM <<< "$STATUS"
+              ERR=$(node -p "const b=require('./build.json'); b.error ? [b.error.errorCode, b.error.message].filter(Boolean).join(': ') : ''")
+              [ -n "$ERR" ] && echo "Expo's error: $ERR"
               if [ "$STATE" != "FINISHED" ]; then
+                [ -n "$ERR" ] && echo "- Expo's error: $ERR" >> "$GITHUB_STEP_SUMMARY"
                 echo "- Build \`$BUILD_ID\` (version $APP_VERSION) is **$STATE**, not finished yet, so it wasn't sent. Run this again once it's finished." >> "$GITHUB_STEP_SUMMARY"
                 exit 0
               fi
