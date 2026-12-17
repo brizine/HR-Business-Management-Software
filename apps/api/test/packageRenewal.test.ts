@@ -198,7 +198,8 @@ describe("package renewal", () => {
   });
 
   it("a prepay offer accepted before the package is renewed waits for the renewal: no next-season work until then", async () => {
-    const y = Number(today.slice(0, 4));
+    // This season is the year its last round ends (Fall, 15 days from now: next year's when the test runs in late December).
+    const y = Number(plus(today, 15).slice(0, 4));
     const pkg = (await call("POST", "/packages", "owner", { name: "Lawn Plus", renewalDate: plus(today, 20), rounds: [
       { name: "Spring", serviceTypeId: ID.fert, startDate: plus(today, -90), endDate: plus(today, -60) },
       { name: "Fall", serviceTypeId: ID.fert, startDate: plus(today, 2), endDate: plus(today, 15) },
