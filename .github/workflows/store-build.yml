@@ -85,6 +85,21 @@ jobs:
               read -r STATE APP_VERSION BUILD_NUMBER BUILD_PLATFORM <<< "$STATUS"
               ERR=$(node -p "const b=require('./build.json'); b.error ? [b.error.errorCode, b.error.message].filter(Boolean).join(': ') : ''")
               [ -n "$ERR" ] && echo "Expo's error: $ERR"
+              if [ "$STATE" = "ERRORED" ]; then
+                # The failed step's own lines from Expo's build log (the "Install pods" step, or whichever failed).
+                node -e '
+                  const b = require("./build.json");
+                  (async () => {
+                    for (const url of b.logFiles ?? []) {
+                      const lines = (await (await fetch(url)).text()).split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return { msg: l }; } });
+                      const failed = [...new Set(lines.filter((l) => l.marker === "END_PHASE" && l.result === "fail").map((l) => l.phase))];
+                      const shown = lines.filter((l) => failed.length ? failed.includes(l.phase) : true).map((l) => `${l.phase ?? ""} ${l.msg ?? ""}`);
+                      console.log(`--- ${failed.join(", ") || "log"} (last 150 lines) ---`);
+                      console.log(shown.slice(-150).join("\n"));
+                    }
+                  })().catch((e) => console.log("Couldn't read the build log: " + e.message));
+                '
+              fi
               if [ "$STATE" != "FINISHED" ]; then
                 [ -n "$ERR" ] && echo "- Expo's error: $ERR" >> "$GITHUB_STEP_SUMMARY"
                 echo "- Build \`$BUILD_ID\` (version $APP_VERSION) is **$STATE**, not finished yet, so it wasn't sent. Run this again once it's finished." >> "$GITHUB_STEP_SUMMARY"
