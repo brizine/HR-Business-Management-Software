@@ -30,9 +30,10 @@ let ownerId = "";
 const keys = generateBackupKeys();
 
 /** A pretend second cloud: keeps what it's sent, and answers with the file's MD5 (or a wrong one when told to). */
-function fakeCloud() {
+type FakeCloud = CopyTarget & { files: Map<string, Buffer>; wrongTag: boolean };
+function fakeCloud(): FakeCloud {
   const files = new Map<string, Buffer>();
-  const cloud = {
+  const cloud: FakeCloud = {
     label: "Backblaze B2",
     files,
     wrongTag: false,
@@ -42,7 +43,7 @@ function fakeCloud() {
       files.set(key, data);
       return { etag: cloud.wrongTag ? "0".repeat(32) : md5.toString("hex") };
     },
-  } satisfies CopyTarget & { files: Map<string, Buffer>; wrongTag: boolean };
+  };
   return cloud;
 }
 
