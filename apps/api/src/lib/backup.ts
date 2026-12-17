@@ -24,7 +24,7 @@ import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, S3Client }
 import { backupTiers } from "@crewdesk/shared";
 import { folderPath } from "./paths";
 import { s3Settings } from "./s3";
-import { backupAlert, backupRunning, copyChecked, copyCodeOffsite, copyFilesOffsite, countRows, finishRun, lastBackupAttempt, listDump, markRunning, restoreTestDue, sizeDrop, startRun, testRestore, type Trigger } from "./backupChecks";
+import { backupAlert, backupRunning, copyChecked, copyCodeOffsite, copyFilesOffsite, countRows, explainCopyError, finishRun, lastBackupAttempt, listDump, markRunning, restoreTestDue, sizeDrop, startRun, testRestore, type Trigger } from "./backupChecks";
 import { firstCopyTarget, md5OfFile, offsiteTarget } from "./offsite";
 
 /**
@@ -254,7 +254,7 @@ export async function runBackup(o: { trigger?: Trigger; now?: Date; restoreTest?
         notes.push(`Older copies weren't cleared this time (${(err as Error).message}).`);
       }
     } catch (err) {
-      problems.push(`⚠ ${first.label}: ${(err as Error).message}`);
+      problems.push(`⚠ ${first.label}: ${explainCopyError(err)}`);
     }
   } else {
     copies++;
@@ -274,7 +274,7 @@ export async function runBackup(o: { trigger?: Trigger; now?: Date; restoreTest?
         done.push(tier);
         if (done.length === 1) notes.push(`${second.label}: copied and ${how}.`);
       } catch (err) {
-        problems.push(`⚠ ${second.label} (${tier}): ${(err as Error).message}`);
+        problems.push(`⚠ ${second.label} (${tier}): ${explainCopyError(err)}`);
       }
     }
     if (done.length) { copies++; notes.push(`${second.label} keeps it in: ${done.join(", ")}.`); }

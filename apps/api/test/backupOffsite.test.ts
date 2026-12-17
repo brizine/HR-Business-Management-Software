@@ -17,7 +17,7 @@ import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
 import { backupRuns, notifications } from "../src/db/schema";
 import { generateBackupKeys, runBackup } from "../src/lib/backup";
-import { backupRunning, copyCodeOffsite, copyFilesOffsite, countsMatch, muchSmaller, setBackupAlertCompanies, watchBackups, withDatabase } from "../src/lib/backupChecks";
+import { backupRunning, copyCodeOffsite, copyFilesOffsite, countsMatch, explainCopyError, muchSmaller, setBackupAlertCompanies, watchBackups, withDatabase } from "../src/lib/backupChecks";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 import { md5Of, offsiteSettings, setOffsiteTarget, tagMatches, type CopyTarget } from "../src/lib/offsite";
 
@@ -198,6 +198,20 @@ describe("uploaded files and the code", () => {
     expect((await lastRunOf("files")).notes[0]).toMatch(/Copied 1 new or changed file/);
     // Not set up: nothing to do.
     expect(await copyFilesOffsite("nightly", source, null)).toBeNull();
+  });
+
+  it("a key the cloud refuses says which setting to check, and nothing is called copied", async () => {
+    expect(explainCopyError(Object.assign(new Error("Malformed Access Key Id"), { name: "InvalidAccessKeyId" }))).toMatch(/OFFSITE_S3_ACCESS_KEY_ID is the key's keyID/);
+    expect(explainCopyError(new Error("The request signature we calculated does not match"))).toBe("The request signature we calculated does not match");
+    expect(explainCopyError(Object.assign(new Error("Signature mismatch"), { name: "SignatureDoesNotMatch" }))).toMatch(/OFFSITE_S3_SECRET_ACCESS_KEY/);
+    expect(explainCopyError(Object.assign(new Error("Bucket missing"), { name: "NoSuchBucket" }))).toMatch(/OFFSITE_S3_BUCKET/);
+    const refusing: CopyTarget = { label: "Backblaze B2", put: async () => { throw Object.assign(new Error("Malformed Access Key Id"), { name: "InvalidAccessKeyId" }); } };
+    const source = { list: async () => [{ key: `co-${suffix}/x.bin`, size: 1, tag: "t" }], get: async () => Buffer.from("x") };
+    expect(await copyFilesOffsite("manual", source, refusing)).toMatchObject({ copied: 0, failed: 1 });
+    const r = await lastRunOf("files");
+    expect(r.ok).toBe(false);
+    expect(r.notes.join(" ")).not.toMatch(/Nothing new to copy/);
+    expect(r.error).toMatch(/keyID/);
   });
 
   it("copies the deployed code each time it changes", async () => {

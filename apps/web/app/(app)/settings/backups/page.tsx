@@ -125,7 +125,7 @@ export default function BackupsPage() {
             <h3 style={{ margin: 0 }}>Uploaded files and the code</h3>
             {!s.setUp.secondCloud ? <p className="muted" style={{ margin: 0 }}>Copied once the second cloud is set up.</p> : (
               <>
-                <div><span className="muted">Uploaded files:</span> {s.files.copied.toLocaleString()} copied ({size(s.files.bytes)}) · last {when(s.files.lastRun?.startedAt ?? null)} <Result r={s.files.lastRun} /></div>
+                <div><span className="muted">Uploaded files:</span> {s.files.copied.toLocaleString()} copied{s.files.bytes > 0 ? ` (${size(s.files.bytes)})` : ""} · last {when(s.files.lastRun?.startedAt ?? null)} <Result r={s.files.lastRun} /></div>
                 <Notes r={s.files.lastRun} />
                 <div><span className="muted">The code as deployed:</span> last copied {when(s.code.lastRun?.startedAt ?? null)} {s.code.lastRun?.name && <code>{s.code.lastRun.name}</code>} <Result r={s.code.lastRun} /></div>
                 <Notes r={s.code.lastRun} />

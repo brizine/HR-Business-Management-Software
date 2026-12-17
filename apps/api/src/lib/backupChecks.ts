@@ -51,6 +51,22 @@ const view = (r: typeof backupRuns.$inferSelect): BackupRunView => ({
   startedAt: r.startedAt.toISOString(), finishedAt: r.finishedAt?.toISOString() ?? null, ok: r.ok, bytes: r.bytes, name: r.name, notes: r.notes, error: r.error,
 });
 
+/**
+ * A store's error, with which setting to check when it's about the key or the bucket (as Backblaze and Cloudflare
+ * word them).
+ */
+export function explainCopyError(err: unknown) {
+  const msg = err instanceof Error ? err.message : String(err);
+  const name = (err as { name?: string; Code?: string })?.name ?? (err as { Code?: string })?.Code ?? "";
+  const both = `${name} ${msg}`;
+  const hint = /Malformed Access Key|InvalidAccessKeyId|InvalidKeyId/i.test(both) ? "check OFFSITE_S3_ACCESS_KEY_ID is the key's keyID (not its name or applicationKey)"
+    : /SignatureDoesNotMatch|InvalidSignature/i.test(both) ? "check OFFSITE_S3_SECRET_ACCESS_KEY is the key's applicationKey"
+    : /NoSuchBucket/i.test(both) ? "check OFFSITE_S3_BUCKET is the bucket's exact name"
+    : /AccessDenied|Forbidden|unauthorized/i.test(both) ? "check the key is for this bucket, with Write Only or Read and Write"
+    : null;
+  return hint ? `${msg} (${hint})` : msg;
+}
+
 const mb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
 // ── Alerts ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -270,12 +286,13 @@ export async function copyFilesOffsite(trigger: Trigger, source: FileSource = up
         bytes += data.length;
       } catch (err) {
         failed++;
-        firstError ??= `${f.key}: ${(err as Error).message}`;
+        firstError ??= `${f.key}: ${explainCopyError(err)}`;
       }
     }
     const waiting = todo.length - copied - failed;
     const notes = [
-      copied ? `Copied ${copied.toLocaleString()} new or changed file${copied === 1 ? "" : "s"} (${mb(bytes)}) to ${target.label}.` : `Nothing new to copy: all ${all.length.toLocaleString()} files were already there.`,
+      ...(copied ? [`Copied ${copied.toLocaleString()} new or changed file${copied === 1 ? "" : "s"} (${mb(bytes)}) to ${target.label}.`]
+        : failed ? [] : [`Nothing new to copy: all ${all.length.toLocaleString()} files were already there.`]),
       ...(waiting > 0 ? [`${waiting.toLocaleString()} more to copy on the next nights.`] : []),
       ...(failed ? [`⚠ ${failed} couldn't be copied; they're tried again tomorrow.`] : []),
     ];
@@ -326,7 +343,7 @@ export async function copyCodeOffsite(trigger: Trigger, fetcher: typeof fetch = 
     await finishRun(id, { ok: true, bytes: size, notes: [`Copied the deployed code (version ${sha.slice(0, 7)}, ${mb(size)}) to ${target.label}: ${how}.`], facts: { sha, key } });
     return { copied: true, sha };
   } catch (err) {
-    await finishRun(id, { ok: false, error: (err as Error).message, facts: { sha } });
+    await finishRun(id, { ok: false, error: explainCopyError(err), facts: { sha } });
     return null;
   } finally {
     await rm(path, { force: true });
