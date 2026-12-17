@@ -17,7 +17,7 @@ import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
 import { backupRuns, notifications } from "../src/db/schema";
 import { generateBackupKeys, runBackup } from "../src/lib/backup";
-import { backupRunning, copyCodeOffsite, copyFilesOffsite, countsMatch, explainCopyError, muchSmaller, setBackupAlertCompanies, watchBackups, withDatabase } from "../src/lib/backupChecks";
+import { backupRunning, backupStatus, copyCodeOffsite, copyFilesOffsite, countsMatch, explainCopyError, muchSmaller, setBackupAlertCompanies, watchBackups, withDatabase } from "../src/lib/backupChecks";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 import { describeOffsiteKey, firstCopyTarget, md5Of, offsiteSettings, offsiteTarget, setFirstCopyTarget, setOffsiteTarget, tagMatches, type CopyTarget } from "../src/lib/offsite";
 
@@ -298,6 +298,19 @@ describe("watching and the Backups page", () => {
     const late = (await alertsFor(ownerId)).filter((n) => /No backup in over a day/.test(n.title));
     expect(late).toHaveLength(1);
     expect(await watchBackups(new Date())).toBe("ok");
+  });
+
+  it("the headline goes by the newest backup and test restore, not a failure a good one followed", async () => {
+    const at = (min: number) => new Date(Date.now() + min * 60_000);
+    const run = (kind: string, ok: boolean, min: number) => ({ kind, trigger: "manual", ok, startedAt: at(min), finishedAt: at(min), notes: ok ? [] : ["⚠ Backblaze B2 (daily): UnknownError"] });
+    await db.insert(backupRuns).values([run("backup", false, 1), run("restore_test", true, 1), run("backup", true, 2)]);
+    expect((await backupStatus()).state).toBe("ok");
+    await db.insert(backupRuns).values(run("backup", false, 3));
+    expect((await backupStatus()).state).toBe("problem");
+    await db.insert(backupRuns).values([run("backup", true, 4), run("restore_test", false, 4)]);
+    expect((await backupStatus()).state).toBe("problem");
+    await db.insert(backupRuns).values(run("restore_test", true, 5));
+    expect((await backupStatus()).state).toBe("ok");
   });
 
   it("admins see how backups went; only the owner can back up now", async () => {

@@ -398,8 +398,10 @@ export async function backupStatus(now = new Date()): Promise<BackupStatus> {
   const goodAt = encrypted ? await lastGoodAt() : null;
   const hours = goodAt ? (now.getTime() - goodAt.getTime()) / 3_600_000 : null;
   const [copied] = await db.select({ n: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${offsiteFiles.bytes}), 0)::float` }).from(offsiteFiles);
-  const recentProblem = runs.filter((r) => r.startedAt.getTime() > now.getTime() - 2 * 86_400_000).find((r) => r.ok === false && r.kind !== "files" && r.kind !== "code");
-  const state: BackupStatus["state"] = !encrypted ? "not set up" : hours === null || hours > BACKUP_LATE_HOURS ? "late" : recentProblem || lastBackup?.ok === false ? "problem" : "ok";
+  // Only the newest finished backup and test restore count: a failure that a later good one followed is history.
+  const newestBackup = runs.find((r) => r.kind === "backup" && r.ok !== null);
+  const problem = newestBackup?.ok === false || lastTest?.ok === false;
+  const state: BackupStatus["state"] = !encrypted ? "not set up" : hours === null || hours > BACKUP_LATE_HOURS ? "late" : problem ? "problem" : "ok";
   const ago = hours === null ? "" : hours < 1 ? "less than an hour ago" : hours < 48 ? `${Math.round(hours)} hour${Math.round(hours) === 1 ? "" : "s"} ago` : `${Math.round(hours / 24)} days ago`;
   const headline = state === "not set up" ? "Encrypted backups aren't set up on this server (BACKUP_PUBLIC_KEY)."
     : state === "late" ? (goodAt ? `No good backup for ${ago}.` : "No backup has been made yet.")
