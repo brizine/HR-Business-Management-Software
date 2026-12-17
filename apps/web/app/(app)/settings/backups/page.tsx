@@ -108,6 +108,12 @@ export default function BackupsPage() {
                     ? `Every night for ${s.keepDays.daily} days, Sundays for ${s.keepDays.weekly} days, the 1st of each month for ${years(s.keepDays.monthly)}, January 1 for ${years(s.keepDays.yearly)}. Each locked against deletion for 30 days.`
                     : "Add the five OFFSITE_S3 settings in DigitalOcean (see the help guide)."}</td>
                 </tr>
+                {s.setUp.secondCloudKey && (
+                  <tr data-key-check={s.setUp.secondCloudKey.ok ? "ok" : "problem"}>
+                    <th>Its key</th>
+                    <td colSpan={2} className={s.setUp.secondCloudKey.ok ? "muted" : "warn-text"}>{s.setUp.secondCloudKey.ok ? "" : "⚠ "}{s.setUp.secondCloudKey.text}</td>
+                  </tr>
+                )}
                 <tr><th>Your copies</th><td colSpan={2} className="muted">The office drive and the offsite drive copy from the second cloud; they aren't checked from here.</td></tr>
               </tbody>
             </table>

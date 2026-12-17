@@ -68,12 +68,45 @@ export function offsiteSettings(env: Record<string, string | undefined> = proces
   let endpoint = get("ENDPOINT").replace(/\/+$/, "");
   if (endpoint && !/^https?:\/\//i.test(endpoint)) endpoint = `https://${endpoint}`;
   if (endpoint && bucket && endpoint.endsWith(`/${bucket}`)) endpoint = endpoint.slice(0, -(bucket.length + 1));
-  const accessKeyId = get("ACCESS_KEY_ID");
-  const secretAccessKey = get("SECRET_ACCESS_KEY");
+  const accessKeyId = cleanKey(get("ACCESS_KEY_ID"));
+  const secretAccessKey = cleanKey(get("SECRET_ACCESS_KEY"));
   // The region is the middle of a Backblaze endpoint (s3.us-east-005.backblazeb2.com) when it isn't given.
   const region = get("REGION") || /^https?:\/\/s3\.([a-z0-9-]+)\.backblazeb2\.com/i.exec(endpoint)?.[1] || "";
   if (!bucket || !endpoint || !accessKeyId || !secretAccessKey || !region) return null;
   return { bucket, endpoint, region, accessKeyId, secretAccessKey, label: /backblazeb2\.com/i.test(endpoint) ? "Backblaze B2" : "the second cloud" };
+}
+
+/** A pasted key without what a paste can bring along: quotes around it and invisible characters. */
+function cleanKey(v: string) {
+  return v.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim().replace(/^(["'`])(.*)\1$/, "$2").trim();
+}
+
+/**
+ * What the second cloud's key looks like, without showing it. Backblaze's keyID is 25 hex characters and its
+ * applicationKey 31 (starting with K); the master key's ID is the 12-character account ID, and Backblaze's S3
+ * connection doesn't take the master key. Null when the second cloud isn't set up.
+ */
+export function describeOffsiteKey(s = offsiteSettings()): { ok: boolean; text: string } | null {
+  if (!s) return null;
+  const id = s.accessKeyId, secret = s.secretAccessKey;
+  const chars = (v: string) => `${v.length} character${v.length === 1 ? "" : "s"}`;
+  const idName = "OFFSITE_S3_ACCESS_KEY_ID", secretName = "OFFSITE_S3_SECRET_ACCESS_KEY";
+  if (/\s/.test(id) || /[^\x21-\x7e]/.test(id)) return { ok: false, text: `${idName} has spaces or other characters in it (${chars(id)}); paste just the keyID.` };
+  if (/\s/.test(secret) || /[^\x21-\x7e]/.test(secret)) return { ok: false, text: `${secretName} has spaces or other characters in it (${chars(secret)}); paste just the applicationKey.` };
+  if (id === secret) return { ok: false, text: `${idName} and ${secretName} are the same; the first is the keyID, the second the applicationKey.` };
+  if (s.label !== "Backblaze B2") return { ok: true, text: `Key ID ${chars(id)}, secret ${chars(secret)}.` };
+  const hex = /^[0-9a-f]+$/i.test(id);
+  if (/^K\d/.test(id) && id.length >= 28) {
+    return { ok: false, text: `${idName} (${chars(id)}, starting with K) looks like the applicationKey. It takes the keyID (25 characters); the applicationKey goes in ${secretName}.` };
+  }
+  if (!hex) return { ok: false, text: `${idName} (${chars(id)}) isn't a keyID: a keyID is 25 letters a–f and numbers, with no dashes. It may be the key's name; copy the keyID from the key's row on Backblaze's Application Keys page.` };
+  if (id.length === 12) {
+    return { ok: false, text: `${idName} is 12 characters: that's the master application key's ID (your account ID), which Backblaze doesn't take for this. Use the crewdesk-server key's keyID (25 characters) and its applicationKey.` };
+  }
+  if (id.length < 24 || id.length > 26) return { ok: false, text: `${idName} is ${chars(id)}; a Backblaze keyID is 25.` };
+  if (/^[0-9a-f]{24,26}$/i.test(secret)) return { ok: false, text: `${secretName} looks like a keyID (${chars(secret)}). It takes the applicationKey (31 characters, starting with K).` };
+  const secretNote = secret.length >= 30 && secret.length <= 32 ? "" : ` ${secretName} is ${chars(secret)}; an applicationKey is usually 31.`;
+  return { ok: !secretNote, text: `Key ID is ${chars(id)}, as a Backblaze keyID should be.${secretNote}` };
 }
 
 let override: CopyTarget | null | undefined;

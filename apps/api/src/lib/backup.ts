@@ -254,7 +254,7 @@ export async function runBackup(o: { trigger?: Trigger; now?: Date; restoreTest?
         notes.push(`Older copies weren't cleared this time (${(err as Error).message}).`);
       }
     } catch (err) {
-      problems.push(`⚠ ${first.label}: ${explainCopyError(err)}`);
+      problems.push(`⚠ ${first.label}: ${explainCopyError(err, "S3")}`);
     }
   } else {
     copies++;

@@ -11,7 +11,7 @@ import { BACKUP_LATE_HOURS, OFFSITE_KEEP_DAYS, RESTORE_TEST_EVERY_DAYS, type Bac
 import { DATABASE_URL, db, pgConfig } from "../db";
 import { backupRuns, companies, notificationLog, offsiteFiles } from "../db/schema";
 import { notify, staffWithRole } from "./notify";
-import { firstCopyTarget, md5Of, md5OfFile, offsiteSettings, offsiteTarget, tagMatches, type CopyTarget } from "./offsite";
+import { describeOffsiteKey, firstCopyTarget, md5Of, md5OfFile, offsiteSettings, offsiteTarget, tagMatches, type CopyTarget } from "./offsite";
 import { folderPath } from "./paths";
 import { s3Settings } from "./s3";
 import { blobStore } from "./storage";
@@ -53,18 +53,22 @@ const view = (r: typeof backupRuns.$inferSelect): BackupRunView => ({
 
 /**
  * A store's error, with which setting to check when it's about the key or the bucket (as Backblaze and Cloudflare
- * word them).
+ * word them). `settings` is the group the store's settings start with: OFFSITE_S3 for the second cloud, S3 for R2.
+ * For the second cloud's key, it also says what the key Crewdesk has looks like (never the key itself).
  */
-export function explainCopyError(err: unknown) {
+export function explainCopyError(err: unknown, settings: "OFFSITE_S3" | "S3" = "OFFSITE_S3") {
   const msg = err instanceof Error ? err.message : String(err);
   const name = (err as { name?: string; Code?: string })?.name ?? (err as { Code?: string })?.Code ?? "";
   const both = `${name} ${msg}`;
-  const hint = /Malformed Access Key|InvalidAccessKeyId|InvalidKeyId/i.test(both) ? "check OFFSITE_S3_ACCESS_KEY_ID is the key's keyID (not its name or applicationKey)"
-    : /SignatureDoesNotMatch|InvalidSignature/i.test(both) ? "check OFFSITE_S3_SECRET_ACCESS_KEY is the key's applicationKey"
-    : /NoSuchBucket/i.test(both) ? "check OFFSITE_S3_BUCKET is the bucket's exact name"
-    : /AccessDenied|Forbidden|unauthorized/i.test(both) ? "check the key is for this bucket, with Write Only or Read and Write"
+  const b2 = settings === "OFFSITE_S3";
+  const keyError = /Malformed Access Key|InvalidAccessKeyId|InvalidKeyId/i.test(both);
+  const hint = keyError ? `check ${settings}_ACCESS_KEY_ID is ${b2 ? "the key's keyID (not its name or applicationKey)" : "the token's Access Key ID"}`
+    : /SignatureDoesNotMatch|InvalidSignature/i.test(both) ? `check ${settings}_SECRET_ACCESS_KEY is ${b2 ? "the key's applicationKey" : "the token's Secret Access Key"}`
+    : /NoSuchBucket/i.test(both) ? `check ${settings}_BUCKET is the bucket's exact name`
+    : /AccessDenied|Forbidden|unauthorized/i.test(both) ? "check the key is for this bucket and allowed to write to it"
     : null;
-  return hint ? `${msg} (${hint})` : msg;
+  const shape = b2 && hint ? describeOffsiteKey() : null;
+  return hint ? `${msg} (${hint}${shape && !shape.ok ? `. ${shape.text}` : ""})` : msg;
 }
 
 const mb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
@@ -400,7 +404,7 @@ export async function backupStatus(now = new Date()): Promise<BackupStatus> {
     : `Backed up ${ago}${second ? `, with copies in Cloudflare R2 and ${second.label}` : ""}.`;
   const nextTest = lastTest ? new Date(lastTest.startedAt.getTime() + RESTORE_TEST_EVERY_DAYS * 86_400_000).toISOString().slice(0, 10) : null;
   return {
-    setUp: { encrypted, firstCopy: process.env.S3_BUCKET ? "Cloudflare R2" : "the server's folder", secondCloud: !!second, secondCloudBucket: second?.bucket ?? null },
+    setUp: { encrypted, firstCopy: process.env.S3_BUCKET ? "Cloudflare R2" : "the server's folder", secondCloud: !!second, secondCloudBucket: second?.bucket ?? null, secondCloudKey: describeOffsiteKey(second) },
     state, headline,
     lastBackup: lastBackup ? view(lastBackup) : null,
     lastGoodAt: goodAt?.toISOString() ?? null,

@@ -47,7 +47,11 @@ export type BackupRunView = {
 
 export type BackupStatus = {
   /** Encrypted backups are set up (BACKUP_PUBLIC_KEY), where the first copy goes, and whether the second cloud is set up. */
-  setUp: { encrypted: boolean; firstCopy: "Cloudflare R2" | "the server's folder"; secondCloud: boolean; secondCloudBucket: string | null };
+  setUp: {
+    encrypted: boolean; firstCopy: "Cloudflare R2" | "the server's folder"; secondCloud: boolean; secondCloudBucket: string | null;
+    /** What the second cloud's key looks like (lengths and kind, never the key), and whether that looks right. */
+    secondCloudKey: { ok: boolean; text: string } | null;
+  };
   /** ok: a good backup in the last 26 hours with both copies checked; late: none in 26 hours; problem: the last one, a copy or a test restore failed. */
   state: "ok" | "late" | "problem" | "not set up";
   headline: string;
