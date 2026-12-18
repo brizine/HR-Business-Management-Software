@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
-import { ESTIMATE_STATUS_LABELS, contactWays, customerName, formatAddress, formatPhone, hasRole, takePaymentSchema, toE164, treatedAreaLabel } from "@crewdesk/shared";
+import { ESTIMATE_STATUS_LABELS, contactWays, customerName, eventKey, formatAddress, formatPhone, hasRole, takePaymentSchema, toE164, treatedAreaLabel } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
 import { crmTags, customerContacts, customers, employees, estimates, invoices, properties, propertyAssignments, propertyContacts, visitAssignees, visitLines, visitProducts, visits } from "../db/schema";
@@ -9,6 +9,7 @@ import { HttpError, notFound, parse } from "../lib/errors";
 import { propertyPhotos } from "../lib/fieldNotes";
 import { accountSummary, listPayments, payerContext, startNewCard, takePayment } from "../lib/payments";
 import { companyToday } from "../lib/payRates";
+import { plannedStops } from "../lib/routePlan";
 import { crewNotes } from "../lib/techNotes";
 import { sendCustomerText, serviceTextsHeld, setTextService } from "../lib/texting";
 import { recordTextAgreement } from "../lib/contactTexting";
@@ -113,23 +114,34 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /**
    * Properties matching a customer's name, the address or a phone number (4 digits or more), active first. With nothing
-   * typed: the properties of your stops today.
+   * typed: the properties of your stops today, in the route's order (each with its stop number), as on Today.
    */
   app.get<{ Querystring: { q?: string } }>("/search", async (req) => {
     const companyId = req.user.companyId;
     const q = (req.query.q ?? "").trim().slice(0, 80);
     const billTo = sql`(select c.id from property_assignments pa join customers c on c.id = pa.customer_id where pa.property_id = ${properties.id} and pa.end_date is null order by (pa.role = 'bill_to') desc limit 1)`;
     const pick = { propertyId: properties.id, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip, status: properties.status, customerId: sql<string | null>`${billTo}` };
-    let rows: { propertyId: string; street: string | null; city: string | null; state: string | null; zip: string | null; status: string; customerId: string | null }[];
+    let rows: { propertyId: string; street: string | null; city: string | null; state: string | null; zip: string | null; status: string; customerId: string | null; stop?: number }[];
     let why: "today" | undefined;
     if (!q) {
       why = "today";
       const today = await companyToday(companyId);
       const me = req.user.sub;
-      rows = await db.selectDistinct(pick).from(visits).innerJoin(properties, eq(properties.id, visits.propertyId))
+      const stops = await db.select({ ...pick, visitId: visits.id, startTime: visits.startTime, number: visits.number }).from(visits)
+        .innerJoin(properties, eq(properties.id, visits.propertyId))
         .where(and(eq(visits.companyId, companyId), eq(visits.date, today), notInArray(visits.status, SET_ASIDE),
           or(sql`exists (select 1 from visit_assignees va where va.visit_id = ${visits.id} and va.employee_id = ${me})`, onMyTruck(companyId, me))))
-        .limit(40);
+        .limit(80);
+      // In the route's order (its stop numbers, as on Today), then the stops on no route by time; a property once, at its first stop.
+      const planned = stops.length ? await plannedStops(companyId, { visitIds: stops.map((x) => x.visitId) }).catch(() => new Map()) : new Map();
+      const placed = stops.map((x) => {
+        const p = planned.get(eventKey("visit", x.visitId));
+        return { ...x, route: p && p.date === today ? p : null };
+      }).sort((a, b) => (a.route ? 0 : 1) - (b.route ? 0 : 1) || (a.route?.routeId ?? "").localeCompare(b.route?.routeId ?? "")
+        || (a.route?.stop ?? 0) - (b.route?.stop ?? 0) || (a.startTime ?? "99").localeCompare(b.startTime ?? "99") || a.number - b.number);
+      const seen = new Set<string>();
+      rows = placed.filter((x) => !seen.has(x.propertyId) && seen.add(x.propertyId)).slice(0, 40)
+        .map(({ visitId: _v, startTime: _t, number: _n, route, ...r }) => ({ ...r, ...(route ? { stop: route.stop } : {}) }));
     } else {
       if (q.length < 2) return { items: [], canAddLeads: fieldLevel(req) !== "employee" };
       const like = `%${q.replace(/[%_\\]/g, "")}%`;
@@ -146,7 +158,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const custs = custIds.length ? await db.select().from(customers).where(inArray(customers.id, custIds)) : [];
     const items = rows.map((r) => {
       const c = custs.find((x) => x.id === r.customerId);
-      return { propertyId: r.propertyId, address: formatAddress(r), customerId: c?.id ?? null, customerName: c ? customerName(c) : "No customer", inactive: r.status === "cancelled", ...(why ? { why } : {}) };
+      return { propertyId: r.propertyId, address: formatAddress(r), customerId: c?.id ?? null, customerName: c ? customerName(c) : "No customer", inactive: r.status === "cancelled", ...(why ? { why } : {}), ...(r.stop ? { stop: r.stop } : {}) };
     });
     if (q) items.sort((a, b) => Number(a.inactive) - Number(b.inactive) || a.customerName.localeCompare(b.customerName));
     // Manager in Customers in the app adds leads and makes estimates.

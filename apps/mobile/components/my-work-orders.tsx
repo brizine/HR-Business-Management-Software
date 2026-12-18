@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { router } from "expo-router";
-import { Alert, Linking, Platform, Pressable, View } from "react-native";
+import { Alert, Linking, Platform, Pressable, RefreshControl, ScrollView, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
 import { FIELD_NOTE_SCOPES, FIELD_NOTE_SCOPE_LABELS, NOTIFY_BEFORE_LABELS, PHOTO_LABELS, PHOTO_LABEL_NAMES, STOP_ACTION_WORDS, VISIT_STOPPED_LABEL, formatTodoTime, stopWithQueue, treatWords, treatedAreaLabel, visitStopped, visitWorkedMinutes, type FieldNoteScope, type NotifyBefore, type PhotoLabel } from "@crewdesk/shared";
@@ -81,7 +81,7 @@ function groupOf(v: { date: string | null; endDate?: string | null; status: stri
 /** The truck someone rides today (the server's /visits?mine=true `truck`). */
 type MyTruck = { crewId: string | null; name: string | null; color: string | null; vehicle: string | null; people: string[]; changed: boolean; usual: string | null; offToday: boolean; note?: string | null };
 
-export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: number; compact?: boolean; split?: boolean }) {
+export function MyWorkOrdersCard({ refreshKey, compact, split, onRefresh }: { refreshKey?: number; compact?: boolean; split?: boolean; onRefresh?: () => void }) {
   const t = useTheme();
   const fieldDefs = useCustomFieldDefs();
   const { me } = useAuth();
@@ -484,111 +484,141 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
               ))}
             </View>
             <VisitFormLines visitId={v.id} forms={v.forms} onChanged={list.reload} />
-            {noteFor && noteFor.id === v.id ? (
-              <View style={{ gap: 6 }}>
-                <Input label="Note for the office" value={noteFor.text} multiline onChangeText={(text) => setNoteFor({ ...noteFor, text })} placeholder="Gate latch is broken; grubs along the back fence" />
-                {p ? <Chips label="What the note is about" value={noteFor.scope} onChange={(scope) => setNoteFor({ ...noteFor, scope })} options={FIELD_NOTE_SCOPES.map((s) => ({ value: s, label: FIELD_NOTE_SCOPE_LABELS[s] }))} /> : null}
-                <Txt muted style={{ fontSize: 12 }}>Only the office sees this. It never goes to the customer.{noteFor.scope === "property" ? " The office reads it first, then can add it to this property's notes for every tech." : ""}</Txt>
-                <Row>
-                  <View style={{ flex: 1 }}><Button title="Send to the office" busy={busy === v.id} disabled={!noteFor.text.trim()} onPress={sendNote} /></View>
-                  <View style={{ flex: 1 }}><Button title="Cancel" kind="secondary" onPress={() => setNoteFor(null)} /></View>
-                </Row>
-              </View>
-            ) : (
-              <Button title="Note for the office" kind="secondary" onPress={() => setNoteFor({ id: v.id, text: "", scope: "visit" })} />
-            )}
-            {photoFor && photoFor.id === v.id ? (
-              <View style={{ gap: 6 }}>
-                <Txt muted>What does the photo show? (optional)</Txt>
-                <Row style={{ justifyContent: "flex-start", flexWrap: "wrap", gap: 6 }}>
-                  {PHOTO_LABELS.map((l) => {
-                    const on = photoFor.label === l;
-                    return (
-                      <Pressable key={l} onPress={() => setPhotoFor({ id: v.id, label: on ? null : l })} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Photo label: ${PHOTO_LABEL_NAMES[l]}`}
-                        style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: on ? t.primary : t.border, backgroundColor: on ? t.primary : "transparent" }}>
-                        <Txt style={{ color: on ? "#fff" : t.text, fontSize: 14 }}>{PHOTO_LABEL_NAMES[l]}</Txt>
-                      </Pressable>
-                    );
-                  })}
-                </Row>
-                <Row>
-                  <View style={{ flex: 1 }}><Button title="Take photo" busy={busy === v.id} onPress={() => addPhoto(v.id, "camera", photoFor.label)} /></View>
-                  <View style={{ flex: 1 }}><Button title="Choose photos" kind="secondary" busy={busy === v.id} onPress={() => addPhoto(v.id, "photos", photoFor.label)} /></View>
-                </Row>
-                <Button title="Cancel" kind="secondary" onPress={() => setPhotoFor(null)} />
-              </View>
-            ) : (
-              <Button title="Add photo" kind="secondary" busy={busy === v.id} onPress={() => setPhotoFor({ id: v.id, label: null })} />
-            )}
-            {chem && chem.id === v.id ? (
-              <View style={{ gap: 6 }}>
-                <Txt style={{ fontWeight: "700" }}>{chem.mode === "record" ? "🧪 Chemicals: record what was applied (sent when you complete the stop)" : "🧪 Record the chemicals to complete this work order"}</Txt>
-                {chem.mode === "record" ? (
-                  <ChemicalsStep options={chem.options} busy={busy === v.id} onCancel={() => setChem(null)} saveLabel="Save chemicals" askNotes={false} initial={drafts[v.id]}
-                    onSave={async (_notes, chemicals) => { await keepDraft(v.id, chemicals); setChem(null); }} />
-                ) : (
-                  <ChemicalsStep options={chem.options} busy={busy === v.id} onCancel={() => setChem(null)} initial={drafts[v.id]}
-                    onSave={async (notes, chemicals) => { setBusy(v.id); post(v.id, "complete", { notes, chemicals, ...(await completionSpot()) }); }} />
-                )}
-              </View>
-            ) : w ? (
-              <View style={{ gap: 6 }}>
-                <Input label={w.kind === "complete" ? "Notes about the work (optional)" : w.kind === "pause" ? "Why are you stopping? (optional)" : "Why was it skipped?"} value={w.text} multiline
-                  onChangeText={(text) => setWriting({ ...w, text })} placeholder={w.kind === "complete" ? "Applied round 3; gate was open" : w.kind === "pause" ? "Ran out of product; back after lunch" : "Rain, locked gate…"} />
-                {w.kind === "pause" ? <Txt muted style={{ fontSize: 12 }}>The job stays on your list as {VISIT_STOPPED_LABEL}, with the time worked so far. Tap Start again when you come back, today or another day.</Txt> : null}
-                {w.kind === "complete" && drafts[v.id] ? <Txt style={{ fontWeight: "600" }}>🧪 The chemicals you recorded go with it.</Txt> : null}
-                <Row>
-                  <View style={{ flex: 1 }}><Button title={w.kind === "complete" ? "Mark completed" : w.kind === "pause" ? "Stop for now" : "Skip it"} busy={busy === v.id}
-                    disabled={w.kind === "skip" && !w.text.trim()}
-                    onPress={async () => { setBusy(v.id); post(v.id, w.kind, w.kind === "complete" ? { notes: w.text, ...(drafts[v.id] ? { chemicals: drafts[v.id] } : {}), ...(await completionSpot()) } : { reason: w.text.trim() || undefined }); }} /></View>
-                  <View style={{ flex: 1 }}><Button title="Cancel" kind="secondary" onPress={() => setWriting(null)} /></View>
-                </Row>
-              </View>
-            ) : v.status === "completed" || v.status === "skipped" ? (
-              <Txt style={{ fontWeight: "600" }}>✓ {v.status === "completed" ? "Completed" : "Skipped"} on this phone.</Txt>
-            ) : (
-              <>
-              <Row>
-                {p ? <View style={{ flex: 1 }}><Button title="🧭 Directions" kind="secondary" onPress={() => openMap(p.address, p.lat, p.lng)} /></View> : null}
-                {v.canOnMyWay && !stopped ? <View style={{ flex: 1 }}><Button title="🚚 On my way" kind="secondary" busy={busy === v.id} onPress={() => ask("On my way?", `${v.customer.name} is told you're on your way, the way they like to hear from you.`, "Send it", () => { void onMyWay(v.id); })} /></View> : null}
-              </Row>
-              {v.chemical ? <Button title={drafts[v.id] ? "🧪 Chemicals ✓ recorded (look or change)" : "🧪 Chemicals"} kind="secondary" busy={busy === v.id} onPress={() => recordChemicals(v.id)} /> : null}
-              {stopped ? (
-                // Stopped for now: Start again carries on, or Skip if it won't be finished.
-                <Row>
-                  <View style={{ flex: 2 }}><Button title="Start again" busy={busy === v.id} onPress={() => post(v.id, "start")} /></View>
-                  <View style={{ flex: 1 }}><Button title="Skip" kind="secondary" onPress={() => setWriting({ id: v.id, kind: "skip", text: "" })} /></View>
-                </Row>
-              ) : (
-                // Start when you begin the job; Stop when you're done with it for now (it asks whether it's complete).
-                <Row>
-                  {v.status === "open"
-                    ? <View style={{ flex: 2 }}><Button title="▶ Start" busy={busy === v.id} onPress={() => post(v.id, "start")} /></View>
-                    : <View style={{ flex: 2 }}><Button title="■ Stop" busy={busy === v.id} onPress={() => askStop(v.id)} /></View>}
-                  <View style={{ flex: 1 }}><Button title="Skip" kind="secondary" onPress={() => setWriting({ id: v.id, kind: "skip", text: "" })} /></View>
-                </Row>
-              )}
-              </>
-            )}
+            {(() => {
+              const noteOpen = !!(noteFor && noteFor.id === v.id);
+              const photoOpen = !!(photoFor && photoFor.id === v.id);
+              const chemOpen = !!(chem && chem.id === v.id);
+              const done = v.status === "completed" || v.status === "skipped";
+              const noteForm = noteOpen && noteFor ? (
+                <View style={{ gap: 6 }}>
+                  <Input label="Note for the office" value={noteFor.text} multiline onChangeText={(text) => setNoteFor({ ...noteFor, text })} placeholder="Gate latch is broken; grubs along the back fence" />
+                  {p ? <Chips label="What the note is about" value={noteFor.scope} onChange={(scope) => setNoteFor({ ...noteFor, scope })} options={FIELD_NOTE_SCOPES.map((s) => ({ value: s, label: FIELD_NOTE_SCOPE_LABELS[s] }))} /> : null}
+                  <Txt muted style={{ fontSize: 12 }}>Only the office sees this. It never goes to the customer.{noteFor.scope === "property" ? " The office reads it first, then can add it to this property's notes for every tech." : ""}</Txt>
+                  <Row>
+                    <View style={{ flex: 1 }}><Button title="Send to the office" busy={busy === v.id} disabled={!noteFor.text.trim()} onPress={sendNote} /></View>
+                    <View style={{ flex: 1 }}><Button title="Cancel" kind="secondary" onPress={() => setNoteFor(null)} /></View>
+                  </Row>
+                </View>
+              ) : null;
+              const photoForm = photoOpen && photoFor ? (
+                <View style={{ gap: 6 }}>
+                  <Txt muted>What does the photo show? (optional)</Txt>
+                  <Row style={{ justifyContent: "flex-start", flexWrap: "wrap", gap: 6 }}>
+                    {PHOTO_LABELS.map((l) => {
+                      const on = photoFor.label === l;
+                      return (
+                        <Pressable key={l} onPress={() => setPhotoFor({ id: v.id, label: on ? null : l })} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Photo label: ${PHOTO_LABEL_NAMES[l]}`}
+                          style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: on ? t.primary : t.border, backgroundColor: on ? t.primary : "transparent" }}>
+                          <Txt style={{ color: on ? "#fff" : t.text, fontSize: 14 }}>{PHOTO_LABEL_NAMES[l]}</Txt>
+                        </Pressable>
+                      );
+                    })}
+                  </Row>
+                  <Row>
+                    <View style={{ flex: 1 }}><Button title="Take photo" busy={busy === v.id} onPress={() => addPhoto(v.id, "camera", photoFor.label)} /></View>
+                    <View style={{ flex: 1 }}><Button title="Choose photos" kind="secondary" busy={busy === v.id} onPress={() => addPhoto(v.id, "photos", photoFor.label)} /></View>
+                  </Row>
+                  <Button title="Cancel" kind="secondary" onPress={() => setPhotoFor(null)} />
+                </View>
+              ) : null;
+              const noteBtn = <Button title="Note for the office" kind="secondary" onPress={() => setNoteFor({ id: v.id, text: "", scope: "visit" })} />;
+              const photoBtn = <Button title="Add photo" kind="secondary" busy={busy === v.id} onPress={() => setPhotoFor({ id: v.id, label: null })} />;
+              const chemForm = chemOpen && chem ? (
+                <View style={{ gap: 6 }}>
+                  <Txt style={{ fontWeight: "700" }}>{chem.mode === "record" ? "🧪 Chemicals: record what was applied (sent when you complete the stop)" : "🧪 Record the chemicals to complete this work order"}</Txt>
+                  {chem.mode === "record" ? (
+                    <ChemicalsStep options={chem.options} busy={busy === v.id} onCancel={() => setChem(null)} saveLabel="Save chemicals" askNotes={false} initial={drafts[v.id]}
+                      onSave={async (_notes, chemicals) => { await keepDraft(v.id, chemicals); setChem(null); }} />
+                  ) : (
+                    <ChemicalsStep options={chem.options} busy={busy === v.id} onCancel={() => setChem(null)} initial={drafts[v.id]}
+                      onSave={async (notes, chemicals) => { setBusy(v.id); post(v.id, "complete", { notes, chemicals, ...(await completionSpot()) }); }} />
+                  )}
+                </View>
+              ) : null;
+              const writingForm = w ? (
+                <View style={{ gap: 6 }}>
+                  <Input label={w.kind === "complete" ? "Notes about the work (optional)" : w.kind === "pause" ? "Why are you stopping? (optional)" : "Why was it skipped?"} value={w.text} multiline
+                    onChangeText={(text) => setWriting({ ...w, text })} placeholder={w.kind === "complete" ? "Applied round 3; gate was open" : w.kind === "pause" ? "Ran out of product; back after lunch" : "Rain, locked gate…"} />
+                  {w.kind === "pause" ? <Txt muted style={{ fontSize: 12 }}>The job stays on your list as {VISIT_STOPPED_LABEL}, with the time worked so far. Tap Start again when you come back, today or another day.</Txt> : null}
+                  {w.kind === "complete" && drafts[v.id] ? <Txt style={{ fontWeight: "600" }}>🧪 The chemicals you recorded go with it.</Txt> : null}
+                  <Row>
+                    <View style={{ flex: 1 }}><Button title={w.kind === "complete" ? "Mark completed" : w.kind === "pause" ? "Stop for now" : "Skip it"} busy={busy === v.id}
+                      disabled={w.kind === "skip" && !w.text.trim()}
+                      onPress={async () => { setBusy(v.id); post(v.id, w.kind, w.kind === "complete" ? { notes: w.text, ...(drafts[v.id] ? { chemicals: drafts[v.id] } : {}), ...(await completionSpot()) } : { reason: w.text.trim() || undefined }); }} /></View>
+                    <View style={{ flex: 1 }}><Button title="Cancel" kind="secondary" onPress={() => setWriting(null)} /></View>
+                  </Row>
+                </View>
+              ) : null;
+              const doneLine = done ? <Txt style={{ fontWeight: "600" }}>✓ {v.status === "completed" ? "Completed" : "Skipped"} on this phone.</Txt> : null;
+              const working = !chemOpen && !w && !done;
+              const startBtn = stopped
+                ? <Button title="Start again" busy={busy === v.id} onPress={() => post(v.id, "start")} />
+                : v.status === "open"
+                  ? <Button title="▶ Start" busy={busy === v.id} onPress={() => post(v.id, "start")} />
+                  : <Button title="■ Stop" busy={busy === v.id} onPress={() => askStop(v.id)} />;
+              const skipBtn = <Button title="Skip" kind="secondary" onPress={() => setWriting({ id: v.id, kind: "skip", text: "" })} />;
+              const chemBtn = v.chemical ? <Button title={drafts[v.id] ? (split ? "🧪 Chemicals ✓ recorded" : "🧪 Chemicals ✓ recorded (look or change)") : "🧪 Chemicals"} kind="secondary" busy={busy === v.id} onPress={() => recordChemicals(v.id)} /> : null;
+              const dirBtn = p ? <Button title="🧭 Directions" kind="secondary" onPress={() => openMap(p.address, p.lat, p.lng)} /> : null;
+              const omwBtn = v.canOnMyWay && !stopped ? <Button title="🚚 On my way" kind="secondary" busy={busy === v.id} onPress={() => ask("On my way?", `${v.customer.name} is told you're on your way, the way they like to hear from you.`, "Send it", () => { void onMyWay(v.id); })} /> : null;
+              if (split) {
+                // A tablet beside the stop list: the buttons two to a row, Start (or Stop) first; a form opens under them.
+                const grid = [...(working ? [startBtn, skipBtn, chemBtn, dirBtn, omwBtn] : []), noteOpen ? null : noteBtn, photoOpen ? null : photoBtn].filter(Boolean);
+                const pairs = grid.reduce<ReactNode[][]>((all, b, i) => (i % 2 ? all[all.length - 1].push(b) : all.push([b]), all), []);
+                return (
+                  <View style={{ gap: 8 }}>
+                    {chemForm ?? writingForm ?? doneLine}
+                    {pairs.map((pair, i) => (
+                      <Row key={i}>
+                        <View style={{ flex: 1 }}>{pair[0]}</View>
+                        <View style={{ flex: 1 }}>{pair[1] ?? null}</View>
+                      </Row>
+                    ))}
+                    {noteForm}
+                    {photoForm}
+                  </View>
+                );
+              }
+              return (
+                <>
+                  {noteForm ?? noteBtn}
+                  {photoForm ?? photoBtn}
+                  {chemForm ?? writingForm ?? doneLine ?? (
+                    <>
+                      <Row>
+                        {dirBtn ? <View style={{ flex: 1 }}>{dirBtn}</View> : null}
+                        {omwBtn ? <View style={{ flex: 1 }}>{omwBtn}</View> : null}
+                      </Row>
+                      {chemBtn}
+                      <Row>
+                        <View style={{ flex: 2 }}>{startBtn}</View>
+                        <View style={{ flex: 1 }}>{skipBtn}</View>
+                      </Row>
+                    </>
+                  )}
+                </>
+              );
+            })()}
           </View>
         );
   };
-  // Wide screens (tablets): the short cards on the left, the open stop in full beside them.
+  // Wide screens (tablets): the short cards on the left, the open stop in full beside them, each column scrolling on its
+  // own (pull the list down to refresh). Opening another stop starts its column at the top.
   if (split && compact) return (
-    <View style={{ flexDirection: "row", gap: 16, alignItems: "flex-start" }}>
-      <View style={{ width: 360 }}>
+    <View style={{ flex: 1, flexDirection: "row", gap: 16 }}>
+      <ScrollView style={{ width: 360, flexGrow: 0 }} contentContainerStyle={{ gap: 12, paddingBottom: 24 }} keyboardShouldPersistTaps="handled"
+        refreshControl={onRefresh ? <RefreshControl refreshing={false} onRefresh={onRefresh} /> : undefined}>
         <Card title={title}>
           {kept}
           {truckLine}
           {sheetLink}
           {items.map((v, i) => renderStop(v, i, "compact"))}
         </Card>
-      </View>
-      <View style={{ flex: 1 }}>
+      </ScrollView>
+      <ScrollView key={shown ?? "none"} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
         <Card title={items.find((v) => v.id === shown) ? "Open stop" : "Pick a stop"}>
           {items.some((v) => v.id === shown) ? items.map((v, i) => (v.id === shown ? renderStop(v, i, "full") : null)) : <Txt muted>Tap a stop on the left to open it here.</Txt>}
         </Card>
-      </View>
+      </ScrollView>
     </View>
   );
   return (

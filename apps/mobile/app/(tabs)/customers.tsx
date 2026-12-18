@@ -43,7 +43,7 @@ export default function Customers() {
         <Pressable key={r.propertyId} onPress={() => open(r.propertyId)} accessibilityRole="button" accessibilityLabel={`${r.customerName}, ${r.address}`}
           style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.border, backgroundColor: split && openId === r.propertyId ? t.bg : undefined }}>
           <Row>
-            <Txt style={{ fontWeight: "600", flex: 1 }}>{r.customerName}</Txt>
+            <Txt style={{ fontWeight: "600", flex: 1 }}>{r.stop ? `${r.stop}. ` : ""}{r.customerName}</Txt>
             {r.inactive ? <Badge value="inactive" /> : null}
           </Row>
           <Txt muted>{r.address}</Txt>

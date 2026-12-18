@@ -69,6 +69,11 @@ describe("sample route", () => {
     // In route order, each with its place and about when it's reached.
     expect(stops.map((v) => v.route?.stop)).toEqual(stops.map((_, i) => i + 1));
     expect(stops.every((v) => typeof v.route?.arrive === "string")).toBe(true);
+    // The Customers tab's list with nothing typed: the same stops, in the same route order, with their numbers.
+    const listed = (await call("GET", "/field/search?q=", T.testOwner)).body.items as { propertyId: string; stop?: number; why?: string }[];
+    expect(listed.map((x) => x.propertyId)).toEqual(stops.map((v) => v.propertyId));
+    expect(listed.map((x) => x.stop)).toEqual(stops.map((_, i) => i + 1));
+    expect(listed.every((x) => x.why === "today")).toBe(true);
     // One stop per property, none outside the service area (the Blanchard sample).
     expect(new Set(stops.map((v) => v.propertyId)).size).toBe(stops.length);
     const [outside] = await db.select({ id: properties.id }).from(properties).where(and(eq(properties.companyId, testCompanyId), eq(properties.city, "Blanchard")));
