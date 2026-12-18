@@ -13,6 +13,7 @@ import {
   describeVisitRule, legacyVisitRule, normalizeRule, seriesDates, seriesSkipSchema, visitSeriesChangeSchema, visitSeriesDateSchema, type VisitTemplate,
   areaNames, areaWordings, asTreatedArea, lineAreaValues, techNoteSchema, withAreaNote, type TechNoteInput,
   visitSetAside, type VisitStatus, type VisitUpdate,
+  type NotifyBefore,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import type { Tx } from "../lib/crm";
@@ -34,7 +35,7 @@ import { fieldsFor, jobSources, newRecordCustom, updatedCustom } from "../lib/cu
 import { companyToday } from "../lib/payRates";
 import { markOnTheWay, onTheWayFor } from "../lib/onMyWay";
 import { onMyWayOn } from "../lib/systemAutomations";
-import { snapshotVisitProducts, visitProductRows } from "../lib/productCosts";
+import { serviceProductLines, snapshotVisitProducts, visitProductRows } from "../lib/productCosts";
 import { createApplicationRecord, voidApplicationRecords } from "../lib/chemicalRecords";
 import { chemicalOptions, snapshotFromTech } from "../lib/techChemicals";
 import { except, notify } from "../lib/notify";
@@ -102,9 +103,9 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
   const people = [...new Set(rows.flatMap((v) => [v.finishedById, v.createdById, v.onTheWayById, v.timesEditedById]).filter((x): x is string => !!x))];
   // Callbacks: the work order each is for, and the callbacks made for each.
   const links = await callbackLinks(req.user.companyId, rows);
-  const cs = await db.select({ id: customers.id, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName, phone: customers.phone, altPhone: customers.altPhone, tagIds: customers.tagIds, preferredContact: customers.preferredContact, delivery: customers.delivery })
+  const cs = await db.select({ id: customers.id, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName, phone: customers.phone, altPhone: customers.altPhone, tagIds: customers.tagIds, preferredContact: customers.preferredContact, delivery: customers.delivery, notifyBefore: customers.notifyBefore })
     .from(customers).where(inArray(customers.id, custIds));
-  const ps = propIds.length ? await db.select({ id: properties.id, name: properties.name, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip, gateCode: properties.gateCode, pets: properties.pets, accessNotes: properties.accessNotes, lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, lat: properties.lat, lng: properties.lng, custom: properties.custom, tagIds: properties.tagIds, measurementId: properties.measurementId })
+  const ps = propIds.length ? await db.select({ id: properties.id, name: properties.name, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip, gateCode: properties.gateCode, pets: properties.pets, accessNotes: properties.accessNotes, lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, lat: properties.lat, lng: properties.lng, custom: properties.custom, tagIds: properties.tagIds, measurementId: properties.measurementId, notifyBefore: properties.notifyBefore })
     .from(properties).where(inArray(properties.id, propIds)) : [];
   // Tenants and other contacts on the properties who aren't customers (the ones there now).
   const contacts = propIds.length ? await db.select({
@@ -134,6 +135,14 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
   const omwOn = rows.some((v) => v.status === "open" && v.date === today) ? await onMyWayOn(req.user.companyId) : false;
   const [{ tz }] = await db.select({ tz: companies.timezone }).from(companies).where(eq(companies.id, req.user.companyId));
   const notes = await crewNotes(rows, today);
+  // Which work orders apply chemicals (a chemical service, or one whose service applies products): the app shows them
+  // a Chemicals button, and won't complete them without the chemicals step.
+  const lineServiceIds = [...new Set(lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x))];
+  const chemicalService = new Set<string>();
+  if (lineServiceIds.length) {
+    for (const s of await db.select({ id: serviceTypes.id }).from(serviceTypes).where(and(inArray(serviceTypes.id, lineServiceIds), eq(serviceTypes.chemical, true)))) chemicalService.add(s.id);
+    for (const [id, ps] of await serviceProductLines(lineServiceIds, today)) if (ps.some((p) => p.applies)) chemicalService.add(id);
+  }
   // Notes from the field: the office sees every one on a work order; a tech sees their own (so they know it went).
   const fromField = await notesByVisit(ids);
   const seesAllNotes = canManageVisits(req);
@@ -163,6 +172,9 @@ export async function presentVisits(req: FastifyRequest, rows: Visit[]) {
       lines: mine.map((l) => ({ ...l, unitPriceCents: showPrices ? l.unitPriceCents : null, amountCents: showPrices ? l.amountCents : null })),
       assignees: crew.filter((x) => x.visitId === v.id).map(({ id, firstName, lastName }) => ({ id, firstName, lastName })),
       customer: { id: c.id, name: customerName(c), phone: c.phone, tagIds: c.tagIds, /** They'd rather be phoned than sent a message. */ prefersCall: ((w) => w.call && !w.text && !w.email)(contactWays(c)) },
+      /** Before the visit: "text", "email" or "call" ahead (the property's own choice, else the customer's), or "none". */
+      notifyBefore: ((p?.notifyBefore ?? c.notifyBefore) || "none") as NotifyBefore,
+      chemical: mine.some((l) => !!l.serviceTypeId && chemicalService.has(l.serviceTypeId)),
       /** "On my way": when it was said today and by whom; and whether the button is offered (switched on, a stop of today's still open, not said yet). */
       onTheWay: onTheWayFor(v, tz) ? { at: v.onTheWayAt, by: name(v.onTheWayById) } : null,
       canOnMyWay: omwOn && v.status === "open" && v.date === today && !onTheWayFor(v, tz),

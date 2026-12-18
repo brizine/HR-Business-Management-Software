@@ -8,7 +8,7 @@ import { photoUploadOutcome, type PhotoUploadOutcome } from "./photoQueue";
  * means, kept apart from the phone so it can be tested; the app supplies where the list is saved and how one is sent.
  */
 export type StopActionKind = "arrive" | "pause" | "complete" | "skip" | "note" | "form";
-export const STOP_ACTION_WORDS: Record<StopActionKind, string> = { arrive: "Arrived", pause: "Stopped for now", complete: "Completed", skip: "Skipped", note: "Note for the office", form: "Visit form" };
+export const STOP_ACTION_WORDS: Record<StopActionKind, string> = { arrive: "Started", pause: "Stopped for now", complete: "Completed", skip: "Skipped", note: "Note for the office", form: "Visit form" };
 
 export interface QueuedAction {
   /** Made on the phone when it was tapped; sent as the action's clientId. */

@@ -191,3 +191,19 @@ export function rewordForArea(
 
 /** Field names by size key, for the notes above. */
 export const areaNames = (fields: CustomFieldDef[]): Record<string, string> => Object.fromEntries(sizeChoices(fields).map((c) => [c.key, c.name]));
+
+/**
+ * What the tech is told to treat for a line, in the phone app's Open stop: "Entire lawn", "Front lawn only", "Back lawn
+ * only", "Other lawn area only", a company size ("Side Yard only"), or a typed size ("2,400 sq ft only"). `only`: it's
+ * not the whole lawn, so the app makes it hard to miss.
+ */
+export function treatWords(line: LineArea | null | undefined, names?: Record<string, string> | null): { words: string; only: boolean } {
+  const area = line?.lawnArea ?? "whole";
+  if (area === "whole") return { words: "Entire lawn", only: false };
+  if (area === "front") return { words: "Front lawn only", only: true };
+  if (area === "back") return { words: "Back lawn only", only: true };
+  if (area === "other") return { words: "Other lawn area only", only: true };
+  if (area === "custom") return { words: line?.lawnAreaSqFt ? `${Math.round(line.lawnAreaSqFt).toLocaleString("en-US")} sq ft only` : "A part of the lawn only (see notes)", only: true };
+  const id = areaFieldId(area);
+  return { words: id && names?.[id] ? `${names[id]} only` : "A part of the lawn only (see notes)", only: true };
+}

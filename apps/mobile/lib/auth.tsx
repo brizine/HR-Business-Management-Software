@@ -5,6 +5,7 @@ import { registerForPush, unregisterForPush } from "./push";
 import { saveLastCompany } from "./last-company";
 import { clearSignInNotice, leaveTablet, markActive } from "./app-lock";
 import { forgetClock } from "./clock";
+import { landAfterSignIn } from "./landing";
 
 interface Me {
   user: { id: string; firstName: string; lastName: string; email: string; role: Role; employmentType?: string };
@@ -37,7 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
-        if (await loadToken()) setMe(await api<Me>("/auth/me"));
+        if (await loadToken()) { setMe(await api<Me>("/auth/me")); landAfterSignIn(); }
       } catch {
         await saveToken(null);
       } finally {
@@ -69,6 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearSignInNotice();
     // Into or out of the test company: a different person there, so their own clock.
     if (o.switching) forgetClock();
+    else landAfterSignIn();
     await saveToken(sessionToken);
     setMe(await api<Me>("/auth/me"));
   };
