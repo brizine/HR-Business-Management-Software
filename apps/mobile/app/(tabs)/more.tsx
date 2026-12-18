@@ -36,6 +36,7 @@ export default function More() {
       {me?.company.isTest ? <TestCompanyCard /> : null}
       <Button title={`✓  Tasks${tasks ? ` (${tasks})` : ""}`} onPress={() => router.push("/tasks" as never)} />
       {/* Office managers on a phone: Crewdesk's website (the tablet has it as the Office tab). */}
+      {can("manager", "customers") ? <Button title="📐  Measure a lawn" kind="secondary" onPress={() => router.push("/measure" as never)} /> : null}
       {can("manager", "customers") ? <Button title="🖥️  Open Crewdesk in the browser" kind="secondary" onPress={() => Linking.openURL(WEB_URL).catch(() => {})} /> : null}
       <Button title="My Info" kind="secondary" onPress={() => router.push("/my-info")} />
       <Button title="My Attendance" kind="secondary" onPress={() => router.push("/attendance")} />
