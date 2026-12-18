@@ -5795,9 +5795,10 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   to open it; **▾ Close** folds it again. Everyone riding a truck that day (its people on the Trucks & Crews page, or
   the day's people when the truck was changed for the day) also sees every stop on that truck, even ones they're not
   on, and can work them. The top of the list says which truck you ride today, its vehicle and who's with you.
-- **Map** (version 1.2.0 on): today's stops as numbered pins in route order, with where you are. On a phone tap
-  **Map of today's stops** to show it; on a tablet it's above the stop list. Tap a pin, then its label, to open
-  that stop. iPhones and iPads use Apple Maps; Android shows the map once the company's Google Maps key is in
+- **Map** (version 1.2.0 on): today's stops in route order, each marked with its stop number (the open stop blue,
+  done ones grey, the rest red), with where you are. On a phone tap **Map of today's stops** to show it; on a tablet
+  it's above the stop list. Tap a number to open that stop. **⤢ Expand** at the map's corner opens it full screen;
+  **⤡ Close** puts it back. iPhones and iPads use Apple Maps; Android shows the map once the company's Google Maps key is in
   the app (until then, each address still opens directions).
 - **Clock status** (top bar, on every tab): **Clocked in** with your hours today (green), **On lunch** or **On
   break** with how long (amber, red once past the usual length), or **Clocked out**. Tap it for the **Time
@@ -5879,9 +5880,13 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   **Measure it on the map** (below).
 - **Measure the lawn** (Manager in **Customers in the app**; app version 1.2.0 on iPhone and iPad, and on Android
   once a Google map key is in place): on a property, under the address, or **Measure it on the map** in New estimate.
-  The satellite map opens on the property. Pick what you're tracing (**Front lawn**, **Back lawn**, **Other lawn**, or
-  **Cut-out** for a bed, the drive or the house), tap each corner, then **Finish this area**; **Undo corner** and
-  **Remove the last area** fix mistakes. The lawn total (cut-outs taken off), front and back show as you go. **Save to
+  Also the **Measure** tab (📐 on a tablet's side menu; **More → 📐 Measure a lawn** on a phone): find a property to
+  measure, or **📍 Measure where I am** for a quick size that isn't saved. The satellite map fills the screen, with a
+  crosshair in the middle. Pick what you're tracing at the bottom (**Front lawn**, **Back lawn**, **Other lawn**, or
+  **Cut-out** for a bed, the drive or the house); for each corner, move the map until the crosshair sits on it and
+  tap **＋ Add point** (or tap the corner on the map), then **✓ Finish area**. **↶ Undo point** and **🗑 Last area**
+  fix mistakes. Zoom right in for accuracy. The lawn total (cut-outs taken off), front and back show at the top as
+  you go. **Save to
   the property** puts the drawing on the property as Property Info → Measurement does on the website, and its sizes
   become the property's. A property that already has a measurement opens with it, to add to or redo; saving then
   replaces it (the old drawing stays on the website's Measure page).
