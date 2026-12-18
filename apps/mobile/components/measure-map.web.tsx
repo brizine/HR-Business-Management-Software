@@ -1,18 +1,53 @@
-import type { ReactNode } from "react";
-import { View } from "react-native";
-import type { MeasureShape } from "@crewdesk/shared";
-import { Txt } from "./ui";
+import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
+import { Pressable, Text, View, type GestureResponderEvent } from "react-native";
+import { COLORS, partOf, type Drawn, type Part, type Photo, type Pt } from "@/lib/measure";
 
-/** The browser preview has no satellite map: measuring is in the app on iPhone and iPad (and Android with a map key). */
-export type Part = "front" | "back" | "other" | "cut";
-export type Drawn = Pick<MeasureShape, "id" | "kind" | "zone" | "points">;
-export function totalsOf(_: Drawn[]) { return { net: 0, front: 0, back: 0 }; }
-export function MeasureMap({ title, footer }: { center: { lat: number; lng: number }; initial: Drawn[]; onChange: (shapes: Drawn[]) => void; title?: string; footer?: ReactNode }) {
-  return (
-    <View style={{ flex: 1, padding: 16, gap: 10 }}>
-      {title ? <Txt style={{ fontWeight: "700" }}>{title}</Txt> : null}
-      <Txt muted>Measuring a lawn needs the satellite map in the app on an iPhone or iPad.</Txt>
-      {footer}
-    </View>
-  );
+export interface MeasureMapHandle {
+  moveTo(lat: number, lng: number): void;
 }
+
+interface Props {
+  start: { lat: number; lng: number };
+  photo: Photo;
+  shapes: Drawn[];
+  points: Pt[];
+  part: Part;
+  aim: Pt;
+  onMove: (mid: Pt, longitudeDelta: number, settled: boolean) => void;
+  onTap: (p: Pt) => void;
+}
+
+/** Meters across one pixel of the stand-in map (about a satellite map zoomed right in). */
+const M = 0.15;
+const DEG = 111_320;
+
+/**
+ * The browser preview has no satellite map (measuring is in the app on iPhone and iPad): a plain stand-in where a click
+ * places a corner at that spot, so the tools, totals, search and saving can be tried in a browser.
+ */
+export const MeasureMapView = forwardRef<MeasureMapHandle, Props>(function MeasureMapView({ start, shapes, points, part, onMove, onTap }, ref) {
+  const [center, setCenter] = useState(start);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useImperativeHandle(ref, () => ({ moveTo: (lat, lng) => setCenter({ lat, lng }) }), []);
+  useEffect(() => { onMove([center.lat, center.lng], 0.0012, true); }, [center]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cos = Math.cos((center.lat * Math.PI) / 180);
+  const toPt = (x: number, y: number): Pt => [center.lat - ((y - size.h / 2) * M) / DEG, center.lng + ((x - size.w / 2) * M) / (DEG * cos)];
+  const toXY = (p: Pt) => ({ left: size.w / 2 + ((p[1] - center.lng) * DEG * cos) / M - 5, top: size.h / 2 - ((p[0] - center.lat) * DEG) / M - 5 });
+  const tap = (e: GestureResponderEvent) => {
+    const n = e.nativeEvent as unknown as { locationX?: number; locationY?: number; offsetX?: number; offsetY?: number };
+    onTap(toPt(n.locationX ?? n.offsetX ?? 0, n.locationY ?? n.offsetY ?? 0));
+  };
+  const dot = (p: Pt, color: string, key: string) => (
+    <View key={key} pointerEvents="none" style={{ position: "absolute", ...toXY(p), width: 10, height: 10, borderRadius: 5, backgroundColor: color, borderWidth: 2, borderColor: "#fff" }} />
+  );
+  return (
+    <Pressable testID="measure-map" accessibilityLabel="Map (preview)" onPress={tap} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
+      style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: "#5b5a45" }}>
+      <Text style={{ position: "absolute", left: 16, bottom: 100, color: "#ffffffaa", fontSize: 13 }}>
+        The aerial photo shows in the app on an iPhone or iPad. In this preview, click to place corners.
+      </Text>
+      {shapes.flatMap((s) => s.points.map((p, i) => dot(p, COLORS[partOf(s)], `${s.id}-${i}`)))}
+      {points.map((p, i) => dot(p, COLORS[part], `p${i}`))}
+    </Pressable>
+  );
+});

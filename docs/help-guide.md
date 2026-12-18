@@ -5880,16 +5880,38 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   **Measure it on the map** (below).
 - **Measure the lawn** (Manager in **Customers in the app**; app version 1.2.0 on iPhone and iPad, and on Android
   once a Google map key is in place): on a property, under the address, or **Measure it on the map** in New estimate.
-  Also the **Measure** tab (📐 on a tablet's side menu; **More → 📐 Measure a lawn** on a phone): find a property to
-  measure, or **📍 Measure where I am** for a quick size that isn't saved. The satellite map fills the screen, with a
-  crosshair in the middle. Pick what you're tracing at the bottom (**Front lawn**, **Back lawn**, **Other lawn**, or
-  **Cut-out** for a bed, the drive or the house); for each corner, move the map until the crosshair sits on it and
-  tap **＋ Add point** (or tap the corner on the map), then **✓ Finish area**. **↶ Undo point** and **🗑 Last area**
-  fix mistakes. Zoom right in for accuracy. The lawn total (cut-outs taken off), front and back show at the top as
-  you go. **Save to
-  the property** puts the drawing on the property as Property Info → Measurement does on the website, and its sizes
-  become the property's. A property that already has a measurement opens with it, to add to or redo; saving then
-  replaces it (the old drawing stays on the website's Measure page).
+  Also the **Measure** tab (📐 on a tablet's side menu; **More → 📐 Measure a lawn** on a phone): **📍 Open the map
+  where I am**, or pick a property to measure.
+  - **The screen:** the aerial photo fills the screen, with the **same crosshair as the website's Measure page** (red
+    lines, a green box and a green dot) in the middle. Across the top, a see-through bar with **‹ Back**, the address,
+    and the **Total lawn** in square feet as you measure (cut-outs taken off), with the front, back and cut-outs under
+    it. Down the right side, a see-through bar of tools; some do their job at once, others open a small menu beside
+    the bar (tap anywhere else on the map to close it).
+  - **Search** 🔍: type an address (Oklahoma's 911 addresses first, as on the website, nearest the shop) or a customer's
+    name; with nothing typed it lists today's stops. Pick one to move the map there, or press Search on the keyboard
+    to look up what's typed (a Google Maps link or "latitude, longitude" work too). Picking a customer's property
+    opens its drawing on file, if it has one. If something is drawn already, it asks first: what's drawn belongs to
+    the old spot and is cleared.
+  - **Photos:** the same aerial photos as the website's Measure page: the newest **Oklahoma leaf-off** photo first
+    (the default; trees bare, 6-inch), the company's own photo sources, the **USDA NAIP** summer photo, and **Apple
+    satellite** (works anywhere, any zoom). **Find more photo dates here (Esri)** lists Esri's older photos of the
+    spot, with when each was taken and **Winter** on the leaf-off ones. What's traced stays put when you switch. The
+    photo's credit shows on the map.
+  - **Front, Back, Other, Cut-out:** what you're tracing (the one with the blue ring). Front is blue, back purple,
+    other lawn green and cut-outs red, as on the website.
+  - **Tracing:** move the map until the crosshair sits on a corner and tap **＋ Drop point** (or tap the corner on
+    the map). Dashed lines run from the last corner to the crosshair and back to the first, and the distance from
+    the last corner shows beside the crosshair. Zoom right in for accuracy. The total counts the area as soon as it
+    has three corners. **✓ Finish** closes it. **↶ Undo** takes off the last corner; with no corners placed, it asks,
+    then takes off the last area.
+  - **Save** (the green button at the bottom): a name (the customer or the address to start), and on a customer's
+    property **Put the sizes on the property** (on to start): the drawing goes on the property as Property Info →
+    Measurement does on the website and its sizes become the property's. A property that already has a measurement
+    asks before using the new one (the old drawing stays on the website's Measure list). Off, or for an address
+    that isn't a customer, it goes on the website's **Measure list** under that name, with the photo it was traced
+    on. Saving again after more tracing updates the same one. **Done** goes back; **Keep measuring** carries on.
+    An area still being traced with three corners or more is finished first. Leaving with something not saved asks
+    first.
 - **Tablet PIN** (More): set or change your 4 to 6 digit PIN (not 1111 or 1234), or remove it. Clocking in on a
   tablet without one offers to set it.
 - **Updates:** the app updates itself. A new version is downloaded in the background and used the next time

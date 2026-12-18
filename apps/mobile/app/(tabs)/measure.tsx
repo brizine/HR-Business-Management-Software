@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Pressable } from "react-native";
+import { Platform, Pressable } from "react-native";
 import { router } from "expo-router";
 import { api } from "@/lib/api";
 import type { FieldSearch, FieldSearchRow } from "@/lib/field";
@@ -7,8 +7,9 @@ import { mapAvailable } from "@/components/stop-map";
 import { Button, Card, ErrorText, Input, Screen, Txt, useTheme } from "@/components/ui";
 
 /**
- * Measure (its own tab on a tablet, on More on a phone; Customers & billing managers): measure where you're standing
- * for a quick size, or find a property and measure it, saving the drawing and sizes on it.
+ * Measure (its own tab on a tablet, on More on a phone; Customers & billing managers): open the map where you're
+ * standing (Search on the map finds an address or a customer), or pick a property here to measure it and save the
+ * sizes on it.
  */
 export default function Measure() {
   const t = useTheme();
@@ -25,12 +26,12 @@ export default function Measure() {
     }, q.trim() ? 300 : 0);
     return () => clearTimeout(timer);
   }, [q]);
-  if (!mapAvailable) return <Screen><Card title="Measure a lawn"><Txt>Measuring needs the satellite map, which this device doesn&apos;t have. Measure on the website (Property Info → Measurement).</Txt></Card></Screen>;
+  if (!mapAvailable && Platform.OS !== "web") return <Screen><Card title="Measure a lawn"><Txt>Measuring needs the satellite map, which this device doesn&apos;t have. Measure on the website (Property Info → Measurement).</Txt></Card></Screen>;
   return (
     <Screen>
       <Card title="Measure a lawn">
-        <Txt muted>The satellite map fills the screen. Move it so the crosshair sits on each corner and tap Add point, or tap the corners.</Txt>
-        <Button title="📍 Measure where I am (not saved)" onPress={() => router.push("/measure/here" as never)} />
+        <Txt muted>The aerial photo fills the screen (the Oklahoma leaf-off photo first). Move it so the crosshair sits on each corner and tap Drop point, or tap the corners. Search on the map finds an address or a customer, and Save keeps it.</Txt>
+        <Button title="📍 Open the map where I am" onPress={() => router.push("/measure/here" as never)} />
       </Card>
       <Card title={q.trim() ? "Found" : "Today's stops"}>
         <Txt muted>Or pick a property to measure and save the sizes on it.</Txt>
