@@ -42,19 +42,30 @@ const short = (unit: string) => formatRateAmount(1, unit).replace(/^1 /, "");
  * Typing the gallons sprayed works the amount out from the mix strength. If nothing changed, Mark completed is the only
  * tap. Any product can be added (spot treatments). A rate over the label maximum is shown in red and asked about.
  */
-export function ChemicalsStep({ options, busy, onSave, onCancel }: {
+/** What the step records: the areas treated and each product as applied (sent with Completed). */
+export type ChemicalsRecord = {
+  areaSqFt: number | null; site: string | null; areas: { treatedArea: TreatedArea; areaSqFt: number | null; site: string | null }[];
+  items: { productId: string; used: boolean; methodId: string; ratePer1000: number; amount: number; mixName: string | null; treatedArea: TreatedArea }[];
+};
+
+/**
+ * `saveLabel` and `askNotes`: the Chemicals button records them before the stop is finished ("Save chemicals", no
+ * notes); finishing asks for the notes then. `initial`: what was recorded before, to look over or change.
+ */
+export function ChemicalsStep({ options, busy, onSave, onCancel, saveLabel = "Mark completed", askNotes = true, initial }: {
   options: ChemicalOptions; busy: boolean;
-  onSave: (notes: string, chemicals: {
-    areaSqFt: number | null; site: string | null; areas: { treatedArea: TreatedArea; areaSqFt: number | null; site: string | null }[];
-    items: { productId: string; used: boolean; methodId: string; ratePer1000: number; amount: number; mixName: string | null; treatedArea: TreatedArea }[];
-  }) => void;
+  onSave: (notes: string, chemicals: ChemicalsRecord) => void;
   onCancel: () => void;
+  saveLabel?: string; askNotes?: boolean; initial?: ChemicalsRecord | null;
 }) {
   const t = useTheme();
   // Older servers send one area and site; it's the lawn's.
   const given = options.areas?.length ? options.areas : [{ treatedArea: "lawn" as TreatedArea, label: TREATED_AREA_LABELS.lawn, areaSqFt: options.areaSqFt, site: options.site }];
   const first = given[0].treatedArea;
-  const [areas, setAreas] = useState<Record<string, AreaDraft>>(() => Object.fromEntries(given.map((a) => [a.treatedArea, { size: a.areaSqFt == null ? "" : String(Math.round(a.areaSqFt)), site: a.site ?? "" }])));
+  const [areas, setAreas] = useState<Record<string, AreaDraft>>(() => Object.fromEntries([
+    ...given.map((a) => [a.treatedArea, { size: a.areaSqFt == null ? "" : String(Math.round(a.areaSqFt)), site: a.site ?? "" }] as const),
+    ...(initial?.areas ?? []).map((a) => [a.treatedArea, { size: a.areaSqFt == null ? "" : String(Math.round(a.areaSqFt)), site: a.site ?? "" }] as const),
+  ]));
   const sizeOf = (k: TreatedArea) => areas[k]?.size ?? "";
   const [notes, setNotes] = useState("");
   const [search, setSearch] = useState("");
@@ -70,7 +81,15 @@ export function ChemicalsStep({ options, busy, onSave, onCancel }: {
     const it: Item = { productId: p.productId, name: p.name, unit: p.unit, used: true, methodId: p.methodId, rate: fmtStepRate(p.rate), base: p.rate, amount: "", spray: "", edited: false, mixName: p.mixName, treatedArea: p.treatedArea, allMethods: false };
     return worked(it, size);
   };
-  const [items, setItems] = useState<Item[]>(() => options.items.map((i) => {
+  const [items, setItems] = useState<Item[]>(() => initial?.items.length ? initial.items.map((r) => {
+    // Recorded before: each product as it was entered (the amounts as typed or worked out then).
+    const o = options.items.find((x) => x.productId === r.productId);
+    const p = product(r.productId);
+    const base = o?.ratePer1000 ?? p?.ratePer1000 ?? r.ratePer1000;
+    const it: Item = { productId: r.productId, name: o?.productName ?? p?.name ?? "Product", unit: o?.unit ?? p?.unit ?? "", used: r.used, methodId: r.methodId, rate: fmtStepRate(r.used ? r.ratePer1000 : base), base,
+      amount: r.used ? fmtStepAmount(r.amount) : "", spray: "", edited: r.used, mixName: r.mixName, treatedArea: r.treatedArea, allMethods: false };
+    return worked(it, initial.areas.find((a) => a.treatedArea === r.treatedArea)?.areaSqFt == null ? "" : String(Math.round(initial.areas.find((a) => a.treatedArea === r.treatedArea)!.areaSqFt!)));
+  }) : options.items.map((i) => {
     const treatedArea = i.treatedArea ?? first;
     const size = given.find((a) => a.treatedArea === treatedArea)?.areaSqFt;
     return make({ productId: i.productId, name: i.productName, unit: i.unit, methodId: i.methodId ?? options.methods[0]?.id ?? "", rate: i.ratePer1000, mixName: i.mixName ?? null, treatedArea }, size == null ? "" : String(size));
@@ -261,10 +280,10 @@ export function ChemicalsStep({ options, busy, onSave, onCancel }: {
           <Txt style={{ color: t.primary }}>+ {p.name}</Txt>
         </Pressable>
       ))}
-      <Input label="Notes about the work (optional)" value={notes} onChangeText={setNotes} multiline placeholder="Applied round 3; gate was open" />
+      {askNotes ? <Input label="Notes about the work (optional)" value={notes} onChangeText={setNotes} multiline placeholder="Applied round 3; gate was open" /> : null}
       {overList.length ? <Txt style={{ color: t.bad, fontWeight: "600" }}>Over the label max: {overList.map((i) => i.name).join(", ")}. You'll be asked before it's saved.</Txt> : null}
       <Row>
-        <View style={{ flex: 1 }}><Button title="Mark completed" busy={busy} disabled={bad} onPress={markCompleted} /></View>
+        <View style={{ flex: 1 }}><Button title={saveLabel} busy={busy} disabled={bad} onPress={markCompleted} /></View>
         <View style={{ flex: 1 }}><Button title="Cancel" kind="secondary" onPress={onCancel} /></View>
       </Row>
       {bad ? <Txt muted>Pick how each product was applied and enter its rate and amount.</Txt> : null}

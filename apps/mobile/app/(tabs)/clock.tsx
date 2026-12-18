@@ -18,7 +18,7 @@ function weekStartIso() {
 }
 
 /**
- * The Time Clock (opened from the status at the top): clock in; Lunch, Break or Clock out; End break; Back from lunch or
+ * The Time Clock (its own tab, and the status at the top opens it; the app opens here when you're clocked out): clock in; Lunch, Break or Clock out; End break; Back from lunch or
  * Done for the day. Lunch is unpaid (it clocks you out, and back clocks you in); breaks are paid (you stay on the clock).
  * Then your hours this week and this pay period.
  */
@@ -83,6 +83,8 @@ export default function ClockScreen() {
     const said = kind === "lunch" ? "Out to lunch. Tap Back from lunch when you're back" : kind === "out" ? "Clocked out" : back ? "Back from lunch" : "Clocked in";
     if (kind === "out") leaveTablet();
     if (kind === "in" && !back) setTimeout(offerPin, 600);
+    // On the clock: on to Today, where the day's stops are.
+    if (kind === "in") setTimeout(() => router.navigate("/" as never), 900);
     return `${said}${row.siteName ? ` at ${row.siteName}` : ""}.` + (row.clockInFlag || row.clockOutFlag ? " You're away from a job site, so this punch is flagged for your manager." : "");
   });
   // Are you sure? (The browser preview has no alert buttons, so it asks the browser's way.)

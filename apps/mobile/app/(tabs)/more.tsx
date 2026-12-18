@@ -35,7 +35,8 @@ export default function More() {
       {/* In the test company it comes first (what it is, today's sample route, the way back); elsewhere it's a button near the end. */}
       {me?.company.isTest ? <TestCompanyCard /> : null}
       <Button title={`✓  Tasks${tasks ? ` (${tasks})` : ""}`} onPress={() => router.push("/tasks" as never)} />
-      <Button title="⏱  Time Clock" kind="secondary" onPress={() => router.push("/clock" as never)} />
+      {/* Office managers on a phone: Crewdesk's website (the tablet has it as the Office tab). */}
+      {can("manager", "customers") ? <Button title="🖥️  Open Crewdesk in the browser" kind="secondary" onPress={() => Linking.openURL(WEB_URL).catch(() => {})} /> : null}
       <Button title="My Info" kind="secondary" onPress={() => router.push("/my-info")} />
       <Button title="My Attendance" kind="secondary" onPress={() => router.push("/attendance")} />
       <Button title="My Reviews" kind="secondary" onPress={() => router.push("/reviews")} />

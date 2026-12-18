@@ -65,7 +65,6 @@ function Gate() {
       <Stack.Screen name="login" options={{ headerShown: false }} />
       <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
       <Stack.Screen name="route-sheet" options={{ title: "My Route Sheet" }} />
-      <Stack.Screen name="clock" options={{ title: "Time Clock" }} />
       <Stack.Screen name="tasks" options={{ title: "Tasks" }} />
       <Stack.Screen name="pin" options={{ title: "Tablet PIN" }} />
       <Stack.Screen name="documents" options={{ title: "Documents" }} />

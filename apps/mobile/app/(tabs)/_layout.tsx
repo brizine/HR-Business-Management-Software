@@ -1,5 +1,6 @@
+import { useEffect } from "react";
 import { Tabs, router } from "expo-router";
-import { Pressable, Text, View, useWindowDimensions, type ColorValue } from "react-native";
+import { Linking, Pressable, Text, View, useWindowDimensions, type ColorValue } from "react-native";
 import { useTheme } from "@/components/ui";
 import { useUnread } from "@/lib/unread";
 import { useTextsUnread } from "@/lib/texts";
@@ -9,6 +10,8 @@ import { useAuth } from "@/lib/auth";
 import { UpdateButton } from "@/lib/updates";
 import { ClockChip } from "@/components/clock-chip";
 import { useTaskCount } from "@/lib/task-count";
+import { land } from "@/lib/landing";
+import { WEB_URL } from "@/lib/api";
 import { TestMark } from "@/components/test-company";
 
 // Icons keep one size whatever the phone's text size (a larger text setting would make the emoji
@@ -84,12 +87,18 @@ export default function TabsLayout() {
   const office = !!me && can("manager", "customers");
   // Wide screens (tablets): the tabs become a rail down the left side.
   const rail = useWindowDimensions().width >= 768;
+  // Just signed in: clocked out opens the Time Clock, on the clock stays on Today.
+  useEffect(() => { if (me) land(); }, [me?.user.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Tabs screenOptions={{ tabBarActiveTintColor: t.primary, headerStyle: { backgroundColor: t.surface }, headerTintColor: t.text, tabBarPosition: rail ? "left" : "bottom", tabBarVariant: rail ? "material" : "uikit", tabBarStyle: rail ? { backgroundColor: t.surface, width: 96, paddingTop: 8 } : { backgroundColor: t.surface, paddingHorizontal: 0 }, tabBarItemStyle: rail ? { paddingVertical: 10, alignItems: "center" } : { flex: 1, paddingHorizontal: 0, alignItems: "center" }, tabBarLabelPosition: "below-icon", tabBarLabelStyle: { fontSize: 11, textAlign: "center" }, tabBarAllowFontScaling: false, headerTitle, headerRight: () => <View style={{ flexDirection: "row", alignItems: "center" }}><UpdateButton /><ClockChip /><EmailsIcon /><TextsIcon /><Bell /></View>, headerLeft: () => <View style={{ marginLeft: 16, flexDirection: "row", alignItems: "center", gap: 8 }}><CompanyLogo /><TestMark /></View> }}>
+    <Tabs screenOptions={{ tabBarActiveTintColor: t.primary, headerStyle: { backgroundColor: t.surface }, headerTintColor: t.text, tabBarPosition: rail ? "left" : "bottom", tabBarVariant: rail ? "material" : "uikit", tabBarStyle: rail ? { backgroundColor: t.surface, width: 96, paddingTop: 8 } : { backgroundColor: t.surface, paddingHorizontal: 0 }, tabBarItemStyle: rail ? { paddingVertical: 6, alignItems: "center" } : { flex: 1, paddingHorizontal: 0, alignItems: "center" }, tabBarLabelPosition: "below-icon", tabBarLabelStyle: { fontSize: 11, textAlign: "center" }, tabBarAllowFontScaling: false, headerTitle, headerRight: () => <View style={{ flexDirection: "row", alignItems: "center" }}><UpdateButton /><ClockChip /><EmailsIcon /><TextsIcon /><Bell /></View>, headerLeft: () => <View style={{ marginLeft: 16, flexDirection: "row", alignItems: "center", gap: 8 }}><CompanyLogo /><TestMark /></View> }}>
       <Tabs.Screen name="index" options={{ title: "Today", tabBarIcon: icon("📋") }} />
+      {/* Everyone clocks in and out, so the Time Clock has its own tab (and the app opens on it when you're clocked out). */}
+      <Tabs.Screen name="clock" options={{ title: "Clock", tabBarIcon: icon("⏱️") }} />
       <Tabs.Screen name="customers" options={{ title: "Customers", tabBarIcon: icon("🏠") }} />
-      {/* The day by crew, for Customers & billing managers (hidden for everyone else). */}
-      <Tabs.Screen name="office" options={{ title: "Office", tabBarIcon: icon("🗂️"), href: office ? undefined : null }} />
+      {/* Office: Crewdesk's website in the browser (it does everything on a tablet), for Customers & billing managers.
+          On the tablet rail only; phones have it on More, so the bottom bar keeps room. */}
+      <Tabs.Screen name="office" options={{ title: "Office", tabBarIcon: icon("🖥️"), href: office && rail ? undefined : null }}
+        listeners={{ tabPress: (e) => { e.preventDefault(); Linking.openURL(WEB_URL).catch(() => {}); } }} />
       <Tabs.Screen name="schedule" options={{ title: "Schedule", tabBarIcon: icon("📅") }} />
       <Tabs.Screen name="spray-mix" options={{ title: "Spray Mix", tabBarIcon: icon("🧪") }} />
       <Tabs.Screen name="fleet" options={{ title: "Fleet", tabBarIcon: icon("🚚") }} />

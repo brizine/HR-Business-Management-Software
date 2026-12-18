@@ -3,14 +3,14 @@ import { router } from "expo-router";
 import { Alert, Linking, Platform, Pressable, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
-import { FIELD_NOTE_SCOPES, FIELD_NOTE_SCOPE_LABELS, PHOTO_LABELS, PHOTO_LABEL_NAMES, STOP_ACTION_WORDS, VISIT_STOPPED_LABEL, formatTodoTime, stopWithQueue, visitStopped, visitWorkedMinutes, type FieldNoteScope, type PhotoLabel } from "@crewdesk/shared";
+import { FIELD_NOTE_SCOPES, FIELD_NOTE_SCOPE_LABELS, NOTIFY_BEFORE_LABELS, PHOTO_LABELS, PHOTO_LABEL_NAMES, STOP_ACTION_WORDS, VISIT_STOPPED_LABEL, formatTodoTime, stopWithQueue, treatWords, treatedAreaLabel, visitStopped, visitWorkedMinutes, type FieldNoteScope, type NotifyBefore, type PhotoLabel } from "@crewdesk/shared";
 import { WEB_URL, api } from "@/lib/api";
 import { useSavedApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { doStopAction, dropAction, retryAction, sendWaitingActions, useActionQueue } from "@/lib/action-queue";
 import { noSignal, readSaved, writeSaved } from "@/lib/offline-store";
 import { CustomLines, useCustomFieldDefs } from "./custom-values";
-import { ChemicalsStep, type ChemicalOptions } from "./chemicals-step";
+import { ChemicalsStep, type ChemicalOptions, type ChemicalsRecord } from "./chemicals-step";
 import { VisitFormLines } from "./visit-forms";
 import { Chips } from "./chips";
 import { addPhotos, dropPhoto, retryPhoto, sendWaitingPhotos, usePhotoQueue } from "@/lib/photo-queue";
@@ -36,6 +36,15 @@ export function openMap(address: string, lat?: number | null, lng?: number | nul
   const q = lat != null && lng != null ? `${lat},${lng}` : encodeURIComponent(address);
   Linking.openURL(Platform.OS === "ios" ? `http://maps.apple.com/?q=${q}` : `geo:0,0?q=${q}`).catch(() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${q}`));
 }
+
+/** Asks a yes/no question (the browser preview has no alert buttons, so it asks the browser's way). */
+function ask(title: string, words: string, yes: string, go: () => void) {
+  if (Platform.OS === "web") { if (globalThis.confirm?.(`${title}\n\n${words}`)) go(); return; }
+  Alert.alert(title, words, [{ text: "Cancel", style: "cancel" }, { text: yes, onPress: go }]);
+}
+
+/** The pre-visit notice a stop's customer wants ("Text ahead", "Call ahead"…), or null for none. */
+const noticeOf = (v: { notifyBefore?: NotifyBefore | null }) => (v.notifyBefore && v.notifyBefore !== "none" ? NOTIFY_BEFORE_LABELS[v.notifyBefore] : null);
 
 /**
  * Where the phone is, for the application record's GPS stamp: only when location is already
@@ -84,8 +93,10 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
   const [busy, setBusy] = useState<string | null>(null);
   /** Words being written before Completed (notes), Skip (why) or Stop for now (why, optional). */
   const [writing, setWriting] = useState<{ id: string; kind: "complete" | "skip" | "pause"; text: string } | null>(null);
-  /** A chemical work order being completed: its chemicals step. */
-  const [chem, setChem] = useState<{ id: string; options: ChemicalOptions } | null>(null);
+  /** The chemicals step open on a stop: recording them (the Chemicals button) or to complete it (Stop → complete). */
+  const [chem, setChem] = useState<{ id: string; options: ChemicalOptions; mode: "record" | "complete" } | null>(null);
+  /** Chemicals recorded on this phone and not yet sent: they go with the stop when it's completed. */
+  const [drafts, setDrafts] = useState<Record<string, ChemicalsRecord>>({});
   /** A note for the office being written on a stop: its words, and whether it's about this visit or every visit here. */
   const [noteFor, setNoteFor] = useState<{ id: string; text: string; scope: FieldNoteScope } | null>(null);
   /** A photo being added to a work order: what it shows (blank until the tech picks one, and it can stay blank). */
@@ -95,19 +106,50 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
   /** On a phone the map of today's stops is folded away until asked for; a tablet always shows it. */
   const [mapOpen, setMapOpen] = useState(false);
 
-  /** Completed: chemical work orders get the chemicals step; others just the notes. */
+  /** A stop's chemicals step, from the server (kept on the phone), or as it was kept when there's no signal. */
+  const chemOptions = async (id: string) => {
+    try {
+      const options = await api<ChemicalOptions>(`/visits/${id}/chemicals`);
+      await writeSaved(`chem-${id}`, options);
+      return options;
+    } catch (e) {
+      return noSignal(e) ? await readSaved<ChemicalOptions>(`chem-${id}`) : null;
+    }
+  };
+  /** Completing: a chemical work order can't be finished without its chemicals, so the step opens unless they're recorded. */
   const startComplete = async (id: string) => {
     setBusy(id);
-    let options: ChemicalOptions | null = null;
-    try {
-      options = await api<ChemicalOptions>(`/visits/${id}/chemicals`);
-      await writeSaved(`chem-${id}`, options);
-    } catch (e) {
-      // No signal: the chemicals step as it was kept when the stops loaded.
-      if (noSignal(e)) options = await readSaved<ChemicalOptions>(`chem-${id}`);
-    }
-    if (options?.chemical) { setChem({ id, options }); setWriting(null); } else setWriting({ id, kind: "complete", text: "" });
+    const v = items.find((x) => x.id === id);
+    if (drafts[id]) { setChem(null); setWriting({ id, kind: "complete", text: "" }); setBusy(null); return; }
+    // An older server doesn't say whether it's chemical: ask the chemicals step.
+    const options = v?.chemical === false ? null : await chemOptions(id);
+    if (options?.chemical) { setChem({ id, options, mode: "complete" }); setWriting(null); } else setWriting({ id, kind: "complete", text: "" });
     setBusy(null);
+  };
+  /** The Chemicals button: record what was applied now; it's sent when the stop is completed. */
+  const recordChemicals = async (id: string) => {
+    setBusy(id);
+    const options = await chemOptions(id);
+    if (options?.chemical) { setChem({ id, options, mode: "record" }); setWriting(null); }
+    else Alert.alert("No chemicals here", options ? "This work order has no products to record." : "The chemicals couldn't be loaded. Try again when there's a signal.");
+    setBusy(null);
+  };
+  const keepDraft = async (id: string, record: ChemicalsRecord | null) => {
+    await writeSaved(`chemdraft-${id}`, record);
+    setDrafts((d) => { const next = { ...d }; if (record) next[id] = record; else delete next[id]; return next; });
+  };
+  /** Stop: finished, or stopping for now to come back to it. */
+  const askStop = (id: string) => {
+    if (Platform.OS === "web") {
+      if (globalThis.confirm?.("Is the work order complete?\n\nOK: yes, it's complete.\nCancel: no, it isn't finished.")) void startComplete(id);
+      else if (globalThis.confirm?.("Stop for now?\n\nIt stays on your list as not finished, with the time so far.")) setWriting({ id, kind: "pause", text: "" });
+      return;
+    }
+    Alert.alert("Is the work order complete?", "", [
+      { text: "Yes, it's complete", onPress: () => { void startComplete(id); } },
+      { text: "No, stop for now", onPress: () => setWriting({ id, kind: "pause", text: "" }) },
+      { text: "Cancel", style: "cancel" },
+    ]);
   };
   const today = list.data?.today ?? "";
   // Each stop with what's waiting on this phone shown on top: Arrived puts it on site, Completed or Skip finishes it.
@@ -136,6 +178,19 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
       }
     })();
   }, [list.data, list.savedAt, today]);
+  // Chemicals recorded on this phone for these stops (kept if the app was closed).
+  const idsKey = items.map((v) => v.id).join(",");
+  useEffect(() => {
+    (async () => {
+      const found: Record<string, ChemicalsRecord> = {};
+      for (const v of items) {
+        if (v.status !== "open" && v.status !== "on_site") continue;
+        const d = await readSaved<ChemicalsRecord>(`chemdraft-${v.id}`);
+        if (d) found[v.id] = d;
+      }
+      setDrafts(found);
+    })();
+  }, [idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // Photos still on this phone: waiting for a signal, or refused by the server.
   const waitingPhotos = usePhotoQueue();
   const sentSoFar = useRef(0);
@@ -217,12 +272,14 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
     if (r.state === "refused") Alert.alert("Couldn't save that", r.why);
     else {
       setWriting(null); setChem(null);
+      // Completed: the chemicals recorded for it went with it.
+      if (path === "complete") await keepDraft(id, null);
       if (r.state === "sent") await list.reload().catch(() => {});
-      // Arrived: the notes for this stop pop up (the ones kept on the phone, with no signal); "Got it" is kept so the
-      // office knows they were read.
+      // Start: what to treat, the work order's notes and the notes for this stop pop up (the ones kept on the phone,
+      // with no signal); "Got it" is kept so the office knows the notes were read.
       const notes = r.state === "sent" ? r.reply?.techNotes : stop?.techNotes;
-      // Start again on a stopped job: the notes were shown at the first Arrived.
-      if (path === "start" && notes?.length && !stop?.pausedAt) showTechNotes(id, notes, r.state === "waiting");
+      // Start again on a stopped job: they were shown at the first Start.
+      if (path === "start" && !stop?.pausedAt && stop && beforeStart(stop, notes ?? [], r.state === "waiting")) { /* shown */ }
       else if (r.state === "waiting") Alert.alert("No signal", `${STOP_ACTION_WORDS[kind]} is saved on this phone and goes by itself when there's a signal, with the time you tapped it. Keep Crewdesk open, or open it again later.`);
     }
     setBusy(null);
@@ -239,13 +296,23 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
     catch (e) { Alert.alert("Couldn't do that", noSignal(e) ? "On my way needs a signal: it tells the customer straight away." : (e as Error).message); }
     setBusy(null);
   };
-  const showTechNotes = (id: string, notes: { id: string; body: string; dates?: string }[], offline = false) => {
-    Alert.alert(
-      notes.length === 1 ? "Note for this stop" : "Notes for this stop",
-      notes.map((n) => `${n.body}${n.dates ? ` (${n.dates})` : ""}`).join("\n\n") + (offline ? "\n\n(No signal: Arrived is saved on this phone and goes by itself.)" : ""),
-      [{ text: "Got it", onPress: () => { api(`/visits/${id}/tech-notes/seen`, { method: "POST", body: { ids: notes.map((n) => n.id) } }).catch(() => {}); } }],
-      { cancelable: false },
-    );
+  /** What to treat on a stop's lines (the names of the company's own sizes from its custom fields). */
+  const areaNames = Object.fromEntries((fieldDefs.data ?? []).map((f) => [f.id, f.name]));
+  const treatOf = (v: any) => (v.lines ?? []).map((l: any) => ({ id: l.id, what: l.description, ...treatWords(l, areaNames), treated: l.treatedArea && l.treatedArea !== "lawn" ? treatedAreaLabel(l.treatedArea) : null }));
+  /**
+   * Start: before the tech begins, the things not to miss in one pop-up: a part of the lawn only, the work order's
+   * notes and the notes for this stop. Nothing to say (the entire lawn, no notes): no pop-up. Returns whether it showed.
+   */
+  const beforeStart = (v: any, notes: { id: string; body: string; dates?: string }[], offline = false) => {
+    const parts = treatOf(v).filter((x: { only: boolean }) => x.only).map((x: { what: string; words: string }) => `TREAT: ${x.words.toUpperCase()} (${x.what})`);
+    if (v.notes) parts.push(`WORK ORDER NOTES: ${v.notes}`);
+    for (const n of notes) parts.push(`NOTE: ${n.body}${n.dates ? ` (${n.dates})` : ""}`);
+    if (!parts.length) return false;
+    const seen = () => { if (notes.length) api(`/visits/${v.id}/tech-notes/seen`, { method: "POST", body: { ids: notes.map((n) => n.id) } }).catch(() => {}); };
+    const words = parts.join("\n\n") + (offline ? "\n\n(No signal: Start is saved on this phone and goes by itself.)" : "");
+    if (Platform.OS === "web") { globalThis.alert?.(`Before you start\n\n${words}`); seen(); return true; }
+    Alert.alert("Before you start", words, [{ text: "Got it", onPress: seen }], { cancelable: false });
+    return true;
   };
 
   // Today's and tomorrow's stops in order with every note, to read before heading out.
@@ -306,11 +373,13 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
             <Pressable onPress={() => setOpenId(v.id)} accessibilityRole="button" accessibilityLabel={`Open WO-${v.number} ${v.title}, ${v.customer.name}`}
               style={{ borderWidth: shown === v.id ? 2 : 1, borderColor: shown === v.id ? t.primary : t.border, borderLeftWidth: 4, borderLeftColor: v.color, borderRadius: 10, padding: 10, gap: 2 }}>
               <Row>
-                <Txt style={{ fontWeight: "600", flex: 1 }} numberOfLines={1}>{v.route ? `${v.route.stop}. ` : ""}{v.customer.name}</Txt>
+                <Txt style={{ fontWeight: "600", flex: 1 }} numberOfLines={1}>{v.route ? `${v.route.stop}. ` : ""}{noticeOf(v) ? "📞 " : ""}{v.customer.name}</Txt>
                 <Badge value={late ? "overdue" : stopped ? "not_finished" : v.status === "on_site" ? "in_progress" : v.date === today ? "today" : "open"} />
               </Row>
               <Txt muted numberOfLines={1}>{[v.route ? `about ${v.route.arrive}` : formatTodoTime(v.startTime, v.endTime), v.title].filter(Boolean).join(" · ")}</Txt>
               {p ? <Txt muted numberOfLines={1}>{p.address}</Txt> : null}
+              {treatOf(v).some((x: { only: boolean }) => x.only) ? <Txt style={{ color: t.bad, fontWeight: "800", fontSize: 12 }} numberOfLines={1}>{[...new Set(treatOf(v).filter((x: { only: boolean }) => x.only).map((x: { words: string }) => x.words.toUpperCase()))].join(" · ")}</Txt> : null}
+              {noticeOf(v) ? <Txt style={{ fontSize: 12, fontWeight: "600" }} numberOfLines={1}>📞 {noticeOf(v)} before the visit</Txt> : null}
               {stopped ? <Txt style={{ color: t.warn, fontSize: 12 }} numberOfLines={1}>{stoppedLine(v)}</Txt> : null}
               {v.waiting?.length ? <Txt style={{ color: t.warn, fontSize: 12 }}>⏳ Waiting to send: {v.waiting.join(", ")}</Txt> : null}
               {v.refused?.length ? <Txt style={{ color: t.bad, fontSize: 12 }}>Not sent: {v.refused.map((r: { label: string }) => r.label).join(", ")}</Txt> : null}
@@ -348,8 +417,20 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
                   </Row>
                 </View>
               ))}
-              <Txt>{v.customer.name}{v.customer.phone ? ` · ${v.customer.phone}` : ""}</Txt>
-              {v.customer.prefersCall && v.status === "open" ? <Txt style={{ fontWeight: "600" }}>Prefers a phone call: call ahead</Txt> : null}
+              {/* The customer: their name opens the property (its customer, history and contacts). */}
+              <Row style={{ justifyContent: "flex-start", gap: 6, flexWrap: "wrap" }}>
+                {p ? (
+                  <Pressable onPress={() => router.push({ pathname: "/property/[id]", params: { id: p.id } } as never)} accessibilityRole="link" accessibilityLabel={`Open ${v.customer.name}`}>
+                    <Txt style={{ color: t.primary, fontWeight: "700", fontSize: 17 }}>{v.customer.name} ›</Txt>
+                  </Pressable>
+                ) : <Txt style={{ fontWeight: "700", fontSize: 17 }}>{v.customer.name}</Txt>}
+                {v.customer.phone ? <Txt muted>{v.customer.phone}</Txt> : null}
+              </Row>
+              {noticeOf(v) ? (
+                <View style={{ padding: 8, borderRadius: 8, borderWidth: 2, borderColor: t.primary }}>
+                  <Txt style={{ fontWeight: "700" }}>📞 {noticeOf(v)} before the visit{v.notifyBefore === "text" && v.canOnMyWay ? ": tap On my way to text them" : ""}</Txt>
+                </View>
+              ) : v.customer.prefersCall && v.status === "open" ? <Txt style={{ fontWeight: "600" }}>Prefers a phone call: call ahead</Txt> : null}
               {v.onTheWay && v.status === "open" ? <Txt muted>On the way since {new Date(v.onTheWay.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{v.onTheWay.by ? ` (${v.onTheWay.by})` : ""}</Txt> : null}
               {v.crew ? <Txt muted>Truck: {v.crew.name}</Txt> : null}
               {v.tags?.length ? <Txt muted>Tags: {v.tags.map((t: any) => t.name).join(", ")}</Txt> : null}
@@ -369,11 +450,27 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
               <CustomLines defs={fieldDefs.data} target="workorder" values={v.custom} />
               {p?.pets ? <Txt muted>Pets: {p.pets}</Txt> : null}
               {p?.accessNotes ? <Txt muted>{p.accessNotes}</Txt> : null}
-              {v.lines.length ? <Txt muted>{v.lines.map((l: any) => `${l.description}${l.quantity !== 1 ? ` × ${l.quantity}` : ""}`).join(" · ")}</Txt> : null}
-              {v.notes ? <Txt muted numberOfLines={4}>{v.notes}</Txt> : null}
-              {(v.techNotes ?? []).map((n: { id: string; body: string; dates?: string }) => (
-                <Txt key={n.id} style={{ fontWeight: "600" }}>Note: {n.body}{n.dates ? <Txt muted> ({n.dates})</Txt> : null}</Txt>
-              ))}
+              {/* What to treat: hard to miss, a part of the lawn in red capitals. */}
+              {v.lines.length ? (
+                <View style={{ gap: 4, padding: 10, borderRadius: 8, borderWidth: 2, borderColor: treatOf(v).some((x: { only: boolean }) => x.only) ? t.bad : t.primary, backgroundColor: t.surface }} accessibilityLabel="What to treat">
+                  <Txt style={{ fontWeight: "800", fontSize: 13, letterSpacing: 1 }}>WHAT TO TREAT</Txt>
+                  {treatOf(v).map((x: { id: string; what: string; words: string; only: boolean; treated: string | null }) => (
+                    <Txt key={x.id} style={{ fontSize: 16 }}>
+                      {x.what}: <Txt style={{ fontWeight: "800", fontSize: 16, color: x.only ? t.bad : t.text }}>{x.only ? x.words.toUpperCase() : x.words}</Txt>{x.treated ? <Txt style={{ fontWeight: "700", fontSize: 16 }}> · {x.treated}</Txt> : null}
+                    </Txt>
+                  ))}
+                </View>
+              ) : null}
+              {/* The work order's notes and the notes for this stop: bold on a highlighter yellow. */}
+              {v.notes || v.techNotes?.length ? (
+                <View style={{ gap: 6, padding: 10, borderRadius: 8, backgroundColor: "#fde047", borderWidth: 2, borderColor: "#ca8a04" }} accessibilityLabel="Work order notes">
+                  <Txt style={{ fontWeight: "800", fontSize: 13, letterSpacing: 1, color: "#422006" }}>⚠️ WORK ORDER NOTES</Txt>
+                  {v.notes ? <Txt style={{ fontWeight: "800", fontSize: 16, color: "#1c1917" }}>{v.notes}</Txt> : null}
+                  {(v.techNotes ?? []).map((n: { id: string; body: string; dates?: string }) => (
+                    <Txt key={n.id} style={{ fontWeight: "800", fontSize: 16, color: "#1c1917" }}>{n.body}{n.dates ? <Txt style={{ fontWeight: "400", color: "#422006" }}> ({n.dates})</Txt> : null}</Txt>
+                  ))}
+                </View>
+              ) : null}
               {v.budgetedHours ? <Txt muted>{v.budgetedHours} h budgeted</Txt> : null}
               {v.fileCount ? <Txt muted>📎 {v.fileCount} photo{v.fileCount === 1 ? "" : "s"} or document{v.fileCount === 1 ? "" : "s"}</Txt> : null}
               {photoQueueCounts(waitingPhotos, v.id).waiting ? (
@@ -437,17 +534,26 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
               <Button title="Add photo" kind="secondary" busy={busy === v.id} onPress={() => setPhotoFor({ id: v.id, label: null })} />
             )}
             {chem && chem.id === v.id ? (
-              <ChemicalsStep options={chem.options} busy={busy === v.id} onCancel={() => setChem(null)}
-                onSave={async (notes, chemicals) => { setBusy(v.id); post(v.id, "complete", { notes, chemicals, ...(await completionSpot()) }); }} />
+              <View style={{ gap: 6 }}>
+                <Txt style={{ fontWeight: "700" }}>{chem.mode === "record" ? "🧪 Chemicals: record what was applied (sent when you complete the stop)" : "🧪 Record the chemicals to complete this work order"}</Txt>
+                {chem.mode === "record" ? (
+                  <ChemicalsStep options={chem.options} busy={busy === v.id} onCancel={() => setChem(null)} saveLabel="Save chemicals" askNotes={false} initial={drafts[v.id]}
+                    onSave={async (_notes, chemicals) => { await keepDraft(v.id, chemicals); setChem(null); }} />
+                ) : (
+                  <ChemicalsStep options={chem.options} busy={busy === v.id} onCancel={() => setChem(null)} initial={drafts[v.id]}
+                    onSave={async (notes, chemicals) => { setBusy(v.id); post(v.id, "complete", { notes, chemicals, ...(await completionSpot()) }); }} />
+                )}
+              </View>
             ) : w ? (
               <View style={{ gap: 6 }}>
                 <Input label={w.kind === "complete" ? "Notes about the work (optional)" : w.kind === "pause" ? "Why are you stopping? (optional)" : "Why was it skipped?"} value={w.text} multiline
                   onChangeText={(text) => setWriting({ ...w, text })} placeholder={w.kind === "complete" ? "Applied round 3; gate was open" : w.kind === "pause" ? "Ran out of product; back after lunch" : "Rain, locked gate…"} />
                 {w.kind === "pause" ? <Txt muted style={{ fontSize: 12 }}>The job stays on your list as {VISIT_STOPPED_LABEL}, with the time worked so far. Tap Start again when you come back, today or another day.</Txt> : null}
+                {w.kind === "complete" && drafts[v.id] ? <Txt style={{ fontWeight: "600" }}>🧪 The chemicals you recorded go with it.</Txt> : null}
                 <Row>
                   <View style={{ flex: 1 }}><Button title={w.kind === "complete" ? "Mark completed" : w.kind === "pause" ? "Stop for now" : "Skip it"} busy={busy === v.id}
                     disabled={w.kind === "skip" && !w.text.trim()}
-                    onPress={async () => { setBusy(v.id); post(v.id, w.kind, w.kind === "complete" ? { notes: w.text, ...(await completionSpot()) } : { reason: w.text.trim() || undefined }); }} /></View>
+                    onPress={async () => { setBusy(v.id); post(v.id, w.kind, w.kind === "complete" ? { notes: w.text, ...(drafts[v.id] ? { chemicals: drafts[v.id] } : {}), ...(await completionSpot()) } : { reason: w.text.trim() || undefined }); }} /></View>
                   <View style={{ flex: 1 }}><Button title="Cancel" kind="secondary" onPress={() => setWriting(null)} /></View>
                 </Row>
               </View>
@@ -455,23 +561,25 @@ export function MyWorkOrdersCard({ refreshKey, compact, split }: { refreshKey?: 
               <Txt style={{ fontWeight: "600" }}>✓ {v.status === "completed" ? "Completed" : "Skipped"} on this phone.</Txt>
             ) : (
               <>
-              {v.canOnMyWay && !stopped ? <Button title="On my way" kind="secondary" busy={busy === v.id} onPress={() => onMyWay(v.id)} /> : null}
+              <Row>
+                {p ? <View style={{ flex: 1 }}><Button title="🧭 Directions" kind="secondary" onPress={() => openMap(p.address, p.lat, p.lng)} /></View> : null}
+                {v.canOnMyWay && !stopped ? <View style={{ flex: 1 }}><Button title="🚚 On my way" kind="secondary" busy={busy === v.id} onPress={() => ask("On my way?", `${v.customer.name} is told you're on your way, the way they like to hear from you.`, "Send it", () => { void onMyWay(v.id); })} /></View> : null}
+              </Row>
+              {v.chemical ? <Button title={drafts[v.id] ? "🧪 Chemicals ✓ recorded (look or change)" : "🧪 Chemicals"} kind="secondary" busy={busy === v.id} onPress={() => recordChemicals(v.id)} /> : null}
               {stopped ? (
-                // Stopped for now: Start again carries on (Arrived again), or Skip if it won't be finished.
+                // Stopped for now: Start again carries on, or Skip if it won't be finished.
                 <Row>
                   <View style={{ flex: 2 }}><Button title="Start again" busy={busy === v.id} onPress={() => post(v.id, "start")} /></View>
                   <View style={{ flex: 1 }}><Button title="Skip" kind="secondary" onPress={() => setWriting({ id: v.id, kind: "skip", text: "" })} /></View>
                 </Row>
               ) : (
-                <>
+                // Start when you begin the job; Stop when you're done with it for now (it asks whether it's complete).
                 <Row>
-                  {v.status === "open" && <View style={{ flex: 1 }}><Button title="Arrived" kind="secondary" busy={busy === v.id} onPress={() => post(v.id, "start")} /></View>}
-                  <View style={{ flex: 1 }}><Button title="Completed" busy={busy === v.id} onPress={() => startComplete(v.id)} /></View>
+                  {v.status === "open"
+                    ? <View style={{ flex: 2 }}><Button title="▶ Start" busy={busy === v.id} onPress={() => post(v.id, "start")} /></View>
+                    : <View style={{ flex: 2 }}><Button title="■ Stop" busy={busy === v.id} onPress={() => askStop(v.id)} /></View>}
                   <View style={{ flex: 1 }}><Button title="Skip" kind="secondary" onPress={() => setWriting({ id: v.id, kind: "skip", text: "" })} /></View>
                 </Row>
-                {/* Started but can't be finished now: keep it, with the time so far, and come back to it. */}
-                {v.status === "on_site" ? <Button title="Stop for now (not finished)" kind="secondary" onPress={() => setWriting({ id: v.id, kind: "pause", text: "" })} /> : null}
-                </>
               )}
               </>
             )}
