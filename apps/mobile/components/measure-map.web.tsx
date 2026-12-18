@@ -1,9 +1,10 @@
-import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Pressable, Text, View, type GestureResponderEvent } from "react-native";
 import { COLORS, partOf, type Drawn, type Part, type Photo, type Pt } from "@/lib/measure";
 
 export interface MeasureMapHandle {
   moveTo(lat: number, lng: number): void;
+  center(): Promise<Pt | null>;
 }
 
 interface Props {
@@ -13,6 +14,7 @@ interface Props {
   points: Pt[];
   part: Part;
   aim: Pt;
+  dotMeters: number;
   onMove: (mid: Pt, longitudeDelta: number, settled: boolean) => void;
   onTap: (p: Pt) => void;
 }
@@ -28,7 +30,9 @@ const DEG = 111_320;
 export const MeasureMapView = forwardRef<MeasureMapHandle, Props>(function MeasureMapView({ start, shapes, points, part, onMove, onTap }, ref) {
   const [center, setCenter] = useState(start);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  useImperativeHandle(ref, () => ({ moveTo: (lat, lng) => setCenter({ lat, lng }) }), []);
+  const here = useRef(center);
+  here.current = center;
+  useImperativeHandle(ref, () => ({ moveTo: (lat, lng) => setCenter({ lat, lng }), center: async () => [here.current.lat, here.current.lng] }), []);
   useEffect(() => { onMove([center.lat, center.lng], 0.0012, true); }, [center]); // eslint-disable-line react-hooks/exhaustive-deps
   const cos = Math.cos((center.lat * Math.PI) / 180);
   const toPt = (x: number, y: number): Pt => [center.lat - ((y - size.h / 2) * M) / DEG, center.lng + ((x - size.w / 2) * M) / (DEG * cos)];

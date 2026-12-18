@@ -40,8 +40,9 @@ export interface Photo {
 export const APPLE: Photo = { key: "apple", label: "Apple satellite", detail: "Works anywhere, any zoom · leaves on", kind: "apple" };
 
 /**
- * A photo source from the server as a map layer. WMS images are asked for at 512 pixels for each 256-point tile, so the
- * photo is sharp on the iPad's screen.
+ * A photo source from the server as a map layer. WMS images are asked for 256 pixels square, the size the website's
+ * Measure page asks for: bigger ones take OKMaps four times the work and come back slower (at the zooms used for
+ * measuring, 256 already holds all the 6-inch photo's detail).
  */
 export function photoOf(s: ImagerySource): Photo {
   // The website's credit lines can hold a link: just its words here.
@@ -50,9 +51,8 @@ export function photoOf(s: ImagerySource): Photo {
   if (s.kind === "wms") {
     const q = [
       ["service", "WMS"], ["version", "1.1.1"], ["request", "GetMap"], ["layers", s.layers ?? ""], ["styles", ""], ["srs", "EPSG:3857"], ["format", "image/jpeg"],
-      ["width", "512"], ["height", "512"],
     ].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
-    return { ...base, kind: "wms", template: `${s.url}${s.url.includes("?") ? "&" : "?"}${q}&bbox={minX},{minY},{maxX},{maxY}` };
+    return { ...base, kind: "wms", template: `${s.url}${s.url.includes("?") ? "&" : "?"}${q}&width={width}&height={height}&bbox={minX},{minY},{maxX},{maxY}` };
   }
   // Leaflet-style addresses can name a subdomain ({s}); any one of them serves the same tiles.
   return { ...base, kind: "tiles", template: s.url.replace("{s}", "a"), maxNativeZ: s.maxNativeZoom ?? 19 };

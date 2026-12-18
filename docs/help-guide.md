@@ -5880,27 +5880,30 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   **Measure it on the map** (below).
 - **Measure the lawn** (Manager in **Customers in the app**; app version 1.2.0 on iPhone and iPad, and on Android
   once a Google map key is in place): on a property, under the address, or **Measure it on the map** in New estimate.
-  Also the **Measure** tab (📐 on a tablet's side menu; **More → 📐 Measure a lawn** on a phone): **📍 Open the map
-  where I am**, or pick a property to measure.
+  Also the **Measure** tab (📐 on a tablet's side menu; **More → 📐 Measure a lawn** on a phone), which opens the
+  map straight away where you are (allow location for Crewdesk; without it the map starts in Norman).
   - **The screen:** the aerial photo fills the screen, with the **same crosshair as the website's Measure page** (red
-    lines, a green box and a green dot) in the middle. Across the top, a see-through bar with **‹ Back**, the address,
-    and the **Total lawn** in square feet as you measure (cut-outs taken off), with the front, back and cut-outs under
-    it. Down the right side, a see-through bar of tools; some do their job at once, others open a small menu beside
-    the bar (tap anywhere else on the map to close it).
-  - **Search** 🔍: type an address (Oklahoma's 911 addresses first, as on the website, nearest the shop) or a customer's
-    name; with nothing typed it lists today's stops. Pick one to move the map there, or press Search on the keyboard
-    to look up what's typed (a Google Maps link or "latitude, longitude" work too). Picking a customer's property
-    opens its drawing on file, if it has one. If something is drawn already, it asks first: what's drawn belongs to
-    the old spot and is cleared.
+    lines, a green box and a green dot) in the middle. Across the top, a see-through bar with **‹ Back**, the
+    **search field** in the middle, and the **Total lawn** in square feet as you measure (cut-outs taken off), with the
+    front, back and cut-outs under it (on a phone, the totals are on a second line). Down the right side, a
+    see-through bar of tools; some do their job at once, others open a small menu beside the bar (tap anywhere else
+    on the map to close it).
+  - **Search** (the field in the middle of the top bar): type an address (Oklahoma's 911 addresses first, as on the
+    website, nearest the shop) or a customer's name; with nothing typed it lists today's stops. Pick one to move the
+    map there, or press Search on the keyboard to look up what's typed (a Google Maps link or "latitude, longitude"
+    work too). The field then shows the address (and the customer's name). Picking a customer's property opens its
+    drawing on file, if it has one. If something is drawn already, it asks first: what's drawn belongs to the old spot
+    and is cleared.
   - **Photos:** the same aerial photos as the website's Measure page: the newest **Oklahoma leaf-off** photo first
     (the default; trees bare, 6-inch), the company's own photo sources, the **USDA NAIP** summer photo, and **Apple
     satellite** (works anywhere, any zoom). **Find more photo dates here (Esri)** lists Esri's older photos of the
     spot, with when each was taken and **Winter** on the leaf-off ones. What's traced stays put when you switch. The
-    photo's credit shows on the map.
+    photo's credit shows on the map. A chosen photo comes in piece by piece; Apple's own photo doesn't show under it,
+    so a piece still on its way shows as an empty square (not a summer photo with leaves) until it arrives.
   - **Front, Back, Other, Cut-out:** what you're tracing (the one with the blue ring). Front is blue, back purple,
     other lawn green and cut-outs red, as on the website.
   - **Tracing:** move the map until the crosshair sits on a corner and tap **＋ Drop point** (or tap the corner on
-    the map). Dashed lines run from the last corner to the crosshair and back to the first, and the distance from
+    the map). The corner goes exactly under the centre of the crosshair, and shows as a small ring drawn on the map. Dashed lines run from the last corner to the crosshair and back to the first, and the distance from
     the last corner shows beside the crosshair. Zoom right in for accuracy. The total counts the area as soon as it
     has three corners. **✓ Finish** closes it. **↶ Undo** takes off the last corner; with no corners placed, it asks,
     then takes off the last area.

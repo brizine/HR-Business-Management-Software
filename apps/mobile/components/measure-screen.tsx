@@ -82,11 +82,11 @@ function Crosshair({ label }: { label: string | null }) {
 }
 
 /** Small white drawings for the side bar (no picture font in this app version). */
-function SearchIcon() {
+function SearchIcon({ color = WHITE }: { color?: string }) {
   return (
     <View style={{ width: 24, height: 24 }}>
-      <View style={{ position: "absolute", left: 3, top: 3, width: 15, height: 15, borderRadius: 8, borderWidth: 2, borderColor: WHITE }} />
-      <View style={{ position: "absolute", left: 14, top: 18, width: 8, height: 2.5, borderRadius: 1, backgroundColor: WHITE, transform: [{ rotate: "45deg" }] }} />
+      <View style={{ position: "absolute", left: 3, top: 3, width: 15, height: 15, borderRadius: 8, borderWidth: 2, borderColor: color }} />
+      <View style={{ position: "absolute", left: 14, top: 18, width: 8, height: 2.5, borderRadius: 1, backgroundColor: color, transform: [{ rotate: "45deg" }] }} />
     </View>
   );
 }
@@ -163,9 +163,10 @@ const Badge = ({ text, color, bg }: { text: string; color: string; bg: string })
 );
 
 /**
- * Measuring a lawn on the iPad (and iPhone): the aerial photo fills the screen under a see-through top bar with the
- * totals and a see-through side bar of tools, each of which does its job or opens a small menu beside it:
- * - Search: an address (Oklahoma's 911 addresses, as on the website) or a customer's property (or today's stops).
+ * Measuring a lawn on the iPad (and iPhone): the aerial photo fills the screen under a see-through top bar (Back, a
+ * search field in the middle, the totals) and a see-through side bar of tools, each of which does its job or opens a
+ * small menu beside it. The search field finds an address (Oklahoma's 911 addresses, as on the website) or a
+ * customer's property (with nothing typed, today's stops); the side bar has:
  * - Photos: the same aerial photos as the website's Measure page, the Oklahoma leaf-off photo first, Apple's satellite
  *   map, and older Esri photos found for the spot.
  * - Front, Back, Other, Cut-out: what's being traced. Undo takes off the last corner (or the last area). Finish closes it.
@@ -218,7 +219,12 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
     if (points.length) { setPoints((p) => p.slice(0, -1)); return; }
     if (shapes.length) ask("Remove the last area?", "The last area you finished comes off the drawing.", "Remove it", () => changed(shapes.slice(0, -1)));
   };
-  const drop = () => { setPoints((p) => [...p, mid]); setDirty(true); };
+  // Drop point asks the map exactly where its middle is now (under the crosshair), not where it was last reported.
+  const drop = async () => {
+    const at = (await map.current?.center()) ?? mid;
+    setPoints((p) => [...p, at]);
+    setDirty(true);
+  };
   const back = () => {
     if (dirty && (shapes.length || points.length)) ask("Leave without saving?", "What you've drawn here isn't saved.", "Leave", () => router.back());
     else router.back();
@@ -253,6 +259,7 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
       count.current = drawing.length;
       map.current?.moveTo(lat, lng);
       setMenu(null);
+      Keyboard.dismiss();
     };
     if (shapes.length || points.length) ask(`Start over at ${next.address}?`, "What's drawn here will be cleared.", "Start over", go);
     else go();
@@ -332,8 +339,12 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
     } finally { setBusy(false); }
   };
 
+  const closeSearch = () => { setMenu(null); Keyboard.dismiss(); };
+  const openMenu = (m: "photos" | "save") => { Keyboard.dismiss(); setMenu(menu === m ? null : m); };
+
   // ── Layout ──────────────────────────────────────────────────────────────────────────────────────────────────────
-  const barH = 60;
+  // A tablet's top bar is one row (Back, the search field in the middle, the totals); a phone's puts the totals under it.
+  const barH = wide ? 60 : 98;
   const top = insets.top + barH;
   const railRight = 12 + insets.right;
   const menuWidth = Math.min(380, width - RAIL - railRight - 28);
@@ -348,12 +359,23 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
   const started = shapes.length > 0 || points.length > 0;
   const aimLabel = points.length ? formatFeet(distanceMeters({ lat: points[points.length - 1][0], lng: points[points.length - 1][1] }, { lat: mid[0], lng: mid[1] }) * 3.28084) : null;
   const credit = photo.kind === "apple" ? null : photo.credit ?? null;
+  // A corner's dot is about 12 points across at the current zoom (it's drawn on the map, in meters).
+  const dotMeters = Math.max(0.05, (6 * delta * 111_320 * Math.cos((mid[0] * Math.PI) / 180)) / Math.max(width, 1));
+  const searchWidth = wide ? Math.min(460, Math.round(width * 0.4)) : 0;
+  const totalsBlock = started ? (
+    <>
+      <Text allowFontScaling={false} numberOfLines={1} style={{ color: WHITE, fontSize: wide ? 19 : 16, fontWeight: "800" }}>Total lawn {sqft(totals.net)}</Text>
+      {parts ? <Text allowFontScaling={false} numberOfLines={1} style={{ color: "#eef0f3", fontSize: wide ? 13 : 11 }}>{parts}</Text> : null}
+    </>
+  ) : (
+    <Text allowFontScaling={false} numberOfLines={2} style={{ color: "#eef0f3", fontSize: 13, textAlign: "right" }}>Crosshair on a corner, then Drop point (or tap the corner)</Text>
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: "#000" }}>
       <StatusBar style="light" />
-      <MeasureMapView ref={map} start={start} photo={photo} shapes={shapes} points={points} part={part} aim={mid}
-        onMove={(m, d, settled) => { if (settled || points.length) setMid(m); if (settled) setDelta(d); }}
+      <MeasureMapView ref={map} start={start} photo={photo} shapes={shapes} points={points} part={part} aim={mid} dotMeters={dotMeters}
+        onMove={(m, d, settled) => { setMid(m); if (settled) setDelta(d); }}
         onTap={(p) => { setPoints((x) => [...x, p]); setDirty(true); }} />
       <Crosshair label={aimLabel} />
 
@@ -365,42 +387,43 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
 
       {/* Drop point: a corner where the crosshair is. */}
       <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: insets.bottom + 24, alignItems: "center" }}>
-        <Pressable onPress={drop} accessibilityRole="button" accessibilityLabel="Drop point"
+        <Pressable onPress={() => void drop()} accessibilityRole="button" accessibilityLabel="Drop point"
           style={({ pressed }) => ({ width: wide ? 240 : 180, height: 60, borderRadius: 30, backgroundColor: "#1f6feb", alignItems: "center", justifyContent: "center",
             opacity: pressed ? 0.85 : 1, shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 6, shadowOffset: { width: 0, height: 3 }, elevation: 6 })}>
           <Text allowFontScaling={false} style={{ color: WHITE, fontSize: 19, fontWeight: "700" }}>＋ Drop point</Text>
         </Pressable>
       </View>
 
-      {/* The top bar: back, where, and the totals as they're measured. */}
+      {/* While searching, a tap anywhere on the map closes the search. */}
+      {menu === "search" ? <Pressable accessibilityLabel="Close the search" onPress={closeSearch} style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }} /> : null}
+
+      {/* The top bar: Back, the search field in the middle, and the totals as they're measured. */}
       <View style={{ position: "absolute", top: 0, left: 0, right: 0, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: GLASS }}>
-        <View style={{ height: barH, flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 16 }}>
-          <Pressable onPress={back} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}>
-            <Text allowFontScaling={false} style={{ color: WHITE, fontSize: 17, fontWeight: "600" }}>‹ Back</Text>
-          </Pressable>
-          <Text allowFontScaling={false} numberOfLines={1} style={{ flex: 1, color: WHITE, fontSize: 17, fontWeight: "700" }}>
-            {wide ? `Measure${place ? ` · ${place.address}` : ""}` : ""}
-          </Text>
-          <View style={{ alignItems: "flex-end", flexShrink: 1 }} testID="measure-totals">
-            {started ? (
-              <>
-                <Text allowFontScaling={false} numberOfLines={1} style={{ color: WHITE, fontSize: wide ? 19 : 16, fontWeight: "800" }}>Total lawn {sqft(totals.net)}</Text>
-                {parts ? <Text allowFontScaling={false} numberOfLines={1} style={{ color: "#eef0f3", fontSize: wide ? 13 : 11 }}>{parts}</Text> : null}
-              </>
-            ) : (
-              <Text allowFontScaling={false} numberOfLines={2} style={{ color: "#eef0f3", fontSize: 13, textAlign: "right", maxWidth: wide ? 420 : 200 }}>
-                {wide ? "Move the map so the crosshair sits on a corner, then Drop point (or tap the corner)." : "Crosshair on a corner, then Drop point"}
-              </Text>
-            )}
+        <View style={{ height: 60, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16 }}>
+          <View style={wide ? { flex: 1, alignItems: "flex-start" } : { flexShrink: 0 }}>
+            <Pressable onPress={back} accessibilityRole="button" accessibilityLabel="Back" hitSlop={10}>
+              <Text allowFontScaling={false} style={{ color: WHITE, fontSize: 17, fontWeight: "600" }}>‹ Back</Text>
+            </Pressable>
           </View>
+          <View style={{ ...(wide ? { width: searchWidth } : { flex: 1 }), height: 42, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, borderRadius: 12, backgroundColor: "rgba(255,255,255,0.94)" }}>
+            <SearchIcon color="#667085" />
+            <TextInput value={menu === "search" ? q : place?.address ?? ""} onChangeText={setQ} onFocus={() => { setQ(""); setMenu("search"); }}
+              placeholder="Search an address or customer" placeholderTextColor="#667085" accessibilityLabel="Search an address or customer"
+              returnKeyType="search" autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" onSubmitEditing={() => { if (q.trim()) void find(q.trim()); }}
+              style={{ flex: 1, height: 42, fontSize: 16, color: "#1c2330" }} />
+            {finding ? <ActivityIndicator /> : menu !== "search" && place?.customer ? (
+              <Text allowFontScaling={false} numberOfLines={1} style={{ maxWidth: 150, fontSize: 12, color: "#667085" }}>{place.customer}</Text>
+            ) : null}
+          </View>
+          {wide ? <View style={{ flex: 1, alignItems: "flex-end" }} testID="measure-totals">{totalsBlock}</View> : null}
         </View>
+        {!wide ? <View style={{ paddingHorizontal: 16, paddingBottom: 6, alignItems: "flex-end" }} testID="measure-totals">{totalsBlock}</View> : null}
       </View>
 
       {/* The side bar of tools. */}
       <View style={{ position: "absolute", top: top + 12, right: railRight, bottom: insets.bottom + 12, width: RAIL, backgroundColor: GLASS, borderRadius: 18, overflow: "hidden" }}>
         <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 6, gap: 2 }} showsVerticalScrollIndicator={false}>
-          <RailButton label="Search" icon={<SearchIcon />} on={menu === "search"} onPress={() => setMenu(menu === "search" ? null : "search")} />
-          <RailButton label="Photos" icon={<LayersIcon />} on={menu === "photos"} onPress={() => setMenu(menu === "photos" ? null : "photos")} />
+          <RailButton label="Photos" icon={<LayersIcon />} on={menu === "photos"} onPress={() => openMenu("photos")} />
           <Divider />
           {PARTS.map((x) => (
             <RailButton key={x.value} label={x.label} a11y={`Trace ${x.long.toLowerCase()}`} ring={part === x.value ? "#58a6ff" : undefined} onPress={() => setPart(x.value)}
@@ -410,28 +433,23 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
           <RailButton label="Undo" icon={<Glyph ch="↶" />} onPress={undo} disabled={!points.length && !shapes.length} />
           <RailButton label="Finish" icon={<Glyph ch="✓" size={22} />} onPress={finish} disabled={points.length < 3} />
           <View style={{ flexGrow: 1, minHeight: 8 }} />
-          <RailButton label="Save" icon={<SaveIcon />} fill="#2ea043" on={menu === "save"} onPress={() => { setSaveError(null); setMenu(menu === "save" ? null : "save"); }} />
+          <RailButton label="Save" icon={<SaveIcon />} fill="#2ea043" on={menu === "save"} onPress={() => { setSaveError(null); openMenu("save"); }} />
         </ScrollView>
       </View>
 
+      {/* Search results, under the field. */}
       {menu === "search" ? (
-        <View pointerEvents="box-none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: menuRight }}>
-          <Menu title="SEARCH" top={top + 12} width={menuWidth} onClose={() => setMenu(null)}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: "#c9ced6", borderRadius: 10, paddingHorizontal: 10 }}>
-              <TextInput value={q} onChangeText={setQ} autoFocus placeholder="An address or a customer" placeholderTextColor="#98a2b3" accessibilityLabel="Search an address or customer"
-                returnKeyType="search" autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing" onSubmitEditing={() => { if (q.trim()) void find(q.trim()); }}
-                style={{ flex: 1, height: 44, fontSize: 16, color: "#1c2330" }} />
-              {finding ? <ActivityIndicator /> : null}
-            </View>
-            {searchError ? <Text style={{ color: "#b42318", fontSize: 13 }}>{searchError}</Text> : null}
-            <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 6 }}>
-              {people?.length ? <Text style={{ fontSize: 11, fontWeight: "700", color: "#667085", marginTop: 2 }}>{q.trim() ? "CUSTOMERS" : "TODAY'S STOPS"}</Text> : null}
-              {people?.map((r) => <Row key={r.propertyId} title={r.customerName} detail={r.address} label={`Measure ${r.customerName}, ${r.address}`} onPress={() => void pickProperty(r)} />)}
-              {addresses.length ? <Text style={{ fontSize: 11, fontWeight: "700", color: "#667085", marginTop: 4 }}>ADDRESSES</Text> : null}
-              {addresses.map((s) => <Row key={`${s.label}-${s.lat}`} title={s.label} detail={s.detail ?? (s.kind === "place" ? "Place" : undefined)} label={`Go to ${s.label}`} onPress={() => pickAddress(s)} />)}
-              {q.trim().length >= 3 && people?.length === 0 && !addresses.length ? <Text style={{ color: "#667085", fontSize: 13 }}>Nothing found yet. Press Search on the keyboard to look the address up.</Text> : null}
-            </ScrollView>
-          </Menu>
+        <View accessibilityLabel="Search results" style={{ position: "absolute", top: top + 6, ...(wide ? { left: (width - Math.max(searchWidth, 380)) / 2, width: Math.max(searchWidth, 380) } : { left: 8, right: 8 }),
+          backgroundColor: WHITE, borderRadius: 16, padding: 12, gap: 6, shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 6 }, elevation: 8 }}>
+          {searchError ? <Text style={{ color: "#b42318", fontSize: 13 }}>{searchError}</Text> : null}
+          <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 6 }}>
+            {people?.length ? <Text style={{ fontSize: 11, fontWeight: "700", color: "#667085", marginTop: 2 }}>{q.trim() ? "CUSTOMERS" : "TODAY'S STOPS"}</Text> : null}
+            {people?.map((r) => <Row key={r.propertyId} title={r.customerName} detail={r.address} label={`Measure ${r.customerName}, ${r.address}`} onPress={() => void pickProperty(r)} />)}
+            {addresses.length ? <Text style={{ fontSize: 11, fontWeight: "700", color: "#667085", marginTop: 4 }}>ADDRESSES</Text> : null}
+            {addresses.map((x) => <Row key={`${x.label}-${x.lat}`} title={x.label} detail={x.detail ?? (x.kind === "place" ? "Place" : undefined)} label={`Go to ${x.label}`} onPress={() => pickAddress(x)} />)}
+            {q.trim().length >= 3 && people?.length === 0 && !addresses.length ? <Text style={{ color: "#667085", fontSize: 13 }}>Nothing found yet. Press Search on the keyboard to look the address up.</Text> : null}
+            {!q.trim() && !people?.length ? <Text style={{ color: "#667085", fontSize: 13 }}>Type an address, or a customer&apos;s name.</Text> : null}
+          </ScrollView>
         </View>
       ) : null}
 
