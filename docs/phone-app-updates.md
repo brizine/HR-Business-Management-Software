@@ -139,6 +139,9 @@ A store build can be started from the browser instead of a computer: GitHub → 
   to Google Play's closed test as a draft. Nothing reaches the crew until it's released there.
 - **Don't build: send the newest finished build:** for when a build finished but sending it didn't happen. It sends
   the newest finished build of the chosen app to its store, without building again (and without using a build).
+- **Don't build: send the branch's screens as an update:** sends the branch's screen changes over the air to installed
+  copies of **its** version only (the 1.2.0 build in TestFlight, say), without using a build. Phones on another
+  version don't take it, so 1.1.0 phones are untouched. Run it once the website runs the server side of the change.
 - **Expo build ID** (with "Don't build"): sends that one build instead of the newest. A build that isn't finished
   is only reported (its status, Expo's error and, for a failed build, the last lines of the step that failed), and
   with "Send it to the store" unticked a finished one is only checked too. Use that to look at a build that was

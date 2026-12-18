@@ -129,7 +129,36 @@ function CopyPriceList({ testName }: { testName: string }) {
   );
 }
 
-/** Shown on every page inside the test company. */
+/** What filling or clearing today's sample route did. */
+export type SampleRouteResult = { stops: number; removed: number; kept: number; truck: string; date: string };
+
+/** The words for what filling or clearing today's sample route did. */
+export function sampleRouteWords(r: SampleRouteResult) {
+  const kept = r.kept ? ` ${r.kept} you've already started ${r.kept === 1 ? "was" : "were"} left as ${r.kept === 1 ? "it was" : "they were"}.` : "";
+  if (!r.stops) return `${r.removed ? `Removed ${r.removed} sample ${r.removed === 1 ? "stop" : "stops"}.` : "There were no sample stops to remove."}${kept}`;
+  return `${r.stops} sample ${r.stops === 1 ? "stop" : "stops"} on ${r.truck} today, with you on it.${kept} Open Today in the phone app, or the dispatch board.`;
+}
+
+/**
+ * Today's route from the sample customers, on a truck with you on it, so the phone app's Today (and dispatch) has
+ * stops to try. Filling again starts it over; stops you've started are left alone.
+ */
+function SampleRoute({ busy, run }: { busy: boolean; run: (f: () => Promise<void>) => void }) {
+  const [done, setDone] = useState<string | null>(null);
+  const act = (method: "POST" | "DELETE") => run(async () => { setDone(sampleRouteWords(await api<SampleRouteResult>("/auth/test-company/sample-route", { method }))); });
+  return (
+    <div className="stack" style={{ gap: 6, margin: "0 0 12px" }}>
+      <strong style={{ fontSize: 13 }}>Today&apos;s route</strong>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Fill today with stops at the sample customers, on a truck with you on it, to try the phone app&apos;s Today and the dispatch board.</p>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <button className="btn sm" disabled={busy} onClick={() => act("POST")}>Fill today&apos;s route</button>
+        <button className="btn sm" disabled={busy} onClick={() => act("DELETE")}>Clear it</button>
+      </div>
+      {done && <p role="status" style={{ margin: 0, fontSize: 13 }}>{done}</p>}
+    </div>
+  );
+}
+
 /** Leaves the test company for the real one. */
 export async function backToRealCompany() {
   await api("/auth/test-company/back", { method: "POST" });
@@ -161,6 +190,7 @@ export function TestBadge() {
         <div className="topbar-popover test-pop" role="dialog" aria-label="Test company">
           <strong>Test company</strong>
           <p className="muted" style={{ margin: "4px 0 10px" }}>Sample customers and test-mode payments only; nothing here is real or reaches your real books.</p>
+          <SampleRoute busy={busy} run={run} />
           <button className="btn primary" disabled={busy} onClick={() => run(backToRealCompany)}>Back to the real company</button>
           {error && <p className="error" style={{ margin: "8px 0 0" }}>{error}</p>}
         </div>

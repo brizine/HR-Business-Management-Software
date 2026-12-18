@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/auth";
 import { UpdateButton } from "@/lib/updates";
 import { ClockChip } from "@/components/clock-chip";
 import { useTaskCount } from "@/lib/task-count";
+import { TestMark } from "@/components/test-company";
 
 // Icons keep one size whatever the phone's text size (a larger text setting would make the emoji
 // overflow the tab bar and get cut off), centered in an equal-width box.
@@ -84,7 +85,7 @@ export default function TabsLayout() {
   // Wide screens (tablets): the tabs become a rail down the left side.
   const rail = useWindowDimensions().width >= 768;
   return (
-    <Tabs screenOptions={{ tabBarActiveTintColor: t.primary, headerStyle: { backgroundColor: t.surface }, headerTintColor: t.text, tabBarPosition: rail ? "left" : "bottom", tabBarVariant: rail ? "material" : "uikit", tabBarStyle: rail ? { backgroundColor: t.surface, width: 96, paddingTop: 8 } : { backgroundColor: t.surface, paddingHorizontal: 0 }, tabBarItemStyle: rail ? { paddingVertical: 10, alignItems: "center" } : { flex: 1, paddingHorizontal: 0, alignItems: "center" }, tabBarLabelPosition: "below-icon", tabBarLabelStyle: { fontSize: 11, textAlign: "center" }, tabBarAllowFontScaling: false, headerTitle, headerRight: () => <View style={{ flexDirection: "row", alignItems: "center" }}><UpdateButton /><ClockChip /><EmailsIcon /><TextsIcon /><Bell /></View>, headerLeft: () => <View style={{ marginLeft: 16 }}><CompanyLogo /></View> }}>
+    <Tabs screenOptions={{ tabBarActiveTintColor: t.primary, headerStyle: { backgroundColor: t.surface }, headerTintColor: t.text, tabBarPosition: rail ? "left" : "bottom", tabBarVariant: rail ? "material" : "uikit", tabBarStyle: rail ? { backgroundColor: t.surface, width: 96, paddingTop: 8 } : { backgroundColor: t.surface, paddingHorizontal: 0 }, tabBarItemStyle: rail ? { paddingVertical: 10, alignItems: "center" } : { flex: 1, paddingHorizontal: 0, alignItems: "center" }, tabBarLabelPosition: "below-icon", tabBarLabelStyle: { fontSize: 11, textAlign: "center" }, tabBarAllowFontScaling: false, headerTitle, headerRight: () => <View style={{ flexDirection: "row", alignItems: "center" }}><UpdateButton /><ClockChip /><EmailsIcon /><TextsIcon /><Bell /></View>, headerLeft: () => <View style={{ marginLeft: 16, flexDirection: "row", alignItems: "center", gap: 8 }}><CompanyLogo /><TestMark /></View> }}>
       <Tabs.Screen name="index" options={{ title: "Today", tabBarIcon: icon("📋") }} />
       <Tabs.Screen name="customers" options={{ title: "Customers", tabBarIcon: icon("🏠") }} />
       {/* The day by crew, for Customers & billing managers (hidden for everyone else). */}

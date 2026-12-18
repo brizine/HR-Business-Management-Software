@@ -34,6 +34,10 @@ on:
         description: "With \"Don't build\": the Expo build ID to send (blank: the newest finished build). An unfinished build is reported, not sent; with \"Send it\" unticked it's only checked"
         type: string
         default: ""
+      update_only:
+        description: "Don't build: send the branch's screens as an update to phones and tablets on its version (the 1.2.0 test build, say)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -67,12 +71,22 @@ jobs:
           PLATFORM: ${{ inputs.platform == 'Both' && 'all' || inputs.platform == 'Android' && 'android' || 'ios' }}
           SUBMIT: ${{ inputs.submit && 'yes' || '' }}
           SEND_ONLY: ${{ inputs.send_only && 'yes' || '' }}
+          UPDATE_ONLY: ${{ inputs.update_only && 'yes' || '' }}
           BUILD_ID: ${{ inputs.build_id }}
           BRANCH: ${{ inputs.branch }}
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
             echo "::error::The EXPO_TOKEN secret isn't set (see docs/phone-app-updates.md, 'Switching it on')."
             exit 1
+          fi
+          if [ -n "$UPDATE_ONLY" ]; then
+            # The branch's screens, over the air, to installed copies of its version only: phones on other versions
+            # don't take an update made for another version (runtimeVersion is the app's version). No build is used.
+            if [ -n "$SEND_ONLY" ]; then echo "::error::Tick only one of \"Don't build\" and \"send the branch's screens\"."; exit 1; fi
+            VERSION=$(node -p "require('./app.json').expo.version")
+            node ../../scripts/app-update.mjs publish
+            echo "- Version $VERSION, from \`$BRANCH\`: sent as an update. Installed copies of $VERSION get it the next time the app is opened, or from **Check for updates** on More." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           if [ -n "$SEND_ONLY" ]; then
             # Send a finished build (the one named, or the newest) to its store, without building again.

@@ -27,6 +27,7 @@ import { HttpError, parse } from "../lib/errors";
 import { newTotpSecret, otpauthUri, verifyTotp } from "../lib/totp";
 import { publicEmployee } from "./employees";
 import { addSamples } from "../lib/sampleCustomers";
+import { clearSampleRoute, fillSampleRoute } from "../lib/sampleRoute";
 import { copyPriceList } from "../lib/copyFromTest";
 import { companyToday } from "../lib/payRates";
 
@@ -407,6 +408,19 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!test) throw new HttpError(404, "There's no test company");
     return { from: test.name, into: company.name, ...(await copyPriceList(test.id, company.id, req.user.sub, { apply })) };
   }
+  /**
+   * In the test company: today's route from the sample customers for the person asking (on the Sample truck), so the
+   * phone app's Today and the dispatch board have stops to try; DELETE takes the untouched ones away (lib/sampleRoute.ts).
+   */
+  app.post("/test-company/sample-route", { preHandler: authenticate }, async (req) => {
+    if (!canUseTest(req)) throw new HttpError(403, "You don't have access to the test company");
+    return fillSampleRoute(req.user.companyId, req.user.sub);
+  });
+  app.delete("/test-company/sample-route", { preHandler: authenticate }, async (req) => {
+    if (!canUseTest(req)) throw new HttpError(403, "You don't have access to the test company");
+    return clearSampleRoute(req.user.companyId, req.user.sub);
+  });
+
   app.get("/test-company/copy-price-list", { preHandler: authenticate }, async (req) => copyFromTest(req, false));
   app.post("/test-company/copy-price-list", { preHandler: authenticate }, async (req) => copyFromTest(req, true));
 
