@@ -3845,6 +3845,17 @@ A separate company, named after yours with "(Test)", for trying things out witho
   the bar); click it, or open your initials menu, for **Back to the real company**.
 - **What's in it:** the sample customers are loaded the first time anyone opens it. Nothing else is copied: it has
   no employees, payroll or settings of its own beyond what you add. Its sign-ins never get email.
+- **In the phone app:** owners, admins and managers tap **More → 🧪 Test company** to switch the app in (no password),
+  and the yellow **TEST** mark sits by the logo while you're there. More then starts with what the test company is,
+  today's route (below) and **Back to** your real company. Stop updates or photos still waiting for a signal have to
+  reach the company they were taken in first, so switching waits until they've gone.
+- **Today's route:** in the test company, **Fill today's route** (More in the phone app, or the yellow **TEST** badge on
+  the website) puts up to 10 stops at the sample customers on today, in driving order, on a truck called **Sample
+  truck** with you on it. They're on Today in the app (with the map on version 1.2.0) and on the dispatch board,
+  priced with the test company's first service (a sample "Lawn treatment" is added if it has none). Try the stop
+  buttons, photos and the route sheet as a tech would. **Fill today's route** again starts the day over, and **Clear
+  it** takes the stops away; a stop you've started (on the way, arrived, stopped for now, completed or skipped) is
+  left as it is. It only works in the test company, so the real schedule is never touched.
 - **Test payments:** connect Stripe in the test company with your Stripe **test keys** (Stripe → turn on Test mode →
   Developers → API keys). Then send a sample invoice and pay it from **Copy pay link**, or put your own email on a
   sample customer and sign in to the portal as them. Use card **4242 4242 4242 4242** (any future date, any CVC and

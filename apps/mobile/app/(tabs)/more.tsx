@@ -10,6 +10,7 @@ import { MyDocuments } from "@/components/my-documents";
 import { AppVersion } from "@/lib/updates";
 import { useTaskCount } from "@/lib/task-count";
 import { setTruckTabletOff, useAppLock } from "@/lib/app-lock";
+import { TestCompanyCard } from "@/components/test-company";
 
 /** More: your tasks, your time clock, then you: your info, attendance, reviews, documents, wiki, training and signing out. */
 export default function More() {
@@ -31,6 +32,8 @@ export default function More() {
           </View>
         </Row>
       </Card>
+      {/* In the test company it comes first (what it is, today's sample route, the way back); elsewhere it's a button near the end. */}
+      {me?.company.isTest ? <TestCompanyCard /> : null}
       <Button title={`✓  Tasks${tasks ? ` (${tasks})` : ""}`} onPress={() => router.push("/tasks" as never)} />
       <Button title="⏱  Time Clock" kind="secondary" onPress={() => router.push("/clock" as never)} />
       <Button title="My Info" kind="secondary" onPress={() => router.push("/my-info")} />
@@ -52,6 +55,7 @@ export default function More() {
           Alert.alert(turnOff ? "Turn the lock off here?" : "Turn the lock on here?", words, [{ text: "Cancel", style: "cancel" }, { text: turnOff ? "Turn off" : "Turn on", onPress: go }]);
         }} />
       ) : null}
+      {me?.company.isTest ? null : <TestCompanyCard />}
       <Button title="Sign out" kind="secondary" onPress={() => signOut()} />
       <Button title="Sign out on all devices" kind="danger" onPress={() =>
         Alert.alert("Sign out everywhere?", "Ends your Crewdesk sessions on every phone and computer, including this one. Use this if a device was lost.", [

@@ -8,7 +8,7 @@ import { forgetClock } from "./clock";
 
 interface Me {
   user: { id: string; firstName: string; lastName: string; email: string; role: Role; employmentType?: string };
-  company: { id: string; name: string; hasLogo?: boolean; logoUpdatedAt?: string | null };
+  company: { id: string; name: string; hasLogo?: boolean; logoUpdatedAt?: string | null; /** The test company (sample customers), reached from More. */ isTest?: boolean };
   /** Access by area from the Permissions page (levels that differ from their role). */
   access?: { areas: AreaLevels; managesPermissions: boolean; /** Customers & billing managers, and people picked to answer texts. */ texting?: boolean; /** May open the original Spray Mix Calculator (owners always; Permissions page tick). */ sprayOriginal?: boolean };
 }
@@ -20,8 +20,8 @@ interface AuthCtx {
   ready: boolean;
   /** Returns the next step when two-factor is needed; otherwise signs in. */
   signIn: (email: string, password: string) => Promise<SignInStep>;
-  /** Finishes signing in with a session token from the two-factor steps. */
-  completeSignIn: (token: string) => Promise<void>;
+  /** Finishes signing in with a session token from the two-factor steps, or after switching to or from the test company. */
+  completeSignIn: (token: string, o?: { switching?: boolean }) => Promise<void>;
   /** `notice` is shown on the sign-in screen (a truck tablet sending someone back to it says why). */
   signOut: (notice?: string) => Promise<void>;
   /** At least `min` — in `area` if given, which counts any level set on the Permissions page. */
@@ -63,10 +63,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await completeSignIn(res.token);
     return { kind: "done" };
   };
-  const completeSignIn = async (sessionToken: string) => {
+  const completeSignIn = async (sessionToken: string, o: { switching?: boolean } = {}) => {
     // A truck tablet's lock time counts from signing in.
     markActive();
     clearSignInNotice();
+    // Into or out of the test company: a different person there, so their own clock.
+    if (o.switching) forgetClock();
     await saveToken(sessionToken);
     setMe(await api<Me>("/auth/me"));
   };
