@@ -5808,7 +5808,12 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
 - **On a tablet** (any screen at least 768 points wide): the tabs become a rail down the left side, and screens sit
   in a centred column. On a landscape tablet (900 points or wider) screens with a list sit in two panes, the list on
   the left and what's open beside it, each scrolling on its own:
-  - **Today**: the stop list, and the open stop beside it; tap a stop to open it there.
+  - **Today**: the stop list, and the open stop beside it; tap a stop to open it there. The heading stays put and the
+    two columns scroll separately (pull the list down to refresh). Side by side is decided by the width of the Today
+    page itself, so it stays right after the tablet is turned or the app comes back. The open stop's buttons go two
+    to a row: **▶ Start** (or **■ Stop**, **Start again**) and **Skip**, then **🧪 Chemicals**, **🧭 Directions**, **🚚 On
+    my way**, **Note for the office** and **Add photo**. The chemicals, or the reason for stopping or skipping, take
+    the place of the Start and Skip buttons while you fill them in; a note or a photo opens under the buttons.
   - **Customers**: the search and its results, and the property beside them.
   - **Spray Mix**: the choices (the mix or products, how it's sprayed, the gallons), and **In the tank** beside them,
     so the amounts stay in view while you pick.
@@ -5842,7 +5847,8 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
     lock**), for an iPad that stays in the office.
   - **A lost tablet:** on the website, open that person on the People page and use **Sign out everywhere**.
 - **Customers:** find a property by the customer's name, the street or a phone number (4 digits or more); with
-  nothing typed, it lists the properties of your stops today. A property shows the customer, the address (tap for
+  nothing typed, it lists the properties of your stops today in route order, each with its stop number, as on
+  Today. A property shows the customer, the address (tap for
   directions), its tags and lawn size, how to get in (gate code, pets, access notes), its notes, **To do** (its open
   work orders, overdue ones included) and **History** (every visit with who did it, what was done, the chemicals put
   down and how many photos), with **Photos at this property**. **Call or text** lists the customer's numbers: **Call**

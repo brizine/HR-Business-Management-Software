@@ -13,6 +13,8 @@ export interface FieldSearchRow {
   inactive: boolean;
   /** Why it's listed with no search typed: "today" for a stop on your day. */
   why?: "today";
+  /** Its stop number on today's route (listed in that order). */
+  stop?: number;
 }
 
 export interface FieldPhone {
