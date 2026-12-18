@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   YARDS, YARD_LABELS, asTreatedArea, customerName, defaultDelivery, estimateSchema, estimateTotals, followsYard, formatAddress, formatPhone, hasLawnSize,
-  lineTaxRate, measureShapeSchema, measureTotals, packageToLines, taxRateFor, toE164, withAreaNote, type Yard,
+  lineTaxRate, measureShapeSchema, measureTotals, measurementSchema, packageToLines, taxRateFor, toE164, withAreaNote, type Yard,
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { customerNotes, customers, employees, estimateTemplates, measurements, packageLines, packages, properties, propertyAssignments, serviceTypes } from "../db/schema";
@@ -12,6 +12,9 @@ import { emailTransport } from "../lib/channels";
 import { recordConsent } from "../lib/consents";
 import { assignCustomer, nextCustomerNumber } from "../lib/crm";
 import { HttpError, notFound, parse } from "../lib/errors";
+import { geocode } from "../lib/geocode";
+import { imageryFor } from "../lib/imagery";
+import { placeSuggestions } from "../lib/measurePlaces";
 import { refreshEstimateCosts } from "../lib/estimateCosts";
 import { addDays, billingSettings } from "../lib/invoices";
 import { assignMapCode, placeProperty } from "../lib/mapCodes";
@@ -339,6 +342,61 @@ const routes: FastifyPluginAsync = async (app) => {
 export const fieldMeasureRoutes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
 
+  /**
+   * The aerial photos to trace on: the same list as the website's Measure page (Oklahoma's leaf-off years, newest first
+   * and the default; the company's own sources; the summer photo).
+   */
+  app.get("/measure/photos", async (req) => {
+    maySell(req);
+    const { sources } = await imageryFor(req.user.companyId);
+    return { sources };
+  });
+
+  /** Address suggestions while typing in the app's search, nearest the shop first (as on the Measure page). */
+  app.get<{ Querystring: { q?: string; lat?: string; lng?: string } }>("/measure/places", async (req) => {
+    maySell(req);
+    return placeSuggestions(req.user.companyId, req.query.q ?? "", Number(req.query.lat), Number(req.query.lng));
+  });
+
+  /** An address, a maps link or "latitude, longitude", as a spot to move the map to. */
+  app.post("/measure/find", async (req) => {
+    maySell(req);
+    const { query } = parse(z.object({ query: z.string().trim().min(1, "Type an address").max(1000) }), req.body);
+    const found = await geocode(query);
+    if (!found) throw new HttpError(404, "Couldn't find that place. Check the address (street, city and state), or paste a Google Maps link or \"latitude, longitude\".");
+    return found;
+  });
+
+  const listSizes = (shapes: Parameters<typeof measureTotals>[0]) => {
+    if (!shapes.some((x) => x.kind === "turf")) throw new HttpError(400, "Draw at least one lawn area");
+    const t = measureTotals(shapes);
+    return { netSqFt: t.netSqFt, frontSqFt: t.frontSqFt, backSqFt: t.backSqFt };
+  };
+
+  /** Saves a measurement to the Measure page's list without putting it on a property (an address that isn't a customer yet). */
+  app.post("/measure", async (req) => {
+    maySell(req);
+    const b = parse(measurementSchema, req.body);
+    const { companyId, sub } = req.user;
+    const [row] = await db.insert(measurements).values({ ...b, ...listSizes(b.shapes), companyId, createdById: sub, updatedById: sub })
+      .returning({ id: measurements.id, name: measurements.name, netSqFt: measurements.netSqFt, frontSqFt: measurements.frontSqFt, backSqFt: measurements.backSqFt });
+    return row;
+  });
+
+  /** Saves again over one you saved from the app (Save pressed a second time). */
+  app.put<{ Params: { id: string } }>("/measure/:id", async (req) => {
+    maySell(req);
+    if (!UUID.test(req.params.id)) notFound("Measurement");
+    const [m] = await db.select({ id: measurements.id, createdById: measurements.createdById }).from(measurements)
+      .where(and(eq(measurements.id, req.params.id), eq(measurements.companyId, req.user.companyId)));
+    if (!m) notFound("Measurement");
+    if (m.createdById !== req.user.sub) throw new HttpError(403, "Only the person who saved this measurement can change it here. Save it as a new one instead.");
+    const b = parse(measurementSchema, req.body);
+    const [row] = await db.update(measurements).set({ ...b, ...listSizes(b.shapes), updatedById: req.user.sub, updatedAt: new Date() }).where(eq(measurements.id, m.id))
+      .returning({ id: measurements.id, name: measurements.name, netSqFt: measurements.netSqFt, frontSqFt: measurements.frontSqFt, backSqFt: measurements.backSqFt });
+    return row;
+  });
+
   app.get<{ Params: { id: string } }>("/properties/:id/measurement", async (req) => {
     const { p, c } = await siteFor(req, req.params.id);
     const [m] = p.measurementId ? await db.select().from(measurements).where(and(eq(measurements.id, p.measurementId), eq(measurements.companyId, req.user.companyId))) : [];
@@ -356,6 +414,9 @@ export const fieldMeasureRoutes: FastifyPluginAsync = async (app) => {
       shapes: z.array(measureShapeSchema).min(1, "Draw the lawn first").max(200),
       lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), zoom: z.number().int().min(1).max(23).default(20),
       replace: z.boolean().default(false),
+      // The name on the Measure page's list (the customer's name unless typed) and the aerial photo it was traced on.
+      name: z.string().trim().max(120).optional().nullable(),
+      imagery: z.string().trim().max(160).optional().nullable(),
     }), req.body);
     if (!b.shapes.some((x) => x.kind === "turf")) throw new HttpError(400, "Draw at least one lawn area");
     if (p.measurementId && !b.replace) throw new HttpError(409, "This property already has a measurement. Use the new one instead?", "has_measurement");
@@ -367,7 +428,7 @@ export const fieldMeasureRoutes: FastifyPluginAsync = async (app) => {
     const sizes = { lawnSqFt: total, frontSqFt: front, backSqFt: back, otherSqFt: rest > 0 ? rest : null };
     const out = await db.transaction(async (tx) => {
       const [m] = await tx.insert(measurements).values({
-        companyId, name: customerName(c), address: formatAddress(p), lat: b.lat, lng: b.lng, zoom: b.zoom, imagery: "Satellite map in the app",
+        companyId, name: b.name || customerName(c), address: formatAddress(p), lat: b.lat, lng: b.lng, zoom: b.zoom, imagery: b.imagery || "Satellite map in the app",
         pinLat: p.lat ?? null, pinLng: p.lng ?? null, shapes: b.shapes, netSqFt: t.netSqFt, frontSqFt: t.frontSqFt, backSqFt: t.backSqFt,
         drawnBy: "office", createdById: sub, updatedById: sub,
       }).returning({ id: measurements.id });
