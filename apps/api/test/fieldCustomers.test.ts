@@ -8,8 +8,9 @@ import type { FastifyInstance } from "fastify";
 import { and, eq } from "drizzle-orm";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { customerConsents, customerNotes, customers, estimates, properties, propertyAssignments, propertyContacts, visitProducts, visits } from "../src/db/schema";
+import { customerConsents, customerNotes, customers, estimates, measurements, properties, propertyAssignments, propertyContacts, visitProducts, visits } from "../src/db/schema";
 import { pinCanReach } from "../src/lib/appLock";
+import { resetImageryCache } from "../src/lib/imagery";
 import { flushNotifications } from "../src/lib/notify";
 
 let app: FastifyInstance;
@@ -254,6 +255,41 @@ describe("the app's Customers tab", () => {
     expect(pinCanReach("POST", "/api/field/leads")).toBe(true);
   });
 
+  it("measuring in the app: the Measure page's photos, finding a place, saving to the Measure list (Manager)", async () => {
+    resetImageryCache({ at: Date.now(), error: null, found: { leafOff: [{ year: 2025, layer: "ogi:Aerial2025_Composite" }], naip: [{ year: 2025, layer: "ogi:NAIP2025_Statewide_Composite" }] } });
+    expect((await call("GET", "/field/measure/photos", "tech")).status).toBe(403);
+    const photos = (await call("GET", "/field/measure/photos", "lead")).body;
+    expect(photos.sources.map((x: { key: string }) => x.key)).toEqual(["ok-2025", "naip-2025"]);
+    expect(photos.sources[0]).toMatchObject({ kind: "wms", leafOff: true, label: "Oklahoma 2025 leaf-off", layers: "ogi:Aerial2025_Composite", url: "https://okmaps.org/geoserver/ogi/wms" });
+    // Too short to search yet; a typed "latitude, longitude" is found without looking anything up.
+    expect((await call("GET", "/field/measure/places?q=ab", "lead")).body).toEqual([]);
+    expect((await call("GET", "/field/measure/places?q=ab", "tech")).status).toBe(403);
+    expect((await call("POST", "/field/measure/find", "lead", { query: "35.2005, -97.4398" })).body).toMatchObject({ lat: 35.2005, lng: -97.4398 });
+    expect((await call("POST", "/field/measure/find", "lead", { query: "" })).status).toBe(400);
+
+    const sq = (lat: number, lng: number, d = 0.0003): [number, number][] => [[lat, lng], [lat + d, lng], [lat + d, lng + d], [lat, lng + d]];
+    const body = { name: "1200 Elm St", address: "1200 Elm St, Norman, OK", lat: 35.2005, lng: -97.4398, zoom: 20, imagery: "Oklahoma 2025 leaf-off",
+      shapes: [{ id: "a", kind: "turf", zone: "front", points: sq(35.2, -97.44) }] };
+    expect((await call("POST", "/field/measure", "tech", body)).status).toBe(403);
+    expect((await call("POST", "/field/measure", "lead", { ...body, shapes: [] })).status).toBe(400);
+    const saved = await call("POST", "/field/measure", "lead", body);
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body.netSqFt).toBeGreaterThan(8000);
+    expect(saved.body.frontSqFt).toBe(saved.body.netSqFt);
+    // It's on the website's Measure list, with the photo it was traced on.
+    const listed = (await call("GET", "/measurements?q=Elm", "owner")).body;
+    expect(listed[0]).toMatchObject({ id: saved.body.id, name: "1200 Elm St", imagery: "Oklahoma 2025 leaf-off" });
+    // Saved again: the same one changes. Someone else's can't be changed from the app.
+    const again = await call("PUT", `/field/measure/${saved.body.id}`, "lead", { ...body, name: "1200 Elm St (front)" });
+    expect(again.body).toMatchObject({ id: saved.body.id, name: "1200 Elm St (front)" });
+    expect((await call("PUT", `/field/measure/${saved.body.id}`, "owner", body)).status).toBe(403);
+    expect((await call("PUT", "/field/measure/not-an-id", "lead", body)).status).toBe(404);
+    // A truck tablet reopened with a PIN reaches all of it.
+    expect(pinCanReach("POST", "/api/field/measure")).toBe(true);
+    expect(pinCanReach("GET", "/api/field/measure/photos")).toBe(true);
+    resetImageryCache();
+  });
+
   it("measures a lawn from the app (Manager): the drawing goes on the property with its sizes; a new card needs Stripe (Admin)", async () => {
     const sq = (lat: number, lng: number, d = 0.0003): [number, number][] => [[lat, lng], [lat + d, lng], [lat + d, lng + d], [lat, lng + d]];
     const shapes = [
@@ -278,6 +314,9 @@ describe("the app's Customers tab", () => {
     const after = (await call("GET", `/field/properties/${ID.leeProp}/measurement`, "lead")).body;
     expect(after.measurement).toMatchObject({ id: r.body.measurementId, drawnBy: "office" });
     expect(after.measurement.shapes).toHaveLength(3);
+    // Named as the customer, on the app's satellite map, unless the app says which name and photo.
+    const [m1] = await db.select().from(measurements).where(eq(measurements.id, r.body.measurementId));
+    expect(m1.imagery).toBe("Satellite map in the app");
     // Drawn again: it asks first, then replaces.
     const again = await call("POST", `/field/properties/${ID.leeProp}/measurement`, "lead", body);
     expect(again.status).toBe(409);
@@ -285,6 +324,10 @@ describe("the app's Customers tab", () => {
     const replaced = await call("POST", `/field/properties/${ID.leeProp}/measurement`, "lead", { ...body, shapes: shapes.slice(0, 1), replace: true });
     // As the website does it: only a front drawn means no back yard (0), not an unknown one.
     expect(replaced.body).toMatchObject({ replaced: true, sizes: { backSqFt: 0, otherSqFt: null } });
+    const named = await call("POST", `/field/properties/${ID.leeProp}/measurement`, "lead", { ...body, replace: true, name: "Lee front and back", imagery: "Oklahoma 2025 leaf-off" });
+    expect(named.status, JSON.stringify(named.body)).toBe(200);
+    const [m2] = await db.select().from(measurements).where(eq(measurements.id, named.body.measurementId));
+    expect(m2).toMatchObject({ name: "Lee front and back", imagery: "Oklahoma 2025 leaf-off" });
     expect(pinCanReach("POST", "/api/field/properties/x/measurement")).toBe(true);
 
     // A new card: Stripe's setup, refused here because online payments aren't set up; and it can't be taken without one.
